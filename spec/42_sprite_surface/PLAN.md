@@ -22,7 +22,7 @@ name the known users, not necessarily all of them.
   (`GENIE_DEMO_SCREENSHOT_DIR`) from the commit before this project, kept
   outside the repo; the scene list and commit recorded here.
 - Record here what the scene loader and prefab instantiation do today with
-  an unregistered component class (DESIGN D4 needs "log and skip").
+  an unregistered component class (DESIGN D4).
 
 **Tests:** none (measurement only).
 
@@ -36,8 +36,8 @@ name the known users, not necessarily all of them.
   on the prototype, D5); `"color"` description updated (no longer
   multiplied with a material, once step 8 lands).
 - Bison methods `set_image()`, `set_shader_name()`, `current_image()`,
-  each the field's `ScriptSetter`/`AssetRef` setter; a `"__setter"` hook
-  invalidating caches on raw writes.
+  each the field's `ScriptSetter`/`AssetRef` setter; caches checked against
+  the field on every call, so raw writes need no hook.
 - C++: `resolved_atlas(am)` (cached per atlas path, resolved with `load()`),
   `resolved_shader(am)` with params/textures rebuild.
 - Move `material_asset::rebuild_shader_bindings()` into a free helper
@@ -174,8 +174,8 @@ here); a test fails if any demo source names `MaterialComponent`,
   `"MaterialAsset"` drag class, icon and Assets entries, material
   thumbnails; `command_text` labels.
 - MCP: remove `create_material`, `set_material`.
-- Loading an old scene or prefab with `MaterialComponent` logs the class
-  and object path and skips the component (DESIGN D4).
+- Loading an old scene or prefab with `MaterialComponent` warns, naming
+  the class, and keeps it as inactive data (DESIGN D4).
 - Migrate remaining tests and fixtures (the list in DESIGN's sources, e.g.
   `test_scene_classes`, `test_genie_ui_renderer*`, `test_mcp`,
   `test_inspector_window`, `test_network_component`, C ABI and Python
