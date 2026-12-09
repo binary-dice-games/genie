@@ -191,7 +191,7 @@ the shared dependency collector, so its tests cover them. The MCP test
 checks the mesh fields over `get_object` rather than a screenshot: the
 draw path is already covered by the step 3 renderer tests.
 
-## 7. Migrate the demo content -- [ ]
+## 7. Migrate the demo content -- [done]
 
 **Goal:** no demo content uses materials, and it looks the same.
 
@@ -211,6 +211,13 @@ scene's screenshot matches step 1's baseline on both backends (exact, or
 the tolerance the existing demo tests use; record any accepted difference
 here); a test fails if any demo source names `MaterialComponent`,
 `material_name` or `.mat`.
+
+**Result:** as planned. No demo `.animation` source tracked materials.
+The guard test (`DemoContentPack.NoSourceUsesMaterials`) also looks for
+the `MaterialComponent` key hash in the binary scenes and prefabs.
+Compared with the step 4 screenshots every scene stays within the
+baseline noise; lighting (torch flicker) and animation (frame phase)
+differ only on animated or flickering elements, video by playback timing.
 
 ## 8. Remove the material path -- [ ]
 

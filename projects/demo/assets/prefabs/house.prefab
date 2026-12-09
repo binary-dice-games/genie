@@ -54,7 +54,7 @@
             "fields": {
               "prefab": "prefabs/torch.prefab",
               "synced_nodes": "",
-              "synced_revision": "5d0641586010d221"
+              "synced_revision": "ff19fc134434b46f"
             }
           }
         ],
@@ -63,21 +63,16 @@
           "sibling_order": 12
         },
         "key": "#d66a6fc1",
-        "node": "#c1f7404a"
+        "node": "#f3d48e5b"
       }
     ],
     "class": "Object",
     "components": [
       {
-        "class": "MaterialComponent",
-        "fields": {
-          "material_name": "materials/environment-house.mat"
-        }
-      },
-      {
         "class": "MeshComponent",
         "fields": {
           "height": 192.0,
+          "image": "textures/environment.atlas#house",
           "pivot_source": "Image",
           "width": 192.0
         }
@@ -97,6 +92,6 @@
       "name": "HouseTemplate",
       "sibling_order": 13
     },
-    "node": "#a0ac6f5e"
+    "node": "#6643702d"
   }
 }

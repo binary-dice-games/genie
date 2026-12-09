@@ -1,5 +1,5 @@
 """Sprites & depth demo: a village of ground chunks, houses, trees and props;
-walk in front of and behind them. Shows materials, atlases (nearest
+walk in front of and behind them. Shows sprites, atlases (nearest
 sampling), draw-call batching, depth-texture occlusion and pixel snap.
 Overwrites projects/demo/assets/scenes/sprites.scene -- see genie_scene.py."""
 import genie_scene as gs

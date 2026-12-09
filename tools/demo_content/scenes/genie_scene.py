@@ -236,14 +236,22 @@ class SceneBuilder:
         self.set(obj, tags=tags)
 
     # ── Common recipes ───────────────────────────────────────────────────
-    def sprite(self, name, material, x, y, w, h, depth=0.5, layer="World", parent=None, image_pivot=False, **pose):
-        """A textured quad; ``image_pivot``: placed around its atlas image's
-        pivot (MeshComponent "pivot_source" Image) instead of its centre."""
+    def sprite(self, name, image, x, y, w, h, depth=0.5, layer="World", parent=None, image_pivot=False,
+               emissive=0.0, color=(1.0, 1.0, 1.0, 1.0), shader="", **pose):
+        """A textured quad showing atlas image ``image``
+        ("<atlas path>#<image name>", spec/42_sprite_surface); ``image_pivot``:
+        placed around its atlas image's pivot (MeshComponent "pivot_source"
+        Image) instead of its centre; ``shader``: a sprite shader's path."""
         o = self.obj(name, x, y, depth, layer=layer, parent=parent, **pose)
         mesh = {"pivot_source": K("Image")} if image_pivot else {}
-        self.component(o, "MeshComponent", width=float(w), height=float(h), **mesh)
-        m = self.component(o, "MaterialComponent")
-        self.call(m, "set_material_name", name=material)
+        if emissive:
+            mesh["emissive"] = float(emissive)
+        if tuple(color) != (1.0, 1.0, 1.0, 1.0):
+            mesh["color"] = [float(c) for c in color]
+        m = self.component(o, "MeshComponent", width=float(w), height=float(h), **mesh)
+        self.call(m, "set_image", name=image)
+        if shader:
+            self.call(m, "set_shader_name", name=shader)
         return o
 
     def animated(self, name, image, animation, x, y, w, h, depth=0.5, frame_rate=8.0,
@@ -301,26 +309,6 @@ class SceneBuilder:
                 self.call(sc, "set_param", index=int(index), name=pname, value=value)
         return sc
 
-    # ── Materials ────────────────────────────────────────────────────────
-    def mat(self, atlas: str, image: str, emissive: float = 0.0, color=(1.0, 1.0, 1.0, 1.0), shader: str = "") -> str:
-        """The material for ``textures/<atlas>.atlas#<image>``, written as a
-        source asset (``materials/<atlas>-<image>[-glow].material`` + meta)
-        on first use; returns its baked path for MaterialComponent."""
-        name = f"{atlas}-{image}" + ("-glow" if emissive else "") + ("" if tuple(color) == (1.0, 1.0, 1.0, 1.0)
-                                                                     else "-" + "".join(f"{int(c * 255):02x}" for c in color)) \
-            + ("-" + os.path.basename(shader).split(".")[0] if shader else "")
-        path = os.path.join(PROJECT, "assets", "materials", name + ".material")
-        if not os.path.exists(path):
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w") as f:
-                json.dump({"image": f"textures/{atlas}.atlas#{image}", "color": list(color), "shader_name": shader,
-                           "emissive": emissive}, f, indent=2)
-                f.write("\n")
-            with open(os.path.splitext(path)[0] + ".meta", "w") as f:
-                json.dump({"toolchain": "material", "sources": [{"role": "material", "path": name + ".material"}]}, f)
-                f.write("\n")
-        return f"materials/{name}.mat"
-
     def image(self, name, atlas, image, x, y, w=None, h=None, depth=0.5, emissive=0.0, layer="World",
               parent=None, size=None, sort_y=None, **pose):
         """A static sprite of atlas image ``image`` at its native size (from
@@ -333,8 +321,8 @@ class SceneBuilder:
         x, y, pivot = place(atlas, image, x, y, w, h)
         if (atlas, image) in FLAT:
             pose.setdefault("sort_order", -1)
-        return self.sprite(name, self.mat(atlas, image, emissive), x, y, w, h, depth=depth, layer=layer,
-                           parent=parent, image_pivot=pivot, sort_y=sort_y, **pose)
+        return self.sprite(name, f"textures/{atlas}.atlas#{image}", x, y, w, h, depth=depth, layer=layer,
+                           parent=parent, image_pivot=pivot, emissive=emissive, sort_y=sort_y, **pose)
 
     def anim(self, name, atlas, base, animation, x, y, depth=0.5, frame_rate=8.0, loop=True, emissive=0.0,
              layer="World", parent=None, w=None, h=None, playing=True, sort_y=None, **pose):

@@ -31,10 +31,10 @@ def build(b: gs.SceneBuilder) -> None:
         c = b.light(f"CrystalLight{i}", x, y - 10, height=30, color=(0.4, 0.85, 1.0), intensity=1.2, range=120)
         b.set_tags(c, "light")
     b.image("Statue", "environment", "statue", 90, -150)
-    # A material shader (demo_tint, loaded by lights.py) tints this statue.
+    # A sprite shader (demo_tint, loaded by lights.py) tints this statue.
     sx, sy, pivot = gs.place("environment", "statue", -150, -150, 48, 96)
-    b.sprite("ShadedStatue", b.mat("environment", "statue", shader="shaders/demo_tint.shader"), sx, sy,
-             48, 96, image_pivot=pivot)
+    b.sprite("ShadedStatue", "textures/environment.atlas#statue", sx, sy, 48, 96, image_pivot=pivot,
+             shader="shaders/demo_tint.shader")
     for i, (img, x, y) in enumerate([("rock-large", -230, -130), ("rock-large", 230, 170), ("rock-small", 60, 170),
                                      ("pillar", -300, -60), ("pillar", 300, -60), ("barrel", 60, -20)]):
         b.image(f"Prop{i}", "environment", img, x, y)
