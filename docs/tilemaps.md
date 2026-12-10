@@ -124,6 +124,13 @@ Shift while painting a terrain places its full tiles without transitions.
 `[` and `]` cycle a stamp's variant (default random). View > Tile Grid
 toggles the grid overlay. Each stroke is one undo step.
 
+## Shadows
+
+A tilemap is floor by default: shadows lie on it and it casts none. Set its
+**Shadow Surface** to `Upright` and turn on **Cast Shadows** to make every
+tile a wall that throws shadows; see [shadows.md](shadows.md#tilemaps).
+The setting is per tilemap, so keep floor and walls on separate maps.
+
 ## Scripts and MCP
 
 A script reaches the component as `obj.tilemap`; cells are flat lists

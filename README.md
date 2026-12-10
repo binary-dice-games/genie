@@ -30,7 +30,8 @@ animation with a timeline and bone tool, and lit particle systems.
 [Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase), [particles](spec/19_particles/DESIGN.md)
 
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
-multi-tile stamps and per-tile collision. [Guide](docs/tilemaps.md),
+multi-tile stamps, per-tile collision and wall tiles that cast
+[shadows](docs/shadows.md#tilemaps). [Guide](docs/tilemaps.md),
 [Tiled import](docs/importing.md)
 
 **Physics and navigation.** Box2D rigid bodies, collisions and triggers;
@@ -133,7 +134,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
 | [docs/agent_metadata.md](docs/agent_metadata.md) | Agent metadata: Agent Info component, `.info` sidecars, tags, search, protecting objects from agents. |
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
-| [docs/shadows.md](docs/shadows.md) | 2D shadows: lights and sprites that cast/receive, light height and shadow length, softness, limits, settings. |
+| [docs/shadows.md](docs/shadows.md) | 2D shadows: lights, sprites and tilemaps that cast/receive, light height and shadow length, softness, limits, settings. |
 | [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, writing effects, HUD layers. |
 | [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades. |
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |

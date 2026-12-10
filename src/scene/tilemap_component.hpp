@@ -191,6 +191,31 @@ class tilemap_component : public component {
     return cached_field_or<int32_t>(*this, seed_field_, bison::key_t{"seed"}, 0);
   }
 
+  // ── Shadows (spec/33_2d_shadows/DESIGN.md section 5.3) ─────────────────
+  // One setting for the whole map: either every tile is a standing card or
+  // every tile is floor.
+
+  /// @brief `"cast_shadows"`: every tile of an `Upright` map throws a shadow.
+  bool casts_shadows() const {
+    return cached_field_or<bool>(*this, cast_shadows_field_, bison::key_t{"cast_shadows"}, false);
+  }
+  /// @brief `"receive_shadows"`: shadows falling on the tiles darken them.
+  bool receives_shadows() const {
+    return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
+  }
+  /// @brief Whether `"shadow_surface"` is `"Flat"` (the default: tiles are
+  ///        floor, never cast). `"Upright"` makes every tile a standing card.
+  bool shadow_surface_flat() const {
+    return cached_field_or<bison::key_t>(
+               *this, shadow_surface_field_, bison::key_t{"shadow_surface"}, bison::key_t{"Flat"})
+        == bison::key_t{"Flat"};
+  }
+  /// @brief `"shadow_height"`: card height of every tile in world units,
+  ///        before the object's scale; 0 = each tile image's own height.
+  float shadow_height_override() const {
+    return cached_field_or<float>(*this, shadow_height_field_, bison::key_t{"shadow_height"}, 0.0f);
+  }
+
  private:
   struct chunk_slot {
     size_t index = 0;          ///< Position in the `"chunks"` array.
@@ -219,6 +244,10 @@ class tilemap_component : public component {
   mutable bison::field* emissive_field_ = nullptr;
   mutable bison::field* collision_field_ = nullptr;
   mutable bison::field* seed_field_ = nullptr;
+  mutable bison::field* cast_shadows_field_ = nullptr;
+  mutable bison::field* receive_shadows_field_ = nullptr;
+  mutable bison::field* shadow_surface_field_ = nullptr;
+  mutable bison::field* shadow_height_field_ = nullptr;
 };
 
 /// @brief Inverse of an affine `transform2d` (identity if singular).

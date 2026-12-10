@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/math/tile_grid.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/math/vec2.hpp"
 #include "src/math/view_2d.hpp"
@@ -23,6 +24,7 @@
 namespace bdg::genie {
 
 class mesh_component;
+class tilemap_component;
 
 /// @brief Most lights that cast shadows in one viewport (one mask channel each).
 inline constexpr int kMaxShadowLights = 4;
@@ -39,6 +41,7 @@ shadow_quality parse_shadow_quality(const std::string& text);
 ///        scale.
 struct shadow_caster {
   const void* owner = nullptr; ///< The owning object (identity, for "no self shadow").
+  uint64_t part = 0;           ///< Card within @p owner (a tile; 0 for a mesh): one card never shadows itself.
   vec2 base{};                 ///< The pivot on the floor.
   float u0 = 0, u1 = 0;        ///< Lateral extent of the card around the base.
   float z_bottom = 0, z_top = 0; ///< Card height range, `0 <= z_bottom < z_top`.
@@ -51,7 +54,8 @@ struct shadow_caster {
 ///        floor shadow behind them and, when they receive, get their own.
 struct shadow_receiver {
   const void* owner = nullptr;
-  transform2d world{};         ///< Object world transform.
+  uint64_t part = 0;           ///< Matches `shadow_caster::part`.
+  transform2d world{};         ///< Card world transform; its origin is the card's base on the floor.
   rect local{};                ///< The cell's local rect.
   vec2 uv_min{}, uv_max{};     ///< The cell's uv rect in @p albedo.
   ImTextureID albedo{};
@@ -102,6 +106,35 @@ bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transf
 /// @brief Builds the receiver record of a drawn mesh cell.
 shadow_receiver make_shadow_receiver(const mesh_component& mesh, int cell_index, const transform2d& world,
     const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo);
+
+/// @brief The `part` identity of the card of tile @p cell (never 0).
+uint64_t tile_shadow_part(tile_coord cell);
+
+/// @brief The world transform of the card of a tile drawn at @p tile_local
+///        (map-local image rect) by a map at @p map_world: the map's
+///        transform with its origin moved to the tile's base, the
+///        bottom-centre of its image rect (DESIGN 5.3).
+transform2d tile_card_world(const transform2d& map_world, const rect& tile_local);
+
+/// @brief Builds the caster record of a drawn tile of @p map, or false when
+///        the map does not cast (`cast_shadows` off, `Flat`, or no height).
+///        @p owner is the map's object; @p uv_min/@p uv_max the tile image's
+///        uv rect in @p albedo.
+bool make_tile_shadow_caster(const tilemap_component& map, tile_coord cell, const rect& tile_local,
+    const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo,
+    shadow_caster& out);
+
+/// @brief Builds the receiver record of a drawn tile of @p map (flat unless
+///        the map is `Upright`).
+shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coord cell, const rect& tile_local,
+    const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo);
+
+/// @brief Whether a receiver record changes the mask at all: upright cells
+///        and cells that opt out of receiving do (DESIGN 3.3); a receiving
+///        flat cell is the plain floor and needs no record.
+inline bool shadow_receiver_matters(const shadow_receiver& r) {
+  return !r.flat || !r.receives;
+}
 
 /// @brief Renders the shadow mask for @p lights over @p layers (DESIGN 3.3,
 ///        3.5): ground stamps, then per upright cell in draw order an erase

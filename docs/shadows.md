@@ -64,6 +64,26 @@ shadow would be a flat line, so it fades out.
 | Shadow Surface | `Upright` (a standing card) or `Flat` (a floor decal that never casts). |
 | Shadow Height | Card height in world units; 0 = mesh height above the pivot. |
 
+## Tilemaps
+
+A **TilemapComponent** has the same four fields, under "Shadows", and they
+apply to the whole map:
+
+| Field | Meaning |
+|---|---|
+| Cast Shadows | Every tile throws a shadow (default off; needs `Upright`). |
+| Receive Shadows | Shadows falling on the tiles darken them (default on). |
+| Shadow Surface | `Flat` (default): the tiles are floor, shadows lie on them and they never cast. `Upright`: every tile is a wall card standing on its cell's bottom edge. |
+| Shadow Height | Card height of every tile in world units; 0 = the tile image's height. |
+
+For a room, paint the floor on one tilemap (`Flat`) and the walls on another
+(`Upright`, Cast Shadows on). Wall tiles then throw shadows across the floor,
+hide the floor shadows behind them, and shadows climb walls in front. Each
+tile is its own card, standing at the bottom centre of its image (the bottom
+vertex of an isometric or hex cell), so a wall running up the screen is a
+stack of cards that shade each other. Use Shadow Height when the tile art is
+taller or shorter than the wall it shows.
+
 ## Lights behind a sprite
 
 An upright sprite shows the side facing down the screen, so a light **higher on
@@ -74,8 +94,8 @@ in as the light moves behind. Ambient light is unaffected.
 It applies to mesh sprites with **Receive Shadows** on and **Shadow Surface**
 `Upright`. Turn either off for a sprite that should be lit from every side, for
 example a flame. (A torch light with a Floor Pivot at the torch's base lights
-its own torch.) Tilemaps, particles and
-sprites with a custom sprite shader are not affected.
+its own torch.) `Upright` tilemaps behave the same way; `Flat` tilemaps,
+particles and sprites with a custom sprite shader are not affected.
 
 ## Limits
 
@@ -83,8 +103,8 @@ sprites with a custom sprite shader are not affected.
   brightest. The others light without shadows (one warning in the Log panel).
 - Shadows are computed between objects in the same layer, and are meaningful on
   layers with `camera_distance` 1.
-- A sprite does not shadow itself. Tilemaps receive floor shadows but do not
-  cast them; particles neither cast nor receive.
+- A sprite or tile does not shadow itself. Particles neither cast nor receive.
+- A tilemap is all floor or all walls; paint walls on their own tilemap.
 - A **Flat** sprite that sits visually in front of an upright one is treated as
   on the floor: mark only real floor decals `Flat`.
 

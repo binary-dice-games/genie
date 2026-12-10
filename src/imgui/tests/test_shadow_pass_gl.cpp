@@ -9,6 +9,8 @@
 #include "src/imgui/shadow_pass.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/server/genie_registry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -327,4 +329,72 @@ TEST_F(ShadowPassGlTest, ALightBehindAnUprightSpriteDoesNotLightIt) {
     // Floor and flat decals are lit from every side.
     EXPECT_GT(lit_red_with_mask(*renderer_, 0, 1.0f, -30.0f, false, directional), 50);
   }
+}
+
+// ── Tile cards (DESIGN 5.3; no GPU needed) ───────────────────────────────────
+
+namespace {
+
+std::shared_ptr<genie::tilemap_component> upright_map(bool casts, float shadow_height = 0.0f) {
+  genie::register_engine_classes();
+  auto map = bdg::bison::dynamic::instantiate<genie::tilemap_component>(
+      bdg::bison::key_t{"genie"}, bdg::bison::key_t{"TilemapComponent"});
+  (*map)[bdg::bison::key_t{"cast_shadows"}] = casts;
+  (*map)[bdg::bison::key_t{"shadow_surface"}] = bdg::bison::key_t{"Upright"};
+  (*map)[bdg::bison::key_t{"shadow_height"}] = shadow_height;
+  return map;
+}
+
+} // namespace
+
+TEST(TileShadowCards, ATileStandsOnTheBottomCentreOfItsImage) {
+  auto map = upright_map(true);
+  int owner = 0;
+  // A 16x32 image over cell (1, 2) of a 16-unit grid, map moved by (100, 0).
+  const genie::rect local{{16, 16}, {32, 48}};
+  genie::transform2d world;
+  world.tx = 100.0f;
+  genie::shadow_caster c;
+  ASSERT_TRUE(genie::make_tile_shadow_caster(*map, {1, 2}, local, world, &owner, {0, 0}, {1, 1}, {}, c));
+  EXPECT_FLOAT_EQ(c.base.x, 124.0f);
+  EXPECT_FLOAT_EQ(c.base.y, 48.0f);
+  EXPECT_FLOAT_EQ(c.u0, -8.0f);
+  EXPECT_FLOAT_EQ(c.u1, 8.0f);
+  EXPECT_FLOAT_EQ(c.z_bottom, 0.0f);
+  EXPECT_FLOAT_EQ(c.z_top, 32.0f);
+  EXPECT_EQ(c.part, genie::tile_shadow_part({1, 2}));
+
+  const genie::shadow_receiver r =
+      genie::make_tile_shadow_receiver(*map, {1, 2}, local, world, &owner, {0, 0}, {1, 1}, {});
+  EXPECT_FALSE(r.flat);
+  EXPECT_EQ(r.part, c.part); // its own card: never shadows itself
+  EXPECT_FLOAT_EQ(r.world.ty, 48.0f); // card plane at the tile's base
+  EXPECT_FLOAT_EQ(r.local.min.y, -32.0f);
+  EXPECT_FLOAT_EQ(r.local.max.y, 0.0f);
+  EXPECT_TRUE(genie::shadow_receiver_matters(r));
+}
+
+TEST(TileShadowCards, ShadowHeightStretchesEveryTileAndFlatOrOffDoesNotCast) {
+  int owner = 0;
+  const genie::rect local{{0, 0}, {16, 16}};
+  genie::shadow_caster c;
+  ASSERT_TRUE(genie::make_tile_shadow_caster(*upright_map(true, 40.0f), {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
+  EXPECT_FLOAT_EQ(c.z_top, 40.0f);
+  EXPECT_FALSE(genie::make_tile_shadow_caster(*upright_map(false), {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
+  auto flat = upright_map(true);
+  (*flat)[bdg::bison::key_t{"shadow_surface"}] = bdg::bison::key_t{"Flat"};
+  EXPECT_FALSE(genie::make_tile_shadow_caster(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
+  // A receiving floor tile needs no record; one that opts out does.
+  genie::shadow_receiver r = genie::make_tile_shadow_receiver(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {});
+  EXPECT_FALSE(genie::shadow_receiver_matters(r));
+  (*flat)[bdg::bison::key_t{"receive_shadows"}] = false;
+  r = genie::make_tile_shadow_receiver(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {});
+  EXPECT_TRUE(genie::shadow_receiver_matters(r));
+}
+
+TEST(TileShadowCards, EveryTileHasItsOwnNonZeroPart) {
+  EXPECT_NE(genie::tile_shadow_part({0, 0}), 0u);
+  EXPECT_NE(genie::tile_shadow_part({-1, -1}), 0u);
+  EXPECT_NE(genie::tile_shadow_part({0, 1}), genie::tile_shadow_part({1, 0}));
+  EXPECT_NE(genie::tile_shadow_part({-1, 0}), genie::tile_shadow_part({0, -1}));
 }

@@ -11,6 +11,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -93,8 +94,11 @@ class TilemapRenderTest : public ::testing::Test {
     wait_loaded("tilesets/t.tileset", "TilesetAsset"_key);
   }
 
-  /// One layer with one tilemap object at the origin, painted by @p paint.
-  void build_scene(const std::function<void(genie::tilemap_component&)>& paint, const std::string& sort_mode = "Depth") {
+  /// One layer with one tilemap object at the origin, painted by @p paint;
+  /// with @p shadow_light, also a shadow-casting Point light standing at
+  /// floor point (8, -40), 20 units high.
+  void build_scene(const std::function<void(genie::tilemap_component&)>& paint, const std::string& sort_mode = "Depth",
+      bool shadow_light = false) {
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     (*lyr)["sort_mode"_key] = bison::key_t{sort_mode};
@@ -104,6 +108,18 @@ class TilemapRenderTest : public ::testing::Test {
     paint(*map);
     obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
     lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    if (shadow_light) {
+      auto light_obj = genie::object::create("Light");
+      auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+      pose->set_position(8.0f, -60.0f);
+      light_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+      auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+      (*light)["range"_key] = 500.0f;
+      (*light)["cast_shadows"_key] = true;
+      (*light)["floor_pivot"_key] = std::vector<float>{0.0f, 20.0f};
+      light_obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+      lyr->add_object("Light"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light_obj)});
+    }
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("tilemap_scene.bin", gs_->resource_dir);
     ASSERT_NE(gs_->scene_manager->load("tilemap_scene.bin", "TilemapScene"_key), nullptr);
@@ -239,4 +255,104 @@ TEST_F(TilemapRenderTest, YSortLayerDrawsTilesPerTile) {
     EXPECT_LE(quads[i - 1].p4.y, quads[i].p4.y + 0.01f) << i;
   // One run: per-tile entries of one atlas page still batch.
   EXPECT_EQ(geometry_draws(), 1);
+}
+
+// ── Shadows (spec/33_2d_shadows/DESIGN.md section 5.3) ───────────────────────
+
+namespace {
+
+/// Shadow-pass draws (pass 1) by blend mode; receive stamps are the "max"
+/// draws that also sample a receiver's albedo.
+struct shadow_draw_counts {
+  int ground = 0;
+  int receive = 0;
+  int erase = 0;
+};
+
+shadow_draw_counts count_shadow_draws(const mock_deferred_renderer& r) {
+  shadow_draw_counts n;
+  for (const auto& d : r.draws) {
+    if (d.pass_index != 1)
+      continue;
+    const genie::gpu_pipeline_desc* desc = r.pipeline_desc(d.pipeline);
+    if (!desc)
+      continue;
+    if (desc->effective_blend() == genie::gpu_blend_mode::Erase)
+      ++n.erase;
+    else if (desc->effective_blend() == genie::gpu_blend_mode::Max)
+      ++(d.textures.size() == 2 ? n.receive : n.ground);
+  }
+  return n;
+}
+
+} // namespace
+
+TEST_F(TilemapRenderTest, FlatTilemapNeverCastsEvenWithCastShadowsOn) {
+  write_assets();
+  build_scene(
+      [](genie::tilemap_component& m) {
+        m["cast_shadows"_key] = true; // default surface: Flat
+        m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
+      },
+      "Depth", /*shadow_light=*/true);
+  auto quads = render({8, 16});
+  ASSERT_EQ(quads.size(), 2u);
+  EXPECT_EQ(renderer_->pass_descs.size(), 2u); // geometry, lighting: no shadow pass
+  for (const auto& q : quads)
+    EXPECT_FLOAT_EQ(q.v0.upright, 0.0f);
+}
+
+TEST_F(TilemapRenderTest, UprightTilemapCastsHidesFloorAndShadowsItsOtherTiles) {
+  write_assets();
+  build_scene(
+      [](genie::tilemap_component& m) {
+        m["cast_shadows"_key] = true;
+        m["shadow_surface"_key] = bison::key_t{"Upright"};
+        m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
+      },
+      "Depth", /*shadow_light=*/true);
+  auto quads = render({8, 16});
+  ASSERT_EQ(quads.size(), 2u);
+  ASSERT_EQ(renderer_->pass_descs.size(), 3u); // geometry, shadow mask, lighting
+  const shadow_draw_counts n = count_shadow_draws(*renderer_);
+  EXPECT_GT(n.ground, 0);  // the tiles' floor shadows
+  EXPECT_GT(n.erase, 0);   // the wall tiles hide floor shadows behind them
+  EXPECT_GT(n.receive, 0); // the back tile's shadow climbs the front tile
+  // Upright tiles write facing data: the flag, and a height that is 0 at
+  // the tile's bottom edge and grows up the tile.
+  for (const auto& q : quads) {
+    EXPECT_FLOAT_EQ(q.v0.upright, 1.0f);
+    EXPECT_GT(q.v0.height, 0.0f); // first vertex: top-left
+  }
+}
+
+TEST_F(TilemapRenderTest, OneUprightTileNeverShadowsItself) {
+  write_assets();
+  build_scene(
+      [](genie::tilemap_component& m) {
+        m["cast_shadows"_key] = true;
+        m["shadow_surface"_key] = bison::key_t{"Upright"};
+        m.set_tiles({{0, 0}}, {1});
+      },
+      "Depth", /*shadow_light=*/true);
+  render({8, 16});
+  ASSERT_EQ(renderer_->pass_descs.size(), 3u);
+  const shadow_draw_counts n = count_shadow_draws(*renderer_);
+  EXPECT_GT(n.ground, 0);
+  EXPECT_EQ(n.receive, 0);
+}
+
+TEST_F(TilemapRenderTest, UprightTilemapThatDoesNotCastAddsNoShadowPass) {
+  write_assets();
+  build_scene(
+      [](genie::tilemap_component& m) {
+        m["shadow_surface"_key] = bison::key_t{"Upright"};
+        m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
+      },
+      "Depth", /*shadow_light=*/true);
+  auto quads = render({8, 16});
+  ASSERT_EQ(quads.size(), 2u);
+  EXPECT_EQ(renderer_->pass_descs.size(), 2u);
+  for (const auto& q : quads)
+    EXPECT_FLOAT_EQ(q.v0.upright, 1.0f); // still a standing surface for lighting
 }

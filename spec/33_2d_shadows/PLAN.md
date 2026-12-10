@@ -1,6 +1,7 @@
 # 33_2d_shadows — implementation plan
 
-> **Implementation status.** Steps 1-6 are implemented and tested; step 7 is
+> **Implementation status.** Steps 1-6 and 9 (tile casters) are implemented
+> and tested; step 7 is
 > partly done (docs, README, spec 07 note; editor overlays not done); step 8 is
 > not done (demo scene, screenshot tests, measurements, `wasm`). Verified here
 > with MSVC Debug builds and a real OpenGL context (`sdl3_gl`); `sdl3_gpu` and
@@ -191,6 +192,33 @@ overlay helper); documentation links resolve.
   keeps an acceptable frame time.
 
 **Tests:** the screenshot tests above; `test_demo_lighting.cpp` unchanged.
+
+## Step 9: tile casters (per tilemap)
+
+**Status: [in progress]**
+
+**Goal:** wall tiles cast shadows and stand as walls (DESIGN 5.3, 6.6). The
+setting is per tilemap, not per tile.
+
+**Deliverables:**
+- `tilemap_component`: `"cast_shadows"`, `"receive_shadows"`,
+  `"shadow_surface"` (default `Flat`), `"shadow_height"` with cached
+  accessors, under "Shadows".
+- `shadow_pass`: `shadow_caster`/`shadow_receiver::part` (no self shadow per
+  tile), `tile_shadow_part()`, `tile_card_world()`,
+  `make_tile_shadow_caster()`, `make_tile_shadow_receiver()`,
+  `shadow_receiver_matters()`.
+- `render_viewport_deferred()`: tile casters from the reach query's chunk
+  entries; tile receivers and the upright facing flag from
+  `append_tile_quads()`; `sync_tilemap_geometry()` runs before both queries.
+- `docs/shadows.md` "Tilemaps" section; spec 30 field table.
+
+**Tests:** tilemap field defaults, accessors and clone; tile card geometry
+(base, height, override, `Flat`/off, parts); mock-renderer frames: `Flat`
+never casts, `Upright` adds the pass with ground, erase and tile-on-tile
+receive stamps and the facing flag, one tile never shadows itself, an
+`Upright` map that does not cast adds no pass. A frame with no `Upright`
+casting tilemap is unchanged.
 
 ## Completion Criteria
 
