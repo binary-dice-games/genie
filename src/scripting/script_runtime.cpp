@@ -10,6 +10,7 @@
 #include "src/packaging/vfs.hpp"
 
 #include "src/loading/scene_loader.hpp"
+#include "src/persistence/save_directory.hpp"
 #include "src/persistence/save_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
@@ -3100,6 +3101,8 @@ struct script_runtime::impl
       out << text;
       if (!out)
         return RuntimeError("could not write save data");
+      out.close();
+      sync_save_storage(); // browser: persist to IndexedDB
       py_newnone(py_retval());
       return true;
     });

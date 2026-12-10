@@ -338,6 +338,9 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("play", menu_item("&Play", "Ctrl+P", wish_icon("play")))
       .add("pause", menu_item("Pa&use", "Ctrl+Shift+P", wish_icon("pause")))
       .add("step", menu_item("S&tep", "Ctrl+Alt+P", genie_icon("step")))
+      .add(
+          "clear_save_data",
+          menu_item("Clear Sa&ve Data", {}, wish_icon("delete")))
       .add("sep4", kSeparator)
       .add("pan", menu_item("&Pan Tool", "Q", genie_icon("pan")))
       .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
@@ -581,6 +584,7 @@ void editor_shell::on_init() {
   bind("menu.edit.play", action::play);
   bind("menu.edit.pause", action::pause);
   bind("menu.edit.step", action::step);
+  bind("menu.edit.clear_save_data", action::clear_save_data);
   bind("toolbar.play", action::play);
   bind("toolbar.pause", action::pause);
   bind("toolbar.step", action::step);
@@ -1008,6 +1012,14 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::step:
     em->step(gs);
+    break;
+  case action::clear_save_data:
+    // Play-mode saves of this project (spec/43_persistence section 8).
+    if (gs.save_manager) {
+      const int removed = gs.save_manager->clear_all();
+      log_info(kLogEditor, "Clear Save Data: removed " + std::to_string(removed) + " save(s) from " +
+                               gs.save_manager->directory().string());
+    }
     break;
   case action::tool_pan:
     em->set_tool(transform_tool::none);

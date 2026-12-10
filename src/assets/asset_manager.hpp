@@ -224,7 +224,9 @@ class asset_manager : public bison::dynamic {
   std::filesystem::path resource_dir_;
   std::filesystem::path source_dir_;
   std::filesystem::path processor_path_;
-  wish::sync_context_ptr session_;
+  /// Weak: the session's context owns this manager, so a strong reference
+  /// here would keep the session (and every manager) alive forever.
+  std::weak_ptr<wish::sync_context> session_;
 
   /// One independent collection per asset class, each keyed by resolved
   /// sandbox path -- e.g. `assets_[TextureAsset][path]`. Kinds never share

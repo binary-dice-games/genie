@@ -83,6 +83,9 @@ class context : public wish::context {
   /// Session-scoped singleton: saving and loading game progress and the
   /// global tree (spec/43_persistence).
   save_manager_ptr save_manager;
+  /// Saves the music track (spec/43_persistence section 6.5); kept alive
+  /// here, `save_manager` holds it weakly.
+  std::shared_ptr<save_participant> music_participant;
 
   /// Per-session virtual file system over `resource_dir`: every engine
   /// reader of session content goes through it (spec/36_asset_packages

@@ -270,6 +270,8 @@ add_library(genie_core STATIC
   loading/scene_loader.cpp
   persistence/save_file.hpp
   persistence/save_file.cpp
+  persistence/save_directory.hpp
+  persistence/save_directory.cpp
   persistence/save_manager.hpp
   persistence/save_manager.cpp
   persistence/save_participant.hpp

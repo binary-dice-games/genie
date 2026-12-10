@@ -1090,3 +1090,50 @@ TEST_F(HierarchyWindowTest, DraggingASelectedRowMovesTheWholeSelectionAsOneUndoS
   }
   EXPECT_EQ(ctx_->editor_manager->undo_depth(), depth + 1);
 }
+
+// spec/43_persistence section 8: in play mode the global tree shows as a
+// second, read-only root that can still be selected for the Inspector.
+TEST_F(HierarchyWindowTest, PlayModeShowsTheGlobalTreeAsAGlobalsRoot) {
+  auto global = ctx_->scene_manager->global_scene();
+  ASSERT_TRUE(global);
+  genie::layer* globals = nullptr;
+  global->for_each_layer_ordered(
+      [&](bison::key_t, genie::layer& l) { globals = &l; });
+  ASSERT_NE(globals, nullptr);
+  auto inv = genie::object::create("Inventory");
+  globals->add_object(
+      "Inventory"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(inv)});
+  global->reindex_objects();
+  ctx_->editor_manager->mark_ui_attached();
+  ctx_->editor_manager->enter_edit_mode(*ctx_);
+
+  refresh_tree();
+  for (size_t i = 0; i < table_row_count(); ++i)
+    EXPECT_NE(label_name(i), "Globals") << "edit mode hides the global tree";
+
+  ctx_->editor_manager->play(*ctx_);
+  refresh_tree();
+  int globals_row = -1, inv_row = -1;
+  for (size_t i = 0; i < table_row_count(); ++i) {
+    if (label_name(i) == "Globals")
+      globals_row = static_cast<int>(i);
+    if (label_name(i) == "Inventory")
+      inv_row = static_cast<int>(i);
+  }
+  ASSERT_GE(globals_row, 0);
+  ASSERT_GT(inv_row, globals_row);
+  EXPECT_TRUE(row_node(static_cast<size_t>(inv_row))
+                  ->get_as<std::string>("drag_type"_key, std::string{})
+                  .empty())
+      << "no structural edits on global rows";
+  select_row(inv_row);
+  auto sel = ctx_->editor_manager->selected_objects();
+  ASSERT_EQ(sel.size(), 1u);
+  EXPECT_EQ(sel[0].scene_name, genie::scene_manager::global_key());
+  EXPECT_EQ(sel[0].object_id, inv->id());
+
+  ctx_->editor_manager->stop(*ctx_);
+  refresh_tree();
+  for (size_t i = 0; i < table_row_count(); ++i)
+    EXPECT_NE(label_name(i), "Globals");
+}

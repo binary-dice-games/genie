@@ -6,6 +6,7 @@
 #include "src/config/config.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/persistence/save_directory.hpp"
 #include "src/persistence/save_file.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -184,6 +185,7 @@ struct save_manager::io_worker {
   std::condition_variable cv;
   std::deque<std::function<void()>> tasks;
   bool stop = false;
+  bool running = false; ///< a task is executing
   std::thread thread;
 
   io_worker() {
@@ -197,8 +199,14 @@ struct save_manager::io_worker {
             return; // stop, and everything queued is done
           task = std::move(tasks.front());
           tasks.pop_front();
+          running = true;
         }
         task();
+        {
+          std::lock_guard lock(mutex);
+          running = false;
+        }
+        cv.notify_all();
       }
     });
   }
@@ -218,7 +226,13 @@ struct save_manager::io_worker {
       std::lock_guard lock(mutex);
       tasks.push_back(std::move(task));
     }
-    cv.notify_one();
+    cv.notify_all();
+  }
+
+  /// Block until every queued task has run.
+  void flush() {
+    std::unique_lock lock(mutex);
+    cv.wait(lock, [this] { return tasks.empty() && !running; });
   }
 };
 
@@ -340,6 +354,36 @@ save_manager::~save_manager() {
 void save_manager::set_directory(std::filesystem::path dir) {
   std::lock_guard lock(mutex_);
   dir_ = std::move(dir);
+}
+
+void save_manager::set_ignore_root(std::filesystem::path project_root) {
+  std::lock_guard lock(mutex_);
+  ignore_root_ = std::move(project_root);
+}
+
+void save_manager::flush_writes() {
+  io_->flush();
+}
+
+int save_manager::clear_all() {
+  const std::filesystem::path dir = directory();
+  std::error_code ec;
+  int removed = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+    const auto& path = entry.path();
+    const std::string name = path.filename().string();
+    const bool slot =
+        path.extension() == ".save" && valid_slot_name(path.stem().string());
+    const bool side = name.size() > 9 &&
+        (name.ends_with(".save.bak") || name.ends_with(".save.tmp"));
+    if (!slot && !side)
+      continue;
+    std::error_code rm;
+    if (std::filesystem::remove(path, rm) && slot)
+      ++removed;
+  }
+  sync_save_storage();
+  return removed;
 }
 
 std::filesystem::path save_manager::directory() const {
@@ -518,6 +562,8 @@ save_status save_manager::status(uint32_t id) const {
   auto snapshot = [](const request& r) {
     save_status out;
     out.state = r.state.load();
+    if (out.state == save_state::queued && r.cancel.load())
+      out.state = save_state::cancelled; // dropped at the next pump()
     out.progress = r.state.load() == save_state::done ? 1.0f : r.progress;
     out.slot = r.slot;
     out.error = r.error;
@@ -600,6 +646,7 @@ void save_manager::remove(const std::string& slot) {
   auto bak = file;
   bak += ".bak";
   std::filesystem::remove(bak, ec);
+  sync_save_storage();
 }
 
 // ── global tree and stash
@@ -857,9 +904,13 @@ void save_manager::capture(request& r) {
   const std::filesystem::path file = slot_file(dir_, r.slot);
   const bool keep_backup =
       genie::config::get_as<bool>("persistence.keep_backup", true);
-  io_->post([result, file, info, body, keep_backup] {
+  std::filesystem::path ignore_root = std::exchange(ignore_root_, {});
+  io_->post([result, file, info, body, keep_backup, ignore_root] {
     try {
+      if (!ignore_root.empty())
+        ignore_project_local_dir(ignore_root);
       result->bytes = write_save_file(file, *info, *body, keep_backup);
+      sync_save_storage();
     } catch (const std::exception& e) {
       result->error = e.what();
     }
@@ -1403,6 +1454,47 @@ void save_manager::save_now(const save_request& sr) {
     throw std::runtime_error("genie::save_manager: " + r->error);
 }
 
+void save_manager::load_now(const load_request& lr) {
+  require_host();
+  if (!valid_slot_name(lr.slot))
+    throw std::runtime_error(
+        "genie::save_manager: invalid save slot name '" + lr.slot + "'");
+  std::lock_guard lock(mutex_);
+  auto r = std::make_shared<request>();
+  r->id = next_id_++;
+  r->kind = request_kind::load;
+  r->slot = lr.slot;
+  r->load = lr;
+  try {
+    auto contents =
+        read_save_file(slot_file(dir_, lr.slot), false, max_file_bytes());
+    r->info = contents.info;
+    r->body = contents.body;
+    const auto entries = entries_of(*r->body);
+    bool has_scene_entry = false;
+    for (const auto& e : entries)
+      if (e->get_as<key_t>("kind"_key, key_t{0U}) == "Scene"_key)
+        has_scene_entry = true;
+    const std::string saved_active =
+        r->info->get_as<std::string>("active_scene"_key, std::string{});
+    const std::string saved_path =
+        r->info->get_as<std::string>("active_scene_path"_key, std::string{});
+    scene_ptr loaded;
+    if (!has_scene_entry && !saved_active.empty() && !saved_path.empty()) {
+      scene_ptr current = scenes_->find(key_t{saved_active});
+      if (lr.reload_scene || !current || current->source_path() != saved_path)
+        loaded = scene::load(saved_path, resource_dir_);
+    }
+    commit(*r, std::move(loaded), std::string{});
+  } catch (const std::exception& e) {
+    r->error = e.what();
+  }
+  finish(*r, r->error.empty() ? save_state::done : save_state::failed);
+  finished_.push_back(r);
+  if (!r->error.empty())
+    throw std::runtime_error("genie::save_manager: " + r->error);
+}
+
 // ── registration
 // ──────────────────────────────────────────────────────────────
 
@@ -1602,6 +1694,18 @@ void register_save_manager() {
           attr<DisplayName>("delete"),
           attr<Description>(
               "Delete a slot and its backup. Params: \"slot\".")});
+  proto->addMethod(
+      "clear_all"_rkey,
+      method{
+          [](dynamic& self, const dynamic&) -> dynamic {
+            dynamic result;
+            result["removed"_key] = static_cast<int32_t>(
+                static_cast<save_manager&>(self).clear_all());
+            return result;
+          },
+          attr<DisplayName>("clear_all"),
+          attr<Description>(
+              "Delete every slot in the save directory (the editor's Clear Save Data). Returns \"removed\".")});
   proto->addMethod(
       "reset_globals"_rkey,
       method{

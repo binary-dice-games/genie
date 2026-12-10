@@ -3,7 +3,7 @@
 # mode with its scripts, and must log no error. Exit code 4 (no renderer in
 # this environment) skips.
 set(GENIE_DEMO_SCENES hub sprites lighting particles animation physics triggers audio input navigation
-    scripting prefabs camera text_ui video tilemap tilemap_platformer tilemap_iso tilemap_hex)
+    scripting prefabs camera text_ui video tilemap tilemap_platformer tilemap_iso tilemap_hex persistence)
 foreach(scene IN LISTS GENIE_DEMO_SCENES)
   add_test(NAME demo_scene_${scene}
       COMMAND $<TARGET_FILE:genie> --mode=game --scene=scenes/${scene}.scene --exit_after_frames=120

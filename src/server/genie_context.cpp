@@ -141,6 +141,10 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
     hooks.may_save = [this] { return !network_manager || network_manager->is_host(); };
     save_manager->set_hooks(std::move(hooks));
   }
+  if (audio_manager) {
+    music_participant = audio_manager::music_save_participant(audio_manager);
+    save_manager->add_participant(key_t{"music"}, music_participant);
+  }
   std::weak_ptr<genie::scene_loader> weak_loader = scene_loader;
   scene_manager->set_on_claimed([weak_loader](key_t name) {
     if (auto loader = weak_loader.lock())

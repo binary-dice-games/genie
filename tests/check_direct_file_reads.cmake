@@ -19,6 +19,7 @@ set(ALLOWED
   src/server/project.cpp               # genie.project manifest
   src/scripting/script_runtime.cpp     # persistent save storage, writable
   src/persistence/save_file.cpp        # save games: writable user directory, never packaged
+  src/persistence/save_directory.cpp   # the project's .gitignore
   src/sketch/                          # pure library (no vfs); symbols read from roots on disk
   src/metadata/asset_info.cpp          # .info sidecars are editor-only
   src/editor/                          # editor works on loose files

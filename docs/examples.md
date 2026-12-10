@@ -20,6 +20,7 @@ The app has no content of its own. With no `--project`, it opens a
 ./build/app/genie --project path/to/game --scene scenes/level2.scene
 ./build/app/genie --renderer sdl3_gl               # OpenGL instead of Vulkan
 ./build/app/genie --list_scenes                    # print the project's scenes
+./build/app/genie --mode game --scene scenes/persistence.scene   # save/load demo
 ```
 
 In editor mode the app first bakes any stale source assets of the project
@@ -33,13 +34,16 @@ A `genie.project` manifest:
 {
   "name": "My Game",
   "version": "1.0.0",
+  "organization": "My Studio",
   "startup_scene": "scenes/title.scene",
   "input_maps": ["input/player.inputmap"],
   "settings": { "video": { "width": 1600, "height": 900 }, "render": { "fps": 60 } }
 }
 ```
 
-`"settings"` uses the same keys as `genie.json` (below). Precedence:
+`"organization"` and `"name"` name the player's per-user data folder, where
+save games go ([persistence.md](persistence.md)). `"settings"` uses the same
+keys as `genie.json` (below). Precedence:
 command-line flag > `--config` file > project settings > built-in default.
 
 Scripts can end the game with `genie.app.quit()` (ignored while playing
@@ -89,7 +93,8 @@ python3 tools/wasm/serve.py build-wasm/app --port 8000
 ```
 
 Flags go in the URL's query string: `genie.html?width=1600&height=900`
-runs it with `--width=1600 --height=900`. Audio starts after the first
+runs it with `--width=1600 --height=900`. Save games and `genie.storage`
+are kept in the browser's IndexedDB. Audio starts after the first
 click or key press (browsers keep it suspended until then).
 
 ### Flags

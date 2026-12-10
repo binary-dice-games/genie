@@ -210,7 +210,7 @@ void hierarchy_window::collect_rows(std::vector<hierarchy_row>& rows, object& ob
   row.is_layer = false;
   row.layer_key = layer_key;
   row.own_key = own_key;
-  row.target = object_ref{scene_name_, id};
+  row.target = object_ref{rows_scene_, id};
   row.parent_object = parent_object;
   row.depth = depth;
   row.has_children = !children.empty();
@@ -229,7 +229,44 @@ void hierarchy_window::collect_rows(std::vector<hierarchy_row>& rows, object& ob
   rows.push_back(std::move(row));
 
   for (auto& [k, child] : children)
-    collect_rows(rows, *child, k, layer_key, object_ref{scene_name_, id}, depth + 1);
+    collect_rows(rows, *child, k, layer_key, object_ref{rows_scene_, id}, depth + 1);
+}
+
+void hierarchy_window::collect_global_rows(
+    context& gs,
+    std::vector<hierarchy_row>& rows) {
+  scene_ptr global =
+      gs.scene_manager ? gs.scene_manager->global_scene() : nullptr;
+  if (!global)
+    return;
+  hierarchy_row root;
+  root.is_layer = true;
+  root.global = true;
+  root.layer_key = key_t{"__globals_root"};
+  root.own_key = root.layer_key;
+  root.name = "Globals";
+  root.icon = genie_icon("layers");
+  root.layer_locked = true;
+  const size_t root_index = rows.size();
+  rows.push_back(std::move(root));
+  rows_scene_ = scene_manager::global_key();
+  global->for_each_layer_ordered([&](key_t layer_key, layer& lyr) {
+    if (layer_key == key_t{"__stash"})
+      return; // inert copies (spec/43_persistence section 7)
+    std::vector<std::pair<key_t, object*>> top_objects;
+    if (auto* of = lyr.findField<dynamic_ptr>("objects"_key); of && *of)
+      (*of)->forEachChild<object>(
+          [&](key_t k, object& o) { top_objects.emplace_back(k, &o); });
+    sort_siblings(top_objects);
+    for (auto& [k, obj] : top_objects)
+      collect_rows(rows, *obj, k, layer_key, std::nullopt, 1);
+  });
+  rows_scene_ = scene_name_;
+  rows[root_index].has_children = rows.size() > root_index + 1;
+  for (size_t r = root_index + 1; r < rows.size(); ++r) {
+    rows[r].global = true;
+    rows[r].layer_locked = true;
+  }
 }
 
 void hierarchy_window::refresh_from_scene(context& gs) {
@@ -237,6 +274,7 @@ void hierarchy_window::refresh_from_scene(context& gs) {
     return;
 
   std::vector<hierarchy_row> rows;
+  rows_scene_ = scene_name_;
   scene_ptr sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr;
   if (sc) {
     sc->for_each_layer_ordered([&](key_t layer_key, layer& lyr) {
@@ -274,6 +312,10 @@ void hierarchy_window::refresh_from_scene(context& gs) {
       }
     });
   }
+  if (gs.editor_manager && gs.editor_manager->ui_attached() &&
+      gs.editor_manager->current_play_state(gs) !=
+          editor_manager::play_state::editing)
+    collect_global_rows(gs, rows);
   rows_ = std::move(rows);
 
   std::vector<object_ref> selected;
@@ -342,6 +384,11 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
   };
 
   const auto& menu_row = rows_[static_cast<size_t>(row)];
+  if (menu_row.global) { // not drawn, not structurally editable
+    menu["children"_key] = items;
+    menu->refresh_children_order();
+    return menu;
+  }
   // A locked layer's rows only offer Frame Selected (nothing that edits).
   if (menu_row.layer_locked) {
     if (menu_row.target) {
@@ -538,10 +585,13 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     node["leaf"_key] = !row.has_children;
     key_t own = row.is_layer ? row.layer_key : row.target->object_id;
     node["open"_key] = filtering || !collapsed_.count(own);
-    node["selected"_key] =
-        row.is_layer ? (selected_layer && selected_layer->first.id == scene_name_.id &&
-                           selected_layer->second.id == row.layer_key.id)
-                     : (row.target && std::find(selected.begin(), selected.end(), *row.target) != selected.end());
+    node["selected"_key] = row.is_layer
+        ? (!row.global && selected_layer &&
+           selected_layer->first.id == scene_name_.id &&
+           selected_layer->second.id == row.layer_key.id)
+        : (row.target &&
+           std::find(selected.begin(), selected.end(), *row.target) !=
+               selected.end());
     // Every node is a drop target (onto an object: nest under it; onto a
     // layer: make top-level); only objects are drag sources. A locked
     // layer's rows are neither.
@@ -572,7 +622,9 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     menu["order"_key] = -1;
     (*node_children)[size_t{0}] = dynamic_ptr{menu};
     int32_t first_child_order = 1;
-    if (row.is_layer) {
+    if (row.global) {
+      first_child_order = 1;
+    } else if (row.is_layer) {
       add_layer_buttons(gs, path, row, node_children);
       first_child_order = 3;
     } else {
@@ -733,6 +785,8 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
   if (idx < 0 || static_cast<size_t>(idx) >= rows_.size() || !gs.editor_manager)
     return;
   const auto& row = rows_[static_cast<size_t>(idx)];
+  if (row.is_layer && row.global)
+    return; // the Globals root is a heading
   if (row.is_layer) {
     // A layer row selects the layer (Inspector) and makes it active
     // (spec/25_camera_parallax/DESIGN.md section 3.3).

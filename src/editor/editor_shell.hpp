@@ -160,6 +160,7 @@ class editor_shell : public wish::form {
     play, ///< toggles Play/Stop
     pause,
     step,
+    clear_save_data, ///< Edit > Clear Save Data (spec/43_persistence section 8)
     tool_pan,
     tool_move,
     tool_rotate,

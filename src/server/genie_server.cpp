@@ -12,6 +12,8 @@
 #include "src/editor/performance_window.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/config/config.hpp"
+#include "src/persistence/save_directory.hpp"
+#include "src/persistence/save_manager.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <memory>
@@ -282,6 +284,16 @@ void server::on_session_created(wish::context& s) {
       sync_ctx = it->second;
   }
   static_cast<context&>(s).attach_managers(sync_ctx);
+  // Save games (spec/43_persistence section 5.2): the project's .genie/ in
+  // the editor, the per-user data directory in a game run.
+  if (auto& sm = static_cast<context&>(s).save_manager) {
+    const project* proj = project_ ? &*project_ : nullptr;
+    sm->set_directory(save_directory_for(proj, editor_mode_, s.resource_dir));
+    if (proj && editor_mode_ &&
+        genie::config::get_as<std::string>("persistence.dir", std::string{})
+            .empty())
+      sm->set_ignore_root(proj->root);
+  }
   if (auto& am = static_cast<context&>(s).asset_manager; am && !assets_dir_.empty()) {
     am->set_source_dir(assets_dir_);
     am->set_processor_path(processor_path_);

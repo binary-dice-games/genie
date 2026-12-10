@@ -134,6 +134,14 @@ class save_manager : public bison::dynamic {
   /// @brief Directory slot files live in (DESIGN section 5.2).
   void set_directory(std::filesystem::path dir);
   std::filesystem::path directory() const;
+  /// @brief Project whose `.gitignore` gets a `.genie/` entry before the
+  ///        first save is written (editor play mode); empty: none.
+  void set_ignore_root(std::filesystem::path project_root);
+  /// @brief Delete every slot (and backup) in the save directory; returns
+  ///        how many slots were removed. The editor's "Clear Save Data".
+  int clear_all();
+  /// @brief Wait until queued file writes have finished (editor Stop).
+  void flush_writes();
 
   /// @brief Scene file seeding the global tree; empty: an empty tree.
   void set_global_seed(std::string path);
@@ -237,6 +245,12 @@ class save_manager : public bison::dynamic {
   /// @throws std::runtime_error on any failure.
   void save_now(const save_request& request);
 
+  /// @brief load() with every stage on the calling thread (session lock
+  ///        held): no loading screen, no asset preload, the saved level
+  ///        loaded synchronously when needed.
+  /// @throws std::runtime_error on any failure; nothing changes then.
+  void load_now(const load_request& request);
+
   struct request;
 
  private:
@@ -261,6 +275,7 @@ class save_manager : public bison::dynamic {
 
   mutable std::recursive_mutex mutex_;
   std::filesystem::path dir_;
+  std::filesystem::path ignore_root_;
   std::string global_seed_;
   save_hooks hooks_;
   std::vector<std::pair<bison::key_t, std::weak_ptr<save_participant>>>

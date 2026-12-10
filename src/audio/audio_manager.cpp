@@ -16,6 +16,7 @@
 #include "src/audio/audio_manager.hpp"
 #include "src/config/config.hpp"
 #include "src/packaging/vfs.hpp"
+#include "src/persistence/save_participant.hpp"
 
 #include "src/assets/sound_asset.hpp"
 #include "src/math/transform2d.hpp"
@@ -424,6 +425,55 @@ std::size_t audio_manager::debug_live_source_count() const {
   return impl_->live_sources.size();
 }
 
+std::pair<std::string, float> audio_manager::current_music() const {
+  return {music_name_, music_volume_};
+}
+
+namespace {
+
+/// Saves and restores the music track (spec/43_persistence section 6.5).
+class music_participant : public save_participant {
+ public:
+  explicit music_participant(std::weak_ptr<audio_manager> audio)
+      : audio_(std::move(audio)) {}
+
+  dynamic_ptr capture() override {
+    auto audio = audio_.lock();
+    if (!audio)
+      return dynamic_ptr{nullptr};
+    auto [name, volume] = audio->current_music();
+    dynamic_ptr d{key_t{0U}, {}};
+    (*d)["sound"_key] = name;
+    (*d)["volume"_key] = volume;
+    return d;
+  }
+
+  void restore(const dynamic_ptr& data) override {
+    auto audio = audio_.lock();
+    if (!audio)
+      return;
+    const std::string name = data
+        ? data->get_as<std::string>("sound"_key, std::string{})
+        : std::string{};
+    if (name.empty()) {
+      audio->stop_music(0);
+      return;
+    }
+    if (audio->current_music().first != name)
+      audio->play_music(name, data->get_as<float>("volume"_key, 1.0f), 0);
+  }
+
+ private:
+  std::weak_ptr<audio_manager> audio_;
+};
+
+} // namespace
+
+std::shared_ptr<save_participant> audio_manager::music_save_participant(
+    const std::shared_ptr<audio_manager>& audio) {
+  return std::make_shared<music_participant>(audio);
+}
+
 bool audio_manager::debug_music_playing() const {
   return impl_->music_current != nullptr;
 }
@@ -748,6 +798,8 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
 }
 
 void audio_manager::play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms) {
+  music_name_ = sound_name;
+  music_volume_ = volume;
   if (impl_->music_fading_out) {
     ma_sound_uninit(&impl_->music_fading_out->sound);
     impl_->music_fading_out.reset();
@@ -760,6 +812,8 @@ void audio_manager::play_music(const std::string& sound_name, float volume, std:
 }
 
 void audio_manager::crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms) {
+  music_name_ = sound_name;
+  music_volume_ = volume;
   // A crossfade already in progress is torn down immediately rather than
   // queued -- a deliberate simplification (spec/10_audio/DESIGN.md's
   // "`audio_manager`" section), not a requirement this design couldn't
@@ -787,6 +841,7 @@ void audio_manager::crossfade_to(const std::string& sound_name, float volume, st
 }
 
 void audio_manager::stop_music(std::uint32_t fade_out_ms) {
+  music_name_.clear();
   if (!impl_->music_current)
     return;
 

@@ -18,6 +18,7 @@
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/timeline_renderer.hpp"
+#include "src/persistence/save_directory.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/packaging/package_builder.hpp"
@@ -312,6 +313,9 @@ void browser_frame(void* arg) {
 }
 
 int run_in_browser(prepared p) {
+  // Saved games and genie.storage live in IndexedDB (spec/43_persistence
+  // section 5.2); mounted before any session resolves its save directory.
+  genie::mount_save_storage();
   auto* a = new browser_app; // lives for the rest of the page
   auto rp = make_renderer(p.options, p.title);
   auto* gpu = rp.gpu;

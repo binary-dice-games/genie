@@ -4010,8 +4010,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.editor_manager->ui_attached()) {
     if (gs.scene_loader)
       gs.scene_loader->cancel_all(); // Stop also abandons what play started
-    if (gs.save_manager)
+    if (gs.save_manager) {
       gs.save_manager->cancel_all();
+      gs.save_manager->flush_writes(); // short; never leave a half-written slot
+    }
     const key_t edited = gs.editor_manager->active_scene();
     if (edited.id != 0U && gs.scene_manager->find(edited) && gs.scene_manager->active() != edited)
       gs.scene_manager->set_active(edited);

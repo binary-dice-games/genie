@@ -1,6 +1,6 @@
 # 43_persistence — saving and loading game progress
 
-Status: implemented; editor, player and demo items pending (see the step
+Status: implemented; the browser (IDBFS) build is unverified (see the step
 results in [PLAN.md](PLAN.md)).
 
 Builds on [01_core_architecture](../01_core_architecture/DESIGN.md),
@@ -264,7 +264,7 @@ A slot is a name matching `[A-Za-z0-9_-]{1,64}`; its file is
 | packaged player and `--mode=game` | `SDL_GetPrefPath(org, app)` + `saves/`, from the project's `"organization"`/`"name"` |
 | editor play mode | `<project>/.genie/saves/` (not packaged; `.gitignore` entry) |
 | no project (tests, C ABI) | `<session sandbox>/genie/saves/` |
-| browser | `/genie/saves/` on an IDBFS mount, synced after each write and delete |
+| browser (any mode) | `/genie/saves/` on an IDBFS mount, synced after each write and delete |
 
 `persistence.dir` overrides it. `genie.storage` (spec 23 section 9.3) moves
 its `storage.json` to the same directory, so settings and saves live
@@ -294,12 +294,16 @@ slot; genie does not migrate content.
 | `delete` | `slot` | removes the file and its `.bak`; no-op if absent |
 | `exists` | `slot` | bool |
 | `reset_globals` | | re-seeds the global tree (new game); applied at the next `pump()` |
+| `clear_all` | | removes every slot, `.bak` and `.tmp` file in the save directory; returns the slot count |
 | `stash` / `unstash` / `has_stash` / `clear_stash` | section 7 | |
 
 `list`, `info`, `exists` and `delete` touch only small files and the
 directory, synchronously, on the calling thread; they never take the session
 lock while doing I/O. C++ callers also get `save_now()`/`load_now()` for tests
-and tools, which run every stage on the calling thread.
+and tools, which run every stage on the calling thread (`load_now` throws on
+failure), `flush_writes()` (wait for queued writes), `set_directory()` and
+`set_ignore_root()` (the project whose `.gitignore` gets `.genie/` on the
+first write).
 
 No new C ABI functions: hosts reach these through
 `genie_find_manager(g, "save_manager")`, as every manager (spec 05).
@@ -413,14 +417,18 @@ carries every visited level's state with it.
 ## 8. Editor and play mode
 
 - In edit mode the global tree exists (seeded) but is hidden. In play mode
-  the Hierarchy shows it as a second root, `Globals`, editable like the
-  active scene.
+  the Hierarchy shows it as a second, locked root, `Globals`: its objects
+  can be selected and inspected, but have no row buttons or context menu
+  (play-mode edits to the global tree are discarded on Stop anyway).
 - Play resets the global tree from `persistence.global_scene`; Stop discards
   it, cancels save and load requests, and waits for an in-flight write to
-  finish (it is short and its target is outside the project's assets).
-- Saves made in play mode go to `<project>/.genie/saves/`. The Play menu gets
+  finish (`flush_writes()`; it is short and its target is outside the
+  project's assets).
+- Saves made in play mode go to `<project>/.genie/saves/`; the first write
+  appends `.genie/` to the project's `.gitignore`. The Edit menu gets
   "Clear Save Data", which deletes that directory's slots.
-- `.genie/` is excluded from asset scanning and packaging.
+- `.genie/` lies outside `assets/` and `resources/`, so asset scanning and
+  packaging never see it; project-wide walks skip it.
 
 ## 9. Design decisions
 

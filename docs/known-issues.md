@@ -158,16 +158,3 @@ pre-existing, unrelated race in `miniaudio`'s zero-silence buffer
 
 `genie_editor_hierarchy_window_tests` and `genie_assets_tests` both pass
 (25 and 48 tests respectively) under the same ThreadSanitizer build.
-
-## Sessions of `GenieSessionTest` are never freed
-
-**Status:** open; found while testing spec/43_persistence, present before it.
-
-After a `test::GenieSessionTest` (`src/server/tests/genie_server_test_fixture.hpp`)
-tears down, its `genie::context` managers stay alive (a `weak_ptr` to
-`ctx_->event_manager` taken in one test is not expired in the next). A
-process that runs more than 15 sessions with scripts then logs "no free
-script VM slot" and later sessions run no scripts. ctest runs each test in
-its own process, so the suites pass; `--gtest_repeat` on a binary with
-scripted session tests (e.g. `genie_persistence_tests`) fails after ~15
-sessions. The owner keeping the context alive is not yet identified.

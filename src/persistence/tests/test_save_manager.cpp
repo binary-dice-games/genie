@@ -4,6 +4,9 @@
 ///        (spec/43_persistence/DESIGN.md section 12).
 #include <gtest/gtest.h>
 
+#include "src/audio/audio_manager.hpp"
+#include "src/config/config.hpp"
+#include "src/persistence/save_directory.hpp"
 #include "src/persistence/save_file.hpp"
 #include "src/persistence/save_manager.hpp"
 #include "src/scene/layer.hpp"
@@ -11,9 +14,11 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/project.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -108,6 +113,25 @@ TEST_F(SaveFileTest, RewriteKeepsABackupOfThePreviousSave) {
   EXPECT_FALSE(fs::exists(dir_ / "a.save.tmp"));
 }
 
+// A crash after the temporary file was written but before the rename
+// leaves the slot itself untouched; the next write replaces the leftover.
+TEST_F(SaveFileTest, AnInterruptedWriteKeepsTheOldSlot) {
+  const auto file = dir_ / "a.save";
+  genie::write_save_file(file, *info_, *body_, false);
+  write_bytes(dir_ / "a.save.tmp", "half a save");
+  EXPECT_EQ(
+      genie::read_save_file(file, false, 1u << 20)
+          .body->get_as<int32_t>("value"_key, 0),
+      42);
+  (*body_)["value"_key] = int32_t{9};
+  genie::write_save_file(file, *info_, *body_, false);
+  EXPECT_EQ(
+      genie::read_save_file(file, false, 1u << 20)
+          .body->get_as<int32_t>("value"_key, 0),
+      9);
+  EXPECT_FALSE(fs::exists(dir_ / "a.save.tmp"));
+}
+
 TEST_F(SaveFileTest, DamagedFilesAreRejected) {
   const auto file = dir_ / "a.save";
   genie::write_save_file(file, *info_, *body_, false);
@@ -147,6 +171,53 @@ TEST_F(SaveFileTest, DamagedFilesAreRejected) {
 TEST(SaveFileCrc, MatchesTheStandardCheckValue) {
   const char text[] = "123456789";
   EXPECT_EQ(genie::crc32(text, 9), 0xCBF43926u);
+}
+
+// ── save directories ─────────────────────────────────────────────────────────
+
+TEST_F(SaveFileTest, SaveDirectoryDependsOnHowTheGameRuns) {
+  genie::project proj;
+  proj.root = dir_ / "proj";
+  proj.name = "Cave Game";
+  proj.organization = "Studio";
+  EXPECT_EQ(
+      genie::save_directory_for(nullptr, false, dir_),
+      dir_ / "genie" / "saves");
+  EXPECT_EQ(
+      genie::save_directory_for(&proj, true, dir_),
+      proj.root / ".genie" / "saves");
+  // A game run: the per-user data directory (XDG_DATA_HOME on Linux).
+  const char* old = std::getenv("XDG_DATA_HOME");
+  const std::string saved = old ? old : "";
+  setenv("XDG_DATA_HOME", (dir_ / "xdg").string().c_str(), 1);
+  const auto game = genie::save_directory_for(&proj, false, dir_);
+  if (old)
+    setenv("XDG_DATA_HOME", saved.c_str(), 1);
+  else
+    unsetenv("XDG_DATA_HOME");
+  EXPECT_EQ(game.filename(), "saves");
+  EXPECT_NE(game.string().find("Cave Game"), std::string::npos) << game;
+  EXPECT_NE(game.string().find((dir_ / "xdg").string()), std::string::npos)
+      << game;
+
+  // persistence.dir wins over all of them.
+  dynamic_ptr layer{bkey{0U}, {}};
+  dynamic_ptr persistence{bkey{0U}, {}};
+  (*persistence)["dir"_key] = (dir_ / "custom").string();
+  (*layer)["persistence"_key] = persistence;
+  genie::config::load_layers({layer});
+  EXPECT_EQ(genie::save_directory_for(&proj, true, dir_), dir_ / "custom");
+  genie::config::load_layers({});
+}
+
+TEST_F(SaveFileTest, ProjectGitignoreGetsOneGenieEntry) {
+  {
+    std::ofstream out(dir_ / ".gitignore", std::ios::binary);
+    out << "build/";
+  }
+  genie::ignore_project_local_dir(dir_);
+  genie::ignore_project_local_dir(dir_);
+  EXPECT_EQ(read_bytes(dir_ / ".gitignore"), "build/\n.genie/\n");
 }
 
 // ── save_manager ─────────────────────────────────────────────────────────────
@@ -528,6 +599,144 @@ TEST_F(SaveManagerTest, ListInfoExistsDelete) {
   ctx_->save_manager->remove("listed");
   EXPECT_FALSE(ctx_->save_manager->exists("listed"));
   EXPECT_TRUE(ctx_->save_manager->list().empty());
+}
+
+TEST_F(SaveManagerTest, ClearAllRemovesEverySlotAndBackup) {
+  ASSERT_EQ(save("one", {id_of(group_)}).state, genie::save_state::done);
+  ASSERT_EQ(
+      save("one", {id_of(group_)}).state,
+      genie::save_state::done); // makes a .bak
+  ASSERT_EQ(save("two", {id_of(group_)}).state, genie::save_state::done);
+  const auto dir = ctx_->save_manager->directory();
+  std::ofstream(dir / "notes.txt") << "kept";
+  EXPECT_EQ(ctx_->save_manager->clear_all(), 2);
+  EXPECT_TRUE(ctx_->save_manager->list().empty());
+  EXPECT_FALSE(fs::exists(dir / "one.save.bak"));
+  EXPECT_TRUE(fs::exists(dir / "notes.txt"));
+}
+
+TEST_F(SaveManagerTest, EditorPlaySavesAddGenieToTheProjectGitignore) {
+  const auto project_root = res_ / "project_root";
+  fs::create_directories(project_root);
+  ctx_->save_manager->set_directory(project_root / ".genie" / "saves");
+  ctx_->save_manager->set_ignore_root(project_root);
+  ASSERT_EQ(save("p", {id_of(group_)}).state, genie::save_state::done);
+  EXPECT_TRUE(fs::exists(project_root / ".genie" / "saves" / "p.save"));
+  std::ifstream in(project_root / ".gitignore");
+  std::string text((std::istreambuf_iterator<char>(in)), {});
+  EXPECT_EQ(text, ".genie/\n");
+}
+
+TEST_F(SaveManagerTest, MusicTrackIsSavedAndRestored) {
+  ASSERT_TRUE(ctx_->audio_manager);
+  ctx_->audio_manager->play_music("music/cave.ogg", 0.5f, 0);
+  ASSERT_EQ(save("music", {}).state, genie::save_state::done);
+  ctx_->audio_manager->play_music("music/town.ogg", 1.0f, 0);
+  ASSERT_EQ(load("music").state, genie::save_state::done);
+  EXPECT_EQ(ctx_->audio_manager->current_music().first, "music/cave.ogg");
+  EXPECT_FLOAT_EQ(ctx_->audio_manager->current_music().second, 0.5f);
+
+  ctx_->audio_manager->stop_music(0);
+  ASSERT_EQ(save("silent", {}).state, genie::save_state::done);
+  ctx_->audio_manager->play_music("music/town.ogg", 1.0f, 0);
+  ASSERT_EQ(load("silent").state, genie::save_state::done);
+  EXPECT_TRUE(ctx_->audio_manager->current_music().first.empty());
+}
+
+TEST_F(SaveManagerTest, ANewerSaveOfTheSameSlotSupersedesAQueuedOne) {
+  genie::save_request r;
+  r.slot = "dup";
+  r.objects = {id_of(group_)};
+  const uint32_t first = ctx_->save_manager->save(r);
+  const uint32_t second = ctx_->save_manager->save(r);
+  EXPECT_EQ(
+      ctx_->save_manager->status(first).state, genie::save_state::cancelled);
+  EXPECT_EQ(finish(second).state, genie::save_state::done);
+}
+
+TEST_F(SaveManagerTest, CancelledRequestsChangeNothing) {
+  ASSERT_EQ(save("c", {id_of(group_)}).state, genie::save_state::done);
+  set_x(*find(level(), "Door"), 70.0f);
+  genie::load_request lr;
+  lr.slot = "c";
+  const uint32_t id = ctx_->save_manager->load(lr);
+  ctx_->save_manager->cancel(id);
+  EXPECT_EQ(finish(id).state, genie::save_state::cancelled);
+  EXPECT_FLOAT_EQ(x_of(*find(level(), "Door")), 70.0f);
+  // A second load cancels the first.
+  const uint32_t a = ctx_->save_manager->load(lr);
+  const uint32_t b = ctx_->save_manager->load(lr);
+  EXPECT_EQ(finish(b).state, genie::save_state::done);
+  EXPECT_EQ(ctx_->save_manager->status(a).state, genie::save_state::cancelled);
+}
+
+TEST_F(SaveManagerTest, AMissingParentFallsBackToTheLayerRoot) {
+  genie::object* chest = find(level(), "Chest");
+  const auto chest_id = chest->id().id;
+  ASSERT_EQ(save("orphan", {chest_id}).state, genie::save_state::done);
+  destroy(*find(level(), "Dynamic")); // the chest's parent, chest included
+  level_->reindex_objects();
+  ASSERT_EQ(load("orphan").state, genie::save_state::done);
+  genie::object* restored = find(level(), "Chest");
+  ASSERT_NE(restored, nullptr);
+  auto ud =
+      std::dynamic_pointer_cast<genie::object_parent>(restored->getUserdata());
+  ASSERT_TRUE(ud);
+  EXPECT_EQ(ud->parent, nullptr);
+  EXPECT_EQ(ud->owning_layer, layer_);
+}
+
+TEST_F(SaveManagerTest, CrossLevelLoadShowsTheLoadingScene) {
+  ctx_->scene_manager->save(bkey{"level"}, "a.scene");
+  ctx_->scene_manager->load("a.scene", bkey{"level"});
+  frame();
+  ASSERT_EQ(
+      save("far", {find(level(), "Dynamic")->id().id}).state,
+      genie::save_state::done);
+  auto b = ctx_->scene_manager->create(bkey{"b_source"});
+  add(add_layer(*b, "Main"), nullptr, "OnlyInB", 0, 0);
+  ctx_->scene_manager->save(bkey{"b_source"}, "b.scene");
+  ctx_->scene_manager->unload(bkey{"b_source"});
+  ctx_->scene_manager->load("b.scene", bkey{"level"});
+  ctx_->scene_manager->create(bkey{"loading"});
+  register_key_name(hash("loading"), "loading");
+  frame();
+
+  genie::load_request lr;
+  lr.slot = "far";
+  lr.loading_scene = "loading";
+  const uint32_t id = ctx_->save_manager->load(lr);
+  bool showed_loading = false;
+  genie::save_status st;
+  for (int i = 0; i < 5000; ++i) {
+    frame();
+    showed_loading =
+        showed_loading || ctx_->scene_manager->active() == bkey{"loading"};
+    st = ctx_->save_manager->status(id);
+    if (st.state == genie::save_state::done ||
+        st.state == genie::save_state::failed)
+      break;
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  }
+  ASSERT_EQ(st.state, genie::save_state::done) << st.error;
+  EXPECT_TRUE(showed_loading);
+  EXPECT_EQ(ctx_->scene_manager->active(), bkey{"level"});
+  EXPECT_EQ(find(level(), "OnlyInB"), nullptr);
+  EXPECT_NE(find(level(), "Door"), nullptr);
+}
+
+TEST_F(SaveManagerTest, SynchronousSaveAndLoad) {
+  genie::save_request r;
+  r.slot = "sync";
+  r.objects = {id_of(group_)};
+  ctx_->save_manager->save_now(r);
+  set_x(*find(level(), "Door"), 1.0f);
+  genie::load_request lr;
+  lr.slot = "sync";
+  ctx_->save_manager->load_now(lr);
+  EXPECT_FLOAT_EQ(x_of(*find(level(), "Door")), 20.0f);
+  lr.slot = "nothing_here";
+  EXPECT_THROW(ctx_->save_manager->load_now(lr), std::runtime_error);
 }
 
 // ── the global tree ──────────────────────────────────────────────────────────
