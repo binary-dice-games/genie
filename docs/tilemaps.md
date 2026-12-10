@@ -5,9 +5,10 @@ texture atlas, generated at build time) onto **tilemaps** (a `TilemapComponent` 
 the spirit of [Tiled](https://www.mapeditor.org/). Grids can be orthogonal,
 isometric or hexagonal. Design: [spec/30_tilemaps/DESIGN.md](../spec/30_tilemaps/DESIGN.md).
 
-The demo project has four tilemap scenes (hub entry "Tilemaps", Tab cycles
+The demo project has five tilemap scenes (hub entry "Tilemaps", Tab cycles
 them): `tilemap` (terrain painting and a village of house stamps),
-`tilemap_platformer` (ramps), `tilemap_iso` and `tilemap_hex`.
+`tilemap_platformer` (ramps), `tilemap_iso`, `tilemap_hex` and
+`tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)).
 
 Maps made in Tiled itself can be [imported](importing.md).
 
@@ -129,7 +130,8 @@ toggles the grid overlay. Each stroke is one undo step.
 A tilemap is floor by default: shadows lie on it and it casts none. Set its
 **Shadow Surface** to `Upright` and turn on **Cast Shadows** to make every
 tile a wall that throws shadows; see [shadows.md](shadows.md#tilemaps).
-The setting is per tilemap, so keep floor and walls on separate maps.
+The setting is per tilemap, so keep floor and walls on separate maps. The
+`tilemap_shadows` demo scene is a walled courtyard built this way.
 
 ## Scripts and MCP
 

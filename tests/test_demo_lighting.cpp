@@ -214,6 +214,34 @@ TEST_P(DemoScreenshotTest, HexTilemapSceneDrawsAtItsObjectWithLakes) {
   EXPECT_GT(blue, (sx(150) - sx(110)) * (sy(70) - sy(30)) / 2) << blue << " water pixels in the lake";
 }
 
+// spec/33_2d_shadows section 5.3: the wall-shadows demo's Upright wall
+// tilemap casts shadows across its courtyard floor. The sun circles, so the
+// check does not depend on its direction: walls surround the courtyard, so
+// some of its dirt is always shadowed (about 9% at the first second), much
+// darker than the lit dirt around it (a lit patch has none that dark).
+TEST_P(DemoScreenshotTest, WallShadowsSceneDarkensPartOfTheCourtyardFloor) {
+  auto r = render(GetParam(), "tilemap_shadows");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  // The courtyard on screen (the camera follows the hero standing in it).
+  std::vector<double> dirt;
+  for (int y = 40; y < 430; ++y)
+    for (int x = 420; x < 1090; ++x) {
+      const uint8_t* p = r.img.px(x, y);
+      if (p[0] > p[1] && p[1] > p[2] && p[0] > p[2] + 15)
+        dirt.push_back(0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]);
+    }
+  ASSERT_GT(dirt.size(), 100000u) << "the courtyard is not on screen";
+  std::vector<double> sorted = dirt;
+  std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+  const double median = sorted[sorted.size() / 2];
+  const auto dark = std::count_if(dirt.begin(), dirt.end(), [&](double l) { return l < 0.6 * median; });
+  EXPECT_GT(dark, static_cast<long>(dirt.size() / 33))
+      << dark << " of " << dirt.size() << " courtyard pixels in shadow (median luminance " << median << ")";
+}
+
 // spec/43_persistence: the saving & loading demo draws its gems (the saved
 // "Dynamic" subtree), and the purse line, written every frame by the
 // Purse script running in the global tree, is on screen.

@@ -17,7 +17,7 @@ def build(b: gs.SceneBuilder) -> None:
         b.paint(tm, WATER, [(x, y) for (x, y) in cells if math.hypot(x - cx, (y - cy) * 0.85) < r])
 
     tour = b.obj("TileTour", 0, 0, 0.5, parent=cam)
-    b.script(tour, ("scripts/demos/tile_tour.py", {"next_scene": "scenes/tilemap.scene"}))
+    b.script(tour, ("scripts/demos/tile_tour.py", {"next_scene": "scenes/tilemap_shadows.scene"}))
 
 
 if __name__ == "__main__":

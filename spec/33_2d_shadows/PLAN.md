@@ -195,7 +195,7 @@ overlay helper); documentation links resolve.
 
 ## Step 9: tile casters (per tilemap)
 
-**Status: [done]** Verified on Linux with `sdl3_gl` (mock-renderer and real-GL tests); `sdl3_gpu` and `wasm` not run.
+**Status: [done]** Verified on Linux: mock-renderer and real-GL tests, and the demo screenshot on `sdl3_gl` and `sdl3_gpu` (lavapipe); `wasm` not run.
 
 **Goal:** wall tiles cast shadows and stand as walls (DESIGN 5.3, 6.6). The
 setting is per tilemap, not per tile.
@@ -212,13 +212,20 @@ setting is per tilemap, not per tile.
   entries; tile receivers and the upright facing flag from
   `append_tile_quads()`; `sync_tilemap_geometry()` runs before both queries.
 - `docs/shadows.md` "Tilemaps" section; spec 30 field table.
+- Demo scene `scenes/tilemap_shadows.scene` (bootstrap
+  `tools/demo_content/scenes/tilemap_shadows.py`, `walls.tileset`, a
+  generated `stone-wall` tile, `scripts/demos/wall_shadows.py`), in the
+  tilemap Tab tour after `tilemap_hex`; a screenshot test in
+  `tests/test_demo_lighting.cpp` on both backends.
 
 **Tests:** tilemap field defaults, accessors and clone; tile card geometry
 (base, height, override, `Flat`/off, parts); mock-renderer frames: `Flat`
 never casts, `Upright` adds the pass with ground, erase and tile-on-tile
 receive stamps and the facing flag, one tile never shadows itself, an
 `Upright` map that does not cast adds no pass. A frame with no `Upright`
-casting tilemap is unchanged.
+casting tilemap is unchanged. Demo screenshot (`sdl3_gpu`, `sdl3_gl`): part
+of the courtyard floor is in shadow whatever the sun's direction (with
+`render.shadow_quality` off, none is).
 
 ## Completion Criteria
 

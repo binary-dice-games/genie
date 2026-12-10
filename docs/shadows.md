@@ -76,6 +76,11 @@ apply to the whole map:
 | Shadow Surface | `Flat` (default): the tiles are floor, shadows lie on them and they never cast. `Upright`: every tile is a wall card standing on its cell's bottom edge. |
 | Shadow Height | Card height of every tile in world units; 0 = the tile image's height. |
 
+The demo scene `scenes/tilemap_shadows.scene` (Tab from the hex tilemap
+demo) shows it: a courtyard of stone-wall tiles under a circling sun, with a
+torch on T. To run it headless:
+`tools/demo_content/scenes/run_scene.sh tilemap_shadows 60 out.png`.
+
 For a room, paint the floor on one tilemap (`Flat`) and the walls on another
 (`Upright`, Cast Shadows on). Wall tiles then throw shadows across the floor,
 hide the floor shadows behind them, and shadows climb walls in front. Each

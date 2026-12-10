@@ -1,5 +1,6 @@
 """Tiles atlas for the tilemap demos (spec/30_tilemaps): a 128x128 house the
-atlas toolchain slices into a 4x4 stamp, small village props, side-view
+atlas toolchain slices into a 4x4 stamp, small village props, a stone wall
+tile that casts shadows (spec/33_2d_shadows), side-view
 ramps, and isometric (64x32 diamond) and hexagonal (32x28 pointy-top)
 terrain sets with every corner transition.
 
@@ -69,6 +70,28 @@ def tall_pine() -> Canvas:
     c.box(13, 48, 19, 63, "wood", shade=0.35, bevel=1, height=3)
     for i, (y, r) in enumerate(((44, 14), (32, 12), (20, 9), (10, 6))):
         c.polygon([(16 - r, y + 6), (16, y - 10), (16 + r, y + 6)], "foliage", shade=0.45 + 0.05 * i, height=6)
+    return c
+
+
+def stone_wall() -> Canvas:
+    """A 32x48 wall tile for the wall-shadows demo (spec/33_2d_shadows 5.3):
+    a 12 px capstone (the top face) over a 36 px brick front that stands on
+    the cell's bottom edge, so the image reaches 16 px into the cell above.
+    Bricks are offset per row and cut at the tile edges so a row of tiles
+    reads as one wall."""
+    c = Canvas(T, 48)
+    c.rect(0, 12, T, 48, "stone", shade=0.22, height=1)  # mortar
+    for row, y in enumerate(range(13, 48, 7)):
+        # Bricks 15 px wide on a 16 px pitch, odd rows half a brick over;
+        # flat rects, so a brick cut by the tile edge joins its neighbour.
+        for x in range(-8 if row % 2 else 0, T, 16):
+            x0, x1 = max(x, 0), min(x + 15, T)
+            shade = 0.42 + 0.04 * ((x + 8 * row) // 16 % 3)
+            c.rect(x0, y, x1, min(y + 6, 48), "stone", shade=shade, height=2)
+            c.rect(x0, y, x1, y + 1, "stone", shade=shade + 0.12, height=2)  # lit top edge
+    c.rect(0, 0, T, 11, "stone", shade=0.72, height=4)  # capstone
+    c.rect(0, 0, T, 1, "stone", shade=0.82, height=4)
+    c.rect(0, 11, T, 12, "stone", shade=0.3, height=2)  # cap shadow line
     return c
 
 
@@ -169,6 +192,7 @@ def build() -> None:
     rock().save(out, "rock", outline=False)
     bush().save(out, "bush", outline=False)
     tall_pine().save(out, "tall-pine", outline=False)
+    stone_wall().save(out, "stone-wall", outline=False)
     ground_block().save(out, "ground", outline=False)
     ground_block(top_grass=False).save(out, "ground-deep", outline=False)
     ramp(True, 0.0, 1.0).save(out, "ramp-right", outline=False)
