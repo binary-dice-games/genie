@@ -4010,6 +4010,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.editor_manager->ui_attached()) {
     if (gs.scene_loader)
       gs.scene_loader->cancel_all(); // Stop also abandons what play started
+    if (gs.save_manager)
+      gs.save_manager->cancel_all();
     const key_t edited = gs.editor_manager->active_scene();
     if (edited.id != 0U && gs.scene_manager->find(edited) && gs.scene_manager->active() != edited)
       gs.scene_manager->set_active(edited);
@@ -4022,6 +4024,13 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.scene_loader->pump(dynamic_cast<deferred_capable_renderer*>(&r), budget))
       gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
   }
+  // Saves capture and loads start here, at the frame boundary; restores
+  // commit in the loader's pump above (spec/43_persistence section 4.1).
+  if (gs.save_manager) {
+    GENIE_PERF_SCOPE(loading);
+    if (gs.save_manager->pump(gs.simulation_now() == context::simulation_state::running))
+      gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
+  }
   // Only the active scene is simulated (spec/35_async_loading section 4).
   const scene_ptr previous = gs.ticked_scene.lock();
   const bool had_scene = gs.has_ticked_scene;
@@ -4031,6 +4040,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   const bool stopped_now = gs.simulation_now() == context::simulation_state::stopped;
   if ((had_scene && previous != active) || (mgs.perf_was_stopped && *mgs.perf_was_stopped != stopped_now))
     perf::monitor::instance().clear();
+  // Play starts and Stop discards a fresh global tree, so a play session
+  // never leaks game progress into the next or into the edited project
+  // (spec/43_persistence section 8).
+  if (gs.save_manager && gs.editor_manager && gs.editor_manager->ui_attached() && mgs.perf_was_stopped &&
+      *mgs.perf_was_stopped != stopped_now)
+    gs.save_manager->reset_globals_now();
   mgs.perf_was_stopped = stopped_now;
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
     preroll = 0.0f;

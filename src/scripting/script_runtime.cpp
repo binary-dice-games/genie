@@ -10,6 +10,7 @@
 #include "src/packaging/vfs.hpp"
 
 #include "src/loading/scene_loader.hpp"
+#include "src/persistence/save_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
@@ -252,6 +253,9 @@ struct script_runtime::impl
 
   std::vector<pending_message> messages;
   std::set<std::uint32_t> pending_destroy;
+  /// Objects a save restore attached: on_restore after their on_start
+  /// (spec/43_persistence section 6.3).
+  std::set<std::uint32_t> pending_restore;
   std::vector<std::pair<std::string, key_t>> pending_loads;
   std::vector<key_t> pending_unloads;
   std::set<std::string> pending_reload;
@@ -788,12 +792,47 @@ struct script_runtime::impl
               self->on_engine_event(*route, e);
           }));
     }
+    // Save events go to every script that defines the callback.
+    for (key_t channel : save_channels()) {
+      route_subscriptions.push_back(svc.events->subscribe(channel, [weak](const event& e) {
+        if (auto self = weak.lock())
+          self->on_save_event(e);
+      }));
+    }
     // Load events are not about one object: every script that asks gets them.
     for (key_t channel : scene_load_channels()) {
       route_subscriptions.push_back(svc.events->subscribe(channel, [weak](const event& e) {
         if (auto self = weak.lock())
           self->on_load_event(e);
       }));
+    }
+  }
+
+  void on_save_event(const event& e) {
+    std::lock_guard lock(mutex);
+    if (!vm || !e.params || e.channel == "game_load_progress"_key)
+      return;
+    const bool saved = e.channel == "game_save_finished"_key || e.channel == "game_save_failed"_key;
+    const char* callback = saved ? "on_game_saved" : "on_game_loaded";
+    const std::string slot = e.params->get_as<std::string>("slot"_key, std::string{});
+    std::string error = e.params->get_as<std::string>("error"_key, std::string{});
+    if (e.channel == "game_load_cancelled"_key)
+      error = "cancelled";
+    const bool failed = e.channel == "game_save_failed"_key || e.channel == "game_load_failed"_key ||
+        e.channel == "game_load_cancelled"_key;
+    std::vector<std::shared_ptr<instance_rec>> targets;
+    for (auto& [k, inst] : instances)
+      if (inst->state == inst_state::ok && inst->enabled && inst->cls && inst->cls->callbacks.count(callback))
+        targets.push_back(inst);
+    for (auto& inst : targets) {
+      invoke(*inst, callback, [&] {
+        py_newstr(py_pushtmp(), slot.c_str());
+        if (failed)
+          py_newstr(py_pushtmp(), error.c_str());
+        else
+          py_newnone(py_pushtmp());
+        return 2;
+      });
     }
   }
 
@@ -1261,10 +1300,13 @@ struct script_runtime::impl
     std::vector<desired_slot> desired;
     if (!svc.scenes)
       return desired;
-    // Only the active scene's scripts run (spec/35_async_loading section 4).
-    const key_t name = svc.scenes->active();
-    if (scene_ptr sc = svc.scenes->active_scene()) {
-      sc->for_each_layer_ordered([&](key_t, layer& lyr) {
+    // Only the active scene's scripts run (spec/35_async_loading section 4),
+    // plus the global tree's (spec/43_persistence section 6.4), outside its
+    // stash.
+    auto walk_scene = [&](scene& sc, key_t name) {
+      sc.for_each_layer_ordered([&](key_t layer_key, layer& lyr) {
+        if (layer_key == key_t{"__stash"})
+          return;
         auto* objs = lyr.findField<dynamic_ptr>("objects"_key);
         if (!objs || !*objs)
           return;
@@ -1273,7 +1315,11 @@ struct script_runtime::impl
             walk_object(f.as<dynamic_ptr>(), name, desired);
         });
       });
-    }
+    };
+    if (scene_ptr global = svc.scenes->global_scene())
+      walk_scene(*global, scene_manager::global_key());
+    if (scene_ptr sc = svc.scenes->active_scene())
+      walk_scene(*sc, svc.scenes->active());
     return desired;
   }
 
@@ -1458,7 +1504,10 @@ struct script_runtime::impl
         py_dict_setitem_by_str(params, p.name.c_str(), v);
         py_pop();
       }
-      if (!py_call(make, 5, argv)) {
+      // genie.Saved values (spec/43_persistence section 6.3).
+      dynamic_ptr saved_map = saved_map_of(d.object_id);
+      push_dynamic_as_dict(py_pushtmp(), saved_map.get());
+      if (!py_call(make, 6, argv)) {
         script_result r = e.take_error();
         instances[d.key] = inst;
         fault(*inst, r.error);
@@ -1521,6 +1570,122 @@ struct script_runtime::impl
     by_key.erase(inst.key);
   }
 
+  // ── saves (spec/43_persistence) ─────────────────────────────────────────
+
+  /// @brief The "saved" map of an object's ScriptComponent, or null.
+  dynamic_ptr saved_map_of(std::uint32_t object_id) {
+    auto it = objects.find(object_id);
+    auto o = it == objects.end() ? nullptr : it->second.obj.lock();
+    auto* obj = dynamic_cast<object*>(o.get());
+    auto* sc = obj ? dynamic_cast<script_component*>(obj->find_component(key_t{"ScriptComponent"})) : nullptr;
+    const auto* f = sc ? sc->findField<dynamic_ptr>("saved"_key) : nullptr;
+    return f ? *f : dynamic_ptr{nullptr};
+  }
+
+  /// @brief on_save, then write every genie.Saved value of the objects'
+  ///        instances into their ScriptComponent's "saved" map.
+  void prepare_save(const std::vector<std::uint32_t>& ids) {
+    if (!vm)
+      return;
+    for (std::uint32_t id : ids) {
+      auto it = by_object.find(id);
+      if (it == by_object.end())
+        continue;
+      auto insts = it->second;
+      for (auto& inst : insts)
+        if (inst->state == inst_state::ok && inst->cls && inst->cls->callbacks.count("on_save"))
+          invoke0(*inst, "on_save");
+      auto oit = objects.find(id);
+      auto o = oit == objects.end() ? nullptr : oit->second.obj.lock();
+      auto* obj = dynamic_cast<object*>(o.get());
+      auto* sc = obj ? dynamic_cast<script_component*>(obj->find_component(key_t{"ScriptComponent"})) : nullptr;
+      if (!sc)
+        continue;
+      // A fresh map (never mutate a possibly shared default in place,
+      // spec/04_scene_graph "Named-collection mutation pitfall").
+      dynamic_ptr fresh{key_t{0U}, {}};
+      if (const auto* old = sc->findField<dynamic_ptr>("saved"_key); old && *old)
+        (*old)->forEach([&](key_t k, const field& f) { (*fresh)[k] = f; });
+      bool any = false;
+      for (auto& inst : insts) {
+        if (inst->state != inst_state::ok || inst->handle == 0)
+          continue;
+        script_vm::entry e(*vm);
+        stack_mark mark;
+        py_Ref fn = py_getdict(api, py_name("_saved_state"));
+        py_Ref arg = py_pushtmp();
+        if (!fetch(inst->handle, arg))
+          continue;
+        if (!py_call(fn, 1, arg)) {
+          fault(*inst, e.take_error().error);
+          continue;
+        }
+        py_Ref dict = py_pushtmp();
+        py_assign(dict, py_retval());
+        struct ctx_t {
+          dynamic* map;
+          bool any;
+        } ctx{fresh.get(), false};
+        py_dict_apply(
+            dict,
+            [](py_Ref k, py_Ref v, void* c) -> bool {
+              auto* cx = static_cast<ctx_t*>(c);
+              field value;
+              if (py_isstr(k) && script_bridge::from_python(v, value)) {
+                const std::string name = py_tostr(k);
+                register_key_name(hash(name.c_str()), name);
+                (*cx->map)[key_t{name}] = value;
+                cx->any = true;
+              } else {
+                py_clearexc(nullptr);
+              }
+              return true;
+            },
+            &ctx);
+        any = any || ctx.any;
+      }
+      if (any)
+        (*sc)["saved"_key] = fresh;
+    }
+  }
+
+  /// @brief Destroy the instances of these objects now (a restore replaces
+  ///        them): on_disable/on_destroy run while the objects still exist.
+  void release_objects(const std::vector<std::uint32_t>& ids) {
+    for (std::uint32_t id : ids) {
+      auto it = by_object.find(id);
+      if (it == by_object.end())
+        continue;
+      for (auto& inst : it->second) {
+        for (auto iit = instances.begin(); iit != instances.end(); ++iit) {
+          if (iit->second == inst) {
+            instances.erase(iit);
+            break;
+          }
+        }
+        destroy_instance(*inst, true, nullptr);
+      }
+      objects.erase(id);
+    }
+    rebuild_object_index();
+  }
+
+  /// @brief Destroy the instances of one scene's objects (all but the global
+  ///        tree's when @p keep is true, else only the global tree's).
+  void destroy_scene_instances(bool global_only) {
+    const key_t global = scene_manager::global_key();
+    std::vector<inst_key> gone;
+    for (auto& [k, inst] : instances)
+      if ((inst->scene == global) == global_only)
+        gone.push_back(k);
+    for (const inst_key& k : gone) {
+      auto inst = instances[k];
+      instances.erase(k);
+      destroy_instance(*inst, true, nullptr);
+    }
+    rebuild_object_index();
+  }
+
   void destroy_all(bool call_callbacks) {
     auto all = std::move(instances);
     instances.clear();
@@ -1559,6 +1724,12 @@ struct script_runtime::impl
         inst->started = true;
         invoke0(*inst, "on_start");
       }
+    }
+    if (!pending_restore.empty()) {
+      for (auto& inst : live)
+        if (pending_restore.count(inst->object_id))
+          invoke0(*inst, "on_restore");
+      pending_restore.clear();
     }
     for (auto& inst : live) {
       if (inst->cls && inst->cls->callbacks.count("on_tick"))
@@ -1882,6 +2053,9 @@ struct script_runtime::impl
   // ── storage (DESIGN 9.3) ─────────────────────────────────────────────────
 
   std::filesystem::path storage_path() const {
+    // Next to the save slots (spec/43_persistence section 5.2).
+    if (svc.saves)
+      return svc.saves->directory() / "storage.json";
     return svc.resource_dir / "genie" / "save" / "storage.json";
   }
 
@@ -2105,6 +2279,8 @@ struct script_runtime::impl
       dynamic_ptr target = script_bridge::ref_target(value);
       if (target && rt->svc.scenes) {
         std::optional<key_t> found;
+        if (target == rt->svc.scenes->global_scene())
+          return scene_manager::global_key();
         rt->svc.scenes->for_each_scene([&](key_t name, scene& sc) {
           if (&sc == target.get())
             found = name;
@@ -2113,6 +2289,46 @@ struct script_runtime::impl
       }
     }
     return std::nullopt;
+  }
+
+  /// @brief Object ids from a list of Refs or ints (genie.save, stash).
+  bool object_ids_arg(py_Ref list, std::vector<std::uint32_t>& out) {
+    if (!py_checktype(list, tp_list))
+      return false;
+    for (int i = 0; i < py_list_len(list); ++i) {
+      py_Ref item = py_list_getitem(list, i);
+      if (py_isint(item)) {
+        out.push_back(static_cast<std::uint32_t>(py_toint(item)));
+        continue;
+      }
+      dynamic_ptr t = script_bridge::is_ref(item) ? script_bridge::ref_target(item) : dynamic_ptr{nullptr};
+      auto* o = dynamic_cast<object*>(t.get());
+      if (o == nullptr)
+        return TypeError("objects must be live objects or object ids");
+      out.push_back(o->id().id);
+    }
+    return true;
+  }
+
+  /// @brief A SaveInfo (plus slot/size/error) as a dict, meta as a dict.
+  static void push_save_info(py_OutRef out, const dynamic& row) {
+    py_newdict(out);
+    for (key_t k : {"slot"_rkey, "created"_rkey, "game_version"_rkey, "project"_rkey, "active_scene"_rkey,
+                    "active_scene_path"_rkey, "error"_rkey}) {
+      py_Ref v = py_pushtmp();
+      py_newstr(v, row.get_as<std::string>(k, std::string{}).c_str());
+      py_dict_setitem_by_str(out, key_name(k).c_str(), v);
+      py_pop();
+    }
+    py_Ref v = py_pushtmp();
+    py_newfloat(v, row.get_as<float>("play_time"_key, 0.0f));
+    py_dict_setitem_by_str(out, "play_time", v);
+    py_newint(v, row.get_as<int32_t>("size"_key, 0));
+    py_dict_setitem_by_str(out, "size", v);
+    const auto* meta = row.findField<dynamic_ptr>("meta"_key);
+    push_dynamic_as_dict(v, meta ? meta->get() : nullptr);
+    py_dict_setitem_by_str(out, "meta", v);
+    py_pop();
   }
 
   void install_natives() {
@@ -2425,6 +2641,185 @@ struct script_runtime::impl
       impl* rt = current();
       const key_t previous = rt->svc.scenes ? rt->svc.scenes->previous() : key_t{0U};
       py_newstr(py_retval(), previous.id != 0 ? key_name(previous).c_str() : "");
+      return true;
+    });
+    // ── genie.save / genie.globals (spec/43_persistence) ──────────────────
+    py_bindfunc(m, "global_scene", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      scene_ptr g = rt->svc.scenes ? rt->svc.scenes->global_scene() : nullptr;
+      script_bridge::push_ref(py_retval(), dynamic_ptr{std::static_pointer_cast<dynamic>(g)});
+      return true;
+    });
+    py_bindfunc(m, "save_game", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(5);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (!rt->svc.saves)
+        return RuntimeError("saving is not available in this session");
+      save_request r;
+      r.slot = py_tostr(py_arg(0));
+      if (!rt->object_ids_arg(py_arg(1), r.objects))
+        return false;
+      r.scene = py_tobool(py_arg(2));
+      r.globals = py_tobool(py_arg(3));
+      if (!py_isnone(py_arg(4))) {
+        if (!py_isdict(py_arg(4)))
+          return TypeError("meta must be a dict of bool/int/float/str");
+        r.meta = dynamic_ptr{key_t{0U}, {}};
+        bool ok = py_dict_apply(
+            py_arg(4),
+            [](py_Ref k, py_Ref v, void* c) -> bool {
+              auto* meta = static_cast<dynamic*>(c);
+              if (!py_isstr(k))
+                return TypeError("meta keys must be str");
+              field value;
+              if (!(py_isbool(v) || py_isint(v) || py_isfloat(v) || py_isstr(v)))
+                return TypeError("meta values must be bool, int, float or str");
+              if (!script_bridge::from_python(v, value))
+                return false;
+              const std::string name = py_tostr(k);
+              register_key_name(hash(name.c_str()), name);
+              (*meta)[key_t{name}] = value;
+              return true;
+            },
+            r.meta.get());
+        if (!ok)
+          return false;
+      }
+      try {
+        py_newint(py_retval(), rt->svc.saves->save(r));
+      } catch (const std::exception& e) {
+        return RuntimeError("%s", e.what());
+      }
+      return true;
+    });
+    py_bindfunc(m, "load_game", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(3);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (!rt->svc.saves)
+        return RuntimeError("loading is not available in this session");
+      load_request r;
+      r.slot = py_tostr(py_arg(0));
+      if (py_isstr(py_arg(1)))
+        r.loading_scene = py_tostr(py_arg(1));
+      r.reload_scene = py_tobool(py_arg(2));
+      try {
+        py_newint(py_retval(), rt->svc.saves->load(r));
+      } catch (const std::exception& e) {
+        return RuntimeError("%s", e.what());
+      }
+      return true;
+    });
+    py_bindfunc(m, "list_saves", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      py_newlist(py_retval());
+      if (!rt->svc.saves)
+        return true;
+      py_Ref list = py_pushtmp();
+      py_assign(list, py_retval());
+      for (const dynamic_ptr& row : rt->svc.saves->list()) {
+        py_Ref d = py_pushtmp();
+        push_save_info(d, *row);
+        py_list_append(list, d);
+        py_pop();
+      }
+      py_assign(py_retval(), list);
+      py_pop();
+      return true;
+    });
+    py_bindfunc(m, "save_info", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (!rt->svc.saves)
+        return RuntimeError("saving is not available in this session");
+      try {
+        dynamic_ptr row = rt->svc.saves->info(py_tostr(py_arg(0)));
+        push_save_info(py_retval(), *row);
+      } catch (const std::exception& e) {
+        return RuntimeError("%s", e.what());
+      }
+      return true;
+    });
+    py_bindfunc(m, "save_exists", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      try {
+        py_newbool(py_retval(), rt->svc.saves && rt->svc.saves->exists(py_tostr(py_arg(0))));
+      } catch (const std::exception& e) {
+        return ValueError("%s", e.what());
+      }
+      return true;
+    });
+    py_bindfunc(m, "delete_save", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      try {
+        if (rt->svc.saves)
+          rt->svc.saves->remove(py_tostr(py_arg(0)));
+      } catch (const std::exception& e) {
+        return ValueError("%s", e.what());
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "reset_globals", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      impl* rt = current();
+      if (rt->svc.saves)
+        rt->svc.saves->reset_globals();
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "stash", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(2);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (!rt->svc.saves)
+        return RuntimeError("stashing is not available in this session");
+      std::vector<std::uint32_t> ids;
+      if (!rt->object_ids_arg(py_arg(1), ids))
+        return false;
+      try {
+        rt->svc.saves->stash(py_tostr(py_arg(0)), ids);
+      } catch (const std::exception& e) {
+        return RuntimeError("%s", e.what());
+      }
+      py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "unstash", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (!rt->svc.saves)
+        return RuntimeError("stashing is not available in this session");
+      try {
+        py_newint(py_retval(), rt->svc.saves->unstash(py_tostr(py_arg(0))));
+      } catch (const std::exception& e) {
+        return RuntimeError("%s", e.what());
+      }
+      return true;
+    });
+    py_bindfunc(m, "has_stash", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      py_newbool(py_retval(), rt->svc.saves && rt->svc.saves->has_stash(py_tostr(py_arg(0))));
+      return true;
+    });
+    py_bindfunc(m, "clear_stash", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      impl* rt = current();
+      if (rt->svc.saves)
+        rt->svc.saves->clear_stash(py_tostr(py_arg(0)));
+      py_newnone(py_retval());
       return true;
     });
     py_bindfunc(m, "quit", [](int argc, py_StackRef argv) -> bool {
@@ -2765,6 +3160,10 @@ struct script_runtime::impl
       if (it == rt->objects.end())
         continue;
       if (scene_filter && it->second.scene.id != scene_filter->id)
+        continue;
+      // genie.scene.find() searches the running scene; genie.globals the
+      // global tree (spec/43_persistence section 6.3).
+      if (!scene_filter && it->second.scene == scene_manager::global_key())
         continue;
       auto o = it->second.obj.lock();
       if (!o)
@@ -3142,6 +3541,32 @@ void script_runtime::late_tick(float dt) {
 void script_runtime::clear() {
   std::lock_guard lock(impl_->mutex);
   impl_->destroy_all(/*call_callbacks=*/true);
+  impl_->pending_restore.clear();
+}
+
+void script_runtime::clear_scene_instances() {
+  std::lock_guard lock(impl_->mutex);
+  impl_->destroy_scene_instances(/*global_only=*/false);
+}
+
+void script_runtime::clear_global_instances() {
+  std::lock_guard lock(impl_->mutex);
+  impl_->destroy_scene_instances(/*global_only=*/true);
+}
+
+void script_runtime::prepare_save(const std::vector<std::uint32_t>& object_ids) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->prepare_save(object_ids);
+}
+
+void script_runtime::release_objects(const std::vector<std::uint32_t>& object_ids) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->release_objects(object_ids);
+}
+
+void script_runtime::mark_restored(const std::vector<std::uint32_t>& object_ids) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->pending_restore.insert(object_ids.begin(), object_ids.end());
 }
 
 void script_runtime::queue_message(

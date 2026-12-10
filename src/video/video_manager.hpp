@@ -100,6 +100,11 @@ class video_manager : public bison::dynamic {
   ///        (spec/35_async_loading/DESIGN.md section 4).
   void release_scene_state();
 
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
+
   /// @brief One track's currently displayable decoded frame, as a view onto
   ///        `video_manager`-owned storage valid until the next `tick()`
   ///        call -- callers must not retain the pointer across a `tick()`.

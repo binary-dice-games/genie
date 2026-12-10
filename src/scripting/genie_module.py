@@ -48,6 +48,19 @@ class NetVar:
     def __repr__(self):
         return 'NetVar(' + repr(self.default) + ')'
 
+class Saved:
+    """Marks a class annotation as a saved variable (spec/43_persistence
+    section 6.3): `coins: int = Saved(0)`. Read and write it as a normal
+    attribute (`self.coins`); its value is written into saves taken of the
+    object and restored when a save is loaded. Kinds: bool, int, float, str,
+    vec2, vec3."""
+
+    def __init__(self, default=None):
+        self.default = default
+
+    def __repr__(self):
+        return 'Saved(' + repr(self.default) + ')'
+
 _RPCS = []
 
 def rpc(fn):
@@ -77,7 +90,10 @@ class Behaviour:
     on_animation_end(name), on_particles_done(), on_click(event),
     on_load_started(info), on_load_progress(info), on_load_finished(info),
     on_pointer_enter(event), on_pointer_exit(event),
-    on_message(name, args, kwargs), on_net_changed(name, old, new).
+    on_message(name, args, kwargs), on_net_changed(name, old, new),
+    on_save() (before this object is saved), on_restore() (after it was
+    restored from a save, after on_start), on_game_saved(slot, error) and
+    on_game_loaded(slot, error) (error is None on success).
     """
 
     def start(self, generator):
@@ -365,6 +381,100 @@ class _Storage:
 
 storage = _Storage()
 
+def _object_ids(objects):
+    if objects is None:
+        return []
+    if isinstance(objects, Ref):
+        objects = [objects]
+    return list(objects)
+
+class _Globals:
+    """The global tree (spec/43_persistence section 3.1): objects that
+    survive scene loading, for data that belongs to the playthrough
+    (inventory, health, quest flags). Only scripts run there."""
+
+    @property
+    def scene(self):
+        """The global scene, a Ref."""
+        return _genie.global_scene()
+
+    def find(self, name):
+        return _genie.find_object(name, '__global')
+
+    def find_all(self, name):
+        return _genie.find_objects(name, '__global')
+
+    def find_by_tag(self, tag):
+        return _genie.find_by_tag(tag, '__global')
+
+    def objects_with(self, component_class):
+        return _genie.objects_with(component_class, '__global')
+
+    def spawn(self, name, components=None, parent=None, layer=None):
+        """Create a global object now (see genie.scene.spawn)."""
+        if parent is not None:
+            return scene.spawn(name, None, components, parent)
+        return scene.spawn(name, None, components, None, '__global', layer)
+
+    def instantiate(self, prefab, parent=None, name=None, layer=None):
+        if parent is not None:
+            return scene.instantiate(prefab, None, parent, name)
+        return scene.instantiate(prefab, None, None, name, '__global', layer)
+
+globals = _Globals()
+
+class _Save:
+    """Saving and loading game progress (spec/43_persistence). Both run in
+    the background; results arrive in Behaviour.on_game_saved(slot, error)
+    and on_game_loaded(slot, error). Slots are names of 1-64 characters
+    A-Z a-z 0-9 _ -."""
+
+    def save(self, slot, objects=None, scene=False, globals=True, meta=None):
+        """Save `objects` (Refs or ids of subtree roots in the active
+        scene), the whole active `scene`, and the global tree (`globals`).
+        `meta` is a dict of bool/int/float/str shown by list()."""
+        return _genie.save_game(str(slot), _object_ids(objects), bool(scene), bool(globals), meta)
+
+    def load(self, slot, loading_scene=None, reload_scene=False):
+        """Restore a save. Loads the saved level first when it is not the
+        active one (showing `loading_scene` meanwhile)."""
+        return _genie.load_game(str(slot), loading_scene, bool(reload_scene))
+
+    def list(self):
+        """[{'slot', 'created', 'play_time', 'active_scene', 'meta', ...}],
+        newest first."""
+        return _genie.list_saves()
+
+    def info(self, slot):
+        return _genie.save_info(str(slot))
+
+    def exists(self, slot):
+        return _genie.save_exists(str(slot))
+
+    def delete(self, slot):
+        _genie.delete_save(str(slot))
+
+    def reset_globals(self):
+        """Start a new game: re-seed the global tree next frame."""
+        _genie.reset_globals()
+
+    def stash(self, key, objects):
+        """Keep copies of `objects` in the global tree under `key`, e.g. a
+        level's dynamic content before leaving it."""
+        _genie.stash(str(key), _object_ids(objects))
+
+    def unstash(self, key):
+        """Put a stash back into the active scene (next frames)."""
+        return _genie.unstash(str(key))
+
+    def has_stash(self, key):
+        return _genie.has_stash(str(key))
+
+    def clear_stash(self, key=None):
+        _genie.clear_stash('' if key is None else str(key))
+
+save = _Save()
+
 class _Net:
     """HTTP access, limited to `scripting.net.allowed_hosts` (empty by
     default, so every request raises PermissionError)."""
@@ -451,7 +561,8 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
               'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
-              'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed']
+              'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
+              'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]
@@ -538,7 +649,24 @@ def _rpc_names(cls):
         c = c.__base__
     return out
 
-def _make(cls, obj, scn, slot, params):
+def _saved_schema(cls):
+    """[(name, default)] of the class's Saved variables."""
+    out = []
+    seen = []
+    c = cls
+    while c is not None and c not in _BASES and c is not object:
+        ann = c.__annotations__
+        for name in ann:
+            if name in seen or name.startswith('_'):
+                continue
+            seen.append(name)
+            marker = getattr(cls, name, None)
+            if isinstance(marker, Saved):
+                out.append((name, marker.default))
+        c = c.__base__
+    return out
+
+def _make(cls, obj, scn, slot, params, saved):
     inst = cls()
     inst.object = obj
     inst.scene = scn
@@ -548,7 +676,16 @@ def _make(cls, obj, scn, slot, params):
             setattr(inst, name, default)
     for name, value in params.items():
         setattr(inst, name, value)
+    for name, default in _saved_schema(cls):
+        setattr(inst, name, saved.get(name, default))
     return inst
+
+def _saved_state(inst):
+    """{name: value} of the instance's Saved variables."""
+    out = {}
+    for name, default in _saved_schema(type(inst)):
+        out[name] = getattr(inst, name)
+    return out
 
 def _public_state(inst):
     out = {}

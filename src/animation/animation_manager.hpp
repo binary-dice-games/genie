@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include <vector>
+
 #include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 
@@ -93,6 +95,11 @@ class animation_manager : public bison::dynamic {
   /// @brief Forget every playback state: the active scene changed
   ///        (spec/35_async_loading/DESIGN.md section 4).
   void release_scene_state();
+
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
 
   /**
    * @brief Test-only: advance every `animated_mesh_component` in @p sc by

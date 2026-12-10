@@ -453,6 +453,15 @@ void audio_manager::release_scene_state() {
   impl_->live_sources.clear();
 }
 
+void audio_manager::forget_objects(const std::vector<key_t>& ids) {
+  for (key_t id : ids) {
+    if (auto it = impl_->live_sources.find(id); it != impl_->live_sources.end()) {
+      ma_sound_uninit(&it->second.sound);
+      impl_->live_sources.erase(it);
+    }
+  }
+}
+
 void audio_manager::tick(scene& sc) {
   object* listener_obj = nullptr;
   audio_listener* listener_comp = nullptr;

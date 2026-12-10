@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include <vector>
+
 #include "src/assets/asset_manager.hpp"
 #include "src/math/vec2.hpp"
 
@@ -108,6 +110,11 @@ class audio_manager : public bison::dynamic {
   /// @brief Stop every audio_source sound (music keeps playing): the active scene changed
   ///        (spec/35_async_loading/DESIGN.md section 4).
   void release_scene_state();
+
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
 
   /**
    * @brief Start a non-spatialized background music track on the

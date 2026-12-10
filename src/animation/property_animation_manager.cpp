@@ -45,6 +45,11 @@ void property_animation_manager::release_scene_state() {
   clocks_.clear();
 }
 
+void property_animation_manager::forget_objects(const std::vector<bison::key_t>& ids) {
+  for (bison::key_t id : ids)
+    states_.erase(id.id);
+}
+
 void property_animation_manager::tick(scene& sc) {
   const auto now = std::chrono::steady_clock::now();
   clock_state& clock = clocks_[&sc];

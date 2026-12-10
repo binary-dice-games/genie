@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include <vector>
+
 #include "src/events/event_manager.hpp"
 #include "src/math/vec2.hpp"
 
@@ -132,6 +134,11 @@ class physics_manager : public bison::dynamic {
    *        tick()/debug_step(), on the render thread.
    */
   void reset_worlds();
+
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
 
   /**
    * @brief Query telling whether an object is a network replica

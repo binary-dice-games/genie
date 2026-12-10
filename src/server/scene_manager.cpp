@@ -27,7 +27,35 @@ std::string scene_manager::holder_of(key_t name) {
   return "scene:" + std::to_string(name.id);
 }
 
+key_t scene_manager::global_key() {
+  static const key_t key = [] {
+    register_key_name(hash(kGlobalName), kGlobalName);
+    return key_t{hash(kGlobalName)};
+  }();
+  return key;
+}
+
+void scene_manager::refuse_global(key_t name, const char* what) {
+  if (name == global_key())
+    throw std::runtime_error(std::string{"genie::scene_manager: "} + what +
+                             "() cannot be used on the global scene \"__global\"");
+}
+
+scene_ptr scene_manager::global_scene() const {
+  return *global_.rlock();
+}
+
+void scene_manager::set_global_scene(scene_ptr sc) {
+  if (sc) {
+    (*sc)["name"_key] = std::string{kGlobalName};
+    sc->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
+    sc->reindex_objects();
+  }
+  *global_.wlock() = std::move(sc);
+}
+
 scene_ptr scene_manager::load(const std::string& path, key_t name) {
+  refuse_global(name, "load");
   if (switch_guard_ && name.id != 0U && name == active())
     switch_guard_(name);
   // Acquire the new scene's packages before the scene it replaces releases
@@ -51,6 +79,15 @@ scene_ptr scene_manager::load(const std::string& path, key_t name) {
 }
 
 void scene_manager::publish_loaded(key_t name, scene_ptr sc, const std::string& packages_from) {
+  publish(name, std::move(sc), packages_from, true);
+}
+
+void scene_manager::publish_restored(key_t name, scene_ptr sc, const std::string& packages_from) {
+  publish(name, std::move(sc), packages_from, false);
+}
+
+void scene_manager::publish(key_t name, scene_ptr sc, const std::string& packages_from, bool run_hook) {
+  refuse_global(name, "load");
   if (switch_guard_ && name.id != 0U && name == active())
     switch_guard_(name);
   // Loose mode: the links are known now that the scene is read (the
@@ -59,7 +96,7 @@ void scene_manager::publish_loaded(key_t name, scene_ptr sc, const std::string& 
   if (auto pm = packages(); pm && !packages_from.empty())
     pm->acquire_links(packages_from, sc->packages());
   store(name, sc, true, packages_from);
-  if (on_loaded_)
+  if (run_hook && on_loaded_)
     on_loaded_(*sc);
 }
 
@@ -80,6 +117,7 @@ void scene_manager::store(key_t name, scene_ptr sc, bool may_activate, const std
 }
 
 void scene_manager::set_active(key_t name) {
+  refuse_global(name, "set_active");
   if (!find(name))
     throw std::runtime_error("genie::scene_manager: set_active() needs a loaded scene");
   if (switch_guard_ && name != active())
@@ -120,12 +158,14 @@ void scene_manager::mark_loading_screen(key_t name) {
 }
 
 scene_ptr scene_manager::create(key_t name) {
+  refuse_global(name, "create");
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
   store(name, sc, true);
   return sc;
 }
 
 scene_ptr scene_manager::add(key_t name, scene_ptr sc) {
+  refuse_global(name, "add");
   if (!sc)
     throw std::runtime_error(
         "genie::scene_manager: add() needs a Scene object");
@@ -140,6 +180,7 @@ scene_ptr scene_manager::add(key_t name, scene_ptr sc) {
 scene_ptr scene_manager::add_scratch(key_t name, scene_ptr sc) {
   if (!sc)
     throw std::runtime_error("genie::scene_manager: add() needs a Scene object");
+  refuse_global(name, "add_scratch");
   sc->for_each_layer_ordered([](key_t, layer& l) { l.link_objects(); });
   sc->reindex_objects();
   store(name, sc, false);
@@ -147,6 +188,7 @@ scene_ptr scene_manager::add_scratch(key_t name, scene_ptr sc) {
 }
 
 void scene_manager::unload(key_t name) {
+  refuse_global(name, "unload");
   if (on_claimed_)
     on_claimed_(name);
   scenes_.wlock()->erase(name);
@@ -161,6 +203,8 @@ void scene_manager::unload(key_t name) {
 }
 
 scene_ptr scene_manager::find(key_t name) const {
+  if (name == global_key())
+    return global_scene();
   auto lk = scenes_.rlock();
   auto it = lk->find(name);
   return it != lk->end() ? it->second : nullptr;

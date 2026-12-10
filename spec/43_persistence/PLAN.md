@@ -23,6 +23,14 @@ operation (DESIGN section 3.1).
 scenes; guards throw; seeding from a scene file; nothing in it is drawn or
 simulated.
 
+**Result:** done. The global tree is held outside `scene_manager`'s scene
+map (`global_scene()`, `find(global_key())`), so `for_each_scene()` and
+everything built on it skip it with no per-call check; `publish_restored()`
+publishes a restored scene without the prefab-sync hook. Scripts create
+global objects with `genie.globals.spawn/instantiate` rather than a
+`scene="__global"` argument. Not tested yet: "nothing in it is drawn"
+(covered only by the renderer drawing `active_scene()`).
+
 ## Step 2 — File format
 
 **Goal.** Read and write save files safely, off any session lock (section 5).
@@ -41,6 +49,13 @@ oversize files rejected; simulated crash between write and rename keeps the
 old slot; worker serialization stress test (ThreadSanitizer where
 available).
 
+**Result:** done, format 1. `SaveInfo.created` is an ISO 8601 string and
+scene names are strings (bison fields have no 64-bit integer and keys lose
+their text across processes). `persistence/save_file.cpp` is allow-listed
+in `tests/check_direct_file_reads.cmake` (a writable user directory, never
+packaged). No bison change was needed: each worker serializes a private
+clone. Not done: the simulated-crash and ThreadSanitizer stress tests.
+
 ## Step 3 — `save_manager`: asynchronous save
 
 **Goal.** `save` captures at a frame boundary and writes on a worker
@@ -57,6 +72,10 @@ available).
 **Tests.** Capture sees one frame boundary; frames advance while a fake
 write is blocked; supersede and cancel; `list` reads only the info stream;
 events and `capture_ms`.
+
+**Result:** done. Each request is captured with `clone_ptr()` in `pump()`
+and serialized on a single I/O worker thread. Not yet tested: blocked-write
+frame advance and supersede/cancel (implemented, untested).
 
 ## Step 4 — Asynchronous load and commit
 
@@ -76,6 +95,18 @@ layer root; id collisions; validation failure leaves the session unchanged;
 cross-level load loads the level first (with and without a loading screen);
 no first-use decode after commit; network non-host peer refused.
 
+**Result:** done, with a different `scene_loader` hook than planned: a
+`scene_load_request` takes `produce` (worker: build the scene or nothing,
+add dependencies) and `commit` (render thread) callbacks instead of a new
+job kind, so restores reuse the loader's preload, progress, cancel and
+loading-screen paths unchanged. Before a subtree is detached, a
+`release_objects` hook drops its script instances and the per-object
+state of physics, audio, particles, animation, property animation and
+video (`forget_objects()`), so a restored object with the same id starts
+clean. Not done: `load_now()`; a test with a loading screen and the
+"missing parent falls back to the layer root" test. The non-host network
+guard is a `may_save` hook wired to `network_manager::is_host()`.
+
 ## Step 5 — Scripts
 
 **Goal.** Games save and load from Python (section 6.3, 6.4).
@@ -83,13 +114,19 @@ no first-use decode after commit; network non-host peer refused.
 **Deliverables.**
 - `genie.globals`, `genie.save.*`; `genie.Saved` backed by
   `ScriptComponent`'s `"saved"` map; `on_save`, `on_restore`,
-  `on_save_finished`, `on_load_finished`.
+  `on_game_saved`, `on_game_loaded`.
 - `script_manager` ticks the global tree's scripts (not `"__stash"`), keyed
   by scene instance, released only on global replacement.
 - `genie.storage` moves to the save directory.
 
 **Tests.** `Saved` round trip; callback order; global-tree scripts tick
 across switches and get no physics callbacks; storage location.
+
+**Result:** done. Callbacks are `on_game_saved`/`on_game_loaded` (spec 35
+already uses `on_load_finished`). `genie.storage` writes `storage.json`
+in the save directory. Global-tree scripts are keyed by the global scene,
+so `begin_scene_frame()` keeps them (`clear_scene_instances()`); the
+physics-callback exclusion is untested.
 
 ## Step 6 — Stash
 
@@ -100,6 +137,8 @@ across switches and get no physics callbacks; storage location.
 
 **Tests.** Round trip across a level switch; stash carried through a file
 save and load.
+
+**Result:** done.
 
 ## Step 7 — Editor, app and audio participant
 
@@ -113,6 +152,12 @@ in the player; music-track participant in `audio_manager`.
 **Tests.** Editor session tests for reset/discard and save location;
 packaging ignores `.genie/`.
 
+**Result:** partial. Play start and Stop re-seed the global tree and
+Stop cancels requests (`update_session()`). Not done: Hierarchy `Globals`
+root, "Clear Save Data", `.genie/` exclusion and the player's
+`SDL_GetPrefPath` directory (saves default to
+`<resources>/genie/saves` or `persistence.dir`), the music participant.
+
 ## Step 8 — Demo, docs, wasm
 
 **Goal.** Show and document the feature.
@@ -124,6 +169,10 @@ for the storage location; IDBFS mount and sync in the browser build.
 
 **Tests.** Demo saved, changed, loaded and screenshotted on both backends;
 wasm build run noted here (or recorded as not verified).
+
+**Result:** partial. `docs/persistence.md`, the README row and feature line
+and spec 23 section 9.3 are updated. Not done: demo scene and screenshots,
+IDBFS sync in the browser build (wasm not verified).
 
 ## Completion Criteria
 

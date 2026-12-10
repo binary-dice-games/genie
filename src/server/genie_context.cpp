@@ -4,6 +4,7 @@
 #include "src/editor/animation_session.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/config/config.hpp"
 
 namespace bdg::genie {
 
@@ -25,6 +26,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   event_manager = event_manager::instantiate();
   package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
+  save_manager = save_manager::instantiate(scene_manager, scene_loader, event_manager, resource_dir);
+  save_manager->set_global_seed(genie::config::get_as<std::string>("persistence.global_scene", std::string{}));
+  save_manager->reset_globals_now(); // the global tree (spec/43_persistence section 3.1)
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
   physics_manager = physics_manager::instantiate(event_manager);
@@ -89,7 +93,54 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   };
   // Read at each use: tests and tools may replace the network manager.
   services.network = [this] { return network_manager; };
+  services.saves = save_manager;
   script_manager = script_manager::instantiate(std::move(services));
+  // Saves reach scripts and per-object runtime state through hooks, so the
+  // persistence code depends on no gameplay manager (spec/43_persistence).
+  {
+    save_hooks hooks;
+    std::weak_ptr<genie::script_manager> weak_scripts = script_manager;
+    auto ids_as_keys = [](const std::vector<std::uint32_t>& ids) {
+      std::vector<key_t> keys;
+      keys.reserve(ids.size());
+      for (std::uint32_t id : ids)
+        keys.push_back(key_t{static_cast<hash_t>(id)});
+      return keys;
+    };
+    hooks.before_capture = [weak_scripts](const std::vector<std::uint32_t>& ids) {
+      if (auto sm = weak_scripts.lock(); sm && sm->runtime())
+        sm->runtime()->prepare_save(ids);
+    };
+    hooks.restored_objects = [weak_scripts](const std::vector<std::uint32_t>& ids) {
+      if (auto sm = weak_scripts.lock(); sm && sm->runtime())
+        sm->runtime()->mark_restored(ids);
+    };
+    hooks.globals_replaced = [weak_scripts] {
+      if (auto sm = weak_scripts.lock(); sm && sm->runtime())
+        sm->runtime()->clear_global_instances();
+    };
+    hooks.release_objects = [this, weak_scripts, ids_as_keys](const std::vector<std::uint32_t>& ids) {
+      if (auto sm = weak_scripts.lock(); sm && sm->runtime())
+        sm->runtime()->release_objects(ids);
+      const auto keys = ids_as_keys(ids);
+      if (physics_manager)
+        physics_manager->forget_objects(keys);
+      if (audio_manager)
+        audio_manager->forget_objects(keys);
+      if (particle_manager)
+        particle_manager->forget_objects(keys);
+      if (animation_manager)
+        animation_manager->forget_objects(keys);
+      if (property_animation_manager)
+        property_animation_manager->forget_objects(keys);
+      if (video_manager)
+        video_manager->forget_objects(keys);
+    };
+    // spec/43_persistence section 10: only the host (or an offline
+    // session) saves and loads.
+    hooks.may_save = [this] { return !network_manager || network_manager->is_host(); };
+    save_manager->set_hooks(std::move(hooks));
+  }
   std::weak_ptr<genie::scene_loader> weak_loader = scene_loader;
   scene_manager->set_on_claimed([weak_loader](key_t name) {
     if (auto loader = weak_loader.lock())
@@ -117,8 +168,9 @@ scene_ptr context::begin_scene_frame() {
     // other managers.
     if (extensions)
       extensions->stop_scene(*this);
-    if (script_manager)
-      script_manager->clear();
+    // The global tree's scripts outlive scene switches (spec/43 section 6.4).
+    if (script_manager && script_manager->runtime())
+      script_manager->runtime()->clear_scene_instances();
     if (physics_manager)
       physics_manager->reset_worlds();
     if (nav_manager)
@@ -152,6 +204,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(scene_manager);
   if (klass == "__GenieSceneLoader"_key)
     return as_dynamic(scene_loader);
+  if (klass == "__GenieSaveManager"_key)
+    return as_dynamic(save_manager);
   if (klass == "__GenieEventManager"_key)
     return as_dynamic(event_manager);
   if (klass == "__GenieEditorManager"_key)

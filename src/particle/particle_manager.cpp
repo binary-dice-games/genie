@@ -309,6 +309,11 @@ void particle_manager::release_scene_state() {
   scene_tick_state_.clear();
 }
 
+void particle_manager::forget_objects(const std::vector<key_t>& ids) {
+  for (key_t id : ids)
+    tracks_.erase(id);
+}
+
 void particle_manager::tick(scene& sc) {
   auto now = std::chrono::steady_clock::now();
   scene_tick_state& state = scene_tick_state_[key_t{sc.get_as<std::string>("name"_key, "")}];

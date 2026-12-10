@@ -46,6 +46,11 @@ class property_animation_manager {
   /// @brief Forget all playback state (scene change, leaving play mode).
   void release_scene_state();
 
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
+
  private:
   /// One animation being played.
   struct source {

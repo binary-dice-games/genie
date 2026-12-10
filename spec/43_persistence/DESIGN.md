@@ -1,6 +1,7 @@
 # 43_persistence — saving and loading game progress
 
-Status: designed, not implemented. See [PLAN.md](PLAN.md).
+Status: implemented; editor, player and demo items pending (see the step
+results in [PLAN.md](PLAN.md)).
 
 Builds on [01_core_architecture](../01_core_architecture/DESIGN.md),
 [04_scene_graph](../04_scene_graph/DESIGN.md),
@@ -128,9 +129,10 @@ Invariants:
 ### 3.3 `SaveGame` and `SaveInfo`
 
 `SaveInfo`: `format` (int32), `game_version` (string, from
-`persistence.game_version`), `project` (string), `created` (int64, UTC
-seconds), `play_time` (float seconds, from `save_manager`'s clock),
-`active_scene` (key) and `active_scene_path` (string), `meta` (a nested
+`persistence.game_version`), `project` (string), `created` (string, ISO 8601
+UTC: bison fields have no 64-bit integer), `play_time` (float seconds, from `save_manager`'s clock),
+`active_scene` (string, the registered
+scene name) and `active_scene_path` (string), `meta` (a nested
 dynamic of JSON-compatible values the game chooses: level title, chapter,
 character name).
 
@@ -231,7 +233,7 @@ scene, the restored object gets a fresh id and a warning is logged.
 
 Script `Ref`s to objects inside a replaced subtree become stale, as after
 `destroy`; scripts find them again by id, name or tag after
-`on_load_finished`.
+`on_game_loaded`.
 
 ## 5. File format
 
@@ -239,7 +241,7 @@ Script `Ref`s to objects inside a replaced subtree become stale, as after
 
 ```
 offset 0   "GSAV"            magic
-       4   u32 format        2 for this design, bumped on layout changes
+       4   u32 format        1 for this design, bumped on layout changes
        8   u32 info_size     bytes of the SaveInfo stream
       12   u32 body_size     bytes of the SaveGame stream
       16   u32 crc32         of the two streams
@@ -322,8 +324,7 @@ monotonic progress.
 
 | Python | Meaning |
 |---|---|
-| `genie.globals` | `Ref` to the global tree: `find`, `find_by_tag`, `objects_with`, as `genie.scene` (23 section 9.2) |
-| `genie.scene.spawn(..., scene="__global")`, `instantiate(..., scene="__global")` | create global objects (existing parameters) |
+| `genie.globals` | the global tree: `find`, `find_all`, `find_by_tag`, `objects_with`, `spawn`, `instantiate`, as `genie.scene` (23 section 9.2); `genie.globals.scene` is its `Ref` |
 | `genie.save.save(slot, objects=(), scene=False, globals=True, meta=None)` | `save_manager.save` |
 | `genie.save.load(slot, loading_scene=None, reload_scene=False)` | `save_manager.load` |
 | `genie.save.list()`, `info(slot)`, `exists(slot)`, `delete(slot)`, `reset_globals()` | the same methods |
@@ -343,8 +344,9 @@ New `Behaviour` callbacks:
   it can write derived state into `Saved` variables or fields.
 - `on_restore(self)`: after the commit, on every script of every restored
   object, after its `on_start`.
-- `on_save_finished(slot, error)` and `on_load_finished(slot, error)`
-  (`error` is `None` on success): delivered to the scripts of the active
+- `on_game_saved(slot, error)` and `on_game_loaded(slot, error)`
+  (`error` is `None` on success; not `on_load_finished`, which spec 35
+  already gives to scene loads): delivered to the scripts of the active
   scene and of the global tree.
 
 No handle is returned to scripts, for the reason spec 35 gives: the caller
@@ -517,7 +519,7 @@ carries every visited level's state with it.
   `scene_manager`; its scripts tick across switches and never receive
   physics callbacks; `reset_globals`.
 - Scripts: `genie.Saved` round trip, `on_save`/`on_restore` order,
-  `on_load_finished` with and without error.
+  `on_game_saved`/`on_game_loaded` with and without error.
 - Stash: round trip across a level switch, and through a file save.
 - Editor: play resets and stop discards the global tree; saves land in
   `.genie/saves/`.

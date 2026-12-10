@@ -7,12 +7,14 @@
 #pragma once
 
 #include "src/assets/asset_manager.hpp"
+#include "src/loading/asset_dependencies.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/server/scene_manager.hpp"
 
 #include <cstdint>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -35,6 +37,23 @@ struct scene_load_request {
   /// when @ref name is the active scene, else false.
   std::optional<bool> activate;
   std::vector<std::string> preload; ///< Extra asset paths (script-only use).
+
+  /**
+   * @brief Restore jobs (spec/43_persistence section 4.3): run on the worker
+   *        instead of reading @ref path. Returns the scene to hand to
+   *        @ref commit (may be null) and appends further assets to preload.
+   *        Must not touch session state. Throws to fail the job.
+   */
+  std::function<scene_ptr(std::vector<asset_dependency>& extra)> produce;
+
+  /**
+   * @brief Restore jobs: run on the render thread in place of registering
+   *        the scene, with what @ref produce returned and the package holder
+   *        to hand to `scene_manager::publish_*()` (empty: none). Throws to
+   *        fail the job, which then changes nothing it has not changed.
+   *        With @ref produce set, @ref activate is ignored.
+   */
+  std::function<void(scene_ptr loaded, const std::string& packages_holder)> commit;
 };
 
 enum class scene_load_state {

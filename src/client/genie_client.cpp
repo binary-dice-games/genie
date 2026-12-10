@@ -28,6 +28,8 @@ key_t client::manager_class_key(const std::string& name) {
       {"performance", "__GeniePerformance"_key},
       {"prefab_manager", "__GeniePrefabManager"_key},
       {"network_manager", "__GenieNetworkManager"_key},
+      {"scene_loader", "__GenieSceneLoader"_key},
+      {"save_manager", "__GenieSaveManager"_key},
   };
   auto it = table.find(name);
   return it != table.end() ? it->second : key_t{0U};

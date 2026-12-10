@@ -32,6 +32,7 @@ class asset_manager;
 class coroutine_manager;
 class object;
 class network_manager;
+class save_manager;
 
 /// @brief Engine services a session's scripts reach (DESIGN 9).
 class scene_loader;
@@ -62,6 +63,8 @@ struct script_services {
   /// each use because a session may replace it. Empty or null: offline,
   /// where every script role runs.
   std::function<std::shared_ptr<network_manager>()> network;
+  /// Saving and loading progress (`genie.save`, spec/43_persistence).
+  std::shared_ptr<save_manager> saves;
 };
 
 /// @brief Script-visible state of one slot (DESIGN 8.4), for status().
@@ -90,6 +93,24 @@ class script_runtime {
   void late_tick(float dt);
   /// @brief Destroy every instance (on_disable/on_destroy), e.g. on Stop.
   void clear();
+
+  /// @brief Destroy the instances of every scene but the global tree (the
+  ///        active scene changed, spec/43_persistence section 6.4).
+  void clear_scene_instances();
+
+  /// @brief Destroy the global tree's instances (it was replaced).
+  void clear_global_instances();
+
+  // ── saves (spec/43_persistence) ───────────────────────────────────────
+
+  /// @brief on_save and genie.Saved write-back for these objects' scripts.
+  void prepare_save(const std::vector<std::uint32_t>& object_ids);
+
+  /// @brief Destroy these objects' instances now (a restore replaces them).
+  void release_objects(const std::vector<std::uint32_t>& object_ids);
+
+  /// @brief Call on_restore on these objects' instances after their on_start.
+  void mark_restored(const std::vector<std::uint32_t>& object_ids);
 
   /// @brief Queue `genie.send(object, name, **params)` from C++/RMI.
   void queue_message(
