@@ -745,11 +745,13 @@ asset-ref param types).
 
 ### 9.3 Disk: `genie.storage`
 
-Save data is the only script-writable persistence. `genie.storage.get(key,
+Besides save slots (`genie.save`, spec/43_persistence), this is the only
+script-writable persistence. `genie.storage.get(key,
 default)`, `set(key, value)`, `delete(key)`, `keys()`, `save()`. Values
 are JSON-compatible (bool/int/float/str/list/dict). They are kept in a
 Python dict per session (loaded from disk when the VM starts) and written
-by `save()` as JSON to `<session sandbox>/genie/save/storage.json`, capped
+by `save()` as JSON to `storage.json` in the save directory
+(spec/43_persistence section 5.2), capped
 at `scripting.storage_kb = 1024`. In the browser build the same
 path lands in the Emscripten FS. Persisting it to IndexedDB is a known
 follow-up (it matches `spec/20_webassembly/DESIGN.md` decision 6's

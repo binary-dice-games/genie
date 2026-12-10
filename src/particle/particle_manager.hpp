@@ -105,6 +105,11 @@ class particle_manager : public bison::dynamic {
   ///        (spec/35_async_loading/DESIGN.md section 4).
   void release_scene_state();
 
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
+
   /**
    * @brief Test-only: advance every `particle_emitter_component` in @p sc by
    *        exactly @p dt_seconds, immediately, bypassing the wall-clock

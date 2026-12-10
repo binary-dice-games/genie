@@ -536,6 +536,17 @@ void video_manager::release_scene_state() {
   impl_->tracks.clear();
 }
 
+void video_manager::forget_objects(const std::vector<key_t>& ids) {
+  for (key_t id : ids) {
+    auto it = impl_->tracks.find(id);
+    if (it == impl_->tracks.end())
+      continue;
+    stop_decode_and_audio(id, *it->second, *audio_);
+    orphan_cached_textures(*it->second, impl_->orphaned_textures);
+    impl_->tracks.erase(it);
+  }
+}
+
 void video_manager::tick(scene& sc) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<video_component>("VideoComponent"_key, [&](layer&, object& obj, video_component& comp) {

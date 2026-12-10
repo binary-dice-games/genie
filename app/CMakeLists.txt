@@ -60,6 +60,7 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
         -sDEFAULT_PTHREAD_STACK_SIZE=1048576
         -sPTHREAD_POOL_SIZE=${GENIE_WASM_PTHREAD_POOL_SIZE}
         -sEXIT_RUNTIME=0
+        -lidbfs.js
         -sENVIRONMENT=web,worker
         "-sEXPORTED_RUNTIME_METHODS=['callMain']"
         --shell-file ${genie_wasm_shell}

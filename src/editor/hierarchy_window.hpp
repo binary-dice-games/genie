@@ -121,6 +121,9 @@ class hierarchy_window : public wish::form {
     bool layer_locked = false;
     /// An object row's own `"visible"` (spec/37_animation_system 3.1).
     bool object_visible = true;
+    /// The play-mode `Globals` root and its objects (spec/43_persistence
+    /// section 8): selectable and inspectable, no structural edits.
+    bool global = false;
     /// The row's TreeNode element (rebuilt every refresh).
     wish::ui_element_ptr node;
   };
@@ -172,6 +175,8 @@ class hierarchy_window : public wish::form {
   void refresh_from_scene(context& gs);
   void collect_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key, bison::key_t layer_key,
                     std::optional<object_ref> parent_object, int depth);
+  /// @brief Append the global tree's rows under a `Globals` root (play mode).
+  void collect_global_rows(context& gs, std::vector<hierarchy_row>& rows);
   void rebuild_tree(context& gs, const std::vector<object_ref>& selected);
   wish::ui_element_ptr build_context_menu(context& gs, const std::string& path, int32_t row);
   /// @brief Builds the `+` button's Menu/MenuItem children (class picker).
@@ -213,6 +218,9 @@ class hierarchy_window : public wish::form {
   std::unordered_map<bison::key_t, layer_toggle, bison::key_t, bison::key_t> layer_toggles_;
 
   bison::key_t scene_name_;
+  /// Scene the rows being collected belong to (scene_name_, or the global
+  /// tree while collect_global_rows() runs).
+  bison::key_t rows_scene_;
   std::string filter_;
   std::vector<hierarchy_row> rows_;
   std::unordered_set<bison::key_t, bison::key_t, bison::key_t> collapsed_;

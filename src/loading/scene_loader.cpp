@@ -104,7 +104,11 @@ void run_job(
     const std::filesystem::path& resource_dir,
     unsigned workers) {
   try {
-    j.loaded = scene::load(j.request.path, resource_dir);
+    std::vector<asset_dependency> extra;
+    if (j.request.produce)
+      j.loaded = j.request.produce(extra);
+    else
+      j.loaded = scene::load(j.request.path, resource_dir);
     if (j.cancel.load())
       return;
     j.state.store(scene_load_state::discovering);
@@ -116,8 +120,10 @@ void run_job(
     };
     std::vector<item> items;
     std::set<std::pair<uint32_t, std::string>> seen;
-    std::vector<asset_dependency> pending =
-        collect_scene_dependencies(*j.loaded);
+    std::vector<asset_dependency> pending;
+    if (j.loaded)
+      pending = collect_scene_dependencies(*j.loaded);
+    pending.insert(pending.end(), extra.begin(), extra.end());
     for (const std::string& path : j.request.preload)
       pending.push_back({asset_class_for_path(path), path});
 
@@ -286,6 +292,16 @@ uint32_t scene_loader::load_async(const scene_load_request& request) {
   if (request.name.empty())
     throw std::runtime_error(
         "genie::scene_loader: load_async() needs a scene name");
+  if (request.produce) {
+    // A restore job (spec/43_persistence): the caller validated it.
+    register_key_name(hash(request.name.c_str()), request.name);
+    std::lock_guard lock(mutex_);
+    auto j = std::make_shared<job>();
+    j->id = next_id_++;
+    j->request = request;
+    queue_.push_back(j);
+    return j->id;
+  }
   if (wish::file_service::resolve_path(
           request.path, resource_dir_, /*allow_absolute=*/false)
           .empty())
@@ -427,7 +443,7 @@ void scene_loader::start(job& j) {
       : (hardware > 3 ? std::min(hardware - 2, 8u) : 1u);
   j.state.store(scene_load_state::reading);
   // The job holds its scene's packages until it ends (spec/36 section 4.2).
-  if (auto pm = scenes_->packages()) {
+  if (auto pm = scenes_->packages(); pm && !j.request.path.empty()) {
     try {
       pm->acquire_scene(job_holder(j), j.request.path);
     } catch (const std::exception& e) {
@@ -492,10 +508,15 @@ void scene_loader::complete(job& j) {
   if (previous == name || !scenes_->find(previous))
     previous = key_t{0U};
   try {
-    scenes_->publish_loaded(name, std::move(j.loaded), scenes_->packages() ? job_holder(j) : std::string{});
+    const std::string holder = scenes_->packages() ? job_holder(j) : std::string{};
+    if (j.request.commit) {
+      j.request.commit(std::move(j.loaded), holder);
+    } else {
+      scenes_->publish_loaded(name, std::move(j.loaded), holder);
+      if (j.activate)
+        scenes_->set_active(name);
+    }
     j.loaded = nullptr;
-    if (j.activate)
-      scenes_->set_active(name);
   } catch (const std::exception& e) {
     // A switch guard refused it (a network session's non-host peer).
     j.loaded = nullptr;

@@ -11,6 +11,7 @@
  *    an unlit corner, and the emissive crystals keep their bright albedo.
  *  - Hex tilemap scene: the map is drawn at its object's position, lakes
  *    painted by terrain group.
+ *  - Persistence scene: gems drawn, the global Purse script's HUD line.
  *  - Sprites scene: with `pixel_snap` at 2x, texels land on whole 2x2
  *    screen-pixel blocks -- nearest sampling, no interpolated colours.
  *
@@ -211,6 +212,35 @@ TEST_P(DemoScreenshotTest, HexTilemapSceneDrawsAtItsObjectWithLakes) {
   EXPECT_GT(green, area / 2) << green << " grass pixels in the top-left quarter";
   int blue = count(110, 30, 150, 70, [](const uint8_t* p) { return p[2] > p[0] + 60 && p[2] > p[1]; });
   EXPECT_GT(blue, (sx(150) - sx(110)) * (sy(70) - sy(30)) / 2) << blue << " water pixels in the lake";
+}
+
+// spec/43_persistence: the saving & loading demo draws its gems (the saved
+// "Dynamic" subtree), and the purse line, written every frame by the
+// Purse script running in the global tree, is on screen.
+TEST_P(DemoScreenshotTest, PersistenceSceneShowsGemsAndTheGlobalPurse) {
+  auto r = render(GetParam(), "persistence");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  auto count = [&](int x0, int y0, int x1, int y1, auto pred) {
+    int n = 0;
+    for (int y = y0; y < y1; ++y)
+      for (int x = x0; x < x1; ++x)
+        n += pred(r.img.px(x, y)) ? 1 : 0;
+    return n;
+  };
+  auto blue = [](const uint8_t* p) {
+    return p[2] > 180 && p[2] > p[1] + 20 && p[2] > p[0] + 60;
+  };
+  auto bright = [](const uint8_t* p) {
+    return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2] > 210;
+  };
+  // Gem0 (blue) at (-200, -60); grass next to it has no such blue.
+  EXPECT_GT(count(sx(-206), sy(-66), sx(-194), sy(-54), blue), 40);
+  EXPECT_EQ(count(sx(-170), sy(-30), sx(-158), sy(-18), blue), 0);
+  // HUD: "Gems in purse (global tree): 0" at the camera's top-left.
+  EXPECT_GT(count(18, 60, 380, 78, bright), 300) << "the purse line is drawn";
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),

@@ -32,6 +32,9 @@ struct project {
   std::filesystem::path manifest;      ///< The manifest file itself.
   std::string name;                    ///< `"name"`, default: the directory name.
   std::string version = "0.0.0";       ///< `"version"`, informational.
+  /// `"organization"`: with `name`, names the player's per-user data
+  /// directory (save games, spec/43_persistence section 5.2).
+  std::string organization = "genie";
   int32_t format = kProjectFormat;     ///< `"format"`.
   std::string startup_scene;           ///< `"startup_scene"`, resource-relative.
   std::filesystem::path assets_dir;    ///< `"assets_dir"` (default `assets`).

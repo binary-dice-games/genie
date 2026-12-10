@@ -824,6 +824,26 @@ void physics_manager::reset_clock(float preroll_seconds) {
   impl_->clock_preroll = preroll_seconds;
 }
 
+void physics_manager::forget_objects(const std::vector<key_t>& ids) {
+  for (auto& [name, state] : impl_->worlds) {
+    for (key_t id : ids) {
+      if (auto it = state.bodies.find(id); it != state.bodies.end()) {
+        b2DestroyBody(it->second.body);
+        state.bodies.erase(it);
+      }
+      if (auto it = state.triggers.find(id); it != state.triggers.end()) {
+        b2DestroyBody(it->second.body);
+        state.triggers.erase(it);
+      }
+      if (auto it = state.tilemaps.find(id); it != state.tilemaps.end()) {
+        b2DestroyBody(it->second.body);
+        state.tilemaps.erase(it);
+      }
+      state.current_objects.erase(id);
+    }
+  }
+}
+
 void physics_manager::reset_worlds() {
   impl_->reset_generation.fetch_add(1, std::memory_order_acq_rel);
 }

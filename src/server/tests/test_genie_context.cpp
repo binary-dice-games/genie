@@ -299,3 +299,23 @@ TEST_F(GenieContextTest, PreviousSkipsLoadingScreensAndScratchNeverActivates) {
   scenes.apply_switch();
   EXPECT_EQ(scenes.previous(), world);
 }
+
+// A session's context and managers are freed with the session: no manager
+// may hold a strong reference back to its own session (asset_manager once
+// did, leaking every session and its script VM slot).
+TEST(GenieContextLifetimeTest, ClosingASessionFreesItsContextAndManagers) {
+  std::weak_ptr<void> assets, scripts, events, saves;
+  {
+    test::session_host host{std::make_unique<wish::null_renderer>()};
+    host.start();
+    ASSERT_NE(host.ctx, nullptr);
+    assets = host.ctx->asset_manager;
+    scripts = host.ctx->script_manager;
+    events = host.ctx->event_manager;
+    saves = host.ctx->save_manager;
+  }
+  EXPECT_TRUE(assets.expired());
+  EXPECT_TRUE(scripts.expired());
+  EXPECT_TRUE(events.expired());
+  EXPECT_TRUE(saves.expired());
+}

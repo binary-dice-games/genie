@@ -48,6 +48,11 @@ std::vector<post_effect_entry> list_post_effects(const std::filesystem::path& pr
          it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
       if (ec)
         break;
+      // Local play data (save games), never project content.
+      if (it->is_directory() && it->path().filename() == ".genie") {
+        it.disable_recursion_pending();
+        continue;
+      }
       if (!it->is_regular_file() || !is_manifest(it->path()))
         continue;
       post_effect_entry e;

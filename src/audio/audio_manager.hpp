@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include <vector>
+
 #include "src/assets/asset_manager.hpp"
 #include "src/math/vec2.hpp"
 
@@ -16,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace bdg::genie {
 
@@ -25,6 +28,7 @@ class audio_source;
 class sound_asset;
 
 class audio_manager;
+class save_participant;
 using audio_manager_ptr = std::shared_ptr<audio_manager>;
 
 /**
@@ -109,6 +113,11 @@ class audio_manager : public bison::dynamic {
   ///        (spec/35_async_loading/DESIGN.md section 4).
   void release_scene_state();
 
+  /// @brief Drop the runtime state of the objects with these ids (a save
+  ///        restore replaces them, spec/43_persistence section 4.3); the next
+  ///        tick rebuilds it from their fields.
+  void forget_objects(const std::vector<bison::key_t>& ids);
+
   /**
    * @brief Start a non-spatialized background music track on the
    *        independent music bus, stopping whatever was previously
@@ -139,6 +148,19 @@ class audio_manager : public bison::dynamic {
   /// @brief Fade out and stop the music bus. A no-op if nothing is playing.
   /// @param fade_out_ms  Fade-out duration; `0` stops immediately.
   void stop_music(std::uint32_t fade_out_ms);
+
+  /// @brief The music track last requested by `play_music()`/`crossfade_to()`
+  ///        and its volume; empty name after `stop_music()`. Saved with the
+  ///        game by `music_save_participant()` (spec/43_persistence 6.5).
+  std::pair<std::string, float> current_music() const;
+
+  /**
+   * @brief A save participant for the music track: captures
+   *        `current_music()`, restores by `play_music()` (or `stop_music()`
+   *        for none). The caller keeps it alive.
+   */
+  static std::shared_ptr<save_participant> music_save_participant(
+      const std::shared_ptr<audio_manager>& audio);
 
   /// @brief Whether the underlying engine opened a real playback device
   ///        (`false` means it degraded to `noDevice` mode -- see the class
@@ -261,6 +283,8 @@ class audio_manager : public bison::dynamic {
   void stop_video_audio(bison::key_t id);
 
  private:
+  std::string music_name_;
+  float music_volume_ = 1.0f;
   asset_manager_ptr assets_;
   std::filesystem::path resource_dir_;
 

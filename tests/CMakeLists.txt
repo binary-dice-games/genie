@@ -80,6 +80,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/editor/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/mcp/tests" "${CMAKE_BINARY_DIR}/src/mcp/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/net/tests" "${CMAKE_BINARY_DIR}/src/net/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/server/tests" "${CMAKE_BINARY_DIR}/src/server/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/persistence/tests" "${CMAKE_BINARY_DIR}/src/persistence/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/ui/tests" "${CMAKE_BINARY_DIR}/src/ui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/imgui/tests" "${CMAKE_BINARY_DIR}/src/imgui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/render/tests" "${CMAKE_BINARY_DIR}/src/render/tests")
@@ -182,6 +183,14 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_lighting genie)
   gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
+endif()
+
+# The demo's saving & loading scene played in-process with its scripts
+# (spec/43_persistence PLAN.md step 8).
+if(TARGET genie AND NOT EMSCRIPTEN)
+  genie_add_test(test_demo_persistence test_demo_persistence.cpp)
+  target_compile_definitions(test_demo_persistence PRIVATE GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_persistence genie_demo_assets)
 endif()
 
 # Two genie processes play the demo's multiplayer scene over UDP on

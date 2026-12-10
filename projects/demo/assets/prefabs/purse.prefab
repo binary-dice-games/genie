@@ -1,0 +1,32 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "depth": 0.5,
+          "position": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$bison": "BgEDnAbM9QIAAAAAtQyorwYBBoLzs54DAZwGzPUCAAAAAKA+b6oHHHNjcmlwdHMvZGVtb3MvcGVyc2lzdGVuY2UucHmhX2hTBgEBnAbM9QIAAAAAvo16jgIAAAAA4EfkYwcFUHVyc2W+jXqOAgAAAAA="
+          }
+        }
+      }
+    ],
+    "fields": {
+      "name": "PurseTemplate",
+      "sibling_order": 11
+    },
+    "node": "#e89509c2"
+  }
+}

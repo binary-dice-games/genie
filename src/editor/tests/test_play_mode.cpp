@@ -144,3 +144,39 @@ TEST_F(PlayModeTest, EditsMadeWhilePlayingAreDroppedFromHistory) {
   EXPECT_FALSE(gs_->editor_manager->can_undo());
   EXPECT_EQ(genie::resolve_object(*gs_, box_)->get_as<std::string>("name"_key, ""), "Box");
 }
+
+// spec/43_persistence section 8: Play starts from a fresh global tree and
+// Stop discards what play mode put there.
+TEST_F(PlayModeTest, PlayAndStopResetTheGlobalTree) {
+  auto add_global = [&](const char* name) {
+    genie::layer* globals = nullptr;
+    gs_->scene_manager->global_scene()->for_each_layer_ordered(
+        [&](bison::key_t, genie::layer& l) { globals = &l; });
+    auto obj = genie::object::create(name);
+    globals->add_object(
+        bison::key_t{name},
+        dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    gs_->scene_manager->global_scene()->reindex_objects();
+  };
+  auto global_count = [&] {
+    int n = 0;
+    gs_->scene_manager->global_scene()->for_each_layer_ordered(
+        [&](bison::key_t, genie::layer& l) {
+          l.for_each_descendant([&](genie::object&) { ++n; });
+        });
+    return n;
+  };
+  gs_->editor_manager->mark_ui_attached();
+  gs_->editor_manager->enter_edit_mode(*gs_);
+  frames(1);
+  add_global("LeftFromEditing");
+  gs_->editor_manager->play(*gs_);
+  frames(2);
+  EXPECT_EQ(global_count(), 0) << "Play re-seeds the global tree";
+  add_global("Inventory");
+  frames(1);
+  EXPECT_EQ(global_count(), 1) << "it survives while playing";
+  gs_->editor_manager->stop(*gs_);
+  frames(2);
+  EXPECT_EQ(global_count(), 0) << "Stop discards it";
+}

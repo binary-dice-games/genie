@@ -135,6 +135,8 @@ class scene_manager : public bison::dynamic {
    * @brief Invoke @p fn once for every currently loaded scene, in
    *        unspecified order.
    *
+   * Skips the global scene (`global_scene()`).
+   *
    * Used by `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) to
    * tick every session-scoped manager for every loaded scene exactly once
    * per frame, independent of how many (if any) `Viewport` widgets currently
@@ -189,6 +191,13 @@ class scene_manager : public bison::dynamic {
    */
   void publish_loaded(bison::key_t name, scene_ptr sc, const std::string& packages_from = {});
 
+  /**
+   * @brief publish_loaded() without the on_loaded hook: a restored save is a
+   *        snapshot, so its prefab instances are not synced
+   *        (spec/43_persistence section 9).
+   */
+  void publish_restored(bison::key_t name, scene_ptr sc, const std::string& packages_from = {});
+
   /// @brief Use @p pm for package references (spec/36 section 4.2): each
   ///        registered scene holds `holder_of(name)`.
   void set_package_manager(std::weak_ptr<package_manager> pm) { packages_ = std::move(pm); }
@@ -196,6 +205,29 @@ class scene_manager : public bison::dynamic {
   std::shared_ptr<package_manager> packages() const { return packages_.lock(); }
   /// @brief Package holder name of the scene registered under @p name.
   static std::string holder_of(bison::key_t name);
+
+  // ── the global tree (spec/43_persistence/DESIGN.md section 3.1) ─────────
+
+  /// @brief Readable name of the reserved global scene, `"__global"`.
+  static constexpr const char* kGlobalName = "__global";
+
+  /// @brief Key of the global scene (its name registered as readable).
+  static bison::key_t global_key();
+
+  /**
+   * @brief The per-session global scene: always loaded, never active, never
+   *        ticked by the per-scene managers, never released by a switch.
+   *        `find(global_key())` returns it too; `for_each_scene()` skips it.
+   * @return The scene, or `nullptr` before `set_global_scene()`.
+   */
+  scene_ptr global_scene() const;
+
+  /**
+   * @brief Install @p sc as the global scene (session setup,
+   *        `save_manager`). Links and reindexes it. Not reachable over RMI:
+   *        clients change the global tree through its objects only.
+   */
+  void set_global_scene(scene_ptr sc);
 
   /// @brief Directory scene paths resolve against.
   const std::filesystem::path& resource_dir() const {
@@ -211,6 +243,10 @@ class scene_manager : public bison::dynamic {
   };
 
   void store(bison::key_t name, scene_ptr sc, bool may_activate, const std::string& packages_from = {});
+  void publish(bison::key_t name, scene_ptr sc, const std::string& packages_from, bool run_hook);
+  /// @throws std::runtime_error when @p name is the global scene's key.
+  static void refuse_global(bison::key_t name, const char* what);
+  mutable bison::synchronized<scene_ptr> global_;
   std::weak_ptr<package_manager> packages_;
 
   mutable bison::synchronized<switch_state> switch_;

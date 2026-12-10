@@ -89,6 +89,8 @@ project project::open(const std::filesystem::path& path) {
 
   p.name = string_member(*doc, "name", p.root.filename().string(), p.manifest);
   p.version = string_member(*doc, "version", p.version, p.manifest);
+  p.organization =
+      string_member(*doc, "organization", p.organization, p.manifest);
   p.startup_scene = string_member(*doc, "startup_scene", "", p.manifest);
   if (p.startup_scene.empty())
     fail(p.manifest, "\"startup_scene\" is required");
