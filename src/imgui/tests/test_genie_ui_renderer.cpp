@@ -5,7 +5,6 @@
 
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/assets/sound_asset.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -17,7 +16,6 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -121,7 +119,7 @@ class RenderViewportTest : public ::testing::Test {
 // get_or_load_texture() never touches disk (keyed purely by path string), so
 // no real page PNG is needed, but atlas_asset::load_contents() does real
 // file I/O + JSON parsing, unlike texture_asset's render-time resolution, so
-// this one file must actually exist for material_asset::resolved_atlas() to
+// this one file must actually exist for mesh_component::resolved_atlas() to
 // find anything.
 std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name) {
   auto full = gs.resource_dir / rel_path;
@@ -136,7 +134,7 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
 // atlas_asset::load_contents() (unlike texture_asset's render-time
 // resolution, which mock_scene_renderer's get_or_load_texture() bypasses
 // entirely) runs for real on asset_manager's background worker -- polls
-// until it settles so callers can rely on material_asset::resolved_atlas()
+// until it settles so callers can rely on mesh_component::resolved_atlas()
 // finding a fully-populated atlas_asset on the very next call, rather than
 // racing the very first render_viewport() call after
 // build_test_scene().
@@ -151,20 +149,15 @@ void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
 }
 
 // Builds a scene with one layer and two objects at distinct positions
-// (0,0) and (60,0), each a 10x10 single-cell mesh sharing one material
-// (texture + a distinct tint), saves it and reloads it through
+// (0,0) and (60,0), each a 10x10 single-cell mesh sharing one atlas
+// image and a distinct tint, saves it and reloads it through
 // scene_manager (exercising the real Step 7 save/load path, not a
 // hand-wired in-memory tree) under the name "TestScene".
 void build_test_scene(genie::context& gs) {
   write_test_atlas(gs, "textures/test.atlas", "chair");
 
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
-  ASSERT_NE(mat, nullptr);
-  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  gs.asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
-  genie::color4_field_view mat_color((*mat)["color"_key]);
-  mat_color = genie::color4{0.5f, 0.25f, 0.75f, 1.0f};
 
   auto make_object = [](float x, float y) {
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
@@ -176,11 +169,9 @@ void build_test_scene(genie::context& gs) {
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
+    (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
+    (*mesh)["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name("materials/test.mat");
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
 
     return obj;
   };
@@ -362,12 +353,12 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
       EXPECT_NEAR(q.p1.y, 95.0f, 0.01f);
       EXPECT_NEAR(q.p3.x, 105.0f, 0.01f);
       EXPECT_NEAR(q.p3.y, 105.0f, 0.01f);
-      // Single-cell (1x1 grid) mesh samples the whole material texture.
+      // Single-cell (1x1 grid) mesh samples the whole image.
       EXPECT_NEAR(q.uv1.x, 0.0f, 0.01f);
       EXPECT_NEAR(q.uv1.y, 0.0f, 0.01f);
       EXPECT_NEAR(q.uv3.x, 1.0f, 0.01f);
       EXPECT_NEAR(q.uv3.y, 1.0f, 0.01f);
-      // Tint matches material_asset's r/g/b/a (the geometry vertex colour).
+      // Tint matches the mesh's r/g/b/a (the geometry vertex colour).
       EXPECT_NEAR(q.v0.r, 0.5f, 0.01f);
       EXPECT_NEAR(q.v0.g, 0.25f, 0.01f);
       EXPECT_NEAR(q.v0.b, 0.75f, 0.01f);
@@ -384,7 +375,7 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
   EXPECT_TRUE(found_a);
   EXPECT_TRUE(found_b);
 
-  // Both quads share one material's texture -> the same resolved ImTextureID.
+  // Both quads share one atlas page -> the same resolved ImTextureID.
   ASSERT_EQ(renderer.texture_ids.size(), 1u);
 
   sa.stop();
@@ -398,10 +389,7 @@ namespace {
 ///        depth 5 (drawn first by depth) and "High" at y = -4 with depth -5.
 void build_sorting_test_scene(genie::context& gs, bison::key_t sort_mode) {
   write_test_atlas(gs, "textures/test.atlas", "chair");
-  auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-      gs.asset_manager->load("materials/test.mat", "MaterialAsset"_key));
-  ASSERT_NE(mat, nullptr);
-  mat->set_image("textures/test.atlas#chair", *gs.asset_manager);
+  gs.asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 
   auto make_object = [](const std::string& name, float y, float depth) {
@@ -414,9 +402,7 @@ void build_sorting_test_scene(genie::context& gs, bison::key_t sort_mode) {
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name("materials/test.mat");
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
+    (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
     return obj;
   };
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);

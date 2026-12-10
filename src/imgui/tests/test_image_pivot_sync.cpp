@@ -7,12 +7,10 @@
 
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -64,7 +62,6 @@ struct ImagePivotSyncTest : public ::testing::Test {
     events = genie::event_manager::instantiate();
     anim_mgr = genie::animation_manager::instantiate(events, assets);
     write("textures/demo.atlas", genie::test::baked_atlas(kManifest));
-    write("materials/tree.mat", genie::test::baked_material(R"({"image": "textures/demo.atlas#tree"})"));
 
     lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
@@ -98,10 +95,8 @@ struct ImagePivotSyncTest : public ::testing::Test {
     obj.set_component("AnimatedMeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(comp)});
   }
 
-  void add_material(genie::object& obj) {
-    auto comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    comp->set_material_name("materials/tree.mat");
-    obj.set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(comp)});
+  void add_tree_image(genie::object& obj) {
+    mesh_of(obj).set_image("textures/demo.atlas#tree");
   }
 
   void link(const std::shared_ptr<genie::object>& obj, const std::string& name) {
@@ -114,10 +109,10 @@ struct ImagePivotSyncTest : public ::testing::Test {
 
   /// @brief Runs sync_image_pivots() until @p obj's mesh has an image pivot
   ///        (assets load asynchronously), bounded by a timeout.
-  bool sync_until_resolved(genie::object& obj, const genie::animation_manager* mgr) {
+  bool sync_until_resolved(genie::object& obj) {
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     while (std::chrono::steady_clock::now() < deadline) {
-      genie::sync_image_pivots(*sc, *assets, mgr);
+      genie::sync_image_pivots(*sc, *assets);
       if (mesh_of(obj).image_pivot())
         return true;
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -128,27 +123,35 @@ struct ImagePivotSyncTest : public ::testing::Test {
 
 } // namespace
 
-TEST_F(ImagePivotSyncTest, MaterialImagePivotReachesMesh) {
+TEST_F(ImagePivotSyncTest, MeshImagePivotReachesMesh) {
   auto obj = add_object("Tree");
-  add_material(*obj);
+  mesh_of(*obj).set_image("textures/demo.atlas#tree");
   link(obj, "Tree");
-  ASSERT_TRUE(sync_until_resolved(*obj, nullptr));
-  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().x, 0.5f);
+  ASSERT_TRUE(sync_until_resolved(*obj));
   EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.9375f);
+}
+
+TEST_F(ImagePivotSyncTest, MeshFrameImageOverridesThePivot) {
+  auto obj = add_object("Hero");
+  mesh_of(*obj).set_image("textures/demo.atlas#tree");
+  mesh_of(*obj).set_frame_image("textures/demo.atlas#hero_walk_02");
+  link(obj, "Hero");
+  ASSERT_TRUE(sync_until_resolved(*obj));
+  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.75f);
 }
 
 TEST_F(ImagePivotSyncTest, AnimationFramePivotChangesWithFrame) {
   auto obj = add_object("Hero");
   add_anim(*obj, "walk");
   link(obj, "Hero");
-  ASSERT_TRUE(sync_until_resolved(*obj, anim_mgr.get()));
+  ASSERT_TRUE(sync_until_resolved(*obj));
   anim_mgr->debug_step(*sc, 0.0f); // frame 01
-  genie::sync_image_pivots(*sc, *assets, anim_mgr.get());
+  genie::sync_image_pivots(*sc, *assets);
   EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.875f);
 
   anim_mgr->debug_step(*sc, 1.0f); // frame 02 at 1 fps
   ASSERT_EQ(anim_mgr->current_frame_image_name(obj->id()), "hero_walk_02");
-  genie::sync_image_pivots(*sc, *assets, anim_mgr.get());
+  genie::sync_image_pivots(*sc, *assets);
   EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.75f);
 }
 
@@ -157,17 +160,17 @@ TEST_F(ImagePivotSyncTest, EditModeUsesFirstFrame) {
   add_anim(*obj, "walk");
   link(obj, "Hero");
   // The animation manager never ticked: the first frame's pivot is used.
-  ASSERT_TRUE(sync_until_resolved(*obj, anim_mgr.get()));
+  ASSERT_TRUE(sync_until_resolved(*obj));
   EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.875f);
 }
 
 TEST_F(ImagePivotSyncTest, MeshSourceIsLeftAlone) {
   auto obj = add_object("Tree", /*image_source=*/false);
-  add_material(*obj);
+  add_tree_image(*obj);
   link(obj, "Tree");
   auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
   while (std::chrono::steady_clock::now() < deadline) {
-    genie::sync_image_pivots(*sc, *assets, nullptr);
+    genie::sync_image_pivots(*sc, *assets);
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
   EXPECT_FALSE(mesh_of(*obj).image_pivot().has_value());
@@ -176,14 +179,11 @@ TEST_F(ImagePivotSyncTest, MeshSourceIsLeftAlone) {
 
 TEST_F(ImagePivotSyncTest, UnresolvedImageKeepsLastPivot) {
   auto obj = add_object("Tree");
-  add_material(*obj);
+  add_tree_image(*obj);
   link(obj, "Tree");
-  ASSERT_TRUE(sync_until_resolved(*obj, nullptr));
-  // Point the material at an image the atlas doesn't have: the pivot stays.
-  auto* mat_comp = dynamic_cast<genie::material_component*>(obj->find_component("MaterialComponent"_key));
-  genie::material_asset* mat = mat_comp->resolved_material(*assets);
-  ASSERT_NE(mat, nullptr);
-  mat->set_image("textures/demo.atlas#missing", *assets);
-  genie::sync_image_pivots(*sc, *assets, nullptr);
+  ASSERT_TRUE(sync_until_resolved(*obj));
+  // Point the mesh at an image the atlas doesn't have: the pivot stays.
+  mesh_of(*obj).set_image("textures/demo.atlas#missing");
+  genie::sync_image_pivots(*sc, *assets);
   EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.9375f);
 }

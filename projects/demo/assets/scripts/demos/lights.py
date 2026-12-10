@@ -11,8 +11,8 @@ GROUPS = ['torch', 'crystal', 'fire', 'moon']
 
 class Lights(Behaviour):
     def on_start(self):
-        # Material shaders are resolved by name: load the one the shaded
-        # statue's material uses.
+        # Sprite shaders are resolved by name: load the one the shaded
+        # statue's mesh uses.
         genie.assets.load('shaders/demo_tint.shader', 'ShaderAsset')
         self.buttons = Buttons('Toggle', 'Next')
         self.day = False

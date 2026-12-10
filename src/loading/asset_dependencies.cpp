@@ -3,7 +3,6 @@
 #include "src/loading/asset_dependencies.hpp"
 
 #include "src/assets/atlas_asset.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/animation_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
@@ -59,8 +58,16 @@ void collect_object_dependencies(
   auto component_of = [&](key_t klass) -> dynamic* {
     return obj.find_component(klass);
   };
-  if (auto* c = component_of("MaterialComponent"_key))
-    add(out, "MaterialAsset"_key, text_of(*c, "material_name"_key));
+  if (auto* c = component_of("MeshComponent"_key)) {
+    // The sprite surface (spec/42_sprite_surface/DESIGN.md section 4).
+    add_atlas_of(out, text_of(*c, "image"_key));
+    add(out, "ShaderAsset"_key, text_of(*c, "shader_name"_key));
+    if (const auto* textures = c->findField<dynamic_ptr>("shader_textures"_key); textures && *textures)
+      (*textures)->forEach([&](key_t, const field& f) {
+        if (f.is<std::string>())
+          add(out, "TextureAsset"_key, f.as<std::string>());
+      });
+  }
   if (auto* c = component_of("AnimationComponent"_key))
     add(out, "AnimationAsset"_key, text_of(*c, "asset"_key));
   if (auto* c = component_of("AnimatedMeshComponent"_key))
@@ -129,19 +136,15 @@ void collect_asset_dependencies(
     for (atlas_channel channel : {atlas_channel::Albedo, atlas_channel::Normal})
       for (int32_t page = 0; page < atlas->page_count(channel); ++page)
         add(out, key_t{0U}, atlas_page_relative_path(path, channel, page));
-  } else if (dynamic_cast<material_asset*>(&a)) {
-    auto lk = a.read_lock();
-    add_atlas_of(out, text_of(a, "image"_key));
-    add(out, "ShaderAsset"_key, text_of(a, "shader_name"_key));
   } else if (auto* animations = dynamic_cast<animation_asset*>(&a)) {
     // Asset references an animation switches between.
     for (const anim_clip& clip : animations->data()->clips)
       for (const anim_group& group : clip.groups)
         for (const anim_track& track : group.tracks)
-          if (group.component == "MaterialComponent" && track.field == "material_name")
+          if (group.component == "MeshComponent" && track.field == "image")
             for (const anim_key& key : track.keys)
-              if (const auto* path = std::get_if<std::string>(&key.value))
-                add(out, "MaterialAsset"_key, *path);
+              if (const auto* reference = std::get_if<std::string>(&key.value))
+                add_atlas_of(out, *reference);
   } else if (auto* tileset = dynamic_cast<tileset_asset*>(&a)) {
     add(out, "AtlasAsset"_key, tileset->definition().atlas);
   } else if (auto* effect = dynamic_cast<post_effect_asset*>(&a)) {
@@ -155,7 +158,6 @@ void collect_asset_dependencies(
 key_t asset_class_for_path(const std::string& path) {
   static const std::pair<const char*, const char*> kClasses[] = {
       {".atlas", "AtlasAsset"},
-      {".mat", "MaterialAsset"},
       {".shader", "ShaderAsset"},
       {".tileset", "TilesetAsset"},
       {".prefab", "PrefabAsset"},

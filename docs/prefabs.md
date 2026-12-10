@@ -64,7 +64,7 @@ prefab mode) writes both. The JSON:
     "fields": { "name": "Enemy", "tags": "enemy" },
     "components": [
       { "class": "PoseComponent", "fields": { "position": [0.0, 0.0] } },
-      { "class": "MaterialComponent", "fields": { "material_name": "materials/enemy.mat" } }
+      { "class": "MeshComponent", "fields": { "image": "textures/enemies.atlas#enemy" } }
     ],
     "children": [
       { "key": "Weapon", "class": "Object", "node": "#9c1d2a4f",

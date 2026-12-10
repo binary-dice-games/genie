@@ -93,7 +93,7 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
           // texture_asset, ...; asset_manager only orchestrates caching,
           // scheduling, and session state) and the "state" flip below: the
           // calling thread that got this asset back from load() is free to
-          // read its fields/members (e.g. material_asset::resolved_shader()
+          // read its fields/members (e.g. mesh_component::resolved_shader()
           // reading a still-loading shader's "state") at any point, so every
           // write here must run under the same lock those reads take -- see
           // asset::write_lock()'s doc comment.
@@ -346,7 +346,7 @@ void register_asset_manager() {
           },
           attr<DisplayName>("add"),
           attr<Description>(
-              "Register an already-built asset (e.g. a MaterialAsset a client instantiated "
+              "Register an already-built asset (e.g. an asset a client instantiated "
               "and filled over RMI) under a sandboxed lookup path, in its own class's "
               "cache. Params: \"path\" (string), \"asset\" (asset object, or its RMI "
               "object id).")});

@@ -38,7 +38,7 @@ events") with a full post-processing stack:
 Not in scope: post-processing the editor's own wish widgets (they are not
 part of the game frame); volumes that
 blend effects by camera position (section 11); post-processing in the editor
-Scene view beyond an opt-in preview (section 5.6); per-material custom
+Scene view beyond an opt-in preview (section 5.6); sprite
 shaders on `sdl3_gl` (unchanged; section 6.3 makes it possible later).
 
 Source directories this project owns or changes:
@@ -435,7 +435,7 @@ rasterization (own layout and AA); the demo screenshots are re-baselined.
 
 ### 5.2 `ShaderParamDesc` additions (spec/03_assets)
 
-Optional, additive, also usable by material shaders: `"display_name"`,
+Optional, additive, also usable by sprite shaders: `"display_name"`,
 `"description"`, `"min"`/`"max"` (`float`), `"kind"` (`Float`, `Color`,
 `Bool`, `Int`, `Enum`, `Direction`, `WorldPosition`) and `"options"`
 (`vector<string>`, for `Enum`). `kind` only changes the Inspector widget;
@@ -568,15 +568,16 @@ Additive, genie-owned (no wish change):
 
 ## 6. Design Decisions
 
-### 6.1 Effects are self-contained assets, not materials over a shader
+### 6.1 Effects are self-contained assets, not a shader plus its parameters
 
 Chosen: one `post_effect_asset` holds passes, declarations and defaults;
-presets derive by `"base"`. Rejected: reusing `material_asset` +
-`shader_asset`. A post effect is often several passes sharing one parameter
-set (bloom, CRT), which a single-shader material cannot express, and a
-material's albedo/normal bindings and geometry output contract do not apply.
-Presets give the material/shader split's benefit (many looks, one shader)
-without a second asset type.
+presets derive by `"base"`. Rejected: a parameter asset over a
+`shader_asset` (as materials were, before spec/42_sprite_surface). A post
+effect is often several passes sharing one parameter set (bloom, CRT), which
+a single shader cannot express, and the sprite geometry pass's albedo/normal
+bindings and output contract do not apply. Presets give the benefit of
+separating parameters from the shader (many looks, one shader) without a
+second asset type.
 
 ### 6.2 Overrides live on the camera slot
 
@@ -590,11 +591,11 @@ script slot params.
 Chosen: authors write the body; the toolchain generates the declarations
 for `#version 450` (SPIR-V via `glslc`) and `#version 330 core` (runtime GL
 compile, rewritten to ES 3.00 by the existing `to_gles300()`). Rejected:
-SPIR-V only (breaks goal 1: material shaders already have this gap on
+SPIR-V only (breaks goal 1: sprite shaders already have this gap on
 `sdl3_gl`), SPIRV-Cross at build time (a new dependency for what a fixed
 prelude solves), runtime compilation on SDL_GPU (genie never runs a shader
-compiler at runtime, spec/03 "Material shaders"). The same scheme can later
-give material shaders GL support.
+compiler at runtime, spec/03 "Sprite shaders"). The same scheme can later
+give sprite shaders GL support.
 
 ### 6.4 One fixed built-in uniform block
 
@@ -608,8 +609,8 @@ pipelines identical in layout so the cache key is the shader alone.
 Chosen: re-submit the draw runs with a built-in pipeline into two extra
 targets, only when needed. Rejected: two more G-buffer targets on the
 geometry pass. That would reach GLES 3.0's minimum of 4 draw buffers,
-widen the geometry vertex layout for every frame, and break every custom
-material shader (which writes exactly two outputs, spec/28 section 3.7).
+widen the geometry vertex layout for every frame, and break every
+sprite shader (which writes exactly two outputs, spec/28 section 3.7).
 The aux pass costs one more geometry submission only for cameras that use
 these inputs.
 
@@ -825,4 +826,4 @@ effect.
 2. **Audio-reactive inputs**: master level and three bands from
    `audio_manager` in the uniform block, for music visualizers.
 3. **Shadow mask input** from spec/33_2d_shadows.
-4. **GL material shaders** using the section 6.3 prelude scheme.
+4. **GL sprite shaders** using the section 6.3 prelude scheme.

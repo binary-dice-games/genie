@@ -32,7 +32,7 @@ struct used_file {
 
 /**
  * @brief Every file @p sc uses, transitively: spec/35's dependency discovery
- *        (materials, atlases and pages, shaders, tilesets, prefabs, post
+ *        (atlases and pages, shaders, tilesets, prefabs, post
  *        effects, fonts, sounds, videos, scripts), loading manifests with
  *        @p assets' `load_sync()` to follow them. Built-in `genie:` paths are
  *        skipped. Sorted by path, without duplicates.

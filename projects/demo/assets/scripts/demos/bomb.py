@@ -20,14 +20,13 @@ class Bombs(Behaviour):
 
     def bomb(self, at):
         b = genie.scene.spawn('Bomb', at=at, components={
-            'MeshComponent': {'width': 16.0, 'height': 16.0},
-            'MaterialComponent': {'material_name': 'materials/items-bomb.mat'}})
+            'MeshComponent': {'width': 16.0, 'height': 16.0, 'image': 'textures/items.atlas#bomb'}})
         yield genie.wait_seconds(1.2)
         genie.scene.destroy(b)
         boom = genie.scene.spawn('Boom', at=at, components={
-            'MeshComponent': {'width': 64.0, 'height': 64.0},
+            'MeshComponent': {'width': 64.0, 'height': 64.0, 'emissive': 1.0},
             'AnimatedMeshComponent': {'image': 'textures/fx.atlas#explosion', 'animation': 'burst',
-                                      'frame_rate': 14.0, 'loop': False, 'emissive': 1.0}})
+                                      'frame_rate': 14.0, 'loop': False}})
         boom.pose.sort_order = 100  # over the sprites around it (spec/27_sprite_sorting)
         for o in genie.scene.objects_with('RigidbodyComponent'):
             rb = o.rigidbody

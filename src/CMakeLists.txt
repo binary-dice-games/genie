@@ -115,8 +115,6 @@ add_library(genie_baked STATIC
   baked/baked_file.hpp
   baked/baked_file.cpp
   baked/baked_tree.hpp
-  baked/baked_material.hpp
-  baked/baked_material.cpp
   baked/baked_atlas.hpp
   baked/baked_atlas.cpp
   baked/baked_shader.hpp
@@ -163,8 +161,6 @@ add_library(genie_toolchains STATIC
   toolchains/postfx_toolchain.cpp
   render/post_shader_prelude.hpp
   render/post_shader_prelude.cpp
-  toolchains/material_toolchain.hpp
-  toolchains/material_toolchain.cpp
   toolchains/font_toolchain.hpp
   toolchains/font_toolchain.cpp
   toolchains/script_toolchain.hpp
@@ -297,8 +293,8 @@ add_library(genie_core STATIC
   assets/prefab_asset.cpp
   assets/texture_asset.hpp
   assets/texture_asset.cpp
-  assets/material_asset.hpp
-  assets/material_asset.cpp
+  assets/shader_bindings.hpp
+  assets/shader_bindings.cpp
   assets/atlas_asset.hpp
   assets/atlas_asset.cpp
   assets/tileset_asset.hpp
@@ -432,8 +428,6 @@ add_library(genie_core STATIC
   scene/pose_component.cpp
   scene/mesh_component.hpp
   scene/mesh_component.cpp
-  scene/material_component.hpp
-  scene/material_component.cpp
   scene/animated_mesh_component.hpp
   scene/animated_mesh_component.cpp
   scene/camera_component.hpp

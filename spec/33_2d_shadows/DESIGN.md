@@ -254,7 +254,7 @@ non-ambient light, multiplies visibility by
 which the light travels to the base.
 
 The flag is set for mesh sprites that are `Upright` with `"receive_shadows"` on,
-while `render.sprite_backlight` is true. Tiles and particles write 0. Material
+while `render.sprite_backlight` is true. Tiles and particles write 0. Sprite
 shaders write only albedo and normal, so their pipelines mask the third target
 (`gpu_pipeline_desc::written_color_targets`); their pixels keep what is below.
 No separate rule is needed for cast shadows: a backlit surface already gets
@@ -308,7 +308,7 @@ ignore all five.
 
 ### 5.2 `mesh_component` (`"MeshComponent"`, category "Shadows")
 
-It lives on `mesh_component`, not on a material or animation component,
+It lives on `mesh_component`, not on an animation component,
 because every drawn thing (sprite, animated mesh, video) has one, and the
 pivot and height the model needs are already its data.
 
@@ -322,7 +322,7 @@ pivot and height the model needs are already its data.
 Defaults keep existing scenes unchanged (casting is off); `receive_shadows`
 defaults on so that enabling a light's shadows shades the whole scene
 without per-object edits. The silhouette is the *drawn* image's alpha: the
-current animation frame, video frame, or atlas image. A custom material
+current animation frame, video frame, or atlas image. A sprite
 shader does not alter it.
 
 ### 5.3 Rendering interfaces

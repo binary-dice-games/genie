@@ -31,7 +31,7 @@ struct captured_geometry_vertex {
   float x, y;
   float u, v;
   float emissive;
-  float r, g, b, a; ///< Tint: material/animated-mesh colour or particle colour.
+  float r, g, b, a; ///< Tint: mesh colour or particle colour.
   float height, upright; ///< Upright sprites: height above the base, 1.
 };
 

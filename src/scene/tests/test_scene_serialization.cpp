@@ -3,7 +3,6 @@
 
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -75,7 +74,7 @@ struct SceneSerializationTest : public ::testing::Test {
   }
 
   // Builds a scene with one layer containing a two-level object tree:
-  // a parent object (pose_component + mesh_component + material_component)
+  // a parent object (pose_component + mesh_component)
   // and one child object (pose_component only).
   genie::scene_ptr build_test_scene() {
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
@@ -92,11 +91,8 @@ struct SceneSerializationTest : public ::testing::Test {
     (*mesh)["grid_rows"_key] = int32_t{3};
     (*mesh)["width"_key] = 64.0f;
     (*mesh)["height"_key] = 32.0f;
+    mesh->set_image("textures/hero.atlas#hero");
     parent->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-
-    auto material = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    material->set_material_name("materials/hero.mat");
-    parent->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(material)});
 
     auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
@@ -140,9 +136,6 @@ TEST_F(SceneSerializationTest, RoundTripPreservesConcreteTypesAtEveryLevel) {
   ASSERT_NE(loaded_pose, nullptr);
   auto* loaded_mesh = dynamic_cast<genie::mesh_component*>(loaded_parent->find_component("MeshComponent"_key));
   ASSERT_NE(loaded_mesh, nullptr);
-  auto* loaded_material =
-      dynamic_cast<genie::material_component*>(loaded_parent->find_component("MaterialComponent"_key));
-  ASSERT_NE(loaded_material, nullptr);
 
   auto* children = (*loaded_parent)["children"_key].as<dynamic_ptr>().get();
   ASSERT_NE(children, nullptr);
@@ -175,9 +168,7 @@ TEST_F(SceneSerializationTest, RoundTripPreservesFieldValues) {
   EXPECT_EQ((*mesh)["grid_rows"_key].as<int32_t>(), 3);
   EXPECT_FLOAT_EQ((*mesh)["width"_key].as<float>(), 64.0f);
   EXPECT_FLOAT_EQ((*mesh)["height"_key].as<float>(), 32.0f);
-
-  auto* material = dynamic_cast<genie::material_component*>(loaded_parent->find_component("MaterialComponent"_key));
-  EXPECT_EQ((*material)["material_name"_key].as<std::string>(), "materials/hero.mat");
+  EXPECT_EQ(mesh->image(), "textures/hero.atlas#hero");
 }
 
 TEST_F(SceneSerializationTest, RoundTripPreservesNavConfigFields) {
@@ -356,6 +347,39 @@ TEST_F(SceneSerializationTest, MeshPivotFieldsRoundTrip) {
   EXPECT_FLOAT_EQ(loaded_mesh->field_pivot().x, 0.5f);
   EXPECT_FLOAT_EQ(loaded_mesh->field_pivot().y, 0.875f);
   EXPECT_TRUE(loaded_mesh->uses_image_pivot());
+}
+
+TEST_F(SceneSerializationTest, MeshSurfaceFieldsRoundTrip) {
+  auto s = build_test_scene();
+  auto* layers = (*s)["layers"_key].as<dynamic_ptr>().get();
+  auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
+  auto* parent = dynamic_cast<genie::object*>(
+      (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
+  auto* mesh = dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+  mesh->set_image("textures/a.atlas#hero");
+  (*mesh)["emissive"_key] = 0.25f;
+  (*mesh)["shader_name"_key] = std::string{"shaders/toon.shader"};
+  dynamic_ptr params{std::make_shared<dynamic>()};
+  (*params)["rim"_key] = std::vector<float>{7.5f};
+  (*mesh)["shader_params"_key] = params;
+  dynamic_ptr textures{std::make_shared<dynamic>()};
+  (*textures)["mask"_key] = std::string{"textures/mask.png"};
+  (*mesh)["shader_textures"_key] = textures;
+  s->save("test.scene", resource_dir);
+
+  auto loaded = genie::scene::load("test.scene", resource_dir);
+  ASSERT_NE(loaded, nullptr);
+  auto* loaded_mesh = loaded_parent_mesh(loaded);
+  ASSERT_NE(loaded_mesh, nullptr);
+  EXPECT_EQ(loaded_mesh->image(), "textures/a.atlas#hero");
+  EXPECT_FLOAT_EQ(loaded_mesh->emissive(), 0.25f);
+  EXPECT_EQ(loaded_mesh->shader_name(), "shaders/toon.shader");
+  auto loaded_params = (*loaded_mesh)["shader_params"_key].as<dynamic_ptr>();
+  ASSERT_NE(loaded_params, nullptr);
+  EXPECT_EQ(loaded_params->get_as<std::vector<float>>("rim"_key), (std::vector<float>{7.5f}));
+  auto loaded_textures = (*loaded_mesh)["shader_textures"_key].as<dynamic_ptr>();
+  ASSERT_NE(loaded_textures, nullptr);
+  EXPECT_EQ(loaded_textures->get_as<std::string>("mask"_key), "textures/mask.png");
 }
 
 TEST_F(SceneSerializationTest, LegacyMeshLoadsCentred) {

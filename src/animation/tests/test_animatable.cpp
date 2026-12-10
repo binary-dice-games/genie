@@ -67,7 +67,7 @@ TEST_F(AnimatableTest, ObjectExposesVisibleButNotStructure) {
 }
 
 TEST_F(AnimatableTest, DropSlotsAreAnimatableAndExcludedClassesAreNot) {
-  EXPECT_TRUE(has(*component("MaterialComponent"_key), "material_name"_key));
+  EXPECT_TRUE(has(*component("MeshComponent"_key), "image"_key));
   EXPECT_TRUE(has(*component("AnimatedMeshComponent"_key), "animation"_key));
   EXPECT_TRUE(genie::animatable_fields(*component("ScriptComponent"_key)).empty());
   EXPECT_TRUE(genie::animatable_fields(*component("AgentInfoComponent"_key)).empty());

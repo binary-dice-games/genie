@@ -61,8 +61,8 @@ std::vector<advice> advise(const summary& s, const advice_thresholds& t, bool vs
           num(draws) + " draw calls, " + num(texture) + " batch breaks from textures");
     } else if (other >= t.batch_breaks) {
       add(cost_level,
-          "Many draw calls because of materials. Share materials and give sprites that share one the same sort "
-          "position.",
+          "Many draw calls because sprites use different shaders or shader settings. Share them and give sprites "
+          "that share one the same sort position.",
           num(draws) + " draw calls, " + num(other) + " batch breaks from shaders or parameters");
     }
   }

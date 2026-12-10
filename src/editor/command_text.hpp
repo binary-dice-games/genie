@@ -68,7 +68,7 @@ std::string class_label(bison::key_t ns, bison::key_t klass);
  */
 std::string field_label(const bison::dynamic& owner, bison::key_t field_key);
 
-/// @brief `"materials/hero.mat"` -> `"hero.mat"`.
+/// @brief `"textures/hero.atlas"` -> `"hero.atlas"`.
 std::string file_name_of(const std::string& path);
 
 /// @brief `"\"" + s + "\""`.

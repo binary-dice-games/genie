@@ -261,7 +261,7 @@ deletes or restores a file, which no editor does, and it would add a no-op
 step to every Ctrl+Z. A save point only annotates a position.
 
 *Limitation:* a save point means "the scene's state at that position",
-which holds for scene edits. Commands that write other files (material and
+which holds for scene edits. Commands that write other files (animation and
 prefab commands, `set_asset_field_command`) are not part of the scene file,
 so jumping to a save point restores the scene as saved and those files as
 the history last left them, the same as pressing Ctrl+Z that many times.
@@ -380,12 +380,12 @@ free of overlap (21's goal 1).
 
 | Kind | Commands | Icon |
 |---|---|---|
-| `create` | create/duplicate object, create scene/material, instantiate prefab | wish `add` |
+| `create` | create/duplicate object, create scene, instantiate prefab | wish `add` |
 | `remove` | remove object, remove component | wish `delete` |
 | `component` | add component | genie `component` |
 | `move` / `rotate` / `scale` | gizmo and MCP `call_method_command` on a pose setter | genie `move` / `rotate` / `scale` |
 | `hierarchy` | reparent, reorder | wish `tree` |
-| `property` | set field, set layer field, set asset field, material shader/image, other `set_<field>` methods | wish `edit` |
+| `property` | set field, set layer field, set asset field, other `set_<field>` methods | wish `edit` |
 | `prefab` | create/apply/revert/unpack prefab | genie `prefab` |
 | `group` | `group_command`; MCP batches (label starts with "AI:") show wish `terminal` | wish `package` |
 | `other` | any other method call | wish `settings` |
@@ -542,18 +542,16 @@ key humanized, `move_speed` -> `Move Speed`).
 | `remove_component_command` | `Remove Rigidbody from "Crate"` |
 | `set_field_command` | `Set "Lamp" Light.Radius = 96`; object field: `Set "Lamp" Depth = 2`; `"name"`: `Rename "Lamp" to "Torch"`; `"visible"` bool: `Hide "Lamp"` / `Show "Lamp"` |
 | `set_layer_field_command` | `Set layer "World" Camera Distance = 2`; `"visible"`: `Hide/Show layer "World"`; `"locked"`: `Lock/Unlock layer "World"` |
-| `set_asset_field_command` | `Set material "hero.mat" Roughness = 0.5` (nested field names its own key, not the container) |
-| `set_material_shader_command` | `Set material "hero.mat" shader to "lit"` |
-| `set_material_image_command` | `Set material "hero.mat" image to "hero_idle"` |
+| `set_asset_field_command` | `Set post effect "bloom.postfx" Strength = 0.5` (nested field names its own key, not the container) |
 | `call_method_command` on a pose setter | `Move "Player" to (120, 48)`, `Rotate "Player" to 45 deg`, `Scale "Player" to (2, 2)` |
 | `call_method_command`, other `set_<field>` | as `set_field_command` |
 | `call_method_command`, other | `Call Animation.play on "Hero"` |
 | `group_command` | its label (`AI: two objects`, `Create Torch`), unchanged |
-| `create_scene_command` / `create_material_command` | `Create scene "level2"` / `Create material "hero.mat"` |
+| `create_scene_command` | `Create scene "level2"` |
 | `instantiate_prefab_command` | `Instantiate prefab "tree.prefab"` |
 | `create/apply/revert/unpack_prefab_command` | `Create prefab "tree.prefab" from "Tree"`, `Apply overrides of "Tree"`, `Revert overrides of "Tree"`, `Unpack "Tree"` (`Unpack "Tree" completely`) |
 
-Asset paths show their file name only (`materials/hero.mat` -> `hero.mat`);
+Asset paths show their file name only (`postfx/bloom.postfx` -> `bloom.postfx`);
 the tooltip holds the full label, which uses the full path.
 
 The Edit menu and toolbar keep their current wording (`&Undo <label>`,
@@ -609,7 +607,7 @@ if (!undo->empty() && merge_allowed && undo->back()->try_merge(*cmd)) {
   per property edit: wish emits `"changed"` while dragging or typing but
   no gesture start/end event for these widgets, so the Inspector passes one
   constant id (`kInspectorMergeId`) for its field, layer-field,
-  material-field and name edits, and the gesture lasts "until something
+  asset-field and name edits, and the gesture lasts "until something
   else happens" (another property, any other command, undo/redo, a jump, a
   save). Two separate drags of the same field with nothing in between
   therefore become one entry; `DragFloatN` (vectors, colors) already
@@ -760,7 +758,7 @@ points?
   at save time (or also write the unsaved scene, which is a recovery/
   autosave feature, not history). Writing it on every save is the simple
   rule: the file always pairs with the saved scene.
-- **Commands that touch other files** (material, prefab, asset-field and
+- **Commands that touch other files** (animation, prefab, asset-field and
   create-scene commands) break the "matches its file" check: their targets
   can change independently. Options: hash those files too and drop the
   history below the oldest mismatching command, or persist only

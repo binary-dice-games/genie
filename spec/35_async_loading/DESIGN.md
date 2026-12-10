@@ -99,7 +99,7 @@ The scene is private to the job until `done`, when it is registered in one
 frame.
 
 **Dependency discovery** walks a set of objects (here, the whole scene) and
-returns `(class, path)` pairs, transitively: material to atlas and shader,
+returns `(class, path)` pairs, transitively: mesh to atlas and shader,
 atlas to pages, shader to textures, tileset to atlas, prefab to its contents,
 camera to post effects, script component to script. It uses the same paths as
 the lazy `resolved_*()` accessors so they hit the cache. Assets named only by
@@ -278,6 +278,6 @@ is visible.
 
 ## 10. Not yet moved off the first frame
 
-Fonts, material and post-effect pipelines and script compilation still happen
+Fonts, sprite-shader and post-effect pipelines and script compilation still happen
 at first use on the render thread. Sounds need no preload: they are opened
 with miniaudio's `ASYNC | STREAM` flags.

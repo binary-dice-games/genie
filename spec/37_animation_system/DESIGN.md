@@ -27,7 +27,7 @@ animation can switch `AnimatedMeshComponent::"animation"` with step keys.
 
 Not in scope: mesh skinning/deformation, animation state machines and blend
 trees, layered or masked blending, keyframed events, animating shared asset
-fields (materials, post effects), nested collection fields (script and post
+fields (post effects), nested collection fields (script and post
 effect slots), MCP animation tools.
 
 ## 2. Data model
@@ -89,7 +89,7 @@ to end" action). Playing once holds the final values and finishes.
 
 ### 2.4 Files: JSON source, binary baked asset
 
-Like materials (spec 13), an animation asset has an editable source and a
+Like other authored assets (spec 13), an animation asset has an editable source and a
 baked file the engine loads:
 
 | File | Format | Used by |
@@ -158,11 +158,11 @@ Writes go through the same route as other engine-driven writes: the field's
 field write followed by dirty-marking the object. This keeps culling and
 cached asset pointers correct.
 
-**Sprite color.** A sprite drawn with a `MaterialComponent` takes its tint
-from the shared `material_asset`, which has no per-object value to animate.
-This project adds `"color"` (color4, default white) to `MeshComponent`,
-multiplied with the material's tint, so any sprite can fade or flash on its
-own.
+**Sprite color.** `MeshComponent::"color"` (color4, default white) is a
+sprite's only tint, a per-object value, so any sprite can fade or flash on
+its own. Its `"image"` is animatable with step keys; sprite-frame playback
+(spec 14) shows its frames through a runtime override instead of writing
+that field (spec/42_sprite_surface/DESIGN.md).
 
 ### 3.1 Object visibility
 
@@ -301,8 +301,8 @@ namespace and drawn by genie, like `CurveEditor`: it renders what the panel
 gives it and reports gestures as events.
 
 All asset changes are undoable `edit_animation_command`s (whole-definition
-before/after); a drag merges into one history entry. Like material edits,
-each one rewrites the `.animation` source and reruns the toolchain on it to
+before/after); a drag merges into one history entry. Like other asset
+edits, each one rewrites the `.animation` source and reruns the toolchain on it to
 regenerate the `.anim` (section 2.4). A session with no source directory
 writes the `.anim` directly.
 
@@ -405,8 +405,8 @@ code. The tool also works outside record mode.
 
 | Choice made here | Alternative |
 |---|---|
-| Add `MeshComponent::"color"` for per-object tint | animate material assets (affects every user) |
-| Exclude material, script-slot and post-effect fields | add nested/asset field paths to tracks |
+| Add `MeshComponent::"color"` for per-object tint | animate shared assets (affects every user) |
+| Exclude shared-asset, script-slot and post-effect fields | add nested/asset field paths to tracks |
 | Loop is stored on the animation; `play()` can override | only a component or call setting |
 | `stop()` keeps current values by default | always restore |
 | Bone drag rotates the parent | rotate and stretch together |

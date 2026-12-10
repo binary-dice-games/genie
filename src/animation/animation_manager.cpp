@@ -6,6 +6,7 @@
 #include "src/scripting/script_attributes.hpp"
 
 #include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -53,6 +54,31 @@ void animation_manager::fire_event(object& obj, key_t id, const std::string& ani
   if (events_)
     events_->send(channel, id, dynamic_ptr{key_t{0U}, {{"animation"_key, field{animation}}}});
 }
+
+namespace {
+
+/// @brief @p obj's MeshComponent as a shared pointer, or null.
+std::shared_ptr<dynamic> mesh_of(object& obj) {
+  const auto* comps = obj.findField<dynamic_ptr>("components"_key);
+  if (!comps || !*comps)
+    return {};
+  const auto* mesh = (*comps)->findField<dynamic_ptr>("MeshComponent"_key);
+  return mesh ? std::shared_ptr<dynamic>{*mesh} : std::shared_ptr<dynamic>{};
+}
+
+/// @brief Point @p mesh (a MeshComponent, possibly null) at atlas image
+///        @p frame, or back at its own "image" when @p frame is empty.
+void show_frame(const std::shared_ptr<dynamic>& mesh, const std::string& atlas_path, const std::string& frame) {
+  auto* m = dynamic_cast<mesh_component*>(mesh.get());
+  if (!m)
+    return;
+  if (frame.empty())
+    m->clear_frame_image();
+  else
+    m->set_frame_image(atlas_path + "#" + frame);
+}
+
+} // namespace
 
 void animation_manager::advance(key_t id, object& obj, animated_mesh_component& anim, float dt) {
   std::string animation = anim.animation();
@@ -127,8 +153,16 @@ void animation_manager::step_scene(scene& sc, float dt) {
         key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, anim, dt);
-        if (auto t = tracks_.find(id); t != tracks_.end())
+        if (auto t = tracks_.find(id); t != tracks_.end()) {
           t->second.owner = &sc;
+          // The mesh shows the current frame as a runtime-only override
+          // (spec/42_sprite_surface/DESIGN.md section 3.3).
+          auto mesh = mesh_of(obj);
+          if (auto old = t->second.mesh.lock(); old && old != mesh)
+            show_frame(old, {}, {}); // the mesh was replaced
+          t->second.mesh = mesh;
+          show_frame(mesh, anim.atlas_path(), t->second.current_frame_name);
+        }
       });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
@@ -138,9 +172,11 @@ void animation_manager::step_scene(scene& sc, float dt) {
   // loaded scene's (or the editor's offscreen thumbnail scene's) tick must not
   // wipe them.
   for (auto it = tracks_.begin(); it != tracks_.end();) {
-    if (it->second.owner == &sc && !seen_ids.count(it->first))
+    if (it->second.owner == &sc && !seen_ids.count(it->first)) {
+      // The animated mesh was detached: its mesh shows its own image again.
+      show_frame(it->second.mesh.lock(), {}, {});
       it = tracks_.erase(it);
-    else
+    } else
       ++it;
   }
 

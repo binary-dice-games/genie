@@ -28,8 +28,10 @@ the naming convention, only consumes it.
 `animated_mesh_component` (`src/scene/animated_mesh_component.hpp/.cpp`)
 follows the standard `component` pattern (`spec/04_scene_graph/DESIGN.md`): it attaches
 alongside a plain `mesh_component`, which still supplies the quad/grid
-geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`), the same way
-`material_component` does. It is otherwise self-contained:
+geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`) and the
+surface the frames appear on: tint, emissive and sprite shader
+([../42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)). It
+names what to play:
 
 - `"image"` (`std::string`) — a `"<atlas path>#<base name>"` reference
   (`atlas_asset.hpp`'s `split_atlas_reference()`), e.g.
@@ -47,18 +49,11 @@ geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`), the same way
   stopping when not looping; ignored while looping.
 - `"playing"` (`bool`, default `true`) — pauses on the current frame when
   `false`.
-- `color4 color` (a single vector field, default `{1, 1, 1, 1}`) — tint
-  applied over the current frame's texture, mirroring `material_asset`'s
-  own tint field (`spec/03_assets/DESIGN.md`).
-- `"emissive"` (`float`, 0..1, default 0) — 0 lit, 1 drawn at full albedo
-  regardless of lighting (flames, glowing creatures), mirroring
-  `material_asset`'s own field.
-
-It resolves its own `atlas_asset` (`resolved_atlas()`, mirroring
-`material_asset::resolved_atlas()`) rather than going through a shared,
-name-cached `material_asset`: per-object animation playback state can't be a
-property of an `asset_manager`-cached asset that two unrelated objects might
-legitimately share.
+It has no tint or emissive of its own: those are the mesh's `"color"` and
+`"emissive"`. It resolves its own `atlas_asset` (`resolved_atlas()`) to
+list animation names; per-object playback state is never a property of an
+`asset_manager`-cached asset that two unrelated objects might legitimately
+share.
 
 ## `animation_manager`
 
@@ -125,24 +120,17 @@ instead — see `spec/09_editor/DESIGN.md` for the full mechanism.
 
 ## Rendering integration & scope
 
-The geometry pass's per-cell texture resolution checks for an
-`AnimatedMeshComponent` (after any higher-precedence image-producing
-component — see each render-order note in `spec/07_rendering/DESIGN.md`) before
-falling back to the `MaterialComponent` path: if present, the quad's albedo
-texture/UV comes from `resolve_animated_mesh_image()` (mirrors
-`resolve_material_image()`'s shape — resolves the component's own atlas,
-looks up `animation_manager::current_frame_image_name()`'s frame by name)
-instead, and the quad's tint comes from the component's own `"color"`
-field. Click-to-select picking gets the identical
-resolution-order change, so picking always samples whatever frame is
-actually on screen.
-
-An animated mesh has **no material/shader-system integration**: the deferred
-path's per-cell shader resolution only ever runs when a `MaterialComponent`
-resolved the quad's image — an `AnimatedMeshComponent` always renders through
-the fixed geometry pipeline with the flat-normal placeholder (an atlas
-image has no per-frame normal channel of its own). Its `"color"` tint and
-`"emissive"` ride in the geometry vertex like a material's.
+The renderer never reads `AnimatedMeshComponent`. On each tick
+`animation_manager` points the owning mesh at the current frame with
+`mesh_component::set_frame_image()`, a runtime-only override of the mesh's
+`"image"` that is never serialized or replicated, and clears it when
+playback stops or the component is removed. The geometry pass then
+resolves the mesh's current image like any static sprite
+(`spec/07_rendering/DESIGN.md`'s "Per-cell image resolution order"), so an
+animated sprite gets the mesh's tint, emissive, normal page (when the frame
+has one) and sprite shader, and picking samples the frame on screen
+([../42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)
+sections 3.2-3.3).
 
 ## See also
 

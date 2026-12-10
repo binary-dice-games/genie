@@ -71,8 +71,8 @@ struct atlas_image_entry {
 };
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the
-///        editor's Asset window drags onto a material's `"image"` field,
-///        and the form `material_asset::"image"` stores) into its two
+///        editor's Asset window drags onto a mesh's `"image"` slot, and
+///        the form `mesh_component::"image"` stores) into its two
 ///        parts. Splits on the **first** `#` before any sandbox path
 ///        resolution is attempted -- mirrors the existing
 ///        `"<class>|<path>"` drag-payload split precedent

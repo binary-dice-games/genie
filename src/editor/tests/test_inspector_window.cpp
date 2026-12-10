@@ -4,7 +4,6 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -20,7 +19,6 @@
 #include "src/assets/post_effect_asset.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -34,6 +32,7 @@
 #include <algorithm>
 
 #include <chrono>
+#include <functional>
 #include <fstream>
 #include <thread>
 #include <iterator>
@@ -77,13 +76,10 @@ std::vector<std::string> split_lines(const std::string& s) {
 
 // A throwaway component class carrying one dynamic_ptr field, registered
 // only so these tests can exercise wish::object_inspector's DropTarget
-// dispatch branch (spec/09_editor/DESIGN.md's "Asset/material field editing"
+// dispatch branch (spec/09_editor/DESIGN.md's "Asset field editing"
 // section) against a real registered component -- no shipped component has a
-// direct dynamic_ptr field today (material_component references a MaterialAsset
-// by name-lookup string, not by direct reference). Tagged
-// DropTarget("GenieAsset") to match what a real genie asset-reference field
-// declaration now needs (see material_asset.hpp's own texture-field tagging) --
-// without it, object_inspector renders a read-only reference Button, not a drop
+// direct dynamic_ptr field (scene fields reference assets by name). Tagged
+// DropTarget("GenieAsset") -- without it, object_inspector renders a read-only reference Button, not a drop
 // target. Safe to call more than once (dynamic::addClass() returns false, not
 // throwing, on a duplicate registration -- see register_asset()'s own doc
 // comment).
@@ -196,10 +192,9 @@ class InspectorWindowTest : public test::GenieSessionTest {
     return total;
   }
 
-  // A component/object/material section's fields now live inside a
+  // A component/object section's fields now live inside a
   // wish::object_inspector-built Table (see inspector_window.cpp's
-  // build_object_section()/build_component_section()/
-  // build_material_section()): the object_inspector's own "children" field
+  // build_object_section()/build_component_section()): the object_inspector's own "children" field
   // is [Table, description Label], and the Table's own "children" are its
   // TableRow entries, each [name Label, value widget]. object_inspector
   // builds its *own* children under a synthetic, globally-incrementing
@@ -243,14 +238,8 @@ class InspectorWindowTest : public test::GenieSessionTest {
         find_element("vbox.sections.c" + std::to_string(component_class.id) + ".fields"), display_name);
   }
 
-  wish::ui_element_ptr find_material_field_widget(bison::key_t component_class, const std::string& display_name) const {
-    return find_table_value_widget(
-        find_element("vbox.sections.material.matfields"), display_name);
-  }
-
   // Hand-built rows object_inspector can't produce generically (animation
-  // combo, ParticleCurve fields, the material "image" drop row) keep the
-  // pre-existing ".fieldN"/".matparamN"/".mattexN" convention -- located by
+  // combo, ParticleCurve fields) keep the pre-existing ".fieldN" convention -- located by
   // their own "label" field (not a Table Name cell), matching how they were
   // always found before object_inspector existed.
   std::string find_hand_built_field_path(bison::key_t component_class, const std::string& expected_label) const {
@@ -267,46 +256,6 @@ class InspectorWindowTest : public test::GenieSessionTest {
         return path.substr(root_.size() + 1, path.size() - root_.size() - 1 - kCaption.size());
     }
     return {};
-  }
-
-  // Creates an object named @p name with a MaterialComponent pointing at a
-  // freshly `asset_manager->load()`-ed material_asset named @p material_name
-  // (never waited-on -- material_asset::load_contents() is the base no-op
-  // "false" default, per asset::load_contents()'s doc comment, so its
-  // "state" never leaves "loading"; MaterialComponent::resolved_material()/
-  // this feature's own resolved_shader() don't care about "state", only
-  // find()-ability, matching test_transform_gizmo.cpp's identical setup
-  // pattern). Returns the loaded material_asset for direct field setup.
-  struct material_object {
-    genie::object_ref ref;
-    genie::material_asset* material = nullptr;
-  };
-
-  material_object create_object_with_material(const std::string& name, const std::string& material_name) {
-    auto ref = create_object(name);
-    ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MaterialComponent"_key));
-    auto* obj = genie::resolve_object(*ctx_, ref);
-    auto* comp = dynamic_cast<genie::material_component*>(obj->find_component("MaterialComponent"_key));
-    comp->set_material_name(material_name);
-    auto* mat =
-        dynamic_cast<genie::material_asset*>(ctx_->asset_manager->load(material_name, "MaterialAsset"_key).get());
-    return {ref, mat};
-  }
-
-  // Writes a loadable material file under the sandbox, picks it as an asset
-  // (the Assets panel's click) and waits for the Inspector to show it.
-  genie::material_asset* open_material(const std::string& path) {
-    auto file = ctx_->resource_dir / path;
-    std::filesystem::create_directories(file.parent_path());
-    genie::test::write_baked_material(file, R"({"image": "", "color": [1.0, 1.0, 1.0, 1.0], "shader_name": ""})");
-    ctx_->editor_manager->select_asset("MaterialAsset", path);
-    for (int i = 0; i < 100; ++i) {
-      pump();
-      if (find_element("vbox.sections.material.matfields"))
-        break;
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
-    return dynamic_cast<genie::material_asset*>(ctx_->asset_manager->find(path, "MaterialAsset"_key).get());
   }
 
   // Labels of the enabled "Add Component" menu items (attached classes
@@ -718,7 +667,6 @@ TEST_F(InspectorWindowTest, AddComponentComboExcludesAlreadyAttachedClasses) {
   EXPECT_EQ(
       std::find(items.begin(), items.end(), "Pose Component"), items.end());
   EXPECT_NE(std::find(items.begin(), items.end(), "Mesh Component"), items.end());
-  EXPECT_NE(std::find(items.begin(), items.end(), "Material Component"), items.end());
   EXPECT_NE(std::find(items.begin(), items.end(), "Light Component"), items.end());
 }
 
@@ -1004,26 +952,29 @@ TEST_F(InspectorWindowTest, DroppingOntoAFieldWithAnExistingValueReplacesIt) {
   EXPECT_EQ((*comp)["asset_ref"_key].as<dynamic_ptr>().get(), static_cast<dynamic*>(loaded_b.get()));
 }
 
-// ── Material drilling (spec/09_editor/DESIGN.md's "Asset/material field
-//    editing" section, closing the previously-open "Inspector never drills into
-//    a referenced asset" gap)
+// ── Asset slots and picked assets ────────────────────────────────────────────
 
 TEST_F(InspectorWindowTest, AnAssignedAssetHasAnOpenButtonThatSelectsItInTheInspector) {
-  auto created = create_object_with_material("A", "materials/hero.mat");
-  ctx_->editor_manager->select(created.ref);
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
+  auto* obj = genie::resolve_object(*ctx_, ref);
+  ASSERT_NE(obj, nullptr);
+  (*obj->find_component("TextComponent"_key))["font_name"_key] = std::string{"fonts/Face.ttf"};
+  ctx_->editor_manager->select(ref);
   pump();
 
-  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id);
-  // The material is no longer drawn inline under its component ...
-  EXPECT_FALSE(find_element(section + ".material"));
-  // ... a button beside the slot opens it as an asset instead.
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"TextComponent"_key}.id);
   ASSERT_TRUE(find_element(section + ".ref0.open"));
   EXPECT_FALSE(ctx_->editor_manager->current_asset().has_value());
   fire(section + ".ref0.open", "clicked"_key);
   auto asset = ctx_->editor_manager->current_asset();
   ASSERT_TRUE(asset.has_value());
-  EXPECT_EQ(asset->first, "MaterialAsset");
-  EXPECT_EQ(asset->second, "materials/hero.mat");
+  EXPECT_EQ(asset->first, "FontAsset");
+  EXPECT_EQ(asset->second, "fonts/Face.ttf");
+
+  // Selecting an object again replaces the asset selection.
+  ctx_->editor_manager->select(ref);
+  EXPECT_FALSE(ctx_->editor_manager->current_asset().has_value());
 }
 
 TEST_F(InspectorWindowTest, PickingAnyAssetTypeShowsItsInfoInTheInspector) {
@@ -1035,172 +986,106 @@ TEST_F(InspectorWindowTest, PickingAnyAssetTypeShowsItsInfoInTheInspector) {
   EXPECT_NE(header_text().find("Font Asset"), std::string::npos);
 }
 
-TEST_F(InspectorWindowTest, EditingAMaterialFieldGoesThroughSetAssetFieldCommandAndUndoes) {
-  auto* material = open_material("materials/hero.mat");
-  ASSERT_NE(material, nullptr);
+// ── Sprite surface on MeshComponent (spec/42_sprite_surface step 5) ─────────
 
-  auto field = find_material_field_widget("MaterialComponent"_key, "Color");
-  ASSERT_TRUE(field);
+namespace {
 
-  dynamic payload;
-  payload["value"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, 0.25f};
-  fire_on(field, "changed"_key, std::move(payload));
-
-  genie::color4 color = static_cast<genie::color4>(genie::color4_field_view((*material)["color"_key]));
-  EXPECT_FLOAT_EQ(color.a, 0.25f);
-
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  color = static_cast<genie::color4>(genie::color4_field_view((*material)["color"_key]));
-  EXPECT_FLOAT_EQ(color.a, 1.0f);
+/// @brief The Inspector path of the MeshComponent section's drop slot whose
+///        tooltip names @p kind ("AtlasImage", "Shader"), or "".
+std::string mesh_slot_path(const std::function<wish::ui_element_ptr(const std::string&)>& find,
+    const std::string& kind) {
+  const std::string base = "vbox.sections.c" + std::to_string(bison::key_t{"MeshComponent"_key}.id) + ".ref";
+  for (int i = 0; i < 8; ++i) {
+    auto slot = find(base + std::to_string(i));
+    if (slot && slot->get_as<std::string>("tooltip"_key, "").find(" " + kind + " ") != std::string::npos)
+      return base + std::to_string(i);
+  }
+  return {};
 }
 
-TEST_F(InspectorWindowTest, DroppingAShaderTileOntoTheMaterialShaderSlotAssignsItAndClears) {
-  auto* material = open_material("materials/hero.mat");
-  ASSERT_NE(material, nullptr);
+} // namespace
+
+TEST_F(InspectorWindowTest, DroppingAnAtlasImageOnTheMeshSetsItsImageUndoably) {
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  // "image" and the shader slots are drop slots, not text rows.
+  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Image"));
+  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Shader Parameters"));
+  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Shader Textures"));
+  const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "AtlasImage");
+  ASSERT_FALSE(slot.empty());
+  auto image = [&] {
+    auto* mesh = dynamic_cast<genie::mesh_component*>(
+        genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key));
+    return mesh->image();
+  };
+
+  dynamic payload;
+  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
+  fire(slot, "dropped"_key, std::move(payload));
+  EXPECT_EQ(image(), "textures/hero.atlas#chair");
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(image(), "");
+  ASSERT_TRUE(ctx_->editor_manager->redo(*ctx_));
+  EXPECT_EQ(image(), "textures/hero.atlas#chair");
+}
+
+TEST_F(InspectorWindowTest, MeshShaderParamsAreEditableAndUndoWithTheShader) {
   std::filesystem::create_directories(ctx_->resource_dir / "shaders");
-  std::ofstream(ctx_->resource_dir / "shaders/toon.shader", std::ios::binary) << genie::test::baked_shader("{}");
+  std::ofstream(ctx_->resource_dir / "shaders/toon.spv", std::ios::binary) << "SPVBYTES";
+  std::ofstream(ctx_->resource_dir / "shaders/toon.shader", std::ios::binary) << genie::test::baked_shader(R"({
+    "fragment_spv": "toon.spv",
+    "params": [{"name": "rim", "component_count": 1, "default_value": [1], "usage": "Custom"}],
+    "textures": [{"name": "mask"}]})");
+  auto ref = create_object("A");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  auto mesh = [&] {
+    return dynamic_cast<genie::mesh_component*>(genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key));
+  };
 
-  EXPECT_FALSE(find_material_field_widget("MaterialComponent"_key, "Shader")); // no text row
-  const std::string slot = "vbox.sections.material.matshader";
-  auto shader_name = [&] { return (*material)["shader_name"_key].as<std::string>(); };
-
-  // Anything but a ShaderAsset tile is ignored.
-  dynamic wrong;
-  wrong["payload"_key] = std::string{"TextureAsset|textures/a.png"};
-  fire(slot, "dropped"_key, std::move(wrong));
-  EXPECT_EQ(shader_name(), "");
-
+  const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "Shader");
+  ASSERT_FALSE(slot.empty());
   dynamic payload;
   payload["payload"_key] = std::string{"ShaderAsset|shaders/toon.shader"};
   fire(slot, "dropped"_key, std::move(payload));
-  EXPECT_EQ(shader_name(), "shaders/toon.shader");
+  EXPECT_EQ(mesh()->shader_name(), "shaders/toon.shader");
 
-  fire(slot + ".clear", "clicked"_key, dynamic{});
-  EXPECT_EQ(shader_name(), "");
-
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ(shader_name(), "shaders/toon.shader");
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ(shader_name(), "");
-}
-
-TEST_F(InspectorWindowTest, DroppingAMatTileOntoTheMaterialSlotAssignsItAndUndoes) {
-  auto created = create_object_with_material("A", "materials/hero.mat");
-  ctx_->editor_manager->select(created.ref);
-  pump();
-
-  const std::string slot = "vbox.sections.c" + std::to_string(bison::key_t{"MaterialComponent"_key}.id) + ".ref0";
-  auto material_name = [&] {
-    auto* obj = genie::resolve_object(*ctx_, created.ref);
-    return obj->find_component("MaterialComponent"_key)->get_as<std::string>("material_name"_key, "");
-  };
-
-  // Anything but a MaterialAsset tile is ignored.
-  dynamic wrong;
-  wrong["payload"_key] = std::string{"TextureAsset|textures/a.png"};
-  fire(slot, "dropped"_key, std::move(wrong));
-  EXPECT_EQ(material_name(), "materials/hero.mat");
-
-  dynamic payload;
-  payload["payload"_key] = std::string{"MaterialAsset|materials/other.mat"};
-  fire(slot, "dropped"_key, std::move(payload));
-  EXPECT_EQ(material_name(), "materials/other.mat");
-
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ(material_name(), "materials/hero.mat");
-}
-
-TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsMatFile) {
-  auto* material = open_material("materials/hero.mat");
-  ASSERT_NE(material, nullptr);
-
-  auto field_path = std::string{"vbox.sections.material.field0"};
-  ASSERT_FALSE(field_path.empty());
-  dynamic payload;
-  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
-  fire(field_path, "dropped"_key, std::move(payload));
-
-  std::ifstream in(ctx_->resource_dir / "materials/hero.mat");
-  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  EXPECT_NE(text.find("textures/hero.atlas#chair"), std::string::npos) << text;
-}
-
-TEST_F(InspectorWindowTest, EditingAMaterialRewritesItsSourceAndRerunsTheToolchain) {
-  // With a source directory the edit lands in the .material source, and the
-  // baked .mat is regenerated from it by the "material" toolchain.
-  auto source_dir = std::filesystem::temp_directory_path() / "genie_inspector_material_src";
-  std::filesystem::remove_all(source_dir);
-  ctx_->asset_manager->set_source_dir(source_dir);
-
-  auto* material = open_material("materials/hero.mat");
-  ASSERT_NE(material, nullptr);
-
-  auto field_path = std::string{"vbox.sections.material.field0"};
-  ASSERT_FALSE(field_path.empty());
-  dynamic payload;
-  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
-  fire(field_path, "dropped"_key, std::move(payload));
-
-  auto read = [](const std::filesystem::path& p) {
-    std::ifstream in(p);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  };
-  EXPECT_NE(read(source_dir / "materials/hero.material").find("hero.atlas#chair"), std::string::npos);
-  EXPECT_TRUE(std::filesystem::exists(source_dir / "materials/hero.meta"));
-  EXPECT_NE(read(ctx_->resource_dir / "materials/hero.mat").find("hero.atlas#chair"), std::string::npos);
-
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ(read(source_dir / "materials/hero.material").find("hero.atlas#chair"), std::string::npos);
-  EXPECT_EQ(read(ctx_->resource_dir / "materials/hero.mat").find("hero.atlas#chair"), std::string::npos);
-  std::filesystem::remove_all(source_dir);
-}
-
-TEST_F(InspectorWindowTest, SelectingAMaterialAssetShowsItsParameters) {
-  auto file = ctx_->resource_dir / "materials/pick.mat";
-  std::filesystem::create_directories(file.parent_path());
-  genie::test::write_baked_material(file, R"({"image": "", "color": [1.0, 0.5, 0.25, 1.0], "shader_name": ""})");
-
-  auto created = create_object_with_material("A", "materials/hero.mat");
-  ctx_->editor_manager->select(created.ref);
-  ctx_->editor_manager->select_asset("MaterialAsset", "materials/pick.mat");
-  EXPECT_FALSE(ctx_->editor_manager->current_selection().has_value());
-
-  // The asset loads off-thread; its completion re-selects, rebuilding the
-  // Inspector with the finished material.
-  const std::string prefix = root_ + ".vbox.sections.asset";
-  bool shown = false;
-  for (int i = 0; i < 100 && !shown; ++i) {
+  // The shader loads off-thread; the rows appear once it has.
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"MeshComponent"_key}.id);
+  for (int i = 0; i < 100 && !find_element(section + ".shaderparam0"); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    ctx_->editor_manager->select(ref); // rebuild
     pump();
-    for (const auto& [path, elem] : ctx_->ui_objects)
-      shown = shown || path.rfind(prefix, 0) == 0;
-    if (!shown)
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
-  EXPECT_TRUE(shown);
+  ASSERT_TRUE(find_element(section + ".shaderparam0"));
+  ASSERT_TRUE(find_element(section + ".shadertex1"));
+  auto rim = [&] {
+    return mesh()->findField<dynamic_ptr>("shader_params"_key)->get()->get_as<std::vector<float>>("rim"_key);
+  };
+  EXPECT_EQ(rim(), (std::vector<float>{1.0f}));
 
-  // Selecting an object again replaces the asset selection.
-  ctx_->editor_manager->select(created.ref);
-  EXPECT_FALSE(ctx_->editor_manager->current_asset().has_value());
-}
+  dynamic edit;
+  edit["value"_key] = std::string{"7.5"};
+  fire(section + ".shaderparam0", "changed"_key, std::move(edit));
+  EXPECT_EQ(rim(), (std::vector<float>{7.5f}));
 
-TEST_F(InspectorWindowTest, DroppingAnAtlasImageOntoTheMaterialsImageFieldGoesThroughSetMaterialImageCommand) {
-  auto* material = open_material("materials/hero.mat");
-  ASSERT_NE(material, nullptr);
+  dynamic tex;
+  tex["payload"_key] = std::string{"TextureAsset|textures/mask.png"};
+  fire(section + ".shadertex1", "dropped"_key, std::move(tex));
+  EXPECT_EQ(mesh()->findField<dynamic_ptr>("shader_textures"_key)->get()->get_as<std::string>("mask"_key),
+      "textures/mask.png");
 
-  // "image" is tagged Hidden (material_asset.cpp) -- object_inspector skips
-  // it; the Inspector hand-builds its own drop-target row instead (see
-  // build_material_image_row()).
-  auto field_path = std::string{"vbox.sections.material.field0"};
-  ASSERT_FALSE(field_path.empty());
-
-  dynamic payload;
-  payload["payload"_key] = std::string{"AtlasImage|textures/hero.atlas#chair"};
-  fire(field_path, "dropped"_key, std::move(payload));
-
-  EXPECT_EQ((*material)["image"_key].as<std::string>(), "textures/hero.atlas#chair");
-
-  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ((*material)["image"_key].as<std::string>(), "");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // texture
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // param
+  EXPECT_EQ(rim(), (std::vector<float>{1.0f}));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_)); // shader
+  EXPECT_EQ(mesh()->shader_name(), "");
 }
 
 // ── Layer section (spec/25_camera_parallax/PLAN.md step 6) ──────────────────
@@ -1405,17 +1290,6 @@ TEST_F(InspectorWindowTest, TheSceneNavModeIsADropdown) {
   auto mode = find_table_value_widget(find_element("vbox.sections.scene.fields"), "Nav Mode");
   ASSERT_TRUE(mode);
   EXPECT_EQ(mode->as<bison::key_t>(dynamic::CLASS), "Combo"_key);
-}
-
-TEST_F(InspectorWindowTest, ASelectedMaterialShowsAgentInfo) {
-  namespace fs = std::filesystem;
-  auto src = fs::temp_directory_path() / "genie_inspector_material_info";
-  fs::remove_all(src);
-  fs::create_directories(src / "materials");
-  std::ofstream(src / "materials/info.meta") << R"({"toolchain": "material", "sources": []})";
-  ctx_->asset_manager->set_source_dir(src);
-  ASSERT_TRUE(open_material("materials/info.mat"));
-  EXPECT_TRUE(find_element("vbox.sections.agent_info.description"));
 }
 
 // A key or integer field with fixed choices needs an Enum attribute, or the

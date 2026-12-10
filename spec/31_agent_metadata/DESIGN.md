@@ -121,7 +121,7 @@ they cannot go stale.
   only, so `.info` files are invisible to it and to the baked `resources/` tree.
 - **`parts`** annotates sub-assets by the same names the engine already
   addresses them with: an atlas image (`"atlas#hull"`), an animation name, a
-  tileset terrain/stamp group, a material in a multi-material file. A part
+  tileset terrain/stamp group, a face in a font collection. A part
   address is `"<asset path>#<part>"`. Parts are not validated on write (the
   asset may not be loadable); `get_info` reports `stale_parts` when a part no
   longer exists.
@@ -148,7 +148,7 @@ The sidecar is `<meta stem>.info`. An asset whose resource path resolves to no
 info with `writable: false`, `set_info` fails `not_supported` with a hint to
 add a `.meta`. Search lists one hit per `.meta`, under the *primary output*:
 the output whose stem equals `output_name` and whose extension is a loadable
-asset type (`.atlas`, `.mat`, `.scene`, `.prefab`, `.tileset`, ...), else the
+asset type (`.atlas`, `.scene`, `.prefab`, `.tileset`, ...), else the
 first output.
 
 ### 4.3 Project and folder info
@@ -265,7 +265,7 @@ the manager.
 - `set_asset_info_command` (new `editor_command`) is the only new command;
   object/layer/scene writes reuse `add_component_command` and
   `set_field_command` inside a `command_group`. Same precedent as
-  `create_material_command`, which also writes files.
+  `set_asset_field_command`, which also writes files.
 - Description label: `Describe "pirate_tiles.atlas"`, `Tag "Spawn1" +enemy`,
   prefixed `AI:` by the registry as usual.
 - Sidecar writes do not mark the scene dirty and are not rolled back by Stop
@@ -291,7 +291,7 @@ every editor command refuse a locked layer's objects,
 [../09_editor/DESIGN.md](../09_editor/DESIGN.md) section 3). A shared helper
 `require_agent_editable(object)` (walks the ancestor chain for a `ReadOnly`
 `AgentInfoComponent`) is called by every mutating tool that touches an
-existing object: `set_fields`, `set_transform`, `set_material`,
+existing object: `set_fields`, `set_transform`,
 `add_component`, `remove_component`, `delete_objects`, `reparent_object` (the
 moved object, its old parent and its new parent), `duplicate_object` (the
 parent that gains a child), `create_object` (the parent), `instantiate_prefab`

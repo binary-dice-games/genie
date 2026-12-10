@@ -241,15 +241,15 @@ TEST_F(AssetWindowTest, ImageTileCarriesTheExpectedDragTypeAndPayload) {
   EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "TextureAsset|tex.png");
 }
 
-TEST_F(AssetWindowTest, MatFilesAreListedAndDraggable) {
-  write_file("materials/Hero.mat", "{}");
+TEST_F(AssetWindowTest, AnimFilesAreListedAndDraggable) {
+  write_file("animations/Hero.anim", "{}");
   instantiate_window();
-  open_folder("materials");
+  open_folder("animations");
 
-  auto thumb = find_thumb_for("Hero.mat");
+  auto thumb = find_thumb_for("Hero.anim");
   ASSERT_TRUE(thumb);
   EXPECT_EQ(thumb->get_as<std::string>("drag_type"_key, ""), "GenieAsset");
-  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "MaterialAsset|materials/Hero.mat");
+  EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "AnimationAsset|animations/Hero.anim");
 }
 
 TEST_F(AssetWindowTest, EffectsAreListedWithoutTheirCompiledPasses) {
@@ -265,12 +265,12 @@ TEST_F(AssetWindowTest, EffectsAreListedWithoutTheirCompiledPasses) {
   EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "PostEffectAsset|postfx/crt.postfx");
 }
 
-TEST_F(AssetWindowTest, ClickingAMatTileSelectsItForTheInspector) {
-  write_file("materials/Hero.mat", "{}");
+TEST_F(AssetWindowTest, ClickingAnAnimTileSelectsItForTheInspector) {
+  write_file("animations/Hero.anim", "{}");
   instantiate_window();
-  open_folder("materials");
+  open_folder("animations");
 
-  auto thumb = find_thumb_for("Hero.mat");
+  auto thumb = find_thumb_for("Hero.anim");
   ASSERT_TRUE(thumb);
   auto h = ctx_->top_level_handlers.find(root_);
   ASSERT_NE(h, ctx_->top_level_handlers.end());
@@ -278,8 +278,8 @@ TEST_F(AssetWindowTest, ClickingAMatTileSelectsItForTheInspector) {
 
   auto picked = ctx_->editor_manager->current_asset();
   ASSERT_TRUE(picked.has_value());
-  EXPECT_EQ(picked->first, "MaterialAsset");
-  EXPECT_EQ(picked->second, "materials/Hero.mat");
+  EXPECT_EQ(picked->first, "AnimationAsset");
+  EXPECT_EQ(picked->second, "animations/Hero.anim");
 }
 
 TEST_F(AssetWindowTest, ClickingACaptionSelectsTheFileAndFontsAreDraggable) {
@@ -307,7 +307,7 @@ TEST_F(AssetWindowTest, ClickingACaptionSelectsTheFileAndFontsAreDraggable) {
   payload["selected"_key] = true;
   h->second->on_event((*ctx_->ui_objects.at(caption_path))["__wish_id"_key].as<bison::key_t>(), "changed"_key, std::move(payload));
   EXPECT_TRUE(ctx_->ui_objects.at(caption_path)->get_as<bool>("selected"_key, false));
-  // Every asset type opens in the Inspector, not only materials.
+  // Every asset type opens in the Inspector.
   auto asset = ctx_->editor_manager->current_asset();
   ASSERT_TRUE(asset.has_value());
   EXPECT_EQ(asset->first, "FontAsset");

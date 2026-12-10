@@ -46,7 +46,7 @@ class context;
  * For each on-disk file `xxx` (excluding `*.thumbnail.png` sidecars, which
  * are never listed as their own row): (1) if `xxx` is itself an image file,
  * it is its own thumbnail; else (2) if a sibling `xxx.thumbnail.png` exists,
- * that is the thumbnail (written by `asset_processor` for fonts and materials,
+ * that is the thumbnail (written by `asset_processor` for fonts,
  * rendered lazily by `thumbnail_generator` for scenes and prefabs, or hand-made; spec/13_asset_toolchains/DESIGN.md "Thumbnails"); else (3) a
  * generic placeholder showing the file's type icon.
  *
@@ -58,8 +58,7 @@ class context;
  * one tile per contained logical image, captioned `"<image name>
  * (<atlas name>)"`, carrying `"AtlasImage|<atlas path>#<image name>"`
  * (`atlas_asset.hpp`'s `split_atlas_reference()` reference form) -- dropped
- * onto a `MaterialComponent`'s material's `"image"` field
- * (`inspector_window::on_material_image_dropped()`). The atlas's own packed
+ * onto a `MeshComponent`'s `"image"` slot (spec/42_sprite_surface). The atlas's own packed
  * pages (`<stem>.albedo.<n>.png`/...) and per-image thumbnail crops
  * (`<stem>.thumbnails/*.png`) are excluded from the flat listing -- they're
  * atlas-internal data, not their own browsable assets. Other, non-image,
@@ -184,7 +183,7 @@ class asset_window : public wish::form {
   int32_t tile_size_ = 128;
   /// Navigation targets (tree node, breadcrumb, folder tile) -> folder.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> folder_targets_;
-  /// Clickable asset tile (e.g. a ".mat") -> `{drag class, path}`; a click
+  /// Clickable asset tile (e.g. a ".anim") -> `{drag class, path}`; a click
   /// selects it for the Inspector (`editor_manager::select_asset()`).
   std::unordered_map<bison::key_t, std::pair<std::string, std::string>, bison::key_t, bison::key_t> asset_targets_;
   /// Tile caption (a Selectable) -> the file's sandbox-relative path.

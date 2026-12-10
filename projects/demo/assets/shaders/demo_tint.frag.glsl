@@ -1,16 +1,16 @@
 #version 450
 // MIT License © 2026 Binary Dice Games
 //
-// Demo material shader (spec/03_assets/DESIGN.md's "Material shaders" section):
-// a minimal custom geometry-pass fragment shader proving the per-material
+// Demo sprite shader (spec/03_assets/DESIGN.md's "Sprite shaders" section):
+// a minimal custom geometry-pass fragment shader proving the sprite
 // shader system actually drives rendering, not just compiles. Mixes the sampled
 // albedo toward magenta by "rim_power" (declared in demo_tint.shader's
-// "params", authored on whichever material assigns this shader) -- a visually
+// "params", authored on whichever mesh assigns this shader) -- a visually
 // obvious, easy-to-screenshot difference from the built-in geometry shader's
 // untouched albedo passthrough.
 //
 // Interface must match geometry.vert.glsl's varyings and the fixed
-// 2-sampler-plus-uniform-block contract every material's geometry draw
+// 2-sampler-plus-uniform-block contract every mesh's geometry draw
 // sends (shader_texture_desc's doc comment,
 // spec/28_unified_deferred_rendering/DESIGN.md section 3.7): v_uv/
 // v_emissive/v_color in, two blended G-buffer colour outputs (albedo =

@@ -10,7 +10,6 @@
             "class": "AnimatedMeshComponent",
             "fields": {
               "animation": "burn",
-              "emissive": 1.0,
               "frame_rate": 10.0,
               "image": "textures/environment.atlas#flame"
             }
@@ -35,6 +34,7 @@
           {
             "class": "MeshComponent",
             "fields": {
+              "emissive": 1.0,
               "height": 32.0,
               "width": 16.0
             }
@@ -54,29 +54,25 @@
             "fields": {
               "prefab": "prefabs/torch.prefab",
               "synced_nodes": "",
-              "synced_revision": "49ffe6c8e229c464"
+              "synced_revision": "ff19fc134434b46f"
             }
           }
         ],
         "fields": {
-          "name": "Torch"
+          "name": "Torch",
+          "sibling_order": 12
         },
         "key": "#d66a6fc1",
-        "node": "#bb736dc9"
+        "node": "#f3d48e5b"
       }
     ],
     "class": "Object",
     "components": [
       {
-        "class": "MaterialComponent",
-        "fields": {
-          "material_name": "materials/environment-house.mat"
-        }
-      },
-      {
         "class": "MeshComponent",
         "fields": {
           "height": 192.0,
+          "image": "textures/environment.atlas#house",
           "pivot_source": "Image",
           "width": 192.0
         }
@@ -93,8 +89,9 @@
       }
     ],
     "fields": {
-      "name": "HouseTemplate"
+      "name": "HouseTemplate",
+      "sibling_order": 13
     },
-    "node": "#e72e87fc"
+    "node": "#6643702d"
   }
 }

@@ -12,7 +12,6 @@ def build(b: gs.SceneBuilder) -> None:
     for name, x, y, w, h in [("WallN", 0, -240, 512, 32), ("WallS", 0, 240, 512, 32), ("WallW", -240, 0, 32, 512),
                              ("WallE", 240, 0, 32, 512)]:
         gs.wall(b, name, x, y, w, h)
-    b.mat("items", "bomb")
     thud = ("scripts/demos/bomb.py", {}, "Thud")
     for i, (x, y) in enumerate([(-90, -60), (-60, -60), (-75, -88), (90, 40), (120, 40)]):
         o = b.image(f"Crate{i}", "environment", "crate", x, y)

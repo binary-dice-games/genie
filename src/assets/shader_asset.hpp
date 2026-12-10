@@ -1,12 +1,12 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file shader_asset.hpp
- * @brief genie::shader_asset -- a per-material fragment shader resource,
+ * @brief genie::shader_asset -- a sprite's fragment shader resource,
  *        registered as "ShaderAsset" in the "genie" bison namespace, plus
  *        the declarative parameter/texture slot descriptors
  *        (`shader_param_desc`/`shader_texture_desc`) and the two new bison
  *        attributes (`ShaderParam`/`ShaderTexture`) that mark which
- *        `material_asset` fields are bound to a shader's declared slots.
+ *        `mesh_component` fields are bound to a shader's declared slots.
  */
 #pragma once
 
@@ -19,13 +19,13 @@
 namespace bdg::genie {
 
 /**
- * @brief Pure-marker bison attribute tagging a `material_asset` instance
- *        field as a shader-bound scalar/vector uniform parameter.
+ * @brief Pure-marker bison attribute tagging a mesh's per-instance field
+ *        as a shader-bound scalar/vector uniform parameter.
  *
- * Attached (via `attr<ShaderParam>()`) by `material_asset::set_shader_name()`
- * to every field it synthesizes into `"shader_params"` for a `Custom`-usage
- * `shader_param_desc` slot (spec/03_assets/DESIGN.md's "Material shaders"
- * section). Lets render/tooling code reflect "which fields on this object are
+ * Attached (via `attr<ShaderParam>()`) by `rebuild_shader_bindings()`
+ * (`shader_bindings.hpp`) to every field it synthesizes into
+ * `"shader_params"` for a `Custom`-usage `shader_param_desc` slot
+ * (spec/03_assets/DESIGN.md's "Sprite shaders" section). Lets render/tooling code reflect "which fields on this object are
  * shader inputs" without hardcoding field names -- the same role
  * `DisplayName`/`Description`/`Category` already play for other metadata, via
  * the same `bison::attribute`/`attr<T>()` extension point (no bison/wish change
@@ -37,8 +37,8 @@ class ShaderParam : public bison::attribute {
 };
 
 /**
- * @brief Pure-marker bison attribute tagging a `material_asset` instance
- *        field as a shader-bound texture reference.
+ * @brief Pure-marker bison attribute tagging a mesh's per-instance field
+ *        as a shader-bound texture path.
  *
  * Same role as `ShaderParam`, for each `shader_texture_desc` slot
  * synthesized into `"shader_textures"` -- the image's fixed albedo/normal
@@ -53,9 +53,9 @@ class ShaderTexture : public bison::attribute {
 
 /// @brief How a declared shader parameter slot's value is obtained.
 ///
-/// `Custom` values are authored on the material (via `"shader_params"`);
+/// `Custom` values are authored on the mesh (via `"shader_params"`);
 /// every other value is computed fresh each frame by the renderer from
-/// current scene/render state -- no material field is synthesized for
+/// current scene/render state -- no mesh field is synthesized for
 /// those. Backed by `shader_param_desc::"usage"` (`int32_t`, with an
 /// `attr<Enum>()` for Inspector-friendly display).
 enum class ShaderParamUsage : int32_t {
@@ -75,7 +75,7 @@ enum class ShaderParamUsage : int32_t {
  *
  * Fields (registered by `register_shader_param_desc()`):
  *  - `"name"` (`std::string`) -- the slot's name; also the field key
- *    `material_asset::set_shader_name()` synthesizes on `"shader_params"`
+ *    `rebuild_shader_bindings()` synthesizes on `"shader_params"`
  *    for a `Custom`-usage slot, and the uniform name the authoring shader
  *    source is expected to use.
  *  - `"component_count"` (`int32_t`, 1-4) -- float/vec2/vec3/vec4.
@@ -85,7 +85,7 @@ enum class ShaderParamUsage : int32_t {
  * A `shader_asset`'s `"params"` array's *order* defines both this slot's
  * position and the std140 uniform-block member order the geometry pass's
  * fragment shader is expected to declare its parameters in -- see
- * spec/03_assets/DESIGN.md's "Material shaders" section.
+ * spec/03_assets/DESIGN.md's "Sprite shaders" section.
  */
 class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  public:
@@ -96,20 +96,20 @@ class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  * @brief One declared *additional* texture sampler slot on a
  *        `shader_asset`, registered as `"ShaderTextureDesc"` (no parent).
  *
- * Every material's geometry-pass fragment shader always samples the
- * material image's albedo and normal pages first, at fixed sampler bindings
+ * Every sprite's geometry-pass fragment shader always samples the
+ * image's albedo and normal pages first, at fixed sampler bindings
  * 0/1 -- unconditionally, whether or not a shader is assigned, matching the
  * built-in fixed geometry shader's contract exactly
  * (spec/28_unified_deferred_rendering/DESIGN.md section 3.7).
  * `shader_texture_desc` entries declare *further* samplers beyond those
  * two, appended in order starting at binding 2, each authored on the
- * material via `"shader_textures"`.
+ * mesh via `"shader_textures"` as a texture path.
  *
  * This fixed-then-custom split (rather than letting a shader freely reorder
  * or omit the standard two) is deliberate: `sdl3_gl_renderer` runs the
- * built-in fragment shader for every material (it has no GLSL source for
- * material shaders) and binds the first textures as the standard ones, so
- * appending strictly after them keeps every material's baseline appearance
+ * built-in fragment shader for every sprite (it has no GLSL source for
+ * sprite shaders) and binds the first textures as the standard ones, so
+ * appending strictly after them keeps every sprite's baseline appearance
  * correct on both backends even though a shader's own custom fragment logic
  * only takes visual effect on `sdl3_gpu_renderer`.
  *
@@ -127,7 +127,7 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
 };
 
 /**
- * @brief A per-material geometry-pass fragment shader resource, registered
+ * @brief A sprite shader: a geometry-pass fragment shader resource, registered
  *        as `"ShaderAsset"` in the `"genie"` bison namespace.
  *
  * Customizes only the deferred geometry pass's **fragment** stage --
@@ -135,16 +135,16 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  * layout and 2-color-target output contract (albedo = rgb + coverage,
  * normal = x, y, emissive, coverage; no depth output --
  * spec/28_unified_deferred_rendering/DESIGN.md sections 3.2 and 3.7) stay
- * fixed and shared, so a material shader's fragment source is compiled
+ * fixed and shared, so a sprite shader's fragment source is compiled
  * against (and must match the varying interface of) the same built-in vertex
- * shader every material already uses. Has no effect on the shared lighting
+ * shader every mesh already uses. Has no effect on the shared lighting
  * pass. Fields (registered by `register_shader_asset()`):
  *  - `"fragment_spv_path"` (`std::string`) -- path, relative to this
  *    manifest's own directory, to pre-compiled SPIR-V for
  *    `sdl3_gpu_renderer`'s fragment stage. The content author compiles this
  *    offline via `glslc` (the same tool genie's own build already requires
  *    for its built-in shaders) -- genie never invokes a shader compiler at
- *    runtime. Empty means this material's shader has no effect on the SDL3
+ *    runtime. Empty means this shader has no effect on the SDL3
  *    GPU backend (falls back to the built-in fixed geometry fragment
  *    shader there).
  *  - `"params"` (numeric-indexed array of `shader_param_desc` children) --

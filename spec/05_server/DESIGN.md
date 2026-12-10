@@ -17,7 +17,7 @@ class context : public wish::context {
   using wish::context::context;
 
   scene_manager_ptr scene_manager;   // load/unload/lookup scenes by name
-  asset_manager_ptr asset_manager;   // texture/material/font/... loading
+  asset_manager_ptr asset_manager;   // texture/atlas/font/... loading
   event_manager_ptr event_manager;   // channel-based pub/sub
   // + one manager per gameplay subsystem: physics_manager, audio_manager,
   //   input_manager, animation_manager, video_manager, coroutine_manager,
@@ -118,7 +118,7 @@ components on the server, configuring them (`PoseComponent.set_position`,
 `set()` on a mesh's `width`/`height`, ...), linking them with their bison
 methods -- `Object.set_component`, `Layer.add_object`, `Scene.add_layer`,
 `Object.add_child` -- and registering the result with
-`scene_manager.add(name, scene)`. Materials are built the same way and
+`scene_manager.add(name, scene)`. Assets are built the same way and
 registered with `asset_manager.add(path, asset)`. Binary content (atlas
 pages, compiled shaders, saved scene files) is uploaded into the session
 sandbox with `upload_file()` and loaded through `asset_manager.load`/
@@ -208,7 +208,7 @@ The generic surface:
 
 - **Instantiate** a registered class on the server (`genie_instantiate()`),
   returning a `genie_object_handle`. Scene content (a `Scene`, `Layer`s,
-  `Object`s, components, a `MaterialAsset`) is built this way and linked
+  `Object`s, components, a `FontAsset`) is built this way and linked
   with its own bison methods.
 - **Get/set a field** by key (`genie_object_get()`/`genie_object_set()`).
   `bison_set_key`/`bison_get_key`/`bison_add_field_key` (added to

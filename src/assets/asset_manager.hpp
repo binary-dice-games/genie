@@ -140,7 +140,7 @@ class asset_manager : public bison::dynamic {
    *        asset of the same class cached there.
    *
    * For an asset whose content is its fields rather than a file -- e.g. a
-   * `MaterialAsset` a client instantiated and filled over RMI. @p path is
+   * `FontAsset` a client instantiated and filled over RMI. @p path is
    * only the lookup key (sandboxed like `load()`'s, but no file needs to
    * exist); the cache it goes into is the asset's own class. `"name"`/
    * `"path"` are set as `load()` sets them, and an `"unloaded"` asset is

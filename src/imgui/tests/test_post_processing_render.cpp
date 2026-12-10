@@ -17,10 +17,8 @@
 #include "src/imgui/post_processing.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/text_component.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -159,7 +157,7 @@ void make_scene(genie::context& gs) {
   ASSERT_NE(gs.scene_manager->load("post_scene.bin", "PostScene"_key), nullptr);
 }
 
-/// @brief A white 64x64 atlas page, a material using it, and a 10x10 sprite
+/// @brief A white 64x64 atlas page and a 10x10 sprite showing it
 ///        at the origin of a new layer "Sprites" in "PostScene" (returned).
 genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
   const auto dir = gs.resource_dir / "textures";
@@ -169,12 +167,8 @@ genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
   genie::test::write_baked_atlas(dir / "white.atlas",
       R"({"page_size": 64, "filter": "nearest", "channels": {"albedo": 1, "normal": 0, "depth": 0}, )"
       R"("images": [{"name": "w", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})");
-  std::filesystem::create_directories(gs.resource_dir / "materials");
-  genie::test::write_baked_material(
-      gs.resource_dir / "materials" / "white.mat", R"({"image": "textures/white.atlas#w", "color": [1, 1, 1, 1]})");
-  auto mat = gs.asset_manager->load("materials/white.mat", "MaterialAsset"_key);
   auto atlas = gs.asset_manager->load("textures/white.atlas", "AtlasAsset"_key);
-  for (int i = 0; i < 400 && (mat->state().id == "loading"_key.id || atlas->state().id == "loading"_key.id); ++i)
+  for (int i = 0; i < 400 && atlas->state().id == "loading"_key.id; ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
@@ -184,10 +178,8 @@ genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
   auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
   (*mesh)["width"_key] = 10.0f;
   (*mesh)["height"_key] = 10.0f;
+  mesh->set_image("textures/white.atlas#w");
   obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-  auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  matc->set_material_name("materials/white.mat");
-  obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*lyr)["camera_distance"_key] = camera_distance;
   lyr->add_object("Sprite"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});

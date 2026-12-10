@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file baked_shader.hpp
- * @brief The material-shader manifest schema: binary baked `.shader` beside
+ * @brief The sprite-shader manifest schema: binary baked `.shader` beside
  *        its SPIR-V (spec/40_binary_baked_assets/DESIGN.md). The source is a
  *        `.glsl` fragment shader plus the `.meta`'s `shader_params`/
  *        `shader_textures`; the JSON form below is the former manifest

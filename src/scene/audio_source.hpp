@@ -25,7 +25,7 @@ namespace bdg::genie {
  * Fields (registered by `register_audio_source()`):
  *  - `"sound_name"` (`std::string`, default `""`) -- the same lookup name
  *    passed to `asset_manager::load()`/`find()` for the `"SoundAsset"_key`
- *    class. Never a `dynamic_ptr` -- see `material_component`'s identical
+ *    class. Never a `dynamic_ptr` -- see `text_component`'s identical
  *    convention and the rationale in spec/04_scene_graph/DESIGN.md's
  *    "Referencing assets from the scene tree" section.
  *  - `"volume"` (`float`, default `1.0`) -- per-source volume multiplier.
@@ -65,7 +65,7 @@ namespace bdg::genie {
  * owns the mapping from an owning object's stable `"id"` to its live
  * miniaudio sound (the rationale in spec/10_audio/DESIGN.md's "`audio_source`"
  * section: a live sound is mutable, per-session runtime state, not a
- * re-derivable cache like `resolved_material_`, so it cannot safely ride along
+ * re-derivable cache like `mesh_component::resolved_atlas_`, so it cannot safely ride along
  * as a component member the way that pattern works for read-only asset
  * lookups).
  */
@@ -89,7 +89,7 @@ class audio_source : public component {
   /// @brief The referenced `sound_asset`, resolving and caching it via
   ///        @p manager on first access (or after `set_sound_name()` changes
   ///        the name) -- line-for-line
-  ///        `material_component::resolved_material()`'s pattern.
+  ///        `text_component::resolved_font()`'s pattern.
   /// @return The resolved asset, or `nullptr` if `"sound_name"` is empty or
   ///         @p manager has no matching entry.
   sound_asset* resolved_sound(asset_manager& manager);

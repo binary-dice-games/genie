@@ -200,7 +200,7 @@ struct video_track {
   key_t last_play_state{0U};
   std::int32_t last_request_id = 0;
 
-  // One GPU texture handle per material channel this track feeds -- opaque
+  // One GPU texture handle per atlas channel this track feeds -- opaque
   // to this class, see video_manager.hpp's cached_gpu_texture() doc comment.
   void* cached_gpu_texture_albedo = nullptr;
   void* cached_gpu_texture_normal = nullptr;
@@ -356,7 +356,7 @@ std::filesystem::path video_manager::resolve_video_path(video_asset& va) {
 namespace {
 
 // Queues every non-null cached GPU texture handle this track currently
-// holds (one per material channel it fed) onto @p orphaned, for the
+// holds (one per atlas channel it fed) onto @p orphaned, for the
 // renderer to destroy_dynamic_texture() each one -- called wherever a
 // track is torn down (request_id-bumped restart, scene eviction).
 void orphan_cached_textures(video_track& track, std::vector<void*>& orphaned) {

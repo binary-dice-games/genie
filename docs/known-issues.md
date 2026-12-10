@@ -92,7 +92,7 @@ instance's field in place must not be visible through the other.
 immediately and populates it (`load_contents()`) on a background
 `std::async` task, so callers are expected to read/write a just-requested,
 possibly still-loading asset's fields right away (see
-`material_asset::resolved_shader()`'s "still-loading" handling, and
+`mesh_component::resolved_shader()`'s "still-loading" handling, and
 `app/main.cpp`'s `build_demo_scene()`/`build_deferred_demo_pair()`, which
 call `asset_manager::load()` then immediately call `set_image()`/
 `set_shader_name()`/set a `"color"` field on the very same object). Nothing
@@ -102,8 +102,8 @@ so the background thread's `load_contents()` writes racing the calling
 thread's immediate field reads/writes is a genuine data race, confirmed by
 ThreadSanitizer (`std::_Hashtable`/`std::_Rb_tree` races inside
 `bdg::bison::dynamic::findField()`, both sides rooted in
-`asset_manager::load()`'s background task vs. `material_asset::set_image()`/
-`set_shader_name()`/`app/main.cpp`'s direct field write).
+`asset_manager::load()`'s background task vs. the then `material_asset`'s
+`set_image()`/`set_shader_name()`/`app/main.cpp`'s direct field write).
 
 **Fix:** `genie::asset` (`src/assets/asset.hpp`) gained a `std::shared_mutex`
 plus `read_lock()`/`write_lock()` RAII accessors and a locked `state()`
@@ -111,15 +111,11 @@ helper. `asset_manager::load()`'s background task now holds `write_lock()`
 for the whole `load_contents()` call and the `"state"` flip
 (`src/assets/asset_manager.cpp`). `shader_asset`'s field accessors
 (`param_count()`/`param_at()`/`texture_count()`/`texture_at()`/
-`fragment_spv()`) and `material_asset`'s
-(`set_shader_name()`/`resolved_shader()`/`set_image()`/`resolved_atlas()`/
-`image_name()`/`atlas_path()`/`rebuild_shader_bindings()`, plus a new
-`set_color()` replacing a raw field write in `app/main.cpp`) now take
-`read_lock()`/`write_lock()` around every touch of a possibly-still-loading
-asset's fields.
-
-Regression test: `test_asset_manager.cpp`'s
-`asset_manager_fixture.ConcurrentLoadAndFieldWriteOnMaterialAssetDoesNotRace`.
+`fragment_spv()`) take `read_lock()`/`write_lock()` around every touch of a
+possibly-still-loading asset's fields, as did the material asset of the time
+(removed since, spec/42_sprite_surface: a sprite's surface is now
+`mesh_component` fields, and `rebuild_shader_bindings()` reads the shader
+under its `read_lock()`).
 
 **Not yet audited / follow-up:** `atlas_asset`, `font_asset`, `sound_asset`,
 `video_asset` store their decoded content in plain C++ members (not bison
@@ -129,8 +125,7 @@ through `asset::read_lock()`. A ThreadSanitizer run of
 `genie_assets_tests` still shows a race in `atlas_asset`'s `images_` map
 (`std::_Hash_node<..., atlas_image_entry>`) — same class of bug, not yet
 fixed. Any code that calls `asset_manager::load()` for one of these types and
-immediately reads the returned asset's fields/members (mirroring the
-`material_asset` pattern above) is exposed. Wiring `read_lock()`/
+immediately reads the returned asset's fields/members is exposed. Wiring `read_lock()`/
 `write_lock()` into their own accessors (following the `shader_asset`
 pattern) is the natural next step.
 

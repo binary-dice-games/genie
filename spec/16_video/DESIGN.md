@@ -56,9 +56,9 @@ decode thread actually plays the video (`video_manager`), never on
 standard `component` pattern described in
 [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md); it attaches alongside a plain
 `mesh_component` (which still supplies the quad/grid geometry) the same way
-`animated_mesh_component` does, and does *not* need a `material_component`
-since its texture is generated at runtime from decoded frames, never
-resolved through a baked atlas. Fields:
+`animated_mesh_component` does, and needs no mesh `"image"`, since its
+texture is generated at runtime from decoded frames, never resolved through
+a baked atlas. Fields:
 
 - `"video_name"` (lookup name, `audio_source::"sound_name"`'s convention,
   resolved via `asset_manager` against `"VideoAsset"_key`).
@@ -187,7 +187,7 @@ Mainstream video codecs carry no alpha/normal/depth channel, so a video that
 needs any of them is authored as a single ordinary video with the extra
 channel(s) packed into the same frame as extra grid cells --
 `"channel_layout"` names the grid and what each cell feeds, mirroring
-`material_asset`'s own albedo/normal/depth atlas-channel trio (see
+the atlas's own albedo/normal channels (see
 [../03_assets/DESIGN.md](../03_assets/DESIGN.md)) plus alpha:
 
 - `"None"` (1x1): the whole decoded frame is color, opaque -- no split.
@@ -242,21 +242,20 @@ handle stable *before* that first resolution -- a plain `ImTextureID`,
 `create_solid_texture()`'s own return type, doesn't work here.
 
 `video_manager` never creates/destroys this handle itself -- it exposes a
-stable, opaque, per-track storage slot, one per material channel
+stable, opaque, per-track storage slot, one per atlas channel
 (`cached_gpu_texture(id, texture_channel)`/`set_cached_gpu_texture(id,
 texture_channel, handle)`, `texture_channel` being `Albedo`/`Normal`/
 `Depth`) plus a flat orphan-notification queue across all three
 (`take_orphaned_gpu_textures()`, drained once per tick) so
-`resolve_video_image()` (mirrors `resolve_material_image()`'s
-albedo/normal/depth shape, via a shared `resolve_video_channel_texture()`
+`resolve_video_image()` (the
+albedo/normal/depth shape of the mesh image path, via a shared `resolve_video_channel_texture()`
 helper called once per channel) can create each channel's texture once,
 `update_dynamic_texture()` it every call thereafter, and
 `destroy_dynamic_texture()` it once its owning track is torn down --
 normal is skipped (left at a null `ImTextureID`, falling back to the usual
 flat-normal placeholder) whenever `current_frame()`'s `normal_pixels` is
 null, i.e. every `channel_layout` except `"Grid2x2"`. `video_component`
-takes **top precedence** in the geometry pass's resolution chain (`video_component` > `animated_mesh_component` >
-`material_component`) -- an object's own generated texture always wins when
+takes **top precedence** in the geometry pass's resolution chain (`video_component` > the mesh's current image) -- an object's own generated texture always wins when
 present, mirroring the chain's existing "highest-precedence one wins" rule.
 
 **Scope cut.** Video only renders on a `deferred_capable_renderer` backend
@@ -303,7 +302,7 @@ advancing once the mixer consumes them.
 - [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) -- the `component` base pattern
   `video_component` follows.
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) -- the `asset`/`asset_manager`
-  pattern `video_asset` follows, and `material_asset`'s albedo/normal
+  pattern `video_asset` follows, and `atlas_asset`'s albedo/normal
   channel convention this subsystem mirrors.
 - [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) -- `deferred_capable_renderer`
   and the geometry pass that resolves a video's texture.

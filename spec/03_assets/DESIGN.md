@@ -40,8 +40,8 @@ through the C ABI):
   synchronize themselves. Only fires for the `load()` call that actually
   started the work, never for a concurrent/later call that instead hit the
   cache.
-- `add(path, asset)` — register an already-built asset (e.g. a
-  `MaterialAsset` a client instantiated and filled over RMI) under a
+- `add(path, asset)` — register an already-built asset (e.g. one a
+  client instantiated and filled over RMI) under a
   sandboxed lookup path in its own class's cache, marking an `unloaded` one
   `loaded`; no file needs to exist. `asset` is the object or, over RMI, its
   object id (`spec/05_server/DESIGN.md`, "Object references over RMI").
@@ -87,26 +87,6 @@ deadlock; this was hit and reproduced during implementation before the fix.
   immediately freeing the pixels; GPU upload happens later, on the render
   thread. The resolved `ImTextureID` is a plain C++ member, never a bison
   field or serialized — texture handles are per-session/per-renderer.
-- **`material_asset`** — `std::string image` (an atlas image reference,
-  `"<atlas path>#<image name>"`, see "Texture atlases" below; resolves to
-  up to two textures — albedo always, normal only if present, a missing
-  normal meaning a flat `(0,0,1)` normal; depth maps were removed by
-  spec/28_unified_deferred_rendering),
-  `color4 color` (tint, a single vector field — see `spec/02_math/DESIGN.md`'s
-  note on adding a `color4` math type — not separate `r`/`g`/`b`/`a`
-  fields), `std::string shader_name` (see "Material shaders"
-  below). See `spec/07_rendering/DESIGN.md` for how these feed the deferred
-  geometry pass. A `genie::client` builds a material over RMI: it
-  `instantiate()`s a `MaterialAsset`, `set()`s these fields (a registered
-  `"__setter"` hook invalidates the resolved atlas/shader caches, as
-  `set_image()`/`set_shader_name()` do in-process), and registers it with
-  `asset_manager.add` (load the shader first: `"shader_name"` resolves with
-  `find()`). A material can also come from a `.mat` JSON file --
-  `{"image": "<atlas>#<name>", "color": [r, g, b, a], "shader_name": "...",
-  "emissive": 0..1}`, every key optional (`"emissive"`: 0 = lit, 1 = unlit
-  full albedo, spec/07_rendering/DESIGN.md "Lighting pass") -- read by `load_contents()` when it is
-  `asset_manager.load`ed; it writes the fields directly, since
-  `asset_manager` already holds `write_lock()`.
 - **`font_asset`** — `std::string path` (relative TTF/OTF, sandboxed),
   `float size` (default `16.0`, base pixel size before any camera/object
   scaling). `load_contents()` validates the file's leading bytes against
@@ -157,19 +137,17 @@ UVs computed once at parse time from the manifest's pixel rects. Page
 *textures* are resolved lazily on the render thread, keyed by `(channel,
 page index)`, via a small per-instance cache on the `atlas_asset` itself.
 
-`material_asset::"image"` is a single string field,
-`"<sandbox-relative atlas path>#<image name>"`
-(`split_atlas_reference()`) — the same "name, not a `dynamic_ptr`" shape
-`material_name`/`shader_name` use, so two materials referencing the same
-atlas image share the atlas's one cached instance.
-`resolved_atlas(asset_manager&)` follows `resolved_shader()`'s lazy-cache-
-invalidate-on-name-change pattern (cache keyed by the `"image"` string,
-torn down and re-`load()`ed when `set_image()` changes it) — it calls
-`asset_manager::load()` rather than `find()`, since an atlas may never have
-been referenced by anything else yet at the point a material needs it.
-`shader_textures`/`shader_params` (below) are unaffected — they still
-reference plain `texture_asset`s; only the fixed albedo/normal path
-goes through an atlas.
+An atlas image is referenced by a single string,
+`"<sandbox-relative atlas path>#<image name>"` (`split_atlas_reference()`)
+— `mesh_component::"image"` (spec/42_sprite_surface), the animated mesh's
+and particle emitter's `"image"` — never a `dynamic_ptr`, so every sprite
+naming the same atlas shares its one cached instance. The mesh's
+`resolved_atlas(asset_manager&)` caches the atlas keyed by the atlas path of
+its current image (the animation frame, else `"image"`), re-`load()`ing
+when that path changes — `load()` rather than `find()`, since an atlas may
+not have been referenced by anything else yet. Shader texture slots (below)
+hold plain texture paths; only the fixed albedo/normal path goes through an
+atlas.
 
 Images cut by the toolchain's `"slices"` carry `atlas_image_entry::slice`
 (source, column, row, grid size); `slices_of(source)` lists the pieces in
@@ -177,26 +155,26 @@ row-major order, `slice_sources()` the sliced images, and `image_names()`
 every image (sorted), for the tileset editor.
 `animation_frames(anim)` is a lookup cached per atlas and cleared on load.
 
-## Material shaders (`shader_asset`)
+## Sprite shaders (`shader_asset`)
 
-`material_asset::"shader_name"` optionally references a `shader_asset`
+`mesh_component::"shader_name"` optionally references a `shader_asset`
 customizing the deferred geometry pass's fragment stage (the rendering side
 lives in [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md); this section covers
 only the asset/reflection side). Scope: **fragment stage only** — vertex
 shader, vertex layout, and the 2-color-target output contract (albedo,
 normal; no depth -- spec/28_unified_deferred_rendering/DESIGN.md section
-3.7) stay fixed and shared by every material.
+3.7) stay fixed and shared by every sprite.
 
 SDL3 GPU backend shaders ship as pre-compiled SPIR-V (authored offline via
 `glslc`, per-asset instead of baked into the binary); genie never invokes a
-shader compiler at runtime. `sdl3_gl` has no material-shader path and draws
-such materials with the built-in shader. (A GLSL ES 300 path for the former
+shader compiler at runtime. `sdl3_gl` has no sprite-shader path and draws
+such sprites with the built-in shader. (A GLSL ES 300 path for the former
 `web_deferred` backend was removed by spec/28.)
 
 - **`ShaderParam`/`ShaderTexture`** (`shader_asset.hpp`) — pure-marker
   `bison::attribute` subclasses, attached to every field
-  `material_asset::set_shader_name()` synthesizes onto a material instance
-  for the currently assigned shader's declared slots (the same
+  `rebuild_shader_bindings()` (`shader_bindings.hpp`) synthesizes onto a
+  mesh for the currently assigned shader's declared slots (the same
   `bison::attribute`/`attr<T>()` extension point `DisplayName`/
   `Description`/`Category` already use — no bison/wish change needed). Let
   render/tooling code reflect "which fields on this object are shader
@@ -204,16 +182,16 @@ such materials with the built-in shader. (A GLSL ES 300 path for the former
 - **`shader_param_desc`** (`"ShaderParamDesc"`, plain data record, not an
   `asset`): `"name"`, `"component_count"` (1-4 → float/vec2/vec3/vec4),
   `"default_value"` (`vector<float>`), `"usage"` (`Custom` — authored on the
-  material — or a computed-per-frame value: `Time`/`CameraPosition`/
+  mesh — or a computed-per-frame value: `Time`/`CameraPosition`/
   `ViewportSize`/`PrimaryLightPosition`/`PrimaryLightColor`/
-  `PrimaryLightIntensity`, for which no material field is synthesized), and
+  `PrimaryLightIntensity`, for which no mesh field is synthesized), and
   optional editor metadata shared with post effects: `"display_name"`,
   `"description"`, `"min"`/`"max"`, `"kind"` (Inspector widget) and
   `"options"` (`|`-separated enum labels).
 - **`shader_texture_desc`** (`"ShaderTextureDesc"`): `"name"` only. Every
   declared texture slot is an *additional* sampler, appended after a
-  material image's fixed albedo/normal textures (bindings 0-1, always
-  sampled first) — `sdl3_gl` runs the built-in shader for every material,
+  sprite image's fixed albedo/normal textures (bindings 0-1, always
+  sampled first) — `sdl3_gl` runs the built-in shader for every sprite,
   so the fixed textures must keep their bindings.
 - **`shader_asset`** (`"ShaderAsset"`, parent `"Asset"`) —
   `"fragment_spv_path"` plus numeric-indexed
@@ -238,9 +216,9 @@ Example manifest:
 }
 ```
 
-`material_asset` synthesizes two further instance-only fields (not on the
-registered class prototype), kept in sync by `resolved_shader()`/
-`set_shader_name()` → `rebuild_shader_bindings()`, which replaces both
+`mesh_component` holds two per-instance fields whose shape the shader
+decides (registered `Hidden`), kept in sync by `resolved_shader()` →
+`rebuild_shader_bindings()`, which replaces both
 **wholesale** on every shader change (bison has no named-field erase, so
 patching individual fields isn't possible) while carrying forward
 same-named, same-shaped values from the previous shader:
@@ -248,11 +226,13 @@ same-named, same-shaped values from the previous shader:
 - `"shader_params"` — `dynamic_ptr` to an anonymous `dynamic`, one field per
   `Custom`-usage param, tagged `attr<ShaderParam>()`.
 - `"shader_textures"` — `dynamic_ptr` to an anonymous `dynamic`, one
-  `dynamic_ptr` field per declared texture slot, tagged
-  `attr<ShaderTexture>()`.
+  texture-path `std::string` field per declared texture slot (a scene field
+  never holds an asset pointer, spec/04), tagged `attr<ShaderTexture>()`.
 
-`set_shader_name(name, asset_manager&)` resolves and rebuilds synchronously
-(unlike `material_component::set_material_name()`, which resolves lazily),
-since the editor's Inspector needs the new field shape immediately. See
+`resolved_shader()` uses `find()` (load the shader first; the editor's
+Shader slot and the scene loader's dependency preload do) and rebuilds once
+the shader is `loaded`; while a shader is unknown or loading the saved
+values stay untouched, so a scene loads its authored values intact. See
+spec/42_sprite_surface/DESIGN.md section 3.1, and
 [../09_editor/DESIGN.md](../09_editor/DESIGN.md) for how these fields become
 editable in the Inspector.

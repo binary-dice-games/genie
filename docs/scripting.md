@@ -80,7 +80,7 @@ All callbacks are optional; define only the ones you need.
 its components is available by reflection:
 
 ```python
-pose = self.object.pose                  # component shortcuts: pose, mesh, material, rigidbody,
+pose = self.object.pose                  # component shortcuts: pose, mesh, rigidbody,
 pose.position = vec2(10, 20)             #   trigger, text, audio, anim, camera, light, particles, ...
 pose.set_scale(2.0, 2.0)                 # methods take positional or keyword arguments
 self.object.get_component('TriggerComponent').width = 12.0

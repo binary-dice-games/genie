@@ -8,7 +8,6 @@
         "class": "AnimatedMeshComponent",
         "fields": {
           "animation": "spin",
-          "emissive": 0.30000001192092896,
           "frame_rate": 8.0,
           "image": "textures/items.atlas#coin",
           "loop": true,
@@ -18,6 +17,7 @@
       {
         "class": "MeshComponent",
         "fields": {
+          "emissive": 0.30000001192092896,
           "height": 16.0,
           "width": 16.0
         }
@@ -34,8 +34,9 @@
       }
     ],
     "fields": {
-      "name": "CoinTemplate"
+      "name": "CoinTemplate",
+      "sibling_order": 11
     },
-    "node": "#fe1900ac"
+    "node": "#7ba9d0b4"
   }
 }

@@ -3,9 +3,11 @@
 /// @brief Asynchronous scene loading (spec/35_async_loading).
 #include <gtest/gtest.h>
 
+#include "src/assets/animation_asset.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/loading/scene_loader.hpp"
-#include "src/scene/material_component.hpp"
+#include "src/scene/mesh_component.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
@@ -40,12 +42,12 @@ class SceneLoaderTest : public test::GenieSessionTest {
     auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
     world->add_layer(bdg::bison::key_t{"Layer"}, lyr);
     auto obj = genie::object::create("hero");
-    auto material = dynamic::instantiate<genie::material_component>(
-        "genie"_key, "MaterialComponent"_key);
-    material->set_material_name("missing.mat");
+    auto mesh = dynamic::instantiate<genie::mesh_component>(
+        "genie"_key, "MeshComponent"_key);
+    mesh->set_image("missing.atlas#hero");
     obj->set_component(
-        "MaterialComponent"_key,
-        dynamic_ptr{std::static_pointer_cast<dynamic>(material)});
+        "MeshComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     dynamic_cast<genie::layer*>(lyr.get())->add_object(
         bdg::bison::key_t{"hero"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     ctx_->scene_manager->save(bdg::bison::key_t{"source"}, "world.scene");
@@ -101,7 +103,7 @@ TEST_F(
   ASSERT_NE(ctx_->scene_manager->find(bdg::bison::key_t{"world"}), nullptr);
   EXPECT_EQ(active(), bdg::bison::key_t{"menu"});
   EXPECT_EQ(previous_, "menu");
-  EXPECT_EQ(status.failed_assets, std::vector<std::string>{"missing.mat"});
+  EXPECT_EQ(status.failed_assets, std::vector<std::string>{"missing.atlas"});
 
   ctx_->scene_manager->set_active(bdg::bison::key_t{"world"});
   ctx_->begin_scene_frame();
@@ -211,10 +213,57 @@ TEST_F(SceneLoaderTest, DependenciesAreCollectedOnce) {
   auto deps =
       genie::collect_scene_dependencies(*ctx_->scene_manager->find(bdg::bison::key_t{"w"}));
   ASSERT_EQ(deps.size(), 1u);
-  EXPECT_EQ(deps[0].klass, "MaterialAsset"_key);
-  EXPECT_EQ(deps[0].path, "missing.mat");
+  EXPECT_EQ(deps[0].klass, "AtlasAsset"_key);
+  EXPECT_EQ(deps[0].path, "missing.atlas");
   EXPECT_EQ(genie::asset_class_for_path("a/b.atlas"), "AtlasAsset"_key);
   EXPECT_EQ(genie::asset_class_for_path("a/b.png").id, 0U);
+}
+
+TEST_F(SceneLoaderTest, AMeshSurfaceNeedsItsAtlasShaderAndTextures) {
+  // spec/42_sprite_surface: the image's atlas, the shader and its textures.
+  auto obj = genie::object::create("sprite");
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  mesh->set_image("textures/hero.atlas#idle");
+  mesh->set_shader_name("shaders/toon.shader");
+  dynamic_ptr textures{std::make_shared<dynamic>()};
+  (*textures)["mask"_key] = std::string{"textures/mask.png"};
+  (*mesh)["shader_textures"_key] = textures;
+  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+
+  std::vector<genie::asset_dependency> deps;
+  genie::collect_object_dependencies(*obj, deps);
+  auto has = [&](bdg::bison::key_t klass, const std::string& path) {
+    for (const auto& d : deps)
+      if (d.klass == klass && d.path == path)
+        return true;
+    return false;
+  };
+  EXPECT_TRUE(has("AtlasAsset"_key, "textures/hero.atlas"));
+  EXPECT_TRUE(has("ShaderAsset"_key, "shaders/toon.shader"));
+  EXPECT_TRUE(has("TextureAsset"_key, "textures/mask.png"));
+  EXPECT_EQ(deps.size(), 3u);
+}
+
+TEST_F(SceneLoaderTest, AnImageTrackNeedsItsAtlases) {
+  genie::animation_data data;
+  data.add_clip("swap");
+  genie::anim_key a;
+  a.frame = 0;
+  a.value = std::string{"textures/a.atlas#one"};
+  genie::anim_key b;
+  b.frame = 10;
+  b.value = std::string{"textures/b.atlas#two"};
+  data.set_key("swap", {}, "MeshComponent", "image", genie::anim_type::String, a);
+  data.set_key("swap", {}, "MeshComponent", "image", genie::anim_type::String, b);
+  auto asset = dynamic::instantiate<genie::animation_asset>("genie"_key, "AnimationAsset"_key);
+  asset->set_data(std::move(data));
+
+  std::vector<genie::asset_dependency> deps;
+  genie::collect_asset_dependencies(*asset, "swap.anim", deps);
+  ASSERT_EQ(deps.size(), 2u);
+  EXPECT_EQ(deps[0].klass, "AtlasAsset"_key);
+  EXPECT_EQ(deps[0].path, "textures/a.atlas");
+  EXPECT_EQ(deps[1].path, "textures/b.atlas");
 }
 
 } // namespace

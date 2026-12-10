@@ -29,7 +29,7 @@ inline constexpr size_t kHeaderBytes = 12;
 struct format {
   char magic[4];
   uint32_t version;
-  const char* what; ///< Human-readable type name for messages ("material").
+  const char* what; ///< Human-readable type name for messages ("atlas").
 };
 
 /// @brief A baked file that cannot be read: wrong magic or version, a size

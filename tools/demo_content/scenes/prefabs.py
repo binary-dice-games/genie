@@ -25,9 +25,9 @@ def build(b: gs.SceneBuilder) -> None:
     coin = b.anim("CoinTemplate", "items", "coin", "spin", -1000, -1000, frame_rate=8, w=16, h=16, emissive=0.3)
     make(coin, "prefabs/coin.prefab")
     torch = b.obj("Torch", -1000, -1000, 0.5)
-    b.component(torch, "MeshComponent", width=16.0, height=32.0)
+    b.component(torch, "MeshComponent", width=16.0, height=32.0, emissive=1.0)
     b.component(torch, "AnimatedMeshComponent", image="textures/environment.atlas#flame", animation="burn",
-                frame_rate=10.0, emissive=1.0)
+                frame_rate=10.0)
     b.component(torch, "LightComponent", light_type=K("Point"), color=[1.0, 0.7, 0.35], intensity=1.0,
                 range=120.0, floor_pivot=[0.0, 24.0])
     make(torch, "prefabs/torch.prefab")

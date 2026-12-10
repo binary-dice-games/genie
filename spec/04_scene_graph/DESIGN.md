@@ -48,12 +48,15 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     `height` (world-space size of the full mesh). `cell_count()`/
     `local_cell_rect()` read all four through cached accessors (`grid_cols()`/
     `grid_rows()`/`width()`/`height()`) -- see "Hot field pointer cache"
-    below.
-  - **`material_component`** — `std::string material_name`, a lookup name
-    (not a `dynamic_ptr`) resolved lazily to a `material_asset*` via
-    `asset_manager::find()` on first access and cached in a non-field C++
-    member, invalidated when `material_name` changes. See "Referencing
-    assets from the scene tree" below.
+    below. Also the sprite surface
+    ([spec/42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)):
+    `"image"` (`"<atlas path>#<image name>"`, a lookup name resolved lazily
+    by `resolved_atlas()` and cached in a non-field C++ member, invalidated
+    when the atlas path changes; see "Referencing assets from the scene
+    tree" below), `color4 color` (the tint), `emissive`, and a sprite
+    shader (`shader_name`, `shader_params`, `shader_textures`). Animation
+    playback shows its frame through a runtime-only frame override, never
+    by writing `"image"`.
   - **`light_component`** — a light source for the deferred rendering
     pipeline. `key_t light_type` (`"Point"`, `"Directional"` or
     `"Ambient"` -- a flat `color * intensity` added to every lit pixel),
@@ -73,9 +76,9 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     `lit`, `align`, `outline_*`, `shadow_*` fields). `width`/`height` (default `0`,
     world-space box size, centered on the owning object's local origin —
     same convention as `mesh_component`), `std::string text`, `std::string
-    font_name` (lookup name, same pattern as `material_name`), `color4
+    font_name` (lookup name, same pattern as the mesh's `"image"`), `color4
     color` (a single vector field, default `{1, 1, 1, 1}`, mirroring
-    `material_asset`'s tint field — see `spec/03_assets/DESIGN.md`).
+    `mesh_component`'s tint field — see `spec/03_assets/DESIGN.md`).
     `resolved_font()` lazily resolves and caches the referenced `font_asset`,
     invalidated by `set_font_name()`.
   - **`tilemap_component`** (`"TilemapComponent"`, script alias
@@ -102,29 +105,28 @@ feet. One shared implementation (`src/scene/sort_order.hpp`) serves drawing
 ### Referencing assets from the scene tree
 
 Any field anywhere in the scene tree that refers to an asset
-(`material_asset`, `sound_asset`, `font_asset`, ...) must store only the
+(`atlas_asset`, `sound_asset`, `font_asset`, ...) must store only the
 asset's lookup name/id as a serialized field (a `std::string` or
 `bison::key_t`), **never a `dynamic_ptr`/direct pointer**. `asset_manager`
 (`spec/03_assets/DESIGN.md`) caches exactly one instance per (class, path) —
 that cache is the only reason two components referencing "the same
-material" actually share state (e.g. a tint change is visible everywhere it
+atlas" actually share state (e.g. a reloaded page is visible everywhere it
 appears) instead of each getting an independent copy. A `dynamic_ptr` field
 would break that: bison's `dynamic_ptr` is owned by whatever `dynamic` holds
 it, so (de)serializing or `clone_ptr()`-ing a component with a `dynamic_ptr`
 asset field produces its own private copy of the asset instead of a shared
-reference, and two objects using "the same" material would silently
+reference, and two objects using "the same" atlas would silently
 diverge. The resolved pointer is still cached, but only as a
 **non-serialized C++ member** set lazily on first use and invalidated when
 the id field changes, purely so hot per-frame code doesn't call
 `asset_manager::find()` every frame.
 
-Each of these name-setting setters (`material_component::set_material_name()`,
-`text_component::set_font_name()`, `audio_source::set_sound_name()`,
+Each of these name-setting setters (`mesh_component::set_image()`,
+`mesh_component::set_shader_name()`, `text_component::set_font_name()`, `audio_source::set_sound_name()`,
 `video_component::set_video_name()`) is also exposed as a bison method
-(spec/18_architecture_migration/PLAN.md step 7) -- unlike `animated_mesh_component::set_image()`/
-`material_asset::set_image()`, which eagerly resolve via an `asset_manager&`
-parameter not obtainable from within a generic bison method call, so those
-two remain C++-only.
+(spec/18_architecture_migration/PLAN.md step 7) -- unlike `animated_mesh_component::set_image()`,
+which eagerly resolves via an `asset_manager&` parameter not obtainable from
+within a generic bison method call, so it remains C++-only.
 
 - **`class object : public bison::cloneable_dynamic<object>`** — the ECS
   entity. `"components"` field: a `dynamic_ptr` map keyed by component class
@@ -202,7 +204,7 @@ spatialization fields (mirroring each other's `set_play_state()` pattern);
 `animated_mesh_component`/`light_component`/`text_component`'s per-frame
 render fields (`"color"`, `"animation"`/`"playing"`/`"loop"`/`"iterations"`/
 `"frame_rate"`, `"light_type"`/`"intensity"`/`"range"`, `"text"`); every
-`*_component::"material_name"/"sound_name"/"font_name"/"video_name"/"image"`
+`*_component::"sound_name"/"font_name"/"video_name"/"image"/"shader_name"`
 lookup-name field feeding a `resolved_*()` cache; `particle_emitter_component`'s
 per-emitter-per-tick fields plus its per-*spawn* range fields (`"initial_
 speed"`/`"tint_min"`/`"tint_max"`/`"life"`/`"size"`/`"initial_direction_
@@ -380,7 +382,7 @@ per-frame walk, and `genie_ui_renderer.cpp`'s `TextComponent`/
 `layer::query()` (the mesh quad-tree above) — `find_object_at_point()`,
 `render_wireframe_overlay()`, and both render modes' geometry passes. Those
 already run in O(matches) via the spatial index; a `MeshComponent`,
-`VideoComponent`, `AnimatedMeshComponent`, `MaterialComponent` lookup on an
+`VideoComponent` or `AnimatedMeshComponent` lookup on an
 already-culled candidate object is a single `find_component()` map lookup,
 not a tree walk, so routing it through `component_index_` too would add a
 second index with no matching win.

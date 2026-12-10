@@ -8,13 +8,11 @@
 
 #include <gtest/gtest.h>
 
-#include "src/assets/material_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/perf/perf_stats.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -72,18 +70,16 @@ class PerfRenderTest : public ::testing::Test {
     std::ofstream(full, std::ios::binary | std::ios::trunc) << text;
   }
 
-  /// A material over a one-image atlas of its own.
-  std::string material(const std::string& name) {
+  /// The image of a one-image atlas of its own.
+  std::string atlas_image(const std::string& name) {
     write("textures/" + name + ".atlas",
         genie::test::baked_atlas(
             R"({"page_size": 64, "filter": "linear", "channels": {"albedo": 1, "normal": 0, "depth": 0},)"
             R"( "images": [{"name": "i", "page": 0, "x": 0, "y": 0, "w": 64, "h": 64}]})"));
-    const std::string path = "materials/" + name + ".mat";
-    auto mat = std::dynamic_pointer_cast<genie::material_asset>(gs().asset_manager->load(path, "MaterialAsset"_key));
-    mat->set_image("textures/" + name + ".atlas#i", *gs().asset_manager);
+    gs().asset_manager->load("textures/" + name + ".atlas", "AtlasAsset"_key);
     for (int i = 0; i < 400 && gs().asset_manager->loading_count() > 0; ++i)
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    return path;
+    return "textures/" + name + ".atlas#i";
   }
 
   std::shared_ptr<genie::object> add(const std::string& name, float x) {
@@ -95,15 +91,13 @@ class PerfRenderTest : public ::testing::Test {
     return obj;
   }
 
-  void add_sprite(const std::string& name, float x, float size, const std::string& mat) {
+  void add_sprite(const std::string& name, float x, float size, const std::string& image) {
     auto obj = add(name, x);
     auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
     (*mesh)["width"_key] = size;
     (*mesh)["height"_key] = size;
+    mesh->set_image(image);
     obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
-    auto matc = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-    matc->set_material_name(mat);
-    obj->set_component("MaterialComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(matc)});
   }
 
   void make_scene() {
@@ -140,8 +134,8 @@ class PerfRenderTest : public ::testing::Test {
 
 TEST_F(PerfRenderTest, CountsObjectsDrawCallsBreaksAndOverdraw) {
   make_scene();
-  const std::string a = material("a");
-  const std::string b = material("b");
+  const std::string a = atlas_image("a");
+  const std::string b = atlas_image("b");
   add_sprite("Full1", 0.0f, 200.0f, a);
   add_sprite("Full2", 0.0f, 200.0f, b);
   add_sprite("Away", 5000.0f, 10.0f, a);

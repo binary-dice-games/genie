@@ -29,8 +29,8 @@ namespace bdg::genie {
 class context;
 class component;
 class object;
-class material_asset;
 class animated_mesh_component;
+class mesh_component;
 class particle_emitter_component;
 class script_component;
 class camera_component;
@@ -56,7 +56,7 @@ class camera_component;
  * description panel (a wish limitation, not a genie bug -- see
  * `object_inspector.hpp`'s own doc comment). This file's job shrinks to:
  * decide *which sections* exist (the object's own fields, one per attached
- * component, plus the material drill-down), stamp one `object_inspector`
+ * component), stamp one `object_inspector`
  * per section, and route the `field_edit`/`field_drop` results it hands
  * back through genie's own undo/redo commands (`editor_command.hpp`) and
  * asset-manager resolution -- the parts that are genuinely genie's own
@@ -70,8 +70,7 @@ class camera_component;
  * `AnimatedMeshComponent::"animation"` (atlas-driven `Combo`,
  * `build_animation_combo_row()`), `particle_emitter_component::
  * "frame_curve"`/`"tint_curve"` (`ParticleCurve` -> `CurveEditor`,
- * `build_particle_curve_row()`), and `MaterialAsset::"image"` (asset
- * drag-drop, `build_material_image_row()`).
+ * `build_particle_curve_row()`).
  *
  * ## Data flow
  *
@@ -150,16 +149,6 @@ class inspector_window : public wish::form {
     std::shared_ptr<wish::object_inspector> inspector;
   };
 
-  /// @brief The material drill-down section (`build_material_section()`),
-  ///        at most one at a time -- edits/drops route through
-  ///        `set_asset_field_command` addressed by `(asset_class, asset_name)`
-  ///        rather than `object_ref`.
-  struct material_section {
-    bison::key_t asset_class;
-    std::string asset_name;
-    std::shared_ptr<wish::object_inspector> inspector;
-  };
-
   /// @brief `AnimationComponent::"animation"` as a combo of the asset's
   ///        animations (spec/37_animation_system).
   void build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
@@ -179,15 +168,6 @@ class inspector_window : public wish::form {
   ///        "Subclassing for scripting/extension" doc comment).
   wish::ui_element_ptr build_object_section(context& gs, object& obj);
   wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp);
-  /// @brief Appends the material drill-down section's own row (a separator
-  ///        `Label` plus an `object_inspector` over the resolved material's
-  ///        fixed fields) to @p section_children, plus the hand-built
-  ///        `"image"`/`"shader_params"`/`"shader_textures"` rows
-  ///        `object_inspector` can't produce generically -- called from
-  ///        `build_component_section()` for a `MaterialComponent` section,
-  ///        drilling one level into the material it references by name.
-  void build_material_section(context& gs, const std::string& base_path, const std::string& material_name,
-                               material_asset& mat, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief `AnimatedMeshComponent::"animation"`'s hand-built row: a
   ///        dropdown of the animations actually available in the
   ///        referenced atlas image (spec/14_animation/DESIGN.md's "Editor
@@ -212,23 +192,10 @@ class inspector_window : public wish::form {
                                  bison::key_t field_key, bison::key_t component_class,
                                  particle_emitter_component& comp, bison::dynamic_ptr& section_children,
                                  int32_t& idx);
-  /// @brief `MaterialAsset::"image"`'s hand-built drop-target row: a
-  ///        `"<atlas path>#<image name>"` reference should be drag-assigned
-  ///        from the Asset window's atlas-image tiles (drag_class
-  ///        "AtlasImage"), not hand-typed. `object_inspector` skips this
-  ///        field (tagged `Hidden`) since it's a plain `std::string`, not a
-  ///        `dynamic_ptr` -- its generic `DropTarget` dispatch only covers
-  ///        `dynamic_ptr` fields. Routed through
-  ///        `set_material_image_command` (`on_material_image_dropped()`),
-  ///        not a generic field set: only `material_asset::set_image()`
-  ///        invalidates the resolved-atlas cache.
-  void build_material_image_row(context& gs, const std::string& base_path, int32_t& field_idx,
-                                 const std::string& material_name, material_asset& mat,
-                                 bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Append a captioned asset drop slot (a framed `Selectable` target
   ///        showing @p current, or a "None - drop @p kind here" hint) to
-  ///        @p section_children; shared by the material image row and the
-  ///        shader texture rows.
+  ///        @p section_children; shared by the mesh shader texture rows and
+  ///        the asset settings sections.
   /// @param actions Icon buttons added on the same line, after the open button.
   /// @return The drop-target widget, for the caller to register for routing.
   wish::ui_element_ptr build_asset_slot(context& gs, const std::string& field_path, const std::string& caption,
@@ -277,23 +244,11 @@ class inspector_window : public wish::form {
       context& gs, const wish::object_inspector::field_edit& edit, std::optional<bison::key_t> component_class);
   void on_field_dropped(
       context& gs, const wish::object_inspector::field_drop& drop, std::optional<bison::key_t> component_class);
-  void on_material_field_changed(
-      context& gs, const std::string& material_name, const wish::object_inspector::field_edit& edit);
-  void on_material_field_dropped(
-      context& gs, const std::string& material_name, const wish::object_inspector::field_drop& drop);
-  void on_material_image_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  /// @brief A shader tile dropped on the material's Shader slot: loads it and
-  ///        assigns it through `set_material_shader_command` (only
-  ///        `material_asset::set_shader_name()` invalidates the resolved-shader
-  ///        cache). Other asset kinds are ignored.
-  void on_material_shader_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   /// @brief An Assets-panel tile dropped on a component's `AssetRef` slot
-  ///        (font, sound, video, material, atlas image...): assigns it as an
+  ///        (font, sound, video, atlas image...): assigns it as an
   ///        undoable edit -- through the field's setter method when it
   ///        declares one. Tiles of another asset kind are ignored.
   void on_asset_ref_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  void on_shader_param_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
-  void on_shader_texture_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
 
@@ -335,7 +290,7 @@ class inspector_window : public wish::form {
   bison::key_t delete_id_;
   uint64_t rename_requests_seen_ = 0;
   /// Section header wish id -> the class it shows (component, object
-  /// subclass, or "MaterialAsset"), for its "toggled" event.
+  /// subclass, or asset section), for its "toggled" event.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> section_headers_;
   /// Classes whose section the user collapsed (kept across rebuilds).
   std::unordered_set<bison::key_t, bison::key_t, bison::key_t> collapsed_sections_;
@@ -354,7 +309,6 @@ class inspector_window : public wish::form {
   /// `dynamic_widget_paths_` like any other widget (see the class doc
   /// comment's "Widget rebuild" section).
   std::vector<inspector_section> sections_;
-  std::optional<material_section> material_;
 
   /// `animated_mesh_component::"animation"`'s dropdown `Combo`, keyed by
   /// `__wish_id`, mapped to which (component, field) it edits -- routed
@@ -367,15 +321,6 @@ class inspector_window : public wish::form {
     bison::key_t field_name;
   };
   std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
-  /// A material's `"image"` drop-target `Button`, keyed by `__wish_id`,
-  /// mapped to the material's lookup name -- routed through
-  /// `set_material_image_command` (see `build_material_image_row()`'s doc
-  /// comment).
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_image_widgets_;
-  /// The material Shader drop slot and its clear button, keyed by `__wish_id`,
-  /// each mapped to the material it edits.
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_widgets_;
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> material_shader_clear_widgets_;
   /// One component `AssetRef` drop slot: what it assigns and how.
   struct asset_ref_binding {
     bison::key_t component_class;
@@ -385,6 +330,29 @@ class inspector_window : public wish::form {
   };
   /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
   std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
+  /// One hand-built row of a `MeshComponent`'s sprite shader
+  /// (spec/42_sprite_surface/DESIGN.md section 3.1): which slot of
+  /// `"shader_params"`/`"shader_textures"` it edits. Both fields are
+  /// `Hidden` (the shader decides their shape), so no `object_inspector`
+  /// shows them.
+  struct mesh_shader_slot {
+    bison::key_t nested_field; ///< `"shader_params"_key` or `"shader_textures"_key`.
+    bison::key_t slot;
+  };
+  /// Shader parameter `InputText` rows of the selected mesh, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, mesh_shader_slot, bison::key_t, bison::key_t> mesh_param_widgets_;
+  /// Shader texture drop slots of the selected mesh, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, mesh_shader_slot, bison::key_t, bison::key_t> mesh_texture_widgets_;
+
+  /// @brief Rows for the selected mesh's sprite shader parameters and extra
+  ///        textures, appended to its component section.
+  void build_mesh_shader_rows(context& gs, const std::string& base_path, mesh_component& mesh,
+                              bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Commits one shader slot of the selected mesh: copies its
+  ///        @p slot.nested_field object with @p value set and assigns it
+  ///        through `set_field_command` (undoable, a prefab override of the
+  ///        whole field).
+  void commit_mesh_shader_slot(context& gs, const mesh_shader_slot& slot, const bison::field& value);
 
   /// @brief One script slot's parameter table (spec/23_scripting/DESIGN.md
   ///        section 11): an `object_inspector` over a view built from the
@@ -488,19 +456,6 @@ class inspector_window : public wish::form {
   /// (spec/09_editor/DESIGN.md section 3): every `object_inspector` this
   /// rebuild stamps is `read_only` and Add Component is hidden.
   bool read_only_ = false;
-  /// Which material + nested sub-object field a hand-built
-  /// `"shader_params"`/`"shader_textures"` widget (see
-  /// `build_material_section()`) edits -- these are per-instance fields
-  /// (not declared on `MaterialAsset`'s own prototype), so they're outside
-  /// anything an `object_inspector` could ever discover via reflection.
-  struct nested_asset_field_binding {
-    std::string asset_name;
-    bison::key_t nested_field; ///< `"shader_params"_key` or `"shader_textures"_key`.
-    bison::key_t field_name;
-  };
-  std::unordered_map<bison::key_t, nested_asset_field_binding, bison::key_t, bison::key_t> shader_param_widgets_;
-  std::unordered_map<bison::key_t, nested_asset_field_binding, bison::key_t, bison::key_t>
-      shader_texture_drop_widgets_;
   /// Each component section's "Remove Component" button, keyed by its
   /// `__wish_id`, mapped to the component class it removes.
   std::unordered_map<bison::key_t, bison::key_t, bison::key_t, bison::key_t> remove_buttons_;

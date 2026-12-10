@@ -21,7 +21,6 @@
 #include "src/editor/animation_session.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
@@ -38,12 +37,10 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
-#include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -169,36 +166,35 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
   return id;
 }
 
-/// @brief A material's fully resolved atlas image: the GPU handle for each
+/// @brief A mesh's fully resolved atlas image: the GPU handle for each
 ///        present channel's page (0 if that channel is unused anywhere in
 ///        the atlas -- callers substitute the shared flat-normal
 ///        placeholder) plus the normalized UV sub-rect every channel
 ///        shares.
-struct resolved_material_image {
+struct resolved_surface_image {
   ImTextureID albedo = ImTextureID{};
   ImTextureID normal = ImTextureID{};
   rect uv{};
 };
 
-/// @brief Resolves @p mat's `"image"` reference end to end: the referenced
-///        `atlas_asset` (via `material_asset::resolved_atlas()`), the named
-///        logical image's page/UV rect within it, and each present
-///        channel's page texture. Used by `render_viewport_deferred()`'s
-///        per-cell loop and by picking.
-/// @return `std::nullopt` if `"image"` is empty/malformed, the atlas
-///         doesn't resolve, the atlas has no image with that name, or the
-///         albedo page itself fails to load.
-std::optional<resolved_material_image> resolve_material_image(
-    wish::imgui_renderer& r, material_asset& mat, asset_manager& am, const wish::context& s) {
-  atlas_asset* atlas = mat.resolved_atlas(am);
+/// @brief Resolves @p mesh's current image (`mesh_component::current_image()`:
+///        the playing animation frame, else `"image"`) end to end: the atlas, the image's page/UV rect,
+///        the albedo page and, when the atlas has one, the normal page
+///        (spec/42_sprite_surface/DESIGN.md section 4).
+/// @return `std::nullopt` if the image is empty/malformed, the atlas does
+///         not resolve, the atlas has no image with that name, or the
+///         albedo page fails to load.
+std::optional<resolved_surface_image> resolve_mesh_image(
+    wish::imgui_renderer& r, mesh_component& mesh, asset_manager& am, const wish::context& s) {
+  atlas_asset* atlas = mesh.resolved_atlas(am);
   if (!atlas)
     return std::nullopt;
-  auto entry = atlas->find_image(mat.image_name());
+  auto entry = atlas->find_image(mesh.current_image_name());
   if (!entry)
     return std::nullopt;
 
-  const std::string atlas_path = mat.atlas_path();
-  resolved_material_image result;
+  const std::string atlas_path = mesh.current_atlas_path();
+  resolved_surface_image result;
   result.uv = entry->uv;
   result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
   if (!result.albedo)
@@ -208,44 +204,8 @@ std::optional<resolved_material_image> resolve_material_image(
   return result;
 }
 
-/// @brief Resolves @p anim's currently-playing frame end to end: the
-///        referenced `atlas_asset` (`animated_mesh_component::
-///        resolved_atlas()`), @p anim_mgr's cached current frame's page/UV
-///        rect within it, and the albedo page texture -- mirrors
-///        `resolve_material_image()`'s exact shape and is shared the same
-///        way. Unlike `resolve_material_image()`, `normal` is always left
-///        unset: an animated mesh has no material/shader-system integration
-///        (spec/14_animation/DESIGN.md's "Rendering integration & scope"
-///        section), so callers fall back to the flat-normal placeholder.
-/// @return `std::nullopt` if the atlas doesn't resolve, `animation_manager`
-///         has no current frame recorded for @p object_id (not yet ticked,
-///         or no animation selected/resolved), or the frame's albedo page
-///         fails to load.
-std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_renderer& r,
-    animated_mesh_component& anim, animation_manager& anim_mgr, key_t object_id, asset_manager& am,
-    const wish::context& s) {
-  atlas_asset* atlas = anim.resolved_atlas(am);
-  if (!atlas)
-    return std::nullopt;
-  std::string frame_name = anim_mgr.current_frame_image_name(object_id);
-  if (frame_name.empty())
-    return std::nullopt;
-  auto entry = atlas->find_image(frame_name);
-  if (!entry)
-    return std::nullopt;
-
-  const std::string atlas_path = anim.atlas_path();
-  resolved_material_image result;
-  result.uv = entry->uv;
-  result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
-  if (!result.albedo)
-    return std::nullopt;
-  return result;
-}
-
 /// @brief Resolves @p emitter's atlas image named @p image_name -- mirrors
-///        `resolve_animated_mesh_image()`'s shape, minus the
-///        `animation_manager` indirection. @p image_name is an explicit
+///        `resolve_mesh_image()`'s shape. @p image_name is an explicit
 ///        parameter (not always `emitter.base_name()`) because milestone (c)
 ///        resolves a *different* frame per particle when `"sprite_animation"`/
 ///        `"frame_curve"` are set (`particle_manager::particle_draw_info::
@@ -256,7 +216,7 @@ std::optional<resolved_material_image> resolve_animated_mesh_image(wish::imgui_r
 /// @return `std::nullopt` if @p image_name is empty/malformed, the atlas
 ///         doesn't resolve, the atlas has no image with that name, or the
 ///         albedo page itself fails to load.
-std::optional<resolved_material_image> resolve_particle_image(wish::imgui_renderer& r,
+std::optional<resolved_surface_image> resolve_particle_image(wish::imgui_renderer& r,
     particle_emitter_component& emitter, const std::string& image_name, asset_manager& am, const wish::context& s) {
   atlas_asset* atlas = emitter.resolved_atlas(am);
   if (!atlas)
@@ -266,7 +226,7 @@ std::optional<resolved_material_image> resolve_particle_image(wish::imgui_render
     return std::nullopt;
 
   const std::string atlas_path = emitter.atlas_path();
-  resolved_material_image result;
+  resolved_surface_image result;
   result.uv = entry->uv;
   result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
   if (!result.albedo)
@@ -307,12 +267,10 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 ///        `"channel_layout"` is `"Grid2x2"_key`, spec/16_video/DESIGN.md's
 ///        "Packed-channel compositing" section) via
 ///        `resolve_video_channel_texture()` -- mirrors
-///        `resolve_animated_mesh_image()`'s shape, but the "atlas page" this
-///        pulls from is runtime-decoded rather than baked, and (unlike an
-///        animated mesh) a video genuinely can supply its own normal
-///        channel, as `resolve_material_image()` resolves from a baked
-///        atlas. Takes precedence over both `AnimatedMeshComponent` and
-///        `MaterialComponent` when present (spec/16_video/DESIGN.md's
+///        `resolve_mesh_image()`'s shape, but the "atlas page" this
+///        pulls from is runtime-decoded rather than baked; a video can
+///        supply its own normal channel. Takes precedence over the mesh's
+///        image (and an animated mesh's frame) when present (spec/16_video/DESIGN.md's
 ///        "`video_asset` + `video_component`" section) -- an object with more
 ///        than one image-producing component is unusual but not rejected; the
 ///        video always wins.
@@ -323,7 +281,7 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 ///         resolved to a real `ImTextureID` yet this frame (the same
 ///         "not ready, skip" contract `resolve_texture()`/`resolve_font()`
 ///         use).
-std::optional<resolved_material_image> resolve_video_image(
+std::optional<resolved_surface_image> resolve_video_image(
     deferred_capable_renderer* gpu, video_manager& video_mgr, key_t object_id) {
   if (!gpu)
     return std::nullopt;
@@ -331,7 +289,7 @@ std::optional<resolved_material_image> resolve_video_image(
   if (!frame.rgba_pixels)
     return std::nullopt;
 
-  resolved_material_image result;
+  resolved_surface_image result;
   result.uv = rect{{0.0f, 0.0f}, {1.0f, 1.0f}};
   result.albedo = resolve_video_channel_texture(*gpu, video_mgr, object_id, video_manager::texture_channel::Albedo,
       frame.rgba_pixels, frame.width, frame.height);
@@ -1126,7 +1084,7 @@ void click_select(context& gs, const object_ref& ref) {
     gs.editor_manager->select(ref);
 }
 
-/// @brief Alpha below this (in [0,1], after multiplying by the material's
+/// @brief Alpha below this (in [0,1], after multiplying by the mesh's
 ///        tint alpha) counts as "transparent" for click-to-select purposes
 ///        -- matching values are treated as fully see-through rather than
 ///        requiring exact zero, so near-transparent antialiased edge texels
@@ -1196,10 +1154,9 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
 /// @brief Whether @p obj's mesh cell counts as a "hit" at @p local_point for
 ///        click-to-select purposes, factoring in the rendered pixel's
 ///        transparency (spec/09_editor/DESIGN.md's "Click-to-select and
-///        alpha-aware picking" section). If @p obj has neither a resolved
-///        `material_asset` (via `MaterialComponent`) nor a resolved current
-///        animation frame (via `AnimatedMeshComponent`), there's nothing to
-///        sample -- picking falls back to mesh-footprint-only behavior (`true`,
+///        alpha-aware picking" section). If @p obj's mesh shows no image
+///        (its own or an animation frame, spec/42_sprite_surface), there's
+///        nothing to sample -- picking falls back to mesh-footprint-only behavior (`true`,
 ///        i.e. solid) rather than rejecting the object, since requiring a
 ///        texture would silently make every untextured object unselectable.
 ///        Otherwise computes the same UV the draw loop would render at this
@@ -1207,42 +1164,21 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
 ///        the tint alpha (mirrors the draw loop's alpha blend: `final_alpha =
 ///        texture_alpha * tint_alpha`), and compares against
 ///        `kAlphaPickThreshold`.
-bool object_passes_alpha_test(context& gs, object& obj, mesh_component& mesh, int cell_index, vec2 local_point) {
+bool object_passes_alpha_test(context& gs, object& /*obj*/, mesh_component& mesh, int cell_index, vec2 local_point) {
   if (!gs.asset_manager)
     return true;
 
-  // An AnimatedMeshComponent's currently-playing frame takes precedence
-  // over a MaterialComponent, mirroring the draw loops' own resolution
-  // order (see render_viewport_deferred()'s identical branch) -- picking
-  // must sample whatever frame is actually on screen this frame, not a
-  // stale material image.
-  std::optional<atlas_image_entry> entry;
-  std::string atlas_path;
-  float tint_a = 1.0f;
-  auto* anim_comp = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
-  if (anim_comp && gs.animation_manager) {
-    atlas_asset* atlas = anim_comp->resolved_atlas(*gs.asset_manager);
-    std::string frame_name = gs.animation_manager->current_frame_image_name(obj.id());
-    if (!atlas || frame_name.empty())
-      return true;
-    entry = atlas->find_image(frame_name);
-    atlas_path = anim_comp->atlas_path();
-    tint_a = anim_comp->color().a;
-  } else {
-    auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
-    if (!mat_comp)
-      return true;
-    material_asset* mat = mat_comp->resolved_material(*gs.asset_manager);
-    if (!mat)
-      return true;
-    atlas_asset* atlas = mat->resolved_atlas(*gs.asset_manager);
-    if (!atlas)
-      return true;
-    entry = atlas->find_image(mat->image_name());
-    atlas_path = mat->atlas_path();
-    tint_a = static_cast<color4>(color4_field_view((*mat)["color"_key])).a;
-  }
-  tint_a *= mesh.color().a;
+  // The mesh's current image (an animation frame or its own "image"),
+  // like the draw loop (resolve_surface() in render_viewport_deferred()) --
+  // picking samples whatever is actually on screen this frame.
+  if (mesh.current_image().empty())
+    return true;
+  atlas_asset* atlas = mesh.resolved_atlas(*gs.asset_manager);
+  if (!atlas)
+    return true;
+  const std::optional<atlas_image_entry> entry = atlas->find_image(mesh.current_image_name());
+  const std::string atlas_path = mesh.current_atlas_path();
+  const float tint_a = mesh.color().a;
   if (!entry)
     return true;
   std::string path = atlas_page_relative_path(atlas_path, atlas_channel::Albedo, entry->page);
@@ -2614,10 +2550,10 @@ void render_grid_overlay(const view_2d& view) {
 /// @brief Dims the already-composited image, then draws every visible mesh
 ///        cell's outline on top -- `editor_manager::viewport_debug_view::wireframe`'s
 ///        implementation (see the section comment above for why this is an
-///        overlay rather than a real GPU fill-mode change). No texture/
-///        material resolution needed: only `MeshComponent`'s own cell rect
-///        and the object's `world_transform()` matter for an outline, the
-///        same "requires only a mesh, not a material" contract
+///        overlay rather than a real GPU fill-mode change). No image
+///        resolution needed: only `MeshComponent`'s own cell rect and the
+///        object's `world_transform()` matter for an outline, the same
+///        "requires only a mesh, not an image" contract
 ///        `find_object_at_point()` already established for picking.
 void render_wireframe_overlay(scene& sc, const view_2d& base) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -3244,7 +3180,7 @@ constexpr int kMaxLights = 16;
 
 // Deferred geometry pass vertex (spec/28_unified_deferred_rendering/DESIGN.md
 // section 3.2): clip-space (NDC) position, texture uv, emissive and an RGBA
-// tint (the material/animated-mesh colour, or a particle's colour). There
+// tint (the mesh colour, or a particle's colour). There
 // is no depth: draw order decides overlap.
 struct geometry_vertex {
   float x, y;
@@ -3760,13 +3696,13 @@ gpu_pipeline_desc geometry_pipeline_desc() {
   return desc;
 }
 
-// ── Per-material shader binding (spec/07_rendering/DESIGN.md's "Material
-// shaders" section) ───────────────────────────────────────────────────────────
+// ── Sprite shader binding (spec/07_rendering/DESIGN.md's "Sprite shaders"
+// section) ───────────────────────────────────────────────────────────────────
 //
 // Customizes only geometry_pipeline_desc()'s fragment stage/sampler count/
-// uniform size, per the resolved material_asset's shader_asset (if any) --
-// the vertex shader, vertex layout, and 2-color-target contract above stay
-// fixed and shared by every material.
+// uniform size, per the mesh's resolved shader_asset (if any) -- the vertex
+// shader, vertex layout, and 2-color-target contract above stay fixed and
+// shared by every sprite.
 
 /// @brief Seconds since this process's first deferred-mode frame -- the
 ///        value bound to a `Time`-usage shader parameter. A plain
@@ -3803,7 +3739,7 @@ size_t align_up(size_t offset, size_t alignment) {
 }
 
 /// @brief Total std140-packed byte size of @p shader's declared `"params"`
-///        list -- shared by `material_geometry_pipeline_desc()` (pipeline
+///        list -- shared by `surface_geometry_pipeline_desc()` (pipeline
 ///        creation, needs the size up front) and `pack_geometry_uniforms()`
 ///        (needs the identical layout when actually writing values), so the
 ///        two can never drift apart.
@@ -3822,20 +3758,20 @@ size_t geometry_uniform_buffer_size(shader_asset& shader) {
 
 /// @brief `geometry_pipeline_desc()`, with its fragment stage swapped for
 ///        @p shader's SPIR-V (if non-null and it has one). Only
-///        `sdl3_gpu_renderer` runs material shaders; `sdl3_gl_renderer`
+///        `sdl3_gpu_renderer` runs sprite shaders; `sdl3_gl_renderer`
 ///        keeps the built-in fragment shader (it has no GLSL source for
 ///        them).
 ///        `nullptr` (no shader assigned/resolved) returns the untouched
 ///        built-in pipeline -- zero behavior change from before this
 ///        feature existed.
-gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
+gpu_pipeline_desc surface_geometry_pipeline_desc(shader_asset* shader) {
   gpu_pipeline_desc desc = geometry_pipeline_desc();
   if (!shader)
     return desc;
 #ifdef GENIE_SDL3_GPU_ENABLED
   if (!shader->fragment_spv().empty()) {
     desc.fragment_shader.bytecode = shader->fragment_spv();
-    desc.written_color_targets = 2; // material shaders write albedo and normal only
+    desc.written_color_targets = 2; // sprite shaders write albedo and normal only
   }
 #endif
   // 2 fixed (albedo/normal, bindings 0-1) + this shader's own declared
@@ -3850,15 +3786,15 @@ gpu_pipeline_desc material_geometry_pipeline_desc(shader_asset* shader) {
 /// @brief Packs @p shader's declared `"params"` list into a std140-layout
 ///        byte buffer for `draw_gpu()`'s geometry-pass fragment uniform
 ///        data. `Custom`-usage slots read their current value from @p
-///        mat's `"shader_params"`; every other usage is computed fresh
+///        surface's `"shader_params"`; every other usage is computed fresh
 ///        from current render state (camera/viewport/@p primary_light,
 ///        the first `LightComponent` the lighting pass itself collected --
-///        `nullptr` if the scene has none). A material's authoring shader
+///        `nullptr` if the scene has none). A sprite shader's authoring
 ///        source is expected to declare its uniform block members in the
 ///        same order/types as this list -- the same hand-kept-in-sync
 ///        std140 contract spec/07_rendering/DESIGN.md's "Shaders" section
 ///        already documents for the existing lighting uniform struct.
-std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, material_asset& mat, float camera_x,
+std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, const dynamic& surface, float camera_x,
     float camera_y, float viewport_w, float viewport_h, const gpu_light_uniform* primary_light) {
   std::vector<uint8_t> buf(geometry_uniform_buffer_size(shader), 0);
   size_t offset = 0;
@@ -3905,7 +3841,7 @@ std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, material_asset
       case ShaderParamUsage::Custom:
       default: {
         std::string slot_name = desc->get_as<std::string>("name"_key, "");
-        if (auto* params_obj = mat.findField<dynamic_ptr>("shader_params"_key); params_obj && *params_obj) {
+        if (auto* params_obj = surface.findField<dynamic_ptr>("shader_params"_key); params_obj && *params_obj) {
           if (auto* pf = (*params_obj)->findField<std::vector<float>>(key_t{slot_name})) {
             for (int32_t c = 0; c < comp && static_cast<size_t>(c) < pf->size(); ++c)
               value[static_cast<size_t>(c)] = (*pf)[static_cast<size_t>(c)];
@@ -3925,10 +3861,13 @@ std::vector<uint8_t> pack_geometry_uniforms(shader_asset& shader, material_asset
 ///        identical to the no-shader path, always -- see
 ///        `shader_texture_desc`'s doc comment on why this order is never
 ///        reshuffled), then one entry per @p shader's declared
-///        `"textures"` list (bindings 2+), resolved from @p mat's
-///        `"shader_textures"` and falling back to @p white_tex when unset.
-std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader_asset& shader, material_asset& mat,
-    const wish::context& s, ImTextureID albedo_tex, ImTextureID normal_tex, ImTextureID white_tex) {
+///        `"textures"` list (bindings 2+), resolved from @p surface's
+///        `"shader_textures"` (texture paths, loaded through @p am) and
+///        falling back to
+///        @p white_tex when unset or not loaded yet.
+std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader_asset& shader,
+    const dynamic& surface, asset_manager& am, const wish::context& s, ImTextureID albedo_tex,
+    ImTextureID normal_tex, ImTextureID white_tex) {
   std::vector<ImTextureID> textures{albedo_tex, normal_tex};
   textures.reserve(2 + shader.texture_count());
   for (size_t i = 0; i < shader.texture_count(); ++i) {
@@ -3936,11 +3875,14 @@ std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader
     std::string slot_name = desc ? desc->get_as<std::string>("name"_key, "") : "";
 
     ImTextureID tex{};
-    if (auto* textures_obj = mat.findField<dynamic_ptr>("shader_textures"_key); textures_obj && *textures_obj) {
-      if (auto* tf = (*textures_obj)->findField<dynamic_ptr>(key_t{slot_name})) {
-        auto* tex_asset = *tf ? dynamic_cast<texture_asset*>(tf->get()) : nullptr;
-        if (tex_asset)
-          tex = resolve_texture(r, *tex_asset, s);
+    if (auto* textures_obj = surface.findField<dynamic_ptr>("shader_textures"_key); textures_obj && *textures_obj) {
+      if (auto* path = (*textures_obj)->findField<std::string>(key_t{slot_name}); path && !path->empty()) {
+        try {
+          if (auto loaded = std::dynamic_pointer_cast<texture_asset>(am.load(*path, "TextureAsset"_key)))
+            tex = resolve_texture(r, *loaded, s);
+        } catch (const std::runtime_error&) {
+          // A path outside the sandbox binds white, like an unset slot.
+        }
       }
     }
     if (!tex)
@@ -4010,9 +3952,7 @@ gpu_pipeline_desc aux_pipeline_desc() {
 void sync_scene_image_pivots(const context& gs) {
   if (!gs.scene_manager || !gs.asset_manager)
     return;
-  const animation_manager* anim_mgr = gs.animation_manager ? &*gs.animation_manager : nullptr;
-  gs.scene_manager->for_each_scene(
-      [&](key_t, scene& sc) { sync_image_pivots(sc, *gs.asset_manager, anim_mgr); });
+  gs.scene_manager->for_each_scene([&](key_t, scene& sc) { sync_image_pivots(sc, *gs.asset_manager); });
 }
 
 } // namespace
@@ -4592,8 +4532,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Lights are collected before the geometry pass (moved earlier than the
   // lighting pass that actually consumes gpu_lighting_uniforms) so a
   // Custom-usage-adjacent PrimaryLight* shader parameter
-  // (spec/07_rendering/DESIGN.md's "Material shaders" section) can read the
-  // scene's first light while building each material's per-object uniform
+  // (spec/07_rendering/DESIGN.md's "Sprite shaders" section) can read the
+  // scene's first light while building each sprite's per-object uniform
   // buffer below -- the same walk also still feeds the lighting pass's own
   // uniforms unchanged, just done once instead of twice.
   gpu_lighting_uniforms uniforms{};
@@ -4807,41 +4747,36 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Animation/particle/video are ticked once per frame per loaded scene by
   // update_session() (see that function's doc comment), not here.
 
-  // What an object's mesh draws: its image and tint, resolved video >
-  // animated mesh > material. Neither video nor animated meshes integrate with
-  // the material shader system (spec/14_animation/DESIGN.md's "Rendering
-  // integration & scope" section) -- `mat` stays null for them, so the shader
-  // lookup in the cell loop is skipped and they always use the fixed
-  // pipeline. Shared by the draw loop and the shadow caster collection.
+  // What an object's mesh draws (spec/42_sprite_surface/DESIGN.md section
+  // 4): the image comes from the video, else the mesh's current image (an
+  // animation frame or its own "image"); tint, emissive and shader come from the mesh. A
+  // video keeps the built-in shader. Shared by the draw loop and the shadow
+  // caster collection.
   struct visual {
-    material_asset* mat = nullptr;
-    std::optional<resolved_material_image> image;
-    color4 tint{1.0f, 1.0f, 1.0f, 1.0f}; // video: untinted
-    video_component* video_comp = nullptr;
-    animated_mesh_component* anim_comp = nullptr;
+    const dynamic* surface = nullptr; // owner of "shader_params"/"shader_textures"
+    shader_asset* shader = nullptr;
+    std::optional<resolved_surface_image> image;
+    color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
+    float emissive = 0.0f;
     bool ok = false;
   };
-  auto resolve_visual = [&](object& obj) -> visual {
+  auto resolve_surface = [&](object& obj, mesh_component& mesh) -> visual {
     visual out;
     if (!am)
       return out;
-    out.video_comp = dynamic_cast<video_component*>(obj.find_component("VideoComponent"_key));
-    out.anim_comp = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
-    if (out.video_comp && gs.video_manager) {
+    out.tint = mesh.color();
+    out.emissive = mesh.emissive();
+    auto* video_comp = dynamic_cast<video_component*>(obj.find_component("VideoComponent"_key));
+    if (video_comp && gs.video_manager) {
       out.image = resolve_video_image(gpu, *gs.video_manager, obj.id());
-    } else if (out.anim_comp && gs.animation_manager) {
-      out.image = resolve_animated_mesh_image(r, *out.anim_comp, *gs.animation_manager, obj.id(), *am, s);
-      out.tint = out.anim_comp->color();
+    } else if (!mesh.current_image().empty()) {
+      out.image = resolve_mesh_image(r, mesh, *am, s);
+      out.surface = &mesh;
+      out.shader = mesh.resolved_shader(*am);
     } else {
-      auto* mat_comp = dynamic_cast<material_component*>(obj.find_component("MaterialComponent"_key));
-      if (!mat_comp)
-        return out;
-      out.mat = mat_comp->resolved_material(*am);
-      if (!out.mat)
-        return out;
-      out.image = resolve_material_image(r, *out.mat, *am, s);
-      out.tint = static_cast<color4>(color4_field_view((*out.mat)["color"_key]));
+      return out;
     }
+    out.emissive = std::clamp(out.emissive, 0.0f, 1.0f);
     out.ok = out.image.has_value();
     return out;
   };
@@ -4913,7 +4848,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         auto* cm = dynamic_cast<mesh_component*>(c.obj->find_component("MeshComponent"_key));
         if (!cm || !cm->casts_shadows() || cm->shadow_surface_flat() || !visible_in_tree(*c.obj))
           continue;
-        visual cv = resolve_visual(*c.obj);
+        visual cv = resolve_surface(*c.obj, *cm);
         if (!cv.ok)
           continue;
         const rect cuv = cell_uv_rect(*cm, c.cell_index, cv.image->uv);
@@ -5019,44 +4954,36 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (!mesh)
         continue;
 
-      // A VideoComponent takes precedence over an AnimatedMeshComponent,
-      // which in turn takes precedence over a MaterialComponent (see
-      // resolve_visual() above).
-      visual vis = resolve_visual(*obj);
+      // The image source and the mesh's surface (see resolve_surface() above).
+      visual vis = resolve_surface(*obj, *mesh);
       if (!vis.ok)
         continue;
-      material_asset* mat = vis.mat;
-      std::optional<resolved_material_image>& image = vis.image;
-      color4 tint = vis.tint;
-      const color4 own = mesh->color();
-      tint = color4{tint.r * own.r, tint.g * own.g, tint.b * own.b, tint.a * own.a};
-      auto* video_comp = vis.video_comp;
-      auto* anim_comp = vis.anim_comp;
+      std::optional<resolved_surface_image>& image = vis.image;
+      const color4 tint = vis.tint;
 
       // Fixed albedo/normal resolution -- identical whether or not a shader
-      // is assigned (spec/07_rendering/DESIGN.md's "Material shaders"
+      // is assigned (spec/07_rendering/DESIGN.md's "Sprite shaders"
       // section): these two always occupy sampler bindings 0-1, never
-      // reordered or dropped by a material shader's own declared textures. An
+      // reordered or dropped by a sprite shader's own declared textures. An
       // image without a normal page gets the shared flat-normal placeholder.
       ImTextureID albedo_tex = image->albedo;
       ImTextureID normal_tex = image->normal ? image->normal : flat_normal;
 
-      // Per-material shader (spec/07_rendering/DESIGN.md's "Material shaders"
+      // Sprite shader (spec/07_rendering/DESIGN.md's "Sprite shaders"
       // section): a resolved shader_asset swaps the geometry pass's fragment
       // stage and appends its declared textures/params to the draw_gpu() call
-      // below; no shader (the common case, and every scene predating this
-      // feature, plus every animated mesh -- see above) falls straight back to
-      // the fixed 2-texture pipeline.
-      shader_asset* shader = mat ? mat->resolved_shader(*am) : nullptr;
+      // below; no shader (the common case, and every video) falls straight
+      // back to the fixed 2-texture pipeline.
+      shader_asset* shader = vis.shader;
 
       gpu_pipeline_id pipeline = default_geom_pipeline;
       std::vector<ImTextureID> textures{albedo_tex, normal_tex};
       std::vector<uint8_t> uniform_bytes;
-      if (shader && mat) {
-        pipeline = gpu->create_gpu_pipeline(material_geometry_pipeline_desc(shader));
-        textures = build_geometry_textures(r, *shader, *mat, s, albedo_tex, normal_tex, white_tex);
+      if (shader && vis.surface) {
+        pipeline = gpu->create_gpu_pipeline(surface_geometry_pipeline_desc(shader));
+        textures = build_geometry_textures(r, *shader, *vis.surface, *am, s, albedo_tex, normal_tex, white_tex);
         uniform_bytes =
-            pack_geometry_uniforms(*shader, *mat, camera_x, camera_y, float(rw), float(rh), primary_light);
+            pack_geometry_uniforms(*shader, *vis.surface, camera_x, camera_y, float(rw), float(rh), primary_light);
       }
 
       rect local = mesh->local_cell_rect(cell.cell_index);
@@ -5066,7 +4993,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
       ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
 
-      // Grid cells share one material image, subdivided proportionally to
+      // Grid cells share one image, subdivided proportionally to
       // their (col, row) position (mesh_component::local_cell_rect()), lerped
       // within the atlas image's own UV sub-rect rather than [0,1].
       int32_t cols = mesh->grid_cols();
@@ -5082,14 +5009,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       float u1 = image->uv.min.x + uv_w * float(col + 1) / float(cols);
       float v1 = image->uv.min.y + uv_h * float(row + 1) / float(rows);
 
-      // "emissive" (spec/26_genie_app_and_demos G3): from the animated mesh
-      // or the material; video stays lit.
-      float emissive = 0.0f;
-      if (anim_comp && !video_comp)
-        emissive = anim_comp->emissive();
-      else if (mat)
-        emissive = mat->emissive();
-      emissive = std::clamp(emissive, 0.0f, 1.0f);
+      // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
+      const float emissive = vis.emissive;
 
       geometry_vertex verts[4] = {
           {c1.x, c1.y, u0, v0, emissive, tint.r, tint.g, tint.b, tint.a},

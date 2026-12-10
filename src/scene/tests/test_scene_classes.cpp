@@ -6,7 +6,6 @@
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
@@ -38,24 +37,7 @@ class SceneClassesTest : public ::testing::Test {
 };
 
 // One session's worth of state, mirroring src/assets/tests/test_asset_manager.cpp's
-// asset_manager_fixture -- needed only by the material_component tests below,
-// which resolve a real asset_manager cache entry.
-struct MaterialComponentTest : public ::testing::Test {
-  wish::sync_context_ptr sync_sess;
-  genie::asset_manager_ptr manager;
-
-  void SetUp() override {
-    genie::register_engine_classes();
-    static std::atomic<uint32_t> next_id{1};
-    sync_sess = std::make_shared<wish::sync_context>(
-        std::in_place, std::make_unique<wish::context>(bison::key_t{next_id.fetch_add(1)}));
-    auto resource_dir = wish::context_wlock{*sync_sess}->resource_dir;
-    manager = genie::asset_manager::instantiate(resource_dir, sync_sess);
-  }
-};
-
-// Mirrors MaterialComponentTest exactly, for text_component's identical
-// lazy-by-name font resolution.
+// asset_manager_fixture, for text_component's lazy-by-name font resolution.
 struct TextComponentTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;
   genie::asset_manager_ptr manager;
@@ -261,67 +243,45 @@ TEST_F(SceneClassesTest, MeshComponentImagePivotIsNotCloned) {
   EXPECT_FLOAT_EQ(clone->pivot().y, 0.5f);
 }
 
-// ── material_component ───────────────────────────────────────────────────────
+// ── mesh_component surface (spec/42_sprite_surface) ──────────────────────────
 
-TEST_F(SceneClassesTest, MaterialComponentStoresANameNotAPointer) {
-  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  ASSERT_NE(mat_comp, nullptr);
-  // The whole point of the id+cache pattern: the serialized field is a
-  // plain string, never a dynamic_ptr to the material_asset itself.
-  EXPECT_TRUE((*mat_comp)["material_name"_key].is<std::string>());
+TEST_F(SceneClassesTest, MeshComponentSurfaceDefaults) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  ASSERT_NE(mesh, nullptr);
+  EXPECT_EQ(mesh->image(), "");
+  EXPECT_EQ(mesh->current_image(), "");
+  EXPECT_FLOAT_EQ(mesh->emissive(), 0.0f);
+  EXPECT_EQ(mesh->shader_name(), "");
+  EXPECT_FALSE(mesh->frame_image().has_value());
 }
 
-TEST_F(MaterialComponentTest, ResolvedMaterialIsNullWhenNameIsEmpty) {
-  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  ASSERT_NE(mat_comp, nullptr);
-  // Never calls asset_manager::find(): resolved_material() must
-  // short-circuit on an empty name before touching manager.
-  EXPECT_EQ(mat_comp->resolved_material(*manager), nullptr);
-}
-
-TEST_F(MaterialComponentTest, TwoComponentsWithTheSameNameShareTheResolvedMaterial) {
-  auto mat = manager->load("materials/hero.mat", "MaterialAsset"_key);
-  ASSERT_NE(mat, nullptr);
-
-  auto comp_a = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  auto comp_b = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  comp_a->set_material_name("materials/hero.mat");
-  comp_b->set_material_name("materials/hero.mat");
-
-  auto* resolved_a = comp_a->resolved_material(*manager);
-  auto* resolved_b = comp_b->resolved_material(*manager);
-  ASSERT_NE(resolved_a, nullptr);
-  // Same asset_manager cache entry -- not two independent copies.
-  EXPECT_EQ(resolved_a, resolved_b);
-  EXPECT_EQ(resolved_a, mat.get());
-}
-
-TEST_F(MaterialComponentTest, SetMaterialNameInvalidatesTheCache) {
-  manager->load("materials/a.mat", "MaterialAsset"_key);
-  auto second = manager->load("materials/b.mat", "MaterialAsset"_key);
-
-  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  mat_comp->set_material_name("materials/a.mat");
-  ASSERT_NE(mat_comp->resolved_material(*manager), nullptr);
-
-  mat_comp->set_material_name("materials/b.mat");
-  EXPECT_EQ(mat_comp->resolved_material(*manager), second.get());
-}
-
-// Drives set_material_name() purely through dynamic::call() -- the same
-// generic path a future C ABI (step 12) will use
-// (spec/18_architecture_migration/PLAN.md step 7).
-TEST_F(MaterialComponentTest, SetMaterialNameReachableViaGenericBisonDispatch) {
-  manager->load("materials/a.mat", "MaterialAsset"_key);
-
-  auto mat_comp = dynamic::instantiate<genie::material_component>("genie"_key, "MaterialComponent"_key);
-  dynamic& mat_comp_dyn = *mat_comp;
+TEST_F(SceneClassesTest, MeshComponentFrameImageOverridesImageAndIsNotCloned) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  // Through generic bison dispatch, as RMI and the C ABI reach it.
   dynamic params;
-  params["name"_key] = std::string{"materials/a.mat"};
-  mat_comp_dyn.call("set_material_name"_key, params);
+  params["name"_key] = std::string{"textures/a.atlas#rest"};
+  static_cast<dynamic&>(*mesh).call("set_image"_key, params);
+  EXPECT_EQ(mesh->image(), "textures/a.atlas#rest");
+  EXPECT_EQ(mesh->current_image(), "textures/a.atlas#rest");
 
-  EXPECT_EQ((*mat_comp)["material_name"_key].as<std::string>(), "materials/a.mat");
-  EXPECT_NE(mat_comp->resolved_material(*manager), nullptr);
+  mesh->set_frame_image("textures/a.atlas#walk_01");
+  EXPECT_EQ(mesh->current_image(), "textures/a.atlas#walk_01");
+  EXPECT_EQ(mesh->image(), "textures/a.atlas#rest"); // the saved field is untouched
+  dynamic none;
+  EXPECT_EQ(static_cast<dynamic&>(*mesh).call("current_image"_key, none).get_as<std::string>("image"_key, ""),
+      "textures/a.atlas#walk_01");
+
+  auto clone = std::static_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  EXPECT_EQ(clone->current_image(), "textures/a.atlas#rest");
+
+  mesh->clear_frame_image();
+  EXPECT_EQ(mesh->current_image(), "textures/a.atlas#rest");
+}
+
+TEST_F(SceneClassesTest, MeshComponentEmissiveIsClamped) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  (*mesh)["emissive"_key] = 3.0f;
+  EXPECT_FLOAT_EQ(mesh->emissive(), 1.0f);
 }
 
 // ── text_component ───────────────────────────────────────────────────────────

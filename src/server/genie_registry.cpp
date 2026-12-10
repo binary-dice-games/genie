@@ -15,7 +15,6 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/assets/font_asset.hpp"
-#include "src/assets/material_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/sound_asset.hpp"
@@ -53,7 +52,6 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/material_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/assets/prefab_asset.hpp"
 #include "src/server/package_manager.hpp"
@@ -96,7 +94,6 @@ void register_engine_classes() {
   register_post_effect_asset();
   register_atlas_asset();
   register_tileset_asset();
-  register_material_asset();
   register_font_asset();
   register_sound_asset();
   register_video_asset();
@@ -109,7 +106,9 @@ void register_engine_classes() {
   register_component();
   register_pose_component();
   register_mesh_component();
-  register_material_component();
+  // MaterialComponent was removed (spec/42_sprite_surface): its name stays
+  // known so loading an old scene can warn about it by name (DESIGN D4).
+  bison::register_key_name(bison::hash("MaterialComponent"), "MaterialComponent");
   register_animated_mesh_component();
   register_animation_component();
   register_particle_emitter_component();

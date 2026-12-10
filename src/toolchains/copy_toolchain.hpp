@@ -16,7 +16,7 @@ namespace bdg::genie::toolchains {
  * byte-for-byte to `<output_name><source extension>` -- for content the
  * engine reads as-is: sounds (`.wav`/`.mp3`/`.flac`), scenes (`.scene`),
  * video files and native images. Fails on a missing role, a directory
- * source, a copy error, or a JSON/YAML, `.prefab` or `.material` source:
+ * source, a copy error, or a JSON/YAML or `.prefab` source:
  * those have their own toolchains, so no JSON is baked
  * (spec/40_binary_baked_assets).
  */

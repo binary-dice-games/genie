@@ -30,9 +30,6 @@ class AssetRef:
 class SoundRef(AssetRef):
     pass
 
-class MaterialRef(AssetRef):
-    pass
-
 class SceneRef(AssetRef):
     pass
 
@@ -61,7 +58,7 @@ def rpc(fn):
     _RPCS.append(fn)
     return fn
 
-_ASSET_KINDS = [(SoundRef, 'sound'), (MaterialRef, 'material'), (SceneRef, 'scene'),
+_ASSET_KINDS = [(SoundRef, 'sound'), (SceneRef, 'scene'),
                 (ScriptRef, 'script'), (AssetRef, 'asset')]
 
 # -- Behaviour ----------------------------------------------------------------
@@ -491,7 +488,7 @@ def _param_schema(cls):
                 default = getattr(cls, name)
                 kind = _param_kind(default)
                 if kind is not None:
-                    if kind in ('sound', 'material', 'scene', 'script', 'asset'):
+                    if kind in ('sound', 'scene', 'script', 'asset'):
                         default = str(default)
                     out.append((name, kind, default))
         c = c.__base__
@@ -547,7 +544,7 @@ def _make(cls, obj, scn, slot, params):
     inst.scene = scn
     inst.slot = slot
     for name, kind, default in _param_schema(cls):
-        if kind in ('sound', 'material', 'scene', 'script', 'asset'):
+        if kind in ('sound', 'scene', 'script', 'asset'):
             setattr(inst, name, default)
     for name, value in params.items():
         setattr(inst, name, value)

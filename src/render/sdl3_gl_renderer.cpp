@@ -778,13 +778,12 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
 
   // Sampler uniform locations, in declared texture order (albedo/normal for
   // geometry+lighting, then any
-  // material-shader-declared textures beyond the fixed two) -- queried
+  // sprite-shader-declared textures beyond the fixed two) -- queried
   // generically by a fixed candidate-name list rather than requiring the
-  // shader to name them a specific way, since a material's own custom
-  // fragment shader isn't compiled on this backend (see
-  // material_geometry_pipeline_desc()'s doc comment: no glsl_desktop_source
-  // override exists for per-material shaders yet, so this backend always
-  // falls back to the built-in geometry fragment shader).
+  // shader to name them a specific way, since a sprite shader's custom
+  // fragment stage isn't compiled on this backend (no glsl_desktop_source
+  // override exists for sprite shaders yet, so this backend always falls
+  // back to the built-in geometry fragment shader).
   static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow", "uFacing"};
   if (desc.fragment_shader.glsl_sampler_names.empty()) {
     for (const char* name : kSamplerNames) {

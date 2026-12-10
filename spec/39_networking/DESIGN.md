@@ -224,9 +224,9 @@ Defaults set by this project:
 | `Object` (base) | `name`, `visible` |
 | `PoseComponent` | `position`, `rotation`, `scale` (Interpolated); `depth`, `sort_order` |
 | `RigidbodyComponent` | `velocity` (used for extrapolation and for kinematic replicas, section 10.2) |
-| `AnimatedMeshComponent` | `animation`, `playing`, `loop`, `frame_rate`, `color` |
+| `MeshComponent` | `image`, `color` (the frame override is never replicated: each app's playback sets its own) |
+| `AnimatedMeshComponent` | `animation`, `playing`, `loop`, `frame_rate` |
 | `AnimationComponent` (spec 37) | none: its playback state lives in `property_animation_manager`, started by `play()`; use a `broadcast` RPC to play on every app (section 16) |
-| `MaterialComponent` | `material_name` |
 | `TextComponent` | `text`, `color` |
 | `ScriptComponent` | the `net` map only (section 12.3); never `slots`/`params` |
 

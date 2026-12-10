@@ -4,7 +4,6 @@
   "object": "check_box_outline_blank",
   "pose": "open_with",
   "sprite": "image",
-  "material": "texture",
   "light": "lightbulb",
   "text": "text_fields",
   "audio_source": "volume_up",

@@ -44,10 +44,6 @@ std::string animated_mesh_component::atlas_path() const {
   return split ? split->first : std::string{};
 }
 
-color4 animated_mesh_component::color() const {
-  return static_cast<color4>(color4_field_view(*cached_field(*this, color_field_, "color"_key)));
-}
-
 void register_animated_mesh_component() {
   auto proto = dynamic_ptr{"AnimatedMeshComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("anim"));
@@ -110,30 +106,13 @@ void register_animated_mesh_component() {
           attr<Description>("Whether playback is actively advancing. Set to false to pause on the "
                             "current frame."),
           attr<Category>("Animation")});
-  proto->addField(
-      "color"_rkey,
-      field{
-          std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
-          attr<Replicated>(),
-          attr<DisplayName>("Color"),
-          attr<Description>("Tint, multiplied over the current frame's texture."),
-          attr<Category>("Appearance"),
-          attr<ColorField>()});
-  proto->addField(
-      "emissive"_rkey,
-      field{
-          float{0.0f},
-          attr<DisplayName>("Emissive"),
-          attr<Description>("0 = lit by the scene's lights, 1 = drawn at full albedo regardless of "
-                            "lighting (flames, glowing creatures); values between blend the two."),
-          attr<Range>(0.0, 1.0),
-          attr<Category>("Appearance")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Mesh Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Animation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("animation"), 60));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Plays back a texture-atlas animation (selected animation + frame rate + "
-                        "loop/iterations) over the owning object's mesh. Fires on_animation_start/"
+                        "loop/iterations) on the owning object's MeshComponent, which keeps the "
+                        "sprite's tint, emissive and shader. Fires on_animation_start/"
                         "on_animation_end (bison method calling) and publishes animation_start/"
                         "animation_end through event_manager."));
   dynamic::addClass(

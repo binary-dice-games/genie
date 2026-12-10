@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file thumbnail_generator.hpp
- * @brief genie::thumbnail_generator -- renders `.scene`/`.prefab`/`.mat` (offscreen render) and font/video (CPU) previews
+ * @brief genie::thumbnail_generator -- renders `.scene`/`.prefab` (offscreen render) and font/video (CPU) previews
  *        offscreen, lazily, for the asset panel (spec/13_asset_toolchains/
  *        DESIGN.md "Thumbnails").
  */
@@ -85,7 +85,7 @@ class thumbnail_generator {
   bool start(context& gs, const std::string& path);
   void finish(context& gs, bool ok, std::vector<uint8_t> rgba);
 
-  std::deque<std::string> queue_;        ///< scenes, prefabs, materials (offscreen render)
+  std::deque<std::string> queue_;        ///< scenes and prefabs (offscreen render)
   std::deque<std::string> direct_queue_; ///< fonts, video
   std::unordered_set<std::string> known_;
   std::unique_ptr<job> current_;

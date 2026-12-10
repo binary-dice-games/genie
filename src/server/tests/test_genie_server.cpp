@@ -9,7 +9,8 @@
 
 #include <gtest/gtest.h>
 
-#include "src/assets/material_asset.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/font_asset.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -147,28 +148,28 @@ TEST_F(GenieServerClientTest, UploadedSceneLoadsThroughSceneManager) {
   });
 }
 
-TEST_F(GenieServerClientTest, UploadedMatFileLoadsThroughAssetManager) {
+TEST_F(GenieServerClientTest, UploadedAtlasFileLoadsThroughAssetManager) {
   client_
-      ->upload_file(
-          "materials/red.mat",
-          genie::test::baked_material(R"({"image": "a.atlas#x", "color": [1.0, 0.0, 0.0, 1.0]})"))
+      ->upload_file("textures/a.atlas",
+          genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1, "normal": 0, "depth": 0},
+            "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8}]})"))
       .get();
 
   auto assets = client_->find_manager("asset_manager").get();
   dynamic params;
-  params["path"_key] = std::string{"materials/red.mat"};
-  params["class"_key] = "MaterialAsset"_key;
+  params["path"_key] = std::string{"textures/a.atlas"};
+  params["class"_key] = "AtlasAsset"_key;
   assets.call("load"_key, std::move(params)).get();
 
   ASSERT_TRUE(wait_until([](genie::context& gs) {
-    auto a = gs.asset_manager->find("materials/red.mat", "MaterialAsset"_key);
+    auto a = gs.asset_manager->find("textures/a.atlas", "AtlasAsset"_key);
     return a && a->state() == "loaded"_key;
   }));
   with_context([](genie::context& gs) {
-    auto mat = std::dynamic_pointer_cast<genie::material_asset>(
-        gs.asset_manager->find("materials/red.mat", "MaterialAsset"_key));
-    ASSERT_NE(mat, nullptr);
-    EXPECT_EQ(mat->image_name(), "x");
+    auto atlas = std::dynamic_pointer_cast<genie::atlas_asset>(
+        gs.asset_manager->find("textures/a.atlas", "AtlasAsset"_key));
+    ASSERT_NE(atlas, nullptr);
+    EXPECT_TRUE(atlas->find_image("x").has_value());
   });
 }
 
@@ -314,24 +315,23 @@ TEST_F(GenieServerClientTest, UnknownObjectIdRefIsRejected) {
   });
 }
 
-TEST_F(GenieServerClientTest, MaterialBuiltOverRmiIsAddedToAssetManager) {
-  auto mat = client_->instantiate("genie"_key, "MaterialAsset"_key).get();
+TEST_F(GenieServerClientTest, AssetBuiltOverRmiIsAddedToAssetManager) {
+  auto font = client_->instantiate("genie"_key, "FontAsset"_key).get();
   dynamic fields;
-  fields["image"_key] = std::string{"textures/a.atlas#hero"};
-  fields["color"_key] = std::vector<float>{1.0f, 0.5f, 0.25f, 1.0f};
-  mat.set(std::move(fields)).get();
+  fields["size"_key] = 24.0f;
+  font.set(std::move(fields)).get();
 
   auto assets = client_->find_manager("asset_manager").get();
   dynamic p;
-  p["path"_key] = std::string{"materials/hero.mat"};
-  p["asset"_key] = mat.object_id();
+  p["path"_key] = std::string{"fonts/built.ttf"};
+  p["asset"_key] = font.object_id();
   assets.call("add"_key, std::move(p)).get();
 
   with_context([](genie::context& gs) {
-    auto found = std::dynamic_pointer_cast<genie::material_asset>(
-        gs.asset_manager->find("materials/hero.mat", "MaterialAsset"_key));
+    auto found = std::dynamic_pointer_cast<genie::font_asset>(
+        gs.asset_manager->find("fonts/built.ttf", "FontAsset"_key));
     ASSERT_NE(found, nullptr);
-    EXPECT_EQ(found->image_name(), "hero");
+    EXPECT_FLOAT_EQ((*found)["size"_key].as<float>(), 24.0f);
     EXPECT_EQ(found->state(), "loaded"_key);
   });
 }

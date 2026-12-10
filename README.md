@@ -16,7 +16,7 @@ app runs both in one process over the in-memory transport. See
 **Scene and rendering.** Scenes hold layers of objects built from components.
 One deferred pipeline on `sdl3_gpu` and `sdl3_gl`: normal-mapped lights, soft
 2D shadows, y/depth/axis sprite sorting, camera parallax, draw-call batching,
-text, material shaders and video textures.
+text, sprite shaders and video textures.
 [Rendering](spec/07_rendering/DESIGN.md),
 [sorting](spec/27_sprite_sorting/DESIGN.md), [shadows](docs/shadows.md)
 
@@ -108,7 +108,7 @@ See [docs/examples.md](docs/examples.md) for every flag and exit code.
 | Concept | Description |
 |---------|-------------|
 | **`genie::server`** | Extends `wish::server`: owns the renderer and each session's `genie::context`, special-cases the managers for RMI lookup, and pumps editor events. |
-| **`genie::client`** | Extends `wish::client`: the application logic, linking no engine code. Builds scenes and materials on the server with RMI calls (`instantiate`/`set`/`call`, objects passed by id), uploads binary content, builds UI from templates and editor windows. |
+| **`genie::client`** | Extends `wish::client`: the application logic, linking no engine code. Builds scenes and assets on the server with RMI calls (`instantiate`/`set`/`call`, objects passed by id), uploads binary content, builds UI from templates and editor windows. |
 | **`genie::context`** | The per-session game state: the scene graph plus one manager per gameplay subsystem. |
 | **C ABI / bindings** | `genie_client_dll` (C++/Python bindings on top): each session is an in-process `genie::server` driven as an RMI client; every engine object is a handle to the live server object. |
 

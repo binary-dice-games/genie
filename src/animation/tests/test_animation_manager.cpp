@@ -5,7 +5,7 @@
 // test_physics_manager.cpp's PhysicsManagerTest fixture shape. Atlas loading is
 // asynchronous (asset_manager's background worker), so each test waits for the
 // referenced atlas to finish loading before calling debug_step() -- mirrors
-// test_atlas_asset.cpp's MaterialAtlasResolutionTest fixture.
+// test_atlas_asset.cpp's MeshAtlasResolutionTest fixture.
 #include "tests/bake_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -15,6 +15,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/scene/animated_mesh_component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
@@ -211,8 +212,8 @@ TEST_F(AnimationManagerTest, ChangingAnimationRestartsAndRefiresStart) {
   ASSERT_EQ(start_calls.size(), 1u);
 
   // Re-writing the *same* animation name is not a change (mirrors
-  // material_asset's "only set_image()/an actual different value
-  // invalidates the cache" convention) -- playback should keep advancing
+  // mesh_component's "only an actual different image invalidates the
+  // cache" convention) -- playback should keep advancing
   // from where it was, not reset.
   (*comp)["animation"_key] = std::string{"attack"};
   anim_mgr->debug_step(*sc, 0.0f);
@@ -350,4 +351,84 @@ TEST_F(AnimationManagerTest, SteppingAnotherSceneKeepsThisScenesTracks) {
   (*lyr_b->findField<dynamic_ptr>("objects"_key))->erase("B"_key);
   anim_mgr->debug_step(*sc_b, 0.0f);
   EXPECT_EQ(anim_mgr->current_frame_image_name(id_b), "");
+}
+
+// ── The mesh shows the frames (spec/42_sprite_surface/DESIGN.md 3.3) ──────
+
+namespace {
+
+/// @brief Adds a MeshComponent showing @p image to @p obj.
+std::shared_ptr<genie::mesh_component> add_mesh(genie::object& obj, const std::string& image = "") {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  mesh->set_image(image);
+  obj.set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  return mesh;
+}
+
+} // namespace
+
+TEST_F(AnimationManagerTest, PlaybackShowsEachFrameOnTheMeshAsARuntimeOverride) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Enemy");
+  auto mesh = add_mesh(*obj, "textures/demo.atlas#still");
+  add_anim(*obj, "attack");
+  lyr->add_object("Enemy"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  EXPECT_EQ(mesh->current_image(), "textures/demo.atlas#enemy_attack_01");
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_EQ(mesh->current_image(), "textures/demo.atlas#enemy_attack_02");
+
+  // Only the runtime override changed: the saved field (what undo, prefab
+  // overrides and scene saving see) and a clone keep the mesh's own image.
+  EXPECT_EQ(mesh->image(), "textures/demo.atlas#still");
+  EXPECT_EQ(mesh->get_as<std::string>("image"_key), "textures/demo.atlas#still");
+  auto clone = std::dynamic_pointer_cast<genie::mesh_component>(std::shared_ptr<dynamic>{mesh->clone_ptr()});
+  ASSERT_NE(clone, nullptr);
+  EXPECT_FALSE(clone->frame_image().has_value());
+}
+
+TEST_F(AnimationManagerTest, ClearingTheAnimationFallsBackToTheMeshImage) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Enemy");
+  auto mesh = add_mesh(*obj, "textures/demo.atlas#still");
+  auto anim = add_anim(*obj, "attack");
+  lyr->add_object("Enemy"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  ASSERT_TRUE(mesh->frame_image().has_value());
+  (*anim)["animation"_key] = std::string{};
+  anim_mgr->debug_step(*sc, 0.0f);
+  EXPECT_EQ(mesh->current_image(), "textures/demo.atlas#still");
+}
+
+TEST_F(AnimationManagerTest, RemovingTheAnimatedMeshFallsBackToTheMeshImage) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Enemy");
+  auto mesh = add_mesh(*obj, "textures/demo.atlas#still");
+  add_anim(*obj, "attack");
+  lyr->add_object("Enemy"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  ASSERT_TRUE(mesh->frame_image().has_value());
+  obj->set_component("AnimatedMeshComponent"_key, dynamic_ptr{});
+  anim_mgr->debug_step(*sc, 0.0f);
+  EXPECT_FALSE(mesh->frame_image().has_value());
+}
+
+TEST_F(AnimationManagerTest, FinishedAnimationKeepsItsLastFrameOnTheMesh) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Enemy");
+  auto mesh = add_mesh(*obj);
+  add_anim(*obj, "attack", /*frame_rate=*/1.0f, /*loop=*/false);
+  lyr->add_object("Enemy"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  anim_mgr->debug_step(*sc, 5.0f);
+  EXPECT_TRUE(anim_mgr->debug_is_finished(obj->id()));
+  EXPECT_EQ(mesh->current_image(), "textures/demo.atlas#enemy_attack_02");
 }

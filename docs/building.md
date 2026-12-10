@@ -85,7 +85,7 @@ baker skips anything already up to date). The demo's post-processing effects
 are part of it; their `postfx`
 toolchain uses `glslc` too, and `glslangValidator` when it is on `PATH` to
 check every effect's GLSL ES 3.00 form for the browser build. The shader toolchain (used to bake
-the demo project's material shader) needs `glslc` on
+the demo project's sprite shader) needs `glslc` on
 `PATH` -- the same prerequisite `GENIE_ENABLE_SDL3_GPU` already documents, but
 required *unconditionally* here, independent of that option:
 `genie_asset_processor` exits non-zero if any asset fails to bake, which fails

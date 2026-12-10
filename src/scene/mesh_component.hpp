@@ -12,9 +12,15 @@
 #include "src/scene/component.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <string>
 
 namespace bdg::genie {
+
+class asset_manager;
+class atlas_asset;
+class shader_asset;
 
 /**
  * @brief World-space quad (or grid of quads) an `object` renders as.
@@ -32,6 +38,12 @@ namespace bdg::genie {
  *    the object currently shows (`atlas_image_entry::pivot`, pushed in by
  *    `sync_image_pivots()`), falling back to `"pivot"` until one is known.
  *    See spec/27_sprite_sorting/DESIGN.md section 3.5.
+ *  - The sprite surface (spec/42_sprite_surface/DESIGN.md section 3.1):
+ *    `"image"` (`"<atlas path>#<image name>"`), `"color"` (the only tint),
+ *    `"emissive"`, `"shader_name"` and the shader's `"shader_params"`/
+ *    `"shader_textures"` (texture paths). An `animated_mesh_component`
+ *    shows its current frame through `set_frame_image()`, a runtime-only
+ *    override of `"image"`.
  *
  * `grid_cols()`/`grid_rows()`/`width()`/`height()` below are cached
  * accessors (`component.hpp`'s "Hot field pointer cache" section) -- every
@@ -80,8 +92,7 @@ class mesh_component : public component {
   ///        to get a cell's world AABB.
   rect local_cell_rect(int cell_index) const;
 
-  /// @brief `"color"`: per-object tint multiplied with the material's (or
-  ///        animated mesh's) own, default white.
+  /// @brief `"color"`: the sprite's tint and opacity, default white.
   color4 color() const;
 
   /// @brief `"pivot_source"` (`"Mesh"` or `"Image"`), cached.
@@ -134,12 +145,77 @@ class mesh_component : public component {
   /// @brief The pivot last passed to `set_image_pivot()`, if any.
   const std::optional<vec2>& image_pivot() const { return image_pivot_; }
 
+  // ── Surface (spec/42_sprite_surface/DESIGN.md section 3.1) ──────────────
+
+  /// @brief The `"image"` field: `"<atlas path>#<image name>"`, or empty.
+  std::string image() const;
+  /// @brief Set `"image"`. Marks the owner's culling cells dirty when the
+  ///        image the mesh shows changes (its pivot may follow the image).
+  ///        Also the field's script/`AssetRef` setter.
+  void set_image(const std::string& reference);
+  /// @brief The image the mesh shows now: the runtime frame override
+  ///        (`set_frame_image()`) when set, else `"image"`.
+  std::string current_image() const;
+  /// @brief Runtime-only override of the shown image, set by
+  ///        `animation_manager` for the current animation frame. Never
+  ///        serialized, cloned, replicated or undone.
+  void set_frame_image(const std::string& reference);
+  /// @brief Drop the runtime frame override (back to `"image"`).
+  void clear_frame_image();
+  /// @brief The current frame override, if any.
+  const std::optional<std::string>& frame_image() const { return frame_image_; }
+
+  /// @brief `"emissive"` in [0, 1]: 0 lit, 1 unlit full albedo.
+  float emissive() const;
+  /// @brief The `"shader_name"` field (empty: built-in shader).
+  std::string shader_name() const;
+  /// @brief Set `"shader_name"`; the parameter/texture slots are rebuilt by
+  ///        the next `resolved_shader()`. Also the field's setter.
+  void set_shader_name(const std::string& name);
+
+  /**
+   * @brief The atlas of `current_image()`, loaded through @p manager on first
+   *        use (`asset_manager::load()`: nothing else primes an atlas) and
+   *        cached per atlas path, so frame changes within one atlas never
+   *        re-resolve. A raw write to `"image"` is picked up too: the cache is
+   *        checked against the current path on every call.
+   * @return The atlas, or `nullptr` when the image is empty or malformed or
+   *         the path is outside the sandbox.
+   */
+  atlas_asset* resolved_atlas(asset_manager& manager);
+  /// @brief The image name part of `current_image()` (after `#`).
+  std::string current_image_name() const;
+  /// @brief The atlas path part of `current_image()` (before `#`).
+  std::string current_atlas_path() const;
+
+  /**
+   * @brief The `"shader_name"` shader, found through @p manager (it is
+   *        loaded by whoever assigns it), rebuilding `"shader_params"`/
+   *        `"shader_textures"` (`rebuild_shader_bindings()`) whenever the
+   *        resolved shader or its loading state changed since they were last
+   *        built. Values of same-named slots carry over.
+   * @return The shader, or `nullptr` for the built-in one (empty or not yet
+   *         known name).
+   */
+  shader_asset* resolved_shader(asset_manager& manager);
+
  private:
   /// @brief Marks this component's owning object dirty in its layer's
   ///        quad-tree (no-op when not linked to a layer).
   void mark_owner_dirty() const;
 
   std::optional<vec2> image_pivot_;
+  // Surface caches (spec/42 section 3.1): runtime-only, never cloned; each
+  // remembers what it was resolved for and is checked on every call.
+  std::optional<std::string> frame_image_;
+  std::shared_ptr<atlas_asset> resolved_atlas_;
+  std::string resolved_atlas_path_;
+  std::shared_ptr<shader_asset> resolved_shader_;
+  std::string resolved_shader_name_;
+  shader_asset* last_bound_shader_ = nullptr;
+  mutable bison::field* image_field_ = nullptr;
+  mutable bison::field* emissive_field_ = nullptr;
+  mutable bison::field* shader_name_field_ = nullptr;
   mutable bison::field* pivot_field_ = nullptr;
   mutable bison::field* pivot_source_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;

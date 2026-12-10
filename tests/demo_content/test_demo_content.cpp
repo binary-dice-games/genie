@@ -407,3 +407,51 @@ TEST(DemoContentPack, EveryMetaBakes) {
   EXPECT_GT(checked, 0u);
   fs::remove_all(out);
 }
+
+// ── No materials (spec/42_sprite_surface step 7) ────────────────────────────
+
+namespace {
+
+/// @brief 32-bit FNV-1a, the hash bison uses for `"name"_key`.
+uint32_t fnv1a(const std::string& text) {
+  uint32_t h = 2166136261u;
+  for (unsigned char c : text) {
+    h ^= c;
+    h *= 16777619u;
+  }
+  return h;
+}
+
+} // namespace
+
+TEST(DemoContentPack, NoSourceUsesMaterials) {
+  // Sprites keep their image on the MeshComponent: no demo source may name
+  // the material component, its field or a material file -- as text or, in
+  // binary scenes, as the class key's hash.
+  const uint32_t component_hash = fnv1a("MaterialComponent");
+  std::string hash_bytes(4, '\0');
+  std::memcpy(hash_bytes.data(), &component_hash, 4); // keys are written little-endian
+  const fs::path generators = fs::path(GENIE_DEMO_PROJECT_DIR) / ".." / ".." / "tools" / "demo_content" / "scenes";
+  size_t checked = 0;
+  for (const fs::path& root : {kAssets, generators}) {
+    for (const auto& f : fs::recursive_directory_iterator(root)) {
+      if (!f.is_regular_file())
+        continue;
+      const std::string ext = f.path().extension().string();
+      if (ext != ".scene" && ext != ".prefab" && ext != ".py" && ext != ".meta" && ext != ".animation" &&
+          ext != ".json")
+        continue;
+      std::ifstream in(f.path(), std::ios::binary);
+      const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      EXPECT_EQ(bytes.find("MaterialComponent"), std::string::npos) << f.path();
+      EXPECT_EQ(bytes.find("material_name"), std::string::npos) << f.path();
+      EXPECT_EQ(bytes.find(".mat\""), std::string::npos) << f.path();
+      EXPECT_EQ(bytes.find(".mat'"), std::string::npos) << f.path();
+      if (ext == ".scene" || ext == ".prefab")
+        EXPECT_EQ(bytes.find(hash_bytes), std::string::npos) << f.path() << " holds the MaterialComponent key";
+      ++checked;
+    }
+  }
+  EXPECT_GT(checked, 20u);
+  EXPECT_FALSE(fs::exists(kAssets / "materials"));
+}

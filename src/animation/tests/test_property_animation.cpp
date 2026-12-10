@@ -12,6 +12,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/scene/animation_component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -42,7 +43,7 @@ genie::anim_key key_at(int frame, genie::anim_value value) {
 genie::animation_data test_animations() {
   using genie::anim_type;
   genie::animation_data data;
-  for (const char* name : {"move", "high", "turn"}) {
+  for (const char* name : {"move", "high", "turn", "swap"}) {
     data.add_clip(name);
     data.find(name)->frame_rate = 10.0f;
     data.find(name)->duration = 10;
@@ -55,6 +56,11 @@ genie::animation_data test_animations() {
   data.set_key("move", {"missing"}, "", "visible", anim_type::Bool, key_at(0, false));
   data.set_key("high", {}, "PoseComponent", "position", anim_type::Vector, key_at(0, vec(100)));
   data.set_key("turn", {"head"}, "PoseComponent", "rotation", anim_type::Float, key_at(0, 3.0f));
+  // "swap" changes the sprite's image and glow (spec/42_sprite_surface).
+  data.set_key("swap", {}, "MeshComponent", "image", anim_type::String, key_at(0, std::string{"a.atlas#one"}));
+  data.set_key("swap", {}, "MeshComponent", "image", anim_type::String, key_at(5, std::string{"b.atlas#two"}));
+  data.set_key("swap", {}, "MeshComponent", "emissive", anim_type::Float, key_at(0, 0.0f));
+  data.set_key("swap", {}, "MeshComponent", "emissive", anim_type::Float, key_at(10, 1.0f));
   return data;
 }
 
@@ -298,3 +304,14 @@ TEST_F(PropertyAnimationTest, CloneKeepsTheComponentType) {
 }
 
 } // namespace
+
+TEST_F(PropertyAnimationTest, AnImageTrackSwapsTheSprite) {
+  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  hero->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  animation().play("swap");
+  step(0.0f);
+  EXPECT_EQ(mesh->current_image(), "a.atlas#one");
+  step(0.6f);
+  EXPECT_EQ(mesh->current_image(), "b.atlas#two");
+  EXPECT_NEAR(mesh->emissive(), 0.6f, 1e-4f);
+}
