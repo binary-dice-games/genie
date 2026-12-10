@@ -3600,9 +3600,14 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and
 ///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the
 ///        tilemap's `kTilemapCell` place, or per `kTilemapTileCell`.
+///        Shadows (spec/33_2d_shadows/DESIGN.md section 5.3): with
+///        @p shadow_rec, each tile's receiver record is appended when it
+///        affects the mask; @p facing_scale > 0 (clip y to reference-plane
+///        units) writes the upright facing data of an `Upright` map that
+///        receives (section 3.6).
 void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<tile_draw>& tiles,
     const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,
-    std::vector<geometry_run>& runs) {
+    std::vector<geometry_run>& runs, shadow_layer* shadow_rec = nullptr, float facing_scale = 0.0f) {
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
   if (!atlas || !ts || tiles.empty())
@@ -3613,6 +3618,8 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const color4 t = map.color();
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(view.to_clip(w)); };
+  const bool upright = facing_scale > 0.0f && !map.shadow_surface_flat() && map.receives_shadows();
+  const object* owner = map.owner();
   for (const tile_draw& tile : tiles) {
     auto entry = atlas->find_image(*tile.image);
     if (!entry)
@@ -3636,7 +3643,20 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         {c3.x, c3.y, entry->uv.max.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
         {c4.x, c4.y, entry->uv.min.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
     };
+    if (upright) {
+      const float base_y = view.to_clip(world.apply({(l.min.x + l.max.x) * 0.5f, l.max.y})).y;
+      for (geometry_vertex& vert : verts) {
+        vert.height = (base_y - vert.y) * facing_scale;
+        vert.upright = 1.0f;
+      }
+    }
     append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
+    if (shadow_rec) {
+      shadow_receiver rec =
+          make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
+      if (shadow_receiver_matters(rec))
+        shadow_rec->cells.push_back(rec);
+    }
   }
 }
 
@@ -4846,6 +4866,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       g_aux = nullptr;
 
     const view_2d lv = layer_view(base_view, lyr);
+    // Tilemap geometry first: both the shadow casters and the draw list
+    // query the layer.
+    sync_tilemap_geometry(lyr, *am);
+    const double tile_time = current_time_seconds();
     shadow_layer* shadow_rec = nullptr;
     // Layers drawn after post-processing are outside the shadow mask.
     if (shadows_active && !overlay_layer) {
@@ -4859,7 +4883,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       rect reach = lv.visible_rect();
       reach.min = reach.min - vec2{shadow_reach, shadow_reach};
       reach.max = reach.max + vec2{shadow_reach, shadow_reach};
+      // Upright tilemaps cast one card per tile (spec/33 section 5.3).
+      std::unordered_map<object*, std::vector<tile_coord>> caster_chunks;
       for (const mesh_cell_ref& c : lyr.query(reach)) {
+        if (c.cell_index == kTilemapChunkCell) {
+          caster_chunks[c.obj].push_back({c.tile_x, c.tile_y});
+          continue;
+        }
         if (c.cell_index >= kTilemapTileCell)
           continue;
         auto* cm = dynamic_cast<mesh_component*>(c.obj->find_component("MeshComponent"_key));
@@ -4873,6 +4903,30 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         shadow_caster caster;
         if (make_shadow_caster(*cm, c.cell_index, c.obj->world_transform(), c.obj, cuv.min, cuv.max, calbedo, caster))
           shadow_rec->casters.push_back(caster);
+      }
+      for (auto& [obj, chunks] : caster_chunks) {
+        auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
+        if (!map || !map->casts_shadows() || map->shadow_surface_flat() || !visible_in_tree(*obj))
+          continue;
+        auto* atlas = map->cached_atlas();
+        auto* ts = map->cached_tileset();
+        if (!atlas || !ts)
+          continue;
+        const std::string& atlas_path = ts->definition().atlas;
+        const transform2d map_world = map->world_transform();
+        for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time)) {
+          auto entry = atlas->find_image(*tile.image);
+          if (!entry)
+            continue;
+          ImTextureID calbedo =
+              resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+          if (!calbedo)
+            continue;
+          shadow_caster caster;
+          if (make_tile_shadow_caster(
+                  *map, tile.cell, tile.local, map_world, obj, entry->uv.min, entry->uv.max, calbedo, caster))
+            shadow_rec->casters.push_back(caster);
+        }
       }
     }
     auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
@@ -4891,7 +4945,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     std::optional<perf::scope> cull_scope;
     if (!g_offscreen)
       cull_scope.emplace(perf::system_id::cull_sort);
-    sync_tilemap_geometry(lyr, *am);
     std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
     tilemap_visibility tile_vis;
     expand_tilemap_cells(lyr, cells, lv.visible_rect(), tile_vis);
@@ -4918,7 +4971,6 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       layer_counts.push_back(
           {layer_label(layer_name), static_cast<int32_t>(total), static_cast<int32_t>(seen.size())});
     }
-    const double tile_time = current_time_seconds();
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
       if (g_aux) {
@@ -4945,7 +4997,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
               ? visible_tiles(*map, tile_vis[obj], lv.visible_rect(), tile_time)
               : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
-          append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs);
+          append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
+              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f);
         }
         continue;
       }

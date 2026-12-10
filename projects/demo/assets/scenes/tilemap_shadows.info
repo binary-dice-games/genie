@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Stone-wall tiles on an Upright tilemap casting shadows over a courtyard floor, under a circling sun or torch.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps",
+    "topic:shadows"
+  ],
+  "authored_by": "ai"
+}

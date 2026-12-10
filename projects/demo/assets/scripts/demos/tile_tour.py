@@ -1,5 +1,6 @@
 """Tilemap demos tour (spec/30_tilemaps): Tab or N (Next) opens the next
-tilemap demo -- orthogonal village, side-view ramps, isometric, hex."""
+tilemap demo -- orthogonal village, side-view ramps, isometric, hex, wall
+shadows."""
 import genie
 from genie import Behaviour
 from scripts.common.demo import Buttons

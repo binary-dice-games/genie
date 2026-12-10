@@ -27,11 +27,12 @@ same light. This project lets lights **cast shadows** and sprites **cast** and
 - **Soft shadows** (penumbra), with a hard mode for cheap or retro looks.
 - The "Lighting" debug view (illumination only) shows the shadows.
 
-In scope: the two new component field groups, the shadow pass, the lighting
-pass change, both SDL3 backends, debug views, editor/MCP exposure through
-reflection, a demo scene and tests.
+In scope: the new component field groups (lights, meshes, tilemaps), the
+shadow pass, the lighting pass change, both SDL3 backends, debug views,
+editor/MCP exposure through reflection, a demo scene and tests. Tilemaps cast
+and stand as walls per map, not per tile (5.3).
 
-Out of scope (section 9): tile-based casters (wall tiles), particle shadows,
+Out of scope (section 9): per-tile shadow settings, particle shadows,
 cross-layer shadows, self-shadowing, contact-hardening penumbra, polygon
 occluders, baked shadows.
 
@@ -185,9 +186,10 @@ standing at the foot of a tree's shadow is shadowed exactly at the texels whose
 ray to the light crosses the tree card; a wall behind it carries the shadow
 at the wall's own height; floor behind the wall gets none.
 
-Cells that do not erase: floor-class cells (`"Flat"` sprites, tilemaps),
-particles, text. Tilemaps receive floor stamps (their tiles are the floor);
-they cast nothing in this project (section 9).
+Cells that do not erase: floor-class cells (`"Flat"` sprites and tilemaps),
+particles, text. A `Flat` tilemap receives floor stamps (its tiles are the
+floor) and casts nothing. Every tile of an `Upright` tilemap is an upright
+cell of its own (5.3), recorded in the tilemap's draw order.
 
 ### 3.4 The shadow mask and the lighting pass
 
@@ -253,8 +255,9 @@ non-ambient light, multiplies visibility by
 `1 - upright * smoothstep(0, 0.4, t.y)`, `t` being the unit floor direction in
 which the light travels to the base.
 
-The flag is set for mesh sprites that are `Upright` with `"receive_shadows"` on,
-while `render.sprite_backlight` is true. Tiles and particles write 0. Sprite
+The flag is set for mesh sprites and tiles of tilemaps that are `Upright` with
+`"receive_shadows"` on (a tile's base is its card's, 5.3), while
+`render.sprite_backlight` is true. Other tiles and particles write 0. Sprite
 shaders write only albedo and normal, so their pipelines mask the third target
 (`gpu_pipeline_desc::written_color_targets`); their pixels keep what is below.
 No separate rule is needed for cast shadows: a backlit surface already gets
@@ -325,7 +328,33 @@ without per-object edits. The silhouette is the *drawn* image's alpha: the
 current animation frame, video frame, or atlas image. A sprite
 shader does not alter it.
 
-### 5.3 Rendering interfaces
+### 5.3 `tilemap_component` (`"TilemapComponent"`, category "Shadows")
+
+The same four fields as 5.2, set once for the whole map: either every tile
+is a wall or every tile is floor. Walls and floor go on separate tilemaps.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `"cast_shadows"` | bool | false | Every tile of an `Upright` map projects a shadow (its image's alpha silhouette, current animation frame). |
+| `"receive_shadows"` | bool | true | Shadows falling on the tiles darken them. |
+| `"shadow_surface"` | enum `Upright`/`Flat` | `Flat` | `Flat` = floor (the previous behaviour); `Upright` = every tile is a standing card. |
+| `"shadow_height"` | float | 0 | Card height of every tile in world units; 0 = the tile image's height. |
+
+**Tile cards.** A drawn tile of an `Upright` map is the card of 3.1 with its
+base `B` at the **bottom-centre of the tile's image rect** (spec 30 6.5: the
+bottom edge of its cell, so the bottom vertex of an isometric or hex cell),
+lateral extent the image width and height the image height. A wall drawn as
+a row of tiles is a row of adjacent cards, so its shadow is continuous; a
+wall running up the screen is a stack of cards at different `y`, and the
+cards in front receive the shadows of those behind (3.3). Each tile has its
+own identity (`shadow_caster::part`, `tile_shadow_part()`), so tiles of one
+map shadow each other but a tile never shadows itself. Casters come from the
+same quad-tree reach query as sprites, expanded to the tiles of the chunks
+found; receivers are the drawn tiles. A `Flat` map adds no receiver
+records unless it opts out of receiving (then its tiles erase the floor
+shadow, like a non-receiving sprite).
+
+### 5.4 Rendering interfaces
 
 | Surface | Change |
 |---|---|
@@ -394,6 +423,20 @@ from the caster) but reads as soft light in 2D, costs two cheap passes and
 needs no shadow-map machinery, so "support both if soft is costly" does not
 arise: soft is cheap enough to be the default and hard is its zero setting.
 
+### 6.6 Tile casters per map, as screen-aligned cards
+
+Tiles reuse the sprite card instead of the long-wall caster (a base segment
+extruded to a height) once proposed in section 9. The card needs no new
+projection or shader, and adjacent cards already read as one wall. Its error
+is a wall running up the screen, whose top face a long-wall caster would
+shadow as one block; a stack of cards gets close enough at the cost of one
+caster per tile, bounded by `render.shadow_max_casters`.
+
+The setting is per map, not per tile in the `.tileset`: maps are already
+split by purpose (floor, walls, decoration), so one switch on the component
+covers them without a tileset format change or rebake. A per-tile height
+property stays future work (section 9).
+
 ## 7. Constraints and Invariants
 
 - The geometry pass is unchanged: two targets, no depth. Shadows add passes,
@@ -423,12 +466,18 @@ arise: soft is cheap enough to be the default and hard is its zero setting.
   displacement; length cap and fade; receiver-plane projection drops rows with
   `lambda <= 0`; the shadow direction is stable at `d == 0`.
 - **Component tests** (`src/scene/tests`): defaults, round trip, clone, field
-  attributes, accessors.
+  attributes, accessors (mesh and tilemap fields).
+- **Tile cards** (`test_shadow_pass_gl.cpp`, no GPU): base at the image's
+  bottom-centre, height and `"shadow_height"`, `Flat`/off never cast, distinct
+  parts per tile.
 - **Recording-renderer tests** (`src/imgui/tests`): no shadow light means no
   shadow pass; one light means a half-size single-target pass with the stamp,
   erase and blend modes in the expected order; the fifth shadow light is
   unshadowed with one warning; blur passes appear only when softness > 0;
-  `quality = off` removes the pass.
+  `quality = off` removes the pass. Tilemaps (`test_tilemap_render.cpp`): a
+  `Flat` map never casts; an `Upright` casting map adds the pass with ground,
+  erase and tile-on-tile receive stamps and writes the upright facing flag; a
+  single tile never receives its own shadow.
 - **Screenshot tests** (`tests/test_demo_shadows.cpp`, both backends, via the
   automation readback; `GENIE_DEMO_SCREENSHOT_DIR` keeps PNGs): lit versus
   shadowed pixel behind a caster; shadow shorter under a higher light;
@@ -441,9 +490,11 @@ arise: soft is cheap enough to be the default and hard is its zero setting.
 
 ## 9. Future work
 
-- **Tile casters**: a per-tile `"shadow_height"` property in `.tileset` so wall
-  tiles shadow (spec 30). Needs a long-wall caster, not the screen-aligned card
-  (6.2): a base segment with a height, extruded.
+- **Per-tile shadow settings**: a per-tile `"shadow_height"` (or
+  floor/wall) property in `.tileset`, so one tilemap mixes floor and wall
+  tiles (spec 30); today the setting is per map (5.3, 6.6). A long-wall
+  caster (a base segment extruded to a height) would shadow walls running up
+  the screen as one block instead of a stack of cards.
 - **Particle shadows** (a blob under particles) and **cast-only** sprites.
 - **More than 4 shadow lights** with a second mask target.
 - **Contact-hardening penumbra**: the atlas toolchain bakes pre-blurred

@@ -5,6 +5,7 @@
 
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/scene/mesh_component.hpp"
+#include "src/scene/tilemap_component.hpp"
 
 #if defined(GENIE_SDL3_GPU_ENABLED)
 #include "src/imgui/genie_shaders.hpp"
@@ -27,11 +28,13 @@ shadow_quality parse_shadow_quality(const std::string& text) {
 
 // ── Records ──────────────────────────────────────────────────────────────────
 
-bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transform2d& world, const void* owner,
-    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out) {
-  if (!mesh.casts_shadows() || mesh.shadow_surface_flat())
-    return false;
-  const rect l = mesh.local_cell_rect(cell_index);
+namespace {
+
+/// Fills @p out from a card whose rect @p l is relative to its base (the
+/// origin of @p world, y down) and whose natural height above the base is
+/// @p natural_top; an @p override_height > 0 stretches it to that height.
+bool make_card_caster(const rect& l, float natural_top, float override_height, const transform2d& world,
+    const void* owner, uint64_t part, vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out) {
   const float sx = world.apply_vector({1.0f, 0.0f}).length();
   const float sy = world.apply_vector({0.0f, 1.0f}).length();
   float z_top = -l.min.y * sy;
@@ -46,8 +49,6 @@ bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transf
     z_bottom = 0.0f;
   }
   // An explicit "shadow_height" stretches the card to that height.
-  const float override_height = mesh.shadow_height_override();
-  const float natural_top = mesh.height() * mesh.pivot().y;
   if (override_height > 0.0f && natural_top > 0.0f) {
     const float scale = override_height / natural_top;
     z_top *= scale;
@@ -55,6 +56,7 @@ bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transf
   }
 
   out.owner = owner;
+  out.part = part;
   out.base = world.apply({0.0f, 0.0f});
   out.u0 = l.min.x * sx;
   out.u1 = l.max.x * sx;
@@ -66,6 +68,61 @@ bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transf
   out.uv_v_top = uv_min.y;
   out.albedo = albedo;
   return true;
+}
+
+/// @p tile_local relative to the tile's base (see `tile_card_world()`).
+rect tile_card_local(const rect& tile_local) {
+  const vec2 base{(tile_local.min.x + tile_local.max.x) * 0.5f, tile_local.max.y};
+  return rect{tile_local.min - base, tile_local.max - base};
+}
+
+} // namespace
+
+bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transform2d& world, const void* owner,
+    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out) {
+  if (!mesh.casts_shadows() || mesh.shadow_surface_flat())
+    return false;
+  return make_card_caster(mesh.local_cell_rect(cell_index), mesh.height() * mesh.pivot().y,
+      mesh.shadow_height_override(), world, owner, 0, uv_min, uv_max, albedo, out);
+}
+
+uint64_t tile_shadow_part(tile_coord cell) {
+  // Tile cells fit in int16 (tilemap_component::set_tiles); bit 32 keeps it
+  // apart from a mesh's 0.
+  return uint64_t{1} << 32 | uint64_t{static_cast<uint16_t>(cell.x)} << 16 | static_cast<uint16_t>(cell.y);
+}
+
+transform2d tile_card_world(const transform2d& map_world, const rect& tile_local) {
+  transform2d t = map_world;
+  const vec2 base = map_world.apply({(tile_local.min.x + tile_local.max.x) * 0.5f, tile_local.max.y});
+  t.tx = base.x;
+  t.ty = base.y;
+  return t;
+}
+
+bool make_tile_shadow_caster(const tilemap_component& map, tile_coord cell, const rect& tile_local,
+    const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo,
+    shadow_caster& out) {
+  if (!map.casts_shadows() || map.shadow_surface_flat())
+    return false;
+  return make_card_caster(tile_card_local(tile_local), tile_local.max.y - tile_local.min.y,
+      map.shadow_height_override(), tile_card_world(map_world, tile_local), owner, tile_shadow_part(cell), uv_min,
+      uv_max, albedo, out);
+}
+
+shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coord cell, const rect& tile_local,
+    const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo) {
+  shadow_receiver r;
+  r.owner = owner;
+  r.part = tile_shadow_part(cell);
+  r.world = tile_card_world(map_world, tile_local);
+  r.local = tile_card_local(tile_local);
+  r.uv_min = uv_min;
+  r.uv_max = uv_max;
+  r.albedo = albedo;
+  r.receives = map.receives_shadows();
+  r.flat = map.shadow_surface_flat();
+  return r;
 }
 
 shadow_receiver make_shadow_receiver(const mesh_component& mesh, int cell_index, const transform2d& world,
@@ -462,7 +519,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         continue;
       for (size_t k = 0; k < lights.size(); ++k) {
         for (const shadow_caster* c : active[li][k]) {
-          if (c->owner == cell.owner)
+          if (c->owner == cell.owner && c->part == cell.part)
             continue;
           emit_caster(layer, lights[k], *c, &cell, &cell_bounds);
         }

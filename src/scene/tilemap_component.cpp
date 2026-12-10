@@ -526,6 +526,49 @@ void register_tilemap_component() {
           attr<Description>("Random seed for group painting; change and repaint to re-roll variants."),
           attr<Category>("Tiles")});
 
+  // Shadows (spec/33_2d_shadows/DESIGN.md section 5.3): one setting for the
+  // whole map. Defaults keep tilemaps the floor they were before.
+  proto->addField(
+      "cast_shadows"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Cast Shadows"),
+          attr<Description>("Every tile throws a shadow (its image's silhouette) from every light that has "
+                            "\"Cast Shadows\" on. Only for an \"Upright\" map."),
+          attr<Category>("Shadows"),
+          attr<Order>(0)});
+  proto->addField(
+      "receive_shadows"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Receive Shadows"),
+          attr<Description>("Shadows falling on the tiles darken them."),
+          attr<Category>("Shadows"),
+          attr<Order>(1)});
+  proto->addField(
+      "shadow_surface"_rkey,
+      field{
+          "Flat"_rkey,
+          attr<DisplayName>("Shadow Surface"),
+          attr<Description>("\"Flat\": the tiles are floor; shadows lie on them and they never cast. "
+                            "\"Upright\": every tile is a wall standing on its cell's bottom edge; shadows "
+                            "climb it and it hides floor shadows behind it."),
+          attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
+          attr<Category>("Shadows"),
+          attr<Order>(2)});
+  (void)"Upright"_rkey;
+  proto->addField(
+      "shadow_height"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Shadow Height"),
+          attr<Description>("Height of every tile's card in world units, which sets its shadow's length. "
+                            "0 uses each tile image's height."),
+          attr<Range>(0.0, 100000.0),
+          attr<Step>(1.0),
+          attr<Category>("Shadows"),
+          attr<Order>(3)});
+
   // Script positional arguments per method (spec/23_scripting ScriptArgs).
   const std::map<std::string, std::vector<std::string>> script_args{
       {"set_tileset", {"name:str"}},
