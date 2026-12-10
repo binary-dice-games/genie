@@ -15,7 +15,7 @@ parallel stack.
 
 A genie application hosts a `Viewport` UI element that renders a `scene`
 (a tree of `layer`s containing `object`s built from `component`s — pose,
-mesh, material, light, text, physics, audio, ...) using whichever renderer
+mesh, light, text, physics, audio, ...) using whichever renderer
 backend is active. Per-session game state (scenes, assets, events, and every
 other manager below) lives on `genie::context`, reached the same way wish
 reaches `file_service`/`style_service`.
@@ -42,7 +42,7 @@ code the rest of the way to this target architecture.
   use; the embedded C ABI does the same per `genie_create()`. The client
   links no engine code and reaches engine state only with RMI calls, in
   wish's style: it `instantiate()`s scene objects, components and
-  materials on the server, `set()`s their fields, `call()`s their bison
+  assets on the server, `set()`s their fields, `call()`s their bison
   methods to link them (passing objects by their RMI id, as wish passes
   `"children"`), registers the results with the managers, uploads binary
   content into the session sandbox, and builds UI from templates and
@@ -82,7 +82,7 @@ code the rest of the way to this target architecture.
   transient, derived, or implementation-private state (a resolved-asset
   pointer cache, a live engine handle, a spatial index) stays a plain C++
   member — the split already used throughout (e.g.
-  `material_component::resolved_material_`, `layer`'s quad-tree,
+  `mesh_component::resolved_atlas_`, `layer`'s quad-tree,
   `physics_manager`'s `b2BodyId` map) is now a general rule, not a
   case-by-case judgment call.
 - **Vector-valued fields, not one scalar field per component.** A logically

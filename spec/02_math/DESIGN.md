@@ -92,7 +92,7 @@ reinterpret_cast at the call site.
 
 Per the root [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s
 vector-field decision, a *single* vector-shaped value (`pose_component`'s
-position/scale, `material_asset`'s tint color, `light_component`'s color)
+position/scale, `mesh_component`'s tint color, `light_component`'s color)
 is one field, not one field per component — this is the single-value
 counterpart to `field_array_view` above, over the same
 `std::vector<float>`-as-flat-numeric-field shape bison already exposes, just
@@ -120,7 +120,7 @@ list:
 `color3`/`color4` (`src/math/color.hpp`) are plain, standard-layout structs
 of `float`s, no bison/wish dependency, following `vec2.hpp`'s own shape --
 used for every color-shaped single-vector field (`light_component::"color"`
-is `color3`; `text_component`/`material_asset`/`animated_mesh_component`'s
+is `color3`; `text_component`/`mesh_component`/`animated_mesh_component`'s
 `"color"` tint fields are `color4`).
 
 ## Testing

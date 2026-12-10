@@ -16,7 +16,6 @@ format of [spec/37](../37_animation_system/DESIGN.md).
 
 | Asset | Source | Baked before | Baked now |
 |---|---|---|---|
-| Material | `.material` (JSON) | `.mat`, JSON | `.mat`, binary |
 | Texture atlas | image folder | `.atlas`, JSON | `.atlas`, binary (pages stay PNG) |
 | Shader | `.glsl` | `.shader.json` + SPIR-V | `.shader`, binary (SPIR-V unchanged) |
 | Input map | JSON | copied JSON/YAML | `.inputmap`, binary |
@@ -70,7 +69,7 @@ hostile input: packages and sandbox uploads are untrusted.
 - **Typed encoders, not "JSON in bison".** Serializing the parsed JSON tree
   as it is would lose object key names and keep validation in the loaders.
 - **Editors write sources, toolchains write baked files.** Code that edits a
-  baked file today (material save, post-effect parameters, tileset edits,
+  baked file today (post-effect parameters, tileset edits,
   prefab apply/save) edits the JSON source and rebakes just that asset.
   Without a source tree (tests, assets created at run time) it encodes the
   baked file directly with the same encoder. `write_back_copy()` no longer

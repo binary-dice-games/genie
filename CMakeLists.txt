@@ -37,8 +37,8 @@ option(GENIE_BUILD_SHARED "Build genie_client shared library with C ABI" ON)
 # needs a shader compiler (glslc, from the shaderc/glslc apt package) and SDL3's
 # newer GPU API (Vulkan-backed on Linux -- see GENIE_ENABLE_SDL3_GL below for
 # environments without a working Vulkan driver); see docs/building.md if either
-# is missing. The data-model additions (light_component, material depth/normal
-# textures, pose depth) and the render_mode dispatch build and test
+# is missing. The data-model additions (light_component, atlas normal
+# pages, pose depth) and the render_mode dispatch build and test
 # unconditionally regardless of this option; only sdl3_gpu_renderer itself and
 # its shaders are gated behind it.
 option(GENIE_ENABLE_SDL3_GPU "Build the SDL_GPU deferred rendering backend" ON)

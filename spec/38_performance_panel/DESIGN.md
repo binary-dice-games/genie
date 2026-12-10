@@ -130,7 +130,7 @@ as a whole (percentiles), not for one frame.
 | P90 work over budget | names the largest group, then its specific rule |
 | P99 above 2 x P50 | hitches: check loading, spawn bursts, script spikes; capture a trace |
 | draw calls high, batch breaks mostly texture | pack those images into one atlas |
-| batch breaks mostly shader or parameters | share materials; give grouped sprites the same sort position |
+| batch breaks mostly shader or parameters | share shaders and atlases; give grouped sprites the same sort position |
 | overdraw above 4 | trim large transparent sprites, remove covered layers |
 | many particles and particles a top cost | lower spawn rate or lifetime; particle collision off |
 | shadow rows a top cost, or lights dropped | fewer `cast_shadows` lights and sprites; hard shadows |

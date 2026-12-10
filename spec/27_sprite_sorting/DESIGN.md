@@ -199,8 +199,8 @@ selection outline, editor bounds) already goes through
 around the origin, i.e. around the pivot.
 
 The effective image pivot is a runtime cache on the component (not a
-field, not serialized, not cloned; like `material_component`'s
-`resolved_material_`), written by `sync_image_pivots()` (section 6.5).
+field, not serialized, not cloned; like `mesh_component`'s
+`resolved_atlas_`), written by `sync_image_pivots()` (section 6.5).
 
 ## 4. Sort modes and keys
 
@@ -335,8 +335,8 @@ Slices also lift spec 07's "depth must stay in `[0, 1]`" limit from a
 global concern to a per-layer one: a `Depth` layer's out-of-range depth is
 clamped into its own slice instead of leaking into a neighbour.
 
-**Custom material shaders** replace the geometry fragment stage
-(spec 07 "Material shaders") and write `gl_FragDepth` themselves. Their
+**Sprite shaders** replace the geometry fragment stage
+(spec 07 "Sprite shaders") and write `gl_FragDepth` themselves. Their
 contract gains the `v_depth_bias`/`v_depth_scale` inputs, and they must
 apply the same rule; a shader that does not writes an unmapped depth that
 ignores layer order (documented, not detected). `demo_tint.frag.glsl` is
@@ -365,12 +365,12 @@ the renderer resolves images. So the image pivot is resolved earlier, by
 `sync_image_pivots()`, once per scene per frame in both edit and play mode
 (animation does not tick in edit mode, but the editor still draws):
 
-- Mesh with a `material_component`: the material's image
-  (`material_asset::resolved_atlas()` + `image_name()`).
-- Mesh with an `animated_mesh_component`:
-  `animation_manager::current_frame_image_name()`; when empty (edit mode,
-  no animation), the first frame of the selected animation; else the base
-  name if it is itself an image.
+- Mesh with an `animated_mesh_component` whose frame the mesh does not
+  show yet (edit mode, not yet ticked): the first frame of the selected
+  animation; else the base name if it is itself an image.
+- Otherwise the mesh's current image (`mesh_component::resolved_atlas()` +
+  `current_image_name()`): the frame `animation_manager` set, or its own
+  `"image"` (spec/42_sprite_surface/DESIGN.md).
 - Unresolved image (atlas not loaded yet, unknown name): keep the last
   resolved pivot; before the first resolution use `"pivot"`. The quad-tree
   is marked dirty only when the value changes, so a steady scene pays a

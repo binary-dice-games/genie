@@ -38,7 +38,7 @@ alongside them rather than rewritten.
 `particle_emitter_component` (`src/particle/particle_emitter_component.hpp/.cpp`)
 follows the standard `component` pattern (`spec/04_scene_graph/DESIGN.md`) and, like
 `animated_mesh_component`, resolves its own `atlas_asset` reference rather
-than going through a shared `material_asset` — mirrors
+than going through a mesh — mirrors
 `animated_mesh_component::set_image()`/`resolved_atlas()`/`base_name()`/
 `atlas_path()` exactly (`spec/14_animation/DESIGN.md`'s identical rationale
 applies: per-emitter simulation state can't ride on an `asset_manager`-cached,

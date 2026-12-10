@@ -134,12 +134,11 @@ click can never interleave inside a group. Rules:
 | `editor_manager::mark_ui_attached()` | Set by the shell on init. MCP targets the session with a UI attached, and the play-mode edit refusal only applies to such sessions (a headless session simulates continuously). |
 | `editor_manager::undo_depth()` / `undo_descriptions()` | History inspection for `get_editor_state` and `get_undo_history`. |
 | `create_scene_command` | Creates an empty `scene` (with named layers) registered in `scene_manager`; undo unloads it. Needed because scene creation had no command. |
-| `create_material_command` | Creates and registers a `material_asset` (name, image ref, optional shader); undo removes the registration if no component references it. Needed so an agent can build sprites from atlas images; materials are otherwise created by client code. |
 | `"AI: "` label | `tool_registry::invoke()` opens every edit tool's group labelled `"AI: <label>"`, so Edit > Undo reads "Undo AI: Add 10 enemies" (no per-command flag was needed). |
 | `set_field_command` dirty marking | A raw field write now also marks the object dirty in its layer's quad-tree, so `set_fields` on a pose's `position` moves the object for picking and culling (previously only the `PoseComponent` setters did). |
 
 Existing commands (create/remove/duplicate/reparent object, add/remove
-component, set_field, set_asset_field, set_material_*, call_method) are
+component, set_field, set_asset_field, call_method) are
 reused unchanged. `call_method_command` is only reachable through dedicated
 tools that supply a correct inverse (`set_transform`); there is no generic
 "call any method" tool (it cannot be undone safely).
@@ -179,8 +178,8 @@ Read-only (annotation `readOnlyHint`):
 | `find_objects` | `scene?`, `name?` (substring), `class?`, `component?`, `limit?` | Matching objects (id, path, class) |
 | `list_classes` | `kind`: `object`/`component`/`asset`, `category?` | Registered classes: key, display name, category, description |
 | `describe_class` | `class` | Fields with type, default, description, range, enum values, asset-ref hints; methods exposed to tools. The agent's schema source |
-| `list_assets` | `folder?`, `type?` (`texture`/`atlas`/`material`/`sound`/`font`/`shader`/`video`), `search?`, `limit?` | Entries under `resource_dir`: path, type; an atlas lists its images and animation names; a texture its size |
-| `get_asset` | `path` or `{class, name}` | Loaded asset's fields (e.g. material image/shader/params, atlas images/animations) |
+| `list_assets` | `folder?`, `type?` (`texture`/`atlas`/`sound`/`font`/`shader`/`video`), `search?`, `limit?` | Entries under `resource_dir`: path, type; an atlas lists its images and animation names; a texture its size |
+| `get_asset` | `path` or `{class, name}` | Loaded asset's fields (e.g. atlas images/animations, a post effect's parameters) |
 | `get_undo_history` | `limit?` | Descriptions of undo and redo stacks, marking `AI:` entries |
 | `get_log` | `min_level?`, `component?`, `limit?` | Recent engine log entries (`src/logging/genie_log.hpp`), to see why an asset failed to load |
 | `get_screenshot` | `width?` | PNG of the Scene panel via wish automation readback; `not_supported` unless built with `WISH_ENABLE_AUTOMATION` |
@@ -192,10 +191,9 @@ Mutating (each = one undo step; all require edit mode, accept
 |---|---|---|
 | `create_scene` | `name`, `layers?` (default one "Default") | `create_scene_command`; becomes active when `activate` is true |
 | `create_object` | `scene?`, `layer`, `parent?`, `name`, `class?`, `transform?` ({position, rotation, scale}), `components?` ([{class, fields}]), `fields?`, `select?` | One call yields a fully configured object: create + add components + set fields, grouped |
-| `create_material` | `name`, `image` (`"path/to.atlas#image"`), `shader?`, `fields?` | `create_material_command` |
 | `set_fields` | `object`, `component?`, `fields` ({key: value}) | One `set_field_command` per field, grouped; validates against Range/Enum |
 | `set_transform` | `object`, `position?`, `rotation?`, `scale?`, `space?` (`local`/`world`) | Goes through `call_method_command` on `PoseComponent` setters (they dirty the layer quad-tree; raw field writes do not) |
-| `set_asset_fields` | `asset`, `fields` | `set_asset_field_command` / `set_material_shader_command` / `set_material_image_command` as appropriate |
+| `set_asset_fields` | `asset`, `class`, `fields` | `set_asset_field_command` per field |
 | `add_component` / `remove_component` | `object`, `class` (+`fields?` on add) | |
 | `duplicate_object` | `object`, `copies?` (default 1), `offset?` ([dx, dy], applied cumulatively), `name_pattern?` | One group; the bulk path for "10 enemies" |
 | `reparent_object` | `object`, `new_parent?` or `layer?` | Rejects self/descendant parents like the Hierarchy window |
@@ -259,7 +257,7 @@ A bison key is a one-way hash; the registry can only name it if it was
 registered with `_rkey`/`register_key_name`. genie's field, method and class
 registrations (`addField`/`addMethod`/`addClass`'s first argument) therefore
 use `"name"_rkey` (identical hash, plus a registry entry) so `describe_class`
-and `get_object` can print real names. Scene, layer and material names that
+and `get_object` can print real names. Scene and layer names that
 arrive over RMI are registered by `key_param()`, and by `create_scene_command`.
 New registrations must use `_rkey` for the same reason.
 
@@ -267,9 +265,9 @@ New registrations must use `_rkey` for the same reason.
 
 1. `list_assets {search:"pirate"}` -> atlases/animations found.
 2. `list_classes {kind:"component"}`, `describe_class` for the components
-   an enemy needs (pose, mesh, material, animated mesh, rigidbody...).
+   an enemy needs (pose, mesh, animated mesh, rigidbody...).
 3. `batch {label:"Pirate level with 10 enemies", operations:[ create_scene,
-   create_material (background, enemy), create_object (ground/background),
+   create_object (ground/background, mesh `"image"` from the atlas),
    create_object (one enemy, inline components), duplicate_object
    {object:"$3.id", copies:9, offset:[120,0]} ]}`.
 4. `set_active_scene`, `get_screenshot` (if available) to verify, then reply
@@ -349,10 +347,10 @@ New registrations must use `_rkey` for the same reason.
   `genie://scene/{name}` resource (`genie://guide` and `genie://classes`
   exist), and the status-bar "agent connected" indicator (connections are
   logged to the Log panel, component `mcp`).
-- Two tools name a component class: `set_transform` (`PoseComponent`, whose
-  setters give the correct undo) and `set_material` (`MaterialComponent`,
-  whose cached material a raw write would leave stale). `set_fields` is
-  generic.
+- One tool names a component class: `set_transform` (`PoseComponent`,
+  whose setters give the correct undo). `set_fields` is generic; a sprite's
+  image and shader are `MeshComponent` fields
+  (spec/42_sprite_surface/DESIGN.md).
 - Asset-reference fields pick the asset class from the path extension
   (`.png` texture, `.atlas`, `.ttf`, `.wav`, ...).
 - No push notifications (SSE) or resource subscriptions.

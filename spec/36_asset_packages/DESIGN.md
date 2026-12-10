@@ -139,7 +139,7 @@ The visible set is the whole contract between a scene and its content: the
 editor only offers assets from it, play mode only reads files from it
 (section 4.4), the build checks every asset the scene uses against it
 (section 5.3), and the player mounts it. Linking is not transitive: a
-scene that uses a prefab from package `enemies` whose material lives in
+scene that uses a prefab from package `enemies` whose atlas lives in
 `common` links both.
 
 ### 3.5 `vfs` — the virtual file system (C++ only)
@@ -360,12 +360,12 @@ load. Packages of deleted declarations are deleted from `packages_dir`.
 ### 5.3 Checking a scene's links
 
 The build never adds a link; it checks them. Every file in the scene's
-dependency closure (spec/35's discovery: materials, atlases and pages,
+dependency closure (spec/35's discovery: atlases and pages,
 shaders, tilesets, prefabs and their contents, post effects, fonts,
 sounds, videos, attached scripts, followed transitively) must be in the
 visible set, else the build fails. This catches what the editor's
 filtering cannot, e.g. a link removed after the asset was placed, or a
-prefab edited to use a material from a package the scene does not link.
+prefab edited to use an atlas from a package the scene does not link.
 
 Assets that scripts name in code are not discovered. They are checked at
 run time instead, in editor play mode (section 4.4), where a read outside
@@ -473,7 +473,7 @@ packaged project is exit code 2. The wasm build preloads `<build_dir>` at
   onto the Hierarchy or an Inspector field links the package first (one
   undo step with the drop, logged), and the toolbar's **Link Package**
   button links the selected file's package.
-  Asset pickers in the Inspector (material, prefab, script, sound fields)
+  Asset pickers in the Inspector (image, prefab, script, sound fields)
   apply the same filter. Folders holding a package declaration show a
   package icon and the package name. The editor creates no declarations:
   the `.package.meta` is written by hand, like any asset. Not yet done: **Package
@@ -581,7 +581,7 @@ declarations go through ordinary file write-back.
   zip-slip entries rejected, files written by a plain zip tool readable.
 - Build: file assignment with nested declarations, include/exclude,
   validation errors and warnings, link checks (a use through a prefab's
-  material in an unlinked package fails; an unused link warns), startup
+  atlas in an unlinked package fails; an unused link warns), startup
   closure.
 - Editor: link/unlink are undoable; the Assets panel and pickers show only
   the visible set; dropping an unlinked asset links its package in the same

@@ -259,7 +259,7 @@ Linux build and the full ctest pass, apart from known timing flakes that
 pass on rerun. `wasm`, MSYS2 and MSVC are not verified: this container has
 no emscripten or Windows toolchain.
 
-## 9. Documents -- [ ]
+## 9. Documents -- [done]
 
 **Goal:** the documents describe the code.
 
@@ -268,6 +268,13 @@ to implemented; `spec/INDEX.md` row status and topics; README feature and
 core-concept wording.
 
 **Tests:** none beyond a link check of the edited Markdown files.
+
+**Result:** as planned. Every row of DESIGN section 8 is updated, as are the
+other spec designs that named materials (01, 02, 05, 08, 10, 16, 19, 20,
+23, 26-36, 38), the demo shader's comments and source code comments.
+Implemented specs keep material history only where they record a past
+decision (spec/26 G3, spec/28 removals, spec/34 6.1). The link check over
+the edited Markdown found no broken links.
 
 ## Completion criteria
 

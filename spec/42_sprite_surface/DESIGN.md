@@ -1,6 +1,6 @@
 # 42_sprite_surface — one sprite surface on the mesh
 
-Status: design in progress.
+Status: implemented (Linux; wasm, MSYS2 and MSVC not verified).
 
 ## 1. Purpose and scope
 
@@ -248,7 +248,7 @@ spec/33 shadows, spec/35 dependency preloading, spec/37 tracks. No wish or
 bison changes are needed (`Hidden`, `AssetRef`, `ScriptSetter` and
 `ScriptArgs` exist).
 
-Documents updated when implemented (they describe materials today):
+Documents updated by the implementation (step 9):
 
 | Spec / doc | Change |
 |---|---|

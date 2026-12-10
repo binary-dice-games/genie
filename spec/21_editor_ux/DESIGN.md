@@ -37,7 +37,7 @@ code:
 | H1 | Hierarchy | The tree is faked: a 1-column `Table` with `"v "`/`"> "` text prefixes and indentation spaces; expand needs a double-click; there are no arrows, icons, or indent guides. | `TreeNode` had no click event when 09 was written (09 §3). wish's `TreeNode` now has `clicked`/`selected`/`icon`/`open_on_arrow`. |
 | H2 | Hierarchy | No type icons, no right-click menu, no rename, duplicate, or search. The Create menu has one category ("General") and creates only top-level objects. | Not implemented. |
 | H3 | Hierarchy | The layer row shows its raw key ("v L"); the scene itself is not shown. | Row model shows layers by key only. |
-| I1 | Inspector | **Field rows overlap the next section**: Pose Component shows only "Scale"; Position, Rotation and Depth are drawn underneath the "Material Component" header. Text inputs are clipped vertically. | The `VerticalLayout` gives each `ObjectInspector` a height of about one row, while its `Table` is taller (widget tree: table rect y 698-824, next sibling at y 729). Bug in the measure step of wish's `object_inspector`/`Table`. Stray numerically keyed `TableRow` children (`table.2`, `table.3`, ...) also appear alongside `row0..rowN`. |
+| I1 | Inspector | **Field rows overlap the next section**: Pose Component shows only "Scale"; Position, Rotation and Depth are drawn underneath the next component's header. Text inputs are clipped vertically. | The `VerticalLayout` gives each `ObjectInspector` a height of about one row, while its `Table` is taller (widget tree: table rect y 698-824, next sibling at y 729). Bug in the measure step of wish's `object_inspector`/`Table`. Stray numerically keyed `TableRow` children (`table.2`, `table.3`, ...) also appear alongside `row0..rowN`. |
 | I2 | Inspector | `vec2` fields (position, scale) are one comma-separated text box ("-80.000000, -80.000000"); rotation is in radians. | `object_inspector` maps `std::vector<float>` to `InputText`. |
 | I3 | Inspector | A color field shows four 0-255 integer boxes plus a stray swatch. | `ColorEdit` default flags. |
 | I4 | Inspector | Every component has a full-width "Remove Component" button and its own "Select a field to see its description." line; components cannot be collapsed; there are no icons. | 09 §4 "no collapse": `CollapsingHeader` oscillated. wish has since made `CollapsingHeader.open` server-authoritative, which fixes that. |
@@ -383,9 +383,8 @@ These come from wish's `object_inspector`, fixed and extended in wish
 - **Asset references** (`DropTarget` fields) keep the drag-and-drop
   reference button (09 §4). A picker listing compatible loaded assets is
   not implemented (section 14).
-- The material drill-down (09 §4) becomes a nested `CollapsingHeader`
-  "Material — Genie.mat" inside the Material component section. Its
-  hand-built rows (image, shader params) use the same row style.
+- The mesh's hand-built sprite shader rows (shader params and textures,
+  spec/42_sprite_surface/DESIGN.md) use the same row style.
 
 ### 6.4 Add Component
 
@@ -488,7 +487,6 @@ namespace bdg::genie { class EditorIcon : public bison::attribute { … std::str
 | Empty object | `object.png` | `check_box_outline_blank` | genie |
 | Pose | `pose.png` | `open_with` | genie |
 | Mesh / sprite | `sprite.png` | `image` | wish `image.png` |
-| Material | `material.png` | `texture` | genie |
 | Light | `light.png` | `lightbulb` | genie |
 | Text | `text.png` | `text_fields` | genie |
 | Audio source / listener | `audio_source.png` / `listener.png` | `volume_up` / `hearing` | genie |

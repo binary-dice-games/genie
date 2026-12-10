@@ -66,7 +66,7 @@ Plain JSON, parsed via `bison::extensions::from_json` — the same helper
 ## Baked output format
 
 Sources may be JSON; baked files are binary bison objects (spec/01
-"Architectural decisions"): `.mat`, `.atlas`, `.shader`, `.inputmap`,
+"Architectural decisions"): `.atlas`, `.shader`, `.inputmap`,
 `.tileset`, `.postfx`, `.prefab` and `.anim` use the container and typed
 encoders of `src/baked/`
 ([spec/40_binary_baked_assets](../40_binary_baked_assets/DESIGN.md)), and
@@ -228,19 +228,17 @@ with.
 The demo project's `shaders/demo_tint.*` is this toolchain's worked example:
 `projects/demo/assets/shaders/demo_tint.frag.glsl` plus its `.meta` produce
 the build-generated (`.gitignore`d) `demo_tint.frag.spv`/`demo_tint.shader`
-pair that the lighting scene's statue material references.
+pair that the lighting scene's statue mesh references.
 
-## `material_toolchain` and `font_toolchain`
+## `font_toolchain`, `script_toolchain` and `copy_toolchain`
 
-`"material"` (`material_toolchain.hpp/.cpp`): source role `"material"`, a JSON
-`{ "image", "color": [r,g,b,a], "shader_name", "emissive" }` (every key
-optional); validates types, that `color` is four finite numbers and that
-`emissive` is a number in [0, 1], and writes the binary
-`<output_name>.mat` with defaults filled in (white, empty strings) -- the file
-`material_asset::load_contents()` reads. `"font"` (`font_toolchain.hpp/.cpp`):
+`"font"` (`font_toolchain.hpp/.cpp`):
 source role `"font"` (`.ttf`/`.otf`/`.ttc`); checks the SFNT signature and
-copies it to `<output_name><ext>`. Demo content: the demo project's `materials/*` and `fonts/*`
-(`projects/demo/assets/`).
+copies it to `<output_name><ext>`. Demo content: the demo project's `fonts/*`
+(`projects/demo/assets/`). The material toolchain and its `.mat` output
+were removed with materials
+([spec/42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)): a
+sprite's image, tint and shader live on its `MeshComponent`.
 `"script"` (`script_toolchain.hpp/.cpp`): source role `"script"` (`.py`);
 rejects files over 1 MiB or not UTF-8, compiles the source with the same
 sandboxed PocketPy VM the engine uses (one shared VM, so a syntax error
@@ -250,11 +248,12 @@ project's `scripts/**/*.py`.
 
 `"copy"` (`copy_toolchain.hpp/.cpp`): source role `"file"`; copies it
 byte-for-byte to `<output_name><ext>`, for content the engine reads as-is
-(sounds, scenes, video, native images). It refuses JSON/YAML, `.prefab` and
-`.material` sources: those types bake to binary through their own
+(sounds, scenes, video, native images). It refuses JSON/YAML and `.prefab`
+sources: those types bake to binary through their own
 toolchains (spec/40_binary_baked_assets/DESIGN.md).
 
-The editor reruns these toolchains in-process after every material edit and
+The editor reruns these toolchains in-process after every source edit
+(asset settings, animations, prefabs) and
 from its "Rebuild" menu through `genie_asset_processor`; for that,
 `asset_processor_options` has `only_meta`, `only_dir` and `only_toolchain`
 filters (CLI: `--only_meta`, `--only_dir`, `--only_toolchain`). A filtered run
@@ -286,8 +285,7 @@ spec/28_unified_deferred_rendering removed depth maps) scanning left to right �
 is a small, independently unit-tested pure function; every source file
 sharing a `(base, anim, frame)` tuple is one **logical image**, and only its
 albedo/color file is required — a logical image with no albedo is a
-toolchain error, matching how a `material_asset` with no image behaves
-already. `anim`/`frame` are recorded in the manifest but not yet played
+toolchain error. `anim`/`frame` are recorded in the manifest but not yet played
 back — the naming/manifest shape doesn't need to be revisited when
 animated-texture playback is eventually built.
 
@@ -308,7 +306,7 @@ macro once, linked `PRIVATE` into `genie_toolchains`. `stbrp_pack_rects()`
 packs every logical image's pixel size (from its albedo file) largest-first,
 opening additional `page_size × page_size` pages as needed. **The same
 packed rect is reused for every channel of a logical image** — this is what
-makes albedo/normal UV-identical per material, and is the actual
+makes albedo/normal UV-identical per image, and is the actual
 point of packing against albedo sizes once rather than per-channel: a
 channel image whose own pixel dimensions don't match its logical image's
 albedo size is resampled into that rect via `stbir_resize_uint8_linear()`
@@ -374,11 +372,7 @@ out entirely with `supports_thumbnail() == false` (the atlas: its
 
 Implemented generators: `font` renders "Abc" with `stb_truetype`
 (compiled `STBTT_STATIC` in `thumbnail.cpp`; wish's `sq_chart_render.cpp`
-also defines the implementation), `material` a swatch of its `color` over a
-checkerboard, but only for a material with no `image` and no `shader_name`.
-A textured or shaded material gets no sidecar at bake time (a swatch would be
-plain white and, being newer than the `.mat`, would block the real preview);
-the editor renders it like a scene or prefab. Other toolchains (`copy`, `script`, `shader`) get hand-made
+also defines the implementation). Other toolchains (`copy`, `script`, `shader`) get hand-made
 thumbnails only.
 
 ### Scenes and prefabs: rendered lazily in the editor
@@ -486,7 +480,7 @@ built engine.
 ## See also
 
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — `atlas_asset` and
-  `material_asset::"image"` consume this toolchain's `.atlas` manifest and
+  `mesh_component::"image"` consume this toolchain's `.atlas` manifest and
   packed pages at runtime.
 - [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) — the draw-call batching that
   atlas-packed textures make possible (grouping quads by resolved GPU

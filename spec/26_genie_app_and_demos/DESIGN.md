@@ -67,7 +67,7 @@ subsystem (section 4).
 | `src/toolchains/texture_atlas_toolchain.*` | `"filter"`, `"padding"` options (G1). |
 | `src/render/*`, `src/imgui/genie_ui_renderer.*`, `src/imgui/shaders/*` | Nearest sampling, ambient light, emissive, pixel snap (G1-G3, G5). |
 | `src/scene/` | `light_component` Ambient type, `camera_component` pixel snap, `animated_mesh_component` emissive. |
-| `src/assets/material_asset.*` | `"emissive"` field. |
+| `src/assets/material_asset.*` (removed since: spec/42_sprite_surface) | `"emissive"` field, now on `mesh_component`. |
 | `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G6). |
 | `src/config/config.*` | Layered load (G7). |
 | `src/scene/layer.*`, `src/scene/scene.cpp` | Layers save their key's readable name (`"name"`), re-registered on load, so a scene loaded in a fresh process shows its layer names. |
@@ -202,7 +202,7 @@ project, `genie::server::set_project()` makes each session's `resource_dir`
 the project's `resources_dir` directly (wish's
 `context::adopt_persistent_resource_dir()`, before the managers attach), so
 nothing is copied and large assets (music, video) cost nothing at startup.
-`set_assets_dir()` (the existing material write-back path) is set to the
+`set_assets_dir()` (the existing source write-back path) is set to the
 project's `assets_dir`.
 
 Editor saves follow that write-back path: File > Save of a scene writes the
@@ -242,7 +242,7 @@ lighting demo compares lights and debug views, not render modes.
 |---|---|---|---|
 | G1 | Pixel-art sampling | Atlas `.meta` gains `"filter": "linear"\|"nearest"` (default linear) and `"padding"` (px, default 1 -- the fixed border atlases always had; edge pixels extruded into it). The manifest records `filter`; a nearest atlas also gets point-sampled thumbnails and channel resampling. `deferred_capable_renderer::set_texture_filter()` registers each page texture's filter; `sdl3_gpu` binds a second (nearest) sampler, `sdl3_gl` sets the texture's filter at bind, `web_deferred` tags the texture id with bit 30 and `client.js` binds a WebGL2 sampler object, and the forward path brackets quads with ImGui's `DrawCallback_SetSampler*` callbacks. | 13, 07 |
 | G2 | Ambient light, directional elevation | `light_component.light_type` gains `"Ambient"`: adds `color * intensity` to every lit pixel, no position, no N·L. Several ambients add. Counts toward the 16-light cap. Directional lights were purely horizontal (`light_dir = -normalize(dir.xy, 0)`), so they never lit flat surfaces; a new `"elevation"` field (degrees, default 0 = old behavior) tilts them toward the light side: the uniform's `dir.xy` is scaled by `cos`, `dir.z = sin`. | 04, 07 |
-| G3 | Emissive | `material_asset` (and its `.material`/`.mat` files) and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0; video stays 0). It rides in the geometry vertex (`uv_depth` grows to vec4) and the geometry pass writes `normal.a = 1 - emissive`; the lighting pass outputs `mix(albedo * lit, albedo, 1 - normal.a)`. The normal alpha (not albedo alpha, which carries transparency, nor the depth target, which custom material shaders fill with `final_depth` in every channel) keeps existing material shaders working: they write 1.0, i.e. fully lit. `1` = unlit (HUD, flames, lava, crystals). Particles stay unlit as before. | 03, 07, 14 |
+| G3 | Emissive | `material_asset` (and its `.material`/`.mat` files) and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0; video stays 0). It rides in the geometry vertex (`uv_depth` grows to vec4) and the geometry pass writes `normal.a = 1 - emissive`; the lighting pass outputs `mix(albedo * lit, albedo, 1 - normal.a)`. The normal alpha (not albedo alpha, which carries transparency, nor the depth target, which custom material shaders fill with `final_depth` in every channel) keeps existing material shaders working: they write 1.0, i.e. fully lit. `1` = unlit (HUD, flames, lava, crystals). Particles stay unlit as before. Since spec/42_sprite_surface, `"emissive"` lives on `mesh_component` and materials are gone. | 03, 07, 14 |
 | G4 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.mp4`, `.webm`. | 13 |
 | G5 | Pixel snap | `camera_component` `"pixel_snap"` (bool, default false): rounds the camera position to a whole screen pixel and its zoom to an integer, so texels stay square. | 21 (section 15) |
 | G6 | Project sandbox | Section 3.4. | 05 |
@@ -444,7 +444,7 @@ projects/demo/
   genie.project            startup_scene: scenes/hub.scene
   assets/
     textures/<atlas>/ + <atlas>.meta
-    scenes/*.scene         prefabs/*.prefab    materials/*.material
+    scenes/*.scene         prefabs/*.prefab    fonts/ tilesets/ postfx/ video/
     scripts/common/*.py    scripts/demos/*.py  shaders/
     input/player.json  input/menu.json   (sources of player.inputmap, menu.inputmap)
     audio/sfx/*.wav  audio/loops/*.wav  audio/music/*.wav
@@ -465,8 +465,8 @@ other props are built per scene by the bootstrap helpers (6.3).
 | Scene | Showcases | Content |
 |---|---|---|
 | `hub` | Text, UI art, menu input map, `genie.scene.load`, music | Title logo, a menu of every demo navigable by keyboard, gamepad, mouse and touch. |
-| `sprites` | Materials, atlases, batching, depth-texture occlusion, pixel snap | A village of ground chunks, trees and houses; walk in front of and behind them; an overlay prints draw calls and object count. |
-| `lighting` | Point, directional (with elevation), ambient lights; normal and depth maps; emissive; material shader | Night camp: flickering torches (script), moonlight, glowing crystals, a statue drawn with the `demo_tint` shader, a day/night cycle on a key; keys toggle each light group. |
+| `sprites` | Mesh images, atlases, batching, depth-texture occlusion, pixel snap | A village of ground chunks, trees and houses; walk in front of and behind them; an overlay prints draw calls and object count. |
+| `lighting` | Point, directional (with elevation), ambient lights; normal and depth maps; emissive; sprite shader | Night camp: flickering torches (script), moonlight, glowing crystals, a statue drawn with the `demo_tint` shader, a day/night cycle on a key; keys toggle each light group. |
 | `particles` | Emitters, curves, attractors, force fields, collision, bounds | Campfire (fire + embers + smoke), anvil sparks, wind field with leaves, rain with ground-collision splashes, magic orb with an attractor, click-to-explode burst. |
 | `animation` | `animated_mesh_component`, frame rate, loop/iterations, start/end events | A gallery of every character, enemy and animated prop, keys to cycle actions and directions, an end event playing a sound. |
 | `physics` | Dynamic/kinematic/static bodies, shapes, impulses, collision events | Push crates and barrels, a kinematic moving platform-style log bridge, bombs applying radial impulses, collision sounds. |
@@ -491,8 +491,8 @@ MCP); the editor's write-back (3.4) keeps the source copy current. Their
 first version is produced by bootstrap scripts in
 `tools/demo_content/scenes/`, which build each scene through the Python
 bindings (`genie.Session`, RMI only) and call `scene_manager.save`. They
-share `genie_scene.py` (`SceneBuilder` and placement helpers; it writes the
-`.material` files a scene needs); `build_all.py` runs them all. Re-running
+share `genie_scene.py` (`SceneBuilder` and placement helpers; sprites set
+their mesh `"image"` directly); `build_all.py` runs them all. Re-running
 a bootstrap script overwrites editor changes to that scene; each script says
 so in its header, and is not run by any build or test.
 

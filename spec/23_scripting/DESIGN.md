@@ -29,7 +29,7 @@ Hard requirements this design answers:
   through the `genie` API, which itself goes through the session sandbox
   (`file_service`, `asset_manager`).
 - **Same architecture as every other subsystem.** Scripts are assets, like
-  materials and textures (`spec/03_assets/DESIGN.md`). A component attaches
+  atlases and textures (`spec/03_assets/DESIGN.md`). A component attaches
   them to an object and holds only data. A per-session manager owns the
   live state and ticks it (`spec/01_core_architecture/DESIGN.md`'s
   "Managers").
@@ -365,7 +365,7 @@ class Door(Behaviour):
 **Parameter schema.** On compile, `script_manager` reads the class's
 `__annotations__` and defaults and builds a bison schema `dynamic` for each
 param: name, kind (`float`, `int`, `bool`, `str`, `vec2`, `vec3`, or an
-asset kind for `SoundRef`/`MaterialRef`/`SceneRef`/`ScriptRef`/`AssetRef`),
+asset kind for `SoundRef`/`SceneRef`/`ScriptRef`/`AssetRef`),
 default and `DisplayName`. A parameter is a class annotation **with** a
 default value; the kind comes from the default. PocketPy cannot subclass
 `str`, so the asset-ref types are small marker classes; on the instance the
@@ -438,7 +438,7 @@ struct script_ref {
 5. **Component aliases** on objects: a component class may carry a
    `ScriptAlias("pose")` class attribute. `obj.pose` is then
    `obj.find_component("PoseComponent")`. Aliases are declared once on
-   the component's prototype (`pose`, `mesh`, `material`, `rigidbody`,
+   the component's prototype (`pose`, `mesh`, `rigidbody`,
    `trigger`, `audio`, `anim`, `text`, `camera`, `light`, `particles`,
    `scripts`, ...), so no list lives in the bridge.
 6. Otherwise `AttributeError` with the class name and the closest
@@ -453,7 +453,7 @@ is routed through that bison method instead of the raw field write. That
 matters because `pose_component`'s `position`/`rotation`/`scale` must go
 through their setters to mark the culling quad-tree dirty
 (`spec/04_scene_graph/DESIGN.md`). A raw field write would silently break
-culling. `material_component.material_name` → `set_material_name` and
+culling. `mesh_component.image` → `set_image` and
 similar "name-setting setters" are tagged the same way.
 
 **`ref.members()`** lists scriptable fields and methods (PocketPy's `dir()`
@@ -740,7 +740,7 @@ asset-ref param types).
 | `genie.input.action_pressed("jump")`, `action_value("move")`, `enable_action_map("menu")` | `input_manager` (`spec/12_input/DESIGN.md`) |
 | `genie.nav.find_path(a, b)` | `nav_manager` (`spec/17_navigation/DESIGN.md`) |
 | `genie.physics` | `physics_manager`; it has no scriptable query methods yet (raycasts are future work) |
-| `genie.assets.load(path, "MaterialAsset")` | `asset_manager.load` (sandboxed paths; returns a `Ref` whose `state` field can be polled) |
+| `genie.assets.load(path, "AtlasAsset")` | `asset_manager.load` (sandboxed paths; returns a `Ref` whose `state` field can be polled) |
 | `genie.send(target, name, **params)` | section 9.5 |
 
 ### 9.3 Disk: `genie.storage`

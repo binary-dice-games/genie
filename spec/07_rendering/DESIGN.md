@@ -97,11 +97,13 @@ camera. See [../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
   direction come from the owning object's pose; the light's pose `"depth"`
   is its height above the scene plane. Collected every frame via
   `scene::for_each_component()` (lights have no mesh cell), capped at 16.
-- **`material_asset::"image"`** (`spec/03_assets/DESIGN.md`) — an atlas
-  image: an albedo page and, when the atlas has one, a normal page; a
-  missing normal page gets the shared flat-normal placeholder
+- **`mesh_component::"image"`** (`spec/04_scene_graph/DESIGN.md`,
+  [../42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)) — an
+  atlas image, or the animation frame override when one is set: an albedo
+  page and, when the atlas has one, a normal page; a missing normal page
+  gets the shared flat-normal placeholder
   (`create_solid_texture(128, 128, 255, 255)`), so shaders never branch.
-  Its `"color"` is the quad's tint and `"emissive"` its emissive.
+  The mesh's `"color"` is the quad's tint and `"emissive"` its emissive.
 - **`layer::"sort_mode"`**, pose `"sort_order"`/`"sort_offset"`/`"depth"` —
   the draw order ([../27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)).
 - **`particle_emitter_component`** — joins `sort_cells()` as a
@@ -120,10 +122,9 @@ appends one quad per live particle, oldest first.
 
 **Vertex** `(x, y, u, v, emissive, r, g, b, a)`: clip-space position
 (`view_2d::to_clip()`), `u`/`v` lerped within the atlas image's sub-rect for
-the cell's `(col, row)` of a gridded mesh, emissive (`material_asset`,
-`animated_mesh_component`, or the emitter; video 0), and the tint
-(material or animated-mesh colour, a particle's sampled colour, video
-white).
+the cell's `(col, row)` of a gridded mesh, emissive (the mesh's `"emissive"`
+or the emitter's; video 0), and the tint (the mesh's `"color"`, a
+particle's sampled colour, video white).
 
 **G-buffer** (`RGBA8`, both targets blended "over" the cleared target):
 
@@ -316,10 +317,10 @@ reinterpret its bit pattern as a near-zero subnormal float instead of the
 intended 0/1 value; declaring it `int` reads the same raw bytes correctly,
 at identical std140 offsets/size.
 
-**No per-material custom shader support (yet).** `shader_asset` only carries
-`fragment_spv()`, no GLSL source, so `material_geometry_pipeline_desc()`
-never overrides this backend's fragment source — every material falls back
-to the built-in geometry fragment shader here (see "Material shaders"
+**No sprite shader support (yet).** `shader_asset` only carries
+`fragment_spv()`, no GLSL source, so `surface_geometry_pipeline_desc()`
+never overrides this backend's fragment source — every mesh falls back
+to the built-in geometry fragment shader here (see "Sprite shaders"
 below).
 
 `begin_render_target()`/`end_render_target()`/`flush_draw_list()` are left
@@ -341,8 +342,8 @@ with `glslangValidator`. Everything else this backend uses -- MRT FBOs,
 `RGBA8` textures, VAOs, UBOs, `glReadPixels` -- is already in WebGL2 (one
 blend function for all draw buffers, which is why the G-buffer blend is the
 same on every target). In the browser the swap interval is 1, which makes
-Emscripten pace the main loop with `requestAnimationFrame`. Per-material
-custom shaders stay unsupported on this profile.
+Emscripten pace the main loop with `requestAnimationFrame`. Sprite shaders
+stay unsupported on this profile.
 
 **Automation.** Same `automation::automation_backend` implementation as
 `sdl3_gpu_renderer` (see that section) — the only real difference is
@@ -355,10 +356,11 @@ copy-pass/fence round trip needed.
 
 The geometry pass resolves a mesh cell's albedo/normal textures and tint
 through a fixed precedence chain, highest first: `video_component` (see
-[../16_video/DESIGN.md](../16_video/DESIGN.md); untinted) →
-`animated_mesh_component` (see [../14_animation/DESIGN.md](../14_animation/DESIGN.md);
-its `"color"`) → `material_component` (the baked-atlas path; the
-material's `"color"`). Click-to-select picking uses the identical order so
+[../16_video/DESIGN.md](../16_video/DESIGN.md); untinted) → the mesh's
+current image (its frame override, set by animation playback per
+[../14_animation/DESIGN.md](../14_animation/DESIGN.md), else its
+`"image"`; tinted by the mesh's `"color"`). A mesh with neither draws
+nothing. Click-to-select picking uses the identical order so
 it always samples whatever image is actually on screen, and tries objects
 front to back in the same draw order.
 
@@ -410,18 +412,18 @@ like sprites. See
 3.8. The former post-composite ImGui overlay and its "unlit, unsorted"
 trade-off are gone.
 
-## Material shaders — rendering side
+## Sprite shaders — rendering side
 
 See [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for `shader_asset`/
-`material_asset::"shader_name"`'s data model. On the rendering side, per
-mesh cell in the geometry pass: `material_asset::resolved_shader()`
-resolves the material's shader (`nullptr` keeps the built-in pipeline). If
-present, `material_geometry_pipeline_desc()` swaps the geometry pipeline's
+`mesh_component::"shader_name"`'s data model. On the rendering side, per
+mesh cell in the geometry pass: `mesh_component::resolved_shader()`
+resolves the mesh's shader (`nullptr` keeps the built-in pipeline). If
+present, `surface_geometry_pipeline_desc()` swaps the geometry pipeline's
 fragment stage for the shader's SPIR-V; `create_gpu_pipeline()`
 content-hashes shader source for its cache key. Texture bindings are albedo
 and normal first (0-1, always, identical to the no-shader path), then one
 entry per declared shader texture (2+). Declared params are packed into a
-std140 uniform buffer — `Custom` reads the material's `"shader_params"`;
+std140 uniform buffer — `Custom` reads the mesh's `"shader_params"`;
 every other usage is computed fresh from camera/viewport/the scene's
 primary light.
 
@@ -432,7 +434,7 @@ emissive, coverage)`; no `gl_FragDepth`. `projects/demo/assets/shaders/
 demo_tint.frag.glsl` is the reference shader.
 
 **`sdl3_gl_renderer` has no custom-shader support:** `shader_asset` carries
-only SPIR-V, so materials with a shader draw with the built-in fragment
+only SPIR-V, so meshes with a shader draw with the built-in fragment
 shader there.
 
 ## Draw-call batching
