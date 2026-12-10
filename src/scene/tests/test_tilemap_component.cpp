@@ -260,7 +260,7 @@ TEST_F(TilemapComponentTest, ShadowFieldsReadBackAndSurviveClone) {
   auto tm = make();
   (*tm)["cast_shadows"_key] = true;
   (*tm)["receive_shadows"_key] = false;
-  (*tm)["shadow_surface"_key] = key_t{"Upright"};
+  (*tm)["shadow_surface"_key] = bdg::bison::key_t{"Upright"};
   (*tm)["shadow_height"_key] = 24.0f;
   EXPECT_TRUE(tm->casts_shadows());
   EXPECT_FALSE(tm->receives_shadows());

@@ -195,7 +195,7 @@ overlay helper); documentation links resolve.
 
 ## Step 9: tile casters (per tilemap)
 
-**Status: [in progress]**
+**Status: [done]** Verified on Linux with `sdl3_gl` (mock-renderer and real-GL tests); `sdl3_gpu` and `wasm` not run.
 
 **Goal:** wall tiles cast shadows and stand as walls (DESIGN 5.3, 6.6). The
 setting is per tilemap, not per tile.
