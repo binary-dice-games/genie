@@ -114,6 +114,30 @@ void mesh_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> bor
   image_border_ = border;
 }
 
+int mesh_component::set_box(float width, float height, vec2 pivot) {
+  int changed = 0;
+  field* w = ensured_field(*this, width_field_, "width"_key);
+  field* h = ensured_field(*this, height_field_, "height"_key);
+  if (w->get_as<float>() != width) {
+    *w = width;
+    ++changed;
+  }
+  if (h->get_as<float>() != height) {
+    *h = height;
+    ++changed;
+  }
+  const vec2 before = field_pivot();
+  if (before.x != pivot.x || before.y != pivot.y) {
+    *ensured_field(*this, pivot_field_, "pivot"_key) = std::vector<float>{pivot.x, pivot.y};
+    ++changed;
+  }
+  if (changed) {
+    refresh_pieces();
+    mark_owner_dirty();
+  }
+  return changed;
+}
+
 void mesh_component::refresh_pieces() {
   if (!uses_pieces()) {
     if (!pieces_.empty() || pieces_params_) {

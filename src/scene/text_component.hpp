@@ -97,6 +97,9 @@ class text_component : public component {
   /// @brief Set `"width"`/`"height"` (UI layout, spec/44_game_ui section
   ///        5.2); no-op when unchanged.
   void set_box_size(float width, float height);
+  /// @brief Set `"pivot"` (UI layout); no-op when unchanged.
+  /// @return Whether it changed.
+  bool set_pivot(vec2 pivot);
 
   // ── Localization (spec/44_game_ui/DESIGN.md sections 6.11, 7.4) ─────────
 

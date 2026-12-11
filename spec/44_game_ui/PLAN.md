@@ -130,7 +130,7 @@ shows the new fields as plain fields (the border editor in the image
 preview is left to Step 12). The screenshot check is `ui.scene` (started
 here, completed in Step 13), on both backends.
 
-## Step 5. Canvas, rect transform and layout
+## Step 5. Canvas, rect transform and layout `[DONE]`
 
 **Goal:** UI elements are positioned by anchors and layouts at any window
 size.
@@ -147,6 +147,23 @@ mode from text and images; hidden children take no space; canvas scale for
 each scale mode at 16:9, 21:9, 4:3 and 9:16; clean canvas does no layout
 work (counter); a longer translation grows its button and re-flows the
 column.
+
+**Result:** `src/game_ui/` holds the pure geometry (`ui_layout`: anchors,
+`resize_about_pivot`, `canvas_scale`, `arrange`, `preferred_size`), the
+three components and `ui_manager` (`"__GenieUiManager"`, in
+`genie::context`, `find_manager("ui_manager")`, script methods
+`set_ui_scale`/`ui_scale`). Deviations: the layout pass runs every frame
+from `render_viewport_deferred()` and writes only changed values instead
+of dirty flags (the "clean canvas" test counts writes: zero); language
+changes need no hook since translated text is re-measured each frame.
+`mesh_component::set_box()`/`image_pixel_size()` and
+`text_component::set_pivot()` were added for the pass. The safe area is
+plumbed (`ui_viewport::safe_insets`) but the renderer passes zero; reading
+SDL's safe area, the Inspector anchor presets and driven-field display move
+to Step 12. Also fixed: a text box shorter than one line (the demo titles,
+one font size tall) drew nothing since Step 2; every overflow mode now
+keeps the first line. `ui.scene` gains a Screen canvas with an anchored
+menu of content-sized buttons, checked on both backends.
 
 ## Step 6. Clipping
 
@@ -252,7 +269,9 @@ prompt glyph switches with the last device.
 
 **Deliverables:** built-in widget prefabs and their generated art;
 Create > UI submenu (creates the UI layer and canvas when missing); Rect
-tool gizmo; Scene bar aspect and language preview; `$$` key picker; MCP
+tool gizmo; Inspector anchor presets and "driven by UI layout" read-only
+fields (moved from Step 5); the window safe area (`SDL_GetWindowSafeArea`)
+passed to the layout pass (moved from Step 5); Scene bar aspect and language preview; `$$` key picker; MCP
 `list_strings`/`get_string`/`set_string`/`preview_language`;
 `docs/game_ui.md` and `docs/localization.md`, rows in `README.md`'s
 Further Documentation table and its Features list.

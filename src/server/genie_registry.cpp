@@ -36,6 +36,8 @@
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
@@ -119,6 +121,7 @@ void register_engine_classes() {
   register_light_component();
   register_camera_component();
   register_text_component();
+  register_ui_components();
   register_tilemap_component();
   register_audio_source();
   register_audio_listener();
@@ -157,6 +160,7 @@ void register_engine_classes() {
   register_video_manager();
   register_coroutine_manager();
   register_localization_manager();
+  register_ui_manager();
   register_script_manager();
   register_editor_manager();
   register_hierarchy_window();

@@ -117,6 +117,16 @@ TEST(TextLayoutTest, LinesBelowTheBoxAreDropped) {
     EXPECT_GE(q.y0, -7.0f - 0.01f); // starts at the box's top edge
 }
 
+TEST(TextLayoutTest, BoxShorterThanALineKeepsTheFirstLine) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  o.box_width = 200.0f;
+  o.box_height = 10.0f; // one font size: less than ascent + descent
+  EXPECT_EQ(text::layout_text(*face, "AB\nCD", o).size(), 2u);
+}
+
 TEST(TextLayoutTest, LinesAlignInTheBox) {
   auto face = load_font(text::glyph_mode::sdf);
   ASSERT_NE(face, nullptr);

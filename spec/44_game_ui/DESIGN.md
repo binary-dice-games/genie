@@ -222,10 +222,13 @@ Frame order inside `genie_ui_renderer::update_session()` (spec 23 section
 2. World pointer picking and script input routing (unchanged).
 3. Scripts, coroutines, animation, physics (unchanged).
 4. **`ui_manager::update()`**: bindings pull, widget animations
-   (transitions, scroll inertia), tooltips, then the **layout pass** for
-   dirty canvases.
-5. Rendering (unchanged path; the geometry pass adds draw modes, fill and
-   clip rectangles).
+   (transitions, scroll inertia), tooltips.
+5. Rendering. `render_viewport_deferred()` runs the **layout pass**
+   (`ui_manager::layout()`) once the game camera is resolved and before
+   culling, since only the renderer knows the view size and zoom and has
+   the fonts to measure text; the geometry pass adds draw modes, fill and
+   clip rectangles. The scene view reuses the last game view's layout, so
+   editing shows the UI as the game lays it out.
 
 All UI state is per session (`ui_manager`, `localization_manager` live in
 `genie::context` like the other managers). UI objects are local: they are
@@ -237,8 +240,9 @@ warning).
 ### 5.1 `UiCanvasComponent` (`"UiCanvasComponent"`)
 
 The root of a UI tree. Every `UiRectComponent` belongs to the nearest
-ancestor canvas; one without a canvas ancestor is laid out as if its parent
-rect were the canvas of its layer.
+ancestor canvas; a rect without a canvas ancestor, or below an object
+without a `UiRectComponent`, is not laid out. A canvas inside another
+canvas is not a root (it is laid out as an element when it has a rect).
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -253,8 +257,14 @@ rect were the canvas of its layer.
 | `"navigation"` | `bool` | `true` | Whether this canvas takes gamepad/keyboard focus. |
 
 The canvas owns its object's pose: in `Screen` mode it sets the pose
-`"scale"` to the computed scale factor and the position to the root rect
-centre, so children are authored in reference units.
+`"scale"` to the computed scale factor and the position to the view centre
+(the origin of a screen-space layer, the camera on a world layer), so
+children are authored in reference units. The view is the game viewport
+(not the window: a padded game window gives a slightly smaller view).
+Screen-space UI layers should use `sort_mode` `Index`, so elements draw in
+hierarchy order (the default `Depth` orders equal depths by object id).
+The safe area arrives as `ui_viewport::safe_insets`; the renderer passes
+zero until SDL's safe area is wired in (PLAN Step 12).
 
 ### 5.2 `UiRectComponent` (`"UiRectComponent"`)
 
@@ -301,13 +311,16 @@ children that have a `UiRectComponent` and no `"ignore_layout"`.
 | `"grid_constraint"` | key | `Flexible` | `Flexible`, `FixedColumns`, `FixedRows`. |
 | `"grid_count"` | `int32_t` | `2` | Columns or rows for the fixed constraints. |
 
-The layout pass runs per canvas when any rect in it is dirty: one
-bottom-up pass computes preferred sizes (text measured with the existing
-`text_layout`, images from atlas sizes, layouts from children), one
-top-down pass assigns rects. A rect is dirtied by a change to its own
-fields, its children set, its text or image, its object's visibility, the
-canvas size, the language, or the `ui.scale` setting. A clean canvas costs
-one flag check per frame.
+The layout pass walks every canvas each frame, top-down, assigning rects;
+a `Content` size is computed when it is needed (text measured with
+`text::measure_text()` through the renderer's fonts and the current
+translation, images from the atlas pixel size that `sync_image_pivots()`
+pushes, layouts from their children). It writes only values that changed
+and re-indexes only those objects, so a clean canvas costs one walk and no
+writes (`ui_manager::last_stats()`). Dirty flags were dropped: every
+input -- rect fields, children, text, translation, image, visibility,
+view size, `ui.scale` -- is then picked up the next frame without
+tracking each source.
 
 Hidden objects (`object` visibility off) take no space, so showing and
 hiding an optional row re-flows the list.

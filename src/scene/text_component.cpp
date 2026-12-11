@@ -35,6 +35,15 @@ void text_component::set_box_size(float width, float height) {
     *h = height;
 }
 
+bool text_component::set_pivot(vec2 pivot) {
+  field& f = (*this)["pivot"_key];
+  const vec2 before = read_vec2_or(&f, {0.5f, 0.5f});
+  if (before.x == pivot.x && before.y == pivot.y)
+    return false;
+  f = std::vector<float>{pivot.x, pivot.y};
+  return true;
+}
+
 std::vector<std::string> text_component::field_args() const {
   std::vector<std::string> out;
   const field* f = findField("text_args"_key);

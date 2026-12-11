@@ -422,8 +422,9 @@ std::vector<laid_glyph> layout_text(
       ++n;
     if (n < lines.size()) {
       truncated = true;
-      // At least one line, even when the box is shorter than it.
-      visible = std::max<size_t>(n, options.overflow == text_overflow::shrink ? 1 : n);
+      // At least one line, even when the box is shorter than it (a label
+      // box exactly one font size tall is shorter than ascent + descent).
+      visible = std::max<size_t>(n, 1);
     }
   }
   // Ellipsis: the last visible line ends with "..." when anything was cut.

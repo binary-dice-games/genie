@@ -395,6 +395,12 @@ add_library(genie_core STATIC
   events/event_manager.cpp
   i18n/localization_manager.hpp
   i18n/localization_manager.cpp
+  game_ui/ui_components.hpp
+  game_ui/ui_components.cpp
+  game_ui/ui_layout.hpp
+  game_ui/ui_layout.cpp
+  game_ui/ui_manager.hpp
+  game_ui/ui_manager.cpp
   logging/genie_log.hpp
   logging/genie_log.cpp
   editor/scene_path.hpp

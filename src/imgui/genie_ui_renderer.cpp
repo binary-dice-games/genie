@@ -3592,6 +3592,32 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   emit({0.0f, 0.0f}, color, uniforms(outline));
 }
 
+/// @brief The natural size of @p text (UI `Content` sizing, spec/44_game_ui
+///        section 5.2), wrapped at @p wrap_width when > 0; `std::nullopt`
+///        while its font is not loaded.
+std::optional<vec2> measure_ui_text(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
+    const localization_manager* l10n, text_component& text, float wrap_width, float zoom) {
+  font_asset* fa = text.resolved_font(am, l10n);
+  if (!fa || fa->state().id != "loaded"_key.id)
+    return std::nullopt;
+  gpu_font* font = resolve_gpu_font(gpu, *fa, s);
+  if (!font)
+    return std::nullopt;
+  const std::string& shown = text.display_text(l10n);
+  float font_size = text.font_size();
+  if (font_size <= 0.0f)
+    font_size = fa->get_as<float>("size"_key, 16.0f);
+  text::layout_options options;
+  apply_text_style(text, options);
+  options.font_size = font_size;
+  options.box_width = std::max(0.0f, wrap_width);
+  options.box_height = 0.0f;
+  options.overflow = text::text_overflow::wrap;
+  options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * zoom)));
+  const text::layout_result measured = text::measure_text(*font->face, shown, options);
+  return vec2{measured.width, measured.height};
+}
+
 /// @brief Appends one geometry quad per live particle of @p emitter (owned
 ///        by @p obj) to @p runs, **oldest first** so newer particles cover
 ///        older ones (spec/28_unified_deferred_rendering/DESIGN.md section
@@ -4565,6 +4591,28 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
   const uint64_t post_state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
   const uint64_t post_generation = game_cam.component ? game_cam.component->history_generation() : 0;
+
+  // Game UI layout (spec/44_game_ui section 5): Screen canvases follow the
+  // game camera's view; the scene view reuses the last game view (else its
+  // own), so editing shows the UI as the game lays it out.
+  if (gs.ui_manager) {
+    ui_viewport ui_view{{float(rw), float(rh)}, camera_zoom, {camera_x, camera_y}, {}};
+    if (!game_view) {
+      if (auto last = gs.ui_manager->last_viewport(*sc))
+        ui_view = *last;
+    }
+    if (game_view || !g_offscreen) {
+      asset_manager* am = gs.asset_manager.get();
+      const localization_manager* l10n = gs.localization_manager.get();
+      const float measure_zoom = ui_view.zoom;
+      ui_text_measurer measure;
+      if (am)
+        measure = [&, am, l10n, measure_zoom](text_component& text, float wrap) {
+          return measure_ui_text(*gpu, s, *am, l10n, text, wrap, measure_zoom);
+        };
+      gs.ui_manager->layout(*sc, ui_view, measure);
+    }
+  }
 
   // Three G-buffer targets (albedo, normal, facing), no depth attachment
   // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).

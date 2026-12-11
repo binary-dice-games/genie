@@ -29,6 +29,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   // (spec/44_game_ui section 3.2); resolved against the shipped languages.
   if (!language().empty())
     localization_manager->set_language(language());
+  ui_manager = ui_manager::instantiate();
   package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   save_manager = save_manager::instantiate(scene_manager, scene_loader, event_manager, resource_dir);
@@ -218,6 +219,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(save_manager);
   if (klass == "__GenieLocalizationManager"_key)
     return as_dynamic(localization_manager);
+  if (klass == "__GenieUiManager"_key)
+    return as_dynamic(ui_manager);
   if (klass == "__GenieEventManager"_key)
     return as_dynamic(event_manager);
   if (klass == "__GenieEditorManager"_key)

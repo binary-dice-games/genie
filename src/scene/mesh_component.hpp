@@ -110,6 +110,15 @@ class mesh_component : public component {
   ///        shows, pushed in each frame by `sync_image_pivots()` for meshes
   ///        that use pieces. Runtime-only.
   void set_image_metrics(vec2 pixel_size, std::array<float, 4> border);
+  /// @brief The current image's pixel size (set_image_metrics()); zero
+  ///        before the first sync or without an image.
+  vec2 image_pixel_size() const { return image_pixel_size_; }
+
+  /// @brief Set `"width"`/`"height"` and `"pivot"` (UI layout,
+  ///        spec/44_game_ui section 5.2), re-cutting pieces and marking the
+  ///        owner dirty on change.
+  /// @return The number of fields that changed (0 when nothing did).
+  int set_box(float width, float height, vec2 pivot);
   /// @brief Rebuilds the cached pieces if their inputs changed, marking the
   ///        owner's culling cells dirty when the pieces did. Called each
   ///        frame outside quad-tree rebuilds (`sync_image_pivots()`).

@@ -298,6 +298,19 @@ TEST_P(DemoScreenshotTest, UiSceneDrawsSlicedPanelsAndFills) {
   // HealthBar (120 wide at (40, 70), 60 % horizontal fill from the left).
   EXPECT_GT(lum(-10, 70), background + 15.0);
   EXPECT_NEAR(lum(90, 70), background, 4.0);
+  // The Screen canvas's Menu (spec/44_game_ui section 5): anchored 10
+  // reference units from the top-right corner of the viewport (1264 x 704
+  // inside the padded window, so the 640 x 360 reference scales by ~0.98),
+  // 140 wide, its height from its two content-sized buttons.
+  auto blue = [&](float wx, float wy) {
+    const uint8_t* p = r.img.px(sx(wx), sy(wy));
+    return int(p[2]) - int(p[0]) > 60;
+  };
+  EXPECT_TRUE(blue(200, -149)) << "Play button";
+  EXPECT_TRUE(blue(290, -149)) << "it fills the menu's width";
+  EXPECT_TRUE(blue(200, -124)) << "Options button, stacked below";
+  EXPECT_FALSE(blue(200, -100)) << "nothing below the menu";
+  EXPECT_NEAR(lum(312, -150), background, 4.0) << "the right margin";
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),
