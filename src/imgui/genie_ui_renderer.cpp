@@ -1185,6 +1185,8 @@ bool object_passes_alpha_test(context& gs, object& /*obj*/, mesh_component& mesh
   std::string path = atlas_page_relative_path(atlas_path, atlas_channel::Albedo, entry->page);
   if (path.empty())
     return true;
+  if (mesh.uses_pieces())
+    return true; // sliced/tiled/filled: picked by the piece's box
 
   int32_t cols = mesh.grid_cols();
   int32_t rows = mesh.grid_rows();
@@ -5112,37 +5114,35 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             pack_geometry_uniforms(*shader, *vis.surface, camera_x, camera_y, float(rw), float(rh), primary_light);
       }
 
-      rect local = mesh->local_cell_rect(cell.cell_index);
+      // The piece's corners and image UVs (mesh_component::cell_piece(): a
+      // grid cell, or a sliced/tiled/filled piece, spec/44_game_ui 9.1),
+      // its UVs lerped within the atlas image's own UV sub-rect.
+      const mesh_piece piece = mesh->cell_piece(cell.cell_index);
       transform2d world = obj->world_transform();
-      ImVec2 c1 = to_clip(world.apply({local.min.x, local.min.y}));
-      ImVec2 c2 = to_clip(world.apply({local.max.x, local.min.y}));
-      ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
-      ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
-
-      // Grid cells share one image, subdivided proportionally to
-      // their (col, row) position (mesh_component::local_cell_rect()), lerped
-      // within the atlas image's own UV sub-rect rather than [0,1].
-      int32_t cols = mesh->grid_cols();
-      int32_t rows = mesh->grid_rows();
-      cols = cols > 0 ? cols : 1;
-      rows = rows > 0 ? rows : 1;
-      int col = cell.cell_index % cols;
-      int row = cell.cell_index / cols;
+      ImVec2 c1 = to_clip(world.apply(piece.p[0]));
+      ImVec2 c2 = to_clip(world.apply(piece.p[1]));
+      ImVec2 c3 = to_clip(world.apply(piece.p[2]));
+      ImVec2 c4 = to_clip(world.apply(piece.p[3]));
       float uv_w = image->uv.max.x - image->uv.min.x;
       float uv_h = image->uv.max.y - image->uv.min.y;
-      float u0 = image->uv.min.x + uv_w * float(col) / float(cols);
-      float v0 = image->uv.min.y + uv_h * float(row) / float(rows);
-      float u1 = image->uv.min.x + uv_w * float(col + 1) / float(cols);
-      float v1 = image->uv.min.y + uv_h * float(row + 1) / float(rows);
+      auto atlas_uv = [&](vec2 t) { return vec2{image->uv.min.x + uv_w * t.x, image->uv.min.y + uv_h * t.y}; };
+      const vec2 t1 = atlas_uv(piece.uv[0]);
+      const vec2 t2 = atlas_uv(piece.uv[1]);
+      const vec2 t3 = atlas_uv(piece.uv[2]);
+      const vec2 t4 = atlas_uv(piece.uv[3]);
+      float u0 = std::min({t1.x, t2.x, t3.x, t4.x});
+      float v0 = std::min({t1.y, t2.y, t3.y, t4.y});
+      float u1 = std::max({t1.x, t2.x, t3.x, t4.x});
+      float v1 = std::max({t1.y, t2.y, t3.y, t4.y});
 
       // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
       const float emissive = vis.emissive;
 
       geometry_vertex verts[4] = {
-          {c1.x, c1.y, u0, v0, emissive, tint.r, tint.g, tint.b, tint.a},
-          {c2.x, c2.y, u1, v0, emissive, tint.r, tint.g, tint.b, tint.a},
-          {c3.x, c3.y, u1, v1, emissive, tint.r, tint.g, tint.b, tint.a},
-          {c4.x, c4.y, u0, v1, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c1.x, c1.y, t1.x, t1.y, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c2.x, c2.y, t2.x, t2.y, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c3.x, c3.y, t3.x, t3.y, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c4.x, c4.y, t4.x, t4.y, emissive, tint.r, tint.g, tint.b, tint.a},
       };
       // Upright sprites record where they stand, so the lighting pass can tell
       // whether a light is in front of or behind them (spec/33 section 3.6).

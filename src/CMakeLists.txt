@@ -452,6 +452,8 @@ add_library(genie_core STATIC
   scene/pose_component.cpp
   scene/mesh_component.hpp
   scene/mesh_component.cpp
+  scene/mesh_slicing.hpp
+  scene/mesh_slicing.cpp
   scene/animated_mesh_component.hpp
   scene/animated_mesh_component.cpp
   scene/camera_component.hpp

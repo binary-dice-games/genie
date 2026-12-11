@@ -98,6 +98,9 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
     if (const auto& sl = entry.slice;
         sl && !sl->source.empty() && sl->col >= 0 && sl->row >= 0 && sl->col < sl->cols && sl->row < sl->rows)
       image.slice = atlas_slice{sl->source, sl->col, sl->row, sl->cols, sl->rows};
+    image.pixel_size = {static_cast<float>(entry.w), static_cast<float>(entry.h)};
+    image.border = {static_cast<float>(std::max(0, entry.border[0])), static_cast<float>(std::max(0, entry.border[1])),
+        static_cast<float>(std::max(0, entry.border[2])), static_cast<float>(std::max(0, entry.border[3]))};
     images[entry.name] = image;
   }
   if (images.empty())

@@ -101,7 +101,7 @@ asset at a time). `@` overrides reach mesh images through
 `"image"` changes); animation frames and audio sources are not yet
 localized.
 
-## Step 4. Nine-slice, tiled and fill draw modes
+## Step 4. Nine-slice, tiled and fill draw modes `[DONE]`
 
 **Goal:** `MeshComponent` draws sliced, tiled and filled sprites on both
 backends.
@@ -116,6 +116,19 @@ alike; Inspector fields.
 than the mesh and zero borders), tiled and each fill method; quad-tree
 entries match `cell_count()`; screenshots on `sdl3_gl` and `sdl3_gpu` of
 a sliced panel at three sizes and radial fills at 0.25/0.5/0.9.
+
+**Result:** as planned, except: the pieces are general quads
+(`src/scene/mesh_slicing`: four corners and four image UVs each, so
+radial fills are triangle fans) behind `mesh_component::cell_piece()`;
+`local_cell_rect()` returns a piece's bounds for the quad tree. The atlas
+`.meta` lists borders as `"borders": [{"image", "border": [l, t, r, b]}]`;
+`sync_image_pivots()` pushes the image's pixel size and border each frame
+and calls `refresh_pieces()`, which re-indexes the object when its pieces
+change -- for that, `layer` now binds a mesh's owner when indexing it
+(scenes loaded from disk had no component back-pointer). The Inspector
+shows the new fields as plain fields (the border editor in the image
+preview is left to Step 12). The screenshot check is `ui.scene` (started
+here, completed in Step 13), on both backends.
 
 ## Step 5. Canvas, rect transform and layout
 

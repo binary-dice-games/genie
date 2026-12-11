@@ -7,14 +7,17 @@
 #pragma once
 
 #include "src/math/rect.hpp"
+#include "src/scene/mesh_slicing.hpp"
 #include "src/math/color.hpp"
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -91,6 +94,30 @@ class mesh_component : public component {
   ///        `object::world_transform()` (via `transform2d::transform_rect()`)
   ///        to get a cell's world AABB.
   rect local_cell_rect(int cell_index) const;
+
+  // ── Draw modes and fill (spec/44_game_ui/DESIGN.md sections 9.1, 9.2) ──
+
+  /// @brief Whether the mesh draws build_mesh_pieces() pieces (a `Sliced`
+  ///        or `Tiled` draw mode, or a fill) rather than its plain grid.
+  bool uses_pieces() const;
+  /// @brief Piece @p cell_index (corners and image UVs), for any mode: a
+  ///        grid cell in `Simple` mode. An index past cell_count() (a stale
+  ///        quad-tree entry) gives a zero-size piece.
+  mesh_piece cell_piece(int cell_index) const;
+  /// @brief The current inputs of build_mesh_pieces().
+  mesh_slice_params slice_params() const;
+  /// @brief The size (pixels) and nine-slice border of the image the mesh
+  ///        shows, pushed in each frame by `sync_image_pivots()` for meshes
+  ///        that use pieces. Runtime-only.
+  void set_image_metrics(vec2 pixel_size, std::array<float, 4> border);
+  /// @brief Rebuilds the cached pieces if their inputs changed, marking the
+  ///        owner's culling cells dirty when the pieces did. Called each
+  ///        frame outside quad-tree rebuilds (`sync_image_pivots()`).
+  void refresh_pieces();
+  /// @brief Record @p obj as this component's owner (a scene loaded from
+  ///        disk has no back-pointers until then), so mark_owner_dirty()
+  ///        reaches its layer. Called by `layer` when it indexes @p obj.
+  void bind_owner(object& obj);
 
   /// @brief `"color"`: the sprite's tint and opacity, default white.
   color4 color() const;
@@ -212,7 +239,14 @@ class mesh_component : public component {
   ///        quad-tree (no-op when not linked to a layer).
   void mark_owner_dirty() const;
 
+  /// @brief The cached pieces for the current slice_params().
+  const std::vector<mesh_piece>& pieces() const;
+
   std::optional<vec2> image_pivot_;
+  vec2 image_pixel_size_{0.0f, 0.0f};
+  std::array<float, 4> image_border_{};
+  mutable std::vector<mesh_piece> pieces_;
+  mutable std::optional<mesh_slice_params> pieces_params_;
   // Surface caches (spec/42 section 3.1): runtime-only, never cloned; each
   // remembers what it was resolved for and is checked on every call.
   std::optional<std::string> frame_image_;
@@ -237,6 +271,8 @@ class mesh_component : public component {
   mutable bison::field* width_field_ = nullptr;
   mutable bison::field* height_field_ = nullptr;
   mutable bison::field* color_field_ = nullptr;
+  mutable bison::field* draw_mode_field_ = nullptr;
+  mutable bison::field* fill_method_field_ = nullptr;
 };
 
 /**

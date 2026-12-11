@@ -12,6 +12,8 @@
  *  - Hex tilemap scene: the map is drawn at its object's position, lakes
  *    painted by terrain group.
  *  - Persistence scene: gems drawn, the global Purse script's HUD line.
+ *  - Game UI scene: nine-slice panels keep native borders, a frame's centre
+ *    is empty, radial and horizontal fills cover their share.
  *  - Sprites scene: with `pixel_snap` at 2x, texels land on whole 2x2
  *    screen-pixel blocks -- nearest sampling, no interpolated colours.
  *
@@ -269,6 +271,33 @@ TEST_P(DemoScreenshotTest, PersistenceSceneShowsGemsAndTheGlobalPurse) {
   EXPECT_EQ(count(sx(-170), sy(-30), sx(-158), sy(-18), blue), 0);
   // HUD: "Gems in purse (global tree): 0" at the camera's top-left.
   EXPECT_GT(count(18, 60, 380, 78, bright), 300) << "the purse line is drawn";
+}
+
+TEST_P(DemoScreenshotTest, UiSceneDrawsSlicedPanelsAndFills) {
+  auto r = render(GetParam(), "ui");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  auto lum = [&](float wx, float wy) {
+    const uint8_t* p = r.img.px(sx(wx), sy(wy));
+    return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+  };
+  const double background = lum(0, 150);
+  // WidePanel (160 x 60 at (-120, -90)): the 48-pixel panel's light border
+  // stays a few units wide at the edge; stretched it would be 10 units.
+  EXPECT_GT(lum(-199, -90), 100.0) << "border";
+  EXPECT_LT(lum(-195, -90), 80.0) << "inside, past a native border";
+  EXPECT_GT(lum(-120, -90), background + 10.0) << "the centre is drawn";
+  // Frame (hidden centre) at (170, -90): border drawn, centre empty.
+  EXPECT_GT(lum(122, -90), 100.0);
+  EXPECT_NEAR(lum(170, -90), background, 4.0);
+  // Radial0 (a quarter, clockwise from the top) at (140, 110).
+  EXPECT_GT(lum(146, 104), 150.0) << "top-right quadrant filled";
+  EXPECT_NEAR(lum(134, 116), background, 4.0) << "bottom-left quadrant empty";
+  // HealthBar (120 wide at (40, 70), 60 % horizontal fill from the left).
+  EXPECT_GT(lum(-10, 70), background + 15.0);
+  EXPECT_NEAR(lum(90, 70), background, 4.0);
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),

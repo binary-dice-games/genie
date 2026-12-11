@@ -11,6 +11,7 @@
 #include <stb_rect_pack.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -110,6 +111,9 @@ struct logical_image {
   /// `.meta`'s `"default_pivot"`/`"pivots"` by `resolve_pivots()`.
   float pivot_x = 0.5f;
   float pivot_y = 0.5f;
+  /// Nine-slice border in pixels (left, top, right, bottom), from the
+  /// `.meta`'s `"borders"` (spec/44_game_ui/DESIGN.md section 9.1).
+  std::array<int32_t, 4> border{};
   /// Set on a piece cut out of a larger image by a `.meta` `"slices"`
   /// entry (spec/30_tilemaps/DESIGN.md section 3.5): `width`/`height` are
   /// the piece's, the channel files are the source's, and the piece is the
@@ -298,6 +302,84 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
   for (const auto& rule : rules) {
     if (!rule.used) {
       error = "texture_atlas toolchain: \"pivots\" entry \"" + rule.image + "\" matches no image";
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @brief Applies the `.meta`'s `"borders"` (`[{"image", "border": [left,
+ *        top, right, bottom]}]`, pixels) to the images they name, matched
+ *        like `"pivots"`: logical image name, `<base>_<anim>` or base name,
+ *        the most specific winning.
+ * @return false (with @p error set) for a malformed entry, a negative or
+ *         oversized border, or an entry that matches no image.
+ */
+bool resolve_borders(const dynamic_ptr& meta, std::vector<logical_image>& images, std::string& error) {
+  if (!meta)
+    return true;
+  const field* arr_field = meta->findField("borders"_key);
+  if (!arr_field)
+    return true;
+  if (!arr_field->is<dynamic_ptr>() || !arr_field->as<dynamic_ptr>()) {
+    error = "texture_atlas toolchain: \"borders\" must be an array of {image, border} objects";
+    return false;
+  }
+  struct border_rule {
+    std::string image;
+    std::array<int32_t, 4> border{};
+    bool used = false;
+  };
+  std::vector<border_rule> rules;
+  const dynamic_ptr& arr = arr_field->as<dynamic_ptr>();
+  for (size_t i = 0; i < arr->size(); ++i) {
+    const field& f = (*arr)[i];
+    if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>()) {
+      error = "texture_atlas toolchain: \"borders\" entries must be objects";
+      return false;
+    }
+    const dynamic& entry = *f.as<dynamic_ptr>();
+    border_rule rule;
+    rule.image = entry.get_as<std::string>("image"_key, std::string{});
+    const field* b = entry.findField("border"_key);
+    std::vector<int32_t> v;
+    if (b && b->is<std::vector<int32_t>>())
+      v = b->as<std::vector<int32_t>>();
+    if (rule.image.empty() || v.size() != 4 || *std::min_element(v.begin(), v.end()) < 0) {
+      error = "texture_atlas toolchain: a \"borders\" entry needs \"image\" and \"border\": four non-negative "
+              "integers (left, top, right, bottom)";
+      return false;
+    }
+    std::copy(v.begin(), v.end(), rule.border.begin());
+    rules.push_back(std::move(rule));
+  }
+  for (auto& img : images) {
+    const std::string logical =
+        atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
+    const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
+    border_rule* best = nullptr;
+    int best_rank = 0;
+    for (auto& rule : rules) {
+      int rank = rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
+      if (rank > best_rank) {
+        best_rank = rank;
+        best = &rule;
+      }
+      if (rank > 0)
+        rule.used = true;
+    }
+    if (!best)
+      continue;
+    if (best->border[0] + best->border[2] > img.width || best->border[1] + best->border[3] > img.height) {
+      error = "texture_atlas toolchain: the border of \"" + best->image + "\" is larger than the image";
+      return false;
+    }
+    img.border = best->border;
+  }
+  for (const auto& rule : rules) {
+    if (!rule.used) {
+      error = "texture_atlas toolchain: \"borders\" entry \"" + rule.image + "\" matches no image";
       return false;
     }
   }
@@ -506,6 +588,7 @@ std::vector<baked::atlas_image_record> image_records(const std::vector<logical_i
     r.frame = img.frame;
     r.pivot_x = img.pivot_x;
     r.pivot_y = img.pivot_y;
+    r.border = img.border;
     if (img.sliced)
       r.slice = baked::atlas_slice_record{img.slice_source, img.slice_col, img.slice_row, img.slice_cols, img.slice_rows};
     out.push_back(std::move(r));
@@ -658,6 +741,8 @@ bool texture_atlas_toolchain::process(
   }
 
   if (!resolve_pivots(input.meta, images, error))
+    return false;
+  if (!resolve_borders(input.meta, images, error))
     return false;
   if (!apply_slices(input.meta, nearest, images, error))
     return false;

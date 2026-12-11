@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -42,6 +43,9 @@ struct atlas_image_record {
   float pivot_x = 0.5f;
   float pivot_y = 0.5f;
   std::optional<atlas_slice_record> slice;
+  /// Nine-slice border in pixels: left, top, right, bottom
+  /// (spec/44_game_ui/DESIGN.md section 9.1). Stored only when not zero.
+  std::array<int32_t, 4> border{};
   bool operator==(const atlas_image_record&) const = default;
 };
 
@@ -65,7 +69,7 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size);
 /**
  * @brief Parse the JSON manifest form (`page_size`, `filter`, `channels`
  *        `{albedo, normal}`, `images` `[{name, page, x, y, w, h, anim,
- *        frame, pivot, slice}]`). Malformed images are skipped, as the
+ *        frame, pivot, slice, border}]`). Malformed images are skipped, as the
  *        engine always did.
  * @throws std::runtime_error on invalid JSON or a missing page size.
  */

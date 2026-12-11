@@ -64,6 +64,7 @@ void layer::insert_object_cells(object& obj) {
   auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
   if (!mesh)
     return;
+  mesh->bind_owner(obj); // so piece changes re-index it (mark_owner_dirty())
 
   transform2d world = obj.world_transform();
   int count = mesh->cell_count();

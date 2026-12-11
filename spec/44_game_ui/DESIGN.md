@@ -923,6 +923,15 @@ the corners shrink proportionally. Cells reuse the existing mesh-cell path:
 quad tree, sorting, batching, normal maps, emissive and sprite shaders all
 work unchanged; `"grid_cols"`/`"grid_rows"` are ignored outside `Simple`.
 
+Each piece is a quad with its own corners and image UVs
+(`src/scene/mesh_slicing.hpp`, `build_mesh_pieces()`), so radial fills are
+fans of triangles (a repeated corner); `mesh_component::cell_piece()` gives
+a piece for any mode, and the pieces are cached per component, rebuilt when
+the fields, size or image metrics change. The image's pixel size and atlas
+border reach the mesh each frame through `sync_image_pivots()`; until the
+atlas is loaded a sliced mesh draws as `Simple`. Tiling stops at
+4096 pieces per mesh (it stretches instead).
+
 Atlas sources gain a per-image `"border"` (the atlas toolchain stores it
 in `atlas_image_entry`; spec 03 and 13), editable in a small border editor
 in the Inspector's image preview. Normal and depth maps of a sliced sprite

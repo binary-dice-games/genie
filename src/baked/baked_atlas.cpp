@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -38,6 +39,8 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
       (*s)[key_t{"grid"}] = std::vector<int32_t>{img.slice->col, img.slice->row, img.slice->cols, img.slice->rows};
       (*n)[key_t{"slice"}] = s;
     }
+    if (img.border != std::array<int32_t, 4>{})
+      (*n)[key_t{"border"}] = std::vector<int32_t>{img.border.begin(), img.border.end()};
     return n;
   });
   return write(kAtlasFormat, *root);
@@ -80,6 +83,12 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
         sl.cols = g[2];
         sl.rows = g[3];
         img.slice = sl;
+      }
+      if (n.findField(key_t{"border"})) {
+        const auto b = get<std::vector<int32_t>>(n, "border");
+        if (b.size() != 4)
+          malformed("image border");
+        std::copy(b.begin(), b.end(), img.border.begin());
       }
       data.images.push_back(std::move(img));
     });
@@ -135,6 +144,9 @@ atlas_data atlas_from_json(const std::string& text) {
         img.slice = atlas_slice_record{
             str_of(*s, "source", ""), int_of(*s, "col", -1), int_of(*s, "row", -1), int_of(*s, "cols", 0),
             int_of(*s, "rows", 0)};
+      if (auto b = e.find("border"); b != e.end() && b->is_array() && b->size() == 4)
+        for (size_t k = 0; k < 4; ++k)
+          img.border[k] = (*b)[k].is_number() ? (*b)[k].get<int32_t>() : 0;
       data.images.push_back(std::move(img));
     }
   }
