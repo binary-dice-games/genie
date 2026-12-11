@@ -1,0 +1,249 @@
+# 44_game_ui — implementation plan
+
+Implements [DESIGN.md](DESIGN.md). Steps are in dependency order; each is
+reviewable on its own and leaves the build and existing tests green. New
+code goes in `src/game_ui/` (components, `ui_manager`, layout, navigation,
+actions, bindings) and `src/i18n/` (`localization_manager`, `StringTable`,
+plural rules, pseudo-localization); the toolchain in
+`src/toolchains/strings_toolchain`. Record each step's status tag here when
+done, and update this plan before diverging from it.
+
+## Step 1. Localization core
+
+**Goal:** game strings in `.lang` files are baked to binary tables and
+translated at run time in the session's language.
+
+**Deliverables:**
+- `src/i18n/string_table.hpp/.cpp`: `StringTable` bison class (language,
+  entries, plural rule id, font map, asset map, direction), converting to a
+  `wish::translation_map`.
+- `src/toolchains/strings_toolchain`: merges a language's `.lang` files
+  (`wish::parse_translations()`), writes `resources/i18n/<lang>.strings`,
+  build checks of DESIGN 7.2 (missing keys, placeholder mismatch,
+  duplicates across files).
+- `src/i18n/localization_manager.hpp/.cpp`: per-session manager in
+  `genie::context`; `language()`, `set_language()`, `translate()`,
+  `languages()`, language resolution and initial language (DESIGN 7.3),
+  `language_changed` event, `locale.language` in `genie.storage`.
+- `app/`: `--lang` flag passed to the session language.
+- `projects/demo/assets/i18n/` with `strings.meta`, `en.lang`, `es.lang`.
+
+**Tests:** bake round-trip; duplicate key and placeholder mismatch
+reported; `pt-BR` -> `pt` -> default resolution; fallback to the default
+language and to the bare key; invalid language code rejected;
+`make_message()` strings translated; `language_changed` published once
+per change.
+
+## Step 2. Live text translation and text layout additions
+
+**Goal:** a `TextComponent` whose text is `$$KEY` shows the translation
+and updates when the language changes; text has alignment and overflow.
+
+**Deliverables:**
+- `src/scene/text_component`: runtime displayed-string cache,
+  `"text_args"`, `"align"`, `"vertical_align"`, `"overflow"`,
+  `"min_font_size"`, `"line_spacing"`, `"uppercase"`.
+- `text_layout`: alignment, `Clip`/`Ellipsis`/`Shrink`, CJK line breaking.
+- Script API `genie.i18n` (`tr`, `language`, `set_language`, `languages`)
+  and the `on_language_changed` route.
+
+**Tests:** layout unit tests for each alignment and overflow mode;
+CJK breaking and kinsoku; switching language changes the displayed text
+next frame; a saved scene stores the key, not the translation; a
+screenshot of `text_ui.scene` in `en` unchanged (regression).
+
+## Step 3. Plurals, fonts, assets and pseudo-localization
+
+**Goal:** the remaining localization features of DESIGN 7.5-7.9.
+
+**Deliverables:** CLDR plural rule table and `translate_plural()` plus
+`"plural_count"`; `font_asset::"fallback_fonts"` and per-language font
+maps; `@asset` overrides consulted by asset path resolution; `qps`
+pseudo-language; `{0:n}`/`{0:p}` formatting; build check that strings used
+in scenes/prefabs/scripts exist.
+
+**Tests:** plural categories for en, fr, pl, ru, ar, ja; missing category
+falls back to `.other`; glyph from the fallback font when missing in the
+primary; language font map swaps the font; an `@` override changes a
+mesh image live; `qps` output brackets and padding; number formatting
+per language.
+
+## Step 4. Nine-slice, tiled and fill draw modes
+
+**Goal:** `MeshComponent` draws sliced, tiled and filled sprites on both
+backends.
+
+**Deliverables:** `"draw_mode"`, `"border"`, `"border_scale"`,
+`"center"`, `"edges"`, `"fill_*"` fields; per-cell UV rectangles in
+`mesh_component`; atlas source `"border"` per image, stored in
+`atlas_image_entry` by the atlas toolchain; normal/depth maps sliced
+alike; Inspector fields.
+
+**Tests:** cell rectangles and UVs for sliced (including borders larger
+than the mesh and zero borders), tiled and each fill method; quad-tree
+entries match `cell_count()`; screenshots on `sdl3_gl` and `sdl3_gpu` of
+a sliced panel at three sizes and radial fills at 0.25/0.5/0.9.
+
+## Step 5. Canvas, rect transform and layout
+
+**Goal:** UI elements are positioned by anchors and layouts at any window
+size.
+
+**Deliverables:** `UiCanvasComponent`, `UiRectComponent`,
+`UiLayoutComponent`; `ui_manager` with the dirty-flagged two-pass layout
+writing pose position and mesh/text sizes; safe area; `ui.scale`;
+re-layout on language change; Inspector anchor presets and driven-field
+display.
+
+**Tests:** anchor/offset maths; horizontal, vertical and grid layouts
+with padding, spacing, alignment, min/preferred/flexible, `Content` size
+mode from text and images; hidden children take no space; canvas scale for
+each scale mode at 16:9, 21:9, 4:3 and 9:16; clean canvas does no layout
+work (counter); a longer translation grows its button and re-flows the
+column.
+
+## Step 6. Clipping
+
+**Goal:** `UiMaskComponent` clips drawing and hit testing.
+
+**Deliverables:** clip rectangles computed in layout, carried by sort
+cells, draw-run breaks and scissor on both backends, culling of fully
+clipped cells, internal-resolution scaling.
+
+**Tests:** nested mask intersection; screenshot of clipped content on
+both backends; batching still merges runs with the same clip rectangle
+(draw-call counter); no effect on layers without masks (existing render
+tests unchanged).
+
+## Step 7. Input routing, interactables and buttons
+
+**Goal:** buttons react to mouse and touch with state images, sounds and
+events, and UI clicks never reach the world.
+
+**Deliverables:** `ui_manager::process_input()` before world picking
+(hit test order, consumption, capture, drag threshold); `ui_interactable`
+base with states and transitions; `UiButtonComponent`; `ui_click` and
+`ui_state_changed` events and script routes; `genie.ui.is_pointer_over_ui`.
+
+**Tests:** injected press/release clicks a button; release outside does
+not; `Press` mode; repeat and hold-to-confirm timing with a fixed dt;
+disabled ignores input and shows `disabled_image`; a button over a
+clickable world object consumes the click (world `on_click` not called);
+`"blocks_input"` rect consumes without being interactable.
+
+## Step 8. Actions and bindings
+
+**Goal:** widgets do things and show data without scripts.
+
+**Deliverables:** `UiAction` and the action kinds of DESIGN 8.1 (except
+`OpenPanel`/`ClosePanel`/`Back`, step 9); binding sources of DESIGN 8.2;
+the engine-applied `storage:` keys; game time scale and audio buses
+(DESIGN 9.5); Inspector action list and binding editors.
+
+**Tests:** each action kind against a test scene; relative and absolute
+target paths inside a prefab instance; an action error logs and later
+actions still run; two-way binding to `storage:` and `global:`; a source
+change does not fire `on_changed`; `audio.music_volume` changes the music
+bus; time scale 0 stops physics and animation but not UI.
+
+## Step 9. Panels, focus and navigation
+
+**Goal:** menus open and close as a stack and are fully usable with a
+gamepad or keyboard.
+
+**Deliverables:** `UiPanelComponent` and panel stack with modal
+blocking, transitions and `pause_game`; `OpenPanel`/`ClosePanel`/`Back`
+actions; built-in `UI` action map; focus, automatic and explicit
+navigation, repeat; focus hidden on pointer use; `genie.ui` focus/panel
+functions; `ui_focus_changed`, `ui_panel_*` events.
+
+**Tests:** open/close/back order and focus restore; modal blocks pointer
+and navigation below; automatic navigation picks the expected neighbour
+in a 3x3 grid and a staggered layout; explicit overrides win; hidden and
+covered widgets skipped; project `UI` map overrides the built-in one;
+panel transitions run on unscaled time while paused.
+
+## Step 10. Value widgets
+
+**Goal:** toggles, toggle groups and tabs, selectors, sliders, scrollbars
+and progress bars.
+
+**Deliverables:** `UiToggleComponent`, `UiToggleGroupComponent` (radio,
+tabs with pages), `UiSelectorComponent` (including `Languages`,
+`Resolutions`, `DisplayModes` sources), `UiSliderComponent`,
+`UiScrollbarComponent`, `UiProgressBarComponent`; `ui_value_changed` /
+`ui_value_committed` events and routes.
+
+**Tests:** toggle on/off with checkmark and image swap; group
+exclusivity and `allow_none`; tab pages shown/hidden and paged with
+shoulders; selector wrap, ends disabled, translated option labels update
+on language change; slider drag, track click, step snapping, all four
+directions, navigation stepping and `on_committed` once; progress bar
+smoothing, damage trail and gradient with fixed dt.
+
+## Step 11. Scroll view, dropdown, text input, tooltip, input prompt
+
+**Goal:** the remaining widgets.
+
+**Deliverables:** `UiScrollViewComponent` (drag, wheel, inertia,
+elasticity, scrollbars, snap, follow focus), `UiDropdownComponent`,
+`UiTextInputComponent` (SDL text input, IME area, editing keys,
+selection, content types, suspended text bindings),
+`UiTooltipComponent`, `UiInputPromptComponent` with built-in glyph
+atlases.
+
+**Tests:** scroll clamping/elastic/inertia with fixed dt; button inside
+a scroll view clicks on tap and scrolls on drag; follow-focus scrolls a
+focused item into view; dropdown opens as modal, selects, cancels;
+text input editing, max length in code points, `Integer` filtering,
+password masking, IME composition event; `w` typed in a field does not
+trigger a `w` action; tooltip delay and placement inside the canvas;
+prompt glyph switches with the last device.
+
+## Step 12. Built-in prefabs, editor and MCP
+
+**Goal:** designers build UI from the Create menu and edit it visually.
+
+**Deliverables:** built-in widget prefabs and their generated art;
+Create > UI submenu (creates the UI layer and canvas when missing); Rect
+tool gizmo; Scene bar aspect and language preview; `$$` key picker; MCP
+`list_strings`/`get_string`/`set_string`/`preview_language`;
+`docs/game_ui.md` and `docs/localization.md`, rows in `README.md`'s
+Further Documentation table and its Features list.
+
+**Tests:** each Create > UI entry instantiates a working widget (editor
+command tests, undo); Rect tool drag changes offsets with undo; language
+preview re-resolves editor text; MCP string tools edit the `.lang`
+source and rebake.
+
+## Step 13. Demo scene
+
+**Goal:** the demo shows a complete localized menu and HUD with no UI
+scripts.
+
+**Deliverables:** `projects/demo/assets/scenes/ui.scene` per DESIGN
+section 14, `en`/`es`/`fr`/`ja` strings and a CJK fallback font, hub
+link, `.info` sidecar.
+
+**Tests:** `tests/test_demo_ui.cpp` screenshots the scene on both
+backends in `en`, `ja` and `qps`, at 16:9 and 4:3; a scripted automation
+run (Python `Session`) navigates Options with gamepad actions, moves the
+music slider and checks `storage:audio.music_volume`, switches language
+and checks a label.
+
+## Completion criteria
+
+- Every component of DESIGN section 10.1 is registered, saved with
+  scenes and prefabs, editable in the Inspector and reachable from scripts
+  and RMI.
+- The demo's title, options, credits and HUD work with mouse, touch,
+  keyboard and gamepad, with no UI scripts.
+- Changing the language at run time updates every visible string and
+  re-flows layouts in the next frame; `qps` shows no un-bracketed strings
+  in the demo.
+- Baked string tables are binary `StringTable` resources; the build
+  reports missing keys and placeholder mismatches.
+- Existing render, scripting and input tests pass unchanged; new tests of
+  every step pass on `sdl3_gl` and `sdl3_gpu`.
+- `README.md`, `docs/`, `spec/INDEX.md` and the affected subsystem
+  designs (03, 07, 12, 23, 34, 42) note the additions.
