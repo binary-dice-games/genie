@@ -93,7 +93,8 @@ class Behaviour:
     on_message(name, args, kwargs), on_net_changed(name, old, new),
     on_save() (before this object is saved), on_restore() (after it was
     restored from a save, after on_start), on_game_saved(slot, error) and
-    on_game_loaded(slot, error) (error is None on success).
+    on_game_loaded(slot, error) (error is None on success),
+    on_language_changed(language).
     """
 
     def start(self, generator):
@@ -359,6 +360,48 @@ class _Packages:
 
 packages = _Packages()
 
+class _I18n:
+    """Localization (spec/44_game_ui section 8): the shipped .lang tables,
+    the current language and translation. Texts whose content is '$$KEY'
+    update by themselves; scripts call tr() for strings they build."""
+
+    def _mgr(self):
+        m = _genie.manager('localization')
+        if m is None:
+            raise RuntimeError('no localization manager')
+        return m
+
+    def tr(self, text, *args):
+        """Translate `text` ('$$KEY' or plain text, returned unchanged),
+        filling {0}, {1}, ... (and {0:n} numbers, {0:p} percents) from args."""
+        return self._mgr().translate(str(text), '\x1f'.join([str(a) for a in args]))
+
+    def trn(self, key, count, *args):
+        """The plural form of `key` ('$$KEY' or 'KEY') for `count`; {0} is
+        the count, args follow from {1}."""
+        return self._mgr().translate_plural(str(key), int(count), '\x1f'.join([str(a) for a in args]))
+
+    @property
+    def language(self):
+        """The current language code ('en', 'es-MX', ...)."""
+        return self._mgr().language()
+
+    def set_language(self, code):
+        """Switch language (saved as the player's choice); every '$$KEY'
+        text updates and Behaviour.on_language_changed(code) runs. Raises
+        ValueError for a malformed code."""
+        try:
+            self._mgr().set_language(str(code))
+        except RuntimeError as e:
+            raise ValueError(str(e))
+
+    def languages(self):
+        """[{'code': str, 'name': str}, ...] in shipping order."""
+        import json
+        return json.loads(self._mgr().languages_json())
+
+i18n = _I18n()
+
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),
     persisted per session by save(). Scripts never see a file path."""
@@ -562,7 +605,8 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
-              'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded']
+              'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',
+              'on_language_changed']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

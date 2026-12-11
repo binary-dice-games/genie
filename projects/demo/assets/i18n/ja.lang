@@ -1,0 +1,16 @@
+UI_TITLE = ゲームUIデモ
+UI_PLAY = プレイ
+UI_OPTIONS = オプション
+UI_QUIT = 終了
+UI_BACK = 戻る
+UI_VOLUME = 音量
+UI_MUSIC = 音楽
+UI_FULLSCREEN = フルスクリーン
+UI_LANGUAGE = 言語
+UI_DIFFICULTY = 難易度
+UI_EASY = かんたん
+UI_NORMAL = ふつう
+UI_HARD = むずかしい
+UI_SCORE = スコア：{0:n}
+UI_COINS.other = {0}枚のコイン
+UI_LONG = この文はわざと長くしてあるので、ラベルは折り返すか縮小して枠に収める必要があります。

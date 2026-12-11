@@ -1,0 +1,17 @@
+UI_TITLE = Démo d'interface
+UI_PLAY = Jouer
+UI_OPTIONS = Options
+UI_QUIT = Quitter
+UI_BACK = Retour
+UI_VOLUME = Volume
+UI_MUSIC = Musique
+UI_FULLSCREEN = Plein écran
+UI_LANGUAGE = Langue
+UI_DIFFICULTY = Difficulté
+UI_EASY = Facile
+UI_NORMAL = Normal
+UI_HARD = Difficile
+UI_SCORE = Score : {0:n}
+UI_COINS.one = {0} pièce
+UI_COINS.other = {0} pièces
+UI_LONG = Cette phrase est volontairement longue pour que l'étiquette doive passer à la ligne.

@@ -8,7 +8,7 @@ plural rules, pseudo-localization); the toolchain in
 `src/toolchains/strings_toolchain`. Record each step's status tag here when
 done, and update this plan before diverging from it.
 
-## Step 1. Localization core
+## Step 1. Localization core `[DONE]`
 
 **Goal:** game strings in `.lang` files are baked to binary tables and
 translated at run time in the session's language.
@@ -34,7 +34,23 @@ language and to the bare key; invalid language code rejected;
 `make_message()` strings translated; `language_changed` published once
 per change.
 
-## Step 2. Live text translation and text layout additions
+**Result:** as planned, except:
+- The baked records are plain structs encoded with `src/baked/baked_tree`
+  (`src/baked/baked_strings.hpp`: `string_table_record`,
+  `language_index_record`), like the other binary baked formats of
+  spec 40, rather than a registered `StringTable` bison class; the
+  toolchain also writes `i18n/strings.languages` (index + build warnings).
+- The text helpers (`.lang` parsing on wish rules, plural rules,
+  pseudo-localization, number formatting) are the small `genie_i18n`
+  library (`src/i18n/i18n_text`), shared by the toolchain and the runtime.
+- The language choice is not written to `genie.storage` (a script-owned
+  dictionary, see DESIGN 8.2): the manager reports it through
+  `set_on_language_chosen()`, wired to the settings store in Step 9.
+- The OS-locale step of the initial language runs only in the player app
+  (`startup_language()` from `app_client`), keeping tests deterministic.
+- The demo strings ship `en`, `es`, `fr` and `ja`.
+
+## Step 2. Live text translation and text layout additions `[DONE]`
 
 **Goal:** a `TextComponent` whose text is `$$KEY` shows the translation
 and updates when the language changes; text has alignment and overflow.
@@ -52,7 +68,16 @@ CJK breaking and kinsoku; switching language changes the displayed text
 next frame; a saved scene stores the key, not the translation; a
 screenshot of `text_ui.scene` in `en` unchanged (regression).
 
-## Step 3. Plurals, fonts, assets and pseudo-localization
+**Result:** as planned, except: `"align"` keeps its existing default
+`Left` and `"vertical_align"` defaults to `Top`, so existing text does not
+move; `"text_args"` is one `|`-separated string; `Justified` is deferred.
+Font fallbacks (planned for Step 3) landed here with the layout work:
+`font_asset::"fallback_fonts"` lists font file paths and missing glyphs
+are copied into the primary face's pages. `genie.i18n` passes arguments
+to the engine joined with U+001F (the script bridge passes only numeric
+lists) and reads `languages()` as JSON, like `genie.packages.mounted()`.
+
+## Step 3. Plurals, fonts, assets and pseudo-localization `[DONE]`
 
 **Goal:** the remaining localization features of DESIGN 7.5-7.9.
 
@@ -67,6 +92,14 @@ falls back to `.other`; glyph from the fallback font when missing in the
 primary; language font map swaps the font; an `@` override changes a
 mesh image live; `qps` output brackets and padding; number formatting
 per language.
+
+**Result:** as planned, except: the bake-time check for `$$KEY`s used in
+scenes, prefabs and scripts is deferred (DESIGN 7.2: toolchains see one
+asset at a time). `@` overrides reach mesh images through
+`localize_mesh_images()`, run each frame before image pivots are synced
+(a runtime-only `mesh_component::set_localized_image()`, dropped when
+`"image"` changes); animation frames and audio sources are not yet
+localized.
 
 ## Step 4. Nine-slice, tiled and fill draw modes
 

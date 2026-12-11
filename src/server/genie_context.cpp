@@ -24,6 +24,11 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   scene_manager = scene_manager::instantiate(resource_dir);
   scene_manager->set_package_manager(package_manager);
   event_manager = event_manager::instantiate();
+  localization_manager = localization_manager::instantiate(files, event_manager);
+  // The session language (--lang, set_language over RMI) is wish's
+  // (spec/44_game_ui section 3.2); resolved against the shipped languages.
+  if (!language().empty())
+    localization_manager->set_language(language());
   package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   save_manager = save_manager::instantiate(scene_manager, scene_loader, event_manager, resource_dir);
@@ -72,6 +77,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.physics = physics_manager;
   services.animation = animation_manager;
   services.packages = package_manager;
+  services.localization = localization_manager;
   services.resource_dir = resource_dir;
   std::weak_ptr<genie::prefab_manager> weak_prefab_maker = prefab_manager;
   services.make_prefab_instance = [weak_prefab_maker](const std::string& path) -> std::shared_ptr<object> {
@@ -210,6 +216,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(scene_loader);
   if (klass == "__GenieSaveManager"_key)
     return as_dynamic(save_manager);
+  if (klass == "__GenieLocalizationManager"_key)
+    return as_dynamic(localization_manager);
   if (klass == "__GenieEventManager"_key)
     return as_dynamic(event_manager);
   if (klass == "__GenieEditorManager"_key)

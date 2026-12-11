@@ -2,6 +2,7 @@
 /// @file genie_ui_renderer.cpp
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
+#include "src/i18n/localization_manager.hpp"
 #include "src/math/bone_ik.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/perf/process_memory.hpp"
@@ -3411,14 +3412,38 @@ gpu_font* resolve_gpu_font(deferred_capable_renderer& gpu, font_asset& fa, const
   if (!full_path.empty())
     if (auto data = vfs::read_all(full_path))
       bytes.assign(data->begin(), data->end());
-  font.face = full_path.empty() ? nullptr
-                                : text::font_face::load(std::move(bytes), bitmap ? text::glyph_mode::bitmap
-                                                                                 : text::glyph_mode::sdf);
+  const text::glyph_mode mode = bitmap ? text::glyph_mode::bitmap : text::glyph_mode::sdf;
+  font.face = full_path.empty() ? nullptr : text::font_face::load(std::move(bytes), mode);
   if (!font.face) {
     font.failed = true;
     log_error(kLogRendering, "text: cannot load font \"" + path + "\"");
     return nullptr;
   }
+  // Fallback faces for codepoints the font lacks (CJK, symbols).
+  std::vector<std::shared_ptr<text::font_face>> fallbacks;
+  const std::string fallback_list = fa.get_as<std::string>("fallback_fonts"_key, "");
+  size_t start = 0;
+  while (start <= fallback_list.size() && !fallback_list.empty()) {
+    size_t bar = fallback_list.find('|', start);
+    if (bar == std::string::npos)
+      bar = fallback_list.size();
+    const std::string fallback_path = fallback_list.substr(start, bar - start);
+    start = bar + 1;
+    if (fallback_path.empty())
+      continue;
+    auto resolved = wish::file_service::resolve_or_fetch(
+        fallback_path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
+    std::shared_ptr<text::font_face> face;
+    if (!resolved.empty())
+      if (auto data = vfs::read_all(resolved))
+        face = text::font_face::load(std::vector<uint8_t>(data->begin(), data->end()), mode);
+    if (face)
+      fallbacks.push_back(std::move(face));
+    else
+      log_warning(kLogRendering, "text: cannot load fallback font \"" + fallback_path + "\"");
+  }
+  if (!fallbacks.empty())
+    font.face->set_fallbacks(std::move(fallbacks));
   return &font;
 }
 
@@ -3463,15 +3488,36 @@ gpu_pipeline_desc text_pipeline_desc() {
   return desc;
 }
 
+/// @brief Copies @p text's vertical alignment, overflow, minimum size and
+///        line spacing fields into @p options.
+void apply_text_style(const text_component& text, text::layout_options& options) {
+  const uint32_t valign = text.get_as<bison::key_t>("vertical_align"_key, "Top"_key).id;
+  options.valign = valign == "Middle"_key.id ? text::text_valign::middle
+      : valign == "Bottom"_key.id            ? text::text_valign::bottom
+                                             : text::text_valign::top;
+  const uint32_t overflow = text.get_as<bison::key_t>("overflow"_key, "Wrap"_key).id;
+  options.overflow = overflow == "Clip"_key.id ? text::text_overflow::clip
+      : overflow == "Ellipsis"_key.id          ? text::text_overflow::ellipsis
+      : overflow == "Shrink"_key.id            ? text::text_overflow::shrink
+      : overflow == "Overflow"_key.id          ? text::text_overflow::overflow
+                                               : text::text_overflow::wrap;
+  options.min_font_size = text.get_as<float>("min_font_size"_key, 0.0f);
+  options.line_spacing = text.get_as<float>("line_spacing"_key, 1.0f);
+}
+
 color4 color4_of(const field* f, color4 fallback) {
   return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : fallback;
 }
 
 /// @brief Appends @p text's glyph quads (shadow first, then the text) to
 ///        @p runs, in the font shader, at the current sort position.
-void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am, object& obj,
-    text_component& text, const view_2d& view, std::vector<geometry_run>& runs) {
-  font_asset* fa = text.resolved_font(am);
+void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
+    const localization_manager* l10n, object& obj, text_component& text, const view_2d& view,
+    std::vector<geometry_run>& runs) {
+  const std::string& shown = text.display_text(l10n);
+  if (shown.empty())
+    return;
+  font_asset* fa = text.resolved_font(am, l10n);
   if (!fa || fa->state().id != "loaded"_key.id)
     return;
   gpu_font* font = resolve_gpu_font(gpu, *fa, s);
@@ -3494,7 +3540,8 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
       : align == "Right"_key.id            ? text::text_align::right
                                            : text::text_align::left;
   options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * sy * view.zoom)));
-  const std::vector<text::laid_glyph> glyphs = text::layout_text(*font->face, text.text(), options);
+  apply_text_style(text, options);
+  const std::vector<text::laid_glyph> glyphs = text::layout_text(*font->face, shown, options);
   if (glyphs.empty())
     return;
 
@@ -3966,13 +4013,18 @@ gpu_pipeline_desc aux_pipeline_desc() {
 
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED
 
-/// @brief Runs `sync_image_pivots()` on every loaded scene -- every frame,
+/// @brief Runs `localize_mesh_images()` (spec/44_game_ui section 7.7) and
+///        `sync_image_pivots()` on every loaded scene -- every frame,
 ///        in edit and play mode, after simulation and before any Viewport
 ///        culls (spec/27_sprite_sorting/DESIGN.md section 6.5).
 void sync_scene_image_pivots(const context& gs) {
   if (!gs.scene_manager || !gs.asset_manager)
     return;
-  gs.scene_manager->for_each_scene([&](key_t, scene& sc) { sync_image_pivots(sc, *gs.asset_manager); });
+  gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
+    if (gs.localization_manager)
+      localize_mesh_images(sc, *gs.localization_manager);
+    sync_image_pivots(sc, *gs.asset_manager);
+  });
 }
 
 } // namespace
@@ -4053,6 +4105,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.save_manager->pump(gs.simulation_now() == context::simulation_state::running))
       gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
   }
+  // String tables in a package mounted after startup (spec/44_game_ui
+  // section 7.3).
+  if (gs.localization_manager)
+    gs.localization_manager->poll();
   // Only the active scene is simulated (spec/35_async_loading section 4).
   const scene_ptr previous = gs.ticked_scene.lock();
   const bool had_scene = gs.has_ticked_scene;
@@ -5005,7 +5061,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (cell.cell_index == kTextCell) {
         if (auto* text = dynamic_cast<text_component*>(obj->find_component("TextComponent"_key))) {
           const size_t before = stats.quads;
-          append_text_quads(*gpu, s, *am, *obj, *text, lv, runs);
+          append_text_quads(*gpu, s, *am, gs.localization_manager.get(), *obj, *text, lv, runs);
           count(perf::counter_id::text_glyphs, static_cast<double>(stats.quads - before));
         }
         continue;

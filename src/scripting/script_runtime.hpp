@@ -51,6 +51,8 @@ struct script_services {
   bison::dynamic_ptr
       animation; ///< animation_manager, exposed as genie.animation
   bison::dynamic_ptr packages; ///< package_manager, exposed as genie.packages
+  /// localization_manager, exposed as genie.i18n (spec/44_game_ui section 8).
+  bison::dynamic_ptr localization;
   std::filesystem::path resource_dir; ///< session sandbox (save data)
   /// Builds an unattached linked instance of a `.prefab` (prefab_manager::
   /// make_instance(); spec/24_prefabs), for genie.scene.instantiate().

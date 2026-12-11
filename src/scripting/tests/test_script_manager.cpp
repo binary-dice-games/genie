@@ -8,7 +8,10 @@
 #include "src/server/prefab_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_strings.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/i18n/localization_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -76,6 +79,7 @@ class ScriptManagerTest : public ::testing::Test {
     loose.resources_dir = res_;
     packages_ = genie::package_manager::instantiate(std::make_shared<genie::file_system>(res_));
     packages_->configure(loose);
+    localization_ = make_localization();
     make_manager();
     scene_ = scenes_->create("Main"_key);
     layer_ = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -102,10 +106,30 @@ class ScriptManagerTest : public ::testing::Test {
     svc.physics = physics_;
     svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
+    svc.localization = localization_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
     scripts_ = genie::script_manager::instantiate(svc, limits);
+  }
+
+  /// English and Spanish string tables baked under res_/i18n.
+  genie::localization_manager_ptr make_localization() {
+    namespace baked = genie::baked;
+    std::string error;
+    fs::create_directories(res_ / "i18n");
+    baked::string_table_record en;
+    en.language = "en";
+    en.entries = {{"HELLO", "Hello {0}"}, {"COINS.one", "{0} coin"}, {"COINS.other", "{0} coins"}};
+    baked::string_table_record es;
+    es.language = "es";
+    es.entries = {{"HELLO", "Hola {0}"}, {"COINS.one", "{0} moneda"}, {"COINS.other", "{0} monedas"}};
+    baked::language_index_record index;
+    index.languages = {{"en", "English"}, {"es", "Espa\xC3\xB1ol"}};
+    baked::write_file(res_ / "i18n/en.strings", baked::encode_string_table(en), error);
+    baked::write_file(res_ / "i18n/es.strings", baked::encode_string_table(es), error);
+    baked::write_file(res_ / "i18n/strings.languages", baked::encode_language_index(index), error);
+    return genie::localization_manager::instantiate(std::make_shared<genie::file_system>(res_), events_);
   }
 
   void write(const std::string& rel, const std::string& text) {
@@ -197,6 +221,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::physics_manager_ptr physics_;
   genie::prefab_manager_ptr prefabs_;
   genie::package_manager_ptr packages_;
+  genie::localization_manager_ptr localization_;
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
@@ -527,6 +552,39 @@ class Pkg(Behaviour):
   EXPECT_NE(var<std::string>(*obj, "unmount_error").find("not mounted"), std::string::npos);
   EXPECT_NE(var<std::string>(*obj, "mount_error").find("unknown package"), std::string::npos);
   EXPECT_EQ(packages_->references("cave"), 1); // loose mode: counted only
+}
+
+TEST_F(ScriptManagerTest, ScriptsTranslateAndSwitchLanguage) {
+  write("scripts/l10n.py", R"(
+import genie
+from genie import Behaviour
+class L10n(Behaviour):
+    def on_start(self):
+        self.hello = genie.i18n.tr('$$HELLO', 'Ana')
+        self.plain = genie.i18n.tr('not a key')
+        self.coins = genie.i18n.trn('COINS', 3)
+        self.codes = ','.join([l['code'] for l in genie.i18n.languages()])
+        self.changed = ''
+        genie.i18n.set_language('es')
+        self.now = genie.i18n.language
+        self.hola = genie.i18n.tr('$$HELLO', 'Ana')
+        self.moneda = genie.i18n.trn('$$COINS', 1)
+    def on_language_changed(self, language):
+        self.changed = language
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/l10n.py"});
+  frames(1);
+  events_->dispatch(); // delivers language_changed
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "hello"), "Hello Ana");
+  EXPECT_EQ(var<std::string>(*obj, "plain"), "not a key");
+  EXPECT_EQ(var<std::string>(*obj, "coins"), "3 coins");
+  EXPECT_EQ(var<std::string>(*obj, "codes"), "en,es");
+  EXPECT_EQ(var<std::string>(*obj, "now"), "es");
+  EXPECT_EQ(var<std::string>(*obj, "hola"), "Hola Ana");
+  EXPECT_EQ(var<std::string>(*obj, "moneda"), "1 moneda");
+  EXPECT_EQ(var<std::string>(*obj, "changed"), "es");
 }
 
 TEST_F(ScriptManagerTest, RefToDestroyedObjectIsDead) {

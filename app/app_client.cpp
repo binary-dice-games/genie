@@ -23,6 +23,16 @@ void app_client::setup() {
   // the shell shows the screen meanwhile (spec/35_async_loading section 5).
   const bool in_background = !editor && !options_.loading_scene.empty();
   constexpr const char* kLoadingName = "__loading";
+  // The game language before anything is shown (spec/44_game_ui section
+  // 7.3): --lang, else the saved choice, else the system language.
+  try {
+    auto l10n = find_manager("localization_manager").get();
+    bison::dynamic params;
+    params["language"_key] = options_.language;
+    l10n.call("startup_language"_key, std::move(params)).get();
+  } catch (const std::exception& e) {
+    throw app_error(kExitBadOption, std::string{"cannot set the language: "} + e.what());
+  }
   auto load_now = [this](const std::string& path, const std::string& as) {
     try {
       auto scenes = find_manager("scene_manager").get();

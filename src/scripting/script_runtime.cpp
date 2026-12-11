@@ -800,6 +800,11 @@ struct script_runtime::impl
           self->on_save_event(e);
       }));
     }
+    // Language changes go to every script that defines on_language_changed.
+    route_subscriptions.push_back(svc.events->subscribe("language_changed"_key, [weak](const event& e) {
+      if (auto self = weak.lock())
+        self->on_language_event(e);
+    }));
     // Load events are not about one object: every script that asks gets them.
     for (key_t channel : scene_load_channels()) {
       route_subscriptions.push_back(svc.events->subscribe(channel, [weak](const event& e) {
@@ -833,6 +838,24 @@ struct script_runtime::impl
         else
           py_newnone(py_pushtmp());
         return 2;
+      });
+    }
+  }
+
+  void on_language_event(const event& e) {
+    std::lock_guard lock(mutex);
+    if (!vm || !e.params)
+      return;
+    const std::string language = e.params->get_as<std::string>("language"_key, std::string{});
+    std::vector<std::shared_ptr<instance_rec>> targets;
+    for (auto& [k, inst] : instances)
+      if (inst->state == inst_state::ok && inst->enabled && inst->cls &&
+          inst->cls->callbacks.count("on_language_changed"))
+        targets.push_back(inst);
+    for (auto& inst : targets) {
+      invoke(*inst, "on_language_changed", [&] {
+        py_newstr(py_pushtmp(), language.c_str());
+        return 1;
       });
     }
   }
@@ -2860,6 +2883,7 @@ struct script_runtime::impl
           : n == "physics"           ? rt->svc.physics
           : n == "animation"         ? rt->svc.animation
           : n == "packages"          ? rt->svc.packages
+          : n == "localization"      ? rt->svc.localization
           : n == "assets"
           ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
           : dynamic_ptr{nullptr};

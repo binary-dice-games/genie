@@ -13,6 +13,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/extensions/extension_host.hpp"
+#include "src/i18n/localization_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/net/network_manager.hpp"
@@ -206,6 +207,9 @@ class context : public wish::context {
 
   /// Multiplayer sessions and replication (spec/39_networking).
   network_manager_ptr network_manager;
+
+  /// Game language and string tables (spec/44_game_ui section 7.3).
+  localization_manager_ptr localization_manager;
   /// Creates the network driver; set before attach_managers() to replace
   /// the default (the UDP driver in GENIE_ENABLE_NET builds).
   std::function<std::unique_ptr<net_driver>()> make_net_driver;

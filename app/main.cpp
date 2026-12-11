@@ -269,6 +269,7 @@ app::app_client_options client_options(const prepared& p) {
       p.scene, p.options.mode, p.project.input_maps, genie::config::get_as<std::string>("loading.scene", ""),
       p.options.perf};
   const app::app_options& o = p.options;
+  out.language = o.lang;
   if (o.net_host || !o.net_connect.empty()) {
     out.net.action = o.net_host ? app::net_request::host : app::net_request::connect;
     out.net.address = o.net_connect;

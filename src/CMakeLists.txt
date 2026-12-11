@@ -108,6 +108,17 @@ add_library(genie_script_vm STATIC
 target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 
+# Localization helpers shared by the strings toolchain and the engine
+# (spec/44_game_ui/DESIGN.md section 7): wish's translation_map and .lang
+# parsing (wish_client, no server dependency) plus genie's plural rules,
+# pseudo-localization and number formatting.
+add_library(genie_i18n STATIC
+  i18n/i18n_text.hpp
+  i18n/i18n_text.cpp
+)
+target_include_directories(genie_i18n PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_i18n PUBLIC wish_client)
+
 # Binary baked resources (spec/40_binary_baked_assets): the container every
 # baked type uses and each type's encode/decode pair. bison only, so the
 # toolchains (no genie_core) and the engine share it.
@@ -125,6 +136,8 @@ add_library(genie_baked STATIC
   baked/baked_postfx.cpp
   baked/baked_prefab.hpp
   baked/baked_prefab.cpp
+  baked/baked_strings.hpp
+  baked/baked_strings.cpp
   baked/tileset_definition.hpp
   baked/tileset_definition.cpp
   baked/tileset_json.hpp
@@ -169,6 +182,8 @@ add_library(genie_toolchains STATIC
   toolchains/copy_toolchain.cpp
   toolchains/input_map_toolchain.hpp
   toolchains/input_map_toolchain.cpp
+  toolchains/strings_toolchain.hpp
+  toolchains/strings_toolchain.cpp
   toolchains/prefab_toolchain.hpp
   toolchains/prefab_toolchain.cpp
   toolchains/animation_toolchain.hpp
@@ -206,7 +221,7 @@ target_include_directories(genie_toolchains PUBLIC
   ${CMAKE_SOURCE_DIR}
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
 )
-target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm)
+target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
 # packing, thumbnail downscale respectively) to pack source images into
@@ -378,6 +393,8 @@ add_library(genie_core STATIC
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
+  i18n/localization_manager.hpp
+  i18n/localization_manager.cpp
   logging/genie_log.hpp
   logging/genie_log.cpp
   editor/scene_path.hpp
@@ -525,7 +542,7 @@ add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
+target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture

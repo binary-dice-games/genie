@@ -154,8 +154,16 @@ class mesh_component : public component {
   ///        Also the field's script/`AssetRef` setter.
   void set_image(const std::string& reference);
   /// @brief The image the mesh shows now: the runtime frame override
-  ///        (`set_frame_image()`) when set, else `"image"`.
+  ///        (`set_frame_image()`) when set, else the language's override of
+  ///        `"image"` (set_localized_image()), else `"image"`.
   std::string current_image() const;
+  /// @brief Runtime-only replacement of `"image"` for the current language
+  ///        (spec/44_game_ui/DESIGN.md section 7.7), set by
+  ///        `localize_mesh_images()`; ignored once `"image"` changes. Never
+  ///        serialized or cloned. `std::nullopt` drops it.
+  void set_localized_image(std::optional<std::string> reference);
+  /// @brief The localized image, if one applies to the current `"image"`.
+  std::optional<std::string> localized_image() const;
   /// @brief Runtime-only override of the shown image, set by
   ///        `animation_manager` for the current animation frame. Never
   ///        serialized, cloned, replicated or undone.
@@ -208,6 +216,8 @@ class mesh_component : public component {
   // Surface caches (spec/42 section 3.1): runtime-only, never cloned; each
   // remembers what it was resolved for and is checked on every call.
   std::optional<std::string> frame_image_;
+  std::optional<std::string> localized_image_;
+  std::string localized_from_; ///< The `"image"` localized_image_ replaces.
   std::shared_ptr<atlas_asset> resolved_atlas_;
   std::string resolved_atlas_path_;
   std::shared_ptr<shader_asset> resolved_shader_;

@@ -88,6 +88,7 @@ struct app_options {
   std::string net_mode = "client_server"; ///< `--net_mode`: client_server or p2p (host only).
   std::string net_name;           ///< `--net_name`: this peer's display name.
   /// @}
+  std::string lang;               ///< `--lang`: game language (spec/44_game_ui section 7.3).
   std::vector<std::string> warnings; ///< Non-fatal notes for stderr (deprecated flags).
 };
 

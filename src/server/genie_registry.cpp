@@ -36,6 +36,7 @@
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/i18n/localization_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -155,6 +156,7 @@ void register_engine_classes() {
   register_particle_manager();
   register_video_manager();
   register_coroutine_manager();
+  register_localization_manager();
   register_script_manager();
   register_editor_manager();
   register_hierarchy_window();

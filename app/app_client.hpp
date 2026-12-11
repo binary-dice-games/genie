@@ -40,6 +40,8 @@ struct app_client_options {
   bool perf = false;
   /// Game mode: host or join a network session after the scene loads.
   net_request net{};
+  /// `--lang`; empty: the saved choice, then the system language.
+  std::string language{};
 };
 
 /**

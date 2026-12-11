@@ -102,7 +102,29 @@ void mesh_component::set_image(const std::string& reference) {
 }
 
 std::string mesh_component::current_image() const {
-  return frame_image_ ? *frame_image_ : image();
+  if (frame_image_)
+    return *frame_image_;
+  std::string base = image();
+  if (localized_image_ && base == localized_from_)
+    return *localized_image_;
+  return base;
+}
+
+void mesh_component::set_localized_image(std::optional<std::string> reference) {
+  const std::string base = image();
+  if (localized_image_ == reference && (!reference || localized_from_ == base))
+    return;
+  const std::string before = current_image();
+  localized_image_ = std::move(reference);
+  localized_from_ = localized_image_ ? base : std::string{};
+  if (current_image() != before)
+    mark_owner_dirty();
+}
+
+std::optional<std::string> mesh_component::localized_image() const {
+  if (localized_image_ && image() == localized_from_)
+    return localized_image_;
+  return std::nullopt;
 }
 
 void mesh_component::set_frame_image(const std::string& reference) {

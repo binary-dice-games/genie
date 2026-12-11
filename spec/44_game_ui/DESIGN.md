@@ -60,7 +60,8 @@ Builds on:
   reused.
 - `spec/36_asset_packages/DESIGN.md`, `spec/40_binary_baked_assets/DESIGN.md`
   -- packages, the virtual file system, binary baked resources.
-- `spec/43_persistence/DESIGN.md` -- `genie.storage` for player settings.
+- `spec/43_persistence/DESIGN.md` -- save slots; player settings live in
+  a separate engine settings store (section 8.2).
 
 ## 2. Design goals
 
@@ -202,7 +203,7 @@ physics, audio) for one feature.
          │                   MeshComponent(Sliced)  ← 9-slice background
          ├── object "Layout" UiRectComponent, UiLayoutComponent(Vertical)
          │   ├── "Resume"    UiButtonComponent (prefab) ─action─> ClosePanel
-         │   ├── "Music"     UiSliderComponent ─binding─> storage:audio.music
+         │   ├── "Music"     UiSliderComponent ─binding─> settings:audio.music
          │   └── "Language"  UiSelectorComponent ─action─> SetLanguage($value)
          └── object "Title"  UiRectComponent, TextComponent("$$PAUSE_TITLE")
 
@@ -591,13 +592,14 @@ it lacks for UI:
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `"align"` | key | `Center` | `Left`, `Center`, `Right`, `Justified`. |
-| `"vertical_align"` | key | `Middle` | `Top`, `Middle`, `Bottom`. |
+| `"align"` | key | `Left` | Existing field: `Left`, `Center`, `Right` (`Justified` is future work). |
+| `"vertical_align"` | key | `Top` | `Top`, `Middle`, `Bottom`. `Top` keeps existing text where it was. |
+| `"pivot"` | `vec2` | `(0.5, 0.5)` | The point of the box at the object's origin; UI layout uses it with the rect's pivot. |
 | `"overflow"` | key | `Wrap` | `Wrap` (today), `Clip`, `Ellipsis`, `Shrink` (reduce size down to `"min_font_size"` until it fits), `Overflow` (draw past the box). |
 | `"min_font_size"` | `float` | `0` | For `Shrink`. |
 | `"line_spacing"` | `float` | `1` | Multiplier. |
-| `"text_args"` | list of strings | empty | Arguments for `{0}`, `{1}`... in the (translated) text; an argument may itself be a `$$KEY` or a binding (8.2). |
-| `"plural_count"` | binding/number | none | Chooses the plural form (7.5). |
+| `"text_args"` | string | empty | `\|`-separated arguments for `{0}`, `{1}`... in the (translated) text; an argument may itself be a `$$KEY`. A string, not a list, so the Inspector edits it in one line; bindings and scripts replace the arguments at run time (`set_runtime_args()`). |
+| `"plural_count"` | `int` | `-1` | Chooses the plural form (7.5); `-1` = the text is not a plural key. Bindings override it at run time. |
 | `"uppercase"` | `bool` | `false` | Locale-aware upper-casing of the displayed text (headers), so translators do not write a second upper-case key. |
 
 `Shrink` and `Ellipsis` are the layout tools that absorb longer
@@ -676,7 +678,17 @@ Build checks, reported as warnings in the Build window and by
   as wish's `ShippedTranslations` test checks for its own modules;
 - a `$$KEY` used in a scene, prefab or script string literal that no
   table defines (scenes and prefabs are scanned at bake time; scripts by a
-  regex over `"$$...` literals).
+  regex over `"$$...` literals). *Deferred:* toolchains bake one asset
+  at a time and see no other assets, so this check needs a project-level
+  pass in the build pipeline; until then a missing key shows as the bare
+  key at run time and is logged once.
+
+The `.meta` lists the languages (`"languages": [{"code", "name"}]`, native
+names), `"default_language"` and `"strict"`; sources use the language code
+as their role (`"es"`, or `"es/menu"` for several files of one language,
+`"ja.fonts"` for font maps). The toolchain also writes
+`<output_name>.languages`, a small binary index (default language, the
+language list, the build warnings) the runtime reads first.
 
 ### 7.3 `localization_manager`
 
@@ -688,9 +700,10 @@ Per session, in `genie::context`. `Scriptable`.
 - `set_language(code)`: validates with `wish::is_valid_language_code()`,
   sets the wish context language, loads the language's `StringTable`
   through the virtual file system (with the default language as its
-  `translation_map` fallback, wish's chain), stores the choice in
-  `genie.storage` under `locale.language`, and publishes
-  `language_changed`.
+  `translation_map` fallback, wish's chain), reports the choice to its
+  `on_language_chosen` callback (the settings store's `locale.language`,
+  section 8.2), and publishes `language_changed`.
+- `startup_language(requested)`: the initial-language rule below.
 - `translate(text, args)`: `wish::translate_text()` plus `format_text()`;
   accepts `make_message()` strings, so client code and RMI callers can
   send keyed messages exactly as in wish.
@@ -701,7 +714,14 @@ Per session, in `genie::context`. `Scriptable`.
 **Initial language**, first that applies: `--lang` / the session language
 set over RMI; the stored `locale.language`; the OS preferred locales
 (`SDL_GetPreferredLocales()`, the browser's `navigator.languages` on wasm)
-matched against shipped languages; the project default.
+matched against shipped languages; the project default. Only the player
+application (`app_client`) calls `startup_language()`; a session created
+by tests or bindings starts in its context language or the default, so
+results do not depend on the machine's locale.
+
+Tables load lazily on first use. When no index is found yet (packages are
+mounted after the session starts), `poll()` -- called each frame --
+retries whenever the number of mounted packages changes.
 
 ### 7.4 Live re-translation
 
@@ -750,9 +770,10 @@ Glyphs are rasterized from the TTF on demand (spec 34 section 3.8), so any
 code point the font has can be shown; what a Latin pixel font lacks is the
 problem. Two additions to `font_asset` and the localization tables:
 
-- `font_asset::"fallback_fonts"` (list of font names): a code point the
-  font does not have is taken from the first fallback that has it, scaled
-  to the same em size. A project can ship one wide-coverage font (e.g. Noto
+- `font_asset::"fallback_fonts"` (`|`-separated font file paths, resolved
+  like `"path"`): a code point the font does not have is taken from the
+  first fallback that has it, rasterized at the same em size and copied
+  into the primary face's glyph pages, so one text draws from one atlas. A project can ship one wide-coverage font (e.g. Noto
   Sans CJK) as the last fallback of every font.
 - `<lang>.fonts` (`FONT_NAME = replacement`, baked into the `StringTable`):
   while that language is active, `TextComponent`s naming that font use the
@@ -825,7 +846,7 @@ fires. Each entry has a `"kind"` and kind-specific fields:
 | `PlaySound` | `sound`, `volume` | |
 | `LoadScene` | `scene`, `loading_scene` | Asynchronous scene load (spec 35). |
 | `SetLanguage` | `language` | `localization_manager::set_language`. |
-| `SetSetting` | `key`, `value` | Writes a `storage:` setting (8.2). |
+| `SetSetting` | `key`, `value` | Writes a `settings:` value (8.2). |
 | `Save` / `Load` | `slot` | Persistence (spec 43). |
 | `Quit` | | Ends the game session (application exit in the player). |
 
@@ -850,19 +871,29 @@ sources:
 
 | Source | Example | Direction |
 |---|---|---|
-| `storage:<key>` | `storage:audio.music_volume` | Two-way. Player settings in `genie.storage` (spec 23 section 9.3, spec 43); persisted automatically. |
+| `settings:<key>` | `settings:audio.music_volume` | Two-way. Player settings in the engine settings store (below); persisted automatically. |
+| `storage:<key>` | `storage:best_time` | One-way (read). A value of the script-owned `genie.storage` (spec 23 section 9.3). |
 | `global:<path>.<component>.<field>` | `global:/Player/Stats.ScriptComponent.hp` | Two-way. The persistent `__global` scene (spec 43). |
 | `scene:<path>.<component>.<field>` | `scene:/World/Boss.HealthComponent.hp` | Two-way. The active scene. |
 | `self:<path>.<component>.<field>` | `self:../Slider.UiSliderComponent.value` | Two-way. Relative to the widget. |
 | `loading:progress` | | One-way. The current scene load (spec 35). |
 | `engine:<name>` | `engine:fps`, `engine:language` | One-way, read-only engine values. |
 
-Well-known `storage:` keys are **applied by the engine** whenever they
+Well-known `settings:` keys are **applied by the engine** whenever they
 change, so an options menu needs no code: `audio.master_volume`,
 `audio.music_volume`, `audio.sfx_volume` (`audio_manager` bus volumes,
 section 9.5),
 `locale.language`, `video.fullscreen`, `video.vsync`, `ui.scale`,
 `ui.text_scale`. Other keys are stored for the game's scripts.
+
+**Settings store.** `genie.storage` is a dictionary owned by the script
+VM: scripts write it whole with `save()`, so the engine cannot write keys
+into it without racing the scripts. Player settings therefore live in a
+small C++ `settings_store` per session (`settings.json` next to the save
+slots, JSON because it is player data, not a baked resource), read by
+bindings and engine appliers and exposed to scripts as `genie.settings`
+(`get`, `set`, `keys`). It is written a short time after the last change
+and on shutdown.
 
 Bindings are evaluated in `ui_manager::update()`: each binding caches the
 resolved field pointer (re-resolved when the target object is replaced)
@@ -1058,7 +1089,7 @@ UI components are edited with the existing field tools.
 
 `projects/demo/assets/scenes/ui.scene`: a title screen (Play, Options,
 Credits, Quit) whose Options panel has tabs (Audio: three volume sliders
-bound to `storage:`; Video: fullscreen toggle, resolution dropdown;
+bound to `settings:`; Video: fullscreen toggle, resolution dropdown;
 Game: language selector, UI scale slider, text input for the player
 name), a scrolling credits panel, a confirmation dialog for Quit, and a
 HUD over a small level (health bar with damage trail bound to a global

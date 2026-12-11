@@ -159,3 +159,152 @@ TEST(TextLayoutTest, BitmapGlyphsAreRasterizedPerPixelSize) {
   EXPECT_GT(big.x1 - big.x0, small.x1 - small.x0);
   EXPECT_EQ(face->raster_size(12.4f), 12);
 }
+
+// ── Game UI text: alignment, overflow, fallbacks (spec/44_game_ui) ──
+
+namespace {
+
+float min_y(const std::vector<text::laid_glyph>& g) {
+  float v = 1e9f;
+  for (const auto& q : g)
+    v = std::min(v, q.y0);
+  return v;
+}
+
+float max_y(const std::vector<text::laid_glyph>& g) {
+  float v = -1e9f;
+  for (const auto& q : g)
+    v = std::max(v, q.y1);
+  return v;
+}
+
+std::shared_ptr<text::font_face> load_file(const char* path) {
+  std::ifstream file(path, std::ios::binary);
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  return text::font_face::load(std::move(bytes), text::glyph_mode::sdf);
+}
+
+} // namespace
+
+TEST(TextLayoutTest, VerticalAlignmentPlacesTheBlockInTheBox) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  o.box_width = 100.0f;
+  o.box_height = 100.0f;
+  o.valign = text::text_valign::top;
+  const auto top = text::layout_text(*face, "AB", o);
+  EXPECT_LT(min_y(top), -40.0f);
+  o.valign = text::text_valign::bottom;
+  const auto bottom = text::layout_text(*face, "AB", o);
+  EXPECT_GT(max_y(bottom), 40.0f);
+  o.valign = text::text_valign::middle;
+  const auto middle = text::layout_text(*face, "AB", o);
+  EXPECT_NEAR(min_y(middle) + max_y(middle), 0.0f, 6.0f);
+}
+
+TEST(TextLayoutTest, MeasureReportsWidestLineAndHeight) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  const auto one = text::measure_text(*face, "AB", o);
+  const auto two = text::measure_text(*face, "AB\nABCD", o);
+  EXPECT_GT(one.width, 0.0f);
+  EXPECT_NEAR(two.width, one.width * 2.0f, 0.5f); // monospace
+  EXPECT_GT(two.height, one.height * 1.5f);
+  o.line_spacing = 2.0f;
+  EXPECT_GT(text::measure_text(*face, "AB\nAB", o).height, two.height * 1.3f);
+}
+
+TEST(TextLayoutTest, ClipDoesNotWrapAndDropsGlyphsPastTheBox) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  o.box_width = 20.0f;
+  o.overflow = text::text_overflow::clip;
+  text::layout_result r;
+  const auto g = text::layout_text(*face, "ABCDEFGHIJ", o, &r);
+  EXPECT_EQ(line_count(g), 1u);
+  EXPECT_LT(g.size(), 10u);
+  EXPECT_TRUE(r.truncated);
+}
+
+TEST(TextLayoutTest, EllipsisEndsTheLastLineThatFits) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  o.box_width = 60.0f;
+  o.box_height = 14.0f; // one line
+  o.overflow = text::text_overflow::ellipsis;
+  text::layout_result r;
+  const auto g = text::layout_text(*face, "AAAA BBBB CCCC", o, &r);
+  EXPECT_TRUE(r.truncated);
+  EXPECT_EQ(line_count(g), 1u);
+  EXPECT_LE(max_x(g), 30.0f + kPad);
+  // The ellipsis replaces the end of the line wrapping alone would draw.
+  o.overflow = text::text_overflow::wrap;
+  text::layout_result plain_result;
+  const auto plain = text::layout_text(*face, "AAAA BBBB CCCC", o, &plain_result);
+  ASSERT_FALSE(plain.empty());
+  EXPECT_FALSE(g.back().u0 == plain.back().u0 && g.back().v0 == plain.back().v0); // last glyph differs
+}
+
+TEST(TextLayoutTest, ShrinkReducesTheSizeUntilTheTextFits) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  o.box_width = 200.0f;
+  o.box_height = 14.0f;
+  o.min_font_size = 2.0f;
+  o.overflow = text::text_overflow::shrink;
+  text::layout_result r;
+  const auto g = text::layout_text(*face, "AB\nCD", o, &r);
+  EXPECT_LT(r.font_size, 10.0f);
+  EXPECT_GE(r.font_size, 2.0f);
+  EXPECT_EQ(g.size(), 4u);
+  EXPECT_LE(r.height, 14.0f + 1e-3f);
+}
+
+TEST(TextLayoutTest, OverflowKeepsEveryLine) {
+  auto face = load_font(text::glyph_mode::sdf);
+  ASSERT_NE(face, nullptr);
+  text::layout_options o;
+  o.font_size = 10.0f;
+  o.box_width = 200.0f;
+  o.box_height = 14.0f;
+  o.overflow = text::text_overflow::overflow;
+  EXPECT_EQ(text::layout_text(*face, "AB\nCD\nEF", o).size(), 6u);
+}
+
+TEST(TextLayoutTest, CjkBreaksBetweenIdeographsButNotBeforeClosingPunctuation) {
+  EXPECT_FALSE(text::can_break_between('a', 'b'));
+  EXPECT_TRUE(text::can_break_between(0x65E5, 0x672C));  // 日本
+  EXPECT_FALSE(text::can_break_between(0x672C, 0x3002)); // 本。
+  EXPECT_FALSE(text::can_break_between(0x300C, 0x65E5)); // 「日
+  EXPECT_TRUE(text::can_break_between(0x3002, 0x65E5));  // 。日
+}
+
+TEST(TextLayoutTest, MissingGlyphsComeFromFallbackFaces) {
+  auto face = load_font(text::glyph_mode::sdf);
+  auto fallback = load_file(GENIE_TEST_FALLBACK_FONT);
+  ASSERT_NE(face, nullptr);
+  ASSERT_NE(fallback, nullptr);
+  EXPECT_TRUE(face->has_glyph('A'));
+  uint32_t missing = 0;
+  for (uint32_t cp = 0x100; cp < 0x3000 && !missing; ++cp)
+    if (!face->has_glyph(cp) && fallback->has_glyph(cp) && fallback->get(cp, 16).has_image)
+      missing = cp;
+  if (!missing)
+    GTEST_SKIP() << "no codepoint the fallback has and the primary lacks";
+  const float before = face->get(missing, 16).advance;
+  face->set_fallbacks({fallback});
+  const text::glyph& g = face->get(missing, 16);
+  EXPECT_TRUE(g.has_image);
+  EXPECT_NEAR(g.advance, fallback->get(missing, 16).advance, 1e-3f);
+  (void)before;
+}
