@@ -17,6 +17,10 @@ namespace bdg::genie {
  * @brief One full-window `Viewport` with `"game_view"` set, showing the active
  *        scene. No overlay, panels, menus or shortcuts.
  *
+ * The view keeps the ratio of the configured resolution (`video.width` x
+ * `video.height`) whatever the window's shape, with black bars around it, and
+ * frames the same world area at every size.
+ *
  * Takes the place of `game_shell` under the same class name, so
  * `app_client` opens either build the same way. Field `"scene"` (string): the
  * loaded scene to play; `set()` switches scenes.

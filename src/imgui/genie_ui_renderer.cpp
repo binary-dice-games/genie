@@ -56,6 +56,7 @@
 #include "src/editor/scene_path.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/math/field_vector_view.hpp"
+#include "src/math/letterbox.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/post_chain.hpp"
 #include "src/render/text_layout.hpp"
@@ -3385,8 +3386,10 @@ struct game_camera {
 };
 
 /// @brief The enabled camera with the highest priority (first wins ties),
-///        resolved against a viewport @p height pixels tall.
-game_camera resolve_game_camera(scene& sc, float width, float height) {
+///        resolved against a viewport @p height pixels tall. With a non-zero
+///        @p reference size a pixel-snapping camera frames what it would on a
+///        screen of that size (`camera_component::snap_to_reference()`).
+game_camera resolve_game_camera(scene& sc, float width, float height, vec2 reference = {}) {
   game_camera out;
   int32_t best = 0;
   sc.for_each_component<camera_component>("CameraComponent"_key, [&](layer&, object& obj, camera_component& cam) {
@@ -3400,7 +3403,9 @@ game_camera resolve_game_camera(scene& sc, float width, float height) {
     const float size = std::max(cam.orthographic_size(), 0.001f);
     out.zoom = height / (2.0f * size);
     if (cam.pixel_snap()) {
-      auto snapped = camera_component::snap_to_pixels(out.position, out.zoom, width, height);
+      auto snapped = reference.x > 0.0f && reference.y > 0.0f
+          ? camera_component::snap_to_reference(out.position, out.zoom, height, reference.x, reference.y)
+          : camera_component::snap_to_pixels(out.position, out.zoom, width, height);
       out.position = snapped.position;
       out.zoom = snapped.zoom;
     }
@@ -4777,6 +4782,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   publish_session_counters(gs, active.get());
 }
 
+/// @brief The Viewport's `"reference_size"` (the game's configured resolution,
+///        set by the player), or zero.
+static vec2 reference_size(const wish::ui_element& node) {
+  return as_vector<vec2>(node["reference_size"_key]);
+}
+
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
   int32_t width = node.get_as<int32_t>("width"_key, 0);
   int32_t height = node.get_as<int32_t>("height"_key, 0);
@@ -4791,6 +4802,17 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
       const float border = ImGui::GetStyle().WindowBorderSize;
       ImGui::SetCursorPos(ImVec2(border, border));
       avail = ImVec2(ImGui::GetWindowWidth() - 2.0f * border, ImGui::GetWindowHeight() - 2.0f * border);
+      // "reference_size" keeps the view at the game's ratio: the rest is
+      // black, so the camera never shows more than it frames.
+      if (const vec2 ref = reference_size(node); ref.x > 0.0f && ref.y > 0.0f) {
+        const ImVec2 pos = ImGui::GetWindowPos();
+        const ImVec2 min(pos.x + border, pos.y + border);
+        ImGui::GetWindowDrawList()->AddRectFilled(
+            min, ImVec2(min.x + avail.x, min.y + avail.y), IM_COL32(0, 0, 0, 255));
+        const rect view = fit_aspect({avail.x, avail.y}, ref.x / ref.y);
+        ImGui::SetCursorPos(ImVec2(border + view.min.x, border + view.min.y));
+        avail = ImVec2(view.max.x - view.min.x, view.max.y - view.min.y);
+      }
     }
     if (width < 0)
       width = std::max(0, static_cast<int32_t>(avail.x));
@@ -4989,7 +5011,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   const int32_t solo_slot = gs.editor_manager ? gs.editor_manager->post_solo_slot() : -1;
 #endif
   if (game_view) {
-    game_cam = resolve_game_camera(*sc, float(width), float(height));
+    game_cam = resolve_game_camera(*sc, float(width), float(height), reference_size(node));
     if (game_cam.found && game_cam.component) {
       const vec2 internal = game_cam.component->internal_resolution();
       const bool has_internal = internal.x >= 1.0f && internal.y >= 1.0f;

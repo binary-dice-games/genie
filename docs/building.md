@@ -213,6 +213,10 @@ cmake --build build-player --config Release --target genie
 ./build-player/app/genie --project=projects/demo/build   # Windows: app/Release/genie.exe
 ```
 
+The player keeps the game's aspect ratio (`video.width` x `video.height`),
+adding black bars when the window or page has another shape, and shows the
+same world area at every size.
+
 With no `--project` it opens the `genie.project` in the working directory.
 Editor flags (`--build`, `--rebake`, `--perf`, `--mcp_port`, ...) are unknown
 to it, and `--mode=editor` is an error. `wish` itself is linked whole. Its

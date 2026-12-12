@@ -1136,6 +1136,21 @@ TEST(CameraPixelSnap, IntegerWorldCoordinatesLandOnIntegerScreenPixels) {
   }
 }
 
+TEST(CameraPixelSnap, ReferenceViewFramesTheSameWorldAtEverySize) {
+  using cam = genie::camera_component;
+  constexpr float size = 180.0f; // orthographic_size: 2x on a 720 px screen
+  for (float h : {303.0f, 454.0f, 720.0f, 747.0f, 1120.0f}) {
+    const auto v = cam::snap_to_reference({10.37f, -4.81f}, h / (2.0f * size), h, 1280.0f, 720.0f);
+    EXPECT_FLOAT_EQ(h / v.zoom, 360.0f) << "h=" << h; // visible world height
+  }
+  // At the reference size it is snap_to_pixels().
+  const auto at = cam::snap_to_reference({10.37f, -4.81f}, 2.0f, 720.0f, 1280.0f, 720.0f);
+  const auto plain = cam::snap_to_pixels({10.37f, -4.81f}, 2.0f, 1280.0f, 720.0f);
+  EXPECT_FLOAT_EQ(at.zoom, plain.zoom);
+  EXPECT_FLOAT_EQ(at.position.x, plain.position.x);
+  EXPECT_FLOAT_EQ(at.position.y, plain.position.y);
+}
+
 TEST(LightComponent, FloorPivotSetsFloorPointAndHeight) {
   genie::register_light_component();
   auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);

@@ -34,6 +34,14 @@ camera_component::pixel_view camera_component::snap_to_pixels(
   return {{snap(position.x, viewport_w), snap(position.y, viewport_h)}, z};
 }
 
+camera_component::pixel_view camera_component::snap_to_reference(
+    vec2 position, float zoom, float viewport_h, float reference_w, float reference_h) {
+  const float scale = viewport_h / reference_h;
+  pixel_view out = snap_to_pixels(position, zoom / scale, reference_w, reference_h);
+  out.zoom *= scale;
+  return out;
+}
+
 color3 camera_component::color_filter() const {
   auto* f = findField("color_filter"_key);
   return f ? static_cast<color3>(color3_field_view(const_cast<field&>(*f))) : color3{1.0f, 1.0f, 1.0f};

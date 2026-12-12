@@ -34,7 +34,8 @@ namespace bdg::genie {
  *  - `"pixel_snap"` (`bool`, default `false`) -- pixel-art mode: the zoom
  *    rounds down to a whole number of screen pixels per world unit and the
  *    position snaps so texel edges land on screen pixels
- *    (`snap_to_pixels()`).
+ *    (`snap_to_pixels()`). A view with a reference size snaps at that size
+ *    instead (`snap_to_reference()`).
  *  - Post-processing: `"gamma"` (brightness curve, the Viewport's own
  *    `"gamma"` semantics), `"exposure"` (linear brightness multiplier) and
  *    `"color_filter"` (`color3` multiply tint). They apply in both render
@@ -151,6 +152,18 @@ class camera_component : public component {
    *        odd viewport sizes.
    */
   static pixel_view snap_to_pixels(vec2 position, float zoom, float viewport_w, float viewport_h);
+
+  /**
+   * @brief `snap_to_pixels()` for a view that stands for a @p reference_w x
+   *        @p reference_h screen: the zoom snaps at that size and then scales
+   *        with @p viewport_h, so the framed world area does not change as the
+   *        view is resized. Equal to `snap_to_pixels()` at the reference size;
+   *        at other sizes a world unit may cover a fractional number of screen
+   *        pixels. Sizes must be positive.
+   * @param zoom  the unsnapped zoom for @p viewport_h.
+   */
+  static pixel_view snap_to_reference(
+      vec2 position, float zoom, float viewport_h, float reference_w, float reference_h);
 
  private:
   std::atomic<uint64_t> history_generation_{0};

@@ -85,8 +85,12 @@ TEST_F(PlayerTest, ShowsOnlyTheGameViewWithoutEditorOrOverlay) {
         continue;
       const auto klass = elem->get_as<key_t>(dynamic::CLASS, key_t{});
       EXPECT_FALSE(klass == "MenuBar"_key || klass == "Shortcut"_key) << path;
-      if (klass == "Viewport"_key && elem->get_as<bool>("game_view"_key, false))
+      if (klass == "Viewport"_key && elem->get_as<bool>("game_view"_key, false)) {
         ++game_views;
+        // The default configured resolution is 1280x720.
+        EXPECT_EQ(elem->get_as<std::vector<float>>("reference_size"_key, {}), (std::vector<float>{1280.0f, 720.0f}))
+            << path;
+      }
     }
     EXPECT_EQ(game_views, 1);
   });

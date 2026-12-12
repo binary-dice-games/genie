@@ -43,6 +43,16 @@ full wasm tree (`-DGENIE_PLAYER_ONLY=OFF`), which the unit tests use.
 - **wish is linked unchanged.** `genie::server`, the context, renderers and
   `Viewport` are built on it, so only genie's own code is removed; wish's
   unused widgets leave only as far as the linker drops them.
+- **Framing:** the player frames the same world area at every window size.
+  `player_shell` sets the Viewport's `"reference_size"` field to `video.width`
+  x `video.height`: the view keeps that ratio, with black around it
+  (`fit_aspect()`, `src/math/letterbox.hpp`), and a `pixel_snap` camera snaps
+  its zoom at that size and then scales it
+  (`camera_component::snap_to_reference()`). Snapping at the on-screen size
+  would round the zoom to a different integer as the window changed, showing
+  more or less of the world. The cost: at other sizes texels are not all the
+  same number of screen pixels. The full build's `GameShell` fills its window
+  and snaps at its size.
 - **Content:** the player bakes nothing. The browser bundle preloads one
   project, `GENIE_WASM_PROJECT` (default `projects/demo/build`, a `--build`
   output), at `/project`.
