@@ -7,6 +7,7 @@
 #include "src/game_ui/ui_widgets.hpp"
 
 #include "src/game_ui/ui_panel.hpp"
+#include "src/game_ui/ui_value_widgets.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -49,7 +50,9 @@ key_t named(const std::string& name) {
 }
 
 /// Adds the interactable fields (DESIGN 6.1) to @p proto.
-void add_interactable_fields(dynamic& proto) {
+} // namespace
+
+void add_ui_interactable_fields(dynamic& proto) {
   proto.addField("interactable"_rkey,
       field{true, attr<DisplayName>("Interactable"),
           attr<Description>("Off: the Disabled state; ignores input."), attr<Category>("Interaction"),
@@ -57,8 +60,25 @@ void add_interactable_fields(dynamic& proto) {
   proto.addField("transition"_rkey,
       field{"SpriteSwap"_rkey, attr<DisplayName>("Transition"),
           attr<Description>("How the object shows its state: swap the mesh image, tint the mesh, or nothing."),
-          attr<Enum>(Enum::table{{"None", 0}, {"ColorTint", 1}, {"SpriteSwap", 2}}), attr<Category>("Interaction"),
-          attr<Order>(2)});
+          attr<Enum>(Enum::table{{"None", 0}, {"ColorTint", 1}, {"SpriteSwap", 2}, {"Animation", 3}}),
+          attr<Category>("Interaction"), attr<Order>(2)});
+  proto.addField("target"_rkey,
+      field{std::string{}, attr<DisplayName>("Target"),
+          attr<Description>("Object path whose look follows the state (empty: this object)."),
+          attr<Category>("Interaction"), attr<Order>(4)});
+  proto.addField("label"_rkey,
+      field{std::string{}, attr<DisplayName>("Label"),
+          attr<Description>("Object path of the label text (empty: the first child with a TextComponent)."),
+          attr<Category>("Interaction"), attr<Order>(5)});
+  proto.addField("label_colors"_rkey,
+      field{false, attr<DisplayName>("Tint Label"),
+          attr<Description>("ColorTint also multiplies the label's colour."), attr<Category>("Interaction"),
+          attr<Order>(6)});
+  proto.addField("state_animations"_rkey,
+      field{false, attr<DisplayName>("State Animations"),
+          attr<Description>("Also play \"normal\", \"hover\", \"pressed\", \"selected\", \"disabled\" on the "
+                            "target's AnimationComponent (always on with the Animation transition)."),
+          attr<Category>("Interaction"), attr<Order>(7)});
   int order = 1;
   for (const state_fields& s : kStates) {
     proto.addField(named(std::string{s.name} + "_image"),
@@ -103,8 +123,6 @@ void add_interactable_fields(dynamic& proto) {
   }
 }
 
-} // namespace
-
 const char* ui_state_name(ui_state state) {
   return fields_of(state).label;
 }
@@ -134,8 +152,9 @@ std::string ui_interactable::nav_target(ui_nav_dir dir) const {
 
 ui_transition ui_interactable::transition() const {
   const key_t k = get_as<key_t>("transition"_key, "SpriteSwap"_key);
-  return k.id == "None"_key.id ? ui_transition::none
+  return k.id == "None"_key.id    ? ui_transition::none
       : k.id == "ColorTint"_key.id ? ui_transition::color_tint
+      : k.id == "Animation"_key.id ? ui_transition::animation
                                    : ui_transition::sprite_swap;
 }
 
@@ -179,8 +198,9 @@ float ui_button_component::hold_time() const {
 
 void register_ui_widgets() {
   register_ui_panel();
+  register_ui_value_widgets();
   auto proto = dynamic_ptr{"UiButtonComponent"_rkey, {}};
-  add_interactable_fields(*proto);
+  add_ui_interactable_fields(*proto);
   proto->addField("click_on"_rkey,
       field{"Release"_rkey, attr<DisplayName>("Click On"),
           attr<Description>("Release: click when released over the button. Press: click as soon as it is pressed."),

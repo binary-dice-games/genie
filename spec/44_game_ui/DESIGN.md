@@ -522,6 +522,23 @@ navigated with left/right when focused.
 | `"indicator"` | object ref | none | Optional: a `UiLayoutComponent` whose children (pips) are highlighted by index. |
 | `"on_changed"` | action list | empty | `$value`, `$index`. |
 
+Implementation notes (step 10, sections 6.1-6.9): `ui_manager` writes a
+value widget's field on user input (click, drag, navigation, a
+selector's arrow buttons, shoulders on tabs) and only then runs its
+`"on_changed"` actions and publishes `ui_value_changed`; a value written
+from outside (a binding source, a script, the Inspector) only updates the
+visuals, which follow the fields every frame. Differences from the tables
+above: a toggle's checkmark is shown or hidden (`"checkmark_fade"` is not
+implemented); a selector binds by value through its own `"value"` field
+(kept in step with `"index"`), not a `"bind_by_value"` flag, and its label
+is the interactable `"label"`; the `Resolutions`/`DisplayModes` sources
+come with the video settings (PLAN step 12); slider navigation repeats at
+the fixed navigation rate (no acceleration); a scrollbar track click pages
+by one handle length; the progress bar has a `"direction"` like the
+slider, and a fill without a fill method is resized through its anchors.
+`"label_colors"` applies the `ColorTint` state colour to the label without
+the fade.
+
 ### 6.5 `UiDropdownComponent` (`"UiDropdownComponent"`)
 
 A selector that opens a list. Same `"options"`, `"options_source"`,

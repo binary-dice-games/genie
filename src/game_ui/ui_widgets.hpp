@@ -26,7 +26,7 @@ enum class ui_state { normal, hover, pressed, selected, disabled };
 const char* ui_state_name(ui_state state);
 
 /// @brief `"transition"`: how the target shows the state.
-enum class ui_transition { none, color_tint, sprite_swap };
+enum class ui_transition { none, color_tint, sprite_swap, animation };
 
 /**
  * @brief Base of every widget: the interactable fields of DESIGN 6.1
@@ -34,8 +34,8 @@ enum class ui_transition { none, color_tint, sprite_swap };
  *        `"<state>_color"`, `"fade_time"`, `"hover_sound"`,
  *        `"press_sound"`, `"disabled_sound"`, `"tooltip"`, `"nav_mode"`, `"nav_up"`..
  *        `"nav_right"`) and the runtime
- *        state `ui_manager` drives. The target of the transition is the
- *        widget's own object (its `MeshComponent`).
+ *        state `ui_manager` drives. The transition shows on the target
+ *        object's `MeshComponent` (and the label with `"label_colors"`).
  */
 class ui_interactable : public component {
  public:
@@ -44,6 +44,19 @@ class ui_interactable : public component {
   /// @brief `"interactable"` (default `true`).
   bool interactable() const;
   ui_transition transition() const;
+  /// @brief `"target"`: the object path whose look follows the state
+  ///        (empty: the widget's own object).
+  std::string target_path() const { return get_as<std::string>(bison::key_t{"target"}, std::string{}); }
+  /// @brief `"label"`: the label's object path (empty: the first child
+  ///        with a `TextComponent`).
+  std::string label_path() const { return get_as<std::string>(bison::key_t{"label"}, std::string{}); }
+  /// @brief `"label_colors"`: `ColorTint` also tints the label.
+  bool label_colors() const { return get_as<bool>(bison::key_t{"label_colors"}, false); }
+  /// @brief Whether state changes play animations on the target
+  ///        (`Animation` transition or `"state_animations"`).
+  bool state_animations() const {
+    return transition() == ui_transition::animation || get_as<bool>(bison::key_t{"state_animations"}, false);
+  }
   /// @brief The image for @p state; an empty state falls back to
   ///        `"normal_image"` (empty when that is empty too).
   std::string state_image(ui_state state) const;
@@ -69,6 +82,11 @@ class ui_interactable : public component {
   std::optional<color4> base_color;
   /// The tint shown now (fades toward the state's colour).
   std::optional<color4> shown_tint;
+  /// The label's own colour and the tint shown on it (`"label_colors"`).
+  std::optional<color4> label_base_color;
+  std::optional<color4> label_tint;
+  /// The state whose animation last played (`state_animations()`).
+  std::optional<ui_state> animated_state;
 
  private:
   ui_state state_ = ui_state::normal;
@@ -120,8 +138,11 @@ class ui_button_component : public ui_interactable {
   bool click_requested_ = false;
 };
 
-/// @brief Register `UiButtonComponent` and `UiPanelComponent` (parent
-///        `"Component"`).
+/// @brief Add the interactable fields (DESIGN 6.1) to a widget prototype.
+void add_ui_interactable_fields(bison::dynamic& proto);
+
+/// @brief Register `UiButtonComponent`, `UiPanelComponent` and the value
+///        widgets (parent `"Component"`).
 void register_ui_widgets();
 
 } // namespace bdg::genie

@@ -91,7 +91,8 @@ class Behaviour:
     on_load_started(info), on_load_progress(info), on_load_finished(info),
     on_pointer_enter(event), on_pointer_exit(event), on_ui_click(event),
     on_ui_state_changed(event), on_ui_focus_changed(event), on_ui_panel_opened(event),
-    on_ui_panel_closed(event) (game UI widgets and panels),
+    on_ui_panel_closed(event), on_value_changed(value),
+    on_value_committed(value) (game UI widgets and panels),
     on_message(name, args, kwargs), on_net_changed(name, old, new),
     on_save() (before this object is saved), on_restore() (after it was
     restored from a save, after on_start), on_game_saved(slot, error) and
@@ -695,7 +696,8 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
               'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',
               'on_language_changed', 'on_ui_click', 'on_ui_state_changed',
-              'on_ui_focus_changed', 'on_ui_panel_opened', 'on_ui_panel_closed']
+              'on_ui_focus_changed', 'on_ui_panel_opened', 'on_ui_panel_closed',
+              'on_value_changed', 'on_value_committed']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

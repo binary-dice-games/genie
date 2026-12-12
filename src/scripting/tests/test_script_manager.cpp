@@ -817,6 +817,10 @@ class Play(Behaviour):
         self.opened = True
     def on_ui_panel_closed(self, event):
         self.closed = True
+    def on_value_changed(self, value):
+        self.changed = value
+    def on_value_committed(self, value):
+        self.committed = value
     def on_start(self):
         genie.ui.focus(self.object)
         genie.ui.open(self.object)
@@ -837,7 +841,15 @@ class Play(Behaviour):
   events_->send("ui_focus_changed"_key, play->id(), dynamic_ptr{focus});
   events_->send("ui_panel_opened"_key, play->id(), dynamic_ptr{std::make_shared<dynamic>()});
   events_->send("ui_panel_closed"_key, play->id(), dynamic_ptr{std::make_shared<dynamic>()});
+  auto changed = std::make_shared<dynamic>();
+  (*changed)["value"_rkey] = 0.5f;
+  events_->send("ui_value_changed"_key, play->id(), dynamic_ptr{changed});
+  auto committed = std::make_shared<dynamic>();
+  (*committed)["value"_rkey] = std::string{"hard"};
+  events_->send("ui_value_committed"_key, play->id(), dynamic_ptr{committed});
   frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*play, "changed"), 0.5f);
+  EXPECT_EQ(var<std::string>(*play, "committed"), "hard");
   EXPECT_EQ(var<int32_t>(*play, "previous"), 7);
   EXPECT_TRUE(var<bool>(*play, "opened"));
   EXPECT_TRUE(var<bool>(*play, "closed"));

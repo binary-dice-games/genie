@@ -304,7 +304,7 @@ Not done: Shift+Tab (no modifier chords in the input map); `Animation`
 transitions follow the game time scale like every animation clip (DESIGN
 5.6 notes).
 
-## Step 10. Value widgets
+## Step 10. Value widgets `[DONE]`
 
 **Goal:** toggles, toggle groups and tabs, selectors, sliders, scrollbars
 and progress bars.
@@ -324,6 +324,29 @@ shoulders; selector wrap, ends disabled, translated option labels update
 on language change; slider drag, track click, step snapping, all four
 directions, navigation stepping and `on_committed` once; progress bar
 smoothing, damage trail and gradient with fixed dt.
+
+**Result:** `src/game_ui/ui_value_widgets.{hpp,cpp}` (the six components,
+`ui_format_value`, `ui_gradient_at`) and, in `ui_manager`: user edits that
+write the value, run `"on_changed"` (toggles also `"on_turned_on/off"`,
+sliders `"on_committed"` once per drag or navigation run) and publish
+`ui_value_changed`/`ui_value_committed`; a per-frame sync of checkmarks,
+on/off images, group exclusivity and `"value"`, tab pages, selector
+labels/arrow buttons/pips, slider and scrollbar fills and handles, progress
+smoothing, trail and gradient; pointer drag and track clicks; navigation
+consumed along a slider's, scrollbar's or selector's axis; shoulders page
+tabs. Interactables gained `"target"`, `"label"`, `"label_colors"`,
+`"state_animations"` and the `Animation` transition. Script callbacks
+`on_value_changed(value)`/`on_value_committed(value)`. Tests:
+`test_ui_values` (14: toggle checkmark/image and source writes, radio
+exclusivity and `allow_none`, tabs and shoulders, selector ends/wrap/
+arrow buttons/by-value and key labels, `Languages` source and
+re-translation, slider drag/snap/commit, `Step` track click, navigation
+commit, four directions and `fill_amount`, percent format with a two-way
+settings binding and no actions on source writes, scrollbar page and
+drag, progress smoothing/trail/gradient, value format, target/label/
+animation), script `UiEventsReachTheWidgetsScript`. Deviations: DESIGN
+6.4 implementation notes (no `checkmark_fade`, selector `"value"` instead
+of `"bind_by_value"`, no navigation acceleration).
 
 ## Step 11. Scroll view, dropdown, text input, tooltip, input prompt
 

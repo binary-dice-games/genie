@@ -35,6 +35,11 @@ class text_component;
 class ui_button_component;
 class ui_interactable;
 class ui_panel_component;
+class ui_scrollbar_component;
+class ui_selector_component;
+class ui_slider_component;
+class ui_toggle_component;
+struct ui_option;
 class ui_manager;
 using ui_manager_ptr = std::shared_ptr<ui_manager>;
 
@@ -263,6 +268,23 @@ class ui_manager : public bison::dynamic {
   void update_pause(scene& sc);
   void publish(bison::key_t channel, std::uint32_t source, bison::dynamic_ptr params = {});
   void navigate(scene& sc, const nav_scope& scope, const ui_nav_input& nav, float dt);
+
+  // Value widgets.
+  void sync_values(scene& sc, float dt);
+  void value_changed(scene& sc, object& obj, const bison::dynamic& comp, const ui_action_args& args, bool committed);
+  void user_toggle(scene& sc, object& obj, ui_toggle_component& toggle, bool on);
+  std::vector<ui_option> options_of(const ui_selector_component& selector) const;
+  void step_selector(scene& sc, object& obj, ui_selector_component& selector, int delta);
+  void set_slider(scene& sc, object& obj, ui_slider_component& slider, float value);
+  void commit_slider(scene& sc, object& obj, ui_slider_component& slider);
+  void set_scrollbar(scene& sc, object& obj, ui_scrollbar_component& bar, float value);
+  bool nav_adjust(scene& sc, object& obj, ui_interactable& widget, ui_nav_dir dir);
+  void drag_value(scene& sc, object& obj, ui_interactable& widget, vec2 point, bool pressed);
+  void page_tabs(scene& sc, object& root, int delta);
+  /// The slider being stepped by navigation (committed when it stops).
+  std::uint32_t nav_edit_ = 0;
+  bool last_page_prev_ = false;
+  bool last_page_next_ = false;
 
   std::unordered_map<const scene*, std::unique_ptr<scene_panels>> panels_;
   /// Slide transition offsets the layout pass adds to panel positions.
