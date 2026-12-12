@@ -3,6 +3,8 @@
 /// @brief Registers the game UI foundation components
 ///        (spec/44_game_ui/DESIGN.md sections 5.1-5.3).
 #include "src/game_ui/ui_components.hpp"
+
+#include "src/scene/object.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -174,6 +176,18 @@ ui::edges4 ui_mask_component::padding() const {
 }
 
 // ── Registration ────────────────────────────────────────────────────────────
+
+std::optional<rect> ui_parent_rect(const object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  object* parent = ud ? ud->parent : nullptr;
+  if (!parent)
+    return std::nullopt;
+  if (auto* rc = dynamic_cast<ui_rect_component*>(parent->find_component("UiRectComponent"_key)))
+    return rc->laid_out_rect();
+  if (auto* canvas = dynamic_cast<ui_canvas_component*>(parent->find_component("UiCanvasComponent"_key)))
+    return canvas->laid_out_rect();
+  return std::nullopt;
+}
 
 void register_ui_components() {
   {

@@ -400,8 +400,10 @@ resize, glyph atlases in Step 12.
 untextured subtrees (DESIGN 6.14; the generated textured art moves to
 Step 13's demo `ui.atlas`);
 Create > UI submenu (creates the UI layer and canvas when missing); Rect
-tool gizmo; Inspector anchor presets and "driven by UI layout" read-only
-fields (moved from Step 5); the window safe area (`SDL_GetWindowSafeArea`)
+tool gizmo (edge, corner and body handles; anchor handles and sibling
+snapping deferred); Inspector anchor presets and "driven by UI layout"
+greyed fields (moved from Step 5; greyed rather than read-only, since
+wish's inspector has no per-field read-only flag); the window safe area (`SDL_GetWindowSafeArea`)
 passed to the layout pass (moved from Step 5); built-in glyph atlases
 for `UiInputPromptComponent` (moved from Step 11); Inspector action list
 and binding editors and the `ui.text_scale`, `video.fullscreen` and

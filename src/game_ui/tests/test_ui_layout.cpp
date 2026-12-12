@@ -159,3 +159,59 @@ TEST(UiLayouts, GridFlexibleColumnsFitTheWidth) {
   EXPECT_FLOAT_EQ(pref.x, 70.0f);
   EXPECT_FLOAT_EQ(pref.y, 70.0f);
 }
+
+// ── Anchor presets (Inspector, step 12) ─────────────────────────────────────
+
+TEST(UiAnchorPresets, PresetsAreFoundAndRebasingKeepsTheEdges) {
+  ASSERT_EQ(anchor_presets().size(), 16u);
+  EXPECT_EQ(std::string{anchor_presets()[*find_anchor_preset({0.5f, 0.5f}, {0.5f, 0.5f})].name}, "Center");
+  EXPECT_EQ(std::string{anchor_presets()[*find_anchor_preset({0.0f, 0.0f}, {1.0f, 1.0f})].name}, "Stretch");
+  EXPECT_FALSE(find_anchor_preset({0.2f, 0.0f}, {0.3f, 1.0f}).has_value());
+
+  const rect parent{{0.0f, 0.0f}, {200.0f, 100.0f}};
+  rect_spec spec; // centred, 100 x 30
+  const rect before = anchored_rect(parent, spec);
+  for (const auto& preset : anchor_presets()) {
+    const rect_spec moved = rebase_anchors(parent, spec, preset.anchor_min, preset.anchor_max, true);
+    const rect after = anchored_rect(parent, moved);
+    EXPECT_FLOAT_EQ(after.min.x, before.min.x) << preset.name;
+    EXPECT_FLOAT_EQ(after.min.y, before.min.y) << preset.name;
+    EXPECT_FLOAT_EQ(after.max.x, before.max.x) << preset.name;
+    EXPECT_FLOAT_EQ(after.max.y, before.max.y) << preset.name;
+  }
+  const rect_spec right = rebase_anchors(parent, spec, {1.0f, 0.5f}, {1.0f, 0.5f}, true);
+  EXPECT_FLOAT_EQ(right.pivot.x, 1.0f) << "the pivot follows a point preset";
+  const rect_spec wide = rebase_anchors(parent, spec, {0.0f, 0.0f}, {1.0f, 0.0f}, true);
+  EXPECT_FLOAT_EQ(wide.pivot.x, 0.5f) << "and centres on a stretched axis";
+  EXPECT_FLOAT_EQ(wide.pivot.y, 0.0f);
+}
+
+// ── Rect tool (editor, step 12) ─────────────────────────────────────────────
+
+TEST(UiRectTool, DraggingAHandleMovesOnlyItsOffsets) {
+  const rect_spec start; // offsets (-50,-15) .. (50,15)
+  const rect_spec right = drag_rect_handle(start, rect_handle::right, {10.0f, 7.0f});
+  EXPECT_FLOAT_EQ(right.offset_max.x, 60.0f);
+  EXPECT_FLOAT_EQ(right.offset_max.y, 15.0f) << "an edge ignores the other axis";
+  EXPECT_FLOAT_EQ(right.offset_min.x, -50.0f);
+
+  const rect_spec corner = drag_rect_handle(start, rect_handle::top_left, {-5.0f, -5.0f});
+  EXPECT_FLOAT_EQ(corner.offset_min.x, -55.0f);
+  EXPECT_FLOAT_EQ(corner.offset_min.y, -20.0f) << "top is the min-y edge";
+  EXPECT_FLOAT_EQ(corner.offset_max.y, 15.0f);
+
+  const rect_spec body = drag_rect_handle(start, rect_handle::body, {2.4f, 3.6f}, true);
+  EXPECT_FLOAT_EQ(body.offset_min.x, -48.0f) << "snapping rounds";
+  EXPECT_FLOAT_EQ(body.offset_max.y, 19.0f);
+  EXPECT_EQ(body.anchor_min.x, start.anchor_min.x);
+}
+
+TEST(UiRectTool, HitTestPrefersCornersThenEdgesThenTheBody) {
+  const std::array<vec2, 4> c{vec2{0.0f, 0.0f}, vec2{100.0f, 0.0f}, vec2{100.0f, 50.0f}, vec2{0.0f, 50.0f}};
+  EXPECT_EQ(hit_rect_handle(c, {2.0f, 3.0f}, 6.0f), rect_handle::top_left);
+  EXPECT_EQ(hit_rect_handle(c, {99.0f, 52.0f}, 6.0f), rect_handle::bottom_right);
+  EXPECT_EQ(hit_rect_handle(c, {50.0f, 1.0f}, 6.0f), rect_handle::top);
+  EXPECT_EQ(hit_rect_handle(c, {103.0f, 25.0f}, 6.0f), rect_handle::right);
+  EXPECT_EQ(hit_rect_handle(c, {50.0f, 25.0f}, 6.0f), rect_handle::body);
+  EXPECT_EQ(hit_rect_handle(c, {150.0f, 25.0f}, 6.0f), rect_handle::none);
+}

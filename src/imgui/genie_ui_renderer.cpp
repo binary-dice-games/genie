@@ -55,6 +55,8 @@
 #include "src/scene/trigger_component.hpp"
 #include "src/scene/sketch_draw.hpp"
 #include "src/editor/sketch_tool.hpp"
+#include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_layout.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/video_component.hpp"
@@ -442,6 +444,7 @@ enum class gizmo_handle {
   bone_fk,   ///< Rotate the dragged bone's parent so the bone follows.
   bone_ik,   ///< Two-bone IK: rotate the grandparent and the parent.
   bone_move, ///< Move the joint itself.
+  rect_edit, ///< Rect tool: a UI element's edge, corner or body.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -487,6 +490,12 @@ class gizmo_drag_state : public bison::userdata {
   tile_coord tile_rect_start{};
   std::vector<tile_coord> tile_last_stamp;
   std::vector<tile_coord> tile_unresolved;
+  // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
+  // the element's rect spec at drag start and its parent's inverse world
+  // transform, which turns mouse motion into offset units.
+  ui::rect_handle rect_part = ui::rect_handle::none;
+  ui::rect_spec rect_start{};
+  transform2d rect_parent_inverse{};
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// Where the gizmo was when the drag began (the pivot for move/rotate/
@@ -1071,6 +1080,140 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
     gs.editor_manager->execute(gs, std::move(command));
   if (grouped)
     gs.editor_manager->end_group();
+}
+
+// ── Rect tool (spec/44_game_ui/DESIGN.md section 11) ────────────────────────
+
+/// @brief Screen distance, in pixels, within which a Rect tool handle is hit.
+constexpr float kRectHandleHitRadius = 6.0f;
+/// @brief Half the size, in pixels, of a drawn Rect tool handle square.
+constexpr float kRectHandleHalf = 3.5f;
+
+/// @brief The selected object the Rect tool edits: the primary selection,
+///        when it has a `UiRectComponent`.
+object* rect_tool_target(context& gs, ui_rect_component** rc_out = nullptr) {
+  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  if (rc_out)
+    *rc_out = rc;
+  return rc ? obj : nullptr;
+}
+
+/// @brief The parent @p obj's offsets are measured in (null at top level).
+object* rect_parent_of(object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  return ud ? ud->parent : nullptr;
+}
+
+/// @brief Screen corners (top-left, top-right, bottom-right, bottom-left) of
+///        @p rc's last laid-out rect.
+std::array<vec2, 4> rect_tool_corners(const view_2d& view, object& obj, const ui_rect_component& rc) {
+  const rect r = rc.laid_out_rect();
+  const transform2d world = obj.world_transform();
+  return {view.to_screen(world.apply({r.min.x, r.min.y})), view.to_screen(world.apply({r.max.x, r.min.y})),
+      view.to_screen(world.apply({r.max.x, r.max.y})), view.to_screen(world.apply({r.min.x, r.max.y}))};
+}
+
+/// @brief Draws the Rect tool frame: the element's rect with corner and edge
+///        handles (the dragged one filled), and its anchors as small diamonds
+///        on the parent rect.
+void draw_rect_tool(ImDrawList* dl, const view_2d& view, object& obj, const ui_rect_component& rc,
+                    ui::rect_handle active) {
+  const auto c = rect_tool_corners(view, obj, rc);
+  const ImU32 frame = IM_COL32(80, 170, 255, 255);
+  ImVec2 pts[4] = {to_im(c[0]), to_im(c[1]), to_im(c[2]), to_im(c[3])};
+  dl->AddPolyline(pts, 4, frame, ImDrawFlags_Closed, active == ui::rect_handle::body ? 2.5f : 1.5f);
+  auto square = [&](vec2 p, bool hot) {
+    const ImVec2 lo{p.x - kRectHandleHalf, p.y - kRectHandleHalf}, hi{p.x + kRectHandleHalf, p.y + kRectHandleHalf};
+    dl->AddRectFilled(lo, hi, hot ? frame : IM_COL32(255, 255, 255, 255));
+    dl->AddRect(lo, hi, frame);
+  };
+  static constexpr ui::rect_handle kCorners[4] = {ui::rect_handle::top_left, ui::rect_handle::top_right,
+      ui::rect_handle::bottom_right, ui::rect_handle::bottom_left};
+  static constexpr ui::rect_handle kEdges[4] = {
+      ui::rect_handle::top, ui::rect_handle::right, ui::rect_handle::bottom, ui::rect_handle::left};
+  for (int i = 0; i < 4; ++i) {
+    square(c[i], active == kCorners[i]);
+    square((c[i] + c[(i + 1) % 4]) * 0.5f, active == kEdges[i]);
+  }
+  object* parent = rect_parent_of(obj);
+  const auto parent_rect = ui_parent_rect(obj);
+  if (!parent || !parent_rect)
+    return;
+  const ui::rect_spec spec = rc.spec();
+  const transform2d pw = parent->world_transform();
+  const vec2 size = parent_rect->max - parent_rect->min;
+  for (vec2 a : {spec.anchor_min, vec2{spec.anchor_max.x, spec.anchor_min.y}, spec.anchor_max,
+           vec2{spec.anchor_min.x, spec.anchor_max.y}}) {
+    const vec2 p = view.to_screen(pw.apply({parent_rect->min.x + size.x * a.x, parent_rect->min.y + size.y * a.y}));
+    const float k = 4.0f;
+    dl->AddQuadFilled(ImVec2(p.x, p.y - k), ImVec2(p.x + k, p.y), ImVec2(p.x, p.y + k), ImVec2(p.x - k, p.y),
+        IM_COL32(255, 255, 255, 200));
+  }
+}
+
+/// @brief Starts a Rect tool drag when @p mouse is on a handle of the
+///        selected UI element. Returns whether it did.
+bool try_begin_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse) {
+  ui_rect_component* rc = nullptr;
+  object* obj = rect_tool_target(gs, &rc);
+  if (!obj)
+    return false;
+  const view_2d view = object_view(base, *obj);
+  const ui::rect_handle part = ui::hit_rect_handle(rect_tool_corners(view, *obj, *rc), to_vec(mouse), kRectHandleHitRadius);
+  if (part == ui::rect_handle::none)
+    return false;
+  state.handle = gizmo_handle::rect_edit;
+  state.target = *gs.editor_manager->current_selection();
+  state.rect_part = part;
+  state.rect_start = rc->spec();
+  object* parent = rect_parent_of(*obj);
+  state.rect_parent_inverse = parent ? parent->world_transform().inverse() : transform2d{};
+  state.start_mouse_world = view.to_world(to_vec(mouse));
+  return true;
+}
+
+/// @brief Applies the Rect tool drag to the element live (no undo yet).
+void update_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& base) {
+  object* obj = resolve_object(gs, state.target);
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  if (!rc) {
+    state.handle = gizmo_handle::none;
+    return;
+  }
+  const vec2 now = object_view(base, *obj).to_world(to_vec(ImGui::GetMousePos()));
+  const vec2 delta = state.rect_parent_inverse.apply_vector(now - state.start_mouse_world);
+  const ui::rect_spec spec = ui::drag_rect_handle(state.rect_start, state.rect_part, delta, ImGui::GetIO().KeyCtrl);
+  rc->set_offsets(spec.offset_min, spec.offset_max);
+}
+
+/// @brief Ends the Rect tool drag: the element's offsets become one undo
+///        step ("Resize UI rect"/"Move UI rect").
+void commit_rect_drag(gizmo_drag_state& state, context& gs) {
+  state.handle = gizmo_handle::none;
+  object* obj = resolve_object(gs, state.target);
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  if (!rc || !gs.editor_manager)
+    return;
+  const ui::rect_spec now = rc->spec();
+  const ui::rect_spec& start = state.rect_start;
+  if (!changed(now.offset_min.x, start.offset_min.x) && !changed(now.offset_min.y, start.offset_min.y) &&
+      !changed(now.offset_max.x, start.offset_max.x) && !changed(now.offset_max.y, start.offset_max.y))
+    return;
+  // The commands record the pre-drag values as their undo state.
+  rc->set_offsets(start.offset_min, start.offset_max);
+  editor_manager& em = *gs.editor_manager;
+  const bool grouped = em.begin_group(state.rect_part == ui::rect_handle::body ? "Move UI rect" : "Resize UI rect");
+  auto set = [&](key_t name, vec2 v) {
+    dynamic value;
+    value[name] = std::vector<float>{v.x, v.y};
+    em.execute(gs, std::make_unique<set_field_command>(state.target, name, std::move(value), "UiRectComponent"_key));
+  };
+  set("offset_min"_key, now.offset_min);
+  set("offset_max"_key, now.offset_max);
+  if (grouped)
+    em.end_group();
 }
 
 // ── Click-to-select ──────────────────────────────────────────────────────
@@ -2335,7 +2478,11 @@ void draw_and_handle_gizmo(
       state.handle = gizmo_handle::none;
     return;
   }
-  if (state.handle != gizmo_handle::none) {
+  if (state.handle == gizmo_handle::rect_edit) {
+    update_rect_drag(state, mut_gs, base);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_rect_drag(state, mut_gs);
+  } else if (state.handle != gizmo_handle::none) {
     update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_gizmo_drag(state, mut_gs);
@@ -2355,8 +2502,14 @@ void draw_and_handle_gizmo(
 
   std::vector<std::pair<object_ref, object*>> targets;
   bool orbit = false;
-  if (tool != transform_tool::none && tool != transform_tool::bone && selection)
+  if (tool != transform_tool::none && tool != transform_tool::bone && tool != transform_tool::rect && selection)
     targets = transform_targets(mut_gs);
+  if (tool == transform_tool::rect && selection) {
+    ui_rect_component* rc = nullptr;
+    if (object* obj = rect_tool_target(mut_gs, &rc))
+      draw_rect_tool(ImGui::GetWindowDrawList(), object_view(base, *obj), *obj, *rc,
+          state.handle == gizmo_handle::rect_edit ? state.rect_part : ui::rect_handle::none);
+  }
   std::vector<bone_joint> bones;
   if (tool == transform_tool::bone && selection) {
     bones = collect_bones(mut_gs, *selection, base);
@@ -2417,6 +2570,9 @@ void draw_and_handle_gizmo(
   if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tile_tool_owns_clicks(mut_gs)) {
       // The tile tool paints instead (draw_and_handle_tile_tool()).
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tool == transform_tool::rect &&
+        try_begin_rect_drag(state, mut_gs, base, ImGui::GetMousePos())) {
+      // Grabbed the selected UI element's rect; no click-to-select.
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       if (have_gizmo) {
         try_begin_gizmo_drag(state, tool, targets, orbit, view, ImGui::GetMousePos(), pivot_world, pivot_screen,

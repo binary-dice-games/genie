@@ -46,6 +46,132 @@ float pref_of(const layout_item& it, int axis) {
 
 } // namespace
 
+const std::vector<anchor_preset>& anchor_presets() {
+  static const std::vector<anchor_preset> presets{
+      {"Top Left", {0.0f, 0.0f}, {0.0f, 0.0f}},
+      {"Top", {0.5f, 0.0f}, {0.5f, 0.0f}},
+      {"Top Right", {1.0f, 0.0f}, {1.0f, 0.0f}},
+      {"Left", {0.0f, 0.5f}, {0.0f, 0.5f}},
+      {"Center", {0.5f, 0.5f}, {0.5f, 0.5f}},
+      {"Right", {1.0f, 0.5f}, {1.0f, 0.5f}},
+      {"Bottom Left", {0.0f, 1.0f}, {0.0f, 1.0f}},
+      {"Bottom", {0.5f, 1.0f}, {0.5f, 1.0f}},
+      {"Bottom Right", {1.0f, 1.0f}, {1.0f, 1.0f}},
+      {"Stretch Top", {0.0f, 0.0f}, {1.0f, 0.0f}},
+      {"Stretch Middle", {0.0f, 0.5f}, {1.0f, 0.5f}},
+      {"Stretch Bottom", {0.0f, 1.0f}, {1.0f, 1.0f}},
+      {"Stretch Left", {0.0f, 0.0f}, {0.0f, 1.0f}},
+      {"Stretch Center", {0.5f, 0.0f}, {0.5f, 1.0f}},
+      {"Stretch Right", {1.0f, 0.0f}, {1.0f, 1.0f}},
+      {"Stretch", {0.0f, 0.0f}, {1.0f, 1.0f}},
+  };
+  return presets;
+}
+
+std::optional<std::size_t> find_anchor_preset(vec2 anchor_min, vec2 anchor_max) {
+  const auto& presets = anchor_presets();
+  auto same = [](vec2 a, vec2 b) { return std::abs(a.x - b.x) < 1e-4f && std::abs(a.y - b.y) < 1e-4f; };
+  for (std::size_t i = 0; i < presets.size(); ++i)
+    if (same(presets[i].anchor_min, anchor_min) && same(presets[i].anchor_max, anchor_max))
+      return i;
+  return std::nullopt;
+}
+
+rect_spec rebase_anchors(const rect& parent, const rect_spec& spec, vec2 anchor_min, vec2 anchor_max,
+                         bool set_pivot) {
+  const rect edges = anchored_rect(parent, spec);
+  rect_spec out = spec;
+  out.anchor_min = anchor_min;
+  out.anchor_max = anchor_max;
+  const vec2 size{parent.max.x - parent.min.x, parent.max.y - parent.min.y};
+  const vec2 a0{parent.min.x + size.x * anchor_min.x, parent.min.y + size.y * anchor_min.y};
+  const vec2 a1{parent.min.x + size.x * anchor_max.x, parent.min.y + size.y * anchor_max.y};
+  out.offset_min = edges.min - a0;
+  out.offset_max = edges.max - a1;
+  if (set_pivot)
+    for (int axis = 0; axis < 2; ++axis) {
+      const float lo = axis_of(anchor_min, axis), hi = axis_of(anchor_max, axis);
+      axis_ref(out.pivot, axis) = lo == hi ? lo : 0.5f;
+    }
+  return out;
+}
+
+rect_spec drag_rect_handle(const rect_spec& start, rect_handle handle, vec2 delta, bool snap) {
+  bool lo_x = false, hi_x = false, lo_y = false, hi_y = false;
+  switch (handle) {
+  case rect_handle::none:
+    return start;
+  case rect_handle::body:
+    lo_x = hi_x = lo_y = hi_y = true;
+    break;
+  case rect_handle::left:
+    lo_x = true;
+    break;
+  case rect_handle::right:
+    hi_x = true;
+    break;
+  case rect_handle::top:
+    lo_y = true;
+    break;
+  case rect_handle::bottom:
+    hi_y = true;
+    break;
+  case rect_handle::top_left:
+    lo_x = lo_y = true;
+    break;
+  case rect_handle::top_right:
+    hi_x = lo_y = true;
+    break;
+  case rect_handle::bottom_left:
+    lo_x = hi_y = true;
+    break;
+  case rect_handle::bottom_right:
+    hi_x = hi_y = true;
+    break;
+  }
+  auto move = [snap](float v, float d) { return snap ? std::round(v + d) : v + d; };
+  rect_spec out = start;
+  if (lo_x)
+    out.offset_min.x = move(start.offset_min.x, delta.x);
+  if (hi_x)
+    out.offset_max.x = move(start.offset_max.x, delta.x);
+  if (lo_y)
+    out.offset_min.y = move(start.offset_min.y, delta.y);
+  if (hi_y)
+    out.offset_max.y = move(start.offset_max.y, delta.y);
+  return out;
+}
+
+rect_handle hit_rect_handle(const std::array<vec2, 4>& corners, vec2 point, float radius) {
+  auto dist2 = [](vec2 a, vec2 b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); };
+  const float r2 = radius * radius;
+  static constexpr rect_handle kCorners[4] = {
+      rect_handle::top_left, rect_handle::top_right, rect_handle::bottom_right, rect_handle::bottom_left};
+  static constexpr rect_handle kEdges[4] = {
+      rect_handle::top, rect_handle::right, rect_handle::bottom, rect_handle::left};
+  for (int i = 0; i < 4; ++i)
+    if (dist2(corners[i], point) <= r2)
+      return kCorners[i];
+  bool inside = true;
+  float sign = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    const vec2 a = corners[i], b = corners[(i + 1) % 4];
+    const vec2 ab{b.x - a.x, b.y - a.y}, ap{point.x - a.x, point.y - a.y};
+    const float len2 = ab.x * ab.x + ab.y * ab.y;
+    const float t = len2 > 0.0f ? std::clamp((ap.x * ab.x + ap.y * ab.y) / len2, 0.0f, 1.0f) : 0.0f;
+    if (dist2({a.x + ab.x * t, a.y + ab.y * t}, point) <= r2)
+      return kEdges[i];
+    const float cross = ab.x * ap.y - ab.y * ap.x;
+    if (cross != 0.0f) {
+      if (sign == 0.0f)
+        sign = cross;
+      else if ((cross > 0.0f) != (sign > 0.0f))
+        inside = false;
+    }
+  }
+  return inside && sign != 0.0f ? rect_handle::body : rect_handle::none;
+}
+
 rect anchored_rect(const rect& parent, const rect_spec& s) {
   const vec2 size{parent.max.x - parent.min.x, parent.max.y - parent.min.y};
   const vec2 a0{parent.min.x + size.x * s.anchor_min.x, parent.min.y + size.y * s.anchor_min.y};

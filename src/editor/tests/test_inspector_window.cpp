@@ -9,6 +9,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/game_ui/ui_components.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -1529,3 +1530,45 @@ TEST(AssignFieldValueTest, EnumFieldsKeepTheirAttributesAcrossEdits) {
   EXPECT_EQ(kind.as<int32_t>(), 1);
   EXPECT_NE(kind.findAttribute<Enum>(), nullptr);
 }
+
+// ── Game UI rects (spec/44_game_ui step 12) ─────────────────────────────────
+
+TEST_F(InspectorWindowTest, AnchorPresetsKeepTheRectsEdgesInOneUndoStep) {
+  auto canvas_ref = create_object("Canvas");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(canvas_ref, "UiCanvasComponent"_key));
+  auto cmd = std::make_unique<genie::create_object_command>(
+      "Demo"_key, "L"_key, canvas_ref, bison::key_t{"Box"}, "Box");
+  auto* raw = cmd.get();
+  ctx_->editor_manager->execute(*ctx_, std::move(cmd));
+  const genie::object_ref box_ref{"Demo"_key, raw->created_id()};
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(box_ref, "UiRectComponent"_key));
+  auto* canvas = dynamic_cast<genie::ui_canvas_component*>(
+      genie::resolve_object(*ctx_, canvas_ref)->find_component("UiCanvasComponent"_key));
+  ASSERT_NE(canvas, nullptr);
+  canvas->set_laid_out_rect(genie::rect{{-100.0f, -50.0f}, {100.0f, 50.0f}}); // as a layout pass leaves it
+  ctx_->editor_manager->select(box_ref);
+  pump();
+
+  const std::string path = find_hand_built_field_path("UiRectComponent"_key, "Anchors");
+  ASSERT_FALSE(path.empty());
+  EXPECT_EQ(find_element(path)->get_as<int32_t>("value"_key, -1), 5) << "Center (after Custom)";
+  dynamic payload;
+  payload["value"_key] = int32_t{1}; // Top Left
+  payload["text"_key] = std::string{"Top Left"};
+  fire(path, "changed"_key, std::move(payload));
+
+  auto* rc = dynamic_cast<genie::ui_rect_component*>(
+      genie::resolve_object(*ctx_, box_ref)->find_component("UiRectComponent"_key));
+  ASSERT_NE(rc, nullptr);
+  const genie::ui::rect_spec spec = rc->spec();
+  EXPECT_FLOAT_EQ(spec.anchor_max.x, 0.0f);
+  EXPECT_FLOAT_EQ(spec.offset_min.x, 50.0f) << "the left edge stays at -50: 50 right of the canvas's left";
+  EXPECT_FLOAT_EQ(spec.offset_min.y, 35.0f);
+  EXPECT_FLOAT_EQ(spec.offset_max.x, 150.0f);
+  EXPECT_FLOAT_EQ(spec.offset_max.y, 65.0f);
+
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ(rc->spec().anchor_min.x, 0.5f) << "one undo restores anchors and offsets";
+  EXPECT_FLOAT_EQ(rc->spec().offset_min.x, -50.0f);
+}
+

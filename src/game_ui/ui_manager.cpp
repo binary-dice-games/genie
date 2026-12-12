@@ -372,6 +372,7 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
           }
         }
         canvas_rects_[&obj] = root;
+        canvas.set_laid_out_rect(root);
         p.layout_children(obj, root);
         collect_clips(obj, std::nullopt, clips);
       });

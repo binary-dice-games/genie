@@ -186,7 +186,9 @@ Chosen: `UiRectComponent` computes each element's position and size and
 **writes** them into `PoseComponent::"position"` and the
 `"width"`/`"height"` of the object's `MeshComponent`/`TextComponent`. The
 renderer, picking and every existing tool keep reading those fields; the
-Inspector shows them as "driven by UI layout" and read-only.
+Inspector greys them with a "Driven by UI layout" tooltip (wish's
+inspector has no per-field read-only flag, so an edit is still possible
+and the next layout pass overwrites it).
 
 Rejected: a separate UI transform that the renderer reads. It would fork
 every consumer of `pose_component` (culling, sorting, picking, gizmo,
@@ -292,9 +294,11 @@ scale on the pose stay author-controlled and do not affect layout (like
 Unity), so a "pop" scale animation on a button never re-flows its
 siblings.
 
-The Inspector shows an **anchor preset** picker (the 4x4 grid of corner,
-edge, centre and stretch presets, with Alt to also set the pivot and
-position), and the rect gizmo shows anchors and edge handles.
+The Inspector shows an **anchor preset** combo (the 16 corner, edge,
+centre and stretch presets of `ui::anchor_presets()`); picking one
+rebases the offsets so the element's edges stay put
+(`ui::rebase_anchors`) and keeps the pivot. The Rect tool shows the
+anchors and edge handles (section 11).
 
 ### 5.3 Layout
 
@@ -1205,11 +1209,16 @@ UI components are edited with the existing field tools.
 
 - **Create > UI** submenu (6.14); creating a UI element without a canvas
   creates the `UI` layer and canvas.
-- **Rect tool** (new gizmo mode, `T`): edge and corner handles resize the
-  rect's offsets, anchor handles move anchors, snapping to the parent rect
-  and siblings.
-- **Inspector**: anchor presets, driven fields greyed with "Driven by
-  layout", action list editor (kind combo, target picker by drag from the
+- **Rect tool** (`transform_tool::rect`, `T`): draws the selected
+  element's last laid-out rect with corner and edge handles and its
+  anchors as diamonds. Dragging an edge, a corner or the body moves the
+  matching `offset_min`/`offset_max` components (`ui::drag_rect_handle`,
+  hit-tested by `ui::hit_rect_handle`); Ctrl rounds to whole units. The
+  drag previews live and commits both offsets as one undo step. Anchor
+  handles and snapping to the parent and siblings are future work.
+- **Inspector**: anchor presets (5.2), driven fields (pose position and
+  scale, mesh/text box and pivot, and the rect itself under a
+  `UiLayoutComponent`) greyed with "Driven by UI layout", action list editor (kind combo, target picker by drag from the
   Hierarchy), binding field with source autocomplete, border editor for
   sliced images, key picker for `$$` strings (search keys, shows the
   translation).

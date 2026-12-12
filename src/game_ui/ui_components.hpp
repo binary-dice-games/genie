@@ -15,7 +15,11 @@
 #include "src/game_ui/ui_layout.hpp"
 #include "src/scene/component.hpp"
 
+#include <optional>
+
 namespace bdg::genie {
+
+class object;
 
 /// @brief `UiRectComponent::"size_mode_x"`/`"size_mode_y"`.
 enum class ui_size_mode { fixed, content, parent };
@@ -49,6 +53,15 @@ class ui_canvas_component : public component {
   float scale() const;
   /// @brief `"size"`, the `World` canvas size in local units.
   vec2 world_size() const;
+
+  /// @brief The root rect the last layout pass gave the canvas's children,
+  ///        in the canvas object's local space (safe area applied).
+  ///        Runtime-only.
+  const rect& laid_out_rect() const { return laid_out_; }
+  void set_laid_out_rect(const rect& r) { laid_out_ = r; }
+
+ private:
+  rect laid_out_{};
 };
 
 /**
@@ -93,6 +106,12 @@ class ui_rect_component : public component {
  private:
   rect laid_out_{};
 };
+
+/// @brief The rect @p obj's UI rect is anchored in: its parent's laid-out
+///        UI rect, or the canvas root rect when the parent is a canvas
+///        (both from the last layout pass). Nullopt when @p obj has no UI
+///        parent or its parent was never laid out.
+std::optional<rect> ui_parent_rect(const object& obj);
 
 /// @brief Arranges the object's direct children that have a
 ///        `UiRectComponent` (DESIGN 5.3).

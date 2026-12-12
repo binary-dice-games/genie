@@ -218,6 +218,16 @@ class inspector_window : public wish::form {
   ///        instance overrides, with Revert / Apply to Prefab row menus; null
   ///        if @p obj is not in an instance (spec/24_prefabs section 7.3).
   wish::object_inspector::field_decorator prefab_field_decorator(object& obj, bison::key_t component_class);
+  /// @brief The prefab decorator (above) plus, for objects in a game UI
+  ///        tree, grey "Driven by UI layout" names on the fields the layout
+  ///        pass writes every frame (spec/44_game_ui section 11).
+  wish::object_inspector::field_decorator field_decorator_for(object& obj, bison::key_t component_class);
+  /// @brief The "Anchors" preset combo under a UiRectComponent.
+  void build_anchor_preset_row(context& gs, const std::string& base_path, int32_t& field_idx, component& comp,
+                               bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Apply the anchor preset picked in the combo, keeping the rect's
+  ///        edges (one undo step).
+  void on_anchor_preset_changed(context& gs, const bison::dynamic& payload);
   /// @brief Revert or apply (@p action "revert"/"apply") prefab overrides of
   ///        the selected object: one field, or with no @p field the whole
   ///        component @p component_class (0 = the object's own fields).
@@ -250,6 +260,8 @@ class inspector_window : public wish::form {
   ///        declares one. Tiles of another asset kind are ignored.
   void on_asset_ref_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void on_animation_combo_changed(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  /// The UiRectComponent "Anchors" combo of the current rebuild (0 = none).
+  bison::key_t anchor_combo_id_{0U};
   void on_remove_component_clicked(context& gs, bison::key_t widget_id);
 
   // ── Linked packages (spec/36_asset_packages section 6.6) ──────────────────

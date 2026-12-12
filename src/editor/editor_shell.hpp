@@ -166,6 +166,7 @@ class editor_shell : public wish::form {
     tool_rotate,
     tool_scale,
     tool_bone,
+    tool_rect,
     pivot_mode, ///< `action_arg_` holds the pivot_mode index
     toggle_gizmo_space, ///< toolbar Local/Global
     toggle_grid,

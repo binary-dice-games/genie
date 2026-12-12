@@ -12,6 +12,7 @@
 #include "src/math/vec2.hpp"
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace bdg::genie::ui {
@@ -32,6 +33,61 @@ struct rect_spec {
 ///        as points of @p parent, then the offsets. A negative extent
 ///        collapses to zero size at its pivot point.
 rect anchored_rect(const rect& parent, const rect_spec& spec);
+
+/// @brief A named anchor preset (the Inspector's Anchors combo).
+struct anchor_preset {
+  const char* name;
+  vec2 anchor_min;
+  vec2 anchor_max;
+};
+
+/// @brief The presets: the nine points (Top Left ... Bottom Right), the
+///        three horizontal and three vertical stretches, and Stretch.
+const std::vector<anchor_preset>& anchor_presets();
+
+/// @brief The index of the preset with these anchors, or nullopt (custom).
+std::optional<std::size_t> find_anchor_preset(vec2 anchor_min, vec2 anchor_max);
+
+/**
+ * @brief @p spec with new anchors and the offsets that keep the element's
+ *        edges where they are in @p parent (Unity's anchor presets). With
+ *        @p set_pivot the pivot also moves to the preset point on each axis
+ *        whose anchors meet (the middle on stretched axes).
+ */
+rect_spec rebase_anchors(const rect& parent, const rect_spec& spec, vec2 anchor_min, vec2 anchor_max,
+                         bool set_pivot = false);
+
+/// @brief A part of an element's rect the editor's Rect tool drags. Top is
+///        the min-y edge (UI layout is y-down).
+enum class rect_handle {
+  none,
+  body,
+  left,
+  right,
+  top,
+  bottom,
+  top_left,
+  top_right,
+  bottom_left,
+  bottom_right,
+};
+
+/**
+ * @brief @p start with the dragged edges moved by @p delta (parent local
+ *        space): `body` moves both corners, an edge moves its offset, a
+ *        corner moves two. With @p snap the moved offsets round to whole
+ *        units. The anchors and pivot never change.
+ */
+rect_spec drag_rect_handle(const rect_spec& start, rect_handle handle, vec2 delta, bool snap = false);
+
+/**
+ * @brief The Rect tool handle under @p point: a corner within @p radius,
+ *        else an edge within @p radius, else the body when inside.
+ * @param corners  The rect's top-left, top-right, bottom-right and
+ *                 bottom-left corners, in the same space as @p point (the
+ *                 screen, so @p radius is in pixels; may be rotated).
+ */
+rect_handle hit_rect_handle(const std::array<vec2, 4>& corners, vec2 point, float radius);
 
 /// @brief Moves @p r on one axis (0 = x, 1 = y) so it has @p size there,
 ///        keeping its pivot point (`Content` size mode).
