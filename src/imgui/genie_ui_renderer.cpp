@@ -1554,7 +1554,10 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
                             bool ui_consumed = false) {
   const auto& gs = static_cast<const context&>(s);
   static std::unordered_map<const wish::ui_element*, std::uint32_t> hovered_by_view;
-  if (!gs.script_manager || !gs.event_manager || gs.simulation_now() != context::simulation_state::running) {
+  // The player's overlay (F12) owns the pointer: scripts see none of it.
+  const bool input_captured = gs.input_manager && gs.input_manager->captured();
+  if (!gs.script_manager || !gs.event_manager || gs.simulation_now() != context::simulation_state::running ||
+      input_captured) {
     hovered_by_view.erase(&node);
     return;
   }
@@ -1689,7 +1692,8 @@ void update_sdl_text_input(bool active, const std::optional<rect>& area) {
 ///         pointer events must not fire.
 bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
-  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running) {
+  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running ||
+      (gs.input_manager && gs.input_manager->captured())) {
     if (gs.input_manager && gs.input_manager->text_input_active()) {
       gs.input_manager->set_text_input_active(false);
       update_sdl_text_input(false, std::nullopt);
@@ -4735,6 +4739,13 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
     // whatever content region is left in the enclosing window, so a docked
     // Scene panel's viewport follows the panel's size.
     ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (node.get_as<bool>("edge_to_edge"_key, false)) {
+      // The player's view ignores the window's padding (the theme's 8 px
+      // would leave a black frame around the game); only the border stays.
+      const float border = ImGui::GetStyle().WindowBorderSize;
+      ImGui::SetCursorPos(ImVec2(border, border));
+      avail = ImVec2(ImGui::GetWindowWidth() - 2.0f * border, ImGui::GetWindowHeight() - 2.0f * border);
+    }
     if (width < 0)
       width = std::max(0, static_cast<int32_t>(avail.x));
     if (height < 0)
@@ -5102,8 +5113,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.viewport_width = float(rw);
   uniforms.viewport_height = float(rh);
   uniforms.light_count = 0;
-  const viewport_debug_view debug_view = (gs.editor_manager && !game_view) ? gs.editor_manager->current_debug_view()
-                                                                         : viewport_debug_view::normal;
+  // The player's Debug panel opts the Game view in (game_debug_tools()).
+  const bool debug_tools = gs.editor_manager && (!game_view || gs.editor_manager->game_debug_tools());
+  const viewport_debug_view debug_view =
+      debug_tools ? gs.editor_manager->current_debug_view() : viewport_debug_view::normal;
   uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f
                         : debug_view == viewport_debug_view::lighting    ? 2.0f
                         : debug_view == viewport_debug_view::shadow_buffer ? 3.0f
@@ -5860,6 +5873,40 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // needed here.
   ImGui::ImageWithBg(
       composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+  if (game_view) {
+    gs.game_view_width.store(int32_t(ImGui::GetItemRectMax().x - ImGui::GetItemRectMin().x));
+    gs.game_view_height.store(int32_t(ImGui::GetItemRectMax().y - ImGui::GetItemRectMin().y));
+  }
+  // The player's overlay menu bar (F12, game_shell) spans the whole window
+  // and is exactly one menu bar tall. wish windows are sized by fields; the
+  // renderer knows both numbers and writes them (only on change). ImGui's
+  // minimum window height would otherwise leave an empty strip below it.
+  if (game_view && gs.player_window) {
+    // The game window covers the whole window (it is not a dock tile).
+    const ImVec2 size = ImGui::GetMainViewport()->Size;
+    auto& window = *gs.player_window;
+    if (window.get_as<int32_t>("width"_key, 0) != int32_t(size.x))
+      window["width"_key] = int32_t(size.x);
+    if (window.get_as<int32_t>("height"_key, 0) != int32_t(size.y))
+      window["height"_key] = int32_t(size.y);
+  }
+  if (game_view && gs.overlay_bar) {
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowMinSize.y = 1.0f;
+    const int32_t bar_w = int32_t(ImGui::GetMainViewport()->Size.x);
+    const int32_t bar_h = int32_t(std::ceil(ImGui::GetFrameHeight() + 2.0f * style.WindowBorderSize));
+    auto& bar = *gs.overlay_bar;
+    if (bar.get_as<int32_t>("width"_key, 0) != bar_w)
+      bar["width"_key] = bar_w;
+    if (bar.get_as<int32_t>("height"_key, 0) != bar_h)
+      bar["height"_key] = bar_h;
+  }
+  // The overlay darkens the whole game window so the mode is obvious.
+  if (game_view && gs.input_manager && gs.input_manager->captured()) {
+    const ImVec2 pos = ImGui::GetWindowPos();
+    const ImVec2 size = ImGui::GetWindowSize();
+    ImGui::GetWindowDrawList()->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), IM_COL32(0, 0, 0, 150));
+  }
 
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
@@ -5883,13 +5930,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     gs.editor_manager->set_viewport_state(vs);
   }
-  if (!game_view && gs.editor_manager && gs.editor_manager->show_grid())
+  if (debug_tools && gs.editor_manager->show_grid())
     render_grid_overlay(grid_view(const_cast<context&>(gs), scene_key, screen_view));
-  if (!game_view && gs.editor_manager && gs.editor_manager->current_debug_view() == viewport_debug_view::wireframe)
+  if (debug_tools && debug_view == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, screen_view);
-  if (!game_view && gs.editor_manager && gs.editor_manager->show_nav_overlay())
+  if (debug_tools && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, screen_view);
-  if (!game_view && gs.editor_manager && gs.editor_manager->show_physics_overlay())
+  if (debug_tools && gs.editor_manager->show_physics_overlay())
     render_physics_overlay(*sc, screen_view);
 
   // Input/coroutines/physics/nav/audio are ticked once per frame by

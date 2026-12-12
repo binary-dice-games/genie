@@ -251,3 +251,7 @@ on the render thread, no OS thread or fiber involved.
 `./build/app/genie --mode=game` runs the player instead of the editor: only the in-game view (`GameShell`), rendered through the scene's active `CameraComponent`.
 
 Add `--perf` to start the player with the compact performance overlay; F3 cycles hidden, compact and full ([performance.md](performance.md)).
+
+Two more player panels: F4 toggles the Debug panel (view mode: Lit, Wireframe, Albedo, Normals, Lighting Only, Shadow Buffer; overlays: grid, navigation, collision) and F5 toggles the engine Log panel. Config `debug.key`/`log.key` rebind them; `debug.allow: false`/`log.allow: false` disable them (as `perf.allow` does for F3). Closing the Debug panel restores the Lit view and hides the overlays.
+
+F12 opens the **overlay** (config `overlay.key`, `overlay.allow`), like Steam's: the game is darkened and reads no keyboard, mouse or gamepad input (held actions end), a full-width menu bar toggles the panels (Panels menu; Performance has Compact and Full) and "Pause While Open" (Game menu; off by default), and the panels can be moved, resized and docked (drag a panel onto the window's edge; the game keeps its full size underneath). F12 or "Resume Game" closes it; the active panels stay visible over the running game but ignore the mouse. Note the game's own action maps still see F12 as a key while the overlay is closed, so do not bind it.

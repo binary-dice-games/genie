@@ -261,6 +261,8 @@ struct input_manager::impl {
   // set_text_input_active(): keyboard keys that produce or edit text are
   // read as released while a UI text field has focus.
   bool text_input_active = false;
+  // set_captured(): all devices read as neutral (mouse position excepted).
+  bool captured = false;
   input_device last_device = input_device::keyboard_mouse;
   std::string gamepad_family = "generic";
   // Digital state of the previous resolve (rising edges pick last_device).
@@ -717,6 +719,14 @@ bool input_manager::text_input_active() const {
   return impl_->text_input_active;
 }
 
+void input_manager::set_captured(bool captured) {
+  impl_->captured = captured;
+}
+
+bool input_manager::captured() const {
+  return impl_->captured;
+}
+
 input_device input_manager::last_device() const {
   return impl_->last_device;
 }
@@ -765,6 +775,14 @@ void input_manager::debug_tick() {
 void input_manager::resolve_and_emit(bool use_real_sdl) {
   if (use_real_sdl)
     impl_->sample_real_sdl();
+  if (impl_->captured) {
+    for (auto& [control, down] : impl_->digital)
+      down = false;
+    for (auto& [control, value] : impl_->analog)
+      if (!(control == key_t{"mouse_x"}) && !(control == key_t{"mouse_y"}))
+        value = 0.0f;
+    impl_->current_touches.clear();
+  }
 
   // Real ticks read the wall clock; debug_tick() reads only the fake
   // clock debug_advance_time() moves -- see input_manager.hpp's doc

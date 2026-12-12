@@ -180,6 +180,16 @@ class input_manager : public bison::dynamic {
   void set_text_input_active(bool active);
   bool text_input_active() const;
 
+  /**
+   * @brief While @p captured, every keyboard key, mouse button, gamepad
+   *        button/axis and touch reads as released/neutral (the mouse
+   *        position still tracks), so the game sees no input. Held actions
+   *        end on the next tick like a normal release. The player's debug
+   *        overlay uses this to own the input while it is open.
+   */
+  void set_captured(bool captured);
+  bool captured() const;
+
   /// @brief The device family whose control was last pressed (a gamepad
   ///        stick pushed past half counts; touches count as touch).
   ///        Starts as `keyboard_mouse`.

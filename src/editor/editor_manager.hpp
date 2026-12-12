@@ -615,6 +615,13 @@ class editor_manager : public bison::dynamic {
   ///         initially).
   bool show_physics_overlay() const;
 
+  /// @brief Let the Game view honor the debug view and the grid, navigation
+  ///        and collision overlays (off initially: the editor's Game view
+  ///        ignores them). Set by the player's Debug panel
+  ///        (`game_shell`, spec/21_editor_ux/DESIGN.md). Transient.
+  void set_game_debug_tools(bool on);
+  bool game_debug_tools() const;
+
   /// @brief Toggles drawing of sketch layers in the Scene view (View menu
   ///        "Show Sketch"; on initially). Transient like `set_show_grid()`.
   ///        See spec/32_sketch_layer/DESIGN.md section 5.4.
@@ -724,6 +731,7 @@ class editor_manager : public bison::dynamic {
   /// than half implicit, half explicit.
   bison::synchronized<bool> show_grid_;
   std::atomic<bool> post_preview_{false};
+  std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};
   /// Explicitly initialized in the constructor, same reasoning as
   /// `show_grid_`.

@@ -250,6 +250,20 @@ class context : public wish::context {
   /// video settings and the window's safe area apply to it. Never set in
   /// the editor, whose window the game must not resize.
   bool owns_window = false;
+
+  /// @brief The player's overlay menu bar window (`game_shell`, F12). The
+  ///        renderer sizes it to the window width and one menu bar's height
+  ///        every frame. Null outside the player.
+  wish::ui_element_ptr overlay_bar;
+  /// @brief The player's game window (`game_shell`): an undocked window the
+  ///        renderer sizes to the whole window every frame. Null outside the
+  ///        player.
+  wish::ui_element_ptr player_window;
+  /// @brief Size in pixels of the player's game view as last drawn (0 until
+  ///        the first frame); the overlay panels use it for their default
+  ///        placement. Written by the renderer.
+  mutable std::atomic<int32_t> game_view_width{0};
+  mutable std::atomic<int32_t> game_view_height{0};
   /// The game time scale (`genie.time.scale`; spec/44_game_ui section 9.5),
   /// shared by every simulation manager's clock. Reset to 1 by Stop.
   game_time_ptr game_time = std::make_shared<genie::game_time>();
