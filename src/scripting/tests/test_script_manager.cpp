@@ -821,6 +821,8 @@ class Play(Behaviour):
         self.changed = value
     def on_value_committed(self, value):
         self.committed = value
+    def on_ui_submit(self, text):
+        self.submitted = text
     def on_start(self):
         genie.ui.focus(self.object)
         genie.ui.open(self.object)
@@ -847,8 +849,12 @@ class Play(Behaviour):
   auto committed = std::make_shared<dynamic>();
   (*committed)["value"_rkey] = std::string{"hard"};
   events_->send("ui_value_committed"_key, play->id(), dynamic_ptr{committed});
+  auto submitted = std::make_shared<dynamic>();
+  (*submitted)["text"_rkey] = std::string{"Ada"};
+  events_->send("ui_submit"_key, play->id(), dynamic_ptr{submitted});
   frames(1);
   EXPECT_FLOAT_EQ(var<float>(*play, "changed"), 0.5f);
+  EXPECT_EQ(var<std::string>(*play, "submitted"), "Ada");
   EXPECT_EQ(var<std::string>(*play, "committed"), "hard");
   EXPECT_EQ(var<int32_t>(*play, "previous"), 7);
   EXPECT_TRUE(var<bool>(*play, "opened"));

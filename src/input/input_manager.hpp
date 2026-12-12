@@ -22,6 +22,15 @@
 
 namespace bdg::genie {
 
+/// @brief A device family (`input_manager::last_device()`).
+enum class input_device { keyboard_mouse, gamepad, touch };
+
+/// @brief A control bound to an action (`input_manager::action_controls()`).
+struct input_control_ref {
+  input_device device = input_device::keyboard_mouse;
+  std::string control; ///< e.g. `"space"`, `"button_south"`.
+};
+
 class input_manager;
 using input_manager_ptr = std::shared_ptr<input_manager>;
 
@@ -160,6 +169,36 @@ class input_manager : public bison::dynamic {
    *        `debug_tick()` call -- see the class doc comment.
    */
   void tick();
+
+  /**
+   * @brief While @p active, the keyboard keys that type or edit text
+   *        (letters, digits, space, Enter, Backspace, arrows) read as
+   *        released by every action, so typing "w" in a UI text field does
+   *        not walk (spec/44_game_ui/DESIGN.md section 6.10). Escape, Tab,
+   *        function keys, modifiers, mouse and gamepad are unaffected.
+   */
+  void set_text_input_active(bool active);
+  bool text_input_active() const;
+
+  /// @brief The device family whose control was last pressed (a gamepad
+  ///        stick pushed past half counts; touches count as touch).
+  ///        Starts as `keyboard_mouse`.
+  input_device last_device() const;
+
+  /// @brief The connected gamepad's glyph family: `"xbox"`,
+  ///        `"playstation"`, `"nintendo"` or `"generic"` (the default).
+  std::string gamepad_family() const;
+
+  /**
+   * @brief The keyboard, mouse and gamepad controls bound to an action.
+   * @param path  `"<map>/<action>"` (any loaded map), or a bare action
+   *              name (searched in the enabled maps).
+   * @return In binding order; empty when the action is unknown.
+   */
+  std::vector<input_control_ref> action_controls(const std::string& path) const;
+
+  /// @brief Test-only: set gamepad_family() without a gamepad.
+  void debug_set_gamepad_family(const std::string& family);
 
   /// @brief Test-only: set @p control's digital (key/button) state without
   ///        touching real SDL state. @p control is the same name a

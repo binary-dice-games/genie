@@ -60,7 +60,7 @@ constexpr const char* kLogComponent = "script";
 struct event_route {
   key_t channel;
   const char* callback;
-  enum class args { other, animation, none, pointer, value } kind;
+  enum class args { other, animation, none, pointer, value, text } kind;
 };
 
 const event_route kRoutes[] = {
@@ -91,6 +91,7 @@ const event_route kRoutes[] = {
     {key_t{"ui_value_committed"},
      "on_value_committed",
      event_route::args::value},
+    {key_t{"ui_submit"}, "on_ui_submit", event_route::args::text},
 };
 
 std::string key_name(key_t k) {
@@ -1758,7 +1759,8 @@ struct script_runtime::impl
            key_t{"ui_panel_opened"},
            key_t{"ui_panel_closed"},
            key_t{"ui_value_changed"},
-           key_t{"ui_value_committed"}});
+           key_t{"ui_value_committed"},
+           key_t{"ui_submit"}});
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)
@@ -1966,8 +1968,11 @@ struct script_runtime::impl
           case event_route::args::pointer:
             push_dynamic_as_dict(py_pushtmp(), e.params.get());
             return 1;
-          case event_route::args::value: {
-            const field* v = e.params ? e.params->findField("value"_key) : nullptr;
+          case event_route::args::value:
+          case event_route::args::text: {
+            const field* v = e.params ? e.params->findField(
+                                            route.kind == event_route::args::text ? "text"_key : "value"_key)
+                                      : nullptr;
             if (v)
               script_bridge::to_python(*v, py_pushtmp());
             else

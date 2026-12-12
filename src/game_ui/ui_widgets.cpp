@@ -6,6 +6,7 @@
  */
 #include "src/game_ui/ui_widgets.hpp"
 
+#include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/game_ui/ui_panel.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
 
@@ -199,6 +200,7 @@ float ui_button_component::hold_time() const {
 void register_ui_widgets() {
   register_ui_panel();
   register_ui_value_widgets();
+  register_ui_complex_widgets();
   auto proto = dynamic_ptr{"UiButtonComponent"_rkey, {}};
   add_ui_interactable_fields(*proto);
   proto->addField("click_on"_rkey,

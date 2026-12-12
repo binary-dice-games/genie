@@ -683,6 +683,66 @@ pointer or the focused widget after `"delay"` (0.5 s) for any interactable
 whose `"tooltip"` is set, kept inside the canvas rect. With a gamepad the
 tooltip of the focused widget shows after the same delay.
 
+Implementation notes (step 11, sections 5.7, 6.5, 6.8, 6.10, 6.12,
+6.13): the components live in `src/game_ui/ui_complex_widgets.{hpp,cpp}`
+and their manager logic in `ui_manager_widgets.cpp` (helpers shared with
+`ui_manager.cpp` in `ui_manager_detail.hpp`); scroll physics
+(`ui_scroll.hpp`) and the editing model (`ui_text_edit.hpp`) are pure
+functions.
+
+- **Scroll view.** The content offset is not written to the content's
+  anchors: like panel slides, the layout pass adds it to the content's
+  position, so the content must be a direct child of the viewport (it is
+  found and its placement recorded on the first frame, so a view scrolls
+  from its second frame). A press inside a viewport may become a drag:
+  once it moves 10 canvas units along an allowed axis the scroll view
+  takes it, and a button under the press loses its capture and never
+  clicks; sliders, scrollbars and text inputs keep their own drags. The
+  wheel moves `"scroll_sensitivity"` units per notch and the right stick
+  (`ui_scroll`, a new action of the built-in `UI` map) 20 notches a second,
+  both clamped. `normalized_position`, scrollbars and `on_scrolled`
+  (`$value`: normalized y, or x for horizontal-only views) follow the
+  offset; writes to the field or a scrollbar's value scroll it.
+  `follow_focus` scrolls the nearest scroll view when the focus changes
+  while visible (gamepad/keyboard) and makes widgets scrolled out of view
+  navigable. `AutoHideAndExpandViewport` hides like `AutoHide` but does not
+  resize the viewport. `scroll_to(object_id)` takes an object id.
+- **Dropdown.** `UiDropdownComponent` is a selector (same fields and
+  options sources; left/right step it while focused). The list template is
+  sized only when it is its own viewport with a fixed height; it then grows
+  downwards from its top edge. A template without a `UiPanelComponent` gets
+  one at run time (modal, `close_on_back`, not `hide_below`). Clones are
+  plain copies with fresh ids (prefab instances are not cloned as
+  instances) and are removed once the close transition ends.
+- **Text input.** A focused field is not edited until it is clicked or
+  submitted (`ui_submit`), so a field that takes the default focus never
+  swallows gameplay keys; editing ends on submit (single line), Escape,
+  a press elsewhere or a focus move. Caret and selection are quads the
+  manager places: the `"caret"`/`"selection"` objects, or `__caret` and
+  `__selection` children it creates under the label; a selection across
+  lines covers those lines' full width. Caret positions come from a
+  `ui_string_measurer` passed to `layout()` (no wrapping: long single
+  lines should use `Clip` overflow). The renderer reads typed text and
+  editing keys from ImGui and starts SDL text input itself; the ImGui
+  SDL3 backend does not expose IME composition text, so in the engine only
+  committed IME text arrives (`ui_text_entry::composition` is drawn when a
+  platform layer provides it). `input_manager::set_text_input_active()`
+  suspends letters, digits, space, Enter, Backspace and the arrows while a
+  field is edited. Typed text starting with `$$` is shown literally, never
+  translated. Events: `ui_value_changed` (`value` = the text) per edit and
+  `ui_submit` (`text`) on Enter, Ctrl+Enter in multi-line fields.
+- **Input prompt.** `input_manager` gained `last_device()`,
+  `gamepad_family()` and `action_controls("<map>/<action>")`. The prompt
+  shows the binding of the last used device (keyboard for touch); its mesh
+  shows `"<glyphs>#<family>/<control>"` and a `TextComponent` on it shows
+  `ui_prompt_text()` (`[Space]`, `[A]`). The default `"glyphs"` is empty
+  (text only) until step 12 ships the built-in glyph atlases with the other
+  built-in art. Inline prompts are text arguments `@prompt:<map>/<action>`
+  (`[?]` when unbound).
+- **Tooltip.** The tooltip object must be a direct child of a root canvas;
+  it is positioned by a layout offset like scroll contents and flips above
+  the pointer (or the focused widget) when there is no room below.
+
 ### 6.14 Widgets as prefabs and editor templates
 
 The project ships **built-in prefabs** (in `resources/ui/`, with a neutral

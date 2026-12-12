@@ -115,6 +115,12 @@ input_action_map_ptr make_builtin_ui_action_map() {
       pad("dpad_left", "negative_x"), pad("dpad_right", "positive_x"), pad("left_stick_x", "x"),
       pad("left_stick_y", "y")};
   map.actions.push_back(std::move(navigate));
+  input_action_record scroll;
+  scroll.name = "ui_scroll";
+  scroll.kind = "axis2d";
+  scroll.deadzone = 0.25f;
+  scroll.bindings = {pad("right_stick_x", "x"), pad("right_stick_y", "y")};
+  map.actions.push_back(std::move(scroll));
   button("ui_submit", {key("enter"), key("space"), pad("button_south")});
   button("ui_cancel", {key("escape"), pad("button_east")});
   button("ui_page_prev", {key("q"), pad("left_shoulder")});
@@ -136,6 +142,7 @@ ui_nav_input read_ui_nav_input(const input_manager& input) {
   nav.page_prev = input.action_pressed("ui_page_prev");
   nav.page_next = input.action_pressed("ui_page_next");
   nav.focus_next = input.action_pressed("ui_focus_next");
+  nav.scroll = input.action_value2d("ui_scroll");
   return nav;
 }
 

@@ -5,9 +5,11 @@
  *        (spec/44_game_ui/DESIGN.md sections 4 and 5).
  */
 #include "src/game_ui/ui_manager.hpp"
+#include "src/game_ui/ui_manager_detail.hpp"
 
 #include "src/audio/audio_manager.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_panel.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
@@ -33,6 +35,7 @@
 namespace bdg::genie {
 
 using namespace bdg::bison;
+using namespace ui_detail;
 
 namespace {
 
@@ -56,29 +59,6 @@ float& axis_ref(vec2& v, int axis) {
 
 float axis_of(vec2 v, int axis) {
   return axis == 0 ? v.x : v.y;
-}
-
-/// The direct child objects of @p obj, in sibling order ("sibling_order",
-/// ties by collection key -- the hierarchy window's order).
-std::vector<object*> ordered_children(object& obj) {
-  std::vector<std::pair<key_t, object*>> kids;
-  if (auto* cf = obj.findField<dynamic_ptr>("children"_key); cf && *cf)
-    (*cf)->forEachChild<object>([&](key_t k, object& child) { kids.emplace_back(k, &child); });
-  std::stable_sort(kids.begin(), kids.end(), [](const auto& a, const auto& b) {
-    const int32_t oa = a.second->template get_as<int32_t>("sibling_order"_key, 0);
-    const int32_t ob = b.second->template get_as<int32_t>("sibling_order"_key, 0);
-    return oa != ob ? oa < ob : a.first.id < b.first.id;
-  });
-  std::vector<object*> out;
-  out.reserve(kids.size());
-  for (auto& [k, o] : kids)
-    out.push_back(o);
-  return out;
-}
-
-object* parent_of(const object& obj) {
-  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
-  return ud ? ud->parent : nullptr;
 }
 
 /// Writes @p pos/@p scale to the pose when they differ; returns the writes.
@@ -108,6 +88,10 @@ struct ui_manager::pass {
   layer* lyr = nullptr;
   /// Panel slide-transition offsets, added to their positions.
   const std::unordered_map<const object*, vec2>* offsets = nullptr;
+  /// Scroll content and tooltip offsets; their placements before the
+  /// offset are recorded in @ref bases.
+  const std::unordered_map<const object*, vec2>* extra = nullptr;
+  std::unordered_map<const object*, rect>* bases = nullptr;
 
   static ui_rect_component* rect_of(object& obj) {
     return dynamic_cast<ui_rect_component*>(obj.find_component("UiRectComponent"_key));
@@ -191,6 +175,11 @@ struct ui_manager::pass {
     if (offsets)
       if (auto it = offsets->find(&obj); it != offsets->end())
         pos = pos + it->second;
+    if (extra)
+      if (auto it = extra->find(&obj); it != extra->end()) {
+        (*bases)[&obj] = r;
+        pos = pos + it->second;
+      }
     stats.writes += write_pose(obj, pos, std::nullopt);
     if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key)))
       stats.writes += mesh->set_box(size.x, size.y, pivot);
@@ -327,7 +316,8 @@ std::optional<ui_viewport> ui_manager::last_viewport(const scene& sc) const {
   return it->second;
 }
 
-void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure) {
+void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure,
+                        const ui_string_measurer& measure_string) {
   stats_ = {};
   viewports_[&sc] = viewport;
   auto& clips = clips_[&sc];
@@ -335,6 +325,8 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
   sync_panels(sc);
   pass p{measure, stats_};
   p.offsets = &slide_offsets_;
+  p.extra = &layout_offsets_;
+  p.bases = &offset_bases_;
   const float zoom = viewport.zoom > 0.0f ? viewport.zoom : 1.0f;
   sc.for_each_component<ui_canvas_component>(
       "UiCanvasComponent"_key, [&](layer& lyr, object& obj, ui_canvas_component& canvas) {
@@ -374,6 +366,7 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
         p.layout_children(obj, root);
         collect_clips(obj, std::nullopt, clips);
       });
+  measure_text_inputs(sc, measure_string);
 }
 
 // ── Input routing (DESIGN 5.7, 6.1, 6.2) ────────────────────────────────────
@@ -382,41 +375,6 @@ namespace {
 
 constexpr float kRepeatDelay = 0.4f;
 constexpr float kRepeatRate = 0.1f;
-
-/// The widget (an interactable component) of @p obj, if any.
-ui_interactable* widget_of(object& obj) {
-  auto* cf = obj.findField<dynamic_ptr>("components"_key);
-  if (!cf || !*cf)
-    return nullptr;
-  ui_interactable* found = nullptr;
-  (*cf)->forEachChild<dynamic>([&](key_t, dynamic& comp) {
-    if (!found)
-      found = dynamic_cast<ui_interactable*>(&comp);
-  });
-  return found;
-}
-
-/// An element of a canvas, in draw order.
-struct ui_element_ref {
-  object* obj = nullptr;
-  ui_rect_component* rect = nullptr;
-  ui_interactable* widget = nullptr;
-  layer* lyr = nullptr;
-};
-
-/// The visible UI elements below @p obj, parents before children (draw
-/// order on an `Index` layer).
-void collect_elements(object& obj, layer& lyr, std::vector<ui_element_ref>& out) {
-  for (object* child : ordered_children(obj)) {
-    if (!child->visible())
-      continue;
-    auto* rc = dynamic_cast<ui_rect_component*>(child->find_component("UiRectComponent"_key));
-    if (!rc)
-      continue;
-    out.push_back({child, rc, widget_of(*child), &lyr});
-    collect_elements(*child, lyr, out);
-  }
-}
 
 color4 lerp(const color4& a, const color4& b, float t) {
   return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
@@ -478,6 +436,8 @@ void ui_manager::play(const ui_interactable& w, const char* sound_field) {
 void ui_manager::fire_click(scene& sc, object& obj, ui_button_component& button) {
   ++clicks_;
   play(button, "press_sound");
+  if (pick_dropdown_item(sc, obj))
+    return;
   run_actions(sc, obj, button, "on_click"_key);
   // A selector's arrow buttons step it (DESIGN 6.4).
   int depth = 0;
@@ -543,26 +503,6 @@ int ui_manager::run_actions(scene& sc, object& widget, const dynamic& component,
 // ── Panels (DESIGN 5.5) ─────────────────────────────────────────────────────
 
 namespace {
-
-ui_panel_component* panel_of(object& obj) {
-  return dynamic_cast<ui_panel_component*>(obj.find_component("UiPanelComponent"_key));
-}
-
-/// The root canvas object above (or at) @p obj, if any.
-object* root_canvas_of(object& obj) {
-  object* found = nullptr;
-  for (object* o = &obj; o; o = parent_of(*o))
-    if (o->find_component("UiCanvasComponent"_key))
-      found = o;
-  return found;
-}
-
-bool is_under(const object& obj, std::uint32_t ancestor_id) {
-  for (const object* o = &obj; o; o = parent_of(*o))
-    if (o->id().id == ancestor_id)
-      return true;
-  return false;
-}
 
 /// The root canvases of @p sc's visible layers, front first (later layers
 /// draw over earlier ones).
@@ -630,46 +570,6 @@ void set_alpha(dynamic& comp, float a) {
 }
 
 } // namespace
-
-struct ui_manager::panel_anim {
-  ui_panel_transition kind = ui_panel_transition::none;
-  bool opening = true;
-  float t = 0.0f;        ///< Progress, 0..1.
-  float duration = 0.0f; ///< Seconds (unscaled).
-  std::vector<std::pair<dynamic*, float>> base_alpha; ///< Fade: components and their own alpha.
-  std::optional<vec2> base_scale;                     ///< Scale: the pose's own scale.
-};
-
-struct ui_manager::scene_panels {
-  std::unordered_set<std::uint32_t> seen;                              ///< Initialised panels.
-  std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> stacks; ///< Canvas -> open panels.
-  std::unordered_map<std::uint32_t, std::uint32_t> last_focus;          ///< Panel -> widget.
-  std::unordered_map<std::uint32_t, panel_anim> anims;                  ///< Running transitions.
-  std::unordered_map<std::uint32_t, object*> objects; ///< By id, refreshed by sync_panels().
-  std::vector<object*> ordered;                        ///< The same, in tree order.
-
-  object* find(std::uint32_t id) const {
-    auto it = objects.find(id);
-    return it == objects.end() ? nullptr : it->second;
-  }
-};
-
-struct ui_manager::nav_scope {
-  object* root = nullptr; ///< The top panel, else the canvas.
-  struct candidate {
-    object* obj;
-    ui_interactable* widget;
-    vec2 centre;
-  };
-  std::vector<candidate> candidates; ///< Tree order.
-
-  int index_of(std::uint32_t id) const {
-    for (size_t i = 0; i < candidates.size(); ++i)
-      if (candidates[i].obj->id().id == id)
-        return static_cast<int>(i);
-    return -1;
-  }
-};
 
 void ui_manager::set_game_time(game_time_ptr time) {
   game_time_ = std::move(time);
@@ -960,6 +860,8 @@ void ui_manager::set_focus(scene&, object* widget, bool visible) {
     return;
   const std::uint32_t previous = focused_;
   focused_ = id;
+  if (editing_ && editing_ != id)
+    editing_ = 0; // leaving a text input ends its editing
   if (id == 0)
     return;
   auto params = std::make_shared<dynamic>();
@@ -1054,61 +956,27 @@ void ui_manager::navigate(scene& sc, const nav_scope& scope, const ui_nav_input&
       object& obj = *scope.candidates[index].obj;
       if (auto* button = dynamic_cast<ui_button_component*>(w); button && button->interactable())
         fire_click(sc, obj, *button);
+      else if (auto* dropdown = dynamic_cast<ui_dropdown_component*>(w); dropdown && dropdown->interactable())
+        open_dropdown(sc, obj, *dropdown);
+      else if (auto* input = dynamic_cast<ui_text_input_component*>(w); input && input->interactable())
+        begin_edit(sc, obj);
       else if (auto* toggle = dynamic_cast<ui_toggle_component*>(w); toggle && toggle->interactable()) {
         play(*toggle, "press_sound");
         user_toggle(sc, obj, *toggle, !toggle->is_on());
       }
     }
   }
-  if (cancel)
-    back(sc, true);
+  if (cancel) {
+    if (editing_)
+      end_edit(sc); // Escape stops typing before it closes panels
+    else
+      back(sc, true);
+  }
 }
 
 // ── Value widgets (DESIGN 6.3, 6.4, 6.6, 6.7, 6.9) ──────────────────────────
 
 namespace {
-
-template <typename T>
-T* comp_of(object& obj, key_t cls) {
-  return dynamic_cast<T*>(obj.find_component(cls));
-}
-
-/// @p path from @p from, or null for an empty path.
-object* ref(scene& sc, object& from, const std::string& path) {
-  return path.empty() ? nullptr : resolve_ui_path(sc, from, path);
-}
-
-/// The object of @p comp's path field @p name (null when empty or broken).
-object* ref_field(scene& sc, object& from, const dynamic& comp, key_t name) {
-  return ref(sc, from, comp.get_as<std::string>(name, std::string{}));
-}
-
-void set_visible(object& obj, bool visible) {
-  if (obj.visible() != visible)
-    obj["visible"_key] = visible;
-}
-
-/// Writes @p text to @p obj's TextComponent: a `$$KEY` format gets
-/// @p value as its argument; otherwise the formatted string.
-void set_label(object& obj, const std::string& format, const std::string& formatted, const std::string& value) {
-  auto* text = comp_of<text_component>(obj, "TextComponent"_key);
-  if (!text)
-    return;
-  const bool key = format.rfind("$$", 0) == 0;
-  const std::string want = key ? format : formatted;
-  if (text->get_as<std::string>("text"_key, std::string{}) != want)
-    (*text)["text"_key] = want;
-  if (key)
-    text->set_runtime_args({value});
-}
-
-/// The first child with a TextComponent (the default label).
-object* first_text_child(object& obj) {
-  for (object* child : ordered_children(obj))
-    if (child->find_component("TextComponent"_key))
-      return child;
-  return nullptr;
-}
 
 /// Shows fraction @p t of @p fill: its `"fill_amount"` when it has a fill
 /// method, else its anchors along the direction.
@@ -1227,6 +1095,8 @@ void ui_manager::value_changed(scene& sc, object& obj, const dynamic& comp, cons
 }
 
 void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, bool on) {
+  if (pick_dropdown_item(sc, obj))
+    return;
   object* group_obj = ref_field(sc, obj, t, "group"_key);
   auto* group = group_obj ? comp_of<ui_toggle_group_component>(*group_obj, "UiToggleGroupComponent"_key) : nullptr;
   if (!on && group && !group->allow_none())
@@ -1330,6 +1200,8 @@ void ui_manager::set_scrollbar(scene& sc, object& obj, ui_scrollbar_component& s
 }
 
 bool ui_manager::nav_adjust(scene& sc, object& obj, ui_interactable& w, ui_nav_dir dir) {
+  if (auto* input = dynamic_cast<ui_text_input_component*>(&w); input && editing_ == obj.id().id)
+    return dir == ui_nav_dir::left || dir == ui_nav_dir::right || input->multiline();
   if (auto* slider = dynamic_cast<ui_slider_component*>(&w)) {
     const int sign = nav_sign(dir, slider->direction());
     if (sign == 0)
@@ -1357,6 +1229,10 @@ bool ui_manager::nav_adjust(scene& sc, object& obj, ui_interactable& w, ui_nav_d
 }
 
 void ui_manager::drag_value(scene& sc, object& obj, ui_interactable& w, vec2 point, bool pressed) {
+  if (auto* input = dynamic_cast<ui_text_input_component*>(&w)) {
+    text_pointer(sc, obj, *input, point, pressed);
+    return;
+  }
   if (auto* slider = dynamic_cast<ui_slider_component*>(&w)) {
     const float t = track_fraction(obj, point, slider->direction());
     const float lo = slider->min_value(), hi = slider->max_value();
@@ -1428,6 +1304,17 @@ void ui_manager::page_tabs(scene& sc, object& root, int delta) {
   user_toggle(sc, *obj, *toggle, true);
 }
 
+namespace {
+
+/// A selector, or a dropdown (which is one).
+ui_selector_component* selector_of(object& obj) {
+  if (auto* s = comp_of<ui_selector_component>(obj, "UiSelectorComponent"_key))
+    return s;
+  return comp_of<ui_selector_component>(obj, "UiDropdownComponent"_key);
+}
+
+} // namespace
+
 void ui_manager::sync_values(scene& sc, float dt) {
   scene_panels& ps = *panels_[&sc];
 
@@ -1485,7 +1372,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
         else if (auto* mesh = comp_of<mesh_component>(*target, "MeshComponent"_key); mesh && mesh->image() != image)
           mesh->set_image(image);
       }
-    } else if (auto* s = comp_of<ui_selector_component>(*o, "UiSelectorComponent"_key)) {
+    } else if (auto* s = selector_of(*o)) {
       const auto options = options_of(*s);
       const int n = static_cast<int>(options.size());
       if (n == 0)
@@ -1613,7 +1500,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
 }
 
 bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt,
-                               const ui_nav_input& nav) {
+                               const ui_nav_input& nav, const ui_text_entry& text) {
   // Panels: new ones, script requests, transitions.
   sync_panels(sc);
   scene_panels& ps = *panels_[&sc];
@@ -1632,6 +1519,9 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
       back(sc);
   }
   animate_panels(sc, dt);
+  // Dropdowns open on request and drop the item clones of closed lists
+  // here, before this frame collects its elements.
+  sync_dropdowns(sc);
   std::unordered_set<std::uint32_t> closing;
   for (auto& [id, anim] : ps.anims)
     if (!anim.opening)
@@ -1718,8 +1608,16 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
         continue;
       const rect r = e.rect->laid_out_rect();
       const vec2 centre = e.obj->world_transform().apply((r.min + r.max) * 0.5f);
-      if (const rect* clip = clip_of(sc, *e.obj); clip && !clip->contains(centre))
-        continue;
+      if (const rect* clip = clip_of(sc, *e.obj); clip && !clip->contains(centre)) {
+        // Scrolled out of view: still reachable when a scroll view above
+        // follows the focus (it scrolls the widget in).
+        bool follows = false;
+        for (object* up = parent_of(*e.obj); up && !follows; up = parent_of(*up))
+          if (auto* sv = comp_of<ui_scroll_view_component>(*up, "UiScrollViewComponent"_key))
+            follows = sv->follow_focus();
+        if (!follows)
+          continue;
+      }
       s.candidates.push_back({e.obj, e.widget, centre});
     }
     if (!s.candidates.empty() || root != canvases[c].second) {
@@ -1739,6 +1637,8 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     if (auto* button = dynamic_cast<ui_button_component*>(e.widget); button && button->take_click_request())
       fire_click(sc, *e.obj, *button);
 
+  if (pressed && editing_ && (!hit || hit->id().id != editing_))
+    end_edit(sc);
   if (pressed && hit_widget) {
     if (hit_widget->interactable()) {
       captured_ = hit->id();
@@ -1751,11 +1651,15 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
         fire_click(sc, *hit, *button);
         repeat_fired_ = true; // no second click on release
       }
-      drag_value(sc, *hit, *hit_widget, last_point_, true); // sliders, scrollbars
+      drag_value(sc, *hit, *hit_widget, last_point_, true); // sliders, scrollbars, text inputs
     } else {
       play(*hit_widget, "disabled_sound");
     }
   }
+
+  // Scroll views: drags past the threshold (taking the pointer from a
+  // pressed button), the wheel and the right stick.
+  scroll_input(sc, base, pointer, pressed, all, nav, dt);
 
   // The captured widget: hold, repeat and release.
   // Looked up among the visible elements: a hidden or removed widget
@@ -1783,6 +1687,11 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
           commit_slider(sc, *captured, *slider);
         } else if (auto* bar = dynamic_cast<ui_scrollbar_component*>(w)) {
           bar->grab.reset();
+        } else if (auto* dropdown = dynamic_cast<ui_dropdown_component*>(w); dropdown && captured_over) {
+          play(*dropdown, "press_sound");
+          open_dropdown(sc, *captured, *dropdown);
+        } else if (auto* input = dynamic_cast<ui_text_input_component*>(w)) {
+          input->selecting = false;
         } else if (auto* toggle = dynamic_cast<ui_toggle_component*>(w); toggle && captured_over) {
           play(*toggle, "press_sound");
           user_toggle(sc, *captured, *toggle, !toggle->is_on());
@@ -1826,8 +1735,12 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
   }
   hovered_ = hovered;
 
+  // Typing into the edited text input.
+  edit_text(sc, text, dt);
+
   // Value widget visuals follow their values, whoever wrote them.
   sync_values(sc, dt);
+  sync_widgets(sc, base, pointer, all, dt);
 
   // States and transitions of every widget.
   for (const ui_element_ref& e : all) {
@@ -1878,7 +1791,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     }
   }
 
-  pointer_over_ui_ = hit != nullptr || blocked || was_captured || captured_.id != 0;
+  pointer_over_ui_ = hit != nullptr || blocked || was_captured || captured_.id != 0 || scroll_drag_.active;
   return pointer_over_ui_;
 }
 

@@ -348,7 +348,7 @@ animation), script `UiEventsReachTheWidgetsScript`. Deviations: DESIGN
 6.4 implementation notes (no `checkmark_fade`, selector `"value"` instead
 of `"bind_by_value"`, no navigation acceleration).
 
-## Step 11. Scroll view, dropdown, text input, tooltip, input prompt
+## Step 11. Scroll view, dropdown, text input, tooltip, input prompt `[DONE]`
 
 **Goal:** the remaining widgets.
 
@@ -357,8 +357,8 @@ elasticity, scrollbars, snap, follow focus, and the touch drag threshold
 of DESIGN 5.7), `UiDropdownComponent`,
 `UiTextInputComponent` (SDL text input, IME area, editing keys,
 selection, content types, suspended text bindings),
-`UiTooltipComponent`, `UiInputPromptComponent` with built-in glyph
-atlases.
+`UiTooltipComponent`, `UiInputPromptComponent` (the built-in glyph
+atlases moved to Step 12, with the other built-in art).
 
 **Tests:** scroll clamping/elastic/inertia with fixed dt; button inside
 a scroll view clicks on tap and scrolls on drag; follow-focus scrolls a
@@ -368,6 +368,30 @@ password masking, IME composition event; `w` typed in a field does not
 trigger a `w` action; tooltip delay and placement inside the canvas;
 prompt glyph switches with the last device.
 
+**Result:** `src/game_ui/ui_complex_widgets.{hpp,cpp}` (the five
+components, `ui_prompt_text`), `ui_scroll.{hpp,cpp}` (range, rubber band,
+elastic, inertia, reveal), `ui_text_edit.{hpp,cpp}` (code-point caret and
+selection, content-type filters, masking) and `ui_manager_widgets.cpp`
+(shared helpers moved to `ui_manager_detail.hpp`): drag past 10 units
+taking the press from a button, wheel and right stick (`ui_scroll` in the
+built-in `UI` map), scrollbar and `normalized_position` sync, snap, follow
+focus (and navigation to widgets scrolled out of view); dropdown lists
+cloned, sized and opened as modal panels; text editing started by click or
+submit, editing keys, clipboard hooks, caret/selection quads, IME area,
+`ui_submit` (script `on_ui_submit(text)`); prompt glyphs and inline
+`@prompt:` arguments; the canvas tooltip. `input_manager` gained
+`set_text_input_active()`, `last_device()`, `gamepad_family()` and
+`action_controls()`; the renderer passes the wheel, typed text and editing
+keys, starts SDL text input and passes a string measurer to `layout()`.
+Tests: `test_ui_complex` (20: scroll math, text editing, prompt text, text
+key suspension, last device and bindings, tap vs drag, elastic/clamped,
+wheel and scrollbars, follow focus, snap, dropdown select and cancel, text
+input edit/IME/submit, caret placement and content types, clipboard,
+prompt glyphs, tooltip delay and placement). Deviations: DESIGN step 11
+implementation notes (after 6.13): no IME composition from the ImGui
+backend, caret/selection as quads, `AutoHideAndExpandViewport` does not
+resize, glyph atlases in Step 12.
+
 ## Step 12. Built-in prefabs, editor and MCP
 
 **Goal:** designers build UI from the Create menu and edit it visually.
@@ -376,7 +400,8 @@ prompt glyph switches with the last device.
 Create > UI submenu (creates the UI layer and canvas when missing); Rect
 tool gizmo; Inspector anchor presets and "driven by UI layout" read-only
 fields (moved from Step 5); the window safe area (`SDL_GetWindowSafeArea`)
-passed to the layout pass (moved from Step 5); Inspector action list
+passed to the layout pass (moved from Step 5); built-in glyph atlases
+for `UiInputPromptComponent` (moved from Step 11); Inspector action list
 and binding editors and the `ui.text_scale`, `video.fullscreen` and
 `video.vsync` settings appliers (moved from Step 8) and the selector's
 `Resolutions`/`DisplayModes` option sources (moved from Step 10); Scene bar aspect and language preview; `$$` key picker; MCP

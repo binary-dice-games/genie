@@ -73,7 +73,8 @@ All callbacks are optional; define only the ones you need.
 | `on_particles_done()` | A particle burst finished. |
 | `on_click(event)`, `on_pointer_enter(event)`, `on_pointer_exit(event)` | Mouse over/click on the object in the game view. `event` is a dict: `event['button']`, `event['x']`, `event['y']` (world). Engine arrays such as `find_path().points` support `len()` and indexing. Only objects whose scripts define one of these are click targets. |
 | `on_ui_click(event)`, `on_ui_state_changed(event)`, `on_ui_focus_changed(event)`, `on_ui_panel_opened(event)`, `on_ui_panel_closed(event)` | Game UI events on the widget's or panel's object (spec/44_game_ui): clicks (`x`, `y`), state changes (`state`), focus gained (`previous` object id), panels opened and closed. |
-| `on_value_changed(value)`, `on_value_committed(value)` | A toggle, toggle group, selector, slider or scrollbar on the object changed by the player (`value`: bool, active toggle name, option value or number); committed once a slider drag or navigation ends. Values written by scripts or bindings do not call them. |
+| `on_value_changed(value)`, `on_value_committed(value)` | A toggle, toggle group, selector, dropdown, slider, scrollbar or text input on the object changed by the player (`value`: bool, active toggle name, option value, number or text); committed once a slider drag or navigation ends. Values written by scripts or bindings do not call them. |
+| `on_ui_submit(text)` | A text input on the object was submitted (Enter; Ctrl+Enter when multi-line). `on_value_changed(text)` is called on every edit. |
 | `on_message(name, args, kwargs)` | A `genie.send()` for a method the script does not define. |
 
 ## Engine objects

@@ -66,6 +66,7 @@
 
 #include <context/file_service.hpp>
 
+#include <SDL3/SDL_keyboard.h>
 #include <imgui.h>
 #include <stb_image.h>
 
@@ -1451,21 +1452,131 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
   }
 }
 
+namespace {
+
+/// Appends code point @p c to @p out as UTF-8.
+void append_utf8(std::string& out, unsigned int c) {
+  if (c < 0x80) {
+    out += static_cast<char>(c);
+  } else if (c < 0x800) {
+    out += static_cast<char>(0xC0 | (c >> 6));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  } else if (c < 0x10000) {
+    out += static_cast<char>(0xE0 | (c >> 12));
+    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  } else {
+    out += static_cast<char>(0xF0 | (c >> 18));
+    out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  }
+}
+
+/// This frame's typed text and editing keys (spec/44_game_ui section 6.10).
+/// IME composition text is not exposed by the ImGui SDL3 backend, so
+/// `composition` stays empty; committed IME text arrives as typed text.
+ui_text_entry read_text_entry() {
+  ImGuiIO& io = ImGui::GetIO();
+  ui_text_entry entry;
+  for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
+    unsigned int c = io.InputQueueCharacters[i];
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < io.InputQueueCharacters.Size) { // UTF-16 surrogate pair
+      const unsigned int low = io.InputQueueCharacters[i + 1];
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+        ++i;
+      }
+    }
+    if (c >= 0x20 && c != 0x7F)
+      append_utf8(entry.typed, c);
+  }
+  entry.shift = io.KeyShift;
+  entry.ctrl = io.KeyCtrl;
+  const std::pair<ImGuiKey, ui_edit_key> keys[] = {{ImGuiKey_LeftArrow, ui_edit_key::left},
+      {ImGuiKey_RightArrow, ui_edit_key::right}, {ImGuiKey_UpArrow, ui_edit_key::up},
+      {ImGuiKey_DownArrow, ui_edit_key::down}, {ImGuiKey_Home, ui_edit_key::home}, {ImGuiKey_End, ui_edit_key::end},
+      {ImGuiKey_Backspace, ui_edit_key::backspace}, {ImGuiKey_Delete, ui_edit_key::del},
+      {ImGuiKey_Enter, ui_edit_key::enter}, {ImGuiKey_KeypadEnter, ui_edit_key::enter}};
+  for (const auto& [key, edit] : keys)
+    if (ImGui::IsKeyPressed(key, true))
+      entry.keys.push_back(edit);
+  if (io.KeyCtrl) {
+    const std::pair<ImGuiKey, ui_edit_key> shortcuts[] = {{ImGuiKey_A, ui_edit_key::select_all},
+        {ImGuiKey_C, ui_edit_key::copy}, {ImGuiKey_X, ui_edit_key::cut}, {ImGuiKey_V, ui_edit_key::paste}};
+    for (const auto& [key, edit] : shortcuts)
+      if (ImGui::IsKeyPressed(key, false))
+        entry.keys.push_back(edit);
+    entry.typed.clear(); // Ctrl+letter is a shortcut, not text
+  }
+  return entry;
+}
+
+/// Starts or stops SDL text input (IME, on-screen keyboards) as the game
+/// UI starts or stops editing a text field, and places the IME window.
+void update_sdl_text_input(bool active, const std::optional<rect>& area) {
+  static SDL_Window* started = nullptr;
+  SDL_Window* window = SDL_GetKeyboardFocus();
+  if (started && (!active || started != window)) {
+    SDL_StopTextInput(started);
+    started = nullptr;
+  }
+  if (!active || !window)
+    return;
+  if (!started) {
+    SDL_StartTextInput(window);
+    started = window;
+  }
+  if (area) {
+    // The game view's screen units are ImGui coordinates; SDL wants them
+    // relative to the window.
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    SDL_Rect r{static_cast<int>(area->min.x - origin.x), static_cast<int>(area->min.y - origin.y),
+        std::max(1, static_cast<int>(area->max.x - area->min.x)),
+        std::max(1, static_cast<int>(area->max.y - area->min.y))};
+    SDL_SetTextInputArea(window, &r, 0);
+  }
+}
+
+} // namespace
+
 /// @brief Routes the Game view's pointer to the game UI (spec/44_game_ui
 ///        section 6.1) while the simulation runs.
 /// @return True when the UI consumed the pointer this frame, so world
 ///         pointer events must not fire.
 bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   const auto& gs = static_cast<const context&>(s);
-  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running)
+  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running) {
+    if (gs.input_manager && gs.input_manager->text_input_active()) {
+      gs.input_manager->set_text_input_active(false);
+      update_sdl_text_input(false, std::nullopt);
+    }
     return false;
+  }
   ui_pointer pointer;
   pointer.inside = ImGui::IsItemHovered();
   pointer.screen = to_vec(ImGui::GetMousePos());
   pointer.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  if (pointer.inside)
+    pointer.wheel = {ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel};
   // Gamepad/keyboard navigation from the "UI" action map (DESIGN 5.6).
   const ui_nav_input nav = gs.input_manager ? read_ui_nav_input(*gs.input_manager) : ui_nav_input{};
-  return gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime, nav);
+  const bool editing = gs.ui_manager->wants_text_input();
+  if (editing)
+    gs.ui_manager->set_clipboard(
+        [] {
+          const char* text = ImGui::GetClipboardText();
+          return std::string{text ? text : ""};
+        },
+        [](const std::string& text) { ImGui::SetClipboardText(text.c_str()); });
+  const ui_text_entry text = editing ? read_text_entry() : ui_text_entry{};
+  const bool consumed = gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime, nav, text);
+  // Typing in a field must not drive gameplay actions (DESIGN 6.10).
+  const bool now_editing = gs.ui_manager->wants_text_input();
+  if (gs.input_manager)
+    gs.input_manager->set_text_input_active(now_editing);
+  update_sdl_text_input(now_editing, gs.ui_manager->text_input_area());
+  return consumed;
 }
 
 // ── Component icons (lights, audio sources, triggers...) ─────────────────────
@@ -3671,6 +3782,30 @@ std::optional<vec2> measure_ui_text(deferred_capable_renderer& gpu, const wish::
   return vec2{measured.width, measured.height};
 }
 
+/// @brief Measures @p str in @p text's font and size on one line (text
+///        input caret placement, spec/44_game_ui section 6.10).
+std::optional<vec2> measure_ui_string(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
+    const localization_manager* l10n, text_component& text, const std::string& str, float zoom) {
+  font_asset* fa = text.resolved_font(am, l10n);
+  if (!fa || fa->state().id != "loaded"_key.id)
+    return std::nullopt;
+  gpu_font* font = resolve_gpu_font(gpu, *fa, s);
+  if (!font)
+    return std::nullopt;
+  float font_size = text.font_size();
+  if (font_size <= 0.0f)
+    font_size = fa->get_as<float>("size"_key, 16.0f);
+  text::layout_options options;
+  apply_text_style(text, options);
+  options.font_size = font_size;
+  options.box_width = 0.0f;
+  options.box_height = 0.0f;
+  options.overflow = text::text_overflow::wrap; // box_width 0: no wrapping
+  options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * zoom)));
+  const text::layout_result measured = text::measure_text(*font->face, str, options);
+  return vec2{measured.width, measured.height};
+}
+
 /// @brief Appends one geometry quad per live particle of @p emitter (owned
 ///        by @p obj) to @p runs, **oldest first** so newer particles cover
 ///        older ones (spec/28_unified_deferred_rendering/DESIGN.md section
@@ -4704,11 +4839,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       const localization_manager* l10n = gs.localization_manager.get();
       const float measure_zoom = ui_view.zoom;
       ui_text_measurer measure;
-      if (am)
+      ui_string_measurer measure_string;
+      if (am) {
         measure = [&, am, l10n, measure_zoom](text_component& text, float wrap) {
           return measure_ui_text(*gpu, s, *am, l10n, text, wrap, measure_zoom);
         };
-      gs.ui_manager->layout(*sc, ui_view, measure);
+        measure_string = [&, am, l10n, measure_zoom](text_component& text, const std::string& str) {
+          return measure_ui_string(*gpu, s, *am, l10n, text, str, measure_zoom);
+        };
+      }
+      gs.ui_manager->layout(*sc, ui_view, measure, measure_string);
     }
   }
 

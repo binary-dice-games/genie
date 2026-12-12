@@ -29,10 +29,14 @@ namespace bdg::genie {
 
 class audio_manager;
 class event_manager;
+class input_manager;
 class layer;
 class scene;
 class text_component;
 class ui_button_component;
+class ui_dropdown_component;
+class ui_scroll_view_component;
+class ui_text_input_component;
 class ui_interactable;
 class ui_panel_component;
 class ui_scrollbar_component;
@@ -42,6 +46,9 @@ class ui_toggle_component;
 struct ui_option;
 class ui_manager;
 using ui_manager_ptr = std::shared_ptr<ui_manager>;
+namespace ui_detail {
+struct ui_element_ref;
+}
 
 /// @brief The view a scene's screen canvases are laid out for.
 struct ui_viewport {
@@ -59,12 +66,31 @@ struct ui_viewport {
 ///        font is not available yet (the layout then keeps the box).
 using ui_text_measurer = std::function<std::optional<vec2>(text_component& text, float wrap_width)>;
 
+/// @brief Measures @p s in @p style's font and size (one line, no wrap):
+///        text input caret placement. `std::nullopt` when the font is not
+///        available yet.
+using ui_string_measurer = std::function<std::optional<vec2>(text_component& style, const std::string& s)>;
+
 /// @brief The pointer as the game view sees it this frame (mouse or the
 ///        primary touch).
 struct ui_pointer {
   bool inside = false;     ///< Over the game view.
   vec2 screen{0.0f, 0.0f}; ///< Position in the base view's screen units.
   bool down = false;       ///< Primary button (or touch) held.
+  vec2 wheel{0.0f, 0.0f};  ///< Mouse wheel notches this frame (+y: up, +x: right).
+};
+
+/// @brief An editing key of a text input (DESIGN 6.10).
+enum class ui_edit_key { left, right, up, down, home, end, backspace, del, enter, select_all, copy, cut, paste };
+
+/// @brief One frame of keyboard text entry, for the text input being
+///        edited.
+struct ui_text_entry {
+  std::string typed;             ///< Text typed this frame (UTF-8; committed IME text included).
+  std::string composition;       ///< IME text being composed (empty: none).
+  std::vector<ui_edit_key> keys; ///< Editing keys pressed this frame (repeats included), in order.
+  bool shift = false;            ///< Shift held (extends the selection).
+  bool ctrl = false;             ///< Ctrl held (multi-line: Ctrl+Enter submits).
 };
 
 /// @brief Counters of the last layout() call, for tests and the profiler.
@@ -99,7 +125,10 @@ class ui_manager : public bison::dynamic {
 
   /// @brief Lay out @p sc's canvases for @p viewport. @p measure sizes
   ///        `Content` text (may be empty: text keeps its box).
-  void layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure);
+  ///        @p measure_string places text input carets (may be empty: the
+  ///        caret stays at the text's start).
+  void layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure,
+              const ui_string_measurer& measure_string = {});
 
   /// @brief The viewport of the last layout() of @p sc, if any (views of
   ///        the scene without a game camera reuse it).
@@ -144,13 +173,32 @@ class ui_manager : public bison::dynamic {
    * @param dt    Unscaled seconds since the last call (fades, repeat,
    *              hold, panel transitions).
    * @param nav   This frame's `UI` action state (read_ui_nav_input()).
+   * @param text  This frame's typed text and editing keys, for the text
+   *              input being edited.
    * @return Whether the pointer is the UI's this frame (over an
    *         interactable or `"blocks_input"` rect, captured by a widget,
    *         or blocked by a modal panel): world picking must then ignore
    *         it.
    */
   bool process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt,
-                     const ui_nav_input& nav = {});
+                     const ui_nav_input& nav = {}, const ui_text_entry& text = {});
+
+  // ── Text entry (DESIGN 6.10) ──────────────────────────────────────────
+
+  /// @brief Whether a text input is being edited (clicked, or submitted
+  ///        while focused) as of the last process_input(): the renderer
+  ///        then starts SDL text input and the input manager suspends the
+  ///        text keys' bindings.
+  bool wants_text_input() const { return editing_ != 0; }
+  /// @brief The edited text input's caret, in the base view's screen
+  ///        units (where the IME candidate window goes).
+  std::optional<rect> text_input_area() const { return text_area_; }
+  /// @brief The edited text input's object id (0: none).
+  std::uint32_t editing_id() const { return editing_; }
+  /// @brief Clipboard access for Ctrl+C/X/V (may be empty: no clipboard).
+  void set_clipboard(std::function<std::string()> get, std::function<void(const std::string&)> set);
+  /// @brief Last used device and bindings for input prompts (may be null).
+  void set_input_manager(std::shared_ptr<input_manager> input);
 
   /// @brief The last process_input() result (`genie.ui.is_pointer_over_ui`).
   bool pointer_over_ui() const { return pointer_over_ui_; }
@@ -281,6 +329,49 @@ class ui_manager : public bison::dynamic {
   bool nav_adjust(scene& sc, object& obj, ui_interactable& widget, ui_nav_dir dir);
   void drag_value(scene& sc, object& obj, ui_interactable& widget, vec2 point, bool pressed);
   void page_tabs(scene& sc, object& root, int delta);
+
+  // Scroll views, dropdowns, text inputs, prompts, tooltips
+  // (ui_manager_widgets.cpp).
+  using element_list = std::vector<ui_detail::ui_element_ref>;
+  void scroll_input(scene& sc, const view_2d& base, const ui_pointer& pointer, bool pressed, const element_list& all,
+                    const ui_nav_input& nav, float dt);
+  void sync_widgets(scene& sc, const view_2d& base, const ui_pointer& pointer, const element_list& all, float dt);
+  void sync_scroll_views(scene& sc, float dt);
+  void reveal(scene& sc, object& item, bool focus);
+  void open_dropdown(scene& sc, object& obj, ui_dropdown_component& dropdown);
+  void close_dropdown(scene& sc, object& obj, ui_dropdown_component& dropdown);
+  bool pick_dropdown_item(scene& sc, object& item);
+  void sync_dropdowns(scene& sc);
+  void begin_edit(scene& sc, object& obj);
+  void end_edit(scene& sc);
+  void text_pointer(scene& sc, object& obj, ui_text_input_component& input, vec2 point, bool pressed);
+  void edit_text(scene& sc, const ui_text_entry& entry, float dt);
+  void text_changed(scene& sc, object& obj, ui_text_input_component& input);
+  void sync_text_inputs(scene& sc, const view_2d& base);
+  void measure_text_inputs(scene& sc, const ui_string_measurer& measure);
+  void sync_prompts(scene& sc);
+  void sync_tooltips(scene& sc, const view_2d& base, const ui_pointer& pointer, const element_list& all, float dt);
+
+  /// A pointer drag that may become a scroll (DESIGN 5.7).
+  struct scroll_drag {
+    std::uint32_t view = 0;  ///< The scroll view object (0: none).
+    layer* lyr = nullptr;
+    vec2 start{0.0f, 0.0f};  ///< Press point, viewport-local.
+    vec2 last{0.0f, 0.0f};
+    vec2 start_offset{0.0f, 0.0f};
+    bool active = false;     ///< Past the threshold: the scroll view has it.
+  };
+  scroll_drag scroll_drag_;
+  /// Offsets the layout pass adds to scroll contents and tooltips, and
+  /// their placements before the offset (parent-local).
+  std::unordered_map<const object*, vec2> layout_offsets_;
+  std::unordered_map<const object*, rect> offset_bases_;
+  std::uint32_t editing_ = 0;
+  std::optional<rect> text_area_;
+  std::function<std::string()> clipboard_get_;
+  std::function<void(const std::string&)> clipboard_set_;
+  std::shared_ptr<input_manager> input_;
+  std::uint32_t last_focused_ = 0; ///< Follow-focus: the focus last revealed.
   /// The slider being stepped by navigation (committed when it stops).
   std::uint32_t nav_edit_ = 0;
   bool last_page_prev_ = false;

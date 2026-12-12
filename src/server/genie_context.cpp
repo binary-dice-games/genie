@@ -81,6 +81,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   nav_manager->set_asset_manager(asset_manager);
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
+  ui_manager->set_input_manager(input_manager);    // input prompts (spec/44_game_ui 6.12)
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);
   property_animation_manager = std::make_shared<genie::property_animation_manager>(event_manager, asset_manager);

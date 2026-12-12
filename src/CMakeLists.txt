@@ -413,6 +413,14 @@ add_library(genie_core STATIC
   game_ui/ui_widgets.cpp
   game_ui/ui_value_widgets.hpp
   game_ui/ui_value_widgets.cpp
+  game_ui/ui_complex_widgets.hpp
+  game_ui/ui_complex_widgets.cpp
+  game_ui/ui_scroll.hpp
+  game_ui/ui_scroll.cpp
+  game_ui/ui_text_edit.hpp
+  game_ui/ui_text_edit.cpp
+  game_ui/ui_manager_detail.hpp
+  game_ui/ui_manager_widgets.cpp
   logging/genie_log.hpp
   logging/genie_log.cpp
   editor/scene_path.hpp

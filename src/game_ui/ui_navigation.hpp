@@ -41,6 +41,7 @@ struct ui_nav_input {
   bool page_prev = false;    ///< `ui_page_prev` held.
   bool page_next = false;    ///< `ui_page_next` held.
   bool focus_next = false;   ///< `ui_focus_next` (Tab) held.
+  vec2 scroll{0.0f, 0.0f};   ///< `ui_scroll` (right stick, y down): scrolls a scroll view.
 
   bool operator==(const ui_nav_input&) const = default;
 };
