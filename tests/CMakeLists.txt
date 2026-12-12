@@ -66,6 +66,14 @@ macro(genie_add_test TESTNAME)
 endmacro()
 
 
+# The script that packs a project for the WebAssembly player.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND AND NOT EMSCRIPTEN)
+  add_test(NAME genie_pack_project
+      COMMAND ${Python3_EXECUTABLE} -m unittest test_pack_project
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/tools/wasm)
+endif()
+
 # A player-only build (spec/20_webassembly) has no editor or tools, so only
 # the tests of what it keeps, plus its own.
 if(GENIE_PLAYER_ONLY)

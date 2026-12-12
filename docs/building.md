@@ -248,11 +248,6 @@ Prerequisites:
   source ./emsdk/emsdk_env.sh
   ```
 
-- A built project to package into the page: by default
-  `projects/demo/build`, made with a native full build
-  (`genie --project=projects/demo --build`). Use another with
-  `-DGENIE_WASM_PROJECT=<dir>`.
-
 Build with the `wasm` preset (`CMakePresets.json`), which builds the player and turns off
 everything the browser can't have (`sdl3_gpu`, the
 shared libraries, wish's web renderer; bison's network transports and wish's
@@ -263,21 +258,36 @@ cmake --preset wasm
 cmake --build build-wasm --target genie
 ```
 
-This writes `build-wasm/app/genie.html`/`.js`/`.wasm`/`.data` (the `.data`
-file is the project, mounted at `/project`; rebuild `genie` after rebuilding
-the project). Serve that directory with the COOP/COEP headers threads need --
+This writes the player, `build-wasm/app/genie.html`/`.js`/`.wasm`. It holds no
+project, so build it once and reuse it for any game.
+
+**The project** goes in its own data file. Build it with a native full build,
+then pack the output next to the player (Python only, no emsdk):
+
+```sh
+genie --project=projects/demo --build
+python3 tools/wasm/pack_project.py projects/demo/build -o build-wasm/app/demo.data
+```
+
+After changing the game, run those two again and reload the page. The player
+and the project must come from the same engine version.
+
+Serve the directory with the COOP/COEP headers threads need --
 `tools/wasm/serve.py` sets them; `python -m http.server` does not:
 
 ```sh
 python3 tools/wasm/serve.py build-wasm/app --port 8000
 ```
 
+`genie.html` plays `demo.data`; `genie.html?package=mygame.data` plays another
+file served from the same site.
+
 `cmake --preset wasm-release` (`build-wasm-release/`) adds LTO and Closure
 for a smaller, faster bundle. Both presets already compile with `-O3`. Serve
 everything compressed (gzip or Brotli).
 Measured with the `wasm` preset (Emscripten 6.0.12, built demo project):
-`genie.wasm` 12.1 MB (5.5 MB with gzip -9), `genie.js` 340 KB (77 KB),
-`genie.data` 25.6 MB (the project).
+`genie.wasm` 12.1 MB (5.5 MB with gzip -9), `genie.js` 340 KB (77 KB), and
+the demo's `demo.data` 25.6 MB.
 **Hosting.** Any static host works if it can send
 `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`. Hosts that can't set headers
@@ -301,7 +311,7 @@ has no null backend on Emscripten). The browser itself is covered by a
 Playwright smoke test (needs the `playwright` npm package with Chromium):
 
 ```sh
-node tests/wasm/smoke_test.cjs build-wasm/app
+node tests/wasm/smoke_test.cjs build-wasm/app   # needs demo.data, see above
 ```
 
 It serves the bundle, waits for the project's startup scene, checks the canvas

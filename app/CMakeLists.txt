@@ -41,11 +41,18 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   endif()
   if(EMSCRIPTEN)
     # Browser build (spec/20_webassembly/DESIGN.md): genie.html + .js +
-    # .wasm + .data. The demo project is packaged into the virtual filesystem
-    # at /project (MEMFS).
+    # .wasm. The project is read from /project (MEMFS): the player's page
+    # fills it from a data file made by tools/wasm/pack_project.py, the full
+    # build preloads the demo (genie.data).
     target_compile_definitions(genie PRIVATE GENIE_DEFAULT_PROJECT="/project")
     set_target_properties(genie PROPERTIES SUFFIX ".html")
-    set(genie_wasm_shell ${CMAKE_CURRENT_SOURCE_DIR}/wasm/shell.html)
+    # The data file the page loads without ?package= (none for the full build).
+    set(GENIE_WASM_DEFAULT_PACKAGE "")
+    if(GENIE_PLAYER_ONLY)
+      set(GENIE_WASM_DEFAULT_PACKAGE demo.data)
+    endif()
+    set(genie_wasm_shell ${CMAKE_CURRENT_BINARY_DIR}/wasm/shell.html)
+    configure_file(wasm/shell.html ${genie_wasm_shell} @ONLY)
     set(GENIE_WASM_PTHREAD_POOL_SIZE 32 CACHE STRING
         "Web Workers preallocated for pthreads (must cover every thread started before the first frame)")
     target_link_options(genie PRIVATE
@@ -64,25 +71,11 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
         -sEXIT_RUNTIME=0
         -lidbfs.js
         -sENVIRONMENT=web,worker
-        "-sEXPORTED_RUNTIME_METHODS=['callMain']"
+        -sFORCE_FILESYSTEM=1
+        "-sEXPORTED_RUNTIME_METHODS=['callMain','FS_createPath','FS_createDataFile','addRunDependency','removeRunDependency']"
         --shell-file ${genie_wasm_shell}
     )
-    if(GENIE_PLAYER_ONLY)
-      # The player ships one project, normally a build (genie --build):
-      # genie.project, packages/ and resources/.
-      set(GENIE_WASM_PROJECT "${CMAKE_SOURCE_DIR}/projects/demo/build" CACHE PATH
-          "Project directory packaged into the WebAssembly player")
-      if(NOT EXISTS "${GENIE_WASM_PROJECT}/genie.project")
-        message(FATAL_ERROR
-            "GENIE_WASM_PROJECT=${GENIE_WASM_PROJECT} has no genie.project. Build "
-            "the project first (genie --project=projects/demo --build) or point "
-            "GENIE_WASM_PROJECT at another one.")
-      endif()
-      target_link_options(genie PRIVATE "--preload-file=${GENIE_WASM_PROJECT}@/project")
-      # Relink when the project's content changes.
-      file(GLOB_RECURSE genie_wasm_content CONFIGURE_DEPENDS "${GENIE_WASM_PROJECT}/*")
-      set_property(TARGET genie APPEND PROPERTY LINK_DEPENDS ${genie_wasm_content})
-    else()
+    if(NOT GENIE_PLAYER_ONLY)
       target_link_options(genie PRIVATE
           "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/genie.project@/project/genie.project"
           "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/resources@/project/resources")

@@ -5,7 +5,7 @@
     {
       "name": "wasm",
       "displayName": "WebAssembly (Emscripten, pthreads)",
-      "description": "Browser build of the genie player -- see spec/20_webassembly/DESIGN.md (player-only build). Needs emsdk activated (EMSDK set) and a built project (GENIE_WASM_PROJECT, default projects/demo/build).",
+      "description": "Browser build of the genie player -- see spec/20_webassembly/DESIGN.md (player-only build). Needs emsdk activated (EMSDK set); the project is packed separately (tools/wasm/pack_project.py).",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-wasm",
       "toolchainFile": "$env{EMSDK}/upstream/emscripten/cmake/Modules/Platform/Emscripten.cmake",

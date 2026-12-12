@@ -433,8 +433,8 @@ Events on `event_manager`: `package_build_progress` (`progress`, `stage`,
 ```
 
 `genie --project=<build_dir> --mode=game` runs it. `--mode=editor` on a
-packaged project is exit code 2. The wasm build preloads `<build_dir>` at
-`/project` instead of the source project.
+packaged project is exit code 2. The wasm player downloads `<build_dir>`
+packed into one file (`spec/20_webassembly/DESIGN.md`) as `/project`.
 
 ### 6.6 Editor
 

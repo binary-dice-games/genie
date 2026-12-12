@@ -84,11 +84,12 @@ Window > Reset Layout restores the default arrangement.
 ### In a browser (WebAssembly)
 
 The game player (no editor), server and client included, compiled to
-WebAssembly with a built project packaged into it (see
-[building.md](building.md#webassembly-browser-build)):
+WebAssembly. It is built once; the project is packed into its own data file
+(see [building.md](building.md#webassembly-browser-build)):
 
 ```sh
-cmake --preset wasm && cmake --build build-wasm --target genie
+cmake --preset wasm && cmake --build build-wasm --target genie   # once
+python3 tools/wasm/pack_project.py projects/demo/build -o build-wasm/app/demo.data
 python3 tools/wasm/serve.py build-wasm/app --port 8000
 # then open http://127.0.0.1:8000/genie.html
 ```

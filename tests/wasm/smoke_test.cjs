@@ -10,10 +10,15 @@
  *   2. nothing aborted and no uncaught page error was raised;
  *   3. the canvas shows more than the clear colour (something rendered);
  *   4. input reaches the app: a click resumes Web Audio (an AudioContext is
- *      "running"), and a key press does not crash it.
+ *      "running"), and a key press does not crash it;
+ *   5. a missing project data file is reported on the page.
+ *
+ * The player build needs a packed project next to genie.html:
+ *   python3 tools/wasm/pack_project.py projects/demo/build -o build-wasm/app/demo.data
  *
  * Usage: node tests/wasm/smoke_test.cjs [build-wasm/app] [--screenshot out.png]
- * Exit code 0 on success, 1 on failure, 77 (skip) when the build is missing.
+ * Exit code 0 on success, 1 on failure, 77 (skip) when the build or project is
+ * missing.
  * Needs the `playwright` npm package with a Chromium (preinstalled in the
  * cloud environment; otherwise `npm i -g playwright && npx playwright install chromium`).
  */
@@ -54,6 +59,11 @@ function startServer() {
 async function main() {
   if (!fs.existsSync(path.join(appDir, 'genie.html'))) {
     console.log('SKIP: ' + path.join(appDir, 'genie.html') + ' not built');
+    process.exit(77);
+  }
+  // demo.data: the player's packed project; genie.data: the full build's.
+  if (!['demo.data', 'genie.data'].some((f) => fs.existsSync(path.join(appDir, f)))) {
+    console.log('SKIP: no project data in ' + appDir + ' (tools/wasm/pack_project.py)');
     process.exit(77);
   }
   const { chromium } = require('playwright');
@@ -133,6 +143,16 @@ async function main() {
     const aborted = logs.filter((l) => /Aborted\(|RuntimeError|\[genie\] (render )?error/.test(l));
     if (aborted.length) fail('runtime errors in the console:\n  ' + aborted.join('\n  '));
     if (errors.length) fail('uncaught page errors:\n  ' + errors.join('\n  '));
+
+    // The player says so when its project can't be loaded (the full build
+    // has its project preloaded and ignores a missing one).
+    if (fs.existsSync(path.join(appDir, 'demo.data'))) {
+      const missing = await browser.newPage();
+      await missing.goto(`http://127.0.0.1:${port}/genie.html?package=missing.data`);
+      await missing.waitForFunction(() => document.getElementById('status').textContent.includes('cannot load'),
+          null, { timeout: 30000 }).catch(() => fail('a missing data file is not reported'));
+      await missing.close();
+    }
 
     console.log(`canvas colours: ${distinct}, audio: ${audioState}, console lines: ${logs.length}`);
     if (!process.exitCode) console.log('PASS');

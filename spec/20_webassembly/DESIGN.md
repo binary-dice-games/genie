@@ -53,9 +53,15 @@ full wasm tree (`-DGENIE_PLAYER_ONLY=OFF`), which the unit tests use.
   more or less of the world. The cost: at other sizes texels are not all the
   same number of screen pixels. The full build's `GameShell` fills its window
   and snaps at its size.
-- **Content:** the player bakes nothing. The browser bundle preloads one
-  project, `GENIE_WASM_PROJECT` (default `projects/demo/build`, a `--build`
-  output), at `/project`.
+- **Content:** the player holds no project and bakes nothing, so one build
+  serves every game. `tools/wasm/pack_project.py` packs a project (a `--build`
+  output) into one data file; the page downloads the one named by `?package=`
+  (default `demo.data`, same origin only, since a project runs its scripts in
+  the page) and writes it to `/project` before `main()`. The format is genie's
+  own (an index followed by the file bytes, see the script) rather than
+  Emscripten's `file_packager`, so packing needs no emsdk and yields one file
+  that no engine build refers to. The full wasm tree still preloads the demo
+  as `genie.data`.
 
 ## Status
 

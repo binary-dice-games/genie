@@ -2,7 +2,10 @@
 <!-- MIT License (c) 2026 Binary Dice Games
      Page shell for the browser build of the genie app
      (spec/20_webassembly/DESIGN.md). Emscripten replaces {{{ SCRIPT }}}.
-     Query-string parameters become command-line flags:
+     "package" names the project data file to play, made by
+     tools/wasm/pack_project.py and served from the same origin:
+       genie.html?package=mygame.data
+     Every other query-string parameter becomes a command-line flag:
        genie.html?width=1600&height=900  ->  --width=1600 --height=900 -->
 <html lang="en">
 <head>
@@ -28,10 +31,57 @@
                              'Serve it with tools/wasm/serve.py.';
     }
     const args = [];
-    for (const [key, value] of new URLSearchParams(location.search))
-      args.push(value === '' ? `--${key}` : `--${key}=${value}`);
+    const params = new URLSearchParams(location.search);
+    // CMake fills this in; empty when the build preloads its project.
+    const packageName = params.get('package') || '@GENIE_WASM_DEFAULT_PACKAGE@';
+    for (const [key, value] of params)
+      if (key !== 'package') args.push(value === '' ? `--${key}` : `--${key}=${value}`);
+
+    async function fetchPackage(name) {
+      const url = new URL(name, location.href);
+      // A project runs its scripts in this page: never take one from elsewhere.
+      if (url.origin !== location.origin) throw new Error('not on this site');
+      const response = await fetch(url, { cache: 'no-cache' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    }
+
+    // Writes a pack_project.py file into /project.
+    function unpackProject(bytes) {
+      const text = new TextDecoder();
+      if (bytes.length < 12 || text.decode(bytes.subarray(0, 8)) !== 'GENIEDAT')
+        throw new Error('not a genie project data file');
+      let offset = 12 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
+      for (const { path, size } of JSON.parse(text.decode(bytes.subarray(12, offset))).files) {
+        if (path.split('/').includes('..') || offset + size > bytes.length)
+          throw new Error('damaged project data file');
+        // These two keep their names when Closure minifies genie.js.
+        const target = `/project/${path}`;
+        Module.FS_createPath('/', target.slice(1, target.lastIndexOf('/')), true, true);
+        Module.FS_createDataFile(target, null, bytes.subarray(offset, offset + size), true, true, true);
+        offset += size;
+      }
+    }
+
+    // Downloads alongside the engine; main() waits for it (run dependency).
+    const download = packageName ? fetchPackage(packageName) : null;
+    download?.catch(() => {}); // reported from preRun
+    function loadProject() {
+      Module.addRunDependency('project');
+      download.then((bytes) => {
+        unpackProject(bytes);
+        Module.removeRunDependency('project');
+      }).catch((error) => {
+        console.error(`[genie] cannot load ${packageName}: ${error.message}`);
+        statusEl.textContent = `Error: cannot load ${packageName}: ${error.message}`;
+        Module.setStatus = () => {};
+        Module.monitorRunDependencies = () => {};
+      });
+    }
+
     var Module = {
       arguments: args,
+      preRun: download ? [loadProject] : [],
       canvas: document.getElementById('canvas'),
       print: (text) => console.log(text),
       printErr: (text) => console.error(text),
