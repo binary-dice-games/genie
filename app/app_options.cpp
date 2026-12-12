@@ -17,7 +17,11 @@
 // Read only by collect_flags(); see app_options.hpp.
 
 DEFINE_string(project, "", "Project directory or genie.project file (default: ./genie.project, then the built-in demo project)");
+#ifdef GENIE_PLAYER_ONLY
+DEFINE_string(mode, "game", "game: this build is a player only");
+#else
 DEFINE_string(mode, "editor", "editor (EditorShell workspace) or game (GameShell player)");
+#endif
 DEFINE_bool(game, false, "Deprecated alias of --mode=game");
 DEFINE_string(scene, "", "Resource-relative .scene to open instead of the project's startup scene");
 #ifdef __EMSCRIPTEN__
@@ -33,18 +37,21 @@ DEFINE_int32(max_fps, 60, "Render rate cap in frames per second (config render.f
 DEFINE_string(title, "", "Window title (default: the project's name)");
 DEFINE_string(log_level, "warning", "Engine log messages at this level or above are printed: debug, info, warning, error");
 DEFINE_bool(mute, false, "Silence all audio (config audio.mute)");
-DEFINE_bool(rebake, true, "Bake the project's stale assets before opening it (default: on in editor mode, off in game mode)");
 DEFINE_int32(exit_after_frames, 0, "Quit after this many rendered frames (0 = never), for automated runs");
 DEFINE_string(screenshot, "", "With --exit_after_frames: save the last frame as a PNG to this path");
-DEFINE_bool(perf, false, "Game mode: start with the compact performance overlay (F3 cycles it)");
 DEFINE_bool(list_scenes, false, "Print the project's .scene files and exit");
-DEFINE_bool(build, false, "Bake, build the project's packages into its build_dir, then exit (spec/36)");
-DEFINE_bool(clean_build, false, "With --build: ignore the build cache and recompress every file");
 DEFINE_int32(font_size, 16, "UI font size in pixels");
 DEFINE_string(config, "./genie.json", "JSON file of runtime config parameters, layered above the project's settings");
+#ifndef GENIE_PLAYER_ONLY
+// Editor and tooling flags: a player rejects them as unknown.
+DEFINE_bool(rebake, true, "Bake the project's stale assets before opening it (default: on in editor mode, off in game mode)");
+DEFINE_bool(perf, false, "Game mode: start with the compact performance overlay (F3 cycles it)");
+DEFINE_bool(build, false, "Bake, build the project's packages into its build_dir, then exit (spec/36)");
+DEFINE_bool(clean_build, false, "With --build: ignore the build cache and recompress every file");
 DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off (config mcp.port)");
 DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
 DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>' (config mcp.token)");
+#endif // GENIE_PLAYER_ONLY
 DEFINE_string(net_host, "", "Host a multiplayer session on this UDP port (bare --net_host: config net.port); implies --mode=game");
 DEFINE_string(net_connect, "", "Join the multiplayer session at address[:port] (default port: config net.port); implies --mode=game");
 DEFINE_string(net_mode, "client_server", "With --net_host: client_server (the host relays) or p2p (direct links)");
@@ -249,7 +256,13 @@ flag_map collect_flags() {
 app_options parse_app_options(const flag_map& flags) {
   app_options o;
   o.project = str(flags, "project", "");
+#ifdef GENIE_PLAYER_ONLY
+  const std::string mode = str(flags, "mode", "game");
+  if (mode != "game")
+    bad("mode", mode, "this build is a player only; expected game");
+#else
   const std::string mode = str(flags, "mode", "editor");
+#endif
   if (mode == "editor")
     o.mode = app_mode::editor;
   else if (mode == "game")

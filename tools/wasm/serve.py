@@ -50,7 +50,7 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args(argv)
     server = make_server(args.directory, args.host, args.port)
-    print(f"Serving {args.directory} at http://{args.host}:{server.server_port}/genie.html")
+    print(f"Serving {args.directory} at http://{args.host}:{server.server_port}/genie.html", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

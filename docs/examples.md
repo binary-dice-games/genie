@@ -83,7 +83,8 @@ Window > Reset Layout restores the default arrangement.
 
 ### In a browser (WebAssembly)
 
-The same app, server and client included, compiled to WebAssembly (see
+The game player (no editor), server and client included, compiled to
+WebAssembly with a built project packaged into it (see
 [building.md](building.md#webassembly-browser-build)):
 
 ```sh

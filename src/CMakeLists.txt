@@ -149,6 +149,7 @@ target_include_directories(genie_baked PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE
 target_include_directories(genie_baked PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
 target_link_libraries(genie_baked PUBLIC bison genie_math)
 
+if(NOT GENIE_PLAYER_ONLY)
 # Build-time asset baking pipeline (spec/13_asset_toolchains/DESIGN.md): scans a
 # source-asset tree (assets/) for .meta files and bakes each stale one via a
 # named toolchain (e.g. the shader toolchain, glslc-backed) on a thread pool.
@@ -235,6 +236,7 @@ target_include_directories(genie_toolchains PRIVATE
   # reads its nested .meta declaration with it (spec/34_post_processing).
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include
 )
+endif()
 
 # The `genie` script API module (Python), embedded into genie_core.
 set(genie_module_py ${CMAKE_SOURCE_DIR}/src/scripting/genie_module.py)
@@ -583,7 +585,10 @@ target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genera
 # does) -- only defined when WISH_ENABLE_IMGUI AND WISH_ENABLE_WEB are both
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
-target_link_libraries(genie_core PRIVATE stb_image genie_toolchains miniz)
+target_link_libraries(genie_core PRIVATE stb_image miniz)
+if(NOT GENIE_PLAYER_ONLY)
+  target_link_libraries(genie_core PRIVATE genie_toolchains)
+endif()
 # ... whose implementation lives in wish's web_renderer.cpp; without
 # WISH_ENABLE_WEB (e.g. the browser build) genie_core defines it itself.
 if(NOT WISH_ENABLE_WEB)
@@ -766,6 +771,7 @@ if(GENIE_ENABLE_SDL3_GL)
   endif()
 endif()
 
+if(NOT GENIE_PLAYER_ONLY)
 # Editor icon set (spec/21_editor_ux/DESIGN.md section 9): every
 # resources/embedded/icons/*.png is bundled into one generated header and
 # written into each session's sandbox at genie/icons/ by
@@ -784,6 +790,7 @@ add_custom_command(
   VERBATIM)
 target_sources(genie_core PRIVATE ${genie_icons_header})
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genie_icons)
+endif()
 
 # Video playback (spec/16_video/DESIGN.md): Ogg Theora video + Vorbis audio,
 # decoded by the extern/ogg, extern/vorbis and extern/theora submodules
@@ -798,6 +805,29 @@ target_sources(genie_core PRIVATE
 )
 target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 
+# ── Player-only build (GENIE_PLAYER_ONLY) ───────────────────────────────────
+# genie_core without the editor, the player overlay and the build tools:
+# every editor/ source is dropped except editor_icons.cpp, whose class
+# attributes the components declare (its PNGs are compiled out).
+if(GENIE_PLAYER_ONLY)
+  get_target_property(genie_player_sources genie_core SOURCES)
+  list(FILTER genie_player_sources EXCLUDE REGEX
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|particle/curve_editor_element|packaging/package_builder\\.")
+  set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
+  target_sources(genie_core PRIVATE
+    editor/editor_icons.cpp
+    player/player_shell.hpp
+    player/player_shell.cpp
+    # Runtime code the toolchain library otherwise provides.
+    animation/animation_data.hpp
+    animation/animation_data.cpp
+    render/post_shader_prelude.hpp
+    render/post_shader_prelude.cpp
+  )
+  target_compile_definitions(genie_core PUBLIC GENIE_PLAYER_ONLY)
+endif()
+
+if(NOT GENIE_PLAYER_ONLY)
 # ── genie_mcp — MCP server for AI-agent control of the editor ────────────────
 #
 # spec/22_mcp_server/DESIGN.md. The protocol, tools and JSON bridge always
@@ -839,6 +869,7 @@ if(TARGET civetweb-c-library)
   target_include_directories(genie_mcp PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/civetweb/include)
   target_compile_definitions(genie_mcp PRIVATE GENIE_MCP_HTTP)
 endif()
+endif()
 
 # ── genie_server — engine server (wish::server + genie::context) ─────────────
 #
@@ -850,7 +881,10 @@ add_library(genie_server STATIC
   server/genie_server.cpp
 )
 target_include_directories(genie_server PUBLIC ${CMAKE_SOURCE_DIR})
-target_link_libraries(genie_server PUBLIC wish_server genie_core genie_mcp)
+target_link_libraries(genie_server PUBLIC wish_server genie_core)
+if(NOT GENIE_PLAYER_ONLY)
+  target_link_libraries(genie_server PUBLIC genie_mcp)
+endif()
 
 # ── genie_client — application client (wish::client + manager lookup) ───────
 #
@@ -874,9 +908,13 @@ set(GENIE_EXTENSION_DIRS "${GENIE_EXTENSION_DIRS}" PARENT_SCOPE)
 # pch.hpp: standard library and bison. pch_engine.hpp: plus the wish/json
 # headers most engine files include.
 if(GENIE_ENABLE_PCH AND COMMAND target_precompile_headers)
-  target_precompile_headers(genie_toolchains PRIVATE
-      ${CMAKE_SOURCE_DIR}/src/pch.hpp)
-  foreach(target wish_server genie_core genie_server genie_mcp)
+  set(genie_pch_targets wish_server genie_core genie_server)
+  if(NOT GENIE_PLAYER_ONLY)
+    target_precompile_headers(genie_toolchains PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/pch.hpp)
+    list(APPEND genie_pch_targets genie_mcp)
+  endif()
+  foreach(target IN LISTS genie_pch_targets)
     target_precompile_headers(${target} PRIVATE
         ${CMAKE_SOURCE_DIR}/src/pch_engine.hpp)
   endforeach()

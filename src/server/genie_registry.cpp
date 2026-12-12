@@ -2,7 +2,9 @@
 /// @file genie_registry.cpp
 /// @brief Implementation of register_engine_classes().
 #include "src/extensions/extension_registry.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/timeline_renderer.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/server/genie_registry.hpp"
 #include "src/net/net_attributes.hpp"
 #include "src/net/network_manager.hpp"
@@ -21,6 +23,9 @@
 #include "src/assets/texture_asset.hpp"
 #include "src/assets/video_asset.hpp"
 #include "src/audio/audio_manager.hpp"
+#ifdef GENIE_PLAYER_ONLY
+#include "src/player/player_shell.hpp"
+#else
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_shell.hpp"
@@ -36,6 +41,7 @@
 #include "src/editor/sketch_panel.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_manager.hpp"
@@ -46,7 +52,9 @@
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/particle/particle_attractor_component.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/particle/curve_editor_element.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_force_field_component.hpp"
 #include "src/particle/particle_manager.hpp"
@@ -169,6 +177,9 @@ void register_engine_classes() {
   register_localization_manager();
   register_ui_manager();
   register_script_manager();
+#ifdef GENIE_PLAYER_ONLY
+  register_player_shell();
+#else
   register_editor_manager();
   register_hierarchy_window();
   register_inspector_window();
@@ -184,6 +195,7 @@ void register_engine_classes() {
   register_animation_window();
   register_editor_shell();
   register_game_shell();
+#endif // GENIE_PLAYER_ONLY
 
   // Viewport is a "wish"-namespace class with parent "Element"_key, so
   // Element must already be registered -- call register_all() ourselves
@@ -191,8 +203,10 @@ void register_engine_classes() {
   // *after* genie::server::start() calls register_engine_classes().
   wish::register_all();
   register_viewport();
+#ifndef GENIE_PLAYER_ONLY
   register_curve_editor_element();
   register_timeline_element();
+#endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.
   extension_registry::register_classes();
   // Interpolated only on float fields (spec/39_networking section 8.1).

@@ -21,7 +21,9 @@
 #include "src/imgui/shadow_pass.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/logging/genie_log.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/thumbnail_generator.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_manager.hpp"
 #include "src/persistence/settings_store.hpp"
 #include "src/physics/physics_manager.hpp"
@@ -34,18 +36,25 @@
 
 #include "src/animation/animation_manager.hpp"
 #include "src/animation/property_animation_manager.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/animation_session.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
 #include "src/audio/audio_manager.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/editor_command.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/editor/editor_icons.hpp"
+// Declarations only in a player build (viewport_debug_view).
 #include "src/editor/editor_manager.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/scene_path.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/post_chain.hpp"
@@ -69,7 +78,9 @@
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/trigger_component.hpp"
 #include "src/scene/sketch_draw.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/sketch_tool.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_layout.hpp"
 #include "src/scene/tile_autotile.hpp"
@@ -443,6 +454,7 @@ view_2d object_view(const view_2d& base, object& obj) {
   return lyr ? layer_view(base, *lyr) : base;
 }
 
+#ifndef GENIE_PLAYER_ONLY
 /// @brief Which drag (a specific gizmo handle, or a camera pan/zoom) is in
 ///        progress, if any.
 enum class gizmo_handle {
@@ -1243,6 +1255,7 @@ void click_select(context& gs, const object_ref& ref) {
   else if (!gs.editor_manager->is_selected(ref))
     gs.editor_manager->select(ref);
 }
+#endif // GENIE_PLAYER_ONLY
 
 /// @brief Alpha below this (in [0,1], after multiplying by the mesh's
 ///        tint alpha) counts as "transparent" for click-to-select purposes
@@ -1741,6 +1754,7 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   return consumed;
 }
 
+#ifndef GENIE_PLAYER_ONLY
 // ── Component icons (lights, audio sources, triggers...) ─────────────────────
 //
 // Components with no mesh of their own declare a `ViewportIcon`
@@ -2675,9 +2689,11 @@ ImU32 curve_channel_color(int32_t value_components, int32_t channel) {
   };
   return kPalette[std::clamp(channel, 0, 3)];
 }
+#endif // GENIE_PLAYER_ONLY
 
 } // namespace
 
+#ifndef GENIE_PLAYER_ONLY
 void render_curve_editor(wish::imgui_renderer&, const wish::ui_element& node, const wish::context& s) {
   const auto& gs = static_cast<const context&>(s);
   auto& mut_gs = const_cast<context&>(gs);
@@ -2799,9 +2815,11 @@ void render_curve_editor(wish::imgui_renderer&, const wish::ui_element& node, co
     }
   }
 }
+#endif // GENIE_PLAYER_ONLY
 
 namespace {
 
+#ifndef GENIE_PLAYER_ONLY
 // ── Grid + wireframe overlays (shared, mode-agnostic) ────────────────────
 //
 // Both driven by editor_manager (show_grid()/current_debug_view(), src/
@@ -3344,6 +3362,7 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   }
   dl->PopClipRect();
 }
+#endif // GENIE_PLAYER_ONLY
 
 // ── Game camera ──────────────────────────────────────────────────────────────
 //
@@ -3402,6 +3421,7 @@ game_camera resolve_game_camera(scene& sc, float width, float height) {
   return out;
 }
 
+#ifndef GENIE_PLAYER_ONLY
 // ── Selection outline ────────────────────────────────────────────────────────
 //
 // Draws the oriented bounds (mesh footprint and/or text box, rotated and
@@ -3482,6 +3502,7 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
   }
   dl->PopClipRect();
 }
+#endif // GENIE_PLAYER_ONLY
 
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
@@ -4470,6 +4491,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // the time spent paused is never simulated in one jump.
   constexpr float kStepSeconds = 1.0f / 60.0f;
   float preroll = -1.0f; // < 0: no clock reset this frame
+#ifndef GENIE_PLAYER_ONLY
   // Editing: whatever play mode switched to, the edited scene is the active
   // one again.
   if (gs.simulation_now() == context::simulation_state::stopped && gs.scene_manager && gs.editor_manager &&
@@ -4484,6 +4506,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (edited.id != 0U && gs.scene_manager->find(edited) && gs.scene_manager->active() != edited)
       gs.scene_manager->set_active(edited);
   }
+#endif // GENIE_PLAYER_ONLY
   // Asynchronous loads, in every simulation state: a finished one may ask
   // for a switch, applied just below (spec/35_async_loading section 5).
   if (gs.scene_loader) {
@@ -4516,12 +4539,14 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   const bool stopped_now = gs.simulation_now() == context::simulation_state::stopped;
   if ((had_scene && previous != active) || (mgs.perf_was_stopped && *mgs.perf_was_stopped != stopped_now))
     perf::monitor::instance().clear();
+#ifndef GENIE_PLAYER_ONLY
   // Play starts and Stop discards a fresh global tree, so a play session
   // never leaks game progress into the next or into the edited project
   // (spec/43_persistence section 8).
   if (gs.save_manager && gs.editor_manager && gs.editor_manager->ui_attached() && mgs.perf_was_stopped &&
       *mgs.perf_was_stopped != stopped_now)
     gs.save_manager->reset_globals_now();
+#endif // GENIE_PLAYER_ONLY
   mgs.perf_was_stopped = stopped_now;
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
     preroll = 0.0f;
@@ -4569,9 +4594,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // (on_disable/on_destroy), as Unity does on exiting play mode.
     if (gs.script_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.script_manager->clear();
+#ifndef GENIE_PLAYER_ONLY
     // Leaving play mode forgets playback; the scene snapshot restores values.
     if (gs.animation_session)
       gs.animation_session->refresh(const_cast<context&>(gs));
+#endif // GENIE_PLAYER_ONLY
     if (gs.property_animation_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.property_animation_manager->release_scene_state();
     if (active && gs.audio_manager) {
@@ -4585,10 +4612,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.animation_manager->debug_step(*active, 0.0f);
     }
     sync_scene_image_pivots(gs);
+#ifndef GENIE_PLAYER_ONLY
     if (gs.thumbnails) {
       GENIE_PERF_SCOPE(thumbnails);
       gs.thumbnails->pump(r, mgs); // the editor is in edit mode while browsing assets
     }
+#endif // GENIE_PLAYER_ONLY
     publish_session_counters(gs, active.get());
     return;
   }
@@ -4737,12 +4766,14 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
 
   sync_scene_image_pivots(gs);
 
+#ifndef GENIE_PLAYER_ONLY
   // Asset-panel thumbnails: one offscreen render step per frame, after every
   // manager has ticked (spec/13_asset_toolchains/DESIGN.md "Thumbnails").
   if (gs.thumbnails) {
     GENIE_PERF_SCOPE(thumbnails);
     gs.thumbnails->pump(r, mgs);
   }
+#endif // GENIE_PLAYER_ONLY
   publish_session_counters(gs, active.get());
 }
 
@@ -4809,9 +4840,11 @@ bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, con
   return capture.done;
 }
 
+#ifndef GENIE_PLAYER_ONLY
 void render_tile_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   draw_stamp_picker(r, node, s);
 }
+#endif // GENIE_PLAYER_ONLY
 
 void render_viewport(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   // One pipeline (spec/28_unified_deferred_rendering/DESIGN.md): a legacy
@@ -4950,6 +4983,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   int rw = width;
   int rh = height;
   post::post_plan post_plan;
+#ifdef GENIE_PLAYER_ONLY
+  constexpr int32_t solo_slot = -1;
+#else
+  const int32_t solo_slot = gs.editor_manager ? gs.editor_manager->post_solo_slot() : -1;
+#endif
   if (game_view) {
     game_cam = resolve_game_camera(*sc, float(width), float(height));
     if (game_cam.found && game_cam.component) {
@@ -4971,13 +5009,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       const bool tinted = t.x != 1.0f || t.y != 1.0f || t.z != 1.0f;
       if (gs.asset_manager && game_cam.component)
         post_plan = plan_camera_post(*game_cam.component, *gs.asset_manager, *gpu, rw, rh, width, height, has_internal,
-            has_overlay_layer && tinted, gs.editor_manager ? gs.editor_manager->post_solo_slot() : -1);
+            has_overlay_layer && tinted, solo_slot);
     }
     if (game_cam.found) {
       camera_x = game_cam.position.x;
       camera_y = game_cam.position.y;
       camera_zoom = game_cam.zoom;
     }
+#ifndef GENIE_PLAYER_ONLY
   } else if (gs.editor_manager && gs.editor_manager->post_preview() &&
              gs.editor_manager->current_debug_view() == viewport_debug_view::normal) {
     // Scene view preview (DESIGN 5.6): the active camera's chain over the
@@ -4985,7 +5024,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     game_camera preview = resolve_game_camera(*sc, float(width), float(height));
     if (preview.found && preview.component && gs.asset_manager) {
       post_plan = plan_camera_post(*preview.component, *gs.asset_manager, *gpu, width, height, width, height, false,
-          false, gs.editor_manager->post_solo_slot());
+          false, solo_slot);
       game_cam.component = preview.component;
       game_cam.object_id = preview.object_id;
       game_cam.exposure = preview.exposure;
@@ -4994,6 +5033,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       game_cam.clears = preview.clears;
       game_cam.background = preview.background;
     }
+#endif // GENIE_PLAYER_ONLY
   }
   if (!post_plan.runs) {
     rw = width;
@@ -5128,10 +5168,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.viewport_width = float(rw);
   uniforms.viewport_height = float(rh);
   uniforms.light_count = 0;
+#ifdef GENIE_PLAYER_ONLY
+  constexpr viewport_debug_view debug_view = viewport_debug_view::normal;
+#else
   // The player's Debug panel opts the Game view in (game_debug_tools()).
   const bool debug_tools = gs.editor_manager && (!game_view || gs.editor_manager->game_debug_tools());
   const viewport_debug_view debug_view =
       debug_tools ? gs.editor_manager->current_debug_view() : viewport_debug_view::normal;
+#endif // GENIE_PLAYER_ONLY
   uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f
                         : debug_view == viewport_debug_view::lighting    ? 2.0f
                         : debug_view == viewport_debug_view::shadow_buffer ? 3.0f
@@ -5905,6 +5949,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (window.get_as<int32_t>("height"_key, 0) != int32_t(size.y))
       window["height"_key] = int32_t(size.y);
   }
+#ifndef GENIE_PLAYER_ONLY
   if (game_view && gs.overlay_bar) {
     ImGuiStyle& style = ImGui::GetStyle();
     style.WindowMinSize.y = 1.0f;
@@ -5923,9 +5968,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     ImGui::GetWindowDrawList()->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), IM_COL32(0, 0, 0, 150));
   }
 
+#endif // GENIE_PLAYER_ONLY
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
   const view_2d screen_view = on_item(display_view);
+#ifndef GENIE_PLAYER_ONLY
   if (!game_view && gs.editor_manager) {
     // Publish what the Scene view shows so an agent can resolve "here"
     // (spec/32_sketch_layer DESIGN 8, get_selection).
@@ -5954,14 +6001,18 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (debug_tools && gs.editor_manager->show_physics_overlay())
     render_physics_overlay(*sc, screen_view);
 
+#endif // GENIE_PLAYER_ONLY
   // Input/coroutines/physics/nav/audio are ticked once per frame by
   // update_session(), not here: this draw walk always reflects whatever
   // state the most recent update_session() call left the scene in.
 
+#ifndef GENIE_PLAYER_ONLY
   if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
     render_sketch_overlay(*sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
+#endif // GENIE_PLAYER_ONLY
   const bool ui_consumed = game_view && route_ui_input(s, screen_view, *sc);
   publish_pointer_events(node, s, screen_view, *sc, ui_consumed);
+#ifndef GENIE_PLAYER_ONLY
   if (game_view)
     return;
   if (gs.editor_manager && gs.editor_manager->sketch_mode()) {
@@ -5976,6 +6027,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   draw_and_handle_tile_tool(r, node, s, screen_view);
   draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
   handle_prefab_drop(s, screen_view, scene_key);
+#endif // GENIE_PLAYER_ONLY
 }
 
 #else // !(GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED)

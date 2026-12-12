@@ -8,7 +8,9 @@
 
 #include "src/bison/bison_common.hpp"
 
+#ifndef GENIE_PLAYER_ONLY
 #include "genie_editor_icons.h"
+#endif // GENIE_PLAYER_ONLY
 
 #include <set>
 #include <algorithm>
@@ -29,6 +31,7 @@ std::string wish_icon(const std::string& stem) {
   return "res/icons/" + stem + ".png";
 }
 
+#ifndef GENIE_PLAYER_ONLY
 void install_editor_icons(const std::filesystem::path& resource_dir) {
   namespace fs = std::filesystem;
   std::error_code ec;
@@ -53,6 +56,7 @@ void install_editor_icons(const std::filesystem::path& resource_dir) {
     fs::permissions(file, fs::perms::owner_read | fs::perms::group_read | fs::perms::others_read, ec);
   }
 }
+#endif // GENIE_PLAYER_ONLY
 
 dynamic_ptr find_class_prototype(key_t ns, key_t klass) {
   auto lp = dynamic::getRegistry().rlock();

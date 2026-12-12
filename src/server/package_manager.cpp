@@ -32,9 +32,11 @@ package_manager::package_manager(dynamic&& base, file_system_ptr files)
     : dynamic(std::move(base)), files_(std::move(files)) {}
 
 package_manager::~package_manager() {
+#ifndef GENIE_PLAYER_ONLY
   cancel_ = true;
   if (build_thread_.joinable())
     build_thread_.join();
+#endif // GENIE_PLAYER_ONLY
 }
 
 void package_manager::configure(const project& p) {
@@ -423,6 +425,7 @@ std::optional<std::string> package_manager::play_filter_check(const std::string&
   return message;
 }
 
+#ifndef GENIE_PLAYER_ONLY
 // ── Build ────────────────────────────────────────────────────────────────────
 
 namespace {
@@ -438,11 +441,13 @@ std::mutex& launcher_mutex() {
 }
 
 } // namespace
+#endif // GENIE_PLAYER_ONLY
 
 void package_manager::set_event_manager(std::shared_ptr<event_manager> events) {
   *events_.wlock() = std::move(events);
 }
 
+#ifndef GENIE_PLAYER_ONLY
 void package_manager::set_processor(std::filesystem::path processor) {
   *processor_.wlock() = std::move(processor);
 }
@@ -575,6 +580,7 @@ void package_manager::run_build(project source, bool clean, bool run) {
     events->send("package_build_finished"_key, key_t{0U}, payload);
   }
 }
+#endif // GENIE_PLAYER_ONLY
 
 void register_package_manager() {
   auto proto = dynamic_ptr{"__GeniePackageManager"_rkey, {}};
@@ -631,6 +637,7 @@ void register_package_manager() {
           attr<DisplayName>("mounted_json"),
           attr<Scriptable>(),
           attr<Description>("mounted() as JSON text, for genie.packages.mounted().")});
+#ifndef GENIE_PLAYER_ONLY
   proto->addMethod("build"_rkey,
       method{[](dynamic& self, const dynamic& p) -> dynamic {
                static_cast<package_manager&>(self).build(
@@ -671,6 +678,7 @@ void register_package_manager() {
           attr<Description>("The current or last build as JSON text in \"value\": state (idle/running/succeeded/"
                             "failed/cancelled), progress, stage, detail, error, counts, and the log lines from "
                             "param \"log_since\" on (log_size: the total).")});
+#endif // GENIE_PLAYER_ONLY
   proto->addMethod("packaged"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                dynamic result;

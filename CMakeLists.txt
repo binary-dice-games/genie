@@ -12,6 +12,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
+# ── Player-only build (spec/20_webassembly/DESIGN.md "Player-only build") ──────────────────────
+# Game mode only: no editor, player overlay, MCP server or asset tools. The
+# browser and Android builds default to it.
+if(EMSCRIPTEN OR ANDROID)
+  set(genie_player_default ON)
+else()
+  set(genie_player_default OFF)
+endif()
+option(GENIE_PLAYER_ONLY "Build genie as a game player only" ${genie_player_default})
+
 # ── Build speed (docs/building.md "Build speed") ────────────────────────────
 # All of this must precede every add_subdirectory() so it applies to targets
 # created below, vendored ones included.
@@ -218,10 +228,12 @@ add_subdirectory(src)
 # The browser build (EMSCRIPTEN, spec/20_webassembly/DESIGN.md) is a cross
 # build: a wasm genie_asset_processor couldn't run during the build, so the
 # tool isn't built there and genie_demo_assets below runs a native one instead.
-if(NOT EMSCRIPTEN)
+if(NOT EMSCRIPTEN AND NOT GENIE_PLAYER_ONLY)
   add_subdirectory(tools)
 endif()
 
+# A player runs content already baked or packaged, so it has no baker.
+if(NOT GENIE_PLAYER_ONLY)
 # Bakes the demo project's source assets (spec/13_asset_toolchains/DESIGN.md)
 # on every default build. Cheap on a clean rebuild: genie_asset_processor
 # skips anything whose .meta/source timestamps haven't changed since its last
@@ -256,6 +268,7 @@ add_custom_target(genie_demo_assets ALL
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   COMMENT "Baking the demo project (projects/demo/assets) into projects/demo/resources"
   VERBATIM)
+endif()
 
 add_subdirectory(app)
 

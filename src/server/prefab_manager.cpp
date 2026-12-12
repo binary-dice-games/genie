@@ -14,7 +14,9 @@
 #include "src/scene/prefab_links.hpp"
 #include "src/scene/ref_param.hpp"
 #include "src/scene/scene.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/toolchains/prefab_toolchain.hpp"
+#endif // GENIE_PLAYER_ONLY
 
 #include <context/file_service.hpp>
 
@@ -1105,11 +1107,13 @@ void prefab_manager::write_prefab(
   std::string error;
   if (!baked::write_file(resolved, bytes, error))
     throw std::runtime_error("genie::prefab_manager: " + error);
+#ifndef GENIE_PLAYER_ONLY
   // The project's source is the JSON; the baked file above is what the
   // "prefab" toolchain would write from it (spec/40_binary_baked_assets).
   if (assets_ && !assets_->source_dir().empty() &&
       !toolchains::save_prefab_source(assets_->source_dir(), path, text, error))
     log_error(kLogAssets, error);
+#endif // GENIE_PLAYER_ONLY
   auto a = std::dynamic_pointer_cast<prefab_asset>(
       assets_->load_sync(path, "PrefabAsset"_key));
   if (a) {
@@ -1124,9 +1128,11 @@ void prefab_manager::write_prefab(
 void prefab_manager::delete_prefab(const std::string& path) {
   std::error_code ec;
   std::filesystem::remove(resolve(path), ec);
+#ifndef GENIE_PLAYER_ONLY
   // The JSON source and its meta too, or the next rebake restores the file.
   if (assets_)
     toolchains::delete_prefab_source(assets_->source_dir(), path);
+#endif // GENIE_PLAYER_ONLY
   if (assets_)
     assets_->unload(path, "PrefabAsset"_key);
 }

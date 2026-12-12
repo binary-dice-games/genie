@@ -56,6 +56,7 @@ cmake -S . -B build
 | Option | Default | Description |
 |--------|---------|-------------|
 | `GENIE_BUILD_TESTS` | `ON` | Build and register genie's GoogleTest suite. |
+| `GENIE_PLAYER_ONLY` | `OFF` (`ON` for wasm and Android) | Build a game player only: see "Player-only build". |
 | `GENIE_ENABLE_PCH` | `ON` | Precompile the common headers (see "Build speed" below). |
 | `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section, `spec/07_rendering/DESIGN.md`'s "`sdl3_gpu_renderer`" section). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time, and a Vulkan-capable device to actually run (see "Deferred rendering" below). |
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
@@ -197,6 +198,26 @@ demo project's lighting and sprites scenes on both backends, and to the
 `demo_scene_*` smoke tests. Set `GENIE_DEMO_SCREENSHOT_DIR=<dir>` to keep
 the screenshots.
 
+## Player-only build
+
+`GENIE_PLAYER_ONLY=ON` builds `genie` as a game player: game mode without the
+editor, the player overlay (F3/F4/F5/F12), the MCP server, package building or
+the asset baker (`spec/20_webassembly/DESIGN.md`, "Player-only build"). It
+needs no `genie_asset_processor` and bakes nothing, so give it a project that
+is already built (`genie --build`, [packages.md](packages.md)) or baked, both
+made with a full build:
+
+```sh
+cmake -S . -B build-player -DGENIE_PLAYER_ONLY=ON
+cmake --build build-player --config Release --target genie
+./build-player/app/genie --project=projects/demo/build   # Windows: app/Release/genie.exe
+```
+
+With no `--project` it opens the `genie.project` in the working directory.
+Editor flags (`--build`, `--rebake`, `--perf`, `--mcp_port`, ...) are unknown
+to it, and `--mode=editor` is an error. `wish` itself is linked whole. Its
+tests are the player's own plus the engine-independent ones.
+
 ## WebAssembly (browser build)
 
 > **VS Code:** `.vscode/settings.json` sets `cmake.useCMakePresets` to
@@ -204,11 +225,12 @@ the screenshots.
 > presets (`CMakePresets.json`) are not offered there; build them from a
 > terminal with the commands below (emsdk activated in that shell).
 
-The whole `genie` app -- server and client -- also builds to WebAssembly
-with [Emscripten](https://emscripten.org) and runs inside a browser tab, no
-native process behind it (`spec/20_webassembly/DESIGN.md`). It renders with
-`sdl3_gl_renderer`'s GLES 3.0 profile on WebGL2 and uses pthreads, so the
-page must be served with cross-origin isolation headers.
+The `genie` player ("Player-only build" above) -- server and client -- also
+builds to WebAssembly with [Emscripten](https://emscripten.org) and runs
+inside a browser tab, no native process behind it
+(`spec/20_webassembly/DESIGN.md`). It renders with `sdl3_gl_renderer`'s GLES
+3.0 profile on WebGL2 and uses pthreads, so the page must be served with
+cross-origin isolation headers.
 
 Prerequisites:
 
@@ -222,17 +244,12 @@ Prerequisites:
   source ./emsdk/emsdk_env.sh
   ```
 
-- A native build's `genie_asset_processor` to bake `assets/` into
-  `resources/` (a cross build can't run its own). The wasm configure step
-  finds it in `./build/tools/asset_processor/`, on `PATH`, or via
-  `-DGENIE_HOST_ASSET_PROCESSOR=<path>`:
+- A built project to package into the page: by default
+  `projects/demo/build`, made with a native full build
+  (`genie --project=projects/demo --build`). Use another with
+  `-DGENIE_WASM_PROJECT=<dir>`.
 
-  ```sh
-  cmake -S . -B build
-  cmake --build build --target genie_asset_processor
-  ```
-
-Build with the `wasm` preset (`CMakePresets.json`), which turns off
+Build with the `wasm` preset (`CMakePresets.json`), which builds the player and turns off
 everything the browser can't have (`sdl3_gpu`, the
 shared libraries, wish's web renderer; bison's network transports and wish's
 civetweb/libcurl are dropped automatically under Emscripten):
@@ -243,35 +260,33 @@ cmake --build build-wasm --target genie
 ```
 
 This writes `build-wasm/app/genie.html`/`.js`/`.wasm`/`.data` (the `.data`
-file is `resources/`, mounted at `/resources`). Serve that directory with
-the COOP/COEP headers threads need -- `tools/wasm/serve.py` sets them;
-`python -m http.server` does not:
+file is the project, mounted at `/project`; rebuild `genie` after rebuilding
+the project). Serve that directory with the COOP/COEP headers threads need --
+`tools/wasm/serve.py` sets them; `python -m http.server` does not:
 
 ```sh
 python3 tools/wasm/serve.py build-wasm/app --port 8000
 ```
 
 `cmake --preset wasm-release` (`build-wasm-release/`) adds LTO and Closure
-for a smaller, faster bundle. Measured (Emscripten 7.0, demo resources):
-
-| Build | `genie.wasm` (gzip -9) | `genie.js` (gzip -9) | `genie.data` |
-|-------|--------------|------------|--------------|
-| `wasm` | 8.7 MB (4.3 MB) | 313 KB | 5.8 MB |
-| `wasm-release` | 8.6 MB (4.4 MB) | 108 KB (40 KB) | 5.8 MB |
-
-Both presets already compile with `-O3`; LTO saves little, Closure shrinks
-the JS glue. Serve everything compressed (gzip or Brotli).
-
+for a smaller, faster bundle. Both presets already compile with `-O3`. Serve
+everything compressed (gzip or Brotli).
+Measured with the `wasm` preset (Emscripten 6.0.12, built demo project):
+`genie.wasm` 12.1 MB (5.5 MB with gzip -9), `genie.js` 340 KB (77 KB),
+`genie.data` 25.6 MB (the project).
 **Hosting.** Any static host works if it can send
 `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp`. Hosts that can't set headers
 (e.g. GitHub Pages) need a service-worker shim such as
 [coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker).
 
-**Tests.** With the `wasm` preset, the unit tests build too and `ctest`
-runs them under Node (Emscripten's `CMAKE_CROSSCOMPILING_EMULATOR`):
+**Tests.** The presets build no unit tests. To run the engine's under Node
+(Emscripten's `CMAKE_CROSSCOMPILING_EMULATOR`), configure the full wasm tree,
+which also needs a native `genie_asset_processor`
+(`-DGENIE_HOST_ASSET_PROCESSOR=<path>`, default `./build/tools/asset_processor/`):
 
 ```sh
+cmake --preset wasm -DGENIE_PLAYER_ONLY=OFF -DGENIE_BUILD_TESTS=ON
 cmake --build build-wasm
 ctest --test-dir build-wasm
 ```
@@ -285,10 +300,10 @@ Playwright smoke test (needs the `playwright` npm package with Chromium):
 node tests/wasm/smoke_test.cjs build-wasm/app
 ```
 
-It serves the bundle, waits for the demo project's hub, checks the canvas is not
-blank, clicks and types into it, and fails on any abort or page error.
+It serves the bundle, waits for the project's startup scene, checks the canvas
+is not blank, clicks and types into it, and fails on any abort or page error.
 
-**Not in the browser build:** automation (`get_tree`/`screenshot`), remote RMI transports,
+**Not in the browser build:** the editor and overlay, automation (`get_tree`/`screenshot`), remote RMI transports,
 and `--renderer sdl3_gpu`.
 
 ## Pushing changes to main

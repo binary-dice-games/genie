@@ -5,8 +5,10 @@
 #include "src/animation/property_animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/animation_session.hpp"
 #include "src/editor/editor_manager.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/events/event_manager.hpp"
 #include "src/extensions/extension_host.hpp"
 #include "src/game_ui/ui_manager.hpp"
@@ -129,7 +131,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   save_manager = save_manager::instantiate(scene_manager, scene_loader, event_manager, resource_dir);
   save_manager->set_global_seed(genie::config::get_as<std::string>("persistence.global_scene", std::string{}));
   save_manager->reset_globals_now(); // the global tree (spec/43_persistence section 3.1)
+#ifndef GENIE_PLAYER_ONLY
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
+#endif // GENIE_PLAYER_ONLY
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
   // Player settings next to the save slots (spec/44_game_ui section 8.2);
   // the well-known keys are applied on the frame thread by update_session().
@@ -164,7 +168,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);
   property_animation_manager = std::make_shared<genie::property_animation_manager>(event_manager, asset_manager);
+#ifndef GENIE_PLAYER_ONLY
   animation_session = std::make_shared<genie::animation_session>();
+#endif // GENIE_PLAYER_ONLY
   particle_manager = particle_manager::instantiate(
       event_manager, asset_manager, physics_manager);
   video_manager =
@@ -215,12 +221,16 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
       throw std::runtime_error("no prefab manager");
     return prefabs->make_instance(path);
   };
+#ifdef GENIE_PLAYER_ONLY
+  services.request_quit = [handler = on_quit_requested] {
+#else
   std::weak_ptr<genie::editor_manager> weak_editor = editor_manager;
   services.request_quit = [handler = on_quit_requested, weak_editor] {
     if (auto em = weak_editor.lock(); em && em->ui_attached()) {
       log_info(kLogScripting, "genie.app.quit() ignored while playing in the editor");
       return;
     }
+#endif // GENIE_PLAYER_ONLY
     if (handler)
       handler();
     else
@@ -396,8 +406,10 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(settings_store);
   if (klass == "__GenieEventManager"_key)
     return as_dynamic(event_manager);
+#ifndef GENIE_PLAYER_ONLY
   if (klass == "__GenieEditorManager"_key)
     return as_dynamic(editor_manager);
+#endif // GENIE_PLAYER_ONLY
   if (klass == "__GenieAudioManager"_key)
     return as_dynamic(audio_manager);
   if (klass == "__GeniePhysicsManager"_key)

@@ -6,7 +6,9 @@
  */
 #pragma once
 
+#ifndef GENIE_PLAYER_ONLY
 #include "src/packaging/package_builder.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/packaging/package_catalog.hpp"
 #include "src/packaging/package_declaration.hpp"
 #include "src/packaging/vfs.hpp"
@@ -167,6 +169,10 @@ class package_manager : public bison::dynamic {
   ///        whether it is mounted. Empty when nothing is known.
   std::string missing_file_hint(const std::string& path) const;
 
+  /// @brief Where build events go (`package_build_progress`,
+  ///        `package_build_finished`); set by the context.
+  void set_event_manager(std::shared_ptr<event_manager> events);
+#ifndef GENIE_PLAYER_ONLY
   // ── Build (spec/36 section 6.2) ─────────────────────────────────────────
 
   /// @brief Snapshot of the current (or last) build.
@@ -180,9 +186,6 @@ class package_manager : public bison::dynamic {
     package_build_result result;  ///< once finished
   };
 
-  /// @brief Where build events go (`package_build_progress`,
-  ///        `package_build_finished`); set by the context.
-  void set_event_manager(std::shared_ptr<event_manager> events);
   /// @brief The asset processor the build bakes with (empty: no bake).
   void set_processor(std::filesystem::path processor);
   /// @brief Starts a Build and Run's player (`<build_dir>` as the project);
@@ -208,6 +211,7 @@ class package_manager : public bison::dynamic {
   /// @brief Wait up to @p timeout for the running build to end.
   /// @return false on timeout.
   bool wait_build(std::chrono::milliseconds timeout) const;
+#endif // GENIE_PLAYER_ONLY
 
   // ── Play-mode rehearsal (editor, spec/36 section 4.4) ───────────────────
 
@@ -252,16 +256,22 @@ class package_manager : public bison::dynamic {
   bison::synchronized<state> state_;
   std::weak_ptr<package_manager> self_; ///< for the play filter's callback
 
+#ifndef GENIE_PLAYER_ONLY
   /// @brief The build thread's body.
   void run_build(project source, bool clean, bool run);
   /// @brief Record a progress report and send its event.
   void on_build_progress(const package_build_progress& p);
+#endif // GENIE_PLAYER_ONLY
 
+#ifndef GENIE_PLAYER_ONLY
   bison::synchronized<build_status> build_;
+#endif // GENIE_PLAYER_ONLY
   bison::synchronized<std::shared_ptr<event_manager>> events_;
+#ifndef GENIE_PLAYER_ONLY
   bison::synchronized<std::filesystem::path> processor_;
   std::atomic<bool> cancel_{false};
   std::thread build_thread_; ///< touched only by build() and the destructor
+#endif // GENIE_PLAYER_ONLY
 };
 
 /// @brief Registers `__GeniePackageManager` and its RMI methods.

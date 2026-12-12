@@ -209,11 +209,17 @@ file_assignment assign_files(const std::vector<package_declaration>& decls, cons
   file_assignment out;
   // Every baked file, with the directory of the .meta that produced it.
   std::map<std::string, std::string> baked; // output -> meta dir
+#ifdef GENIE_PLAYER_ONLY
+  // The asset cache is the baker's: a player has no file assignment for a
+  // loose project (packaged ones read the catalog).
+  (void)resources_dir;
+#else
   for (const auto& rec : toolchains::read_asset_cache(resources_dir))
     for (const auto& o : rec.outputs)
       if (!is_editor_only_file(o))
         baked.emplace(o, parent_dir(rec.meta_path));
 
+#endif // GENIE_PLAYER_ONLY
   // Nearest enclosing declaration per meta dir.
   auto nearest = [&](const std::string& meta_dir) -> const package_declaration* {
     const package_declaration* best = nullptr;

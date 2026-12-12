@@ -6,7 +6,9 @@
 #pragma once
 
 #include "src/extensions/extension.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/mcp/mcp_service.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/server/genie_context.hpp"
 #include "src/server/project.hpp"
 
@@ -164,6 +166,7 @@ class server : public wish::server {
     pump_enabled_ = enabled;
   }
 
+#ifndef GENIE_PLAYER_ONLY
   /**
    * @brief Start the MCP server (spec/22_mcp_server/DESIGN.md) on its own
    *        localhost HTTP port; AI agents then inspect and edit the editor
@@ -178,6 +181,7 @@ class server : public wish::server {
     return mcp_.get();
   }
 
+#endif // GENIE_PLAYER_ONLY
   /**
    * @brief Mark every session dirty so the render loop draws a few more
    *        frames even though no RMI call changed anything.
@@ -241,11 +245,13 @@ class server : public wish::server {
   std::vector<std::shared_ptr<extension>> open_extensions_;
   bool editor_mode_{false};
 
+#ifndef GENIE_PLAYER_ONLY
   /// The session MCP tools operate on (see `start_mcp()`); null if none.
   wish::sync_context_ptr mcp_session();
 
   std::unique_ptr<mcp::mcp_service> mcp_;
 
+#endif // GENIE_PLAYER_ONLY
   std::thread pump_thread_;
   std::mutex pump_mtx_;
   std::condition_variable pump_cv_;

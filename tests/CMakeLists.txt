@@ -66,6 +66,34 @@ macro(genie_add_test TESTNAME)
 endmacro()
 
 
+# A player-only build (spec/20_webassembly) has no editor or tools, so only
+# the tests of what it keeps, plus its own.
+if(GENIE_PLAYER_ONLY)
+  foreach(dir src/math/tests src/navigation/tests src/sketch/tests src/metadata/tests)
+    add_subdirectory("${CMAKE_SOURCE_DIR}/${dir}" "${CMAKE_BINARY_DIR}/${dir}")
+  endforeach()
+  if(TARGET genie_app_client)
+    genie_add_test(test_player player/test_player.cpp)
+    target_link_libraries(test_player PRIVATE genie_app_options genie_app_client)
+  endif()
+  if(TARGET genie AND NOT EMSCRIPTEN)
+    add_test(NAME genie_player_rejects_editor_mode
+        COMMAND ${CMAKE_COMMAND} -DEXPECTED=2 "-DCMD=$<TARGET_FILE:genie>;--mode=editor"
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+    # Plays the built demo, when there is one, in an offscreen window; exit
+    # code 4 (no renderer in this environment) skips instead of failing.
+    if(EXISTS "${CMAKE_SOURCE_DIR}/projects/demo/build/genie.project")
+      add_test(NAME genie_player_runs_built_demo
+          COMMAND $<TARGET_FILE:genie> --project=${CMAKE_SOURCE_DIR}/projects/demo/build
+                  --exit_after_frames=30)
+      set_tests_properties(genie_player_runs_built_demo PROPERTIES
+          ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+          SKIP_RETURN_CODE 4 TIMEOUT 120)
+    endif()
+  endif()
+  return()
+endif()
+
 # genie_math has no dependency on wish/bison, so its tests are wired in
 # directly (not through genie_add_test, which pulls in genie_engine).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests" "${CMAKE_BINARY_DIR}/src/math/tests")

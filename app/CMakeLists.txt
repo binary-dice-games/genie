@@ -36,7 +36,9 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   # Keeps the demo project baked before genie can be run
   # (spec/13_asset_toolchains/DESIGN.md) -- see the top-level CMakeLists.txt's
   # genie_demo_assets target.
-  add_dependencies(genie genie_demo_assets)
+  if(NOT GENIE_PLAYER_ONLY)
+    add_dependencies(genie genie_demo_assets)
+  endif()
   if(EMSCRIPTEN)
     # Browser build (spec/20_webassembly/DESIGN.md): genie.html + .js +
     # .wasm + .data. The demo project is packaged into the virtual filesystem
@@ -44,7 +46,7 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
     target_compile_definitions(genie PRIVATE GENIE_DEFAULT_PROJECT="/project")
     set_target_properties(genie PROPERTIES SUFFIX ".html")
     set(genie_wasm_shell ${CMAKE_CURRENT_SOURCE_DIR}/wasm/shell.html)
-    set(GENIE_WASM_PTHREAD_POOL_SIZE 16 CACHE STRING
+    set(GENIE_WASM_PTHREAD_POOL_SIZE 32 CACHE STRING
         "Web Workers preallocated for pthreads (must cover every thread started before the first frame)")
     target_link_options(genie PRIVATE
         -pthread
@@ -64,16 +66,34 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
         -sENVIRONMENT=web,worker
         "-sEXPORTED_RUNTIME_METHODS=['callMain']"
         --shell-file ${genie_wasm_shell}
-        "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/genie.project@/project/genie.project"
-        "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/resources@/project/resources"
     )
+    if(GENIE_PLAYER_ONLY)
+      # The player ships one project, normally a build (genie --build):
+      # genie.project, packages/ and resources/.
+      set(GENIE_WASM_PROJECT "${CMAKE_SOURCE_DIR}/projects/demo/build" CACHE PATH
+          "Project directory packaged into the WebAssembly player")
+      if(NOT EXISTS "${GENIE_WASM_PROJECT}/genie.project")
+        message(FATAL_ERROR
+            "GENIE_WASM_PROJECT=${GENIE_WASM_PROJECT} has no genie.project. Build "
+            "the project first (genie --project=projects/demo --build) or point "
+            "GENIE_WASM_PROJECT at another one.")
+      endif()
+      target_link_options(genie PRIVATE "--preload-file=${GENIE_WASM_PROJECT}@/project")
+      # Relink when the project's content changes.
+      file(GLOB_RECURSE genie_wasm_content CONFIGURE_DEPENDS "${GENIE_WASM_PROJECT}/*")
+      set_property(TARGET genie APPEND PROPERTY LINK_DEPENDS ${genie_wasm_content})
+    else()
+      target_link_options(genie PRIVATE
+          "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/genie.project@/project/genie.project"
+          "--preload-file=${CMAKE_SOURCE_DIR}/projects/demo/resources@/project/resources")
+    endif()
     if(GENIE_WASM_RELEASE)
       target_link_options(genie PRIVATE -flto --closure=1)
     else()
       target_link_options(genie PRIVATE -sASSERTIONS=1)
     endif()
     set_property(TARGET genie APPEND PROPERTY LINK_DEPENDS ${genie_wasm_shell})
-  else()
+  elseif(NOT GENIE_PLAYER_ONLY)
     # The project opened without --project, and the baker --rebake runs,
     # regardless of the process's working directory.
     target_compile_definitions(genie PRIVATE

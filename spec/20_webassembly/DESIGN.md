@@ -23,6 +23,30 @@ Builds on `spec/01_core_architecture/DESIGN.md` (client/server layout,
 renderer scope) and `spec/07_rendering/DESIGN.md` (`sdl3_gl_renderer`,
 `deferred_capable_renderer`).
 
+## Player-only build
+
+The browser (and, later, Android) genie only plays games, so it is built with
+`GENIE_PLAYER_ONLY` (default `ON` under `EMSCRIPTEN`/`ANDROID`, available on
+desktop). **This supersedes, for the default browser build, the "whole app"
+wording and the asset baking of section 5 below**; both still describe the
+full wasm tree (`-DGENIE_PLAYER_ONLY=OFF`), which the unit tests use.
+
+- **Left out:** every `src/editor/` source except `editor_icons.cpp` (class
+  attributes only, no PNGs), the thumbnail generator, timeline and curve
+  editor widgets, the MCP server, the package builder, `genie_toolchains` and
+  `genie_asset_processor`; the editor paths of the renderer, server, context
+  and asset saves are compiled out. `game_shell` (with its F3/F4/F5/F12
+  overlay) is replaced by `src/player/player_shell`, registered under the same
+  `"GameShell"` name so `app_client` is unchanged.
+- **Kept:** every scene component and runtime manager, including networking
+  and project extensions, so any project that plays in game mode plays here.
+- **wish is linked unchanged.** `genie::server`, the context, renderers and
+  `Viewport` are built on it, so only genie's own code is removed; wish's
+  unused widgets leave only as far as the linker drops them.
+- **Content:** the player bakes nothing. The browser bundle preloads one
+  project, `GENIE_WASM_PROJECT` (default `projects/demo/build`, a `--build`
+  output), at `/project`.
+
 ## Status
 
 Implemented (see [PLAN.md](PLAN.md) for each step's result). The demo app
@@ -282,9 +306,9 @@ The baked `resources/` tree is packaged with
   -sFULL_ES3 -sGL_ENABLE_GET_PROC_ADDRESS` (the renderer loads entry points
   through `SDL_GL_GetProcAddress()`), `-sALLOW_MEMORY_GROWTH` with
   `-sINITIAL_MEMORY=256MB`, 1 MB main and pthread stacks,
-  `-sPTHREAD_POOL_SIZE=16` (`GENIE_WASM_PTHREAD_POOL_SIZE`; the app starts
-  about 9 threads before its first frame: accept + 4 dispatch workers, the
-  editor pump, the client's worker and event threads, and the demo client),
+  `-sPTHREAD_POOL_SIZE=32` (`GENIE_WASM_PTHREAD_POOL_SIZE`; the app starts
+  about 9 threads before its first frame, and a scene load adds up to 8, so a
+  pool of 16 ran out),
   `-sEXIT_RUNTIME=0`, `-sFETCH` (from wish, for `http_get`), the page
   shell `app/wasm/shell.html` and `--preload-file resources@/resources`.
 - Release builds (`wasm-release` preset, `GENIE_WASM_RELEASE`): `-flto

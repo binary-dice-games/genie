@@ -12,7 +12,9 @@
 #include "src/scene/ref_param.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/server/genie_context.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/toolchains/tileset_definition_toolchain.hpp"
+#endif // GENIE_PLAYER_ONLY
 
 #include <nlohmann/json.hpp>
 
@@ -817,6 +819,9 @@ void register_tileset_asset() {
         if (resolved.empty())
           throw std::runtime_error("genie::tileset_asset: invalid or out-of-sandbox path: " + path);
         auto& ts = self_of(self);
+#ifdef GENIE_PLAYER_ONLY
+        ts.save_to(resolved);
+#else
         if (assets.source_dir().empty()) {
           ts.save_to(resolved);
           return {};
@@ -830,6 +835,7 @@ void register_tileset_asset() {
         std::string error;
         if (!toolchains::save_tileset_source(ts.definition(), assets.source_dir(), output_dir, path, error))
           throw std::runtime_error("genie::tileset_asset: " + error);
+#endif // GENIE_PLAYER_ONLY
         return {};
       },
       "Saves the tileset: with a source tree, writes its <name>.tileset.json source and rebakes sandbox "

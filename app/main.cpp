@@ -17,11 +17,15 @@
 #include "src/extensions/install_extensions.hpp"
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/timeline_renderer.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_directory.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/packaging/package_builder.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/packaging/package_catalog.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
@@ -85,9 +89,12 @@ struct renderer_pair {
 // Only genie's own deferred backends are offered
 // (spec/01_core_architecture/DESIGN.md's "Architectural decisions").
 renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
-  wish::render_fn_map render_fns{
-      {"Viewport"_key.id, genie::render_viewport}, {"CurveEditor"_key.id, genie::render_curve_editor},
-      {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker}};
+  wish::render_fn_map render_fns{{"Viewport"_key.id, genie::render_viewport}};
+#ifndef GENIE_PLAYER_ONLY
+  // The editor's own widgets.
+  render_fns.insert({{"CurveEditor"_key.id, genie::render_curve_editor},
+      {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker}});
+#endif // GENIE_PLAYER_ONLY
   renderer_pair out;
   if (o.renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
@@ -109,6 +116,7 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
   throw app::app_error(app::kExitRenderer, "--renderer=" + o.renderer + " is not available in this build");
 }
 
+#ifndef GENIE_PLAYER_ONLY
 /// Bakes the project's stale assets with `genie_asset_processor` (out of
 /// process: the atlas toolchain's stb objects would collide with wish's).
 /// @return whether everything baked; true when there is nothing to bake.
@@ -150,7 +158,9 @@ int build_packages(const genie::project& p, bool clean) {
   const auto result = builder.run(cancel);
   return result.state == genie::package_build_state::succeeded ? app::kExitOk : app::kExitError;
 }
+#endif // GENIE_PLAYER_ONLY
 
+#ifndef GENIE_PLAYER_ONLY
 /// @brief Where captures go: `perf.trace_dir` under the project; a packaged
 ///        project's directory is read-only content, so use the temp directory.
 void enable_trace_capture(genie::server& server, const genie::project& project) {
@@ -178,6 +188,7 @@ void start_mcp(genie::server& server, const app::app_options& o) {
     std::cerr << "[genie] MCP server not started: " << e.what() << "\n";
   }
 }
+#endif // GENIE_PLAYER_ONLY
 
 /// Everything up to (not including) starting the renderer: options,
 /// project, config layers, early-exit commands, rebake.
@@ -238,6 +249,7 @@ prepared prepare(int argc, char** argv) {
     out.exit_now = true;
     return out;
   }
+#ifndef GENIE_PLAYER_ONLY
   if (out.options.build) {
     out.exit_code = build_packages(out.project, out.options.clean_build);
     out.exit_now = true;
@@ -247,6 +259,7 @@ prepared prepare(int argc, char** argv) {
   if (out.options.rebake && !rebake(out.project) && out.options.mode == app::app_mode::game)
     throw app::app_error(app::kExitError, "asset bake failed");
 
+#endif // GENIE_PLAYER_ONLY
   out.scene = out.options.scene.empty() ? out.project.startup_scene : out.options.scene;
   if (catalog) {
     if (!catalog->scenes.count(out.scene))
@@ -347,6 +360,7 @@ int run_in_browser(prepared p) {
 }
 #endif
 
+#ifndef GENIE_PLAYER_ONLY
 /// @brief Build and Run (spec/36 section 6.6): start this executable on the
 ///        build's player project as a separate process.
 void install_player_launcher(const char* argv0) {
@@ -364,15 +378,18 @@ void install_player_launcher(const char* argv0) {
     return true;
   });
 }
+#endif // GENIE_PLAYER_ONLY
 
 int run(int argc, char** argv) {
   genie::install_extensions(); // before any class registration (spec/41)
   prepared p = prepare(argc, argv);
   if (p.exit_now)
     return p.exit_code;
+#ifndef GENIE_PLAYER_ONLY
 #ifndef __EMSCRIPTEN__
   install_player_launcher(argv[0]);
 #endif
+#endif // GENIE_PLAYER_ONLY
 
 #ifdef __EMSCRIPTEN__
   return run_in_browser(std::move(p));
@@ -388,13 +405,15 @@ int run(int argc, char** argv) {
   genie::server server{transport, std::move(rp.renderer)};
   server.set_project(p.project, GENIE_ASSET_PROCESSOR);
   server.set_editor_mode(o.mode == app::app_mode::editor);
-  enable_trace_capture(server, p.project);
   server.set_quit_handler([gpu] { gpu->request_close(); });
+#ifndef GENIE_PLAYER_ONLY
+  enable_trace_capture(server, p.project);
   if (o.mode == app::app_mode::editor) {
     // Closing the window asks about unsaved changes first.
     gpu->set_confirm_close(true);
     server.set_close_request_poll([gpu] { return gpu->consume_window_close(); });
   }
+#endif // GENIE_PLAYER_ONLY
   genie::register_genie_theme(); // the editor's dark theme (spec/21_editor_ux section 10)
   server.set_default_theme(genie::kGenieThemeName);
   try {
@@ -402,7 +421,9 @@ int run(int argc, char** argv) {
   } catch (const std::exception& e) {
     throw app::app_error(app::kExitRenderer, std::string("cannot start the renderer: ") + e.what());
   }
+#ifndef GENIE_PLAYER_ONLY
   start_mcp(server, o);
+#endif // GENIE_PLAYER_ONLY
 
   // --exit_after_frames counts frames the backend finished; an idle editor
   // only draws on demand, so keep asking for frames while counting. The

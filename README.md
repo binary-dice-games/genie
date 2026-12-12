@@ -85,7 +85,8 @@ undoable commands, guided by metadata on assets and objects.
 [MCP](docs/mcp.md), [metadata](docs/agent_metadata.md)
 
 **Platforms.** A standalone application for Linux, Windows and the browser
-(WebAssembly), not a library; layered runtime configuration.
+(WebAssembly), not a library; layered runtime configuration. A player-only
+build (`GENIE_PLAYER_ONLY`, the browser's default) has game mode alone.
 [Building](docs/building.md),
 [configuration](docs/examples.md#global-runtime-configuration)
 

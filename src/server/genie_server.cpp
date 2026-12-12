@@ -7,13 +7,17 @@
 #include "src/server/package_manager.hpp"
 #include "src/server/performance_manager.hpp"
 
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/editor_icons.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/extensions/extension_host.hpp"
 
 #include "src/logging/genie_log.hpp"
+#ifndef GENIE_PLAYER_ONLY
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/performance_window.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/perf/perf_monitor.hpp"
 #include "src/config/config.hpp"
 #include "src/persistence/save_directory.hpp"
@@ -46,6 +50,7 @@ void server::start(
     std::lock_guard<std::mutex> lk{pump_mtx_};
     pump_stop_ = false;
   }
+#ifndef GENIE_PLAYER_ONLY
   if (pump_enabled_)
     pump_thread_ = std::thread([this] {
       std::unique_lock<std::mutex> lk{pump_mtx_};
@@ -56,6 +61,7 @@ void server::start(
         lk.lock();
       }
     });
+#endif // GENIE_PLAYER_ONLY
   try {
     wish::server::start(std::move(auth_module), std::move(listen_params));
   } catch (...) {
@@ -87,12 +93,15 @@ void server::close_extensions() {
 }
 
 void server::stop() {
+#ifndef GENIE_PLAYER_ONLY
   mcp_.reset(); // before the sessions its handlers lock go away
+#endif // GENIE_PLAYER_ONLY
   stop_event_pump();
   wish::server::stop();
   close_extensions(); // after the sessions ended
 }
 
+#ifndef GENIE_PLAYER_ONLY
 wish::sync_context_ptr server::mcp_session() {
   std::vector<wish::sync_context_ptr> sessions;
   {
@@ -116,6 +125,7 @@ void server::start_mcp(mcp::mcp_config config) {
   svc->start();
   mcp_ = std::move(svc);
 }
+#endif // GENIE_PLAYER_ONLY
 
 void server::enable_trace_capture(std::filesystem::path dir) {
   trace_dir_ = std::move(dir);
@@ -171,6 +181,7 @@ void server::stop_event_pump() {
 }
 
 void server::pump_editor_events() {
+#ifndef GENIE_PLAYER_ONLY
   // Snapshot the session list first so no server-level lock is held while
   // dispatching (a subscriber may run arbitrary session code).
   std::vector<wish::sync_context_ptr> sessions;
@@ -235,6 +246,7 @@ void server::pump_editor_events() {
                   // Sent by the thumbnail generator on the render thread.
                   "on_asset_thumbnails_ready"_key});
   }
+#endif // GENIE_PLAYER_ONLY
 }
 
 void server::request_render() {
@@ -303,15 +315,19 @@ void server::on_session_created(wish::context& s) {
     am->set_processor_path(processor_path_);
   }
   if (auto& pm = static_cast<context&>(s).package_manager; pm && project_) {
+#ifndef GENIE_PLAYER_ONLY
     pm->set_processor(processor_path_);
+#endif // GENIE_PLAYER_ONLY
     try {
       pm->configure(*project_);
     } catch (const std::exception& e) {
       log_error(kLogAssets, std::string("packages: ") + e.what());
     }
   }
+#ifndef GENIE_PLAYER_ONLY
   // The editor's icon set (spec/21_editor_ux/DESIGN.md section 9.2).
   install_editor_icons(s.resource_dir);
+#endif // GENIE_PLAYER_ONLY
   auto& gs = static_cast<context&>(s);
   gs.extensions->session_created(gs);
 }
@@ -323,9 +339,11 @@ void server::on_session_destroyed(wish::context& s) {
   // so this object's destructor) from running on disconnect.
   if (auto& perf = static_cast<context&>(s).performance_manager)
     perf->stop();
+#ifndef GENIE_PLAYER_ONLY
   for (const auto& [key, handler] : s.top_level_handlers)
     if (auto* panel = dynamic_cast<performance_window*>(handler))
       panel->set_collecting(false);
+#endif // GENIE_PLAYER_ONLY
   wish::server::on_session_destroyed(s);
 }
 
