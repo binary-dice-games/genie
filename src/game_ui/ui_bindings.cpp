@@ -204,6 +204,18 @@ int ui_binding_set::update(scene& sc, const std::vector<object*>& elements, cons
           continue;
         }
         source_read src = read_source(*st.source, sc, *obj, services, fps);
+        if (!src.value && st.source->type == ui_binding_source::kind::settings && services.settings) {
+          // An unset setting: the widget keeps its authored value (the
+          // default) until the player changes it, which creates the key.
+          if (st.has_target && !same(st.last_target, *target)) {
+            services.settings->set(st.source->key, *target);
+            ++writes;
+            st.last_source = services.settings->get(st.source->key);
+          }
+          st.last_target = *target;
+          st.has_target = true;
+          continue;
+        }
         if (!src.value) {
           warn(src.error);
           continue;

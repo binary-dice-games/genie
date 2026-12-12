@@ -50,6 +50,34 @@ void apply_engine_setting(const std::string& key, const bison::field& value, gen
   }
 }
 
+std::optional<bison::field> engine_setting_default(const std::string& key, const genie::audio_manager* audio,
+                                                   const genie::localization_manager* localization,
+                                                   const genie::ui_manager* ui) {
+  if (key == "audio.master_volume" && audio)
+    return field{audio->bus_volume(audio_bus::master)};
+  if (key == "audio.music_volume" && audio)
+    return field{audio->bus_volume(audio_bus::music)};
+  if (key == "audio.sfx_volume" && audio)
+    return field{audio->bus_volume(audio_bus::sfx)};
+  if (key == "locale.language" && localization)
+    return field{localization->language()};
+  if (key == "ui.scale" && ui)
+    return field{ui->ui_scale()};
+  if (key == "ui.text_scale" && ui)
+    return field{ui->text_scale()};
+  // The window the app opened (--width/--height/--fullscreen, config video.*).
+  if (key == "video.fullscreen")
+    return field{genie::config::get_as<bool>("video.fullscreen", false)};
+  if (key == "video.vsync")
+    return field{genie::config::get_as<bool>("video.vsync", false)};
+  if (key == "video.resolution") {
+    const display_mode mode{genie::config::get_as<int32_t>("video.width", 1280),
+                            genie::config::get_as<int32_t>("video.height", 720)};
+    return field{format_resolution(mode)};
+  }
+  return std::nullopt;
+}
+
 void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   files = std::make_shared<file_system>(resource_dir);
   files->register_root();
@@ -89,6 +117,12 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
                                   const std::string& key, const bison::field& value) {
     apply_engine_setting(key, value, weak_audio.lock().get(), weak_loc.lock().get(), weak_ui.lock().get(),
                          weak_video.lock().get());
+  });
+  settings_store->set_default_provider([weak_audio = std::weak_ptr<genie::audio_manager>(audio_manager),
+                                          weak_loc = std::weak_ptr<genie::localization_manager>(localization_manager),
+                                          weak_ui = std::weak_ptr<genie::ui_manager>(ui_manager)](
+                                          const std::string& key) {
+    return engine_setting_default(key, weak_audio.lock().get(), weak_loc.lock().get(), weak_ui.lock().get());
   });
   settings_store->load();
   ui_manager->set_event_manager(event_manager);

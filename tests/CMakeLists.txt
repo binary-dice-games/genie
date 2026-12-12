@@ -185,6 +185,15 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_lighting genie)
   gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
+
+  add_executable(test_demo_ui test_demo_ui.cpp)
+  target_include_directories(test_demo_ui PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_demo_ui PRIVATE gtest gtest_main stb_image)
+  target_compile_definitions(test_demo_ui PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_ui genie)
+  gtest_discover_tests(test_demo_ui PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_demo_ui PROPERTIES FOLDER tests)
 endif()
 
 # The demo's saving & loading scene played in-process with its scripts

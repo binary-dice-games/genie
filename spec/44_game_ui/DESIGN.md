@@ -538,7 +538,10 @@ visuals, which follow the fields every frame. Differences from the tables
 above: a toggle's checkmark is shown or hidden (`"checkmark_fade"` is not
 implemented); a selector binds by value through its own `"value"` field
 (kept in step with `"index"`), not a `"bind_by_value"` flag, and its label
-is the interactable `"label"`; the `Resolutions`/`DisplayModes` sources
+is the interactable `"label"`; a value written from outside that matches
+no option (a window size the display does not list) is kept and shown as
+it is until an option is picked, so a bound widget never writes a
+replacement back to its source; the `Resolutions`/`DisplayModes` sources
 list the window display's modes (`video_settings_state`, filled once by the
 renderer from `SDL_GetFullscreenDisplayModes`): unique sizes with `"WxH"`
 values, or every mode with `"WxH@R"` values, ready to bind to
@@ -744,10 +747,11 @@ functions.
 - **Input prompt.** `input_manager` gained `last_device()`,
   `gamepad_family()` and `action_controls("<map>/<action>")`. The prompt
   shows the binding of the last used device (keyboard for touch); its mesh
-  shows `"<glyphs>#<family>/<control>"` and a `TextComponent` on it shows
+  shows `"<glyphs>#<family>-<control>"` (a dash: atlas image names come
+  from file names and cannot hold a `/`) and a `TextComponent` on it shows
   `ui_prompt_text()` (`[Space]`, `[A]`). The default `"glyphs"` is empty
-  (text only) until step 12 ships the built-in glyph atlases with the other
-  built-in art. Inline prompts are text arguments `@prompt:<map>/<action>`
+  (text only); the demo's generated `ui.atlas` carries keyboard and
+  gamepad glyphs (step 13). Inline prompts are text arguments `@prompt:<map>/<action>`
   (`[?]` when unbound).
 - **Tooltip.** The tooltip object must be a direct child of a root canvas;
   it is positioned by a layout offset like scroll contents and flips above
@@ -1054,7 +1058,14 @@ small C++ `settings_store` per session
 slots, JSON because it is player data, not a baked resource), read by
 bindings and engine appliers and exposed to scripts as `genie.settings`
 (`get`, `set`, `keys`). It is written a short time after the last change
-and on shutdown.
+and on shutdown. A key the player never set reads the engine's current
+state for the well-known keys (`settings_store::set_default_provider()`,
+`engine_setting_default()`: the bus volumes, the language in use, the UI
+and text scales, the window the app opened with); defaults are never
+stored, written or applied, so an options menu shows what is in use
+without pinning it in `settings.json`. A binding to an unset key with no
+default keeps the widget's authored value and creates the key when the
+player changes the widget.
 
 Bindings are evaluated by `ui_manager::update_bindings()`, once per
 running frame after scripts and coroutines (`update_session()`), over every

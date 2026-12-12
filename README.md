@@ -50,7 +50,8 @@ and input callbacks and coroutines; C++ coroutines for engine-side logic.
 **Game UI and localization.** Menus, HUDs and dialogs from scene components:
 anchored layout, buttons, sliders, dropdowns, text input, scroll views,
 gamepad navigation, and actions and settings bindings instead of scripts.
-Text is translated live from `.lang` files. [UI](docs/game_ui.md),
+Text is translated live from `.lang` files; the demo's "Game UI" scene
+shows a full localized menu and HUD. [UI](docs/game_ui.md),
 [localization](docs/localization.md)
 
 **Saving and loading.** Async save slots of scene subtrees, whole scenes and

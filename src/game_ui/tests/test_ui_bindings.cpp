@@ -149,6 +149,21 @@ TEST_F(UiBindingsTest, SettingsBindIntoBothDirections) {
   EXPECT_EQ(text_of(label), "Linus");
 }
 
+TEST_F(UiBindingsTest, AnUnsetSettingKeepsTheWidgetValueUntilItChanges) {
+  (*label)["text"_key] = std::string{"Player"}; // the authored default
+  (*label)["text_binding"_key] = std::string{"{{settings:player.name}}"};
+  EXPECT_EQ(frame(), 0);
+  EXPECT_EQ(text_of(label), "Player");
+  EXPECT_FALSE(settings->get("player.name")) << "not seeded by the default";
+
+  (*label)["text"_key] = std::string{"Ada"}; // the player edits the widget
+  EXPECT_EQ(frame(), 1);
+  ASSERT_TRUE(settings->get("player.name"));
+  EXPECT_EQ(settings->get("player.name")->get_as<std::string>(), "Ada");
+  EXPECT_EQ(frame(), 0) << "now an ordinary two-way binding";
+  EXPECT_EQ(text_of(label), "Ada");
+}
+
 TEST_F(UiBindingsTest, ValuesConvertToTheFieldType) {
   settings->set("ui.hold", field{int32_t{2}});
   (*button)["hold_time_binding"_key] = std::string{"settings:ui.hold"};

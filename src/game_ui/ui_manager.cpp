@@ -1403,14 +1403,30 @@ void ui_manager::sync_values(scene& sc, float dt) {
       if (n == 0)
         continue;
       const std::string value = s->get_as<std::string>("value"_key, std::string{});
-      if (s->applied_value && *s->applied_value != value) // bound by value
-        for (int i = 0; i < n; ++i)
-          if (options[static_cast<std::size_t>(i)].value == value && s->index() != i)
-            (*s)["index"_key] = static_cast<int32_t>(i);
+      // A value written from outside (a binding, a script; or the saved
+      // value on the first pass) selects its option. One that matches no
+      // option is kept and shown as it is -- e.g. a window size the
+      // display does not list -- rather than replaced (a bound widget
+      // would write the replacement back to its source).
+      const bool external = !value.empty() && (!s->applied_value || *s->applied_value != value);
+      bool matched = false;
+      if (external)
+        for (int i = 0; i < n && !matched; ++i)
+          if (options[static_cast<std::size_t>(i)].value == value) {
+            matched = true;
+            if (s->index() != i)
+              (*s)["index"_key] = static_cast<int32_t>(i);
+          }
       const int index = std::clamp(s->index(), 0, n - 1);
       if (index != s->index())
         (*s)["index"_key] = static_cast<int32_t>(index);
-      const ui_option& option = options[static_cast<std::size_t>(index)];
+      if (external)
+        s->kept_at_index = matched ? std::nullopt : std::optional<int32_t>{index};
+      else if (s->kept_at_index && *s->kept_at_index != index)
+        s->kept_at_index.reset(); // the player or a script picked an option
+      const bool keep_value = s->kept_at_index.has_value();
+      const ui_option kept{value, value};
+      const ui_option& option = keep_value ? kept : options[static_cast<std::size_t>(index)];
       if (value != option.value)
         (*s)["value"_key] = option.value;
       s->applied_value = option.value;

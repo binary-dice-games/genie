@@ -450,7 +450,7 @@ editors are deferred: action lists and `"<field>_binding"` strings are
 edited with the generic Inspector, and keys are found with
 `list_strings`.
 
-## Step 13. Demo scene
+## Step 13. Demo scene `[DONE]`
 
 **Goal:** the demo shows a complete localized menu and HUD with no UI
 scripts.
@@ -465,6 +465,36 @@ backends in `en`, `ja` and `qps`, at 16:9 and 4:3; a scripted automation
 run (Python `Session`) navigates Options with gamepad actions, moves the
 music slider and checks `storage:audio.music_volume`, switches language
 and checks a label.
+
+**Result:** `tools/demo_content/scenes/ui.py` builds `scenes/ui.scene`
+(the former draw-modes showcase is now `ui_draw_modes.scene`): title menu
+with prompt hints, tabbed Options (Audio sliders, Video fullscreen and
+resolution dropdown, Game language selector, text-size slider and name
+input, all bound to `settings:`), a credits scroll view, a modal Quit
+confirmation (LoadScene to the hub) and a sliding HUD (health bar with a
+damage trail, plural coin count, formatted score), over a small level.
+The `ui` atlas (`sprites/ui.py`) gains the skin (checkbox, slider, tab,
+field, scrollbar, arrows, a tintable `solid`) with nine-slice borders and
+keyboard/Xbox/PlayStation/Nintendo/generic prompt glyphs named
+`<family>-<control>`. Strings in en/es/fr/ja; `GenieSpritePx` gains
+Latin-1, Latin Extended-A and the pseudo-localization letters
+(`font.py`), and Japanese swaps in a Noto Sans CJK JP subset
+(`cjk_font.py`, OFL) through `i18n/ja.fonts`. Hub entry "Game UI",
+`ui.info`. Tests: `tests/test_demo_ui.cpp` (both backends: en at 16:9,
+ja and qps captions, en at 4:3) and `bindings/python/tests/test_demo_ui.py`
+(opt-in automation). Fixes found on the way: unset well-known settings
+read the engine's current state (`settings_store` default provider, never
+stored), so bound widgets no longer pin the language or window size in
+`settings.json`; a selector keeps an unlisted bound value instead of
+writing a replacement back; `link_parents()` links deserialized
+components to their objects, so a loaded object's pose re-indexes its
+culling cells (a sliding panel's meshes had stayed culled). Deviations:
+the automation test drives the menu with the pointer (injected keys never
+reach `input_manager`, which polls SDL's keyboard state; keyboard/gamepad
+navigation stays covered by the C++ navigation tests) and checks
+`settings:audio.music_volume` (there is no `storage:` copy); the Game tab
+has a text-size slider instead of a UI-scale slider; the HUD shows fixed
+values (the demo level has no gameplay to bind to).
 
 ## Completion criteria
 

@@ -390,6 +390,10 @@ Rebuild is lazy and **incremental**:
   case — most moving objects are leaves); an object near the scene root
   degrades toward a full rebuild in the worst case, but never worse than an
   always-rebuild baseline.
+  A component finds its object (and that object its layer) through
+  `component_owner`/`object_parent` userdata, which `link_parents()` sets
+  for every object and component of a subtree -- also for components
+  deserialized with a scene, which `object::set_component()` never saw.
 - **Rebuild pass** runs lazily on next query: walk the dirty set, remove-
   and-reinsert each cell at its current AABB, then clear the dirty set. A
   layer with no dirty cells since its last query is a no-op.

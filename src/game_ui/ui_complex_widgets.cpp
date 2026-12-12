@@ -273,7 +273,7 @@ void register_ui_complex_widgets() {
     fields f{*proto, "Input Prompt"};
     f.text("action", "Action", "\"<map>/<action>\" whose binding is shown.");
     f.text("glyphs", "Glyphs",
-        "Atlas with one image per \"<family>/<control>\" (keyboard, xbox, playstation, nintendo, generic); "
+        "Atlas with one image per \"<family>-<control>\" (keyboard, xbox, playstation, nintendo, generic); "
         "empty: text such as [Space].");
     finish(proto, "UI Input Prompt", "Shows the glyph of the control bound to an action for the last used device.",
         dynamic::make_factory<ui_input_prompt_component>("genie"_key, "UiInputPromptComponent"_key));

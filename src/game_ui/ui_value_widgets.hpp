@@ -110,6 +110,9 @@ class ui_selector_component : public ui_interactable {
 
   /// The `"value"` last applied (runtime): an external write differs.
   std::optional<std::string> applied_value;
+  /// The `"index"` at which an external value matching no option was kept
+  /// (runtime): changing the index replaces that value.
+  std::optional<int32_t> kept_at_index;
 };
 
 /**

@@ -637,8 +637,9 @@ bool ui_manager::pick_dropdown_item(scene& sc, object& item) {
       continue;
     const int index = static_cast<int>(it - dd->items.begin());
     const auto options = options_of(*dd);
-    if (index != dd->index() && index < static_cast<int>(options.size())) {
+    if ((index != dd->index() || dd->kept_at_index) && index < static_cast<int>(options.size())) {
       const ui_option& option = options[static_cast<std::size_t>(index)];
+      dd->kept_at_index.reset(); // an unlisted value gives way to the pick
       (*dd)["index"_key] = static_cast<int32_t>(index);
       (*dd)["value"_key] = option.value;
       dd->applied_value = option.value;
@@ -1028,7 +1029,7 @@ void ui_manager::sync_prompts(scene& sc) {
       const std::string glyphs = prompt->glyphs();
       auto* text = comp_of<text_component>(*obj, "TextComponent"_key);
       if (auto* mesh = comp_of<mesh_component>(*obj, "MeshComponent"_key); mesh && !glyphs.empty() && !control.empty()) {
-        const std::string image = glyphs + "#" + family + "/" + control;
+        const std::string image = glyphs + "#" + family + "-" + control;
         if (mesh->image() != image)
           mesh->set_image(image);
       }

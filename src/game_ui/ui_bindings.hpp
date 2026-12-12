@@ -90,6 +90,7 @@ class ui_binding_set {
     std::optional<bison::field> last_source;
     bison::field last_target;
     bool warned = false;
+    bool has_target = false; ///< last_target holds a widget value (unset settings)
     uint64_t seen = 0;
   };
   std::map<std::pair<const void*, uint32_t>, state> states_;

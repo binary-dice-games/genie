@@ -190,7 +190,11 @@ class object_parent : public bison::userdata {
  * Also propagates @p root's own `object_parent::owning_layer` (if any --
  * see `layer::link_objects()`, which sets it before calling this) down to
  * every descendant's `object_parent`, so a moved descendant deep in the
- * tree can still find its owning `layer` to mark cells dirty.
+ * tree can still find its owning `layer` to mark cells dirty. It also
+ * links every component of @p root and its descendants to its object
+ * (`component_owner`), as `object::set_component()` does, so components
+ * deserialized with a scene can mark their object dirty too (a
+ * `pose_component` setter moving a loaded object re-indexes its subtree).
  *
  * Call once after building or deserializing a scene, and again after any
  * structural change to a `"children"` collection made by writing it

@@ -6,7 +6,8 @@ Overwrites projects/demo/assets/scenes/hub.scene -- see genie_scene.py.
 import genie_scene as gs
 
 ENTRIES = ["Sprites & depth", "Lighting", "Particles", "Animation", "Physics", "Triggers", "Audio", "Input",
-           "Navigation", "Scripting", "Prefabs", "Camera", "Text & UI", "Video", "Tilemaps"]
+           "Navigation", "Scripting", "Prefabs", "Camera", "Text & UI", "Video", "Tilemaps",
+           "Game UI"]
 
 
 def build(b: gs.SceneBuilder) -> None:
@@ -31,18 +32,18 @@ def build(b: gs.SceneBuilder) -> None:
 
     # HUD: logo and menu, children of the camera (always on screen).
     b.image("Logo", "ui", "logo", 0, -140, emissive=1.0, depth=gs.DEPTH_HUD, parent=cam)
-    b.image("MenuPanel", "ui", "panel", 0, 24, w=200, h=252, emissive=1.0, depth=gs.DEPTH_HUD + 0.01, parent=cam)
+    b.image("MenuPanel", "ui", "panel", 0, 24, w=200, h=262, emissive=1.0, depth=gs.DEPTH_HUD + 0.01, parent=cam)
     menu = b.obj("Menu", 0, 0, gs.DEPTH_HUD, parent=cam)
     b.script(menu, "scripts/common/menu.py")
     for i, label in enumerate(ENTRIES):
-        y = -92 + i * 16
+        y = -96 + i * 16
         item = b.image(f"ItemBack{i}", "ui", "button-normal", 0, y, w=180, h=14, emissive=0.85,
                        depth=gs.DEPTH_HUD + 0.005, parent=cam)
         b.script(item, ("scripts/common/menu_item.py", {"index": i}))
         b.text(f"Item{i}", "  " + label, -84, y - 6, w=170, h=12, font="fonts/GenieSpritePx.ttf", size=10,
                color=(0.75, 0.78, 0.9, 1.0), parent=cam)
     b.text("Hint", "Up/Down or mouse: choose    Enter/click: open    Esc: quit",
-           -310, 158, w=620, h=14, font="fonts/GenieSpritePx.ttf", size=10, color=(0.85, 0.9, 1.0, 1.0),
+           -310, 162, w=620, h=14, font="fonts/GenieSpritePx.ttf", size=10, color=(0.85, 0.9, 1.0, 1.0),
            parent=cam)
 
 

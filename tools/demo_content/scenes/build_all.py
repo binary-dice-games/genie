@@ -10,7 +10,7 @@ import genie_scene as gs  # noqa: E402
 
 SCENES = ["hub", "sprites", "lighting", "particles", "animation", "physics", "triggers", "audio", "input",
           "navigation", "scripting", "prefabs", "camera", "text_ui", "video", "tilemap", "tilemap_platformer",
-          "tilemap_iso", "tilemap_hex", "tilemap_shadows", "loading", "multiplayer", "persistence", "ui"]
+          "tilemap_iso", "tilemap_hex", "tilemap_shadows", "loading", "multiplayer", "persistence", "ui_draw_modes", "ui"]
 
 if __name__ == "__main__":
     for name in sys.argv[1:] or SCENES:

@@ -130,6 +130,24 @@ void link_parents(object& root) {
   auto root_ud = std::dynamic_pointer_cast<object_parent>(root.getUserdata());
   layer* owning_layer = root_ud ? root_ud->owning_layer : nullptr;
 
+  // Components deserialized with a scene have no owner link yet.
+  auto link_components = [](object& node) {
+    auto* comps = node.findField<dynamic_ptr>("components"_key);
+    if (!comps || !*comps)
+      return;
+    (*comps)->forEach([&](key_t, const field& f) {
+      if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>())
+        return;
+      dynamic& comp = *f.as<dynamic_ptr>();
+      auto ud = std::dynamic_pointer_cast<component_owner>(comp.getUserdata());
+      if (ud && ud->owner == &node)
+        return;
+      auto owner = std::make_shared<component_owner>();
+      owner->owner = &node;
+      comp.setUserdata(std::move(owner));
+    });
+  };
+  link_components(root);
   std::function<void(object&)> recurse = [&](object& node) {
     auto* children = node.findField<dynamic_ptr>("children"_key);
     if (!children || !*children)
@@ -139,6 +157,7 @@ void link_parents(object& root) {
       parent_ud->parent = &node;
       parent_ud->owning_layer = owning_layer;
       child.setUserdata(std::move(parent_ud));
+      link_components(child);
       recurse(child);
     });
   };

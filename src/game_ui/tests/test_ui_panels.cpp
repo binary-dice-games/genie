@@ -410,6 +410,27 @@ TEST_F(UiPanelsTest, SlideAndScaleTransitionsMoveAndScaleThePanel) {
   EXPECT_NEAR(read_vec2_or(pose->findField("scale"_key), {1.0f, 1.0f}).x, 1.0f, 1e-4f);
 }
 
+TEST_F(UiPanelsTest, ASlidPanelsMeshesAreCulledAtTheirFinalPlace) {
+  (*panel(options))["transition"_key] = "SlideDown"_key;
+  (*panel(options))["transition_time"_key] = 0.2f;
+  layer* lyr = nullptr;
+  sc->for_each_layer_ordered([&](bdg::bison::key_t, layer& l) { lyr = &l; });
+  ASSERT_NE(lyr, nullptr);
+  // O1's final place: centred at (0, -40), 60 x 30.
+  auto culled_in = [&](const std::string& name) {
+    for (const auto& cell : lyr->query(rect{{-20.0f, -50.0f}, {20.0f, -30.0f}}))
+      if (cell.obj == objects.at(name))
+        return true;
+    return false;
+  };
+  mgr->open_panel(*sc, *options);
+  for (int i = 0; i < 20; ++i) {
+    frame({}, 0.02f);
+    lyr->query(rect{{-400.0f, -300.0f}, {400.0f, 300.0f}}); // the renderer's cull
+  }
+  EXPECT_TRUE(culled_in("O1")) << "the button's mesh is indexed where it ended up";
+}
+
 TEST_F(UiPanelsTest, ScriptRequestsApplyOnTheNextPass) {
   mgr->request_focus(objects.at("B12")->id().id);
   mgr->request_panel(dialog->id().id, true);

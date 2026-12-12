@@ -688,13 +688,13 @@ TEST_F(UiComplexTest, PromptGlyphFollowsTheLastDevice) {
   (*hint_text)["text_args"_key] = std::string{"@prompt:UI/ui_submit"};
   frame();
   auto* mesh = dynamic_cast<mesh_component*>(glyph->find_component("MeshComponent"_key));
-  EXPECT_EQ(mesh->image(), "ui/glyphs.atlas#keyboard/enter");
+  EXPECT_EQ(mesh->image(), "ui/glyphs.atlas#keyboard-enter");
   EXPECT_EQ(hint_text->display_text(nullptr), "Press [Enter]");
 
   input->debug_set_key_down("button_south"_key, true);
   input->debug_tick();
   frame();
-  EXPECT_EQ(mesh->image(), "ui/glyphs.atlas#xbox/button_south");
+  EXPECT_EQ(mesh->image(), "ui/glyphs.atlas#xbox-button_south");
   EXPECT_EQ(hint_text->display_text(nullptr), "Press [A]");
 }
 
@@ -919,6 +919,19 @@ TEST(UiVideoSettings, SettingsBecomeOneRequestTakenOnce) {
   EXPECT_FALSE(video.take().has_value()) << "applied once";
 }
 
+TEST(UiVideoSettings, EngineDefaultsReportTheCurrentState) {
+  auto ui = ui_manager::instantiate();
+  ui->set_text_scale(1.25f);
+  EXPECT_FLOAT_EQ(engine_setting_default("ui.text_scale", nullptr, nullptr, ui.get())->get_as<float>(), 1.25f);
+  EXPECT_FLOAT_EQ(engine_setting_default("ui.scale", nullptr, nullptr, ui.get())->get_as<float>(), 1.0f);
+  const auto res = engine_setting_default("video.resolution", nullptr, nullptr, nullptr);
+  ASSERT_TRUE(res.has_value());
+  EXPECT_TRUE(parse_display_mode(res->get_as<std::string>()).has_value()) << res->get_as<std::string>();
+  EXPECT_TRUE(engine_setting_default("video.fullscreen", nullptr, nullptr, nullptr)->is<bool>());
+  EXPECT_FALSE(engine_setting_default("audio.music_volume", nullptr, nullptr, nullptr)) << "no audio manager";
+  EXPECT_FALSE(engine_setting_default("player.name", nullptr, nullptr, ui.get())) << "not an engine key";
+}
+
 TEST_F(UiComplexTest, ResolutionAndDisplayModeSourcesListTheDisplay) {
   auto video = std::make_shared<video_settings_state>();
   video->set_display_modes({{1920, 1080, 144.0f}, {1920, 1080, 60.0f}, {1280, 720, 60.0f}});
@@ -941,6 +954,28 @@ TEST_F(UiComplexTest, ResolutionAndDisplayModeSourcesListTheDisplay) {
   frames(2);
   EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1920x1080@60");
   EXPECT_EQ(text_of(*label)->get_as<std::string>("text"_key), "1920 x 1080 @ 60 Hz");
+}
+
+TEST_F(UiComplexTest, AnUnlistedValueIsKeptUntilAnOptionIsPicked) {
+  auto video = std::make_shared<video_settings_state>();
+  video->set_display_modes({{1920, 1080, 60.0f}, {1024, 768, 60.0f}});
+  mgr->set_video_settings(video);
+  auto obj = add(*canvas, "Res", {0.0f, 0.0f}, {200.0f, 40.0f});
+  auto label = add(*obj, "Label", {0.0f, 0.0f}, {150.0f, 30.0f});
+  attach<text_component>(*label, "TextComponent");
+  auto* sel = attach<ui_selector_component>(*obj, "UiSelectorComponent");
+  (*sel)["options_source"_key] = "Resolutions"_key;
+  (*sel)["label"_key] = std::string{"Label"};
+  (*sel)["value"_key] = std::string{"1024x768"}; // e.g. a bound setting
+  frames(2);
+  EXPECT_EQ(sel->index(), 1) << "a value set before the first pass selects its option";
+  (*sel)["value"_key] = std::string{"1280x720"}; // the window, not listed
+  frames(3);
+  EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1280x720") << "kept, not replaced";
+  EXPECT_EQ(text_of(*label)->get_as<std::string>("text"_key), "1280x720");
+  (*sel)["index"_key] = int32_t{0};
+  frames(2);
+  EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1920x1080") << "picking an option replaces it";
 }
 
 TEST_F(UiComplexTest, TextScaleMultipliesCanvasTextSize) {

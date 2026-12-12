@@ -16,7 +16,11 @@ instance as prefabs like everything else. Design and field reference:
    example `OpenPanel` with target `../Options`).
 4. Press Play: the button works with mouse, touch, keyboard and gamepad.
 
-The demo's `scenes/ui.scene` is a complete title menu, options screen and HUD.
+The demo's `scenes/ui.scene` (hub entry "Game UI", built by
+`tools/demo_content/scenes/ui.py`) is a complete title menu, tabbed options
+screen bound to the settings, credits scroll view, confirm dialog and HUD,
+skinned from the `ui` atlas and localized in en/es/fr/ja (the Game tab's
+Language selector switches it).
 
 ## Building blocks
 
@@ -113,7 +117,12 @@ and `is_pointer_over_ui`. See [scripting.md](scripting.md).
 
 ## Testing a UI
 
-Automation (see `CLAUDE.md`) drives a running game: `Session.click()` on the
-Game view, or `ui_manager` `focus`/`click` by object path over RMI for
-deterministic tests. `tests/test_demo_lighting.cpp` and the demo UI
-screenshot tests show how to screenshot a scene on both renderers.
+Automation (see `CLAUDE.md`) drives a running game: pointer events on the
+Game view (`Session.mouse_move()`/`mouse_button()`), and the `ui_manager`
+RMI methods `request_focus`, `request_open`/`request_close`, `back`,
+`focused` and `top_panel` (object ids) for deterministic checks. Injected
+key events reach ImGui but not `input_manager`, which polls SDL's keyboard
+state, so drive the game with the pointer
+(`bindings/python/tests/test_demo_ui.py` clicks through the demo menu).
+`tests/test_demo_lighting.cpp` and `tests/test_demo_ui.cpp` show how to
+screenshot a scene on both renderers.

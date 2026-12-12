@@ -11,6 +11,7 @@
     {"role": "en", "path": "en.lang"},
     {"role": "es", "path": "es.lang"},
     {"role": "fr", "path": "fr.lang"},
-    {"role": "ja", "path": "ja.lang"}
+    {"role": "ja", "path": "ja.lang"},
+    {"role": "ja.fonts", "path": "ja.fonts"}
   ]
 }

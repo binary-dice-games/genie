@@ -20,6 +20,7 @@ ENTRIES = [
     ('Text & UI', 'scenes/text_ui.scene'),
     ('Video', 'scenes/video.scene'),
     ('Tilemaps', 'scenes/tilemap.scene'),
+    ('Game UI', 'scenes/ui.scene'),
 ]
 
 

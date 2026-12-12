@@ -70,6 +70,17 @@ void apply_engine_setting(const std::string& key, const bison::field& value, aud
                           localization_manager* localization, ui_manager* ui,
                           video_settings_state* video = nullptr);
 
+/**
+ * @brief The engine's current value of a well-known player setting, for an
+ *        unset key (settings_store::set_default_provider()): the bus
+ *        volumes, the language in use, the UI and text scales, and the
+ *        window the app opened with (`video.*` config). Nullopt for other
+ *        keys or a null manager.
+ */
+std::optional<bison::field> engine_setting_default(const std::string& key, const audio_manager* audio,
+                                                   const localization_manager* localization,
+                                                   const ui_manager* ui);
+
 class context : public wish::context {
  public:
   using wish::context::context;

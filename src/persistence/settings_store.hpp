@@ -41,6 +41,8 @@ class settings_store : public bison::dynamic {
  public:
   /// @brief Receives a changed key and its new value (apply_pending()).
   using applier = std::function<void(const std::string& key, const bison::field& value)>;
+  /// @brief The value of an unset key, or nullopt (set_default_provider()).
+  using default_provider = std::function<std::optional<bison::field>(const std::string& key)>;
 
   /// @brief Create a store backed by @p file (not read yet; see load()).
   ///        An empty path keeps the settings in memory only.
@@ -54,8 +56,14 @@ class settings_store : public bison::dynamic {
   ///        key is queued for apply_pending().
   void load();
 
-  /// @brief The value of @p key, or nullopt when unset.
+  /**
+   * @brief The value of @p key: the stored one, else the default provider's
+   *        (the engine's current state for a well-known key), else nullopt.
+   */
   std::optional<bison::field> get(const std::string& key) const;
+
+  /// @brief Whether @p key holds a stored (player-set or loaded) value.
+  bool has(const std::string& key) const;
 
   /**
    * @brief Set @p key. Values are normalized to `bool`, `int32_t`, `float`
@@ -77,6 +85,15 @@ class settings_store : public bison::dynamic {
   void set_applier(applier fn);
 
   /**
+   * @brief Install the source of unset keys' values (genie::context
+   *        reports the engine's current state for the well-known keys, so
+   *        an options menu shows the language, volumes and window in use).
+   *        Defaults are never stored, written or applied; keys() lists
+   *        stored keys only. Called without the store's lock held.
+   */
+  void set_default_provider(default_provider fn);
+
+  /**
    * @brief Run the applier for every key changed since the last call, then
    *        write the file if the last change is older than @p write_delay.
    *        Called once per frame by update_session().
@@ -96,6 +113,7 @@ class settings_store : public bison::dynamic {
   std::map<std::string, bison::field> values_;
   std::vector<std::string> pending_;
   applier applier_;
+  default_provider default_provider_;
   std::uint64_t version_ = 0;
   bool dirty_ = false;
   std::chrono::steady_clock::time_point changed_at_{};

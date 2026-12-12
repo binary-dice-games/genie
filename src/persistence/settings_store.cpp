@@ -111,11 +111,21 @@ void settings_store::load() {
 }
 
 std::optional<field> settings_store::get(const std::string& key) const {
+  default_provider provider;
+  {
+    std::lock_guard lock(mtx_);
+    auto it = values_.find(key);
+    if (it != values_.end())
+      return std::optional<field>{std::in_place, it->second};
+    provider = default_provider_;
+  }
+  // Outside the lock: the provider reads engine state.
+  return provider ? provider(key) : std::nullopt;
+}
+
+bool settings_store::has(const std::string& key) const {
   std::lock_guard lock(mtx_);
-  auto it = values_.find(key);
-  if (it == values_.end())
-    return std::nullopt;
-  return std::optional<field>{std::in_place, it->second};
+  return values_.count(key) != 0;
 }
 
 bool settings_store::set(const std::string& key, const field& value) {
@@ -154,6 +164,11 @@ std::uint64_t settings_store::version() const {
 void settings_store::set_applier(applier fn) {
   std::lock_guard lock(mtx_);
   applier_ = std::move(fn);
+}
+
+void settings_store::set_default_provider(default_provider fn) {
+  std::lock_guard lock(mtx_);
+  default_provider_ = std::move(fn);
 }
 
 void settings_store::apply_pending(std::chrono::milliseconds write_delay) {

@@ -23,6 +23,10 @@ python3 tools/demo_content/generate.py --check              # committed == regen
 video out: its bytes depend on the local ffmpeg build. After regenerating,
 `cmake --build build` (or the editor) rebakes `projects/demo/resources/`.
 
+`tools/demo_content/cjk_font.py <NotoSansCJK-Regular.ttc>` rebuilds the
+Japanese subset after `ja.lang` gains characters (the `.ttc` comes from
+the `fonts-noto-cjk` package; not part of `generate.py`).
+
 Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
 
 Tilesets are generated at build time from `assets/tilesets/*.meta` and the
@@ -37,7 +41,7 @@ up broken.
 |---|---|
 | `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui`, `tiles` (`filter: nearest`, `padding: 2`). `tiles` holds the tilemap art: a 128×128 house sliced into 32×32 stamp pieces, props, side-view ramps, and 64×32 isometric and 32×28 hex terrain sets with every corner transition. |
 | `assets/tilesets/` | `terrain`, `village`, `ramps`, `iso` and `hex` tilesets ([tilemaps.md](tilemaps.md)), copied as-is by the bake. |
-| `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine. |
+| `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine, and `NotoSansJP-Demo.ttf`: a subset of Noto Sans CJK JP (OFL 1.1, `NotoSansJP-Demo-OFL.txt`) holding ASCII, kana, CJK punctuation and the characters of `assets/i18n/ja*.lang`, swapped in for Japanese by `assets/i18n/ja.fonts` ([localization.md](localization.md)). |
 | `assets/audio/sfx/`, `loops/`, `music/` | WAV, 22.05 kHz 16-bit; SFX and loops mono, music stereo. |
 | `assets/video/portal.ogv` | 4 s Ogg Theora + Vorbis portal loop in the `Grid2x2` layout (colour, mask, normal; the fourth cell is unused). |
 | `assets/scenes/` | Demo scenes (see [examples.md](examples.md)). |

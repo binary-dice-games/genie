@@ -38,7 +38,10 @@ layouts re-flow in the same frame. A missing key shows as its bare name.
   `"plural_count"` with CLDR rules for the common languages.
 - **Fonts**: a font's `"fallback_fonts"` supplies missing glyphs (for
   example a CJK font); `<lang>.fonts` swaps fonts while a language is
-  active. Lines break between CJK characters.
+  active (the key is the font name a `TextComponent` uses, e.g. the demo's
+  `fonts/GenieSpritePx.ttf = fonts/NotoSansJP-Demo.ttf`). Fallback fonts
+  are not kept in baked data yet, so prefer `.fonts`. Lines break between
+  CJK characters.
 - **Assets**: `@textures/ui.atlas#logo = textures/ui_ja.atlas#logo` in a
   `.lang` file replaces an image, sound or video for that language.
 

@@ -178,7 +178,7 @@ class ui_text_input_component : public ui_interactable {
 /**
  * @brief Shows the glyph of the control bound to an action (DESIGN 6.12):
  *        `"action"` (`"<map>/<action>"`) and `"glyphs"` (an atlas path:
- *        the mesh shows `"<glyphs>#<family>/<control>"`, families
+ *        the mesh shows `"<glyphs>#<family>-<control>"`, families
  *        `keyboard`, `xbox`, `playstation`, `nintendo`, `generic`). A
  *        `TextComponent` on the object (or no glyph atlas) shows the
  *        control as text instead, e.g. `"[Space]"`.
