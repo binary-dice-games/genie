@@ -264,7 +264,7 @@ adds `on_changed` (step 8 checks that binding writes run no action list).
 The prefab-instance path test is covered by relative paths, which do not
 depend on where the subtree sits.
 
-## Step 9. Panels, focus and navigation
+## Step 9. Panels, focus and navigation `[DONE]`
 
 **Goal:** menus open and close as a stack and are fully usable with a
 gamepad or keyboard.
@@ -281,14 +281,38 @@ in a 3x3 grid and a staggered layout; explicit overrides win; hidden and
 covered widgets skipped; project `UI` map overrides the built-in one;
 panel transitions run on unscaled time while paused.
 
+**Result:** `src/game_ui/ui_panel.{hpp,cpp}` (`UiPanelComponent`:
+`open()`/`close()`/`is_open()` requests), `src/game_ui/ui_navigation.{hpp,cpp}`
+(neighbour picking, direction repeat, the built-in `UI` map installed by
+`genie::context`, `read_ui_nav_input()`), `nav_mode`/`nav_up..right` on every
+interactable, and in `ui_manager`: the per-canvas panel stack (hide below,
+pop back, focus memory, `pause_game` through `game_time`), modal pointer
+blocking, `Fade`/`Scale`/`Slide*`/`Animation` transitions on the unscaled
+frame time (slides through layout offsets), one focus scope per session
+(front navigable canvas, its top panel), Tab/submit/cancel, and the
+`Selected` state. Actions `OpenPanel`, `ClosePanel` (no target: own panel)
+and `Back`; `genie.ui.focus/focused/open/close/top_panel/back`; events and
+script callbacks `ui_focus_changed`, `ui_panel_opened`, `ui_panel_closed`.
+The renderer feeds the `UI` actions to `process_input()`. Tests:
+`test_ui_navigation` (6: grid and staggered picks, repeat, built-in map,
+project map override), `test_ui_panels` (14: stack order and focus restore,
+pop back, requests and actions, modal pointer and focus trap, grid,
+explicit/Horizontal overrides, hidden/disabled/None skipped,
+Tab/submit/cancel, pointer hides focus, non-navigable canvas, pause with
+unscaled fade, slide and scale), script `UiEventsReachTheWidgetsScript`.
+Not done: Shift+Tab (no modifier chords in the input map); `Animation`
+transitions follow the game time scale like every animation clip (DESIGN
+5.6 notes).
+
 ## Step 10. Value widgets
 
 **Goal:** toggles, toggle groups and tabs, selectors, sliders, scrollbars
 and progress bars.
 
 **Deliverables:** `UiToggleComponent`, `UiToggleGroupComponent` (radio,
-tabs with pages), `UiSelectorComponent` (including `Languages`,
-`Resolutions`, `DisplayModes` sources), `UiSliderComponent`,
+tabs with pages), `UiSelectorComponent` (including the `Languages`
+source; `Resolutions` and `DisplayModes` move to step 12 with the
+`video.*` appliers, which need the display API), `UiSliderComponent`,
 `UiScrollbarComponent`, `UiProgressBarComponent`; the interactable
 `"target"` and `"label"` fields and the `Animation` transition
 (DESIGN 6.1, moved from step 7); `ui_value_changed` /
@@ -331,7 +355,8 @@ tool gizmo; Inspector anchor presets and "driven by UI layout" read-only
 fields (moved from Step 5); the window safe area (`SDL_GetWindowSafeArea`)
 passed to the layout pass (moved from Step 5); Inspector action list
 and binding editors and the `ui.text_scale`, `video.fullscreen` and
-`video.vsync` settings appliers (moved from Step 8); Scene bar aspect and language preview; `$$` key picker; MCP
+`video.vsync` settings appliers (moved from Step 8) and the selector's
+`Resolutions`/`DisplayModes` option sources (moved from Step 10); Scene bar aspect and language preview; `$$` key picker; MCP
 `list_strings`/`get_string`/`set_string`/`preview_language`;
 `docs/game_ui.md` and `docs/localization.md`, rows in `README.md`'s
 Further Documentation table and its Features list.

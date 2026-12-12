@@ -82,6 +82,11 @@ const event_route kRoutes[] = {
     {key_t{"ui_state_changed"},
      "on_ui_state_changed",
      event_route::args::pointer},
+    {key_t{"ui_focus_changed"},
+     "on_ui_focus_changed",
+     event_route::args::pointer},
+    {key_t{"ui_panel_opened"}, "on_ui_panel_opened", event_route::args::pointer},
+    {key_t{"ui_panel_closed"}, "on_ui_panel_closed", event_route::args::pointer},
 };
 
 std::string key_name(key_t k) {
@@ -1744,7 +1749,10 @@ struct script_runtime::impl
            key_t{"pointer_enter"},
            key_t{"pointer_click"},
            key_t{"ui_state_changed"},
-           key_t{"ui_click"}});
+           key_t{"ui_click"},
+           key_t{"ui_focus_changed"},
+           key_t{"ui_panel_opened"},
+           key_t{"ui_panel_closed"}});
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)

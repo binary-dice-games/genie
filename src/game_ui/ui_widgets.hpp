@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "src/game_ui/ui_navigation.hpp"
 #include "src/math/color.hpp"
 #include "src/scene/component.hpp"
 
@@ -31,7 +32,8 @@ enum class ui_transition { none, color_tint, sprite_swap };
  * @brief Base of every widget: the interactable fields of DESIGN 6.1
  *        (`"interactable"`, `"transition"`, `"<state>_image"`,
  *        `"<state>_color"`, `"fade_time"`, `"hover_sound"`,
- *        `"press_sound"`, `"disabled_sound"`, `"tooltip"`) and the runtime
+ *        `"press_sound"`, `"disabled_sound"`, `"tooltip"`, `"nav_mode"`, `"nav_up"`..
+ *        `"nav_right"`) and the runtime
  *        state `ui_manager` drives. The target of the transition is the
  *        widget's own object (its `MeshComponent`).
  */
@@ -50,6 +52,11 @@ class ui_interactable : public component {
   float fade_time() const;
   /// @brief `"hover_sound"`, `"press_sound"` or `"disabled_sound"`.
   std::string sound(const char* field_name) const;
+  /// @brief `"nav_mode"` (DESIGN 5.6).
+  ui_nav_mode nav_mode() const;
+  /// @brief The explicit `"nav_up"`/`"nav_down"`/`"nav_left"`/`"nav_right"`
+  ///        object path for @p dir (empty when not set).
+  std::string nav_target(ui_nav_dir dir) const;
 
   /// @brief The current state (runtime, set by `ui_manager`).
   ui_state state() const { return state_; }
@@ -113,7 +120,8 @@ class ui_button_component : public ui_interactable {
   bool click_requested_ = false;
 };
 
-/// @brief Register `UiButtonComponent` (parent `"Component"`).
+/// @brief Register `UiButtonComponent` and `UiPanelComponent` (parent
+///        `"Component"`).
 void register_ui_widgets();
 
 } // namespace bdg::genie

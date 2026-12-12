@@ -1463,7 +1463,9 @@ bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
   pointer.inside = ImGui::IsItemHovered();
   pointer.screen = to_vec(ImGui::GetMousePos());
   pointer.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
-  return gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime);
+  // Gamepad/keyboard navigation from the "UI" action map (DESIGN 5.6).
+  const ui_nav_input nav = gs.input_manager ? read_ui_nav_input(*gs.input_manager) : ui_nav_input{};
+  return gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime, nav);
 }
 
 // ── Component icons (lights, audio sources, triggers...) ─────────────────────

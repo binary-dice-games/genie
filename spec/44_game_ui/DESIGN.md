@@ -392,6 +392,33 @@ and moved by the `ui_navigate` action (an `axis2d`), confirmed with
 - **Widgets that use directions.** A focused slider or selector consumes
   left/right (horizontal) itself; up/down still move focus.
 
+Implementation notes (step 9):
+
+- **Focus scope.** `ui_manager` keeps one focused widget per session: the
+  scope is the front-most canvas with `"navigation"` on that has
+  focusable widgets, narrowed to its top open panel when it has one
+  (popups too, modal or not). Leaving the scope moves the focus to the
+  scope's default (the panel's `"default_focus"`, else the first
+  interactable in tree order). The first direction press after pointer
+  use only shows the focus. `nav_mode` `None` widgets are never focused.
+- **Actions.** `ui_navigate` (axis2d, 0.5 deflection), `ui_submit`,
+  `ui_cancel`, `ui_page_prev`, `ui_page_next` and `ui_focus_next` (Tab).
+  The input map has no modifier chords, so Shift+Tab is not bound. The
+  built-in map is installed and enabled when the session starts
+  (`install_builtin_ui_action_map()`); a project map named `UI` loaded
+  later replaces it by name and stays enabled. Gameplay HUDs whose
+  buttons should not take focus set the canvas's `"navigation"` off.
+- **Panels.** A panel first seen by `ui_manager` (scene start, a spawned
+  prefab) is hidden unless `"open_on_start"`. `open()`/`close()` on the
+  component and `genie.ui.open/close/back` are requests applied on the
+  next UI pass; `OpenPanel`, `ClosePanel` (no target: the widget's own
+  panel) and `Back` actions apply at once. Transitions run on the
+  unscaled frame time: `Fade` multiplies the alpha of every mesh and text
+  below the panel, `Scale` scales the panel's pose from 0, `Slide*` offsets
+  its laid-out position by one canvas width or height. `Animation` plays
+  the clip, which follows the game time scale like every animation, and
+  hides a closing panel after `"transition_time"`.
+
 ### 5.7 Input routing
 
 `ui_manager::process_input()` runs before world picking:
@@ -1041,8 +1068,8 @@ the other managers.
 | `ui_value_committed` | widget object | `value` | `on_value_committed(value)` |
 | `ui_submit` | text input | `text` | `on_ui_submit(text)` |
 | `ui_state_changed` | widget object | `state` (`"Normal"`, `"Hover"`, ...) | `on_ui_state_changed(event)` |
-| `ui_focus_changed` | new focus (or empty) | `previous` | `on_focus()` / `on_blur()` on the widget's scripts |
-| `ui_panel_opened` / `ui_panel_closed` | panel object | | `on_panel_opened()` / `on_panel_closed()` |
+| `ui_focus_changed` | new focus | `previous` (object id, 0: none) | `on_ui_focus_changed(event)` |
+| `ui_panel_opened` / `ui_panel_closed` | panel object | | `on_ui_panel_opened(event)` / `on_ui_panel_closed(event)` |
 | `language_changed` | session | `language` | `on_language_changed(code)` |
 
 Routes are rows in `script_routes.cpp` (spec 23 section 8.6), opt-in per

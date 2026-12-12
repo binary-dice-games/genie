@@ -9,8 +9,10 @@
 #include "src/audio/audio_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_panel.hpp"
 #include "src/game_ui/ui_widgets.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/scene/animation_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -21,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -100,6 +103,8 @@ struct ui_manager::pass {
   const ui_text_measurer& measure;
   ui_layout_stats& stats;
   layer* lyr = nullptr;
+  /// Panel slide-transition offsets, added to their positions.
+  const std::unordered_map<const object*, vec2>* offsets = nullptr;
 
   static ui_rect_component* rect_of(object& obj) {
     return dynamic_cast<ui_rect_component*>(obj.find_component("UiRectComponent"_key));
@@ -179,7 +184,11 @@ struct ui_manager::pass {
     ++stats.elements;
     const vec2 size = size_of(r);
     const vec2 pivot = rc.pivot();
-    stats.writes += write_pose(obj, r.min + pivot * size, std::nullopt);
+    vec2 pos = r.min + pivot * size;
+    if (offsets)
+      if (auto it = offsets->find(&obj); it != offsets->end())
+        pos = pos + it->second;
+    stats.writes += write_pose(obj, pos, std::nullopt);
     if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key)))
       stats.writes += mesh->set_box(size.x, size.y, pivot);
     if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
@@ -290,7 +299,11 @@ ui_manager_ptr ui_manager::instantiate() {
   return std::make_shared<ui_manager>(dynamic::instantiate("genie"_key, "__GenieUiManager"_key));
 }
 
-ui_manager::ui_manager(dynamic&& base) : dynamic(std::move(base)) {}
+ui_manager::ui_manager(dynamic&& base) : dynamic(std::move(base)) {
+  set_action_services({});
+}
+
+ui_manager::~ui_manager() = default;
 
 void ui_manager::set_ui_scale(float scale) {
   ui_scale_ = scale > 0.0f ? scale : 1.0f;
@@ -316,7 +329,9 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
   viewports_[&sc] = viewport;
   auto& clips = clips_[&sc];
   clips.clear();
+  sync_panels(sc);
   pass p{measure, stats_};
+  p.offsets = &slide_offsets_;
   const float zoom = viewport.zoom > 0.0f ? viewport.zoom : 1.0f;
   sc.for_each_component<ui_canvas_component>(
       "UiCanvasComponent"_key, [&](layer& lyr, object& obj, ui_canvas_component& canvas) {
@@ -352,6 +367,7 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
             root.max.y -= viewport.safe_insets[3] * k;
           }
         }
+        canvas_rects_[&obj] = root;
         p.layout_children(obj, root);
         collect_clips(obj, std::nullopt, clips);
       });
@@ -494,6 +510,10 @@ int ui_manager::update_bindings(scene& sc, float dt) {
 
 void ui_manager::set_action_services(ui_action_services services) {
   action_services_ = std::move(services);
+  // The panel actions are this manager's own (it owns the services).
+  action_services_.open_panel = [this](scene& sc, object& panel) { return open_panel(sc, panel); };
+  action_services_.close_panel = [this](scene& sc, object& panel) { return close_panel(sc, panel); };
+  action_services_.back = [this](scene& sc) { return back(sc); };
 }
 
 int ui_manager::run_actions(scene& sc, object& widget, const dynamic& component, key_t list_field,
@@ -504,8 +524,33 @@ int ui_manager::run_actions(scene& sc, object& widget, const dynamic& component,
   return run_ui_actions(**list, sc, widget, args, action_services_, warned_actions_);
 }
 
-bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt) {
-  // The canvases, front first: later layers draw over earlier ones.
+// ── Panels (DESIGN 5.5) ─────────────────────────────────────────────────────
+
+namespace {
+
+ui_panel_component* panel_of(object& obj) {
+  return dynamic_cast<ui_panel_component*>(obj.find_component("UiPanelComponent"_key));
+}
+
+/// The root canvas object above (or at) @p obj, if any.
+object* root_canvas_of(object& obj) {
+  object* found = nullptr;
+  for (object* o = &obj; o; o = parent_of(*o))
+    if (o->find_component("UiCanvasComponent"_key))
+      found = o;
+  return found;
+}
+
+bool is_under(const object& obj, std::uint32_t ancestor_id) {
+  for (const object* o = &obj; o; o = parent_of(*o))
+    if (o->id().id == ancestor_id)
+      return true;
+  return false;
+}
+
+/// The root canvases of @p sc's visible layers, front first (later layers
+/// draw over earlier ones).
+std::vector<std::pair<layer*, object*>> front_canvases(scene& sc) {
   std::vector<std::pair<layer*, object*>> canvases;
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
@@ -520,15 +565,518 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     });
   });
   std::reverse(canvases.begin(), canvases.end());
+  return canvases;
+}
 
-  // Hit test: top-most element first, within its masks.
+/// Every object below @p sc's root canvases by id (hidden ones included).
+std::unordered_map<std::uint32_t, object*> objects_by_id(scene& sc) {
+  std::unordered_map<std::uint32_t, object*> out;
+  std::function<void(object&)> walk = [&](object& obj) {
+    out[obj.id().id] = &obj;
+    for (object* child : ordered_children(obj))
+      walk(*child);
+  };
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    lyr.for_each_component<ui_canvas_component>("UiCanvasComponent"_key, [&](object& obj, ui_canvas_component&) {
+      if (root_canvas_of(obj) == &obj)
+        walk(obj);
+    });
+  });
+  return out;
+}
+
+float smooth(float t) {
+  t = std::clamp(t, 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+/// The colour-carrying components of @p obj's subtree (Fade).
+void collect_tinted(object& obj, std::vector<std::pair<dynamic*, float>>& out) {
+  for (key_t cls : {"MeshComponent"_key, "TextComponent"_key}) {
+    if (auto* comp = obj.find_component(cls)) {
+      auto* f = comp->findField<std::vector<float>>("color"_key);
+      out.emplace_back(comp, f && f->size() >= 4 ? (*f)[3] : 1.0f);
+    }
+  }
+  for (object* child : ordered_children(obj))
+    collect_tinted(*child, out);
+}
+
+void set_alpha(dynamic& comp, float a) {
+  auto* f = comp.findField<std::vector<float>>("color"_key);
+  std::vector<float> c = f && f->size() >= 4 ? *f : std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f};
+  if (std::fabs(c[3] - a) < 1e-4f)
+    return;
+  c[3] = a;
+  comp["color"_key] = std::move(c);
+}
+
+} // namespace
+
+struct ui_manager::panel_anim {
+  ui_panel_transition kind = ui_panel_transition::none;
+  bool opening = true;
+  float t = 0.0f;        ///< Progress, 0..1.
+  float duration = 0.0f; ///< Seconds (unscaled).
+  std::vector<std::pair<dynamic*, float>> base_alpha; ///< Fade: components and their own alpha.
+  std::optional<vec2> base_scale;                     ///< Scale: the pose's own scale.
+};
+
+struct ui_manager::scene_panels {
+  std::unordered_set<std::uint32_t> seen;                              ///< Initialised panels.
+  std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> stacks; ///< Canvas -> open panels.
+  std::unordered_map<std::uint32_t, std::uint32_t> last_focus;          ///< Panel -> widget.
+  std::unordered_map<std::uint32_t, panel_anim> anims;                  ///< Running transitions.
+  std::unordered_map<std::uint32_t, object*> objects; ///< By id, refreshed by sync_panels().
+
+  object* find(std::uint32_t id) const {
+    auto it = objects.find(id);
+    return it == objects.end() ? nullptr : it->second;
+  }
+};
+
+struct ui_manager::nav_scope {
+  object* root = nullptr; ///< The top panel, else the canvas.
+  struct candidate {
+    object* obj;
+    ui_interactable* widget;
+    vec2 centre;
+  };
+  std::vector<candidate> candidates; ///< Tree order.
+
+  int index_of(std::uint32_t id) const {
+    for (size_t i = 0; i < candidates.size(); ++i)
+      if (candidates[i].obj->id().id == id)
+        return static_cast<int>(i);
+    return -1;
+  }
+};
+
+void ui_manager::set_game_time(game_time_ptr time) {
+  game_time_ = std::move(time);
+}
+
+void ui_manager::publish(key_t channel, std::uint32_t source, dynamic_ptr params) {
+  if (!events_)
+    return;
+  events_->send(channel, key_t{source}, params ? params : dynamic_ptr{std::make_shared<dynamic>()});
+}
+
+void ui_manager::sync_panels(scene& sc) {
+  auto& slot = panels_[&sc];
+  if (!slot)
+    slot = std::make_unique<scene_panels>();
+  scene_panels& ps = *slot;
+  ps.objects = objects_by_id(sc);
+  for (auto& [canvas, stack] : ps.stacks)
+    std::erase_if(stack, [&](std::uint32_t id) { return !ps.objects.count(id); });
+  for (auto it = ps.anims.begin(); it != ps.anims.end();)
+    it = ps.objects.count(it->first) ? std::next(it) : ps.anims.erase(it);
+  // New panels: open-on-start ones are pushed, the others hidden.
+  std::vector<std::pair<object*, ui_panel_component*>> fresh;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    lyr.for_each_component<ui_panel_component>("UiPanelComponent"_key, [&](object& obj, ui_panel_component& p) {
+      if (ps.seen.insert(obj.id().id).second)
+        fresh.emplace_back(&obj, &p);
+    });
+  });
+  for (auto& [obj, p] : fresh) {
+    object* canvas = root_canvas_of(*obj);
+    if (!canvas || !p->open_on_start()) {
+      (*obj)["visible"_key] = false;
+      continue;
+    }
+    auto& stack = ps.stacks[canvas->id().id];
+    if (!stack.empty() && p->hide_below())
+      if (object* below = ps.find(stack.back()))
+        (*below)["visible"_key] = false;
+    stack.push_back(obj->id().id);
+    p->set_open(true);
+    (*obj)["visible"_key] = true;
+    want_default_focus_ = true;
+  }
+  if (!fresh.empty())
+    update_pause(sc);
+}
+
+void ui_manager::update_pause(scene& sc) {
+  if (!game_time_)
+    return;
+  bool pause = false;
+  if (auto it = panels_.find(&sc); it != panels_.end() && it->second)
+    for (auto& [canvas, stack] : it->second->stacks)
+      for (std::uint32_t id : stack)
+        if (object* o = it->second->find(id))
+          if (auto* p = panel_of(*o); p && p->pause_game())
+            pause = true;
+  if (pause && !pausing_) {
+    paused_scale_ = game_time_->scale();
+    game_time_->set_scale(0.0f);
+    pausing_ = true;
+  } else if (!pause && pausing_) {
+    game_time_->set_scale(paused_scale_);
+    pausing_ = false;
+  }
+}
+
+void ui_manager::apply_anim(object& panel, panel_anim& anim) {
+  const float a = smooth(anim.opening ? anim.t : 1.0f - anim.t);
+  switch (anim.kind) {
+  case ui_panel_transition::fade:
+    if (anim.base_alpha.empty())
+      collect_tinted(panel, anim.base_alpha);
+    for (auto& [comp, base] : anim.base_alpha)
+      set_alpha(*comp, base * a);
+    break;
+  case ui_panel_transition::scale: {
+    auto* pose = dynamic_cast<pose_component*>(panel.find_component("PoseComponent"_key));
+    if (!pose)
+      break;
+    if (!anim.base_scale)
+      anim.base_scale = read_vec2_or(pose->findField("scale"_key), {1.0f, 1.0f});
+    const float k = std::max(a, 0.001f);
+    write_pose(panel, std::nullopt, *anim.base_scale * k);
+    break;
+  }
+  case ui_panel_transition::slide_left:
+  case ui_panel_transition::slide_right:
+  case ui_panel_transition::slide_up:
+  case ui_panel_transition::slide_down: {
+    vec2 size{0.0f, 0.0f};
+    if (object* canvas = root_canvas_of(panel))
+      if (auto it = canvas_rects_.find(canvas); it != canvas_rects_.end())
+        size = size_of(it->second);
+    // SlideLeft enters moving left: it starts one canvas width to the right.
+    const vec2 dir = anim.kind == ui_panel_transition::slide_left ? vec2{1.0f, 0.0f}
+        : anim.kind == ui_panel_transition::slide_right            ? vec2{-1.0f, 0.0f}
+        : anim.kind == ui_panel_transition::slide_up               ? vec2{0.0f, 1.0f}
+                                                                   : vec2{0.0f, -1.0f};
+    slide_offsets_[&panel] = vec2{dir.x * size.x, dir.y * size.y} * (1.0f - a);
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+void ui_manager::finish_anim(scene& sc, std::uint32_t panel_id, panel_anim& anim) {
+  for (auto& [comp, alpha] : anim.base_alpha)
+    set_alpha(*comp, alpha);
+  anim.base_alpha.clear();
+  object* obj = panels_[&sc]->find(panel_id);
+  if (!obj)
+    return;
+  slide_offsets_.erase(obj);
+  if (anim.base_scale)
+    write_pose(*obj, std::nullopt, *anim.base_scale);
+  if (!anim.opening)
+    (*obj)["visible"_key] = false;
+}
+
+void ui_manager::start_anim(scene& sc, object& panel, ui_panel_component& comp, bool opening) {
+  scene_panels& ps = *panels_[&sc];
+  const std::uint32_t id = panel.id().id;
+  if (auto it = ps.anims.find(id); it != ps.anims.end()) {
+    panel_anim previous = std::move(it->second);
+    ps.anims.erase(it);
+    previous.opening = true; // restore without hiding
+    finish_anim(sc, id, previous);
+  }
+  panel_anim anim;
+  anim.kind = comp.transition();
+  anim.opening = opening;
+  anim.duration = comp.transition_time();
+  const bool shown = panel.visible();
+  if (anim.kind == ui_panel_transition::none || anim.duration <= 0.0f || (!opening && !shown)) {
+    if (!opening)
+      panel["visible"_key] = false;
+    return;
+  }
+  if (anim.kind == ui_panel_transition::animation)
+    if (auto* ac = dynamic_cast<animation_component*>(panel.find_component("AnimationComponent"_key)))
+      ac->play(opening ? "open" : "close");
+  apply_anim(panel, anim);
+  ps.anims.emplace(id, std::move(anim));
+}
+
+void ui_manager::animate_panels(scene& sc, float dt) {
+  scene_panels& ps = *panels_[&sc];
+  std::vector<std::uint32_t> done;
+  for (auto& [id, anim] : ps.anims) {
+    anim.t = anim.duration > 0.0f ? std::min(1.0f, anim.t + dt / anim.duration) : 1.0f;
+    if (object* obj = ps.find(id))
+      apply_anim(*obj, anim);
+    if (anim.t >= 1.0f)
+      done.push_back(id);
+  }
+  for (std::uint32_t id : done) {
+    panel_anim anim = std::move(ps.anims[id]);
+    ps.anims.erase(id);
+    finish_anim(sc, id, anim);
+  }
+}
+
+bool ui_manager::open_panel(scene& sc, object& panel) {
+  auto* comp = panel_of(panel);
+  object* canvas = root_canvas_of(panel);
+  if (!comp || !canvas)
+    return false;
+  if (!panels_[&sc])
+    sync_panels(sc);
+  scene_panels& ps = *panels_[&sc];
+  ps.objects[panel.id().id] = &panel;
+  ps.seen.insert(panel.id().id);
+  auto& stack = ps.stacks[canvas->id().id];
+  const std::uint32_t id = panel.id().id;
+  if (auto it = std::find(stack.begin(), stack.end(), id); it != stack.end()) {
+    // Already open: pop back to it.
+    if (it + 1 != stack.end())
+      if (object* above = ps.find(*(it + 1)))
+        close_panel(sc, *above);
+    return true;
+  }
+  if (!stack.empty()) {
+    const std::uint32_t top = stack.back();
+    if (object* top_obj = ps.find(top)) {
+      if (object* f = focused_ ? ps.find(focused_) : nullptr; f && is_under(*f, top))
+        ps.last_focus[top] = focused_;
+      if (comp->hide_below()) {
+        if (auto a = ps.anims.find(top); a != ps.anims.end()) {
+          panel_anim anim = std::move(a->second);
+          ps.anims.erase(a);
+          finish_anim(sc, top, anim);
+        }
+        (*top_obj)["visible"_key] = false;
+      }
+    }
+  }
+  stack.push_back(id);
+  comp->set_open(true);
+  panel["visible"_key] = true;
+  start_anim(sc, panel, *comp, true);
+  if (audio_ && !comp->open_sound().empty())
+    audio_->play_ui_sound(comp->open_sound(), 1.0f);
+  publish("ui_panel_opened"_key, id);
+  want_default_focus_ = true;
+  want_focus_ = 0;
+  update_pause(sc);
+  return true;
+}
+
+bool ui_manager::close_panel(scene& sc, object& panel) {
+  object* canvas = root_canvas_of(panel);
+  auto slot = panels_.find(&sc);
+  if (!canvas || slot == panels_.end() || !slot->second)
+    return false;
+  scene_panels& ps = *slot->second;
+  auto& stack = ps.stacks[canvas->id().id];
+  auto it = std::find(stack.begin(), stack.end(), panel.id().id);
+  if (it == stack.end())
+    return false;
+  std::vector<std::uint32_t> closing(it, stack.end());
+  stack.erase(it, stack.end());
+  for (auto c = closing.rbegin(); c != closing.rend(); ++c) {
+    object* obj = ps.find(*c);
+    auto* comp = obj ? panel_of(*obj) : nullptr;
+    if (!comp)
+      continue;
+    comp->set_open(false);
+    start_anim(sc, *obj, *comp, false);
+    if (audio_ && !comp->close_sound().empty())
+      audio_->play_ui_sound(comp->close_sound(), 1.0f);
+    publish("ui_panel_closed"_key, *c);
+  }
+  if (!stack.empty()) {
+    const std::uint32_t top = stack.back();
+    if (object* top_obj = ps.find(top)) {
+      (*top_obj)["visible"_key] = true;
+      auto* comp = panel_of(*top_obj);
+      auto remembered = ps.last_focus.find(top);
+      if (comp && comp->remember_focus() && remembered != ps.last_focus.end()) {
+        want_focus_ = remembered->second;
+        want_default_focus_ = false;
+      } else {
+        want_default_focus_ = true;
+      }
+    }
+  } else {
+    want_default_focus_ = true;
+  }
+  update_pause(sc);
+  return true;
+}
+
+bool ui_manager::back(scene& sc, bool cancel) {
+  auto slot = panels_.find(&sc);
+  if (slot == panels_.end() || !slot->second)
+    return false;
+  scene_panels& ps = *slot->second;
+  for (auto& [lyr, canvas] : front_canvases(sc)) {
+    auto st = ps.stacks.find(canvas->id().id);
+    if (st == ps.stacks.end() || st->second.empty())
+      continue;
+    object* top = ps.find(st->second.back());
+    auto* comp = top ? panel_of(*top) : nullptr;
+    if (!comp || (cancel && !comp->close_on_back()))
+      return false;
+    return close_panel(sc, *top);
+  }
+  return false;
+}
+
+std::vector<std::uint32_t> ui_manager::panel_stack(const scene& sc, const object& canvas) const {
+  auto slot = panels_.find(&sc);
+  if (slot == panels_.end() || !slot->second)
+    return {};
+  auto st = slot->second->stacks.find(canvas.id().id);
+  return st == slot->second->stacks.end() ? std::vector<std::uint32_t>{} : st->second;
+}
+
+// ── Focus and navigation (DESIGN 5.6) ───────────────────────────────────────
+
+void ui_manager::set_focus(scene&, object* widget, bool visible) {
+  const std::uint32_t id = widget ? widget->id().id : 0U;
+  focus_visible_ = visible && id != 0;
+  if (id == focused_)
+    return;
+  const std::uint32_t previous = focused_;
+  focused_ = id;
+  if (id == 0)
+    return;
+  auto params = std::make_shared<dynamic>();
+  (*params)["previous"_rkey] = hash_t{previous}; // unsigned in scripts, like Ref.object_id
+  publish("ui_focus_changed"_key, id, dynamic_ptr{params});
+}
+
+void ui_manager::navigate(scene& sc, const nav_scope& scope, const ui_nav_input& nav, float dt) {
+  scene_panels& ps = *panels_[&sc];
+  auto focus_obj = [&](int index) { return index >= 0 ? scope.candidates[index].obj : nullptr; };
+
+  if (focus_requested_) {
+    focus_requested_ = false;
+    set_focus(sc, focus_request_ ? ps.find(focus_request_) : nullptr, true);
+    want_default_focus_ = false;
+    want_focus_ = 0;
+  }
+  if (want_focus_ && scope.index_of(want_focus_) >= 0) {
+    set_focus(sc, ps.find(want_focus_), focus_visible_);
+    want_focus_ = 0;
+    want_default_focus_ = false;
+  } else if (want_default_focus_ || (focused_ && scope.index_of(focused_) < 0) ||
+             (!focused_ && !scope.candidates.empty())) {
+    int index = scope.candidates.empty() ? -1 : 0;
+    if (auto* panel = scope.root ? panel_of(*scope.root) : nullptr) {
+      const std::string path = panel->default_focus();
+      if (!path.empty())
+        if (object* target = resolve_ui_path(sc, *scope.root, path); target && scope.index_of(target->id().id) >= 0)
+          index = scope.index_of(target->id().id);
+    }
+    set_focus(sc, focus_obj(index), focus_visible_);
+    want_default_focus_ = false;
+    want_focus_ = 0;
+  }
+
+  const bool submit = nav.submit && !last_nav_.submit;
+  const bool cancel = nav.cancel && !last_nav_.cancel;
+  const bool tab = nav.focus_next && !last_nav_.focus_next;
+  last_nav_ = nav;
+  const int current = scope.index_of(focused_);
+
+  if (auto dir = repeater_.update(ui_nav_direction(nav.navigate), dt); dir && current >= 0) {
+    if (!focus_visible_) {
+      focus_visible_ = true; // the first press shows the focus
+    } else {
+      const auto& from = scope.candidates[current];
+      object* target = nullptr;
+      const ui_nav_mode mode = from.widget->nav_mode();
+      const bool horizontal = *dir == ui_nav_dir::left || *dir == ui_nav_dir::right;
+      const bool automatic = mode == ui_nav_mode::automatic || (mode == ui_nav_mode::horizontal && horizontal) ||
+                             (mode == ui_nav_mode::vertical && !horizontal);
+      if (const std::string path = from.widget->nav_target(*dir); !path.empty()) {
+        if (object* t = resolve_ui_path(sc, *from.obj, path); t && scope.index_of(t->id().id) >= 0)
+          target = t;
+      } else if (automatic) {
+        std::vector<ui_nav_candidate> cands;
+        cands.reserve(scope.candidates.size());
+        for (const auto& c : scope.candidates)
+          cands.push_back({c.obj->id().id, c.centre});
+        if (auto picked = ui_pick_neighbour(from.centre, *dir, cands, from.obj->id().id))
+          target = ps.find(*picked);
+      }
+      if (target)
+        set_focus(sc, target, true);
+    }
+  }
+  if (tab && !scope.candidates.empty()) {
+    const int next = current < 0 ? 0 : (current + 1) % static_cast<int>(scope.candidates.size());
+    set_focus(sc, focus_obj(next), true);
+  }
+  if (submit && focused_) {
+    const int index = scope.index_of(focused_);
+    focus_visible_ = index >= 0;
+    if (index >= 0)
+      if (auto* button = dynamic_cast<ui_button_component*>(scope.candidates[index].widget); button &&
+          button->interactable())
+        fire_click(sc, *scope.candidates[index].obj, *button);
+  }
+  if (cancel)
+    back(sc, true);
+}
+
+bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt,
+                               const ui_nav_input& nav) {
+  // Panels: new ones, script requests, transitions.
+  sync_panels(sc);
+  scene_panels& ps = *panels_[&sc];
+  {
+    std::vector<std::pair<object*, int>> requests;
+    for (auto& [id, obj] : ps.objects)
+      if (auto* p = panel_of(*obj))
+        if (const int r = p->take_request())
+          requests.emplace_back(obj, r);
+    for (auto& [id, open] : std::exchange(panel_requests_, {}))
+      if (object* obj = ps.find(id))
+        requests.emplace_back(obj, open ? 1 : -1);
+    for (auto& [obj, r] : requests)
+      r > 0 ? open_panel(sc, *obj) : close_panel(sc, *obj);
+    if (std::exchange(back_requested_, false))
+      back(sc);
+  }
+  animate_panels(sc, dt);
+  std::unordered_set<std::uint32_t> closing;
+  for (auto& [id, anim] : ps.anims)
+    if (!anim.opening)
+      closing.insert(id);
+  auto in_closing = [&](const object& obj) {
+    for (const object* o = &obj; o; o = parent_of(*o))
+      if (closing.count(o->id().id))
+        return true;
+    return false;
+  };
+
+  // The canvases, front first: later layers draw over earlier ones.
+  const auto canvases = front_canvases(sc);
+
+  // Hit test: top-most element first, within its masks; a modal panel
+  // takes every pointer event of its canvas and those behind it.
   std::vector<ui_element_ref> all;
+  std::vector<std::pair<object*, std::vector<ui_element_ref>>> per_canvas;
   object* hit = nullptr;
   ui_interactable* hit_widget = nullptr;
+  bool blocked = false;
   for (auto& [lyr, canvas] : canvases) {
     std::vector<ui_element_ref> elements;
     collect_elements(*canvas, *lyr, elements);
-    if (pointer.inside && !hit) {
+    std::erase_if(elements, [&](const ui_element_ref& e) { return in_closing(*e.obj); });
+    std::uint32_t top = 0;
+    if (auto st = ps.stacks.find(canvas->id().id); st != ps.stacks.end() && !st->second.empty())
+      top = st->second.back();
+    object* top_obj = top ? ps.find(top) : nullptr;
+    auto* top_panel = top_obj ? panel_of(*top_obj) : nullptr;
+    const bool modal = top_panel && top_panel->modal();
+    if (modal) // below a modal panel nothing takes input
+      std::erase_if(elements, [&](const ui_element_ref& e) { return !is_under(*e.obj, top); });
+    if (pointer.inside && !hit && !blocked) {
       const vec2 point = layer_view(base, *lyr).to_world(pointer.screen);
       for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
         if (!it->widget && !it->rect->blocks_input())
@@ -543,9 +1091,54 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
         last_point_ = point;
         break;
       }
+      if (!hit && modal)
+        blocked = true;
     }
     all.insert(all.end(), elements.begin(), elements.end());
+    per_canvas.emplace_back(top_obj ? top_obj : canvas, std::move(elements));
   }
+
+  top_panel_ = 0;
+  for (auto& [c, elements] : per_canvas)
+    if (c->find_component("UiPanelComponent"_key)) {
+      top_panel_ = c->id().id;
+      break;
+    }
+
+  // Pointer use hides the focus highlight.
+  if (pointer.inside && last_pointer_screen_ &&
+      (std::fabs(pointer.screen.x - last_pointer_screen_->x) > 0.5f ||
+          std::fabs(pointer.screen.y - last_pointer_screen_->y) > 0.5f || (pointer.down && !was_down_)))
+    focus_visible_ = false;
+  last_pointer_screen_ = pointer.inside ? std::optional<vec2>{pointer.screen} : std::nullopt;
+
+  // Navigation scope: the front-most navigable canvas with focusable
+  // widgets (in its top panel when one is open).
+  nav_scope scope;
+  for (size_t c = 0; c < canvases.size(); ++c) {
+    auto* canvas_comp =
+        dynamic_cast<ui_canvas_component*>(canvases[c].second->find_component("UiCanvasComponent"_key));
+    if (canvas_comp && !canvas_comp->get_as<bool>("navigation"_key, true))
+      continue;
+    object* root = per_canvas[c].first;
+    nav_scope s;
+    s.root = root;
+    for (const ui_element_ref& e : per_canvas[c].second) {
+      if (!e.widget || !e.widget->interactable() || e.widget->nav_mode() == ui_nav_mode::none ||
+          !is_under(*e.obj, root->id().id))
+        continue;
+      const rect r = e.rect->laid_out_rect();
+      const vec2 centre = e.obj->world_transform().apply((r.min + r.max) * 0.5f);
+      if (const rect* clip = clip_of(sc, *e.obj); clip && !clip->contains(centre))
+        continue;
+      s.candidates.push_back({e.obj, e.widget, centre});
+    }
+    if (!s.candidates.empty() || root != canvases[c].second) {
+      scope = std::move(s);
+      break;
+    }
+  }
+  navigate(sc, scope, nav, dt);
 
   const bool pressed = pointer.down && !was_down_;
   const bool released = !pointer.down && was_down_;
@@ -636,6 +1229,8 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
       state = ui_state::pressed;
     else if (hovered_.id && e.obj->id().id == hovered_.id)
       state = ui_state::hover;
+    else if (focus_visible_ && e.obj->id().id == focused_)
+      state = ui_state::selected;
     if (state != e.widget->state()) {
       e.widget->set_state(state);
       if (events_) {
@@ -647,7 +1242,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     apply_transition(*e.obj, *e.widget, dt);
   }
 
-  pointer_over_ui_ = hit != nullptr || was_captured || captured_.id != 0;
+  pointer_over_ui_ = hit != nullptr || blocked || was_captured || captured_.id != 0;
   return pointer_over_ui_;
 }
 
@@ -697,8 +1292,52 @@ void register_ui_manager() {
              },
           attr<DisplayName>("pointer_over_ui"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
           attr<Description>("Whether the pointer is over (or captured by) the game UI this frame.")});
+  proto->addMethod("request_focus"_rkey,
+      method{[](dynamic& self, const dynamic& p) -> dynamic {
+               static_cast<ui_manager&>(self).request_focus(
+                   static_cast<std::uint32_t>(p.get_as<int32_t>("object_id"_key, 0)));
+               return {};
+             },
+          attr<DisplayName>("request_focus"), attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"object_id:int"}),
+          attr<Description>("Focus the widget with this object id (0 clears) on the next UI pass.")});
+  proto->addMethod("focused"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               dynamic result;
+               result["value"_key] = hash_t{static_cast<ui_manager&>(self).focused_id()};
+               return result;
+             },
+          attr<DisplayName>("focused"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("The focused widget's object id (0: none).")});
+  for (const bool open : {true, false}) {
+    proto->addMethod(open ? "request_open"_rkey : "request_close"_rkey,
+        method{[open](dynamic& self, const dynamic& p) -> dynamic {
+                 static_cast<ui_manager&>(self).request_panel(
+                     static_cast<std::uint32_t>(p.get_as<int32_t>("object_id"_key, 0)), open);
+                 return {};
+               },
+            attr<DisplayName>(open ? "request_open" : "request_close"), attr<Scriptable>(),
+            attr<ScriptArgs>(std::vector<std::string>{"object_id:int"}),
+            attr<Description>(open ? "Open the panel with this object id on the next UI pass."
+                                   : "Close the panel with this object id on the next UI pass.")});
+  }
+  proto->addMethod("top_panel"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               dynamic result;
+               result["value"_key] = hash_t{static_cast<ui_manager&>(self).top_panel()};
+               return result;
+             },
+          attr<DisplayName>("top_panel"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("The top open panel's object id (0: none).")});
+  proto->addMethod("back"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               static_cast<ui_manager&>(self).request_back();
+               return {};
+             },
+          attr<DisplayName>("back"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("Close the top panel of the front-most canvas on the next UI pass.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("UI Manager"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Per-session game UI: canvas layout (spec/44_game_ui)."));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Per-session game UI: layout, input, panels and focus (spec/44_game_ui)."));
   dynamic::addClass("genie"_key, std::move(proto));
 }
 

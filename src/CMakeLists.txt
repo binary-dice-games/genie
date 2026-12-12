@@ -403,6 +403,8 @@ add_library(genie_core STATIC
   game_ui/ui_layout.cpp
   game_ui/ui_manager.hpp
   game_ui/ui_manager.cpp
+  game_ui/ui_navigation.cpp
+  game_ui/ui_panel.cpp
   game_ui/ui_actions.hpp
   game_ui/ui_actions.cpp
   game_ui/ui_bindings.hpp

@@ -90,7 +90,9 @@ class Behaviour:
     on_animation_end(name), on_particles_done(), on_click(event),
     on_load_started(info), on_load_progress(info), on_load_finished(info),
     on_pointer_enter(event), on_pointer_exit(event), on_ui_click(event),
-    on_ui_state_changed(event) (game UI widgets), on_message(name, args, kwargs), on_net_changed(name, old, new),
+    on_ui_state_changed(event), on_ui_focus_changed(event), on_ui_panel_opened(event),
+    on_ui_panel_closed(event) (game UI widgets and panels),
+    on_message(name, args, kwargs), on_net_changed(name, old, new),
     on_save() (before this object is saved), on_restore() (after it was
     restored from a save, after on_start), on_game_saved(slot, error) and
     on_game_loaded(slot, error) (error is None on success),
@@ -425,6 +427,43 @@ class _Ui:
         UI element this frame; world clicks are suppressed then."""
         return bool(_genie.manager('ui').pointer_over_ui())
 
+    def focus(self, obj):
+        """Give gamepad/keyboard focus to ``obj`` (an object Ref, object id
+        or None to clear it), on the next UI pass."""
+        _genie.manager('ui').request_focus(int(_Ui._oid(obj)))
+
+    def focused(self):
+        """The object id of the focused widget, or None."""
+        oid = int(_genie.manager('ui').focused())
+        return oid or None
+
+    def open(self, panel):
+        """Open the panel object ``panel`` (Ref or id; it needs a
+        UiPanelComponent) on the next UI pass; a panel already open pops
+        back to it."""
+        _genie.manager('ui').request_open(int(_Ui._oid(panel)))
+
+    def close(self, panel):
+        """Close ``panel`` and the panels above it, on the next UI pass."""
+        _genie.manager('ui').request_close(int(_Ui._oid(panel)))
+
+    def top_panel(self):
+        """The object id of the top open panel, or None."""
+        oid = int(_genie.manager('ui').top_panel())
+        return oid or None
+
+    @staticmethod
+    def _oid(obj):
+        # Object ids are unsigned 32-bit; engine int arguments are signed.
+        oid = 0 if obj is None else (obj if isinstance(obj, int) else obj.object_id)
+        oid = int(oid) & 0xFFFFFFFF
+        return oid - 0x100000000 if oid >= 0x80000000 else oid
+
+    def back(self):
+        """Close the top panel of the front-most canvas (the Back action),
+        on the next UI pass."""
+        _genie.manager('ui').back()
+
 ui = _Ui()
 
 class _Settings:
@@ -655,7 +694,8 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
               'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',
-              'on_language_changed', 'on_ui_click', 'on_ui_state_changed']
+              'on_language_changed', 'on_ui_click', 'on_ui_state_changed',
+              'on_ui_focus_changed', 'on_ui_panel_opened', 'on_ui_panel_closed']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

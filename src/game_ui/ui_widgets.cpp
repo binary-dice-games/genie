@@ -6,6 +6,8 @@
  */
 #include "src/game_ui/ui_widgets.hpp"
 
+#include "src/game_ui/ui_panel.hpp"
+
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -87,6 +89,18 @@ void add_interactable_fields(dynamic& proto) {
   proto.addField("tooltip"_rkey,
       field{std::string{}, attr<DisplayName>("Tooltip"), attr<Description>("Text or $$KEY shown on hover."),
           attr<Category>("Interaction"), attr<Order>(3)});
+  proto.addField("nav_mode"_rkey,
+      field{"Automatic"_rkey, attr<DisplayName>("Navigation"),
+          attr<Description>("Gamepad/keyboard focus moves: Automatic (nearest in the direction; nav_* override), "
+                            "Explicit (only nav_*), Horizontal/Vertical (automatic on one axis), None (not focusable)."),
+          attr<Enum>(Enum::table{{"Automatic", 0}, {"Explicit", 1}, {"Horizontal", 2}, {"Vertical", 3}, {"None", 4}}),
+          attr<Category>("Navigation"), attr<Order>(1)});
+  int nav_order = 2;
+  for (const char* dir : {"nav_up", "nav_down", "nav_left", "nav_right"}) {
+    proto.addField(named(dir), field{std::string{}, attr<DisplayName>(dir),
+                                   attr<Description>("Object path focused by this direction (overrides Automatic)."),
+                                   attr<Category>("Navigation"), attr<Order>(nav_order++)});
+  }
 }
 
 } // namespace
@@ -99,6 +113,23 @@ const char* ui_state_name(ui_state state) {
 
 bool ui_interactable::interactable() const {
   return get_as<bool>("interactable"_key, true);
+}
+
+ui_nav_mode ui_interactable::nav_mode() const {
+  const key_t k = get_as<key_t>("nav_mode"_key, "Automatic"_key);
+  return k.id == "Explicit"_key.id     ? ui_nav_mode::explicit_only
+      : k.id == "Horizontal"_key.id ? ui_nav_mode::horizontal
+      : k.id == "Vertical"_key.id   ? ui_nav_mode::vertical
+      : k.id == "None"_key.id       ? ui_nav_mode::none
+                                    : ui_nav_mode::automatic;
+}
+
+std::string ui_interactable::nav_target(ui_nav_dir dir) const {
+  const key_t k = dir == ui_nav_dir::up ? "nav_up"_key
+      : dir == ui_nav_dir::down        ? "nav_down"_key
+      : dir == ui_nav_dir::left        ? "nav_left"_key
+                                       : "nav_right"_key;
+  return get_as<std::string>(k, std::string{});
 }
 
 ui_transition ui_interactable::transition() const {
@@ -147,6 +178,7 @@ float ui_button_component::hold_time() const {
 // ── Registration ────────────────────────────────────────────────────────────
 
 void register_ui_widgets() {
+  register_ui_panel();
   auto proto = dynamic_ptr{"UiButtonComponent"_rkey, {}};
   add_interactable_fields(*proto);
   proto->addField("click_on"_rkey,

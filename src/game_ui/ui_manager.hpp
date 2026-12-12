@@ -3,15 +3,17 @@
  * @file ui_manager.hpp
  * @brief genie::ui_manager -- the per-session game UI manager
  *        (spec/44_game_ui/DESIGN.md section 4): the layout pass of UI
- *        canvases. Input routing, focus, panels, actions and bindings are
- *        added by later steps of spec/44_game_ui/PLAN.md.
+ *        canvases, pointer input routing, panels, focus and navigation,
+ *        widget actions and value bindings.
  */
 #pragma once
 
 #include "src/bison/bison_object.hpp"
+#include "src/config/game_time.hpp"
 #include "src/game_ui/ui_actions.hpp"
 #include "src/game_ui/ui_bindings.hpp"
 #include "src/game_ui/ui_layout.hpp"
+#include "src/game_ui/ui_navigation.hpp"
 #include "src/math/vec2.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/scene/object.hpp"
@@ -19,6 +21,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -31,6 +34,7 @@ class scene;
 class text_component;
 class ui_button_component;
 class ui_interactable;
+class ui_panel_component;
 class ui_manager;
 using ui_manager_ptr = std::shared_ptr<ui_manager>;
 
@@ -86,6 +90,7 @@ class ui_manager : public bison::dynamic {
   static ui_manager_ptr instantiate();
 
   explicit ui_manager(bison::dynamic&& base);
+  ~ui_manager() override;
 
   /// @brief Lay out @p sc's canvases for @p viewport. @p measure sizes
   ///        `Content` text (may be empty: text keeps its box).
@@ -128,18 +133,91 @@ class ui_manager : public bison::dynamic {
    *        click() requests. Uses the clips of the last layout().
    * @param base  The game view in screen units (each layer's view derives
    *              from it, `layer_view()`).
-   * @param dt    Seconds since the last call (fades, repeat, hold).
+   * Also runs the panels (open/close requests, transitions) and
+   * gamepad/keyboard navigation from @p nav (DESIGN 5.5, 5.6).
+   *
+   * @param dt    Unscaled seconds since the last call (fades, repeat,
+   *              hold, panel transitions).
+   * @param nav   This frame's `UI` action state (read_ui_nav_input()).
    * @return Whether the pointer is the UI's this frame (over an
-   *         interactable or `"blocks_input"` rect, or captured by a
-   *         widget): world picking must then ignore it.
+   *         interactable or `"blocks_input"` rect, captured by a widget,
+   *         or blocked by a modal panel): world picking must then ignore
+   *         it.
    */
-  bool process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt);
+  bool process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt,
+                     const ui_nav_input& nav = {});
 
   /// @brief The last process_input() result (`genie.ui.is_pointer_over_ui`).
   bool pointer_over_ui() const { return pointer_over_ui_; }
 
   /// @brief Clicks published since the manager was created (tests).
   int click_count() const { return clicks_; }
+
+  // ── Panels (DESIGN 5.5) ────────────────────────────────────────────────
+
+  /// @brief The session's game time, paused by `"pause_game"` panels (may
+  ///        be null).
+  void set_game_time(game_time_ptr time);
+
+  /**
+   * @brief Open @p panel (an object with a `UiPanelComponent`) on its
+   *        canvas's stack: hides the panel below when `"hide_below"`,
+   *        shows @p panel with its transition, focuses its default widget
+   *        and publishes `ui_panel_opened`. A panel already in the stack
+   *        pops back to it instead.
+   * @return False when @p panel has no `UiPanelComponent` or no canvas.
+   */
+  bool open_panel(scene& sc, object& panel);
+
+  /**
+   * @brief Close @p panel and every panel above it: plays the close
+   *        transition, then hides it; shows the panel below again and
+   *        restores its focus; publishes `ui_panel_closed`.
+   * @return False when @p panel is not open.
+   */
+  bool close_panel(scene& sc, object& panel);
+
+  /**
+   * @brief Close the top panel of the front-most canvas that has one.
+   * @param cancel  The `ui_cancel` action: only a `"close_on_back"` panel.
+   * @return Whether a panel closed.
+   */
+  bool back(scene& sc, bool cancel = false);
+
+  /// @brief back() on the next process_input() (scripts: `genie.ui.back()`).
+  void request_back() { back_requested_ = true; }
+
+  /// @brief open_panel() (@p open) or close_panel() of the panel object
+  ///        @p object_id on the next process_input() (scripts:
+  ///        `genie.ui.open(panel)` / `genie.ui.close(panel)`).
+  void request_panel(std::uint32_t object_id, bool open) { panel_requests_.emplace_back(object_id, open); }
+
+  /// @brief The top panel of the front-most canvas with an open panel, as
+  ///        of the last process_input() (0: none; `genie.ui.top_panel()`).
+  std::uint32_t top_panel() const { return top_panel_; }
+
+  /// @brief The object ids of @p canvas's panel stack, bottom first.
+  std::vector<std::uint32_t> panel_stack(const scene& sc, const object& canvas) const;
+
+  // ── Focus (DESIGN 5.6) ────────────────────────────────────────────────
+
+  /**
+   * @brief Focus @p widget (null clears the focus) and show the focus
+   *        highlight when @p visible. Publishes `ui_focus_changed`.
+   */
+  void set_focus(scene& sc, object* widget, bool visible = true);
+
+  /// @brief set_focus() on the next process_input() (scripts:
+  ///        `genie.ui.focus(obj)`); 0 clears it.
+  void request_focus(std::uint32_t object_id) {
+    focus_request_ = object_id;
+    focus_requested_ = true;
+  }
+
+  /// @brief The focused widget's object id (0: none).
+  std::uint32_t focused_id() const { return focused_; }
+  /// @brief Whether the focus highlight shows (hidden after pointer use).
+  bool focus_visible() const { return focus_visible_; }
 
   // ── Actions (DESIGN 8.1) ──────────────────────────────────────────────
 
@@ -173,6 +251,39 @@ class ui_manager : public bison::dynamic {
   void fire_click(scene& sc, object& obj, ui_button_component& button);
 
   struct pass;
+  struct panel_anim;
+  struct scene_panels;
+  struct nav_scope;
+
+  void sync_panels(scene& sc);
+  void animate_panels(scene& sc, float dt);
+  void apply_anim(object& panel, panel_anim& anim);
+  void finish_anim(scene& sc, std::uint32_t panel_id, panel_anim& anim);
+  void start_anim(scene& sc, object& panel, ui_panel_component& comp, bool opening);
+  void update_pause(scene& sc);
+  void publish(bison::key_t channel, std::uint32_t source, bison::dynamic_ptr params = {});
+  void navigate(scene& sc, const nav_scope& scope, const ui_nav_input& nav, float dt);
+
+  std::unordered_map<const scene*, std::unique_ptr<scene_panels>> panels_;
+  /// Slide transition offsets the layout pass adds to panel positions.
+  std::unordered_map<const object*, vec2> slide_offsets_;
+  /// Canvas roots' rects from the last layout (slide distances).
+  std::unordered_map<const object*, rect> canvas_rects_;
+  game_time_ptr game_time_;
+  bool pausing_ = false;
+  float paused_scale_ = 1.0f;
+  bool back_requested_ = false;
+  std::vector<std::pair<std::uint32_t, bool>> panel_requests_;
+  std::uint32_t top_panel_ = 0;
+  bool focus_requested_ = false;
+  std::uint32_t focus_request_ = 0;
+  std::uint32_t focused_ = 0;
+  bool focus_visible_ = false;
+  bool want_default_focus_ = false;
+  std::uint32_t want_focus_ = 0;
+  ui_nav_input last_nav_;
+  ui_nav_repeater repeater_;
+  std::optional<vec2> last_pointer_screen_;
   float ui_scale_ = 1.0f;
   ui_layout_stats stats_;
   std::unordered_map<const scene*, ui_viewport> viewports_;

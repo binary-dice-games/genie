@@ -811,6 +811,17 @@ class Play(Behaviour):
         self.over = genie.ui.is_pointer_over_ui()
     def on_ui_state_changed(self, event):
         self.state = event['state']
+    def on_ui_focus_changed(self, event):
+        self.previous = event['previous']
+    def on_ui_panel_opened(self, event):
+        self.opened = True
+    def on_ui_panel_closed(self, event):
+        self.closed = True
+    def on_start(self):
+        genie.ui.focus(self.object)
+        genie.ui.open(self.object)
+        genie.ui.back()
+        self.pending = genie.ui.focused() is None and genie.ui.top_panel() is None
 )");
   auto play = add_object("Play", 0, 0, {"scripts/play.py"});
   frames(1);
@@ -821,7 +832,17 @@ class Play(Behaviour):
   auto state = std::make_shared<dynamic>();
   (*state)["state"_rkey] = std::string{"Pressed"};
   events_->send("ui_state_changed"_key, play->id(), dynamic_ptr{state});
+  auto focus = std::make_shared<dynamic>();
+  (*focus)["previous"_rkey] = 7;
+  events_->send("ui_focus_changed"_key, play->id(), dynamic_ptr{focus});
+  events_->send("ui_panel_opened"_key, play->id(), dynamic_ptr{std::make_shared<dynamic>()});
+  events_->send("ui_panel_closed"_key, play->id(), dynamic_ptr{std::make_shared<dynamic>()});
   frames(1);
+  EXPECT_EQ(var<int32_t>(*play, "previous"), 7);
+  EXPECT_TRUE(var<bool>(*play, "opened"));
+  EXPECT_TRUE(var<bool>(*play, "closed"));
+  EXPECT_TRUE(var<bool>(*play, "pending")) << "requests apply on the next UI pass";
+  EXPECT_EQ(ui_->focused_id(), 0U);
   EXPECT_EQ(var<int32_t>(*play, "clicks"), 1);
   EXPECT_FALSE(var<bool>(*play, "over"));
   EXPECT_EQ(var<std::string>(*play, "state"), "Pressed");

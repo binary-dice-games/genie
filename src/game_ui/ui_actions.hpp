@@ -44,6 +44,10 @@ struct ui_action_services {
   std::function<void(std::uint32_t object_id, const std::string& method, bison::dynamic_ptr params)> send_message;
   /// `Quit`: ends the game session (ignored while playing in the editor).
   std::function<void()> quit;
+  /// `OpenPanel` / `ClosePanel` / `Back` (ui_manager fills these).
+  std::function<bool(scene&, object& panel)> open_panel;
+  std::function<bool(scene&, object& panel)> close_panel;
+  std::function<bool(scene&)> back;
 };
 
 /// @brief The widget's new value, for the `$value`/`$index`/`$text` tokens.

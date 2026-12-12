@@ -74,11 +74,13 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   settings_store->load();
   ui_manager->set_event_manager(event_manager);
   ui_manager->set_audio_manager(audio_manager);
+  ui_manager->set_game_time(game_time);
   physics_manager = physics_manager::instantiate(event_manager);
   physics_manager->set_asset_manager(asset_manager);
   nav_manager = nav_manager::instantiate(event_manager);
   nav_manager->set_asset_manager(asset_manager);
   input_manager = input_manager::instantiate(event_manager, resource_dir);
+  install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
   animation_manager =
       animation_manager::instantiate(event_manager, asset_manager);
   property_animation_manager = std::make_shared<genie::property_animation_manager>(event_manager, asset_manager);

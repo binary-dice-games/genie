@@ -196,6 +196,24 @@ void run_one(const dynamic& action, scene& sc, object& widget, const ui_action_a
     load_request request;
     request.slot = str(action, "slot"_key);
     need(svc.saves, "save manager").load(request);
+  } else if (kind == "OpenPanel") {
+    if (!svc.open_panel || !svc.open_panel(sc, target()))
+      throw std::runtime_error("the target is not a panel on a canvas");
+  } else if (kind == "ClosePanel") {
+    // No target: the panel the widget is in.
+    object* panel = nullptr;
+    if (str(action, "target"_key).empty()) {
+      for (object* o = &widget; o && !panel; o = parent_of(*o))
+        if (o->find_component("UiPanelComponent"_key))
+          panel = o;
+    } else {
+      panel = &target();
+    }
+    if (!panel || !svc.close_panel || !svc.close_panel(sc, *panel))
+      throw std::runtime_error("no open panel to close");
+  } else if (kind == "Back") {
+    if (svc.back)
+      svc.back(sc);
   } else if (kind == "Quit") {
     if (!svc.quit)
       throw std::runtime_error("this application cannot quit");
@@ -333,11 +351,13 @@ void register_ui_actions() {
           attr<Description>("What the action does (spec/44_game_ui section 8.1)."),
           attr<Enum>(Enum::table{{"SetActive", 0}, {"SetField", 1}, {"Call", 2}, {"SendEvent", 3},
               {"PlaySound", 4}, {"LoadScene", 5}, {"SetLanguage", 6}, {"SetSetting", 7}, {"Save", 8},
-              {"Load", 9}, {"Quit", 10}})});
+              {"Load", 9}, {"Quit", 10}, {"OpenPanel", 11}, {"ClosePanel", 12}, {"Back", 13}})});
   for (const char* name : {"target", "component", "field", "value", "method", "channel", "sound", "scene",
            "loading_scene", "language", "key", "slot"})
     register_key_name(hash(name), name);
-  text("target", "Target", "Object path: relative to the widget (\"../Options\") or \"/<layer>/<object>/...\".");
+  text("target", "Target",
+       "Object path: relative to the widget (\"../Options\") or \"/<layer>/<object>/...\" (ClosePanel: empty = "
+       "the widget's own panel).");
   text("component", "Component", "SetField/Call: component class (empty for Call: the object's scripts).");
   text("field", "Field", "SetField: field name.");
   text("value", "Value", "SetField/SetSetting: literal, or $value, $index, $text (the widget's new value).");
