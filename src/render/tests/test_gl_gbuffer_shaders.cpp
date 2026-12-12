@@ -64,6 +64,13 @@ TEST(GlGbufferShadersTest, EveryShaderStartsWithTheDesktopVersionLine) {
     EXPECT_EQ(s.source.substr(0, shaders::kDesktopVersionLine.size()), shaders::kDesktopVersionLine) << s.file_name;
 }
 
+// The facing target is RGBA8: the height above the sprite base is split over
+// R (coarse) and B (remainder) so lighting does not band near lights.
+TEST(GlGbufferShadersTest, FacingHeightIsSplitOverRedAndBlue) {
+  EXPECT_NE(shaders::kGeometryFragSrc.find("height_scaled - height_coarse"), std::string_view::npos);
+  EXPECT_NE(shaders::kLightingFragSrc.find("facing.r + facing.b / 255.0"), std::string_view::npos);
+}
+
 TEST(GlGbufferShadersTest, EveryGles300ShaderIsValidGlslEs300) {
   if (!have_glslang())
     GTEST_SKIP() << "glslangValidator not on PATH";

@@ -248,7 +248,9 @@ An upright card shows the side facing down the screen, so a light whose floor
 position is above the card's base `y` (or a Directional light travelling down
 the screen) only reaches the hidden side. The geometry pass writes a third
 `RGBA8` target, **facing**: `r` = height above the base in reference-plane
-units, stored as `(h + 64) / 512`; `g` = upright flag; `a` = coverage, the blend
+units, stored as `(h + 64) / 512` split over `r` (coarse, whole 1/255 steps)
+and `b` (the remainder, so ~16 bits: a single 8-bit channel stepped every
+~2 units and banded the lighting near lights); `g` = upright flag; `a` = coverage, the blend
 weight (the other targets' alphas serve the same purpose for their own blend, so
 none was free). The lighting pass rebuilds the base `y` and, for every
 non-ambient light, multiplies visibility by
