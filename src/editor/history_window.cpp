@@ -4,6 +4,7 @@
 ///        (spec/29_undo_history/DESIGN.md section 4).
 
 #include "src/editor/history_window.hpp"
+#include "src/events/event_manager.hpp"
 
 #include "src/editor/command_text.hpp"
 #include "src/editor/editor_icons.hpp"

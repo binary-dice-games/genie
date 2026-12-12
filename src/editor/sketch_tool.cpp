@@ -2,6 +2,7 @@
 /// @file sketch_tool.cpp
 /// @brief Sketch-mode tools (spec/32_sketch_layer/DESIGN.md section 6.2).
 #include "src/editor/sketch_tool.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_manager.hpp"
 #include "src/scene/scene.hpp"

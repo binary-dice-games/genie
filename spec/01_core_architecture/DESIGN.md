@@ -187,9 +187,10 @@ New CMake targets in `src/CMakeLists.txt`:
 - `genie_toolchains` (unconditional) — the wish/SDL3/box2d/miniaudio-free
   asset-baking library (`src/toolchains/*`), linked into
   `tools/asset_processor`. See `spec/13_asset_toolchains/DESIGN.md`.
-- One GoogleTest target per subsystem (`genie_math_tests`,
-  `genie_scene_tests`, `genie_events_tests`, ...), following the pattern in
-  each subsystem's own `CMakeLists.txt` entry.
+- One GoogleTest executable per test directory (`genie_math_tests`,
+  `genie_scene_tests`, `genie_editor_tests`, ...), following the pattern in
+  each directory's `CMakeLists.txt`; new test files join it rather than
+  adding an executable, which would link the whole engine once more.
 
 ## Subsystem designs
 

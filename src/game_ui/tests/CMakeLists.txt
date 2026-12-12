@@ -1,9 +1,11 @@
-genie_add_test(genie_ui_layout_tests test_ui_layout.cpp)
-genie_add_test(genie_ui_manager_tests test_ui_manager.cpp)
-genie_add_test(genie_ui_input_tests test_ui_input.cpp)
-genie_add_test(genie_ui_actions_tests test_ui_actions.cpp)
-genie_add_test(genie_ui_bindings_tests test_ui_bindings.cpp)
-genie_add_test(genie_ui_navigation_tests test_ui_navigation.cpp)
-genie_add_test(genie_ui_panels_tests test_ui_panels.cpp)
-genie_add_test(genie_ui_values_tests test_ui_values.cpp)
-genie_add_test(genie_ui_complex_tests test_ui_complex.cpp)
+genie_add_test(genie_ui_tests
+  test_ui_layout.cpp
+  test_ui_manager.cpp
+  test_ui_input.cpp
+  test_ui_actions.cpp
+  test_ui_bindings.cpp
+  test_ui_navigation.cpp
+  test_ui_panels.cpp
+  test_ui_values.cpp
+  test_ui_complex.cpp
+)

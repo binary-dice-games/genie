@@ -2,6 +2,9 @@
 /// @file sketch_panel.cpp
 /// @brief The editor's Sketch panel (spec/32_sketch_layer/DESIGN.md 6.3).
 #include "src/editor/sketch_panel.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_ui_util.hpp"

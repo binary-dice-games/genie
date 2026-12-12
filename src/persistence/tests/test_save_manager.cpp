@@ -6,6 +6,8 @@
 
 #include "src/audio/audio_manager.hpp"
 #include "src/config/config.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/loading/scene_loader.hpp"
 #include "src/persistence/save_directory.hpp"
 #include "src/persistence/save_file.hpp"
 #include "src/persistence/save_manager.hpp"
@@ -13,8 +15,10 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/script_component.hpp"
+#include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/project.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <chrono>
@@ -32,6 +36,18 @@ namespace fs = std::filesystem;
 using bkey = bdg::bison::key_t;
 
 namespace {
+
+/// @brief Set @p name to @p value, or unset it when @p value is null.
+void set_env(const char* name, const char* value) {
+#ifdef _WIN32
+  _putenv_s(name, value ? value : ""); // an empty value removes it
+#else
+  if (value)
+    setenv(name, value, 1);
+  else
+    unsetenv(name);
+#endif
+}
 
 constexpr float kDt = 1.0f / 60.0f;
 
@@ -189,12 +205,9 @@ TEST_F(SaveFileTest, SaveDirectoryDependsOnHowTheGameRuns) {
   // A game run: the per-user data directory (XDG_DATA_HOME on Linux).
   const char* old = std::getenv("XDG_DATA_HOME");
   const std::string saved = old ? old : "";
-  setenv("XDG_DATA_HOME", (dir_ / "xdg").string().c_str(), 1);
+  set_env("XDG_DATA_HOME", (dir_ / "xdg").string().c_str());
   const auto game = genie::save_directory_for(&proj, false, dir_);
-  if (old)
-    setenv("XDG_DATA_HOME", saved.c_str(), 1);
-  else
-    unsetenv("XDG_DATA_HOME");
+  set_env("XDG_DATA_HOME", old ? saved.c_str() : nullptr);
   EXPECT_EQ(game.filename(), "saves");
   EXPECT_NE(game.string().find("Cave Game"), std::string::npos) << game;
   EXPECT_NE(game.string().find((dir_ / "xdg").string()), std::string::npos)

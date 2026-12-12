@@ -14,6 +14,7 @@
 #include "src/scene/sketch_draw.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/sketch/sketch_geometry.hpp"
 #include "src/sketch/sketch_palette.hpp"
 #include "src/sketch/sketch_raster.hpp"

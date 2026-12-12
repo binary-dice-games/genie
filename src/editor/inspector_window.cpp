@@ -3,10 +3,12 @@
 /// @brief Implementation of the InspectorWindow form.
 #include "src/assets/animation_asset.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/editor/asset_settings_commands.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/editor/info_commands.hpp"
 #include "src/metadata/asset_info.hpp"
@@ -18,7 +20,10 @@
 #include "src/logging/genie_log.hpp"
 #include "src/scene/prefab_links.hpp"
 #include "src/scene/script_component.hpp"
+#include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/package_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"

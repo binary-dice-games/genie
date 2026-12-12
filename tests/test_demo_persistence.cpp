@@ -12,6 +12,7 @@
  */
 #include <gtest/gtest.h>
 
+#include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/persistence/save_manager.hpp"
 #include "src/scene/layer.hpp"
@@ -21,6 +22,7 @@
 #include "src/scripting/script_manager.hpp"
 #include "src/scripting/script_runtime.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <imgui/imgui_renderer.hpp>

@@ -9,6 +9,7 @@
 #include "src/mcp/tool_helpers.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/mcp/tool_registry.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_command.hpp"

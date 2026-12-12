@@ -1,9 +1,17 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
+#include "src/audio/audio_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/navigation/nav_manager.hpp"
+#include "src/persistence/save_manager.hpp"
+#include "src/physics/physics_manager.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <memory>

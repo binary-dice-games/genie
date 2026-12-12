@@ -13,10 +13,12 @@
 
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
@@ -29,6 +31,7 @@
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"

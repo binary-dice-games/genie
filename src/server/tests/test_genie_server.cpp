@@ -9,12 +9,19 @@
 
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/net/network_manager.hpp"
+#include "src/physics/physics_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scripting/coroutine_manager.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <atomic>

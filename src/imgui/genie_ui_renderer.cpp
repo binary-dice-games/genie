@@ -2,8 +2,16 @@
 /// @file genie_ui_renderer.cpp
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
+#include "src/assets/asset_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/extensions/extension_host.hpp"
+#include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
+#include "src/input/input_manager.hpp"
+#include "src/loading/scene_loader.hpp"
 #include "src/math/bone_ik.hpp"
+#include "src/navigation/nav_manager.hpp"
+#include "src/net/network_manager.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/perf/process_memory.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
@@ -14,6 +22,13 @@
 #include "src/imgui/post_processing.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
+#include "src/persistence/save_manager.hpp"
+#include "src/persistence/settings_store.hpp"
+#include "src/physics/physics_manager.hpp"
+#include "src/render/video_settings.hpp"
+#include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
 

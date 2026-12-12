@@ -10,6 +10,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 using namespace bdg::bison;

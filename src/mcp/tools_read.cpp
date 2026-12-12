@@ -5,6 +5,7 @@
 #include "src/baked/baked_file.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/mcp/tool_registry.hpp"
 

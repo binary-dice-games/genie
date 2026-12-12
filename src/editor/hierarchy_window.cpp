@@ -3,6 +3,7 @@
 /// @brief Implementation of the HierarchyWindow form.
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/package_commands.hpp"
+#include "src/events/event_manager.hpp"
 
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"

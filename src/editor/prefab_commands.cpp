@@ -10,6 +10,8 @@
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/prefab_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include <cctype>
 #include <functional>

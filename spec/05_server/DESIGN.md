@@ -34,6 +34,11 @@ another. Scenes are loaded/unloaded explicitly — by a `genie::client`
 calling `scene_manager`'s bison methods over RMI, by the MCP server, or by
 server-side C++ code — never implicitly by a `Viewport`.
 
+`genie_context.hpp` only forward-declares the manager classes: most of the
+engine includes it, so including their headers would recompile nearly
+everything whenever one of them changed. A source file that uses a manager
+includes that manager's header itself; keep it that way when adding one.
+
 Every manager is created by `context::attach_managers()`, and
 `context::find_manager(klass)` maps a manager's class key (e.g.
 `"__GenieSceneManager"`) to the session's instance. Both session hosts

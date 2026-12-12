@@ -6,43 +6,83 @@
  */
 #pragma once
 
-#include "src/render/video_settings.hpp"
-#include "src/animation/animation_manager.hpp"
-#include "src/animation/property_animation_manager.hpp"
-#include "src/assets/asset_manager.hpp"
-#include "src/audio/audio_manager.hpp"
-#include "src/editor/editor_manager.hpp"
-#include "src/events/event_manager.hpp"
-#include "src/extensions/extension_host.hpp"
-#include "src/game_ui/ui_manager.hpp"
-#include "src/persistence/settings_store.hpp"
-#include "src/i18n/localization_manager.hpp"
-#include "src/input/input_manager.hpp"
-#include "src/navigation/nav_manager.hpp"
-#include "src/net/network_manager.hpp"
-#include "src/particle/particle_manager.hpp"
-#include "src/physics/physics_manager.hpp"
-#include "src/scripting/coroutine_manager.hpp"
-#include "src/scripting/script_manager.hpp"
-#include "src/loading/scene_loader.hpp"
-#include "src/persistence/save_manager.hpp"
-#include "src/packaging/vfs.hpp"
-#include "src/server/package_manager.hpp"
-#include "src/server/performance_manager.hpp"
-#include "src/server/prefab_manager.hpp"
-#include "src/server/scene_manager.hpp"
-
-#include "src/video/video_manager.hpp"
+// Managers are only held by pointer here, so they are forward-declared: this
+// header is included by most of the engine, and including their headers would
+// recompile all of it on any manager change. A .cpp that uses a manager
+// includes that manager's header itself
+// (spec/05_server/DESIGN.md's "`genie::context`" section).
+#include "src/config/game_time.hpp"
+#include "src/server/capture_hooks.hpp"
 
 #include <context/context.hpp>
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 
 namespace bdg::genie {
 
+class animation_manager;
+class animation_session;
+class asset_manager;
+class audio_manager;
+class coroutine_manager;
+class editor_manager;
+class event_manager;
+class extension_host;
+class file_system;
+class input_manager;
+class localization_manager;
+class nav_manager;
+class net_driver;
+class network_manager;
+class package_manager;
+class particle_manager;
+class performance_manager;
+class physics_manager;
+class prefab_manager;
+class property_animation_manager;
+class save_manager;
+class save_participant;
+class scene;
+class scene_loader;
+class scene_manager;
+class script_manager;
+class settings_store;
 class thumbnail_generator;
+class ui_manager;
+class video_manager;
+class video_settings_state;
+
+using animation_manager_ptr = std::shared_ptr<animation_manager>;
+using asset_manager_ptr = std::shared_ptr<asset_manager>;
+using audio_manager_ptr = std::shared_ptr<audio_manager>;
+using coroutine_manager_ptr = std::shared_ptr<coroutine_manager>;
+using editor_manager_ptr = std::shared_ptr<editor_manager>;
+using event_manager_ptr = std::shared_ptr<event_manager>;
+using file_system_ptr = std::shared_ptr<file_system>;
+using input_manager_ptr = std::shared_ptr<input_manager>;
+using localization_manager_ptr = std::shared_ptr<localization_manager>;
+using nav_manager_ptr = std::shared_ptr<nav_manager>;
+using network_manager_ptr = std::shared_ptr<network_manager>;
+using package_manager_ptr = std::shared_ptr<package_manager>;
+using particle_manager_ptr = std::shared_ptr<particle_manager>;
+using performance_manager_ptr = std::shared_ptr<performance_manager>;
+using physics_manager_ptr = std::shared_ptr<physics_manager>;
+using prefab_manager_ptr = std::shared_ptr<prefab_manager>;
+using property_animation_manager_ptr = std::shared_ptr<property_animation_manager>;
+using save_manager_ptr = std::shared_ptr<save_manager>;
+using scene_ptr = std::shared_ptr<scene>;
+using scene_loader_ptr = std::shared_ptr<scene_loader>;
+using scene_manager_ptr = std::shared_ptr<scene_manager>;
+using script_manager_ptr = std::shared_ptr<script_manager>;
+using settings_store_ptr = std::shared_ptr<settings_store>;
+using ui_manager_ptr = std::shared_ptr<ui_manager>;
+using video_manager_ptr = std::shared_ptr<video_manager>;
 
 /**
  * @brief Holds genie's session-scoped singleton services, on top of

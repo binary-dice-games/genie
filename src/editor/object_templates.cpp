@@ -3,6 +3,8 @@
 /// @brief Loads object creation templates from JSON and instantiates them as
 ///        undoable editor commands.
 #include "src/editor/object_templates.hpp"
+#include "src/extensions/extension_host.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"

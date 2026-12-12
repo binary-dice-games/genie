@@ -6,6 +6,9 @@
   // CMakePresets.json only holds the WebAssembly presets; use kits for native
   // builds instead of preset mode.
   "cmake.useCMakePresets": "never",
+  // Projects built (and so executables linked) at once. Debug links of the
+  // engine are large; more can exhaust a 16 GB machine (docs/building.md).
+  "cmake.parallelJobs": 2,
   "files.exclude": {
     "**/extern/**/zlib/contrib/dotzlib": true
   }

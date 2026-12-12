@@ -1,3 +1,21 @@
+# One executable for all render tests; backend-specific files are added below.
+genie_add_test(genie_render_tests
+  # gl_gbuffer_shaders.hpp is header-only and context-free, so its tests
+  # (the GLES 3.0 rewrite, spec/20_webassembly/DESIGN.md) build regardless of
+  # which backends are on.
+  test_gl_gbuffer_shaders.cpp
+  # Pure shadow geometry (spec/33_2d_shadows/DESIGN.md section 3.2).
+  test_shadow_projection.cpp
+  test_post_chain.cpp
+  test_text_layout.cpp
+)
+target_compile_definitions(genie_render_tests PRIVATE
+  GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf"
+  GENIE_TEST_FALLBACK_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/DroidSans.ttf")
+# The renderer tests' nlohmann/json.hpp use.
+target_include_directories(genie_render_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
+
 # Only meaningful with the desktop OpenGL deferred backend compiled in (see
 # the top-level CMakeLists.txt's GENIE_ENABLE_SDL3_GL option) -- lifecycle-
 # only smoke tests (see test_sdl3_gl_renderer.cpp's header comment for why
@@ -8,21 +26,11 @@
 # targets, so it doesn't propagate here transitively; mirrors wish's own
 # src/automation/DESIGN.md-adjacent CMakeLists.txt handling for
 # automation_query.cpp).
-# gl_gbuffer_shaders.hpp is header-only and context-free, so its tests
-# (the GLES 3.0 rewrite, spec/20_webassembly/DESIGN.md) build regardless of
-# which backends are on.
-genie_add_test(genie_gl_gbuffer_shaders_tests test_gl_gbuffer_shaders.cpp)
-
-# Pure shadow geometry (spec/33_2d_shadows/DESIGN.md section 3.2), header-only.
-genie_add_test(genie_shadow_projection_tests test_shadow_projection.cpp)
-
 # Not under EMSCRIPTEN: the wasm tests run under Node, which has no canvas
 # for a window; the browser smoke test (tests/wasm/smoke_test.cjs) covers
 # this backend there instead.
 if(GENIE_ENABLE_SDL3_GL AND NOT EMSCRIPTEN)
-  genie_add_test(genie_sdl3_gl_renderer_tests test_sdl3_gl_renderer.cpp)
-  target_include_directories(genie_sdl3_gl_renderer_tests PRIVATE
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
+  target_sources(genie_render_tests PRIVATE test_sdl3_gl_renderer.cpp)
 endif()
 
 # Mirrors the GENIE_ENABLE_SDL3_GL block above for the SDL_GPU backend.
@@ -38,16 +46,10 @@ if(GENIE_ENABLE_SDL3_GPU)
       test_color_frag_spv_bytes ${genie_render_test_shader_dir}/test_color_frag_spv.h)
   genie_compile_shader_to_header(${CMAKE_CURRENT_SOURCE_DIR}/shaders/test_sample.frag.glsl fragment
       test_sample_frag_spv_bytes ${genie_render_test_shader_dir}/test_sample_frag_spv.h)
-  genie_add_test(genie_sdl3_gpu_renderer_tests test_sdl3_gpu_renderer.cpp
+  target_sources(genie_render_tests PRIVATE test_sdl3_gpu_renderer.cpp
       ${genie_render_test_shader_dir}/test_fill_vert_spv.h
       ${genie_render_test_shader_dir}/test_color_frag_spv.h
       ${genie_render_test_shader_dir}/test_sample_frag_spv.h)
-  target_include_directories(genie_sdl3_gpu_renderer_tests PRIVATE
-      ${genie_render_test_shader_dir}
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
+  target_include_directories(genie_render_tests PRIVATE
+      ${genie_render_test_shader_dir})
 endif()
-genie_add_test(genie_post_chain_tests test_post_chain.cpp)
-genie_add_test(genie_text_layout_tests test_text_layout.cpp)
-target_compile_definitions(genie_text_layout_tests PRIVATE
-  GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf"
-  GENIE_TEST_FALLBACK_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/DroidSans.ttf")

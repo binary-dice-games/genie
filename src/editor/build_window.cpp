@@ -4,6 +4,7 @@
  * @brief Implements genie::build_window.
  */
 #include "src/editor/build_window.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_ui_util.hpp"

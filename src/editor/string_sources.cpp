@@ -4,6 +4,7 @@
  * @brief Localization source discovery and `.lang` edits.
  */
 #include "src/editor/string_sources.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/i18n/localization_manager.hpp"

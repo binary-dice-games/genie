@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file animation_window.cpp
 #include "src/editor/animation_window.hpp"
+#include "src/events/event_manager.hpp"
 
 #include "src/editor/animation_session.hpp"
 #include "src/editor/editor_icons.hpp"

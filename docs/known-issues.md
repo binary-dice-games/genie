@@ -156,5 +156,5 @@ pre-existing, unrelated race in `miniaudio`'s zero-silence buffer
 (`extern/miniaudio/miniaudio.h`, audio device callback thread vs.
 `audio_manager` construction — not investigated as part of this issue).
 
-`genie_editor_hierarchy_window_tests` and `genie_assets_tests` both pass
+The hierarchy window tests (`genie_editor_tests`) and `genie_assets_tests` both pass
 (25 and 48 tests respectively) under the same ThreadSanitizer build.

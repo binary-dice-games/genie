@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file thumbnail_generator.cpp
 #include "src/imgui/thumbnail_generator.hpp"
+#include "src/animation/animation_manager.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
 

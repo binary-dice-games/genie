@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/log_window.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"

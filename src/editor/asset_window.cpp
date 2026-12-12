@@ -5,10 +5,12 @@
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/editor/package_commands.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/metadata/info_paths.hpp"
 #include "src/metadata/tags.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_command.hpp"

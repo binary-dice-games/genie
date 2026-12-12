@@ -3,6 +3,7 @@
 // unpack, in-place sync, revert, apply, nesting, scene-load sync, RMI.
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/prefab_asset.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -13,6 +14,7 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/prefab_manager.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <filesystem>

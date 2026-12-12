@@ -13,10 +13,12 @@
 #include <gtest/gtest.h>
 
 #include "src/animation/animation_manager.hpp"
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
@@ -36,6 +38,7 @@
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include "src/rmi/rmi.hpp"

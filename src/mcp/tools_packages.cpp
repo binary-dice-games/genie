@@ -3,9 +3,11 @@
 /// @brief MCP tools listing and building asset packages
 ///        (spec/36_asset_packages/DESIGN.md section 6.7). Declarations are
 ///        edited as ordinary files.
+#include "src/editor/editor_manager.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/mcp/tool_registry.hpp"
 #include "src/packaging/package_catalog.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/package_manager.hpp"
 

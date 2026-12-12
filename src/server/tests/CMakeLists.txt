@@ -1,6 +1,8 @@
-genie_add_test(genie_context_tests test_genie_context.cpp)
-genie_add_test(genie_server_tests test_genie_server.cpp)
-genie_add_test(genie_prefab_manager_tests test_prefab_manager.cpp)
-genie_add_test(genie_project_tests test_project.cpp)
-genie_add_test(genie_scene_loader_tests test_scene_loader.cpp)
-genie_add_test(genie_performance_manager_tests test_performance_manager.cpp)
+genie_add_test(genie_server_tests
+  test_genie_context.cpp
+  test_genie_server.cpp
+  test_prefab_manager.cpp
+  test_project.cpp
+  test_scene_loader.cpp
+  test_performance_manager.cpp
+)

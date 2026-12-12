@@ -19,6 +19,7 @@
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <memory>

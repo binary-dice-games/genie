@@ -7,6 +7,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/package_manager.hpp"

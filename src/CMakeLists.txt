@@ -870,6 +870,31 @@ genie_setup_extensions()
 # tests/ (a sibling directory) adds each extension's own tests.
 set(GENIE_EXTENSION_DIRS "${GENIE_EXTENSION_DIRS}" PARENT_SCOPE)
 
+# ── Precompiled headers (GENIE_ENABLE_PCH) ──────────────────────────────────
+# pch.hpp: standard library and bison. pch_engine.hpp: plus the wish/json
+# headers most engine files include.
+if(GENIE_ENABLE_PCH AND COMMAND target_precompile_headers)
+  target_precompile_headers(genie_toolchains PRIVATE
+      ${CMAKE_SOURCE_DIR}/src/pch.hpp)
+  foreach(target wish_server genie_core genie_server genie_mcp)
+    target_precompile_headers(${target} PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/pch_engine.hpp)
+  endforeach()
+  # wish_server and genie_server need json's include path for the header.
+  foreach(target wish_server genie_server)
+    target_include_directories(${target} PRIVATE
+        ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
+  endforeach()
+  # Third-party sources configure their headers with macros before including
+  # them, so they are compiled without the precompiled header.
+  get_target_property(genie_core_sources genie_core SOURCES)
+  list(FILTER genie_core_sources INCLUDE REGEX "imgui_impl_|stb_image")
+  if(genie_core_sources)
+    set_source_files_properties(${genie_core_sources}
+        PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+  endif()
+endif()
+
 # ── genie_engine — convenience interface target (server + client) ────────────
 add_library(genie_engine INTERFACE)
 target_link_libraries(genie_engine INTERFACE genie_core genie_server genie_client)

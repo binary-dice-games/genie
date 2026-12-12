@@ -7,7 +7,9 @@
 #include <gtest/gtest.h>
 
 #include "src/config/config.hpp"
+#include "src/extensions/extension_host.hpp"
 #include "src/perf/perf_monitor.hpp"
+#include "src/server/performance_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <filesystem>

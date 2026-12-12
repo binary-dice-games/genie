@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
@@ -20,6 +21,7 @@
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <imgui.h>

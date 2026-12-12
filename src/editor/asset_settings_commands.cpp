@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file asset_settings_commands.cpp
 #include "src/editor/asset_settings_commands.hpp"
+#include "src/packaging/vfs.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_postfx.hpp"

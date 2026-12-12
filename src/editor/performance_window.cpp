@@ -3,6 +3,9 @@
 /// @brief Implementation of the performance panel.
 
 #include "src/editor/performance_window.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/server/performance_manager.hpp"
 
 #include "src/config/config.hpp"
 

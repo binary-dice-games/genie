@@ -2,7 +2,10 @@
 /// @file test_net_session.cpp
 /// @brief Handshake, join snapshots, scene changes, leaving and timeouts
 ///        (spec/39_networking/PLAN.md step 5).
+#include "src/events/event_manager.hpp"
+#include "src/net/network_manager.hpp"
 #include "src/net/tests/net_test_harness.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"

@@ -10,6 +10,7 @@
 #include "src/editor/debug_window.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/game_shell.hpp"
+#include "src/extensions/extension_host.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/editor/performance_window.hpp"
 #include "src/perf/perf_monitor.hpp"

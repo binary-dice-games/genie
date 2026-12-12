@@ -1,5 +1,7 @@
-genie_add_test(genie_animation_tests test_animation_manager.cpp)
-genie_add_test(genie_animatable_tests test_animatable.cpp)
-genie_add_test(genie_animation_data_tests test_animation_data.cpp)
-target_link_libraries(genie_animation_data_tests PRIVATE genie_toolchains)
-genie_add_test(genie_property_animation_tests test_property_animation.cpp)
+genie_add_test(genie_animation_tests
+  test_animation_manager.cpp
+  test_animatable.cpp
+  test_animation_data.cpp
+  test_property_animation.cpp
+)
+target_link_libraries(genie_animation_tests PRIVATE genie_toolchains)

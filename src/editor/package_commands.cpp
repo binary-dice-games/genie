@@ -4,6 +4,9 @@
  * @brief Implements set_scene_packages_command and objects_using_package().
  */
 #include "src/editor/package_commands.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/server/package_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/loading/asset_dependencies.hpp"
 #include "src/logging/genie_log.hpp"

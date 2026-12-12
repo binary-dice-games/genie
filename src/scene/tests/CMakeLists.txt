@@ -1,19 +1,21 @@
-genie_add_test(genie_scene_tests test_scene_classes.cpp)
-genie_add_test(genie_animated_mesh_component_tests test_animated_mesh_component.cpp)
-genie_add_test(genie_scene_serialization_tests test_scene_serialization.cpp)
-genie_add_test(genie_quad_tree_tests test_quad_tree.cpp)
-genie_add_test(genie_component_index_tests test_component_index.cpp)
-genie_add_test(genie_prefab_codec_tests test_prefab_codec.cpp)
-genie_add_test(genie_layer_parallax_tests test_layer_parallax.cpp)
-genie_add_test(genie_sort_order_tests test_sort_order.cpp)
-genie_add_test(genie_tilemap_component_tests test_tilemap_component.cpp)
-genie_add_test(genie_tile_autotile_tests test_tile_autotile.cpp)
-genie_add_test(genie_tilemap_draw_tests test_tilemap_draw.cpp)
-genie_add_test(genie_tilemap_collision_tests test_tilemap_collision.cpp)
-genie_add_test(genie_sketch_layer_tests test_sketch_layer.cpp)
-genie_add_test(genie_sketch_draw_tests test_sketch_draw.cpp)
-target_compile_definitions(genie_sketch_draw_tests PRIVATE SKETCH_LIBRARY_DIR="${CMAKE_SOURCE_DIR}/resources/sketch/library" SKETCH_TEST_FONT="${CMAKE_SOURCE_DIR}/resources/sketch/fonts/Caveat-Regular.ttf")
-genie_add_test(genie_agent_info_tests test_agent_info.cpp)
-genie_add_test(genie_removed_material_tests test_removed_material.cpp)
-target_compile_definitions(genie_removed_material_tests PRIVATE GENIE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-genie_add_test(genie_mesh_slicing_tests test_mesh_slicing.cpp)
+genie_add_test(genie_scene_tests
+  test_scene_classes.cpp
+  test_animated_mesh_component.cpp
+  test_scene_serialization.cpp
+  test_quad_tree.cpp
+  test_component_index.cpp
+  test_prefab_codec.cpp
+  test_layer_parallax.cpp
+  test_sort_order.cpp
+  test_tilemap_component.cpp
+  test_tile_autotile.cpp
+  test_tilemap_draw.cpp
+  test_tilemap_collision.cpp
+  test_sketch_layer.cpp
+  test_sketch_draw.cpp
+  test_agent_info.cpp
+  test_removed_material.cpp
+  test_mesh_slicing.cpp
+)
+target_compile_definitions(genie_scene_tests PRIVATE SKETCH_LIBRARY_DIR="${CMAKE_SOURCE_DIR}/resources/sketch/library" SKETCH_TEST_FONT="${CMAKE_SOURCE_DIR}/resources/sketch/fonts/Caveat-Regular.ttf")
+target_compile_definitions(genie_scene_tests PRIVATE GENIE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

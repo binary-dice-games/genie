@@ -7,6 +7,8 @@
 #include "src/assets/animation_asset.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/animation_session.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/scene/layer.hpp"

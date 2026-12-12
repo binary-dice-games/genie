@@ -1,10 +1,36 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_context.cpp
 /// @brief Implementation of genie::context.
+#include "src/animation/animation_manager.hpp"
+#include "src/animation/property_animation_manager.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/audio/audio_manager.hpp"
 #include "src/editor/animation_session.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/extensions/extension_host.hpp"
+#include "src/game_ui/ui_manager.hpp"
+#include "src/i18n/localization_manager.hpp"
+#include "src/input/input_manager.hpp"
+#include "src/loading/scene_loader.hpp"
+#include "src/navigation/nav_manager.hpp"
+#include "src/net/network_manager.hpp"
+#include "src/packaging/vfs.hpp"
+#include "src/particle/particle_manager.hpp"
+#include "src/persistence/save_manager.hpp"
+#include "src/persistence/settings_store.hpp"
+#include "src/physics/physics_manager.hpp"
+#include "src/render/video_settings.hpp"
+#include "src/scripting/coroutine_manager.hpp"
+#include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/config/config.hpp"
+#include "src/server/package_manager.hpp"
+#include "src/server/performance_manager.hpp"
+#include "src/server/prefab_manager.hpp"
+#include "src/server/scene_manager.hpp"
+#include "src/video/video_manager.hpp"
 
 namespace bdg::genie {
 

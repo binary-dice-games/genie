@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/performance_window.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"

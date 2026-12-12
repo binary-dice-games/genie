@@ -2,6 +2,7 @@
 /// @file game_shell.cpp
 /// @brief Implementation of the GameShell form (game_shell.hpp).
 #include "src/editor/game_shell.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/debug_window.hpp"
 #include "src/editor/editor_ui_util.hpp"

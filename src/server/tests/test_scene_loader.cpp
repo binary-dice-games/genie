@@ -4,11 +4,13 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/animation_asset.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <chrono>

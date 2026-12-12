@@ -3,6 +3,7 @@
 /// @brief Implementation of the MCP tool helpers.
 #include "src/mcp/tool_helpers.hpp"
 #include "src/scene/sketch_layer.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/field_json.hpp"

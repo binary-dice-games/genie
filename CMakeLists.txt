@@ -12,6 +12,36 @@ set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
 
+# ── Build speed (docs/building.md "Build speed") ────────────────────────────
+# All of this must precede every add_subdirectory() so it applies to targets
+# created below, vendored ones included.
+option(GENIE_ENABLE_PCH "Precompile the common headers" ON)
+if(MSVC)
+  # One compiler process per 3 GB of RAM, at most one per core: more than
+  # that can exhaust memory and freeze the machine.
+  cmake_host_system_information(RESULT genie_cores QUERY NUMBER_OF_LOGICAL_CORES)
+  cmake_host_system_information(RESULT genie_ram_mb QUERY TOTAL_PHYSICAL_MEMORY)
+  math(EXPR genie_default_jobs "${genie_ram_mb} / 3072")
+  if(genie_default_jobs GREATER genie_cores)
+    set(genie_default_jobs ${genie_cores})
+  elseif(genie_default_jobs LESS 1)
+    set(genie_default_jobs 1)
+  endif()
+  set(GENIE_COMPILE_JOBS ${genie_default_jobs} CACHE STRING
+      "Maximum concurrent MSVC compiler processes")
+  # MSBuild otherwise compiles the files of one project one at a time.
+  add_compile_options(/MP${GENIE_COMPILE_JOBS})
+  # Visual Studio generators: apply that limit across all projects together.
+  # Links are not covered: they are bounded by `cmake --build --parallel`.
+  set(CMAKE_VS_GLOBALS "UseMultiToolTask=true"
+      "EnforceProcessCountAcrossBuilds=true" "CL_MPCount=${GENIE_COMPILE_JOBS}")
+endif()
+# Debug links of the engine are large: don't run one per core (Ninja only).
+if(CMAKE_GENERATOR MATCHES "Ninja")
+  set_property(GLOBAL PROPERTY JOB_POOLS genie_link=3)
+  set(CMAKE_JOB_POOL_LINK genie_link)
+endif()
+
 # sdl3_gpu_renderer (spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`"
 # section) is genie's own SDL3 backend and, per
 # spec/01_core_architecture/DESIGN.md's "Render-mode parity policy" section, one
@@ -80,7 +110,9 @@ set(WISH_BUILD_SHARED OFF CACHE BOOL "Build wish_client shared library with C AB
 # and genie has its own audio playback anyway, so wish's is turned off.
 set(WISH_ENABLE_MEDIA OFF CACHE BOOL "Server-side audio playback (miniaudio)" FORCE)
 
-add_subdirectory(extern/wish)
+# EXCLUDE_FROM_ALL: build only what genie links against, not wish's apps,
+# examples and bindings.
+add_subdirectory(extern/wish EXCLUDE_FROM_ALL)
 
 # miniaudio (spec/10_audio/DESIGN.md): genie's own submodule -- wish has no use
 # for it, so it is vendored directly here rather than through extern/wish,
@@ -93,7 +125,7 @@ set(MINIAUDIO_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
-add_subdirectory(extern/miniaudio)
+add_subdirectory(extern/miniaudio EXCLUDE_FROM_ALL)
 set_target_properties(miniaudio PROPERTIES FOLDER extern)
 
 # box2d (spec/11_physics/DESIGN.md): genie's own submodule, like miniaudio --
@@ -105,7 +137,7 @@ set_target_properties(miniaudio PROPERTIES FOLDER extern)
 # gate) behind `if(PROJECT_IS_TOP_LEVEL)` -- false here, since genie pulls it in
 # via add_subdirectory() -- so no CACHE FORCE overrides are needed to keep those
 # out of genie's build.
-add_subdirectory(extern/box2d)
+add_subdirectory(extern/box2d EXCLUDE_FROM_ALL)
 set_target_properties(box2d PROPERTIES FOLDER extern)
 
 # Ogg/Vorbis/Theora (spec/16_video/DESIGN.md): the video decoders, built on

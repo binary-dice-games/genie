@@ -2,9 +2,15 @@
 /// @file editor_shell.cpp
 /// @brief Implementation of the EditorShell form (editor_shell.hpp).
 #include "src/editor/editor_shell.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/editor/build_window.hpp"
 #include "src/editor/layer_commands.hpp"
 #include "src/editor/sketch_commands.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/i18n/localization_manager.hpp"
+#include "src/packaging/vfs.hpp"
+#include "src/persistence/save_manager.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/editor/prefab_mode.hpp"
 

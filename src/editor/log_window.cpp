@@ -3,6 +3,7 @@
 /// @brief Implementation of the editor's Log panel.
 
 #include "src/editor/log_window.hpp"
+#include "src/events/event_manager.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_ui_util.hpp"

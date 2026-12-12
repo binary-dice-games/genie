@@ -4,7 +4,10 @@
 #include "platformer_controller.hpp"
 
 #include "src/extensions/extension.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/net/network_manager.hpp"
+#include "src/physics/physics_manager.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"

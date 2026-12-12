@@ -33,12 +33,36 @@ set_target_properties(gtest_main PROPERTIES FOLDER extern)
 set_target_properties(gmock      PROPERTIES FOLDER extern)
 set_target_properties(gmock_main PROPERTIES FOLDER extern)
 
+# One precompiled header (engine + GoogleTest) shared by every genie_add_test
+# executable.
+if(GENIE_ENABLE_PCH AND COMMAND target_precompile_headers)
+  add_library(genie_test_pch STATIC test_pch.cpp)
+  target_include_directories(genie_test_pch PRIVATE ${CMAKE_SOURCE_DIR})
+  target_link_libraries(genie_test_pch PRIVATE genie_engine gtest gmock)
+  target_precompile_headers(genie_test_pch PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/test_pch.hpp)
+  set_target_properties(genie_test_pch PROPERTIES FOLDER tests)
+endif()
+
+# Test executables are many and each links the whole engine: a full PDB costs
+# gigabytes of linker memory apiece. FASTLINK leaves the debug information in
+# the object files, which is enough to debug them in the build tree.
+if(MSVC)
+  add_link_options($<$<CONFIG:Debug,RelWithDebInfo>:/DEBUG:FASTLINK>)
+endif()
+
+# One executable per module's test directory: every executable links the whole
+# engine, so fewer of them means much less linking. Add new test files to the
+# directory's existing executable.
 macro(genie_add_test TESTNAME)
     add_executable(${TESTNAME} ${ARGN})
     target_include_directories(${TESTNAME} PRIVATE ${CMAKE_SOURCE_DIR})
     target_link_libraries(${TESTNAME} PRIVATE genie_engine gtest gmock gtest_main)
     gtest_discover_tests(${TESTNAME})
     set_target_properties(${TESTNAME} PROPERTIES FOLDER tests)
+    if(TARGET genie_test_pch)
+      target_precompile_headers(${TESTNAME} REUSE_FROM genie_test_pch)
+    endif()
 endmacro()
 
 

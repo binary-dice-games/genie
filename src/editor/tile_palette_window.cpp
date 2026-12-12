@@ -3,6 +3,8 @@
 /// @brief The editor's Tiles panel (spec/30_tilemaps/DESIGN.md section 6.2).
 
 #include "src/editor/tile_palette_window.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/events/event_manager.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"

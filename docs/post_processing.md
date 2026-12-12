@@ -150,4 +150,4 @@ resolution); `"format"` is `Auto`, `LDR` or `HDR`.
 `{"base": "postfx/crt.postfx", "display_name": "...", "param_values": {"curvature": [0.1]}}`.
 
 To review effects on the demo, run the opt-in gallery test:
-`GENIE_POST_SCREENSHOT_DIR=out ./build/src/imgui/tests/genie_post_processing_render_tests --gtest_filter='*Gallery*'`.
+`GENIE_POST_SCREENSHOT_DIR=out ./build/src/imgui/tests/genie_imgui_tests --gtest_filter='*Gallery*'`.

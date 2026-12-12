@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/perf/perf_advisor.hpp"
+#include "src/server/capture_hooks.hpp"
 
 #include "src/bison/bison_object.hpp"
 
@@ -18,15 +19,6 @@
 #include <string>
 
 namespace bdg::genie {
-
-/// @brief How a session reaches its server's trace capture. Empty functions
-///        mean the host never enabled profiling.
-struct capture_hooks {
-  /// Starts a capture labelled @p label; returns the trace file's path.
-  std::function<std::string(const std::string& label)> start;
-  /// Stops it; returns the path of the written file ("" if none was running).
-  std::function<std::string()> stop;
-};
 
 class performance_manager;
 using performance_manager_ptr = std::shared_ptr<performance_manager>;

@@ -3,6 +3,9 @@
 /// @brief Implementation of editor_manager.
 #include "src/editor/animation_session.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/physics/physics_manager.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_command.hpp"
 #include "src/editor/sketch_tool.hpp"

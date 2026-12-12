@@ -56,6 +56,7 @@ cmake -S . -B build
 | Option | Default | Description |
 |--------|---------|-------------|
 | `GENIE_BUILD_TESTS` | `ON` | Build and register genie's GoogleTest suite. |
+| `GENIE_ENABLE_PCH` | `ON` | Precompile the common headers (see "Build speed" below). |
 | `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section, `spec/07_rendering/DESIGN.md`'s "`sdl3_gpu_renderer`" section). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time, and a Vulkan-capable device to actually run (see "Deferred rendering" below). |
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
 | `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
@@ -103,6 +104,39 @@ iterating on asset content, without a full rebuild:
 ```sh
 ctest --test-dir build
 ```
+
+There is one test executable per test directory (`genie_editor_tests`,
+`genie_scene_tests`, ...). To iterate on one area, build only its target and
+filter the run:
+
+```sh
+cmake --build build --target genie_scene_tests
+ctest --test-dir build -R SortOrder
+```
+
+## Build speed
+
+- **Build what you need.** `cmake --build build --target genie` skips the
+  tests. `-DGENIE_BUILD_TESTS=OFF` leaves them out of the default build.
+- **Parallelism and memory.** With MSVC, genie runs `GENIE_COMPILE_JOBS`
+  compiler processes across all projects (default: one per 3 GB of RAM, at
+  most one per core). Linking is bounded only by `--parallel`, which counts
+  projects built at once: use `cmake --build build --parallel 2` on a 16 GB
+  machine. **Don't pass a bare `--parallel` or a large number**: many Debug
+  links of the engine at once can exhaust memory and freeze the machine.
+  `.vscode/settings.json` sets 2 for VS Code. The Ninja generator also
+  works, and there genie limits concurrent links to 3.
+- **Test debug info.** MSVC test executables link with `/DEBUG:FASTLINK`,
+  which uses far less linker memory. Their debug information stays in the
+  object files, so debug them inside the build tree.
+- **Precompiled headers** (`src/pch.hpp`, `src/pch_engine.hpp`,
+  `tests/test_pch.hpp`) are on by default; `-DGENIE_ENABLE_PCH=OFF` turns
+  them off, which is also how to find a source file missing an `#include`.
+- **wish's apps, examples and bindings are not built** by default
+  (`EXCLUDE_FROM_ALL`); name one with `--target` if you need it.
+- **Headers.** `src/server/genie_context.hpp` forward-declares the managers;
+  include a manager's header in the `.cpp` that uses it
+  (`spec/05_server/DESIGN.md`).
 
 ## Deferred rendering -- genie's renderers
 

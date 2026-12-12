@@ -2,6 +2,10 @@
 /// @file genie_server.cpp
 /// @brief Implementation of genie::server.
 #include "src/server/genie_server.hpp"
+#include "src/assets/asset_manager.hpp"
+#include "src/events/event_manager.hpp"
+#include "src/server/package_manager.hpp"
+#include "src/server/performance_manager.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/extensions/extension_host.hpp"

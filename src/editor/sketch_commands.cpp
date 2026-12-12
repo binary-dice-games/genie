@@ -2,6 +2,7 @@
 /// @file sketch_commands.cpp
 /// @brief Undoable sketch commands (spec/32_sketch_layer/DESIGN.md 6.4).
 #include "src/editor/sketch_commands.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/editor/scene_path.hpp"
 #include "src/scene/object.hpp"

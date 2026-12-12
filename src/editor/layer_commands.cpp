@@ -2,6 +2,7 @@
 /// @file layer_commands.cpp
 /// @brief Create-layer command (Create > Layer).
 #include "src/editor/layer_commands.hpp"
+#include "src/server/scene_manager.hpp"
 
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"

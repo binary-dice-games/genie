@@ -10,11 +10,13 @@
 #include <gtest/gtest.h>
 
 #include "app/app_client.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/project.hpp"
+#include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <ui/ui_element.hpp>

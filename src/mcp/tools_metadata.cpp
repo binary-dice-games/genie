@@ -11,6 +11,7 @@
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/tool_helpers.hpp"
 #include "src/mcp/tool_registry.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/render/png_encode.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/metadata/asset_info.hpp"

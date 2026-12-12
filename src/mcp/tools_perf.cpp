@@ -7,6 +7,7 @@
 #include "src/mcp/tool_helpers.hpp"
 #include "src/mcp/tool_registry.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/server/performance_manager.hpp"
 
 namespace bdg::genie::mcp {
 
