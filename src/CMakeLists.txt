@@ -543,6 +543,8 @@ add_library(genie_core STATIC
   ui/viewport.hpp
   ui/viewport.cpp
   render/deferred_renderer.hpp
+  render/video_settings.hpp
+  render/video_settings.cpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
   imgui/shadow_pass.hpp
@@ -695,6 +697,8 @@ if(GENIE_ENABLE_SDL3_GPU)
     imgui/genie_shaders.cpp
     render/sdl3_gpu_renderer.hpp
     render/sdl3_gpu_renderer.cpp
+    render/sdl3_window_video.hpp
+    render/sdl3_window_video.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${genie_shader_gen_dir}/geometry_vert_spv.h
     ${genie_shader_gen_dir}/geometry_frag_spv.h
@@ -742,6 +746,8 @@ if(GENIE_ENABLE_SDL3_GL)
     render/post_builtin_shaders.hpp
     render/sdl3_gl_renderer.hpp
     render/sdl3_gl_renderer.cpp
+    render/sdl3_window_video.hpp
+    render/sdl3_window_video.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
   )

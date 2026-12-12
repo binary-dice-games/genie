@@ -23,6 +23,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/png_encode.hpp"
 #include "src/render/perf_backend.hpp"
+#include "src/render/sdl3_window_video.hpp"
 
 #include <imgui_impl_sdl3.h>
 #include <implot.h>
@@ -1193,6 +1194,31 @@ void sdl3_gpu_renderer::inject_text(const std::string& utf8) {
 }
 
 #endif // WISH_AUTOMATION_ENABLED
+
+// ── Video settings (spec/44_game_ui section 8.2) ────────────────────────────
+
+void sdl3_gpu_renderer::apply_video_request(const video_request& request) {
+  apply_window_video(window_, request);
+  if (request.vsync && device_ && window_ && *request.vsync != vsync_) {
+    vsync_ = *request.vsync;
+    SDL_GPUPresentMode chosen = SDL_GPU_PRESENTMODE_VSYNC; // always supported
+    if (!vsync_)
+      for (SDL_GPUPresentMode mode : {SDL_GPU_PRESENTMODE_MAILBOX, SDL_GPU_PRESENTMODE_IMMEDIATE})
+        if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
+          chosen = mode;
+          break;
+        }
+    SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, chosen);
+  }
+}
+
+std::vector<display_mode> sdl3_gpu_renderer::display_modes() const {
+  return window_display_modes(window_);
+}
+
+std::optional<std::array<int, 4>> sdl3_gpu_renderer::window_safe_area() const {
+  return bdg::genie::window_safe_area(window_);
+}
 
 } // namespace bdg::genie
 

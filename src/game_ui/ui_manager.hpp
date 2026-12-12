@@ -44,6 +44,7 @@ class ui_selector_component;
 class ui_slider_component;
 class ui_toggle_component;
 struct ui_option;
+class video_settings_state;
 class ui_manager;
 using ui_manager_ptr = std::shared_ptr<ui_manager>;
 namespace ui_detail {
@@ -146,6 +147,17 @@ class ui_manager : public bison::dynamic {
   ///        canvas scale. Default 1.
   void set_ui_scale(float scale);
   float ui_scale() const { return ui_scale_; }
+
+  /// @brief The player's `ui.text_scale` (accessibility): multiplies the
+  ///        size of every text laid out on a canvas (text_component's
+  ///        size_scale()), on top of the canvas scale. Values <= 0 become 1.
+  void set_text_scale(float scale);
+  float text_scale() const { return text_scale_; }
+
+  /// @brief The session's video state: the display modes listed by the
+  ///        selector's `Resolutions` (unique sizes, `"WxH"` values) and
+  ///        `DisplayModes` (`"WxH@R"` values) option sources.
+  void set_video_settings(std::shared_ptr<video_settings_state> video) { video_ = std::move(video); }
 
   /// @brief Counters of the last layout() call.
   const ui_layout_stats& last_stats() const { return stats_; }
@@ -398,6 +410,8 @@ class ui_manager : public bison::dynamic {
   ui_nav_repeater repeater_;
   std::optional<vec2> last_pointer_screen_;
   float ui_scale_ = 1.0f;
+  float text_scale_ = 1.0f;
+  std::shared_ptr<video_settings_state> video_;
   ui_layout_stats stats_;
   std::unordered_map<const scene*, ui_viewport> viewports_;
   std::unordered_map<const scene*, std::unordered_map<const object*, rect>> clips_;

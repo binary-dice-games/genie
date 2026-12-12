@@ -11,7 +11,8 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 void apply_engine_setting(const std::string& key, const bison::field& value, genie::audio_manager* audio,
-                          genie::localization_manager* localization, genie::ui_manager* ui) {
+                          genie::localization_manager* localization, genie::ui_manager* ui,
+                          genie::video_settings_state* video) {
   auto number = [&]() -> std::optional<float> {
     if (value.is<float>() || value.is<int32_t>())
       return value.get_as<float>();
@@ -32,6 +33,20 @@ void apply_engine_setting(const std::string& key, const bison::field& value, gen
     const auto v = number();
     if (v && ui)
       ui->set_ui_scale(*v);
+  } else if (key == "ui.text_scale") {
+    const auto v = number();
+    if (v && ui)
+      ui->set_text_scale(*v);
+  } else if (key == "video.fullscreen" || key == "video.vsync") {
+    if (!value.is<bool>())
+      log_warning(kLogScene, "setting '" + key + "' must be true or false");
+    else if (video)
+      video->set_flag(key, value.as<bool>());
+  } else if (key == "video.resolution" || key == "video.display_mode") {
+    if (!value.is<std::string>() || !parse_display_mode(value.as<std::string>()))
+      log_warning(kLogScene, "setting '" + key + "' must look like 1920x1080 (or 1920x1080@60)");
+    else if (video)
+      video->set_mode(key, value.as<std::string>());
   }
 }
 
@@ -64,12 +79,16 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
   // Player settings next to the save slots (spec/44_game_ui section 8.2);
   // the well-known keys are applied on the frame thread by update_session().
+  video_settings = std::make_shared<video_settings_state>();
+  ui_manager->set_video_settings(video_settings);
   settings_store = settings_store::instantiate(save_manager->directory() / "settings.json");
   settings_store->set_applier([weak_audio = std::weak_ptr<genie::audio_manager>(audio_manager),
                                   weak_loc = std::weak_ptr<genie::localization_manager>(localization_manager),
-                                  weak_ui = std::weak_ptr<genie::ui_manager>(ui_manager)](
+                                  weak_ui = std::weak_ptr<genie::ui_manager>(ui_manager),
+                                  weak_video = std::weak_ptr<genie::video_settings_state>(video_settings)](
                                   const std::string& key, const bison::field& value) {
-    apply_engine_setting(key, value, weak_audio.lock().get(), weak_loc.lock().get(), weak_ui.lock().get());
+    apply_engine_setting(key, value, weak_audio.lock().get(), weak_loc.lock().get(), weak_ui.lock().get(),
+                         weak_video.lock().get());
   });
   settings_store->load();
   ui_manager->set_event_manager(event_manager);

@@ -21,6 +21,8 @@
 #include "src/input/input_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/render/video_settings.hpp"
+#include "src/server/genie_context.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -880,6 +882,80 @@ TEST_F(UiRecipeTest, BuiltInScrollViewScrollsWithTheWheelAndMovesItsScrollbar) {
   frame();
   EXPECT_LT(sv->offset.y, 0.0f);
   EXPECT_LT(bar->value(), 1.0f);
+}
+
+// ── Video and text settings (step 12) ───────────────────────────────────────
+
+TEST(UiVideoSettings, ModesParseAndFormat) {
+  EXPECT_EQ(format_resolution({1920, 1080, 60.0f}), "1920x1080");
+  EXPECT_EQ(format_display_mode({1920, 1080, 59.94f}), "1920x1080@59.94");
+  EXPECT_EQ(format_display_mode({1280, 720, 60.0f}), "1280x720@60");
+  EXPECT_EQ(format_display_mode({1280, 720, 0.0f}), "1280x720");
+  const auto m = parse_display_mode("1920x1080@144");
+  ASSERT_TRUE(m.has_value());
+  EXPECT_EQ(m->width, 1920);
+  EXPECT_EQ(m->height, 1080);
+  EXPECT_FLOAT_EQ(m->refresh_rate, 144.0f);
+  EXPECT_EQ(parse_display_mode("800x600")->refresh_rate, 0.0f);
+  for (const char* bad : {"", "1920", "1920x", "0x10", "1920x1080@", "1920x1080@60Hz", "axb"})
+    EXPECT_FALSE(parse_display_mode(bad).has_value()) << bad;
+}
+
+TEST(UiVideoSettings, SettingsBecomeOneRequestTakenOnce) {
+  video_settings_state video;
+  EXPECT_FALSE(video.take().has_value());
+  apply_engine_setting("video.fullscreen", field{true}, nullptr, nullptr, nullptr, &video);
+  apply_engine_setting("video.vsync", field{false}, nullptr, nullptr, nullptr, &video);
+  apply_engine_setting("video.resolution", field{std::string{"1280x720"}}, nullptr, nullptr, nullptr, &video);
+  apply_engine_setting("video.display_mode", field{std::string{"1920x1080@60"}}, nullptr, nullptr, nullptr, &video);
+  apply_engine_setting("video.resolution", field{std::string{"huge"}}, nullptr, nullptr, nullptr, &video);
+  apply_engine_setting("video.fullscreen", field{std::string{"yes"}}, nullptr, nullptr, nullptr, &video);
+  const auto request = video.take();
+  ASSERT_TRUE(request.has_value());
+  EXPECT_EQ(request->fullscreen, std::optional<bool>{true}) << "the wrong-typed write is ignored";
+  EXPECT_EQ(request->vsync, std::optional<bool>{false});
+  EXPECT_EQ(request->window_size, (std::optional<display_mode>{display_mode{1280, 720, 0.0f}}));
+  EXPECT_EQ(request->fullscreen_mode, (std::optional<display_mode>{display_mode{1920, 1080, 60.0f}}));
+  EXPECT_FALSE(video.take().has_value()) << "applied once";
+}
+
+TEST_F(UiComplexTest, ResolutionAndDisplayModeSourcesListTheDisplay) {
+  auto video = std::make_shared<video_settings_state>();
+  video->set_display_modes({{1920, 1080, 144.0f}, {1920, 1080, 60.0f}, {1280, 720, 60.0f}});
+  mgr->set_video_settings(video);
+  auto obj = add(*canvas, "Res", {0.0f, 0.0f}, {200.0f, 40.0f});
+  auto label = add(*obj, "Label", {0.0f, 0.0f}, {150.0f, 30.0f});
+  attach<text_component>(*label, "TextComponent");
+  auto* sel = attach<ui_selector_component>(*obj, "UiSelectorComponent");
+  (*sel)["options_source"_key] = "Resolutions"_key;
+  (*sel)["label"_key] = std::string{"Label"};
+  frames(2);
+  EXPECT_EQ(text_of(*label)->get_as<std::string>("text"_key), "1920 x 1080");
+  EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1920x1080");
+  (*sel)["index"_key] = int32_t{1};
+  frames(2);
+  EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1280x720") << "sizes are listed once";
+
+  (*sel)["options_source"_key] = "DisplayModes"_key;
+  (*sel)["index"_key] = int32_t{1};
+  frames(2);
+  EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1920x1080@60");
+  EXPECT_EQ(text_of(*label)->get_as<std::string>("text"_key), "1920 x 1080 @ 60 Hz");
+}
+
+TEST_F(UiComplexTest, TextScaleMultipliesCanvasTextSize) {
+  auto obj = add(*canvas, "Caption", {0.0f, 0.0f}, {200.0f, 40.0f});
+  auto* text = attach<text_component>(*obj, "TextComponent");
+  frame();
+  EXPECT_FLOAT_EQ(text->size_scale(), 1.0f);
+  apply_engine_setting("ui.text_scale", field{1.5f}, nullptr, nullptr, mgr.get());
+  EXPECT_FLOAT_EQ(mgr->text_scale(), 1.5f);
+  frame();
+  EXPECT_FLOAT_EQ(text->size_scale(), 1.5f);
+  EXPECT_FLOAT_EQ(text->font_size(), 0.0f) << "the saved size is unchanged";
+  mgr->set_text_scale(0.0f);
+  frame();
+  EXPECT_FLOAT_EQ(text->size_scale(), 1.0f);
 }
 
 } // namespace

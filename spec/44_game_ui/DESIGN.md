@@ -263,8 +263,11 @@ children are authored in reference units. The view is the game viewport
 (not the window: a padded game window gives a slightly smaller view).
 Screen-space UI layers should use `sort_mode` `Index`, so elements draw in
 hierarchy order (the default `Depth` orders equal depths by object id).
-The safe area arrives as `ui_viewport::safe_insets`; the renderer passes
-zero until SDL's safe area is wired in (PLAN Step 12).
+The safe area arrives as `ui_viewport::safe_insets`: in the player
+(GameShell, whose game view is the whole window, `context::owns_window`)
+the renderer converts `SDL_GetWindowSafeArea`
+(`deferred_capable_renderer::window_safe_area()`) into insets of the game
+view in render pixels; the editor's Game view gets none.
 
 ### 5.2 `UiRectComponent` (`"UiRectComponent"`)
 
@@ -532,7 +535,10 @@ above: a toggle's checkmark is shown or hidden (`"checkmark_fade"` is not
 implemented); a selector binds by value through its own `"value"` field
 (kept in step with `"index"`), not a `"bind_by_value"` flag, and its label
 is the interactable `"label"`; the `Resolutions`/`DisplayModes` sources
-come with the video settings (PLAN step 12); slider navigation repeats at
+list the window display's modes (`video_settings_state`, filled once by the
+renderer from `SDL_GetFullscreenDisplayModes`): unique sizes with `"WxH"`
+values, or every mode with `"WxH@R"` values, ready to bind to
+`settings:video.resolution`/`settings:video.display_mode`; slider navigation repeats at
 the fixed navigation rate (no acceleration); a scrollbar track click pages
 by one handle length; the progress bar has a `"direction"` like the
 slider, and a fill without a fill method is resized through its anchors.
@@ -1022,8 +1028,19 @@ Well-known `settings:` keys are **applied by the engine** whenever they
 change, so an options menu needs no code: `audio.master_volume`,
 `audio.music_volume`, `audio.sfx_volume` (`audio_manager` bus volumes,
 section 9.5),
-`locale.language`, `video.fullscreen`, `video.vsync`, `ui.scale`,
+`locale.language`, `video.fullscreen`, `video.vsync`, `video.resolution`
+(`"WxH"`, the windowed size), `video.display_mode` (`"WxH@R"`, the
+exclusive fullscreen mode; the closest the display has), `ui.scale`,
 `ui.text_scale`. Other keys are stored for the game's scripts.
+
+`ui.text_scale` multiplies the size of every text laid out on a canvas
+through a runtime `text_component::size_scale()` (the saved
+`"font_size"` is untouched). The video keys are recorded on the session's
+`video_settings_state` (`src/render/video_settings.hpp`) and applied by the
+renderer on its own thread at the next game-view frame
+(`deferred_capable_renderer::apply_video_request()`, SDL window calls
+shared by both backends in `src/render/sdl3_window_video.*`), only in the
+player: play mode in the editor never resizes the editor's window.
 
 **Settings store.** `genie.storage` is a dictionary owned by the script
 VM: scripts write it whole with `save()`, so the engine cannot write keys

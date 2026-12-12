@@ -104,7 +104,7 @@ pose.members()                           # what a reference exposes
 |---|---|
 | `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
 | `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
-| `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language` and `ui.scale` are applied by the engine. |
+| `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language`, `ui.scale`, `ui.text_scale` and (in the player) `video.fullscreen`, `video.vsync`, `video.resolution` (`"WxH"`) and `video.display_mode` (`"WxH@R"`) are applied by the engine. |
 | `genie.ui.is_pointer_over_ui()` | Whether the pointer is over game UI this frame (world clicks are suppressed then). |
 | `genie.ui.focus(obj)`, `genie.ui.focused()`, `genie.ui.open(panel)`, `genie.ui.close(panel)`, `genie.ui.top_panel()`, `genie.ui.back()` | Gamepad/keyboard focus (object Ref or id; `None` clears) and menu panels (objects with a `UiPanelComponent`; also `get_component('UiPanelComponent').open()`, `.close()`, `.is_open()`). Applied on the next UI pass; ids read back are `None` when empty. |
 | `self.start(gen)` → handle with `.stop()` | Run a coroutine. Yield `genie.next_frame()`, `wait_frames(n)`, `wait_seconds(s)`, `wait_until(fn)`, `wait_while(fn)` or another generator. |

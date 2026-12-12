@@ -3,6 +3,7 @@
 /// @brief Implements sdl3_gl_renderer (spec/07_rendering/DESIGN.md's
 /// "`sdl3_gl_renderer`" section).
 #include "src/render/sdl3_gl_renderer.hpp"
+#include "src/render/sdl3_window_video.hpp"
 #include "src/packaging/vfs.hpp"
 
 #ifdef GENIE_SDL3_GL_ENABLED
@@ -1075,6 +1076,26 @@ void sdl3_gl_renderer::inject_text(const std::string& utf8) {
 }
 
 #endif // WISH_AUTOMATION_ENABLED
+
+// ── Video settings (spec/44_game_ui section 8.2) ────────────────────────────
+
+void sdl3_gl_renderer::apply_video_request(const video_request& request) {
+  apply_window_video(window_, request);
+#ifndef __EMSCRIPTEN__ // the browser's main loop is display-paced (setup())
+  if (request.vsync && window_ && *request.vsync != vsync_) {
+    vsync_ = *request.vsync;
+    SDL_GL_SetSwapInterval(vsync_ ? 1 : 0);
+  }
+#endif
+}
+
+std::vector<display_mode> sdl3_gl_renderer::display_modes() const {
+  return window_display_modes(window_);
+}
+
+std::optional<std::array<int, 4>> sdl3_gl_renderer::window_safe_area() const {
+  return bdg::genie::window_safe_area(window_);
+}
 
 } // namespace bdg::genie
 

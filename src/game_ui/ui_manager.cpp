@@ -5,6 +5,7 @@
  *        (spec/44_game_ui/DESIGN.md sections 4 and 5).
  */
 #include "src/game_ui/ui_manager.hpp"
+#include "src/render/video_settings.hpp"
 #include "src/game_ui/ui_manager_detail.hpp"
 
 #include "src/audio/audio_manager.hpp"
@@ -92,6 +93,7 @@ struct ui_manager::pass {
   /// offset are recorded in @ref bases.
   const std::unordered_map<const object*, vec2>* extra = nullptr;
   std::unordered_map<const object*, rect>* bases = nullptr;
+  float text_scale = 1.0f; ///< ui.text_scale, given to every text.
 
   static ui_rect_component* rect_of(object& obj) {
     return dynamic_cast<ui_rect_component*>(obj.find_component("UiRectComponent"_key));
@@ -185,6 +187,8 @@ struct ui_manager::pass {
       stats.writes += mesh->set_box(size.x, size.y, pivot);
     if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
       const rect before = text->local_rect();
+      if (text->set_size_scale(text_scale))
+        ++stats.writes;
       text->set_box_size(size.x, size.y);
       if (!near(size_of(before), size))
         ++stats.writes;
@@ -297,6 +301,10 @@ ui_manager::ui_manager(dynamic&& base) : dynamic(std::move(base)) {
 
 ui_manager::~ui_manager() = default;
 
+void ui_manager::set_text_scale(float scale) {
+  text_scale_ = scale > 0.0f ? scale : 1.0f;
+}
+
 void ui_manager::set_ui_scale(float scale) {
   ui_scale_ = scale > 0.0f ? scale : 1.0f;
 }
@@ -327,6 +335,7 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
   p.offsets = &slide_offsets_;
   p.extra = &layout_offsets_;
   p.bases = &offset_bases_;
+  p.text_scale = text_scale_;
   const float zoom = viewport.zoom > 0.0f ? viewport.zoom : 1.0f;
   sc.for_each_component<ui_canvas_component>(
       "UiCanvasComponent"_key, [&](layer& lyr, object& obj, ui_canvas_component& canvas) {
@@ -1135,7 +1144,22 @@ void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, boo
 }
 
 std::vector<ui_option> ui_manager::options_of(const ui_selector_component& s) const {
-  if (s.get_as<key_t>("options_source"_key, "List"_key).id == "Languages"_key.id) {
+  const key_t source = s.get_as<key_t>("options_source"_key, "List"_key);
+  if (source.id == "Resolutions"_key.id || source.id == "DisplayModes"_key.id) {
+    std::vector<ui_option> out;
+    const bool sizes = source.id == "Resolutions"_key.id;
+    for (const display_mode& m : video_ ? video_->display_modes() : std::vector<display_mode>{}) {
+      const std::string value = sizes ? format_resolution(m) : format_display_mode(m);
+      if (std::any_of(out.begin(), out.end(), [&](const ui_option& o) { return o.value == value; }))
+        continue;
+      std::string label = std::to_string(m.width) + " x " + std::to_string(m.height);
+      if (!sizes && m.refresh_rate > 0.0f)
+        label += " @ " + std::to_string(static_cast<int>(std::lround(m.refresh_rate))) + " Hz";
+      out.push_back({label, value});
+    }
+    return out;
+  }
+  if (source.id == "Languages"_key.id) {
     std::vector<ui_option> out;
     if (action_services_.localization)
       for (const auto& lang : action_services_.localization->languages())

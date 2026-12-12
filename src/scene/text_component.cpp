@@ -35,6 +35,16 @@ void text_component::set_box_size(float width, float height) {
     *h = height;
 }
 
+bool text_component::set_size_scale(float scale) {
+  if (!(scale > 0.0f))
+    scale = 1.0f;
+  if (scale == size_scale_)
+    return false;
+  size_scale_ = scale;
+  ++display_revision_; // layout caches re-measure
+  return true;
+}
+
 bool text_component::set_pivot(vec2 pivot) {
   field& f = (*this)["pivot"_key];
   const vec2 before = read_vec2_or(&f, {0.5f, 0.5f});

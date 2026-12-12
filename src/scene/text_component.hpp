@@ -154,8 +154,17 @@ class text_component : public component {
   ///        default) means "use the font asset's own base size".
   float font_size() const { return cached_field_or<float>(*this, font_size_field_, bison::key_t{"font_size"}, 0.0f); }
 
+  /// @brief Runtime multiplier of the drawn and measured glyph size (the
+  ///        player's `ui.text_scale` for text on a canvas, spec/44_game_ui
+  ///        section 8.2). Not serialized or cloned; 1 by default.
+  float size_scale() const { return size_scale_; }
+  /// @brief Set size_scale() (values <= 0 become 1).
+  /// @return Whether it changed.
+  bool set_size_scale(float scale);
+
  private:
   mutable bison::field* font_size_field_ = nullptr;
+  float size_scale_ = 1.0f;
   std::shared_ptr<font_asset> resolved_font_;
   std::string resolved_font_name_; ///< The name resolved_font_ was loaded for.
 

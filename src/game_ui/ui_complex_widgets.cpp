@@ -230,8 +230,10 @@ void register_ui_complex_widgets() {
     add_ui_interactable_fields(*proto);
     fields f{*proto, "Dropdown"};
     f.list("options", "Options", "Entries 0..n-1 with \"label\" (text or $$KEY) and \"value\" (default: the index).");
-    f.add("options_source", field{"List"_rkey, attr<Enum>(Enum::table{{"List", 0}, {"Languages", 1}})},
-          "Options Source", "List: the options above. Languages: the shipped languages, each in its own language.");
+    f.add("options_source", field{"List"_rkey, attr<Enum>(Enum::table{{"List", 0}, {"Languages", 1}, {"Resolutions", 2},
+                                                       {"DisplayModes", 3}})},
+          "Options Source", "List: the options above. Languages: the shipped languages, each in its own language. "
+          "Resolutions / DisplayModes: the display's sizes (\"WxH\") or modes (\"WxH@R\"), for video settings.");
     f.add("index", field{int32_t{0}}, "Index", "The current option (bindable).");
     f.text("value", "Value", "The current option's value, kept in step (bind it to bind by value).");
     f.add("wrap", field{false}, "Wrap", "Left/right while focused wrap around.");

@@ -44,6 +44,7 @@ std::string layout_json(const std::string& scene, const std::string& window_path
 
 void game_shell::on_init() {
   internal_root_key_ = next_available_key("__genie_game_shell_");
+  static_cast<context&>(sess()).owns_window = true; // spec/44_game_ui section 8.2
   window_path_ = internal_root_key_ + "_game";
   // The player always shows the active scene (spec/35_async_loading section
   // 4); "scene" only names the one it starts with.

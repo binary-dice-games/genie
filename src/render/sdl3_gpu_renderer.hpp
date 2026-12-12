@@ -90,6 +90,11 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     vsync_ = vsync;
   }
 
+  // ── deferred_capable_renderer window hooks (spec/44_game_ui 8.2) ────────
+  void apply_video_request(const video_request& request) override;
+  std::vector<display_mode> display_modes() const override;
+  std::optional<std::array<int, 4>> window_safe_area() const override;
+
   // ── bdg::wish::renderer / imgui_renderer ────────────────────────────────
   void setup() override;
   void teardown() override;

@@ -3695,6 +3695,7 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   float font_size = text.font_size();
   if (font_size <= 0.0f)
     font_size = fa->get_as<float>("size"_key, 16.0f);
+  font_size *= text.size_scale();
   const float sy = std::hypot(world.m01, world.m11);
 
   text::layout_options options;
@@ -3771,6 +3772,7 @@ std::optional<vec2> measure_ui_text(deferred_capable_renderer& gpu, const wish::
   float font_size = text.font_size();
   if (font_size <= 0.0f)
     font_size = fa->get_as<float>("size"_key, 16.0f);
+  font_size *= text.size_scale();
   text::layout_options options;
   apply_text_style(text, options);
   options.font_size = font_size;
@@ -3795,6 +3797,7 @@ std::optional<vec2> measure_ui_string(deferred_capable_renderer& gpu, const wish
   float font_size = text.font_size();
   if (font_size <= 0.0f)
     font_size = fa->get_as<float>("size"_key, 16.0f);
+  font_size *= text.size_scale();
   text::layout_options options;
   apply_text_style(text, options);
   options.font_size = font_size;
@@ -4831,6 +4834,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // scene out for two views a frame would move its UI back and forth.
   if (gs.ui_manager) {
     ui_viewport ui_view{{float(rw), float(rh)}, camera_zoom, {camera_x, camera_y}, {}};
+    if (game_view && !g_offscreen) {
+      // The player's video settings and the display's modes (section 8.2).
+      if (gs.video_settings) {
+        if (auto request = gs.video_settings->take(); request && gs.owns_window)
+          gpu->apply_video_request(*request);
+        if (!gs.video_settings->has_display_modes())
+          gs.video_settings->set_display_modes(gpu->display_modes());
+      }
+      // The window's safe area, as insets of this view in render pixels.
+      if (gs.owns_window && width > 0 && height > 0)
+        if (const auto safe = gpu->window_safe_area()) {
+          const ImVec2 origin = ImGui::GetCursorScreenPos();
+          const float sx = float(rw) / float(width), sy = float(rh) / float(height);
+          const float sa_x = float((*safe)[0]), sa_y = float((*safe)[1]);
+          const float sa_r = sa_x + float((*safe)[2]), sa_b = sa_y + float((*safe)[3]);
+          ui_view.safe_insets = {std::max(0.0f, sa_x - origin.x) * sx, std::max(0.0f, sa_y - origin.y) * sy,
+              std::max(0.0f, origin.x + float(width) - sa_r) * sx, std::max(0.0f, origin.y + float(height) - sa_b) * sy};
+        }
+    }
     const std::optional<ui_viewport> last = gs.ui_manager->last_viewport(*sc);
     if (!game_view && last)
       ui_view = *last;

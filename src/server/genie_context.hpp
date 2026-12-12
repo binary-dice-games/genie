@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/render/video_settings.hpp"
 #include "src/animation/animation_manager.hpp"
 #include "src/animation/property_animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
@@ -58,12 +59,16 @@ class thumbnail_generator;
 /**
  * @brief Apply one engine-owned player setting (spec/44_game_ui section
  *        8.2): `audio.master_volume`/`music_volume`/`sfx_volume` set the
- *        audio buses, `locale.language` the game language, `ui.scale` the
- *        UI scale. Other keys are left to the game's scripts. A null
- *        manager skips its keys; a value of the wrong type logs a warning.
+ *        audio buses, `locale.language` the game language, `ui.scale` and
+ *        `ui.text_scale` the UI and text scales, `video.fullscreen`,
+ *        `video.vsync` (bools), `video.resolution` (`"WxH"`) and
+ *        `video.display_mode` (`"WxH@R"`) the window, through @p video.
+ *        Other keys are left to the game's scripts. A null manager skips its
+ *        keys; a value of the wrong type logs a warning.
  */
 void apply_engine_setting(const std::string& key, const bison::field& value, audio_manager* audio,
-                          localization_manager* localization, ui_manager* ui);
+                          localization_manager* localization, ui_manager* ui,
+                          video_settings_state* video = nullptr);
 
 class context : public wish::context {
  public:
@@ -227,6 +232,13 @@ class context : public wish::context {
   /// The player's settings (`genie.settings`, `settings:` bindings;
   /// spec/44_game_ui section 8.2).
   settings_store_ptr settings_store;
+  /// Player video settings waiting for the renderer, and the display's
+  /// modes (spec/44_game_ui section 8.2).
+  std::shared_ptr<video_settings_state> video_settings;
+  /// Set by GameShell (the player): its game view is the whole window, so
+  /// video settings and the window's safe area apply to it. Never set in
+  /// the editor, whose window the game must not resize.
+  bool owns_window = false;
   /// The game time scale (`genie.time.scale`; spec/44_game_ui section 9.5),
   /// shared by every simulation manager's clock. Reset to 1 by Stop.
   game_time_ptr game_time = std::make_shared<genie::game_time>();
