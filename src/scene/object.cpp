@@ -97,7 +97,7 @@ void object::remove_component(key_t class_key) {
 void object::add_child(key_t name, dynamic_ptr child) {
   set_collection_entry(*this, "children"_key, name, std::move(child));
   // Link the new subtree's parent/owning-layer back-pointers right away, as
-  // layer::add_object() does: callers reaching this over RMI (or the C ABI)
+  // layer::add_object() does: callers reaching this over RMI (or MCP)
   // have no other way to run link_parents(), and world_transform()/
   // scene::find_object() references depend on it.
   link_parents(*this);

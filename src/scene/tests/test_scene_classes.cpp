@@ -257,7 +257,7 @@ TEST_F(SceneClassesTest, MeshComponentSurfaceDefaults) {
 
 TEST_F(SceneClassesTest, MeshComponentFrameImageOverridesImageAndIsNotCloned) {
   auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  // Through generic bison dispatch, as RMI and the C ABI reach it.
+  // Through generic bison dispatch, as RMI and MCP reach it.
   dynamic params;
   params["name"_key] = std::string{"textures/a.atlas#rest"};
   static_cast<dynamic&>(*mesh).call("set_image"_key, params);
@@ -390,7 +390,7 @@ TEST_F(TextComponentTest, SetFontNameInvalidatesTheCache) {
 }
 
 // Drives set_font_name() purely through dynamic::call() -- the same generic
-// path a future C ABI (step 12) will use
+// path RMI and MCP use
 // (spec/18_architecture_migration/PLAN.md step 7).
 TEST_F(TextComponentTest, SetFontNameReachableViaGenericBisonDispatch) {
   manager->load("fonts/a.ttf", "FontAsset"_key);
@@ -1039,8 +1039,8 @@ TEST_F(SceneClassesTest, LoadReindexesSoAFreshlyLoadedSceneIsImmediatelyQueryabl
 // Drives object::set_component()/find_component()/add_child()/
 // world_transform(), layer::add_object()/query()/remove_subtree(), and
 // scene::add_layer()/reindex_objects()/find_object() purely through
-// dynamic::call() -- the same generic path a future C ABI (step 12) will
-// use -- rather than each type's own typed C++ API.
+// dynamic::call() -- the same generic path RMI and MCP use -- rather than
+// each type's own typed C++ API.
 TEST_F(SceneClassesTest, CoreSceneGraphCapabilitiesReachableViaGenericBisonDispatch) {
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);

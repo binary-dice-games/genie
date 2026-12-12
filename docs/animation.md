@@ -40,7 +40,7 @@ Attach it to the root of what it animates.
 
 Methods: `play(name, fade, loop)`, `pause()`, `resume()`, `stop(restore)`,
 `seek(seconds)`, `is_playing()`, `current()`, `time()`. They are bison
-methods, so hosts call them through the C ABI bindings like any other.
+methods, reachable over RMI like any other.
 Requests take effect on the next frame.
 
 ```python

@@ -48,8 +48,8 @@ subsystem (section 4).
 - Recreating any existing game. The art direction is "top-down action
   adventure in a modern pixel-art style"; every character, creature,
   item, name and tune is an original design.
-- Opening projects through the C ABI/bindings (`genie_create()` keeps its
-  current behavior; a `project` parameter is a follow-up).
+- Embedding genie in another program (the C ABI and bindings were later
+  removed entirely, spec/05_server).
 
 ### 1.2 Files owned or changed
 
@@ -71,7 +71,6 @@ subsystem (section 4).
 | `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G6). |
 | `src/config/config.*` | Layered load (G7). |
 | `src/scene/layer.*`, `src/scene/scene.cpp` | Layers save their key's readable name (`"name"`), re-registered on load, so a scene loaded in a fresh process shows its layer names. |
-| `include/genie_client_c.h`, `bindings/python` | `genie_resource_dir()` / `Session.resource_dir`, for the scene bootstrap scripts (6.3). |
 | `src/logging/genie_log.*` | `parse_log_level()`, `set_log_echo_level()` for `--log_level`. |
 | `tests/` | App, project, asset-pack validation, demo-scene smoke and screenshot tests. |
 | `docs/examples.md`, `docs/demo_content.md` (new), `docs/building.md`, `README.md` | Updated. |
@@ -489,13 +488,10 @@ other props are built per scene by the bootstrap helpers (6.3).
 
 `.scene` files are the source of truth and are edited in the editor (or over
 MCP); the editor's write-back (3.4) keeps the source copy current. Their
-first version is produced by bootstrap scripts in
-`tools/demo_content/scenes/`, which build each scene through the Python
-bindings (`genie.Session`, RMI only) and call `scene_manager.save`. They
-share `genie_scene.py` (`SceneBuilder` and placement helpers; sprites set
-their mesh `"image"` directly); `build_all.py` runs them all. Re-running
-a bootstrap script overwrites editor changes to that scene; each script says
-so in its header, and is not run by any build or test.
+first version was produced by Python bootstrap scripts that built each scene
+through genie's Python bindings; those scripts were removed with the
+bindings (spec/05_server), so new and changed demo scenes are authored in
+the editor or over MCP only.
 
 Rejected: keeping the bootstrap scripts as the source of truth. Scenes would
 then be uneditable in the editor, defeating the point of showcasing it.

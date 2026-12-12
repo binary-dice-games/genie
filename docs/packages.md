@@ -58,8 +58,7 @@ links its package in the same undo step. Linking is not transitive: if a
 prefab from `enemies` uses an atlas in `common`, the scene links both.
 
 From an agent, set the scene's `"packages"` field with `set_fields`
-([mcp.md](mcp.md)); from Python, see
-`tools/demo_content/scenes/genie_scene.py`'s `set_scene_packages`.
+([mcp.md](mcp.md)), or edit it in the editor's inspector.
 
 ## Building
 
@@ -141,8 +140,7 @@ own packages.
 | `tilesets` | `assets/tilesets/` | the four tilemap scenes |
 
 Music stays in `core`: the demo's scripts choose tracks by name, which the
-build cannot see. `tools/demo_content/scenes/genie_scene.py`'s `PACKAGES`
-table holds the scenes' links (`link_packages.py` writes them into the
-saved scenes). On this container the build of the demo takes about 4 s
+build cannot see. Each saved demo scene holds its own links (its
+`"packages"` field). On this container the build of the demo takes about 4 s
 clean (bake included), 0.1 s with nothing changed and 0.1 s after one
 script changed.

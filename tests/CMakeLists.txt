@@ -107,12 +107,6 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/video/tests" "${CMAKE_BINARY_DIR}/src/
 # src/math/tests above) it needs bison and is wired in via genie_add_test.
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/math/tests_dynamic" "${CMAKE_BINARY_DIR}/src/math/tests_dynamic")
 
-# Plain-C smoke test for genie_client_dll's C ABI
-# (spec/18_architecture_migration/PLAN.md step 12) -- deliberately not wired
-# through genie_add_test, since it must link only against genie_client_dll,
-# never genie_engine/gtest.
-add_subdirectory("${CMAKE_SOURCE_DIR}/tests/c_abi" "${CMAKE_BINARY_DIR}/tests/c_abi")
-
 # The genie application (spec/26_genie_app_and_demos): its options, its
 # client half against a headless server on a project, and the real binary.
 if(TARGET genie_app_options)

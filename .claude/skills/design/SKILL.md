@@ -35,7 +35,7 @@ Required sections (adapt titles to fit the content):
 2. **Design Goals** — The 3–6 non-negotiable requirements that drive the design choices. Number them.
 3. **Key Abstractions** — The central types (bison classes, managers, components, assets, UI elements). For each: name, role, and the invariants it must uphold.
 4. **Data Flow / Architecture** — How the pieces connect at runtime (per-frame tick order, RMI calls from `genie::client`, render passes). A brief narrative or numbered sequence. Diagrams in ASCII if they help.
-5. **Public API Contract** — The surface an external caller sees: bison fields and methods (with keys and types), C ABI additions, their preconditions, return values, and failure behavior. Skip internal details.
+5. **Public API Contract** — The surface an external caller sees: bison fields and methods (with keys and types), RMI and MCP additions, their preconditions, return values, and failure behavior. Skip internal details.
 6. **Design Decisions** — The choices that are not obvious from the code. For each: what was chosen, what was rejected, and the reason. An implementer who doesn't know the history needs this to avoid undoing it.
 7. **Constraints and Invariants** — Hard rules the implementation must never break (session locking, threading, ownership, render-mode parity, error handling style, platform concerns: Linux, MSYS2, MSVC).
 8. **Integration Boundaries** — What this project depends on (earlier projects' designs, by path; wish/bison changes) and what depends on it. Note any shared state or coupling.

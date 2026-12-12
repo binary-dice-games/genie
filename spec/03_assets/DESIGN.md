@@ -21,7 +21,7 @@ Behavior-only singleton (empty-fields prototype, like
 `file_service`/`style_service`), registered `"__GenieAssetManager"` and
 special-cased in `on_create_object` (`spec/05_server/DESIGN.md`). Bison methods
 (callable in-process by any other genie code, and by the host application
-through the C ABI):
+over RMI):
 
 - `load(path, class) -> asset_ref` — resolves `path` through the same
   sandboxing `file_service::resolve_path()` uses, and **returns immediately**

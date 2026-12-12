@@ -82,7 +82,7 @@ per extension found.
 - Optional `src/extension.cmake` is included after the target exists
   (`GENIE_EXTENSION_TARGET` names it), for extra libraries or definitions.
 - A generated `install_extensions.cpp` and the extension libraries form
-  `genie_extensions`, linked by the `genie` app and `genie_client_dll`.
+  `genie_extensions`, linked by the `genie` app.
   With no extensions it is an empty function.
 - `genie_asset_processor` does not link extensions.
 - Optional `tests/*.cpp` becomes `genie_ext_<id>_tests` (GoogleTest) when

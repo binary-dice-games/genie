@@ -78,7 +78,7 @@ Source directories this project owns or changes:
    cost nothing unless an enabled effect declares them.
 4. **Everything public is a bison field or method.** Slots, overrides and
    camera settings are fields; editing operations are methods reachable by
-   RMI, the C ABI, scripts and MCP.
+   RMI, scripts and MCP.
 5. **A broken effect never breaks the frame.** A missing asset, a failed
    pipeline or an unsupported input makes that slot a pass-through, logged
    once.
@@ -390,7 +390,7 @@ New fields (category "Post-processing" unless noted):
 `"gamma"`, `"exposure"`, `"color_filter"` keep their keys, defaults and
 math.
 
-Methods (bison methods; RMI, C ABI, scripts):
+Methods (bison methods; RMI, scripts):
 
 | Method | Effect / failure |
 |---|---|

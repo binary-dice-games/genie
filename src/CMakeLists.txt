@@ -5,9 +5,7 @@
 # and genie_client (wish::client, the application logic), connected over a
 # bison transport -- the genie app uses memory_transport. genie_core holds
 # nearly all of the engine sources and needs wish_server for the UI element
-# classes it registers alongside its own. The embedded C ABI
-# (genie_client_dll) follows the same split: each genie_create() runs a
-# genie_server in-process and drives it through a genie_client.
+# classes it registers alongside its own.
 
 add_library(genie_math INTERFACE
   math/vec2.hpp
@@ -873,57 +871,3 @@ set(GENIE_EXTENSION_DIRS "${GENIE_EXTENSION_DIRS}" PARENT_SCOPE)
 # ── genie_engine — convenience interface target (server + client) ────────────
 add_library(genie_engine INTERFACE)
 target_link_libraries(genie_engine INTERFACE genie_core genie_server genie_client)
-
-# ── genie_client_dll — C ABI shared library: an RMI client to an in-process genie::server
-#
-# CMake target is named genie_client_dll to avoid colliding with any future
-# genie_client static lib (mirrors wish_client_dll's own naming rationale);
-# the output filename is genie_client.dll / libgenie_client.so.
-#
-# Consumers only need to link/load this one library, plus bison_c.h/rmi_c.h
-# for the generic get/set/call surface, to embed genie -- but bison_c.cpp and
-# rmi_c.cpp are *not* listed as separate sources here: src/genie_client_c.cpp
-# #includes both directly (see that file) so it can reuse their internal
-# handle-wrapping helpers (bison_handle/rmi_proxy_handle are otherwise opaque
-# outside those translation units) without a second bison-side API surface.
-# Compiling them again here would duplicate every bison_*/rmi_* symbol.
-if(GENIE_BUILD_SHARED)
-  add_library(genie_client_dll SHARED
-      genie_client_c.cpp
-      ${CMAKE_SOURCE_DIR}/include/genie_client_c.h
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/include/bison_c.h
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/include/rmi_c.h)
-  target_compile_definitions(genie_client_dll PRIVATE GENIE_CLIENT_BUILDING_DLL BISON_BUILDING_DLL)
-  # genie_client_c.cpp #includes bison_c.cpp/rmi_c.cpp directly (see comment
-  # above), so this target must mirror the same native-Windows compile
-  # definitions the `bison` target itself uses for rmi_c.cpp's
-  # #if defined(BISON_NATIVE_WINDOWS) guards to take effect.
-  if(WIN32 AND NOT MSYS AND NOT CYGWIN)
-    target_compile_definitions(genie_client_dll PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN BISON_NATIVE_WINDOWS)
-  elseif(WIN32)
-    target_compile_definitions(genie_client_dll PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-  endif()
-  # A client to an in-process server: genie_create() starts both.
-  target_link_libraries(genie_client_dll PUBLIC genie_server genie_client genie_extensions)
-  target_include_directories(genie_client_dll
-      PUBLIC
-          ${CMAKE_SOURCE_DIR}/include
-      PRIVATE
-          ${CMAKE_SOURCE_DIR}
-          ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison)
-  set_target_properties(genie_client_dll PROPERTIES
-      RUNTIME_OUTPUT_NAME genie_client      # genie_client.dll
-      ARCHIVE_OUTPUT_NAME genie_client_dll  # genie_client_dll.lib -- avoids collision with any genie_client.lib
-      OUTPUT_NAME         genie_client      # MSYS2/Linux fallback
-      FOLDER              lib)
-  install(TARGETS genie_client_dll
-      RUNTIME DESTINATION bin COMPONENT genie   # genie_client.dll / libgenie_client.so (MSYS2)
-      LIBRARY DESTINATION bin COMPONENT genie   # libgenie_client.so (Linux)
-      ARCHIVE DESTINATION lib COMPONENT genie)  # genie_client_dll.lib (MSVC import lib)
-  install(FILES
-      ${CMAKE_SOURCE_DIR}/include/genie_client_c.h
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/include/bison_c.h
-      ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/include/rmi_c.h
-      DESTINATION include
-      COMPONENT genie)
-endif()

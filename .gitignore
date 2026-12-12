@@ -9,13 +9,6 @@ __pycache__/
 # Runtime-generated files
 imgui.ini
 wish_logs/
-# .NET build artifacts
-bindings/csharp/obj/
-bindings/csharp/bin/
-bindings/csharp/tests/obj/
-bindings/csharp/tests/bin/
-# Java build artifacts
-bindings/java/target/
 # Baked by genie_asset_processor from each project's assets/ (spec/26_genie_app_and_demos).
 projects/*/resources/
 # Project repositories cloned beside the tracked ones (spec/41_project_extensions).

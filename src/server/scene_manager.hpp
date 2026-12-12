@@ -69,9 +69,8 @@ class scene_manager : public bison::dynamic {
    *        already registered under that name.
    *
    * Unlike `load()`, this reads nothing from disk -- the entry point for
-   * building a scene programmatically (e.g. a host application driving
-   * genie purely through its C ABI, see `spec/05_server/DESIGN.md`) and saving
-   * it once complete.
+   * building a scene programmatically (e.g. a client or MCP tool
+   * building one over RMI) and saving it once complete.
    * @param name  Lookup key for this scene, same convention as `load()`.
    * @return The newly created, empty scene.
    */

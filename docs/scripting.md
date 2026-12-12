@@ -220,8 +220,7 @@ Most everyday Python works; a few differences matter in scripts:
 
 ## Driving scripts from outside
 
-`script_manager` (`find_manager("script_manager")` over RMI, or through the
-C ABI) exposes `status()` (per-slot state and errors),
+`script_manager` (`find_manager("script_manager")` over RMI) exposes `status()` (per-slot state and errors),
 `reload(script)`, `send_message(object, name, params)`,
 `call_script(object, slot, method, params)`, `get_script_state(object,
 slot)` and `param_schema(script, class_name)`. Calls are queued and run on
