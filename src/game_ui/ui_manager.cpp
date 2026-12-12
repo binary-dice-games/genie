@@ -456,15 +456,52 @@ void ui_manager::play(const ui_interactable& w, const char* sound_field) {
     audio_->play_ui_sound(name, 1.0f);
 }
 
-void ui_manager::fire_click(object& obj, ui_button_component& button) {
+void ui_manager::fire_click(scene& sc, object& obj, ui_button_component& button) {
   ++clicks_;
   play(button, "press_sound");
+  run_actions(sc, obj, button, "on_click"_key);
   if (!events_)
     return;
   auto params = std::make_shared<dynamic>();
   (*params)["x"_rkey] = last_point_.x;
   (*params)["y"_rkey] = last_point_.y;
   events_->send("ui_click"_key, obj.id(), dynamic_ptr{params});
+}
+
+void ui_manager::set_binding_services(ui_binding_services services) {
+  binding_services_ = std::move(services);
+}
+
+int ui_manager::update_bindings(scene& sc, float dt) {
+  if (dt > 0.0f) // smoothed frame rate for engine:fps
+    fps_ = fps_ <= 0.0f ? 1.0f / dt : fps_ + (1.0f / dt - fps_) * 0.1f;
+  std::vector<object*> elements;
+  std::function<void(object&)> walk = [&](object& obj) {
+    elements.push_back(&obj);
+    for (object* child : ordered_children(obj))
+      walk(*child);
+  };
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    lyr.for_each_component<ui_canvas_component>("UiCanvasComponent"_key, [&](object& obj, ui_canvas_component&) {
+      for (object* up = parent_of(obj); up; up = parent_of(*up))
+        if (up->find_component("UiCanvasComponent"_key))
+          return; // nested canvases are walked by their root
+      walk(obj);
+    });
+  });
+  return bindings_[&sc].update(sc, elements, binding_services_, fps_);
+}
+
+void ui_manager::set_action_services(ui_action_services services) {
+  action_services_ = std::move(services);
+}
+
+int ui_manager::run_actions(scene& sc, object& widget, const dynamic& component, key_t list_field,
+                            const ui_action_args& args) {
+  auto* list = component.findField<dynamic_ptr>(list_field);
+  if (!list || !*list)
+    return 0;
+  return run_ui_actions(**list, sc, widget, args, action_services_, warned_actions_);
 }
 
 bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt) {
@@ -518,7 +555,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
   // Clicks requested by code.
   for (const ui_element_ref& e : all)
     if (auto* button = dynamic_cast<ui_button_component*>(e.widget); button && button->take_click_request())
-      fire_click(*e.obj, *button);
+      fire_click(sc, *e.obj, *button);
 
   if (pressed && hit_widget) {
     if (hit_widget->interactable()) {
@@ -529,7 +566,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
       repeat_fired_ = false;
       auto* button = dynamic_cast<ui_button_component*>(hit_widget);
       if (button && button->click_on() == ui_click_on::press && button->hold_time() <= 0.0f) {
-        fire_click(*hit, *button);
+        fire_click(sc, *hit, *button);
         repeat_fired_ = true; // no second click on release
       }
     } else {
@@ -559,18 +596,18 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
           held_ = 0.0f;
         if (captured_over && held_ >= hold && !hold_fired_) {
           hold_fired_ = true;
-          fire_click(*captured, *button);
+          fire_click(sc, *captured, *button);
         }
       } else if (button->repeat() && captured_over && !released) {
         while (held_ >= next_repeat_) {
-          fire_click(*captured, *button);
+          fire_click(sc, *captured, *button);
           repeat_fired_ = true;
           next_repeat_ += kRepeatRate;
         }
       }
       if (released) {
         if (captured_over && button->click_on() == ui_click_on::release && hold <= 0.0f && !repeat_fired_)
-          fire_click(*captured, *button);
+          fire_click(sc, *captured, *button);
         button->set_progress(0.0f);
       }
     }
@@ -617,6 +654,24 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
 // ── Registration ────────────────────────────────────────────────────────────
 
 void register_ui_manager() {
+  // Bindings find "<field>_binding" by name; baked scenes keep only hashes,
+  // so name the binding slot of every field of every registered class.
+  {
+    std::vector<std::string> names;
+    auto registry = dynamic::getRegistry().rlock();
+    if (auto it = registry->find("genie"_key); it != registry->end()) {
+      for (const auto& [klass, proto] : it->second) {
+        if (!proto)
+          continue;
+        proto->forEach([&](key_t fk, const field&) {
+          if (auto name = lookup_registered_key_name(fk.id); name && !name->empty() && (*name)[0] != '_')
+            names.push_back(std::string{*name} + "_binding");
+        });
+      }
+    }
+    for (const std::string& n : names)
+      register_key_name(hash(n.c_str()), n);
+  }
   auto proto = dynamic_ptr{"__GenieUiManager"_rkey, {}};
   proto->addMethod("set_ui_scale"_rkey,
       method{[](dynamic& self, const dynamic& p) -> dynamic {

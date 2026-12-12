@@ -270,6 +270,7 @@ struct script_runtime::impl
   std::vector<pending_request> requests;
 
   float dt = 0.0f;
+  float unscaled_dt = -1.0f; ///< < 0: same as dt (set_unscaled_dt())
   double time = 0.0;
   std::int64_t frame = 0;
   bool budget_warned = false;
@@ -2501,7 +2502,21 @@ struct script_runtime::impl
           py_retval(),
           which == 0       ? rt->dt
               : which == 1 ? rt->time
+              : which == 3 ? (rt->unscaled_dt < 0.0f ? rt->dt : rt->unscaled_dt)
+              : which == 4 ? (rt->svc.time ? rt->svc.time->scale() : 1.0f)
                            : static_cast<double>(rt->frame));
+      return true;
+    });
+    // genie.time.scale = x (spec/44_game_ui section 9.5).
+    py_bindfunc(m, "set_time_scale", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      impl* rt = current();
+      double v = 0.0;
+      if (!py_castfloat(py_arg(0), &v))
+        return false;
+      if (rt->svc.time)
+        rt->svc.time->set_scale(static_cast<float>(v));
+      py_newnone(py_retval());
       return true;
     });
     py_bindfunc(m, "send", [](int argc, py_StackRef argv) -> bool {
@@ -2891,6 +2906,7 @@ struct script_runtime::impl
           : n == "packages"          ? rt->svc.packages
           : n == "localization"      ? rt->svc.localization
           : n == "ui"                ? rt->svc.ui
+          : n == "settings"          ? rt->svc.settings
           : n == "assets"
           ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
           : dynamic_ptr{nullptr};
@@ -3567,6 +3583,11 @@ void script_runtime::tick(float dt) {
   impl_->tick(dt);
 }
 
+void script_runtime::set_unscaled_dt(float dt) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->unscaled_dt = dt;
+}
+
 void script_runtime::late_tick(float dt) {
   std::lock_guard lock(impl_->mutex);
   impl_->late_tick(dt);
@@ -3620,6 +3641,32 @@ void script_runtime::queue_call(
   std::lock_guard lock(impl_->mutex);
   impl_->messages.push_back(
       {object_id, std::move(method), std::move(params), std::max(0, slot)});
+}
+
+std::optional<field> script_runtime::storage_value(const std::string& key) {
+  std::lock_guard lock(impl_->mutex);
+  if (!impl_->vm || !impl_->internal)
+    return std::nullopt;
+  script_vm::entry e(*impl_->vm);
+  stack_mark mark;
+  py_Ref storage = py_getdict(impl_->internal, py_name("__storage__"));
+  if (!storage || !py_isdict(storage))
+    return std::nullopt;
+  const int found = py_dict_getitem_by_str(storage, key.c_str());
+  if (found <= 0) {
+    if (found < 0)
+      py_clearexc(nullptr);
+    return std::nullopt;
+  }
+  py_Ref v = py_retval();
+  if (!(py_isbool(v) || py_isint(v) || py_isfloat(v) || py_isstr(v)))
+    return std::nullopt;
+  field out;
+  if (!script_bridge::from_python(v, out)) {
+    py_clearexc(nullptr);
+    return std::nullopt;
+  }
+  return std::optional<field>{std::in_place, out};
 }
 
 std::vector<script_slot_status> script_runtime::status() {

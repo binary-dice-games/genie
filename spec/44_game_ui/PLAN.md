@@ -223,20 +223,46 @@ scroll view); the `"target"` and `"label"` fields and the `Animation`
 transition to step 10. The demo HUD's Play/Options buttons are
 `UiButtonComponent`s with hover/pressed sprites.
 
-## Step 8. Actions and bindings
+## Step 8. Actions and bindings `[DONE]`
 
 **Goal:** widgets do things and show data without scripts.
 
 **Deliverables:** `UiAction` and the action kinds of DESIGN 8.1 (except
 `OpenPanel`/`ClosePanel`/`Back`, step 9); binding sources of DESIGN 8.2;
-the engine-applied `storage:` keys; game time scale and audio buses
-(DESIGN 9.5); Inspector action list and binding editors.
+the `settings_store` and its engine-applied `settings:` keys; game time
+scale and audio buses (DESIGN 9.5). (The Inspector action list and binding
+editors moved to step 12, with the other editor work.)
 
 **Tests:** each action kind against a test scene; relative and absolute
 target paths inside a prefab instance; an action error logs and later
-actions still run; two-way binding to `storage:` and `global:`; a source
+actions still run; two-way binding to `settings:` and `global:`, one-way
+from `storage:`; a source
 change does not fire `on_changed`; `audio.music_volume` changes the music
 bus; time scale 0 stops physics and animation but not UI.
+
+**Result:** `src/game_ui/ui_actions.{hpp,cpp}` (`UiAction`, every kind
+but the panel ones; `UiButtonComponent::"on_click"`),
+`src/game_ui/ui_bindings.{hpp,cpp}` (all seven sources, run by
+`ui_manager::update_bindings()` each running frame after scripts),
+`src/persistence/settings_store.{hpp,cpp}` (`genie.settings`,
+`settings.json` next to the save slots, engine applier for
+`audio.*_volume`, `locale.language`, `ui.scale`),
+`src/config/game_time.hpp` (`genie.time.scale`/`unscaled_dt`, honoured by
+physics, sprite and property animation, particles, coroutines and
+scripts; Stop resets it) and the audio bus tree
+(`audio_manager::set_bus_volume()`, `AudioSourceComponent::"bus"`). Tests:
+`test_ui_actions.cpp` (9, including LoadScene/Save/SetLanguage against a
+real session), `test_ui_bindings.cpp` (7), `test_settings_store.cpp` (5),
+bus and settings-applier tests in `test_audio_manager.cpp`, the time
+scale in `test_play_mode.cpp`, and `genie.time.scale`/`genie.settings` in
+`test_script_manager.cpp`. Not done here: `ui.text_scale`,
+`video.fullscreen` and `video.vsync` are stored but not applied yet
+(moved to step 12, which owns the window safe area too); the
+`"text_args"` collection takes no binding (only scalar fields); the
+"source change does not fire `on_changed`" test moves to step 10, which
+adds `on_changed` (step 8 checks that binding writes run no action list).
+The prefab-instance path test is covered by relative paths, which do not
+depend on where the subtree sits.
 
 ## Step 9. Panels, focus and navigation
 
@@ -303,7 +329,9 @@ prompt glyph switches with the last device.
 Create > UI submenu (creates the UI layer and canvas when missing); Rect
 tool gizmo; Inspector anchor presets and "driven by UI layout" read-only
 fields (moved from Step 5); the window safe area (`SDL_GetWindowSafeArea`)
-passed to the layout pass (moved from Step 5); Scene bar aspect and language preview; `$$` key picker; MCP
+passed to the layout pass (moved from Step 5); Inspector action list
+and binding editors and the `ui.text_scale`, `video.fullscreen` and
+`video.vsync` settings appliers (moved from Step 8); Scene bar aspect and language preview; `$$` key picker; MCP
 `list_strings`/`get_string`/`set_string`/`preview_language`;
 `docs/game_ui.md` and `docs/localization.md`, rows in `README.md`'s
 Further Documentation table and its Features list.

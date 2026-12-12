@@ -161,6 +161,10 @@ void register_ui_widgets() {
       field{0.0f, attr<DisplayName>("Hold Time"),
           attr<Description>("> 0: seconds the button must be held to click (hold to confirm)."),
           attr<Range>(0.0, 10.0), attr<Category>("Button"), attr<Order>(3)});
+  proto->addField("on_click"_rkey,
+      field{dynamic_ptr{}, attr<DisplayName>("On Click"),
+          attr<Description>("Actions run on each click, in order (UiAction entries 0..n-1; spec/44_game_ui 8.1)."),
+          attr<Category>("Button"), attr<Order>(4)});
   proto->addMethod("click"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                static_cast<ui_button_component&>(self).click();

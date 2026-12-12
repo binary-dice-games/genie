@@ -100,6 +100,9 @@ pose.members()                           # what a reference exposes
 | API | What |
 |---|---|
 | `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
+| `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
+| `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language` and `ui.scale` are applied by the engine. |
+| `genie.ui.is_pointer_over_ui()` | Whether the pointer is over game UI this frame (world clicks are suppressed then). |
 | `self.start(gen)` → handle with `.stop()` | Run a coroutine. Yield `genie.next_frame()`, `wait_frames(n)`, `wait_seconds(s)`, `wait_until(fn)`, `wait_while(fn)` or another generator. |
 | `genie.scene.find(name)`, `find_all`, `find_by_tag`, `objects_with(cls)` | Look up objects. |
 | `genie.scene.spawn(name, at=vec2, components={'Class': {field: value}}, parent=, layer=)` | Create an object now. |

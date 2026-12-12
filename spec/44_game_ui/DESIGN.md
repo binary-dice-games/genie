@@ -864,6 +864,13 @@ fires. Each entry has a `"kind"` and kind-specific fields:
 | `Save` / `Load` | `slot` | Persistence (spec 43). |
 | `Quit` | | Ends the game session (application exit in the player). |
 
+An action list is stored as a `dynamic` whose numeric entries `0..n-1`
+are `"UiAction"` objects (`src/game_ui/ui_actions.hpp`); `"kind"` and
+`"active"` may be keys or strings. `Call` without a `component` sends the
+method to the target's scripts (`genie.send`); `Save` saves the active
+scene and the global tree; `LoadScene` replaces the active scene (same
+name, activated when done).
+
 `target` is an object reference resolved by path relative to the widget
 (`"../Options"`, `"/UI/HUD/PauseMenu"`), as prefab overrides already do,
 so it survives prefab instancing. Values may be literals or the tokens
@@ -903,18 +910,26 @@ section 9.5),
 **Settings store.** `genie.storage` is a dictionary owned by the script
 VM: scripts write it whole with `save()`, so the engine cannot write keys
 into it without racing the scripts. Player settings therefore live in a
-small C++ `settings_store` per session (`settings.json` next to the save
+small C++ `settings_store` per session
+(`src/persistence/settings_store.hpp`; `settings.json` next to the save
 slots, JSON because it is player data, not a baked resource), read by
 bindings and engine appliers and exposed to scripts as `genie.settings`
 (`get`, `set`, `keys`). It is written a short time after the last change
 and on shutdown.
 
-Bindings are evaluated in `ui_manager::update()`: each binding caches the
-resolved field pointer (re-resolved when the target object is replaced)
-and the last value; a changed source value updates the widget (without
-firing its `on_changed` actions), a user change writes the source. Cost
-per binding per frame is one pointer read and compare. A binding whose
-target cannot be resolved shows the widget's literal value and logs once.
+Bindings are evaluated by `ui_manager::update_bindings()`, once per
+running frame after scripts and coroutines (`update_session()`), over every
+object below the active scene's canvases (hidden ones included;
+`src/game_ui/ui_bindings.hpp`). Each binding keeps its parsed source and
+the last source and widget values; a changed source value updates the
+widget (converted to the field's type, without running any action list),
+a widget change on a two-way source writes the source. Object sources are
+resolved each frame (a replaced object rebinds by itself) and only expose
+fields scripts may read. A binding whose source cannot be resolved keeps
+the widget's literal value and logs once. Baked scenes keep field names as
+hashes, so `register_ui_manager()` registers `"<field>_binding"` for every
+field of every registered class. Only scalar fields bind (`"text_args"`
+does not yet).
 
 ## 9. Rendering additions
 
@@ -988,7 +1003,7 @@ can turn it off for lit in-world UI). A HUD layer normally sets
 
 ### 9.5 Engine gaps closed by this project
 
-Two engine features the no-code goal needs do not exist yet:
+Two engine features the no-code goal needed (both added in step 8):
 
 - **Game time scale.** `genie.time.scale` is read-only today (spec 23
   section 9.1). A per-session time scale is added and honoured by

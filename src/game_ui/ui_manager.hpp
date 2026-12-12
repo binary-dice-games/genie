@@ -9,6 +9,8 @@
 #pragma once
 
 #include "src/bison/bison_object.hpp"
+#include "src/game_ui/ui_actions.hpp"
+#include "src/game_ui/ui_bindings.hpp"
 #include "src/game_ui/ui_layout.hpp"
 #include "src/math/vec2.hpp"
 #include "src/math/view_2d.hpp"
@@ -18,6 +20,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -138,9 +141,36 @@ class ui_manager : public bison::dynamic {
   /// @brief Clicks published since the manager was created (tests).
   int click_count() const { return clicks_; }
 
+  // ── Actions (DESIGN 8.1) ──────────────────────────────────────────────
+
+  /// @brief What widget action lists may use (genie::context sets it).
+  void set_action_services(ui_action_services services);
+
+  /**
+   * @brief Run @p widget's action list in @p list_field (of @p component,
+   *        e.g. a button's `"on_click"`). Failures log once per action.
+   * @return The number of failed actions.
+   */
+  int run_actions(scene& sc, object& widget, const bison::dynamic& component, bison::key_t list_field,
+                  const ui_action_args& args = {});
+
+  // ── Bindings (DESIGN 8.2) ─────────────────────────────────────────────
+
+  /// @brief Where binding sources come from (genie::context sets it).
+  void set_binding_services(ui_binding_services services);
+
+  /**
+   * @brief Synchronize the `"<field>_binding"` fields of every object
+   *        below @p sc's canvases (hidden ones included) with their
+   *        sources. Called once per frame while the game runs.
+   * @param dt  Unscaled seconds since the last frame (`engine:fps`).
+   * @return The number of fields written.
+   */
+  int update_bindings(scene& sc, float dt);
+
  private:
   void play(const ui_interactable& widget, const char* sound_field);
-  void fire_click(object& obj, ui_button_component& button);
+  void fire_click(scene& sc, object& obj, ui_button_component& button);
 
   struct pass;
   float ui_scale_ = 1.0f;
@@ -159,6 +189,11 @@ class ui_manager : public bison::dynamic {
   float next_repeat_ = 0.0f;
   vec2 last_point_{0.0f, 0.0f};
   int clicks_ = 0;
+  ui_action_services action_services_;
+  ui_binding_services binding_services_;
+  std::unordered_map<const scene*, ui_binding_set> bindings_;
+  float fps_ = 0.0f;
+  std::unordered_set<const void*> warned_actions_;
 };
 
 /// @brief Register `ui_manager` as `"__GenieUiManager"`.

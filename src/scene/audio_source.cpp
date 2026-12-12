@@ -93,6 +93,16 @@ void register_audio_source() {
           attr<Enum>(Enum::table{{"None", 0}, {"Inverse", 1}, {"Linear", 2}, {"Exponential", 3}}),
           attr<Category>("Spatialization")});
   proto->addField(
+      "bus"_rkey,
+      field{
+          "Sfx"_key,
+          attr<DisplayName>("Bus"),
+          attr<Description>("Audio bus this sound plays on (\"Sfx\" or \"Music\"); its volume is the "
+                            "bus volume (settings audio.sfx_volume / audio.music_volume). Read when the "
+                            "sound starts."),
+          attr<Enum>(Enum::table{{"Sfx", 0}, {"Music", 1}}),
+          attr<Category>("Playback")});
+  proto->addField(
       "min_distance"_rkey,
       field{
           float{1.0f},

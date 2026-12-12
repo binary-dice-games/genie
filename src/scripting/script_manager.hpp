@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/config/game_time.hpp"
 #include "src/scripting/script_runtime.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -65,6 +66,9 @@ class script_manager : public bison::dynamic {
   /// @brief Restart the frame clock (play-mode pause/step, like the other
   /// managers).
   void reset_clock(float preroll_seconds = 0.0f);
+  /// @brief The session's game time scale (spec/44_game_ui section 9.5):
+  ///        frame deltas are multiplied by it. Null = real time.
+  void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
 
   /// @brief The live runtime (never null after configure()).
   script_runtime* runtime() {
@@ -72,6 +76,7 @@ class script_manager : public bison::dynamic {
   }
 
  private:
+  game_time_ptr game_time_; ///< set_game_time()
   std::unique_ptr<script_runtime> runtime_;
   std::chrono::steady_clock::time_point last_tick_{};
   bool clock_started_ = false;

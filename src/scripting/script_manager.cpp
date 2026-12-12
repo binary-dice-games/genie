@@ -81,7 +81,10 @@ void script_manager::tick() {
   }
   clock_started_ = true;
   last_tick_ = now;
-  tick(std::min(dt, kMaxDtSeconds));
+  dt = std::min(dt, kMaxDtSeconds);
+  if (runtime_)
+    runtime_->set_unscaled_dt(dt);
+  tick(scaled_dt(game_time_, dt));
 }
 
 void script_manager::late_tick() {
@@ -100,6 +103,8 @@ void script_manager::late_tick(float dt_seconds) {
 }
 
 void script_manager::debug_step(float dt_seconds) {
+  if (runtime_)
+    runtime_->set_unscaled_dt(dt_seconds);
   tick(dt_seconds);
   late_tick(dt_seconds);
 }

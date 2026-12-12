@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/assets/asset_manager.hpp"
+#include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/color.hpp"
 #include "src/math/random.hpp"
@@ -88,6 +89,9 @@ class particle_manager : public bison::dynamic {
    *        Call from the render thread, like tick().
    */
   void reset_clock(float preroll_seconds = 0.0f);
+  /// @brief The session's game time scale (spec/44_game_ui section 9.5):
+  ///        frame deltas are multiplied by it. Null = real time.
+  void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
 
   /**
    * @brief Spawn and advance every `particle_emitter_component` in @p sc by
@@ -154,6 +158,7 @@ class particle_manager : public bison::dynamic {
   std::size_t live_particle_total() const;
 
  private:
+  game_time_ptr game_time_; ///< set_game_time()
   struct live_particle {
     vec2 position;
     vec2 velocity;

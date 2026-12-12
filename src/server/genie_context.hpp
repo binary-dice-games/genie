@@ -14,6 +14,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/extensions/extension_host.hpp"
 #include "src/game_ui/ui_manager.hpp"
+#include "src/persistence/settings_store.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -54,6 +55,16 @@ class thumbnail_generator;
  * widget -- it does not need its own registry entry here. It just holds a
  * `"scene"` field naming which scene (looked up via `scene_manager`) to render.
  */
+/**
+ * @brief Apply one engine-owned player setting (spec/44_game_ui section
+ *        8.2): `audio.master_volume`/`music_volume`/`sfx_volume` set the
+ *        audio buses, `locale.language` the game language, `ui.scale` the
+ *        UI scale. Other keys are left to the game's scripts. A null
+ *        manager skips its keys; a value of the wrong type logs a warning.
+ */
+void apply_engine_setting(const std::string& key, const bison::field& value, audio_manager* audio,
+                          localization_manager* localization, ui_manager* ui);
+
 class context : public wish::context {
  public:
   using wish::context::context;
@@ -213,6 +224,12 @@ class context : public wish::context {
   localization_manager_ptr localization_manager;
   /// Game UI layout, input and focus (spec/44_game_ui section 4).
   ui_manager_ptr ui_manager;
+  /// The player's settings (`genie.settings`, `settings:` bindings;
+  /// spec/44_game_ui section 8.2).
+  settings_store_ptr settings_store;
+  /// The game time scale (`genie.time.scale`; spec/44_game_ui section 9.5),
+  /// shared by every simulation manager's clock. Reset to 1 by Stop.
+  game_time_ptr game_time = std::make_shared<genie::game_time>();
   /// Creates the network driver; set before attach_managers() to replace
   /// the default (the UDP driver in GENIE_ENABLE_NET builds).
   std::function<std::unique_ptr<net_driver>()> make_net_driver;

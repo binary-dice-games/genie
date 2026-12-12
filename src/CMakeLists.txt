@@ -290,6 +290,8 @@ add_library(genie_core STATIC
   persistence/save_manager.hpp
   persistence/save_manager.cpp
   persistence/save_participant.hpp
+  persistence/settings_store.hpp
+  persistence/settings_store.cpp
   packaging/vfs.hpp
   packaging/vfs.cpp
   packaging/package_archive.hpp
@@ -401,6 +403,10 @@ add_library(genie_core STATIC
   game_ui/ui_layout.cpp
   game_ui/ui_manager.hpp
   game_ui/ui_manager.cpp
+  game_ui/ui_actions.hpp
+  game_ui/ui_actions.cpp
+  game_ui/ui_bindings.hpp
+  game_ui/ui_bindings.cpp
   game_ui/ui_widgets.hpp
   game_ui/ui_widgets.cpp
   logging/genie_log.hpp

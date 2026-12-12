@@ -4188,6 +4188,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // section 7.3).
   if (gs.localization_manager)
     gs.localization_manager->poll();
+  // Settings changed since the last frame reach the engine here, on the
+  // frame thread (spec/44_game_ui section 8.2).
+  if (gs.settings_store)
+    gs.settings_store->apply_pending();
   // Only the active scene is simulated (spec/35_async_loading section 4).
   const scene_ptr previous = gs.ticked_scene.lock();
   const bool had_scene = gs.has_ticked_scene;
@@ -4317,6 +4321,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(coroutines);
     gs.coroutine_manager->tick();
   }
+
+  // UI bindings (spec/44_game_ui section 8.2): after scripts, so a value a
+  // script set this frame shows this frame.
+  if (gs.ui_manager && active)
+    gs.ui_manager->update_bindings(*active, ImGui::GetCurrentContext() ? ImGui::GetIO().DeltaTime : 0.0f);
 
   if (!gs.scene_manager)
     return;

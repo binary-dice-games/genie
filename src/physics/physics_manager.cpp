@@ -864,7 +864,7 @@ void physics_manager::tick(scene& sc) {
   state.last_tick = now;
   state.has_last_tick = true;
 
-  step_scene(sc, total_dt);
+  step_scene(sc, scaled_dt(game_time_, total_dt));
 }
 
 void physics_manager::debug_step(scene& sc, float dt_seconds) {

@@ -129,6 +129,11 @@ class scene_loader : public bison::dynamic {
   /// @throws std::runtime_error for an unknown request.
   scene_load_status status(uint32_t request) const;
 
+  /// @brief Progress (0..1) of the job being loaded now (the front of the
+  ///        queue), or nullopt when nothing loads. The `loading:progress`
+  ///        UI binding (spec/44_game_ui section 8.2).
+  std::optional<float> current_progress() const;
+
   /**
    * @brief Advance the active job: start it, send events, upload textures
    *        for about @p budget_ms (at least one band), register the scene.

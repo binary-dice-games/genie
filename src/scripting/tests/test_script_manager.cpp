@@ -12,6 +12,7 @@
 #include "src/baked/baked_strings.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
+#include "src/persistence/settings_store.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -109,6 +110,8 @@ class ScriptManagerTest : public ::testing::Test {
     svc.packages = packages_;
     svc.localization = localization_;
     svc.ui = ui_;
+    svc.time = time_;
+    svc.settings = settings_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
@@ -225,6 +228,8 @@ class ScriptManagerTest : public ::testing::Test {
   genie::package_manager_ptr packages_;
   genie::localization_manager_ptr localization_;
   genie::ui_manager_ptr ui_ = genie::ui_manager::instantiate();
+  genie::game_time_ptr time_ = std::make_shared<genie::game_time>();
+  genie::settings_store_ptr settings_ = genie::settings_store::instantiate({});
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
@@ -820,6 +825,61 @@ class Play(Behaviour):
   EXPECT_EQ(var<int32_t>(*play, "clicks"), 1);
   EXPECT_FALSE(var<bool>(*play, "over"));
   EXPECT_EQ(var<std::string>(*play, "state"), "Pressed");
+}
+
+// genie.time.scale writes the session's game time; unscaled_dt defaults to
+// dt when the host gives none (spec/44_game_ui section 9.5).
+TEST_F(ScriptManagerTest, TimeScaleIsReadableAndWritable) {
+  write("scripts/pause.py", R"(
+import genie
+from genie import Behaviour
+class Pause(Behaviour):
+    def on_start(self):
+        self.before = genie.time.scale
+        genie.time.scale = 0.25
+        self.after = genie.time.scale
+        genie.time.scale = -3
+        self.clamped = genie.time.scale
+        genie.time.scale = 0.25
+    def on_tick(self, dt):
+        self.same = genie.time.unscaled_dt == genie.time.dt
+)");
+  auto obj = add_object("Pause", 0, 0, {"scripts/pause.py"});
+  frames(2);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "before"), 1.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "after"), 0.25f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "clamped"), 0.0f);
+  EXPECT_TRUE(var<bool>(*obj, "same"));
+  EXPECT_FLOAT_EQ(time_->scale(), 0.25f);
+}
+
+// genie.settings reads and writes the engine's settings store.
+TEST_F(ScriptManagerTest, SettingsAreSharedWithTheEngine) {
+  settings_->set("audio.music_volume", bdg::bison::field{0.5f});
+  write("scripts/opts.py", R"(
+import genie
+from genie import Behaviour
+class Opts(Behaviour):
+    def on_start(self):
+        self.music = genie.settings.get('audio.music_volume')
+        self.missing = genie.settings.get('nope', 7)
+        self.changed = genie.settings.set('game.hard', True)
+        self.again = genie.settings.set('game.hard', True)
+        try:
+            genie.settings.set('bad', [1])
+        except TypeError:
+            self.rejected = True
+        self.count = len(genie.settings.keys())
+)");
+  auto obj = add_object("Opts", 0, 0, {"scripts/opts.py"});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "music"), 0.5f);
+  EXPECT_EQ(var<int32_t>(*obj, "missing"), 7);
+  EXPECT_TRUE(var<bool>(*obj, "changed"));
+  EXPECT_FALSE(var<bool>(*obj, "again"));
+  EXPECT_TRUE(var<bool>(*obj, "rejected"));
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 2);
+  EXPECT_TRUE(settings_->get("game.hard")->get_as<bool>());
 }
 
 // find_path()'s point array is readable from scripts and survives send().

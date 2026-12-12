@@ -198,6 +198,21 @@ class _Time:
     def frame(self):
         return int(_genie.time_value(2))
 
+    @property
+    def unscaled_dt(self):
+        """This frame's real-time delta, ignoring ``scale`` (UI, menus)."""
+        return _genie.time_value(3)
+
+    @property
+    def scale(self):
+        """Game time scale: 1 = real time, 0 = paused (physics, animation,
+        particles, coroutines and ``dt`` stop; UI and audio keep running)."""
+        return _genie.time_value(4)
+
+    @scale.setter
+    def scale(self, value):
+        _genie.set_time_scale(float(value))
+
 time = _Time()
 
 # -- Math helpers --------------------------------------------------------------
@@ -411,6 +426,30 @@ class _Ui:
         return bool(_genie.manager('ui').pointer_over_ui())
 
 ui = _Ui()
+
+class _Settings:
+    """The player's settings (bool, number or string values), persisted by
+    the engine in settings.json; keys such as ``audio.music_volume``,
+    ``locale.language`` and ``ui.scale`` are applied by the engine
+    (spec/44_game_ui section 8.2)."""
+
+    def get(self, key, default=None):
+        import json
+        v = json.loads(_genie.manager('settings').get_json(str(key)))
+        return default if v is None else v
+
+    def set(self, key, value):
+        """Set a setting; returns True when it changed."""
+        import json
+        if not isinstance(value, (bool, int, float, str)):
+            raise TypeError('settings values are bool, int, float or str')
+        return bool(_genie.manager('settings').set_json(str(key), json.dumps(value)))
+
+    def keys(self):
+        import json
+        return json.loads(_genie.manager('settings').keys_json())
+
+settings = _Settings()
 
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),

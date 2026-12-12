@@ -131,6 +131,11 @@ class audio_source : public component {
     return cached_field_or<bison::key_t>(
         *this, attenuation_model_field_, bison::key_t{"attenuation_model"}, bison::key_t{"Inverse"});
   }
+  /// @brief Cached `get_as<key_t>("bus"_key, "Sfx"_key)` (spec/44_game_ui
+  ///        section 9.5).
+  bison::key_t bus() const {
+    return cached_field_or<bison::key_t>(*this, bus_field_, bison::key_t{"bus"}, bison::key_t{"Sfx"});
+  }
   /// @brief Cached `get_as<float>("min_distance"_key, 1.0f)`.
   float min_distance() const {
     return cached_field_or<float>(*this, min_distance_field_, bison::key_t{"min_distance"}, 1.0f);
@@ -151,6 +156,7 @@ class audio_source : public component {
   mutable bison::field* volume_field_ = nullptr;
   mutable bison::field* attenuation_model_field_ = nullptr;
   mutable bison::field* min_distance_field_ = nullptr;
+  mutable bison::field* bus_field_ = nullptr;
   mutable bison::field* max_distance_field_ = nullptr;
 };
 

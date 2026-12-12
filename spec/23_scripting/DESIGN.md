@@ -718,8 +718,9 @@ asset-ref param types).
   `self.log(...)`. `print()` is rebound to log at info level with the
   script and object as context.
 - `genie.time`: `dt` (this tick's clamped dt), `time` (simulation time
-  since play), `frame`, `unscaled_dt`, `scale` (writable time scale, if
-  the managers adopt it later; read-only until then).
+  since play), `frame`, `unscaled_dt`, `scale` (the writable session
+  time scale, `src/config/game_time.hpp`, honoured by physics, animation,
+  particles, coroutines and script `dt`; spec/44_game_ui section 9.5).
 - `genie.vec2/vec3/color` (from `vmath`), `genie.math` helpers (`lerp`,
   `clamp`, `move_towards`).
 - `genie.random`: a per-session `seeded_rng` (`src/math/random.hpp`), so a

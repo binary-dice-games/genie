@@ -542,6 +542,8 @@ void editor_manager::stop(context& ctx) {
     return;
   set_simulation(ctx, context::simulation_state::stopped);
   ctx.pending_steps.store(0, std::memory_order_release);
+  if (ctx.game_time)
+    ctx.game_time->set_scale(1.0f); // a paused game never leaks into the next Play
   if (ctx.package_manager)
     ctx.package_manager->set_play_filter(false); // edit mode reads everything
   auto snapshots = std::move(*play_snapshots_.wlock());

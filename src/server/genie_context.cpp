@@ -10,6 +10,31 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
+void apply_engine_setting(const std::string& key, const bison::field& value, genie::audio_manager* audio,
+                          genie::localization_manager* localization, genie::ui_manager* ui) {
+  auto number = [&]() -> std::optional<float> {
+    if (value.is<float>() || value.is<int32_t>())
+      return value.get_as<float>();
+    log_warning(kLogScene, "setting '" + key + "' must be a number");
+    return std::nullopt;
+  };
+  if (key == "audio.master_volume" || key == "audio.music_volume" || key == "audio.sfx_volume") {
+    const auto v = number();
+    const audio_bus bus = key == "audio.master_volume" ? audio_bus::master
+        : key == "audio.music_volume"                  ? audio_bus::music
+                                                       : audio_bus::sfx;
+    if (v && audio)
+      audio->set_bus_volume(bus, *v);
+  } else if (key == "locale.language") {
+    if (localization && value.is<std::string>())
+      localization->set_language(value.get_as<std::string>());
+  } else if (key == "ui.scale") {
+    const auto v = number();
+    if (v && ui)
+      ui->set_ui_scale(*v);
+  }
+}
+
 void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   files = std::make_shared<file_system>(resource_dir);
   files->register_root();
@@ -37,6 +62,16 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   save_manager->reset_globals_now(); // the global tree (spec/43_persistence section 3.1)
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
+  // Player settings next to the save slots (spec/44_game_ui section 8.2);
+  // the well-known keys are applied on the frame thread by update_session().
+  settings_store = settings_store::instantiate(save_manager->directory() / "settings.json");
+  settings_store->set_applier([weak_audio = std::weak_ptr<genie::audio_manager>(audio_manager),
+                                  weak_loc = std::weak_ptr<genie::localization_manager>(localization_manager),
+                                  weak_ui = std::weak_ptr<genie::ui_manager>(ui_manager)](
+                                  const std::string& key, const bison::field& value) {
+    apply_engine_setting(key, value, weak_audio.lock().get(), weak_loc.lock().get(), weak_ui.lock().get());
+  });
+  settings_store->load();
   ui_manager->set_event_manager(event_manager);
   ui_manager->set_audio_manager(audio_manager);
   physics_manager = physics_manager::instantiate(event_manager);
@@ -53,6 +88,12 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   video_manager =
       video_manager::instantiate(asset_manager, audio_manager, resource_dir);
   coroutine_manager = coroutine_manager::instantiate();
+  // One game time scale for every simulation clock (spec/44_game_ui 9.5).
+  physics_manager->set_game_time(game_time);
+  animation_manager->set_game_time(game_time);
+  property_animation_manager->set_game_time(game_time);
+  particle_manager->set_game_time(game_time);
+  coroutine_manager->set_game_time(game_time);
   performance_manager = performance_manager::instantiate(capture);
   net_services net;
   net.scenes = scene_manager;
@@ -82,6 +123,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.packages = package_manager;
   services.localization = localization_manager;
   services.ui = ui_manager;
+  services.settings = settings_store;
+  services.time = game_time;
   services.resource_dir = resource_dir;
   std::weak_ptr<genie::prefab_manager> weak_prefab_maker = prefab_manager;
   services.make_prefab_instance = [weak_prefab_maker](const std::string& path) -> std::shared_ptr<object> {
@@ -104,7 +147,50 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   // Read at each use: tests and tools may replace the network manager.
   services.network = [this] { return network_manager; };
   services.saves = save_manager;
+  // UI action lists (spec/44_game_ui section 8.1): the same quit policy
+  // as genie.app.quit(), scripts reached through queued messages.
+  ui_action_services actions;
+  actions.events = event_manager;
+  actions.audio = audio_manager;
+  actions.localization = localization_manager;
+  actions.settings = settings_store;
+  actions.loader = scene_loader;
+  actions.saves = save_manager;
+  actions.quit = services.request_quit;
   script_manager = script_manager::instantiate(std::move(services));
+  actions.send_message = [weak_scripts = std::weak_ptr<genie::script_manager>(script_manager)](
+                             std::uint32_t object_id, const std::string& method, bison::dynamic_ptr params) {
+    auto sm = weak_scripts.lock();
+    if (!sm || !sm->runtime())
+      throw std::runtime_error("scripts are not available");
+    sm->runtime()->queue_message(object_id, method, std::move(params));
+  };
+  ui_manager->set_action_services(std::move(actions));
+  // UI bindings (spec/44_game_ui section 8.2).
+  ui_binding_services bindings;
+  bindings.settings = settings_store;
+  bindings.storage = [weak_scripts = std::weak_ptr<genie::script_manager>(script_manager)](
+                         const std::string& key) -> std::optional<bison::field> {
+    auto sm = weak_scripts.lock();
+    return sm && sm->runtime() ? sm->runtime()->storage_value(key) : std::nullopt;
+  };
+  bindings.global_scene = [weak_scenes = std::weak_ptr<genie::scene_manager>(scene_manager)]() -> scene* {
+    auto sm = weak_scenes.lock();
+    return sm ? sm->global_scene().get() : nullptr;
+  };
+  bindings.loading_progress = [weak_loader = std::weak_ptr<genie::scene_loader>(scene_loader)] {
+    auto l = weak_loader.lock();
+    return l ? l->current_progress() : std::nullopt;
+  };
+  bindings.engine = [weak_loc = std::weak_ptr<genie::localization_manager>(localization_manager)](
+                        const std::string& name) -> std::optional<bison::field> {
+    auto loc = weak_loc.lock();
+    if (name == "language" && loc)
+      return bison::field{loc->language()};
+    return std::nullopt;
+  };
+  ui_manager->set_binding_services(std::move(bindings));
+  script_manager->set_game_time(game_time);
   // Saves reach scripts and per-object runtime state through hooks, so the
   // persistence code depends on no gameplay manager (spec/43_persistence).
   {
@@ -224,6 +310,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(localization_manager);
   if (klass == "__GenieUiManager"_key)
     return as_dynamic(ui_manager);
+  if (klass == "__GenieSettingsStore"_key)
+    return as_dynamic(settings_store);
   if (klass == "__GenieEventManager"_key)
     return as_dynamic(event_manager);
   if (klass == "__GenieEditorManager"_key)
