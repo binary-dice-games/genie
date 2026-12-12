@@ -745,14 +745,28 @@ functions.
 
 ### 6.14 Widgets as prefabs and editor templates
 
-The project ships **built-in prefabs** (in `resources/ui/`, with a neutral
-generated art set in the demo's `ui.atlas`) for every widget: Button,
-Toggle, Switch, Radio group, Tabs, Selector, Dropdown, Slider, Scroll view
-(vertical, horizontal), Progress bar, Text input, Input prompt, Tooltip,
-Modal dialog (title, message, OK/Cancel). The editor's Create menu gets a
-**UI** submenu that instantiates them (spec 21 section 15 templates), and
-creates a `UI` screen-space layer with a canvas when the scene has none.
-Games copy and restyle them.
+The project ships **built-in widgets** for: Panel, Text, Image, Button,
+Toggle, Switch, Radio group, Tabs, Selector, Dropdown, Slider, Scrollbar,
+Scroll view (vertical, horizontal), Progress bar, Text input, Input
+prompt, Tooltip, Modal dialog (title, message, OK/Cancel). The editor's
+Create menu gets a **UI** submenu that instantiates them (spec 21
+section 15 templates), and creates a `UI` screen-space layer with a
+canvas when the scene has none. Games copy and restyle them.
+
+Implementation (step 12): the widgets are compiled recipes
+(`src/game_ui/ui_widget_recipes.*`, `build_ui_widget(name)`), not files
+in `resources/`. Each one builds a plain, **unlinked** object subtree drawn
+with tinted, untextured meshes and the default font, so it works in any
+project without art and without a prefab link to a file outside the
+project's sandbox. To reuse a restyled widget, the game saves it as its own
+prefab (spec/24_prefabs). `object_create_choices()` adds the "UI" category
+(Canvas plus every recipe) after the project's templates, whether or not
+the project replaces the built-in templates. `instantiate_object_template()`
+places a widget under the selected object when that is a canvas or inside
+one, else under the first canvas of a screen-space layer, else in a new
+canvas (in the given layer when it is screen-space, else in a new `UI`
+layer). The whole creation is one undo step (`insert_object_command`).
+Textured skins come with the demo's generated `ui.atlas` (step 13).
 
 ## 7. Localization
 

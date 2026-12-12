@@ -13,11 +13,15 @@
 #include "src/game_ui/ui_navigation.hpp"
 #include "src/game_ui/ui_scroll.hpp"
 #include "src/game_ui/ui_text_edit.hpp"
+#include "src/editor/editor_icons.hpp"
+#include "src/game_ui/ui_actions.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
+#include "src/game_ui/ui_widget_recipes.hpp"
 #include "src/game_ui/ui_widgets.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/scene/field_codec.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/mesh_component.hpp"
 #include "src/scene/object.hpp"
@@ -31,6 +35,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -725,6 +730,156 @@ TEST_F(UiComplexTest, TooltipShowsAfterTheDelayInsideTheCanvas) {
 
   frame(at({-150.0f, -120.0f}, false));
   EXPECT_FALSE(tip->visible()) << "hidden when the pointer leaves";
+}
+
+// ── Built-in widget recipes (Create > UI, step 12) ──────────────────────────
+
+namespace {
+
+/// Every object of @p root's subtree, @p root first.
+void walk(object& root, const std::function<void(object&)>& fn) {
+  fn(root);
+  if (auto* cf = root.findField<dynamic_ptr>("children"_key); cf && *cf)
+    (*cf)->forEachChild<object>([&](bdg::bison::key_t, object& c) { walk(c, fn); });
+}
+
+} // namespace
+
+TEST(UiWidgetRecipes, EveryFieldMatchesItsClassAndEveryPathResolves) {
+  register_engine_classes();
+  auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+  const std::vector<std::string> path_fields{"target", "label", "checkmark", "group", "page", "fill", "handle",
+      "delayed_fill", "prev_button", "next_button", "template", "vertical_scrollbar", "default_focus"};
+  ASSERT_GE(ui_widget_recipe_names().size(), 15u);
+  for (const std::string& name : ui_widget_recipe_names()) {
+    SCOPED_TRACE(name);
+    auto root = build_ui_widget(name);
+    ASSERT_NE(root, nullptr);
+    EXPECT_EQ(root->get_as<std::string>("name"_key, ""), name);
+    walk(*root, [&](object& obj) {
+      EXPECT_NE(obj.find_component("UiRectComponent"_key), nullptr) << obj.get_as<std::string>("name"_key, "");
+      std::set<int32_t> orders;
+      int kids = 0;
+      if (auto* cf = obj.findField<dynamic_ptr>("children"_key); cf && *cf)
+        (*cf)->forEachChild<object>([&](bdg::bison::key_t, object& c) {
+          orders.insert(c.get_as<int32_t>("sibling_order"_key, 0));
+          ++kids;
+        });
+      EXPECT_EQ(static_cast<int>(orders.size()), kids) << "siblings have distinct orders";
+      auto* comps = obj.findField<dynamic_ptr>("components"_key);
+      ASSERT_TRUE(comps && *comps);
+      (*comps)->forEachChild<dynamic>([&](bdg::bison::key_t cls, dynamic& comp) {
+        auto proto = find_class_prototype("genie"_key, cls);
+        ASSERT_TRUE(proto) << codec_key_name(cls);
+        comp.forEach([&](bdg::bison::key_t k, const field& value) {
+          const field* pf = proto->findField(k);
+          if (!pf)
+            return; // bison's own bookkeeping fields
+          EXPECT_EQ(static_cast<const field_base&>(value).index(), static_cast<const field_base&>(*pf).index())
+              << codec_key_name(cls) << "." << codec_key_name(k);
+        });
+        for (const std::string& pfield : path_fields) {
+          const field* f = comp.findField(bdg::bison::key_t{pfield});
+          if (!f || !f->is<std::string>() || f->as<std::string>().empty())
+            continue;
+          EXPECT_NE(resolve_ui_path(*sc, obj, f->as<std::string>()), nullptr)
+              << codec_key_name(cls) << "." << pfield << " = " << f->as<std::string>();
+        }
+      });
+    });
+  }
+  EXPECT_EQ(build_ui_widget("No Such Widget"), nullptr);
+  EXPECT_NE(build_ui_canvas()->find_component("UiCanvasComponent"_key), nullptr);
+}
+
+class UiRecipeTest : public UiComplexTest {
+ protected:
+  /// The built-in widget @p name with its centre at @p centre on the canvas.
+  object& place(const std::string& name, vec2 centre) {
+    auto root = build_ui_widget(name);
+    auto* rc = rect_of(*root);
+    const ui::rect_spec spec = rc->spec();
+    const vec2 half = (spec.offset_max - spec.offset_min) * 0.5f;
+    if (spec.anchor_min.x == spec.anchor_max.x)
+      rc->set_offsets(centre - half, centre + half);
+    names[root->id().id] = name;
+    objects[name] = root.get();
+    canvas->add_child(root->id(), as_ptr(root));
+    frames(2);
+    return *root;
+  }
+
+  object& part(object& root, const std::string& path) {
+    object* found = resolve_ui_path(*sc, root, path);
+    EXPECT_NE(found, nullptr) << path;
+    return *found;
+  }
+};
+
+TEST_F(UiRecipeTest, BuiltInButtonToggleAndSliderWork) {
+  place("Button", {-100.0f, -100.0f});
+  click({-100.0f, -100.0f});
+  EXPECT_NE(std::find(log.begin(), log.end(), "ui_click:Button"), log.end());
+
+  object& toggle = place("Toggle", {100.0f, -100.0f});
+  auto* t = dynamic_cast<ui_toggle_component*>(toggle.find_component("UiToggleComponent"_key));
+  ASSERT_TRUE(t->is_on());
+  EXPECT_TRUE(part(toggle, "Box/Checkmark").visible());
+  click({100.0f, -100.0f});
+  EXPECT_FALSE(t->is_on());
+  frame();
+  EXPECT_FALSE(part(toggle, "Box/Checkmark").visible());
+
+  object& slider = place("Slider", {0.0f, 50.0f});
+  auto* s = dynamic_cast<ui_slider_component*>(slider.find_component("UiSliderComponent"_key));
+  click({65.0f, 50.0f}); // three quarters along the 260-wide track
+  EXPECT_NEAR(s->value(), 0.75f, 0.01f);
+  EXPECT_NEAR(rect_of(part(slider, "Track/Fill"))->spec().anchor_max.x, 0.75f, 0.01f);
+}
+
+TEST_F(UiRecipeTest, BuiltInDropdownOpensAndTextInputTakesText) {
+  object& dd_obj = place("Dropdown", {0.0f, -120.0f});
+  auto* dd = dynamic_cast<ui_dropdown_component*>(dd_obj.find_component("UiDropdownComponent"_key));
+  click({0.0f, -120.0f});
+  frame();
+  EXPECT_EQ(dd->items.size(), 3u) << "one item per option";
+  EXPECT_TRUE(part(dd_obj, "List").visible());
+  ui_nav_input cancel;
+  cancel.cancel = true;
+  frame({}, cancel);
+  frame();
+  EXPECT_FALSE(part(dd_obj, "List").visible());
+
+  object& input = place("Text Input", {0.0f, 60.0f});
+  auto* ti = dynamic_cast<ui_text_input_component*>(input.find_component("UiTextInputComponent"_key));
+  EXPECT_EQ(text_of(part(input, "Text"))->get_as<std::string>("text"_key), "Enter text...") << "placeholder";
+  click({0.0f, 60.0f});
+  type("Ada");
+  EXPECT_EQ(ti->text(), "Ada");
+}
+
+TEST_F(UiRecipeTest, BuiltInModalDialogOpensAndOkClosesIt) {
+  object& dialog = place("Modal Dialog", {0.0f, 0.0f});
+  frame();
+  ASSERT_TRUE(dialog.visible());
+  // OK sits 20 from the right and 16 from the bottom of the 440 x 220 window.
+  click({140.0f, 74.0f});
+  frames(30); // the fade out
+  EXPECT_FALSE(dialog.visible());
+}
+
+TEST_F(UiRecipeTest, BuiltInScrollViewScrollsWithTheWheelAndMovesItsScrollbar) {
+  object& view = place("Scroll View", {0.0f, 0.0f});
+  auto* sv = dynamic_cast<ui_scroll_view_component*>(view.find_component("UiScrollViewComponent"_key));
+  auto* bar = dynamic_cast<ui_scrollbar_component*>(part(view, "Scrollbar").find_component("UiScrollbarComponent"_key));
+  frame();
+  EXPECT_LT(bar->size(), 1.0f) << "ten rows do not fit";
+  ui_pointer wheel = at({0.0f, 0.0f}, false);
+  wheel.wheel = {0.0f, -1.0f};
+  frame(wheel);
+  frame();
+  EXPECT_LT(sv->offset.y, 0.0f);
+  EXPECT_LT(bar->value(), 1.0f);
 }
 
 } // namespace

@@ -224,6 +224,41 @@ class create_object_command : public editor_command {
 };
 
 /**
+ * @brief Inserts a prebuilt object subtree (e.g. a built-in UI widget,
+ * spec/44_game_ui/DESIGN.md section 6.14) as a top-level object of a layer
+ * or as the last child of an object. The subtree must already carry fresh
+ * ids; undo removes it and redo re-inserts the same subtree.
+ */
+class insert_object_command : public editor_command {
+ public:
+  /**
+   * @param scene_name     Scene the subtree goes into.
+   * @param parent_layer   Layer it is created under.
+   * @param parent_object  If set, the subtree becomes this object's child.
+   * @param root           The subtree's root (not yet in any scene).
+   */
+  insert_object_command(bison::key_t scene_name, bison::key_t parent_layer, std::optional<object_ref> parent_object,
+                        bison::dynamic_ptr root);
+
+  void redo(context& ctx) override;
+  void undo(context& ctx) override;
+  std::string description() const override;
+  std::string describe(context& ctx) const override;
+  history_kind kind() const override;
+  bool edits_locked_layer(context& ctx) const override;
+
+  /// @brief The root's id.
+  bison::key_t created_id() const;
+
+ private:
+  bison::key_t scene_name_;
+  bison::key_t parent_layer_;
+  std::optional<object_ref> parent_object_;
+  bison::key_t new_key_;
+  bison::dynamic_ptr root_{nullptr};
+};
+
+/**
  * @brief Removes an object (and its descendants) from the scene graph.
  *
  * The parent addressing (@p parent_layer / @p parent_object / @p removed_key)

@@ -396,7 +396,9 @@ resize, glyph atlases in Step 12.
 
 **Goal:** designers build UI from the Create menu and edit it visually.
 
-**Deliverables:** built-in widget prefabs and their generated art;
+**Deliverables:** built-in widgets as compiled recipes building unlinked,
+untextured subtrees (DESIGN 6.14; the generated textured art moves to
+Step 13's demo `ui.atlas`);
 Create > UI submenu (creates the UI layer and canvas when missing); Rect
 tool gizmo; Inspector anchor presets and "driven by UI layout" read-only
 fields (moved from Step 5); the window safe area (`SDL_GetWindowSafeArea`)
@@ -420,7 +422,7 @@ source and rebake.
 scripts.
 
 **Deliverables:** `projects/demo/assets/scenes/ui.scene` per DESIGN
-section 14, `en`/`es`/`fr`/`ja` strings and a CJK fallback font, hub
+section 14, a generated `ui.atlas` skin (moved from Step 12), `en`/`es`/`fr`/`ja` strings and a CJK fallback font, hub
 link, `.info` sidecar.
 
 **Tests:** `tests/test_demo_ui.cpp` screenshots the scene on both
