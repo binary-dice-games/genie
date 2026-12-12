@@ -59,7 +59,7 @@ Source files owned or changed:
 5. **Render-mode parity.** Forward and Deferred both apply it
    (`spec/01_core_architecture/DESIGN.md`, "Render-mode parity policy").
 6. **Reachable through bison.** The distance is a field and the projection
-   helpers are bison methods, so clients, scripts and the C ABI get it with
+   helpers are bison methods, so clients and scripts get it with
    no new export (`spec/01_core_architecture/DESIGN.md`, "Architectural
    decisions").
 

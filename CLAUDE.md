@@ -127,7 +127,6 @@ Use this guide when generating or editing code in this repository.
 
 - Prefer clear contract comments on public methods (`@param`, `@return`, failure behavior).
 - Use `std::runtime_error` (and derived errors) for C++ error reporting where appropriate.
-- At C ABI boundaries, catch all exceptions and convert to error codes/null handles.
 - For optional results, prefer `std::optional` over sentinel values.
 
 ### Concurrency
@@ -142,11 +141,6 @@ Use this guide when generating or editing code in this repository.
 - Prefer `ASSERT_*` for preconditions and `EXPECT_*` for subsequent checks.
 - Group tests with clear section banners in larger test files.
 - Keep tests deterministic and avoid timing-sensitive flakiness where possible.
-
-## Python/C#/Java Binding Style
-
-- Maintain consistent formatting and naming (snake_case for Python, PascalCase for C#/Java).
-- Ensure public APIs have clear documentation (docstrings or XML comments).
 
 ## The bison library
 
@@ -216,36 +210,19 @@ SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/app/genie --mode=game \
 
 Both backends render headless in this container: `sdl3_gl` on Mesa's
 llvmpipe, `sdl3_gpu` on lavapipe (`lvp_icd.json`, part of the installed
-Vulkan drivers). `tools/demo_content/scenes/run_scene.sh` rebuilds, bakes
-and screenshots a demo scene in one go, and `tests/test_demo_lighting.cpp`
-screenshots demo scenes on both backends (set `GENIE_DEMO_SCREENSHOT_DIR`
-to keep the PNGs). Screenshotting does **not** need a real X server, Xvfb
+Vulkan drivers). `tests/test_demo_lighting.cpp` screenshots demo scenes on
+both backends (set `GENIE_DEMO_SCREENSHOT_DIR` to keep the PNGs). Screenshotting does **not** need a real X server, Xvfb
 or ImageMagick's `import` -- those were dead ends tried before (Xvfb's
 unix-socket dir is read-only in this container, and `import` hangs).
 
 ### Driving a live window
 
-Automation is exposed on `genie_client_c.h`'s C ABI (`genie_automation_*`)
-and, in Python, as methods on `genie.Session` itself, reached via a
-**windowed** session (`Session(renderer="sdl3_gpu", ...)`) instead of the
-default headless one. A `Session` runs its `genie::server` in-process and
-is already its RMI client, so there's no "second client" step: the same
-`Session` object builds the scene (over RMI) and drives/inspects the window
-(calling the in-process renderer directly):
-
-```python
-from genie import Session
-
-with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
-    scene_mgr = s.find_manager("scene_manager")
-    # ... build/load a scene as usual ...
-    tree = s.get_tree()
-    png = s.screenshot()          # exactly what sdl3_gpu_renderer produced
-    s.click("some.dot.path")      # e.g. the "Render Mode" debug-view combo
-```
-
-See `docs/building.md`'s "Running native automation (SDL3)" section for the
-build flags, and `spec/07_rendering/DESIGN.md`'s "Automation" notes under
+genie is a standalone application with no C ABI or language bindings, so
+there is no out-of-process automation client. Drive a renderer in-process
+from a C++ test through its `automation_backend` (`as_automation_backend()`:
+`get_tree`, `capture_screenshot`, injected mouse/keyboard input), as
+`src/render/tests/test_sdl3_gl_renderer.cpp` does; see
+`spec/07_rendering/DESIGN.md`'s "Automation" notes under
 `sdl3_gpu_renderer`/`sdl3_gl_renderer` for how the screenshot readback works
 on each backend.
 
@@ -254,5 +231,5 @@ on each backend.
 - Do not introduce broad stylistic rewrites.
 - Do not change naming conventions in existing APIs.
 - When adding new C++ files, mirror the RMI/core style in nearby files.
-- When adding bindings/tests, mirror style from sibling binding/test files.
+- When adding tests, mirror style from sibling test files.
 - If style is ambiguous, prefer consistency with adjacent code over generic defaults.

@@ -76,7 +76,7 @@ tilemaps, polygon collision shapes beyond full cells and ramps.
    `nav_cost` feed physics and navigation directly; custom properties are
    readable from scripts.
 6. **Every edit is undoable and every capability is a bison method**, so
-   the editor, MCP, scripts and the C ABI share one API; existing
+   the editor, MCP and scripts share one API; existing
    pipelines (atlases, the deferred pass, `sort_cells()`, editor commands)
    are reused.
 

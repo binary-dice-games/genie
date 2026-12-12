@@ -314,7 +314,7 @@ ScriptComponent
   ]
 ```
 
-Bison methods (all scriptable, all reachable over RMI and the C ABI):
+Bison methods (all scriptable, all reachable over RMI):
 `add_slot(script, class_name)`, `remove_slot(index)`, `slot_count()`,
 `set_enabled(index, bool)`, `set_param(index, name, value)`. There is no
 count field: slots are the consecutive non-null entries `"0"`, `"1"`, ...,
@@ -541,7 +541,7 @@ bound callable maps Python arguments to `params`:
 The reverse direction matters for "every public capability is a bison field
 or method". `script_manager.call_script(object, slot, method, params)` and
 `get_script_state(object, slot)` are bison methods, so a `genie::client`,
-the host application (C ABI, CPython `genie.Session`) or the MCP server can
+or the MCP server can
 poke and inspect script state with no Python on their side. The state is a
 snapshot of the instance's public `bool`/`int`/`float`/`str` attributes,
 taken at the end of every tick (so reading it never enters the VM from a
@@ -804,8 +804,8 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
 - **16-VM limit.** PocketPy caps a process at 16 VMs, so at most 15 genie
   sessions per process can run scripts (index 0 is reserved for the
   `"script"` toolchain and tests). A 16th session gets scripting disabled
-  with a logged error. The `genie` app, the wasm player and
-  `genie_create()` use one session each, so this only constrains a
+  with a logged error. The `genie` app and the wasm player
+  use one session each, so this only constrains a
   multi-tenant native server. Raising it means patching one constant in
   the vendored source; it is tracked as a risk (section 14).
 
@@ -828,11 +828,10 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
 - **MCP server** (`spec/22_mcp_server/DESIGN.md`): `add_component` attaches
   a `ScriptComponent` and `get_log` shows script errors; tools to write
   script sources and read `script_manager.status()` are future work.
-- **`genie::client` / C ABI / CPython bindings**: everything above is bison
-  methods (`add_slot`, `set_param`, `call_script`, `status`, `reload`). A
-  host app in CPython (`genie.Session`) drives scripts in the engine's
-  PocketPy VM. These are two separate interpreters, and the in-engine
-  `genie` module is unrelated to the host's `genie` package.
+- **`genie::client`**: everything above is bison methods (`add_slot`,
+  `set_param`, `call_script`, `status`, `reload`), reachable over RMI. genie
+  has no host-side Python binding (spec/05_server); the in-engine `genie`
+  module is the only one.
 
 ## 12. Build layout
 

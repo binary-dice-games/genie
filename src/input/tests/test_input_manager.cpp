@@ -385,7 +385,7 @@ TEST_F(InputManagerTest, LoadActionMapsRejectsSourceJsonAndStaleFiles) {
 //
 // Drives add_action_map/enable_action_map/is_action_map_enabled/
 // action_pressed/action_value/action_value2d purely through dynamic::call(),
-// the same generic path a future C ABI (step 12) will use -- not
+// the same generic path RMI and MCP use -- not
 // input_manager's own typed C++ API -- proving the bison method surface is
 // actually reachable generically.
 TEST_F(InputManagerTest, CoreCapabilityReachableViaGenericBisonDispatch) {

@@ -106,7 +106,7 @@ A dedicated server is a host whose own player never spawns an avatar.
   manager owns every piece of live state, keyed by net id, like every other
   manager keys off `object::id()`.
 - The manager is a session-scoped singleton created by
-  `context::attach_managers()` and reachable over RMI and the C ABI like the
+  `context::attach_managers()` and reachable over RMI like the
   others.
 - The replicated wire payload uses bison's binary field serialization; the
   packet framing is genie's own (section 9).
@@ -264,7 +264,7 @@ authority compares:
   the manager keeps the **last encoded value** (the field's bison binary
   serialization) and a **change sequence** (the net tick it last changed).
 - Encoding the current value and comparing bytes catches every write path
-  (scripts, physics, animation, RMI, the C ABI, the editor).
+  (scripts, physics, animation, RMI, the editor).
 - Cost: (replicated fields × networked objects owned by this app) encodes per
   net tick. A typical scene (a few hundred networked objects, ~8 fields
   each) is a few thousand small encodes at 30 Hz. Per-field `field*` caching,
@@ -623,7 +623,7 @@ simulation runs.
 
 ### 13.3 Bison API, app and tools
 
-- `network_manager` bison methods (RMI, C ABI, host apps): `host`,
+- `network_manager` bison methods (RMI, scripts): `host`,
   `connect`, `disconnect`, `state`, `local_peer`, `peers`, `stats` (per
   peer: RTT, loss, bytes/s in and out, pending fields), `set_owner`.
 - `genie` app options: `--net_host[=port]`, `--net_connect=address[:port]`,

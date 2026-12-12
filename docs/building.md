@@ -60,13 +60,14 @@ cmake -S . -B build
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
 | `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
 | `GENIE_ENABLE_NET` | `ON` (`OFF` for wasm) | Build the UDP network driver over ENet (`extern/enet`, pinned to v1.3.18) for multiplayer sessions ([networking.md](networking.md)). Replication and the in-process loopback driver always build; without this option hosting or joining reports that networking is unavailable. No system packages needed. |
-| `GENIE_BUILD_SHARED` | `ON` | Build `genie_client_dll` (`libgenie_client.so`/`genie_client.dll`), the bison-ABI dynamic library a host application embeds genie through -- see [spec/05_server/DESIGN.md](../spec/05_server/DESIGN.md#the-host-application-interface-a-bison-abi-dynamic-library) and `include/genie_client_c.h`. Also gates `bindings/cpp` (the header-only `genie_cpp` C++ binding and its example/tests) -- see [docs/bindings.md](bindings.md). |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
 still available and forwarded through `add_subdirectory(extern/wish)` -- see
 [wish's building.md](../extern/wish/docs/building.md#cmake-options) for the
 full list. genie forces `WISH_BUILD_TESTS=OFF` so wish's own (much larger)
-test suite doesn't build as part of a normal genie build.
+test suite doesn't build as part of a normal genie build, and
+`WISH_BUILD_SHARED=OFF`: genie is a standalone application and builds no
+shared library or C ABI.
 
 ## Building
 
@@ -141,24 +142,17 @@ usually sufficient with no extra package -- this is the backend to use when
 
 `sdl3_gpu_renderer`/`sdl3_gl_renderer` implement wish's automation
 capability set (query the widget tree, screenshot, inject input) -- see `spec/07_rendering/DESIGN.md`'s "Automation"
-notes on each backend's own section, and `include/genie_client_c.h`'s
-"Automation" section for the C ABI. Requires `-DWISH_ENABLE_AUTOMATION=ON`
-in addition to whichever SDL3 backend is enabled (both `ON` by default):
+notes on each backend's own section. genie is a standalone application, so
+automation is used in-process: the `genie` app's `--screenshot` flag, and
+C++ tests that drive a renderer's `automation_backend` directly. Requires
+`-DWISH_ENABLE_AUTOMATION=ON` in addition to whichever SDL3 backend is
+enabled (both `ON` by default):
 
 ```sh
 cmake -S . -B build -DWISH_ENABLE_AUTOMATION=ON
-cmake --build build --target genie_client_dll
-```
-
-```python
-from genie import Session
-
-with Session(renderer="sdl3_gpu", title="genie automation demo") as s:
-    scene_mgr = s.find_manager("scene_manager")
-    # ... build a scene, as with a headless Session() ...
-    tree = s.get_tree()
-    s.click("some.dot.path")
-    png_bytes = s.screenshot()
+cmake --build build --target genie
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy build/app/genie --mode=game \
+    --scene=scenes/lighting.scene --exit_after_frames=60 --screenshot=out.png
 ```
 
 Without a display, SDL3's offscreen video driver opens both backends
@@ -167,17 +161,7 @@ Without a display, SDL3's offscreen video driver opens both backends
 `tests/test_demo_lighting.cpp`, screenshot regression tests that render the
 demo project's lighting and sprites scenes on both backends, and to the
 `demo_scene_*` smoke tests. Set `GENIE_DEMO_SCREENSHOT_DIR=<dir>` to keep
-the screenshots. The Python binding tests need `GENIE_LIB`/`BISON_LIB`
-pointing at `build/src/libgenie_client.so` and
-`extern/wish/extern/bison/bindings/python` on `PYTHONPATH` unless those are
-found automatically.
-
-Unlike wish's own native SDL3 automation (reached over an existing RMI connection by a
-separate `wish.Client` process), genie has no transport of any kind between
-"the script" and "the render loop" -- `Session` *is* the process that owns
-both, so the automation methods above are ordinary calls on the same
-`Session` object already used to build the scene, no second client/process
-involved.
+the screenshots.
 
 ## WebAssembly (browser build)
 
@@ -270,7 +254,7 @@ node tests/wasm/smoke_test.cjs build-wasm/app
 It serves the bundle, waits for the demo project's hub, checks the canvas is not
 blank, clicks and types into it, and fails on any abort or page error.
 
-**Not in the browser build:** the C ABI and its bindings, automation (`get_tree`/`screenshot`), remote RMI transports,
+**Not in the browser build:** automation (`get_tree`/`screenshot`), remote RMI transports,
 and `--renderer sdl3_gpu`.
 
 ## Pushing changes to main

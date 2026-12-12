@@ -39,7 +39,7 @@ code the rest of the way to this target architecture.
   `genie::client` (extends `wish::client`: the application logic),
   connected over any bison transport. The `genie` app runs both in one
   process over `memory_transport`, the layout wish's own single-binary apps
-  use; the embedded C ABI does the same per `genie_create()`. The client
+  use. The client
   links no engine code and reaches engine state only with RMI calls, in
   wish's style: it `instantiate()`s scene objects, components and
   assets on the server, `set()`s their fields, `call()`s their bison
@@ -60,25 +60,23 @@ code the rest of the way to this target architecture.
   (images, audio, video, fonts, SPIR-V) stay as they are. Several types are
   still baked as JSON; see
   [spec/40_binary_baked_assets](../40_binary_baked_assets/DESIGN.md).
-- **Distributed as a dynamic library, with a bison-ABI-based interface.**
-  genie is bundled as a dynamic library for a host application to embed,
-  mirroring wish's own `wish_client_dll`/`wish_client_c.h` pattern. Its
-  public interface is a small C ABI built on bison's own object model:
-  instantiate/destroy a bison object, get/set a field by key, call a method
-  by key — never a bespoke per-feature C export. A handful of plain C
-  functions cover what the generic bison model doesn't: loading/unloading/
-  saving a scene, and finding an object/manager within a scene by name/id.
-- **Every public capability is a bison field or method.** Because the host
-  application only ever reaches genie through that bison-ABI surface, an
+- **A standalone application, not a library.** genie ships only as the
+  `genie` app (editor, game mode, packaged player). There is no C ABI,
+  dynamic library or C++/Python binding for embedding it in another
+  program; game code lives in project scripts and C++ project extensions
+  (spec/41_project_extensions). An earlier `genie_client_dll` C ABI with
+  C++ and Python bindings was removed (see `spec/05_server/DESIGN.md`).
+- **Every public capability is a bison field or method.** Because a
+  `genie::client` (over RMI) and MCP agents reach genie through bison, an
   object/component/manager's complete public contract — not just its
   persisted state — must be reachable as a bison field or method. A
   capability implemented only as a private/protected C++ member function is
-  invisible to the host application. Internal helpers with no reason to be
-  host-reachable stay plain C++; the requirement is about the *public* API
+  invisible to them. Internal helpers with no reason to be reachable
+  stay plain C++; the requirement is about the *public* API
   surface of each class, not every line of implementation.
 - **Fields for persisted/app-visible state; C++ members for the rest.** Any
-  value that should be persisted (`scene::save()`/`load()`) or that a host
-  application may need to read/write must be a bison field. Purely
+  value that should be persisted (`scene::save()`/`load()`) or that a client
+  may need to read/write must be a bison field. Purely
   transient, derived, or implementation-private state (a resolved-asset
   pointer cache, a live engine handle, a spatial index) stays a plain C++
   member — the split already used throughout (e.g.
@@ -154,8 +152,8 @@ code the rest of the way to this target architecture.
 - **Managers** — each gameplay subsystem (physics, audio, input, animation,
   video, navigation, coroutines) owns a manager that steps its own
   simulation once per frame/tick and exposes bison methods callable by a
-  `genie::client` over RMI, by server-side code, and through the C ABI by
-  a host application; components
+  `genie::client` over RMI, by server-side code, and by the MCP server;
+  components
   hold only data, never live subsystem state. See each subsystem's own
   `DESIGN.md` for details.
 

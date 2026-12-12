@@ -89,7 +89,7 @@ class Hurt(Behaviour):
 `find_effect`, `set_effect_enabled`, `set_effect_weight`,
 `set_effect_param`, `clear_effect_param`, `set_effect_texture`,
 `clear_effect_texture`, `reset_history` (after a camera cut). The same
-methods are reachable over RMI, the C ABI and MCP; MCP also has
+methods are reachable over RMI and MCP; MCP also has
 `list_post_effects` and `describe_post_effect`.
 
 ## Writing an effect

@@ -84,9 +84,9 @@ design and a performance panel.
 undoable commands, guided by metadata on assets and objects.
 [MCP](docs/mcp.md), [metadata](docs/agent_metadata.md)
 
-**Platforms and embedding.** Linux, Windows and the browser (WebAssembly);
-a C ABI with C++ and Python bindings; layered runtime configuration.
-[Building](docs/building.md), [bindings](docs/bindings.md),
+**Platforms.** A standalone application for Linux, Windows and the browser
+(WebAssembly), not a library; layered runtime configuration.
+[Building](docs/building.md),
 [configuration](docs/examples.md#global-runtime-configuration)
 
 ## Quick Build
@@ -121,7 +121,6 @@ See [docs/examples.md](docs/examples.md) for every flag and exit code.
 | **`genie::server`** | Extends `wish::server`: owns the renderer and each session's `genie::context`, special-cases the managers for RMI lookup, and pumps editor events. |
 | **`genie::client`** | Extends `wish::client`: the application logic, linking no engine code. Builds scenes and assets on the server with RMI calls (`instantiate`/`set`/`call`, objects passed by id), uploads binary content, builds UI from templates and editor windows. |
 | **`genie::context`** | The per-session game state: the scene graph plus one manager per gameplay subsystem. |
-| **C ABI / bindings** | `genie_client_dll` (C++/Python bindings on top): each session is an in-process `genie::server` driven as an RMI client; every engine object is a handle to the live server object. |
 
 See wish's own [README.md](extern/wish/README.md) for the underlying
 object hierarchy, transports, and rendering model genie builds on.
@@ -150,7 +149,6 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, panels, actions and bindings without code, the Rect tool. |
 | [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |
 | [docs/importing.md](docs/importing.md) | Importing assets from other formats: Tiled `.tmx` maps and `.tsx` tilesets, Aseprite sprites and animations. |
-| [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |
 | [spec/INDEX.md](spec/INDEX.md) | Index of project designs (`DESIGN.md`) and implementation plans (`PLAN.md`). |

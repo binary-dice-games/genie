@@ -16,7 +16,7 @@ namespace bdg::genie {
  * Methods that attach one object to another (`Layer.add_object`,
  * `Object.set_component`, `__GenieSceneManager.add`, ...) are called two
  * ways:
- *  - in-process (server-side code, the embedded C ABI's `bison_call()`),
+ *  - in-process (server-side code, the MCP server),
  *    where @p field holds the object itself as a `dynamic_ptr`;
  *  - over RMI by a `genie::client`, where it holds the object's id token
  *    (`proxy::dynamic::object_id()`, a `key_t`), the same convention wish

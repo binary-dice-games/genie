@@ -1206,13 +1206,12 @@ callback as today.
   world themselves).
 - `genie.i18n` as in section 7.4.
 
-### 10.4 C ABI, bindings and MCP
+### 10.4 RMI and MCP
 
-No new C exports: managers and components are reached with the generic
-`find_manager`/`call`/`set` (spec 05). The Python `Session` automation
-(`CLAUDE.md`) can therefore drive menus by path: `s.click(...)` on the
-game view plus `ui_manager.focus`/`click` by object path for
-deterministic tests. MCP gets `list_strings`/`get_string`/`set_string`
+Managers and components are reached with the generic
+`find_manager`/`call`/`set` (spec 05), so tests can drive menus with
+pointer input on the game view plus `ui_manager.focus`/`click` by object
+path. MCP gets `list_strings`/`get_string`/`set_string`
 (`src/mcp/tools_strings.cpp`: edit `.lang` sources through
 `src/editor/string_sources.hpp`'s `set_strings_file_command`, which
 rebakes the `strings` asset in process and reloads the session's tables;

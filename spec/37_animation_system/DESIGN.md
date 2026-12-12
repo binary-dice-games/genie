@@ -217,7 +217,7 @@ Fields:
 | `"speed"` (float, 1) | time multiplier; negative plays backwards |
 | `"blend_time"` (float, 0) | default crossfade seconds |
 
-Methods (RMI, C ABI, scripts as `obj.animation`):
+Methods (RMI, scripts as `obj.animation`):
 
 | Method | Behaviour |
 |---|---|

@@ -263,7 +263,7 @@ A slot is a name matching `[A-Za-z0-9_-]{1,64}`; its file is
 |---|---|
 | packaged player and `--mode=game` | `SDL_GetPrefPath(org, app)` + `saves/`, from the project's `"organization"`/`"name"` |
 | editor play mode | `<project>/.genie/saves/` (not packaged; `.gitignore` entry) |
-| no project (tests, C ABI) | `<session sandbox>/genie/saves/` |
+| no project (tests) | `<session sandbox>/genie/saves/` |
 | browser (any mode) | `/genie/saves/` on an IDBFS mount, synced after each write and delete |
 
 `persistence.dir` overrides it. `genie.storage` (spec 23 section 9.3) moves

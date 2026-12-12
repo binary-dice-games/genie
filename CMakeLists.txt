@@ -10,25 +10,7 @@ project(
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
-# genie_client_dll (below) is a shared library that -- since
-# genie_create_windowed() constructs a real sdl3_gpu_renderer/sdl3_gl_renderer
-# in-process (see include/genie_client_c.h's "Automation" section) -- now
-# statically links SDL3 and everything else genie_core/wish_server pull in.
-# A static library built without -fPIC can't be linked into a shared object
-# ("relocation ... can not be used when making a shared object; recompile
-# with -fPIC"); set this globally, before any add_subdirectory() below, so
-# every static dependency (SDL3, imgui_core, box2d, miniaudio, bison, ...) is
-# built PIC-safe regardless of which final target (the genie executable, or
-# genie_client_dll) ends up linking it.
-set(CMAKE_POSITION_INDEPENDENT_CODE ON)
-
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
-
-# genie_client_dll (src/CMakeLists.txt): the bison-ABI dynamic library a host
-# application embeds genie through -- see spec/01_core_architecture/DESIGN.md's
-# "Architectural decisions" section ("Distributed as a dynamic library") and
-# spec/05_server/DESIGN.md.
-option(GENIE_BUILD_SHARED "Build genie_client shared library with C ABI" ON)
 
 # sdl3_gpu_renderer (spec/07_rendering/DESIGN.md's "`sdl3_gpu_renderer`"
 # section) is genie's own SDL3 backend and, per
@@ -83,6 +65,11 @@ option(GENIE_WASM_RELEASE "Optimize the WebAssembly genie app for size/speed (LT
 # bundled desktop apps/modules -- keep wish's own test suite out of genie's
 # default build.
 set(WISH_BUILD_TESTS OFF CACHE BOOL "Build the wish tests" FORCE)
+
+# genie is a standalone application, not a library (spec/01_core_architecture/
+# DESIGN.md's "Architectural decisions"): it exposes no C ABI of its own and
+# has no use for wish's embeddable client DLL either.
+set(WISH_BUILD_SHARED OFF CACHE BOOL "Build wish_client shared library with C ABI" FORCE)
 
 # wish's own server-side media playback (WISH_ENABLE_MEDIA) compiles its own
 # miniaudio implementation into wish_server with MA_NO_ENGINE/
@@ -191,7 +178,7 @@ endif()
 # genie registers no out-of-tree wish modules of its own yet, but wish
 # requires every add_subdirectory(wish) consumer to finalize app module
 # registration itself (see wish/CMakeLists.txt's wish_finalize_app_modules()
-# comment) -- wish-cli/wish-client/wish-standalone/wish_client_dll only
+# comment) -- wish-cli/wish-client/wish-standalone only
 # exist once add_subdirectory(extern/wish) has run.
 wish_finalize_app_modules()
 
@@ -246,9 +233,3 @@ if(GENIE_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-# bindings/cpp — header-only C++ binding to genie's C ABI + its example/tests.
-# Needs genie_client_dll (built above) and, for its test executable, the
-# gtest targets tests/CMakeLists.txt adds -- both must already exist.
-if(GENIE_BUILD_SHARED)
-  add_subdirectory(bindings/cpp)
-endif()

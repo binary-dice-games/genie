@@ -54,7 +54,7 @@ class ProgressBar(Behaviour):
 | `genie.scene.previous` | The scene you came from (loading screens skipped), or `''`. |
 | `on_load_started(info)`, `on_load_progress(info)`, `on_load_finished(info)` | `info`: `name`, `path`, `progress`, `stage`, `previous`, `error` (empty on success). Delivered to the active scene's scripts. |
 
-Over RMI or the C ABI: `__GenieSceneLoader` `load_async`, `status`, `cancel`;
+Over RMI or MCP: `__GenieSceneLoader` `load_async`, `status`, `cancel`;
 `__GenieSceneManager` `set_active`, `active`, `previous`.
 
 ## Startup loading screen

@@ -15,9 +15,7 @@
         "CMAKE_CXX_FLAGS": "-pthread -fwasm-exceptions",
         "GENIE_ENABLE_SDL3_GPU": "OFF",
         "GENIE_ENABLE_SDL3_GL": "ON",
-        "GENIE_BUILD_SHARED": "OFF",
         "WISH_ENABLE_WEB": "OFF",
-        "WISH_BUILD_SHARED": "OFF",
         "WISH_ENABLE_AUTOMATION": "OFF"
       }
     },

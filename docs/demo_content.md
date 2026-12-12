@@ -30,10 +30,9 @@ the `fonts-noto-cjk` package; not part of `generate.py`).
 Review sheets: `python3 tools/demo_content/contact_sheet.py <atlas> out.png`.
 
 Tilesets are generated at build time from `assets/tilesets/*.meta` and the
-atlas image names ([tilemaps.md](tilemaps.md)). The tilemap scenes are built by
-`tools/demo_content/scenes/tilemap*.py` like the other scenes; their
-builder raises if a painted cell has no transition tile or a stamp ends
-up broken.
+atlas image names ([tilemaps.md](tilemaps.md)). The demo scenes under
+`assets/scenes/` are edited in the editor (or through MCP); they are not
+generated.
 
 ## Layout
 
@@ -71,20 +70,17 @@ up broken.
   a feet pivot in their atlas `.meta` (`pivot_px = [w/2, h - 4]`, from
   `write_atlas_meta(..., feet=...)` in the atlas module), so their object
   origin is their feet and the World layer's `YSort` orders them correctly.
-  Scene scripts still pass sprite centres; `genie_scene.image()`/`anim()`
-  move the origin to the pivot. A flame or fire drawn over a prop passes
-  `sort_y=gs.feet_y(...) + 1`; flat images go in `FLAT`. See
-  spec/27_sprite_sorting.
+  A flame or fire drawn over a prop sorts just below the prop's feet; flat
+  images go in `FLAT`. See spec/27_sprite_sorting.
 - **Draw order.** Text is drawn at its object's sort position, so a label
   must come after its panel or button among its siblings (the Hierarchy's
-  order). `genie_scene.obj()` numbers objects in creation order.
+  order).
 - **Emissive.** Glowing parts are separate sprites (flames, crystals, wisps,
   UI): give their object `emissive` 1. Particles are lit like sprites; give
   a glowing emitter (fire, sparks) `emissive` 1.
 - **Lights.** A point light glows at its object's position and stands on the
   floor at its `floor_pivot` offset; that distance is its height (30-80 shows
-  normal-map relief on 32-128 px sprites). `genie_scene.light(..., height=)`
-  sets it; put it at the base of the prop the light sits on. Directional lights need an
+  normal-map relief on 32-128 px sprites); put it at the base of the prop the light sits on. Directional lights need an
   `elevation` (30-60) to light flat ground.
 
 ## Adding a sprite

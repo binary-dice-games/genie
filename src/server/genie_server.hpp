@@ -183,7 +183,7 @@ class server : public wish::server {
    *        frames even though no RMI call changed anything.
    *
    * For callers that queue work for the render thread outside RMI dispatch
-   * (the C ABI's `genie_automation_*` functions talk to the renderer's
+   * (e.g. the app's `--screenshot` capture, which talks to the renderer's
    * automation backend directly) and need an otherwise idle loop to run a
    * frame. Safe to call from any thread holding no session lock.
    */

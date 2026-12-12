@@ -246,8 +246,9 @@ of `sdl3_gl_renderer`, so the web renderer is a duplicate: its own wire
 protocol, its own GLSL ES copy of every shader and its own JS executor,
 each a place for the backends to drift (spec 07 "Clip-space orientation"
 records one such bug). Agents lose the browser automation path but keep
-native SDL3 automation (`genie_automation_*`, `genie.Session`), which
-covers the same queries, screenshots and input.
+native SDL3 automation (the renderers' in-process `automation_backend`;
+the C ABI and Python `genie.Session` that exposed it were later removed,
+spec/05_server), which covers the same queries, screenshots and input.
 
 ### 6.6 Keep both SDL3 backends
 

@@ -19,7 +19,7 @@ In scope:
 1. `prefab_asset` (`.prefab`; JSON source, binary baked file --
    spec/40_binary_baked_assets) loaded through `asset_manager`.
 2. Instantiating a prefab from the editor (Assets drag, Create menu),
-   from game scripts, over RMI and through the C ABI.
+   from game scripts, and over RMI.
 3. Creating a prefab from an object in the scene; unpacking an instance
    (breaking the link).
 4. Per-instance overrides: field values, added components, removed

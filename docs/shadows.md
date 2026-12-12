@@ -79,7 +79,7 @@ apply to the whole map:
 The demo scene `scenes/tilemap_shadows.scene` (Tab from the hex tilemap
 demo) shows it: a courtyard of stone-wall tiles under a circling sun, with a
 torch on T. To run it headless:
-`tools/demo_content/scenes/run_scene.sh tilemap_shadows 60 out.png`.
+`build/app/genie --mode=game --scene=scenes/tilemap_shadows.scene --exit_after_frames=60 --screenshot=out.png`.
 
 For a room, paint the floor on one tilemap (`Flat`) and the walls on another
 (`Upright`, Cast Shadows on). Wall tiles then throw shadows across the floor,

@@ -272,12 +272,9 @@ no-op. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 
 **Automation.** Implements `wish::automation::automation_backend` (same
 `#ifdef WISH_AUTOMATION_ENABLED`-gated interface `wish::sdl3_renderer`
-implements) so a windowed session (`genie_create_windowed()`, see
-`include/genie_client_c.h`'s "Automation" section) can be introspected/driven
-directly: the session's `genie::server` runs in the same process, so every
-`genie_automation_*` C ABI call reaches straight into its active renderer
-rather than through the client's automation RMI service (which would
-deadlock -- see `src/genie_client_c.cpp`). `capture_screenshot()`'s readback has
+implements) so the `genie` app (`--screenshot`) and in-process C++ tests can
+introspect/drive it directly through `as_automation_backend()`, rather than
+through a client's automation RMI service. `capture_screenshot()`'s readback has
 no wish precedent to reuse (`wish::sdl3_renderer` targets the older
 `SDL_Renderer` 2D API) — it downloads the swapchain texture to a transfer
 buffer via a GPU copy pass, submits with a fence, waits on it, then

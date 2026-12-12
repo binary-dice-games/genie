@@ -272,9 +272,9 @@ The baked `resources/` tree is packaged with
 
 - `emcmake cmake -S . -B build-wasm` with a checked-in preset
   (`CMakePresets.json` `wasm` preset) holding the options below.
-- Options: `GENIE_ENABLE_SDL3_GPU=OFF`, `GENIE_BUILD_SHARED=OFF`,
-  `WISH_ENABLE_WEB=OFF`, `WISH_BUILD_SHARED=OFF`,
-  `WISH_ENABLE_AUTOMATION=OFF` (initially).
+- Options: `GENIE_ENABLE_SDL3_GPU=OFF`, `WISH_ENABLE_WEB=OFF`,
+  `WISH_ENABLE_AUTOMATION=OFF` (initially). (`WISH_BUILD_SHARED` is forced
+  off by genie's own CMakeLists; genie has no shared library or C ABI.)
 - Compile: `-pthread -fwasm-exceptions` for every target (preset
   `CMAKE_C_FLAGS`/`CMAKE_CXX_FLAGS`; genie uses C++ exceptions across RMI,
   and native wasm exceptions are much faster than JS emulation).

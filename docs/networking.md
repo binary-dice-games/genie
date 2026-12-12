@@ -34,7 +34,7 @@ error. The app hosts or joins once its scene is loaded; a joiner then loads
 the host's active scene and receives its current state.
 
 From code, the `network_manager` (`find_manager("network_manager")` over
-RMI, the C ABI or Python) has `host` (`port`, `mode`, `address`, `name`),
+RMI) has `host` (`port`, `mode`, `address`, `name`),
 `connect` (`address`, `port`, `name`), `disconnect`, `state`, `local_peer`,
 `peers`, `stats` (per peer: RTT, loss, bytes in/out, pending fields, direct
 link) and `set_owner` (`object`, `peer`).

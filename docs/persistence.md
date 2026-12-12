@@ -122,7 +122,7 @@ Saves are `<slot>.save` (with a `.bak` of the previous one), next to
 | Editor play mode | `<project>/.genie/saves/` (`.genie/` is added to the project's `.gitignore` on the first save) |
 | `--mode game`, packaged player | per-user data folder from the project's `"organization"`/`"name"` (`SDL_GetPrefPath`) + `saves/` |
 | Browser | `/genie/saves`, kept in IndexedDB |
-| No project (tests, C ABI) | `<resources>/genie/saves/` |
+| No project (tests) | `<resources>/genie/saves/` |
 
 `persistence.dir` overrides all of them. The file is a small header (magic
 `GSAV`, format, sizes, CRC-32) followed by two bison streams: the slot info,

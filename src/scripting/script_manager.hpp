@@ -33,7 +33,7 @@ using script_manager_ptr = std::shared_ptr<script_manager>;
  * `ScriptComponent`, so sessions without scripts use no VM slot
  * (DESIGN 10).
  *
- * Bison methods (callable over RMI, the C ABI and the MCP server):
+ * Bison methods (callable over RMI and the MCP server):
  * `status`, `reload`, `send_message`, `call_script`, `get_script_state`,
  * `param_schema`. Calls that would run script code are queued to the next
  * tick, so they never enter the VM from an RMI thread.
