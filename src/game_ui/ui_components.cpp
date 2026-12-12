@@ -163,6 +163,16 @@ ui::layout_spec ui_layout_component::spec() const {
   return s;
 }
 
+// ── UiMaskComponent ─────────────────────────────────────────────────────────
+
+bool ui_mask_component::enabled() const {
+  return get_as<bool>("enabled"_key, true);
+}
+
+ui::edges4 ui_mask_component::padding() const {
+  return edges_of(*this, "padding"_key);
+}
+
 // ── Registration ────────────────────────────────────────────────────────────
 
 void register_ui_components() {
@@ -308,6 +318,21 @@ void register_ui_components() {
         attr<Description>("Arranges the children's UI rects horizontally, vertically or in a grid."));
     dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
         dynamic::make_factory<ui_layout_component>("genie"_key, "UiLayoutComponent"_key));
+  }
+  {
+    auto proto = dynamic_ptr{"UiMaskComponent"_rkey, {}};
+    proto->addField("enabled"_rkey,
+        field{true, attr<DisplayName>("Enabled"), attr<Description>("Clip the children to this rect."),
+            attr<Category>("Mask"), attr<Order>(1)});
+    proto->addField("padding"_rkey,
+        edges_field("Padding", "Shrinks the clip rect: left, top, right, bottom.", "Mask", 2));
+    (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("UI Mask"));
+    (*proto)[dynamic::CLASS].addAttribute(attr<Category>("UI"));
+    (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("frame"), 43));
+    (*proto)[dynamic::CLASS].addAttribute(
+        attr<Description>("Clips the children's drawing to this element's rect (scroll views, windows)."));
+    dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+        dynamic::make_factory<ui_mask_component>("genie"_key, "UiMaskComponent"_key));
   }
 }
 

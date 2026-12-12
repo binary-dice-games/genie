@@ -165,7 +165,7 @@ one font size tall) drew nothing since Step 2; every overflow mode now
 keeps the first line. `ui.scene` gains a Screen canvas with an anchored
 menu of content-sized buttons, checked on both backends.
 
-## Step 6. Clipping
+## Step 6. Clipping `[DONE]`
 
 **Goal:** `UiMaskComponent` clips drawing and hit testing.
 
@@ -178,14 +178,26 @@ both backends; batching still merges runs with the same clip rectangle
 (draw-call counter); no effect on layers without masks (existing render
 tests unchanged).
 
-## Step 7. Input routing, interactables and buttons
+**Result:** as planned for drawing. The layout pass records each masked
+object's clip (layer space, `ui_manager::clip_of()`); the geometry pass
+culls cells outside it and tags the rest with a clip-space scissor that is
+part of the batch key, and `draw_geometry_runs()` sets
+`deferred_renderer::set_gpu_scissor()` when it changes (geometry, aux and
+overlay passes). The scissor is given in clip space, so internal
+resolution needs no extra scaling. A mask clips its descendants, not its
+own object. Hit testing against clips arrives with input routing
+(Step 7). Also fixed here: an offscreen render no longer lays the UI out
+for its own view (it reuses the last layout), so a render texture of the
+same scene cannot move its UI back and forth.
+
+## Step 7. Input routing, interactables and buttons `[DONE]`
 
 **Goal:** buttons react to mouse and touch with state images, sounds and
 events, and UI clicks never reach the world.
 
 **Deliverables:** `ui_manager::process_input()` before world picking
-(hit test order, consumption, capture, drag threshold); `ui_interactable`
-base with states and transitions; `UiButtonComponent`; `ui_click` and
+(hit test order, consumption, capture); `ui_interactable`
+base with states and the `ColorTint`/`SpriteSwap` transitions; `UiButtonComponent`; `ui_click` and
 `ui_state_changed` events and script routes; `genie.ui.is_pointer_over_ui`.
 
 **Tests:** injected press/release clicks a button; release outside does
@@ -193,6 +205,23 @@ not; `Press` mode; repeat and hold-to-confirm timing with a fixed dt;
 disabled ignores input and shows `disabled_image`; a button over a
 clickable world object consumes the click (world `on_click` not called);
 `"blocks_input"` rect consumes without being interactable.
+
+**Result:** `src/game_ui/ui_widgets.{hpp,cpp}` (`ui_interactable`,
+`UiButtonComponent`), `ui_manager::process_input()`, `ui_click` /
+`ui_state_changed` routes (`on_ui_click`, `on_ui_state_changed`),
+`genie.ui.is_pointer_over_ui()`, `audio_manager::play_ui_sound()`. The
+Game view calls `process_input()` before world picking; when it consumes
+the pointer, world hover and `pointer_click` are suppressed.
+`src/game_ui/tests/test_ui_input.cpp` (9 tests) covers press/release,
+release outside, `Press` mode, repeat, hold-to-confirm, sprite swap,
+disabled, colour tint, `blocks_input`, masks and `click()` from code;
+`test_script_manager.cpp` covers the script routes. The renderer hook
+itself (ImGui pointer to `process_input()`, then world suppression) has no
+automated test: the windowed `Session` cannot enter the Game view.
+Moved on: the touch drag threshold to step 11 (it only matters with a
+scroll view); the `"target"` and `"label"` fields and the `Animation`
+transition to step 10. The demo HUD's Play/Options buttons are
+`UiButtonComponent`s with hover/pressed sprites.
 
 ## Step 8. Actions and bindings
 
@@ -234,7 +263,9 @@ and progress bars.
 **Deliverables:** `UiToggleComponent`, `UiToggleGroupComponent` (radio,
 tabs with pages), `UiSelectorComponent` (including `Languages`,
 `Resolutions`, `DisplayModes` sources), `UiSliderComponent`,
-`UiScrollbarComponent`, `UiProgressBarComponent`; `ui_value_changed` /
+`UiScrollbarComponent`, `UiProgressBarComponent`; the interactable
+`"target"` and `"label"` fields and the `Animation` transition
+(DESIGN 6.1, moved from step 7); `ui_value_changed` /
 `ui_value_committed` events and routes.
 
 **Tests:** toggle on/off with checkmark and image swap; group
@@ -249,7 +280,8 @@ smoothing, damage trail and gradient with fixed dt.
 **Goal:** the remaining widgets.
 
 **Deliverables:** `UiScrollViewComponent` (drag, wheel, inertia,
-elasticity, scrollbars, snap, follow focus), `UiDropdownComponent`,
+elasticity, scrollbars, snap, follow focus, and the touch drag threshold
+of DESIGN 5.7), `UiDropdownComponent`,
 `UiTextInputComponent` (SDL text input, IME area, editing keys,
 selection, content types, suspended text bindings),
 `UiTooltipComponent`, `UiInputPromptComponent` with built-in glyph

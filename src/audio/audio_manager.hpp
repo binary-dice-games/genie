@@ -145,6 +145,17 @@ class audio_manager : public bison::dynamic {
    */
   void crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms);
 
+  /**
+   * @brief Play @p sound_name once, not spatialized, on the music group's
+   *        sibling (UI clicks, spec/44_game_ui section 6.1). Several may
+   *        overlap; finished ones are released by tick(). A no-op if the
+   *        sound is not loaded or cannot be opened.
+   */
+  void play_ui_sound(const std::string& sound_name, float volume);
+
+  /// @brief UI sounds still playing (test-only introspection).
+  std::size_t debug_ui_sound_count() const;
+
   /// @brief Fade out and stop the music bus. A no-op if nothing is playing.
   /// @param fade_out_ms  Fade-out duration; `0` stops immediately.
   void stop_music(std::uint32_t fade_out_ms);

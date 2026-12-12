@@ -1404,7 +1404,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
 ///        The event's `"x"`/`"y"` are the pointer position in the hovered
 ///        object's layer coordinates (reference-plane coordinates when
 ///        nothing is hovered; spec/25_camera_parallax/DESIGN.md).
-void publish_pointer_events(const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc) {
+///        When @p ui_consumed (the pointer is over game UI), nothing in the
+///        world is hovered or clicked (spec/44_game_ui section 6.1).
+void publish_pointer_events(const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc,
+                            bool ui_consumed = false) {
   const auto& gs = static_cast<const context&>(s);
   static std::unordered_map<const wish::ui_element*, std::uint32_t> hovered_by_view;
   if (!gs.script_manager || !gs.event_manager || gs.simulation_now() != context::simulation_state::running) {
@@ -1417,7 +1420,7 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
   auto& mut_gs = const_cast<context&>(gs);
   vec2 world{};
   std::uint32_t hovered = 0;
-  if (ImGui::IsItemHovered()) {
+  if (ImGui::IsItemHovered() && !ui_consumed) {
     const vec2 mouse = to_vec(ImGui::GetMousePos());
     world = base.to_world(mouse);
     if (object* obj = find_object_at_point(mut_gs, sc, base, mouse,
@@ -1446,6 +1449,21 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
         gs.event_manager->send("pointer_click"_key, key_t{hovered}, params(button));
     }
   }
+}
+
+/// @brief Routes the Game view's pointer to the game UI (spec/44_game_ui
+///        section 6.1) while the simulation runs.
+/// @return True when the UI consumed the pointer this frame, so world
+///         pointer events must not fire.
+bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
+  const auto& gs = static_cast<const context&>(s);
+  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running)
+    return false;
+  ui_pointer pointer;
+  pointer.inside = ImGui::IsItemHovered();
+  pointer.screen = to_vec(ImGui::GetMousePos());
+  pointer.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  return gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime);
 }
 
 // ── Component icons (lights, audio sources, triggers...) ─────────────────────
@@ -3212,11 +3230,25 @@ struct geometry_batch_key {
   gpu_pipeline_id pipeline = nullptr;
   std::vector<ImTextureID> textures;
   std::vector<uint8_t> uniform_bytes;
+  /// Clip-space scissor of a UI mask (spec/44_game_ui section 9.3); set by
+  /// append_geometry_quad() from `g_clip`, never by callers.
+  std::optional<rect> scissor;
+
+  static bool same_scissor(const std::optional<rect>& a, const std::optional<rect>& b) {
+    if (a.has_value() != b.has_value())
+      return false;
+    return !a || (a->min.x == b->min.x && a->min.y == b->min.y && a->max.x == b->max.x && a->max.y == b->max.y);
+  }
 
   bool operator==(const geometry_batch_key& o) const {
-    return pipeline == o.pipeline && textures == o.textures && uniform_bytes == o.uniform_bytes;
+    return pipeline == o.pipeline && textures == o.textures && uniform_bytes == o.uniform_bytes &&
+           same_scissor(scissor, o.scissor);
   }
 };
+
+/// @brief The clip-space scissor of the cell being drawn (UI masks), set
+///        by the geometry pass around each cell; null outside it.
+const std::optional<rect>* g_clip = nullptr;
 
 /// @brief One draw_gpu() call's worth of consecutive same-key quads.
 struct geometry_run {
@@ -3338,7 +3370,26 @@ double view_coverage(const geometry_vertex (&v)[4]) {
   return std::abs(area) * 0.5 / 4.0 * (in_w * in_h) / (w * h);
 }
 
+/// @brief Draws @p runs in order, setting the scissor when it changes, and
+///        leaves the pass unrestricted.
+void draw_geometry_runs(deferred_capable_renderer& gpu, const std::vector<geometry_run>& runs) {
+  std::optional<rect> current;
+  for (const geometry_run& run : runs) {
+    if (!geometry_batch_key::same_scissor(current, run.key.scissor)) {
+      gpu.set_gpu_scissor(run.key.scissor);
+      current = run.key.scissor;
+    }
+    gpu.draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
+        static_cast<int>(run.indices.size()), run.key.textures,
+        run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
+  }
+  if (current)
+    gpu.set_gpu_scissor(std::nullopt);
+}
+
 void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
+  if (g_clip)
+    key.scissor = *g_clip;
   if (g_stats) {
     ++g_stats->quads;
     g_stats->overdraw += view_coverage(verts);
@@ -4489,6 +4540,41 @@ post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, defer
 
 } // namespace
 
+/// @brief The layer-space bounds of a mesh or text cell of @p obj (masked
+///        UI culling); `std::nullopt` for other cells.
+static std::optional<rect> ui_cell_bounds(object& obj, const mesh_cell_ref& cell) {
+  rect local;
+  if (cell.cell_index == kTextCell) {
+    auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key));
+    if (!text)
+      return std::nullopt;
+    local = text->local_rect();
+  } else if (cell.cell_index < kTilemapTileCell) {
+    auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+    if (!mesh)
+      return std::nullopt;
+    local = mesh->local_cell_rect(cell.cell_index);
+  } else {
+    return std::nullopt;
+  }
+  const transform2d world = obj.world_transform();
+  const vec2 corners[4] = {world.apply(local.min), world.apply({local.max.x, local.min.y}), world.apply(local.max),
+      world.apply({local.min.x, local.max.y})};
+  rect out{corners[0], corners[0]};
+  for (const vec2& c : corners) {
+    out.min = {std::min(out.min.x, c.x), std::min(out.min.y, c.y)};
+    out.max = {std::max(out.max.x, c.x), std::max(out.max.y, c.y)};
+  }
+  return out;
+}
+
+/// @brief @p world_box (layer space) as a clip-space box under @p view.
+static rect clip_space_box(const view_2d& view, const rect& world_box) {
+  const vec2 a = view.to_clip(world_box.min);
+  const vec2 b = view.to_clip(world_box.max);
+  return rect{{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
+}
+
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto [width, height] = resolve_viewport_size(node);
 
@@ -4594,14 +4680,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Game UI layout (spec/44_game_ui section 5): Screen canvases follow the
   // game camera's view; the scene view reuses the last game view (else its
-  // own), so editing shows the UI as the game lays it out.
+  // own), so editing shows the UI as the game lays it out. Offscreen renders
+  // (thumbnails, render textures) reuse the last layout: laying the same
+  // scene out for two views a frame would move its UI back and forth.
   if (gs.ui_manager) {
     ui_viewport ui_view{{float(rw), float(rh)}, camera_zoom, {camera_x, camera_y}, {}};
-    if (!game_view) {
-      if (auto last = gs.ui_manager->last_viewport(*sc))
-        ui_view = *last;
-    }
-    if (game_view || !g_offscreen) {
+    const std::optional<ui_viewport> last = gs.ui_manager->last_viewport(*sc);
+    if (!game_view && last)
+      ui_view = *last;
+    if (!g_offscreen || !last) {
       asset_manager* am = gs.asset_manager.get();
       const localization_manager* l10n = gs.localization_manager.get();
       const float measure_zoom = ui_view.zoom;
@@ -5079,6 +5166,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      // UI masks (spec/44_game_ui section 9.3): a cell under a mask draws
+      // with its clip as a scissor; one wholly outside it is culled.
+      std::optional<rect> cell_clip;
+      if (const rect* world_clip = gs.ui_manager ? gs.ui_manager->clip_of(*sc, *obj) : nullptr) {
+        if (!(world_clip->min.x < world_clip->max.x && world_clip->min.y < world_clip->max.y))
+          continue;
+        if (auto bounds = ui_cell_bounds(*obj, cell); bounds && !bounds->intersects(*world_clip))
+          continue;
+        cell_clip = clip_space_box(lv, *world_clip);
+      }
+      struct clip_scope {
+        explicit clip_scope(const std::optional<rect>& c) { g_clip = c ? &c : nullptr; }
+        ~clip_scope() { g_clip = nullptr; }
+      } clip_guard{cell_clip};
       if (g_aux) {
         // The object's motion since last frame and its mask channels.
         const transform2d now = obj->world_transform();
@@ -5225,11 +5326,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   count_pass(static_cast<double>(runs.size()));
 
   // One draw_gpu() call per run, in order -- see append_geometry_quad().
-  for (const geometry_run& run : runs) {
-    gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
-        static_cast<int>(run.indices.size()), run.key.textures,
-        run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
-  }
+  draw_geometry_runs(*gpu, runs);
 
   gpu->end_gpu_pass();
 
@@ -5245,10 +5342,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     aux_targets = gpu->begin_gpu_pass(aux_desc);
     size_t aux_draws = 0;
     gpu_pipeline_id aux_pipeline = gpu->create_gpu_pipeline(aux_pipeline_desc());
+    std::optional<rect> aux_scissor;
     for (size_t ri = 0; ri < runs.size() && ri < aux.runs.size(); ++ri) {
       const std::vector<aux_vertex>& verts = aux.runs[ri];
       if (verts.empty() || runs[ri].key.textures.empty())
         continue;
+      if (!geometry_batch_key::same_scissor(aux_scissor, runs[ri].key.scissor)) {
+        aux_scissor = runs[ri].key.scissor;
+        gpu->set_gpu_scissor(aux_scissor);
+      }
       gpu->draw_gpu(aux_pipeline, verts.data(), static_cast<int>(verts.size()), runs[ri].indices.data(),
           static_cast<int>(runs[ri].indices.size()), {runs[ri].key.textures[0]});
       ++aux_draws;
@@ -5319,11 +5421,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu_pass_desc overlay_desc{rw, rh, /*color_count=*/3};
     overlay_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayGbuffer);
     gpu_target_group overlay_gbuffer = gpu->begin_gpu_pass(overlay_desc);
-    for (const geometry_run& run : overlay_runs) {
-      gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
-          static_cast<int>(run.indices.size()), run.key.textures,
-          run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
-    }
+    draw_geometry_runs(*gpu, overlay_runs);
     gpu->end_gpu_pass();
     gpu_pass_desc overlay_lit_desc{rw, rh, /*color_count=*/1};
     overlay_lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayLit);
@@ -5471,7 +5569,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
     render_sketch_overlay(*sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
-  publish_pointer_events(node, s, screen_view, *sc);
+  const bool ui_consumed = game_view && route_ui_input(s, screen_view, *sc);
+  publish_pointer_events(node, s, screen_view, *sc, ui_consumed);
   if (game_view)
     return;
   if (gs.editor_manager && gs.editor_manager->sketch_mode()) {

@@ -11,6 +11,8 @@
 #include "src/bison/bison_object.hpp"
 #include "src/game_ui/ui_layout.hpp"
 #include "src/math/vec2.hpp"
+#include "src/math/view_2d.hpp"
+#include "src/scene/object.hpp"
 
 #include <functional>
 #include <memory>
@@ -19,10 +21,13 @@
 
 namespace bdg::genie {
 
+class audio_manager;
+class event_manager;
 class layer;
-class object;
 class scene;
 class text_component;
+class ui_button_component;
+class ui_interactable;
 class ui_manager;
 using ui_manager_ptr = std::shared_ptr<ui_manager>;
 
@@ -41,6 +46,14 @@ struct ui_viewport {
 ///        wrapped at @p wrap_width when it is > 0. `std::nullopt` when the
 ///        font is not available yet (the layout then keeps the box).
 using ui_text_measurer = std::function<std::optional<vec2>(text_component& text, float wrap_width)>;
+
+/// @brief The pointer as the game view sees it this frame (mouse or the
+///        primary touch).
+struct ui_pointer {
+  bool inside = false;     ///< Over the game view.
+  vec2 screen{0.0f, 0.0f}; ///< Position in the base view's screen units.
+  bool down = false;       ///< Primary button (or touch) held.
+};
 
 /// @brief Counters of the last layout() call, for tests and the profiler.
 struct ui_layout_stats {
@@ -79,6 +92,14 @@ class ui_manager : public bison::dynamic {
   ///        the scene without a game camera reuse it).
   std::optional<ui_viewport> last_viewport(const scene& sc) const;
 
+  /**
+   * @brief The clip rect of @p obj in its layer's space (an axis-aligned
+   *        box, the intersection of its ancestor `UiMaskComponent`s' rects)
+   *        from the last layout() of @p sc, or null when no mask is above
+   *        it. An empty clip has `min > max` on an axis.
+   */
+  const rect* clip_of(const scene& sc, const object& obj) const;
+
   /// @brief The player's `ui.scale` (accessibility), multiplied into every
   ///        canvas scale. Default 1.
   void set_ui_scale(float scale);
@@ -87,11 +108,57 @@ class ui_manager : public bison::dynamic {
   /// @brief Counters of the last layout() call.
   const ui_layout_stats& last_stats() const { return stats_; }
 
+  // ── Input (DESIGN 5.7, 6.1, 6.2) ──────────────────────────────────────
+
+  /// @brief Where `ui_click`/`ui_state_changed` are published (may be null).
+  void set_event_manager(std::shared_ptr<event_manager> events);
+  /// @brief Plays widget sounds (may be null).
+  void set_audio_manager(std::shared_ptr<audio_manager> audio);
+
+  /**
+   * @brief Routes one frame of pointer input to @p sc's UI, before world
+   *        picking: hit-tests canvases front first and their elements top
+   *        first (inside their masks), runs the widgets' state machines
+   *        (hover, press capture, click on press or release, repeat, hold
+   *        to confirm), publishes `ui_click` and `ui_state_changed`, plays
+   *        widget sounds and applies their transitions. Also delivers
+   *        click() requests. Uses the clips of the last layout().
+   * @param base  The game view in screen units (each layer's view derives
+   *              from it, `layer_view()`).
+   * @param dt    Seconds since the last call (fades, repeat, hold).
+   * @return Whether the pointer is the UI's this frame (over an
+   *         interactable or `"blocks_input"` rect, or captured by a
+   *         widget): world picking must then ignore it.
+   */
+  bool process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt);
+
+  /// @brief The last process_input() result (`genie.ui.is_pointer_over_ui`).
+  bool pointer_over_ui() const { return pointer_over_ui_; }
+
+  /// @brief Clicks published since the manager was created (tests).
+  int click_count() const { return clicks_; }
+
  private:
+  void play(const ui_interactable& widget, const char* sound_field);
+  void fire_click(object& obj, ui_button_component& button);
+
   struct pass;
   float ui_scale_ = 1.0f;
   ui_layout_stats stats_;
   std::unordered_map<const scene*, ui_viewport> viewports_;
+  std::unordered_map<const scene*, std::unordered_map<const object*, rect>> clips_;
+  std::shared_ptr<event_manager> events_;
+  std::shared_ptr<audio_manager> audio_;
+  bison::key_t hovered_{0U};
+  bison::key_t captured_{0U};
+  bool was_down_ = false;
+  bool pointer_over_ui_ = false;
+  bool hold_fired_ = false;
+  bool repeat_fired_ = false;
+  float held_ = 0.0f;
+  float next_repeat_ = 0.0f;
+  vec2 last_point_{0.0f, 0.0f};
+  int clicks_ = 0;
 };
 
 /// @brief Register `ui_manager` as `"__GenieUiManager"`.

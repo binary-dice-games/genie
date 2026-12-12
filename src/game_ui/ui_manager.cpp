@@ -6,7 +6,10 @@
  */
 #include "src/game_ui/ui_manager.hpp"
 
+#include "src/audio/audio_manager.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_widgets.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/mesh_component.hpp"
@@ -232,6 +235,55 @@ struct ui_manager::pass {
   }
 };
 
+// ── Masks ───────────────────────────────────────────────────────────────────
+
+namespace {
+
+/// The layer-space bounding box of @p local under @p obj's world transform.
+rect world_box(object& obj, const rect& local) {
+  const transform2d world = obj.world_transform();
+  const vec2 corners[4] = {world.apply(local.min), world.apply({local.max.x, local.min.y}), world.apply(local.max),
+      world.apply({local.min.x, local.max.y})};
+  rect out{corners[0], corners[0]};
+  for (const vec2& c : corners) {
+    out.min = {std::min(out.min.x, c.x), std::min(out.min.y, c.y)};
+    out.max = {std::max(out.max.x, c.x), std::max(out.max.y, c.y)};
+  }
+  return out;
+}
+
+rect intersect(const rect& a, const rect& b) {
+  return rect{{std::max(a.min.x, b.min.x), std::max(a.min.y, b.min.y)},
+      {std::min(a.max.x, b.max.x), std::min(a.max.y, b.max.y)}};
+}
+
+/// Records @p clip for @p obj's subtree (not @p obj itself: a mask clips
+/// its children), narrowing it at every enabled mask.
+void collect_clips(object& obj, const std::optional<rect>& clip, std::unordered_map<const object*, rect>& out) {
+  std::optional<rect> inner = clip;
+  if (auto* mask = dynamic_cast<ui_mask_component*>(obj.find_component("UiMaskComponent"_key));
+      mask && mask->enabled()) {
+    if (auto* rc = dynamic_cast<ui_rect_component*>(obj.find_component("UiRectComponent"_key))) {
+      const ui::edges4 pad = mask->padding();
+      rect local = rc->laid_out_rect();
+      local.min = local.min + vec2{pad[0], pad[1]};
+      local.max = local.max - vec2{pad[2], pad[3]};
+      const rect box = world_box(obj, local);
+      inner = clip ? intersect(*clip, box) : box;
+    }
+  }
+  auto* cf = obj.findField<dynamic_ptr>("children"_key);
+  if (!cf || !*cf)
+    return;
+  (*cf)->forEachChild<object>([&](key_t, object& child) {
+    if (inner)
+      out[&child] = *inner;
+    collect_clips(child, inner, out);
+  });
+}
+
+} // namespace
+
 // ── ui_manager ──────────────────────────────────────────────────────────────
 
 ui_manager_ptr ui_manager::instantiate() {
@@ -244,6 +296,14 @@ void ui_manager::set_ui_scale(float scale) {
   ui_scale_ = scale > 0.0f ? scale : 1.0f;
 }
 
+const rect* ui_manager::clip_of(const scene& sc, const object& obj) const {
+  auto it = clips_.find(&sc);
+  if (it == clips_.end())
+    return nullptr;
+  auto c = it->second.find(&obj);
+  return c == it->second.end() ? nullptr : &c->second;
+}
+
 std::optional<ui_viewport> ui_manager::last_viewport(const scene& sc) const {
   auto it = viewports_.find(&sc);
   if (it == viewports_.end())
@@ -254,6 +314,8 @@ std::optional<ui_viewport> ui_manager::last_viewport(const scene& sc) const {
 void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure) {
   stats_ = {};
   viewports_[&sc] = viewport;
+  auto& clips = clips_[&sc];
+  clips.clear();
   pass p{measure, stats_};
   const float zoom = viewport.zoom > 0.0f ? viewport.zoom : 1.0f;
   sc.for_each_component<ui_canvas_component>(
@@ -291,7 +353,265 @@ void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_me
           }
         }
         p.layout_children(obj, root);
+        collect_clips(obj, std::nullopt, clips);
       });
+}
+
+// ── Input routing (DESIGN 5.7, 6.1, 6.2) ────────────────────────────────────
+
+namespace {
+
+constexpr float kRepeatDelay = 0.4f;
+constexpr float kRepeatRate = 0.1f;
+
+/// The widget (an interactable component) of @p obj, if any.
+ui_interactable* widget_of(object& obj) {
+  auto* cf = obj.findField<dynamic_ptr>("components"_key);
+  if (!cf || !*cf)
+    return nullptr;
+  ui_interactable* found = nullptr;
+  (*cf)->forEachChild<dynamic>([&](key_t, dynamic& comp) {
+    if (!found)
+      found = dynamic_cast<ui_interactable*>(&comp);
+  });
+  return found;
+}
+
+/// An element of a canvas, in draw order.
+struct ui_element_ref {
+  object* obj = nullptr;
+  ui_rect_component* rect = nullptr;
+  ui_interactable* widget = nullptr;
+  layer* lyr = nullptr;
+};
+
+/// The visible UI elements below @p obj, parents before children (draw
+/// order on an `Index` layer).
+void collect_elements(object& obj, layer& lyr, std::vector<ui_element_ref>& out) {
+  for (object* child : ordered_children(obj)) {
+    if (!child->visible())
+      continue;
+    auto* rc = dynamic_cast<ui_rect_component*>(child->find_component("UiRectComponent"_key));
+    if (!rc)
+      continue;
+    out.push_back({child, rc, widget_of(*child), &lyr});
+    collect_elements(*child, lyr, out);
+  }
+}
+
+color4 lerp(const color4& a, const color4& b, float t) {
+  return {a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t};
+}
+
+bool same(const color4& a, const color4& b) {
+  return std::fabs(a.r - b.r) < 1e-4f && std::fabs(a.g - b.g) < 1e-4f && std::fabs(a.b - b.b) < 1e-4f &&
+         std::fabs(a.a - b.a) < 1e-4f;
+}
+
+/// Shows @p w's state on its object's mesh (DESIGN 6.1).
+void apply_transition(object& obj, ui_interactable& w, float dt) {
+  auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+  if (!mesh)
+    return;
+  const ui_transition t = w.transition();
+  if (t == ui_transition::sprite_swap) {
+    if (!w.base_image)
+      w.base_image = mesh->image();
+    std::string image = w.state_image(w.state());
+    if (image.empty())
+      image = *w.base_image;
+    if (mesh->image() != image)
+      mesh->set_image(image);
+  }
+  if (t == ui_transition::color_tint) {
+    if (!w.base_color)
+      w.base_color = mesh->color();
+    const color4 tint = w.state_color(w.state());
+    const color4 target{w.base_color->r * tint.r, w.base_color->g * tint.g, w.base_color->b * tint.b,
+        w.base_color->a * tint.a};
+    const color4 from = w.shown_tint ? *w.shown_tint : *w.base_color;
+    const float fade = w.fade_time();
+    const color4 now = fade <= 0.0f ? target : lerp(from, target, std::min(1.0f, dt / fade));
+    w.shown_tint = same(now, target) ? target : now;
+    if (!same(mesh->color(), *w.shown_tint))
+      (*mesh)["color"_key] = std::vector<float>{w.shown_tint->r, w.shown_tint->g, w.shown_tint->b, w.shown_tint->a};
+  }
+}
+
+} // namespace
+
+void ui_manager::set_event_manager(std::shared_ptr<event_manager> events) {
+  events_ = std::move(events);
+}
+
+void ui_manager::set_audio_manager(std::shared_ptr<audio_manager> audio) {
+  audio_ = std::move(audio);
+}
+
+void ui_manager::play(const ui_interactable& w, const char* sound_field) {
+  if (!audio_)
+    return;
+  const std::string name = w.sound(sound_field);
+  if (!name.empty())
+    audio_->play_ui_sound(name, 1.0f);
+}
+
+void ui_manager::fire_click(object& obj, ui_button_component& button) {
+  ++clicks_;
+  play(button, "press_sound");
+  if (!events_)
+    return;
+  auto params = std::make_shared<dynamic>();
+  (*params)["x"_rkey] = last_point_.x;
+  (*params)["y"_rkey] = last_point_.y;
+  events_->send("ui_click"_key, obj.id(), dynamic_ptr{params});
+}
+
+bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt) {
+  // The canvases, front first: later layers draw over earlier ones.
+  std::vector<std::pair<layer*, object*>> canvases;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.visible())
+      return;
+    lyr.for_each_component<ui_canvas_component>("UiCanvasComponent"_key, [&](object& obj, ui_canvas_component&) {
+      if (!visible_in_tree(obj))
+        return;
+      for (object* up = parent_of(obj); up; up = parent_of(*up))
+        if (up->find_component("UiCanvasComponent"_key))
+          return;
+      canvases.emplace_back(&lyr, &obj);
+    });
+  });
+  std::reverse(canvases.begin(), canvases.end());
+
+  // Hit test: top-most element first, within its masks.
+  std::vector<ui_element_ref> all;
+  object* hit = nullptr;
+  ui_interactable* hit_widget = nullptr;
+  for (auto& [lyr, canvas] : canvases) {
+    std::vector<ui_element_ref> elements;
+    collect_elements(*canvas, *lyr, elements);
+    if (pointer.inside && !hit) {
+      const vec2 point = layer_view(base, *lyr).to_world(pointer.screen);
+      for (auto it = elements.rbegin(); it != elements.rend(); ++it) {
+        if (!it->widget && !it->rect->blocks_input())
+          continue;
+        if (const rect* clip = clip_of(sc, *it->obj); clip && !clip->contains(point))
+          continue;
+        const vec2 local = it->obj->world_transform().inverse().apply(point);
+        if (!it->rect->laid_out_rect().contains(local))
+          continue;
+        hit = it->obj;
+        hit_widget = it->widget;
+        last_point_ = point;
+        break;
+      }
+    }
+    all.insert(all.end(), elements.begin(), elements.end());
+  }
+
+  const bool pressed = pointer.down && !was_down_;
+  const bool released = !pointer.down && was_down_;
+  was_down_ = pointer.down;
+  const bool was_captured = captured_.id != 0;
+
+  // Clicks requested by code.
+  for (const ui_element_ref& e : all)
+    if (auto* button = dynamic_cast<ui_button_component*>(e.widget); button && button->take_click_request())
+      fire_click(*e.obj, *button);
+
+  if (pressed && hit_widget) {
+    if (hit_widget->interactable()) {
+      captured_ = hit->id();
+      held_ = 0.0f;
+      next_repeat_ = kRepeatDelay;
+      hold_fired_ = false;
+      repeat_fired_ = false;
+      auto* button = dynamic_cast<ui_button_component*>(hit_widget);
+      if (button && button->click_on() == ui_click_on::press && button->hold_time() <= 0.0f) {
+        fire_click(*hit, *button);
+        repeat_fired_ = true; // no second click on release
+      }
+    } else {
+      play(*hit_widget, "disabled_sound");
+    }
+  }
+
+  // The captured widget: hold, repeat and release.
+  // Looked up among the visible elements: a hidden or removed widget
+  // loses the capture.
+  object* captured = nullptr;
+  for (const ui_element_ref& e : all)
+    if (captured_.id && e.obj->id().id == captured_.id)
+      captured = e.obj;
+  if (captured_.id && !captured)
+    captured_ = key_t{0U};
+  bool captured_over = false;
+  if (captured) {
+    captured_over = hit == captured;
+    auto* button = dynamic_cast<ui_button_component*>(widget_of(*captured));
+    held_ += dt;
+    if (button && button->interactable()) {
+      const float hold = button->hold_time();
+      if (hold > 0.0f) {
+        button->set_progress(captured_over ? std::min(1.0f, held_ / hold) : 0.0f);
+        if (!captured_over)
+          held_ = 0.0f;
+        if (captured_over && held_ >= hold && !hold_fired_) {
+          hold_fired_ = true;
+          fire_click(*captured, *button);
+        }
+      } else if (button->repeat() && captured_over && !released) {
+        while (held_ >= next_repeat_) {
+          fire_click(*captured, *button);
+          repeat_fired_ = true;
+          next_repeat_ += kRepeatRate;
+        }
+      }
+      if (released) {
+        if (captured_over && button->click_on() == ui_click_on::release && hold <= 0.0f && !repeat_fired_)
+          fire_click(*captured, *button);
+        button->set_progress(0.0f);
+      }
+    }
+    if (released || !pointer.down)
+      captured_ = key_t{0U};
+  }
+
+  // Hover (desktop pointers; nothing is hovered while another is captured).
+  key_t hovered{0U};
+  if (hit_widget && hit_widget->interactable() && (!captured || captured == hit))
+    hovered = hit->id();
+  if (hovered.id != hovered_.id && hovered.id != 0) {
+    if (auto* w = widget_of(*hit))
+      play(*w, "hover_sound");
+  }
+  hovered_ = hovered;
+
+  // States and transitions of every widget.
+  for (const ui_element_ref& e : all) {
+    if (!e.widget)
+      continue;
+    ui_state state = ui_state::normal;
+    if (!e.widget->interactable())
+      state = ui_state::disabled;
+    else if (captured == e.obj && captured_over && captured_.id)
+      state = ui_state::pressed;
+    else if (hovered_.id && e.obj->id().id == hovered_.id)
+      state = ui_state::hover;
+    if (state != e.widget->state()) {
+      e.widget->set_state(state);
+      if (events_) {
+        auto params = std::make_shared<dynamic>();
+        (*params)["state"_rkey] = std::string{ui_state_name(state)};
+        events_->send("ui_state_changed"_key, e.obj->id(), dynamic_ptr{params});
+      }
+    }
+    apply_transition(*e.obj, *e.widget, dt);
+  }
+
+  pointer_over_ui_ = hit != nullptr || was_captured || captured_.id != 0;
+  return pointer_over_ui_;
 }
 
 // ── Registration ────────────────────────────────────────────────────────────
@@ -314,6 +634,14 @@ void register_ui_manager() {
              },
           attr<DisplayName>("ui_scale"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
           attr<Description>("The player's UI scale.")});
+  proto->addMethod("pointer_over_ui"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               dynamic result;
+               result["value"_key] = static_cast<ui_manager&>(self).pointer_over_ui();
+               return result;
+             },
+          attr<DisplayName>("pointer_over_ui"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("Whether the pointer is over (or captured by) the game UI this frame.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("UI Manager"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Per-session game UI: canvas layout (spec/44_game_ui)."));
   dynamic::addClass("genie"_key, std::move(proto));

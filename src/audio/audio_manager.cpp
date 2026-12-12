@@ -250,10 +250,14 @@ struct audio_manager::engine_impl {
     ma_sound sound{};
   };
   std::unique_ptr<music_slot> music_current;
+  /// One-shot UI sounds (play_ui_sound()); reaped by tick() when done.
+  std::vector<std::unique_ptr<music_slot>> ui_sounds;
   std::unique_ptr<music_slot> music_fading_out;
   std::chrono::steady_clock::time_point fading_out_deadline;
 
   ~engine_impl() {
+    for (auto& slot : ui_sounds)
+      ma_sound_uninit(&slot->sound);
     for (auto& [id, live] : live_sources)
       ma_sound_uninit(&live.sound);
     for (auto& [id, live] : video_sources) {
@@ -513,6 +517,16 @@ void audio_manager::forget_objects(const std::vector<key_t>& ids) {
 }
 
 void audio_manager::tick(scene& sc) {
+  // Finished UI sounds (play_ui_sound()).
+  auto& ui = impl_->ui_sounds;
+  for (auto it = ui.begin(); it != ui.end();) {
+    if (ma_sound_at_end(&(*it)->sound)) {
+      ma_sound_uninit(&(*it)->sound);
+      it = ui.erase(it);
+    } else {
+      ++it;
+    }
+  }
   object* listener_obj = nullptr;
   audio_listener* listener_comp = nullptr;
   int listener_count = 0;
@@ -795,6 +809,27 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
   else
     ma_sound_set_volume(&impl_->music_current->sound, volume);
   ma_sound_start(&impl_->music_current->sound);
+}
+
+void audio_manager::play_ui_sound(const std::string& sound_name, float volume) {
+  auto found = assets_->find(sound_name, "SoundAsset"_key);
+  auto* sa = dynamic_cast<sound_asset*>(found.get());
+  if (!sa)
+    return;
+  auto path = resolve_sound_path(*sa);
+  if (path.empty())
+    return;
+  auto slot = std::make_unique<engine_impl::music_slot>();
+  if (ma_sound_init_from_file(&impl_->engine, path.string().c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION,
+          &impl_->music_group, nullptr, &slot->sound) != MA_SUCCESS)
+    return;
+  ma_sound_set_volume(&slot->sound, volume);
+  ma_sound_start(&slot->sound);
+  impl_->ui_sounds.push_back(std::move(slot));
+}
+
+std::size_t audio_manager::debug_ui_sound_count() const {
+  return impl_->ui_sounds.size();
 }
 
 void audio_manager::play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms) {

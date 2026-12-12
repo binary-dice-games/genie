@@ -89,8 +89,8 @@ class Behaviour:
     on_collide(other), on_collide_end(other), on_animation_start(name),
     on_animation_end(name), on_particles_done(), on_click(event),
     on_load_started(info), on_load_progress(info), on_load_finished(info),
-    on_pointer_enter(event), on_pointer_exit(event),
-    on_message(name, args, kwargs), on_net_changed(name, old, new),
+    on_pointer_enter(event), on_pointer_exit(event), on_ui_click(event),
+    on_ui_state_changed(event) (game UI widgets), on_message(name, args, kwargs), on_net_changed(name, old, new),
     on_save() (before this object is saved), on_restore() (after it was
     restored from a save, after on_start), on_game_saved(slot, error) and
     on_game_loaded(slot, error) (error is None on success),
@@ -402,6 +402,16 @@ class _I18n:
 
 i18n = _I18n()
 
+class _Ui:
+    """Game UI queries (spec/44_game_ui section 6)."""
+
+    def is_pointer_over_ui(self):
+        """True while the pointer is over an interactable or input-blocking
+        UI element this frame; world clicks are suppressed then."""
+        return bool(_genie.manager('ui').pointer_over_ui())
+
+ui = _Ui()
+
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),
     persisted per session by save(). Scripts never see a file path."""
@@ -606,7 +616,7 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
               'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',
-              'on_language_changed']
+              'on_language_changed', 'on_ui_click', 'on_ui_state_changed']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

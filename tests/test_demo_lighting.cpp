@@ -311,6 +311,12 @@ TEST_P(DemoScreenshotTest, UiSceneDrawsSlicedPanelsAndFills) {
   EXPECT_TRUE(blue(200, -124)) << "Options button, stacked below";
   EXPECT_FALSE(blue(200, -100)) << "nothing below the menu";
   EXPECT_NEAR(lum(312, -150), background, 4.0) << "the right margin";
+  // The masked Inventory window (spec/44_game_ui section 5.4), centred on
+  // the right edge: its rows draw inside it, and the rows that overflow its
+  // bottom (which reach y = 60 unclipped) are clipped.
+  EXPECT_TRUE(blue(200, -20)) << "first rows inside the window";
+  EXPECT_FALSE(blue(200, 40)) << "rows past the mask are clipped";
+  EXPECT_FALSE(blue(200, 55)) << "rows past the mask are clipped";
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),

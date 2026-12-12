@@ -78,6 +78,10 @@ const event_route kRoutes[] = {
     {key_t{"pointer_click"}, "on_click", event_route::args::pointer},
     {key_t{"pointer_enter"}, "on_pointer_enter", event_route::args::pointer},
     {key_t{"pointer_exit"}, "on_pointer_exit", event_route::args::pointer},
+    {key_t{"ui_click"}, "on_ui_click", event_route::args::pointer},
+    {key_t{"ui_state_changed"},
+     "on_ui_state_changed",
+     event_route::args::pointer},
 };
 
 std::string key_name(key_t k) {
@@ -1737,7 +1741,9 @@ struct script_runtime::impl
       svc.events->dispatch(
           {key_t{"pointer_exit"},
            key_t{"pointer_enter"},
-           key_t{"pointer_click"}});
+           key_t{"pointer_click"},
+           key_t{"ui_state_changed"},
+           key_t{"ui_click"}});
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)
@@ -2884,6 +2890,7 @@ struct script_runtime::impl
           : n == "animation"         ? rt->svc.animation
           : n == "packages"          ? rt->svc.packages
           : n == "localization"      ? rt->svc.localization
+          : n == "ui"                ? rt->svc.ui
           : n == "assets"
           ? dynamic_ptr{std::static_pointer_cast<dynamic>(rt->svc.assets)}
           : dynamic_ptr{nullptr};

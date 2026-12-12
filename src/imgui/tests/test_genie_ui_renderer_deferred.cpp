@@ -17,6 +17,7 @@
 #include "src/assets/font_asset.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
@@ -580,6 +581,100 @@ TEST_F(RenderViewportDeferredTest, ConsecutiveSameStateQuadsShareOneRun) {
       ++geometry_draw_count;
   }
   EXPECT_EQ(geometry_draw_count, 1);
+  EXPECT_EQ(renderer.scissor_calls, 0) << "no masks, no scissor";
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, UiMaskScissorsAndCullsItsChildren) {
+  // spec/44_game_ui section 9.3: a World canvas (40 x 40 at the origin)
+  // whose "Window" masks its children: "Inside" and "Straddle" draw in one
+  // scissored run, "Outside" is culled, and the unmasked "Free" sprite
+  // (further back) draws without a scissor.
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  write_test_atlas(*gs, "textures/test.atlas", "chair");
+  gs->asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/test.atlas");
+
+  auto as_ptr = [](const auto& p) { return dynamic_ptr{std::static_pointer_cast<dynamic>(p)}; };
+  auto node = [&](const char* name, float depth) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["depth"_key] = depth;
+    obj->set_component("PoseComponent"_key, as_ptr(pose));
+    return obj;
+  };
+  auto add_mesh = [&](genie::object& obj) {
+    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
+    obj.set_component("MeshComponent"_key, as_ptr(mesh));
+  };
+  auto add_rect = [&](genie::object& obj, genie::vec2 anchor, genie::vec2 lo, genie::vec2 hi, bool stretch) {
+    auto rc = dynamic::instantiate<genie::ui_rect_component>("genie"_key, "UiRectComponent"_key);
+    rc->set_anchors(stretch ? genie::vec2{0.0f, 0.0f} : anchor, stretch ? genie::vec2{1.0f, 1.0f} : anchor);
+    rc->set_offsets(lo, hi);
+    obj.set_component("UiRectComponent"_key, as_ptr(rc));
+  };
+
+  auto canvas = node("Canvas", 0.0f);
+  auto cc = dynamic::instantiate<genie::ui_canvas_component>("genie"_key, "UiCanvasComponent"_key);
+  (*cc)["render_mode"_key] = "World"_key;
+  (*cc)["size"_key] = std::vector<float>{40.0f, 40.0f};
+  canvas->set_component("UiCanvasComponent"_key, as_ptr(cc));
+  auto window = node("Window", 0.0f);
+  add_rect(*window, {}, {0.0f, 0.0f}, {0.0f, 0.0f}, true);
+  window->set_component("UiMaskComponent"_key,
+      as_ptr(dynamic::instantiate<genie::ui_mask_component>("genie"_key, "UiMaskComponent"_key)));
+  canvas->add_child("Window"_key, as_ptr(window));
+  auto inside = node("Inside", 0.0f);
+  add_rect(*inside, {0.5f, 0.5f}, {-5.0f, -5.0f}, {5.0f, 5.0f}, false);
+  add_mesh(*inside);
+  window->add_child("Inside"_key, as_ptr(inside));
+  auto straddle = node("Straddle", 0.0f);
+  add_rect(*straddle, {1.0f, 0.5f}, {-5.0f, -5.0f}, {5.0f, 5.0f}, false);
+  add_mesh(*straddle);
+  window->add_child("Straddle"_key, as_ptr(straddle));
+  auto outside = node("Outside", 0.0f);
+  add_rect(*outside, {1.0f, 0.5f}, {30.0f, -5.0f}, {40.0f, 5.0f}, false);
+  add_mesh(*outside);
+  window->add_child("Outside"_key, as_ptr(outside));
+  auto free_sprite = node("Free", 10.0f);
+  add_mesh(*free_sprite);
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Canvas"_key, as_ptr(canvas));
+  lyr->add_object("Free"_key, as_ptr(free_sprite));
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, as_ptr(lyr));
+  sc->save("mask_scene.bin", gs->resource_dir);
+  ASSERT_NE(gs->scene_manager->load("mask_scene.bin", "DeferredTestScene"_key), nullptr);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  // The first frame lays the UI out (the quad tree indexes the new sizes).
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  renderer.draws.clear();
+  renderer.pass_descs.clear();
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  std::vector<const mock_deferred_renderer::draw_record*> geometry;
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 0)
+      geometry.push_back(&draw);
+  ASSERT_EQ(geometry.size(), 2u);
+  EXPECT_FALSE(geometry[0]->scissor) << "Free";
+  ASSERT_TRUE(geometry[1]->scissor);
+  EXPECT_EQ(geometry[1]->indices.size(), 12u) << "Inside and Straddle share one run; Outside is culled";
+  // The window's 40 x 40 box in clip space: the same size on both axes,
+  // centred like the canvas.
+  const genie::rect clip = *geometry[1]->scissor;
+  EXPECT_NEAR(clip.max.x - clip.min.x, clip.max.y - clip.min.y, 1e-4f);
+  EXPECT_NEAR(clip.min.x + clip.max.x, 0.0f, 1e-4f);
+  EXPECT_GT(clip.max.x - clip.min.x, 0.0f);
 
   sa.stop();
 }

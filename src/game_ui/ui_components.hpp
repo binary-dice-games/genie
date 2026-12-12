@@ -2,9 +2,10 @@
 /**
  * @file ui_components.hpp
  * @brief The game UI foundation components (spec/44_game_ui/DESIGN.md
- *        sections 5.1-5.3): `UiCanvasComponent` (the root of a UI tree),
- *        `UiRectComponent` (anchored rect transform) and
- *        `UiLayoutComponent` (horizontal, vertical and grid layouts).
+ *        sections 5.1-5.4): `UiCanvasComponent` (the root of a UI tree),
+ *        `UiRectComponent` (anchored rect transform),
+ *        `UiLayoutComponent` (horizontal, vertical and grid layouts) and
+ *        `UiMaskComponent` (clips a subtree to a rect).
  *
  * They hold settings only; `ui_manager`'s layout pass reads them and writes
  * the pose position and the mesh/text box of each element.
@@ -109,9 +110,30 @@ class ui_layout_component : public component {
   ui::layout_spec spec() const;
 };
 
-/// @brief Register `UiCanvasComponent`, `UiRectComponent` and
-///        `UiLayoutComponent` in the `"genie"` namespace (parent
-///        `"Component"`).
+/**
+ * @brief Clips the drawing (and, from PLAN Step 7, the hit testing) of its
+ *        object's descendants to the object's laid-out rect, shrunk by
+ *        `"padding"` (left, top, right, bottom). `"enabled"` turns it off.
+ *        Needs a `UiRectComponent` on the same object. Nested masks
+ *        intersect; a rotated mask clips to its bounding box.
+ */
+class ui_mask_component : public component {
+ public:
+  explicit ui_mask_component(bison::dynamic&& base) : component(std::move(base)) {}
+
+  bison::dynamic_ptr clone_ptr() const override {
+    bison::dynamic_ptr result{std::make_shared<ui_mask_component>(bison::dynamic{})};
+    clone_into(*result);
+    return result;
+  }
+
+  bool enabled() const;
+  ui::edges4 padding() const;
+};
+
+/// @brief Register `UiCanvasComponent`, `UiRectComponent`,
+///        `UiLayoutComponent` and `UiMaskComponent` in the `"genie"`
+///        namespace (parent `"Component"`).
 void register_ui_components();
 
 } // namespace bdg::genie

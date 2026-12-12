@@ -327,7 +327,8 @@ hiding an optional row re-flows the list.
 
 ### 5.4 `UiMaskComponent` (`"UiMaskComponent"`)
 
-Clips its object's subtree (drawing **and** hit testing) to its rect.
+Clips its object's descendants (drawing **and** hit testing) to its rect;
+the mask's own object (its background, its frame) is not clipped.
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -963,11 +964,14 @@ only for `Sliced`).
 ### 9.3 Clip rectangles
 
 The geometry pass already records a sort cell per object cell. A cell of
-an object under a `UiMaskComponent` carries a clip rectangle (screen
-pixels, the intersection of its masks, computed by the layout pass and
-cached per object). Draw runs (spec 07 "Draw-call batching") break when
-the clip rectangle changes; each run sets the backend scissor
-(`SDL_SetGPUScissor` / `glScissor`). The shadow, aux and lighting passes
+an object under a `UiMaskComponent` carries a clip rectangle (the
+intersection of its masks, computed by the layout pass in layer space and
+cached per object, `ui_manager::clip_of()`; the geometry pass converts it
+to clip space with the layer's view). Draw runs (spec 07 "Draw-call
+batching") break when the clip rectangle changes; each run sets the
+backend scissor through `deferred_renderer::set_gpu_scissor()`
+(`SDL_SetGPUScissor` / `glScissor`), which takes the clip-space rectangle
+and maps it to pixels like the backend maps vertices. The shadow, aux and lighting passes
 ignore clipping (UI does not cast shadows; the lighting pass is full-
 screen). Clip rectangles are in the internal resolution of the pass
 (spec 34 section 3.7), so masks are correct with a lower internal
@@ -1017,11 +1021,11 @@ the other managers.
 
 | Channel | `source_id` | Params | Script callback |
 |---|---|---|---|
-| `ui_click` | widget object | `button` | `on_ui_click(event)` |
+| `ui_click` | widget object | `x`, `y` (pointer, canvas layer units) | `on_ui_click(event)` |
 | `ui_value_changed` | widget object | `value`, `index` | `on_value_changed(value)` |
 | `ui_value_committed` | widget object | `value` | `on_value_committed(value)` |
 | `ui_submit` | text input | `text` | `on_ui_submit(text)` |
-| `ui_state_changed` | widget object | `state` | -- |
+| `ui_state_changed` | widget object | `state` (`"Normal"`, `"Hover"`, ...) | `on_ui_state_changed(event)` |
 | `ui_focus_changed` | new focus (or empty) | `previous` | `on_focus()` / `on_blur()` on the widget's scripts |
 | `ui_panel_opened` / `ui_panel_closed` | panel object | | `on_panel_opened()` / `on_panel_closed()` |
 | `language_changed` | session | `language` | `on_language_changed(code)` |

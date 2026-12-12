@@ -38,6 +38,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_manager.hpp"
+#include "src/game_ui/ui_widgets.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
@@ -122,6 +123,7 @@ void register_engine_classes() {
   register_camera_component();
   register_text_component();
   register_ui_components();
+  register_ui_widgets();
   register_tilemap_component();
   register_audio_source();
   register_audio_listener();

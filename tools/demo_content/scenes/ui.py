@@ -1,6 +1,7 @@
 """Game UI demo (spec/44_game_ui): nine-slice panels at several sizes,
 tiled and framed panels, fill bars (horizontal and radial), and a
-screen canvas whose anchored, laid-out panel follows the window.
+screen canvas whose anchored, laid-out panel follows the window, and a
+masked window whose list is clipped to it.
 Overwrites scenes/ui.scene."""
 import genie_scene as gs
 from genie_scene import K
@@ -56,11 +57,32 @@ def hud_canvas(b: gs.SceneBuilder) -> None:
                     control_child_height=True, expand_width=True, child_alignment=K("Center"))
         bm = b.component(btn, "MeshComponent", draw_mode=K("Sliced"), emissive=1.0)
         b.call(bm, "set_image", name="textures/ui.atlas#button-normal")
+        # Hover/pressed swap the sprite (spec/44_game_ui step 7).
+        b.component(btn, "UiButtonComponent", transition=K("SpriteSwap"),
+                    hover_image="textures/ui.atlas#button-hover",
+                    pressed_image="textures/ui.atlas#button-pressed")
         text = b.obj(f"{label}Label", parent=btn, depth=0.05)
         b.component(text, "UiRectComponent", size_mode_y=K("Content"))
         t = b.component(text, "TextComponent", text=label, font_size=12.0, align=K("Center"),
                         color=[1.0, 0.95, 0.8, 1.0])
         b.call(t, "set_font_name", name="fonts/GenieSpritePx.ttf")
+    # A window anchored to the right edge whose mask clips a list taller
+    # than it.
+    window = b.obj("Inventory", parent=canvas, depth=0.05)
+    b.component(window, "UiRectComponent", anchor_min=[1.0, 0.5], anchor_max=[1.0, 0.5],
+                offset_min=[-150.0, -35.0], offset_max=[-10.0, 35.0])
+    b.component(window, "UiMaskComponent", padding=[4.0, 4.0, 4.0, 4.0], )
+    wm = b.component(window, "MeshComponent", draw_mode=K("Sliced"), emissive=1.0)
+    b.call(wm, "set_image", name="textures/ui.atlas#dialog")
+    rows = b.obj("Rows", parent=window, depth=0.05)
+    b.component(rows, "UiRectComponent", anchor_min=[0.0, 0.0], anchor_max=[1.0, 0.0],
+                offset_min=[6.0, 6.0], offset_max=[-6.0, 6.0], pivot=[0.5, 0.0], size_mode_y=K("Content"))
+    b.component(rows, "UiLayoutComponent", layout=K("Vertical"), spacing=[0.0, 3.0], expand_width=True)
+    for i in range(5):
+        row = b.obj(f"Row{i}", parent=rows, depth=0.05)
+        b.component(row, "UiRectComponent", offset_min=[0.0, 0.0], offset_max=[0.0, 16.0])
+        rm = b.component(row, "MeshComponent", draw_mode=K("Sliced"), emissive=1.0)
+        b.call(rm, "set_image", name="textures/ui.atlas#button-normal")
 
 
 if __name__ == "__main__":

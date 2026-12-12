@@ -194,3 +194,40 @@ TEST_F(UiManagerTest, NestedCanvasIsNotARoot) {
   ASSERT_TRUE(mgr->last_viewport(*sc));
   EXPECT_EQ(*mgr->last_viewport(*sc), viewport);
 }
+
+TEST_F(UiManagerTest, NestedMasksIntersectAndClipOnlyDescendants) {
+  auto mask = [&](object& obj) {
+    obj.set_component("UiMaskComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(
+            dynamic::instantiate<ui_mask_component>("genie"_key, "UiMaskComponent"_key))});
+  };
+  ui_rect_component* outer_rc = nullptr;
+  auto outer = element(*canvas_obj, "Outer", &outer_rc);
+  outer_rc->set_offsets({-50.0f, -50.0f}, {50.0f, 50.0f}); // [-50, 50] on both axes
+  mask(*outer);
+  ui_rect_component* inner_rc = nullptr;
+  auto inner = element(*outer, "Inner", &inner_rc);
+  inner_rc->set_anchors({1.0f, 0.5f}, {1.0f, 0.5f});
+  inner_rc->set_offsets({-20.0f, -10.0f}, {20.0f, 10.0f}); // x [30, 70], y [-10, 10]
+  mask(*inner);
+  auto leaf = element(*inner, "Leaf");
+  run();
+  EXPECT_EQ(mgr->clip_of(*sc, *outer), nullptr) << "a mask does not clip itself";
+  const rect* inner_clip = mgr->clip_of(*sc, *inner);
+  ASSERT_NE(inner_clip, nullptr);
+  EXPECT_FLOAT_EQ(inner_clip->max.x, 50.0f);
+  const rect* leaf_clip = mgr->clip_of(*sc, *leaf);
+  ASSERT_NE(leaf_clip, nullptr);
+  EXPECT_FLOAT_EQ(leaf_clip->min.x, 30.0f);
+  EXPECT_FLOAT_EQ(leaf_clip->max.x, 50.0f);
+  EXPECT_FLOAT_EQ(leaf_clip->min.y, -10.0f);
+  EXPECT_FLOAT_EQ(leaf_clip->max.y, 10.0f);
+  // Padding shrinks it; a disabled mask does not clip.
+  (*inner->find_component("UiMaskComponent"_key))["padding"_key] = std::vector<float>{2.0f, 0.0f, 0.0f, 0.0f};
+  run();
+  EXPECT_FLOAT_EQ(mgr->clip_of(*sc, *leaf)->min.x, 32.0f);
+  (*outer->find_component("UiMaskComponent"_key))["enabled"_key] = false;
+  (*inner->find_component("UiMaskComponent"_key))["enabled"_key] = false;
+  run();
+  EXPECT_EQ(mgr->clip_of(*sc, *leaf), nullptr);
+}

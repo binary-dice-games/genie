@@ -37,6 +37,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   save_manager->reset_globals_now(); // the global tree (spec/43_persistence section 3.1)
   editor_manager = editor_manager::instantiate(scene_manager, event_manager);
   audio_manager = audio_manager::instantiate(asset_manager, resource_dir);
+  ui_manager->set_event_manager(event_manager);
+  ui_manager->set_audio_manager(audio_manager);
   physics_manager = physics_manager::instantiate(event_manager);
   physics_manager->set_asset_manager(asset_manager);
   nav_manager = nav_manager::instantiate(event_manager);
@@ -79,6 +81,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.animation = animation_manager;
   services.packages = package_manager;
   services.localization = localization_manager;
+  services.ui = ui_manager;
   services.resource_dir = resource_dir;
   std::weak_ptr<genie::prefab_manager> weak_prefab_maker = prefab_manager;
   services.make_prefab_instance = [weak_prefab_maker](const std::string& path) -> std::shared_ptr<object> {

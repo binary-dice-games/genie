@@ -31,6 +31,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -665,7 +666,30 @@ gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
 
   current_render_pass_ =
       SDL_BeginGPURenderPass(cmd_, color_targets.data(), static_cast<Uint32>(color_targets.size()), nullptr);
+  current_pass_w_ = group.width;
+  current_pass_h_ = group.height;
   return reinterpret_cast<gpu_target_group>(&group);
+}
+
+void sdl3_gpu_renderer::set_gpu_scissor(const std::optional<rect>& clip) {
+  if (!current_render_pass_)
+    return;
+  SDL_Rect r{0, 0, current_pass_w_, current_pass_h_};
+  if (clip) {
+    // Vertex clip y = -1 lands on the target's first row (as in the GL
+    // backend), which is the scissor's origin row.
+    const float w = static_cast<float>(current_pass_w_);
+    const float h = static_cast<float>(current_pass_h_);
+    const int x0 = static_cast<int>(std::lround((clip->min.x + 1.0f) * 0.5f * w));
+    const int x1 = static_cast<int>(std::lround((clip->max.x + 1.0f) * 0.5f * w));
+    const int y0 = static_cast<int>(std::lround((clip->min.y + 1.0f) * 0.5f * h));
+    const int y1 = static_cast<int>(std::lround((clip->max.y + 1.0f) * 0.5f * h));
+    r.x = std::clamp(x0, 0, current_pass_w_);
+    r.y = std::clamp(y0, 0, current_pass_h_);
+    r.w = std::max(0, std::clamp(x1, 0, current_pass_w_) - r.x);
+    r.h = std::max(0, std::clamp(y1, 0, current_pass_h_) - r.y);
+  }
+  SDL_SetGPUScissor(current_render_pass_, &r);
 }
 
 void sdl3_gpu_renderer::end_gpu_pass() {

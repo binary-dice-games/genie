@@ -11,6 +11,7 @@
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_strings.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -107,6 +108,7 @@ class ScriptManagerTest : public ::testing::Test {
     svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
     svc.localization = localization_;
+    svc.ui = ui_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
@@ -222,6 +224,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::prefab_manager_ptr prefabs_;
   genie::package_manager_ptr packages_;
   genie::localization_manager_ptr localization_;
+  genie::ui_manager_ptr ui_ = genie::ui_manager::instantiate();
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
@@ -786,6 +789,37 @@ class Button(Behaviour):
   EXPECT_EQ(var<int32_t>(*button, "clicks"), 1);
   EXPECT_EQ(var<int32_t>(*button, "button"), 1);
   EXPECT_TRUE(var<bool>(*button, "hovered"));
+}
+
+// Game UI events reach on_ui_click / on_ui_state_changed, and
+// genie.ui.is_pointer_over_ui() answers (spec/44_game_ui section 6).
+TEST_F(ScriptManagerTest, UiEventsReachTheWidgetsScript) {
+  write("scripts/play.py", R"(
+import genie
+from genie import Behaviour
+class Play(Behaviour):
+    def on_create(self):
+        self.clicks = 0
+        self.state = ''
+    def on_ui_click(self, event):
+        self.clicks += 1
+        self.over = genie.ui.is_pointer_over_ui()
+    def on_ui_state_changed(self, event):
+        self.state = event['state']
+)");
+  auto play = add_object("Play", 0, 0, {"scripts/play.py"});
+  frames(1);
+  auto click = std::make_shared<dynamic>();
+  (*click)["x"_rkey] = 0.0f;
+  (*click)["y"_rkey] = 0.0f;
+  events_->send("ui_click"_key, play->id(), dynamic_ptr{click});
+  auto state = std::make_shared<dynamic>();
+  (*state)["state"_rkey] = std::string{"Pressed"};
+  events_->send("ui_state_changed"_key, play->id(), dynamic_ptr{state});
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*play, "clicks"), 1);
+  EXPECT_FALSE(var<bool>(*play, "over"));
+  EXPECT_EQ(var<std::string>(*play, "state"), "Pressed");
 }
 
 // find_path()'s point array is readable from scripts and survives send().

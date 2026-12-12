@@ -19,6 +19,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -671,6 +672,7 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
     draw_buffers[i] = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(i);
   gl_.DrawBuffers(static_cast<GLsizei>(draw_buffers.size()), draw_buffers.data());
 
+  glDisable(GL_SCISSOR_TEST); // a pass starts unrestricted, and clears it all
   glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
   glClear(GL_COLOR_BUFFER_BIT);
 
@@ -679,8 +681,27 @@ gpu_target_group sdl3_gl_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
 }
 
 void sdl3_gl_renderer::end_gpu_pass() {
+  glDisable(GL_SCISSOR_TEST);
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
   current_group_ = nullptr;
+}
+
+void sdl3_gl_renderer::set_gpu_scissor(const std::optional<rect>& clip) {
+  if (!current_group_)
+    return;
+  if (!clip) {
+    glDisable(GL_SCISSOR_TEST);
+    return;
+  }
+  // GL maps clip-space y = -1 to row 0, glScissor's origin row.
+  const float w = static_cast<float>(current_group_->width);
+  const float h = static_cast<float>(current_group_->height);
+  const int x0 = std::clamp(static_cast<int>(std::lround((clip->min.x + 1.0f) * 0.5f * w)), 0, current_group_->width);
+  const int x1 = std::clamp(static_cast<int>(std::lround((clip->max.x + 1.0f) * 0.5f * w)), 0, current_group_->width);
+  const int y0 = std::clamp(static_cast<int>(std::lround((clip->min.y + 1.0f) * 0.5f * h)), 0, current_group_->height);
+  const int y1 = std::clamp(static_cast<int>(std::lround((clip->max.y + 1.0f) * 0.5f * h)), 0, current_group_->height);
+  glEnable(GL_SCISSOR_TEST);
+  glScissor(x0, y0, std::max(0, x1 - x0), std::max(0, y1 - y0));
 }
 
 bool sdl3_gl_renderer::read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) {

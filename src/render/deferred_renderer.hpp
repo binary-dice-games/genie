@@ -8,10 +8,13 @@
  */
 #pragma once
 
+#include "src/math/rect.hpp"
+
 #include <imgui.h>
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include <unordered_set>
@@ -219,6 +222,19 @@ class deferred_capable_renderer {
   virtual void draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count,
       const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures,
       const void* uniform_data = nullptr, size_t uniform_bytes = 0) = 0;
+
+  /**
+   * @brief Restricts the next draw_gpu() calls of the current pass to the
+   *        clip-space rectangle @p clip (x and y in [-1, 1], the space
+   *        vertex positions are written in; y = -1 is the target's first
+   *        row on every backend), or lifts the
+   *        restriction with `std::nullopt` (UI masks,
+   *        spec/44_game_ui/DESIGN.md section 9.3). Each backend maps it to
+   *        target pixels exactly as it maps vertices, so a scissor follows
+   *        any internal resolution. Every begin_gpu_pass() starts
+   *        unrestricted. The default implementation ignores the call.
+   */
+  virtual void set_gpu_scissor(const std::optional<rect>& clip) { (void)clip; }
 
   /// @brief Exposes color attachment @p color_index of a prior
   ///        `begin_gpu_pass()`'s @p targets as an ordinary `ImTextureID`,

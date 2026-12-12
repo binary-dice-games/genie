@@ -1,2 +1,3 @@
 genie_add_test(genie_ui_layout_tests test_ui_layout.cpp)
 genie_add_test(genie_ui_manager_tests test_ui_manager.cpp)
+genie_add_test(genie_ui_input_tests test_ui_input.cpp)
