@@ -153,6 +153,45 @@ TEST_F(InputManagerTest, ButtonPressEmitsStartedThenNoChangeThenReleaseEmitsCanc
   EXPECT_FALSE((*received[1].params)["pressed"_key].as<bool>());
 }
 
+// ── capture (the player's overlay) ───────────────────────────────────────
+
+TEST_F(InputManagerTest, CapturedReadsEveryDeviceAsReleasedAndEndsHeldActions) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+  std::vector<genie::event> received;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  EXPECT_TRUE(input->action_pressed("Jump"));
+
+  // The key is still held, but the game must see it released.
+  input->set_captured(true);
+  EXPECT_TRUE(input->captured());
+  input->debug_tick();
+  EXPECT_FALSE(input->action_pressed("Jump"));
+  ASSERT_EQ(received.size(), 2u);
+  EXPECT_EQ((*received[1].params)["phase"_key].as<bison::key_t>().id, "canceled"_key.id);
+
+  // Presses made while captured never reach the game...
+  input->debug_set_key_down(bison::key_t{"space"}, false);
+  input->debug_tick();
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  EXPECT_FALSE(input->action_pressed("Jump"));
+  EXPECT_EQ(received.size(), 2u);
+
+  // ...and releasing the capture resumes a still-held key as a fresh press.
+  // (Real ticks re-sample SDL; debug state is injected, so inject it again.)
+  input->set_captured(false);
+  input->debug_set_key_down(bison::key_t{"space"}, true);
+  input->debug_tick();
+  EXPECT_TRUE(input->action_pressed("Jump"));
+  EXPECT_EQ(received.size(), 3u);
+}
+
 TEST_F(InputManagerTest, DisabledMapDoesNotEmit) {
   auto map = make_map("Player");
   map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));

@@ -848,6 +848,14 @@ bool editor_manager::show_grid() const {
   return *show_grid_.rlock();
 }
 
+void editor_manager::set_game_debug_tools(bool on) {
+  game_debug_tools_.store(on, std::memory_order_relaxed);
+}
+
+bool editor_manager::game_debug_tools() const {
+  return game_debug_tools_.load(std::memory_order_relaxed);
+}
+
 void editor_manager::set_post_preview(bool on) {
   post_preview_.store(on, std::memory_order_relaxed);
 }

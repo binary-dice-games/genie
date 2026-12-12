@@ -671,10 +671,46 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   world coordinates land on integer screen pixels, odd viewport sizes
   included (`camera_component::snap_to_pixels()`).
 - **GameShell.** `src/editor/game_shell.*`, `--mode=game`: one full-window
-  game Viewport, no editor panels and no tab bar (`ImGuiDockNodeFlags_NoTabBar`),
-  so the whole window height goes to the game; the scene simulates from the
-  first frame. EditorShell's `"scene_path"` field names the file the scene
-  came from, so File > Save writes back to it.
+  game Viewport (`edge_to_edge`: no theme padding), no editor panels; the scene
+  simulates from the first frame. EditorShell's `"scene_path"` field names the
+  file the scene came from, so File > Save writes back to it.
+
+  *Layers (back to front).* The game `Window` is a plain undocked window
+  (`NoDocking|NoMove|NoResize|NoBackground|NoBringToFrontOnFocus`) that the
+  renderer sizes to the whole window each frame (`context::player_window`), so
+  docking never resizes the game or its pixel-snapped zoom. In front of it is
+  the `DockSpaceViewport` host with `passthru`: its empty central node is
+  transparent and passes input to the game (the standard ImGui overlay
+  pattern; ImGui orders `NoBringToFrontOnFocus` windows by creation, later ones
+  further back, so the game window, created after the host, lies behind it).
+  Then the panels (ordinary dockable windows: they float by default and dock
+  into the host when dragged onto it) and the overlay menu bar window.
+
+  *Panels.* F3 performance, F4 `debug_window` (view combo plus grid/
+  navigation/collision checkboxes), F5 `log_window`. The Debug panel drives
+  the editor's View-menu state; `editor_manager::game_debug_tools()` (set only
+  while it is open) makes `genie_ui_renderer` honor that state in a game view
+  -- the editor's own Game view still ignores it. Panels open at the top-left
+  (Performance), top-right (Debug) and bottom-right (Log), from the game view
+  size the renderer publishes. Config `perf|debug|log|overlay.key/.allow`
+  rebind or disable the shortcuts.
+
+  *Overlay (F12).* `input_manager` polls SDL directly, so a click or keystroke
+  in a panel would also reach the game. While the overlay is open
+  `input_manager::set_captured(true)` makes every device read as neutral (the
+  mouse position still tracks): held actions end like a release and resume as
+  fresh presses; the renderer also skips game-UI routing and script pointer
+  events and draws a translucent black layer over the whole window. A `Window`
+  (`bar`, hidden unless the overlay is open, so it takes no input) holds the
+  `MenuBar`: Panels (Performance > Compact/Full, Debug, Log) and Game (Pause
+  While Open = `simulation_state::paused` while open, Resume). The renderer
+  sizes it to the window width and one menu bar's height (and lowers
+  `WindowMinSize.y`, or ImGui would pad it). It must not use
+  `NoBringToFrontOnFocus` (such a window is created behind the game).
+  Closed, the panels keep showing but get `NoMouseInputs|NoNavInputs|
+  NoNavFocus`. wish's own server overlay (`imgui_server_overlay.cpp`) is
+  host-side ImGui code drawing all its pages inside one full-viewport window;
+  the genie panels are separate wish forms, hence the dockspace instead.
 
 - **Continuous redraw.** wish only draws while a session is dirty. `update_session()` keeps the session dirty while the simulation is `running` (play mode, `GameShell`), so viewports refresh without input; edit mode stays idle. The rate cap is `wish::server::set_max_fps()`, set from config `render.fps` (default 60).
 

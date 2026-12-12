@@ -30,6 +30,7 @@
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
+#include "src/editor/debug_window.hpp"
 #include "src/editor/performance_window.hpp"
 #include "src/editor/build_window.hpp"
 #include "src/editor/sketch_panel.hpp"
@@ -175,6 +176,7 @@ void register_engine_classes() {
   register_nav_mesh_editor_window();
   register_log_window();
   register_performance_window();
+  register_debug_window();
   register_build_window();
   register_tile_palette_window();
   register_sketch_panel();

@@ -467,6 +467,8 @@ add_library(genie_core STATIC
   editor/object_ref_field.cpp
   editor/log_window.hpp
   editor/performance_window.hpp
+  editor/debug_window.hpp
+  editor/debug_window.cpp
   editor/history_window.cpp
   editor/log_window.cpp
   editor/performance_window.cpp
