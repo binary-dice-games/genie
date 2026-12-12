@@ -122,6 +122,11 @@ void register_package_tools(tool_registry& reg);
 ///        spec/38_performance_panel). Called by register_read_tools().
 void register_perf_tools(tool_registry& reg);
 
+/// @brief Register `list_strings`, `get_string`, `set_string` and
+///        `preview_language` (`src/mcp/tools_strings.cpp`, spec/44_game_ui
+///        section 10). Called by register_read_tools().
+void register_string_tools(tool_registry& reg);
+
 /// @brief The `"prefab"` entry of get_object: the object's prefab link, or
 ///        null if it is not part of an instance.
 json prefab_info(object& obj);

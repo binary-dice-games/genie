@@ -47,6 +47,12 @@ gestures; spatialized sound and music crossfades.
 and input callbacks and coroutines; C++ coroutines for engine-side logic.
 [Guide](docs/scripting.md)
 
+**Game UI and localization.** Menus, HUDs and dialogs from scene components:
+anchored layout, buttons, sliders, dropdowns, text input, scroll views,
+gamepad navigation, and actions and settings bindings instead of scripts.
+Text is translated live from `.lang` files. [UI](docs/game_ui.md),
+[localization](docs/localization.md)
+
 **Saving and loading.** Async save slots of scene subtrees, whole scenes and
 a global object tree that survives level changes. [Guide](docs/persistence.md)
 
@@ -140,6 +146,8 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
+| [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, panels, actions and bindings without code, the Rect tool. |
+| [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |
 | [docs/importing.md](docs/importing.md) | Importing assets from other formats: Tiled `.tmx` maps and `.tsx` tilesets, Aseprite sprites and animations. |
 | [docs/bindings.md](docs/bindings.md) | C++ and Python language bindings for genie's C ABI. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |

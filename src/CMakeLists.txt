@@ -429,6 +429,8 @@ add_library(genie_core STATIC
   editor/scene_path.cpp
   editor/animation_commands.hpp
   editor/animation_commands.cpp
+  editor/string_sources.hpp
+  editor/string_sources.cpp
   editor/animation_session.hpp
   editor/animation_session.cpp
   editor/animation_window.hpp
@@ -819,6 +821,7 @@ add_library(genie_mcp STATIC
   mcp/tools_postfx.cpp
   mcp/tools_packages.cpp
   mcp/tools_perf.cpp
+  mcp/tools_strings.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

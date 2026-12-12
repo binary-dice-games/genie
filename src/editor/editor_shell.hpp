@@ -177,6 +177,7 @@ class editor_shell : public wish::form {
     toggle_tile_grid,
     toggle_sketch_mode, ///< View > Sketch Mode (K): spec/32_sketch_layer
     toggle_show_sketch, ///< View > Show Sketch
+    preview_language,      ///< `action_arg_` holds the language code
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
     toggle_panel, ///< `action_arg_` holds the panel's short name
@@ -251,6 +252,9 @@ class editor_shell : public wish::form {
   std::vector<create_choice> create_choices_; ///< Create menu entries by flat index.
   /// `ViewportIcon` categories listed in the Scene bar's "Icons" menu.
   std::vector<std::string> gizmo_categories_;
+  /// Language codes listed in the Scene bar's "Language" preview menu
+  /// (spec/44_game_ui/DESIGN.md section 11): the shipped ones, then `qps`.
+  std::vector<std::string> preview_languages_;
   std::map<uint64_t, bound_action> actions_; ///< wish id -> action
   std::map<std::string, uint64_t> path_ids_; ///< relative path -> wish id
   std::string dialog_root_; ///< top-level key of the open file dialog, if any

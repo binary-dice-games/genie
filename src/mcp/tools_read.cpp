@@ -575,6 +575,7 @@ void register_read_tools(tool_registry& reg) {
   register_postfx_tools(reg);
   register_package_tools(reg);
   register_perf_tools(reg);
+  register_string_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

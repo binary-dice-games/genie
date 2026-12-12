@@ -274,6 +274,19 @@ TEST_F(EditorShellTest, ViewTogglesAndRenderMode) {
   EXPECT_TRUE(widget("menu.view.mode.m1")->get_as<bool>("checked"_key, false));
 }
 
+TEST_F(EditorShellTest, RectToolAndLanguagePreview) {
+  fire("toolbar.rect_tool");
+  EXPECT_EQ(ctx_->editor_manager->current_tool(), genie::transform_tool::rect);
+  EXPECT_TRUE(widget("menu.edit.rect_tool")->get_as<bool>("checked"_key, false));
+  EXPECT_EQ(widget("menu.edit.rect_tool")->get_as<std::string>("shortcut"_key, std::string{}), "T");
+
+  // No strings in this project: the menu holds just the pseudo-locale.
+  fire("scene.bar.language.l0");
+  EXPECT_EQ(ctx_->localization_manager->requested_language(), "qps");
+  EXPECT_EQ(widget("scene.bar.language")->get_as<std::string>("label"_key, std::string{}), "Language: qps");
+  EXPECT_TRUE(widget("scene.bar.language.l0")->get_as<bool>("checked"_key, false));
+}
+
 TEST_F(EditorShellTest, WindowMenuTogglesPanelsAndResetLayoutRestoresThem) {
   auto hierarchy = ctx_->ui_objects.at(shell_->panel_paths().at("hierarchy"));
   fire("menu.window.hierarchy");

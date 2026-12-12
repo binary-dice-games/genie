@@ -1202,8 +1202,11 @@ No new C exports: managers and components are reached with the generic
 (`CLAUDE.md`) can therefore drive menus by path: `s.click(...)` on the
 game view plus `ui_manager.focus`/`click` by object path for
 deterministic tests. MCP gets `list_strings`/`get_string`/`set_string`
-(edit `.lang` sources, undoable as asset edits) and `preview_language`;
-UI components are edited with the existing field tools.
+(`src/mcp/tools_strings.cpp`: edit `.lang` sources through
+`src/editor/string_sources.hpp`'s `set_strings_file_command`, which
+rebakes the `strings` asset in process and reloads the session's tables;
+one undo step) and `preview_language`; UI components are edited with the
+existing field tools.
 
 ## 11. Editor integration
 
@@ -1221,11 +1224,14 @@ UI components are edited with the existing field tools.
   `UiLayoutComponent`) greyed with "Driven by UI layout", action list editor (kind combo, target picker by drag from the
   Hierarchy), binding field with source autocomplete, border editor for
   sliced images, key picker for `$$` strings (search keys, shows the
-  translation).
-- **Scene bar**: canvas reference resolution / aspect preview (16:9,
-  21:9, 4:3, 9:16, custom) for the Scene view of a screen-space layer;
-  **language preview** combo (shipped languages and `qps`) that re-resolves
-  all text in the editor.
+  translation). *Implemented so far:* anchor presets and greyed driven
+  fields; action lists and bindings use the generic Inspector, keys are
+  listed by the `list_strings` MCP tool (PLAN step 12).
+- **Scene bar**: **Language** menu (shipped languages and `qps`) that
+  sets the session language, so all text in the editor re-resolves.
+  *Deferred:* a canvas aspect preview (16:9, 21:9, 4:3, 9:16) for the
+  Scene view; the Scene view lays out with the Game view's viewport, so
+  resizing the Game view previews an aspect today.
 - **Play mode**: widgets are interactive in the Game view; the
   editor's own input does not leak into the game UI (spec 21).
 - **Localization panel** (later step): table of keys by language with

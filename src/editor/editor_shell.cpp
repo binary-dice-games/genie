@@ -447,11 +447,26 @@ std::string editor_shell::build_layout_json(context& gs) {
   children_builder gizmo_items;
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     gizmo_items.add("g" + std::to_string(i), menu_item(gizmo_categories_[i]));
+  // "Language" preview (spec/44_game_ui section 11): re-resolves every
+  // $$KEY text of the session; `qps` is the pseudo-locale.
+  preview_languages_.clear();
+  children_builder language_items;
+  if (gs.localization_manager)
+    for (const auto& lang : gs.localization_manager->languages()) {
+      preview_languages_.push_back(lang.code);
+      language_items.add("l" + std::to_string(preview_languages_.size() - 1),
+          menu_item(lang.name.empty() ? lang.code : lang.name + " (" + lang.code + ")"));
+    }
+  preview_languages_.push_back("qps");
+  language_items.add("l" + std::to_string(preview_languages_.size() - 1), menu_item("Pseudo-localized (qps)"));
   children_builder bar;
   bar.add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
       .add("gizmos",
           "\"type\":\"MenuButton\",\"label\":\"Icons\",\"tooltip\":\"Which component icons the Scene view draws\"," +
               gizmo_items.str())
+      .add("language",
+          "\"type\":\"MenuButton\",\"label\":\"Language\",\"tooltip\":\"Preview the game's text in a "
+          "language\"," + language_items.str())
       .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
       .add("reset", icon_button(genie_icon("center"), "Reset Camera"))
       // Which layer the grid, pan/zoom and Create use
@@ -609,6 +624,8 @@ void editor_shell::on_init() {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
     bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
+  for (size_t i = 0; i < preview_languages_.size(); ++i)
+    bind("scene.bar.language.l" + std::to_string(i), action::preview_language, preview_languages_[i]);
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
@@ -833,6 +850,14 @@ void editor_shell::refresh_chrome(context& gs) {
     set("scene.bar.mode", "label"_key, name.substr(0, name.find(" (")));
   }
   set("scene.bar.layer", "text"_key, active_layer_label(gs, scene_name_));
+  if (gs.localization_manager) {
+    const std::string current = gs.localization_manager->requested_language();
+    const std::string shown = gs.localization_manager->language();
+    for (size_t i = 0; i < preview_languages_.size(); ++i)
+      set("scene.bar.language.l" + std::to_string(i), "checked"_key,
+          preview_languages_[i] == (current == "qps" ? current : shown));
+    set("scene.bar.language", "label"_key, "Language: " + (current == "qps" ? std::string{"qps"} : shown));
+  }
 
   // Build (spec/36 section 6.6): off while building, playing, in a built
   // project and in the browser.
@@ -1099,6 +1124,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_tile_grid:
     em->set_show_tile_grid(!em->show_tile_grid());
+    break;
+  case action::preview_language:
+    if (gs.localization_manager)
+      gs.localization_manager->set_language(a.arg);
     break;
   case action::toggle_gizmo_category:
     em->set_gizmo_category_visible(a.arg, !em->gizmo_category_visible(a.arg));

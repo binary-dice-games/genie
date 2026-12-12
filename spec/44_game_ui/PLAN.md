@@ -392,7 +392,7 @@ implementation notes (after 6.13): no IME composition from the ImGui
 backend, caret/selection as quads, `AutoHideAndExpandViewport` does not
 resize, glyph atlases in Step 12.
 
-## Step 12. Built-in prefabs, editor and MCP
+## Step 12. Built-in prefabs, editor and MCP `[DONE]`
 
 **Goal:** designers build UI from the Create menu and edit it visually.
 
@@ -418,13 +418,46 @@ command tests, undo); Rect tool drag changes offsets with undo; language
 preview re-resolves editor text; MCP string tools edit the `.lang`
 source and rebake.
 
+**Result:** `src/game_ui/ui_widget_recipes.{hpp,cpp}` (19 compiled
+recipes) and `insert_object_command`; Create > UI with canvas/layer
+placement in one undo group (`object_templates`). Settings appliers for
+`ui.text_scale` and the video keys (`src/render/video_settings.*`,
+`src/render/sdl3_window_video.*`, `apply_video_request()`/
+`display_modes()`/`window_safe_area()` on both renderers, player only),
+`Resolutions`/`DisplayModes` option sources and the safe-area insets.
+`ui::anchor_presets()`/`rebase_anchors()` and the Inspector's Anchors combo;
+driven fields greyed (`field_decorator_for`); `ui_parent_rect()` and the
+canvas's laid-out rect. Rect tool (`transform_tool::rect`, `T`;
+`ui::drag_rect_handle`/`hit_rect_handle`). Scene bar Language menu
+(shipped languages and `qps`). `src/editor/string_sources.{hpp,cpp}`
+(`.lang` discovery and edits, `set_strings_file_command` rebaking in
+process) and `src/mcp/tools_strings.cpp`. `docs/game_ui.md`,
+`docs/localization.md`, README rows and Features entry. Tests:
+`test_object_templates` (Create > UI), `test_ui_complex` (recipes work,
+video settings, option sources, text scale), `test_ui_layout` (presets,
+rect handles), `test_inspector_window` (presets in one undo step),
+`test_transform_gizmo` (Rect tool drags with undo), `test_editor_shell`
+(Rect tool and Language menu), `test_mcp_strings` (list, set with rebake,
+reload and undo, refusals). Deviations: built-in widgets are untextured
+recipes rather than prefab assets, and the textured skin and the
+input-prompt glyph atlases move to Step 13's generated art; driven
+fields are greyed, not read-only (wish's inspector has no per-field
+read-only flag); the Rect tool has no anchor handles or snapping; the
+Scene bar aspect preview is deferred (the Game view's own size previews
+an aspect, and a second layout size would make the Scene and Game views
+fight over the UI); the `$$` key picker and dedicated action list/binding
+editors are deferred: action lists and `"<field>_binding"` strings are
+edited with the generic Inspector, and keys are found with
+`list_strings`.
+
 ## Step 13. Demo scene
 
 **Goal:** the demo shows a complete localized menu and HUD with no UI
 scripts.
 
 **Deliverables:** `projects/demo/assets/scenes/ui.scene` per DESIGN
-section 14, a generated `ui.atlas` skin (moved from Step 12), `en`/`es`/`fr`/`ja` strings and a CJK fallback font, hub
+section 14, a generated `ui.atlas` skin and input-prompt glyph atlases
+(moved from Step 12), `en`/`es`/`fr`/`ja` strings and a CJK fallback font, hub
 link, `.info` sidecar.
 
 **Tests:** `tests/test_demo_ui.cpp` screenshots the scene on both

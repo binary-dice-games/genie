@@ -54,6 +54,14 @@ Post-processing (read-only; see [post_processing.md](post_processing.md)):
 (parameters, textures, passes). Camera slots are edited with the camera's
 methods (`add_effect`, `set_effect_param`, ...).
 
+Localization (see [localization.md](localization.md)): `list_strings`
+(`language`, `prefix`: keys with values, missing ones and the default text),
+`get_string` (one key in every language), `set_string` (`key`, `language`,
+`value`; edits the `.lang` source and rebakes; `null` removes the key) and
+`preview_language` (switch the session's language, `qps` included). Game UI
+components are edited with the ordinary field tools
+([game_ui.md](game_ui.md)).
+
 Packages (see [packages.md](packages.md)): `list_packages` (read: each
 declaration, its file count or files with `include_files`, the startup
 package, sizes from the last build, the last build's status) and
