@@ -9,7 +9,8 @@
 //   albedo = (albedo.rgb, coverage)
 //   normal = (normal.x, normal.y as stored in the [0,1] normal map, emissive,
 //             coverage)
-//   facing = (encoded height above the sprite base, upright, 0, coverage)
+//   facing = (height above the sprite base: coarse, upright, height: remainder,
+//             coverage)
 // There is no depth output: quads are submitted in sort order and later
 // ones cover earlier ones.
 //
@@ -42,5 +43,10 @@ void main() {
   // Emissive in B, so alpha can carry coverage for the blend; the lighting
   // pass rebuilds normal z.
   out_normal = vec4(normal_xy, v_emissive, albedo.a);
-  out_facing = vec4(v_facing, 0.0, albedo.a);
+  // The height is split over R (coarse) and B (the remainder) so the 8-bit
+  // target keeps ~16 bits: one channel alone steps every ~2 world units and
+  // the lighting pass shows the steps as horizontal bands near lights.
+  float height_scaled = clamp(v_facing.x, 0.0, 1.0) * 255.0;
+  float height_coarse = floor(height_scaled);
+  out_facing = vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
 }

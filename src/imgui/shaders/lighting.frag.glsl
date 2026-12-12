@@ -106,7 +106,9 @@ void main() {
   vec4 facing = texture(facing_tex, v_uv);
   float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
   float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
-  float base_y = world_xy.y + facing.r * inv_facing * 512.0 - 64.0;
+  // Height = coarse (R) + remainder (B, in 1/255 steps), see geometry.frag.glsl.
+  float height_enc = (facing.r + facing.b / 255.0) * inv_facing;
+  float base_y = world_xy.y + height_enc * 512.0 - 64.0;
   vec3 lit = vec3(0.0);
   int count = u.light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {

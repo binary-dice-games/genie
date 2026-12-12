@@ -84,7 +84,10 @@ void main() {
   vec2 normal_xy = texture(uNormal, v_uv).xy;
   out_albedo = albedo;
   out_normal = vec4(normal_xy, v_emissive, albedo.a);
-  out_facing = vec4(v_facing, 0.0, albedo.a);
+  // Height split over R (coarse) and B (remainder): see geometry.frag.glsl.
+  float height_scaled = clamp(v_facing.x, 0.0, 1.0) * 255.0;
+  float height_coarse = floor(height_scaled);
+  out_facing = vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
 }
 )GLSL";
 
@@ -181,7 +184,8 @@ void main() {
   vec4 facing = texture(uFacing, v_uv);
   float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
   float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
-  float base_y = world_xy.y + facing.r * inv_facing * 512.0 - 64.0;
+  float height_enc = (facing.r + facing.b / 255.0) * inv_facing;
+  float base_y = world_xy.y + height_enc * 512.0 - 64.0;
   vec3 lit = vec3(0.0);
   int count = light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
