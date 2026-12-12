@@ -31,6 +31,8 @@ namespace {
 constexpr float kReadShare = 0.05f;
 constexpr float kLoadShare = 0.75f;
 constexpr float kFinalizeShare = 0.20f;
+/// Share of the bar taken by downloads, for a job that needs any.
+constexpr float kDownloadShare = 0.5f;
 /// Rows uploaded per step: 256 rows of a 4096 px page are 4 MiB.
 constexpr int kBandRows = 256;
 constexpr size_t kFinishedKept = 32;
@@ -64,6 +66,12 @@ struct scene_loader::job {
   scene_load_request request;
   bool activate = false;
   key_t return_scene{0U}; ///< active when the loading screen took over
+
+  // Render thread only: packages the scene still waits for.
+  std::vector<std::string> downloads;
+  uint64_t download_total = 0;
+  uint64_t download_received = 0;
+  float download_share = 0.0f;
 
   std::thread thread;
   std::atomic<scene_load_state> state{scene_load_state::queued};
@@ -226,6 +234,8 @@ const char* to_string(scene_load_state state) {
   switch (state) {
     case scene_load_state::queued:
       return "queued";
+    case scene_load_state::downloading:
+      return "downloading";
     case scene_load_state::reading:
       return "reading";
     case scene_load_state::discovering:
@@ -412,6 +422,13 @@ void scene_loader::report_progress(job& j) {
   } else if (state == scene_load_state::done) {
     progress = 1.0f;
   }
+  if (state == scene_load_state::downloading) {
+    progress = j.download_total
+        ? kDownloadShare * float(j.download_received) / float(j.download_total)
+        : 0.0f;
+  } else if (state != scene_load_state::queued) {
+    progress = j.download_share + (1.0f - j.download_share) * progress;
+  }
   j.progress = std::max(j.progress, std::min(progress, 1.0f));
   if (j.progress == j.sent_progress)
     return;
@@ -443,6 +460,52 @@ void scene_loader::start(job& j) {
       scenes_->set_active(loading);
     }
   }
+  // Packages not on disk yet are downloaded first; nothing blocks, pump()
+  // polls them (spec/36 section 4.5).
+  if (auto pm = scenes_->packages(); pm && !j.request.path.empty()) {
+    try {
+      for (const std::string& name : pm->scene_packages(j.request.path)) {
+        if (pm->download(name).status == package_download::state::ready)
+          continue;
+        j.downloads.push_back(name);
+        j.download_total += pm->catalog()->find_package(name)->size;
+      }
+    } catch (const std::exception& e) {
+      j.error = e.what();
+      j.state.store(scene_load_state::failed);
+      return; // thread_done stays true: pump() ends the job
+    }
+  }
+  if (!j.downloads.empty()) {
+    j.download_share = kDownloadShare;
+    j.state.store(scene_load_state::downloading);
+    return;
+  }
+  begin_reading(j);
+}
+
+bool scene_loader::poll_downloads(job& j) {
+  auto pm = scenes_->packages();
+  uint64_t received = 0;
+  bool waiting = false;
+  for (const std::string& name : j.downloads) {
+    const package_download d = pm->download_status(name);
+    if (d.status == package_download::state::failed) {
+      j.error = d.error;
+      j.state.store(scene_load_state::failed);
+      return false;
+    }
+    received += d.received;
+    waiting = waiting || d.status != package_download::state::ready;
+  }
+  j.download_received = received;
+  report_progress(j);
+  if (!waiting)
+    begin_reading(j);
+  return true;
+}
+
+void scene_loader::begin_reading(job& j) {
   const unsigned hardware = std::thread::hardware_concurrency();
   const int configured = genie::config::get_as<int32_t>("loading.workers", 0);
   const unsigned workers = configured > 0
@@ -584,6 +647,12 @@ bool scene_loader::pump(deferred_capable_renderer* gpu, float budget_ms) {
       auto j = queue_.front();
       if (j->state.load() == scene_load_state::queued) {
         start(*j);
+      } else if (j->state.load() == scene_load_state::downloading) {
+        if (!poll_downloads(*j)) {
+          end_unsuccessfully(*j, scene_load_state::failed);
+          queue_.pop_front();
+          finished_.push_back(std::move(j));
+        }
       } else {
         const bool worker_done = j->thread_done.load();
         report_progress(*j);

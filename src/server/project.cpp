@@ -125,6 +125,7 @@ project project::open(const std::filesystem::path& path) {
   p.build_dir = (p.root / string_member(*doc, "build_dir", "build", p.manifest)).lexically_normal();
   p.packaged = bool_member(*doc, "packaged", false, p.manifest);
   p.packages_dir = (p.root / string_member(*doc, "packages_dir", "packages", p.manifest)).lexically_normal();
+  p.packages_url = string_member(*doc, "packages_url", "", p.manifest);
   if (p.packaged) {
     if (!std::filesystem::exists(p.catalog_file(), ec))
       fail(p.manifest, "packaged project has no catalog: " + p.catalog_file().generic_string());

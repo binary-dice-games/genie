@@ -24,7 +24,7 @@
  */
 'use strict';
 
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
@@ -158,7 +158,9 @@ async function main() {
     if (!process.exitCode) console.log('PASS');
   } finally {
     await browser.close();
-    proc.kill();
+    // On Windows `python3` may be a launcher whose child is the server.
+    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(proc.pid)]);
+    else proc.kill();
   }
 }
 

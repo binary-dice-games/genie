@@ -35,8 +35,8 @@ Out of scope:
 - exporting a standalone player (copying the executable, installers,
   platform bundles). The build produces a directory that the existing
   `genie` binary runs (section 6.5);
-- downloading packages on demand (HTTP, browser fetch), patches and DLC
-  versioning beyond a format number and a build id;
+- patches, DLC and updating a shipped catalog (versioning is a format
+  number and a build id; on-demand downloads are section 4.5);
 - encryption, signing and obfuscation;
 - asset memory budgets and eviction (as in spec/35);
 - mounting packages in the editor or in editor play mode.
@@ -298,6 +298,32 @@ as a warning ("not in any package: it will not ship"); engine files under
 `genie/` are exempt. Edit mode is not filtered, so editor tooling and
 thumbnails keep working; Stop removes the filter.
 
+### 4.5 On-demand downloads
+
+A packaged project with a `packages_url` (manifest key, or `--packages_url`)
+need not ship every package: a missing one is downloaded from
+`<packages_url>/<file>?build=<build_id>` into `packages_dir`. The catalog is
+not downloaded: it ships with the game and defines which files are right.
+
+- **Who waits.** Only asynchronous paths. `scene_loader` gains a
+  `downloading` stage before `reading`: it starts what the scene lacks and
+  polls it from `pump()`, taking the first half of the progress bar. The app
+  does the same for the startup package and the first scene before the client
+  opens them. `acquire()` (synchronous scene loads, `mount`) never blocks: it
+  throws naming the package, because it may run on the render thread and, in
+  the browser, that thread cannot wait for a download.
+- **Ahead of need.** `download` / `download_status` (RMI, and
+  `genie.packages` in scripts). A download mounts nothing and keeps no
+  reference; once on disk a package stays.
+- **`package_fetcher`** (`src/packaging`): process-wide, non-blocking, writes
+  to a `.part` file and renames, so a package on disk is complete. Natively
+  libcurl (already built by wish; HTTP and HTTPS only, one thread per file);
+  under Emscripten the fetch API, with requests made from the main thread so
+  their callbacks are delivered. Android has neither yet.
+- **Validation** is the catalog's size and build id. A file that fails it
+  counts as missing and is downloaded again. There is no signature, so the
+  address should be HTTPS.
+
 ## 5. The build
 
 ### 5.1 Steps
@@ -385,6 +411,8 @@ scene mounts its own visible set.
 | `packaged` | | bool: the session reads from packages |
 | `find_package` | `path` | the package containing `path`, or none |
 | `scene_packages` | `path` | the catalog's package list for a scene |
+| `download` | `name` | Starts downloading (section 4.5); returns `value`: JSON `{state, progress, error}`. Throws if unknown. `ready` when unpackaged. |
+| `download_status` | `name` | The same, starting nothing. |
 
 `mount`/`unmount` let a game preload a package before a scene needs it
 (e.g. behind a loading screen) and are exposed to scripts as
@@ -411,6 +439,7 @@ Events on `event_manager`: `package_build_progress` (`progress`, `stage`,
 | `build_dir` | string | `"build"` | Build output directory (player project). |
 | `packaged` | bool | `false` | Written `true` only in the built player manifest. |
 | `packages_dir` | string | `"packages"` | Relative to the manifest; set in the player manifest. |
+| `packages_url` | string | `""` | Where missing packages are downloaded from (section 4.5); the build copies it to the player manifest. |
 
 ### 6.4 Command line
 
@@ -418,6 +447,7 @@ Events on `event_manager`: `package_build_progress` (`progress`, `stage`,
 |---|---|
 | `--build` | Build packages for `--project` headlessly and exit (0 ok, 1 build error). No window. For CI. |
 | `--clean_build` | With `--build`: ignore the build cache. |
+| `--packages_url` | Overrides the manifest's `packages_url` (section 4.5). |
 
 ### 6.5 Build output
 
@@ -564,6 +594,7 @@ declarations go through ordinary file write-back.
   wish widgets that load files themselves (`Image::src` through
   `file_service`) do not read from packages (out of scope, section 1).
 - **bison:** none expected.
+- **libcurl:** linked from wish's build for section 4.5 (native only).
 - **spec/35:** the loader's `reading` stage gains the mount step; its
   dependency discovery is reused by the build.
 - **spec/13:** `asset_processor` ignores `*.package.meta`; its cache's
@@ -591,6 +622,10 @@ declarations go through ordinary file write-back.
   only its package, compresses one file and reuses the rest; deleting a
   declaration deletes its package; `clean` recompresses all; a cancelled
   build leaves the previous packages valid.
+- Downloads: with a test fetcher, an async load waits, progresses and then
+  loads; a failed download fails the load and is retried next time; a
+  synchronous load names the missing package; a file from another build is
+  refused. The curl fetcher is tested against a local HTTP server.
 - Runtime: loading and unloading scenes mounts and unmounts the catalog's
   packages; switching between two scenes that share a package never
   unmounts it (synchronous load, async load, load over the active name,

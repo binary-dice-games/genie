@@ -27,6 +27,7 @@
 #include "src/packaging/package_builder.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/packaging/package_catalog.hpp"
+#include "src/packaging/package_fetcher.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/genie_server.hpp"
 #include "src/server/package_manager.hpp"
@@ -46,7 +47,9 @@
 #include <csignal>
 #endif
 
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <optional>
 #include <chrono>
 #include <cstdio>
@@ -197,6 +200,8 @@ struct prepared {
   genie::project project;
   std::string scene;
   std::string title;
+  /// Packages startup needs that a packages_url may have to supply.
+  std::vector<genie::catalog_package> downloads;
   bool exit_now = false; ///< --list_scenes or --build handled
   int exit_code = app::kExitOk;
 };
@@ -227,6 +232,8 @@ prepared prepare(int argc, char** argv) {
   std::optional<genie::package_catalog> catalog;
   try {
     out.project = genie::project::open(path);
+    if (!out.options.packages_url.empty())
+      out.project.packages_url = out.options.packages_url;
     if (out.project.packaged) {
       app::apply_packaged_project(out.options, flags);
       catalog = genie::package_catalog::read(out.project.catalog_file());
@@ -265,6 +272,14 @@ prepared prepare(int argc, char** argv) {
     if (!catalog->scenes.count(out.scene))
       throw app::app_error(app::kExitSceneLoad, "scene " + out.scene + " is not in the build's catalog " +
                                                     out.project.catalog_file().generic_string());
+    if (!out.project.packages_url.empty()) {
+      // The startup package and what the first scene links.
+      std::vector<std::string> names = catalog->scenes.at(out.scene);
+      names.insert(names.begin(), catalog->startup_package);
+      for (const std::string& name : names)
+        if (const genie::catalog_package* entry = catalog->find_package(name))
+          out.downloads.push_back(*entry);
+    }
     out.title = out.options.title.empty() ? out.project.name : out.options.title;
     return out;
   }
@@ -275,6 +290,27 @@ prepared prepare(int argc, char** argv) {
             (out.options.rebake ? "" : " (bake the project first, or pass --rebake)"));
   out.title = out.options.title.empty() ? out.project.name : out.options.title;
   return out;
+}
+
+/// @brief Start (first call) or check the downloads startup needs.
+/// @return the percentage received, 100 when every package is there.
+/// @throws app::app_error when one failed.
+int poll_startup_downloads(const prepared& p, bool start) {
+  uint64_t total = 0, received = 0;
+  bool waiting = false;
+  for (const genie::catalog_package& entry : p.downloads) {
+    const auto d = start
+        ? genie::start_package_download(p.project.packages_dir, p.project.packages_url, entry)
+        : genie::package_download_state(p.project.packages_dir, p.project.packages_url, entry);
+    if (d.status == genie::package_download::state::failed)
+      throw app::app_error(app::kExitSceneLoad, d.error);
+    waiting = waiting || d.status != genie::package_download::state::ready;
+    total += entry.size;
+    received += d.received;
+  }
+  if (!waiting)
+    return 100;
+  return total ? static_cast<int>(std::min<uint64_t>(99, received * 100 / total)) : 0;
 }
 
 app::app_client_options client_options(const prepared& p) {
@@ -307,10 +343,55 @@ struct browser_app {
   std::thread client_thread;
   std::atomic<bool> client_done{false};
   std::atomic<int> rc{0};
+  prepared start;          ///< kept until the client starts
+  bool started = false;    ///< the client thread is running
+  int shown_percent = -1;  ///< download progress on the page
 };
+
+void start_client(browser_app* a) {
+  a->started = true;
+  a->client_thread = std::thread([a, opts = client_options(a->start)] {
+    try {
+      app::app_client client{a->transport.connect(), opts, [a] { return a->server->should_quit(); }};
+      client.run();
+    } catch (const app::app_error& e) {
+      std::cerr << "[genie] " << e.what() << "\n";
+      a->rc.store(e.code());
+    } catch (const std::exception& e) {
+      std::cerr << "[genie] error: " << e.what() << "\n";
+      a->rc.store(app::kExitError);
+    }
+    a->client_done.store(true);
+  });
+}
+
+/// @brief Show @p text in the page's status box ("" hides it).
+void page_status(const std::string& text) {
+  MAIN_THREAD_EM_ASM({ if (Module['setStatus']) Module['setStatus'](UTF8ToString($0)); }, text.c_str());
+}
+
+void wait_for_startup_packages(browser_app* a) {
+  try {
+    const int percent = poll_startup_downloads(a->start, false);
+    if (percent == 100) {
+      page_status("");
+      start_client(a);
+    } else if (percent != a->shown_percent) {
+      a->shown_percent = percent;
+      page_status("Downloading " + std::to_string(percent) + "%");
+    }
+  } catch (const app::app_error& e) {
+    std::cerr << "[genie] " << e.what() << "\n";
+    page_status(std::string("Error: ") + e.what());
+    a->rc.store(e.code());
+    a->client_done.store(true);
+  }
+}
 
 void browser_frame(void* arg) {
   auto* a = static_cast<browser_app*>(arg);
+  if (!a->started && !a->client_done.load())
+    wait_for_startup_packages(a);
   bool running = false;
   try {
     running = a->server->run_frame();
@@ -342,19 +423,11 @@ int run_in_browser(prepared p) {
   a->server->set_external_render_loop(true);
   a->server->start();
 
-  a->client_thread = std::thread([a, opts = client_options(p)] {
-    try {
-      app::app_client client{a->transport.connect(), opts, [a] { return a->server->should_quit(); }};
-      client.run();
-    } catch (const app::app_error& e) {
-      std::cerr << "[genie] " << e.what() << "\n";
-      a->rc.store(e.code());
-    } catch (const std::exception& e) {
-      std::cerr << "[genie] error: " << e.what() << "\n";
-      a->rc.store(app::kExitError);
-    }
-    a->client_done.store(true);
-  });
+  a->start = std::move(p);
+  if (a->start.downloads.empty())
+    start_client(a);
+  else
+    poll_startup_downloads(a->start, true); // browser_frame() waits for them
   emscripten_set_main_loop_arg(browser_frame, a, 0, false);
   return 0;
 }
@@ -396,6 +469,16 @@ int run(int argc, char** argv) {
 #endif
 
   const app::app_options& o = p.options;
+
+  if (!p.downloads.empty()) {
+    int shown = -1;
+    for (int percent = poll_startup_downloads(p, true); percent < 100; percent = poll_startup_downloads(p, false)) {
+      if (percent / 10 != shown / 10 || shown < 0)
+        std::cout << "[genie] downloading packages: " << percent << "%" << std::endl;
+      shown = percent;
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+  }
 
   // ── Server half: renderer + engine state on the project's files ──
   auto rp = make_renderer(o, p.title);

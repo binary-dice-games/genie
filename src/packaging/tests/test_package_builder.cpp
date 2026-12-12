@@ -86,7 +86,7 @@ class PackageBuilderTest : public ::testing::Test {
   void SetUp() override {
     register_engine_classes();
     dir.write("genie.project", R"({"format": 1, "name": "t", "startup_scene": "core/main.scene",
-                                   "startup_package": "core"})");
+                                   "startup_package": "core", "packages_url": "https://example.invalid/g/"})");
     dir.write("assets/core/core.package.meta", R"({"description": "boot"})");
     dir.write("assets/level/level.package.meta", "{}");
     dir.write("resources/core/hero.ttf", "not really a font");
@@ -191,6 +191,7 @@ TEST_F(PackageBuilderTest, FirstBuildWritesPackagesCatalogAndPlayerProject) {
   auto player = nlohmann::json::parse(dir.read("build/genie.project"));
   EXPECT_TRUE(player["packaged"].get<bool>());
   EXPECT_EQ(player["packages_dir"], "packages");
+  EXPECT_EQ(player["packages_url"], "https://example.invalid/g/");
   EXPECT_EQ(player["startup_scene"], "core/main.scene");
   EXPECT_FALSE(player.contains("assets_dir"));
   EXPECT_NO_THROW(project::open(dir.path / "build"));

@@ -59,6 +59,7 @@ void package_manager::configure(const project& p) {
     auto s = state_.wlock();
     s->packaged = true;
     s->packages_dir = p.packages_dir;
+    s->packages_url = p.packages_url;
     s->startup_package = catalog.startup_package;
     s->catalog = std::move(catalog);
   }
@@ -81,6 +82,9 @@ std::shared_ptr<const mount_source> package_manager::open_package(const state& s
   if (!entry)
     throw std::runtime_error("package \"" + name + "\" is not in the catalog");
   const auto file = s.packages_dir / entry->file;
+  if (!s.packages_url.empty() && !package_present(file, *entry))
+    throw std::runtime_error("package \"" + name + "\" is not downloaded yet: load its scene with " +
+                             "genie.scene.load_async, or call genie.packages.download(\"" + name + "\") first");
   std::error_code ec;
   const auto size = std::filesystem::file_size(file, ec);
   if (ec)
@@ -229,6 +233,34 @@ void package_manager::replace(const std::string& holder, const std::vector<std::
   const std::string staging = "replacing:" + holder;
   acquire(staging, names);
   transfer(staging, holder);
+}
+
+package_download package_manager::download(const std::string& name) {
+  std::filesystem::path dir;
+  std::string url;
+  catalog_package entry;
+  {
+    auto s = state_.rlock();
+    if (!s->packaged)
+      return {package_download::state::ready, 0, {}};
+    const catalog_package* found = s->catalog->find_package(name);
+    if (!found)
+      throw std::runtime_error("unknown package \"" + name + "\"");
+    entry = *found;
+    dir = s->packages_dir;
+    url = s->packages_url;
+  }
+  return start_package_download(dir, url, entry);
+}
+
+package_download package_manager::download_status(const std::string& name) const {
+  auto s = state_.rlock();
+  if (!s->packaged)
+    return {package_download::state::ready, 0, {}};
+  const catalog_package* entry = s->catalog->find_package(name);
+  if (!entry)
+    throw std::runtime_error("unknown package \"" + name + "\"");
+  return package_download_state(s->packages_dir, s->packages_url, *entry);
 }
 
 void package_manager::mount(const std::string& name) {
@@ -609,6 +641,39 @@ void register_package_manager() {
           attr<ScriptArgs>(std::vector<std::string>{"name:str"}),
           attr<Description>("Drop a reference taken by mount(); unmounted at zero at the next frame. "
                             "Params: \"name\" (string).")});
+  // state (and progress 0..1) of one package, as JSON text.
+  auto download_json = [](package_manager& pm, const std::string& name, const package_download& d) {
+    const package_catalog* catalog = pm.catalog();
+    const catalog_package* entry = catalog ? catalog->find_package(name) : nullptr;
+    float progress = d.status == package_download::state::ready ? 1.0f : 0.0f;
+    if (entry && entry->size > 0 && d.status == package_download::state::downloading)
+      progress = std::min(1.0f, float(d.received) / float(entry->size));
+    dynamic result;
+    result["value"_key] =
+        nlohmann::json{{"state", to_string(d.status)}, {"progress", progress}, {"error", d.error}}.dump();
+    return result;
+  };
+  proto->addMethod("download"_rkey,
+      method{[name_of, download_json](dynamic& self, const dynamic& p) -> dynamic {
+               auto& pm = static_cast<package_manager&>(self);
+               const auto name = name_of(p);
+               return download_json(pm, name, pm.download(name));
+             },
+          attr<DisplayName>("download"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"name:str"}),
+          attr<Description>("Start downloading a package from packages_url. Params: \"name\" (string). Returns "
+                            "\"value\": JSON {\"state\", \"progress\", \"error\"}.")});
+  proto->addMethod("download_status"_rkey,
+      method{[name_of, download_json](dynamic& self, const dynamic& p) -> dynamic {
+               auto& pm = static_cast<package_manager&>(self);
+               const auto name = name_of(p);
+               return download_json(pm, name, pm.download_status(name));
+             },
+          attr<DisplayName>("download_status"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"name:str"}),
+          attr<Description>("Like download, without starting one. Params: \"name\" (string).")});
   proto->addMethod("mounted"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                dynamic result;

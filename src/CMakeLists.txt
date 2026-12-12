@@ -302,6 +302,8 @@ add_library(genie_core STATIC
   packaging/package_links.cpp
   packaging/package_catalog.hpp
   packaging/package_catalog.cpp
+  packaging/package_fetcher.hpp
+  packaging/package_fetcher.cpp
   packaging/package_builder.hpp
   packaging/package_builder.cpp
   server/prefab_manager.hpp
@@ -586,6 +588,17 @@ target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genera
 # ON (extern/wish/CMakeLists.txt), which is wish's own default and genie's
 # assumed baseline.
 target_link_libraries(genie_core PRIVATE stb_image miniz)
+# On-demand package downloads (spec/36_asset_packages section 4.5): the
+# browser's fetch, or natively the libcurl wish already builds (not on
+# Android, which has neither yet).
+if(EMSCRIPTEN)
+  target_sources(genie_core PRIVATE packaging/browser_package_fetcher.cpp)
+  target_link_options(genie_core PUBLIC -sFETCH=1)
+elseif(TARGET libcurl)
+  target_sources(genie_core PRIVATE packaging/curl_package_fetcher.cpp)
+  target_compile_definitions(genie_core PRIVATE GENIE_HAS_CURL)
+  target_link_libraries(genie_core PRIVATE libcurl)
+endif()
 if(NOT GENIE_PLAYER_ONLY)
   target_link_libraries(genie_core PRIVATE genie_toolchains)
 endif()

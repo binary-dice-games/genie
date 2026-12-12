@@ -48,6 +48,26 @@ class PackProject(unittest.TestCase):
         self.assertEqual(pack_project.pack(self.project, output), 3)
         self.assertEqual(unpack(output), expected)
 
+    def test_on_demand_leaves_all_but_the_startup_package_beside_the_file(self):
+        catalog = {"startup_package": "core", "packages": [
+            {"name": "core", "file": "core.package"}, {"name": "level1", "file": "level1.package"}]}
+        write(os.path.join(self.project, "genie.project"), b"{}")
+        write(os.path.join(self.project, "packages", "catalog.json"), json.dumps(catalog).encode())
+        write(os.path.join(self.project, "packages", "core.package"), b"core")
+        write(os.path.join(self.project, "packages", "level1.package"), b"level")
+        output = os.path.join(self.tmp.name, "out", "demo.data")
+        beside = os.path.join(self.tmp.name, "out", "demo.packages")
+        write(os.path.join(beside, "removed.package"), b"old")
+        pack_project.pack(self.project, output, on_demand=True)
+        self.assertEqual(sorted(unpack(output)),
+                         ["genie.project", "packages/catalog.json", "packages/core.package"])
+        self.assertEqual(os.listdir(beside), ["level1.package"])
+
+    def test_on_demand_needs_a_built_project(self):
+        write(os.path.join(self.project, "genie.project"), b"{}")
+        with self.assertRaises(ValueError):
+            pack_project.pack(self.project, os.path.join(self.tmp.name, "demo.data"), on_demand=True)
+
     def test_rejects_a_directory_without_genie_project(self):
         write(os.path.join(self.project, "other"), b"x")
         with self.assertRaises(ValueError):

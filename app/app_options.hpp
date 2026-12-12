@@ -59,6 +59,7 @@ struct app_options {
   app_mode mode = app_mode::editor;
   std::string scene;              ///< `--scene`; empty: the project's startup scene.
   std::string renderer;           ///< `--renderer`.
+  std::string packages_url;       ///< `--packages_url`; empty: the manifest's.
   int32_t width = 1280;           ///< `--width` / `video.width`.
   int32_t height = 720;           ///< `--height` / `video.height`.
   bool fullscreen = false;        ///< `--fullscreen` / `video.fullscreen`.

@@ -23,6 +23,7 @@ DEFINE_string(mode, "game", "game: this build is a player only");
 DEFINE_string(mode, "editor", "editor (EditorShell workspace) or game (GameShell player)");
 #endif
 DEFINE_bool(game, false, "Deprecated alias of --mode=game");
+DEFINE_string(packages_url, "", "Where a built game downloads packages it lacks (overrides packages_url)");
 DEFINE_string(scene, "", "Resource-relative .scene to open instead of the project's startup scene");
 #ifdef __EMSCRIPTEN__
 DEFINE_string(renderer, "sdl3_gl", "Rendering backend: sdl3_gl (the only one in the browser build)");
@@ -66,7 +67,7 @@ using bdg::bison::operator""_key;
 namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
-    "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
+    "packages_url", "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
     "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
@@ -277,6 +278,7 @@ app_options parse_app_options(const flag_map& flags) {
   }
   parse_net(flags, o);
   o.scene = str(flags, "scene", "");
+  o.packages_url = str(flags, "packages_url", "");
 #ifdef __EMSCRIPTEN__
   o.renderer = str(flags, "renderer", "sdl3_gl");
 #else

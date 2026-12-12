@@ -5,6 +5,8 @@
      "package" names the project data file to play, made by
      tools/wasm/pack_project.py and served from the same origin:
        genie.html?package=mygame.data
+     Packages left out of it (pack_project.py --on-demand) are downloaded as
+     the game needs them from "mygame.packages/" beside it.
      Every other query-string parameter becomes a command-line flag:
        genie.html?width=1600&height=900  ->  --width=1600 --height=900 -->
 <html lang="en">
@@ -35,7 +37,13 @@
     // CMake fills this in; empty when the build preloads its project.
     const packageName = params.get('package') || '@GENIE_WASM_DEFAULT_PACKAGE@';
     for (const [key, value] of params)
-      if (key !== 'package') args.push(value === '' ? `--${key}` : `--${key}=${value}`);
+      // packages_url is the page's to set: a link must not point it elsewhere.
+      if (key !== 'package' && key !== 'packages_url')
+        args.push(value === '' ? `--${key}` : `--${key}=${value}`);
+    if (packageName) {
+      const beside = packageName.replace(/\.data$/, '') + '.packages/';
+      args.push(`--packages_url=${new URL(beside, location.href)}`);
+    }
 
     async function fetchPackage(name) {
       const url = new URL(name, location.href);

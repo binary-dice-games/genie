@@ -47,6 +47,9 @@ struct project {
   std::filesystem::path build_dir;     ///< `"build_dir"` (default `build`): build output, a player project.
   bool packaged = false;               ///< `"packaged"`: a built player project that reads packages only.
   std::filesystem::path packages_dir;  ///< `"packages_dir"` (default `packages`): `.package` files and the catalog.
+  /// `"packages_url"` (or `--packages_url`): where a built player downloads
+  /// packages missing from @ref packages_dir; empty: none are downloaded.
+  std::string packages_url;
 
   /// @brief The build's catalog file, `packages_dir / "catalog.json"`.
   std::filesystem::path catalog_file() const { return packages_dir / "catalog.json"; }

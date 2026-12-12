@@ -282,6 +282,16 @@ python3 tools/wasm/serve.py build-wasm/app --port 8000
 `genie.html` plays `demo.data`; `genie.html?package=mygame.data` plays another
 file served from the same site.
 
+**Downloading levels as they are needed.** Pack with `--on-demand` and the data
+file holds only the manifest, the catalog and the startup package; the other
+packages go to a directory beside it, which the player downloads from on first
+use ([packages.md](packages.md#downloading-packages-on-demand)):
+
+```sh
+python3 tools/wasm/pack_project.py projects/demo/build -o build-wasm/app/demo.data --on-demand
+# writes demo.data and demo.packages/*.package: serve both
+```
+
 `cmake --preset wasm-release` (`build-wasm-release/`) adds LTO and Closure
 for a smaller, faster bundle. Both presets already compile with `-O3`. Serve
 everything compressed (gzip or Brotli).

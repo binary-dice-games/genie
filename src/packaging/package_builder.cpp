@@ -651,6 +651,8 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
       player.erase(k);
     player["packaged"] = true;
     player["packages_dir"] = "packages";
+    if (!proj.packages_url.empty())
+      player["packages_url"] = proj.packages_url;
     write_file_atomically(proj.build_dir / kProjectManifestName, player.dump(2) + "\n");
     write_file_atomically(cache_file, cache_to_json(new_cache));
   } catch (const std::exception& e) {

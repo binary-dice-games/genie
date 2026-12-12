@@ -60,8 +60,12 @@ full wasm tree (`-DGENIE_PLAYER_ONLY=OFF`), which the unit tests use.
   the page) and writes it to `/project` before `main()`. The format is genie's
   own (an index followed by the file bytes, see the script) rather than
   Emscripten's `file_packager`, so packing needs no emsdk and yields one file
-  that no engine build refers to. The full wasm tree still preloads the demo
-  as `genie.data`.
+  that no engine build refers to. With `--on-demand` the file holds only
+  what startup needs and the page points `packages_url` at
+  `<name>.packages/` beside it, so the other packages are downloaded when
+  used (`spec/36_asset_packages/DESIGN.md` section 4.5; `packages_url` in
+  the query string is ignored, so a link cannot redirect it). The full wasm
+  tree still preloads the demo as `genie.data`.
 
 ## Status
 

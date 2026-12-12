@@ -105,6 +105,38 @@ and unloading it releases them. Mounts are reference counted, so a package
 the next scene also uses stays mounted through a scene switch. A packaged
 project cannot be opened in the editor.
 
+## Downloading packages on demand
+
+A built player can download each package the first time it is needed, so a
+game starts with only its menu. Give it the address the packages are served
+from: `"packages_url"` in `genie.project` (the build copies it into the player
+manifest) or `--packages_url=<url>`.
+
+Ship the player with `genie.project` and `packages/catalog.json`, and serve the
+build's `packages/*.package` at that address:
+
+```sh
+genie --project=<shipped dir> --packages_url=https://example.com/mygame/
+```
+
+- At launch the startup package and the first scene's packages are downloaded
+  before the window opens (any of them already in `packages/` is used as is).
+- `genie.scene.load_async` downloads what the scene needs, then loads it; the
+  loading screen's progress covers both.
+- `genie.scene.load` and `genie.packages.mount` cannot wait: they raise until
+  the package is there. Use `load_async`, or `download()` it beforehand.
+- Downloads are stored in `packages/`, which must be writable, and reused while
+  they match the catalog. A new build ships a new catalog.
+- Use HTTPS: packages carry scripts, and only their size and build id are
+  checked.
+
+In the browser the same applies, with the page choosing the address; see
+[building.md](building.md#webassembly-browser-build).
+
+To split a game, give each level its own directory with its scene, its assets
+and a `.package.meta`, put shared art in a package the levels link, and keep
+the startup package to the menu, the loading screen and the input maps.
+
 ## Play mode in the editor
 
 Play mode refuses to read a file the player would not have mounted, so
@@ -122,6 +154,10 @@ genie.packages.mount("forest")     # one reference
 genie.packages.unmount("forest")   # released at the next frame boundary
 genie.packages.mounted()           # [{"name": ..., "references": ...}]
 genie.packages.find_package("textures/oak.atlas")
+
+# Fetch a level ahead of time (needs a packages_url; see above).
+genie.packages.download("level2")          # returns at once
+genie.packages.download_status("level2")   # {"state": ..., "progress": ...}
 ```
 
 A script that loads another scene needs no link: that scene mounts its

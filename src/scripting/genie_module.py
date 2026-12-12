@@ -367,6 +367,18 @@ class _Packages:
     def unmount(self, name):
         _genie.manager('packages').unmount(name)
 
+    def download(self, name):
+        """Start downloading a package ahead of need (a built game with a
+        packages_url); returns at once. See download_status()."""
+        import json
+        return json.loads(_genie.manager('packages').download(name))
+
+    def download_status(self, name):
+        """{'state': 'idle'|'downloading'|'ready'|'failed',
+        'progress': 0..1, 'error': str}"""
+        import json
+        return json.loads(_genie.manager('packages').download_status(name))
+
     def mounted(self):
         """[{'name': str, 'references': int}, ...] sorted by name."""
         import json

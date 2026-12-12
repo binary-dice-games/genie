@@ -78,10 +78,11 @@ TEST(ProjectTest, OpensManifestFileWithEveryKey) {
   auto dir = project_with(R"({"name": "Demo", "version": "1.2.0", "format": 1,
       "startup_scene": "scenes/start.scene", "assets_dir": "assets", "resources_dir": "baked",
       "input_maps": ["input/player.inputmap", "input/menu.inputmap"],
-      "settings": {"video": {"width": 1600}}})");
+      "settings": {"video": {"width": 1600}}, "packages_url": "https://example.invalid/game/"})");
   auto p = genie::project::open(dir / "genie.project");
   EXPECT_EQ(p.name, "Demo");
   EXPECT_EQ(p.version, "1.2.0");
+  EXPECT_EQ(p.packages_url, "https://example.invalid/game/");
   EXPECT_EQ(p.resources_dir, (dir / "baked").lexically_normal());
   EXPECT_EQ(p.input_maps, (std::vector<std::string>{"input/player.inputmap", "input/menu.inputmap"}));
   auto* video = p.settings->findField<dynamic_ptr>("video"_key);

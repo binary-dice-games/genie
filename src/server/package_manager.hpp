@@ -11,6 +11,7 @@
 #endif // GENIE_PLAYER_ONLY
 #include "src/packaging/package_catalog.hpp"
 #include "src/packaging/package_declaration.hpp"
+#include "src/packaging/package_fetcher.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/server/project.hpp"
 
@@ -119,6 +120,22 @@ class package_manager : public bison::dynamic {
   /// @brief Make @p holder hold exactly @p names: acquire them, then drop
   ///        what @p holder held before (acquire before release).
   void replace(const std::string& holder, const std::vector<std::string>& names);
+
+  // ── Downloads (spec/36 section 4.5) ──────────────────────────────────────
+
+  /**
+   * @brief Start downloading @p name from the project's `packages_url`, if it
+   *        is not on disk or in flight; returns at once.
+   *
+   * Always `ready` for an unpackaged project. acquire() (and so a
+   * synchronous scene load or mount()) does not wait: it throws until the
+   * package is `ready`.
+   * @throws std::runtime_error for a name not in the catalog.
+   */
+  package_download download(const std::string& name);
+  /// @brief Where @p name stands, without starting anything.
+  /// @throws std::runtime_error for a name not in the catalog.
+  package_download download_status(const std::string& name) const;
 
   /// @brief Explicit mount (script/RMI): one more `script` reference.
   void mount(const std::string& name);
@@ -232,6 +249,7 @@ class package_manager : public bison::dynamic {
   struct state {
     bool packaged = false;
     std::filesystem::path packages_dir;
+    std::string packages_url;
     std::optional<package_catalog> catalog;
     std::optional<package_lookup> lookup; ///< loose mode
     std::filesystem::path assets_dir;     ///< loose mode

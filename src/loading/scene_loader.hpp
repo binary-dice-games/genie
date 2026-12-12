@@ -58,6 +58,7 @@ struct scene_load_request {
 
 enum class scene_load_state {
   queued,
+  downloading, ///< waiting for the scene's packages (spec/36 section 4.5)
   reading,
   discovering,
   loading,
@@ -146,6 +147,10 @@ class scene_loader : public bison::dynamic {
 
  private:
   void start(job& j);
+  /// @brief Start the worker: acquire the scene's packages and read it.
+  void begin_reading(job& j);
+  /// @brief Advance a job waiting for packages; false when it failed.
+  bool poll_downloads(job& j);
   void finalize(job& j, deferred_capable_renderer* gpu, float budget_ms);
   void complete(job& j);
   void end_unsuccessfully(job& j, scene_load_state state);
