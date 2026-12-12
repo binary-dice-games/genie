@@ -204,6 +204,19 @@ internal spinlock specifically so it's safe concurrently with the audio
 thread's own lock-free read path — every miniaudio call `audio_manager`
 makes falls into that already-thread-safe category.
 
+### Buses
+
+`audio_manager` mixes through a tree of miniaudio sound groups
+(spec/44_game_ui/DESIGN.md section 9.5): `master` feeds the engine
+endpoint; `music` (the music track, audio sources whose `"bus"` is
+`Music`) and `sfx` (other audio sources, video audio, UI sounds) feed
+`master`. `set_bus_volume(bus, volume)` sets a bus group's volume (0..4,
+thread-safe, also an RMI/script method); the `audio.*_volume` player
+settings call it. An audio source's `"bus"` is read when its sound starts.
+The listener's `"master_volume"` scales both spatial groups, and the
+`audio.master_volume` config/`--mute` still set the engine volume beneath
+the buses.
+
 ## Video audio (push-PCM tracks)
 
 [../16_video/DESIGN.md](../16_video/DESIGN.md)'s `video_manager` needs a video's decoded

@@ -45,8 +45,8 @@ class TestDemoHub(unittest.TestCase):
 
                 self.assertIn("scripts/common/menu.py", scripts.call("status").to_json())
                 self.assertFalse(lighting_running(), "the hub is not the lighting scene yet")
-                # "Lighting" is entry 1: camera-relative y = -92 + 16, at 2x.
-                x, y = 640.0, 360.0 + 2 * (-92 + 16)
+                # "Lighting" is entry 1: camera-relative y = -96 + 16, at 2x.
+                x, y = 640.0, 360.0 + 2 * (-96 + 16)
                 s.mouse_move(x, y)
                 s.screenshot()
                 s.mouse_button(0, True)

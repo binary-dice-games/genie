@@ -346,7 +346,8 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
       .add("rotate", menu_item("R&otate Tool", "E", genie_icon("rotate")))
       .add("scale", menu_item("&Scale Tool", "R", genie_icon("scale")))
-      .add("bone", menu_item("&Bone Tool", "Y", genie_icon("bone")));
+      .add("bone", menu_item("&Bone Tool", "Y", genie_icon("bone")))
+      .add("rect_tool", menu_item("Re&ct Tool", "T", genie_icon("tile_rect")));
 
   // Create menu: JSON templates (object_templates.hpp) + Object subclasses.
   create_choices_.clear();
@@ -419,6 +420,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("rotate", icon_button(genie_icon("rotate"), "Rotate (E)"))
       .add("scale", icon_button(genie_icon("scale"), "Scale (R)"))
       .add("bone", icon_button(genie_icon("bone"), "Bone (Y)"))
+      .add("rect_tool", icon_button(genie_icon("tile_rect"), "Rect (T)"))
       .add("pivot",
           "\"type\":\"MenuButton\",\"label\":\"Center\",\"icon\":" + q(genie_icon("center")) +
               ",\"tooltip\":\"Pivot for rotating and scaling several objects\"," + pivots.str())
@@ -445,11 +447,26 @@ std::string editor_shell::build_layout_json(context& gs) {
   children_builder gizmo_items;
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     gizmo_items.add("g" + std::to_string(i), menu_item(gizmo_categories_[i]));
+  // "Language" preview (spec/44_game_ui section 11): re-resolves every
+  // $$KEY text of the session; `qps` is the pseudo-locale.
+  preview_languages_.clear();
+  children_builder language_items;
+  if (gs.localization_manager)
+    for (const auto& lang : gs.localization_manager->languages()) {
+      preview_languages_.push_back(lang.code);
+      language_items.add("l" + std::to_string(preview_languages_.size() - 1),
+          menu_item(lang.name.empty() ? lang.code : lang.name + " (" + lang.code + ")"));
+    }
+  preview_languages_.push_back("qps");
+  language_items.add("l" + std::to_string(preview_languages_.size() - 1), menu_item("Pseudo-localized (qps)"));
   children_builder bar;
   bar.add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
       .add("gizmos",
           "\"type\":\"MenuButton\",\"label\":\"Icons\",\"tooltip\":\"Which component icons the Scene view draws\"," +
               gizmo_items.str())
+      .add("language",
+          "\"type\":\"MenuButton\",\"label\":\"Language\",\"tooltip\":\"Preview the game's text in a "
+          "language\"," + language_items.str())
       .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
       .add("reset", icon_button(genie_icon("center"), "Reset Camera"))
       // Which layer the grid, pan/zoom and Create use
@@ -593,6 +610,7 @@ void editor_shell::on_init() {
   bind("menu.edit.rotate", action::tool_rotate);
   bind("menu.edit.scale", action::tool_scale);
   bind("menu.edit.bone", action::tool_bone);
+  bind("menu.edit.rect_tool", action::tool_rect);
   bind("menu.view.grid", action::toggle_grid);
   bind("menu.view.post_fx", action::toggle_post_preview);
   bind("menu.view.nav", action::toggle_nav_overlay);
@@ -606,6 +624,8 @@ void editor_shell::on_init() {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
     bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
+  for (size_t i = 0; i < preview_languages_.size(); ++i)
+    bind("scene.bar.language.l" + std::to_string(i), action::preview_language, preview_languages_[i]);
   for (size_t i = 0; i < gizmo_categories_.size(); ++i)
     bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
@@ -634,6 +654,7 @@ void editor_shell::on_init() {
   bind("toolbar.rotate", action::tool_rotate);
   bind("toolbar.scale", action::tool_scale);
   bind("toolbar.bone", action::tool_bone);
+  bind("toolbar.rect_tool", action::tool_rect);
   bind("toolbar.space", action::toggle_gizmo_space);
   bind("toolbar.grid", action::toggle_grid);
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
@@ -788,11 +809,13 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.rotate", "checked"_key, tool == transform_tool::rotate);
   set("toolbar.scale", "checked"_key, tool == transform_tool::scale);
   set("toolbar.bone", "checked"_key, tool == transform_tool::bone);
+  set("toolbar.rect_tool", "checked"_key, tool == transform_tool::rect);
   set("menu.edit.pan", "checked"_key, tool == transform_tool::none);
   set("menu.edit.move", "checked"_key, tool == transform_tool::move);
   set("menu.edit.rotate", "checked"_key, tool == transform_tool::rotate);
   set("menu.edit.scale", "checked"_key, tool == transform_tool::scale);
   set("menu.edit.bone", "checked"_key, tool == transform_tool::bone);
+  set("menu.edit.rect_tool", "checked"_key, tool == transform_tool::rect);
 
   const auto pivot = static_cast<size_t>(em->current_pivot_mode());
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
@@ -827,6 +850,14 @@ void editor_shell::refresh_chrome(context& gs) {
     set("scene.bar.mode", "label"_key, name.substr(0, name.find(" (")));
   }
   set("scene.bar.layer", "text"_key, active_layer_label(gs, scene_name_));
+  if (gs.localization_manager) {
+    const std::string current = gs.localization_manager->requested_language();
+    const std::string shown = gs.localization_manager->language();
+    for (size_t i = 0; i < preview_languages_.size(); ++i)
+      set("scene.bar.language.l" + std::to_string(i), "checked"_key,
+          preview_languages_[i] == (current == "qps" ? current : shown));
+    set("scene.bar.language", "label"_key, "Language: " + (current == "qps" ? std::string{"qps"} : shown));
+  }
 
   // Build (spec/36 section 6.6): off while building, playing, in a built
   // project and in the browser.
@@ -1036,6 +1067,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::tool_bone:
     em->set_tool(transform_tool::bone);
     break;
+  case action::tool_rect:
+    em->set_tool(transform_tool::rect);
+    break;
   case action::pivot_mode:
     em->set_pivot_mode(static_cast<pivot_mode>(std::stoi(a.arg)));
     break;
@@ -1090,6 +1124,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_tile_grid:
     em->set_show_tile_grid(!em->show_tile_grid());
+    break;
+  case action::preview_language:
+    if (gs.localization_manager)
+      gs.localization_manager->set_language(a.arg);
     break;
   case action::toggle_gizmo_category:
     em->set_gizmo_category_visible(a.arg, !em->gizmo_category_visible(a.arg));

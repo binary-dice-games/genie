@@ -62,6 +62,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/navigation/tests" "${CMAKE_BINARY_DIR}
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/sketch/tests" "${CMAKE_BINARY_DIR}/src/sketch/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/metadata/tests" "${CMAKE_BINARY_DIR}/src/metadata/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/baked/tests" "${CMAKE_BINARY_DIR}/src/baked/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/i18n/tests" "${CMAKE_BINARY_DIR}/src/i18n/tests")
 
 # Colocated with their source, like src/math/tests -- but these do need
 # genie_engine (bison classes), so they use genie_add_test (defined above).
@@ -74,6 +75,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/particle/tests" "${CMAKE_BINARY_DIR}/s
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/scripting/tests" "${CMAKE_BINARY_DIR}/src/scripting/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/input/tests" "${CMAKE_BINARY_DIR}/src/input/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/scene/tests" "${CMAKE_BINARY_DIR}/src/scene/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/game_ui/tests" "${CMAKE_BINARY_DIR}/src/game_ui/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/events/tests" "${CMAKE_BINARY_DIR}/src/events/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/logging/tests" "${CMAKE_BINARY_DIR}/src/logging/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/editor/tests" "${CMAKE_BINARY_DIR}/src/editor/tests")
@@ -183,6 +185,15 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_lighting genie)
   gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
+
+  add_executable(test_demo_ui test_demo_ui.cpp)
+  target_include_directories(test_demo_ui PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_demo_ui PRIVATE gtest gtest_main stb_image)
+  target_compile_definitions(test_demo_ui PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_ui genie)
+  gtest_discover_tests(test_demo_ui PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_demo_ui PROPERTIES FOLDER tests)
 endif()
 
 # The demo's saving & loading scene played in-process with its scripts

@@ -10,6 +10,7 @@
 #include "src/toolchains/prefab_toolchain.hpp"
 #include "src/toolchains/script_toolchain.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
+#include "src/toolchains/strings_toolchain.hpp"
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/toolchains/tileset_definition_toolchain.hpp"
 #include "src/toolchains/tileset_toolchain.hpp"
@@ -28,6 +29,7 @@ void register_builtin_toolchains(toolchain_registry& registry, const std::string
   register_input_map_toolchain(registry);
   register_prefab_toolchain(registry);
   register_copy_toolchain(registry);
+  register_strings_toolchain(registry);
 }
 
 } // namespace bdg::genie::toolchains

@@ -8,6 +8,7 @@
 
 #include "src/animation/animation_binding.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
 
 #include <chrono>
@@ -43,6 +44,9 @@ class property_animation_manager {
   void debug_step(scene& sc, float dt_seconds);
   /// @brief Restart the frame clock (see animation_manager::reset_clock()).
   void reset_clock(float preroll_seconds = 0.0f);
+  /// @brief The session's game time scale (spec/44_game_ui section 9.5):
+  ///        frame deltas are multiplied by it. Null = real time.
+  void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
   /// @brief Forget all playback state (scene change, leaving play mode).
   void release_scene_state();
 
@@ -52,6 +56,7 @@ class property_animation_manager {
   void forget_objects(const std::vector<bison::key_t>& ids);
 
  private:
+  game_time_ptr game_time_; ///< set_game_time()
   /// One animation being played.
   struct source {
     std::string name;

@@ -15,6 +15,7 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -68,6 +69,11 @@ struct atlas_image_entry {
   vec2 pivot{0.5f, 0.5f};
   /// Set when this image is a piece of a sliced source image.
   std::optional<atlas_slice> slice;
+  /// The image's size in pixels.
+  vec2 pixel_size{0.0f, 0.0f};
+  /// Nine-slice border in pixels: left, top, right, bottom (all zero when
+  /// none; spec/44_game_ui/DESIGN.md section 9.1).
+  std::array<float, 4> border{};
 };
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the

@@ -27,6 +27,19 @@ enum class glyph_mode { sdf, bitmap };
 /// @brief Horizontal alignment of each line in the box.
 enum class text_align { left, center, right };
 
+/// @brief Vertical placement of the lines in the box
+///        (spec/44_game_ui/DESIGN.md section 6.11).
+enum class text_valign { top, middle, bottom };
+
+/// @brief Text larger than its box (spec/44_game_ui/DESIGN.md section 6.11).
+enum class text_overflow {
+  wrap,     ///< Wrap words; lines below the box are dropped.
+  clip,     ///< No wrapping; glyphs past the box edges are dropped.
+  ellipsis, ///< Wrap; the last line that fits ends with an ellipsis.
+  shrink,   ///< Wrap, reducing the size (down to `min_font_size`) until it fits.
+  overflow, ///< Wrap; nothing is dropped.
+};
+
 /// @brief Size of one atlas page (square, RGBA8; glyphs are in alpha).
 inline constexpr int kPageSize = 1024;
 /// @brief Raster size of SDF glyphs, and their distance spread in pixels.
@@ -77,6 +90,15 @@ class font_face {
   /// @brief Kerning between @p a and @p b at @p pixel_size, in pixels.
   float kerning(uint32_t a, uint32_t b, int pixel_size) const;
 
+  /// @brief Faces consulted, in order, for a codepoint this font lacks
+  ///        (spec/44_game_ui/DESIGN.md section 7.6); the glyph is scaled to
+  ///        this font's em and packed into this face's pages. Glyphs already
+  ///        rasterized are kept.
+  void set_fallbacks(std::vector<std::shared_ptr<font_face>> fallbacks);
+
+  /// @brief Whether this face or one of its fallbacks has @p codepoint.
+  bool has_glyph(uint32_t codepoint) const;
+
   /// @brief The raster size glyphs of @p font_px are taken from.
   int raster_size(float font_px) const;
 
@@ -88,6 +110,7 @@ class font_face {
 
   struct impl;
   std::unique_ptr<impl> impl_;
+  std::vector<std::shared_ptr<font_face>> fallbacks_;
   glyph_mode mode_ = glyph_mode::sdf;
   std::vector<glyph_page> pages_;
   std::unordered_map<uint64_t, glyph> glyphs_;
@@ -110,7 +133,26 @@ struct layout_options {
   float box_height = 0.0f; ///< Lines whose bottom leaves the box are dropped; 0 = keep all.
   text_align align = text_align::left;
   int pixel_size = 16;     ///< On-screen em size in pixels (`bitmap` raster size).
+  text_valign valign = text_valign::top;
+  text_overflow overflow = text_overflow::wrap;
+  float min_font_size = 0.0f; ///< `shrink`'s smallest size; 0 = half of `font_size`.
+  float line_spacing = 1.0f;  ///< Line height multiplier.
 };
+
+/// @brief What layout_text() produced besides its glyphs.
+struct layout_result {
+  float font_size = 0.0f;  ///< The size used (smaller than requested after `shrink`).
+  float width = 0.0f;      ///< Widest line drawn.
+  float height = 0.0f;     ///< Height of the lines drawn.
+  bool truncated = false;  ///< Lines or glyphs were dropped (or an ellipsis added).
+};
+
+/**
+ * @brief The size @p utf8 needs: the widest line and the height of every
+ *        line, wrapped at @p options.box_width when it is > 0 (no box height
+ *        limit). For UI layout (spec/44_game_ui/DESIGN.md section 5.3).
+ */
+layout_result measure_text(font_face& face, const std::string& utf8, const layout_options& options);
 
 /**
  * @brief Lays out UTF-8 @p utf8 in a box centred on the origin: lines start
@@ -118,7 +160,13 @@ struct layout_options {
  *        longer than the box breaks between glyphs), kerning applied, each
  *        line aligned in the box. Invalid UTF-8 bytes become U+FFFD.
  */
-std::vector<laid_glyph> layout_text(font_face& face, const std::string& utf8, const layout_options& options);
+std::vector<laid_glyph> layout_text(
+    font_face& face, const std::string& utf8, const layout_options& options, layout_result* result = nullptr);
+
+/// @brief Whether a line may break before @p next after @p prev without a
+///        space: around CJK ideographs, kana and Hangul, except before
+///        closing and after opening punctuation (basic kinsoku).
+bool can_break_between(uint32_t prev, uint32_t next);
 
 /// @brief Decodes UTF-8 (exposed for tests).
 std::vector<uint32_t> decode_utf8(const std::string& utf8);

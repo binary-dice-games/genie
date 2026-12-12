@@ -9,6 +9,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 
+#include <array>
 #include <optional>
 #include <string>
 
@@ -55,6 +56,19 @@ std::optional<vec2> mesh_pivot(mesh_component& mesh, asset_manager& am) {
 
 void sync_image_pivots(scene& sc, asset_manager& am) {
   sc.for_each_component<mesh_component>("MeshComponent"_key, [&](layer&, object& obj, mesh_component& mesh) {
+    // Sliced/tiled/filled meshes (spec/44_game_ui section 9.1): the shown
+    // image's size and border, then their pieces.
+    if (mesh.uses_pieces()) {
+      vec2 size{0.0f, 0.0f};
+      std::array<float, 4> border{};
+      if (atlas_asset* atlas = mesh.resolved_atlas(am))
+        if (auto entry = atlas->find_image(mesh.current_image_name())) {
+          size = entry->pixel_size;
+          border = entry->border;
+        }
+      mesh.set_image_metrics(size, border);
+    }
+    mesh.refresh_pieces();
     if (!mesh.uses_image_pivot())
       return;
     std::optional<vec2> pivot;

@@ -8,7 +8,12 @@
 #include "src/server/prefab_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/script_asset.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_strings.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_manager.hpp"
+#include "src/persistence/settings_store.hpp"
+#include "src/i18n/localization_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -76,6 +81,7 @@ class ScriptManagerTest : public ::testing::Test {
     loose.resources_dir = res_;
     packages_ = genie::package_manager::instantiate(std::make_shared<genie::file_system>(res_));
     packages_->configure(loose);
+    localization_ = make_localization();
     make_manager();
     scene_ = scenes_->create("Main"_key);
     layer_ = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -102,10 +108,33 @@ class ScriptManagerTest : public ::testing::Test {
     svc.physics = physics_;
     svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
+    svc.localization = localization_;
+    svc.ui = ui_;
+    svc.time = time_;
+    svc.settings = settings_;
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
     scripts_ = genie::script_manager::instantiate(svc, limits);
+  }
+
+  /// English and Spanish string tables baked under res_/i18n.
+  genie::localization_manager_ptr make_localization() {
+    namespace baked = genie::baked;
+    std::string error;
+    fs::create_directories(res_ / "i18n");
+    baked::string_table_record en;
+    en.language = "en";
+    en.entries = {{"HELLO", "Hello {0}"}, {"COINS.one", "{0} coin"}, {"COINS.other", "{0} coins"}};
+    baked::string_table_record es;
+    es.language = "es";
+    es.entries = {{"HELLO", "Hola {0}"}, {"COINS.one", "{0} moneda"}, {"COINS.other", "{0} monedas"}};
+    baked::language_index_record index;
+    index.languages = {{"en", "English"}, {"es", "Espa\xC3\xB1ol"}};
+    baked::write_file(res_ / "i18n/en.strings", baked::encode_string_table(en), error);
+    baked::write_file(res_ / "i18n/es.strings", baked::encode_string_table(es), error);
+    baked::write_file(res_ / "i18n/strings.languages", baked::encode_language_index(index), error);
+    return genie::localization_manager::instantiate(std::make_shared<genie::file_system>(res_), events_);
   }
 
   void write(const std::string& rel, const std::string& text) {
@@ -197,6 +226,10 @@ class ScriptManagerTest : public ::testing::Test {
   genie::physics_manager_ptr physics_;
   genie::prefab_manager_ptr prefabs_;
   genie::package_manager_ptr packages_;
+  genie::localization_manager_ptr localization_;
+  genie::ui_manager_ptr ui_ = genie::ui_manager::instantiate();
+  genie::game_time_ptr time_ = std::make_shared<genie::game_time>();
+  genie::settings_store_ptr settings_ = genie::settings_store::instantiate({});
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
@@ -529,6 +562,39 @@ class Pkg(Behaviour):
   EXPECT_EQ(packages_->references("cave"), 1); // loose mode: counted only
 }
 
+TEST_F(ScriptManagerTest, ScriptsTranslateAndSwitchLanguage) {
+  write("scripts/l10n.py", R"(
+import genie
+from genie import Behaviour
+class L10n(Behaviour):
+    def on_start(self):
+        self.hello = genie.i18n.tr('$$HELLO', 'Ana')
+        self.plain = genie.i18n.tr('not a key')
+        self.coins = genie.i18n.trn('COINS', 3)
+        self.codes = ','.join([l['code'] for l in genie.i18n.languages()])
+        self.changed = ''
+        genie.i18n.set_language('es')
+        self.now = genie.i18n.language
+        self.hola = genie.i18n.tr('$$HELLO', 'Ana')
+        self.moneda = genie.i18n.trn('$$COINS', 1)
+    def on_language_changed(self, language):
+        self.changed = language
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/l10n.py"});
+  frames(1);
+  events_->dispatch(); // delivers language_changed
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "hello"), "Hello Ana");
+  EXPECT_EQ(var<std::string>(*obj, "plain"), "not a key");
+  EXPECT_EQ(var<std::string>(*obj, "coins"), "3 coins");
+  EXPECT_EQ(var<std::string>(*obj, "codes"), "en,es");
+  EXPECT_EQ(var<std::string>(*obj, "now"), "es");
+  EXPECT_EQ(var<std::string>(*obj, "hola"), "Hola Ana");
+  EXPECT_EQ(var<std::string>(*obj, "moneda"), "1 moneda");
+  EXPECT_EQ(var<std::string>(*obj, "changed"), "es");
+}
+
 TEST_F(ScriptManagerTest, RefToDestroyedObjectIsDead) {
   write("scripts/hunter.py", R"(
 import genie
@@ -728,6 +794,131 @@ class Button(Behaviour):
   EXPECT_EQ(var<int32_t>(*button, "clicks"), 1);
   EXPECT_EQ(var<int32_t>(*button, "button"), 1);
   EXPECT_TRUE(var<bool>(*button, "hovered"));
+}
+
+// Game UI events reach on_ui_click / on_ui_state_changed, and
+// genie.ui.is_pointer_over_ui() answers (spec/44_game_ui section 6).
+TEST_F(ScriptManagerTest, UiEventsReachTheWidgetsScript) {
+  write("scripts/play.py", R"(
+import genie
+from genie import Behaviour
+class Play(Behaviour):
+    def on_create(self):
+        self.clicks = 0
+        self.state = ''
+    def on_ui_click(self, event):
+        self.clicks += 1
+        self.over = genie.ui.is_pointer_over_ui()
+    def on_ui_state_changed(self, event):
+        self.state = event['state']
+    def on_ui_focus_changed(self, event):
+        self.previous = event['previous']
+    def on_ui_panel_opened(self, event):
+        self.opened = True
+    def on_ui_panel_closed(self, event):
+        self.closed = True
+    def on_value_changed(self, value):
+        self.changed = value
+    def on_value_committed(self, value):
+        self.committed = value
+    def on_ui_submit(self, text):
+        self.submitted = text
+    def on_start(self):
+        genie.ui.focus(self.object)
+        genie.ui.open(self.object)
+        genie.ui.back()
+        self.pending = genie.ui.focused() is None and genie.ui.top_panel() is None
+)");
+  auto play = add_object("Play", 0, 0, {"scripts/play.py"});
+  frames(1);
+  auto click = std::make_shared<dynamic>();
+  (*click)["x"_rkey] = 0.0f;
+  (*click)["y"_rkey] = 0.0f;
+  events_->send("ui_click"_key, play->id(), dynamic_ptr{click});
+  auto state = std::make_shared<dynamic>();
+  (*state)["state"_rkey] = std::string{"Pressed"};
+  events_->send("ui_state_changed"_key, play->id(), dynamic_ptr{state});
+  auto focus = std::make_shared<dynamic>();
+  (*focus)["previous"_rkey] = 7;
+  events_->send("ui_focus_changed"_key, play->id(), dynamic_ptr{focus});
+  events_->send("ui_panel_opened"_key, play->id(), dynamic_ptr{std::make_shared<dynamic>()});
+  events_->send("ui_panel_closed"_key, play->id(), dynamic_ptr{std::make_shared<dynamic>()});
+  auto changed = std::make_shared<dynamic>();
+  (*changed)["value"_rkey] = 0.5f;
+  events_->send("ui_value_changed"_key, play->id(), dynamic_ptr{changed});
+  auto committed = std::make_shared<dynamic>();
+  (*committed)["value"_rkey] = std::string{"hard"};
+  events_->send("ui_value_committed"_key, play->id(), dynamic_ptr{committed});
+  auto submitted = std::make_shared<dynamic>();
+  (*submitted)["text"_rkey] = std::string{"Ada"};
+  events_->send("ui_submit"_key, play->id(), dynamic_ptr{submitted});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*play, "changed"), 0.5f);
+  EXPECT_EQ(var<std::string>(*play, "submitted"), "Ada");
+  EXPECT_EQ(var<std::string>(*play, "committed"), "hard");
+  EXPECT_EQ(var<int32_t>(*play, "previous"), 7);
+  EXPECT_TRUE(var<bool>(*play, "opened"));
+  EXPECT_TRUE(var<bool>(*play, "closed"));
+  EXPECT_TRUE(var<bool>(*play, "pending")) << "requests apply on the next UI pass";
+  EXPECT_EQ(ui_->focused_id(), 0U);
+  EXPECT_EQ(var<int32_t>(*play, "clicks"), 1);
+  EXPECT_FALSE(var<bool>(*play, "over"));
+  EXPECT_EQ(var<std::string>(*play, "state"), "Pressed");
+}
+
+// genie.time.scale writes the session's game time; unscaled_dt defaults to
+// dt when the host gives none (spec/44_game_ui section 9.5).
+TEST_F(ScriptManagerTest, TimeScaleIsReadableAndWritable) {
+  write("scripts/pause.py", R"(
+import genie
+from genie import Behaviour
+class Pause(Behaviour):
+    def on_start(self):
+        self.before = genie.time.scale
+        genie.time.scale = 0.25
+        self.after = genie.time.scale
+        genie.time.scale = -3
+        self.clamped = genie.time.scale
+        genie.time.scale = 0.25
+    def on_tick(self, dt):
+        self.same = genie.time.unscaled_dt == genie.time.dt
+)");
+  auto obj = add_object("Pause", 0, 0, {"scripts/pause.py"});
+  frames(2);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "before"), 1.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "after"), 0.25f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "clamped"), 0.0f);
+  EXPECT_TRUE(var<bool>(*obj, "same"));
+  EXPECT_FLOAT_EQ(time_->scale(), 0.25f);
+}
+
+// genie.settings reads and writes the engine's settings store.
+TEST_F(ScriptManagerTest, SettingsAreSharedWithTheEngine) {
+  settings_->set("audio.music_volume", bdg::bison::field{0.5f});
+  write("scripts/opts.py", R"(
+import genie
+from genie import Behaviour
+class Opts(Behaviour):
+    def on_start(self):
+        self.music = genie.settings.get('audio.music_volume')
+        self.missing = genie.settings.get('nope', 7)
+        self.changed = genie.settings.set('game.hard', True)
+        self.again = genie.settings.set('game.hard', True)
+        try:
+            genie.settings.set('bad', [1])
+        except TypeError:
+            self.rejected = True
+        self.count = len(genie.settings.keys())
+)");
+  auto obj = add_object("Opts", 0, 0, {"scripts/opts.py"});
+  frames(1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "music"), 0.5f);
+  EXPECT_EQ(var<int32_t>(*obj, "missing"), 7);
+  EXPECT_TRUE(var<bool>(*obj, "changed"));
+  EXPECT_FALSE(var<bool>(*obj, "again"));
+  EXPECT_TRUE(var<bool>(*obj, "rejected"));
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 2);
+  EXPECT_TRUE(settings_->get("game.hard")->get_as<bool>());
 }
 
 // find_path()'s point array is readable from scripts and survives send().

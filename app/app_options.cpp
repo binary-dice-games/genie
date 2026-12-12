@@ -5,6 +5,8 @@
 #include "src/config/config.hpp"
 #include "src/server/project.hpp"
 
+#include <i18n/translations.hpp>
+
 #include <gflags/gflags.h>
 
 #include <charconv>
@@ -47,6 +49,7 @@ DEFINE_string(net_host, "", "Host a multiplayer session on this UDP port (bare -
 DEFINE_string(net_connect, "", "Join the multiplayer session at address[:port] (default port: config net.port); implies --mode=game");
 DEFINE_string(net_mode, "client_server", "With --net_host: client_server (the host relays) or p2p (direct links)");
 DEFINE_string(net_name, "", "This peer's display name in a multiplayer session");
+DEFINE_string(lang, "", "Game language code, e.g. es or pt-BR, or qps for pseudo-localization (default: the saved choice, then the system language)");
 
 namespace bdg::genie::app {
 
@@ -57,7 +60,7 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
-    "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name"};
+    "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
 struct config_key {
@@ -181,6 +184,9 @@ void parse_net(const flag_map& flags, app_options& o) {
     bad("net_mode", o.net_mode, "expected client_server or p2p");
   if (get(flags, "net_mode").from_command_line && !hosting)
     bad("net_mode", o.net_mode, "only with --net_host (joiners use the host's mode)");
+  o.lang = str(flags, "lang", "");
+  if (!wish::is_valid_language_code(o.lang))
+    bad("lang", o.lang, "letters, digits, - and _ only");
   o.net_name = str(flags, "net_name", "");
   if (!o.net_name.empty() && !hosting && !joining)
     bad("net_name", o.net_name, "only with --net_host or --net_connect");

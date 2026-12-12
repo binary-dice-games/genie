@@ -13,6 +13,7 @@
  */
 #pragma once
 
+#include "src/config/game_time.hpp"
 #include "src/scripting/script_vm.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -51,6 +53,15 @@ struct script_services {
   bison::dynamic_ptr
       animation; ///< animation_manager, exposed as genie.animation
   bison::dynamic_ptr packages; ///< package_manager, exposed as genie.packages
+  /// localization_manager, exposed as genie.i18n (spec/44_game_ui section 8).
+  bison::dynamic_ptr localization;
+  /// ui_manager, exposed as genie.ui (spec/44_game_ui section 6).
+  bison::dynamic_ptr ui;
+  /// The session's game time scale, `genie.time.scale` (spec/44_game_ui
+  /// section 9.5). Null: scale fixed at 1.
+  game_time_ptr time;
+  /// settings_store, exposed as genie.settings (spec/44_game_ui 8.2).
+  bison::dynamic_ptr settings;
   std::filesystem::path resource_dir; ///< session sandbox (save data)
   /// Builds an unattached linked instance of a `.prefab` (prefab_manager::
   /// make_instance(); spec/24_prefabs), for genie.scene.instantiate().
@@ -88,6 +99,9 @@ class script_runtime {
 
   /// @brief Reconcile instances with the scene tree, then on_start/on_tick.
   void tick(float dt);
+  /// @brief This frame's wall-clock delta before the game time scale
+  ///        (`genie.time.unscaled_dt`); call before tick().
+  void set_unscaled_dt(float dt);
   /// @brief on_late_tick, queued messages/calls, script-published channels,
   ///        and deferred destroy/load operations.
   void late_tick(float dt);
@@ -125,6 +139,11 @@ class script_runtime {
       bison::dynamic_ptr params);
 
   std::vector<script_slot_status> status();
+
+  /// @brief The `genie.storage` value of @p key as a field (bool, int,
+  ///        float or str), or nullopt when unset, of another type, or the VM
+  ///        is not running. The `storage:` UI binding (spec/44_game_ui 8.2).
+  std::optional<bison::field> storage_value(const std::string& key);
   /// @brief Number of live Behaviour instances.
   std::size_t instance_count();
   /// @brief Public primitive attributes of a slot's instance as of the last

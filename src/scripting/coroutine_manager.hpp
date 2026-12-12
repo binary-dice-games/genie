@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/config/game_time.hpp"
 #include "src/scripting/coroutine.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -114,6 +115,9 @@ class coroutine_manager : public bison::dynamic {
    *        Call from the render thread, like tick().
    */
   void reset_clock(float preroll_seconds = 0.0f);
+  /// @brief The session's game time scale (spec/44_game_ui section 9.5):
+  ///        frame deltas are multiplied by it. Null = real time.
+  void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
 
   /**
    * @brief Advance every running coroutine by however much wall-clock time
@@ -130,6 +134,7 @@ class coroutine_manager : public bison::dynamic {
   void debug_step(float dt_seconds);
 
  private:
+  game_time_ptr game_time_; ///< set_game_time()
   struct running_entry {
     coroutine_id id = 0;
     coroutine co;

@@ -89,11 +89,15 @@ class Behaviour:
     on_collide(other), on_collide_end(other), on_animation_start(name),
     on_animation_end(name), on_particles_done(), on_click(event),
     on_load_started(info), on_load_progress(info), on_load_finished(info),
-    on_pointer_enter(event), on_pointer_exit(event),
+    on_pointer_enter(event), on_pointer_exit(event), on_ui_click(event),
+    on_ui_state_changed(event), on_ui_focus_changed(event), on_ui_panel_opened(event),
+    on_ui_panel_closed(event), on_value_changed(value),
+    on_value_committed(value), on_ui_submit(text) (game UI widgets and panels),
     on_message(name, args, kwargs), on_net_changed(name, old, new),
     on_save() (before this object is saved), on_restore() (after it was
     restored from a save, after on_start), on_game_saved(slot, error) and
-    on_game_loaded(slot, error) (error is None on success).
+    on_game_loaded(slot, error) (error is None on success),
+    on_language_changed(language).
     """
 
     def start(self, generator):
@@ -196,6 +200,21 @@ class _Time:
     @property
     def frame(self):
         return int(_genie.time_value(2))
+
+    @property
+    def unscaled_dt(self):
+        """This frame's real-time delta, ignoring ``scale`` (UI, menus)."""
+        return _genie.time_value(3)
+
+    @property
+    def scale(self):
+        """Game time scale: 1 = real time, 0 = paused (physics, animation,
+        particles, coroutines and ``dt`` stop; UI and audio keep running)."""
+        return _genie.time_value(4)
+
+    @scale.setter
+    def scale(self, value):
+        _genie.set_time_scale(float(value))
 
 time = _Time()
 
@@ -358,6 +377,119 @@ class _Packages:
         return _genie.manager('packages').find_package(path)
 
 packages = _Packages()
+
+class _I18n:
+    """Localization (spec/44_game_ui section 8): the shipped .lang tables,
+    the current language and translation. Texts whose content is '$$KEY'
+    update by themselves; scripts call tr() for strings they build."""
+
+    def _mgr(self):
+        m = _genie.manager('localization')
+        if m is None:
+            raise RuntimeError('no localization manager')
+        return m
+
+    def tr(self, text, *args):
+        """Translate `text` ('$$KEY' or plain text, returned unchanged),
+        filling {0}, {1}, ... (and {0:n} numbers, {0:p} percents) from args."""
+        return self._mgr().translate(str(text), '\x1f'.join([str(a) for a in args]))
+
+    def trn(self, key, count, *args):
+        """The plural form of `key` ('$$KEY' or 'KEY') for `count`; {0} is
+        the count, args follow from {1}."""
+        return self._mgr().translate_plural(str(key), int(count), '\x1f'.join([str(a) for a in args]))
+
+    @property
+    def language(self):
+        """The current language code ('en', 'es-MX', ...)."""
+        return self._mgr().language()
+
+    def set_language(self, code):
+        """Switch language (saved as the player's choice); every '$$KEY'
+        text updates and Behaviour.on_language_changed(code) runs. Raises
+        ValueError for a malformed code."""
+        try:
+            self._mgr().set_language(str(code))
+        except RuntimeError as e:
+            raise ValueError(str(e))
+
+    def languages(self):
+        """[{'code': str, 'name': str}, ...] in shipping order."""
+        import json
+        return json.loads(self._mgr().languages_json())
+
+i18n = _I18n()
+
+class _Ui:
+    """Game UI queries (spec/44_game_ui section 6)."""
+
+    def is_pointer_over_ui(self):
+        """True while the pointer is over an interactable or input-blocking
+        UI element this frame; world clicks are suppressed then."""
+        return bool(_genie.manager('ui').pointer_over_ui())
+
+    def focus(self, obj):
+        """Give gamepad/keyboard focus to ``obj`` (an object Ref, object id
+        or None to clear it), on the next UI pass."""
+        _genie.manager('ui').request_focus(int(_Ui._oid(obj)))
+
+    def focused(self):
+        """The object id of the focused widget, or None."""
+        oid = int(_genie.manager('ui').focused())
+        return oid or None
+
+    def open(self, panel):
+        """Open the panel object ``panel`` (Ref or id; it needs a
+        UiPanelComponent) on the next UI pass; a panel already open pops
+        back to it."""
+        _genie.manager('ui').request_open(int(_Ui._oid(panel)))
+
+    def close(self, panel):
+        """Close ``panel`` and the panels above it, on the next UI pass."""
+        _genie.manager('ui').request_close(int(_Ui._oid(panel)))
+
+    def top_panel(self):
+        """The object id of the top open panel, or None."""
+        oid = int(_genie.manager('ui').top_panel())
+        return oid or None
+
+    @staticmethod
+    def _oid(obj):
+        # Object ids are unsigned 32-bit; engine int arguments are signed.
+        oid = 0 if obj is None else (obj if isinstance(obj, int) else obj.object_id)
+        oid = int(oid) & 0xFFFFFFFF
+        return oid - 0x100000000 if oid >= 0x80000000 else oid
+
+    def back(self):
+        """Close the top panel of the front-most canvas (the Back action),
+        on the next UI pass."""
+        _genie.manager('ui').back()
+
+ui = _Ui()
+
+class _Settings:
+    """The player's settings (bool, number or string values), persisted by
+    the engine in settings.json; keys such as ``audio.music_volume``,
+    ``locale.language`` and ``ui.scale`` are applied by the engine
+    (spec/44_game_ui section 8.2)."""
+
+    def get(self, key, default=None):
+        import json
+        v = json.loads(_genie.manager('settings').get_json(str(key)))
+        return default if v is None else v
+
+    def set(self, key, value):
+        """Set a setting; returns True when it changed."""
+        import json
+        if not isinstance(value, (bool, int, float, str)):
+            raise TypeError('settings values are bool, int, float or str')
+        return bool(_genie.manager('settings').set_json(str(key), json.dumps(value)))
+
+    def keys(self):
+        import json
+        return json.loads(_genie.manager('settings').keys_json())
+
+settings = _Settings()
 
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),
@@ -562,7 +694,10 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
-              'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded']
+              'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',
+              'on_language_changed', 'on_ui_click', 'on_ui_state_changed',
+              'on_ui_focus_changed', 'on_ui_panel_opened', 'on_ui_panel_closed',
+              'on_value_changed', 'on_value_committed', 'on_ui_submit']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

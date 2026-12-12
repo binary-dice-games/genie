@@ -16,3 +16,4 @@ target_compile_definitions(genie_sketch_draw_tests PRIVATE SKETCH_LIBRARY_DIR="$
 genie_add_test(genie_agent_info_tests test_agent_info.cpp)
 genie_add_test(genie_removed_material_tests test_removed_material.cpp)
 target_compile_definitions(genie_removed_material_tests PRIVATE GENIE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+genie_add_test(genie_mesh_slicing_tests test_mesh_slicing.cpp)

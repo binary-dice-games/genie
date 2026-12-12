@@ -815,6 +815,12 @@ and on drag rotates the parent so the bone follows, solves two-bone IK or moves 
 (spec/37_animation_system/DESIGN.md section 8, solvers in
 `src/math/bone_ik.hpp`).
 
+### Rect tool
+
+`transform_tool::rect` (`T`) edits a UI element's `UiRectComponent`
+offsets by its edges, corners or body (spec/44_game_ui/DESIGN.md
+section 11).
+
 ### Click-to-select and alpha-aware picking
 
 Clicking an object in the Viewport selects it through the exact same

@@ -44,9 +44,11 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
  * current selection -- set by the `EditorShell` toolbar and menu, read by
  * `render_viewport()`. `none` means the toolbar's "Pan" tool is active: no
  * gizmo is drawn, and click-drag on the viewport pans/zooms the camera
- * instead (see `spec/09_editor/DESIGN.md`).
+ * instead (see `spec/09_editor/DESIGN.md`). `rect` drags a UI element's
+ * edges, corners or body, editing its `UiRectComponent` offsets
+ * (spec/44_game_ui/DESIGN.md section 11).
  */
-enum class transform_tool { none, move, rotate, scale, bone };
+enum class transform_tool { none, move, rotate, scale, bone, rect };
 
 /// @brief The Scene view's tile tool (spec/30_tilemaps/DESIGN.md section
 ///        6.1); `none` leaves clicks to the transform tools.

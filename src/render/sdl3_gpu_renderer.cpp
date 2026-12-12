@@ -23,6 +23,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/png_encode.hpp"
 #include "src/render/perf_backend.hpp"
+#include "src/render/sdl3_window_video.hpp"
 
 #include <imgui_impl_sdl3.h>
 #include <implot.h>
@@ -31,6 +32,7 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -665,7 +667,30 @@ gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
 
   current_render_pass_ =
       SDL_BeginGPURenderPass(cmd_, color_targets.data(), static_cast<Uint32>(color_targets.size()), nullptr);
+  current_pass_w_ = group.width;
+  current_pass_h_ = group.height;
   return reinterpret_cast<gpu_target_group>(&group);
+}
+
+void sdl3_gpu_renderer::set_gpu_scissor(const std::optional<rect>& clip) {
+  if (!current_render_pass_)
+    return;
+  SDL_Rect r{0, 0, current_pass_w_, current_pass_h_};
+  if (clip) {
+    // Vertex clip y = -1 lands on the target's first row (as in the GL
+    // backend), which is the scissor's origin row.
+    const float w = static_cast<float>(current_pass_w_);
+    const float h = static_cast<float>(current_pass_h_);
+    const int x0 = static_cast<int>(std::lround((clip->min.x + 1.0f) * 0.5f * w));
+    const int x1 = static_cast<int>(std::lround((clip->max.x + 1.0f) * 0.5f * w));
+    const int y0 = static_cast<int>(std::lround((clip->min.y + 1.0f) * 0.5f * h));
+    const int y1 = static_cast<int>(std::lround((clip->max.y + 1.0f) * 0.5f * h));
+    r.x = std::clamp(x0, 0, current_pass_w_);
+    r.y = std::clamp(y0, 0, current_pass_h_);
+    r.w = std::max(0, std::clamp(x1, 0, current_pass_w_) - r.x);
+    r.h = std::max(0, std::clamp(y1, 0, current_pass_h_) - r.y);
+  }
+  SDL_SetGPUScissor(current_render_pass_, &r);
 }
 
 void sdl3_gpu_renderer::end_gpu_pass() {
@@ -1169,6 +1194,31 @@ void sdl3_gpu_renderer::inject_text(const std::string& utf8) {
 }
 
 #endif // WISH_AUTOMATION_ENABLED
+
+// ── Video settings (spec/44_game_ui section 8.2) ────────────────────────────
+
+void sdl3_gpu_renderer::apply_video_request(const video_request& request) {
+  apply_window_video(window_, request);
+  if (request.vsync && device_ && window_ && *request.vsync != vsync_) {
+    vsync_ = *request.vsync;
+    SDL_GPUPresentMode chosen = SDL_GPU_PRESENTMODE_VSYNC; // always supported
+    if (!vsync_)
+      for (SDL_GPUPresentMode mode : {SDL_GPU_PRESENTMODE_MAILBOX, SDL_GPU_PRESENTMODE_IMMEDIATE})
+        if (SDL_WindowSupportsGPUPresentMode(device_, window_, mode)) {
+          chosen = mode;
+          break;
+        }
+    SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, chosen);
+  }
+}
+
+std::vector<display_mode> sdl3_gpu_renderer::display_modes() const {
+  return window_display_modes(window_);
+}
+
+std::optional<std::array<int, 4>> sdl3_gpu_renderer::window_safe_area() const {
+  return bdg::genie::window_safe_area(window_);
+}
 
 } // namespace bdg::genie
 

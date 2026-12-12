@@ -48,6 +48,8 @@ std::string manifest_as_json(const std::filesystem::path& output_dir) {
     if (img.slice)
       e["slice"] = {{"source", img.slice->source}, {"col", img.slice->col}, {"row", img.slice->row},
           {"cols", img.slice->cols}, {"rows", img.slice->rows}};
+    if (img.border != std::array<int32_t, 4>{})
+      e["border"] = img.border;
     j["images"].push_back(e);
   }
   return j.dump();
@@ -508,6 +510,39 @@ std::pair<float, float> manifest_pivot(const std::filesystem::path& output_dir, 
 }
 
 } // namespace
+
+// ── Nine-slice borders (spec/44_game_ui section 9.1) ───────────────────────
+
+TEST_F(TextureAtlasToolchainTest, BordersAreStoredPerImage) {
+  write_solid_png(images_dir / "panel_color.png", 32, 32, 255, 0, 0, 255);
+  write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(256, ", \"borders\": [{\"image\": \"panel\", \"border\": [4, 6, 8, 10]}]"), outputs, error))
+      << error;
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  const auto data = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+  for (const auto& img : data.images) {
+    if (img.name == "panel")
+      EXPECT_EQ(img.border, (std::array<int32_t, 4>{4, 6, 8, 10}));
+    else
+      EXPECT_EQ(img.border, (std::array<int32_t, 4>{}));
+  }
+}
+
+TEST_F(TextureAtlasToolchainTest, BadBordersFail) {
+  write_solid_png(images_dir / "panel_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"borders\": [{\"image\": \"panel\", \"border\": [5, 0, 5, 0]}]"), outputs, error));
+  EXPECT_NE(error.find("larger"), std::string::npos);
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"borders\": [{\"image\": \"nope\", \"border\": [1, 1, 1, 1]}]"), outputs, error));
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"borders\": [{\"image\": \"panel\", \"border\": [1, 1]}]"), outputs, error));
+}
 
 TEST_F(TextureAtlasToolchainTest, NoPivotsBakesUnchangedManifest) {
   write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);

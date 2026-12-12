@@ -194,3 +194,85 @@ TEST(ObjectTemplatesParse, BuiltInSetHasATilemap) {
   EXPECT_EQ(it->category, "2D");
   EXPECT_NE(genie::builtin_object_templates_json().find("TilemapComponent"), std::string::npos);
 }
+
+// ── Create > UI (spec/44_game_ui step 12) ───────────────────────────────────
+
+namespace {
+
+const genie::object_template& ui_choice(const std::string& name) {
+  static std::vector<std::pair<std::string, std::vector<genie::create_choice>>> all =
+      genie::object_create_choices({}, {});
+  for (auto& [category, list] : all)
+    if (category == "UI")
+      for (auto& c : list)
+        if (c.label == name)
+          return c.tmpl;
+  throw std::runtime_error("no UI choice " + name);
+}
+
+genie::layer* layer_named(genie::scene& sc, const std::string& name) {
+  genie::layer* found = nullptr;
+  sc.for_each_layer_ordered([&](bdg::bison::key_t k, genie::layer& l) {
+    if (l.get_as<std::string>("name"_key, "") == name || k.id == bdg::bison::key_t{name}.id)
+      found = &l;
+  });
+  return found;
+}
+
+genie::object* parent_object(genie::object& obj) {
+  auto ud = std::dynamic_pointer_cast<genie::object_parent>(obj.getUserdata());
+  return ud ? ud->parent : nullptr;
+}
+
+} // namespace
+
+TEST_F(ObjectTemplatesTest, UiCategoryListsEveryBuiltInWidget) {
+  for (const char* name : {"Canvas", "Button", "Toggle", "Slider", "Dropdown", "Scroll View", "Text Input",
+           "Tooltip", "Modal Dialog"})
+    EXPECT_EQ(ui_choice(name).ui_widget, name);
+}
+
+TEST_F(ObjectTemplatesTest, AUiWidgetOutsideACanvasCreatesTheUiLayerAndCanvasInOneUndoStep) {
+  auto sc = ctx_->scene_manager->find("Demo"_key);
+  auto ref = genie::instantiate_object_template(*ctx_, ui_choice("Button"), "Demo"_key, "L"_key, std::nullopt);
+  ASSERT_TRUE(ref.has_value());
+  genie::layer* ui = layer_named(*sc, "UI");
+  ASSERT_NE(ui, nullptr) << "a world layer got a new screen-space UI layer";
+  EXPECT_TRUE(ui->get_as<bool>("screen_space"_key, false));
+  auto* button = genie::resolve_object(*ctx_, *ref);
+  ASSERT_NE(button, nullptr);
+  EXPECT_NE(button->find_component("UiButtonComponent"_key), nullptr);
+  genie::object* canvas = parent_object(*button);
+  ASSERT_NE(canvas, nullptr);
+  EXPECT_NE(canvas->find_component("UiCanvasComponent"_key), nullptr);
+
+  // A second widget joins the same canvas, even when a world layer is given.
+  auto second = genie::instantiate_object_template(*ctx_, ui_choice("Slider"), "Demo"_key, "L"_key, std::nullopt);
+  ASSERT_TRUE(second.has_value());
+  EXPECT_EQ(parent_object(*genie::resolve_object(*ctx_, *second)), canvas);
+  // A widget created with a widget selected nests under it.
+  auto nested = genie::instantiate_object_template(*ctx_, ui_choice("Text"), "Demo"_key, "UI"_key, *ref);
+  ASSERT_TRUE(nested.has_value());
+  EXPECT_EQ(parent_object(*genie::resolve_object(*ctx_, *nested)), button);
+
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(layer_named(*sc, "UI"), nullptr) << "layer, canvas and button undone together";
+  EXPECT_FALSE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(ctx_->editor_manager->redo(*ctx_));
+  ASSERT_NE(genie::resolve_object(*ctx_, *ref), nullptr) << "redo restores the same button";
+  EXPECT_NE(layer_named(*sc, "UI"), nullptr);
+}
+
+TEST_F(ObjectTemplatesTest, ACanvasGoesIntoAScreenSpaceLayerAsIs) {
+  auto sc = ctx_->scene_manager->find("Demo"_key);
+  (*layer_named(*sc, "L"))["screen_space"_key] = true;
+  auto ref = genie::instantiate_object_template(*ctx_, ui_choice("Canvas"), "Demo"_key, "L"_key, std::nullopt);
+  ASSERT_TRUE(ref.has_value());
+  EXPECT_EQ(layer_named(*sc, "UI"), nullptr) << "no extra layer";
+  auto* canvas = genie::resolve_object(*ctx_, *ref);
+  ASSERT_NE(canvas, nullptr);
+  EXPECT_EQ(parent_object(*canvas), nullptr) << "a top-level object";
+  EXPECT_NE(canvas->find_component("UiCanvasComponent"_key), nullptr);
+}

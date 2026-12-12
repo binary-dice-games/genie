@@ -47,15 +47,22 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     std::vector<uint16_t> indices;
     std::vector<ImTextureID> textures;
     std::vector<uint8_t> uniform_bytes;
+    std::optional<rect> scissor; ///< set_gpu_scissor() in force (clip space).
   };
 
   gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override {
     pass_descs.push_back(desc);
     current_pass_ = static_cast<int>(pass_descs.size()) - 1;
+    scissor_.reset();
     return reinterpret_cast<gpu_target_group>(static_cast<uintptr_t>(pass_descs.size())); // 1-based, never null
   }
 
   void end_gpu_pass() override { current_pass_ = -1; }
+
+  void set_gpu_scissor(const std::optional<rect>& clip) override {
+    scissor_ = clip;
+    ++scissor_calls;
+  }
 
   /// Offscreen readback: an opaque green target of the pass's size, counted in
   /// `readbacks`. `fail_readback` makes it report failure.
@@ -112,6 +119,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     rec.vertex_bytes.assign(bytes, bytes + stride * static_cast<size_t>(vertex_count));
     rec.indices.assign(indices, indices + index_count);
     rec.textures = textures;
+    rec.scissor = scissor_;
     if (uniform_data && uniform_bytes > 0) {
       auto* ubytes = static_cast<const uint8_t*>(uniform_data);
       rec.uniform_bytes.assign(ubytes, ubytes + uniform_bytes);
@@ -190,6 +198,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   std::vector<uint64_t> released_targets;
   bool hdr_supported = true;
   int readbacks = 0;
+  int scissor_calls = 0;
   bool fail_readback = false;
   std::vector<draw_record> draws;
   std::unordered_map<std::string, ImTextureID> texture_ids;
@@ -200,6 +209,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
 
  private:
   int current_pass_ = -1;
+  std::optional<rect> scissor_;
   std::unordered_map<std::string, gpu_pipeline_id> pipeline_ids_by_key;
   std::unordered_map<gpu_pipeline_id, gpu_pipeline_desc> pipeline_descs_by_id;
   uint64_t next_pipeline_id = 0;

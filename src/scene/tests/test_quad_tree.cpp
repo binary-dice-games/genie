@@ -135,6 +135,29 @@ TEST_F(QuadTreeTest, MovingAParentDirtiesItsChildrensCellsToo) {
   EXPECT_EQ(far_hits[0].obj, child_ptr);
 }
 
+TEST_F(QuadTreeTest, ALoadedObjectsPoseReindexesItsSubtree) {
+  // Components deserialized with a scene carry no owner link until the
+  // layer links its objects (link_parents()).
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent = make_unmeshed_object(0.0f, 0.0f);
+  auto child = make_positioned_object(0.0f, 0.0f);
+  genie::object* child_ptr = child.get();
+  parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  auto* parent_pose = dynamic_cast<genie::pose_component*>(parent->find_component("PoseComponent"_key));
+  ASSERT_NE(parent_pose, nullptr);
+  parent_pose->setUserdata(nullptr); // as deserialized
+  game_layer->add_object("parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+
+  genie::rect near_query{{-5.0f, -5.0f}, {5.0f, 5.0f}};
+  genie::rect far_query{{995.0f, 995.0f}, {1005.0f, 1005.0f}};
+  EXPECT_EQ(game_layer->query(near_query).size(), 1u);
+  parent_pose->set_position(1000.0f, 1000.0f);
+  EXPECT_EQ(game_layer->query(near_query).size(), 0u) << "the child's stale cell is gone";
+  auto far_hits = game_layer->query(far_query);
+  ASSERT_EQ(far_hits.size(), 1u);
+  EXPECT_EQ(far_hits[0].obj, child_ptr);
+}
+
 // ── Grid meshes produce multiple per-object cells ────────────────────────────
 
 TEST_F(QuadTreeTest, GridMeshProducesOneCellPerGridEntry) {

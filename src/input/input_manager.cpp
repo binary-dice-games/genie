@@ -110,6 +110,61 @@ std::string gesture_type_name(key_t control) {
   return {};
 }
 
+/// Keyboard keys a focused text field consumes (DESIGN 6.10 of
+/// spec/44_game_ui): letters, digits, space and the editing keys. Escape,
+/// Tab, function keys and modifiers keep working.
+bool is_text_key(key_t control) {
+  static const std::unordered_set<std::uint32_t> keys = [] {
+    std::unordered_set<std::uint32_t> out;
+    for (const char* name : {"space", "enter", "backspace", "up", "down", "left", "right"})
+      out.insert(key_t{name}.id);
+    for (char c = 'a'; c <= 'z'; ++c)
+      out.insert(key_t{std::string(1, c)}.id);
+    for (char c = '0'; c <= '9'; ++c)
+      out.insert(key_t{std::string(1, c)}.id);
+    return out;
+  }();
+  return keys.count(control.id) != 0;
+}
+
+/// The device family a control name belongs to (none for unknown names).
+std::optional<input_device> device_of(key_t control) {
+  static const auto table = [] {
+    std::unordered_map<std::uint32_t, input_device> out;
+    for (const auto& [name, code] : keyboard_scancode_table())
+      out[key_t{name}.id] = input_device::keyboard_mouse;
+    for (const char* name : {"mouse_left", "mouse_right", "mouse_middle"})
+      out[key_t{name}.id] = input_device::keyboard_mouse;
+    for (const auto& [name, code] : gamepad_button_table())
+      out[key_t{name}.id] = input_device::gamepad;
+    for (const auto& [name, code] : gamepad_axis_table())
+      out[key_t{name}.id] = input_device::gamepad;
+    for (int i = 0; i < input_controls::kMaxTouchSlots; ++i)
+      out[key_t{"touch" + std::to_string(i) + "_down"}.id] = input_device::touch;
+    return out;
+  }();
+  auto it = table.find(control.id);
+  return it == table.end() ? std::nullopt : std::optional<input_device>{it->second};
+}
+
+/// The name of a keyboard, mouse or gamepad control (empty if unknown).
+std::string control_name_of(key_t control) {
+  static const auto table = [] {
+    std::unordered_map<std::uint32_t, std::string> out;
+    for (const auto& [name, code] : keyboard_scancode_table())
+      out[key_t{name}.id] = name;
+    for (const char* name : {"mouse_left", "mouse_right", "mouse_middle"})
+      out[key_t{name}.id] = name;
+    for (const auto& [name, code] : gamepad_button_table())
+      out[key_t{name}.id] = name;
+    for (const auto& [name, code] : gamepad_axis_table())
+      out[key_t{name}.id] = name;
+    return out;
+  }();
+  auto it = table.find(control.id);
+  return it == table.end() ? std::string{} : it->second;
+}
+
 } // namespace
 
 // ── impl ─────────────────────────────────────────────────────────────────
@@ -203,12 +258,28 @@ struct input_manager::impl {
       SDL_QuitSubSystem(SDL_INIT_EVENTS | SDL_INIT_GAMEPAD | SDL_INIT_SENSOR);
   }
 
+  // set_text_input_active(): keyboard keys that produce or edit text are
+  // read as released while a UI text field has focus.
+  bool text_input_active = false;
+  input_device last_device = input_device::keyboard_mouse;
+  std::string gamepad_family = "generic";
+  // Digital state of the previous resolve (rising edges pick last_device).
+  std::unordered_map<key_t, bool, key_t, key_t> prev_digital;
+
+  bool suspended(key_t control) const {
+    return text_input_active && is_text_key(control);
+  }
+
   bool is_digital_active(key_t control) const {
+    if (suspended(control))
+      return false;
     auto it = digital.find(control);
     return it != digital.end() && it->second;
   }
 
   float analog_raw(key_t control) const {
+    if (suspended(control))
+      return 0.0f;
     auto it = analog.find(control);
     return it != analog.end() ? it->second : 0.0f;
   }
@@ -216,6 +287,8 @@ struct input_manager::impl {
   // Combined digital(1/0)-or-analog contribution, scaled -- the building
   // block for Axis1D/Axis2D resolution (see resolve_action()).
   float sample_scaled(key_t control, float scale) const {
+    if (suspended(control))
+      return 0.0f;
     if (auto it = digital.find(control); it != digital.end())
       return (it->second ? 1.0f : 0.0f) * scale;
     if (auto it = analog.find(control); it != analog.end())
@@ -275,6 +348,28 @@ struct input_manager::impl {
     }
     if (ids)
       SDL_free(ids);
+    if (gp) {
+      switch (SDL_GetGamepadType(gp)) {
+      case SDL_GAMEPAD_TYPE_XBOX360:
+      case SDL_GAMEPAD_TYPE_XBOXONE:
+        gamepad_family = "xbox";
+        break;
+      case SDL_GAMEPAD_TYPE_PS3:
+      case SDL_GAMEPAD_TYPE_PS4:
+      case SDL_GAMEPAD_TYPE_PS5:
+        gamepad_family = "playstation";
+        break;
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+      case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        gamepad_family = "nintendo";
+        break;
+      default:
+        gamepad_family = "generic";
+        break;
+      }
+    }
 
     for (const auto& [name, button] : gamepad_button_table())
       digital[key_t{name}] = gp ? SDL_GetGamepadButton(gp, button) : false;
@@ -614,6 +709,55 @@ void input_manager::debug_advance_time(std::chrono::milliseconds delta) {
   impl_->debug_clock += delta;
 }
 
+void input_manager::set_text_input_active(bool active) {
+  impl_->text_input_active = active;
+}
+
+bool input_manager::text_input_active() const {
+  return impl_->text_input_active;
+}
+
+input_device input_manager::last_device() const {
+  return impl_->last_device;
+}
+
+std::string input_manager::gamepad_family() const {
+  return impl_->gamepad_family;
+}
+
+void input_manager::debug_set_gamepad_family(const std::string& family) {
+  impl_->gamepad_family = family;
+}
+
+std::vector<input_control_ref> input_manager::action_controls(const std::string& path) const {
+  std::vector<input_control_ref> out;
+  const auto slash = path.find('/');
+  std::string map_name = slash == std::string::npos ? std::string{} : path.substr(0, slash);
+  const std::string action_name = slash == std::string::npos ? path : path.substr(slash + 1);
+  auto visit = [&](const input_action_map& map) {
+    map.for_each_action([&](key_t, input_action& action) {
+      if (action.get_as<std::string>("name"_key, std::string{}) != action_name)
+        return;
+      action.for_each_binding([&](key_t, input_binding& b) {
+        const key_t control = b.get_as<key_t>("control"_key, key_t{0U});
+        std::string name = control_name_of(control);
+        auto device = device_of(control);
+        if (!name.empty() && device)
+          out.push_back({*device, std::move(name)});
+      });
+    });
+  };
+  if (!map_name.empty()) {
+    if (auto it = impl_->maps.find(map_name); it != impl_->maps.end())
+      visit(*it->second);
+  } else {
+    for (const auto& name : impl_->enabled_maps)
+      if (auto it = impl_->maps.find(name); it != impl_->maps.end())
+        visit(*it->second);
+  }
+  return out;
+}
+
 void input_manager::debug_tick() {
   resolve_and_emit(/*use_real_sdl=*/false);
 }
@@ -627,6 +771,22 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
   // comment on why debug_tick() must never touch the real steady_clock.
   // Harmless to call every tick even when nothing touch-related is in
   // play: an empty current_touches resolves to "no gesture activity".
+  // The last used device: the family of any control that went down (or a
+  // gamepad stick pushed past half) since the previous resolve.
+  for (const auto& [control, down] : impl_->digital) {
+    bool& was = impl_->prev_digital[control];
+    if (down && !was)
+      if (auto device = device_of(control))
+        impl_->last_device = *device;
+    was = down;
+  }
+  for (const auto& [control, value] : impl_->analog)
+    if (std::fabs(value) >= 0.5f)
+      if (auto device = device_of(control); device && *device == input_device::gamepad)
+        impl_->last_device = *device;
+  if (!impl_->current_touches.empty())
+    impl_->last_device = input_device::touch;
+
   auto now = use_real_sdl ? std::chrono::steady_clock::now() : impl_->debug_clock;
   impl_->gestures.update(impl_->current_touches, now);
 

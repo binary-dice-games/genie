@@ -10,6 +10,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/audio/tests/test_support.hpp"
+#include "src/server/genie_context.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/layer.hpp"
@@ -448,4 +449,38 @@ TEST_F(AudioManagerTest, StartVideoAudioReplacesAnyExistingTrackForTheSameId) {
   auto second = audio->start_video_audio(id, genie::audio_manager::pcm_sample_format::f32, 2, 48000);
   EXPECT_NE(second, nullptr);
   audio->stop_video_audio(id);
+}
+
+// Audio buses (spec/44_game_ui section 9.5): set_bus_volume() reaches the
+// bus group miniaudio mixes through, clamped; the RMI/script methods
+// accept the bus by name.
+TEST_F(AudioManagerTest, BusVolumesReachTheirGroups) {
+  EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::music), 1.0f);
+  audio->set_bus_volume(genie::audio_bus::music, 0.25f);
+  EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::music), 0.25f);
+  EXPECT_FLOAT_EQ(audio->debug_bus_gain(genie::audio_bus::music), 0.25f);
+  EXPECT_FLOAT_EQ(audio->debug_bus_gain(genie::audio_bus::sfx), 1.0f) << "other buses untouched";
+  audio->set_bus_volume(genie::audio_bus::sfx, -1.0f);
+  EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::sfx), 0.0f);
+
+  dynamic args;
+  args["bus"_key] = std::string{"master"};
+  args["volume"_key] = 0.5f;
+  audio->call("set_bus_volume"_key, args);
+  EXPECT_FLOAT_EQ(audio->debug_bus_gain(genie::audio_bus::master), 0.5f);
+  args["bus"_key] = std::string{"voice"};
+  EXPECT_THROW(audio->call("set_bus_volume"_key, args), std::exception);
+  EXPECT_EQ(genie::parse_audio_bus("Music"), genie::audio_bus::music);
+  EXPECT_FALSE(genie::parse_audio_bus("").has_value());
+}
+
+// The engine applies the audio.* settings to the buses (spec/44_game_ui
+// section 8.2).
+TEST_F(AudioManagerTest, AudioSettingsSetTheBusVolumes) {
+  genie::apply_engine_setting("audio.music_volume", field{0.4f}, audio.get(), nullptr, nullptr);
+  EXPECT_FLOAT_EQ(audio->debug_bus_gain(genie::audio_bus::music), 0.4f);
+  genie::apply_engine_setting("audio.sfx_volume", field{int32_t{0}}, audio.get(), nullptr, nullptr);
+  EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::sfx), 0.0f);
+  genie::apply_engine_setting("audio.master_volume", field{std::string{"loud"}}, audio.get(), nullptr, nullptr);
+  EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::master), 1.0f) << "wrong type: ignored";
 }

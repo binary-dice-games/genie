@@ -12,109 +12,28 @@
  *  - Hex tilemap scene: the map is drawn at its object's position, lakes
  *    painted by terrain group.
  *  - Persistence scene: gems drawn, the global Purse script's HUD line.
+ *  - UI draw-modes scene: nine-slice panels keep native borders, a frame's centre
+ *    is empty, radial and horizontal fills cover their share.
  *  - Sprites scene: with `pixel_snap` at 2x, texels land on whole 2x2
  *    screen-pixel blocks -- nearest sampling, no interpolated colours.
  *
- * A backend this environment cannot open makes the app exit with code 4;
- * that case is skipped. Set GENIE_DEMO_SCREENSHOT_DIR to keep the PNGs.
+ * The game UI menu demo has its own tests (test_demo_ui.cpp). A backend this
+ * environment cannot open is skipped; set GENIE_DEMO_SCREENSHOT_DIR to keep
+ * the PNGs (demo_screenshot.hpp).
  */
 #include <gtest/gtest.h>
 
 #define STB_IMAGE_IMPLEMENTATION
-#include <stb_image.h>
+#include "demo_screenshot.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
-#include <filesystem>
 #include <string>
-#include <vector>
-
-namespace fs = std::filesystem;
 
 namespace {
 
-struct image {
-  int w = 0, h = 0;
-  std::vector<uint8_t> rgba;
-  const uint8_t* px(int x, int y) const { return &rgba[(static_cast<size_t>(y) * w + x) * 4]; }
-  /// Mean luminance over a box.
-  double mean(int x0, int y0, int x1, int y1) const {
-    double sum = 0;
-    int n = 0;
-    for (int y = y0; y < y1; ++y)
-      for (int x = x0; x < x1; ++x, ++n) {
-        const uint8_t* p = px(x, y);
-        sum += 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-      }
-    return n ? sum / n : 0.0;
-  }
-};
-
-struct render_result {
-  bool available = false;
-  std::string why;
-  image img;
-};
-
-/// Runs the genie app on @p scene with @p renderer and loads its screenshot.
-render_result render(const std::string& renderer, const std::string& scene) {
-  render_result r;
-  // Parameterized test names contain '/': keep them out of the file name.
-  std::string test_name = ::testing::UnitTest::GetInstance()->current_test_info()->name();
-  std::replace(test_name.begin(), test_name.end(), '/', '_');
-  fs::path out = fs::temp_directory_path() / ("genie_demo_" + renderer + "_" + scene + "_" + test_name + ".png");
-  if (const char* dir = std::getenv("GENIE_DEMO_SCREENSHOT_DIR"))
-    out = fs::path(dir) / (renderer + "_" + scene + ".png");
-  fs::remove(out);
-#ifdef _WIN32
-  // cmd.exe has no `VAR=value cmd` prefix: set the environment directly.
-  if (!std::getenv("SDL_VIDEODRIVER")) _putenv_s("SDL_VIDEODRIVER", "offscreen");
-  _putenv_s("SDL_AUDIODRIVER", "dummy");
-  // The outer quotes keep cmd.exe from stripping the inner ones.
-  const std::string env_prefix = "\"";
-  const std::string env_suffix = "\"";
-  const std::string null_dev = "NUL";
-#else
-  const std::string env_prefix = "SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-offscreen} SDL_AUDIODRIVER=dummy ";
-  const std::string env_suffix;
-  const std::string null_dev = "/dev/null";
-#endif
-  const std::string cmd = env_prefix + "\"" + std::string(GENIE_APP) + "\" --project=\"" +
-      GENIE_DEMO_PROJECT_DIR + "\" --mode=game --renderer=" + renderer + " --scene=scenes/" + scene +
-      ".scene --exit_after_frames=45 --rebake=false --screenshot=\"" + out.string() + "\" > " + null_dev +
-      " 2>&1" + env_suffix;
-  int status = std::system(cmd.c_str());
-#ifdef _WIN32
-  int code = status;
-#else
-  int code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-#endif
-  if (code == 4) {
-    r.why = renderer + " unavailable here (exit 4)";
-    return r;
-  }
-  // Any other failure (a crash, e.g. a shader that fails to compile) is a
-  // test failure, not an unavailable backend.
-  EXPECT_EQ(code, 0) << renderer << " exited with " << code;
-  if (!fs::exists(out)) {
-    ADD_FAILURE() << renderer << " wrote no screenshot (exit " << code << ")";
-    r.why = "no screenshot";
-    return r;
-  }
-  int comp = 0;
-  unsigned char* data = stbi_load(out.string().c_str(), &r.img.w, &r.img.h, &comp, 4);
-  if (!data) {
-    r.why = "screenshot did not decode";
-    return r;
-  }
-  r.img.rgba.assign(data, data + static_cast<size_t>(r.img.w) * r.img.h * 4);
-  stbi_image_free(data);
-  r.available = true;
-  if (!std::getenv("GENIE_DEMO_SCREENSHOT_DIR"))
-    fs::remove(out);
-  return r;
-}
+using demo_screenshot::image;
+using demo_screenshot::render;
 
 class DemoScreenshotTest : public ::testing::TestWithParam<const char*> {};
 
@@ -269,6 +188,52 @@ TEST_P(DemoScreenshotTest, PersistenceSceneShowsGemsAndTheGlobalPurse) {
   EXPECT_EQ(count(sx(-170), sy(-30), sx(-158), sy(-18), blue), 0);
   // HUD: "Gems in purse (global tree): 0" at the camera's top-left.
   EXPECT_GT(count(18, 60, 380, 78, bright), 300) << "the purse line is drawn";
+}
+
+TEST_P(DemoScreenshotTest, UiSceneDrawsSlicedPanelsAndFills) {
+  auto r = render(GetParam(), "ui_draw_modes");
+  if (!r.available)
+    GTEST_SKIP() << r.why;
+  ASSERT_EQ(r.img.w, 1280);
+  ASSERT_EQ(r.img.h, 720);
+  auto lum = [&](float wx, float wy) {
+    const uint8_t* p = r.img.px(sx(wx), sy(wy));
+    return 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+  };
+  const double background = lum(0, 150);
+  // WidePanel (160 x 60 at (-120, -90)): the 48-pixel panel's light border
+  // stays a few units wide at the edge; stretched it would be 10 units.
+  EXPECT_GT(lum(-199, -90), 100.0) << "border";
+  EXPECT_LT(lum(-195, -90), 80.0) << "inside, past a native border";
+  EXPECT_GT(lum(-120, -90), background + 10.0) << "the centre is drawn";
+  // Frame (hidden centre) at (170, -90): border drawn, centre empty.
+  EXPECT_GT(lum(122, -90), 100.0);
+  EXPECT_NEAR(lum(170, -90), background, 4.0);
+  // Radial0 (a quarter, clockwise from the top) at (140, 110).
+  EXPECT_GT(lum(146, 104), 150.0) << "top-right quadrant filled";
+  EXPECT_NEAR(lum(134, 116), background, 4.0) << "bottom-left quadrant empty";
+  // HealthBar (120 wide at (40, 70), 60 % horizontal fill from the left).
+  EXPECT_GT(lum(-10, 70), background + 15.0);
+  EXPECT_NEAR(lum(90, 70), background, 4.0);
+  // The Screen canvas's Menu (spec/44_game_ui section 5): anchored 10
+  // reference units from the top-right corner of the viewport (1264 x 704
+  // inside the padded window, so the 640 x 360 reference scales by ~0.98),
+  // 140 wide, its height from its two content-sized buttons.
+  auto blue = [&](float wx, float wy) {
+    const uint8_t* p = r.img.px(sx(wx), sy(wy));
+    return int(p[2]) - int(p[0]) > 60;
+  };
+  EXPECT_TRUE(blue(200, -149)) << "Play button";
+  EXPECT_TRUE(blue(290, -149)) << "it fills the menu's width";
+  EXPECT_TRUE(blue(200, -124)) << "Options button, stacked below";
+  EXPECT_FALSE(blue(200, -100)) << "nothing below the menu";
+  EXPECT_NEAR(lum(312, -150), background, 4.0) << "the right margin";
+  // The masked Inventory window (spec/44_game_ui section 5.4), centred on
+  // the right edge: its rows draw inside it, and the rows that overflow its
+  // bottom (which reach y = 60 unclipped) are clipped.
+  EXPECT_TRUE(blue(200, -20)) << "first rows inside the window";
+  EXPECT_FALSE(blue(200, 40)) << "rows past the mask are clipped";
+  EXPECT_FALSE(blue(200, 55)) << "rows past the mask are clipped";
 }
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),

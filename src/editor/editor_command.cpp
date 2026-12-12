@@ -20,6 +20,7 @@
 
 #include "src/rmi/shared/ids.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -181,6 +182,77 @@ void create_object_command::undo(context& ctx) {
 
 std::string create_object_command::description() const {
   return "Create Object \"" + name_ + "\"";
+}
+
+// ── insert_object_command ────────────────────────────────────────────────────
+
+insert_object_command::insert_object_command(key_t scene_name, key_t parent_layer,
+                                             std::optional<object_ref> parent_object, dynamic_ptr root)
+    : scene_name_(scene_name), parent_layer_(parent_layer), parent_object_(parent_object),
+      new_key_(bison::rmi::shared::generate_id()), root_(std::move(root)) {}
+
+key_t insert_object_command::created_id() const {
+  auto* obj = dynamic_cast<object*>(root_.get());
+  return obj ? obj->id() : key_t{0U};
+}
+
+void insert_object_command::redo(context& ctx) {
+  auto* lyr = resolve_layer(ctx, scene_name_, parent_layer_);
+  auto* root = dynamic_cast<object*>(root_.get());
+  if (!lyr || !root)
+    return;
+  // Last among its new siblings in the Hierarchy.
+  int32_t order = 0;
+  auto after = [&](const dynamic* parent, key_t collection) {
+    if (auto* cf = parent ? parent->findField<dynamic_ptr>(collection) : nullptr; cf && *cf)
+      (*cf)->forEachChild<object>(
+          [&](key_t, object& o) { order = std::max(order, o.get_as<int32_t>("sibling_order"_key, 0) + 1); });
+  };
+  if (parent_object_) {
+    auto* parent_obj = resolve_object(ctx, *parent_object_);
+    if (!parent_obj)
+      return;
+    after(parent_obj, "children"_key);
+    (*root)["sibling_order"_key] = order;
+    parent_obj->add_child(new_key_, root_);
+  } else {
+    after(lyr, "objects"_key);
+    (*root)["sibling_order"_key] = order;
+    lyr->add_object(new_key_, root_);
+  }
+  if (ctx.scene_manager)
+    if (auto sc = ctx.scene_manager->find(scene_name_))
+      attach_object(*sc, *lyr, *root);
+}
+
+void insert_object_command::undo(context& ctx) {
+  auto* lyr = resolve_layer(ctx, scene_name_, parent_layer_);
+  auto* root = dynamic_cast<object*>(root_.get());
+  if (!lyr || !root)
+    return;
+  evict_from_quad_tree(*lyr, *root);
+  if (parent_object_) {
+    if (auto* parent_obj = resolve_object(ctx, *parent_object_))
+      remove_collection_entry(*parent_obj, "children"_key, new_key_);
+  } else {
+    remove_collection_entry(*lyr, "objects"_key, new_key_);
+  }
+  if (ctx.scene_manager)
+    if (auto sc = ctx.scene_manager->find(scene_name_))
+      sc->reindex_objects();
+}
+
+std::string insert_object_command::description() const {
+  auto* root = dynamic_cast<const object*>(root_.get());
+  return "Create \"" + (root ? root->get_as<std::string>("name"_key, std::string{}) : std::string{}) + "\"";
+}
+
+history_kind insert_object_command::kind() const {
+  return history_kind::create;
+}
+
+bool insert_object_command::edits_locked_layer(context& ctx) const {
+  return is_layer_locked(ctx, scene_name_, parent_layer_) || is_sketch_layer(ctx, scene_name_, parent_layer_);
 }
 
 // ── remove_object_command ────────────────────────────────────────────────────
@@ -1046,6 +1118,13 @@ std::string create_object_command::describe(context& ctx) const {
   if (object_class_ != "Object"_key)
     out += class_label("genie"_key, object_class_) + " ";
   out += quoted(name_);
+  if (parent_object_)
+    out += " under " + object_name(ctx, *parent_object_);
+  return out;
+}
+
+std::string insert_object_command::describe(context& ctx) const {
+  std::string out = description();
   if (parent_object_)
     out += " under " + object_name(ctx, *parent_object_);
   return out;

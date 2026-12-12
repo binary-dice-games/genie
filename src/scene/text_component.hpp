@@ -13,7 +13,10 @@
 #include "src/math/rect.hpp"
 #include "src/scene/component.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <vector>
 #include <string>
 
 namespace bdg::genie {
@@ -40,6 +43,16 @@ namespace bdg::genie {
  * `spec/02_math/DESIGN.md`, default `{1, 1, 1, 1}`) -- tint, mirroring
  * `mesh_component`'s own `"color"`.
  *
+ * Game UI and localization fields (spec/44_game_ui/DESIGN.md section 6.11):
+ *  - `"vertical_align"` (`Top`/`Middle`/`Bottom`, default `Top`) and
+ *    `"overflow"` (`Wrap`/`Clip`/`Ellipsis`/`Shrink`/`Overflow`, default
+ *    `Wrap`), with `"min_font_size"` (for `Shrink`) and `"line_spacing"`.
+ *  - `"pivot"` (`vec2`, default `(0.5, 0.5)`) -- the box point at the origin.
+ *  - `"text_args"` (`|`-separated), `"plural_count"` (`-1` = none) and
+ *    `"uppercase"` -- how a `$$KEY` text is translated and formatted by
+ *    display_text(). The displayed string is runtime-only; `"text"` keeps
+ *    the key.
+ *
  * `"font_name"` is deliberately **not** a `dynamic_ptr` to the `font_asset`
  * itself, for the same reason `mesh_component::"image"` isn't:
  * `asset_manager` caches exactly one `font_asset` instance per name, and a
@@ -58,6 +71,8 @@ namespace bdg::genie {
  * field access in `resolved_font()`/`set_font_name()`: it's read once per
  * name change, not once per frame.
  */
+class localization_manager;
+
 class text_component : public component {
  public:
   explicit text_component(bison::dynamic&& base) : component(std::move(base)) {}
@@ -72,10 +87,47 @@ class text_component : public component {
     return result;
   }
 
-  /// @brief Local-space box the text renders into:
-  ///        `[-width/2, -height/2]` to `[width/2, height/2]`, same shape as
+  /// @brief Local-space box the text renders into: `width` x `height`
+  ///        placed so that `"pivot"` (default centre, `{0, 0}` top-left,
+  ///        +y down) is at the object's origin -- `[-width/2, -height/2]` to
+  ///        `[width/2, height/2]` for the default, same shape as
   ///        `mesh_component::local_cell_rect()`'s full-mesh extent.
   rect local_rect() const;
+
+  /// @brief Set `"width"`/`"height"` (UI layout, spec/44_game_ui section
+  ///        5.2); no-op when unchanged.
+  void set_box_size(float width, float height);
+  /// @brief Set `"pivot"` (UI layout); no-op when unchanged.
+  /// @return Whether it changed.
+  bool set_pivot(vec2 pivot);
+
+  // ── Localization (spec/44_game_ui/DESIGN.md sections 6.11, 7.4) ─────────
+
+  /**
+   * @brief The string to draw: `"text"` translated through @p l10n (a
+   *        `$$KEY`, a plural key with `"plural_count"` >= 0), formatted with
+   *        `"text_args"` (`|`-separated; each may be a `$$KEY`) or the
+   *        runtime arguments (set_runtime_args()), upper-cased with
+   *        `"uppercase"`. Cached: re-resolved only when the text, arguments,
+   *        count, flag or @p l10n's revision change. Without @p l10n the
+   *        text is shown as it is (formatted when it has arguments).
+   */
+  const std::string& display_text(const localization_manager* l10n);
+
+  /// @brief Arguments that replace `"text_args"` (value bindings, scripts).
+  ///        Runtime-only: not serialized or cloned.
+  void set_runtime_args(std::vector<std::string> args);
+  /// @brief Drop the runtime arguments (back to `"text_args"`).
+  void clear_runtime_args();
+  /// @brief Runtime override of `"plural_count"` (value bindings).
+  void set_runtime_plural_count(std::optional<int64_t> count);
+
+  /// @brief `"text_args"` split on `|`.
+  std::vector<std::string> field_args() const;
+
+  /// @brief Bumped whenever display_text() produced a new string (layout
+  ///        caches compare it).
+  uint64_t display_revision() const { return display_revision_; }
 
   /// @brief Set the font lookup name and invalidate the cached pointer.
   void set_font_name(const std::string& name);
@@ -86,6 +138,9 @@ class text_component : public component {
   /// @return The resolved asset, or `nullptr` if `"font_name"` is empty or
   ///         `manager` has no matching entry.
   font_asset* resolved_font(asset_manager& manager);
+  /// @brief Like resolved_font(), with the current language's font
+  ///        replacement (spec/44_game_ui section 7.6) when @p l10n has one.
+  font_asset* resolved_font(asset_manager& manager, const localization_manager* l10n);
 
   /// @brief Cached `get_as<std::string>("text"_key, "")`. Returns a
   ///        reference into the cached field's own storage -- no copy, same
@@ -99,9 +154,33 @@ class text_component : public component {
   ///        default) means "use the font asset's own base size".
   float font_size() const { return cached_field_or<float>(*this, font_size_field_, bison::key_t{"font_size"}, 0.0f); }
 
+  /// @brief Runtime multiplier of the drawn and measured glyph size (the
+  ///        player's `ui.text_scale` for text on a canvas, spec/44_game_ui
+  ///        section 8.2). Not serialized or cloned; 1 by default.
+  float size_scale() const { return size_scale_; }
+  /// @brief Set size_scale() (values <= 0 become 1).
+  /// @return Whether it changed.
+  bool set_size_scale(float scale);
+
  private:
   mutable bison::field* font_size_field_ = nullptr;
+  float size_scale_ = 1.0f;
   std::shared_ptr<font_asset> resolved_font_;
+  std::string resolved_font_name_; ///< The name resolved_font_ was loaded for.
+
+  // display_text() cache (runtime-only, never cloned).
+  std::string display_;
+  std::string cached_raw_;
+  std::string cached_args_;
+  std::vector<std::string> runtime_args_;
+  bool has_runtime_args_ = false;
+  std::optional<int64_t> runtime_count_;
+  int64_t cached_count_ = -2;
+  bool cached_upper_ = false;
+  uint64_t cached_l10n_revision_ = 0;
+  const localization_manager* cached_l10n_ = nullptr;
+  bool display_valid_ = false;
+  uint64_t display_revision_ = 0;
 
   mutable bison::field* font_name_field_ = nullptr;
   mutable bison::field* width_field_ = nullptr;

@@ -328,7 +328,7 @@ void particle_manager::tick(scene& sc) {
     dt = std::chrono::duration<float>(now - state.last_tick).count();
   state.last_tick = now;
   state.has_last_tick = true;
-  dt = std::clamp(dt, 0.0f, kMaxDtSeconds);
+  dt = scaled_dt(game_time_, std::clamp(dt, 0.0f, kMaxDtSeconds));
 
   step_scene(sc, dt);
 }

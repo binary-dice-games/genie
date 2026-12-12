@@ -469,14 +469,17 @@ def feet_pivots(atlas: str, names) -> list:
     return out
 
 
-def write_atlas_meta(atlas: str, page_size: int = 4096, feet=()) -> None:
+def write_atlas_meta(atlas: str, page_size: int = 4096, feet=(), borders=None) -> None:
     """The atlas ``.meta``; ``feet`` names base images that stand on the
-    ground and get a feet pivot (see feet_pivots())."""
+    ground and get a feet pivot (see feet_pivots()); ``borders`` maps image
+    names to nine-slice borders [left, top, right, bottom]."""
     path = os.path.join(ASSETS, "textures", atlas + ".meta")
     meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": atlas}],
             "output_name": atlas, "page_size": page_size, "filter": "nearest", "padding": 2}
     if feet:
         meta["pivots"] = feet_pivots(atlas, feet)
+    if borders:
+        meta["borders"] = [{"image": k, "border": v} for k, v in borders.items()]
     with open(path, "w") as f:
         json.dump(meta, f)
         f.write("\n")

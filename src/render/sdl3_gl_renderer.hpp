@@ -98,6 +98,11 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     vsync_ = vsync;
   }
 
+  // ── deferred_capable_renderer window hooks (spec/44_game_ui 8.2) ────────
+  void apply_video_request(const video_request& request) override;
+  std::vector<display_mode> display_modes() const override;
+  std::optional<std::array<int, 4>> window_safe_area() const override;
+
   // ── bdg::wish::renderer / imgui_renderer ────────────────────────────────
   void setup() override;
   void teardown() override;
@@ -153,6 +158,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   // ── deferred_capable_renderer ────────────────────────────────────────────
   gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override;
   void end_gpu_pass() override;
+  void set_gpu_scissor(const std::optional<rect>& clip) override;
   gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) override;
   void draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count, const uint16_t* indices,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,

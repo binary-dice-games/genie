@@ -25,6 +25,9 @@ namespace bdg::genie {
  *  - `"rendering"` (`key`, `Sdf`/`Bitmap`, default `Sdf`) -- how glyphs
  *    are rasterized into the renderer's glyph atlas
  *    (spec/34_post_processing/DESIGN.md section 3.8).
+ *  - `"fallback_fonts"` (`std::string`, default empty) -- `|`-separated
+ *    font file paths consulted, in order, for codepoints this font lacks
+ *    (spec/44_game_ui/DESIGN.md section 8.4).
  *
  * The glyph atlas is per-renderer state owned by the renderer
  * (`genie_ui_renderer.cpp`), not by this asset.

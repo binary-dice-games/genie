@@ -9,6 +9,7 @@
 
 #include <vector>
 
+#include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/vec2.hpp"
 
@@ -124,6 +125,9 @@ class physics_manager : public bison::dynamic {
    *        Call from the render thread, like tick().
    */
   void reset_clock(float preroll_seconds = 0.0f);
+  /// @brief The session's game time scale (spec/44_game_ui section 9.5):
+  ///        frame deltas are multiplied by it. Null = real time.
+  void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
 
   /**
    * @brief Discards every scene's Box2D world (bodies, velocities, contacts),
@@ -240,6 +244,7 @@ class physics_manager : public bison::dynamic {
   bool query_static_overlap(scene& sc, vec2 point, float radius, vec2& out_body_center) const;
 
  private:
+  game_time_ptr game_time_; ///< set_game_time()
   event_manager_ptr events_;
   std::function<bool(const object&)> is_remote_;
   std::weak_ptr<asset_manager> assets_;

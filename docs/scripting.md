@@ -72,6 +72,9 @@ All callbacks are optional; define only the ones you need.
 | `on_animation_start(name)` / `on_animation_end(name)` | AnimatedMeshComponent playback. |
 | `on_particles_done()` | A particle burst finished. |
 | `on_click(event)`, `on_pointer_enter(event)`, `on_pointer_exit(event)` | Mouse over/click on the object in the game view. `event` is a dict: `event['button']`, `event['x']`, `event['y']` (world). Engine arrays such as `find_path().points` support `len()` and indexing. Only objects whose scripts define one of these are click targets. |
+| `on_ui_click(event)`, `on_ui_state_changed(event)`, `on_ui_focus_changed(event)`, `on_ui_panel_opened(event)`, `on_ui_panel_closed(event)` | Game UI events on the widget's or panel's object (spec/44_game_ui): clicks (`x`, `y`), state changes (`state`), focus gained (`previous` object id), panels opened and closed. |
+| `on_value_changed(value)`, `on_value_committed(value)` | A toggle, toggle group, selector, dropdown, slider, scrollbar or text input on the object changed by the player (`value`: bool, active toggle name, option value, number or text); committed once a slider drag or navigation ends. Values written by scripts or bindings do not call them. |
+| `on_ui_submit(text)` | A text input on the object was submitted (Enter; Ctrl+Enter when multi-line). `on_value_changed(text)` is called on every edit. |
 | `on_message(name, args, kwargs)` | A `genie.send()` for a method the script does not define. |
 
 ## Engine objects
@@ -100,6 +103,10 @@ pose.members()                           # what a reference exposes
 | API | What |
 |---|---|
 | `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
+| `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
+| `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language`, `ui.scale`, `ui.text_scale` and (in the player) `video.fullscreen`, `video.vsync`, `video.resolution` (`"WxH"`) and `video.display_mode` (`"WxH@R"`) are applied by the engine. |
+| `genie.ui.is_pointer_over_ui()` | Whether the pointer is over game UI this frame (world clicks are suppressed then). |
+| `genie.ui.focus(obj)`, `genie.ui.focused()`, `genie.ui.open(panel)`, `genie.ui.close(panel)`, `genie.ui.top_panel()`, `genie.ui.back()` | Gamepad/keyboard focus (object Ref or id; `None` clears) and menu panels (objects with a `UiPanelComponent`; also `get_component('UiPanelComponent').open()`, `.close()`, `.is_open()`). Applied on the next UI pass; ids read back are `None` when empty. |
 | `self.start(gen)` → handle with `.stop()` | Run a coroutine. Yield `genie.next_frame()`, `wait_frames(n)`, `wait_seconds(s)`, `wait_until(fn)`, `wait_while(fn)` or another generator. |
 | `genie.scene.find(name)`, `find_all`, `find_by_tag`, `objects_with(cls)` | Look up objects. |
 | `genie.scene.spawn(name, at=vec2, components={'Class': {field: value}}, parent=, layer=)` | Create an object now. |

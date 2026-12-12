@@ -30,6 +30,7 @@
 #include <context/file_service.hpp>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -210,9 +211,19 @@ struct audio_manager::engine_impl {
   // thread (see run_on_browser_main_thread()); the destructor tears such an
   // engine down there too.
   bool created_on_main_thread = false;
+  // The bus tree (spec/44_game_ui section 9.5): master -> music, sfx.
+  // spatial_group (audio sources on Sfx, video audio) and ui sounds feed
+  // the sfx bus; music_group (play_music) and spatial_music_group (audio
+  // sources on Music) feed the music bus. The listener's master volume is
+  // applied to both spatial groups.
+  ma_sound_group master_bus{};
+  ma_sound_group music_bus{};
+  ma_sound_group sfx_bus{};
   ma_sound_group spatial_group{};
+  ma_sound_group spatial_music_group{};
   ma_sound_group music_group{};
   bool groups_initialized = false;
+  std::array<std::atomic<float>, 3> bus_volumes{1.0f, 1.0f, 1.0f};
 
   // One live ma_sound per audio_source currently being driven, keyed by the
   // owning object's stable "id" field. A live_sound is default-constructed
@@ -250,10 +261,14 @@ struct audio_manager::engine_impl {
     ma_sound sound{};
   };
   std::unique_ptr<music_slot> music_current;
+  /// One-shot UI sounds (play_ui_sound()); reaped by tick() when done.
+  std::vector<std::unique_ptr<music_slot>> ui_sounds;
   std::unique_ptr<music_slot> music_fading_out;
   std::chrono::steady_clock::time_point fading_out_deadline;
 
   ~engine_impl() {
+    for (auto& slot : ui_sounds)
+      ma_sound_uninit(&slot->sound);
     for (auto& [id, live] : live_sources)
       ma_sound_uninit(&live.sound);
     for (auto& [id, live] : video_sources) {
@@ -267,7 +282,11 @@ struct audio_manager::engine_impl {
       ma_sound_uninit(&music_fading_out->sound);
     if (groups_initialized) {
       ma_sound_group_uninit(&music_group);
+      ma_sound_group_uninit(&spatial_music_group);
       ma_sound_group_uninit(&spatial_group);
+      ma_sound_group_uninit(&sfx_bus);
+      ma_sound_group_uninit(&music_bus);
+      ma_sound_group_uninit(&master_bus);
     }
     ma_engine_uninit(&engine);
   }
@@ -400,8 +419,15 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
       : std::clamp(genie::config::get_as<float>("audio.master_volume", 1.0f), 0.0f, 4.0f);
   ma_engine_set_volume(&impl_->engine, master);
 
-  if (ma_sound_group_init(&impl_->engine, 0, nullptr, &impl_->spatial_group) != MA_SUCCESS ||
-      ma_sound_group_init(&impl_->engine, 0, nullptr, &impl_->music_group) != MA_SUCCESS) {
+  auto& e = *impl_;
+  bool ok = ma_sound_group_init(&e.engine, 0, nullptr, &e.master_bus) == MA_SUCCESS;
+  ok = ok && ma_sound_group_init(&e.engine, 0, &e.master_bus, &e.music_bus) == MA_SUCCESS;
+  ok = ok && ma_sound_group_init(&e.engine, 0, &e.master_bus, &e.sfx_bus) == MA_SUCCESS;
+  ok = ok && ma_sound_group_init(&e.engine, 0, &e.sfx_bus, &e.spatial_group) == MA_SUCCESS;
+  ok = ok && ma_sound_group_init(&e.engine, 0, &e.music_bus, &e.spatial_music_group) == MA_SUCCESS;
+  ok = ok && ma_sound_group_init(&e.engine, 0, &e.music_bus, &e.music_group) == MA_SUCCESS;
+  if (!ok) {
+    // Groups are only uninitialized by ~engine_impl once all of them exist.
     ma_engine_uninit(&impl_->engine);
     throw std::runtime_error("genie::audio_manager: failed to initialize sound groups");
   }
@@ -513,6 +539,16 @@ void audio_manager::forget_objects(const std::vector<key_t>& ids) {
 }
 
 void audio_manager::tick(scene& sc) {
+  // Finished UI sounds (play_ui_sound()).
+  auto& ui = impl_->ui_sounds;
+  for (auto it = ui.begin(); it != ui.end();) {
+    if (ma_sound_at_end(&(*it)->sound)) {
+      ma_sound_uninit(&(*it)->sound);
+      it = ui.erase(it);
+    } else {
+      ++it;
+    }
+  }
   object* listener_obj = nullptr;
   audio_listener* listener_comp = nullptr;
   int listener_count = 0;
@@ -536,6 +572,7 @@ void audio_manager::tick(scene& sc) {
     ma_engine_listener_set_position(&impl_->engine, 0, world.tx, world.ty, 0.0f);
     ma_engine_listener_set_direction(&impl_->engine, 0, fwd.x, fwd.y, 0.0f);
     ma_sound_group_set_volume(&impl_->spatial_group, listener_comp->master_volume());
+    ma_sound_group_set_volume(&impl_->spatial_music_group, listener_comp->master_volume());
   }
 
   std::unordered_set<key_t, key_t, key_t> seen_ids;
@@ -591,8 +628,10 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
     // engine_impl::live_sound's doc comment) -- never in a local temporary.
     auto [inserted_it, inserted] = impl_->live_sources.try_emplace(id);
     engine_impl::live_sound& live = inserted_it->second;
-    ma_result result = ma_sound_init_from_file(
-        &impl_->engine, path.string().c_str(), kSpatialSoundFlags, &impl_->spatial_group, nullptr, &live.sound);
+    ma_sound_group* group =
+        src.bus().id == "Music"_key.id ? &impl_->spatial_music_group : &impl_->spatial_group;
+    ma_result result =
+        ma_sound_init_from_file(&impl_->engine, path.string().c_str(), kSpatialSoundFlags, group, nullptr, &live.sound);
     if (result != MA_SUCCESS) {
       impl_->live_sources.erase(inserted_it);
       return;
@@ -797,6 +836,57 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
   ma_sound_start(&impl_->music_current->sound);
 }
 
+void audio_manager::play_ui_sound(const std::string& sound_name, float volume) {
+  auto found = assets_->find(sound_name, "SoundAsset"_key);
+  auto* sa = dynamic_cast<sound_asset*>(found.get());
+  if (!sa)
+    return;
+  auto path = resolve_sound_path(*sa);
+  if (path.empty())
+    return;
+  auto slot = std::make_unique<engine_impl::music_slot>();
+  if (ma_sound_init_from_file(&impl_->engine, path.string().c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION,
+          &impl_->sfx_bus, nullptr, &slot->sound) != MA_SUCCESS)
+    return;
+  ma_sound_set_volume(&slot->sound, volume);
+  ma_sound_start(&slot->sound);
+  impl_->ui_sounds.push_back(std::move(slot));
+}
+
+std::optional<audio_bus> parse_audio_bus(std::string_view name) {
+  if (name == "master" || name == "Master")
+    return audio_bus::master;
+  if (name == "music" || name == "Music")
+    return audio_bus::music;
+  if (name == "sfx" || name == "Sfx")
+    return audio_bus::sfx;
+  return std::nullopt;
+}
+
+void audio_manager::set_bus_volume(audio_bus bus, float volume) {
+  volume = std::clamp(volume, 0.0f, 4.0f);
+  impl_->bus_volumes[static_cast<std::size_t>(bus)].store(volume, std::memory_order_relaxed);
+  ma_sound_group* group = bus == audio_bus::master ? &impl_->master_bus
+      : bus == audio_bus::music                    ? &impl_->music_bus
+                                                   : &impl_->sfx_bus;
+  ma_sound_group_set_volume(group, volume);
+}
+
+float audio_manager::bus_volume(audio_bus bus) const {
+  return impl_->bus_volumes[static_cast<std::size_t>(bus)].load(std::memory_order_relaxed);
+}
+
+float audio_manager::debug_bus_gain(audio_bus bus) const {
+  ma_sound_group* group = bus == audio_bus::master ? &impl_->master_bus
+      : bus == audio_bus::music                    ? &impl_->music_bus
+                                                   : &impl_->sfx_bus;
+  return ma_sound_group_get_volume(group);
+}
+
+std::size_t audio_manager::debug_ui_sound_count() const {
+  return impl_->ui_sounds.size();
+}
+
 void audio_manager::play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms) {
   music_name_ = sound_name;
   music_volume_ = volume;
@@ -865,6 +955,38 @@ void audio_manager::stop_music(std::uint32_t fade_out_ms) {
 
 void register_audio_manager() {
   auto proto = dynamic_ptr{"__GenieAudioManager"_rkey, {}};
+  proto->addMethod(
+      "set_bus_volume"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            const auto name = p.get_as<std::string>("bus"_key, std::string{});
+            const auto bus = parse_audio_bus(name);
+            if (!bus)
+              throw std::runtime_error("set_bus_volume: unknown bus '" + name + "' (master, music, sfx)");
+            static_cast<audio_manager&>(self).set_bus_volume(*bus, p.get_as<float>("volume"_key, 1.0f));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_bus_volume"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"bus:str", "volume:float"}),
+          attr<Description>("Set an audio bus volume. Params: \"bus\" (\"master\", \"music\" or \"sfx\"), "
+                            "\"volume\" (float, 0..4).")});
+  proto->addMethod(
+      "bus_volume"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            const auto name = p.get_as<std::string>("bus"_key, std::string{});
+            const auto bus = parse_audio_bus(name);
+            if (!bus)
+              throw std::runtime_error("bus_volume: unknown bus '" + name + "' (master, music, sfx)");
+            dynamic result;
+            result["value"_key] = static_cast<audio_manager&>(self).bus_volume(*bus);
+            return result;
+          },
+          attr<DisplayName>("bus_volume"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"bus:str"}),
+          attr<Description>("An audio bus volume. Params: \"bus\" (\"master\", \"music\" or \"sfx\").")});
   proto->addMethod(
       "play_music"_rkey,
       method{

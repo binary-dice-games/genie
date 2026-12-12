@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "A localized game UI with no UI scripts: title menu, tabbed options bound to the player settings, credits, a confirm dialog and a HUD.",
+  "tags": [
+    "kind:scene",
+    "topic:game_ui",
+    "topic:localization"
+  ],
+  "authored_by": "ai"
+}

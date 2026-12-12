@@ -180,3 +180,23 @@ TEST_F(PlayModeTest, PlayAndStopResetTheGlobalTree) {
   frames(2);
   EXPECT_EQ(global_count(), 0) << "Stop discards it";
 }
+
+// genie.time.scale (spec/44_game_ui section 9.5): 0 freezes the simulation
+// while frames keep running; 1 resumes it; Stop resets it.
+TEST_F(PlayModeTest, TimeScaleZeroFreezesTheSimulation) {
+  frames(2);
+  gs_->game_time->set_scale(0.0f);
+  frames(1); // the frame the scale lands on
+  const float frozen_at = box_y();
+  frames(6);
+  EXPECT_FLOAT_EQ(box_y(), frozen_at) << "scale 0: physics does not advance";
+  gs_->game_time->set_scale(1.0f);
+  frames(6);
+  EXPECT_GT(std::abs(box_y() - frozen_at), 0.01f) << "scale 1: the box falls again";
+
+  gs_->editor_manager->play(*gs_);
+  gs_->game_time->set_scale(0.0f);
+  gs_->editor_manager->stop(*gs_);
+  frames(1);
+  EXPECT_FLOAT_EQ(gs_->game_time->scale(), 1.0f) << "Stop resets the scale";
+}

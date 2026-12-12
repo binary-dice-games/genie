@@ -3,6 +3,7 @@
 /// @brief Implementation of the InspectorWindow form.
 #include "src/assets/animation_asset.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/game_ui/ui_components.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/editor/asset_settings_commands.hpp"
@@ -569,7 +570,7 @@ wish::ui_element_ptr inspector_window::build_object_section(context& gs, object&
 
   auto section_children = dynamic_ptr{key_t{0U}, {}};
   auto oi = stamp_object_inspector(gs, base_path + ".fields");
-  oi->set_field_decorator(prefab_field_decorator(obj, key_t{0U}));
+  oi->set_field_decorator(field_decorator_for(obj, key_t{0U}));
   oi->set_target(gs, alias_ptr(&obj));
   sections_.push_back(inspector_section{std::nullopt, oi});
   (*section_children)[size_t{0}] = dynamic_ptr{oi};
@@ -626,7 +627,7 @@ wish::ui_element_ptr inspector_window::build_component_section(
   if (auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt)
     owner_obj = resolve_object(gs, *sel);
   if (owner_obj && owner_obj->find_component(component_class) == &comp) {
-    oi->set_field_decorator(prefab_field_decorator(*owner_obj, component_class));
+    oi->set_field_decorator(field_decorator_for(*owner_obj, component_class));
     // A component this prefab instance added: say so on its header, with
     // Revert (remove it) / Apply (add it to the prefab).
     if (auto loc = locate_prefab_node(*owner_obj))
@@ -669,6 +670,8 @@ wish::ui_element_ptr inspector_window::build_component_section(
       build_animation_combo_row(gs, base_path, field_idx, component_class, *anim_comp, section_children, idx);
   } else if (component_class.id == "AnimationComponent"_key.id) {
     build_clip_combo_row(gs, base_path, field_idx, component_class, comp, section_children, idx);
+  } else if (component_class.id == "UiRectComponent"_key.id) {
+    build_anchor_preset_row(gs, base_path, field_idx, comp, section_children, idx);
   } else if (component_class.id == "ParticleEmitterComponent"_key.id) {
     if (auto* particle_comp = dynamic_cast<particle_emitter_component*>(&comp)) {
       build_particle_curve_row(
@@ -871,6 +874,101 @@ void inspector_window::build_prefab_section(context& gs, object& obj, dynamic_pt
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
 }
 
+// ── Game UI (spec/44_game_ui section 11) ────────────────────────────────────
+
+namespace {
+
+/// Fields the UI layout pass writes on an object with a UiRectComponent:
+/// its pose, its mesh and text boxes, and (under a UiLayoutComponent) its
+/// own offsets.
+bool driven_by_ui_layout(object& obj, key_t component_class, key_t field_key) {
+  auto* rc = dynamic_cast<ui_rect_component*>(obj.find_component("UiRectComponent"_key));
+  if (!rc)
+    return false;
+  const hash_t c = component_class.id, f = field_key.id;
+  if (c == "PoseComponent"_key.id)
+    return f == "position"_key.id || f == "scale"_key.id;
+  if (c == "MeshComponent"_key.id || c == "TextComponent"_key.id)
+    return f == "width"_key.id || f == "height"_key.id || f == "pivot"_key.id;
+  if (c == "UiRectComponent"_key.id && !rc->ignore_layout()) {
+    auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+    if (ud && ud->parent && ud->parent->find_component("UiLayoutComponent"_key))
+      return f == "anchor_min"_key.id || f == "anchor_max"_key.id || f == "offset_min"_key.id ||
+             f == "offset_max"_key.id;
+  }
+  return false;
+}
+
+} // namespace
+
+wish::object_inspector::field_decorator inspector_window::field_decorator_for(object& obj, key_t component_class) {
+  auto prefab = prefab_field_decorator(obj, component_class);
+  std::unordered_set<hash_t> driven;
+  if (component_class.id != 0U)
+    if (auto proto = find_class_prototype("genie"_key, component_class))
+      proto->forEach([&](key_t k, const field&) {
+        if (driven_by_ui_layout(obj, component_class, k))
+          driven.insert(k.id);
+      });
+  if (driven.empty())
+    return prefab;
+  return [prefab, driven](key_t field_key) {
+    wish::object_inspector::field_decoration d;
+    if (prefab)
+      d = prefab(field_key);
+    if (driven.count(field_key.id)) {
+      if (d.name_color.empty())
+        d.name_color = "#8A8F98";
+      d.tooltip_note += std::string{d.tooltip_note.empty() ? "" : "\n"} + "Driven by UI layout";
+    }
+    return d;
+  };
+}
+
+void inspector_window::build_anchor_preset_row(context& gs, const std::string& base_path, int32_t& field_idx,
+                                               component& comp, dynamic_ptr& section_children, int32_t& idx) {
+  auto* rc = dynamic_cast<ui_rect_component*>(&comp);
+  if (!rc)
+    return;
+  const ui::rect_spec spec = rc->spec();
+  const auto current = ui::find_anchor_preset(spec.anchor_min, spec.anchor_max);
+  std::string items = "Custom";
+  for (const auto& preset : ui::anchor_presets())
+    items += std::string{"\n"} + preset.name;
+  auto widget = build_combo_row(gs, base_path + ".field" + std::to_string(field_idx++), "Anchors", items,
+      current ? static_cast<int32_t>(*current + 1) : 0, section_children, idx);
+  anchor_combo_id_ = wish_id_of(widget);
+}
+
+void inspector_window::on_anchor_preset_changed(context& gs, const dynamic& payload) {
+  auto* em = gs.editor_manager.get();
+  auto selection = em ? em->current_selection() : std::nullopt;
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  const int32_t index = payload.get_as<int32_t>("value"_key, 0);
+  const auto& presets = ui::anchor_presets();
+  if (!rc || index < 1 || static_cast<std::size_t>(index) > presets.size())
+    return; // "Custom" changes nothing
+  const ui::anchor_preset& preset = presets[static_cast<std::size_t>(index - 1)];
+  ui::rect_spec spec = rc->spec();
+  if (const auto parent = ui_parent_rect(*obj))
+    spec = ui::rebase_anchors(*parent, spec, preset.anchor_min, preset.anchor_max);
+  else
+    spec.anchor_min = preset.anchor_min, spec.anchor_max = preset.anchor_max;
+  const bool own_group = em->begin_group(std::string{"Anchors: "} + preset.name);
+  auto set = [&](key_t name, vec2 v) {
+    dynamic value;
+    value[name] = std::vector<float>{v.x, v.y};
+    em->execute(gs, std::make_unique<set_field_command>(*selection, name, std::move(value), "UiRectComponent"_key));
+  };
+  set("anchor_min"_key, spec.anchor_min);
+  set("anchor_max"_key, spec.anchor_max);
+  set("offset_min"_key, spec.offset_min);
+  set("offset_max"_key, spec.offset_max);
+  if (own_group)
+    em->end_group();
+}
+
 wish::object_inspector::field_decorator inspector_window::prefab_field_decorator(object& obj, key_t component_class) {
   auto loc = locate_prefab_node(obj);
   if (!loc)
@@ -1065,6 +1163,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
   animation_combo_widgets_.clear();
+  anchor_combo_id_ = key_t{0U};
   asset_ref_widgets_.clear();
   mesh_param_widgets_.clear();
   mesh_texture_widgets_.clear();
@@ -1555,6 +1654,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
       if (!handled && animation_combo_widgets_.count(widget_id))
         on_animation_combo_changed(gs, widget_id, payload);
+      else if (!handled && anchor_combo_id_.id != 0U && widget_id == anchor_combo_id_)
+        on_anchor_preset_changed(gs, payload);
       else if (!handled && mesh_param_widgets_.count(widget_id)) {
         const mesh_shader_slot slot = mesh_param_widgets_.at(widget_id);
         auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;

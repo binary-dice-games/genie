@@ -25,10 +25,168 @@ namespace bdg::genie {
 using namespace bdg::bison;
 
 int mesh_component::cell_count() const {
+  if (uses_pieces())
+    return static_cast<int>(pieces().size());
   return static_cast<int>(grid_cols()) * static_cast<int>(grid_rows());
 }
 
+// ── Draw modes and fill ─────────────────────────────────────────────────────
+
+namespace {
+
+mesh_draw_mode draw_mode_of(key_t k) {
+  return k.id == "Sliced"_key.id ? mesh_draw_mode::sliced
+      : k.id == "Tiled"_key.id   ? mesh_draw_mode::tiled
+                                 : mesh_draw_mode::simple;
+}
+
+slice_span span_of(key_t k) {
+  return k.id == "Tile"_key.id ? slice_span::tile : k.id == "Hidden"_key.id ? slice_span::hidden : slice_span::stretch;
+}
+
+fill_method fill_of(key_t k) {
+  return k.id == "Horizontal"_key.id ? fill_method::horizontal
+      : k.id == "Vertical"_key.id    ? fill_method::vertical
+      : k.id == "Radial90"_key.id    ? fill_method::radial90
+      : k.id == "Radial180"_key.id   ? fill_method::radial180
+      : k.id == "Radial360"_key.id   ? fill_method::radial360
+                                     : fill_method::none;
+}
+
+fill_origin origin_of(key_t k) {
+  return k.id == "Right"_key.id      ? fill_origin::right
+      : k.id == "Top"_key.id         ? fill_origin::top
+      : k.id == "Bottom"_key.id      ? fill_origin::bottom
+      : k.id == "TopLeft"_key.id     ? fill_origin::top_left
+      : k.id == "TopRight"_key.id    ? fill_origin::top_right
+      : k.id == "BottomLeft"_key.id  ? fill_origin::bottom_left
+      : k.id == "BottomRight"_key.id ? fill_origin::bottom_right
+                                     : fill_origin::left;
+}
+
+} // namespace
+
+bool mesh_component::uses_pieces() const {
+  const key_t mode = cached_field_or<key_t>(*this, draw_mode_field_, key_t{"draw_mode"}, key_t{"Simple"});
+  if (mode.id != "Simple"_key.id)
+    return true;
+  const key_t fill = cached_field_or<key_t>(*this, fill_method_field_, key_t{"fill_method"}, key_t{"None"});
+  return fill.id != "None"_key.id;
+}
+
+mesh_slice_params mesh_component::slice_params() const {
+  mesh_slice_params m;
+  m.mode = draw_mode_of(cached_field_or<key_t>(*this, draw_mode_field_, key_t{"draw_mode"}, key_t{"Simple"}));
+  m.width = width();
+  m.height = height();
+  m.pivot = pivot();
+  m.grid_cols = grid_cols();
+  m.grid_rows = grid_rows();
+  m.border = image_border_;
+  if (const field* f = findField("border"_key); f && f->is<std::vector<float>>()) {
+    const auto& v = f->as<std::vector<float>>();
+    if (v.size() == 4 && (v[0] > 0.0f || v[1] > 0.0f || v[2] > 0.0f || v[3] > 0.0f))
+      for (size_t i = 0; i < 4; ++i)
+        m.border[i] = std::max(0.0f, v[i]);
+  }
+  m.border_scale = get_as<float>("border_scale"_key, 1.0f);
+  m.center = span_of(get_as<key_t>("center"_key, "Stretch"_key));
+  m.edges = span_of(get_as<key_t>("edges"_key, "Stretch"_key));
+  m.image_size = image_pixel_size_;
+  m.fill = fill_of(cached_field_or<key_t>(*this, fill_method_field_, key_t{"fill_method"}, key_t{"None"}));
+  m.origin = origin_of(get_as<key_t>("fill_origin"_key, "Left"_key));
+  m.amount = get_as<float>("fill_amount"_key, 1.0f);
+  m.clockwise = get_as<bool>("fill_clockwise"_key, true);
+  return m;
+}
+
+const std::vector<mesh_piece>& mesh_component::pieces() const {
+  mesh_slice_params m = slice_params();
+  if (!pieces_params_ || !(*pieces_params_ == m)) {
+    pieces_ = build_mesh_pieces(m);
+    pieces_params_ = m;
+  }
+  return pieces_;
+}
+
+void mesh_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> border) {
+  image_pixel_size_ = pixel_size;
+  image_border_ = border;
+}
+
+int mesh_component::set_box(float width, float height, vec2 pivot) {
+  int changed = 0;
+  field* w = ensured_field(*this, width_field_, "width"_key);
+  field* h = ensured_field(*this, height_field_, "height"_key);
+  if (w->get_as<float>() != width) {
+    *w = width;
+    ++changed;
+  }
+  if (h->get_as<float>() != height) {
+    *h = height;
+    ++changed;
+  }
+  const vec2 before = field_pivot();
+  if (before.x != pivot.x || before.y != pivot.y) {
+    *ensured_field(*this, pivot_field_, "pivot"_key) = std::vector<float>{pivot.x, pivot.y};
+    ++changed;
+  }
+  if (changed) {
+    refresh_pieces();
+    mark_owner_dirty();
+  }
+  return changed;
+}
+
+void mesh_component::refresh_pieces() {
+  if (!uses_pieces()) {
+    if (!pieces_.empty() || pieces_params_) {
+      pieces_.clear();
+      pieces_params_.reset();
+      mark_owner_dirty();
+    }
+    return;
+  }
+  const std::vector<mesh_piece> before = pieces_;
+  const bool had = pieces_params_.has_value();
+  const std::vector<mesh_piece>& now = pieces();
+  bool changed = !had || before.size() != now.size();
+  for (size_t i = 0; !changed && i < now.size(); ++i) {
+    const rect a = before[i].bounds();
+    const rect b = now[i].bounds();
+    changed = !(a.min == b.min) || !(a.max == b.max);
+  }
+  if (changed)
+    mark_owner_dirty();
+}
+
+mesh_piece mesh_component::cell_piece(int cell_index) const {
+  if (uses_pieces()) {
+    const auto& all = pieces();
+    if (cell_index < 0 || static_cast<size_t>(cell_index) >= all.size())
+      return mesh_piece{};
+    return all[static_cast<size_t>(cell_index)];
+  }
+  const rect r = local_cell_rect(cell_index);
+  const int32_t cols = std::max<int32_t>(1, grid_cols());
+  const int32_t rows = std::max<int32_t>(1, grid_rows());
+  const float u0 = static_cast<float>(cell_index % cols) / static_cast<float>(cols);
+  const float v0 = static_cast<float>(cell_index / cols) / static_cast<float>(rows);
+  const float u1 = u0 + 1.0f / static_cast<float>(cols);
+  const float v1 = v0 + 1.0f / static_cast<float>(rows);
+  mesh_piece q;
+  q.p = {r.min, vec2{r.max.x, r.min.y}, r.max, vec2{r.min.x, r.max.y}};
+  q.uv = {vec2{u0, v0}, vec2{u1, v0}, vec2{u1, v1}, vec2{u0, v1}};
+  return q;
+}
+
 rect mesh_component::local_cell_rect(int cell_index) const {
+  if (uses_pieces()) {
+    const auto& all = pieces();
+    if (cell_index < 0 || static_cast<size_t>(cell_index) >= all.size())
+      return rect{};
+    return all[static_cast<size_t>(cell_index)].bounds();
+  }
   int32_t cols = grid_cols();
   int32_t rows = grid_rows();
   float w = width();
@@ -72,6 +230,15 @@ void mesh_component::set_image_pivot(vec2 image_pivot) {
     mark_owner_dirty();
 }
 
+void mesh_component::bind_owner(object& obj) {
+  auto ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
+  if (ud && ud->owner == &obj)
+    return;
+  auto owner = std::make_shared<component_owner>();
+  owner->owner = &obj;
+  setUserdata(std::move(owner));
+}
+
 void mesh_component::mark_owner_dirty() const {
   auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
   if (!owner_ud || !owner_ud->owner)
@@ -102,7 +269,29 @@ void mesh_component::set_image(const std::string& reference) {
 }
 
 std::string mesh_component::current_image() const {
-  return frame_image_ ? *frame_image_ : image();
+  if (frame_image_)
+    return *frame_image_;
+  std::string base = image();
+  if (localized_image_ && base == localized_from_)
+    return *localized_image_;
+  return base;
+}
+
+void mesh_component::set_localized_image(std::optional<std::string> reference) {
+  const std::string base = image();
+  if (localized_image_ == reference && (!reference || localized_from_ == base))
+    return;
+  const std::string before = current_image();
+  localized_image_ = std::move(reference);
+  localized_from_ = localized_image_ ? base : std::string{};
+  if (current_image() != before)
+    mark_owner_dirty();
+}
+
+std::optional<std::string> mesh_component::localized_image() const {
+  if (localized_image_ && image() == localized_from_)
+    return localized_image_;
+  return std::nullopt;
 }
 
 void mesh_component::set_frame_image(const std::string& reference) {
@@ -241,6 +430,59 @@ void register_mesh_component() {
           attr<Enum>(Enum::table{{"Mesh", 0}, {"Image", 1}}),
           attr<Category>("Geometry"),
           attr<Order>(5)});
+  // Draw modes and fill (spec/44_game_ui/DESIGN.md sections 9.1, 9.2).
+  proto->addField(
+      "draw_mode"_rkey,
+      field{"Simple"_rkey, attr<DisplayName>("Draw Mode"),
+          attr<Description>("Simple: the image stretched over the mesh (or its grid). Sliced: nine-slice, "
+                            "corners at native size. Tiled: the image repeated at native size."),
+          attr<Enum>(Enum::table{{"Simple", 0}, {"Sliced", 1}, {"Tiled", 2}}), attr<Category>("Draw Mode"),
+          attr<Order>(1)});
+  proto->addField(
+      "border"_rkey,
+      field{std::vector<float>{0.0f, 0.0f, 0.0f, 0.0f}, attr<DisplayName>("Border"),
+          attr<Description>("Nine-slice border in image pixels: left, top, right, bottom. All zero: the "
+                            "atlas image's own border (\"borders\" in the atlas .meta)."),
+          attr<Category>("Draw Mode"), attr<Order>(2)});
+  proto->addField(
+      "border_scale"_rkey,
+      field{float{1.0f}, attr<DisplayName>("Border Scale"),
+          attr<Description>("Local units per image pixel of the corners, edges and tiles."), attr<Range>(0.0, 100.0),
+          attr<Step>(0.05), attr<Category>("Draw Mode"), attr<Order>(3)});
+  proto->addField(
+      "center"_rkey,
+      field{"Stretch"_rkey, attr<DisplayName>("Center"),
+          attr<Description>("How a sliced centre is drawn: stretched, tiled or hidden (frames)."),
+          attr<Enum>(Enum::table{{"Stretch", 0}, {"Tile", 1}, {"Hidden", 2}}), attr<Category>("Draw Mode"),
+          attr<Order>(4)});
+  proto->addField(
+      "edges"_rkey,
+      field{"Stretch"_rkey, attr<DisplayName>("Edges"),
+          attr<Description>("How sliced edges are drawn: stretched or tiled."),
+          attr<Enum>(Enum::table{{"Stretch", 0}, {"Tile", 1}}), attr<Category>("Draw Mode"), attr<Order>(5)});
+  proto->addField(
+      "fill_method"_rkey,
+      field{"None"_rkey, attr<DisplayName>("Fill Method"),
+          attr<Description>("Draw only part of the mesh (bars, cooldowns): horizontal, vertical or radial."),
+          attr<Enum>(Enum::table{{"None", 0}, {"Horizontal", 1}, {"Vertical", 2}, {"Radial90", 3}, {"Radial180", 4},
+              {"Radial360", 5}}),
+          attr<Category>("Draw Mode"), attr<Order>(6)});
+  proto->addField(
+      "fill_origin"_rkey,
+      field{"Left"_rkey, attr<DisplayName>("Fill Origin"),
+          attr<Description>("Where the fill starts: a side (Left/Right for horizontal, Top/Bottom for vertical, "
+                            "any side for radial 180/360) or a corner (radial 90)."),
+          attr<Enum>(Enum::table{{"Left", 0}, {"Right", 1}, {"Top", 2}, {"Bottom", 3}, {"TopLeft", 4}, {"TopRight", 5},
+              {"BottomLeft", 6}, {"BottomRight", 7}}),
+          attr<Category>("Draw Mode"), attr<Order>(7)});
+  proto->addField(
+      "fill_amount"_rkey,
+      field{float{1.0f}, attr<DisplayName>("Fill Amount"), attr<Description>("Filled fraction, 0..1."),
+          attr<Range>(0.0, 1.0), attr<Step>(0.01), attr<Category>("Draw Mode"), attr<Order>(8)});
+  proto->addField(
+      "fill_clockwise"_rkey,
+      field{true, attr<DisplayName>("Fill Clockwise"), attr<Description>("Direction of a radial fill."),
+          attr<Category>("Draw Mode"), attr<Order>(9)});
   proto->addField(
       "color"_rkey,
       field{std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f}, attr<DisplayName>("Color"),

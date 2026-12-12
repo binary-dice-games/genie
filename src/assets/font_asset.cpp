@@ -68,6 +68,14 @@ void register_font_asset() {
                             "rasterized at the on-screen size and sampled nearest (pixel fonts)."),
           attr<Enum>(Enum::table{{"Sdf", 0}, {"Bitmap", 1}}),
           attr<Category>("Content")});
+  proto->addField(
+      "fallback_fonts"_rkey,
+      field{
+          std::string{""},
+          attr<DisplayName>("Fallback Fonts"),
+          attr<Description>("'|'-separated font file paths consulted, in order, for characters this font "
+                            "lacks (e.g. a CJK font behind a Latin one)."),
+          attr<Category>("Content")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Font Asset"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("font")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("A TTF/OTF font resource loaded from disk."));

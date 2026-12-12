@@ -128,7 +128,7 @@ void coroutine_manager::tick() {
     dt = std::chrono::duration<float>(now - last_tick_).count();
   last_tick_ = now;
   has_last_tick_ = true;
-  dt = std::clamp(dt, 0.0f, kMaxDtSeconds);
+  dt = scaled_dt(game_time_, std::clamp(dt, 0.0f, kMaxDtSeconds));
 
   step_all(dt);
 }

@@ -2,6 +2,7 @@
 /// @file genie_ui_renderer.cpp
 /// @brief Implements render_viewport() (spec/07_rendering/DESIGN.md's
 ///        "Deferred pipeline" section).
+#include "src/i18n/localization_manager.hpp"
 #include "src/math/bone_ik.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/perf/process_memory.hpp"
@@ -54,6 +55,8 @@
 #include "src/scene/trigger_component.hpp"
 #include "src/scene/sketch_draw.hpp"
 #include "src/editor/sketch_tool.hpp"
+#include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_layout.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/video_component.hpp"
@@ -65,6 +68,7 @@
 
 #include <context/file_service.hpp>
 
+#include <SDL3/SDL_keyboard.h>
 #include <imgui.h>
 #include <stb_image.h>
 
@@ -440,6 +444,7 @@ enum class gizmo_handle {
   bone_fk,   ///< Rotate the dragged bone's parent so the bone follows.
   bone_ik,   ///< Two-bone IK: rotate the grandparent and the parent.
   bone_move, ///< Move the joint itself.
+  rect_edit, ///< Rect tool: a UI element's edge, corner or body.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -485,6 +490,12 @@ class gizmo_drag_state : public bison::userdata {
   tile_coord tile_rect_start{};
   std::vector<tile_coord> tile_last_stamp;
   std::vector<tile_coord> tile_unresolved;
+  // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
+  // the element's rect spec at drag start and its parent's inverse world
+  // transform, which turns mouse motion into offset units.
+  ui::rect_handle rect_part = ui::rect_handle::none;
+  ui::rect_spec rect_start{};
+  transform2d rect_parent_inverse{};
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// Where the gizmo was when the drag began (the pivot for move/rotate/
@@ -1071,6 +1082,140 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
     gs.editor_manager->end_group();
 }
 
+// ── Rect tool (spec/44_game_ui/DESIGN.md section 11) ────────────────────────
+
+/// @brief Screen distance, in pixels, within which a Rect tool handle is hit.
+constexpr float kRectHandleHitRadius = 6.0f;
+/// @brief Half the size, in pixels, of a drawn Rect tool handle square.
+constexpr float kRectHandleHalf = 3.5f;
+
+/// @brief The selected object the Rect tool edits: the primary selection,
+///        when it has a `UiRectComponent`.
+object* rect_tool_target(context& gs, ui_rect_component** rc_out = nullptr) {
+  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  if (rc_out)
+    *rc_out = rc;
+  return rc ? obj : nullptr;
+}
+
+/// @brief The parent @p obj's offsets are measured in (null at top level).
+object* rect_parent_of(object& obj) {
+  auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
+  return ud ? ud->parent : nullptr;
+}
+
+/// @brief Screen corners (top-left, top-right, bottom-right, bottom-left) of
+///        @p rc's last laid-out rect.
+std::array<vec2, 4> rect_tool_corners(const view_2d& view, object& obj, const ui_rect_component& rc) {
+  const rect r = rc.laid_out_rect();
+  const transform2d world = obj.world_transform();
+  return {view.to_screen(world.apply({r.min.x, r.min.y})), view.to_screen(world.apply({r.max.x, r.min.y})),
+      view.to_screen(world.apply({r.max.x, r.max.y})), view.to_screen(world.apply({r.min.x, r.max.y}))};
+}
+
+/// @brief Draws the Rect tool frame: the element's rect with corner and edge
+///        handles (the dragged one filled), and its anchors as small diamonds
+///        on the parent rect.
+void draw_rect_tool(ImDrawList* dl, const view_2d& view, object& obj, const ui_rect_component& rc,
+                    ui::rect_handle active) {
+  const auto c = rect_tool_corners(view, obj, rc);
+  const ImU32 frame = IM_COL32(80, 170, 255, 255);
+  ImVec2 pts[4] = {to_im(c[0]), to_im(c[1]), to_im(c[2]), to_im(c[3])};
+  dl->AddPolyline(pts, 4, frame, ImDrawFlags_Closed, active == ui::rect_handle::body ? 2.5f : 1.5f);
+  auto square = [&](vec2 p, bool hot) {
+    const ImVec2 lo{p.x - kRectHandleHalf, p.y - kRectHandleHalf}, hi{p.x + kRectHandleHalf, p.y + kRectHandleHalf};
+    dl->AddRectFilled(lo, hi, hot ? frame : IM_COL32(255, 255, 255, 255));
+    dl->AddRect(lo, hi, frame);
+  };
+  static constexpr ui::rect_handle kCorners[4] = {ui::rect_handle::top_left, ui::rect_handle::top_right,
+      ui::rect_handle::bottom_right, ui::rect_handle::bottom_left};
+  static constexpr ui::rect_handle kEdges[4] = {
+      ui::rect_handle::top, ui::rect_handle::right, ui::rect_handle::bottom, ui::rect_handle::left};
+  for (int i = 0; i < 4; ++i) {
+    square(c[i], active == kCorners[i]);
+    square((c[i] + c[(i + 1) % 4]) * 0.5f, active == kEdges[i]);
+  }
+  object* parent = rect_parent_of(obj);
+  const auto parent_rect = ui_parent_rect(obj);
+  if (!parent || !parent_rect)
+    return;
+  const ui::rect_spec spec = rc.spec();
+  const transform2d pw = parent->world_transform();
+  const vec2 size = parent_rect->max - parent_rect->min;
+  for (vec2 a : {spec.anchor_min, vec2{spec.anchor_max.x, spec.anchor_min.y}, spec.anchor_max,
+           vec2{spec.anchor_min.x, spec.anchor_max.y}}) {
+    const vec2 p = view.to_screen(pw.apply({parent_rect->min.x + size.x * a.x, parent_rect->min.y + size.y * a.y}));
+    const float k = 4.0f;
+    dl->AddQuadFilled(ImVec2(p.x, p.y - k), ImVec2(p.x + k, p.y), ImVec2(p.x, p.y + k), ImVec2(p.x - k, p.y),
+        IM_COL32(255, 255, 255, 200));
+  }
+}
+
+/// @brief Starts a Rect tool drag when @p mouse is on a handle of the
+///        selected UI element. Returns whether it did.
+bool try_begin_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse) {
+  ui_rect_component* rc = nullptr;
+  object* obj = rect_tool_target(gs, &rc);
+  if (!obj)
+    return false;
+  const view_2d view = object_view(base, *obj);
+  const ui::rect_handle part = ui::hit_rect_handle(rect_tool_corners(view, *obj, *rc), to_vec(mouse), kRectHandleHitRadius);
+  if (part == ui::rect_handle::none)
+    return false;
+  state.handle = gizmo_handle::rect_edit;
+  state.target = *gs.editor_manager->current_selection();
+  state.rect_part = part;
+  state.rect_start = rc->spec();
+  object* parent = rect_parent_of(*obj);
+  state.rect_parent_inverse = parent ? parent->world_transform().inverse() : transform2d{};
+  state.start_mouse_world = view.to_world(to_vec(mouse));
+  return true;
+}
+
+/// @brief Applies the Rect tool drag to the element live (no undo yet).
+void update_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& base) {
+  object* obj = resolve_object(gs, state.target);
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  if (!rc) {
+    state.handle = gizmo_handle::none;
+    return;
+  }
+  const vec2 now = object_view(base, *obj).to_world(to_vec(ImGui::GetMousePos()));
+  const vec2 delta = state.rect_parent_inverse.apply_vector(now - state.start_mouse_world);
+  const ui::rect_spec spec = ui::drag_rect_handle(state.rect_start, state.rect_part, delta, ImGui::GetIO().KeyCtrl);
+  rc->set_offsets(spec.offset_min, spec.offset_max);
+}
+
+/// @brief Ends the Rect tool drag: the element's offsets become one undo
+///        step ("Resize UI rect"/"Move UI rect").
+void commit_rect_drag(gizmo_drag_state& state, context& gs) {
+  state.handle = gizmo_handle::none;
+  object* obj = resolve_object(gs, state.target);
+  auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
+  if (!rc || !gs.editor_manager)
+    return;
+  const ui::rect_spec now = rc->spec();
+  const ui::rect_spec& start = state.rect_start;
+  if (!changed(now.offset_min.x, start.offset_min.x) && !changed(now.offset_min.y, start.offset_min.y) &&
+      !changed(now.offset_max.x, start.offset_max.x) && !changed(now.offset_max.y, start.offset_max.y))
+    return;
+  // The commands record the pre-drag values as their undo state.
+  rc->set_offsets(start.offset_min, start.offset_max);
+  editor_manager& em = *gs.editor_manager;
+  const bool grouped = em.begin_group(state.rect_part == ui::rect_handle::body ? "Move UI rect" : "Resize UI rect");
+  auto set = [&](key_t name, vec2 v) {
+    dynamic value;
+    value[name] = std::vector<float>{v.x, v.y};
+    em.execute(gs, std::make_unique<set_field_command>(state.target, name, std::move(value), "UiRectComponent"_key));
+  };
+  set("offset_min"_key, now.offset_min);
+  set("offset_max"_key, now.offset_max);
+  if (grouped)
+    em.end_group();
+}
+
 // ── Click-to-select ──────────────────────────────────────────────────────
 
 /// @brief A click on the object @p ref: Ctrl or Shift adds it to / removes it
@@ -1184,6 +1329,8 @@ bool object_passes_alpha_test(context& gs, object& /*obj*/, mesh_component& mesh
   std::string path = atlas_page_relative_path(atlas_path, atlas_channel::Albedo, entry->page);
   if (path.empty())
     return true;
+  if (mesh.uses_pieces())
+    return true; // sliced/tiled/filled: picked by the piece's box
 
   int32_t cols = mesh.grid_cols();
   int32_t rows = mesh.grid_rows();
@@ -1401,7 +1548,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
 ///        The event's `"x"`/`"y"` are the pointer position in the hovered
 ///        object's layer coordinates (reference-plane coordinates when
 ///        nothing is hovered; spec/25_camera_parallax/DESIGN.md).
-void publish_pointer_events(const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc) {
+///        When @p ui_consumed (the pointer is over game UI), nothing in the
+///        world is hovered or clicked (spec/44_game_ui section 6.1).
+void publish_pointer_events(const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc,
+                            bool ui_consumed = false) {
   const auto& gs = static_cast<const context&>(s);
   static std::unordered_map<const wish::ui_element*, std::uint32_t> hovered_by_view;
   if (!gs.script_manager || !gs.event_manager || gs.simulation_now() != context::simulation_state::running) {
@@ -1414,7 +1564,7 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
   auto& mut_gs = const_cast<context&>(gs);
   vec2 world{};
   std::uint32_t hovered = 0;
-  if (ImGui::IsItemHovered()) {
+  if (ImGui::IsItemHovered() && !ui_consumed) {
     const vec2 mouse = to_vec(ImGui::GetMousePos());
     world = base.to_world(mouse);
     if (object* obj = find_object_at_point(mut_gs, sc, base, mouse,
@@ -1443,6 +1593,133 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
         gs.event_manager->send("pointer_click"_key, key_t{hovered}, params(button));
     }
   }
+}
+
+namespace {
+
+/// Appends code point @p c to @p out as UTF-8.
+void append_utf8(std::string& out, unsigned int c) {
+  if (c < 0x80) {
+    out += static_cast<char>(c);
+  } else if (c < 0x800) {
+    out += static_cast<char>(0xC0 | (c >> 6));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  } else if (c < 0x10000) {
+    out += static_cast<char>(0xE0 | (c >> 12));
+    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  } else {
+    out += static_cast<char>(0xF0 | (c >> 18));
+    out += static_cast<char>(0x80 | ((c >> 12) & 0x3F));
+    out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
+    out += static_cast<char>(0x80 | (c & 0x3F));
+  }
+}
+
+/// This frame's typed text and editing keys (spec/44_game_ui section 6.10).
+/// IME composition text is not exposed by the ImGui SDL3 backend, so
+/// `composition` stays empty; committed IME text arrives as typed text.
+ui_text_entry read_text_entry() {
+  ImGuiIO& io = ImGui::GetIO();
+  ui_text_entry entry;
+  for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
+    unsigned int c = io.InputQueueCharacters[i];
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < io.InputQueueCharacters.Size) { // UTF-16 surrogate pair
+      const unsigned int low = io.InputQueueCharacters[i + 1];
+      if (low >= 0xDC00 && low <= 0xDFFF) {
+        c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
+        ++i;
+      }
+    }
+    if (c >= 0x20 && c != 0x7F)
+      append_utf8(entry.typed, c);
+  }
+  entry.shift = io.KeyShift;
+  entry.ctrl = io.KeyCtrl;
+  const std::pair<ImGuiKey, ui_edit_key> keys[] = {{ImGuiKey_LeftArrow, ui_edit_key::left},
+      {ImGuiKey_RightArrow, ui_edit_key::right}, {ImGuiKey_UpArrow, ui_edit_key::up},
+      {ImGuiKey_DownArrow, ui_edit_key::down}, {ImGuiKey_Home, ui_edit_key::home}, {ImGuiKey_End, ui_edit_key::end},
+      {ImGuiKey_Backspace, ui_edit_key::backspace}, {ImGuiKey_Delete, ui_edit_key::del},
+      {ImGuiKey_Enter, ui_edit_key::enter}, {ImGuiKey_KeypadEnter, ui_edit_key::enter}};
+  for (const auto& [key, edit] : keys)
+    if (ImGui::IsKeyPressed(key, true))
+      entry.keys.push_back(edit);
+  if (io.KeyCtrl) {
+    const std::pair<ImGuiKey, ui_edit_key> shortcuts[] = {{ImGuiKey_A, ui_edit_key::select_all},
+        {ImGuiKey_C, ui_edit_key::copy}, {ImGuiKey_X, ui_edit_key::cut}, {ImGuiKey_V, ui_edit_key::paste}};
+    for (const auto& [key, edit] : shortcuts)
+      if (ImGui::IsKeyPressed(key, false))
+        entry.keys.push_back(edit);
+    entry.typed.clear(); // Ctrl+letter is a shortcut, not text
+  }
+  return entry;
+}
+
+/// Starts or stops SDL text input (IME, on-screen keyboards) as the game
+/// UI starts or stops editing a text field, and places the IME window.
+void update_sdl_text_input(bool active, const std::optional<rect>& area) {
+  static SDL_Window* started = nullptr;
+  SDL_Window* window = SDL_GetKeyboardFocus();
+  if (started && (!active || started != window)) {
+    SDL_StopTextInput(started);
+    started = nullptr;
+  }
+  if (!active || !window)
+    return;
+  if (!started) {
+    SDL_StartTextInput(window);
+    started = window;
+  }
+  if (area) {
+    // The game view's screen units are ImGui coordinates; SDL wants them
+    // relative to the window.
+    const ImVec2 origin = ImGui::GetMainViewport()->Pos;
+    SDL_Rect r{static_cast<int>(area->min.x - origin.x), static_cast<int>(area->min.y - origin.y),
+        std::max(1, static_cast<int>(area->max.x - area->min.x)),
+        std::max(1, static_cast<int>(area->max.y - area->min.y))};
+    SDL_SetTextInputArea(window, &r, 0);
+  }
+}
+
+} // namespace
+
+/// @brief Routes the Game view's pointer to the game UI (spec/44_game_ui
+///        section 6.1) while the simulation runs.
+/// @return True when the UI consumed the pointer this frame, so world
+///         pointer events must not fire.
+bool route_ui_input(const wish::context& s, const view_2d& base, scene& sc) {
+  const auto& gs = static_cast<const context&>(s);
+  if (!gs.ui_manager || gs.simulation_now() != context::simulation_state::running) {
+    if (gs.input_manager && gs.input_manager->text_input_active()) {
+      gs.input_manager->set_text_input_active(false);
+      update_sdl_text_input(false, std::nullopt);
+    }
+    return false;
+  }
+  ui_pointer pointer;
+  pointer.inside = ImGui::IsItemHovered();
+  pointer.screen = to_vec(ImGui::GetMousePos());
+  pointer.down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  if (pointer.inside)
+    pointer.wheel = {ImGui::GetIO().MouseWheelH, ImGui::GetIO().MouseWheel};
+  // Gamepad/keyboard navigation from the "UI" action map (DESIGN 5.6).
+  const ui_nav_input nav = gs.input_manager ? read_ui_nav_input(*gs.input_manager) : ui_nav_input{};
+  const bool editing = gs.ui_manager->wants_text_input();
+  if (editing)
+    gs.ui_manager->set_clipboard(
+        [] {
+          const char* text = ImGui::GetClipboardText();
+          return std::string{text ? text : ""};
+        },
+        [](const std::string& text) { ImGui::SetClipboardText(text.c_str()); });
+  const ui_text_entry text = editing ? read_text_entry() : ui_text_entry{};
+  const bool consumed = gs.ui_manager->process_input(sc, base, pointer, ImGui::GetIO().DeltaTime, nav, text);
+  // Typing in a field must not drive gameplay actions (DESIGN 6.10).
+  const bool now_editing = gs.ui_manager->wants_text_input();
+  if (gs.input_manager)
+    gs.input_manager->set_text_input_active(now_editing);
+  update_sdl_text_input(now_editing, gs.ui_manager->text_input_area());
+  return consumed;
 }
 
 // ── Component icons (lights, audio sources, triggers...) ─────────────────────
@@ -2201,7 +2478,11 @@ void draw_and_handle_gizmo(
       state.handle = gizmo_handle::none;
     return;
   }
-  if (state.handle != gizmo_handle::none) {
+  if (state.handle == gizmo_handle::rect_edit) {
+    update_rect_drag(state, mut_gs, base);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_rect_drag(state, mut_gs);
+  } else if (state.handle != gizmo_handle::none) {
     update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_gizmo_drag(state, mut_gs);
@@ -2221,8 +2502,14 @@ void draw_and_handle_gizmo(
 
   std::vector<std::pair<object_ref, object*>> targets;
   bool orbit = false;
-  if (tool != transform_tool::none && tool != transform_tool::bone && selection)
+  if (tool != transform_tool::none && tool != transform_tool::bone && tool != transform_tool::rect && selection)
     targets = transform_targets(mut_gs);
+  if (tool == transform_tool::rect && selection) {
+    ui_rect_component* rc = nullptr;
+    if (object* obj = rect_tool_target(mut_gs, &rc))
+      draw_rect_tool(ImGui::GetWindowDrawList(), object_view(base, *obj), *obj, *rc,
+          state.handle == gizmo_handle::rect_edit ? state.rect_part : ui::rect_handle::none);
+  }
   std::vector<bone_joint> bones;
   if (tool == transform_tool::bone && selection) {
     bones = collect_bones(mut_gs, *selection, base);
@@ -2283,6 +2570,9 @@ void draw_and_handle_gizmo(
   if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tile_tool_owns_clicks(mut_gs)) {
       // The tile tool paints instead (draw_and_handle_tile_tool()).
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tool == transform_tool::rect &&
+        try_begin_rect_drag(state, mut_gs, base, ImGui::GetMousePos())) {
+      // Grabbed the selected UI element's rect; no click-to-select.
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
       if (have_gizmo) {
         try_begin_gizmo_drag(state, tool, targets, orbit, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
@@ -3209,11 +3499,25 @@ struct geometry_batch_key {
   gpu_pipeline_id pipeline = nullptr;
   std::vector<ImTextureID> textures;
   std::vector<uint8_t> uniform_bytes;
+  /// Clip-space scissor of a UI mask (spec/44_game_ui section 9.3); set by
+  /// append_geometry_quad() from `g_clip`, never by callers.
+  std::optional<rect> scissor;
+
+  static bool same_scissor(const std::optional<rect>& a, const std::optional<rect>& b) {
+    if (a.has_value() != b.has_value())
+      return false;
+    return !a || (a->min.x == b->min.x && a->min.y == b->min.y && a->max.x == b->max.x && a->max.y == b->max.y);
+  }
 
   bool operator==(const geometry_batch_key& o) const {
-    return pipeline == o.pipeline && textures == o.textures && uniform_bytes == o.uniform_bytes;
+    return pipeline == o.pipeline && textures == o.textures && uniform_bytes == o.uniform_bytes &&
+           same_scissor(scissor, o.scissor);
   }
 };
+
+/// @brief The clip-space scissor of the cell being drawn (UI masks), set
+///        by the geometry pass around each cell; null outside it.
+const std::optional<rect>* g_clip = nullptr;
 
 /// @brief One draw_gpu() call's worth of consecutive same-key quads.
 struct geometry_run {
@@ -3335,7 +3639,26 @@ double view_coverage(const geometry_vertex (&v)[4]) {
   return std::abs(area) * 0.5 / 4.0 * (in_w * in_h) / (w * h);
 }
 
+/// @brief Draws @p runs in order, setting the scissor when it changes, and
+///        leaves the pass unrestricted.
+void draw_geometry_runs(deferred_capable_renderer& gpu, const std::vector<geometry_run>& runs) {
+  std::optional<rect> current;
+  for (const geometry_run& run : runs) {
+    if (!geometry_batch_key::same_scissor(current, run.key.scissor)) {
+      gpu.set_gpu_scissor(run.key.scissor);
+      current = run.key.scissor;
+    }
+    gpu.draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
+        static_cast<int>(run.indices.size()), run.key.textures,
+        run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
+  }
+  if (current)
+    gpu.set_gpu_scissor(std::nullopt);
+}
+
 void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
+  if (g_clip)
+    key.scissor = *g_clip;
   if (g_stats) {
     ++g_stats->quads;
     g_stats->overdraw += view_coverage(verts);
@@ -3411,14 +3734,38 @@ gpu_font* resolve_gpu_font(deferred_capable_renderer& gpu, font_asset& fa, const
   if (!full_path.empty())
     if (auto data = vfs::read_all(full_path))
       bytes.assign(data->begin(), data->end());
-  font.face = full_path.empty() ? nullptr
-                                : text::font_face::load(std::move(bytes), bitmap ? text::glyph_mode::bitmap
-                                                                                 : text::glyph_mode::sdf);
+  const text::glyph_mode mode = bitmap ? text::glyph_mode::bitmap : text::glyph_mode::sdf;
+  font.face = full_path.empty() ? nullptr : text::font_face::load(std::move(bytes), mode);
   if (!font.face) {
     font.failed = true;
     log_error(kLogRendering, "text: cannot load font \"" + path + "\"");
     return nullptr;
   }
+  // Fallback faces for codepoints the font lacks (CJK, symbols).
+  std::vector<std::shared_ptr<text::font_face>> fallbacks;
+  const std::string fallback_list = fa.get_as<std::string>("fallback_fonts"_key, "");
+  size_t start = 0;
+  while (start <= fallback_list.size() && !fallback_list.empty()) {
+    size_t bar = fallback_list.find('|', start);
+    if (bar == std::string::npos)
+      bar = fallback_list.size();
+    const std::string fallback_path = fallback_list.substr(start, bar - start);
+    start = bar + 1;
+    if (fallback_path.empty())
+      continue;
+    auto resolved = wish::file_service::resolve_or_fetch(
+        fallback_path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, font_extensions());
+    std::shared_ptr<text::font_face> face;
+    if (!resolved.empty())
+      if (auto data = vfs::read_all(resolved))
+        face = text::font_face::load(std::vector<uint8_t>(data->begin(), data->end()), mode);
+    if (face)
+      fallbacks.push_back(std::move(face));
+    else
+      log_warning(kLogRendering, "text: cannot load fallback font \"" + fallback_path + "\"");
+  }
+  if (!fallbacks.empty())
+    font.face->set_fallbacks(std::move(fallbacks));
   return &font;
 }
 
@@ -3463,15 +3810,36 @@ gpu_pipeline_desc text_pipeline_desc() {
   return desc;
 }
 
+/// @brief Copies @p text's vertical alignment, overflow, minimum size and
+///        line spacing fields into @p options.
+void apply_text_style(const text_component& text, text::layout_options& options) {
+  const uint32_t valign = text.get_as<bison::key_t>("vertical_align"_key, "Top"_key).id;
+  options.valign = valign == "Middle"_key.id ? text::text_valign::middle
+      : valign == "Bottom"_key.id            ? text::text_valign::bottom
+                                             : text::text_valign::top;
+  const uint32_t overflow = text.get_as<bison::key_t>("overflow"_key, "Wrap"_key).id;
+  options.overflow = overflow == "Clip"_key.id ? text::text_overflow::clip
+      : overflow == "Ellipsis"_key.id          ? text::text_overflow::ellipsis
+      : overflow == "Shrink"_key.id            ? text::text_overflow::shrink
+      : overflow == "Overflow"_key.id          ? text::text_overflow::overflow
+                                               : text::text_overflow::wrap;
+  options.min_font_size = text.get_as<float>("min_font_size"_key, 0.0f);
+  options.line_spacing = text.get_as<float>("line_spacing"_key, 1.0f);
+}
+
 color4 color4_of(const field* f, color4 fallback) {
   return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : fallback;
 }
 
 /// @brief Appends @p text's glyph quads (shadow first, then the text) to
 ///        @p runs, in the font shader, at the current sort position.
-void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am, object& obj,
-    text_component& text, const view_2d& view, std::vector<geometry_run>& runs) {
-  font_asset* fa = text.resolved_font(am);
+void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
+    const localization_manager* l10n, object& obj, text_component& text, const view_2d& view,
+    std::vector<geometry_run>& runs) {
+  const std::string& shown = text.display_text(l10n);
+  if (shown.empty())
+    return;
+  font_asset* fa = text.resolved_font(am, l10n);
   if (!fa || fa->state().id != "loaded"_key.id)
     return;
   gpu_font* font = resolve_gpu_font(gpu, *fa, s);
@@ -3483,6 +3851,7 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   float font_size = text.font_size();
   if (font_size <= 0.0f)
     font_size = fa->get_as<float>("size"_key, 16.0f);
+  font_size *= text.size_scale();
   const float sy = std::hypot(world.m01, world.m11);
 
   text::layout_options options;
@@ -3494,7 +3863,8 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
       : align == "Right"_key.id            ? text::text_align::right
                                            : text::text_align::left;
   options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * sy * view.zoom)));
-  const std::vector<text::laid_glyph> glyphs = text::layout_text(*font->face, text.text(), options);
+  apply_text_style(text, options);
+  const std::vector<text::laid_glyph> glyphs = text::layout_text(*font->face, shown, options);
   if (glyphs.empty())
     return;
 
@@ -3541,6 +3911,58 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   if (shadow_offset.x != 0.0f || shadow_offset.y != 0.0f)
     emit(shadow_offset, shadow, uniforms(shadow));
   emit({0.0f, 0.0f}, color, uniforms(outline));
+}
+
+/// @brief The natural size of @p text (UI `Content` sizing, spec/44_game_ui
+///        section 5.2), wrapped at @p wrap_width when > 0; `std::nullopt`
+///        while its font is not loaded.
+std::optional<vec2> measure_ui_text(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
+    const localization_manager* l10n, text_component& text, float wrap_width, float zoom) {
+  font_asset* fa = text.resolved_font(am, l10n);
+  if (!fa || fa->state().id != "loaded"_key.id)
+    return std::nullopt;
+  gpu_font* font = resolve_gpu_font(gpu, *fa, s);
+  if (!font)
+    return std::nullopt;
+  const std::string& shown = text.display_text(l10n);
+  float font_size = text.font_size();
+  if (font_size <= 0.0f)
+    font_size = fa->get_as<float>("size"_key, 16.0f);
+  font_size *= text.size_scale();
+  text::layout_options options;
+  apply_text_style(text, options);
+  options.font_size = font_size;
+  options.box_width = std::max(0.0f, wrap_width);
+  options.box_height = 0.0f;
+  options.overflow = text::text_overflow::wrap;
+  options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * zoom)));
+  const text::layout_result measured = text::measure_text(*font->face, shown, options);
+  return vec2{measured.width, measured.height};
+}
+
+/// @brief Measures @p str in @p text's font and size on one line (text
+///        input caret placement, spec/44_game_ui section 6.10).
+std::optional<vec2> measure_ui_string(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
+    const localization_manager* l10n, text_component& text, const std::string& str, float zoom) {
+  font_asset* fa = text.resolved_font(am, l10n);
+  if (!fa || fa->state().id != "loaded"_key.id)
+    return std::nullopt;
+  gpu_font* font = resolve_gpu_font(gpu, *fa, s);
+  if (!font)
+    return std::nullopt;
+  float font_size = text.font_size();
+  if (font_size <= 0.0f)
+    font_size = fa->get_as<float>("size"_key, 16.0f);
+  font_size *= text.size_scale();
+  text::layout_options options;
+  apply_text_style(text, options);
+  options.font_size = font_size;
+  options.box_width = 0.0f;
+  options.box_height = 0.0f;
+  options.overflow = text::text_overflow::wrap; // box_width 0: no wrapping
+  options.pixel_size = std::max(1, static_cast<int>(std::lround(font_size * zoom)));
+  const text::layout_result measured = text::measure_text(*font->face, str, options);
+  return vec2{measured.width, measured.height};
 }
 
 /// @brief Appends one geometry quad per live particle of @p emitter (owned
@@ -3966,13 +4388,18 @@ gpu_pipeline_desc aux_pipeline_desc() {
 
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED
 
-/// @brief Runs `sync_image_pivots()` on every loaded scene -- every frame,
+/// @brief Runs `localize_mesh_images()` (spec/44_game_ui section 7.7) and
+///        `sync_image_pivots()` on every loaded scene -- every frame,
 ///        in edit and play mode, after simulation and before any Viewport
 ///        culls (spec/27_sprite_sorting/DESIGN.md section 6.5).
 void sync_scene_image_pivots(const context& gs) {
   if (!gs.scene_manager || !gs.asset_manager)
     return;
-  gs.scene_manager->for_each_scene([&](key_t, scene& sc) { sync_image_pivots(sc, *gs.asset_manager); });
+  gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
+    if (gs.localization_manager)
+      localize_mesh_images(sc, *gs.localization_manager);
+    sync_image_pivots(sc, *gs.asset_manager);
+  });
 }
 
 } // namespace
@@ -4053,6 +4480,14 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.save_manager->pump(gs.simulation_now() == context::simulation_state::running))
       gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
   }
+  // String tables in a package mounted after startup (spec/44_game_ui
+  // section 7.3).
+  if (gs.localization_manager)
+    gs.localization_manager->poll();
+  // Settings changed since the last frame reach the engine here, on the
+  // frame thread (spec/44_game_ui section 8.2).
+  if (gs.settings_store)
+    gs.settings_store->apply_pending();
   // Only the active scene is simulated (spec/35_async_loading section 4).
   const scene_ptr previous = gs.ticked_scene.lock();
   const bool had_scene = gs.has_ticked_scene;
@@ -4182,6 +4617,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(coroutines);
     gs.coroutine_manager->tick();
   }
+
+  // UI bindings (spec/44_game_ui section 8.2): after scripts, so a value a
+  // script set this frame shows this frame.
+  if (gs.ui_manager && active)
+    gs.ui_manager->update_bindings(*active, ImGui::GetCurrentContext() ? ImGui::GetIO().DeltaTime : 0.0f);
 
   if (!gs.scene_manager)
     return;
@@ -4405,6 +4845,41 @@ post::post_plan plan_camera_post(camera_component& cam, asset_manager& am, defer
 
 } // namespace
 
+/// @brief The layer-space bounds of a mesh or text cell of @p obj (masked
+///        UI culling); `std::nullopt` for other cells.
+static std::optional<rect> ui_cell_bounds(object& obj, const mesh_cell_ref& cell) {
+  rect local;
+  if (cell.cell_index == kTextCell) {
+    auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key));
+    if (!text)
+      return std::nullopt;
+    local = text->local_rect();
+  } else if (cell.cell_index < kTilemapTileCell) {
+    auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+    if (!mesh)
+      return std::nullopt;
+    local = mesh->local_cell_rect(cell.cell_index);
+  } else {
+    return std::nullopt;
+  }
+  const transform2d world = obj.world_transform();
+  const vec2 corners[4] = {world.apply(local.min), world.apply({local.max.x, local.min.y}), world.apply(local.max),
+      world.apply({local.min.x, local.max.y})};
+  rect out{corners[0], corners[0]};
+  for (const vec2& c : corners) {
+    out.min = {std::min(out.min.x, c.x), std::min(out.min.y, c.y)};
+    out.max = {std::max(out.max.x, c.x), std::max(out.max.y, c.y)};
+  }
+  return out;
+}
+
+/// @brief @p world_box (layer space) as a clip-space box under @p view.
+static rect clip_space_box(const view_2d& view, const rect& world_box) {
+  const vec2 a = view.to_clip(world_box.min);
+  const vec2 b = view.to_clip(world_box.max);
+  return rect{{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
+}
+
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   auto [width, height] = resolve_viewport_size(node);
 
@@ -4507,6 +4982,53 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
   const uint64_t post_state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
   const uint64_t post_generation = game_cam.component ? game_cam.component->history_generation() : 0;
+
+  // Game UI layout (spec/44_game_ui section 5): Screen canvases follow the
+  // game camera's view; the scene view reuses the last game view (else its
+  // own), so editing shows the UI as the game lays it out. Offscreen renders
+  // (thumbnails, render textures) reuse the last layout: laying the same
+  // scene out for two views a frame would move its UI back and forth.
+  if (gs.ui_manager) {
+    ui_viewport ui_view{{float(rw), float(rh)}, camera_zoom, {camera_x, camera_y}, {}};
+    if (game_view && !g_offscreen) {
+      // The player's video settings and the display's modes (section 8.2).
+      if (gs.video_settings) {
+        if (auto request = gs.video_settings->take(); request && gs.owns_window)
+          gpu->apply_video_request(*request);
+        if (!gs.video_settings->has_display_modes())
+          gs.video_settings->set_display_modes(gpu->display_modes());
+      }
+      // The window's safe area, as insets of this view in render pixels.
+      if (gs.owns_window && width > 0 && height > 0)
+        if (const auto safe = gpu->window_safe_area()) {
+          const ImVec2 origin = ImGui::GetCursorScreenPos();
+          const float sx = float(rw) / float(width), sy = float(rh) / float(height);
+          const float sa_x = float((*safe)[0]), sa_y = float((*safe)[1]);
+          const float sa_r = sa_x + float((*safe)[2]), sa_b = sa_y + float((*safe)[3]);
+          ui_view.safe_insets = {std::max(0.0f, sa_x - origin.x) * sx, std::max(0.0f, sa_y - origin.y) * sy,
+              std::max(0.0f, origin.x + float(width) - sa_r) * sx, std::max(0.0f, origin.y + float(height) - sa_b) * sy};
+        }
+    }
+    const std::optional<ui_viewport> last = gs.ui_manager->last_viewport(*sc);
+    if (!game_view && last)
+      ui_view = *last;
+    if (!g_offscreen || !last) {
+      asset_manager* am = gs.asset_manager.get();
+      const localization_manager* l10n = gs.localization_manager.get();
+      const float measure_zoom = ui_view.zoom;
+      ui_text_measurer measure;
+      ui_string_measurer measure_string;
+      if (am) {
+        measure = [&, am, l10n, measure_zoom](text_component& text, float wrap) {
+          return measure_ui_text(*gpu, s, *am, l10n, text, wrap, measure_zoom);
+        };
+        measure_string = [&, am, l10n, measure_zoom](text_component& text, const std::string& str) {
+          return measure_ui_string(*gpu, s, *am, l10n, text, str, measure_zoom);
+        };
+      }
+      gs.ui_manager->layout(*sc, ui_view, measure, measure_string);
+    }
+  }
 
   // Three G-buffer targets (albedo, normal, facing), no depth attachment
   // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
@@ -4973,6 +5495,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      // UI masks (spec/44_game_ui section 9.3): a cell under a mask draws
+      // with its clip as a scissor; one wholly outside it is culled.
+      std::optional<rect> cell_clip;
+      if (const rect* world_clip = gs.ui_manager ? gs.ui_manager->clip_of(*sc, *obj) : nullptr) {
+        if (!(world_clip->min.x < world_clip->max.x && world_clip->min.y < world_clip->max.y))
+          continue;
+        if (auto bounds = ui_cell_bounds(*obj, cell); bounds && !bounds->intersects(*world_clip))
+          continue;
+        cell_clip = clip_space_box(lv, *world_clip);
+      }
+      struct clip_scope {
+        explicit clip_scope(const std::optional<rect>& c) { g_clip = c ? &c : nullptr; }
+        ~clip_scope() { g_clip = nullptr; }
+      } clip_guard{cell_clip};
       if (g_aux) {
         // The object's motion since last frame and its mask channels.
         const transform2d now = obj->world_transform();
@@ -5005,7 +5541,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (cell.cell_index == kTextCell) {
         if (auto* text = dynamic_cast<text_component*>(obj->find_component("TextComponent"_key))) {
           const size_t before = stats.quads;
-          append_text_quads(*gpu, s, *am, *obj, *text, lv, runs);
+          append_text_quads(*gpu, s, *am, gs.localization_manager.get(), *obj, *text, lv, runs);
           count(perf::counter_id::text_glyphs, static_cast<double>(stats.quads - before));
         }
         continue;
@@ -5056,37 +5592,35 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             pack_geometry_uniforms(*shader, *vis.surface, camera_x, camera_y, float(rw), float(rh), primary_light);
       }
 
-      rect local = mesh->local_cell_rect(cell.cell_index);
+      // The piece's corners and image UVs (mesh_component::cell_piece(): a
+      // grid cell, or a sliced/tiled/filled piece, spec/44_game_ui 9.1),
+      // its UVs lerped within the atlas image's own UV sub-rect.
+      const mesh_piece piece = mesh->cell_piece(cell.cell_index);
       transform2d world = obj->world_transform();
-      ImVec2 c1 = to_clip(world.apply({local.min.x, local.min.y}));
-      ImVec2 c2 = to_clip(world.apply({local.max.x, local.min.y}));
-      ImVec2 c3 = to_clip(world.apply({local.max.x, local.max.y}));
-      ImVec2 c4 = to_clip(world.apply({local.min.x, local.max.y}));
-
-      // Grid cells share one image, subdivided proportionally to
-      // their (col, row) position (mesh_component::local_cell_rect()), lerped
-      // within the atlas image's own UV sub-rect rather than [0,1].
-      int32_t cols = mesh->grid_cols();
-      int32_t rows = mesh->grid_rows();
-      cols = cols > 0 ? cols : 1;
-      rows = rows > 0 ? rows : 1;
-      int col = cell.cell_index % cols;
-      int row = cell.cell_index / cols;
+      ImVec2 c1 = to_clip(world.apply(piece.p[0]));
+      ImVec2 c2 = to_clip(world.apply(piece.p[1]));
+      ImVec2 c3 = to_clip(world.apply(piece.p[2]));
+      ImVec2 c4 = to_clip(world.apply(piece.p[3]));
       float uv_w = image->uv.max.x - image->uv.min.x;
       float uv_h = image->uv.max.y - image->uv.min.y;
-      float u0 = image->uv.min.x + uv_w * float(col) / float(cols);
-      float v0 = image->uv.min.y + uv_h * float(row) / float(rows);
-      float u1 = image->uv.min.x + uv_w * float(col + 1) / float(cols);
-      float v1 = image->uv.min.y + uv_h * float(row + 1) / float(rows);
+      auto atlas_uv = [&](vec2 t) { return vec2{image->uv.min.x + uv_w * t.x, image->uv.min.y + uv_h * t.y}; };
+      const vec2 t1 = atlas_uv(piece.uv[0]);
+      const vec2 t2 = atlas_uv(piece.uv[1]);
+      const vec2 t3 = atlas_uv(piece.uv[2]);
+      const vec2 t4 = atlas_uv(piece.uv[3]);
+      float u0 = std::min({t1.x, t2.x, t3.x, t4.x});
+      float v0 = std::min({t1.y, t2.y, t3.y, t4.y});
+      float u1 = std::max({t1.x, t2.x, t3.x, t4.x});
+      float v1 = std::max({t1.y, t2.y, t3.y, t4.y});
 
       // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
       const float emissive = vis.emissive;
 
       geometry_vertex verts[4] = {
-          {c1.x, c1.y, u0, v0, emissive, tint.r, tint.g, tint.b, tint.a},
-          {c2.x, c2.y, u1, v0, emissive, tint.r, tint.g, tint.b, tint.a},
-          {c3.x, c3.y, u1, v1, emissive, tint.r, tint.g, tint.b, tint.a},
-          {c4.x, c4.y, u0, v1, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c1.x, c1.y, t1.x, t1.y, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c2.x, c2.y, t2.x, t2.y, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c3.x, c3.y, t3.x, t3.y, emissive, tint.r, tint.g, tint.b, tint.a},
+          {c4.x, c4.y, t4.x, t4.y, emissive, tint.r, tint.g, tint.b, tint.a},
       };
       // Upright sprites record where they stand, so the lighting pass can tell
       // whether a light is in front of or behind them (spec/33 section 3.6).
@@ -5121,11 +5655,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   count_pass(static_cast<double>(runs.size()));
 
   // One draw_gpu() call per run, in order -- see append_geometry_quad().
-  for (const geometry_run& run : runs) {
-    gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
-        static_cast<int>(run.indices.size()), run.key.textures,
-        run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
-  }
+  draw_geometry_runs(*gpu, runs);
 
   gpu->end_gpu_pass();
 
@@ -5141,10 +5671,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     aux_targets = gpu->begin_gpu_pass(aux_desc);
     size_t aux_draws = 0;
     gpu_pipeline_id aux_pipeline = gpu->create_gpu_pipeline(aux_pipeline_desc());
+    std::optional<rect> aux_scissor;
     for (size_t ri = 0; ri < runs.size() && ri < aux.runs.size(); ++ri) {
       const std::vector<aux_vertex>& verts = aux.runs[ri];
       if (verts.empty() || runs[ri].key.textures.empty())
         continue;
+      if (!geometry_batch_key::same_scissor(aux_scissor, runs[ri].key.scissor)) {
+        aux_scissor = runs[ri].key.scissor;
+        gpu->set_gpu_scissor(aux_scissor);
+      }
       gpu->draw_gpu(aux_pipeline, verts.data(), static_cast<int>(verts.size()), runs[ri].indices.data(),
           static_cast<int>(runs[ri].indices.size()), {runs[ri].key.textures[0]});
       ++aux_draws;
@@ -5215,11 +5750,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu_pass_desc overlay_desc{rw, rh, /*color_count=*/3};
     overlay_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayGbuffer);
     gpu_target_group overlay_gbuffer = gpu->begin_gpu_pass(overlay_desc);
-    for (const geometry_run& run : overlay_runs) {
-      gpu->draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
-          static_cast<int>(run.indices.size()), run.key.textures,
-          run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
-    }
+    draw_geometry_runs(*gpu, overlay_runs);
     gpu->end_gpu_pass();
     gpu_pass_desc overlay_lit_desc{rw, rh, /*color_count=*/1};
     overlay_lit_desc.target_id = reserve_post_target(*gpu, post_state_key, kPostTargetOverlayLit);
@@ -5367,7 +5898,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   if (!game_view && gs.editor_manager && gs.editor_manager->show_sketch())
     render_sketch_overlay(*sc, screen_view, gs.editor_manager->sketch_inactive_alpha());
-  publish_pointer_events(node, s, screen_view, *sc);
+  const bool ui_consumed = game_view && route_ui_input(s, screen_view, *sc);
+  publish_pointer_events(node, s, screen_view, *sc, ui_consumed);
   if (game_view)
     return;
   if (gs.editor_manager && gs.editor_manager->sketch_mode()) {

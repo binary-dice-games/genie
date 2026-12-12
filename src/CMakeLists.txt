@@ -108,6 +108,17 @@ add_library(genie_script_vm STATIC
 target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 
+# Localization helpers shared by the strings toolchain and the engine
+# (spec/44_game_ui/DESIGN.md section 7): wish's translation_map and .lang
+# parsing (wish_client, no server dependency) plus genie's plural rules,
+# pseudo-localization and number formatting.
+add_library(genie_i18n STATIC
+  i18n/i18n_text.hpp
+  i18n/i18n_text.cpp
+)
+target_include_directories(genie_i18n PUBLIC ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_i18n PUBLIC wish_client)
+
 # Binary baked resources (spec/40_binary_baked_assets): the container every
 # baked type uses and each type's encode/decode pair. bison only, so the
 # toolchains (no genie_core) and the engine share it.
@@ -125,6 +136,8 @@ add_library(genie_baked STATIC
   baked/baked_postfx.cpp
   baked/baked_prefab.hpp
   baked/baked_prefab.cpp
+  baked/baked_strings.hpp
+  baked/baked_strings.cpp
   baked/tileset_definition.hpp
   baked/tileset_definition.cpp
   baked/tileset_json.hpp
@@ -169,6 +182,8 @@ add_library(genie_toolchains STATIC
   toolchains/copy_toolchain.cpp
   toolchains/input_map_toolchain.hpp
   toolchains/input_map_toolchain.cpp
+  toolchains/strings_toolchain.hpp
+  toolchains/strings_toolchain.cpp
   toolchains/prefab_toolchain.hpp
   toolchains/prefab_toolchain.cpp
   toolchains/animation_toolchain.hpp
@@ -206,7 +221,7 @@ target_include_directories(genie_toolchains PUBLIC
   ${CMAKE_SOURCE_DIR}
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
 )
-target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm)
+target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
 # packing, thumbnail downscale respectively) to pack source images into
@@ -275,6 +290,8 @@ add_library(genie_core STATIC
   persistence/save_manager.hpp
   persistence/save_manager.cpp
   persistence/save_participant.hpp
+  persistence/settings_store.hpp
+  persistence/settings_store.cpp
   packaging/vfs.hpp
   packaging/vfs.cpp
   packaging/package_archive.hpp
@@ -378,12 +395,42 @@ add_library(genie_core STATIC
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
+  i18n/localization_manager.hpp
+  i18n/localization_manager.cpp
+  game_ui/ui_components.hpp
+  game_ui/ui_components.cpp
+  game_ui/ui_layout.hpp
+  game_ui/ui_layout.cpp
+  game_ui/ui_manager.hpp
+  game_ui/ui_manager.cpp
+  game_ui/ui_navigation.cpp
+  game_ui/ui_panel.cpp
+  game_ui/ui_actions.hpp
+  game_ui/ui_actions.cpp
+  game_ui/ui_bindings.hpp
+  game_ui/ui_bindings.cpp
+  game_ui/ui_widgets.hpp
+  game_ui/ui_widgets.cpp
+  game_ui/ui_value_widgets.hpp
+  game_ui/ui_value_widgets.cpp
+  game_ui/ui_complex_widgets.hpp
+  game_ui/ui_complex_widgets.cpp
+  game_ui/ui_scroll.hpp
+  game_ui/ui_scroll.cpp
+  game_ui/ui_text_edit.hpp
+  game_ui/ui_text_edit.cpp
+  game_ui/ui_manager_detail.hpp
+  game_ui/ui_manager_widgets.cpp
+  game_ui/ui_widget_recipes.hpp
+  game_ui/ui_widget_recipes.cpp
   logging/genie_log.hpp
   logging/genie_log.cpp
   editor/scene_path.hpp
   editor/scene_path.cpp
   editor/animation_commands.hpp
   editor/animation_commands.cpp
+  editor/string_sources.hpp
+  editor/string_sources.cpp
   editor/animation_session.hpp
   editor/animation_session.cpp
   editor/animation_window.hpp
@@ -435,6 +482,8 @@ add_library(genie_core STATIC
   scene/pose_component.cpp
   scene/mesh_component.hpp
   scene/mesh_component.cpp
+  scene/mesh_slicing.hpp
+  scene/mesh_slicing.cpp
   scene/animated_mesh_component.hpp
   scene/animated_mesh_component.cpp
   scene/camera_component.hpp
@@ -496,6 +545,8 @@ add_library(genie_core STATIC
   ui/viewport.hpp
   ui/viewport.cpp
   render/deferred_renderer.hpp
+  render/video_settings.hpp
+  render/video_settings.cpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
   imgui/shadow_pass.hpp
@@ -525,7 +576,7 @@ add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
+target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture
@@ -648,6 +699,8 @@ if(GENIE_ENABLE_SDL3_GPU)
     imgui/genie_shaders.cpp
     render/sdl3_gpu_renderer.hpp
     render/sdl3_gpu_renderer.cpp
+    render/sdl3_window_video.hpp
+    render/sdl3_window_video.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${genie_shader_gen_dir}/geometry_vert_spv.h
     ${genie_shader_gen_dir}/geometry_frag_spv.h
@@ -695,6 +748,8 @@ if(GENIE_ENABLE_SDL3_GL)
     render/post_builtin_shaders.hpp
     render/sdl3_gl_renderer.hpp
     render/sdl3_gl_renderer.cpp
+    render/sdl3_window_video.hpp
+    render/sdl3_window_video.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
   )
@@ -766,6 +821,7 @@ add_library(genie_mcp STATIC
   mcp/tools_postfx.cpp
   mcp/tools_packages.cpp
   mcp/tools_perf.cpp
+  mcp/tools_strings.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

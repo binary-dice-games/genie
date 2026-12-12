@@ -18,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace bdg::genie {
@@ -86,6 +87,16 @@ using audio_manager_ptr = std::shared_ptr<audio_manager>;
  * `extern/miniaudio/miniaudio.h`) -- concurrent calls from the render
  * thread and the RMI dispatch thread are already safe at the library level.
  */
+/// @brief The audio buses (spec/44_game_ui section 9.5): `master` scales
+///        everything; `music` (play_music(), audio sources on the Music
+///        bus) and `sfx` (other audio sources, video audio, UI sounds) feed
+///        it.
+enum class audio_bus { master = 0, music = 1, sfx = 2 };
+
+/// @brief `"master"`/`"music"`/`"sfx"` (either case of the first letter)
+///        to a bus; nullopt for anything else.
+std::optional<audio_bus> parse_audio_bus(std::string_view name);
+
 class audio_manager : public bison::dynamic {
  public:
   /// @brief Construct a new instance (RMI methods are registered once on
@@ -144,6 +155,28 @@ class audio_manager : public bison::dynamic {
    * @param duration_ms  Crossfade duration.
    */
   void crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms);
+
+  /**
+   * @brief Play @p sound_name once, not spatialized, on the music group's
+   *        sibling (UI clicks, spec/44_game_ui section 6.1). Several may
+   *        overlap; finished ones are released by tick(). A no-op if the
+   *        sound is not loaded or cannot be opened.
+   */
+  void play_ui_sound(const std::string& sound_name, float volume);
+
+  /// @brief UI sounds still playing (test-only introspection).
+  std::size_t debug_ui_sound_count() const;
+
+  /// @brief Set a bus volume (clamped to 0..4); applied at once on the
+  ///        mixing thread. Thread-safe. The `audio.*_volume` settings call
+  ///        this (spec/44_game_ui section 8.2).
+  void set_bus_volume(audio_bus bus, float volume);
+
+  /// @brief The volume last set by set_bus_volume() (1 by default).
+  float bus_volume(audio_bus bus) const;
+
+  /// @brief The gain miniaudio applies to @p bus's group (tests).
+  float debug_bus_gain(audio_bus bus) const;
 
   /// @brief Fade out and stop the music bus. A no-op if nothing is playing.
   /// @param fade_out_ms  Fade-out duration; `0` stops immediately.

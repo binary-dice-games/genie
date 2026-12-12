@@ -17,6 +17,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
+#include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -399,6 +400,59 @@ TEST_F(BoneToolTest, DraggingTheRootJointMovesTheRoot) {
   drag(kPivotX, kPivotY, kPivotX + 20.0f, kPivotY + 10.0f);
   EXPECT_FLOAT_EQ(pose_position().x, 20.0f);
   EXPECT_FLOAT_EQ(pose_position().y, 10.0f);
+}
+
+// ── Rect tool (spec/44_game_ui/DESIGN.md section 11) ────────────────────────
+
+class RectToolTest : public GizmoTest {
+ protected:
+  // Gives "A" a UiRectComponent whose last layout covered its 20x20 mesh.
+  void SetUp() override {
+    GizmoTest::SetUp();
+    auto* obj = genie::resolve_object(*ctx_, genie::object_ref{"GizmoScene"_key, object_id_});
+    auto rc = dynamic::instantiate<genie::ui_rect_component>("genie"_key, "UiRectComponent"_key);
+    rc->set_offsets({-10.0f, -10.0f}, {10.0f, 10.0f});
+    rc->set_laid_out_rect(genie::rect{{-10.0f, -10.0f}, {10.0f, 10.0f}});
+    rect_ = rc.get();
+    obj->set_component("UiRectComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rc)});
+    select_object();
+    ctx_->editor_manager->set_tool(genie::transform_tool::rect);
+  }
+
+  void drag(float x0, float y0, float x1, float y1) {
+    frame(ImVec2(-1.0f, -1.0f));
+    frame(local_to_screen(x0, y0), false);
+    frame(local_to_screen(x0, y0), true);
+    frame(local_to_screen(x1, y1), true);
+    frame(local_to_screen(x1, y1), false);
+  }
+
+  genie::ui_rect_component* rect_ = nullptr;
+};
+
+TEST_F(RectToolTest, DraggingTheRightEdgeWidensTheRectAsOneUndoStep) {
+  drag(kPivotX + 10.0f, kPivotY, kPivotX + 30.0f, kPivotY + 5.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_max.x, 30.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_max.y, 10.0f) << "an edge keeps the other axis";
+  EXPECT_FLOAT_EQ(rect_->spec().offset_min.x, -10.0f);
+  EXPECT_FLOAT_EQ(pose_position().x, 0.0f) << "the pose is the layout's, not the tool's";
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_FLOAT_EQ(rect_->spec().offset_max.x, 10.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo()) << "both offsets were one step";
+}
+
+TEST_F(RectToolTest, DraggingTheBodyMovesBothCorners) {
+  drag(kPivotX + 2.0f, kPivotY + 2.0f, kPivotX + 12.0f, kPivotY - 3.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_min.x, 0.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_min.y, -15.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_max.x, 20.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_max.y, 5.0f);
+}
+
+TEST_F(RectToolTest, ClickingOutsideTheRectSelectsInstead) {
+  drag(kPivotX + 60.0f, kPivotY + 60.0f, kPivotX + 70.0f, kPivotY + 60.0f);
+  EXPECT_FLOAT_EQ(rect_->spec().offset_max.x, 10.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
 }
 
 // ── Move ──────────────────────────────────────────────────────────────────────

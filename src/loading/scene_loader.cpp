@@ -379,6 +379,13 @@ scene_load_status scene_loader::status(uint32_t request) const {
   throw std::runtime_error("genie::scene_loader: unknown load request");
 }
 
+std::optional<float> scene_loader::current_progress() const {
+  std::lock_guard lock(mutex_);
+  if (queue_.empty())
+    return std::nullopt;
+  return queue_.front()->progress;
+}
+
 void scene_loader::send(const job& j, key_t channel, dynamic_ptr params) {
   if (!events_)
     return;

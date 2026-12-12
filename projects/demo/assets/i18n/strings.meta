@@ -1,0 +1,17 @@
+{
+  "toolchain": "strings",
+  "default_language": "en",
+  "languages": [
+    {"code": "en", "name": "English"},
+    {"code": "es", "name": "Español"},
+    {"code": "fr", "name": "Français"},
+    {"code": "ja", "name": "日本語"}
+  ],
+  "sources": [
+    {"role": "en", "path": "en.lang"},
+    {"role": "es", "path": "es.lang"},
+    {"role": "fr", "path": "fr.lang"},
+    {"role": "ja", "path": "ja.lang"},
+    {"role": "ja.fonts", "path": "ja.fonts"}
+  ]
+}

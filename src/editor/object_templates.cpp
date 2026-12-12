@@ -6,10 +6,15 @@
 
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/layer_commands.hpp"
+#include "src/editor/scene_path.hpp"
+#include "src/game_ui/ui_widget_recipes.hpp"
 #include "src/editor/prefab_commands.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/rmi/shared/ids.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <algorithm>
@@ -165,6 +170,110 @@ const field* find_proto_field(key_t klass, key_t name) {
   return nullptr;
 }
 
+/// @brief The nearest object at or above @p obj with a UiCanvasComponent.
+object* canvas_at_or_above(object* obj) {
+  for (; obj;) {
+    if (obj->find_component("UiCanvasComponent"_key))
+      return obj;
+    auto ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
+    obj = ud ? ud->parent : nullptr;
+  }
+  return nullptr;
+}
+
+/// @brief The first canvas among @p lyr's top-level objects.
+object* first_canvas(layer& lyr) {
+  object* found = nullptr;
+  int32_t best = 0;
+  if (auto* objects = lyr.findField<dynamic_ptr>("objects"_key); objects && *objects)
+    (*objects)->forEachChild<object>([&](key_t, object& o) {
+      const int32_t order = o.get_as<int32_t>("sibling_order"_key, 0);
+      if (o.find_component("UiCanvasComponent"_key) && (!found || order < best)) {
+        found = &o;
+        best = order;
+      }
+    });
+  return found;
+}
+
+bool is_screen_layer(layer& lyr) {
+  return lyr.get_as<bool>("screen_space"_key, false);
+}
+
+/// @brief Creates a built-in UI widget (or a canvas) where it belongs; see
+///        instantiate_object_template().
+std::optional<object_ref> instantiate_ui_widget(context& gs, const object_template& tmpl, key_t scene_name,
+    key_t parent_layer, std::optional<object_ref> parent_object) {
+  auto* em = gs.editor_manager.get();
+  auto sc = gs.scene_manager ? gs.scene_manager->find(scene_name) : nullptr;
+  if (!em || !sc)
+    return std::nullopt;
+  const bool is_canvas = tmpl.ui_widget == "Canvas";
+  std::shared_ptr<object> root = is_canvas ? build_ui_canvas() : build_ui_widget(tmpl.ui_widget);
+  if (!root)
+    return std::nullopt;
+
+  // Where it goes: a selected canvas (or an object inside one) ...
+  key_t target_layer{0U};
+  std::optional<object_ref> target_parent;
+  if (!is_canvas && parent_object)
+    if (object* sel = resolve_object(gs, *parent_object); sel && canvas_at_or_above(sel)) {
+      target_layer = parent_layer;
+      target_parent = parent_object;
+    }
+  // ... else the first canvas of a screen-space layer, the given one first.
+  if (!is_canvas && !target_parent) {
+    auto try_layer = [&](key_t k, layer& lyr) {
+      if (target_parent || !is_screen_layer(lyr))
+        return;
+      if (object* canvas = first_canvas(lyr)) {
+        target_layer = k;
+        target_parent = object_ref{scene_name, canvas->id()};
+      }
+    };
+    if (layer* given = resolve_layer(gs, scene_name, parent_layer))
+      try_layer(parent_layer, *given);
+    sc->for_each_layer_ordered(try_layer);
+  }
+
+  const bool own_group = em->begin_group("Create " + tmpl.name);
+  auto finish = [&](std::optional<object_ref> r) {
+    if (own_group)
+      em->end_group();
+    return r;
+  };
+  if (!target_parent) {
+    // No canvas yet: the given screen-space layer, or a new "UI" layer.
+    layer* given = resolve_layer(gs, scene_name, parent_layer);
+    if (given && is_screen_layer(*given) && !is_sketch_layer(gs, scene_name, parent_layer)) {
+      target_layer = parent_layer;
+    } else {
+      auto create = std::make_unique<create_layer_command>(scene_name, "UI");
+      auto* raw = create.get();
+      if (!em->execute(gs, std::move(create)))
+        return finish(std::nullopt);
+      target_layer = key_t{raw->used_name()};
+      dynamic flag;
+      flag["screen_space"_key] = true;
+      em->execute(gs, std::make_unique<set_layer_field_command>(scene_name, target_layer, "screen_space"_key, flag));
+    }
+    if (!is_canvas) {
+      auto canvas = build_ui_canvas();
+      const object_ref canvas_ref{scene_name, canvas->id()};
+      if (!em->execute(gs, std::make_unique<insert_object_command>(scene_name, target_layer, std::nullopt,
+                               dynamic_ptr{std::static_pointer_cast<dynamic>(canvas)})))
+        return finish(std::nullopt);
+      target_parent = canvas_ref;
+    }
+  }
+
+  const object_ref ref{scene_name, root->id()};
+  if (!em->execute(gs, std::make_unique<insert_object_command>(scene_name, target_layer, target_parent,
+                           dynamic_ptr{std::static_pointer_cast<dynamic>(root)})))
+    return finish(std::nullopt);
+  return finish(ref);
+}
+
 } // namespace
 
 const std::string& builtin_object_templates_json() {
@@ -257,6 +366,21 @@ std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_ch
       c.tmpl.object_class = cls.klass;
       add(category, std::move(c));
     }
+  // The built-in game UI widgets (spec/44_game_ui/DESIGN.md section 6.14).
+  {
+    std::vector<std::string> names{"Canvas"};
+    for (const auto& n : ui_widget_recipe_names())
+      names.push_back(n);
+    for (const auto& n : names) {
+      create_choice c;
+      c.label = n;
+      c.icon = genie_icon("object");
+      c.tmpl.name = n;
+      c.tmpl.category = "UI";
+      c.tmpl.ui_widget = n;
+      add("UI", std::move(c));
+    }
+  }
   // Every prefab in the project (spec/24_prefabs), skipping the session's
   // own genie/ scratch directory.
   std::error_code ec;
@@ -291,6 +415,9 @@ std::optional<object_ref> instantiate_object_template(context& gs, const object_
   auto* em = gs.editor_manager.get();
   if (!em)
     return std::nullopt;
+
+  if (!tmpl.ui_widget.empty())
+    return instantiate_ui_widget(gs, tmpl, scene_name, parent_layer, parent_object);
 
   if (!tmpl.prefab.empty()) {
     auto cmd = std::make_unique<instantiate_prefab_command>(

@@ -190,6 +190,25 @@ TEST(AtlasAssetLoadContents, ReadsImagePivot) {
   EXPECT_FLOAT_EQ(sign->pivot.y, 1.0f);
 }
 
+TEST(AtlasAssetLoadContents, ReadsPixelSizeAndBorder) {
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 0, "depth": 0},
+  "images": [
+    {"name": "panel", "page": 0, "x": 0, "y": 0, "w": 32, "h": 16, "border": [4, 5, 6, 7]},
+    {"name": "plain", "page": 0, "x": 32, "y": 0, "w": 8, "h": 8}
+  ]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  auto panel = atlas->find_image("panel");
+  ASSERT_TRUE(panel.has_value());
+  EXPECT_FLOAT_EQ(panel->pixel_size.x, 32.0f);
+  EXPECT_FLOAT_EQ(panel->pixel_size.y, 16.0f);
+  EXPECT_EQ(panel->border, (std::array<float, 4>{4.0f, 5.0f, 6.0f, 7.0f}));
+  EXPECT_EQ(atlas->find_image("plain")->border, (std::array<float, 4>{}));
+}
+
 TEST(AtlasAssetLoadContents, MalformedPivotFallsBackToCentre) {
   auto path = write_temp_atlas(R"({
   "page_size": 64,

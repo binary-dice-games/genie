@@ -62,7 +62,7 @@ void property_animation_manager::tick(scene& sc) {
   const float dt = clock.has_last ? std::chrono::duration<float>(now - clock.last).count() : 0.0f;
   clock.last = now;
   clock.has_last = true;
-  step(sc, std::clamp(dt, 0.0f, kMaxDtSeconds));
+  step(sc, scaled_dt(game_time_, std::clamp(dt, 0.0f, kMaxDtSeconds)));
 }
 
 void property_animation_manager::debug_step(scene& sc, float dt_seconds) {

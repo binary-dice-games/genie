@@ -47,6 +47,10 @@ struct object_template {
   /// `"components"` (the template's `"prefab"` key, or a `.prefab` file found
   /// under the resource dir; spec/24_prefabs).
   std::string prefab;
+  /// Built-in UI widget to create (a `ui_widget_recipe_names()` entry, or
+  /// "Canvas"; spec/44_game_ui/DESIGN.md section 6.14). Set by the "UI"
+  /// category of object_create_choices().
+  std::string ui_widget;
 };
 
 /// @brief The built-in templates JSON document.
@@ -78,6 +82,12 @@ std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_ch
 
 /**
  * @brief Create an object from @p tmpl through the editor's undoable commands.
+ *
+ * A UI widget (`tmpl.ui_widget`) goes under @p parent_object when that is a
+ * canvas or inside one, else under the first canvas of a screen-space layer
+ * (@p parent_layer first); with no canvas, one is created, in
+ * @p parent_layer if it is screen-space, else in a new screen-space "UI"
+ * layer.
  *
  * Runs inside one undo group (a nested open group is respected: the commands
  * simply join it).

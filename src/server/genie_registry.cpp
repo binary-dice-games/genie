@@ -36,6 +36,11 @@
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_manager.hpp"
+#include "src/game_ui/ui_actions.hpp"
+#include "src/game_ui/ui_widgets.hpp"
+#include "src/i18n/localization_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -78,6 +83,7 @@
 #include "src/scene/script_component.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/persistence/save_manager.hpp"
+#include "src/persistence/settings_store.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/ui/viewport.hpp"
 
@@ -118,6 +124,9 @@ void register_engine_classes() {
   register_light_component();
   register_camera_component();
   register_text_component();
+  register_ui_components();
+  register_ui_widgets();
+  register_ui_actions();
   register_tilemap_component();
   register_audio_source();
   register_audio_listener();
@@ -138,6 +147,7 @@ void register_engine_classes() {
   register_scene_manager();
   register_scene_loader();
   register_save_manager();
+  register_settings_store();
   register_prefab_manager();
   register_package_manager();
   register_performance_manager();
@@ -155,6 +165,8 @@ void register_engine_classes() {
   register_particle_manager();
   register_video_manager();
   register_coroutine_manager();
+  register_localization_manager();
+  register_ui_manager();
   register_script_manager();
   register_editor_manager();
   register_hierarchy_window();

@@ -1,0 +1,2 @@
+# While Japanese is active, the pixel font's text uses the CJK font (cjk_font.py).
+fonts/GenieSpritePx.ttf = fonts/NotoSansJP-Demo.ttf
