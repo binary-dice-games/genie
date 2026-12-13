@@ -156,10 +156,9 @@ first output.
 - The `genie.project` manifest gains an optional `"info"` object
   (`description`, `tags`, `notes`: the game's genre, art style, resolution and
   unit conventions, "1 world unit = 1 pixel", tone) and an optional
-  `"guide"` (a project-relative markdown file, read up to 16 KiB). Read-only
-  for MCP in v1: rewriting the manifest would need a comment- and
-  order-preserving writer, and project-level text changes rarely. A person
-  edits it.
+  `"guide"` (a project-relative markdown file, read up to 16 KiB). People
+  edit them, and agents do with `set_project_info`
+  ([../22_mcp_server/DESIGN.md](../22_mcp_server/DESIGN.md) section 5.3b).
 - A folder's info is `<dir>/_folder.info` (same schema, no `parts`): "this
   folder holds the pirate pack". `list_assets` returns it for the folder it
   lists.
@@ -442,7 +441,9 @@ Humans author this too; the feature must not be agent-only.
 - **D9. `get_asset_preview` instead of engine-side description generation.**
   The agent is the vision model; the engine only has to let it look. This is
   also the honest path for `authored_by: ai`.
-- **D10. Project info is read-only over MCP in v1.** See 4.3.
+- **D10. Project info is writable over MCP** (read-only in v1). The manifest
+  is plain JSON, so an order-preserving parser is enough to rewrite it. See
+  4.3.
 
 ## 10. Constraints and invariants
 

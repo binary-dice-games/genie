@@ -437,6 +437,8 @@ add_library(genie_core STATIC
   editor/animation_commands.cpp
   editor/string_sources.hpp
   editor/string_sources.cpp
+  editor/file_commands.hpp
+  editor/file_commands.cpp
   editor/animation_session.hpp
   editor/animation_session.cpp
   editor/animation_window.hpp
@@ -896,6 +898,8 @@ add_library(genie_mcp STATIC
   mcp/tools_packages.cpp
   mcp/tools_perf.cpp
   mcp/tools_screenshot.cpp
+  mcp/tools_scripts.cpp
+  mcp/tools_project.cpp
   mcp/tools_strings.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp

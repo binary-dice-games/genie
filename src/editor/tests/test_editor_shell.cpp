@@ -616,6 +616,18 @@ TEST_F(EditorShellTest, ARequestedPanelIsShownAndFocused) {
   EXPECT_EQ(widget("game")->get_as<int32_t>("focus_request"_key, 0), before + 1); // once
 }
 
+TEST_F(EditorShellTest, ARequestedViewMovesTheSceneCamera) {
+  auto& em = *ctx_->editor_manager;
+  genie::view_request request;
+  request.center = genie::vec2{30.0f, -40.0f};
+  request.zoom = 2.5f;
+  em.request_view(request);
+  server_->pump_editor_events();
+  auto view = widget("scene.view");
+  EXPECT_EQ(view->get_as<std::vector<float>>("camera_position"_key, {}), (std::vector<float>{30.0f, -40.0f}));
+  EXPECT_FLOAT_EQ(view->get_as<float>("camera_zoom"_key, 0.0f), 2.5f);
+}
+
 // ── Camera parallax (spec/25_camera_parallax/PLAN.md step 7) ────────────────
 
 TEST_F(EditorShellTest, SceneBarShowsActiveLayerDistance) {

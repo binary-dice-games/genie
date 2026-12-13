@@ -8,6 +8,7 @@
 #include "src/mcp/mcp_service.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/render/png_encode.hpp"
+#include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_layer.hpp"
@@ -384,4 +385,96 @@ TEST_F(McpMetadataTest, TheShippedDemoSidecarsParseAndSearchFindsThem) {
   json ctx = ok("get_project_context");
   EXPECT_EQ(ctx["project"]["name"], "Genie Demos");
   EXPECT_GE(ctx["coverage"]["assets_described"].get<int>(), 15);
+}
+
+// ── set_layer, scene view, scripts and project info (spec/22 5.3b) ──────────
+
+TEST_F(McpMetadataTest, SetLayerRenamesReordersAndSetsFieldsAsOneUndoStep) {
+  ok("create_scene", {{"name", "L"}, {"layers", {"Ground", "Actors", "Sky"}}});
+  auto names = [&] {
+    json h = ok("get_scene_hierarchy", {{"scene", "L"}});
+    std::vector<std::string> out;
+    for (const auto& l : h["layers"])
+      out.push_back(l["layer"].get<std::string>());
+    return out;
+  };
+  const size_t d = depth();
+  ok("set_layer", {{"layer", "Sky"}, {"index", 0}, {"name", "Backdrop"}, {"fields", {{"camera_distance", 4.0}, {"visible", false}}}});
+  EXPECT_EQ(depth(), d + 1);
+  EXPECT_EQ(names(), (std::vector<std::string>{"Backdrop", "Ground", "Actors"}));
+  ok("undo");
+  EXPECT_EQ(names(), (std::vector<std::string>{"Ground", "Actors", "Sky"}));
+
+  EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"fields", {{"locked", false}}}})["code"], "unknown_field");
+  EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"name", "Ground"}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"index", 3}})["code"], "out_of_range");
+  with_context([](genie::context& gs) {
+    using namespace bdg::bison;
+    auto sc = gs.scene_manager->find("L"_key);
+    sc->for_each_layer_ordered([](key_t, genie::layer& l) { l["locked"_key] = true; });
+  });
+  EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"index", 0}})["code"], "protected");
+}
+
+TEST_F(McpMetadataTest, SetSceneViewRecordsTheRequest) {
+  const uint32_t id = make("Target");
+  ok("set_scene_view", {{"center", {10, 20}}, {"zoom", 2}});
+  with_context([](genie::context& gs) {
+    const auto request = gs.editor_manager->scene_view_request().second;
+    ASSERT_TRUE(request.center && request.zoom);
+    EXPECT_FLOAT_EQ(request.center->y, 20.0f);
+  });
+  ok("set_scene_view", {{"frame", {id}}});
+  with_context([](genie::context& gs) { EXPECT_EQ(gs.editor_manager->scene_view_request().second.frame.size(), 1u); });
+  fail("set_scene_view", json::object());
+  fail("set_scene_view", {{"frame", {id}}, {"zoom", 1}});
+  EXPECT_EQ(fail("set_scene_view", {{"zoom", 100}})["code"], "out_of_range");
+}
+
+TEST_F(McpMetadataTest, ScriptsAreCheckedWrittenBakedAttachedAndUndone) {
+  EXPECT_EQ(fail("write_script", {{"path", "scripts/a.py"}, {"source", "def f(:\n"}})["code"], "invalid_argument");
+  EXPECT_FALSE(fs::exists(src_ / "scripts" / "a.py"));
+  fail("write_script", {{"path", "../a.py"}, {"source", "x = 1\n"}});
+
+  const std::string source = "from genie import Behaviour\n\nclass A(Behaviour):\n    pass\n";
+  EXPECT_EQ(ok("write_script", {{"path", "scripts/a.py"}, {"source", source}})["created"], true);
+  EXPECT_EQ(slurp(src_ / "scripts" / "a.py"), source);
+  EXPECT_TRUE(fs::exists(src_ / "scripts" / "a.meta"));
+  with_context([&](genie::context& gs) { EXPECT_EQ(slurp(gs.resource_dir / "scripts" / "a.py"), source); });
+  EXPECT_EQ(ok("read_script", {{"path", "scripts/a.py"}})["source"], source);
+
+  const uint32_t id = make("Scripted");
+  EXPECT_EQ(ok("attach_script", {{"object", id}, {"path", "scripts/a.py"}})["slot"], 0);
+  EXPECT_EQ(ok("attach_script", {{"object", id}, {"path", "scripts/a.py"}})["slot"], 1);
+  EXPECT_EQ(fail("attach_script", {{"object", id}, {"path", "scripts/no.py"}})["code"], "not_found");
+  EXPECT_TRUE(ok("get_script_status")["slots"].is_array());
+
+  ok("undo"); // second slot
+  ok("undo"); // first slot and component
+  ok("undo"); // the object
+  ok("undo"); // the script
+  EXPECT_FALSE(fs::exists(src_ / "scripts" / "a.py"));
+  EXPECT_FALSE(fs::exists(src_ / "scripts" / "a.meta"));
+  with_context([](genie::context& gs) { EXPECT_FALSE(fs::exists(gs.resource_dir / "scripts" / "a.py")); });
+}
+
+TEST_F(McpMetadataTest, SetProjectInfoKeepsTheManifestAndUndoRestoresIt) {
+  const fs::path root = src_ / "project";
+  fs::create_directories(root / "assets");
+  with_context([&](genie::context& gs) { gs.asset_manager->set_source_dir(root / "assets"); });
+  const std::string manifest = R"({"name":"Pirates","format":1,"info":{"tags":["a:b"]}})";
+  std::ofstream(root / "genie.project", std::ios::binary) << manifest;
+
+  ok("set_project_info", {{"description", "Sail around"}, {"guide", "Keep the palette small."}});
+  json project = ok("get_project_context")["project"];
+  EXPECT_EQ(project["name"], "Pirates");
+  EXPECT_EQ(project["info"]["description"], "Sail around");
+  EXPECT_EQ(project["info"]["tags"][0], "a:b");
+  EXPECT_EQ(project["guide"], "Keep the palette small.");
+  ok("undo");
+  EXPECT_EQ(slurp(root / "genie.project"), manifest);
+  EXPECT_FALSE(fs::exists(root / "GUIDE.md"));
+
+  std::ofstream(root / "GUIDE.md") << "the user's own notes";
+  EXPECT_EQ(fail("set_project_info", {{"guide", "mine"}})["code"], "protected");
 }

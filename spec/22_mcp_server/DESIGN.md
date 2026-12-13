@@ -205,6 +205,10 @@ Mutating (each = one undo step; all require edit mode, accept
 `editor_manager::request_panel()`: a screenshot can only see a tab in front,
 and play mode leaves the Game tab behind the Scene tab.
 
+`set_scene_view` (`frame` | `center`/`zoom`) moves the Scene camera the same
+way (`editor_manager::request_view()`, applied by the editor shell, which
+knows the view's size), so a screenshot can look anywhere.
+
 Non-undoable, editor-state only (not scene mutations, like selection in
 [../09_editor/DESIGN.md](../09_editor/DESIGN.md) section 2): `select_objects`
 (`objects`, `mode`: replace/add/clear), `frame_selection`, `set_active_scene`,
@@ -229,6 +233,23 @@ A frame only completes once the render loop can take the session lock, so the
 handler may not wait for it. It sets `tool_context::after_unlock`, which
 `mcp_service` runs after releasing the lock and the call mutex; such tools set
 `tool_def::waits` and are refused inside `batch`.
+
+### 5.3b Layers, scripts and project info
+
+All are edit tools (one undo step, refused in play mode).
+
+- `set_layer` (`layer`, `name?`, `index?`, `fields?`) reuses the Hierarchy and
+  Inspector layer commands. `index` counts ordinary layers only. `locked` is
+  not settable: it is the user's protection, and locked layers are refused.
+- `read_script`, `write_script`, `attach_script`, `get_script_status`.
+  `write_script` compiles the source first (`check_script_source`), so a
+  broken script never reaches the project; then `write_files_command` writes
+  the source and its `.meta`, rebakes and reloads it. `get_script_status` is
+  `script_runtime::status()`, empty outside play mode.
+- `set_project_info` writes `genie.project`'s `info` (key order kept) and the
+  guide, through the same command, so undo restores the exact bytes. A guide
+  longer than the 16 KiB `get_project_context` returns, or a `GUIDE.md` the
+  manifest does not name, is never overwritten.
 
 ### 5.3 JSON <-> field value mapping (`field_json`)
 

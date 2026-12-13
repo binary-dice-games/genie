@@ -41,6 +41,8 @@
 
 namespace bdg::genie {
 
+class layer;
+
 class context;
 class hierarchy_window;
 class inspector_window;
@@ -214,6 +216,11 @@ class editor_shell : public wish::form {
   void remove_selection(context& gs);
   void duplicate_selection(context& gs);
   void frame_selection(context& gs);
+  /// @brief Centre and fit the Scene view on @p refs, objects drawn in
+  ///        @p lyr (null: the reference plane).
+  void frame_objects(context& gs, const std::vector<object_ref>& refs, layer* lyr);
+  /// @brief Apply an editor_manager::request_view() (MCP set_scene_view).
+  void apply_view_request(context& gs, const view_request& request);
   void new_scene(context& gs);
   bool save_scene(context& gs, const std::string& path);
   bool open_scene(context& gs, const std::string& path);
@@ -271,6 +278,7 @@ class editor_shell : public wish::form {
   std::function<void(context&)> after_close_; ///< runs once the closing modal is gone
   uint64_t frame_requests_seen_ = 0; ///< editor_manager::frame_requests() handled
   uint64_t panel_requests_seen_ = 0; ///< editor_manager::panel_request() handled
+  uint64_t view_requests_seen_ = 0;  ///< editor_manager::scene_view_request() handled
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
   uint64_t history_sub_ = 0;

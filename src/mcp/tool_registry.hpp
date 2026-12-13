@@ -102,6 +102,15 @@ void register_write_tools(tool_registry& reg);
 ///        Called by register_write_tools().
 void register_prefab_tools(tool_registry& reg);
 
+/// @brief Register `read_script`, `write_script`, `attach_script` and
+///        `get_script_status` (`src/mcp/tools_scripts.cpp`). Called by
+///        register_write_tools().
+void register_script_tools(tool_registry& reg);
+
+/// @brief Register `set_project_info` (`src/mcp/tools_project.cpp`). Called
+///        by register_write_tools().
+void register_project_tools(tool_registry& reg);
+
 /// @brief Registers `paint_tiles` (spec/30_tilemaps).
 void register_tilemap_tools(tool_registry& reg);
 

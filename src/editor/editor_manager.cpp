@@ -448,6 +448,20 @@ std::pair<uint64_t, std::string> editor_manager::panel_request() const {
   return *panel_request_.rlock();
 }
 
+void editor_manager::request_view(view_request request) {
+  {
+    auto lp = view_request_.wlock();
+    ++lp->first;
+    lp->second = std::move(request);
+  }
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+std::pair<uint64_t, view_request> editor_manager::scene_view_request() const {
+  return *view_request_.rlock();
+}
+
 void editor_manager::request_rename() {
   ++*rename_requests_.wlock();
   if (event_manager_)

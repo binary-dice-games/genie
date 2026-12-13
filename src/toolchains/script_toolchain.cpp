@@ -87,6 +87,11 @@ bool script_toolchain::process(
   return true;
 }
 
+std::string check_script_source(const std::string& source, const std::string& filename) {
+  script_result r = check(source, filename);
+  return r.ok ? std::string{} : r.error;
+}
+
 void register_script_toolchain(toolchain_registry& registry) {
   registry.register_toolchain(std::make_shared<script_toolchain>());
 }

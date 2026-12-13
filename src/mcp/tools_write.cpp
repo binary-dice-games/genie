@@ -14,6 +14,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/layer_commands.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -465,6 +466,103 @@ json show_panel(tool_context& tc, const json& a) {
   return {{"panel", panel}};
 }
 
+json set_scene_view(tool_context& tc, const json& a) {
+  if (!tc.em.ui_attached())
+    throw tool_error("not_supported", "this session has no editor window");
+  const auto sc = resolve_scene(tc, json::object()); // the Scene view shows the active scene
+  view_request request;
+  if (a.contains("frame")) {
+    if (!a["frame"].is_array() || a["frame"].empty())
+      throw tool_error("invalid_argument", "'frame' must be a non-empty array of object ids");
+    for (const auto& id : a["frame"]) {
+      const object_ref ref = parse_object_ref(tc, id, sc);
+      require_object(tc, ref);
+      if (ref.scene_name.id != sc.key.id)
+        throw tool_error("wrong_state", "the object is not in the shown scene", "set_active_scene first");
+      request.frame.push_back(ref);
+    }
+  }
+  if (a.contains("center")) {
+    const json& c = a["center"];
+    if (!c.is_array() || c.size() != 2 || !c[0].is_number() || !c[1].is_number())
+      throw tool_error("invalid_argument", "'center' must be [x, y]");
+    request.center = vec2{c[0].get<float>(), c[1].get<float>()};
+  }
+  if (a.contains("zoom")) {
+    const float zoom = a["zoom"].is_number() ? a["zoom"].get<float>() : 0.0f;
+    if (!(zoom >= 0.05f && zoom <= 20.0f))
+      throw tool_error("out_of_range", "'zoom' must be between 0.05 and 20");
+    request.zoom = zoom;
+  }
+  if (request.frame.empty() == (!request.center && !request.zoom))
+    throw tool_error("invalid_argument", "give either 'frame' or 'center'/'zoom'");
+  tc.em.request_view(std::move(request));
+  return {{"applied", true}};
+}
+
+/// The Layer fields set_layer may change. `locked` is the user's protection;
+/// name, order and info have their own arguments or tools.
+const std::vector<std::string> kLayerFields = {
+    "visible", "sort_mode", "sort_axis", "camera_distance", "screen_space", "after_post_processing"};
+
+json set_layer(tool_context& tc, const json& a) {
+  const auto sc = resolve_scene(tc, a);
+  const std::string name = require_string(a, "layer");
+  const auto key = find_layer_key(*sc.sc, name);
+  if (!key)
+    throw tool_error("not_found", "no layer '" + name + "'", "get_scene_hierarchy lists the layers");
+  layer* lyr = nullptr;
+  std::vector<std::pair<key_t, bool>> order; // every layer, back to front; true: a sketch
+  sc.sc->for_each_layer_ordered([&](key_t k, layer& l) {
+    order.emplace_back(k, dynamic_cast<sketch_layer*>(&l) != nullptr);
+    if (k.id == key->id)
+      lyr = &l;
+  });
+  require_not_sketch(*lyr);
+  if (lyr->locked())
+    throw tool_error("protected", "layer '" + name + "' is locked by the user", "ask the user to unlock it");
+
+  if (a.contains("fields")) {
+    if (!a["fields"].is_object())
+      throw tool_error("invalid_argument", "'fields' must be an object");
+    const auto reflected = reflect_class(key_t{"Layer"}, true);
+    for (const auto& [field_name, value] : a["fields"].items()) {
+      const reflected_field* rf = nullptr;
+      for (const auto& f : reflected)
+        if (key_name(f.key) == field_name)
+          rf = &f;
+      if (!rf || std::find(kLayerFields.begin(), kLayerFields.end(), field_name) == kLayerFields.end())
+        throw tool_error("unknown_field", "set_layer cannot set '" + field_name + "'",
+            "fields: " + json(kLayerFields).dump());
+      dynamic wrapper;
+      json_to_field_wrapper(tc.ctx, rf->key, field_name, *rf->proto, value, wrapper);
+      run(tc, std::make_unique<set_layer_field_command>(sc.key, *key, rf->key, std::move(wrapper)));
+    }
+  }
+  if (a.contains("index")) {
+    if (!a["index"].is_number_unsigned())
+      throw tool_error("invalid_argument", "'index' must be 0 or more");
+    std::vector<size_t> ordinary; // positions of the ordinary layers in `order`
+    for (size_t i = 0; i < order.size(); ++i)
+      if (!order[i].second)
+        ordinary.push_back(i);
+    const size_t index = a["index"].get<size_t>();
+    if (index >= ordinary.size())
+      throw tool_error("out_of_range", "the scene has " + std::to_string(ordinary.size()) + " layers");
+    auto cmd = std::make_unique<reorder_layer_command>(sc.key, *key, ordinary[index]);
+    run(tc, std::move(cmd));
+  }
+  std::string result_name = name;
+  if (a.contains("name")) {
+    auto cmd = std::make_unique<rename_layer_command>(sc.key, *key, require_string(a, "name"));
+    auto* raw = run(tc, std::move(cmd));
+    if (!raw->applied())
+      throw tool_error("invalid_argument", "the new name is empty or already used by another layer");
+    result_name = a["name"].get<std::string>();
+  }
+  return {{"layer", result_name}};
+}
+
 json set_play_state(tool_context& tc, const json& a) {
   const std::string s = require_string(a, "state");
   if (s == "play")
@@ -645,6 +743,19 @@ void register_write_tools(tool_registry& reg) {
       "Show an editor panel and bring its tab to the front, e.g. \"game\" before get_screenshot of the Game view. "
       "It changes what the user sees.",
       {{"panel", {{"type", "string"}, {"enum", kPanels}}}}, {"panel"}, S, "", show_panel);
+  add("set_scene_view",
+      "Move the Scene view's camera, to see something with get_screenshot (target \"scene\"): either \"frame\" "
+      "objects (centre and fit them) or \"center\" and/or \"zoom\" (pixels per world unit). It changes what the "
+      "user sees.",
+      {{"frame", {{"type", "array"}, {"items", kObjectAddr}}}, {"center", kVec2}, {"zoom", {{"type", "number"}}}},
+      {}, S, "", set_scene_view);
+  add("set_layer",
+      "Rename, reorder or change a layer. \"index\" is the draw position among the layers, sketches not counted (0 = back). \"fields\": "
+      "visible, sort_mode, sort_axis, camera_distance (parallax), screen_space, after_post_processing. Locked layers "
+      "are refused. Describe a layer with set_info.",
+      {{"scene", kSceneProp}, {"layer", {{"type", "string"}}}, {"name", {{"type", "string"}}},
+       {"index", {{"type", "integer"}, {"minimum", 0}}}, {"fields", kFieldsProp}},
+      {"layer"}, E, "Set layer", set_layer);
   add("create_scene", "Create an empty scene with named layers (back to front) and make it active. Undoable.",
       {{"name", {{"type", "string"}}},
        {"layers", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Default [\"Layer\"]."}}},
@@ -747,6 +858,8 @@ void register_write_tools(tool_registry& reg) {
 
   register_batch_tool(reg);
   register_prefab_tools(reg);
+  register_script_tools(reg);
+  register_project_tools(reg);
   register_tilemap_tools(reg);
 }
 

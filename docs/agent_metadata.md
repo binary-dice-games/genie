@@ -56,7 +56,7 @@ and scene info is part of the scene: save the scene to keep it.
 | `get_asset_preview` | A PNG of a texture or an atlas image (`path`, `part`), so the agent looks before describing. |
 | `list_tags` | Tags in use with counts, so new tags reuse existing ones. |
 
-`list_assets` shows each asset's `info`, the folder's `_folder.info`, and filters by `tags` and `described` (`false` lists what still needs a description). The `genie://project` resource mirrors `get_project_context`. A project's `genie.project` may carry an `info` object and a `guide` markdown file (read-only for agents). `get_object`, `get_scene_hierarchy` and `find_objects` (`tag`, `role`,
+`list_assets` shows each asset's `info`, the folder's `_folder.info`, and filters by `tags` and `described` (`false` lists what still needs a description). The `genie://project` resource mirrors `get_project_context`. A project's `genie.project` may carry an `info` object and a `guide` markdown file (agents write them with `set_project_info`). `get_object`, `get_scene_hierarchy` and `find_objects` (`tag`, `role`,
 `has_info`) show object info (the hierarchy also the scene's and layers');
 `get_asset` shows the asset's. `create_scene` and `create_object` accept
 `info`, and answer `missing_info` without it.

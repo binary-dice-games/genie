@@ -48,7 +48,24 @@ positions. `max_size` (default 1600) scales the image down, `delay_ms`
 tab is behind the Scene tab (bring it forward with `show_panel`). It works
 in every editor build (no `WISH_ENABLE_AUTOMATION` needed) but not inside
 `batch`. `show_panel {panel}` shows an editor panel and brings its tab to the
-front (`game`, `scene`, `log`, `assets`, ...).
+front (`game`, `scene`, `log`, `assets`, ...). `set_scene_view` moves the
+Scene view's camera first: `frame` (object ids to centre and fit) or `center`
+and/or `zoom`.
+
+Layers: `set_layer {layer, name?, index?, fields?}` renames, reorders (`index`
+0 is the back) and sets `visible`, `sort_mode`, `sort_axis`,
+`camera_distance`, `screen_space` and `after_post_processing`, as one undo
+step. Layers the user locked, and sketch layers, are refused.
+
+Scripts ([scripting.md](scripting.md)): `read_script`, `write_script` (whole
+source; one that does not compile is refused with the error and nothing is
+written), `attach_script {object, path, class_name?}` and
+`get_script_status` (state and traceback of running instances, so play
+first). Runtime errors and prints are also in `get_log`.
+
+Project info: `set_project_info {description?, tags?, notes?, guide?}` writes
+the `info` object of `genie.project` and the guide file it names (`GUIDE.md`
+if none), which `get_project_context` returns to later conversations.
 
 `get_asset` loads the asset if nothing uses it yet; for a tileset it also
 lists the `groups` (id, name, terrain or stamp) that `paint_tiles` takes.
@@ -173,5 +190,5 @@ Ctrl+Z removes the whole scene.
 - A sprite's look is fields of its `SpriteComponent` (`image`, `color`,
   `emissive`, `shader_name`); set them with `set_fields`.
 - No stdio transport or push notifications yet.
-- `get_screenshot` shows the window as it is: it cannot pan or zoom the Scene
-  view, and fails if the window is minimized.
+- `get_screenshot` shows the window as it is (see `set_scene_view` and
+  `show_panel`), and fails if the window is minimized.

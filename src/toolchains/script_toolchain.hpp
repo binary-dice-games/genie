@@ -10,6 +10,8 @@
 #include "src/toolchains/toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
+#include <string>
+
 namespace bdg::genie::toolchains {
 
 /**
@@ -30,6 +32,10 @@ class script_toolchain : public toolchain {
       std::vector<std::filesystem::path>& outputs,
       std::string& error) const override;
 };
+
+/// @brief Compile @p source without running it.
+/// @return Empty if it compiles, else the traceback (@p filename in it).
+std::string check_script_source(const std::string& source, const std::string& filename);
 
 /// @brief Registers a `script_toolchain` under `"script"` into @p registry.
 void register_script_toolchain(toolchain_registry& registry);

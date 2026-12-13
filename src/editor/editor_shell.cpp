@@ -804,6 +804,11 @@ void editor_shell::refresh_chrome(context& gs) {
     }
   }
 
+  if (auto [count, request] = em->scene_view_request(); count != view_requests_seen_) {
+    view_requests_seen_ = count;
+    apply_view_request(gs, request);
+  }
+
   // Frame requests from other panels (e.g. a Hierarchy double-click).
   if (em->frame_requests() != frame_requests_seen_) {
     frame_requests_seen_ = em->frame_requests();
@@ -1362,22 +1367,26 @@ void editor_shell::duplicate_selection(context& gs) {
 }
 
 void editor_shell::frame_selection(context& gs) {
+  // The bounds are in the active (= primary selection's) layer's coordinates.
+  layer* lyr = nullptr;
+  if (auto key = gs.editor_manager->active_layer(gs, scene_name_))
+    lyr = resolve_layer(gs, scene_name_, *key);
+  frame_objects(gs, gs.editor_manager->selected_objects(), lyr);
+}
+
+void editor_shell::frame_objects(context& gs, const std::vector<object_ref>& refs, layer* lyr) {
   auto view = element("scene.view");
   if (!view)
     return;
-  auto bounds = selection_world_bounds(gs, gs.editor_manager->selected_objects());
+  auto bounds = selection_world_bounds(gs, refs);
   if (!bounds)
     return;
   float vw = float(view->get_as<int32_t>("__view_width"_key, 0));
   float vh = float(view->get_as<int32_t>("__view_height"_key, 0));
-  // The bounds are in the active (= primary selection's) layer's
-  // coordinates, which draw at zoom * parallax_scale: fit that, and centre
+  // Layer coordinates draw at zoom * parallax_scale: fit that, and centre
   // the camera on them (all layers coincide at the camera centre). A
   // screen-space layer cannot be centred by the camera; only its zoom fits
   // (spec/25_camera_parallax/DESIGN.md section 4).
-  layer* lyr = nullptr;
-  if (auto key = gs.editor_manager->active_layer(gs, scene_name_))
-    lyr = resolve_layer(gs, scene_name_, *key);
   const float s = lyr ? lyr->parallax_scale() : 1.0f;
   const float current = view->get_as<float>("camera_zoom"_key, 1.0f);
   auto [center, layer_zoom] = frame_camera(*bounds, vw, vh, current * s);
@@ -1385,6 +1394,23 @@ void editor_shell::frame_selection(context& gs) {
   if (!lyr || !lyr->screen_space())
     (*view)["camera_position"_key] = std::vector<float>{center.x, center.y};
   (*view)["camera_zoom"_key] = zoom;
+}
+
+void editor_shell::apply_view_request(context& gs, const view_request& request) {
+  if (!request.frame.empty()) {
+    layer* lyr = nullptr;
+    if (auto loc = locate_object(gs, request.frame.front()))
+      lyr = resolve_layer(gs, request.frame.front().scene_name, loc->layer_key);
+    frame_objects(gs, request.frame, lyr);
+    return;
+  }
+  auto view = element("scene.view");
+  if (!view)
+    return;
+  if (request.center)
+    (*view)["camera_position"_key] = std::vector<float>{request.center->x, request.center->y};
+  if (request.zoom)
+    (*view)["camera_zoom"_key] = *request.zoom;
 }
 
 void editor_shell::new_scene(context& gs) {

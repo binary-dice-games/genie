@@ -77,6 +77,14 @@ struct viewport_state {
   vec2 cursor_world{};
 };
 
+/// @brief A change to the Scene view's camera asked for from outside the view
+///        (MCP set_scene_view). `frame` wins over `center`/`zoom`.
+struct view_request {
+  std::vector<object_ref> frame; ///< Objects to centre and fit.
+  std::optional<vec2> center;    ///< World position to centre on.
+  std::optional<float> zoom;     ///< Screen pixels per world unit.
+};
+
 /// @brief What a tile tool paints with.
 struct tile_brush {
   enum class kind_t { terrain, stamp, tile };
@@ -406,6 +414,12 @@ class editor_manager : public bison::dynamic {
   /// @brief The count of `request_panel()` calls and the last name asked for.
   std::pair<uint64_t, std::string> panel_request() const;
 
+  /// @brief Asks the shell to move the Scene view's camera; same counter
+  ///        protocol as `request_frame()`.
+  void request_view(view_request request);
+  /// @brief The count of `request_view()` calls and the last request.
+  std::pair<uint64_t, view_request> scene_view_request() const;
+
   /// @brief Asks the Inspector to focus the selection's name field (Rename,
   ///        F2); same counter protocol as `request_frame()`.
   void request_rename();
@@ -732,6 +746,7 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<std::optional<std::pair<bison::key_t, bison::key_t>>> active_layer_;
   bison::synchronized<uint64_t> frame_requests_{0};
   bison::synchronized<std::pair<uint64_t, std::string>> panel_request_;
+  bison::synchronized<std::pair<uint64_t, view_request>> view_request_;
   bison::synchronized<uint64_t> revision_{0};
   /// Open command group (see begin_group()); null when none is open.
   bison::synchronized<std::unique_ptr<group_command>> group_;
