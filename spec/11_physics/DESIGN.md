@@ -24,7 +24,8 @@ struct defined only in that translation unit.
 A `component` (`spec/04_scene_graph/DESIGN.md` for the base pattern) that configures a
 Box2D body + shape for the owning `object`. Fields: `"body_type"` (`key_t`,
 `"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to `b2BodyType`),
-`"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`), `"offset"` (`vec2`, the
+`"shape"` (`key_t`, `"Box"_key`/`"Circle"_key`, or `"Sprite"_key`: the
+shown atlas image's collider on the `SpriteComponent` quad, spec/27_sprite_sorting/DESIGN.md section 3.7), `"offset"` (`vec2`, the
 collider centre in object-local space, scaled with the object — needed when
 the origin is an image pivot rather than the sprite centre), box
 `"width"`/`"height"` or circle `"radius"`, material fields `"density"`/`"friction"`/`"restitution"`
@@ -150,7 +151,8 @@ O(1) lookup with no separate reverse map to maintain.
 
 Each `tilemap_component` with `"collision"` on gets one static body, its
 shapes built in world space per 16 × 16 chunk from the tiles' `collision`
-property (`None`, `Full`, `RampLeft`, `RampRight`, with `ramp_heights`) by
+property (`None`, `Full`, `RampLeft`, `RampRight`, with `ramp_heights`;
+`Sprite`, the tile image's atlas collider) by
 the pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`):
 `Full` runs merge into rectangles (isometric: row parallelograms, hex: one
 hexagon per cell) and continuing ramps into one polygon, so bodies roll

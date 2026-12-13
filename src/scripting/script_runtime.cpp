@@ -60,7 +60,7 @@ constexpr const char* kLogComponent = "script";
 struct event_route {
   key_t channel;
   const char* callback;
-  enum class args { other, animation, none, pointer, value, text } kind;
+  enum class args { other, animation, none, pointer, value, text, points } kind;
 };
 
 const event_route kRoutes[] = {
@@ -72,6 +72,7 @@ const event_route kRoutes[] = {
      "on_animation_start",
      event_route::args::animation},
     {key_t{"animation_end"}, "on_animation_end", event_route::args::animation},
+    {key_t{"sprite_points"}, "on_sprite_points", event_route::args::points},
     {key_t{"particle_burst_complete"},
      "on_particles_done",
      event_route::args::none},
@@ -1968,6 +1969,18 @@ struct script_runtime::impl
           case event_route::args::pointer:
             push_dynamic_as_dict(py_pushtmp(), e.params.get());
             return 1;
+          case event_route::args::points: {
+            // {"image", "animation", ["cell"], "points": {name: vec2}}
+            // (spec/27_sprite_sorting/DESIGN.md section 3.6).
+            py_Ref dict = py_pushtmp();
+            push_dynamic_as_dict(dict, e.params.get());
+            const auto* pts = e.params ? e.params->findField<dynamic_ptr>("points"_key) : nullptr;
+            py_Ref inner = py_pushtmp();
+            push_dynamic_as_dict(inner, pts ? pts->get() : nullptr);
+            py_dict_setitem_by_str(dict, "points", inner);
+            py_pop();
+            return 1;
+          }
           case event_route::args::value:
           case event_route::args::text: {
             const field* v = e.params ? e.params->findField(

@@ -19,6 +19,7 @@
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #ifndef GENIE_PLAYER_ONLY
+#include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/timeline_renderer.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_directory.hpp"
@@ -120,7 +121,8 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
 #ifndef GENIE_PLAYER_ONLY
   // The editor's own widgets.
   render_fns.insert({{"CurveEditor"_key.id, genie::render_curve_editor},
-      {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker}});
+      {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker},
+      {"SpritePivotEditor"_key.id, genie::render_sprite_pivot_editor}});
 #endif // GENIE_PLAYER_ONLY
   renderer_pair out;
   if (o.renderer == "sdl3_gpu") {

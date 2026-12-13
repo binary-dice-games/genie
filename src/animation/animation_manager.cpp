@@ -13,6 +13,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -149,6 +150,98 @@ void animation_manager::advance(key_t id, object& obj, animated_sprite_component
   track.current_frame_name = frames[static_cast<size_t>(track.frame_index)];
 }
 
+void animation_manager::fire_points(object& obj, key_t id, dynamic_ptr params) {
+  if (obj.findMethod("on_sprite_points"_key))
+    obj.call("on_sprite_points"_key, *params);
+  if (events_)
+    events_->send("sprite_points"_key, id, std::move(params));
+}
+
+void animation_manager::publish_sprite_points(
+    object& obj, key_t id, animated_sprite_component& anim, anim_track& track) {
+  if (track.current_frame_name == track.points_frame)
+    return;
+  track.points_frame = track.current_frame_name;
+  atlas_asset* atlas = assets_ ? anim.resolved_atlas(*assets_) : nullptr;
+  auto* mesh = dynamic_cast<sprite_component*>(track.mesh.lock().get());
+  if (!atlas || !mesh || track.current_frame_name.empty())
+    return;
+  auto entry = atlas->find_image(track.current_frame_name);
+  if (!entry || entry->points.empty())
+    return;
+  // The point on the quad the mesh draws the frame on: its pivot is the
+  // frame's own when the mesh follows image pivots.
+  const vec2 pivot = mesh->uses_image_pivot() ? entry->pivot : mesh->field_pivot();
+  const vec2 size{mesh->width(), mesh->height()};
+  const transform2d world = obj.world_transform();
+  auto points = dynamic_ptr{key_t{0U}, {}};
+  for (const atlas_point& pt : entry->points) {
+    const vec2 w = world.apply(image_point_local(pt.pos, pivot, size));
+    (*points)[key_t{pt.name}] = std::vector<float>{w.x, w.y};
+  }
+  auto params = dynamic_ptr{key_t{0U}, {}};
+  (*params)["image"_rkey] = track.current_frame_name;
+  (*params)["animation"_rkey] = track.animation;
+  (*params)["points"_rkey] = points;
+  fire_points(obj, id, std::move(params));
+}
+
+void animation_manager::publish_tile_points(object& obj, key_t id, tilemap_component& map, tilemap_track& track) {
+  const tileset_asset* ts = map.cached_tileset();
+  const atlas_asset* atlas = map.cached_atlas();
+  if (!ts || ts->state() != "loaded"_key || !atlas || atlas->state() != "loaded"_key)
+    return;
+  const double time = map.playback_time().value_or(map.drawn_time());
+  // Animated tiles whose frame changed to one with points.
+  std::unordered_map<int32_t, const std::string*> changed;
+  std::unordered_set<int32_t> seen;
+  map.for_each_chunk([&](tile_coord, const int32_t* values) {
+    for (int32_t i = 0; i < kTileChunkCells; ++i) {
+      const int32_t tile_id = values[i];
+      if (!tile_id || !seen.insert(tile_id).second)
+        continue;
+      const tile_def* tile = ts->tile(tile_id);
+      if (!tile || tile->animation.empty())
+        continue;
+      const std::string& frame = tile_frame_image(*tile, *atlas, time, map.loop());
+      std::string& last = track.tile_frames[tile_id];
+      if (last == frame)
+        continue;
+      last = frame;
+      auto entry = atlas->find_image(frame);
+      if (entry && !entry->points.empty())
+        changed.emplace(tile_id, &frame);
+    }
+  });
+  if (changed.empty())
+    return;
+  const tile_grid grid = map.grid(ts);
+  const vec2 tile_size = ts->definition().grid.tile_size;
+  const transform2d world = map.world_transform(ts);
+  map.for_each_chunk([&](tile_coord chunk, const int32_t* values) {
+    for (int32_t i = 0; i < kTileChunkCells; ++i) {
+      auto it = changed.find(values[i]);
+      if (it == changed.end())
+        continue;
+      const tile_coord cell{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+      auto entry = atlas->find_image(*it->second);
+      const rect local = tile_image_rect(grid, tile_size, cell, entry->pixel_size);
+      auto points = dynamic_ptr{key_t{0U}, {}};
+      for (const atlas_point& pt : entry->points) {
+        const vec2 w = world.apply(
+            {local.min.x + pt.pos.x * (local.max.x - local.min.x), local.min.y + pt.pos.y * (local.max.y - local.min.y)});
+        (*points)[key_t{pt.name}] = std::vector<float>{w.x, w.y};
+      }
+      auto params = dynamic_ptr{key_t{0U}, {}};
+      (*params)["image"_rkey] = *it->second;
+      (*params)["animation"_rkey] = ts->tile(values[i])->animation;
+      (*params)["cell"_rkey] = std::vector<int32_t>{cell.x, cell.y};
+      (*params)["points"_rkey] = points;
+      fire_points(obj, id, std::move(params));
+    }
+  });
+}
+
 double animation_manager::page_duration(tilemap_component& map) {
   tileset_asset* ts = assets_ ? map.resolved_tileset(*assets_) : map.cached_tileset();
   atlas_asset* atlas = assets_ ? map.resolved_atlas(*assets_) : map.cached_atlas();
@@ -231,6 +324,7 @@ void animation_manager::step_scene(scene& sc, float dt) {
             show_frame(old, {}, {}); // the mesh was replaced
           t->second.mesh = mesh;
           show_frame(mesh, anim.atlas_path(), t->second.current_frame_name);
+          publish_sprite_points(obj, id, anim, t->second);
         }
       });
 
@@ -256,15 +350,17 @@ void animation_manager::step_scene(scene& sc, float dt) {
         seen_maps.insert(id);
         map.bind_owner(obj);
         step_tilemap(id, obj, map, dt);
-        if (auto t = tilemap_tracks_.find(id); t != tilemap_tracks_.end())
+        if (auto t = tilemap_tracks_.find(id); t != tilemap_tracks_.end()) {
           t->second.owner = &sc;
+          publish_tile_points(obj, id, map, t->second);
+        }
       });
   std::erase_if(tilemap_tracks_, [&](const auto& entry) {
     return entry.second.owner == &sc && !seen_maps.count(entry.first);
   });
 
   if (events_)
-    events_->dispatch({"animation_start"_key, "animation_end"_key});
+    events_->dispatch({"animation_start"_key, "animation_end"_key, "sprite_points"_key});
 }
 
 void animation_manager::reset_clock(float preroll_seconds) {

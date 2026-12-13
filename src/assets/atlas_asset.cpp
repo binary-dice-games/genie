@@ -101,6 +101,32 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
     image.pixel_size = {static_cast<float>(entry.w), static_cast<float>(entry.h)};
     image.border = {static_cast<float>(std::max(0, entry.border[0])), static_cast<float>(std::max(0, entry.border[1])),
         static_cast<float>(std::max(0, entry.border[2])), static_cast<float>(std::max(0, entry.border[3]))};
+    // Named pivots and collider (spec/27_sprite_sorting sections 3.6, 3.7);
+    // non-finite or malformed ones are dropped.
+    for (const auto& pt : entry.points)
+      if (!pt.name.empty() && std::isfinite(pt.x) && std::isfinite(pt.y)) {
+        // Events key each point by its name: scripts read the name back.
+        bison::register_key_name(bison::key_t{pt.name}.id, pt.name);
+        image.points.push_back({pt.name, {pt.x, pt.y}});
+      }
+    std::sort(image.points.begin(), image.points.end(),
+        [](const atlas_point& a, const atlas_point& b) { return a.name < b.name; });
+    if (const auto& c = entry.collider) {
+      const auto& v = c->values;
+      const bool finite = std::all_of(v.begin(), v.end(), [](float f) { return std::isfinite(f); });
+      if (finite && c->shape == "box" && v.size() == 4 && v[2] > 0 && v[3] > 0) {
+        atlas_collider col;
+        col.shape = atlas_collider::kind::Box;
+        col.box = rect{{v[0], v[1]}, {v[0] + v[2], v[1] + v[3]}};
+        image.collider = col;
+      } else if (finite && c->shape == "circle" && v.size() == 3 && v[2] > 0) {
+        atlas_collider col;
+        col.shape = atlas_collider::kind::Circle;
+        col.centre = {v[0], v[1]};
+        col.radius = v[2];
+        image.collider = col;
+      }
+    }
     images[entry.name] = image;
   }
   if (images.empty())

@@ -5,7 +5,7 @@ position, rotation, scale, color, visibility, or any other animatable field.
 Design: [spec/37_animation_system/DESIGN.md](../spec/37_animation_system/DESIGN.md).
 
 Covers asset files, the component, the editor's Animation panel and record
-mode, and the bone tool.
+mode, the bone tool, and the pivots and colliders of sprite images.
 
 ## Asset files
 
@@ -108,3 +108,59 @@ nearest Animation Component (or the whole top-level object).
 | The root joint | Move the root. |
 
 Ctrl snaps. Each drag is one undo step, and becomes keys while recording.
+
+## Sprite pivots and colliders
+
+Each image of a sprite atlas can carry named pivots (a fist, a muzzle, the
+head) and a collider, besides its ground pivot. Select an image in the Assets
+window: the Inspector's **Sprite** section shows a preview where you drag the
+ground pivot (orange), the named pivots (cyan) and the collider (green);
+Shift drags in quarter pixels. Pivots may sit outside the image. **Add Pivot**,
+the name boxes and the remove buttons edit the list; the previous/next buttons
+step through the image's animation. Inherited pivots (hollow) come from a
+base or animation entry; dragging one overrides it for this image.
+
+Every edit is undoable and goes into the atlas `.meta`, so it can also be
+written by hand; the atlas is rebaked into its binary `.atlas`:
+
+```json
+{
+  "toolchain": "texture_atlas",
+  "pivots": [
+    {"image": "hero", "pivot_px": [16, 31]},
+    {"image": "hero_punch", "name": "fist", "pivot_px": [30, 14]},
+    {"image": "hero_punch_03", "name": "fist", "pivot_px": [44, 12]}
+  ],
+  "colliders": [
+    {"image": "hero", "box_px": [8, 4, 16, 28]},
+    {"image": "coin", "circle_px": [8, 8, 7]},
+    {"image": "hero_dead", "none": true}
+  ]
+}
+```
+
+An entry's `"image"` is a base name, an animation (`<base>_<anim>`) or one
+frame; the most specific wins, per pivot name. Entries without `"name"` set the
+ground pivot. Pixels are from the image's top-left.
+
+**Pivot events.** Each time an AnimatedSpriteComponent shows a frame with
+named pivots, its object receives `on_sprite_points(event)` and the event
+`sprite_points` is sent. `event['points']` maps each name to its world
+position (a `vec2`); `event['image']` and `event['animation']` name the frame. Animated
+tiles of a TilemapComponent do the same, once per cell showing the tile, with
+`event['cell']`.
+
+```python
+def on_sprite_points(self, event):
+    fist = event['points'].get('fist')    # a vec2, in world units
+    if fist:
+        hit = genie.physics.ray_cast(self.scene, fist.x - 8, fist.y, fist.x, fist.y,
+                                     ignore=self.object)
+        if hit['hit']:
+            genie.send(hit['object_id'], 'on_punched')
+```
+
+**Colliders.** A RigidbodyComponent with shape `Sprite` takes the shown
+image's collider, mapped onto the sprite's quad (size, pivot, scale). Tiles
+whose tileset collision is `Sprite` do the same per cell
+([tilemaps](tilemaps.md)).

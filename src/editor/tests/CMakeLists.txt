@@ -3,6 +3,7 @@ genie_add_test(genie_editor_tests
   test_editor_manager.cpp
   test_hierarchy_window.cpp
   test_inspector_window.cpp
+  test_sprite_meta.cpp
   test_asset_window.cpp
   test_nav_mesh_editor_window.cpp
   test_editor_icons.cpp

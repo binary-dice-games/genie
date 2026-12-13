@@ -47,6 +47,24 @@ struct atlas_slice {
   int32_t rows = 0;
 };
 
+/// @brief A named pivot point of an image (spec/27_sprite_sorting/DESIGN.md
+///        section 3.6), e.g. `"fist"`: normalized like
+///        `atlas_image_entry::pivot`, possibly outside `[0, 1]`.
+struct atlas_point {
+  std::string name;
+  vec2 pos{0.5f, 0.5f};
+};
+
+/// @brief An image's collider shape (spec/27_sprite_sorting section 3.7), in
+///        the image's pixels (+y down).
+struct atlas_collider {
+  enum class kind { Box, Circle };
+  kind shape = kind::Box;
+  rect box;             ///< Box: top-left `min`, bottom-right `max`.
+  vec2 centre{0, 0};    ///< Circle centre.
+  float radius = 0.0f;  ///< Circle radius.
+};
+
 /// @brief One logical image's location within its atlas: which page (per
 ///        channel -- every channel of one logical image shares the same
 ///        page index and rect, see `texture_atlas_toolchain.hpp`) and its
@@ -74,7 +92,18 @@ struct atlas_image_entry {
   /// Nine-slice border in pixels: left, top, right, bottom (all zero when
   /// none; spec/44_game_ui/DESIGN.md section 9.1).
   std::array<float, 4> border{};
+  /// Named pivot points (the `.meta`'s named `"pivots"`), sorted by name.
+  std::vector<atlas_point> points;
+  /// Collider shape (the `.meta`'s `"colliders"`), if any.
+  std::optional<atlas_collider> collider;
 };
+
+/// @brief The local-space position of image point @p uv (normalized, +y
+///        down) on a quad of @p size whose normalized pivot is @p pivot
+///        (the quad's origin): `(uv - pivot) * size`.
+inline vec2 image_point_local(vec2 uv, vec2 pivot, vec2 size) {
+  return {(uv.x - pivot.x) * size.x, (uv.y - pivot.y) * size.y};
+}
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the
 ///        editor's Asset window drags onto a mesh's `"image"` slot, and

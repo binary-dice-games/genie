@@ -55,8 +55,10 @@ void register_rigidbody_component() {
       field{
           "Box"_key,
           attr<DisplayName>("Shape"),
-          attr<Description>("One of \"Box\", \"Circle\"."),
-          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}}),
+          attr<Description>("One of \"Box\", \"Circle\", \"Sprite\". \"Sprite\" uses the collider drawn on "
+                            "the shown atlas image (Inspector, atlas image selected), placed on the "
+                            "SpriteComponent quad; Box with Width/Height when the image has none."),
+          attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}, {"Sprite", 2}}),
           attr<Category>("Body")});
   proto->addField(
       "offset"_rkey,

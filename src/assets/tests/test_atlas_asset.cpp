@@ -325,6 +325,61 @@ TEST(AtlasAssetLoadContents, BakedRoundTripKeepsPivotsAnimationsAndSlices) {
   EXPECT_EQ(data.images[1].slice->cols, 2);
 }
 
+TEST(AtlasAssetLoadContents, BakedRoundTripKeepsPointsAndCollider) {
+  const auto data = bdg::genie::baked::atlas_from_json(R"({"page_size": 64, "channels": {"albedo": 1}, "images": [
+      {"name": "hero", "page": 0, "x": 0, "y": 0, "w": 16, "h": 8,
+       "points": [{"name": "fist", "pivot": [1.25, -0.5]}], "collider": {"shape": "box", "values": [1, 2, 3, 4]}},
+      {"name": "coin", "page": 0, "x": 16, "y": 0, "w": 8, "h": 8}]})");
+  const auto bytes = bdg::genie::baked::encode_atlas(data);
+  EXPECT_EQ(bdg::genie::baked::decode_atlas(bytes.data(), bytes.size()), data);
+  ASSERT_EQ(data.images[0].points.size(), 1u);
+  EXPECT_FALSE(data.images[1].collider.has_value());
+}
+
+// Named pivots and colliders (spec/27_sprite_sorting sections 3.6, 3.7).
+TEST(AtlasAssetLoadContents, ReadsNamedPointsAndColliders) {
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 0},
+  "images": [
+    {"name": "hero", "page": 0, "x": 0, "y": 0, "w": 16, "h": 8,
+     "points": [{"name": "head", "pivot": [0.5, 0]}, {"name": "fist", "pivot": [1.25, -0.5]}],
+     "collider": {"shape": "box", "values": [2, 1, 12, 7]}},
+    {"name": "coin", "page": 0, "x": 16, "y": 0, "w": 8, "h": 8,
+     "collider": {"shape": "circle", "values": [4, 4, 3]}},
+    {"name": "bad", "page": 0, "x": 24, "y": 0, "w": 8, "h": 8,
+     "collider": {"shape": "box", "values": [0, 0, -1, 4]}}
+  ]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  auto hero = atlas->find_image("hero");
+  ASSERT_TRUE(hero.has_value());
+  ASSERT_EQ(hero->points.size(), 2u); // sorted by name
+  EXPECT_EQ(hero->points[0].name, "fist");
+  EXPECT_FLOAT_EQ(hero->points[0].pos.x, 1.25f);
+  EXPECT_FLOAT_EQ(hero->points[0].pos.y, -0.5f);
+  EXPECT_EQ(hero->points[1].name, "head");
+  // Event payloads key points by name: the name must read back.
+  EXPECT_EQ(lookup_registered_key_name(bdg::bison::key_t{std::string{"fist"}}.id), std::optional<std::string>{"fist"});
+  ASSERT_TRUE(hero->collider.has_value());
+  EXPECT_EQ(hero->collider->shape, genie::atlas_collider::kind::Box);
+  EXPECT_FLOAT_EQ(hero->collider->box.min.x, 2.0f);
+  EXPECT_FLOAT_EQ(hero->collider->box.max.x, 14.0f);
+  EXPECT_FLOAT_EQ(hero->collider->box.max.y, 8.0f);
+  auto coin = atlas->find_image("coin");
+  ASSERT_TRUE(coin->collider.has_value());
+  EXPECT_EQ(coin->collider->shape, genie::atlas_collider::kind::Circle);
+  EXPECT_FLOAT_EQ(coin->collider->radius, 3.0f);
+  EXPECT_FALSE(atlas->find_image("bad")->collider.has_value()); // malformed: dropped
+}
+
+TEST(ImagePointLocal, MapsNormalizedPointOntoQuadAroundPivot) {
+  const genie::vec2 p = genie::image_point_local({1.25f, -0.5f}, {0.5f, 1.0f}, {32.0f, 16.0f});
+  EXPECT_FLOAT_EQ(p.x, 24.0f);
+  EXPECT_FLOAT_EQ(p.y, -24.0f);
+}
+
 TEST(AtlasAssetLoadContents, MissingChannelsFails) {
   auto path = write_temp_atlas(R"({"page_size": 4096, "images": [{"name": "a", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8}]})");
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);

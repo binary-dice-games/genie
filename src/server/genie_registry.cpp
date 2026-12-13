@@ -3,6 +3,7 @@
 /// @brief Implementation of register_engine_classes().
 #include "src/extensions/extension_registry.hpp"
 #ifndef GENIE_PLAYER_ONLY
+#include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/timeline_renderer.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/server/genie_registry.hpp"
@@ -206,6 +207,7 @@ void register_engine_classes() {
 #ifndef GENIE_PLAYER_ONLY
   register_curve_editor_element();
   register_timeline_element();
+  register_sprite_pivot_editor_element();
 #endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.
   extension_registry::register_classes();

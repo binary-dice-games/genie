@@ -8,6 +8,7 @@
 #include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/editor/asset_settings_commands.hpp"
+#include "src/editor/sprite_meta.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/editor/info_commands.hpp"
@@ -218,6 +219,10 @@ void inspector_window::release_nested_inspectors(context& gs) {
   if (asset_settings_ && asset_settings_->inspector) {
     asset_settings_->inspector->release(gs);
     asset_settings_->inspector.reset();
+  }
+  if (sprite_ && sprite_->inspector) {
+    sprite_->inspector->release(gs);
+    sprite_->inspector.reset();
   }
 }
 
@@ -1206,6 +1211,11 @@ void inspector_window::refresh_from_selection(context& gs) {
   if (asset_settings_ && asset_settings_->inspector)
     asset_settings_->inspector->release(gs);
   asset_settings_.reset();
+  if (sprite_ && sprite_->inspector)
+    sprite_->inspector->release(gs);
+  sprite_.reset();
+  sprite_name_widgets_.clear();
+  sprite_buttons_.clear();
 
   // Erase the previous rebuild's dynamic widgets before creating fresh ones
   // -- see dynamic_widget_ids_/dynamic_widget_paths_'s doc comments.
@@ -1335,6 +1345,8 @@ void inspector_window::refresh_from_selection(context& gs) {
     // can be edited, then the agent info.
     const auto& [asset_class, path] = *asset_selection;
     build_asset_info_section(gs, asset_class, path, sections_children, section_idx);
+    if (asset_class == "AtlasImage")
+      build_sprite_section(gs, path, sections_children, section_idx);
     if (asset_class == "PostEffectAsset") {
       build_effect_asset_section(gs, path, sections_children, section_idx);
     } else {
@@ -1668,6 +1680,11 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     }
     if (on_package_event(gs, widget_id, event_name, payload)) {
       // handled: linked packages
+    } else if (event_name == "changed"_key && sprite_name_widgets_.count(widget_id)) {
+      on_sprite_point_renamed(
+          gs, sprite_name_widgets_.at(widget_id), payload.get_as<std::string>("value"_key, std::string{}));
+    } else if (event_name == "clicked"_key && sprite_buttons_.count(widget_id)) {
+      on_sprite_button(gs, sprite_buttons_.at(widget_id));
     } else if (event_name == "changed"_key && info_fields_.count(widget_id)) {
       suppress_refresh_ = true;
       on_asset_info_changed(gs, info_fields_.at(widget_id), payload.get_as<std::string>("value"_key, std::string{}));
@@ -1702,6 +1719,12 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           on_script_param_changed(gs, sec.slot, *edit);
           handled = true;
           break;
+        }
+      }
+      if (!handled && sprite_ && sprite_->inspector) {
+        if (auto edit = sprite_->inspector->handle_changed(widget_id, payload)) {
+          on_sprite_value_changed(gs, *edit);
+          handled = true;
         }
       }
       if (!handled && asset_settings_ && asset_settings_->inspector) {
@@ -2368,6 +2391,308 @@ void inspector_window::on_asset_setting_changed(context& gs, const wish::object_
   }
   if (cmd)
     gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
+}
+
+// ── Selected atlas image (spec/27_sprite_sorting/DESIGN.md section 3.8) ─────
+
+void inspector_window::build_sprite_section(
+    context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  auto ref = split_atlas_reference(path);
+  if (!ref || !gs.asset_manager)
+    return;
+  std::shared_ptr<atlas_asset> atlas;
+  try {
+    // Loaded off-thread the first time: rebuild when done.
+    atlas = std::dynamic_pointer_cast<atlas_asset>(gs.asset_manager->load(ref->first, "AtlasAsset"_key,
+        [em = gs.editor_manager, path](const asset_ptr&, bool) {
+          if (em)
+            em->notify_asset_loaded("AtlasImage", path);
+        }));
+  } catch (const std::exception&) {
+    return;
+  }
+  const std::string base_path = internal_root_key_ + ".vbox.sections.sprite";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = std::string{"Sprite"};
+  (*header)["icon"_key] = genie_icon("sprite");
+  (*header)["open"_key] = !collapsed_sections_.count("AtlasImageSprite"_key);
+  section_headers_[wish_id_of(header)] = "AtlasImageSprite"_key;
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  int32_t ci = 0;
+  auto add = [&](const wish::ui_element_ptr& w) { (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{w}; };
+  auto label = [&](const std::string& key, const std::string& text) {
+    auto l = stamp_widget(gs, "Label"_key, base_path + "." + key);
+    (*l)["text"_key] = text;
+    (*l)["wrap"_key] = true;
+    (*l)["text_color"_key] = std::string{"#8A909A"};
+    add(l);
+  };
+  auto finish = [&] {
+    (*header)["children"_key] = children;
+    header->refresh_children_order();
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+  };
+  std::optional<atlas_image_entry> entry;
+  if (atlas && atlas->state() == "loaded"_key)
+    entry = atlas->find_image(ref->second);
+  if (!entry) {
+    label("loading", atlas && atlas->state() == "loaded"_key ? "The atlas has no such image." : "Loading...");
+    finish();
+    return;
+  }
+  const asset_files files = find_asset_files(gs, path);
+  const auto meta = files.meta.empty() ? std::nullopt : read_json_file(files.meta);
+  const std::string& image = ref->second;
+
+  // Points inherited from a base or animation entry are drawn hollow.
+  std::string inherited;
+  for (const auto& p : entry->points)
+    if (!meta || !sprite_meta::has_pivot(*meta, image, p.name))
+      inherited += p.name + "\n";
+  auto preview = stamp_widget(gs, "SpritePivotEditor"_key, base_path + ".preview");
+  (*preview)["image"_key] = path;
+  (*preview)["inherited"_key] = inherited;
+  add(preview);
+  label("hint", meta ? "Drag the ground pivot (orange), named pivots (cyan) and the collider (green). "
+                       "Shift: quarter pixels. Pivots may lie outside the image."
+                     : "This atlas has no .meta source: its pivots cannot be edited.");
+
+  // Previous / next frame of the image's animation.
+  if (!entry->anim.empty()) {
+    const auto& frames = atlas->animation_frames(entry->anim);
+    const auto at = std::find(frames.begin(), frames.end(), image);
+    if (frames.size() > 1 && at != frames.end()) {
+      const size_t i = static_cast<size_t>(at - frames.begin());
+      auto row = stamp_widget(gs, "HorizontalLayout"_key, base_path + ".frames");
+      auto buttons = dynamic_ptr{key_t{0U}, {}};
+      int32_t bi = 0;
+      auto frame_button = [&](const char* key, const char* icon, const std::string& tip, size_t target) {
+        auto b = stamp_widget(gs, "Button"_key, base_path + ".frames." + key);
+        (*b)["label"_key] = std::string{};
+        (*b)["icon"_key] = wish_icon(icon);
+        (*b)["tooltip"_key] = tip;
+        (*b)["order"_key] = bi;
+        sprite_buttons_[wish_id_of(b)] = "select:" + ref->first + "#" + frames[target];
+        (*buttons)[static_cast<size_t>(bi++)] = dynamic_ptr{b};
+      };
+      frame_button("prev", "arrow_left", "Previous frame", (i + frames.size() - 1) % frames.size());
+      frame_button("next", "arrow_right", "Next frame", (i + 1) % frames.size());
+      auto text = stamp_widget(gs, "Label"_key, base_path + ".frames.text");
+      (*text)["text"_key] = "Frame " + std::to_string(i + 1) + " of " + std::to_string(frames.size()) + " (" +
+          entry->anim + ")";
+      (*text)["order"_key] = bi;
+      (*buttons)[static_cast<size_t>(bi++)] = dynamic_ptr{text};
+      (*row)["children"_key] = buttons;
+      row->refresh_children_order();
+      add(row);
+    }
+  }
+  if (!meta) {
+    finish();
+    return;
+  }
+
+  // The values, in image pixels.
+  const vec2 size = entry->pixel_size;
+  std::vector<std::pair<std::string, field>> fields;
+  std::string signature = "SpriteView";
+  {
+    field f{std::vector<float>{entry->pivot.x * size.x, entry->pivot.y * size.y}};
+    f.addAttribute(attr<DisplayName>("Ground Pivot (px)"));
+    f.addAttribute(attr<Description>("Where the sprite touches the ground: the object's origin."));
+    fields.emplace_back("ground", std::move(f));
+  }
+  sprite_section section{path, nullptr, {}, size, entry->collider};
+  for (size_t i = 0; i < entry->points.size(); ++i) {
+    const auto& p = entry->points[i];
+    const bool own = sprite_meta::has_pivot(*meta, image, p.name);
+    field f{std::vector<float>{p.pos.x * size.x, p.pos.y * size.y}};
+    f.addAttribute(attr<DisplayName>(p.name + (own ? "" : " (inherited)")));
+    f.addAttribute(attr<Description>(own ? "Named pivot of this image, in pixels."
+                                         : "Inherited from a base or animation entry; editing it overrides it "
+                                           "for this image."));
+    const std::string key = "p" + std::to_string(i);
+    signature += "_" + key + p.name + (own ? "o" : "i");
+    fields.emplace_back(key, std::move(f));
+    section.points.push_back(p.name);
+  }
+  const int32_t shape = !entry->collider ? 0 : entry->collider->shape == atlas_collider::kind::Box ? 1 : 2;
+  fields.emplace_back("collider", field{shape, attr<DisplayName>("Collider"),
+      attr<Description>("The image's collider: used by a RigidbodyComponent with shape Sprite and by tiles with "
+                        "collision Sprite."),
+      attr<Enum>(Enum::table{{"None", 0}, {"Box", 1}, {"Circle", 2}})});
+  signature += "_c" + std::to_string(shape);
+  if (shape == 1) {
+    const rect& b = entry->collider->box;
+    fields.emplace_back("collider_box", field{std::vector<float>{b.min.x, b.min.y, b.max.x - b.min.x, b.max.y - b.min.y},
+        attr<DisplayName>("Box (x, y, w, h px)")});
+  } else if (shape == 2) {
+    const auto& c = *entry->collider;
+    fields.emplace_back("collider_circle", field{std::vector<float>{c.centre.x, c.centre.y, c.radius},
+        attr<DisplayName>("Circle (x, y, radius px)")});
+  }
+  auto oi = stamp_object_inspector(gs, base_path + ".fields");
+  oi->set_target(gs, make_view(signature, fields));
+  add(oi);
+  section.inspector = oi;
+
+  // One row per own named pivot: its name and a remove button.
+  for (size_t i = 0; i < entry->points.size(); ++i) {
+    const std::string& name = entry->points[i].name;
+    if (!sprite_meta::has_pivot(*meta, image, name))
+      continue;
+    const std::string row_path = base_path + ".point" + std::to_string(i);
+    auto row = stamp_widget(gs, "HorizontalLayout"_key, row_path);
+    auto items = dynamic_ptr{key_t{0U}, {}};
+    auto input = stamp_widget(gs, "InputText"_key, row_path + ".name");
+    (*input)["label"_key] = std::string{"##name"};
+    (*input)["value"_key] = name;
+    (*input)["flags"_key] = int32_t{64}; // EnterReturnsTrue
+    (*input)["width"_key] = 160.0f;
+    (*input)["tooltip"_key] = std::string{"Pivot name (press Enter to rename)"};
+    (*input)["order"_key] = int32_t{0};
+    sprite_name_widgets_[wish_id_of(input)] = name;
+    (*items)[size_t{0}] = dynamic_ptr{input};
+    auto remove = stamp_widget(gs, "Button"_key, row_path + ".remove");
+    (*remove)["label"_key] = std::string{};
+    (*remove)["icon"_key] = wish_icon("delete");
+    (*remove)["tooltip"_key] = "Remove pivot \"" + name + "\"";
+    (*remove)["order"_key] = int32_t{1};
+    sprite_buttons_[wish_id_of(remove)] = "remove:" + name;
+    (*items)[size_t{1}] = dynamic_ptr{remove};
+    (*row)["children"_key] = items;
+    row->refresh_children_order();
+    add(row);
+  }
+  auto add_button = stamp_widget(gs, "Button"_key, base_path + ".add_pivot");
+  (*add_button)["label"_key] = std::string{"Add Pivot"};
+  (*add_button)["icon"_key] = wish_icon("add");
+  (*add_button)["tooltip"_key] =
+      std::string{"Add a named pivot to this image (e.g. a fist, a muzzle); scripts receive its world "
+                  "position each time an animation shows the frame (on_sprite_points)."};
+  sprite_buttons_[wish_id_of(add_button)] = "add";
+  add(add_button);
+  sprite_ = std::move(section);
+  finish();
+}
+
+void inspector_window::on_sprite_value_changed(context& gs, const wish::object_inspector::field_edit& edit) {
+  const field* value = edit.new_value.findField(edit.field_name);
+  if (!value || !sprite_ || !gs.editor_manager)
+    return;
+  const std::string name = lookup_registered_key_name(edit.field_name.id).value_or(std::string{});
+  std::vector<float> v;
+  if (value->is<std::vector<float>>())
+    v = value->as<std::vector<float>>();
+  const vec2 size = sprite_->pixel_size;
+  std::string setting;
+  std::function<bool(nlohmann::ordered_json&, const std::string&)> mutate;
+  if ((name == "ground" || (name.size() > 1 && name[0] == 'p')) && v.size() == 2) {
+    std::string point;
+    if (name != "ground") {
+      const size_t i = static_cast<size_t>(std::stoul(name.substr(1)));
+      if (i >= sprite_->points.size())
+        return;
+      point = sprite_->points[i];
+    }
+    setting = point.empty() ? "pivot" : "pivot \"" + point + "\"";
+    mutate = [point, v](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_pivot(meta, image, point, {v[0], v[1]});
+      return true;
+    };
+  } else if (name == "collider" && (value->is<int32_t>() || value->is<std::string>())) {
+    // The object inspector reports an Enum combo by its entry name.
+    int32_t shape = 0;
+    if (value->is<int32_t>())
+      shape = value->as<int32_t>();
+    else if (const std::string& text = value->as<std::string>(); text == "Box")
+      shape = 1;
+    else if (text == "Circle")
+      shape = 2;
+    std::optional<atlas_collider> c;
+    if (shape == 1) {
+      c = atlas_collider{};
+      c->shape = atlas_collider::kind::Box;
+      c->box = rect{{0, 0}, size};
+    } else if (shape == 2) {
+      c = atlas_collider{};
+      c->shape = atlas_collider::kind::Circle;
+      c->centre = {size.x * 0.5f, size.y * 0.5f};
+      c->radius = std::max(1.0f, std::min(size.x, size.y) * 0.5f);
+    }
+    setting = "collider";
+    mutate = [c](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_collider(meta, image, c);
+      return true;
+    };
+  } else if (name == "collider_box" && v.size() == 4 && v[2] > 0 && v[3] > 0) {
+    atlas_collider c;
+    c.box = rect{{v[0], v[1]}, {v[0] + v[2], v[1] + v[3]}};
+    setting = "collider";
+    mutate = [c](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_collider(meta, image, c);
+      return true;
+    };
+  } else if (name == "collider_circle" && v.size() == 3 && v[2] > 0) {
+    atlas_collider c;
+    c.shape = atlas_collider::kind::Circle;
+    c.centre = {v[0], v[1]};
+    c.radius = v[2];
+    setting = "collider";
+    mutate = [c](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_collider(meta, image, c);
+      return true;
+    };
+  } else {
+    return;
+  }
+  if (auto cmd = make_sprite_meta_command(gs, sprite_->path, setting, mutate))
+    gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
+}
+
+void inspector_window::on_sprite_button(context& gs, const std::string& action) {
+  if (!gs.editor_manager || !sprite_)
+    return;
+  if (action.rfind("select:", 0) == 0) {
+    gs.editor_manager->select_asset("AtlasImage", action.substr(7));
+    return;
+  }
+  std::unique_ptr<editor_command> cmd;
+  if (action == "add") {
+    const vec2 size = sprite_->pixel_size;
+    std::optional<atlas_image_entry> entry;
+    if (auto ref = split_atlas_reference(sprite_->path); ref && gs.asset_manager)
+      if (auto atlas = std::dynamic_pointer_cast<atlas_asset>(gs.asset_manager->find(ref->first, "AtlasAsset"_key)))
+        entry = atlas->find_image(ref->second);
+    cmd = make_sprite_meta_command(gs, sprite_->path, "pivots",
+        [&](nlohmann::ordered_json& meta, const std::string& image) {
+          const std::string name = sprite_meta::unused_pivot_name(meta, image, entry ? &*entry : nullptr);
+          sprite_meta::set_pivot(meta, image, name, {size.x * 0.5f, size.y * 0.5f});
+          return true;
+        });
+  } else if (action.rfind("remove:", 0) == 0) {
+    const std::string point = action.substr(7);
+    cmd = make_sprite_meta_command(gs, sprite_->path, "pivots",
+        [&](nlohmann::ordered_json& meta, const std::string& image) {
+          return sprite_meta::remove_pivot(meta, image, point);
+        });
+  }
+  if (cmd)
+    gs.editor_manager->execute(gs, std::move(cmd));
+}
+
+void inspector_window::on_sprite_point_renamed(context& gs, const std::string& from, const std::string& to) {
+  if (!gs.editor_manager || !sprite_ || to == from)
+    return;
+  auto cmd = make_sprite_meta_command(gs, sprite_->path, "pivots",
+      [&](nlohmann::ordered_json& meta, const std::string& image) {
+        return sprite_meta::rename_pivot(meta, image, from, to);
+      });
+  if (!cmd) {
+    log_warning("editor", "cannot rename pivot \"" + from + "\" to \"" + to + "\": the name is empty or taken");
+    return;
+  }
+  gs.editor_manager->execute(gs, std::move(cmd));
 }
 
 // ── registration ──────────────────────────────────────────────────────────────

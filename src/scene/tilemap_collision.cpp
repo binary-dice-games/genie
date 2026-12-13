@@ -2,11 +2,14 @@
 /// @file tilemap_collision.cpp
 #include "src/scene/tilemap_collision.hpp"
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 
 #include <array>
 #include <cmath>
+#include <optional>
 
 namespace bdg::genie {
 
@@ -20,6 +23,33 @@ struct cell_info {
 
 bool nearly(float a, float b) {
   return std::abs(a - b) < 1e-4f;
+}
+
+/// @brief The atlas collider of the tile at @p cell as a local-space
+///        polygon (a circle as an octagon), placed where the tile image is
+///        drawn (`tile_image_rect()`); nothing if the image has no collider.
+std::optional<collision_polygon> sprite_collision(
+    const tilemap_component& map, const tileset_asset& ts, const tile_grid& grid, tile_coord cell, int32_t id) {
+  const atlas_asset* atlas = map.cached_atlas();
+  const tile_def* def = ts.tile(id);
+  if (!atlas || atlas->state() != bison::key_t{"loaded"} || !def)
+    return std::nullopt;
+  auto entry = atlas->find_image(tile_frame_image(*def, *atlas, 0.0));
+  if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
+    return std::nullopt;
+  const rect r = tile_image_rect(grid, ts.definition().grid.tile_size, cell, entry->pixel_size);
+  const vec2 scale{(r.max.x - r.min.x) / entry->pixel_size.x, (r.max.y - r.min.y) / entry->pixel_size.y};
+  auto local = [&](vec2 px) { return vec2{r.min.x + px.x * scale.x, r.min.y + px.y * scale.y}; };
+  const atlas_collider& c = *entry->collider;
+  if (c.shape == atlas_collider::kind::Box)
+    return collision_polygon{local(c.box.min), local({c.box.max.x, c.box.min.y}), local(c.box.max),
+        local({c.box.min.x, c.box.max.y})};
+  collision_polygon poly;
+  for (int i = 0; i < 8; ++i) {
+    const float a = static_cast<float>(i) * 0.785398163f; // clockwise with +y down
+    poly.push_back(local({c.centre.x + c.radius * std::cos(a), c.centre.y + c.radius * std::sin(a)}));
+  }
+  return poly;
 }
 
 } // namespace
@@ -42,6 +72,14 @@ std::vector<collision_polygon> tilemap_chunk_collision(
         continue;
       cell_info info;
       info.kind = ts.collision(id);
+      if (info.kind == tile_collision::Sprite) {
+        // The image's own shape, never merged with its neighbours.
+        if (auto poly = sprite_collision(map, ts, grid, {x0 + lx, y0 + ly}, id)) {
+          out.push_back(std::move(*poly));
+          continue;
+        }
+        info.kind = tile_collision::Full;
+      }
       if (info.kind == tile_collision::RampLeft || info.kind == tile_collision::RampRight) {
         if (orientation != tile_orientation::Orthogonal) {
           info.kind = tile_collision::Full;

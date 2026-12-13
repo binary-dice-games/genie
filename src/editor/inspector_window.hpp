@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
@@ -447,6 +448,30 @@ class inspector_window : public wish::form {
     std::shared_ptr<wish::object_inspector> inspector;
   };
   std::optional<asset_settings_section> asset_settings_;
+
+  // ── Selected atlas image (spec/27_sprite_sorting/DESIGN.md section 3.8) ──
+  /// @brief The "Sprite" section of a selected atlas image: a
+  ///        `SpritePivotEditor` preview, previous/next frame buttons, the
+  ///        pivot and collider values, a name and remove button per named
+  ///        pivot and "Add Pivot". Every edit is written to the atlas
+  ///        `.meta` (`make_sprite_meta_command()`).
+  void build_sprite_section(context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  void on_sprite_value_changed(context& gs, const wish::object_inspector::field_edit& edit);
+  void on_sprite_button(context& gs, const std::string& action);
+  void on_sprite_point_renamed(context& gs, const std::string& from, const std::string& to);
+  /// What the sprite section edits.
+  struct sprite_section {
+    std::string path;                    ///< `"<atlas>#<image>"`.
+    std::shared_ptr<wish::object_inspector> inspector;
+    std::vector<std::string> points;     ///< Named pivots, by view field `p<i>`.
+    vec2 pixel_size{0, 0};
+    std::optional<atlas_collider> collider;
+  };
+  std::optional<sprite_section> sprite_;
+  /// Point name InputText id -> the point's current name.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> sprite_name_widgets_;
+  /// Button id -> "add", "remove:<name>" or "select:<atlas>#<image>".
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> sprite_buttons_;
   /// Effect texture drop slot wish id -> texture name.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> effect_texture_widgets_;
   /// The "open in Inspector" button beside each assigned asset slot, keyed by

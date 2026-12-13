@@ -24,7 +24,8 @@ text, sprite shaders and video textures.
 demo project has a library of effects (bloom, depth of field, CRT, palettes,
 transitions, ...). [Guide](docs/post_processing.md)
 
-**Animation and particles.** Atlas sprite animation, keyframed property
+**Animation and particles.** Atlas sprite animation with per-frame named
+pivots (script events) and colliders edited in the Inspector, keyframed property
 animation with a timeline and bone tool, and lit particle systems.
 [Animation](docs/animation.md),
 [Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase), [particles](spec/19_particles/DESIGN.md)
@@ -150,7 +151,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
 | [docs/shadows.md](docs/shadows.md) | 2D shadows: lights, sprites and tilemaps that cast/receive, light height and shadow length, softness, limits, settings. |
 | [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, writing effects, HUD layers. |
-| [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades. |
+| [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades; sprite pivots, pivot events and colliders. |
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |

@@ -87,7 +87,10 @@ class Behaviour:
     Callbacks (all optional): on_create, on_enable, on_start, on_tick(dt),
     on_late_tick(dt), on_disable, on_destroy, on_enter(other), on_exit(other),
     on_collide(other), on_collide_end(other), on_animation_start(name),
-    on_animation_end(name), on_particles_done(), on_click(event),
+    on_animation_end(name), on_sprite_points(event) (an animation frame with
+    named pivots was shown: event["points"] maps each pivot name to its world
+    position, event["image"]/["animation"], and event["cell"] on tilemaps),
+    on_particles_done(), on_click(event),
     on_load_started(info), on_load_progress(info), on_load_finished(info),
     on_pointer_enter(event), on_pointer_exit(event), on_ui_click(event),
     on_ui_state_changed(event), on_ui_focus_changed(event), on_ui_panel_opened(event),
@@ -703,7 +706,7 @@ def _find_behaviour(module, class_name):
 
 _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable',
               'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
-              'on_animation_start', 'on_animation_end', 'on_particles_done', 'on_click',
+              'on_animation_start', 'on_animation_end', 'on_sprite_points', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
               'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',

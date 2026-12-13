@@ -41,6 +41,19 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
     }
     if (img.border != std::array<int32_t, 4>{})
       (*n)[key_t{"border"}] = std::vector<int32_t>{img.border.begin(), img.border.end()};
+    if (!img.points.empty())
+      (*n)[key_t{"points"}] = make_list(img.points, [](const atlas_point_record& pt) {
+        auto p = node();
+        (*p)[key_t{"name"}] = pt.name;
+        (*p)[key_t{"pos"}] = std::vector<float>{pt.x, pt.y};
+        return p;
+      });
+    if (img.collider) {
+      auto c = node();
+      (*c)[key_t{"shape"}] = img.collider->shape;
+      (*c)[key_t{"values"}] = img.collider->values;
+      (*n)[key_t{"collider"}] = c;
+    }
     return n;
   });
   return write(kAtlasFormat, *root);
@@ -89,6 +102,24 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
         if (b.size() != 4)
           malformed("image border");
         std::copy(b.begin(), b.end(), img.border.begin());
+      }
+      if (n.findField(key_t{"points"}))
+        read_list(n, "points", [&](const dynamic& p) {
+          atlas_point_record pt;
+          pt.name = get<std::string>(p, "name");
+          const auto pos = get<std::vector<float>>(p, "pos");
+          if (pos.size() != 2)
+            malformed("point position");
+          pt.x = pos[0];
+          pt.y = pos[1];
+          img.points.push_back(std::move(pt));
+        });
+      if (n.findField(key_t{"collider"})) {
+        const dynamic& c = child(n, "collider");
+        atlas_collider_record col;
+        col.shape = get<std::string>(c, "shape");
+        col.values = get<std::vector<float>>(c, "values");
+        img.collider = std::move(col);
       }
       data.images.push_back(std::move(img));
     });
@@ -147,6 +178,15 @@ atlas_data atlas_from_json(const std::string& text) {
       if (auto b = e.find("border"); b != e.end() && b->is_array() && b->size() == 4)
         for (size_t k = 0; k < 4; ++k)
           img.border[k] = (*b)[k].is_number() ? (*b)[k].get<int32_t>() : 0;
+      if (auto pts = e.find("points"); pts != e.end() && pts->is_array())
+        for (const auto& pt : *pts) {
+          auto pos = pt.is_object() ? pt.find("pivot") : pt.end();
+          if (!pt.is_object() || pos == pt.end() || !pos->is_array() || pos->size() != 2)
+            continue;
+          img.points.push_back({str_of(pt, "name", ""), (*pos)[0].get<float>(), (*pos)[1].get<float>()});
+        }
+      if (auto c = e.find("collider"); c != e.end() && c->is_object() && c->contains("values"))
+        img.collider = atlas_collider_record{str_of(*c, "shape", ""), (*c)["values"].get<std::vector<float>>()};
       data.images.push_back(std::move(img));
     }
   }

@@ -649,6 +649,105 @@ TEST_F(TextureAtlasToolchainTest, MalformedPivotFails) {
   EXPECT_NE(error.find("two finite numbers"), std::string::npos);
 }
 
+// ── Named pivots and colliders (spec/27_sprite_sorting sections 3.6, 3.7) ──
+
+namespace {
+
+/// @brief The baked record of image @p name, or a default one named "".
+bdg::genie::baked::atlas_image_record baked_image(const std::filesystem::path& output_dir, const std::string& name) {
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  const auto data = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+  for (const auto& img : data.images)
+    if (img.name == name)
+      return img;
+  return {};
+}
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, NamedPivotsResolvePerNameMostSpecificFirst) {
+  write_solid_png(images_dir / "hero_color_punch_01.png", 16, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "hero_color_punch_02.png", 16, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256,
+                                    ", \"pivots\": ["
+                                    "{\"image\": \"hero\", \"pivot\": [0.5, 1.0]},"
+                                    "{\"image\": \"hero\", \"name\": \"head\", \"pivot\": [0.5, 0.0]},"
+                                    "{\"image\": \"hero_punch\", \"name\": \"fist\", \"pivot\": [0.75, 0.5]},"
+                                    "{\"image\": \"hero_punch_02\", \"name\": \"fist\", \"pivot_px\": [20, -4]}]"),
+      outputs, error))
+      << error;
+  const auto first = baked_image(output_dir, "hero_punch_01");
+  ASSERT_EQ(first.points.size(), 2u);
+  EXPECT_EQ(first.points[0].name, "fist");
+  EXPECT_FLOAT_EQ(first.points[0].x, 0.75f);
+  EXPECT_EQ(first.points[1].name, "head");
+  EXPECT_FLOAT_EQ(first.points[1].y, 0.0f);
+  EXPECT_FLOAT_EQ(first.pivot_y, 1.0f); // the ground pivot is unaffected
+  // pivot_px outside the image: normalized, not clamped.
+  const auto second = baked_image(output_dir, "hero_punch_02");
+  ASSERT_EQ(second.points.size(), 2u);
+  EXPECT_FLOAT_EQ(second.points[0].x, 1.25f);
+  EXPECT_FLOAT_EQ(second.points[0].y, -0.5f);
+}
+
+TEST_F(TextureAtlasToolchainTest, DuplicateNamedPivotFails) {
+  write_solid_png(images_dir / "hero_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(make_input(256,
+                                     ", \"pivots\": [{\"image\": \"hero\", \"name\": \"fist\", \"pivot\": [0, 0]},"
+                                     "{\"image\": \"hero\", \"name\": \"fist\", \"pivot\": [1, 1]}]"),
+      outputs, error));
+  EXPECT_NE(error.find("duplicate"), std::string::npos);
+  // The same image with a different name, and the unnamed pivot, are fine.
+  EXPECT_TRUE(toolchain.process(make_input(256,
+                                    ", \"pivots\": [{\"image\": \"hero\", \"name\": \"fist\", \"pivot\": [0, 0]},"
+                                    "{\"image\": \"hero\", \"pivot\": [0.5, 1]}]"),
+      outputs, error))
+      << error;
+}
+
+TEST_F(TextureAtlasToolchainTest, CollidersResolveMostSpecificFirst) {
+  write_solid_png(images_dir / "hero_color_jump_01.png", 16, 16, 255, 0, 0, 255);
+  write_solid_png(images_dir / "hero_color_jump_02.png", 16, 16, 255, 0, 0, 255);
+  write_solid_png(images_dir / "coin_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256,
+                                    ", \"colliders\": ["
+                                    "{\"image\": \"hero\", \"box_px\": [2, 4, 12, 12]},"
+                                    "{\"image\": \"hero_jump_02\", \"none\": true},"
+                                    "{\"image\": \"coin\", \"circle_px\": [4, 4, 3.5]}]"),
+      outputs, error))
+      << error;
+  const auto hero = baked_image(output_dir, "hero_jump_01");
+  ASSERT_TRUE(hero.collider);
+  EXPECT_EQ(hero.collider->shape, "box");
+  EXPECT_EQ(hero.collider->values, (std::vector<float>{2, 4, 12, 12}));
+  EXPECT_FALSE(baked_image(output_dir, "hero_jump_02").collider);
+  const auto coin = baked_image(output_dir, "coin");
+  ASSERT_TRUE(coin.collider);
+  EXPECT_EQ(coin.collider->shape, "circle");
+  EXPECT_EQ(coin.collider->values, (std::vector<float>{4, 4, 3.5f}));
+}
+
+TEST_F(TextureAtlasToolchainTest, BadCollidersFail) {
+  write_solid_png(images_dir / "coin_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"colliders\": [{\"image\": \"coin\", \"box_px\": [0, 0, 0, 4]}]"), outputs, error));
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"colliders\": [{\"image\": \"coin\", \"box_px\": [0, 0, 4, 4], \"none\": true}]"), outputs,
+      error));
+  EXPECT_NE(error.find("exactly one"), std::string::npos);
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"colliders\": [{\"image\": \"nope\", \"circle_px\": [1, 1, 1]}]"), outputs, error));
+  EXPECT_NE(error.find("matches no image"), std::string::npos);
+}
+
 // ── Slices (spec/30_tilemaps step 2) ───────────────────────────────────────
 
 namespace {

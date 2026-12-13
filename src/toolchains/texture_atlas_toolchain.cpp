@@ -114,6 +114,11 @@ struct logical_image {
   /// Nine-slice border in pixels (left, top, right, bottom), from the
   /// `.meta`'s `"borders"` (spec/44_game_ui/DESIGN.md section 9.1).
   std::array<int32_t, 4> border{};
+  /// Named pivot points (normalized), from the `.meta`'s named `"pivots"`
+  /// entries (spec/27_sprite_sorting/DESIGN.md section 3.6).
+  std::vector<baked::atlas_point_record> points;
+  /// Collider in pixels, from the `.meta`'s `"colliders"` (section 3.8).
+  std::optional<baked::atlas_collider_record> collider;
   /// Set on a piece cut out of a larger image by a `.meta` `"slices"`
   /// entry (spec/30_tilemaps/DESIGN.md section 3.5): `width`/`height` are
   /// the piece's, the channel files are the source's, and the piece is the
@@ -203,6 +208,7 @@ std::optional<std::pair<float, float>> read_pair(
 /// @brief One `.meta` `"pivots"` entry.
 struct pivot_rule {
   std::string image;
+  std::string name; ///< Empty for the ground pivot, else a named point.
   float x = 0.5f;
   float y = 0.5f;
   bool pixels = false; ///< `"pivot_px"` (pixels) rather than `"pivot"`.
@@ -246,11 +252,13 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
       const dynamic& entry = *f.as<dynamic_ptr>();
       pivot_rule rule;
       rule.image = entry.get_as<std::string>("image"_key, std::string{});
+      rule.name = entry.get_as<std::string>("name"_key, std::string{});
       if (rule.image.empty()) {
         error = "texture_atlas toolchain: a \"pivots\" entry has no \"image\"";
         return false;
       }
-      const std::string what = "pivot of \"" + rule.image + "\"";
+      const std::string what =
+          (rule.name.empty() ? "pivot" : "pivot \"" + rule.name + "\"") + std::string{" of \""} + rule.image + "\"";
       const bool has_norm = entry.findField("pivot"_key) != nullptr;
       const bool has_px = entry.findField("pivot_px"_key) != nullptr;
       if (has_norm == has_px) {
@@ -264,8 +272,8 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
       rule.y = p->second;
       rule.pixels = has_px;
       for (const auto& other : rules) {
-        if (other.image == rule.image) {
-          error = "texture_atlas toolchain: duplicate \"pivots\" entry for \"" + rule.image + "\"";
+        if (other.image == rule.image && other.name == rule.name) {
+          error = "texture_atlas toolchain: duplicate \"pivots\" entry for " + what;
           return false;
         }
       }
@@ -277,17 +285,34 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
     const std::string logical =
         atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
     const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
-    pivot_rule* best = nullptr;
-    int best_rank = 0;
+    auto rank_of = [&](const pivot_rule& rule) {
+      return rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
+    };
+    // The most specific rule per point name ("" is the ground pivot).
+    std::map<std::string, std::pair<pivot_rule*, int>> best_of;
     for (auto& rule : rules) {
-      int rank = rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
-      if (rank > best_rank) {
-        best_rank = rank;
-        best = &rule;
-      }
-      if (rank > 0)
-        rule.used = true;
+      const int rank = rank_of(rule);
+      if (rank == 0)
+        continue;
+      rule.used = true;
+      auto& slot = best_of[rule.name];
+      if (rank > slot.second)
+        slot = {&rule, rank};
     }
+    img.points.clear();
+    for (const auto& [name, chosen] : best_of) {
+      if (name.empty())
+        continue;
+      const pivot_rule& r = *chosen.first;
+      baked::atlas_point_record pt{name, r.x, r.y};
+      if (r.pixels) {
+        pt.x = img.width > 0 ? r.x / static_cast<float>(img.width) : 0.5f;
+        pt.y = img.height > 0 ? r.y / static_cast<float>(img.height) : 0.5f;
+      }
+      img.points.push_back(std::move(pt));
+    }
+    auto ground = best_of.find(std::string{});
+    pivot_rule* best = ground == best_of.end() ? nullptr : ground->second.first;
     if (!best) {
       img.pivot_x = default_x;
       img.pivot_y = default_y;
@@ -305,6 +330,107 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
       return false;
     }
   }
+  return true;
+}
+
+/**
+ * @brief Applies the `.meta`'s `"colliders"` (spec/27_sprite_sorting/
+ *        DESIGN.md section 3.7): `[{"image", "box_px": [x, y, w, h]} |
+ *        {"image", "circle_px": [cx, cy, r]} | {"image", "none": true}]`,
+ *        in image pixels, matched like `"pivots"` (most specific wins;
+ *        `"none"` removes a broader entry's collider).
+ * @return false (with @p error set) for a malformed field or entry, a
+ *         duplicate entry, or an entry that matches no image.
+ */
+bool resolve_colliders(const dynamic_ptr& meta, std::vector<logical_image>& images, std::string& error) {
+  if (!meta)
+    return true;
+  const field* arr_field = meta->findField("colliders"_key);
+  if (!arr_field)
+    return true;
+  if (!arr_field->is<dynamic_ptr>() || !arr_field->as<dynamic_ptr>()) {
+    error = "texture_atlas toolchain: \"colliders\" must be an array of {image, box_px | circle_px | none} objects";
+    return false;
+  }
+  struct collider_rule {
+    std::string image;
+    std::optional<baked::atlas_collider_record> collider; ///< Empty for "none".
+    bool used = false;
+  };
+  auto numbers = [](const field& f) {
+    std::vector<float> v;
+    if (f.is<std::vector<float>>())
+      v = f.as<std::vector<float>>();
+    else if (f.is<std::vector<int32_t>>())
+      for (int32_t i : f.as<std::vector<int32_t>>())
+        v.push_back(static_cast<float>(i));
+    return v;
+  };
+  std::vector<collider_rule> rules;
+  const dynamic_ptr& arr = arr_field->as<dynamic_ptr>();
+  for (size_t i = 0; i < arr->size(); ++i) {
+    const field& f = (*arr)[i];
+    if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>()) {
+      error = "texture_atlas toolchain: \"colliders\" entries must be objects";
+      return false;
+    }
+    const dynamic& entry = *f.as<dynamic_ptr>();
+    collider_rule rule;
+    rule.image = entry.get_as<std::string>("image"_key, std::string{});
+    if (rule.image.empty()) {
+      error = "texture_atlas toolchain: a \"colliders\" entry has no \"image\"";
+      return false;
+    }
+    const field* box = entry.findField("box_px"_key);
+    const field* circle = entry.findField("circle_px"_key);
+    const bool none = entry.findField("none"_key) != nullptr;
+    const std::string what = "collider of \"" + rule.image + "\"";
+    if ((box ? 1 : 0) + (circle ? 1 : 0) + (none ? 1 : 0) != 1) {
+      error = "texture_atlas toolchain: " + what + " needs exactly one of \"box_px\", \"circle_px\" or \"none\"";
+      return false;
+    }
+    if (!none) {
+      std::vector<float> v = numbers(box ? *box : *circle);
+      const bool finite = std::all_of(v.begin(), v.end(), [](float x) { return std::isfinite(x); });
+      const bool ok = box ? v.size() == 4 && v[2] > 0 && v[3] > 0 : v.size() == 3 && v[2] > 0;
+      if (!finite || !ok) {
+        error = "texture_atlas toolchain: " + what +
+            (box ? " \"box_px\" must be [x, y, w, h] with a positive size"
+                 : " \"circle_px\" must be [cx, cy, radius] with a positive radius");
+        return false;
+      }
+      rule.collider = baked::atlas_collider_record{box ? "box" : "circle", std::move(v)};
+    }
+    for (const auto& other : rules)
+      if (other.image == rule.image) {
+        error = "texture_atlas toolchain: duplicate \"colliders\" entry for \"" + rule.image + "\"";
+        return false;
+      }
+    rules.push_back(std::move(rule));
+  }
+  for (auto& img : images) {
+    const std::string logical =
+        atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
+    const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
+    collider_rule* best = nullptr;
+    int best_rank = 0;
+    for (auto& rule : rules) {
+      const int rank =
+          rule.image == logical ? 3 : (!anim.empty() && rule.image == anim) ? 2 : rule.image == img.base_name ? 1 : 0;
+      if (rank > 0)
+        rule.used = true;
+      if (rank > best_rank) {
+        best_rank = rank;
+        best = &rule;
+      }
+    }
+    img.collider = best ? best->collider : std::nullopt;
+  }
+  for (const auto& rule : rules)
+    if (!rule.used) {
+      error = "texture_atlas toolchain: \"colliders\" entry \"" + rule.image + "\" matches no image";
+      return false;
+    }
   return true;
 }
 
@@ -547,6 +673,9 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
         piece.base_name = img.base_name + "@" + std::to_string(col) + "," + std::to_string(row);
         piece.pivot_x = 0.5f;
         piece.pivot_y = 0.5f;
+        // A source's named pivots and collider do not carry over to pieces.
+        piece.points.clear();
+        piece.collider.reset();
         std::vector<uint8_t> albedo;
         if (!load_channel_pixels(piece, static_cast<int>(atlas_channel::Albedo), nearest, albedo, error))
           return false;
@@ -589,6 +718,8 @@ std::vector<baked::atlas_image_record> image_records(const std::vector<logical_i
     r.pivot_x = img.pivot_x;
     r.pivot_y = img.pivot_y;
     r.border = img.border;
+    r.points = img.points;
+    r.collider = img.collider;
     if (img.sliced)
       r.slice = baked::atlas_slice_record{img.slice_source, img.slice_col, img.slice_row, img.slice_cols, img.slice_rows};
     out.push_back(std::move(r));
@@ -743,6 +874,8 @@ bool texture_atlas_toolchain::process(
   if (!resolve_pivots(input.meta, images, error))
     return false;
   if (!resolve_borders(input.meta, images, error))
+    return false;
+  if (!resolve_colliders(input.meta, images, error))
     return false;
   if (!apply_slices(input.meta, nearest, images, error))
     return false;

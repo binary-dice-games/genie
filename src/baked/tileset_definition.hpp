@@ -103,7 +103,9 @@ struct tileset_definition {
 };
 
 /// @brief `collision` values (DESIGN 5.3).
-enum class tile_collision { None, Full, RampLeft, RampRight };
+/// `Sprite` uses the tile image's atlas collider (spec/27_sprite_sorting/
+/// DESIGN.md section 3.7), or the whole cell when the image has none.
+enum class tile_collision { None, Full, RampLeft, RampRight, Sprite };
 
 /// @brief Parses a `collision` property value; unknown reads as `None`.
 tile_collision parse_tile_collision(const std::string& value);
