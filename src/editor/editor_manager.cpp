@@ -999,4 +999,21 @@ void register_editor_manager() {
   dynamic::addClass("genie"_key, std::move(proto));
 }
 
+void editor_manager::run_on_click_release(std::function<void()> action) {
+  if (pointer_down_)
+    pending_click_ = std::move(action);
+  else
+    action();
+}
+
+bool editor_manager::update_pointer(bool down, bool dragging) {
+  pointer_down_ = down;
+  if (dragging)
+    pending_click_ = nullptr;
+  if (down || !pending_click_)
+    return false;
+  std::exchange(pending_click_, nullptr)();
+  return true;
+}
+
 } // namespace bdg::genie

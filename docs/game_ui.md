@@ -110,6 +110,9 @@ and `is_pointer_over_ui`. See [scripting.md](scripting.md).
 - **Rect tool** (`T`): edge, corner and body handles; Ctrl rounds to whole
   units; one undo step per drag. Diamonds mark the anchors.
 - **Inspector**: the Anchors preset combo keeps the element where it is.
+  Drag images and sounds from the Assets panel, and referenced objects
+  (target, page, handle, Focus Up/Down/Left/Right, ...) from the Hierarchy,
+  onto their slots; the trash button clears one.
 - **Scene bar > Language**: preview the game's text in any shipped
   language or in the pseudo-locale `qps` (see
   [localization.md](localization.md)).

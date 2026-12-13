@@ -1058,3 +1058,22 @@ TEST_F(EditorManagerTest, ReparentKeepsTheWorldTransformAndUndoRestoresThePose) 
   EXPECT_FLOAT_EQ(pose->get_as<std::vector<float>>("position"_key, {})[0], 30.0f);
   EXPECT_FLOAT_EQ(pose->get_as<float>("rotation"_key, -1.0f), 0.0f);
 }
+
+TEST_F(EditorManagerTest, AClickRunsOnReleaseAndADragDropsIt) {
+  auto& em = *ctx_->editor_manager;
+  int runs = 0;
+  em.run_on_click_release([&] { ++runs; });
+  EXPECT_EQ(runs, 1); // button not held: at once
+
+  em.update_pointer(true, false);
+  em.run_on_click_release([&] { ++runs; });
+  EXPECT_EQ(runs, 1);
+  EXPECT_TRUE(em.update_pointer(false, false));
+  EXPECT_EQ(runs, 2);
+
+  em.update_pointer(true, false);
+  em.run_on_click_release([&] { ++runs; });
+  em.update_pointer(true, true);
+  EXPECT_FALSE(em.update_pointer(false, false));
+  EXPECT_EQ(runs, 2);
+}

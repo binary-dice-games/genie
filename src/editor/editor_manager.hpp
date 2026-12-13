@@ -18,6 +18,7 @@
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
 
+#include <functional>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -229,6 +230,19 @@ class editor_manager : public bison::dynamic {
   ///        complete type) so this header doesn't need to include
   ///        `editor_command.hpp` just to destroy the command stacks.
   ~editor_manager();
+
+  /**
+   * @brief Run @p action once the left button is released without having
+   *        started a drag; at once when it is not held. Used by the Hierarchy
+   *        so that dragging a row does not change the selection (and with it
+   *        the Inspector the row is being dragged to).
+   */
+  void run_on_click_release(std::function<void()> action);
+
+  /// @brief Mouse state, reported once per frame by the renderer. A drag drops
+  ///        the pending click; a release runs it.
+  /// @return True when a pending action ran.
+  bool update_pointer(bool down, bool dragging);
 
   /**
    * @brief Apply @p cmd's forward action, push it onto the undo stack, and
@@ -681,6 +695,8 @@ class editor_manager : public bison::dynamic {
   std::vector<vec2> nav_test_path() const;
 
  private:
+  bool pointer_down_ = false;
+  std::function<void()> pending_click_;
   pending_bakes unbaked_;
   /// Pops/runs/pushes one undo (redo) step without events; false if none.
   bool undo_step(context& ctx);

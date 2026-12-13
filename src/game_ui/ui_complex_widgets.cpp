@@ -6,6 +6,8 @@
  *        (spec/44_game_ui/DESIGN.md sections 6.5, 6.8, 6.10, 6.12, 6.13).
  */
 #include "src/game_ui/ui_complex_widgets.hpp"
+#include "src/assets/asset_ref.hpp"
+#include "src/scene/object_path.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -40,6 +42,12 @@ struct fields {
     proto.addField(named(name), std::move(value));
   }
   void text(const char* name, const char* label, const char* help) { add(name, field{std::string{}}, label, help); }
+  void asset(const char* name, const char* drag_class, const char* label, const char* help) {
+    add(name, field{std::string{}, attr<Hidden>(), attr<AssetRef>(drag_class)}, label, help);
+  }
+  void object(const char* name, const char* label, const char* help, const char* component = "") {
+    add(name, field{std::string{}, attr<Hidden>(), attr<ObjectPath>(component)}, label, help);
+  }
   void list(const char* name, const char* label, const char* help) { add(name, field{dynamic_ptr{}}, label, help); }
   void vec(const char* name, vec2 v, const char* label, const char* help) {
     add(name, field{std::vector<float>{v.x, v.y}}, label, help);
@@ -181,8 +189,8 @@ void register_ui_complex_widgets() {
   {
     auto proto = dynamic_ptr{"UiScrollViewComponent"_rkey, {}};
     fields f{*proto, "Scroll View"};
-    f.text("viewport", "Viewport", "Object path of the visible window (a rect with a UiMaskComponent); empty: this object.");
-    f.text("content", "Content", "Object path of the rect that moves (a direct child of the viewport); empty: its first rect child.");
+    f.object("viewport", "Viewport", "The visible window (a rect with a UiMaskComponent); empty: this object.");
+    f.object("content", "Content", "The rect that moves (a direct child of the viewport); empty: its first rect child.");
     f.add("horizontal", field{false}, "Horizontal", "Scrolls along x.");
     f.add("vertical", field{true}, "Vertical", "Scrolls along y.");
     f.add("movement",
@@ -192,8 +200,8 @@ void register_ui_complex_widgets() {
     f.add("inertia", field{true}, "Inertia", "Keep moving after a drag.");
     f.add("deceleration_rate", field{0.135f}, "Deceleration Rate", "Velocity kept after one second of inertia.");
     f.add("scroll_sensitivity", field{30.0f}, "Scroll Sensitivity", "Units per mouse wheel notch.");
-    f.text("horizontal_scrollbar", "Horizontal Scrollbar", "Object path of a UiScrollbarComponent kept in sync.");
-    f.text("vertical_scrollbar", "Vertical Scrollbar", "Object path of a UiScrollbarComponent kept in sync.");
+    f.object("horizontal_scrollbar", "Horizontal Scrollbar", "UiScrollbarComponent kept in sync.", "UiScrollbarComponent");
+    f.object("vertical_scrollbar", "Vertical Scrollbar", "UiScrollbarComponent kept in sync.", "UiScrollbarComponent");
     f.add("scrollbar_visibility",
         field{"AutoHide"_rkey,
             attr<Enum>(Enum::table{{"Permanent", 0}, {"AutoHide", 1}, {"AutoHideAndExpandViewport", 2}})},
@@ -237,8 +245,8 @@ void register_ui_complex_widgets() {
     f.add("index", field{int32_t{0}}, "Index", "The current option (bindable).");
     f.text("value", "Value", "The current option's value, kept in step (bind it to bind by value).");
     f.add("wrap", field{false}, "Wrap", "Left/right while focused wrap around.");
-    f.text("template", "Template",
-        "Object path of the hidden list (a UiScrollViewComponent whose content holds one item template).");
+    f.object("template", "Template",
+        "The hidden list (a UiScrollViewComponent whose content holds one item template).", "UiScrollViewComponent");
     f.add("max_visible", field{int32_t{6}}, "Max Visible", "Items shown before the list scrolls.");
     f.list("on_changed", "On Changed", "Actions on every change ($value, $index).");
     proto->addMethod("open"_rkey,
@@ -259,8 +267,8 @@ void register_ui_complex_widgets() {
         "Content Type", "What may be typed; Name capitalizes words; Password shows the mask character.");
     f.add("mask_char", field{std::string{"*"}}, "Mask Character", "Password: shown once per character.");
     f.add("multiline", field{false}, "Multiline", "Enter inserts a newline; Ctrl+Enter submits.");
-    f.text("caret", "Caret", "Object path of the caret quad (empty: created under the label).");
-    f.text("selection", "Selection", "Object path of the selection quad (empty: created under the label).");
+    f.object("caret", "Caret", "The caret quad (empty: created under the label).");
+    f.object("selection", "Selection", "The selection quad (empty: created under the label).");
     f.color("caret_color", {1.0f, 1.0f, 1.0f, 1.0f}, "Caret Color", "Colour of the caret.");
     f.color("selection_color", {0.4f, 0.6f, 1.0f, 0.4f}, "Selection Color", "Colour of the selection.");
     f.list("on_changed", "On Changed", "Actions on every edit ($text).");
@@ -272,7 +280,7 @@ void register_ui_complex_widgets() {
     auto proto = dynamic_ptr{"UiInputPromptComponent"_rkey, {}};
     fields f{*proto, "Input Prompt"};
     f.text("action", "Action", "\"<map>/<action>\" whose binding is shown.");
-    f.text("glyphs", "Glyphs",
+    f.asset("glyphs", "AtlasAsset", "Glyphs",
         "Atlas with one image per \"<family>-<control>\" (keyboard, xbox, playstation, nintendo, generic); "
         "empty: text such as [Space].");
     finish(proto, "UI Input Prompt", "Shows the glyph of the control bound to an action for the last used device.",
@@ -283,7 +291,7 @@ void register_ui_complex_widgets() {
     fields f{*proto, "Tooltip"};
     f.add("delay", field{0.5f}, "Delay", "Seconds a widget is hovered or focused before its tooltip shows.");
     f.vec("offset", {12.0f, 20.0f}, "Offset", "From the pointer (or below the focused widget), canvas units.");
-    f.text("label", "Label", "Object path of the tooltip text (empty: the first text child).");
+    f.object("label", "Label", "The tooltip text (empty: the first text child).", "TextComponent");
     finish(proto, "UI Tooltip", "The canvas tooltip: shows a widget's \"tooltip\" text near the pointer or focus.",
         dynamic::make_factory<ui_tooltip_component>("genie"_key, "UiTooltipComponent"_key));
   }

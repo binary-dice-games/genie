@@ -5,6 +5,8 @@
  *        (spec/44_game_ui/DESIGN.md sections 6.3, 6.4, 6.6, 6.7, 6.9).
  */
 #include "src/game_ui/ui_value_widgets.hpp"
+#include "src/assets/asset_ref.hpp"
+#include "src/scene/object_path.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -63,6 +65,12 @@ struct fields {
     proto.addField(named(name), std::move(value));
   }
   void text(const char* name, const char* label, const char* help) { add(name, field{std::string{}}, label, help); }
+  void asset(const char* name, const char* drag_class, const char* label, const char* help) {
+    add(name, field{std::string{}, attr<Hidden>(), attr<AssetRef>(drag_class)}, label, help);
+  }
+  void object(const char* name, const char* label, const char* help, const char* component = "") {
+    add(name, field{std::string{}, attr<Hidden>(), attr<ObjectPath>(component)}, label, help);
+  }
   void list(const char* name, const char* label, const char* help) { add(name, field{dynamic_ptr{}}, label, help); }
   void direction() {
     add("direction",
@@ -200,11 +208,11 @@ void register_ui_value_widgets() {
     add_ui_interactable_fields(*proto);
     fields f{*proto, "Toggle"};
     f.add("is_on", field{false}, "Is On", "On or off (bindable).");
-    f.text("checkmark", "Checkmark", "Object path shown while on and hidden while off.");
-    f.text("on_image", "On Image", "Target image while on (switches; empty: unchanged).");
-    f.text("off_image", "Off Image", "Target image while off.");
-    f.text("group", "Group", "Object path of a UiToggleGroupComponent (radio buttons, tabs).");
-    f.text("page", "Page", "Tabs: object path shown while this toggle is on (group with pages).");
+    f.object("checkmark", "Checkmark", "Object shown while on and hidden while off.");
+    f.asset("on_image", "AtlasImage", "On Image", "Target image while on (switches; empty: unchanged).");
+    f.asset("off_image", "AtlasImage", "Off Image", "Target image while off.");
+    f.object("group", "Group", "UiToggleGroupComponent (radio buttons, tabs).", "UiToggleGroupComponent");
+    f.object("page", "Page", "Tabs: object path shown while this toggle is on (group with pages).");
     f.list("on_changed", "On Changed", "Actions on every change ($value: true/false).");
     f.list("on_turned_on", "On Turned On", "Actions when it turns on.");
     f.list("on_turned_off", "On Turned Off", "Actions when it turns off.");
@@ -243,9 +251,9 @@ void register_ui_value_widgets() {
     f.add("index", field{int32_t{0}}, "Index", "The current option (bindable).");
     f.text("value", "Value", "The current option's value, kept in step (bind it to bind by value).");
     f.add("wrap", field{true}, "Wrap", "Next on the last option goes to the first.");
-    f.text("prev_button", "Previous Button", "Object path of the \"<\" UiButtonComponent.");
-    f.text("next_button", "Next Button", "Object path of the \">\" UiButtonComponent.");
-    f.text("indicator", "Indicator", "Object path whose children (pips) highlight the current index.");
+    f.object("prev_button", "Previous Button", "The \"<\" UiButtonComponent.", "UiButtonComponent");
+    f.object("next_button", "Next Button", "The \">\" UiButtonComponent.", "UiButtonComponent");
+    f.object("indicator", "Indicator", "Object whose children (pips) highlight the current index.");
     f.list("on_changed", "On Changed", "Actions on every change ($value, $index).");
     finish(proto, "UI Selector", "The \"< Option >\" settings picker: left/right or arrow buttons step the options.",
         "UiSelectorComponent"_key,
@@ -260,12 +268,12 @@ void register_ui_value_widgets() {
     f.add("value", field{0.0f}, "Value", "Clamped to the range (bindable).");
     f.add("step", field{0.0f}, "Step", "0: continuous; else values snap to min + k * step.");
     f.direction();
-    f.text("fill", "Fill", "Object path of the fill image: its fill_amount (with a fill method) or its rect follows.");
-    f.text("handle", "Handle", "Object path of the handle, placed along the track.");
+    f.object("fill", "Fill", "The fill image: its fill_amount (with a fill method) or its rect follows.");
+    f.object("handle", "Handle", "The handle, placed along the track.");
     f.add("track_click", field{"Jump"_rkey, attr<Enum>(Enum::table{{"Jump", 0}, {"Step", 1}})}, "Track Click",
           "Pressing the track: Jump there (and drag), or Step towards it.");
     f.add("nav_step", field{0.0f}, "Navigation Step", "Change per left/right press (0: the step, else 10% of range).");
-    f.text("value_label", "Value Label", "Object path of a text showing the value.");
+    f.object("value_label", "Value Label", "Text showing the value.", "TextComponent");
     f.add("value_format", field{std::string{"{0}"}}, "Value Format",
           "{0} = the value, {1} = max; \"percent\" shows 0-100%; a $$KEY gets the value as its argument.");
     f.list("on_changed", "On Changed", "Actions on every change while dragging ($value).");
@@ -281,7 +289,7 @@ void register_ui_value_widgets() {
     f.add("size", field{0.2f}, "Size", "Handle length as a fraction of the track.");
     f.direction();
     f.add("steps", field{int32_t{0}}, "Steps", "0: continuous; else the number of positions.");
-    f.text("handle", "Handle", "Object path of the handle.");
+    f.object("handle", "Handle", "The handle.");
     f.list("on_changed", "On Changed", "Actions on every change ($value).");
     finish(proto, "UI Scrollbar", "A handle in a track: drag it, click the track to page, or step it.",
         "UiScrollbarComponent"_key,
@@ -294,12 +302,12 @@ void register_ui_value_widgets() {
     f.add("max", field{1.0f}, "Max", "Value at full.");
     f.add("value", field{0.0f}, "Value", "Current value (bindable, e.g. loading:progress).");
     f.direction();
-    f.text("fill", "Fill", "Object path of the fill image (fill_amount with a fill method, else its rect).");
-    f.text("delayed_fill", "Delayed Fill", "Object path of a trail fill that catches up after a drop.");
+    f.object("fill", "Fill", "The fill image (fill_amount with a fill method, else its rect).");
+    f.object("delayed_fill", "Delayed Fill", "Trail fill that catches up after a drop.");
     f.add("delay", field{0.5f}, "Delay", "Seconds the trail waits after a drop.");
     f.add("catch_up_speed", field{1.0f}, "Catch Up Speed", "Trail speed, in fractions of the bar per second.");
     f.add("smoothing", field{0.0f}, "Smoothing", "Seconds the fill takes to reach a new value (0: at once).");
-    f.text("value_label", "Value Label", "Object path of a text showing the value.");
+    f.object("value_label", "Value Label", "Text showing the value.", "TextComponent");
     f.add("value_format", field{std::string{"{0}"}}, "Value Format", "{0} = the value, {1} = max; \"percent\".");
     f.list("gradient", "Gradient", "Entries with \"at\" (0..1) and \"color\": the fill colour by fraction.");
     finish(proto, "UI Progress Bar", "A display-only fill: health, stamina, loading, with smoothing and a damage trail.",

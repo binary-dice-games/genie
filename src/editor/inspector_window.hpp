@@ -352,6 +352,40 @@ class inspector_window : public wish::form {
   };
   /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
   std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
+  /// One `ObjectPath` slot: the component field it assigns and the component
+  /// class the dropped object must have (empty: any).
+  struct object_path_binding {
+    bison::key_t component_class;
+    bison::key_t field_name;
+    std::string required_component;
+  };
+  /// Every `ObjectPath` slot of the last rebuild, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, object_path_binding, bison::key_t, bison::key_t> object_path_widgets_;
+  /// The "clear" button of an assigned reference slot, keyed by `__wish_id`:
+  /// (component class, field).
+  std::unordered_map<bison::key_t, std::pair<bison::key_t, bison::key_t>, bison::key_t, bison::key_t>
+      clear_buttons_;
+  /// @brief Makes the hand-built rows that follow (asset and object slots,
+  ///        combos) join @p oi's property table, so they share its column
+  ///        separator.
+  void share_property_table(wish::object_inspector& oi, bison::key_t owner_class);
+  /// @brief Appends a two-column row to the shared property table.
+  void append_property_row(context& gs, const std::string& row_path, const wish::ui_element_ptr& caption,
+                           const wish::ui_element_ptr& value);
+  /// The children of the property table rows join, or null (own table each).
+  bison::dynamic_ptr property_rows_;
+  /// Drawn sizes of the current sections' widgets, by position in the tree.
+  std::unordered_map<std::string, std::pair<float, float>> drawn_sizes() const;
+  /// @brief Gives rebuilt widgets the sizes their predecessors were drawn at.
+  ///        A new widget is unmeasured until drawn, which would collapse the
+  ///        panel for a frame and lose its scroll position.
+  void restore_drawn_sizes(const std::unordered_map<std::string, std::pair<float, float>>& sizes);
+  /// @brief Drop slots for @p comp's `AssetRef` and `ObjectPath` fields, in
+  ///        (category, order) order.
+  void build_reference_slots(context& gs, const std::string& base_path, bison::key_t component_class, component& comp,
+                             bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief A Hierarchy object dropped on an `ObjectPath` slot.
+  void on_object_path_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   /// One hand-built row of a `SpriteComponent`'s sprite shader
   /// (spec/42_sprite_surface/DESIGN.md section 3.1): which slot of
   /// `"shader_params"`/`"shader_textures"` it edits. Both fields are

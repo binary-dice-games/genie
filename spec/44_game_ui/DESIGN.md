@@ -1237,6 +1237,13 @@ existing field tools.
   translation). *Implemented so far:* anchor presets and greyed driven
   fields; action lists and bindings use the generic Inspector, keys are
   listed by the `list_strings` MCP tool (PLAN step 12).
+  Widget fields naming an asset are tagged `AssetRef` (images, sounds, the
+  prompt's glyph atlas, which takes any image of the atlas), and fields
+  naming an object are tagged `ObjectPath` (`src/scene/object_path.hpp`;
+  `"target"`, `"page"`, `"handle"`, `"nav_*"`, ...). Both are `Hidden` and
+  get a drop slot with a clear button (spec/09_editor "Asset-reference
+  fields"). A dropped object is stored as the path `make_ui_path()` builds
+  from the widget: relative under a shared ancestor, else `/<layer>/...`.
 - **Scene bar**: **Language** menu (shipped languages and `qps`) that
   sets the session language, so all text in the editor re-resolves.
   *Deferred:* a canvas aspect preview (16:9, 21:9, 4:3, 9:16) for the

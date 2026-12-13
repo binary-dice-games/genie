@@ -134,6 +134,15 @@ TEST_F(UiActionsTest, PathsResolveRelativeAndAbsolute) {
   EXPECT_EQ(resolve_ui_path(*sc, *play, "/HUD/Canvas"), nullptr);
 }
 
+TEST_F(UiActionsTest, MadePathsResolveBackToTheTarget) {
+  EXPECT_EQ(make_ui_path(*sc, *play, *play), ".");
+  EXPECT_EQ(make_ui_path(*sc, *play, *options), "../Options");
+  auto* canvas = resolve_ui_path(*sc, *play, "/UI/Canvas");
+  ASSERT_TRUE(canvas);
+  EXPECT_EQ(make_ui_path(*sc, *play, *canvas), "../..");
+  EXPECT_EQ(make_ui_path(*sc, *canvas, *options), "Menu/Options");
+}
+
 TEST_F(UiActionsTest, SetActiveShowsHidesAndToggles) {
   EXPECT_EQ(run(list_of({action({{"kind", std::string{"SetActive"}}, {"target", std::string{"../Options"}},
       {"active", std::string{"False"}}})})), 0);

@@ -18,6 +18,7 @@
 #include "src/scripting/script_attributes.hpp"
 #include "src/scripting/script_bridge.hpp"
 
+#include <algorithm>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -237,6 +238,11 @@ object* resolve_ui_path(scene& sc, object& from, const std::string& path) {
       if (!found && k.id == key_t{parts[0]}.id)
         found = &lyr;
     });
+    // A renamed layer keeps its key: match its name too.
+    sc.for_each_layer_ordered([&](key_t k, layer& lyr) {
+      if (!found && layer_display_name(lyr, k) == parts[0])
+        found = &lyr;
+    });
     if (!found)
       return nullptr;
     current = child_named(*found, "objects"_key, parts[1]);
@@ -248,6 +254,44 @@ object* resolve_ui_path(scene& sc, object& from, const std::string& path) {
     current = parts[i] == ".." ? parent_of(*current) : child_named(*current, "children"_key, parts[i]);
   }
   return current;
+}
+
+std::optional<std::string> make_ui_path(scene& sc, object& from, object& to) {
+  auto name_of = [](const object& o) { return o.get_as<std::string>("name"_key, std::string{}); };
+  std::vector<object*> up; // to, its parent, ... its root
+  for (object* o = &to; o; o = parent_of(*o))
+    up.push_back(o);
+
+  std::string path;
+  std::string ups;
+  std::size_t common = up.size();
+  for (object* o = &from; o && common == up.size(); o = parent_of(*o)) {
+    const auto it = std::find(up.begin(), up.end(), o);
+    if (it != up.end())
+      common = static_cast<std::size_t>(it - up.begin());
+    else
+      ups += ups.empty() ? ".." : "/..";
+  }
+  if (common < up.size()) {
+    path = ups;
+    for (std::size_t i = common; i-- > 0;)
+      path += (path.empty() ? "" : "/") + name_of(*up[i]);
+    if (path.empty())
+      path = ".";
+  } else {
+    sc.for_each_layer_ordered([&](key_t key, layer& lyr) {
+      const std::string name = layer_display_name(lyr, key);
+      if (path.empty() && !name.empty() && child_named(lyr, "objects"_key, name_of(*up.back())) == up.back())
+        path = "/" + name;
+    });
+    if (path.empty())
+      return std::nullopt;
+    for (std::size_t i = up.size(); i-- > 0;)
+      path += "/" + name_of(*up[i]);
+  }
+  if (resolve_ui_path(sc, from, path) != &to)
+    return std::nullopt;
+  return path;
 }
 
 bool assign_converted(field& dst, const field& src) {

@@ -12,6 +12,8 @@
 
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/assets/asset_ref.hpp"
+#include "src/scene/object_path.hpp"
 #include "src/scripting/script_attributes.hpp"
 
 #include <string>
@@ -65,11 +67,12 @@ void add_ui_interactable_fields(dynamic& proto) {
           attr<Category>("Interaction"), attr<Order>(2)});
   proto.addField("target"_rkey,
       field{std::string{}, attr<DisplayName>("Target"),
-          attr<Description>("Object path whose look follows the state (empty: this object)."),
+          attr<Description>("Object whose look follows the state (empty: this object)."), attr<Hidden>(), attr<ObjectPath>(),
           attr<Category>("Interaction"), attr<Order>(4)});
   proto.addField("label"_rkey,
       field{std::string{}, attr<DisplayName>("Label"),
-          attr<Description>("Object path of the label text (empty: the first child with a TextComponent)."),
+          attr<Description>("Label text object (empty: the first child with a TextComponent)."), attr<Hidden>(),
+          attr<ObjectPath>("TextComponent"),
           attr<Category>("Interaction"), attr<Order>(5)});
   proto.addField("label_colors"_rkey,
       field{false, attr<DisplayName>("Tint Label"),
@@ -85,7 +88,7 @@ void add_ui_interactable_fields(dynamic& proto) {
     proto.addField(named(std::string{s.name} + "_image"),
         field{std::string{}, attr<DisplayName>(std::string{s.label} + " Image"),
             attr<Description>("SpriteSwap: \"<atlas>#<image>\" shown in this state (empty: the Normal image)."),
-            attr<Category>("States"), attr<Order>(order)});
+            attr<Category>("States"), attr<Order>(order), attr<Hidden>(), attr<AssetRef>("AtlasImage")});
     proto.addField(named(std::string{s.name} + "_color"),
         field{std::vector<float>{s.color.r, s.color.g, s.color.b, s.color.a},
             attr<DisplayName>(std::string{s.label} + " Color"),
@@ -98,14 +101,17 @@ void add_ui_interactable_fields(dynamic& proto) {
           attr<Range>(0.0, 5.0), attr<Category>("States"), attr<Order>(30)});
   proto.addField("hover_sound"_rkey,
       field{std::string{}, attr<DisplayName>("Hover Sound"),
-          attr<Description>("Sound asset played when the pointer enters."), attr<Category>("Sounds"),
+          attr<Description>("Sound asset played when the pointer enters."), attr<Category>("Sounds"), attr<Hidden>(),
+          attr<AssetRef>("SoundAsset"),
           attr<Order>(1)});
   proto.addField("press_sound"_rkey,
       field{std::string{}, attr<DisplayName>("Press Sound"), attr<Description>("Sound asset played on a click."),
+          attr<Hidden>(), attr<AssetRef>("SoundAsset"),
           attr<Category>("Sounds"), attr<Order>(2)});
   proto.addField("disabled_sound"_rkey,
       field{std::string{}, attr<DisplayName>("Disabled Sound"),
           attr<Description>("Sound asset played when pressed while not interactable."), attr<Category>("Sounds"),
+          attr<Hidden>(), attr<AssetRef>("SoundAsset"),
           attr<Order>(3)});
   proto.addField("tooltip"_rkey,
       field{std::string{}, attr<DisplayName>("Tooltip"), attr<Description>("Text or $$KEY shown on hover."),
@@ -117,10 +123,12 @@ void add_ui_interactable_fields(dynamic& proto) {
           attr<Enum>(Enum::table{{"Automatic", 0}, {"Explicit", 1}, {"Horizontal", 2}, {"Vertical", 3}, {"None", 4}}),
           attr<Category>("Navigation"), attr<Order>(1)});
   int nav_order = 2;
-  for (const char* dir : {"nav_up", "nav_down", "nav_left", "nav_right"}) {
-    proto.addField(named(dir), field{std::string{}, attr<DisplayName>(dir),
-                                   attr<Description>("Object path focused by this direction (overrides Automatic)."),
-                                   attr<Category>("Navigation"), attr<Order>(nav_order++)});
+  for (const auto& [name, label] : {std::pair{"nav_up", "Focus Up"}, std::pair{"nav_down", "Focus Down"},
+           std::pair{"nav_left", "Focus Left"}, std::pair{"nav_right", "Focus Right"}}) {
+    proto.addField(named(name), field{std::string{}, attr<DisplayName>(label),
+                                    attr<Description>("Widget focused by this direction (overrides Automatic)."),
+                                    attr<Category>("Navigation"), attr<Order>(nav_order++), attr<Hidden>(),
+                                    attr<ObjectPath>()});
   }
 }
 

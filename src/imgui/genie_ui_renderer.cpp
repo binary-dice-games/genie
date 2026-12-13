@@ -4541,6 +4541,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   constexpr float kStepSeconds = 1.0f / 60.0f;
   float preroll = -1.0f; // < 0: no clock reset this frame
 #ifndef GENIE_PLAYER_ONLY
+  // Hierarchy clicks select on release, unless they became a drag.
+  if (gs.editor_manager && ImGui::GetCurrentContext())
+    gs.editor_manager->update_pointer(
+        ImGui::IsMouseDown(ImGuiMouseButton_Left), ImGui::GetDragDropPayload() != nullptr);
   // Editing: whatever play mode switched to, the edited scene is the active
   // one again.
   if (gs.simulation_now() == context::simulation_state::stopped && gs.scene_manager && gs.editor_manager &&

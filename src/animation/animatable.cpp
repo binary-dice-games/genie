@@ -3,6 +3,7 @@
 #include "src/animation/animatable.hpp"
 
 #include "src/assets/asset_ref.hpp"
+#include "src/scene/object_path.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -47,7 +48,7 @@ bool shown_in_inspector(const field& f) {
     return false;
   // Hidden fields the Inspector still edits: asset drop slots and opted-in
   // custom rows.
-  return !f.findAttribute<Hidden>() || f.findAttribute<AssetRef>() || f.findAttribute<Animatable>();
+  return !f.findAttribute<Hidden>() || f.findAttribute<AssetRef>() || f.findAttribute<ObjectPath>() || f.findAttribute<Animatable>();
 }
 
 } // namespace

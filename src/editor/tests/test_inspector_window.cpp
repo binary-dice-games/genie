@@ -244,6 +244,13 @@ class InspectorWindowTest : public test::GenieSessionTest {
         find_element("vbox.sections.c" + std::to_string(component_class.id) + ".fields"), display_name);
   }
 
+  // Whether @p display_name has a free-text property row (rather than a
+  // picker slot, which shares the property table).
+  bool has_text_row(bison::key_t component_class, const std::string& display_name) const {
+    auto widget = find_component_field_widget(component_class, display_name);
+    return widget && widget->class_key() == "InputText"_key;
+  }
+
   // Hand-built rows object_inspector can't produce generically (animation
   // combo, ParticleCurve fields) keep the pre-existing ".fieldN" convention -- located by
   // their own "label" field (not a Table Name cell), matching how they were
@@ -607,7 +614,7 @@ TEST_F(InspectorWindowTest, AssetReferenceFieldsGetADropSlotNotATextRow) {
   ctx_->editor_manager->select(ref);
   pump();
 
-  EXPECT_FALSE(find_component_field_widget("TextComponent"_key, "Font")); // no free-text row
+  EXPECT_FALSE(has_text_row("TextComponent"_key, "Font"));
   const std::string slot = "vbox.sections.c" + std::to_string(bison::key_t{"TextComponent"_key}.id) + ".ref0";
   ASSERT_TRUE(find_element(slot));
 
@@ -1018,7 +1025,7 @@ TEST_F(InspectorWindowTest, DroppingAnAtlasImageOnTheMeshSetsItsImageUndoably) {
   pump();
 
   // "image" and the shader slots are drop slots, not text rows.
-  EXPECT_FALSE(find_component_field_widget("SpriteComponent"_key, "Image"));
+  EXPECT_FALSE(has_text_row("SpriteComponent"_key, "Image"));
   EXPECT_FALSE(find_component_field_widget("SpriteComponent"_key, "Shader Parameters"));
   EXPECT_FALSE(find_component_field_widget("SpriteComponent"_key, "Shader Textures"));
   const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "AtlasImage");
@@ -1770,4 +1777,83 @@ TEST_F(InspectorSpriteTest, OtherAssetsHaveNoSpriteSection) {
   ctx_->editor_manager->select_asset("FontAsset", "fonts/Face.ttf");
   pump();
   EXPECT_FALSE(find_element("vbox.sections.sprite.preview"));
+}
+
+// ── Game UI reference fields ────────────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, UiToggleReferenceFieldsGetSlotsForAssetsAndObjects) {
+  (*genie::resolve_layer(*ctx_, "Demo"_key, "L"_key))["name"_key] = std::string{"L"};
+  const auto ref = create_object("Tab");
+  const auto page = create_object("Page");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "UiToggleComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  EXPECT_FALSE(has_text_row("UiToggleComponent"_key, "Page"));
+  EXPECT_FALSE(has_text_row("UiToggleComponent"_key, "Press Sound"));
+
+  const std::string section =
+      "vbox.sections.c" + std::to_string(bison::key_t{"UiToggleComponent"_key}.id) + ".ref";
+  auto slot_of = [&](const std::string& caption) {
+    for (int i = 0; i < 40; ++i) {
+      const std::string path = section + std::to_string(i);
+      auto label = find_element(path + ".caption");
+      if (label && label->get_as<std::string>("text"_key, "") == caption)
+        return path;
+    }
+    return std::string{};
+  };
+  auto value = [&](const char* field_name) {
+    return genie::resolve_object(*ctx_, ref)
+        ->find_component("UiToggleComponent"_key)
+        ->get_as<std::string>(bison::key_t{field_name}, "");
+  };
+  auto drop = [&](const std::string& slot, const char* type, const std::string& payload) {
+    dynamic params;
+    params["type"_key] = std::string{type};
+    params["payload"_key] = payload;
+    fire(slot, "dropped"_key, std::move(params));
+    pump();
+  };
+
+  EXPECT_FALSE(slot_of("Focus Up").empty());
+  ASSERT_FALSE(slot_of("Page").empty());
+  drop(slot_of("Page"), "HierarchyObject", std::to_string(page.object_id.id));
+  EXPECT_EQ(value("page"), "/L/Page");
+
+  // The atlas image tile binds as is.
+  ASSERT_FALSE(slot_of("On Image").empty());
+  drop(slot_of("On Image"), "GenieAsset", "AtlasImage|ui.atlas#on");
+  EXPECT_EQ(value("on_image"), "ui.atlas#on");
+
+  // A group needs a UiToggleGroupComponent.
+  drop(slot_of("Group"), "HierarchyObject", std::to_string(page.object_id.id));
+  EXPECT_EQ(value("group"), "");
+
+  fire(slot_of("Page") + ".clear", "clicked"_key, dynamic{});
+  pump();
+  EXPECT_EQ(value("page"), "");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(value("page"), "/L/Page");
+}
+
+TEST_F(InspectorWindowTest, PickerRowsJoinThePropertyTableAndKeepTheirDrawnSizesAcrossRebuilds) {
+  const auto ref = create_object("Button");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "UiButtonComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"UiButtonComponent"_key}.id);
+  EXPECT_TRUE(find_element(section + ".ref0.row.r0")); // a row of the shared table...
+  EXPECT_FALSE(find_element(section + ".ref0.row"));   // ...not a table of its own
+
+  // What the renderer records after drawing a widget.
+  find_element(section + ".ref0")->set_last_rendered_size({100.0f, 18.0f});
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
+  pump();
+
+  auto rebuilt = find_element(section + ".ref0");
+  ASSERT_TRUE(rebuilt);
+  EXPECT_EQ(rebuilt->last_rendered_size().x, 100.0f);
+  EXPECT_EQ(rebuilt->last_rendered_size().y, 18.0f);
 }

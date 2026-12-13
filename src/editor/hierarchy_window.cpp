@@ -791,7 +791,8 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
   if (row.is_layer) {
     // A layer row selects the layer (Inspector) and makes it active
     // (spec/25_camera_parallax/DESIGN.md section 3.3).
-    gs.editor_manager->select_layer(scene_name_, row.layer_key);
+    gs.editor_manager->run_on_click_release([em = gs.editor_manager.get(), scene = scene_name_,
+                                                layer = row.layer_key] { em->select_layer(scene, layer); });
     last_selected_row_ = -1;
     return;
   }
@@ -810,16 +811,19 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
       if (rows_[u].target && show[u] && (!filter_.empty() || !hidden_by_collapse(u)))
         range.push_back(*rows_[u].target);
     }
-    gs.editor_manager->set_selection(std::move(range));
+    gs.editor_manager->run_on_click_release(
+        [em = gs.editor_manager.get(), range = std::move(range)] { em->set_selection(range); });
     // The anchor stays put across a run of shift-clicks.
   } else if (ctrl) {
-    gs.editor_manager->toggle_selection(*row.target);
+    gs.editor_manager->run_on_click_release(
+        [em = gs.editor_manager.get(), target = *row.target] { em->toggle_selection(target); });
     last_selected_row_ = idx;
   } else {
     // A press on a row of a multi-selection keeps it, so it can be dragged as
     // a whole; double click (or a click elsewhere first) narrows it.
     if (!(gs.editor_manager->is_selected(*row.target) && gs.editor_manager->selected_objects().size() > 1))
-      gs.editor_manager->select(*row.target);
+      gs.editor_manager->run_on_click_release(
+          [em = gs.editor_manager.get(), target = *row.target] { em->select(target); });
     last_selected_row_ = idx;
   }
 }

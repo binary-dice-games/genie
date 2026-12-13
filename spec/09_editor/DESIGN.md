@@ -687,6 +687,26 @@ commits `call_method_command` through the setter (so the component's cache
 is invalidated) or `set_field_command` when there is none. MCP shows these
 fields without `include_hidden`. The resolvers of `font_name`/`sound_name`/
 `video_name` use `asset_manager::load()` so a freshly dropped file works.
+Slots are ordered by field category and `Order`; an assigned slot without
+a setter has a clear button.
+
+**Object-reference fields.** A component string field holding an object path
+is tagged `Hidden` plus `ObjectPath(required_component)`
+(`src/scene/object_path.hpp`). Its slot takes a Hierarchy row
+(`on_object_path_dropped()`), refuses an object without the required
+component or with no unambiguous path, and stores the path relative to the
+owning object. So that the drag does not change the selection (and replace
+the slot), Hierarchy clicks select when the button is released without a
+drag (`editor_manager::run_on_click_release()`; the renderer reports the
+mouse through `update_pointer()`).
+
+**Hand-built rows and rebuilds.** Picker and combo rows are appended to the
+component's `object_inspector` table (`share_property_table()`), so one
+column separator serves them all; script and post-effect list rows keep
+their own tables beside their parameters. A rebuild copies each widget's
+last drawn size to its successor (`drawn_sizes()`/`restore_drawn_sizes()`):
+an unmeasured widget takes no room for a frame, which would collapse the
+panel and lose its scroll position.
 
 A mesh's Shader slot takes a `ShaderAsset` tile (`.shader` files);
 `set_shader_name()` rebuilds `"shader_params"`/`"shader_textures"`, whose

@@ -4,6 +4,8 @@
  * @brief `UiPanelComponent` registration (spec/44_game_ui/DESIGN.md 5.5).
  */
 #include "src/game_ui/ui_panel.hpp"
+#include "src/assets/asset_ref.hpp"
+#include "src/scene/object_path.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -60,7 +62,10 @@ void register_ui_panel() {
   flag("close_on_back", true, "Close On Back", "The ui_cancel action (Escape, gamepad east) closes it.");
   flag("hide_below", true, "Hide Below",
        "Hide the panel underneath while open (screens); off for popups over the previous panel.");
-  text("default_focus", "Default Focus", "Object path focused when it opens (empty: the first interactable).");
+  proto->addField(named("default_focus"),
+      field{std::string{}, attr<DisplayName>("Default Focus"),
+          attr<Description>("Widget focused when it opens (empty: the first interactable)."), attr<Category>("Panel"),
+          attr<Order>(order++), attr<Hidden>(), attr<ObjectPath>()});
   flag("remember_focus", true, "Remember Focus", "Returning to this panel restores its last focused widget.");
   proto->addField("transition"_rkey,
       field{"None"_rkey, attr<DisplayName>("Transition"),
@@ -73,8 +78,12 @@ void register_ui_panel() {
       field{0.15f, attr<DisplayName>("Transition Time"), attr<Description>("Seconds, unscaled."),
           attr<Range>(0.0, 5.0), attr<Category>("Panel"), attr<Order>(order++)});
   flag("pause_game", false, "Pause Game", "While open, the game time scale is 0 (menus keep running).");
-  text("open_sound", "Open Sound", "Sound asset played when it opens.");
-  text("close_sound", "Close Sound", "Sound asset played when it closes.");
+  proto->addField(named("open_sound"),
+      field{std::string{}, attr<DisplayName>("Open Sound"), attr<Description>("Sound asset played when it opens."), attr<Category>("Panel"),
+          attr<Order>(order++), attr<Hidden>(), attr<AssetRef>("SoundAsset")});
+  proto->addField(named("close_sound"),
+      field{std::string{}, attr<DisplayName>("Close Sound"), attr<Description>("Sound asset played when it closes."), attr<Category>("Panel"),
+          attr<Order>(order++), attr<Hidden>(), attr<AssetRef>("SoundAsset")});
   proto->addMethod("open"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                static_cast<ui_panel_component&>(self).request_open();

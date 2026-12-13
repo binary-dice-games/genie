@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 
@@ -67,6 +68,14 @@ struct ui_action_args {
  * @return The object, or null when a segment does not resolve.
  */
 object* resolve_ui_path(scene& sc, object& from, const std::string& path);
+
+/**
+ * @brief The path from @p from that names @p to: relative when they share an
+ *        ancestor object, else `"/<layer>/..."`. `"."` when they are the same.
+ * @return The path, or nullopt when no path resolves to @p to (e.g. a sibling
+ *         with the same name shadows it).
+ */
+std::optional<std::string> make_ui_path(scene& sc, object& from, object& to);
 
 /**
  * @brief Write @p src into @p dst converted to the type @p dst holds

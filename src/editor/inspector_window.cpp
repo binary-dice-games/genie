@@ -4,7 +4,9 @@
 #include "src/assets/animation_asset.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_actions.hpp"
 #include "src/game_ui/ui_components.hpp"
+#include "src/scene/object_path.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/editor/asset_settings_commands.hpp"
@@ -46,6 +48,10 @@
 #include "src/bison/bison_common.hpp"
 #include "src/rmi/shared/ids.hpp"
 
+#include <unordered_map>
+#include <functional>
+#include <tuple>
+#include <charconv>
 #include <ui/ui_importer.hpp>
 
 #include <algorithm>
@@ -469,6 +475,17 @@ void inspector_window::build_clip_combo_row(context& gs, const std::string& base
 wish::ui_element_ptr inspector_window::build_combo_row(context& gs, const std::string& field_path,
     const std::string& caption, const std::string& items, int32_t selected, dynamic_ptr& section_children,
     int32_t& idx) {
+  if (property_rows_) {
+    auto label = stamp_widget(gs, "Label"_key, field_path + ".caption");
+    (*label)["text"_key] = caption;
+    auto combo = stamp_widget(gs, "Combo"_key, field_path);
+    (*combo)["label"_key] = std::string{};
+    (*combo)["items"_key] = items;
+    (*combo)["value"_key] = selected;
+    (*combo)["width"_key] = -1.0f;
+    append_property_row(gs, field_path, label, combo);
+    return combo;
+  }
   // Same two columns and proportions as object_inspector's property rows.
   auto table = stamp_widget(gs, "Table"_key, field_path + ".row");
   (*table)["columns"_key] = int32_t{2};
@@ -543,26 +560,10 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
 wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::string& field_path,
     const std::string& caption, const std::string& current, const std::string& kind, dynamic_ptr& section_children,
     int32_t& idx, const std::string& open_class, const std::vector<wish::ui_element_ptr>& actions) {
-  // A caption above a framed, full-width target (Unity's object field): it
-  // shows the assigned asset, or a drop hint, and is never drawn as a button.
-  // One two-column row (caption | target), laid out like object_inspector's
-  // property rows so the caption and the value share a line.
-  auto table = stamp_widget(gs, "Table"_key, field_path + ".row");
-  // A third, narrow column holds the "open in Inspector" button once an
-  // asset is assigned.
+  // A caption and a full-width target (Unity's object field): it shows the
+  // assigned asset, or a drop hint, and is never drawn as a button. It is a
+  // row of the shared property table, or else its own two-column table.
   const bool has_open = !open_class.empty() && !current.empty();
-  const int32_t buttons = (has_open ? 1 : 0) + static_cast<int32_t>(actions.size());
-  (*table)["columns"_key] = int32_t{2 + buttons};
-  (*table)["headers"_key] = false;
-  (*table)["flags"_key] = int32_t{64 | 1 | (3 << 13)}; // RowBg | Resizable | SizingStretchProp
-  auto col_caption = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_caption");
-  (*col_caption)["label"_key] = std::string{"Field"};
-  (*col_caption)["flags"_key] = int32_t{8};
-  (*col_caption)["init_width"_key] = 0.4f;
-  auto col_value = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_value");
-  (*col_value)["label"_key] = std::string{"Value"};
-  (*col_value)["flags"_key] = int32_t{8};
-  (*col_value)["init_width"_key] = has_open && actions.empty() ? 0.5f : 0.6f;
 
   auto caption_label = stamp_widget(gs, "Label"_key, field_path + ".caption");
   (*caption_label)["text"_key] = caption;
@@ -576,21 +577,62 @@ wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::
   (*slot)["drop_type"_key] = std::string{"GenieAsset"};
   (*slot)["tooltip"_key] = "Drag a " + kind + " from the Assets panel and drop it here to assign it.";
 
-  auto row = stamp_widget(gs, "TableRow"_key, field_path + ".row.r0");
-  auto row_children = dynamic_ptr{key_t{0U}, {}};
-  (*row_children)[size_t{0}] = dynamic_ptr{caption_label};
-  (*row_children)[size_t{1}] = dynamic_ptr{slot};
-  size_t cell = 2;
+  std::vector<wish::ui_element_ptr> buttons;
   if (has_open) {
     auto open_btn = stamp_widget(gs, "Button"_key, field_path + ".open");
     (*open_btn)["label"_key] = std::string{};
     (*open_btn)["icon"_key] = wish_icon("edit");
     (*open_btn)["tooltip"_key] = "Open " + current + " in the Inspector";
     asset_open_buttons_[wish_id_of(open_btn)] = {open_class, current};
-    (*row_children)[cell++] = dynamic_ptr{open_btn};
+    buttons.push_back(open_btn);
   }
-  for (const auto& action : actions)
-    (*row_children)[cell++] = dynamic_ptr{action};
+  buttons.insert(buttons.end(), actions.begin(), actions.end());
+
+  if (property_rows_) {
+    wish::ui_element_ptr value = slot;
+    if (!buttons.empty()) {
+      // The slot stretches over what the buttons after it leave. The stretch
+      // goes on a wrapper: a Selectable would take a negative "width" as its
+      // own size.
+      value = stamp_widget(gs, "HorizontalLayout"_key, field_path + ".row.value");
+      (*value)["spacing"_key] = 2.0f;
+      auto stretch = stamp_widget(gs, "VerticalLayout"_key, field_path + ".row.stretch");
+      (*stretch)["width"_key] = -1.0f;
+      auto stretch_children = dynamic_ptr{key_t{0U}, {}};
+      (*stretch_children)[size_t{0}] = dynamic_ptr{slot};
+      (*stretch)["children"_key] = stretch_children;
+      auto value_children = dynamic_ptr{key_t{0U}, {}};
+      size_t n = 0;
+      (*value_children)[n++] = dynamic_ptr{stretch};
+      for (const auto& button : buttons)
+        (*value_children)[n++] = dynamic_ptr{button};
+      (*value)["children"_key] = value_children;
+    }
+    append_property_row(gs, field_path, caption_label, value);
+    return slot;
+  }
+
+  auto table = stamp_widget(gs, "Table"_key, field_path + ".row");
+  const int32_t button_count = static_cast<int32_t>(buttons.size());
+  (*table)["columns"_key] = int32_t{2 + button_count};
+  (*table)["headers"_key] = false;
+  (*table)["flags"_key] = int32_t{64 | 1 | (3 << 13)}; // RowBg | Resizable | SizingStretchProp
+  auto col_caption = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_caption");
+  (*col_caption)["label"_key] = std::string{"Field"};
+  (*col_caption)["flags"_key] = int32_t{8};
+  (*col_caption)["init_width"_key] = 0.4f;
+  auto col_value = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_value");
+  (*col_value)["label"_key] = std::string{"Value"};
+  (*col_value)["flags"_key] = int32_t{8};
+  (*col_value)["init_width"_key] = has_open && actions.empty() ? 0.5f : 0.6f;
+
+  auto row = stamp_widget(gs, "TableRow"_key, field_path + ".row.r0");
+  auto row_children = dynamic_ptr{key_t{0U}, {}};
+  (*row_children)[size_t{0}] = dynamic_ptr{caption_label};
+  (*row_children)[size_t{1}] = dynamic_ptr{slot};
+  size_t cell = 2;
+  for (const auto& button : buttons)
+    (*row_children)[cell++] = dynamic_ptr{button};
   (*row)["children"_key] = row_children;
 
   auto table_children = dynamic_ptr{key_t{0U}, {}};
@@ -599,7 +641,7 @@ wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::
   (*table_children)[tc++] = dynamic_ptr{col_value};
   // One narrow column per button: a fixed width when there are several, so
   // they stay icon-sized however wide the panel is.
-  for (int32_t b = 0; b < buttons; ++b) {
+  for (int32_t b = 0; b < button_count; ++b) {
     auto col = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_button" + std::to_string(b));
     (*col)["label"_key] = std::string{"Button"};
     (*col)["flags"_key] = int32_t{actions.empty() ? 8 : 16}; // WidthStretch : WidthFixed
@@ -610,6 +652,78 @@ wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::
   (*table)["children"_key] = table_children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{table};
   return slot;
+}
+
+// ── Shared property table ───────────────────────────────────────────────────
+
+void inspector_window::share_property_table(wish::object_inspector& oi, key_t owner_class) {
+  property_rows_ = dynamic_ptr{};
+  const auto* children = oi.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  auto table = (**children)[size_t{0}].get_as<dynamic_ptr>();
+  if (!table)
+    return;
+  // wish keys a widget's ImGui state by "__path__": a stable one keeps the
+  // column separator where the user dragged it across rebuilds.
+  (*table)["__path__"_key] = "genie.inspector." + std::to_string(owner_class.id);
+  property_rows_ = table->get_as<dynamic_ptr>("children"_key, dynamic_ptr{});
+}
+
+void inspector_window::append_property_row(context& gs, const std::string& row_path,
+    const wish::ui_element_ptr& caption, const wish::ui_element_ptr& value) {
+  auto row = stamp_widget(gs, "TableRow"_key, row_path + ".row.r0");
+  auto cells = dynamic_ptr{key_t{0U}, {}};
+  (*cells)[size_t{0}] = dynamic_ptr{caption};
+  (*cells)[size_t{1}] = dynamic_ptr{value};
+  (*row)["children"_key] = cells;
+  (*property_rows_)[property_rows_->size()] = dynamic_ptr{row};
+}
+
+namespace {
+
+/// Calls @p fn on @p node and its descendants with a key naming each one's
+/// position: sections by their header label, the rest by child index.
+void walk_widgets(dynamic& node, const std::string& key,
+    const std::function<void(const std::string&, wish::ui_element&)>& fn) {
+  auto* children = node.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  int index = 0;
+  (*children)->forEach([&](key_t, const field& f) {
+    if (!f.is<dynamic_ptr>())
+      return;
+    auto* element = dynamic_cast<wish::ui_element*>(f.as<dynamic_ptr>().get());
+    if (!element)
+      return;
+    std::string name = std::to_string(index++);
+    if (key.empty())
+      name = element->get_as<std::string>("label"_key, name);
+    const std::string child_key = key + "/" + name;
+    fn(child_key, *element);
+    walk_widgets(*element, child_key, fn);
+  });
+}
+
+} // namespace
+
+std::unordered_map<std::string, std::pair<float, float>> inspector_window::drawn_sizes() const {
+  std::unordered_map<std::string, std::pair<float, float>> sizes;
+  if (sections_ptr_)
+    walk_widgets(*sections_ptr_, {}, [&](const std::string& key, wish::ui_element& element) {
+      const auto size = element.last_rendered_size();
+      sizes.emplace(key, std::pair<float, float>{size.x, size.y});
+    });
+  return sizes;
+}
+
+void inspector_window::restore_drawn_sizes(const std::unordered_map<std::string, std::pair<float, float>>& sizes) {
+  if (!sections_ptr_)
+    return;
+  walk_widgets(*sections_ptr_, {}, [&](const std::string& key, wish::ui_element& element) {
+    if (auto it = sizes.find(key); it != sizes.end())
+      element.set_last_rendered_size({it->second.first, it->second.second});
+  });
 }
 
 wish::ui_element_ptr inspector_window::build_object_section(context& gs, object& obj) {
@@ -719,7 +833,9 @@ wish::ui_element_ptr inspector_window::build_component_section(
   }
 
   // Hand-built rows for fields object_inspector can't produce generically
-  // (see each builder's own doc comment for why).
+  // (see each builder's own doc comment for why). The list slots above keep
+  // their own tables, each followed by its item's parameters.
+  share_property_table(*oi, component_class);
   int32_t field_idx = 0;
   if (component_class.id == "TilemapComponent"_key.id) {
     if (auto* map = dynamic_cast<tilemap_component*>(&comp))
@@ -740,35 +856,111 @@ wish::ui_element_ptr inspector_window::build_component_section(
     }
   }
 
-  // A drop slot per asset-reference field (AssetRef): the plain text row is
-  // Hidden, assets are assigned by dragging a tile from the Assets panel.
-  {
-    int32_t slot_idx = 0;
-    // Walk the class prototype: an instance only gains a field once set.
-    auto class_proto = find_class_prototype("genie"_key, component_class);
-    if (class_proto)
-      class_proto->forEach([&](key_t field_key, const field& f) {
-      const auto* ref = f.findAttribute<AssetRef>();
-      if (!ref || !f.is<std::string>())
-        return;
-      std::string caption = "#" + std::to_string(field_key.id);
-      if (const auto* dn = f.findAttribute<DisplayName>())
-        caption = dn->name();
-      std::string kind = ref->drag_class();
-      if (kind.size() > 5 && kind.compare(kind.size() - 5, 5, "Asset") == 0)
-        kind.resize(kind.size() - 5);
-      auto slot = build_asset_slot(gs, base_path + ".ref" + std::to_string(slot_idx++), caption,
-          comp.get_as<std::string>(field_key, std::string{}), kind, section_children, idx, ref->drag_class());
-      asset_ref_widgets_[wish_id_of(slot)] =
-          asset_ref_binding{component_class, field_key, ref->drag_class(), ref->setter()};
-    });
-  }
+  build_reference_slots(gs, base_path, component_class, comp, section_children, idx);
 
   if (auto* mesh = dynamic_cast<sprite_component*>(&comp))
     build_mesh_shader_rows(gs, base_path, *mesh, section_children, idx);
+  property_rows_ = dynamic_ptr{};
 
   (*header)["children"_key] = section_children;
   return header;
+}
+
+void inspector_window::build_reference_slots(context& gs, const std::string& base_path, key_t component_class,
+    component& comp, dynamic_ptr& section_children, int32_t& idx) {
+  // Walk the class prototype: an instance only gains a field once set.
+  auto class_proto = find_class_prototype("genie"_key, component_class);
+  if (!class_proto)
+    return;
+  struct reference {
+    std::string category;
+    int32_t order;
+    std::string caption;
+    key_t key;
+    const AssetRef* asset;
+    const ObjectPath* object;
+  };
+  std::vector<reference> refs;
+  class_proto->forEach([&](key_t field_key, const field& f) {
+    const auto* asset = f.findAttribute<AssetRef>();
+    const auto* path = f.findAttribute<ObjectPath>();
+    if ((!asset && !path) || !f.is<std::string>())
+      return;
+    reference r{{}, 0, "#" + std::to_string(field_key.id), field_key, asset, path};
+    if (const auto* c = f.findAttribute<Category>())
+      r.category = c->name();
+    if (const auto* o = f.findAttribute<Order>())
+      r.order = o->priority();
+    if (const auto* dn = f.findAttribute<DisplayName>())
+      r.caption = dn->name();
+    refs.push_back(std::move(r));
+  });
+  std::sort(refs.begin(), refs.end(), [](const reference& a, const reference& b) {
+    return std::tie(a.category, a.order, a.caption) < std::tie(b.category, b.order, b.caption);
+  });
+
+  int32_t slot_idx = 0;
+  for (const reference& r : refs) {
+    const std::string path = base_path + ".ref" + std::to_string(slot_idx++);
+    const std::string current = comp.get_as<std::string>(r.key, std::string{});
+    // A field with a setter has no "empty" assignment to offer.
+    std::vector<wish::ui_element_ptr> actions;
+    if (!current.empty() && (!r.asset || r.asset->setter().empty())) {
+      auto clear = stamp_widget(gs, "Button"_key, path + ".clear");
+      (*clear)["label"_key] = std::string{};
+      (*clear)["icon"_key] = wish_icon("delete");
+      (*clear)["tooltip"_key] = "Clear " + r.caption;
+      clear_buttons_[wish_id_of(clear)] = {component_class, r.key};
+      actions.push_back(clear);
+    }
+    if (r.asset) {
+      std::string kind = r.asset->drag_class();
+      if (kind.size() > 5 && kind.compare(kind.size() - 5, 5, "Asset") == 0)
+        kind.resize(kind.size() - 5);
+      auto slot = build_asset_slot(
+          gs, path, r.caption, current, kind, section_children, idx, r.asset->drag_class(), actions);
+      asset_ref_widgets_[wish_id_of(slot)] =
+          asset_ref_binding{component_class, r.key, r.asset->drag_class(), r.asset->setter()};
+    } else {
+      auto slot = build_asset_slot(gs, path, r.caption, current, "object", section_children, idx, {}, actions);
+      (*slot)["drop_type"_key] = std::string{"HierarchyObject"};
+      (*slot)["tooltip"_key] = std::string{"Drag an object from the Hierarchy and drop it here to reference it."};
+      object_path_widgets_[wish_id_of(slot)] = object_path_binding{component_class, r.key, r.object->component()};
+    }
+  }
+}
+
+void inspector_window::on_object_path_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  const object_path_binding binding = object_path_widgets_.at(widget_id);
+  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* owner = selection ? resolve_object(gs, *selection) : nullptr;
+  if (!owner || !gs.scene_manager || !owner->find_component(binding.component_class))
+    return;
+  if (payload.get_as<std::string>("type"_key, std::string{}) != "HierarchyObject")
+    return;
+  const std::string text = payload.get_as<std::string>("payload"_key, std::string{});
+  uint64_t id = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
+  if (error != std::errc{} || end != text.data() + text.size())
+    return; // a layer row, not an object
+  object* target = resolve_object(gs, object_ref{selection->scene_name, key_t{static_cast<hash_t>(id)}});
+  auto sc = gs.scene_manager->find(selection->scene_name);
+  if (!target || !sc)
+    return;
+  const std::string target_name = target->get_as<std::string>("name"_key, std::string{});
+  if (!binding.required_component.empty() && !target->find_component(key_t{binding.required_component})) {
+    log_warning(kLogEditor, "'" + target_name + "' has no " + binding.required_component);
+    return;
+  }
+  const auto path = make_ui_path(*sc, *owner, *target);
+  if (!path) {
+    log_warning(kLogEditor, "no path names '" + target_name + "': give it a name unique among its siblings");
+    return;
+  }
+  dynamic fields;
+  fields[binding.field_name] = *path;
+  gs.editor_manager->execute(gs,
+      std::make_unique<set_field_command>(*selection, binding.field_name, std::move(fields), binding.component_class));
 }
 
 void inspector_window::build_asset_info_section(context& gs, const std::string& asset_class,
@@ -1197,6 +1389,7 @@ void inspector_window::refresh_from_selection(context& gs) {
       focus_name_field(gs);
   }
 
+  const auto sizes = drawn_sizes(); // before the old widgets go
   // Release every object_inspector instance's own built children before
   // erasing the instances themselves (see the class doc comment's "Widget
   // rebuild" section -- object_inspector::release() is not automatic).
@@ -1231,6 +1424,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   center_pivot_button_id_ = {};
   anchor_combo_id_ = key_t{0U};
   asset_ref_widgets_.clear();
+  object_path_widgets_.clear();
+  clear_buttons_.clear();
   mesh_param_widgets_.clear();
   mesh_texture_widgets_.clear();
   asset_lists_.clear();
@@ -1386,6 +1581,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   }
   (*add_ptr_)["children"_key] = menus;
   add_ptr_->refresh_children_order();
+  restore_drawn_sizes(sizes);
 }
 
 // ── Event routing ─────────────────────────────────────────────────────────────
@@ -1530,14 +1726,19 @@ void inspector_window::on_asset_ref_dropped(context& gs, key_t widget_id, const 
   // "<asset class>|<path>" drag payload; only a tile of the slot's kind fits.
   std::string raw = payload.as<std::string>("payload"_key);
   auto sep = raw.find('|');
-  if (sep == std::string::npos || raw.substr(0, sep) != binding.drag_class)
+  if (sep == std::string::npos)
     return;
   std::string path = raw.substr(sep + 1);
+  // An atlas has no tile of its own: any of its images names it.
+  if (binding.drag_class == "AtlasAsset" && raw.substr(0, sep) == "AtlasImage")
+    path = path.substr(0, path.find('#'));
+  else if (raw.substr(0, sep) != binding.drag_class)
+    return;
   if (path.empty())
     return;
   // A file asset must be loadable now (an atlas image names "<atlas>#<name>"
   // and is resolved by the component itself).
-  if (binding.drag_class != "AtlasImage") {
+  if (binding.drag_class != "AtlasImage" && binding.drag_class != "AtlasAsset") {
     try {
       if (!gs.asset_manager->load(path, key_t{binding.drag_class}))
         return;
@@ -1818,6 +2019,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
       if (!handled && asset_ref_widgets_.count(widget_id))
         on_asset_ref_dropped(gs, widget_id, payload);
+      else if (!handled && object_path_widgets_.count(widget_id))
+        on_object_path_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && prefab_buttons_.count(widget_id)) {
       on_prefab_button(gs, prefab_buttons_.at(widget_id));
     } else if (event_name == "clicked"_key && prefab_component_items_.count(widget_id)) {
@@ -1829,6 +2032,15 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       const auto target = asset_open_buttons_.at(widget_id);
       if (gs.editor_manager)
         gs.editor_manager->select_asset(target.first, target.second);
+    } else if (event_name == "clicked"_key && clear_buttons_.count(widget_id)) {
+      const auto [component_class, field_name] = clear_buttons_.at(widget_id);
+      if (gs.editor_manager)
+        if (auto selection = gs.editor_manager->current_selection()) {
+          dynamic fields;
+          fields[field_name] = std::string{};
+          gs.editor_manager->execute(
+              gs, std::make_unique<set_field_command>(*selection, field_name, std::move(fields), component_class));
+        }
     } else if (event_name == "clicked"_key && remove_buttons_.count(widget_id)) {
       on_remove_component_clicked(gs, widget_id);
     } else if (event_name == "clicked"_key && solo_widgets_.count(widget_id)) {
@@ -2316,12 +2528,14 @@ void inspector_window::build_effect_asset_section(
   oi->set_target(gs, make_view(signature, fields));
   (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{oi};
   asset_settings_ = asset_settings_section{path, "postfx", oi};
+  share_property_table(*oi, "PostEffectAsset"_key);
   for (size_t t = 0; t < def->textures.size(); ++t) {
     const post::texture_def& tex = def->textures[t];
     auto slot = build_asset_slot(
         gs, base_path + ".texture" + std::to_string(t), tex.name, tex.default_path, "texture", children, ci);
     effect_texture_widgets_[wish_id_of(slot)] = tex.name;
   }
+  property_rows_ = dynamic_ptr{};
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
 }
