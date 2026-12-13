@@ -1,0 +1,226 @@
+# MIT License © 2026 Binary Dice Games
+#
+# An engine release from one tag push (docs/releases.md):
+#
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# check -> native (Linux x86-64, Windows x86-64) -> web -> release (a draft
+# with every file). The release stays a draft: a maintainer checks it and
+# publishes it by hand, which starts pages.yml (the browser player on
+# GitHub Pages). A tag v<X.Y.Z>-<pre> makes a draft prerelease, which Pages
+# skips. workflow_dispatch is a dry run: the files are workflow artifacts
+# and no release is created.
+#
+# Secrets: GENIE_SUBMODULES_TOKEN, read access to the private submodules
+# (extern/wish and its extern/bison); without it the run's own token is
+# used, which reads only this repository.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  EMSDK_VERSION: 7.0.1
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag and version
+        id: check
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          sh .github/scripts/release-check.sh "$TAG" | tee -a "$GITHUB_OUTPUT"
+          if [ -n "$TAG" ]; then echo "publish=true"; else echo "publish=false"; fi >> "$GITHUB_OUTPUT"
+
+  # The engine archive of each platform, checked from the unpacked archive
+  # (.github/scripts/release-smoke.sh).
+  native:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x86_64, runner: ubuntu-24.04, archive: tar.gz }
+          - { platform: windows-x86_64, runner: windows-latest, archive: zip }
+    name: native (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          token: ${{ secrets.GENIE_SUBMODULES_TOKEN || github.token }}
+          persist-credentials: false
+
+      # ── Toolchains ──────────────────────────────────────────────────────────
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # Build: SDL3's X11/Wayland/GL/audio backends, glslc for shaders.
+          # Smoke test: Mesa's software GL/Vulkan for an offscreen window.
+          sudo apt-get install -y ninja-build glslc \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxtst-dev \
+            libwayland-dev libxkbcommon-dev libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev \
+            libdrm-dev libgbm-dev libudev-dev libdbus-1-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libgl1-mesa-dri mesa-vulkan-drivers
+      - name: MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Windows tools (Ninja, glslc from the Vulkan SDK)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m pip install ninja
+          $installer = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
+          Invoke-WebRequest -Uri 'https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-sdk.exe' -OutFile $installer
+          & $installer --root C:\VulkanSDK --accept-licenses --default-answer --confirm-command install
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Add-Content $env:GITHUB_PATH 'C:\VulkanSDK\Bin'
+
+      # ── Build, package, check ───────────────────────────────────────────────
+      - name: Build
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then export CC=cl CXX=cl; fi
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DGENIE_RELOCATABLE=ON -DGENIE_BUILD_TESTS=OFF \
+            -DGENIE_RELEASE_VERSION="$VERSION" -DGENIE_RELEASE_PLATFORM=${{ matrix.platform }}
+          cmake --build build --parallel 2
+      - name: Package
+        shell: bash
+        run: cpack --config build/CPackConfig.cmake
+      - name: Smoke test the unpacked archive
+        shell: bash
+        run: |
+          sh .github/scripts/release-smoke.sh "build/dist/genie-$VERSION-${{ matrix.platform }}.${{ matrix.archive }}" \
+            "$VERSION" "$RUNNER_TEMP/smoke"
+      # The browser site's demo: the archive's demo project, built and packed
+      # by the archive's own engine and tools.
+      - name: Demo data file for the browser
+        if: runner.os == 'Linux'
+        run: |
+          root="$RUNNER_TEMP/smoke/genie-$VERSION-${{ matrix.platform }}"
+          "$root/genie" --project="$root/projects/demo" --build
+          python3 "$root/tools/pack_project.py" "$root/projects/demo/build" -o "$RUNNER_TEMP/demo/demo.data"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.platform }}
+          path: build/dist/genie-${{ needs.check.outputs.version }}-${{ matrix.platform }}.${{ matrix.archive }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with:
+          name: demo-data
+          path: ${{ runner.temp }}/demo/demo.data
+          if-no-files-found: error
+
+  # The browser player (WebAssembly), with the demo, as the site Pages serves.
+  web:
+    needs: [check, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          token: ${{ secrets.GENIE_SUBMODULES_TOKEN || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Emscripten and Playwright
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$EMSDK_VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$EMSDK_VERSION"
+          npm install --no-save --prefix "$GITHUB_WORKSPACE" playwright@1.56
+          npx --prefix "$GITHUB_WORKSPACE" playwright install --with-deps chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: demo-data
+          path: ${{ runner.temp }}/demo
+      - name: Build the player
+        run: |
+          . "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          cmake --preset wasm-release
+          cmake --build build-wasm-release --target genie
+      - name: Assemble and test the site
+        run: |
+          sh .github/scripts/web-site.sh build-wasm-release/app "$RUNNER_TEMP/demo/demo.data" site
+          node tests/wasm/smoke_test.cjs site
+          (cd site && zip -q -r "../genie-$VERSION-web.zip" .)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-web
+          path: genie-${{ needs.check.outputs.version }}-web.zip
+          if-no-files-found: error
+
+  release:
+    needs: [check, native, web]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          merge-multiple: true
+          path: release
+      - name: Checksums
+        run: |
+          cd release
+          ls -1
+          sha256sum genie-* > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: release/
+          if-no-files-found: error
+      - name: Create the draft GitHub release
+        if: needs.check.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          if draft=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || { echo "release $TAG is already published; its files stay as they are" >&2; exit 1; }
+          else
+            flags=""
+            [ "$PRERELEASE" = true ] && flags="--prerelease"
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag $flags \
+              --title "genie $VERSION" --generate-notes
+          fi
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber release/*
+          url=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
+          echo "Draft release: $url. Publish it once this run is green (docs/releases.md); that deploys the browser player." >> "$GITHUB_STEP_SUMMARY"

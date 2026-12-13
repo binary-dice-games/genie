@@ -75,6 +75,9 @@ struct app_options {
   bool list_scenes = false;       ///< `--list_scenes`.
   bool build = false;             ///< `--build`: build packages and exit.
   bool clean_build = false;       ///< `--clean_build`: with `--build`, no build cache.
+  /// `--new_project=<dir>`: create a project there (create_project()),
+  /// then open it as if it were `--project`. Conflicts with `--project`.
+  std::string new_project;
   int32_t font_size = 16;         ///< `--font_size`.
   std::string config = "./genie.json"; ///< `--config`.
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.

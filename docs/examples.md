@@ -94,6 +94,9 @@ python3 tools/wasm/serve.py build-wasm/app --port 8000
 # then open http://127.0.0.1:8000/genie.html
 ```
 
+`genie.html?package=<path or URL>` plays another data file, from this site
+or another one that allows it with CORS; the published player on GitHub
+Pages works the same way ([releases.md](releases.md#the-engine-in-the-browser)).
 Flags go in the URL's query string: `genie.html?width=1600&height=900`
 runs it with `--width=1600 --height=900`. Save games and `genie.storage`
 are kept in the browser's IndexedDB. Audio starts after the first
@@ -118,6 +121,7 @@ click or key press (browsers keep it suspended until then).
 | `--exit_after_frames` | `0` | Quit after N rendered frames (automated runs). |
 | `--screenshot` | | With `--exit_after_frames`: save the last frame as PNG (needs `WISH_ENABLE_AUTOMATION`). |
 | `--list_scenes` | | Print the project's scenes and exit. |
+| `--new_project` | | Create an empty project in this directory, then open it ([releases.md](releases.md#making-a-game)). Not with `--project`. |
 | `--build`, `--clean_build` | | Bake and build the project's packages into its `build_dir`, then exit ([packages.md](packages.md)). |
 | `--version` | | Print the engine and project format versions. |
 | `--font_size` | `16` | UI font size. |

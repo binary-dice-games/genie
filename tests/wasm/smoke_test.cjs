@@ -11,7 +11,9 @@
  *   3. the canvas shows more than the clear colour (something rendered);
  *   4. input reaches the app: a click resumes Web Audio (an AudioContext is
  *      "running"), and a key press does not crash it;
- *   5. a missing project data file is reported on the page.
+ *   5. a missing project data file is reported on the page;
+ *   6. a data file on another site loads by URL when that site allows it
+ *      (CORS), and is reported when it does not (docs/releases.md).
  *
  * The player build needs a packed project next to genie.html:
  *   python3 tools/wasm/pack_project.py projects/demo/build -o build-wasm/app/demo.data
@@ -41,9 +43,10 @@ function fail(msg) {
   process.exitCode = 1;
 }
 
-function startServer() {
+function startServer(extraArgs = []) {
   return new Promise((resolve, reject) => {
-    const proc = spawn('python3', [path.join(repoRoot, 'tools', 'wasm', 'serve.py'), appDir, '--port', '0'],
+    const proc = spawn('python3',
+        [path.join(repoRoot, 'tools', 'wasm', 'serve.py'), appDir, '--port', '0', ...extraArgs],
         { stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     proc.stdout.on('data', (d) => {
@@ -68,6 +71,8 @@ async function main() {
   }
   const { chromium } = require('playwright');
   const { proc, port } = await startServer();
+  // Another origin (another port) that allows any site: a game's host.
+  const cors = await startServer(['--cors']);
   const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
   });
@@ -152,6 +157,28 @@ async function main() {
       await missing.waitForFunction(() => document.getElementById('status').textContent.includes('cannot load'),
           null, { timeout: 30000 }).catch(() => fail('a missing data file is not reported'));
       await missing.close();
+
+      // By URL from another site that allows this page: the game starts.
+      const remote = await browser.newPage();
+      const remoteReady = new Promise((resolve) => {
+        remote.on('console', (m) => { if (m.text().includes(READY_LINE)) resolve(true); });
+      });
+      await remote.goto(`http://127.0.0.1:${port}/genie.html?package=http://127.0.0.1:${cors.port}/demo.data`);
+      const remoteOk = await Promise.race([
+        remoteReady,
+        new Promise((r) => setTimeout(() => r(false), READY_TIMEOUT_MS)),
+      ]);
+      if (!remoteOk) fail('a data file on another site (with CORS) did not load');
+      await remote.close();
+
+      // From a site that does not allow it ("localhost" is another origin
+      // than "127.0.0.1"): reported, naming CORS.
+      const denied = await browser.newPage();
+      await denied.goto(`http://127.0.0.1:${port}/genie.html?package=http://localhost:${port}/demo.data`);
+      await denied.waitForFunction(
+          () => document.getElementById('status').textContent.includes('Access-Control-Allow-Origin'),
+          null, { timeout: 30000 }).catch(() => fail('a data file another site does not allow is not reported'));
+      await denied.close();
     }
 
     console.log(`canvas colours: ${distinct}, audio: ${audioState}, console lines: ${logs.length}`);
@@ -159,8 +186,10 @@ async function main() {
   } finally {
     await browser.close();
     // On Windows `python3` may be a launcher whose child is the server.
-    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(proc.pid)]);
-    else proc.kill();
+    for (const p of [proc, cors.proc]) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(p.pid)]);
+      else p.kill();
+    }
   }
 }
 

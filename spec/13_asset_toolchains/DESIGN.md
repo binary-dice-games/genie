@@ -126,6 +126,7 @@ output files that bake produced) is persisted at
 {
   "entries": [
     {"meta_path": "shaders/demo_tint.meta", "signature": "b2aaed31bcd5796e",
+     "content": "5f1c0a9e33d2b871",
      "outputs": ["shaders/demo_tint.frag.spv", "shaders/demo_tint.shader"]}
   ]
 }
@@ -158,10 +159,19 @@ A toolchain whose output format changes returns a non-zero
 engine rebakes unchanged sources (spec/37_animation_system).
 
 A cached entry is stale (and the asset reprocessed) when: no entry exists
-for this `.meta`, the signature differs, `--force` was passed, or any of the
-entry's own previously-recorded output files no longer exists on disk
-(covers a baked file being deleted or edited by hand out from under the
-cache).
+for this `.meta`, `--force` was passed, any of the entry's own
+previously-recorded output files no longer exists on disk (covers a baked
+file being deleted or edited by hand out from under the cache), or the
+signature differs **and** so does the entry's `content` hash: the same
+FNV-1a fold over the same files' bytes (plus the `:vN` suffix), computed
+only on a signature mismatch and recorded with each bake. A mismatch with
+equal content just records the new signature. Timestamps change without
+any edit when a project is cloned or an archive is unpacked (zip and tar
+keep whole or even-numbered seconds, in local time for zip): the engine
+release ships its demo baked (`docs/releases.md`), and without this check
+every first open would rebake it all, which needs `glslc` for its shaders.
+An entry without `content` (an older cache) is stale on any mismatch, as
+before.
 
 `run()`: create `output_dir`, load the cache (a missing/corrupt cache is
 silently treated as empty — safe, everything just reprocesses once),

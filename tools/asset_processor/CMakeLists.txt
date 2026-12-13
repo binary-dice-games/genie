@@ -16,8 +16,10 @@ set_target_properties(genie_asset_processor PROPERTIES FOLDER tools)
 # CompileShader.cmake's FATAL_ERROR): this tool must still build even on a
 # machine with no shader assets and no glslc -- it only fails at *run* time,
 # and only if a .meta file actually asks for the shader toolchain.
+# A relocatable release (GENIE_RELOCATABLE) runs glslc from PATH instead:
+# the build machine's path means nothing where the release is unpacked.
 find_program(GENIE_ASSET_PROCESSOR_GLSLC glslc)
-if(GENIE_ASSET_PROCESSOR_GLSLC)
+if(GENIE_ASSET_PROCESSOR_GLSLC AND NOT GENIE_RELOCATABLE)
   target_compile_definitions(genie_asset_processor PRIVATE
       GENIE_GLSLC_PATH="${GENIE_ASSET_PROCESSOR_GLSLC}")
 endif()

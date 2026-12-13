@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.10...3.27)
 
 project(
   Genie
-  VERSION 0.1
+  VERSION 0.1.0
   LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -21,6 +21,12 @@ else()
   set(genie_player_default OFF)
 endif()
 option(GENIE_PLAYER_ONLY "Build genie as a game player only" ${genie_player_default})
+
+# ── Release build (docs/releases.md) ────────────────────────────────────────
+# Compiles in no build-tree path (demo project, asset baker, sketch
+# resources, glslc): the app finds them beside its executable, as laid out
+# by `cmake --install` and the CPack archive (cmake/Release.cmake).
+option(GENIE_RELOCATABLE "Build a relocatable release: files are found beside the executable" OFF)
 
 # ── Build speed (docs/building.md "Build speed") ────────────────────────────
 # All of this must precede every add_subdirectory() so it applies to targets
@@ -271,6 +277,11 @@ add_custom_target(genie_demo_assets ALL
 endif()
 
 add_subdirectory(app)
+
+# Install rules and the release archive (`cpack`): docs/releases.md.
+if(NOT EMSCRIPTEN AND TARGET genie)
+  include(cmake/Release.cmake)
+endif()
 
 if(GENIE_BUILD_TESTS)
   enable_testing()

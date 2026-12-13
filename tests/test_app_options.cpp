@@ -3,11 +3,13 @@
  * @file test_app_options.cpp
  * @brief The genie app's options: parsing, validation, precedence
  *        (command line > --config file > project settings > default) and
- *        project resolution (spec/26_genie_app_and_demos/DESIGN.md 3.1-3.2).
+ *        project resolution (spec/26_genie_app_and_demos/DESIGN.md 3.1-3.2),
+ *        and the release's install layout (docs/releases.md).
  */
 #include <gtest/gtest.h>
 
 #include "app/app_options.hpp"
+#include "app/install_layout.hpp"
 #include "src/config/config.hpp"
 
 #include <filesystem>
@@ -256,5 +258,63 @@ TEST(AppProjectPathTest, OptionThenWorkingDirectoryThenFallback) {
   } catch (const app::app_error& e) {
     EXPECT_EQ(e.code(), app::kExitBadOption);
   }
+  std::filesystem::remove_all(dir);
+}
+
+// ── New project ──────────────────────────────────────────────────────────────
+
+#ifndef GENIE_PLAYER_ONLY
+TEST(AppOptionsTest, NewProjectIsReadAndConflictsWithProject) {
+  EXPECT_EQ(app::parse_app_options(cli({{"new_project", "games/my_game"}})).new_project, "games/my_game");
+  EXPECT_TRUE(app::parse_app_options(cli({})).new_project.empty());
+  const auto [code, message] = parse_error(cli({{"new_project", "a"}, {"project", "b"}}));
+  EXPECT_EQ(code, app::kExitBadOption);
+  EXPECT_NE(message.find("--project"), std::string::npos) << message;
+}
+#endif
+
+// ── Install layout ───────────────────────────────────────────────────────────
+
+namespace {
+
+/// A release-archive-like directory named after the running test: the
+/// baker, the demo project and the sketch resources beside "the executable".
+std::filesystem::path make_release_dir() {
+  auto dir = std::filesystem::temp_directory_path() /
+      ("genie_install_layout_" + std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+  std::filesystem::remove_all(dir);
+  std::filesystem::create_directories(dir / "projects" / "demo");
+  std::filesystem::create_directories(dir / "resources" / "sketch");
+  std::ofstream(dir / app::asset_processor_name()) << "";
+  return dir;
+}
+
+} // namespace
+
+TEST(AppInstallLayoutTest, ReleaseFindsItsFilesBesideTheExecutable) {
+  const auto dir = make_release_dir();
+  const auto layout = app::resolve_install_layout(dir, {});
+  EXPECT_EQ(layout.asset_processor, dir / app::asset_processor_name());
+  EXPECT_EQ(layout.default_project, dir / "projects" / "demo");
+  EXPECT_EQ(layout.sketch_dir, dir / "resources" / "sketch");
+  std::filesystem::remove_all(dir);
+}
+
+TEST(AppInstallLayoutTest, BuildTreePathsWinWhenTheyExistAndMissingFilesAreEmpty) {
+  const auto dir = make_release_dir();
+  const auto other = dir / "build_tree";
+  std::filesystem::create_directories(other);
+
+  app::install_layout built;
+  built.asset_processor = other;                // exists: used
+  built.default_project = other / "missing";    // missing: the release's
+  const auto layout = app::resolve_install_layout(dir, built);
+  EXPECT_EQ(layout.asset_processor, other);
+  EXPECT_EQ(layout.default_project, dir / "projects" / "demo");
+
+  // Nothing beside an unknown or empty executable directory.
+  EXPECT_TRUE(app::resolve_install_layout({}, {}).asset_processor.empty());
+  EXPECT_TRUE(app::resolve_install_layout(other, {}).default_project.empty());
+  EXPECT_TRUE(app::resolve_install_layout(other, {}).sketch_dir.empty());
   std::filesystem::remove_all(dir);
 }

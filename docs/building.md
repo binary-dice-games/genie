@@ -61,6 +61,7 @@ cmake -S . -B build
 | `GENIE_ENABLE_SDL3_GPU` | `ON` | Build `sdl3_gpu_renderer`, genie's own SDL_GPU-based deferred rendering backend (`spec/01_core_architecture/DESIGN.md`'s "Architectural decisions" section, `spec/07_rendering/DESIGN.md`'s "`sdl3_gpu_renderer`" section). Requires `glslc` (Ubuntu/Debian: `apt-get install glslc`, part of the `shaderc` package) on `PATH` to compile `src/imgui/shaders/*.glsl` to SPIR-V at build time, and a Vulkan-capable device to actually run (see "Deferred rendering" below). |
 | `GENIE_ENABLE_SDL3_GL` | `ON` | Build `sdl3_gl_renderer`, a desktop OpenGL 3.3 core sibling to `sdl3_gpu_renderer` (`spec/07_rendering/DESIGN.md`'s "`sdl3_gl_renderer`" section), for environments with a working OpenGL stack but no Vulkan driver (e.g. WSL without a passthrough driver). Requires OpenGL dev headers/libs (`find_package(OpenGL)`); no shader compiler needed -- its GLSL is hand-authored text compiled at runtime. |
 | `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
+| `GENIE_RELOCATABLE` | `OFF` | Build a release: compile in no build-tree path, so the app finds the demo, the asset baker and its resources beside its executable, as `cmake --install` and `cpack` lay them out ([releases.md](releases.md)). |
 | `GENIE_ENABLE_NET` | `ON` (`OFF` for wasm) | Build the UDP network driver over ENet (`extern/enet`, pinned to v1.3.18) for multiplayer sessions ([networking.md](networking.md)). Replication and the in-process loopback driver always build; without this option hosting or joining reports that networking is unavailable. No system packages needed. |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
@@ -280,7 +281,8 @@ python3 tools/wasm/serve.py build-wasm/app --port 8000
 ```
 
 `genie.html` plays `demo.data`; `genie.html?package=mygame.data` plays another
-file served from the same site.
+file served from the same site, and `?package=https://...` one from another
+site that allows the page with CORS ([releases.md](releases.md#the-engine-in-the-browser)).
 
 **Downloading levels as they are needed.** Pack with `--on-demand` and the data
 file holds only the manifest, the catalog and the startup package; the other
@@ -300,9 +302,9 @@ Measured with the `wasm` preset (Emscripten 6.0.12, built demo project):
 the demo's `demo.data` 25.6 MB.
 **Hosting.** Any static host works if it can send
 `Cross-Origin-Opener-Policy: same-origin` and
-`Cross-Origin-Embedder-Policy: require-corp`. Hosts that can't set headers
-(e.g. GitHub Pages) need a service-worker shim such as
-[coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker).
+`Cross-Origin-Embedder-Policy: require-corp`. On hosts that can't set
+headers (e.g. GitHub Pages) the page registers `coi-serviceworker.js`,
+written beside it, which adds them, and reloads once.
 
 **Tests.** The presets build no unit tests. To run the engine's under Node
 (Emscripten's `CMAKE_CROSSCOMPILING_EMULATOR`), configure the full wasm tree,

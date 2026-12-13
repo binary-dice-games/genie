@@ -180,6 +180,11 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_test(NAME genie_app_exit_code_bad_option
       COMMAND ${CMAKE_COMMAND} -DEXPECTED=2 "-DCMD=$<TARGET_FILE:genie>;--mode=bogus"
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+endif()
+# These open the demo or bake, finding both through the build tree: a
+# relocatable build (GENIE_RELOCATABLE) looks beside the executable instead,
+# which .github/scripts/release-smoke.sh checks on the installed archive.
+if(TARGET genie AND NOT EMSCRIPTEN AND NOT GENIE_RELOCATABLE)
   add_test(NAME genie_app_exit_code_missing_scene
       COMMAND ${CMAKE_COMMAND} -DEXPECTED=3
               "-DCMD=$<TARGET_FILE:genie>;--mode=game;--scene=scenes/none.scene"
@@ -192,6 +197,22 @@ if(TARGET genie AND NOT EMSCRIPTEN)
       COMMAND ${CMAKE_COMMAND} -DEXPECTED=1
               "-DCMD=$<TARGET_FILE:genie>;--project=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/no_startup_package;--build"
               "-DOUTPUT_MATCH=startup_package"
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  # --new_project creates a project that the baker bakes and --build packs
+  # (docs/releases.md); it cannot be combined with --project.
+  set(genie_new_project_dir ${CMAKE_CURRENT_BINARY_DIR}/new_project/my_game)
+  add_test(NAME genie_app_new_project_clean
+      COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/new_project)
+  set_tests_properties(genie_app_new_project_clean PROPERTIES FIXTURES_SETUP genie_new_project)
+  add_test(NAME genie_app_new_project_builds
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=0
+              "-DCMD=$<TARGET_FILE:genie>;--new_project=${genie_new_project_dir};--build"
+              "-DOUTPUT_MATCH=created project"
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  set_tests_properties(genie_app_new_project_builds PROPERTIES FIXTURES_REQUIRED genie_new_project)
+  add_test(NAME genie_app_new_project_conflicts_with_project
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=2
+              "-DCMD=$<TARGET_FILE:genie>;--new_project=${genie_new_project_dir}_2;--project=."
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
   # Plays the demo hub for 30 frames in an offscreen window; exit code 4
   # (no renderer in this environment) skips instead of failing.
