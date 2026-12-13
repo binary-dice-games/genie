@@ -1,5 +1,8 @@
 # 27_sprite_sorting — per-layer draw sorting, sort points and image pivots
 
+Also: named image pivot points, image colliders and the sprite editor
+(sections 3.6-3.8).
+
 ## 1. Purpose / Scope
 
 Make standing sprites (trees, characters, props) overlap correctly in a
@@ -39,6 +42,10 @@ In scope:
   not the depth lighting reads (section 6.3).
 - Atlas image pivots: authored in the atlas `.meta`, baked into the
   `.atlas` manifest, read by `atlas_asset` (section 3.4).
+- Named pivot points per image, published as events when animated sprites
+  and tiles show a frame (section 3.6); per-image colliders used by
+  rigidbodies and tile collision (section 3.7); the Inspector's sprite
+  preview that edits both (section 3.8).
 - `sprite_component` fields `"pivot"` and `"pivot_source"`, so a quad is
   placed around its pivot, optionally the image's (section 3.5).
 - Editor: Inspector editing comes free from field registration; a sort-point
@@ -60,7 +67,10 @@ Source files owned or changed:
 | `src/scene/pose_component.hpp/.cpp` | `"sort_order"`, `"sort_offset"` fields. |
 | `src/scene/sprite_component.hpp/.cpp` | `"pivot"`, `"pivot_source"`; `pivot()`; `local_cell_rect()` uses the pivot; resolved image pivot cache. |
 | `src/toolchains/texture_atlas_toolchain.hpp/.cpp` | `"default_pivot"`/`"pivots"` in `.meta`, `"pivot"` per image in the manifest. |
-| `src/assets/atlas_asset.hpp/.cpp` | `atlas_image_entry::pivot`. |
+| `src/assets/atlas_asset.hpp/.cpp` | `atlas_image_entry::pivot`, `points`, `collider`. |
+| `src/animation/animation_manager.hpp/.cpp`, `src/scripting/script_runtime.cpp` | `sprite_points` events (section 3.6). |
+| `src/physics/physics_manager.cpp`, `src/scene/rigidbody_component.*`, `src/scene/tilemap_collision.cpp`, `src/baked/tileset_definition.*` | `Sprite` collider shape / tile collision (section 3.7). |
+| `src/editor/sprite_meta.*`, `src/editor/inspector_window.*`, `src/imgui/sprite_pivot_editor.*` | Sprite section of the Inspector (section 3.8). |
 | `src/imgui/image_pivot_sync.hpp/.cpp` (new) | `sync_image_pivots()` (section 6.5). |
 | `src/imgui/genie_ui_renderer.cpp` | Calls `sync_image_pivots()`; Forward/Deferred/transparent/picking use `sort_cells()`; Deferred rank depth; selection sort-point marker. |
 | `src/imgui/shaders/geometry.{vert,frag}.glsl`, `src/render/gl_gbuffer_shaders.hpp`, `src/render/web_gbuffer_shaders.hpp`, `src/render/web_gbuffer_protocol.hpp/.cpp`, `src/render/*_renderer.cpp` | Geometry vertex gains `sort_depth`; fragment depth output uses it when set. |
@@ -201,6 +211,88 @@ around the origin, i.e. around the pivot.
 The effective image pivot is a runtime cache on the component (not a
 field, not serialized, not cloned; like `sprite_component`'s
 `resolved_atlas_`), written by `sync_image_pivots()` (section 6.5).
+
+### 3.6 Named pivot points and pivot events
+
+Besides its ground pivot an image may carry **named pivot points** (a fist,
+a muzzle, the head) for game logic: where a punch lands in this frame, where
+a bullet spawns.
+
+**Authoring.** A `"pivots"` entry with a `"name"` sets that point instead of
+the ground pivot: `{"image": "hero_punch_03", "name": "fist", "pivot_px":
+[44, 12]}`. Resolution is the ground pivot's (section 3.4), done per name:
+for each name the most specific entry wins, so an animation entry names a
+point for all its frames and a frame entry overrides it. There is no
+default: a name no entry gives the image is absent. Points may lie outside
+the image (a jump's ground below the frame, a fire punch in front of it).
+Two entries with the same image and name are a bake error.
+
+**Manifest/runtime.** Each baked image gets `"points"`: `[{name, pos:
+[x, y]}]`, normalized, written only when non-empty (format version
+unchanged: older atlases read as having none). `atlas_image_entry::points`
+(sorted by name) holds them; `atlas_asset` registers each name as a bison
+key name so scripts see strings. Tile-sliced pieces get none.
+
+**Events.** `animation_manager` publishes the points each time a frame
+*starts* showing (not every tick), on the frame's image:
+
+- `AnimatedSpriteComponent`: point local = `image_point_local(uv, pivot,
+  {width, height})` with the mesh's effective pivot (the image's when
+  `"pivot_source"` is `Image`), then the object's world transform.
+- `TilemapComponent`: for each animated tile whose shown frame changed,
+  once per cell showing it, through the tile's quad (`tile_image_rect`)
+  and the map's world transform; the payload adds `"cell": [x, y]`.
+
+The owner object gets the method call `on_sprite_points(params)` (scripts:
+`on_sprite_points(event)`) and the event `"sprite_points"` is sent with
+`{"image", "animation", "points": {name: [x, y]}}` (world units). Frames
+without points send nothing. The engine does not query overlaps itself:
+what a point means is game logic.
+
+### 3.7 Image colliders
+
+An image may carry one **collider** in image pixels: a box or a circle.
+
+```json
+"colliders": [
+  {"image": "hero", "box_px": [8, 4, 16, 28]},
+  {"image": "coin", "circle_px": [8, 8, 7]},
+  {"image": "hero_dead", "none": true}
+]
+```
+
+Matched like pivots (most specific wins); `"none"` removes an inherited
+collider. A non-positive size/radius, a non-finite value or an entry
+matching no image is a bake error. Baked as `"collider": {shape: "box" |
+"circle", values}`; `atlas_image_entry::collider` (`atlas_collider`).
+
+Consumers map it onto the quad the image is drawn on, like the points:
+
+- `rigidbody_component` shape `Sprite`: the shown image's collider on the
+  `SpriteComponent` quad (size, pivot, pose scale). The body is created once
+  the atlas has loaded; an image without a collider gets no shape.
+- Tileset collision `Sprite` (`spec/30_tilemaps`): per cell, the tile's
+  first-frame image's collider (a circle becomes an octagon) as its own
+  polygon, not merged with neighbours; `Full` when the image has none.
+
+### 3.8 Editor: the sprite section
+
+Selecting an atlas image (`AtlasImage` in the Assets window) gives the
+Inspector a **Sprite** section: a `SpritePivotEditor` preview
+(`src/imgui/sprite_pivot_editor`) of the image on a checkerboard, with the
+ground pivot, named points and collider as draggable handles (integer
+pixel snap, Shift for quarter pixels; the preview keeps its zoom while
+dragging so points can leave the image), previous/next frame buttons, an
+object inspector with the values in pixels and the collider shape, and per
+own point a name box and remove button, plus **Add Pivot**.
+
+Edits go to the image's **exact** entries of the atlas `.meta`
+(`src/editor/sprite_meta`): an inherited point or collider is shown
+(hollow / "(inherited)") and editing it writes an override for this image;
+remove and rename apply to own entries only. Each edit is one
+`set_asset_files_command` (write `.meta`, rebake, reload), so it is
+undoable and the file stays hand-editable. The preview shows the dragged
+value until the rebaked atlas reports it.
 
 ## 4. Sort modes and keys
 

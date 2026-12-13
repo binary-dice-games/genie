@@ -29,6 +29,8 @@
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include "src/rmi/rmi.hpp"
 
 #include <ui/ui_element.hpp>
@@ -1611,4 +1613,122 @@ TEST_F(InspectorWindowTest, TilemapPageDropdownAndCenterFlipPivot) {
   EXPECT_FLOAT_EQ(map()->flip_pivot().x, 1.5f);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_FLOAT_EQ(map()->flip_pivot().x, 0.0f);
+}
+
+// ── Sprite pivots and collider of an atlas image (spec/27 section 3.8) ──────
+
+namespace {
+
+/// @brief Reads @p file as JSON.
+nlohmann::ordered_json read_json(const std::filesystem::path& file) {
+  std::ifstream in(file);
+  return nlohmann::ordered_json::parse(in);
+}
+
+} // namespace
+
+class InspectorSpriteTest : public InspectorWindowTest {
+ protected:
+  std::filesystem::path src_;
+  std::filesystem::path meta_;
+
+  /// Selects image "hero" (16x16) of "textures/hero.atlas", baked with the
+  /// points "fist" (an own entry of its .meta) and "head" (baked but in no
+  /// exact entry of the .meta, so it reads as inherited).
+  void select_hero() {
+    namespace fs = std::filesystem;
+    src_ = fs::temp_directory_path() / ("genie_inspector_sprite_" +
+        std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+    fs::remove_all(src_);
+    fs::create_directories(src_ / "textures");
+    meta_ = src_ / "textures/hero.meta";
+    std::ofstream(meta_) << R"({"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "hero"}],
+        "pivots": [{"image": "hero", "name": "fist", "pivot_px": [20, 4]}]})";
+    ctx_->asset_manager->set_source_dir(src_);
+    test::write_baked_atlas(ctx_->resource_dir / "textures/hero.atlas", R"({"page_size": 64, "channels": {"albedo": 1},
+        "images": [{"name": "hero", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16, "pivot": [0.5, 1.0],
+                    "points": [{"name": "fist", "pivot": [1.25, 0.25]}, {"name": "head", "pivot": [0.5, 0.0]}]}]})");
+    ASSERT_TRUE(ctx_->asset_manager->load_sync("textures/hero.atlas", "AtlasAsset"_key));
+    ctx_->editor_manager->select_asset("AtlasImage", "textures/hero.atlas#hero");
+    pump();
+  }
+
+  void TearDown() override {
+    std::filesystem::remove_all(src_);
+    InspectorWindowTest::TearDown();
+  }
+};
+
+TEST_F(InspectorSpriteTest, ShowsThePreviewWithInheritedPointsHollow) {
+  select_hero();
+  auto preview = find_element("vbox.sections.sprite.preview");
+  ASSERT_TRUE(preview);
+  EXPECT_EQ(preview->as<bison::key_t>(dynamic::CLASS), "SpritePivotEditor"_key);
+  EXPECT_EQ(preview->get_as<std::string>("image"_key, ""), "textures/hero.atlas#hero");
+  EXPECT_EQ(preview->get_as<std::string>("inherited"_key, ""), "head\n");
+  auto fields = find_element("vbox.sections.sprite.fields");
+  ASSERT_TRUE(find_table_value_widget(fields, "Ground Pivot (px)"));
+  EXPECT_TRUE(find_table_value_widget(fields, "fist"));
+  EXPECT_TRUE(find_table_value_widget(fields, "head (inherited)"));
+  // Only the own point can be renamed or removed.
+  EXPECT_TRUE(find_element("vbox.sections.sprite.point0.name"));
+  EXPECT_FALSE(find_element("vbox.sections.sprite.point1.name"));
+}
+
+TEST_F(InspectorSpriteTest, AddRenameAndRemovePivotsEditTheMetaUndoably) {
+  select_hero();
+  fire("vbox.sections.sprite.add_pivot", "clicked"_key);
+  auto pivots = read_json(meta_)["pivots"];
+  ASSERT_EQ(pivots.size(), 2u);
+  EXPECT_EQ(pivots[1]["image"], "hero");
+  EXPECT_EQ(pivots[1]["name"], "pivot");
+  EXPECT_EQ(pivots[1]["pivot_px"], nlohmann::ordered_json::parse("[8, 8]")); // the image centre
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(read_json(meta_)["pivots"].size(), 1u);
+  pump();
+
+  dynamic payload;
+  payload["value"_key] = std::string{"punch"};
+  fire("vbox.sections.sprite.point0.name", "changed"_key, std::move(payload));
+  EXPECT_EQ(read_json(meta_)["pivots"][0]["name"], "punch");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  pump();
+
+  fire("vbox.sections.sprite.point0.remove", "clicked"_key);
+  EXPECT_FALSE(read_json(meta_).contains("pivots"));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(read_json(meta_)["pivots"][0]["name"], "fist");
+}
+
+TEST_F(InspectorSpriteTest, EditingValuesWritesPixelsAndTheCollider) {
+  select_hero();
+  auto fields = find_element("vbox.sections.sprite.fields");
+  auto head = find_table_value_widget(fields, "head (inherited)");
+  ASSERT_TRUE(head);
+  dynamic payload;
+  payload["value"_key] = std::vector<float>{8.0f, -3.5f};
+  fire_on(head, "changed"_key, std::move(payload));
+  // Editing an inherited point overrides it for this image.
+  auto pivots = read_json(meta_)["pivots"];
+  ASSERT_EQ(pivots.size(), 2u);
+  EXPECT_EQ(pivots[1]["name"], "head");
+  EXPECT_EQ(pivots[1]["pivot_px"], nlohmann::ordered_json::parse("[8, -3.5]"));
+
+  auto collider = find_table_value_widget(find_element("vbox.sections.sprite.fields"), "Collider");
+  ASSERT_TRUE(collider);
+  dynamic choice;
+  choice["value"_key] = int32_t{1};
+  choice["text"_key] = std::string{"Box"};
+  fire_on(collider, "changed"_key, std::move(choice));
+  auto colliders = read_json(meta_)["colliders"];
+  ASSERT_EQ(colliders.size(), 1u);
+  EXPECT_EQ(colliders[0]["image"], "hero");
+  EXPECT_EQ(colliders[0]["box_px"], nlohmann::ordered_json::parse("[0, 0, 16, 16]"));
+}
+
+TEST_F(InspectorSpriteTest, OtherAssetsHaveNoSpriteSection) {
+  select_hero();
+  ctx_->editor_manager->select_asset("FontAsset", "fonts/Face.ttf");
+  pump();
+  EXPECT_FALSE(find_element("vbox.sections.sprite.preview"));
 }

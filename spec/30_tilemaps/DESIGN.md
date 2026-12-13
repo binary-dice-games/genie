@@ -269,7 +269,7 @@ in and always present:
 
 | Name | Type | Default | Used by |
 |---|---|---|---|
-| `collision` | `key` | `None` | `None`, `Full`, `RampLeft`, `RampRight` (section 5.3). |
+| `collision` | `key` | `None` | `None`, `Full`, `RampLeft`, `RampRight`, `Sprite` (section 5.3). |
 | `ramp_heights` | `vector<float>` | `[0, 1]` | Low and high edge of a ramp as a fraction of the cell height, for gentle slopes spanning several tiles. |
 | `nav_cost` | `float` | `1` | Navigation cost multiplier (spec 17). |
 
@@ -513,6 +513,7 @@ high side, +y down):
 | `Full` | The whole cell polygon (square, diamond or hexagon). |
 | `RampRight` | Triangle/trapezoid under a line rising to the right: from the bottom-left corner at height `ramp_heights[0]` to the right edge at `ramp_heights[1]` (default a 45° diagonal on square cells). |
 | `RampLeft` | The mirror image: rising to the left. |
+| `Sprite` | The collider of the tile's (first-frame) atlas image mapped onto its quad, a separate polygon per cell (spec/27_sprite_sorting/DESIGN.md section 3.7); `Full` when the image has none. |
 
 Ramp heights let a gentle slope span tiles (`[0, 0.5]` then `[0.5, 1]`).
 Ramps are defined on orthogonal grids; on isometric and hex grids

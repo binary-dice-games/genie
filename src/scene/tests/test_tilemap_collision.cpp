@@ -1,7 +1,9 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/baked/baked_atlas.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
@@ -114,4 +116,51 @@ TEST_F(TilemapCollision, HexCellsAreHexagons) {
   auto polys = genie::tilemap_chunk_collision(*map, *ts, {0, 0});
   ASSERT_EQ(polys.size(), 2u);
   EXPECT_EQ(polys[0].size(), 6u);
+}
+
+// ── "Sprite" collision: the tile image's atlas collider (spec/27 3.7) ──────
+
+TEST_F(TilemapCollision, SpriteCollisionUsesTheImagesCollider) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->apply(genie::baked::atlas_from_json(R"({"page_size": 64, "channels": {"albedo": 1},
+      "images": [{"name": "rock", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16,
+                  "collider": {"shape": "box", "values": [4, 8, 8, 8]}},
+                 {"name": "plain", "page": 0, "x": 16, "y": 0, "w": 16, "h": 16},
+                 {"name": "ball", "page": 0, "x": 32, "y": 0, "w": 16, "h": 16,
+                  "collider": {"shape": "circle", "values": [8, 8, 8]}}]})")));
+  (*atlas)["state"_key] = "loaded"_key;
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  int32_t id = 1;
+  for (const char* image : {"rock", "plain", "ball"}) {
+    genie::tile_def t;
+    t.id = id++;
+    t.image = image;
+    t.properties["collision"] = std::string{"Sprite"};
+    def.tiles.push_back(t);
+  }
+  def.next_tile_id = id;
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  map->use_assets(ts, atlas);
+  map->set_tiles({{2, 0}, {3, 0}, {4, 0}, {6, 0}}, {1, 1, 2, 3});
+
+  auto polys = genie::tilemap_chunk_collision(*map, *ts, {0, 0});
+  // Two rock boxes (never merged), the plain tile's full cell, the ball's octagon.
+  ASSERT_EQ(polys.size(), 4u);
+  ASSERT_EQ(polys[0].size(), 4u);
+  EXPECT_FLOAT_EQ(polys[0][0].x, 2.25f);
+  EXPECT_FLOAT_EQ(polys[0][0].y, 0.5f);
+  EXPECT_FLOAT_EQ(polys[0][2].x, 2.75f);
+  EXPECT_FLOAT_EQ(polys[0][2].y, 1.0f);
+  EXPECT_FLOAT_EQ(polys[1][0].x, 3.25f);
+  EXPECT_EQ(polys[2].size(), 8u);
+  EXPECT_NEAR(polys[2][0].x, 7.0f, 1e-5f); // centre (6.5, 0.5) + radius 0.5
+  EXPECT_FLOAT_EQ(polys[3][1].x, 5.0f);    // the full cell [4, 5]
+}
+
+TEST(TileCollisionParse, SpriteIsAKind) {
+  EXPECT_EQ(genie::parse_tile_collision("Sprite"), genie::tile_collision::Sprite);
 }

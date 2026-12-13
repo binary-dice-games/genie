@@ -456,6 +456,8 @@ tile_collision parse_tile_collision(const std::string& value) {
     return tile_collision::RampLeft;
   if (value == "RampRight")
     return tile_collision::RampRight;
+  if (value == "Sprite")
+    return tile_collision::Sprite;
   return tile_collision::None;
 }
 

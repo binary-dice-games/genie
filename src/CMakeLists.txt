@@ -446,6 +446,8 @@ add_library(genie_core STATIC
   editor/info_commands.cpp
   editor/asset_settings_commands.hpp
   editor/asset_settings_commands.cpp
+  editor/sprite_meta.hpp
+  editor/sprite_meta.cpp
   editor/layer_commands.hpp
   editor/package_commands.hpp
   editor/package_commands.cpp
@@ -565,6 +567,8 @@ add_library(genie_core STATIC
   imgui/thumbnail_generator.cpp
   imgui/timeline_renderer.hpp
   imgui/timeline_renderer.cpp
+  imgui/sprite_pivot_editor.hpp
+  imgui/sprite_pivot_editor.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
   imgui/image_pivot_sync.hpp
@@ -829,7 +833,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/sprite_pivot_editor|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp

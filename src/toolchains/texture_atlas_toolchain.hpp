@@ -100,9 +100,22 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  *    name (`fire`), an animation (`fire_burn`) or a logical image
  *    (`fire_burn_02`); the most specific match wins.
  *
- * Each image's manifest entry records its pivot (centre by default). `process()` fails on an entry matching no
- * image, a duplicate entry, both/neither pivot forms, or a value that is
- * not two finite numbers.
+ *    A `"pivots"` entry with a `"name"` (e.g. `"fist"`) defines a named
+ *    pivot point instead of the ground pivot (spec/27_sprite_sorting/
+ *    DESIGN.md section 3.6), matched per name the same way; points may lie
+ *    outside the image.
+ *
+ * Each image's manifest entry records its pivot (centre by default) and
+ * named points. `process()` fails on an entry matching no image, a
+ * duplicate (image, name) entry, both/neither pivot forms, or a value that
+ * is not two finite numbers.
+ *
+ * **Colliders** (spec/27_sprite_sorting/DESIGN.md section 3.7). An optional
+ * `"colliders"` array of `{"image": <name>, "box_px": [x, y, w, h]}`,
+ * `{"image": <name>, "circle_px": [cx, cy, r]}` or `{"image": <name>,
+ * "none": true}` (image pixels, `<name>` matched like `"pivots"`) records
+ * each image's collider shape. Pieces of sliced images carry no named
+ * pivots or collider.
  *
  * **Borders** (spec/44_game_ui/DESIGN.md section 9.1). An optional
  * `"borders"` array of `{"image": <name>, "border": [left, top, right,

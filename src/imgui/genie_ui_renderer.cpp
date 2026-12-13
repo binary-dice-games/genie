@@ -4887,6 +4887,11 @@ bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, con
   return capture.done;
 }
 
+ImTextureID atlas_albedo_page_texture(wish::imgui_renderer& r, atlas_asset& atlas,
+    const std::string& atlas_relative_path, int32_t page_index, const wish::context& s) {
+  return resolve_atlas_page_texture(r, atlas, atlas_relative_path, atlas_channel::Albedo, page_index, s);
+}
+
 #ifndef GENIE_PLAYER_ONLY
 void render_tile_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
   draw_stamp_picker(r, node, s);

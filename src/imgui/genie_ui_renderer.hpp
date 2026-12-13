@@ -20,6 +20,8 @@
 
 namespace bdg::genie {
 
+class atlas_asset;
+
 /**
  * @brief Ticks every session-scoped manager exactly once for this frame:
  * `input_manager`/`coroutine_manager` once each (session-global, no scene),
@@ -163,6 +165,15 @@ bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::conte
  *           `render_viewport()` documents.
  */
 void render_curve_editor(bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
+/**
+ * @brief The GPU texture of page @p page_index of @p atlas's albedo
+ *        (loaded and cached on the atlas on first use), for editor widgets
+ *        that draw atlas images. 0 if the page cannot be loaded.
+ * @param atlas_relative_path  The atlas's resource-relative path.
+ */
+ImTextureID atlas_albedo_page_texture(bdg::wish::imgui_renderer& r, atlas_asset& atlas,
+    const std::string& atlas_relative_path, int32_t page_index, const bdg::wish::context& s);
 
 /**
  * @brief Draws a `TileStampPicker` (the Tiles panel): the tile brush's stamp,

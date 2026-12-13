@@ -87,6 +87,7 @@ reported unresolved.
 | `Full` | The whole cell (square, diamond or hexagon). |
 | `RampRight` | Below a slope rising to the right. |
 | `RampLeft` | Below a slope rising to the left. |
+| `Sprite` | The collider drawn on the tile's image in its atlas ([sprite properties](animation.md#sprite-pivots-and-colliders)); the whole cell when the image has none. |
 
 `ramp_heights` `[low, high]` (fractions of the cell height, default
 `[0, 1]`) makes gentle slopes over several tiles: `[0, 0.5]` then

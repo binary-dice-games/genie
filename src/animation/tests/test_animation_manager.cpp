@@ -17,6 +17,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -28,6 +29,7 @@
 #include <atomic>
 #include <chrono>
 #include <fstream>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -45,8 +47,10 @@ constexpr const char* kAnimatedManifest = R"({
   "page_size": 4096,
   "channels": {"albedo": 1, "normal": 0, "depth": 0},
   "images": [
-    {"name": "enemy_attack_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 1},
-    {"name": "enemy_attack_02", "page": 0, "x": 32, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 2}
+    {"name": "enemy_attack_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 1,
+     "points": [{"name": "fist", "pivot": [1.0, 0.5]}]},
+    {"name": "enemy_attack_02", "page": 0, "x": 32, "y": 0, "w": 32, "h": 32, "anim": "enemy_attack", "frame": 2,
+     "points": [{"name": "fist", "pivot": [1.5, 0.25]}, {"name": "head", "pivot": [0.5, 0.0]}]}
   ]
 })";
 
@@ -518,4 +522,123 @@ TEST_F(AnimationManagerTest, PausingATilemapFreezesWhatWasDrawn) {
   (*map)["playing"_key] = true;
   anim_mgr->debug_step(*sc, 1.0f);
   EXPECT_DOUBLE_EQ(map->playback_time().value_or(-1.0), 13.5);
+}
+
+// ── Pivot point events (spec/27_sprite_sorting/DESIGN.md section 3.6) ────────
+
+namespace {
+
+/// One `on_sprite_points` call: image, cell (tilemaps) and world points.
+struct points_call {
+  std::string image;
+  std::vector<int32_t> cell;
+  std::map<std::string, std::vector<float>> points;
+};
+
+void record_points_on(genie::object& obj, std::vector<points_call>& out) {
+  obj.addMethod("on_sprite_points"_key, method{[&out](dynamic&, const dynamic& p) -> dynamic {
+    points_call call;
+    call.image = p.get_as<std::string>("image"_key, "");
+    call.cell = p.get_as<std::vector<int32_t>>("cell"_key, {});
+    if (const auto* pts = p.findField<dynamic_ptr>("points"_key); pts && *pts)
+      (*pts)->forEach([&](bdg::bison::key_t k, const field& f) {
+        call.points[lookup_registered_key_name(k.id).value_or("?")] = f.as<std::vector<float>>();
+      });
+    out.push_back(std::move(call));
+    return dynamic{};
+  }});
+}
+
+void set_pose(genie::object& obj, float x, float y) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(x, y);
+  obj.set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+}
+
+} // namespace
+
+TEST_F(AnimationManagerTest, EachNewFrameSendsItsPivotsInWorldCoordinates) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  set_pose(*obj, 100.0f, 200.0f);
+  auto mesh = add_mesh(*obj);
+  (*mesh)["width"_key] = 64.0f;
+  (*mesh)["height"_key] = 32.0f;
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f}; // feet at the origin
+  add_anim(*obj, "attack");
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<points_call> calls;
+  record_points_on(*obj, calls);
+  std::vector<genie::event> events_seen;
+  events->subscribe("sprite_points"_key, [&](const genie::event& e) { events_seen.push_back(e); });
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  ASSERT_EQ(calls.size(), 1u);
+  EXPECT_EQ(calls[0].image, "enemy_attack_01");
+  // (1.0, 0.5) of the image on a 64x32 quad pivoted at (0.5, 1): (+32, -16).
+  EXPECT_EQ(calls[0].points["fist"], (std::vector<float>{132.0f, 184.0f}));
+  ASSERT_EQ(events_seen.size(), 1u);
+  EXPECT_EQ(events_seen[0].source_id, obj->id());
+
+  anim_mgr->debug_step(*sc, 0.5f); // same frame: nothing new
+  EXPECT_EQ(calls.size(), 1u);
+
+  anim_mgr->debug_step(*sc, 0.5f);
+  ASSERT_EQ(calls.size(), 2u);
+  EXPECT_EQ(calls[1].image, "enemy_attack_02");
+  EXPECT_EQ(calls[1].points["fist"], (std::vector<float>{164.0f, 176.0f})); // outside the image
+  EXPECT_EQ(calls[1].points["head"], (std::vector<float>{100.0f, 168.0f}));
+
+  anim_mgr->debug_step(*sc, 1.0f); // loops back to frame 1
+  ASSERT_EQ(calls.size(), 3u);
+  EXPECT_EQ(calls[2].image, "enemy_attack_01");
+}
+
+TEST_F(AnimationManagerTest, ImagePivotSourceUsesTheFramesGroundPivot) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto mesh = add_mesh(*obj);
+  (*mesh)["width"_key] = 32.0f;
+  (*mesh)["height"_key] = 32.0f;
+  (*mesh)["pivot_source"_key] = "Image"_key; // the frame's pivot: its centre here
+  add_anim(*obj, "attack");
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<points_call> calls;
+  record_points_on(*obj, calls);
+  anim_mgr->debug_step(*sc, 0.0f);
+  ASSERT_EQ(calls.size(), 1u);
+  EXPECT_EQ(calls[0].points["fist"], (std::vector<float>{16.0f, 0.0f}));
+}
+
+TEST_F(AnimationManagerTest, AnimatedTilesSendTheirPivotsPerCell) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Map");
+  set_pose(*obj, 10.0f, 20.0f);
+  auto map = add_map(*obj, *assets);
+  map->set_tiles({{1, 0}, {0, 2}}, {1, 1});
+  (*map)["loop"_key] = false; // the map's own clock: deterministic frames
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<points_call> calls;
+  record_points_on(*obj, calls);
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  ASSERT_EQ(calls.size(), 3u); // cells (0, 0), (1, 0) and (0, 2)
+  std::map<std::vector<int32_t>, std::vector<float>> fist_at;
+  for (const auto& c : calls) {
+    EXPECT_EQ(c.image, "enemy_attack_01");
+    fist_at[c.cell] = c.points.at("fist");
+  }
+  // 32 px tiles in 32-unit cells: (1.0, 0.5) of cell (1, 0) is (64, 16).
+  EXPECT_EQ(fist_at[(std::vector<int32_t>{1, 0})], (std::vector<float>{74.0f, 36.0f}));
+  EXPECT_EQ(fist_at[(std::vector<int32_t>{0, 2})], (std::vector<float>{42.0f, 100.0f}));
+
+  anim_mgr->debug_step(*sc, 0.5f); // same frame
+  EXPECT_EQ(calls.size(), 3u);
+  anim_mgr->debug_step(*sc, 0.5f);
+  ASSERT_EQ(calls.size(), 6u);
+  EXPECT_EQ(calls[3].image, "enemy_attack_02");
+  EXPECT_EQ(calls[3].points.size(), 2u);
 }

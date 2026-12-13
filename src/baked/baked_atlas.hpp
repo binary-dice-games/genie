@@ -30,6 +30,26 @@ struct atlas_slice_record {
   bool operator==(const atlas_slice_record&) const = default;
 };
 
+/// @brief A named pivot point of an image (spec/27_sprite_sorting/DESIGN.md
+///        section 3.6): normalized to the image like the ground pivot
+///        (`{0, 0}` top-left, `{1, 1}` bottom-right, +y down), and may lie
+///        outside `[0, 1]`.
+struct atlas_point_record {
+  std::string name;
+  float x = 0.5f;
+  float y = 0.5f;
+  bool operator==(const atlas_point_record&) const = default;
+};
+
+/// @brief An image's collider shape in image pixels (spec/27_sprite_sorting
+///        section 3.7): `"box"` uses `values` `[x, y, w, h]` (top-left and
+///        size), `"circle"` uses `[cx, cy, radius]`.
+struct atlas_collider_record {
+  std::string shape;
+  std::vector<float> values;
+  bool operator==(const atlas_collider_record&) const = default;
+};
+
 /// @brief One logical image: its pixel rect on a page and metadata.
 struct atlas_image_record {
   std::string name;
@@ -46,6 +66,10 @@ struct atlas_image_record {
   /// Nine-slice border in pixels: left, top, right, bottom
   /// (spec/44_game_ui/DESIGN.md section 9.1). Stored only when not zero.
   std::array<int32_t, 4> border{};
+  /// Named pivot points, sorted by name. Stored only when not empty.
+  std::vector<atlas_point_record> points;
+  /// Collider shape; stored only when set.
+  std::optional<atlas_collider_record> collider;
   bool operator==(const atlas_image_record&) const = default;
 };
 
@@ -69,7 +93,9 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size);
 /**
  * @brief Parse the JSON manifest form (`page_size`, `filter`, `channels`
  *        `{albedo, normal}`, `images` `[{name, page, x, y, w, h, anim,
- *        frame, pivot, slice, border}]`). Malformed images are skipped, as the
+ *        frame, pivot, slice, border, points, collider}]`; `points` is an
+ *        array of `{name, pivot: [x, y]}`, `collider` an object
+ *        `{shape, values}`). Malformed images are skipped, as the
  *        engine always did.
  * @throws std::runtime_error on invalid JSON or a missing page size.
  */

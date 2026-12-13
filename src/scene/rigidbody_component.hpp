@@ -22,7 +22,11 @@ namespace bdg::genie {
  *  - `"body_type"` (`key_t`, default `"Static"_key`) -- one of
  *    `"Static"_key`/`"Dynamic"_key`/`"Kinematic"_key`, mapped to
  *    `b2BodyType` by `physics_manager`.
- *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`.
+ *  - `"shape"` (`key_t`, default `"Box"_key`) -- `"Box"_key`/`"Circle"_key`/
+ *    `"Sprite"_key` (the shown atlas image's collider on the object's
+ *    `SpriteComponent` quad, spec/27_sprite_sorting/DESIGN.md section 3.7;
+ *    the body waits for the atlas to load, and falls back to `"Box"` when
+ *    the image has no collider).
  *  - `"offset"` (`vec2`, default `{0, 0}`) -- collider centre relative to the
  *    object origin, in object-local space (scaled with the object).
  *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents

@@ -63,6 +63,16 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
  * `world_state` map -- animation playback has no per-scene engine state
  * (no Box2D world, no miniaudio engine) to bucket by.
  *
+ * **Sprite pivots** (spec/27_sprite_sorting/DESIGN.md section 3.6). Each
+ * time an animated sprite shows a new frame whose atlas image has named
+ * pivot points, the owner gets `on_sprite_points` (bison method call) and
+ * `"sprite_points"` is published, with `"image"`, `"animation"` and
+ * `"points"` (a dynamic of point name -> `[x, y]` in world coordinates,
+ * placed on the object's `SpriteComponent` quad). Tilemaps do the same for
+ * each cell whose animated tile changes to a frame with points, adding
+ * `"cell"` (`[x, y]`); the animation clock is the map's `playback_time()`
+ * when set, else the time it was last drawn at.
+ *
  * It also drives the tilemaps that do not follow the session clock
  * (spec/45_animated_tilemap/DESIGN.md section 3.2): one with `"loop"` off,
  * one that has been paused or `restart()`ed. It sets their
@@ -157,6 +167,8 @@ class animation_manager : public bison::dynamic {
     float elapsed = 0.0f;
     bool finished = false;
     std::string current_frame_name;
+    /// Frame whose pivot points were last published ("" = none yet).
+    std::string points_frame;
     /// The object's SpriteComponent, which shows the current frame
     /// (spec/42_sprite_surface/DESIGN.md section 3.3); weak, so a removed
     /// object is never touched.
@@ -191,6 +203,8 @@ class animation_manager : public bison::dynamic {
     bool own_clock = false; ///< Not the session clock.
     bool finished = false;  ///< A non-looping page played through.
     const scene* owner = nullptr;
+    /// Frame image last seen per animated tile id (pivot events).
+    std::unordered_map<int32_t, std::string> tile_frames;
   };
   std::unordered_map<bison::key_t, tilemap_track, bison::key_t, bison::key_t> tilemap_tracks_;
 
@@ -198,6 +212,15 @@ class animation_manager : public bison::dynamic {
   /// @brief Seconds the longest tile animation of @p map's active page
   ///        takes; 0 while unresolved or without one.
   double page_duration(tilemap_component& map);
+
+  /// @brief Publish the pivot points of the frame @p track shows, when it
+  ///        changed (see the class comment).
+  void publish_sprite_points(object& obj, bison::key_t id, animated_sprite_component& anim, anim_track& track);
+  /// @brief Publish the pivot points of every cell of @p map whose animated
+  ///        tile changed frame since the last tick.
+  void publish_tile_points(object& obj, bison::key_t id, tilemap_component& map, tilemap_track& track);
+  /// @brief Call `on_sprite_points` on @p obj and publish `"sprite_points"`.
+  void fire_points(object& obj, bison::key_t id, bison::dynamic_ptr params);
 
   void step_scene(scene& sc, float dt);
   void advance(bison::key_t id, object& obj, animated_sprite_component& anim, float dt);

@@ -19,10 +19,12 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 
 #include <atomic>
@@ -189,9 +191,64 @@ struct world_state {
   std::unordered_map<key_t, object*, key_t, key_t> current_objects;
   /// Whether an object is a network replica (set for the step; may be null).
   const std::function<bool(const object&)>* is_remote = nullptr;
+  /// The session's assets, for `"Sprite"` collider shapes (set for the step;
+  /// may be null).
+  asset_manager* assets = nullptr;
 };
 
+/// @brief An object's sprite collider in its local space (unscaled):
+///        a box (`min`/`max`) or a circle (`centre`, `radius`).
+struct local_sprite_collider {
+  bool circle = false;
+  vec2 min{0, 0};
+  vec2 max{0, 0};
+  vec2 centre{0, 0};
+  float radius = 0.0f;
+};
+
+/// @brief Result of looking up a `"Sprite"` shape.
+enum class sprite_lookup { pending, none, found };
+
+/// @brief The collider of the image @p obj's SpriteComponent shows
+///        (spec/27_sprite_sorting/DESIGN.md section 3.7), mapped onto the
+///        mesh quad. `pending` while its atlas is still loading.
+sprite_lookup find_sprite_collider(object& obj, asset_manager* assets, local_sprite_collider& out) {
+  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  if (!mesh || !assets || mesh->current_image().empty())
+    return sprite_lookup::none;
+  atlas_asset* atlas = mesh->resolved_atlas(*assets);
+  if (!atlas)
+    return sprite_lookup::none;
+  const key_t state = atlas->state();
+  if (state != "loaded"_key)
+    return state == "failed"_key ? sprite_lookup::none : sprite_lookup::pending;
+  auto entry = atlas->find_image(mesh->current_image_name());
+  if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
+    return sprite_lookup::none;
+  const vec2 pivot = mesh->uses_image_pivot() ? entry->pivot : mesh->field_pivot();
+  const vec2 size{mesh->width(), mesh->height()};
+  const vec2 px = entry->pixel_size;
+  auto local = [&](vec2 p) { return image_point_local({p.x / px.x, p.y / px.y}, pivot, size); };
+  const atlas_collider& c = *entry->collider;
+  if (c.shape == atlas_collider::kind::Box) {
+    out.min = local(c.box.min);
+    out.max = local(c.box.max);
+  } else {
+    out.circle = true;
+    out.centre = local(c.centre);
+    out.radius = c.radius * 0.5f * (std::abs(size.x / px.x) + std::abs(size.y / px.y));
+  }
+  return sprite_lookup::found;
+}
+
 void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id) {
+  // A "Sprite" shape waits for its atlas, so the body is built with it.
+  local_sprite_collider sprite;
+  const bool sprite_shape = rb.get_as<key_t>("shape"_key, "Box"_key).id == "Sprite"_key.id;
+  const sprite_lookup lookup =
+      sprite_shape ? find_sprite_collider(obj, state.assets, sprite) : sprite_lookup::none;
+  if (lookup == sprite_lookup::pending)
+    return;
   transform2d world = obj.world_transform();
   vec2 scale = extract_scale(world);
 
@@ -236,7 +293,19 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   // the object (the body itself carries the rotation).
   const vec2 offset = rb.offset();
   const b2Vec2 center{offset.x * scale.x, offset.y * scale.y};
-  if (rb.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id) {
+  if (lookup == sprite_lookup::found && sprite.circle) {
+    // The sprite's collider, moved by "offset" and scaled with the object.
+    b2Circle circle{{(sprite.centre.x + offset.x) * scale.x, (sprite.centre.y + offset.y) * scale.y},
+        sprite.radius * std::max(scale.x, scale.y)};
+    tb.shape = b2CreateCircleShape(body, &shape_def, &circle);
+  } else if (lookup == sprite_lookup::found) {
+    const float half_w = 0.5f * (sprite.max.x - sprite.min.x) * scale.x;
+    const float half_h = 0.5f * (sprite.max.y - sprite.min.y) * scale.y;
+    const b2Vec2 c{(0.5f * (sprite.min.x + sprite.max.x) + offset.x) * scale.x,
+        (0.5f * (sprite.min.y + sprite.max.y) + offset.y) * scale.y};
+    b2Polygon box = b2MakeOffsetBox(std::abs(half_w), std::abs(half_h), c, b2MakeRot(0.0f));
+    tb.shape = b2CreatePolygonShape(body, &shape_def, &box);
+  } else if (rb.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id) {
     float radius = rb.get_as<float>("radius"_key, 0.5f) * std::max(scale.x, scale.y);
     b2Circle circle{center, radius};
     tb.shape = b2CreateCircleShape(body, &shape_def, &circle);
@@ -411,6 +480,8 @@ void sync_pre_step(scene& sc, world_state& state) {
         if (it == state.bodies.end()) {
           create_body(state, obj, rb, obj_id);
           it = state.bodies.find(obj_id);
+          if (it == state.bodies.end())
+            return; // a "Sprite" shape waiting for its atlas
         } else if (!it->second.remote) {
           resync_body(it->second, rb);
         }
@@ -807,6 +878,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   world_state& state = impl_->world_for(scene_key(sc));
   state.is_remote = &is_remote_;
   auto assets = assets_.lock();
+  state.assets = assets.get();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
   int steps = 0;
@@ -871,6 +943,7 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   world_state& state = impl_->world_for(scene_key(sc));
   state.is_remote = &is_remote_;
   auto assets = assets_.lock();
+  state.assets = assets.get();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);
 }

@@ -4,8 +4,11 @@
 // behavioral assertion (fixed dt, no real sleeping -- see debug_step()'s doc
 // comment) and only exercises tick() itself for a basic "does not throw" sanity
 // check, mirroring test_audio_manager.cpp's AudioManagerTest fixture shape.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/physics/physics_manager.hpp"
@@ -14,12 +17,18 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
+#include <context/context.hpp>
+
+#include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <thread>
 #include <memory>
 #include <string>
 #include <utility>
@@ -770,4 +779,46 @@ TEST_F(PhysicsManagerTest, MirroredTilemapCollidesWhereItIsDrawn) {
   for (int i = 0; i < 240; ++i)
     physics->debug_step(*sc, kFixedDt);
   EXPECT_NEAR(position_y(*box), -2.5f, 0.1f);
+}
+
+// ── "Sprite" collider shape (spec/27_sprite_sorting/DESIGN.md section 3.7) ──
+
+TEST_F(PhysicsManagerTest, SpriteShapeUsesTheImagesColliderOnTheMeshQuad) {
+  static std::atomic<uint32_t> next_id{1000};
+  auto sync_sess = std::make_shared<bdg::wish::sync_context>(
+      std::in_place, std::make_unique<bdg::wish::context>(bison::key_t{next_id.fetch_add(1)}));
+  const auto resource_dir = bdg::wish::context_wlock{*sync_sess}->resource_dir;
+  auto assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  genie::test::write_baked_atlas(resource_dir / "textures/crate.atlas", R"({"page_size": 64,
+      "channels": {"albedo": 1}, "images": [{"name": "crate", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32,
+      "collider": {"shape": "box", "values": [8, 16, 16, 16]}}]})");
+  physics->set_asset_manager(assets);
+
+  auto [sc, lyr] = make_scene();
+  auto crate = make_object_with_pose("Crate", 100.0f, 200.0f);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  mesh->set_image("textures/crate.atlas#crate");
+  (*mesh)["width"_key] = 32.0f;
+  (*mesh)["height"_key] = 32.0f;
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f};
+  crate->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto rb = add_rigidbody(*crate, "Static"_key);
+  (*rb)["shape"_key] = "Sprite"_key;
+  lyr->add_object("Crate"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(crate)});
+
+  // The body waits for the atlas, then takes its collider: image pixels
+  // [8, 24] x [16, 32] on a 32x32 quad whose feet are at (100, 200).
+  std::optional<genie::ray_cast_hit> hit;
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (!hit && std::chrono::steady_clock::now() < deadline) {
+    physics->debug_step(*sc, kFixedDt);
+    hit = physics->ray_cast(*sc, {0.0f, 192.0f}, {200.0f, 192.0f});
+    if (!hit)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_TRUE(hit) << "no Sprite-shaped body was built";
+  EXPECT_NEAR(hit->point.x, 92.0f, 0.05f);
+  hit = physics->ray_cast(*sc, {100.0f, 0.0f}, {100.0f, 300.0f});
+  ASSERT_TRUE(hit);
+  EXPECT_NEAR(hit->point.y, 184.0f, 0.05f);
 }
