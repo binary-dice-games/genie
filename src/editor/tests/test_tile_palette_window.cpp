@@ -236,3 +236,41 @@ TEST_F(TilePaletteWindowTest, RefreshesOnTilesetRevision) {
   ctx_->event_manager->dispatch({"on_editor_scene_changed"_key});
   EXPECT_EQ(window().debug_button_counts()[0], 3u);
 }
+
+// ── Pages (spec/45_animated_tilemap) ─────────────────────────────────────────
+
+TEST_F(TilePaletteWindowTest, PageBarAddsRenamesAndDeletesWithUndo) {
+  instantiate_window();
+  select(map_id_);
+  auto map = [&](genie::context& gs) {
+    genie::object* obj = genie::resolve_object(gs, genie::object_ref{"PaletteScene"_key, map_id_});
+    return dynamic_cast<genie::tilemap_component*>(obj->find_component("TilemapComponent"_key));
+  };
+  with_context([&](genie::context& gs) { map(gs)->set_tiles({{0, 0}}, {1}); });
+
+  fire("vbox.body.pages.duplicate", "clicked"_key);
+  with_context([&](genie::context& gs) {
+    EXPECT_EQ(map(gs)->page(), "page");
+    EXPECT_EQ(map(gs)->get_tile({0, 0}), 1);
+  });
+  EXPECT_EQ(widget("vbox.body.pages.page")->get_as<std::string>("items"_key, ""), "(default)\npage");
+
+  dynamic name;
+  name["value"_key] = std::string{"walk"};
+  fire("vbox.body.page_name", "changed"_key, name);
+  with_context([&](genie::context& gs) { EXPECT_EQ(map(gs)->page(), "walk"); });
+
+  fire("vbox.body.pages.remove", "clicked"_key);
+  with_context([&](genie::context& gs) {
+    EXPECT_EQ(map(gs)->page(), "");
+    EXPECT_TRUE(map(gs)->page_names().empty());
+
+    gs.editor_manager->undo(gs);  // the deletion, tiles included
+    EXPECT_EQ(map(gs)->page(), "walk");
+    EXPECT_EQ(map(gs)->get_tile({0, 0}), 1);
+    gs.editor_manager->undo(gs);  // the rename
+    gs.editor_manager->undo(gs);  // the duplication
+    EXPECT_EQ(map(gs)->page(), "");
+    EXPECT_TRUE(map(gs)->page_names().empty());
+  });
+}

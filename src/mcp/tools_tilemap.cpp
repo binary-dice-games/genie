@@ -79,6 +79,19 @@ json paint_tiles(tool_context& tc, const json& a) {
   map->resolved_tileset(*tc.ctx.asset_manager);
 
   const std::vector<tile_coord> cells = parse_cells(a);
+  // Paint on the asked page, leaving the shown one as it was.
+  const std::string shown = map->page();
+  const std::string page = a.value("page", shown);
+  if (!map->has_page(page))
+    throw tool_error("not_found", "the tilemap has no page '" + page + "'");
+  struct page_guard {
+    tilemap_component& map;
+    const std::string& former;
+    ~page_guard() {
+      map.set_page(former);
+    }
+  } restore{*map, shown};
+  map->set_page(page);
   paint_result r;
   if (a.value("erase", false)) {
     r = erase_cells(*map, *ts, cells, !a.value("single_piece", false));
@@ -127,8 +140,10 @@ json paint_tiles(tool_context& tc, const json& a) {
   dynamic redo, undo;
   redo["cells"_key] = pack_cells(order);
   redo["ids"_key] = new_ids;
+  redo["page"_key] = page;
   undo["cells"_key] = pack_cells(order);
   undo["ids"_key] = old_ids;
+  undo["page"_key] = page;
   if (!order.empty() &&
       !tc.em.execute(tc.ctx, std::make_unique<call_method_command>(ref, "set_tiles"_key, std::move(redo),
                                  "set_tiles"_key, std::move(undo), "TilemapComponent"_key)))
@@ -159,6 +174,7 @@ void register_tilemap_tools(tool_registry& reg) {
       {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
       {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},
+      {"page", {{"type", "string"}, {"description", "Page to paint; default the shown one (\"\": default page)."}}},
       {"label", {{"type", "string"}, {"description", "Text shown as the undo entry (\"AI: <label>\")."}}},
       {"expected_revision",
        {{"type", "integer"}, {"description", "Fail with stale_state if the scene changed since this revision."}}},

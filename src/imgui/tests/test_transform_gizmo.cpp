@@ -235,7 +235,7 @@ class GizmoTest : public test::GenieSessionTest {
 
     auto atlas_path = dir / "half_transparent.atlas";
     if (!std::filesystem::exists(atlas_path)) {
-      std::ofstream atlas_file(atlas_path, std::ios::trunc);
+      std::ofstream atlas_file(atlas_path, std::ios::binary | std::ios::trunc);
       atlas_file << genie::test::baked_atlas(
           "{\"page_size\": 2, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
           "\"images\": [{\"name\": \"obj\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 2, \"h\": 2}]}");

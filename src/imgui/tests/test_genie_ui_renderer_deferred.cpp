@@ -134,7 +134,7 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
     const std::string& filter = "linear") {
   auto full = gs.resource_dir / rel_path;
   std::filesystem::create_directories(full.parent_path());
-  std::ofstream out(full, std::ios::trunc);
+  std::ofstream out(full, std::ios::binary | std::ios::trunc);
   out << genie::test::baked_atlas(
       "{\"page_size\": 64, \"filter\": \"" + filter + "\", \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
       "\"images\": [{\"name\": \"" + image_name + "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}");
@@ -1944,7 +1944,7 @@ TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface
   {
     auto full = gs->resource_dir / "textures/lit.atlas";
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream out(full, std::ios::trunc);
+    std::ofstream out(full, std::ios::binary | std::ios::trunc);
     out << genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1, "normal": 1, "depth": 0},
       "images": [
         {"name": "hero_walk_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "hero_walk", "frame": 1},

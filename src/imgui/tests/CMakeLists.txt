@@ -28,5 +28,5 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
 endif()
 
 if(GENIE_ENABLE_SDL3_GL AND NOT EMSCRIPTEN)
-  target_sources(genie_imgui_tests PRIVATE test_shadow_pass_gl.cpp)
+  target_sources(genie_imgui_tests PRIVATE test_shadow_pass_gl.cpp test_geometry_normal_gl.cpp)
 endif()

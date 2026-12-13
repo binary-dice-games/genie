@@ -21,6 +21,7 @@ layout(location = 0) in vec2 v_uv;
 layout(location = 1) in float v_emissive;
 layout(location = 2) in vec4 v_color;
 layout(location = 3) in vec2 v_facing;
+layout(location = 4) in vec2 v_normal_sign;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
@@ -37,7 +38,8 @@ void main() {
   // normal_tex is always bound -- render_viewport_deferred() substitutes a
   // shared flat-normal placeholder when an image has no normal page, so
   // this shader never branches on its presence.
-  vec2 normal_xy = texture(normal_tex, v_uv).xy;
+  // Mirrored around the [0,1] encoding's centre for a flipped tile.
+  vec2 normal_xy = (texture(normal_tex, v_uv).xy - 0.5) * v_normal_sign + 0.5;
 
   out_albedo = albedo;
   // Emissive in B, so alpha can carry coverage for the blend; the lighting

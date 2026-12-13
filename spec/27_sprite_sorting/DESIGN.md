@@ -466,7 +466,9 @@ entry is its own sorting group, keyed by its tile's sort point (the bottom
 centre of its cell, plus the tile's `sort_offset` property) instead of the
 object's, so tall tiles and stamp pieces interleave with characters on a
 `YSort` layer. A `kTilemapCell` sorts like any object and draws all its
-visible tiles in `tile_grid::render_order()`.
+visible tiles in `tile_grid::render_order()`. A tilemap with
+`"sort_per_tile"` off is one `kTilemapCell` on every layer
+(spec/45_animated_tilemap).
 
 ### 7.2 Layer, pose, mesh, atlas
 

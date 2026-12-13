@@ -54,7 +54,7 @@ struct AnimatedSpriteComponentTest : public ::testing::Test {
   void write_atlas(const std::string& rel_path, const std::string& contents) {
     auto full = resource_dir / rel_path;
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream out(full, std::ios::trunc);
+    std::ofstream out(full, std::ios::binary | std::ios::trunc);
     out << bdg::genie::test::baked_atlas(contents);
   }
 

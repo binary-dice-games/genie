@@ -125,6 +125,45 @@ Shift while painting a terrain places its full tiles without transitions.
 `[` and `]` cycle a stamp's variant (default random). View > Tile Grid
 toggles the grid overlay. Each stroke is one undo step.
 
+## Pages: animated characters and objects
+
+A tilemap holds **pages**, each its own set of tiles; only the active page
+is drawn, collided, casting shadows and baked into navigation. Animated
+tiles keep animating, so one page per animation makes a character: import
+its sheet ([importing.md](importing.md)), paint each animation on its own
+page, and switch pages to change what it does.
+
+The page bar at the top of the Tiles panel chooses, adds (**New**),
+duplicates (**Copy**) and deletes pages; **Page name** renames one (press
+Enter). Every tile tool paints on the shown page, and each change is
+undoable. The Inspector's **Page** dropdown chooses the page too.
+
+```python
+body = obj.tilemap
+body.set_page('walk_left')   # or body.page = 'walk_left'
+body.flip_x = True           # face the other way
+body.loop = False            # play once...
+body.restart()               # ...from the first frame
+def on_animation_end(self, animation):  # the page name
+    body.page = 'idle'
+    body.loop = True
+```
+
+| Field | Effect |
+|---|---|
+| `page` | The shown page (`""`: the default one). Replicated and animatable. |
+| `loop` | False plays each tile animation once and holds its last frame; `on_animation_end` and the `animation_end` event fire when the longest one ends. |
+| `playing` | False pauses. |
+| `flip_x`, `flip_y` | Mirror the map (positions, images, normal maps, collision) around `flip_pivot`. |
+| `flip_pivot` | The mirrored-around point in cells. The Inspector's **Center Flip Pivot** (`center_flip_pivot()`) sets it to the middle of the painted tiles of all pages. |
+| `sort_per_tile` | Turn off for a character, so that `YSort` and `Axis` layers sort the whole map as one object. |
+
+A character usually also has **Collision** off (give its object a rigid
+body instead). Page methods: `add_page`, `duplicate_page`, `rename_page`,
+`remove_page`, `page_names`; `get_tile`, `set_tiles` and the painting
+methods take an optional `page`. Design:
+[spec/45_animated_tilemap/DESIGN.md](../spec/45_animated_tilemap/DESIGN.md).
+
 ## Shadows
 
 A tilemap is floor by default: shadows lie on it and it casts none. Set its

@@ -72,7 +72,7 @@ class TileToolTest : public test::GenieSessionTest {
     auto dir = ctx_->resource_dir;
     std::filesystem::create_directories(dir / "textures");
     std::filesystem::create_directories(dir / "tilesets");
-    std::ofstream(dir / "textures/t.atlas", std::ios::trunc)
+    std::ofstream(dir / "textures/t.atlas", std::ios::binary | std::ios::trunc)
         << genie::test::baked_atlas(
                R"({"page_size": 64, "channels": {"albedo": 1}, "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16}]})");
     std::string tiles = R"({"id": 1, "image": "x", "group": 1}, {"id": 2, "image": "x", "group": 2})";

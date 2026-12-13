@@ -6,9 +6,12 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"
+#include "src/animation/animatable.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/tile_autotile.hpp"
@@ -77,37 +80,210 @@ std::vector<tile_coord> unpack_cells(const std::vector<int32_t>& flat) {
   return cells;
 }
 
-// ── Chunk index ──────────────────────────────────────────────────────────────
+// ── Pages ────────────────────────────────────────────────────────────────────
 
-dynamic* tilemap_component::chunks_array() const {
-  field* f = cached_field(*this, chunks_field_, "chunks"_key);
+namespace {
+
+/// @brief The records of a `"pages"` array, in order.
+std::vector<dynamic_ptr> page_records(dynamic* pages) {
+  std::vector<dynamic_ptr> records;
+  for (size_t i = 0; pages && i < pages->size(); ++i) {
+    field& f = (*pages)[i];
+    if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
+      records.push_back(f.as<dynamic_ptr>());
+  }
+  return records;
+}
+
+/// @brief A fresh `"pages"` array holding @p records.
+dynamic_ptr make_pages(const std::vector<dynamic_ptr>& records) {
+  auto pages = dynamic_ptr{key_t{0U}, {}};
+  for (size_t i = 0; i < records.size(); ++i)
+    (*pages)[i] = records[i];
+  return pages;
+}
+
+std::string record_name(const dynamic& record) {
+  const field* n = record.findField("name"_key);
+  return n && n->is<std::string>() ? n->as<std::string>() : std::string{};
+}
+
+/// @brief A deep copy of a chunk array (empty for null).
+dynamic_ptr copy_chunk_array(const dynamic_ptr& source) {
+  auto copy = dynamic_ptr{key_t{0U}, {}};
+  size_t next = 0;
+  for (size_t i = 0; source && i < source->size(); ++i) {
+    field& f = (*source)[i];
+    if (f.is<std::vector<int32_t>>())
+      (*copy)[next++] = f.as<std::vector<int32_t>>();
+  }
+  return copy;
+}
+
+} // namespace
+
+dynamic* tilemap_component::pages_array() const {
+  field* f = cached_field(*this, pages_field_, "pages"_key);
   if (!f || !f->is<dynamic_ptr>())
     return nullptr;
   return f->as<dynamic_ptr>().get();
 }
 
-std::vector<int32_t>* tilemap_component::chunk_values(size_t index) const {
-  dynamic* arr = chunks_array();
-  if (!arr || index >= arr->size())
+dynamic* tilemap_component::page_record(const std::string& name) const {
+  for (const dynamic_ptr& record : page_records(pages_array()))
+    if (record_name(*record) == name)
+      return record.get();
+  return nullptr;
+}
+
+dynamic_ptr tilemap_component::page_chunks(const std::string& page) const {
+  const field* f = nullptr;
+  if (page.empty())
+    f = cached_field(*this, chunks_field_, "chunks"_key);
+  else if (dynamic* record = page_record(page))
+    f = record->findField("chunks"_key);
+  return f && f->is<dynamic_ptr>() ? f->as<dynamic_ptr>() : dynamic_ptr{};
+}
+
+void tilemap_component::store_chunks(const std::string& page, const dynamic_ptr& chunks) const {
+  if (page.empty())
+    *ensured_field(const_cast<tilemap_component&>(*this), chunks_field_, "chunks"_key) = chunks;
+  else if (dynamic* record = page_record(page))
+    (*record)["chunks"_key] = chunks;
+}
+
+const std::string& tilemap_component::page() const {
+  static const std::string kDefault;
+  field* f = cached_field(*this, page_field_, "page"_key);
+  return f && f->is<std::string>() ? f->as<std::string>() : kDefault;
+}
+
+bool tilemap_component::has_page(const std::string& name) const {
+  return name.empty() || page_record(name) != nullptr;
+}
+
+std::vector<std::string> tilemap_component::page_names() const {
+  std::vector<std::string> names;
+  for (const dynamic_ptr& record : page_records(pages_array()))
+    if (std::string name = record_name(*record); !name.empty())
+      names.push_back(std::move(name));
+  return names;
+}
+
+int32_t tilemap_component::page_position(const std::string& name) const {
+  const std::vector<std::string> names = page_names();
+  auto it = std::find(names.begin(), names.end(), name);
+  return it == names.end() ? -1 : static_cast<int32_t>(it - names.begin());
+}
+
+void tilemap_component::set_page(const std::string& name) {
+  if (name == page())
+    return;
+  if (!has_page(name))
+    log_warning(kLogScene, "tilemap: there is no page \"" + name + "\"");
+  *ensured_field(*this, page_field_, "page"_key) = name;
+  warned_page_ = !has_page(name);
+  ++revision_;
+  mark_owner_dirty();
+}
+
+dynamic_ptr tilemap_component::copy_chunks(const std::string& page) const {
+  const dynamic_ptr source = page_chunks(page);
+  return source ? copy_chunk_array(source) : dynamic_ptr{};
+}
+
+void tilemap_component::add_page(const std::string& name, int32_t index, const dynamic_ptr& chunks) {
+  if (name.empty())
+    throw std::runtime_error("genie::tilemap_component: a page needs a name");
+  if (has_page(name))
+    throw std::runtime_error("genie::tilemap_component: page \"" + name + "\" exists");
+  auto record = dynamic_ptr{key_t{0U}, {}};
+  (*record)["name"_key] = name;
+  (*record)["chunks"_key] = copy_chunk_array(chunks);
+
+  std::vector<dynamic_ptr> records = page_records(pages_array());
+  const bool append = index < 0 || static_cast<size_t>(index) > records.size();
+  records.insert(append ? records.end() : records.begin() + index, record);
+  *ensured_field(*this, pages_field_, "pages"_key) = make_pages(records);
+  states_.erase(name);
+  if (page() == name) {
+    ++revision_;
+    mark_owner_dirty();
+  }
+}
+
+void tilemap_component::duplicate_page(const std::string& source, const std::string& name) {
+  if (!has_page(source))
+    throw std::runtime_error("genie::tilemap_component: there is no page \"" + source + "\"");
+  add_page(name, source.empty() ? 0 : page_position(source) + 1, page_chunks(source));
+}
+
+void tilemap_component::rename_page(const std::string& from, const std::string& to) {
+  dynamic* record = from.empty() ? nullptr : page_record(from);
+  if (!record)
+    throw std::runtime_error("genie::tilemap_component: there is no page \"" + from + "\"");
+  if (from == to)
+    return;
+  if (to.empty() || has_page(to))
+    throw std::runtime_error("genie::tilemap_component: page name \"" + to + "\" is empty or taken");
+  const bool active = page() == from;
+  (*record)["name"_key] = to;
+  states_.erase(to);
+  if (auto node = states_.extract(from)) {
+    node.key() = to;
+    states_.insert(std::move(node));
+  }
+  if (active)
+    *ensured_field(*this, page_field_, "page"_key) = to;
+}
+
+void tilemap_component::remove_page(const std::string& name) {
+  dynamic* record = name.empty() ? nullptr : page_record(name);
+  if (!record)
+    throw std::runtime_error("genie::tilemap_component: there is no page \"" + name + "\"");
+  std::vector<dynamic_ptr> records = page_records(pages_array());
+  std::erase_if(records, [&](const dynamic_ptr& r) { return r.get() == record; });
+  const bool active = page() == name;
+  *ensured_field(*this, pages_field_, "pages"_key) = make_pages(records);
+  states_.erase(name);
+  if (active)
+    set_page("");
+}
+
+// ── Chunk index ──────────────────────────────────────────────────────────────
+
+std::vector<int32_t>* tilemap_component::chunk_values(const page_state& state, size_t index) {
+  if (!state.array || index >= state.array->size())
     return nullptr;
-  field& f = (*arr)[index];
+  field& f = (*state.array)[index];
   return f.is<std::vector<int32_t>>() ? &f.as<std::vector<int32_t>>() : nullptr;
 }
 
-void tilemap_component::ensure_index() const {
-  if (indexed_array_ != chunks_array())
-    rebuild_index();
+tilemap_component::page_state* tilemap_component::ensure_index(const std::string& page) const {
+  if (!has_page(page)) {
+    if (!warned_page_)
+      log_warning(kLogScene, "tilemap: there is no page \"" + page + "\"");
+    warned_page_ = true;
+    return nullptr;
+  }
+  page_state& state = states_[page];
+  dynamic_ptr array = page_chunks(page);
+  if (state.array.get() != array.get())
+    rebuild_index(page, state, std::move(array));
+  return &state;
 }
 
-void tilemap_component::rebuild_index() const {
+void tilemap_component::rebuild_index(const std::string& page, page_state& state, dynamic_ptr array) const {
+  // Revisions survive only a re-index of the same array, so physics does not
+  // rebuild every chunk on an unrelated invalidate().
+  const bool same = state.array.get() == array.get();
   std::map<chunk_key, chunk_slot> fresh;
-  dynamic* arr = chunks_array();
-  if (arr) {
+  if (array) {
     // Repair: keep valid entries only, compacted, padded/truncated to size.
     std::vector<std::vector<int32_t>> kept;
     bool changed = false;
-    for (size_t i = 0; i < arr->size(); ++i) {
-      field& f = (*arr)[i];
+    for (size_t i = 0; i < array->size(); ++i) {
+      field& f = (*array)[i];
       if (!f.is<std::vector<int32_t>>() || f.as<std::vector<int32_t>>().size() < 2) {
         changed = true;
         continue;
@@ -129,39 +305,45 @@ void tilemap_component::rebuild_index() const {
       auto rebuilt = dynamic_ptr{key_t{0U}, {}};
       for (size_t i = 0; i < kept.size(); ++i)
         (*rebuilt)[i] = std::move(kept[i]);
-      const_cast<tilemap_component&>(*this)["chunks"_key] = rebuilt;
-      chunks_field_ = nullptr;
-      arr = chunks_array();
+      store_chunks(page, rebuilt);
+      array = rebuilt;
     }
   }
-  // Keep revisions of chunks that survive (so physics does not rebuild
-  // every chunk on an unrelated invalidate()).
-  for (auto& [key, slot] : fresh)
-    if (auto it = index_.find(key); it != index_.end())
-      slot.revision = it->second.revision;
-  index_ = std::move(fresh);
-  indexed_array_ = arr;
+  for (auto& [key, slot] : fresh) {
+    auto it = state.index.find(key);
+    slot.revision = same && it != state.index.end() ? it->second.revision : ++next_chunk_revision_;
+  }
+  state.index = std::move(fresh);
+  state.array = std::move(array);
 }
 
 void tilemap_component::invalidate() {
-  rebuild_index();
+  const std::string active = page();
+  if (has_page(active))
+    rebuild_index(active, states_[active], page_chunks(active));
   ++revision_;
   mark_owner_dirty();
 }
 
-int32_t tilemap_component::get_tile(tile_coord c) const {
-  ensure_index();
-  auto chunk = tile_grid::chunk_of(c);
-  auto it = index_.find({chunk.x, chunk.y});
-  if (it == index_.end())
+int32_t tilemap_component::get_tile(tile_coord c, const page_ref& page) const {
+  const page_state* state = ensure_index(resolve(page));
+  if (!state)
     return 0;
-  const std::vector<int32_t>* values = chunk_values(it->second.index);
+  auto chunk = tile_grid::chunk_of(c);
+  auto it = state->index.find({chunk.x, chunk.y});
+  if (it == state->index.end())
+    return 0;
+  const std::vector<int32_t>* values = chunk_values(*state, it->second.index);
   return values ? (*values)[cell_offset(c)] : 0;
 }
 
-std::vector<int32_t> tilemap_component::set_tiles(const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids) {
-  ensure_index();
+std::vector<int32_t> tilemap_component::set_tiles(
+    const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids, const page_ref& page) {
+  const std::string name = resolve(page);
   const size_t n = std::min(cells.size(), ids.size());
+  page_state* state = ensure_index(name);
+  if (!state)
+    return std::vector<int32_t>(n, 0);
   std::vector<int32_t> previous;
   previous.reserve(n);
   bool any_emptied = false;
@@ -174,32 +356,29 @@ std::vector<int32_t> tilemap_component::set_tiles(const std::vector<tile_coord>&
     }
     auto chunk = tile_grid::chunk_of(c);
     chunk_key key{chunk.x, chunk.y};
-    auto it = index_.find(key);
-    if (it == index_.end()) {
+    auto it = state->index.find(key);
+    if (it == state->index.end()) {
       if (ids[i] == 0) {
         previous.push_back(0);
         continue;
       }
-      dynamic* arr = chunks_array();
-      if (!arr) {
-        (*this)["chunks"_key] = dynamic_ptr{key_t{0U}, {}};
-        chunks_field_ = nullptr;
-        arr = chunks_array();
+      if (!state->array) {
+        state->array = dynamic_ptr{key_t{0U}, {}};
+        store_chunks(name, state->array);
       }
       std::vector<int32_t> values(kChunkValues, 0);
       values[0] = chunk.x;
       values[1] = chunk.y;
-      size_t index = arr->size();
-      (*arr)[index] = std::move(values);
-      it = index_.emplace(key, chunk_slot{index, 0}).first;
-      indexed_array_ = arr;
+      size_t index = state->array->size();
+      (*state->array)[index] = std::move(values);
+      it = state->index.emplace(key, chunk_slot{index, ++next_chunk_revision_}).first;
     }
-    std::vector<int32_t>& values = *chunk_values(it->second.index);
+    std::vector<int32_t>& values = *chunk_values(*state, it->second.index);
     int32_t& slot = values[cell_offset(c)];
     previous.push_back(slot);
     if (slot != ids[i]) {
       slot = ids[i];
-      ++it->second.revision;
+      it->second.revision = ++next_chunk_revision_;
       changed = true;
       if (ids[i] == 0)
         any_emptied = true;
@@ -207,66 +386,127 @@ std::vector<int32_t> tilemap_component::set_tiles(const std::vector<tile_coord>&
   }
   if (any_emptied) {
     // Drop chunks that became empty, compacting the array.
-    dynamic* arr = chunks_array();
     auto rebuilt = dynamic_ptr{key_t{0U}, {}};
     std::map<chunk_key, chunk_slot> fresh;
     size_t next = 0;
-    for (auto& [key, slot] : index_) {
-      const std::vector<int32_t>& values = (*arr)[slot.index].as<std::vector<int32_t>>();
+    for (auto& [key, slot] : state->index) {
+      const std::vector<int32_t>& values = (*state->array)[slot.index].as<std::vector<int32_t>>();
       if (std::all_of(values.begin() + 2, values.end(), [](int32_t v) { return v == 0; }))
         continue;
       (*rebuilt)[next] = values;
       fresh[key] = {next, slot.revision};
       ++next;
     }
-    (*this)["chunks"_key] = rebuilt;
-    chunks_field_ = nullptr;
-    index_ = std::move(fresh);
-    indexed_array_ = chunks_array();
+    store_chunks(name, rebuilt);
+    state->array = rebuilt;
+    state->index = std::move(fresh);
   }
-  if (changed) {
+  if (changed && name == this->page()) {
     ++revision_;
     mark_owner_dirty();
   }
   return previous;
 }
 
-void tilemap_component::for_each_chunk(const std::function<void(tile_coord, const int32_t*)>& fn) const {
-  ensure_index();
-  for (const auto& [key, slot] : index_)
-    if (const std::vector<int32_t>* values = chunk_values(slot.index))
+void tilemap_component::for_each_chunk(
+    const std::function<void(tile_coord, const int32_t*)>& fn, const page_ref& page) const {
+  const page_state* state = ensure_index(resolve(page));
+  if (!state)
+    return;
+  for (const auto& [key, slot] : state->index)
+    if (const std::vector<int32_t>* values = chunk_values(*state, slot.index))
       fn({key.first, key.second}, values->data() + 2);
 }
 
-std::vector<tile_coord> tilemap_component::chunk_coords() const {
-  ensure_index();
+std::vector<tile_coord> tilemap_component::chunk_coords(const page_ref& page) const {
   std::vector<tile_coord> out;
-  for (const auto& [key, slot] : index_)
-    out.push_back({key.first, key.second});
+  if (const page_state* state = ensure_index(resolve(page)))
+    for (const auto& [key, slot] : state->index)
+      out.push_back({key.first, key.second});
   return out;
 }
 
 uint64_t tilemap_component::chunk_revision(tile_coord chunk) const {
-  ensure_index();
-  auto it = index_.find({chunk.x, chunk.y});
-  return it == index_.end() ? 0 : it->second.revision;
+  const page_state* state = ensure_index(page());
+  if (!state)
+    return 0;
+  auto it = state->index.find({chunk.x, chunk.y});
+  return it == state->index.end() ? 0 : it->second.revision;
 }
 
-std::optional<std::array<int32_t, 4>> tilemap_component::bounds() const {
+std::optional<std::array<int32_t, 4>> tilemap_component::bounds(const page_ref& page) const {
   std::optional<std::array<int32_t, 4>> out;
-  for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
-    for (int32_t i = 0; i < kTileChunkCells; ++i) {
-      if (!ids[i])
-        continue;
-      int32_t x = chunk.x * kTileChunkSize + i % kTileChunkSize;
-      int32_t y = chunk.y * kTileChunkSize + i / kTileChunkSize;
-      if (!out)
-        out = std::array<int32_t, 4>{x, y, x, y};
-      else
-        *out = {std::min((*out)[0], x), std::min((*out)[1], y), std::max((*out)[2], x), std::max((*out)[3], y)};
-    }
-  });
+  for_each_chunk(
+      [&](tile_coord chunk, const int32_t* ids) {
+        for (int32_t i = 0; i < kTileChunkCells; ++i) {
+          if (!ids[i])
+            continue;
+          int32_t x = chunk.x * kTileChunkSize + i % kTileChunkSize;
+          int32_t y = chunk.y * kTileChunkSize + i / kTileChunkSize;
+          if (!out)
+            out = std::array<int32_t, 4>{x, y, x, y};
+          else
+            *out = {std::min((*out)[0], x), std::min((*out)[1], y), std::max((*out)[2], x), std::max((*out)[3], y)};
+        }
+      },
+      page);
   return out;
+}
+
+// ── Mirroring ────────────────────────────────────────────────────────────────
+
+vec2 tilemap_component::flip_pivot() const {
+  field* f = cached_field(*this, flip_pivot_field_, "flip_pivot"_key);
+  return f ? read_vec2_or(f, vec2{0.0f, 0.0f}) : vec2{0.0f, 0.0f};
+}
+
+void tilemap_component::center_flip_pivot(const tileset_asset* tileset) {
+  const tile_grid g = grid(tileset);
+  std::vector<std::string> pages = page_names();
+  pages.insert(pages.begin(), std::string{});
+  std::optional<rect> all;
+  for (const std::string& name : pages)
+    for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            if (!ids[i])
+              continue;
+            const rect cell = g.cell_bounds(
+                {chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize});
+            if (!all) {
+              all = cell;
+              continue;
+            }
+            all->min = {std::min(all->min.x, cell.min.x), std::min(all->min.y, cell.min.y)};
+            all->max = {std::max(all->max.x, cell.max.x), std::max(all->max.y, cell.max.y)};
+          }
+        },
+        name);
+  const vec2 size = g.cell_size();
+  std::vector<float> pivot{0.0f, 0.0f};
+  if (all && size.x > 0 && size.y > 0)
+    pivot = {(all->min.x + all->max.x) * 0.5f / size.x, (all->min.y + all->max.y) * 0.5f / size.y};
+  *ensured_field(*this, flip_pivot_field_, "flip_pivot"_key) = pivot;
+  mark_owner_dirty();
+}
+
+transform2d tilemap_component::mirror(const tileset_asset* tileset) const {
+  transform2d m;
+  const bool x = flip_x();
+  const bool y = flip_y();
+  if (!x && !y)
+    return m;
+  const vec2 size = cell_size(tileset ? tileset : tileset_.get());
+  const vec2 pivot = flip_pivot();
+  if (x) {
+    m.m00 = -1.0f;
+    m.tx = 2.0f * pivot.x * size.x;
+  }
+  if (y) {
+    m.m11 = -1.0f;
+    m.ty = 2.0f * pivot.y * size.y;
+  }
+  return m;
 }
 
 // ── Tileset and geometry ─────────────────────────────────────────────────────
@@ -358,17 +598,18 @@ void tilemap_component::bind_owner(object& obj) {
   setUserdata(std::move(ud));
 }
 
-transform2d tilemap_component::world_transform() const {
+transform2d tilemap_component::world_transform(const tileset_asset* tileset) const {
   object* obj = owner();
-  return obj ? obj->world_transform() : transform2d{};
+  const transform2d base = obj ? obj->world_transform() : transform2d{};
+  return flip_x() || flip_y() ? transform2d::compose(base, mirror(tileset)) : base;
 }
 
 tile_coord tilemap_component::world_to_cell(const tileset_asset* tileset, vec2 world) const {
-  return grid(tileset).local_to_cell(inverse_transform(world_transform()).apply(world));
+  return grid(tileset).local_to_cell(inverse_transform(world_transform(tileset)).apply(world));
 }
 
 vec2 tilemap_component::cell_to_world(const tileset_asset* tileset, tile_coord c) const {
-  return world_transform().apply(grid(tileset).cell_centre(c));
+  return world_transform(tileset).apply(grid(tileset).cell_centre(c));
 }
 
 color4 tilemap_component::color() const {
@@ -441,6 +682,32 @@ dynamic paint_reply(tilemap_component& tm, const paint_result& r) {
   return out;
 }
 
+tilemap_component::page_ref page_param(const dynamic& p) {
+  const field* f = p.findField("page"_key);
+  if (!f || !f->is<std::string>())
+    return std::nullopt;
+  return f->as<std::string>();
+}
+
+/// @brief Makes a page the active one while painting on it, then puts the
+///        former page back.
+class page_scope {
+ public:
+  page_scope(tilemap_component& map, const tilemap_component::page_ref& page) : map_(map), former_(map.page()) {
+    if (page)
+      map_.set_page(*page);
+  }
+  ~page_scope() {
+    map_.set_page(former_);
+  }
+  page_scope(const page_scope&) = delete;
+  page_scope& operator=(const page_scope&) = delete;
+
+ private:
+  tilemap_component& map_;
+  std::string former_;
+};
+
 field property_field(const tile_property_value& v) {
   return std::visit([](const auto& x) { return field{x}; }, v);
 }
@@ -476,6 +743,79 @@ void register_tilemap_component() {
           attr<Category>("Tiles"),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
+  // Pages (spec/45_animated_tilemap/DESIGN.md section 3.1).
+  proto->addField(
+      "page"_rkey,
+      field{
+          std::string{""},
+          attr<DisplayName>("Page"),
+          attr<Description>("The page shown: drawn, collided and painted. Empty is the default page."),
+          attr<Category>("Pages"),
+          attr<Hidden>(),  // the Inspector draws a dropdown of the pages
+          attr<Replicated>(),
+          attr<Animatable>(),
+          attr<ScriptSetter>("set_page")});
+  proto->addField(
+      "pages"_rkey,
+      field{
+          dynamic_ptr{},
+          attr<DisplayName>("Pages"),
+          attr<Description>("The named pages, {name, chunks} each. Manage them with add_page and friends."),
+          attr<Category>("Pages"),
+          attr<Hidden>(),
+          attr<ScriptReadOnly>()});
+  // Playback (section 3.2).
+  proto->addField(
+      "loop"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Loop"),
+          attr<Description>("True: tiles animate with the session clock. False: play once, then hold each tile's "
+                            "last frame."),
+          attr<Category>("Animation"),
+          attr<Replicated>()});
+  proto->addField(
+      "playing"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Playing"),
+          attr<Description>("False pauses the tile animations."),
+          attr<Category>("Animation"),
+          attr<Replicated>()});
+  // Mirroring (section 3.3).
+  proto->addField(
+      "flip_x"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Flip X"),
+          attr<Description>("Mirror the whole map left to right."),
+          attr<Category>("Mirroring"),
+          attr<Replicated>()});
+  proto->addField(
+      "flip_y"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Flip Y"),
+          attr<Description>("Mirror the whole map upside down."),
+          attr<Category>("Mirroring"),
+          attr<Replicated>()});
+  proto->addField(
+      "flip_pivot"_rkey,
+      field{
+          std::vector<float>{0.0f, 0.0f},
+          attr<DisplayName>("Flip Pivot"),
+          attr<Description>("The point mirrored around, in cells from the map origin."),
+          attr<Category>("Mirroring"),
+          attr<Replicated>()});
+  // Sorting (section 3.4).
+  proto->addField(
+      "sort_per_tile"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Sort Per Tile"),
+          attr<Description>("On YSort and Axis layers, sort each tile on its own. Off: sort the map as one "
+                            "object, as a character needs."),
+          attr<Category>("Tiles")});
   proto->addField(
       "color"_rkey,
       field{
@@ -572,8 +912,16 @@ void register_tilemap_component() {
   // Script positional arguments per method (spec/23_scripting ScriptArgs).
   const std::map<std::string, std::vector<std::string>> script_args{
       {"set_tileset", {"name:str"}},
-      {"get_tile", {"x:int", "y:int"}},
-      {"set_tiles", {"cells", "ids"}},
+      {"get_tile", {"x:int", "y:int", "page:str"}},
+      {"set_tiles", {"cells", "ids", "page:str"}},
+      {"set_page", {"name:str"}},
+      {"add_page", {"name:str", "index:int"}},
+      {"duplicate_page", {"source:str", "name:str"}},
+      {"rename_page", {"old_name:str", "name:str"}},
+      {"remove_page", {"name:str"}},
+      {"page_names", {}},
+      {"center_flip_pivot", {}},
+      {"restart", {}},
       {"paint_group", {"cells", "group:int"}},
       {"place_stamp", {"x:int", "y:int", "group:int", "variant:int"}},
       {"erase", {"cells", "single_piece:bool"}},
@@ -603,22 +951,89 @@ void register_tilemap_component() {
       "get_tile",
       [](dynamic& self, const dynamic& p) -> dynamic {
         dynamic r;
-        r["tile"_key] = self_of(self).get_tile(coord_param(p));
+        r["tile"_key] = self_of(self).get_tile(coord_param(p), page_param(p));
         return r;
       },
-      "Tile id at {x, y} (0 = empty). Returns \"tile\".");
+      "Tile id at {x, y} of {page} (default: the active one; 0 = empty). Returns \"tile\".");
   method_of(
       "set_tiles",
       [](dynamic& self, const dynamic& p) -> dynamic {
         dynamic r;
-        r["previous"_key] = self_of(self).set_tiles(unpack_cells(ints_param(p, "cells"_key)), ints_param(p, "ids"_key));
+        r["previous"_key] = self_of(self).set_tiles(
+            unpack_cells(ints_param(p, "cells"_key)), ints_param(p, "ids"_key), page_param(p));
         return r;
       },
-      "Write exact tile {ids} at {cells} (flat [x0, y0, x1, y1, ...]). Returns \"previous\" ids.");
+      "Write exact tile {ids} at {cells} (flat [x0, y0, x1, y1, ...]) of {page} (default: the active one). Returns "
+      "\"previous\" ids.");
+  method_of(
+      "set_page",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        self_of(self).set_page(p.get_as<std::string>("name"_key, ""));
+        return {};
+      },
+      "Show page {name} (empty: the default page).");
+  method_of(
+      "add_page",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        const field* chunks = p.findField("chunks"_key);
+        self_of(self).add_page(p.get_as<std::string>("name"_key, ""), p.get_as<int32_t>("index"_key, -1),
+            chunks && chunks->is<dynamic_ptr>() ? chunks->as<dynamic_ptr>() : dynamic_ptr{});
+        return {};
+      },
+      "Add page {name} at {index} (default: last), empty.");
+  method_of(
+      "duplicate_page",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        self_of(self).duplicate_page(p.get_as<std::string>("source"_key, ""), p.get_as<std::string>("name"_key, ""));
+        return {};
+      },
+      "Add page {name} after page {source}, with its tiles.");
+  method_of(
+      "rename_page",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        self_of(self).rename_page(p.get_as<std::string>("old_name"_key, ""), p.get_as<std::string>("name"_key, ""));
+        return {};
+      },
+      "Rename page {old_name} to {name}.");
+  method_of(
+      "remove_page",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        self_of(self).remove_page(p.get_as<std::string>("name"_key, ""));
+        return {};
+      },
+      "Remove page {name}.");
+  method_of(
+      "page_names",
+      [](dynamic& self, const dynamic&) -> dynamic {
+        auto pages = dynamic_ptr{key_t{0U}, {}};
+        size_t i = 0;
+        for (const std::string& name : self_of(self).page_names())
+          (*pages)[i++] = name;
+        dynamic r;
+        r["pages"_key] = pages;
+        return r;
+      },
+      "The named pages, in order. Returns \"pages\".");
+  method_of(
+      "center_flip_pivot",
+      [](dynamic& self, const dynamic&) -> dynamic {
+        auto& tm = self_of(self);
+        tm.center_flip_pivot(session_tileset(tm));
+        return {};
+      },
+      "Set \"flip_pivot\" to the centre of the painted cells of all pages.");
+  method_of(
+      "restart",
+      [](dynamic& self, const dynamic&) -> dynamic {
+        self_of(self).restart();
+        return {};
+      },
+      "Replay the active page from its first frame.");
   method_of(
       "paint_group",
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
         const auto& ts = loaded_tileset(tm);
         return paint_reply(tm, paint_terrain(tm, ts, unpack_cells(ints_param(p, "cells"_key)),
             p.get_as<int32_t>("group"_key, 0), tm.seed()));
@@ -629,6 +1044,7 @@ void register_tilemap_component() {
       "place_stamp",
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
         const auto& ts = loaded_tileset(tm);
         stamp_region region{};
         const std::vector<int32_t> given = ints_param(p, "region"_key);
@@ -643,6 +1059,7 @@ void register_tilemap_component() {
       "erase",
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
         const auto& ts = loaded_tileset(tm);
         return paint_reply(tm, erase_cells(tm, ts, unpack_cells(ints_param(p, "cells"_key)),
             !p.get_as<bool>("single_piece"_key, false)));
@@ -653,6 +1070,7 @@ void register_tilemap_component() {
       "fill",
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
+        const page_scope scope{tm, page_param(p)};
         const auto& ts = loaded_tileset(tm);
         auto region = fill_region(tm, ts, coord_param(p), p.get_as<int32_t>("tile"_key, 0) != 0);
         paint_result r;

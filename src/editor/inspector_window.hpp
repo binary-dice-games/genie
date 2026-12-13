@@ -30,6 +30,7 @@ class context;
 class component;
 class object;
 class animated_sprite_component;
+class tilemap_component;
 class sprite_component;
 class particle_emitter_component;
 class script_component;
@@ -177,6 +178,11 @@ class inspector_window : public wish::form {
   ///        the choice list depends on which atlas is *currently*
   ///        referenced elsewhere on the object -- not statically knowable
   ///        from the field's attributes.
+  /// @brief A TilemapComponent's "Page" dropdown and "Center Flip Pivot"
+  ///        button (spec/45_animated_tilemap/DESIGN.md section 3.5).
+  void build_tilemap_rows(context& gs, const std::string& base_path, int32_t& field_idx,
+      bison::key_t component_class, tilemap_component& map, bison::dynamic_ptr& section_children, int32_t& idx);
+  void on_center_pivot_clicked(context& gs);
   void build_animation_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
                                   bison::key_t component_class, animated_sprite_component& comp,
                                   bison::dynamic_ptr& section_children, int32_t& idx);
@@ -333,6 +339,7 @@ class inspector_window : public wish::form {
     bison::key_t field_name;
   };
   std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
+  bison::key_t center_pivot_button_id_{};
   /// One component `AssetRef` drop slot: what it assigns and how.
   struct asset_ref_binding {
     bison::key_t component_class;

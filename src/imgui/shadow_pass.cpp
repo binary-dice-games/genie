@@ -92,9 +92,16 @@ uint64_t tile_shadow_part(tile_coord cell) {
   return uint64_t{1} << 32 | uint64_t{static_cast<uint16_t>(cell.x)} << 16 | static_cast<uint16_t>(cell.y);
 }
 
-transform2d tile_card_world(const transform2d& map_world, const rect& tile_local) {
+transform2d tile_card_world(const transform2d& map_world, const rect& tile_local, bool flip_y) {
   transform2d t = map_world;
-  const vec2 base = map_world.apply({(tile_local.min.x + tile_local.max.x) * 0.5f, tile_local.max.y});
+  // Mirrored upside down, the card stands on the image's local top edge and
+  // keeps its own y axis pointing the way it did; callers swap the v range.
+  const vec2 base =
+      map_world.apply({(tile_local.min.x + tile_local.max.x) * 0.5f, flip_y ? tile_local.min.y : tile_local.max.y});
+  if (flip_y) {
+    t.m01 = -t.m01;
+    t.m11 = -t.m11;
+  }
   t.tx = base.x;
   t.ty = base.y;
   return t;
@@ -105,9 +112,11 @@ bool make_tile_shadow_caster(const tilemap_component& map, tile_coord cell, cons
     shadow_caster& out) {
   if (!map.casts_shadows() || map.shadow_surface_flat())
     return false;
+  if (map.flip_y())
+    std::swap(uv_min.y, uv_max.y);
   return make_card_caster(tile_card_local(tile_local), tile_local.max.y - tile_local.min.y,
-      map.shadow_height_override(), tile_card_world(map_world, tile_local), owner, tile_shadow_part(cell), uv_min,
-      uv_max, albedo, out);
+      map.shadow_height_override(), tile_card_world(map_world, tile_local, map.flip_y()), owner,
+      tile_shadow_part(cell), uv_min, uv_max, albedo, out);
 }
 
 shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coord cell, const rect& tile_local,
@@ -115,7 +124,9 @@ shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coo
   shadow_receiver r;
   r.owner = owner;
   r.part = tile_shadow_part(cell);
-  r.world = tile_card_world(map_world, tile_local);
+  r.world = tile_card_world(map_world, tile_local, map.flip_y());
+  if (map.flip_y())
+    std::swap(uv_min.y, uv_max.y);
   r.local = tile_card_local(tile_local);
   r.uv_min = uv_min;
   r.uv_max = uv_max;

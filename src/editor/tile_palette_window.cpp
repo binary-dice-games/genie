@@ -3,6 +3,7 @@
 /// @brief The editor's Tiles panel (spec/30_tilemaps/DESIGN.md section 6.2).
 
 #include "src/editor/tile_palette_window.hpp"
+#include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
 
@@ -48,6 +49,13 @@ constexpr const char* kLayout = R"JSON({
     "vbox": { "type": "VerticalLayout", "children": {
       "target": { "type": "Label", "text": "Select a tilemap to paint.", "order": 0 },
       "body": { "type": "VerticalLayout", "visible": false, "order": 1, "children": {
+        "pages": { "type": "HorizontalLayout", "spacing": 2.0, "order": 0, "children": {
+          "page": { "type": "Combo", "label": "##page", "items": "(default)", "value": 0, "width": 130, "order": 0 },
+          "add": { "type": "Button", "label": "New", "tooltip": "New empty page", "order": 1 },
+          "duplicate": { "type": "Button", "label": "Copy", "tooltip": "Duplicate this page", "order": 2 },
+          "remove": { "type": "Button", "label": "Delete", "tooltip": "Delete this page", "order": 3 }
+        } },
+        "page_name": { "type": "InputText", "label": "Page name", "value": "", "flags": 64, "visible": false, "order": 0 },
         "tools": { "type": "HorizontalLayout", "spacing": 2.0, "order": 1, "children": {
           "brush": { "type": "Button", "label": "", "tooltip": "Brush (B)", "order": 0 },
           "rect": { "type": "Button", "label": "", "tooltip": "Rectangle (R)", "order": 1 },
@@ -92,6 +100,22 @@ std::pair<tilemap_component*, tileset_asset*> selected_map(context& gs) {
     return {nullptr, nullptr};
   tileset_asset* ts = map->resolved_tileset(*gs.asset_manager);
   return {map, ts && ts->state() == "loaded"_key ? ts : nullptr};
+}
+
+constexpr const char* kDefaultPageLabel = "(default)";
+
+/// @brief @p base, or `base N` with the first N from 2 that names no page.
+std::string free_page_name(const tilemap_component& map, const std::string& base) {
+  std::string name = base;
+  for (int32_t n = 2; map.has_page(name); ++n)
+    name = base + " " + std::to_string(n);
+  return name;
+}
+
+dynamic name_params(const std::string& name) {
+  dynamic p;
+  p["name"_key] = name;
+  return p;
 }
 
 } // namespace
@@ -143,6 +167,20 @@ void tile_palette_window::on_init() {
       (*e)["icon"_key] = genie_icon(std::string{"tile_"} + name);
     });
   }
+  tree.with("vbox.body.pages.page", [&](const auto& e) {
+    page_id_ = wish_id_of(e);
+    page_ptr_ = e;
+  });
+  tree.with("vbox.body.pages.add", [&](const auto& e) { page_add_id_ = wish_id_of(e); });
+  tree.with("vbox.body.pages.duplicate", [&](const auto& e) { page_duplicate_id_ = wish_id_of(e); });
+  tree.with("vbox.body.pages.remove", [&](const auto& e) {
+    page_remove_id_ = wish_id_of(e);
+    page_remove_ptr_ = e;
+  });
+  tree.with("vbox.body.page_name", [&](const auto& e) {
+    page_name_id_ = wish_id_of(e);
+    page_name_ptr_ = e;
+  });
   tree.with("vbox.body.size", [&](const auto& e) {
     size_id_ = wish_id_of(e);
     size_ptr_ = e;
@@ -229,6 +267,28 @@ void tile_palette_window::refresh(context& gs) {
         return t.image;
     return {};
   };
+  const std::string& page = map->page();
+  page_names_ = map->page_names();
+  page_names_.insert(page_names_.begin(), std::string{});
+  std::string page_items = kDefaultPageLabel;
+  int32_t page_index = 0;
+  for (size_t i = 1; i < page_names_.size(); ++i) {
+    page_items += "\n" + page_names_[i];
+    if (page_names_[i] == page)
+      page_index = static_cast<int32_t>(i);
+  }
+  if (!map->has_page(page)) {
+    // Set by a script or a stale scene: show it rather than pretend.
+    page_index = static_cast<int32_t>(page_names_.size());
+    page_items += "\n" + page + " (missing)";
+  }
+  (*page_ptr_)["items"_key] = page_items;
+  (*page_ptr_)["value"_key] = page_index;
+  const bool named = !page.empty() && map->has_page(page);
+  (*page_name_ptr_)["value"_key] = named ? page : std::string{};
+  (*page_name_ptr_)["visible"_key] = named;
+  (*page_remove_ptr_)["visible"_key] = named;
+
   auto add_button = [&](wish::ui_element_ptr& grid, const std::string& path, size_t index, const std::string& image,
                         const std::string& tooltip, tile_brush brush) {
     auto b = stamp(gs, "Button", path);
@@ -324,6 +384,71 @@ void tile_palette_window::update_checked(context& gs) {
   (*variant_ptr_)["visible"_key] = brush.kind == tile_brush::kind_t::stamp;
 }
 
+// ── Pages ────────────────────────────────────────────────────────────────────
+
+void tile_palette_window::on_page_event(context& gs, key_t widget_id, const dynamic& payload) {
+  auto& em = *gs.editor_manager;
+  const auto selection = em.current_selection();
+  auto [map, ts] = selected_map(gs);
+  if (!selection || !map)
+    return;
+  const std::string current = map->page();
+  auto run = [&](const char* redo_method, dynamic redo, const char* undo_method, dynamic undo) {
+    em.execute(gs, std::make_unique<call_method_command>(*selection, key_t{redo_method}, std::move(redo),
+                       key_t{undo_method}, std::move(undo), "TilemapComponent"_key));
+  };
+  auto show = [&](const std::string& name, const std::string& former) {
+    run("set_page", name_params(name), "set_page", name_params(former));
+  };
+
+  if (widget_id == page_id_) {
+    const int32_t index = payload.get_as<int32_t>("value"_key, 0);
+    if (index < 0 || static_cast<size_t>(index) >= page_names_.size())
+      return;
+    const std::string name = page_names_[static_cast<size_t>(index)];
+    if (name != current)
+      show(name, current);
+  } else if (widget_id == page_add_id_ || widget_id == page_duplicate_id_) {
+    const bool copy = widget_id == page_duplicate_id_;
+    if (copy && !map->has_page(current))
+      return;
+    const std::string name = free_page_name(*map, copy && !current.empty() ? current + " copy" : "page");
+    const bool grouped = em.begin_group(copy ? "Duplicate page" : "Add page");
+    if (copy) {
+      dynamic redo = name_params(name);
+      redo["source"_key] = current;
+      run("duplicate_page", std::move(redo), "remove_page", name_params(name));
+    } else {
+      run("add_page", name_params(name), "remove_page", name_params(name));
+    }
+    show(name, current);
+    if (grouped)
+      em.end_group();
+  } else if (widget_id == page_remove_id_) {
+    if (current.empty() || !map->has_page(current))
+      return;
+    dynamic restore = name_params(current);
+    restore["index"_key] = map->page_position(current);
+    restore["chunks"_key] = map->copy_chunks(current);
+    const bool grouped = em.begin_group("Delete page");
+    show("", current);
+    run("remove_page", name_params(current), "add_page", std::move(restore));
+    if (grouped)
+      em.end_group();
+  } else if (widget_id == page_name_id_) {
+    const std::string name = payload.get_as<std::string>("value"_key, std::string{});
+    if (current.empty() || !map->has_page(current) || name.empty() || map->has_page(name))
+      return;
+    dynamic redo = name_params(name);
+    redo["old_name"_key] = current;
+    dynamic undo = name_params(current);
+    undo["old_name"_key] = name;
+    run("rename_page", std::move(redo), "rename_page", std::move(undo));
+  }
+  // Grouped commands announce the change before the group is complete.
+  refresh(gs);
+}
+
 // ── Event routing ────────────────────────────────────────────────────────────
 
 void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
@@ -337,6 +462,12 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
   if (!gs.editor_manager)
     return;
   auto& em = *gs.editor_manager;
+  const bool page_click = widget_id == page_add_id_ || widget_id == page_duplicate_id_ || widget_id == page_remove_id_;
+  const bool page_change = widget_id == page_id_ || widget_id == page_name_id_;
+  if ((page_click && event_name == "clicked"_key) || (page_change && event_name == "changed"_key)) {
+    on_page_event(gs, widget_id, payload);
+    return;
+  }
   if (event_name == "clicked"_key) {
     if (auto it = tool_buttons_.find(widget_id); it != tool_buttons_.end()) {
       em.set_tile_tool(em.current_tile_tool() == it->second ? tile_tool::none : it->second);

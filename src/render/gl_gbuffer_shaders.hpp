@@ -42,20 +42,23 @@ namespace bdg::genie::gl_gbuffer_shaders {
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: location 0 =
 // clip-space xy, location 1 = uv + emissive, location 2 = RGBA tint, location 3 = height above
-// the sprite base + upright flag.
+// the sprite base + upright flag, location 4 = normal map sign (-1 mirrored).
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
 layout(location = 1) in vec3 in_uv_emissive;
 layout(location = 2) in vec4 in_color;
 layout(location = 3) in vec2 in_facing;
+layout(location = 4) in vec2 in_normal_sign;
 out vec2 v_uv;
 out float v_emissive;
 out vec4 v_color;
 out vec2 v_facing;
+out vec2 v_normal_sign;
 void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
+  v_normal_sign = in_normal_sign;
   v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
   gl_Position = vec4(in_position, 0.0, 1.0);
 }
@@ -70,6 +73,7 @@ in vec2 v_uv;
 in float v_emissive;
 in vec4 v_color;
 in vec2 v_facing;
+in vec2 v_normal_sign;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 layout(location = 0) out vec4 out_albedo;
@@ -81,7 +85,7 @@ void main() {
     discard;
   // uNormal is always bound -- render_viewport_deferred() substitutes a
   // shared flat-normal placeholder when an image has no normal page.
-  vec2 normal_xy = texture(uNormal, v_uv).xy;
+  vec2 normal_xy = (texture(uNormal, v_uv).xy - 0.5) * v_normal_sign + 0.5;
   out_albedo = albedo;
   out_normal = vec4(normal_xy, v_emissive, albedo.a);
   // Height split over R (coarse) and B (remainder): see geometry.frag.glsl.

@@ -68,7 +68,7 @@ class TilemapRenderTest : public ::testing::Test {
   void write(const std::string& rel, const std::string& text) {
     auto full = gs_->resource_dir / rel;
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream(full, std::ios::trunc) << text;
+    std::ofstream(full, std::ios::binary | std::ios::trunc) << text;
   }
 
   void wait_loaded(const std::string& path, bison::key_t klass) {
@@ -357,4 +357,32 @@ TEST_F(TilemapRenderTest, UprightTilemapThatDoesNotCastAddsNoShadowPass) {
   EXPECT_EQ(renderer_->pass_descs.size(), 2u);
   for (const auto& q : quads)
     EXPECT_FLOAT_EQ(q.v0.upright, 1.0f); // still a standing surface for lighting
+}
+
+// ── Mirroring and pages (spec/45_animated_tilemap) ───────────────────────────
+
+TEST_F(TilemapRenderTest, FlippedMapMirrorsQuadsAndNormals) {
+  write_assets();
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tiles({{0, 0}}, {1});
+    (m)["flip_x"_key] = true;
+  });
+  auto quads = render();
+  ASSERT_EQ(quads.size(), 1u);
+  // Cell 0 mirrored around the map origin: the local left edge is on the right.
+  EXPECT_NEAR(quads[0].p1.x, 100.0f, 0.01f);
+  EXPECT_NEAR(quads[0].p2.x, 84.0f, 0.01f);
+  EXPECT_FLOAT_EQ(quads[0].v0.normal_x, -1.0f);
+  EXPECT_FLOAT_EQ(quads[0].v0.normal_y, 1.0f);
+}
+
+TEST_F(TilemapRenderTest, OnlyTheActivePageDraws) {
+  write_assets();
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tiles({{0, 0}, {1, 0}}, {1, 1});
+    m.add_page("one");
+    m.set_tiles({{0, 0}}, {2}, "one");
+    m.set_page("one");
+  });
+  EXPECT_EQ(render().size(), 1u);
 }

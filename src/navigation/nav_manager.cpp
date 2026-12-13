@@ -256,7 +256,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   // Tile collision (spec/30_tilemaps/DESIGN.md section 5.3): every
   // non-None shape blocks, ramps included (navigation is top-down).
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
-    const transform2d world = obj.world_transform();
+    const transform2d world = map.world_transform(&ts);
     for (tile_coord chunk : map.chunk_coords())
       for (const collision_polygon& poly : tilemap_chunk_collision(map, ts, chunk)) {
         std::vector<vec2> world_poly;
@@ -295,7 +295,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   });
   // Tile "nav_cost" multipliers.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
-    const transform2d world = obj.world_transform();
+    const transform2d world = map.world_transform(&ts);
     const tile_grid tgrid = map.grid(&ts);
     map.for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
       for (int32_t i = 0; i < kTileChunkCells; ++i) {

@@ -485,7 +485,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       return;
     const key_t obj_id = obj.id();
     seen.insert(obj_id);
-    const transform2d world = obj.world_transform();
+    const transform2d world = map.world_transform(ts);
     const float friction = map.get_as<float>("friction"_key, 0.6f);
     const float restitution = map.get_as<float>("restitution"_key, 0.0f);
     uint64_t stamp = 1;

@@ -126,7 +126,7 @@ class RenderViewportTest : public ::testing::Test {
 std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name) {
   auto full = gs.resource_dir / rel_path;
   std::filesystem::create_directories(full.parent_path());
-  std::ofstream out(full, std::ios::trunc);
+  std::ofstream out(full, std::ios::binary | std::ios::trunc);
   out << genie::test::baked_atlas(
       "{\"page_size\": 64, \"channels\": {\"albedo\": 1, \"normal\": 0, \"depth\": 0}, "
       "\"images\": [{\"name\": \"" + image_name + "\", \"page\": 0, \"x\": 0, \"y\": 0, \"w\": 64, \"h\": 64}]}");

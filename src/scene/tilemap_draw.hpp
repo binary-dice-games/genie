@@ -45,8 +45,9 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager);
 /**
  * @brief Replaces the `kTilemapChunkCell` entries of a layer query result
  *        with sort entries (DESIGN 4.4): one `kTilemapCell` per tilemap on
- *        `Index`/`Depth` layers, one `kTilemapTileCell` per visible
- *        non-empty tile on `YSort`/`Axis` layers (tiles whose image rect
+ *        `Index`/`Depth` layers (and for a map with `"sort_per_tile"` off),
+ *        one `kTilemapTileCell` per visible non-empty tile on `YSort`/`Axis`
+ *        layers (tiles whose image rect
  *        misses @p visible_world are dropped). The chunks found per object
  *        go to @p visibility.
  */
@@ -60,9 +61,10 @@ void expand_tilemap_cells(
 rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 image_px);
 
 /// @brief The atlas image to draw for @p tile at @p time_seconds: a frame
-///        of its `"animation"` (`floor(t * frame_rate) mod n`), else its
-///        `"image"`.
-const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atlas, double time_seconds);
+///        of its `"animation"` (`floor(t * frame_rate) mod n`, or clamped to
+///        the last frame without @p loop), else its `"image"`.
+const std::string& tile_frame_image(
+    const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop = true);
 
 /// @brief One tile to draw: its cell, id, image and local-space rect.
 struct tile_draw {
@@ -75,7 +77,9 @@ struct tile_draw {
 /// @brief Non-empty tiles of @p chunks whose image rect, transformed to
 ///        world space, overlaps @p visible_world, in
 ///        `tile_grid::render_order()`. Requires the map's tileset and
-///        atlas to be loaded (returns nothing otherwise).
+///        atlas to be loaded (returns nothing otherwise). Frames follow the
+///        map's `playback_time()` when set, else @p time_seconds, the session
+///        clock; reversed when the map is mirrored upside down.
 std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::vector<tile_coord>& chunks,
     const rect& visible_world, double time_seconds);
 

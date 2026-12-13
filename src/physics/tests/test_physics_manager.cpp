@@ -757,3 +757,17 @@ TEST_F(PhysicsManagerTest, RayCastHitsTilemapRampWithASlantedNormal) {
   EXPECT_LT(hit->normal.y, -0.5f);
   EXPECT_GT(std::abs(hit->normal.x), 0.1f);
 }
+
+TEST_F(PhysicsManagerTest, MirroredTilemapCollidesWhereItIsDrawn) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto map = add_floor_map(*lyr, map_obj, physics_tileset());
+  // Mirrored around y = 0, the floor at y = 1..2 covers y = -2..-1.
+  (*map)["flip_y"_key] = true;
+  auto box = make_object_with_pose("Box", 3.0f, -5.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 240; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(position_y(*box), -2.5f, 0.1f);
+}

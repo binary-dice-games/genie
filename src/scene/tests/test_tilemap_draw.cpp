@@ -41,7 +41,7 @@ struct TilemapDraw : public ::testing::Test {
   /// frames 1-3.
   std::shared_ptr<genie::atlas_asset> atlas() {
     auto p = temp(".atlas");
-    std::ofstream(p) << bdg::genie::test::baked_atlas(R"({"page_size": 256, "channels": {"albedo": 1}, "images": [
+    std::ofstream(p, std::ios::binary) << bdg::genie::test::baked_atlas(R"({"page_size": 256, "channels": {"albedo": 1}, "images": [
       {"name": "a", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16},
       {"name": "tall", "page": 0, "x": 16, "y": 0, "w": 16, "h": 32},
       {"name": "w_flow_02", "page": 0, "x": 32, "y": 0, "w": 16, "h": 16, "anim": "w_flow", "frame": 2},
@@ -326,4 +326,51 @@ TEST_F(TilemapDraw, LayerBindsOwnerOfDeserializedTilemap) {
   EXPECT_FLOAT_EQ(origin.x, 100.0f);
   EXPECT_FLOAT_EQ(origin.y, -50.0f);
   EXPECT_EQ(lyr->query({{100, -50}, {101, -49}}).size(), 1u);
+}
+
+// ── Animated tilemaps (spec/45_animated_tilemap) ─────────────────────────────
+
+TEST_F(TilemapDraw, AnimationWithoutLoopHoldsTheLastFrame) {
+  auto a = atlas();
+  genie::tile_def t = tile(1, "w_flow_01");
+  t.animation = "w_flow";
+  t.frame_rate = 2.0f;
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 0.6, false), "w_flow_02");
+  EXPECT_EQ(genie::tile_frame_image(t, *a, 9.0, false), "w_flow_03");
+}
+
+TEST_F(TilemapDraw, SortPerTileOffKeepsOneEntryOnYSortLayers) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  (*map)["sort_per_tile"_key] = false;
+  map->set_tiles({{0, 0}, {20, 0}}, {1, 1});
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto cells = lyr->query({{-1000, -1000}, {1000, 1000}});
+  genie::tilemap_visibility vis;
+  genie::expand_tilemap_cells(*lyr, cells, {{-1000, -1000}, {1000, 1000}}, vis);
+  ASSERT_EQ(cells.size(), 1u);
+  EXPECT_EQ(cells[0].cell_index, genie::kTilemapCell);
+}
+
+TEST_F(TilemapDraw, SwitchingPageReindexesTheQuadTree) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->set_tiles({{0, 0}}, {1});
+  map->add_page("far");
+  map->set_tiles({{100, 0}}, {1}, "far");
+
+  const genie::rect near_rect{{5, 5}, {6, 6}};
+  EXPECT_EQ(lyr->query(near_rect).size(), 1u);
+  map->set_page("far");
+  EXPECT_TRUE(lyr->query(near_rect).empty());
+  EXPECT_EQ(lyr->query({{1005, 5}, {1006, 6}}).size(), 1u);
 }

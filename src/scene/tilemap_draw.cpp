@@ -39,6 +39,11 @@ vec2 image_size_px(const atlas_asset& atlas, const atlas_image_entry& entry) {
   return {(entry.uv.max.x - entry.uv.min.x) * page, (entry.uv.max.y - entry.uv.min.y) * page};
 }
 
+bool sorts_per_tile(object& obj) {
+  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  return map && map->sort_per_tile();
+}
+
 } // namespace
 
 rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
@@ -67,6 +72,12 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager) {
     const vec2 cell = map.cell_size(ts_ok ? ts : nullptr);
     stamp = mix(stamp, float_bits(cell.x));
     stamp = mix(stamp, float_bits(cell.y));
+    // Page and mirror: a replicated write to them bypasses set_page().
+    stamp = mix(stamp, std::hash<std::string>{}(map.page()));
+    const vec2 pivot = map.flip_pivot();
+    stamp = mix(stamp, (map.flip_x() ? 1u : 0u) | (map.flip_y() ? 2u : 0u));
+    stamp = mix(stamp, float_bits(pivot.x));
+    stamp = mix(stamp, float_bits(pivot.y));
     std::array<float, 4> oh{0, 0, 0, 0};
     if (ts_ok && atlas_ok) {
       const vec2 tile = ts->definition().grid.tile_size;
@@ -97,14 +108,14 @@ void expand_tilemap_cells(
       continue;
     }
     auto& chunks = visibility[c.obj];
-    if (chunks.empty() && !per_tile)
+    if (chunks.empty() && !(per_tile && sorts_per_tile(*c.obj)))
       out.push_back({c.obj, kTilemapCell});
     chunks.push_back({c.tile_x, c.tile_y});
   }
   if (per_tile) {
     for (auto& [obj, chunks] : visibility) {
       auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
-      if (!map)
+      if (!map || !map->sort_per_tile())
         continue;
       for (const tile_draw& t : visible_tiles(*map, chunks, visible_world, 0.0))
         out.push_back({obj, kTilemapTileCell, static_cast<int16_t>(t.cell.x), static_cast<int16_t>(t.cell.y)});
@@ -132,13 +143,14 @@ rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 i
   return r;
 }
 
-const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atlas, double time_seconds) {
+const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop) {
   if (!tile.animation.empty()) {
     const auto& frames = atlas.animation_frames(tile.animation);
     if (!frames.empty()) {
       const double rate = tile.frame_rate > 0 ? tile.frame_rate : 8.0;
       auto index = static_cast<int64_t>(std::floor(std::max(0.0, time_seconds) * rate));
-      return frames[static_cast<size_t>(index % static_cast<int64_t>(frames.size()))];
+      const auto count = static_cast<int64_t>(frames.size());
+      return frames[static_cast<size_t>(loop ? index % count : std::min(index, count - 1))];
     }
   }
   return tile.image;
@@ -151,6 +163,9 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   const atlas_asset* atlas = map.cached_atlas();
   if (!loaded(ts) || !loaded(atlas))
     return out;
+  if (time_seconds > 0.0)
+    map.set_drawn_time(time_seconds);
+  const double time = map.playback_time().value_or(time_seconds);
   const tile_grid grid = map.grid(ts);
   const vec2 tile_size = ts->definition().grid.tile_size;
   const transform2d world = map.world_transform();
@@ -164,11 +179,14 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
             ids[i]});
   });
   std::sort(cells.begin(), cells.end(), [&](const auto& a, const auto& b) { return grid.render_before(a.first, b.first); });
+  // Mirrored upside down, the rows nearer the viewer are the first ones.
+  if (map.flip_y())
+    std::reverse(cells.begin(), cells.end());
   for (const auto& [cell, id] : cells) {
     const tile_def* t = ts->tile(id);
     if (!t)
       continue;
-    const std::string& image = tile_frame_image(*t, *atlas, time_seconds);
+    const std::string& image = tile_frame_image(*t, *atlas, time, map.loop());
     auto entry = atlas->find_image(image);
     if (!entry)
       continue;
@@ -188,7 +206,9 @@ std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, do
   const tile_def* t = ts->tile(map.get_tile(cell));
   if (!t)
     return {};
-  const std::string& image = tile_frame_image(*t, *atlas, time_seconds);
+  if (time_seconds > 0.0)
+    map.set_drawn_time(time_seconds);
+  const std::string& image = tile_frame_image(*t, *atlas, map.playback_time().value_or(time_seconds), map.loop());
   auto entry = atlas->find_image(image);
   if (!entry)
     return {};
@@ -201,14 +221,16 @@ vec2 tile_sort_point(const tilemap_component& map, tile_coord cell) {
   const tileset_asset* ts = map.cached_tileset();
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
   const rect bounds = grid.cell_bounds(cell);
-  vec2 local{(bounds.min.x + bounds.max.x) * 0.5f, bounds.max.y};
+  // The visual bottom edge: the local top one when mirrored upside down.
+  const float up = map.flip_y() ? -1.0f : 1.0f;
+  vec2 local{(bounds.min.x + bounds.max.x) * 0.5f, map.flip_y() ? bounds.min.y : bounds.max.y};
   if (loaded(ts)) {
     auto v = ts->property(map.get_tile(cell), "sort_offset");
     if (v && std::holds_alternative<std::vector<float>>(*v)) {
       const auto& o = std::get<std::vector<float>>(*v);
       if (o.size() == 2) {
         local.x += o[0];
-        local.y += o[1];
+        local.y += up * o[1];
       }
     }
   }

@@ -514,6 +514,7 @@ class gizmo_drag_state : public bison::userdata {
   bool tile_stroke = false;
   object_ref tile_target{};
   std::map<std::pair<int32_t, int32_t>, int32_t> tile_old;
+  std::string tile_page; ///< The page `tile_old` belongs to.
   tile_coord tile_last{};
   tile_coord tile_rect_start{};
   std::vector<tile_coord> tile_last_stamp;
@@ -1486,7 +1487,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
         if (!map)
           continue;
-        transform2d world = obj->world_transform();
+        const transform2d world = map->world_transform();
         float det = world.m00 * world.m11 - world.m01 * world.m10;
         if (std::abs(det) < 1e-8f)
           continue;
@@ -2036,8 +2037,17 @@ std::vector<tile_coord> stamp_anchors(const tile_target& t, const tile_brush& br
   return out;
 }
 
-/// @brief Writes @p r live, remembering each cell's first old id.
-void apply_tile_stroke(gizmo_drag_state& state, const tile_target& t, const paint_result& r) {
+void commit_tile_stroke(gizmo_drag_state& state, context& gs);
+
+/// @brief Writes @p r live, remembering each cell's first old id. A page
+///        switch mid-stroke ends the stroke on the old page first.
+void apply_tile_stroke(gizmo_drag_state& state, context& gs, const tile_target& t, const paint_result& r) {
+  if (!state.tile_old.empty() && state.tile_page != t.map->page()) {
+    const bool painting = state.tile_stroke;
+    commit_tile_stroke(state, gs);
+    state.tile_stroke = painting;
+  }
+  state.tile_page = t.map->page();
   for (tile_coord c : r.cells)
     state.tile_old.try_emplace({c.x, c.y}, t.map->get_tile(c));
   apply_paint(*t.map, r);
@@ -2057,7 +2067,7 @@ void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
   }
   std::vector<int32_t> cells, old_ids, new_ids;
   for (const auto& [key, old_id] : state.tile_old) {
-    int32_t now = map->get_tile({key.first, key.second});
+    int32_t now = map->get_tile({key.first, key.second}, state.tile_page);
     if (now == old_id)
       continue;
     cells.push_back(key.first);
@@ -2071,9 +2081,11 @@ void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
   dynamic redo;
   redo["cells"_key] = cells;
   redo["ids"_key] = new_ids;
+  redo["page"_key] = state.tile_page;
   dynamic undo;
   undo["cells"_key] = cells;
   undo["ids"_key] = old_ids;
+  undo["page"_key] = state.tile_page;
   gs.editor_manager->execute(gs, std::make_unique<call_method_command>(state.tile_target, "set_tiles"_key,
                                      std::move(redo), "set_tiles"_key, std::move(undo), "TilemapComponent"_key));
 }
@@ -2249,7 +2261,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
       paint_result preview = tile_brush_result(*target, tool, brush, area, exact);
       draw_tile_ghosts(r, s, dl, view, *target, preview);
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-        apply_tile_stroke(state, *target, preview);
+        apply_tile_stroke(state, gs, *target, preview);
         commit_tile_stroke(state, gs);
       }
       return;
@@ -2263,7 +2275,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
             continue;
           state.tile_last_stamp = step.cells;
         }
-        apply_tile_stroke(state, *target, step);
+        apply_tile_stroke(state, gs, *target, step);
       }
       state.tile_last = cell;
     }
@@ -2293,7 +2305,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   case tile_tool::fill: {
     std::vector<tile_coord> region = fill_region(*target->map, *target->ts, cell, brush.kind == tile_brush::kind_t::tile);
     if (brush.kind != tile_brush::kind_t::stamp) {
-      apply_tile_stroke(state, *target, tile_brush_result(*target, tile_tool::brush, brush, region, exact));
+      apply_tile_stroke(state, gs, *target, tile_brush_result(*target, tile_tool::brush, brush, region, exact));
       commit_tile_stroke(state, gs);
     }
     break;
@@ -2309,7 +2321,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     paint_result first = tile_brush_result(*target, tool, brush, brush_cells(cell), exact);
     if (brush.kind == tile_brush::kind_t::stamp && tool == tile_tool::brush)
       state.tile_last_stamp = first.cells;
-    apply_tile_stroke(state, *target, first);
+    apply_tile_stroke(state, gs, *target, first);
     break;
   }
   case tile_tool::none:
@@ -2981,7 +2993,7 @@ void render_physics_overlay(scene& sc, const view_2d& base) {
         if (!ts || ts->state() != "loaded"_key)
           return;
         const view_2d view = layer_view(base, lyr);
-        const transform2d world = obj.world_transform();
+        const transform2d world = map.world_transform(ts);
         for (tile_coord chunk : map.chunk_coords())
           for (const collision_polygon& poly : tilemap_chunk_collision(map, *ts, chunk))
             if (poly.size() >= 3)
@@ -3526,8 +3538,11 @@ struct geometry_vertex {
   // above the sprite's base in reference-plane units, and the upright flag.
   float height = 0.0f;
   float upright = 0.0f;
+  // Multiplied into the normal map's x and y: -1 for a mirrored tile.
+  float normal_x = 1.0f;
+  float normal_y = 1.0f;
 };
-static_assert(sizeof(geometry_vertex) == 11 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
+static_assert(sizeof(geometry_vertex) == 13 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
 // clip-space position and uv, no per-object data.
@@ -4082,6 +4097,9 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
   const transform2d world = map.world_transform();
+  // A mirrored tile's normals are mirrored with it.
+  const float normal_x = map.flip_x() ? -1.0f : 1.0f;
+  const float normal_y = map.flip_y() ? -1.0f : 1.0f;
   const color4 t = map.color();
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(view.to_clip(w)); };
@@ -4110,8 +4128,13 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         {c3.x, c3.y, entry->uv.max.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
         {c4.x, c4.y, entry->uv.min.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
     };
+    for (geometry_vertex& vert : verts) {
+      vert.normal_x = normal_x;
+      vert.normal_y = normal_y;
+    }
     if (upright) {
-      const float base_y = view.to_clip(world.apply({(l.min.x + l.max.x) * 0.5f, l.max.y})).y;
+      const float foot = map.flip_y() ? l.min.y : l.max.y;
+      const float base_y = view.to_clip(world.apply({(l.min.x + l.max.x) * 0.5f, foot})).y;
       for (geometry_vertex& vert : verts) {
         vert.height = (base_y - vert.y) * facing_scale;
         vert.upright = 1.0f;
@@ -4173,6 +4196,7 @@ gpu_pipeline_desc geometry_pipeline_desc() {
       {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, r))},
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, height))},
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, normal_x))},
   };
   desc.vertex_stride = sizeof(geometry_vertex);
   desc.color_target_count = 3; // albedo, normal, facing (spec/28 3.2, spec/33 3.6)

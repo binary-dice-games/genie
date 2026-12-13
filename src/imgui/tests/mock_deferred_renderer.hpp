@@ -33,6 +33,7 @@ struct captured_geometry_vertex {
   float emissive;
   float r, g, b, a; ///< Tint: mesh colour or particle colour.
   float height, upright; ///< Upright sprites: height above the base, 1.
+  float normal_x, normal_y; ///< -1 for a mirrored tile's normal map axis.
 };
 
 /// @brief Captures every `begin_gpu_pass()`/`draw_gpu()` call instead of

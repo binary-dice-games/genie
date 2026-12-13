@@ -12,12 +12,15 @@
 
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -66,7 +69,7 @@ struct AnimationManagerTest : public ::testing::Test {
 
     auto full = resource_dir / "textures/demo.atlas";
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream out(full, std::ios::trunc);
+    std::ofstream out(full, std::ios::binary | std::ios::trunc);
     out << bdg::genie::test::baked_atlas(kAnimatedManifest);
   }
 
@@ -431,4 +434,88 @@ TEST_F(AnimationManagerTest, FinishedAnimationKeepsItsLastFrameOnTheMesh) {
   anim_mgr->debug_step(*sc, 5.0f);
   EXPECT_TRUE(anim_mgr->debug_is_finished(obj->id()));
   EXPECT_EQ(mesh->current_image(), "textures/demo.atlas#enemy_attack_02");
+}
+
+// ── Tilemap playback (spec/45_animated_tilemap) ──────────────────────────────
+
+namespace {
+
+/// A map whose one tile plays the two "enemy_attack" frames at 1 frame/s.
+std::shared_ptr<genie::tilemap_component> add_map(genie::object& obj, genie::asset_manager& assets) {
+  auto atlas = std::dynamic_pointer_cast<genie::atlas_asset>(assets.load("textures/demo.atlas", "AtlasAsset"_key));
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "textures/demo.atlas";
+  def.grid.tile_size = {32, 32};
+  genie::tile_def t;
+  t.id = 1;
+  t.image = "enemy_attack_01";
+  t.animation = "enemy_attack";
+  t.frame_rate = 1.0f;
+  def.tiles = {t};
+  def.next_tile_id = 2;
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->use_assets(ts, atlas);
+  map->set_tiles({{0, 0}}, {1});
+  obj.set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  return map;
+}
+
+} // namespace
+
+TEST_F(AnimationManagerTest, LoopingTilemapFollowsTheSessionClock) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Map");
+  auto map = add_map(*obj, *assets);
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_FALSE(map->playback_time().has_value());
+}
+
+TEST_F(AnimationManagerTest, TilemapWithoutLoopPlaysOnceAndEndsOnce) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Map");
+  auto map = add_map(*obj, *assets);
+  (*map)["loop"_key] = false;
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<std::string> ends;
+  record_calls_on(*obj, "on_animation_end"_key, ends);
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  EXPECT_DOUBLE_EQ(map->playback_time().value_or(-1.0), 0.0);
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_TRUE(ends.empty());
+  anim_mgr->debug_step(*sc, 1.0f);
+  anim_mgr->debug_step(*sc, 1.0f);
+  ASSERT_EQ(ends.size(), 1u);
+  EXPECT_EQ(ends[0], "");
+
+  map->restart();
+  anim_mgr->debug_step(*sc, 0.25f);
+  EXPECT_DOUBLE_EQ(map->playback_time().value_or(-1.0), 0.25);
+
+  map->add_page("again");
+  map->set_tiles({{0, 0}}, {1}, "again");
+  map->set_page("again");
+  anim_mgr->debug_step(*sc, 3.0f);
+  ASSERT_EQ(ends.size(), 2u);
+  EXPECT_EQ(ends[1], "again");
+}
+
+TEST_F(AnimationManagerTest, PausingATilemapFreezesWhatWasDrawn) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Map");
+  auto map = add_map(*obj, *assets);
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  anim_mgr->debug_step(*sc, 0.0f);
+  map->set_drawn_time(12.5);
+  (*map)["playing"_key] = false;
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_DOUBLE_EQ(map->playback_time().value_or(-1.0), 12.5);
+  (*map)["playing"_key] = true;
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_DOUBLE_EQ(map->playback_time().value_or(-1.0), 13.5);
 }

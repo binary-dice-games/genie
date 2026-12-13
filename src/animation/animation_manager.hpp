@@ -26,6 +26,7 @@ namespace bdg::genie {
 class scene;
 class object;
 class animated_sprite_component;
+class tilemap_component;
 
 class animation_manager;
 using animation_manager_ptr = std::shared_ptr<animation_manager>;
@@ -61,6 +62,13 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
  * id-keyed track map rather than `physics_manager`'s per-scene
  * `world_state` map -- animation playback has no per-scene engine state
  * (no Box2D world, no miniaudio engine) to bucket by.
+ *
+ * It also drives the tilemaps that do not follow the session clock
+ * (spec/45_animated_tilemap/DESIGN.md section 3.2): one with `"loop"` off,
+ * one that has been paused or `restart()`ed. It sets their
+ * `playback_time()`, and when a non-looping page's longest tile animation
+ * ends it calls `on_animation_end` and publishes `"animation_end"` once, with
+ * the page name as `"animation"`.
  */
 class animation_manager : public bison::dynamic {
  public:
@@ -175,6 +183,21 @@ class animation_manager : public bison::dynamic {
   // the near-zero wall-clock time elapsed since the previous scene's tick()
   // moments earlier in the same frame.
   std::unordered_map<bison::key_t, scene_tick_state, bison::key_t, bison::key_t> scene_tick_state_;
+
+  struct tilemap_track {
+    std::string page;
+    uint32_t restarts = 0;
+    double elapsed = 0.0;
+    bool own_clock = false; ///< Not the session clock.
+    bool finished = false;  ///< A non-looping page played through.
+    const scene* owner = nullptr;
+  };
+  std::unordered_map<bison::key_t, tilemap_track, bison::key_t, bison::key_t> tilemap_tracks_;
+
+  void step_tilemap(bison::key_t id, object& obj, tilemap_component& map, float dt);
+  /// @brief Seconds the longest tile animation of @p map's active page
+  ///        takes; 0 while unresolved or without one.
+  double page_duration(tilemap_component& map);
 
   void step_scene(scene& sc, float dt);
   void advance(bison::key_t id, object& obj, animated_sprite_component& anim, float dt);

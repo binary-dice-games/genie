@@ -36,7 +36,12 @@ inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
 /**
  * @brief One tile layer of a tilemap (DESIGN 3.3).
  *
- * Tiles live in sparse 16 x 16 chunks in the `"chunks"` field: an
+ * A map holds named **pages** (spec/45_animated_tilemap), each its own set of
+ * tiles; only the active one (`"page"`) is drawn, picked, collided, casting
+ * shadows and baked. The default page is named `""` and lives in `"chunks"`;
+ * the others are `{name, chunks}` records in `"pages"`.
+ *
+ * Tiles live in sparse 16 x 16 chunks: an
  * index-keyed array whose entries are `vector<int32_t>` of
  * `2 + 256` values, `[cx, cy, id(0,0), id(1,0), ...]` (row-major, 0 =
  * empty). Bison keys are hashes, so chunk coordinates are stored in the
@@ -46,7 +51,8 @@ inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
  * per-chunk revisions in step and marks the owning object dirty in its
  * layer's quad tree. After a raw write to `"chunks"` (deserialization,
  * prefab revert) call `invalidate()`; the index is also rebuilt lazily when
- * the field's array object changes identity.
+ * a page's array object changes identity. Chunk revisions are unique across
+ * pages, so switching page reads as every chunk changing.
  *
  * Holds no physics or GPU state (spec/11_physics "zero live engine
  * state"). Cell coordinates are `int16_t`-ranged (|x|, |y| <= 32767).
@@ -64,41 +70,147 @@ class tilemap_component : public component {
   }
 
   // ── Tiles ──────────────────────────────────────────────────────────────
+  // A `page` argument names the page to act on; omitted, the active one. An
+  // unknown page reads as empty and ignores writes.
+
+  /// @brief A page argument: nullopt means the active page.
+  using page_ref = std::optional<std::string>;
 
   /// @brief Tile id at @p c, or 0.
-  int32_t get_tile(tile_coord c) const;
+  int32_t get_tile(tile_coord c, const page_ref& page = std::nullopt) const;
 
   /// @brief Writes @p ids at @p cells (same length; extra entries of the
   ///        longer one are ignored). Cells out of the `int16` range are
   ///        skipped.
   /// @return The previous id of each written cell (the undo payload).
-  std::vector<int32_t> set_tiles(const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids);
+  std::vector<int32_t> set_tiles(const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids,
+      const page_ref& page = std::nullopt);
 
   /// @brief Visits every stored chunk: its chunk coordinate and its
   ///        `kTileChunkCells` ids (row-major).
-  void for_each_chunk(const std::function<void(tile_coord chunk, const int32_t* ids)>& fn) const;
+  void for_each_chunk(const std::function<void(tile_coord chunk, const int32_t* ids)>& fn,
+      const page_ref& page = std::nullopt) const;
 
   /// @brief Coordinates of every stored chunk, sorted.
-  std::vector<tile_coord> chunk_coords() const;
+  std::vector<tile_coord> chunk_coords(const page_ref& page = std::nullopt) const;
 
-  /// @brief Increments whenever a tile of chunk @p chunk changes; 0 for a
-  ///        chunk never written since load. Not serialized.
+  /// @brief Changes whenever a tile of the active page's chunk @p chunk
+  ///        does, and differs between pages; 0 for an absent chunk. Not
+  ///        serialized.
   uint64_t chunk_revision(tile_coord chunk) const;
 
-  /// @brief Increments on every tile change (any chunk) and on
-  ///        `invalidate()`. Not serialized.
+  /// @brief Increments on every tile change of the active page, on a page
+  ///        switch and on `invalidate()`. Not serialized.
   uint64_t revision() const {
     return revision_;
   }
 
   /// @brief Inclusive bounds `{x0, y0, x1, y1}` of non-empty cells, or
-  ///        `std::nullopt` for an empty map.
-  std::optional<std::array<int32_t, 4>> bounds() const;
+  ///        `std::nullopt` for an empty page.
+  std::optional<std::array<int32_t, 4>> bounds(const page_ref& page = std::nullopt) const;
 
-  /// @brief Rebuilds the chunk index from `"chunks"` (repairing malformed
+  /// @brief Rebuilds the chunk index of the active page (repairing malformed
   ///        entries: wrong lengths padded/truncated, bad coordinates
   ///        dropped) and bumps `revision()`.
   void invalidate();
+
+  // ── Pages ──────────────────────────────────────────────────────────────
+
+  /// @brief The active page's name (`"page"`).
+  const std::string& page() const;
+
+  /// @brief Makes @p name the active page. A name with no page is kept (it
+  ///        draws nothing) and logs one warning.
+  void set_page(const std::string& name);
+
+  /// @brief Whether @p name is a page (`""` always is).
+  bool has_page(const std::string& name) const;
+
+  /// @brief The named pages, in order (the default page is not listed).
+  std::vector<std::string> page_names() const;
+
+  /// @brief Position of @p name in `page_names()`, or -1.
+  int32_t page_position(const std::string& name) const;
+
+  /// @brief Adds page @p name at @p index (-1: last) with a copy of
+  ///        @p chunks (null: empty).
+  /// @throws std::runtime_error for an empty or taken name.
+  void add_page(const std::string& name, int32_t index = -1, const bison::dynamic_ptr& chunks = {});
+
+  /// @brief Adds page @p name after @p source, with its tiles.
+  /// @throws std::runtime_error if @p source is unknown or @p name is taken.
+  void duplicate_page(const std::string& source, const std::string& name);
+
+  /// @brief Renames a named page; the active page stays active.
+  /// @throws std::runtime_error if @p from is not a named page or @p to is
+  ///         empty or taken.
+  void rename_page(const std::string& from, const std::string& to);
+
+  /// @brief Removes a named page; removing the active one activates `""`.
+  /// @throws std::runtime_error if @p name is not a named page.
+  void remove_page(const std::string& name);
+
+  /// @brief A deep copy of @p page's chunk array (null if it has none).
+  bison::dynamic_ptr copy_chunks(const std::string& page) const;
+
+  // ── Mirroring ──────────────────────────────────────────────────────────
+
+  bool flip_x() const {
+    return cached_field_or<bool>(*this, flip_x_field_, bison::key_t{"flip_x"}, false);
+  }
+  bool flip_y() const {
+    return cached_field_or<bool>(*this, flip_y_field_, bison::key_t{"flip_y"}, false);
+  }
+  /// @brief `"flip_pivot"`: the mirrored-around point, in cells.
+  vec2 flip_pivot() const;
+
+  /// @brief Sets `"flip_pivot"` to the centre of the painted cells of all
+  ///        pages (`[0, 0]` for an empty map).
+  void center_flip_pivot(const tileset_asset* tileset);
+
+  /// @brief The mirror as a local-space transform (identity when unflipped).
+  transform2d mirror(const tileset_asset* tileset) const;
+
+  // ── Playback ───────────────────────────────────────────────────────────
+
+  /// @brief `"loop"`: false plays each tile animation once.
+  bool loop() const {
+    return cached_field_or<bool>(*this, loop_field_, bison::key_t{"loop"}, true);
+  }
+  /// @brief `"playing"`: false pauses the tile animations.
+  bool playing() const {
+    return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true);
+  }
+  /// @brief `"sort_per_tile"`: false sorts the map as one object.
+  bool sort_per_tile() const {
+    return cached_field_or<bool>(*this, sort_per_tile_field_, bison::key_t{"sort_per_tile"}, true);
+  }
+
+  /// @brief The map's own animation time, set by `animation_manager`; unset,
+  ///        tiles follow the session clock. Runtime only.
+  std::optional<double> playback_time() const {
+    return playback_time_;
+  }
+  void set_playback_time(std::optional<double> seconds) {
+    playback_time_ = seconds;
+  }
+
+  /// @brief The session clock time the map was last drawn with (where a
+  ///        pause freezes it).
+  double drawn_time() const {
+    return drawn_time_;
+  }
+  void set_drawn_time(double seconds) const {
+    drawn_time_ = seconds;
+  }
+
+  /// @brief Replays the active page from its first frame.
+  void restart() {
+    ++restart_count_;
+  }
+  uint32_t restart_count() const {
+    return restart_count_;
+  }
 
   // ── Tileset and geometry ───────────────────────────────────────────────
 
@@ -160,8 +272,10 @@ class tilemap_component : public component {
   ///        orientation (orthogonal without one), scaled to `cell_size()`.
   tile_grid grid(const tileset_asset* tileset) const;
 
-  /// @brief The owning object's world transform (identity when detached).
-  transform2d world_transform() const;
+  /// @brief Local tile space to world: the owning object's world transform
+  ///        (identity when detached) after the mirror. @p tileset gives the
+  ///        cell size; omitted, the cached one does.
+  transform2d world_transform(const tileset_asset* tileset = nullptr) const;
 
   /// @brief The owning object, or null.
   object* owner() const;
@@ -218,20 +332,36 @@ class tilemap_component : public component {
 
  private:
   struct chunk_slot {
-    size_t index = 0;          ///< Position in the `"chunks"` array.
+    size_t index = 0;          ///< Position in the page's chunk array.
     uint64_t revision = 0;
   };
   using chunk_key = std::pair<int32_t, int32_t>;
+  /// @brief The chunk index of one page. It owns the array it indexed, so a
+  ///        replaced array is never mistaken for it.
+  struct page_state {
+    bison::dynamic_ptr array;
+    std::map<chunk_key, chunk_slot> index;
+  };
 
-  void ensure_index() const;
-  void rebuild_index() const;
-  std::vector<int32_t>* chunk_values(size_t index) const;
-  bison::dynamic* chunks_array() const;
+  std::string resolve(const page_ref& page) const {
+    return page ? *page : this->page();
+  }
+  page_state* ensure_index(const std::string& page) const;
+  void rebuild_index(const std::string& page, page_state& state, bison::dynamic_ptr array) const;
+  bison::dynamic* page_record(const std::string& name) const;
+  bison::dynamic* pages_array() const;
+  bison::dynamic_ptr page_chunks(const std::string& page) const;
+  void store_chunks(const std::string& page, const bison::dynamic_ptr& chunks) const;
+  static std::vector<int32_t>* chunk_values(const page_state& state, size_t index);
   void mark_owner_dirty() const;
 
-  mutable std::map<chunk_key, chunk_slot> index_;
-  mutable const bison::dynamic* indexed_array_ = nullptr;
+  mutable std::map<std::string, page_state> states_;
+  mutable uint64_t next_chunk_revision_ = 0;
   mutable uint64_t revision_ = 0;
+  mutable bool warned_page_ = false;
+  std::optional<double> playback_time_;
+  mutable double drawn_time_ = 0.0;
+  uint32_t restart_count_ = 0;
   std::shared_ptr<tileset_asset> tileset_;
   std::shared_ptr<atlas_asset> atlas_;
   std::string atlas_path_;
@@ -248,6 +378,14 @@ class tilemap_component : public component {
   mutable bison::field* receive_shadows_field_ = nullptr;
   mutable bison::field* shadow_surface_field_ = nullptr;
   mutable bison::field* shadow_height_field_ = nullptr;
+  mutable bison::field* pages_field_ = nullptr;
+  mutable bison::field* page_field_ = nullptr;
+  mutable bison::field* flip_x_field_ = nullptr;
+  mutable bison::field* flip_y_field_ = nullptr;
+  mutable bison::field* flip_pivot_field_ = nullptr;
+  mutable bison::field* loop_field_ = nullptr;
+  mutable bison::field* playing_field_ = nullptr;
+  mutable bison::field* sort_per_tile_field_ = nullptr;
 };
 
 /// @brief Inverse of an affine `transform2d` (identity if singular).

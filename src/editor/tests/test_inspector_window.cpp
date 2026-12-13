@@ -24,6 +24,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -1574,3 +1575,40 @@ TEST_F(InspectorWindowTest, AnchorPresetsKeepTheRectsEdgesInOneUndoStep) {
   EXPECT_FLOAT_EQ(rc->spec().offset_min.x, -50.0f);
 }
 
+
+// ── Tilemap pages (spec/45_animated_tilemap) ─────────────────────────────────
+
+TEST_F(InspectorWindowTest, TilemapPageDropdownAndCenterFlipPivot) {
+  auto ref = create_object("Map");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TilemapComponent"_key));
+  auto map = [&] {
+    genie::object* obj = genie::resolve_object(*ctx_, ref);
+    return dynamic_cast<genie::tilemap_component*>(obj->find_component("TilemapComponent"_key));
+  };
+  (*map())["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  map()->set_tiles({{1, 0}}, {1});
+  map()->add_page("walk");
+  ctx_->editor_manager->select(ref);
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"TilemapComponent"}.id);
+
+  dynamic chosen;
+  chosen["text"_key] = std::string{"walk"};
+  // The combo is the value widget of the row build_combo_row() stamps.
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(root_ + "." + section + ".field", 0) == 0 && elem &&
+        elem->findField<std::string>("items"_key)) {
+      fire_on(elem, "changed"_key, chosen);
+      break;
+    }
+  EXPECT_EQ(map()->page(), "walk");
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_EQ(map()->page(), "");
+
+  ctx_->event_manager->dispatch({"on_editor_scene_changed"_key});
+  fire(section + ".center_pivot", "clicked"_key);
+  EXPECT_FLOAT_EQ(map()->flip_pivot().x, 1.5f);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_FLOAT_EQ(map()->flip_pivot().x, 0.0f);
+}

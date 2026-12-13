@@ -114,7 +114,9 @@ uint64_t tile_shadow_part(tile_coord cell);
 ///        (map-local image rect) by a map at @p map_world: the map's
 ///        transform with its origin moved to the tile's base, the
 ///        bottom-centre of its image rect (DESIGN 5.3).
-transform2d tile_card_world(const transform2d& map_world, const rect& tile_local);
+///        With @p flip_y (a map mirrored upside down) the base is the local top
+///        edge and the y axis is un-mirrored.
+transform2d tile_card_world(const transform2d& map_world, const rect& tile_local, bool flip_y = false);
 
 /// @brief Builds the caster record of a drawn tile of @p map, or false when
 ///        the map does not cast (`cast_shadows` off, `Flat`, or no height).

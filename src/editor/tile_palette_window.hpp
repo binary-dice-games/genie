@@ -29,7 +29,8 @@ class tileset_asset;
 
 /**
  * @brief The Tiles panel. Shows, for the selected object's tilemap, its
- *        tileset path, the five tile tools, the brush size and a preview
+ *        page bar (choose, add, duplicate, rename, delete; all undoable --
+ *        spec/45_animated_tilemap/DESIGN.md section 3.5), its tileset path, the five tile tools, the brush size and a preview
  *        size slider, then one
  *        button per terrain group, a stamp combo (with a `TileStampPicker`
  *        to select part of the stamp, and a variant combo)
@@ -54,11 +55,21 @@ class tile_palette_window : public wish::form {
 
  private:
   void refresh(context& gs);
+  void on_page_event(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   void update_checked(context& gs);
   wish::ui_element_ptr stamp(context& gs, const char* klass, const std::string& path);
   void clear_stamped(context& gs);
 
   bison::key_t window_id_{};
+  bison::key_t page_id_{};
+  bison::key_t page_add_id_{};
+  bison::key_t page_duplicate_id_{};
+  bison::key_t page_remove_id_{};
+  bison::key_t page_name_id_{};
+  wish::ui_element_ptr page_ptr_;
+  wish::ui_element_ptr page_remove_ptr_;
+  wish::ui_element_ptr page_name_ptr_;
+  std::vector<std::string> page_names_;  ///< Page combo index -> page name.
   bison::key_t size_id_{};
   bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};

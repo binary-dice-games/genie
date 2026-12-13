@@ -1,6 +1,6 @@
 # 45_animated_tilemap -- tilemap pages and mirroring
 
-Status: proposed, not implemented.
+Status: implemented.
 
 Builds on [../30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) (tilesets,
 animated tiles, chunks).
@@ -68,7 +68,10 @@ change of `"page"`. A non-looping page fires `on_animation_end` and
 finishes. `restart()` replays the active page.
 
 The clock is runtime state in `animation_manager`, never saved, replicated or
-undone.
+undone. It hands the time to the component (`playback_time()`), which the
+tile drawing uses in place of the session clock. A map that loops and was
+never paused or restarted has no time of its own, and a page switch leaves it
+on the session clock.
 
 ### 3.3 Mirroring
 
@@ -93,7 +96,9 @@ Two things need care:
 - **Normal maps.** A mirrored tile must negate its normal's x or y, or it is
   lit from the wrong side. The geometry vertex gains a normal sign, used by
   the geometry shaders of both backends.
-- **Winding.** Mirrored collision polygons must be reordered for Box2D.
+- **Winding.** A mirror reverses a polygon's winding. Box2D shapes are built
+  through `b2ComputeHull()`, which orders the points itself, and the render
+  pipelines cull nothing, so neither needs a reorder.
 
 ### 3.4 Sorting as one unit
 
@@ -107,8 +112,9 @@ object's sort point, as a sprite is.
 The Tiles panel gets a page bar: a page dropdown with add, duplicate, rename
 and delete. Choosing a page there sets the component's `"page"` (undoable), so
 the Scene view shows what is being painted and every existing tool works on
-it. Each paint command records its page, so undo restores the right one. The
-Inspector shows `"page"` as the same dropdown.
+it. Each paint command records its page, so undo restores the right one.
+Deleting a page is undone by adding it back with its tiles. The Inspector
+shows `"page"` as the same dropdown.
 
 ## 5. Importing
 
@@ -138,8 +144,10 @@ For the CraftPix `Characters.tmx`, each character's stamp is 2 x 30 tiles:
   every tile and page. Rejected: writing mirrored copies of the tiles.
 - **D5. The default page stays in `"chunks"`.** Saved maps and prefabs load
   unchanged. Rejected: moving every page into `"pages"`.
-- **D6. A page switch is a field write.** The chunk index is rebuilt and
-  collision bodies follow, as for any other tile change.
+- **D6. A page switch is a field write.** Chunk revisions are unique across
+  pages, so collision bodies follow as for any other tile change, and the
+  page and mirror are part of the render geometry stamp, so a replicated or
+  undone write reaches the quad tree too.
 
 ## 7. Integration boundaries
 

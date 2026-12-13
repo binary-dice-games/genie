@@ -29,9 +29,11 @@ Tile-based level building in genie's editor:
    stamps, or paints exact tiles; a **Tiles** palette panel; nothing else: tilesets are generated at build time (section 5.6), not
    edited in the editor.
 
+Pages, play-once playback, mirroring a whole map and sorting it as one unit
+are spec/45_animated_tilemap, which extends this design.
+
 Not in scope (section 11 lists follow-ups): staggered isometric maps,
-flipped/rotated tiles (normal maps would need flipping too; spec 26 has no
-mirrored sprites), edge-based and mixed Wang sets, per-cell instance
+flipped/rotated single tiles, edge-based and mixed Wang sets, per-cell instance
 properties, Tiled `.tmx`/`.tsx` export (import is `tools/import`,
 docs/importing.md), sprite shaders on
 tilemaps, polygon collision shapes beyond full cells and ramps.
@@ -790,7 +792,7 @@ collision or must sort separately against characters.
 ## 11. Future Work
 
 Staggered isometric; edge and mixed Wang sets; per-tile polygon collision
-editing and Box2D chain outlines; flipped/rotated tiles with normal-map
-correction; per-cell instance properties;
+editing and Box2D chain outlines; flipped/rotated single tiles; per-cell
+instance properties;
 live (non-baked) navigation updates from repainting; sprite
 shaders on tilemaps.

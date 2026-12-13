@@ -33,6 +33,8 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/animated_sprite_component.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/sprite_component.hpp"
@@ -382,6 +384,50 @@ void inspector_window::build_animation_combo_row(context& gs, const std::string&
   animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "animation"_key};
 }
 
+void inspector_window::build_tilemap_rows(context& gs, const std::string& base_path, int32_t& field_idx,
+    key_t component_class, tilemap_component& map, dynamic_ptr& section_children, int32_t& idx) {
+  std::string items = "(default)";
+  int32_t selected = 0;
+  int32_t index = 1;
+  for (const std::string& name : map.page_names()) {
+    items += "\n" + name;
+    if (name == map.page())
+      selected = index;
+    ++index;
+  }
+  if (!map.has_page(map.page())) {
+    items += "\n" + map.page();
+    selected = index;
+  }
+  auto widget = build_combo_row(
+      gs, base_path + ".field" + std::to_string(field_idx++), "Page", items, selected, section_children, idx);
+  animation_combo_widgets_[wish_id_of(widget)] = field_binding{component_class, "page"_key};
+
+  auto button = stamp_widget(gs, "Button"_key, base_path + ".center_pivot");
+  (*button)["label"_key] = std::string{"Center Flip Pivot"};
+  (*button)["tooltip"_key] = std::string{"Mirror around the centre of the painted tiles of all pages"};
+  center_pivot_button_id_ = wish_id_of(button);
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{button};
+}
+
+void inspector_window::on_center_pivot_clicked(context& gs) {
+  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+  if (!map)
+    return;
+  tileset_asset* ts = gs.asset_manager ? map->resolved_tileset(*gs.asset_manager) : map->cached_tileset();
+  const vec2 old = map->flip_pivot();
+  map->center_flip_pivot(ts);
+  const vec2 centre = map->flip_pivot();
+  // Put the old value back so the command captures it for undo.
+  (*map)["flip_pivot"_key] = std::vector<float>{old.x, old.y};
+  dynamic value;
+  value["flip_pivot"_key] = std::vector<float>{centre.x, centre.y};
+  gs.editor_manager->execute(gs,
+      std::make_unique<set_field_command>(*selection, "flip_pivot"_key, std::move(value), "TilemapComponent"_key));
+}
+
 void inspector_window::build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
     key_t component_class, component& comp, dynamic_ptr& section_children, int32_t& idx) {
   const std::string path = comp.get_as<std::string>("asset"_key, std::string{});
@@ -670,7 +716,10 @@ wish::ui_element_ptr inspector_window::build_component_section(
   // Hand-built rows for fields object_inspector can't produce generically
   // (see each builder's own doc comment for why).
   int32_t field_idx = 0;
-  if (component_class.id == "AnimatedSpriteComponent"_key.id) {
+  if (component_class.id == "TilemapComponent"_key.id) {
+    if (auto* map = dynamic_cast<tilemap_component*>(&comp))
+      build_tilemap_rows(gs, base_path, field_idx, component_class, *map, section_children, idx);
+  } else if (component_class.id == "AnimatedSpriteComponent"_key.id) {
     if (auto* anim_comp = dynamic_cast<animated_sprite_component*>(&comp))
       build_animation_combo_row(gs, base_path, field_idx, component_class, *anim_comp, section_children, idx);
   } else if (component_class.id == "AnimationComponent"_key.id) {
@@ -1168,6 +1217,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
   animation_combo_widgets_.clear();
+  center_pivot_button_id_ = {};
   anchor_combo_id_ = key_t{0U};
   asset_ref_widgets_.clear();
   mesh_param_widgets_.clear();
@@ -1513,6 +1563,19 @@ void inspector_window::on_animation_combo_changed(context& gs, key_t widget_id, 
   // this side (see animation_combo_widgets_'s doc comment).
   dynamic new_value;
   const std::string text = payload.as<std::string>("text"_key);
+  if (it->second.field_name.id == "page"_key.id) {
+    // Through set_page(), which also re-indexes the map.
+    object* obj = resolve_object(gs, *selection);
+    auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+    if (!map)
+      return;
+    dynamic redo, undo;
+    redo["name"_key] = text == "(default)" ? std::string{} : text;
+    undo["name"_key] = map->page();
+    gs.editor_manager->execute(gs, std::make_unique<call_method_command>(*selection, "set_page"_key, std::move(redo),
+                                       "set_page"_key, std::move(undo), it->second.component_class));
+    return;
+  }
   new_value[it->second.field_name] = text == "(none)" ? std::string{} : text;
   auto cmd = std::make_unique<set_field_command>(
       *selection, it->second.field_name, std::move(new_value), it->second.component_class);
@@ -1621,6 +1684,9 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         }
     } else if (event_name == "clicked"_key && (widget_id == duplicate_id_ || widget_id == delete_id_)) {
       on_object_menu(gs, widget_id);
+    } else if (event_name == "clicked"_key && center_pivot_button_id_.id != 0U
+        && widget_id == center_pivot_button_id_) {
+      on_center_pivot_clicked(gs);
     } else if (event_name == "clicked"_key && add_menu_items_.count(widget_id)) {
       on_add_component_clicked(gs, widget_id);
     } else if (event_name == "row_selected"_key || event_name == "row_activated"_key) {

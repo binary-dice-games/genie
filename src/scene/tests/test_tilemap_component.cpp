@@ -272,3 +272,148 @@ TEST_F(TilemapComponentTest, ShadowFieldsReadBackAndSurviveClone) {
   EXPECT_FALSE(copy->shadow_surface_flat());
   EXPECT_FLOAT_EQ(copy->shadow_height_override(), 24.0f);
 }
+
+// ── Pages (spec/45_animated_tilemap) ─────────────────────────────────────────
+
+TEST_F(TilemapComponentTest, PagesHoldSeparateTiles) {
+  auto tm = make();
+  tm->set_tiles({{0, 0}}, {1});
+  tm->add_page("walk");
+  tm->set_tiles({{0, 0}}, {2}, "walk");
+  EXPECT_EQ(tm->get_tile({0, 0}), 1);
+  EXPECT_EQ(tm->get_tile({0, 0}, "walk"), 2);
+
+  tm->set_page("walk");
+  EXPECT_EQ(tm->get_tile({0, 0}), 2);
+  EXPECT_EQ(tm->get_tile({0, 0}, ""), 1);
+  EXPECT_EQ(tm->page_names(), (std::vector<std::string>{"walk"}));
+}
+
+TEST_F(TilemapComponentTest, PageSwitchChangesRevisions) {
+  auto tm = make();
+  tm->set_tiles({{0, 0}}, {1});
+  tm->add_page("walk");
+  tm->set_tiles({{0, 0}}, {1}, "walk");
+  const uint64_t before = tm->revision();
+  const uint64_t chunk = tm->chunk_revision({0, 0});
+  tm->set_page("walk");
+  EXPECT_GT(tm->revision(), before);
+  EXPECT_NE(tm->chunk_revision({0, 0}), chunk);
+  // Writing a page that is not shown leaves the map's revision alone.
+  const uint64_t shown = tm->revision();
+  tm->set_tiles({{1, 0}}, {1}, "");
+  EXPECT_EQ(tm->revision(), shown);
+}
+
+TEST_F(TilemapComponentTest, PageManagement) {
+  auto tm = make();
+  tm->add_page("a");
+  tm->set_tiles({{0, 0}}, {7}, "a");
+  tm->duplicate_page("a", "b");
+  tm->add_page("first", 0);
+  EXPECT_EQ(tm->page_names(), (std::vector<std::string>{"first", "a", "b"}));
+  EXPECT_EQ(tm->get_tile({0, 0}, "b"), 7);
+  tm->set_tiles({{0, 0}}, {8}, "b");
+  EXPECT_EQ(tm->get_tile({0, 0}, "a"), 7);  // a deep copy
+
+  tm->set_page("a");
+  tm->rename_page("a", "idle");
+  EXPECT_EQ(tm->page(), "idle");
+  EXPECT_EQ(tm->get_tile({0, 0}), 7);
+
+  EXPECT_THROW(tm->add_page(""), std::runtime_error);
+  EXPECT_THROW(tm->add_page("b"), std::runtime_error);
+  EXPECT_THROW(tm->rename_page("b", "idle"), std::runtime_error);
+  EXPECT_THROW(tm->remove_page(""), std::runtime_error);
+  EXPECT_THROW(tm->duplicate_page("nope", "c"), std::runtime_error);
+
+  tm->remove_page("idle");
+  EXPECT_EQ(tm->page(), "");
+  EXPECT_FALSE(tm->has_page("idle"));
+}
+
+TEST_F(TilemapComponentTest, UnknownPageIsEmptyAndIgnoresWrites) {
+  auto tm = make();
+  tm->set_tiles({{0, 0}}, {1});
+  tm->set_page("nope");
+  EXPECT_EQ(tm->get_tile({0, 0}), 0);
+  EXPECT_TRUE(tm->chunk_coords().empty());
+  tm->set_tiles({{0, 0}}, {5});
+  tm->set_page("");
+  EXPECT_EQ(tm->get_tile({0, 0}), 1);
+}
+
+TEST_F(TilemapComponentTest, ClonedPagesAreIndependent) {
+  auto tm = make();
+  tm->add_page("walk");
+  tm->set_tiles({{0, 0}}, {3}, "walk");
+  tm->set_page("walk");
+  auto copy_ptr = tm->clone_ptr();
+  auto copy = std::static_pointer_cast<genie::tilemap_component>(
+      std::shared_ptr<dynamic>(copy_ptr));
+  EXPECT_EQ(copy->get_tile({0, 0}), 3);
+  copy->set_tiles({{0, 0}}, {4});
+  EXPECT_EQ(tm->get_tile({0, 0}), 3);
+}
+
+// ── Mirroring ────────────────────────────────────────────────────────────────
+
+TEST_F(TilemapComponentTest, FlipMirrorsAroundThePivot) {
+  auto tm = make();
+  (*tm)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  tm->set_tiles({{0, 0}, {1, 0}, {0, 2}}, {1, 1, 1});
+  tm->center_flip_pivot(nullptr);
+  EXPECT_FLOAT_EQ(tm->flip_pivot().x, 1.0f);
+  EXPECT_FLOAT_EQ(tm->flip_pivot().y, 1.5f);
+
+  (*tm)["flip_x"_key] = true;
+  EXPECT_FLOAT_EQ(tm->cell_to_world(nullptr, {0, 0}).x, 15.0f);
+  EXPECT_FLOAT_EQ(tm->cell_to_world(nullptr, {0, 0}).y, 5.0f);
+  EXPECT_EQ(tm->world_to_cell(nullptr, {15.0f, 5.0f}), (tile_coord{0, 0}));
+
+  (*tm)["flip_y"_key] = true;
+  EXPECT_FLOAT_EQ(tm->cell_to_world(nullptr, {0, 0}).y, 25.0f);
+}
+
+TEST_F(TilemapComponentTest, CenterFlipPivotCoversEveryPage) {
+  auto tm = make();
+  (*tm)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  tm->set_tiles({{0, 0}}, {1});
+  tm->add_page("wide");
+  tm->set_tiles({{3, 0}}, {1}, "wide");
+  tm->center_flip_pivot(nullptr);
+  EXPECT_FLOAT_EQ(tm->flip_pivot().x, 2.0f);
+}
+
+TEST_F(TilemapComponentTest, PagesAndMirrorSurviveSaveAndLoad) {
+  const auto dir = std::filesystem::temp_directory_path() / "genie_tilemap_pages";
+  std::filesystem::create_directories(dir);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = genie::object::create("Map");
+  auto tm = make();
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(tm)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  tm->set_tiles({{0, 0}}, {1});
+  tm->add_page("walk");
+  tm->set_tiles({{2, 0}}, {5}, "walk");
+  tm->set_page("walk");
+  (*tm)["flip_x"_key] = true;
+  sc->save("pages.scene", dir);
+
+  auto loaded = genie::scene::load("pages.scene", dir);
+  ASSERT_NE(loaded, nullptr);
+  int found = 0;
+  loaded->for_each_component<genie::tilemap_component>(
+      "TilemapComponent"_key, [&](genie::layer&, genie::object&, genie::tilemap_component& back) {
+        ++found;
+        EXPECT_EQ(back.page(), "walk");
+        EXPECT_TRUE(back.flip_x());
+        EXPECT_EQ(back.page_names(), (std::vector<std::string>{"walk"}));
+        EXPECT_EQ(back.get_tile({2, 0}), 5);
+        EXPECT_EQ(back.get_tile({0, 0}, ""), 1);
+      });
+  EXPECT_EQ(found, 1);
+  std::filesystem::remove_all(dir);
+}

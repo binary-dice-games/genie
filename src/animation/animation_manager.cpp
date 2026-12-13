@@ -5,11 +5,14 @@
 #include "src/animation/animation_manager.hpp"
 #include "src/scripting/script_attributes.hpp"
 
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_component.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -146,6 +149,72 @@ void animation_manager::advance(key_t id, object& obj, animated_sprite_component
   track.current_frame_name = frames[static_cast<size_t>(track.frame_index)];
 }
 
+double animation_manager::page_duration(tilemap_component& map) {
+  tileset_asset* ts = assets_ ? map.resolved_tileset(*assets_) : map.cached_tileset();
+  atlas_asset* atlas = assets_ ? map.resolved_atlas(*assets_) : map.cached_atlas();
+  // use_assets() holders (tests, in-process callers) keep their own atlas.
+  if (!atlas)
+    atlas = map.cached_atlas();
+  if (!ts || ts->state() != "loaded"_key || !atlas || atlas->state() != "loaded"_key)
+    return 0.0;
+  std::unordered_set<int32_t> ids;
+  map.for_each_chunk([&](tile_coord, const int32_t* values) {
+    for (int32_t i = 0; i < kTileChunkCells; ++i)
+      if (values[i])
+        ids.insert(values[i]);
+  });
+  double longest = 0.0;
+  for (int32_t id : ids) {
+    const tile_def* tile = ts->tile(id);
+    if (!tile || tile->animation.empty())
+      continue;
+    const double rate = tile->frame_rate > 0 ? tile->frame_rate : 8.0;
+    longest = std::max(longest, static_cast<double>(atlas->animation_frames(tile->animation).size()) / rate);
+  }
+  return longest;
+}
+
+void animation_manager::step_tilemap(key_t id, object& obj, tilemap_component& map, float dt) {
+  auto [it, inserted] = tilemap_tracks_.try_emplace(id);
+  tilemap_track& track = it->second;
+  if (inserted) {
+    track.page = map.page();
+    track.restarts = map.restart_count();
+  }
+  const bool restarted = track.restarts != map.restart_count();
+  if (restarted || track.page != map.page()) {
+    track.page = map.page();
+    track.restarts = map.restart_count();
+    track.elapsed = 0.0;
+    track.finished = false;
+    track.own_clock = track.own_clock || restarted;
+  }
+  const bool loop = map.loop();
+  const bool playing = map.playing();
+  if (!track.own_clock && (!loop || !playing)) {
+    track.own_clock = true;
+    // A pause freezes what is on screen; playing once starts at frame 0.
+    track.elapsed = playing ? 0.0 : map.drawn_time();
+  }
+  if (!track.own_clock) {
+    map.set_playback_time(std::nullopt);
+    return;
+  }
+  if (loop)
+    track.finished = false;
+  if (playing && !track.finished)
+    track.elapsed += dt;
+  map.set_playback_time(track.elapsed);
+  if (!loop && !track.finished && playing) {
+    const double duration = page_duration(map);
+    // The tolerance absorbs the float steps summed into `elapsed`.
+    if (duration > 0.0 && track.elapsed >= duration - 1e-4) {
+      track.finished = true;
+      fire_event(obj, id, track.page, /*is_start=*/false);
+    }
+  }
+}
+
 void animation_manager::step_scene(scene& sc, float dt) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
   sc.for_each_component<animated_sprite_component>(
@@ -180,6 +249,20 @@ void animation_manager::step_scene(scene& sc, float dt) {
       ++it;
   }
 
+  std::unordered_set<key_t, key_t, key_t> seen_maps;
+  sc.for_each_component<tilemap_component>(
+      "TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
+        const key_t id = obj.id();
+        seen_maps.insert(id);
+        map.bind_owner(obj);
+        step_tilemap(id, obj, map, dt);
+        if (auto t = tilemap_tracks_.find(id); t != tilemap_tracks_.end())
+          t->second.owner = &sc;
+      });
+  std::erase_if(tilemap_tracks_, [&](const auto& entry) {
+    return entry.second.owner == &sc && !seen_maps.count(entry.first);
+  });
+
   if (events_)
     events_->dispatch({"animation_start"_key, "animation_end"_key});
 }
@@ -193,12 +276,15 @@ void animation_manager::reset_clock(float preroll_seconds) {
 
 void animation_manager::release_scene_state() {
   tracks_.clear();
+  tilemap_tracks_.clear();
   scene_tick_state_.clear();
 }
 
 void animation_manager::forget_objects(const std::vector<key_t>& ids) {
-  for (key_t id : ids)
+  for (key_t id : ids) {
     tracks_.erase(id);
+    tilemap_tracks_.erase(id);
+  }
 }
 
 void animation_manager::tick(scene& sc) {

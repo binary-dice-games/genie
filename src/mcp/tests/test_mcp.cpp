@@ -357,6 +357,31 @@ TEST_F(McpTest, PaintTilesRejectsUnknownGroup) {
   EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"group", 1}})["code"], "invalid_argument");
 }
 
+TEST_F(McpTest, PaintTilesPaintsAPageWithoutShowingIt) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  auto map = [&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    return dynamic_cast<genie::tilemap_component*>(obj->find_component(bdg::bison::key_t{"TilemapComponent"}));
+  };
+  json args = {{"object", id}, {"tile", 2}, {"rect", {0, 0, 0, 0}}, {"page", "walk"}};
+  EXPECT_EQ(fail("paint_tiles", args)["code"], "not_found");
+  with_context([&](genie::context& gs) { map(gs)->add_page("walk"); });
+  ok("paint_tiles", args);
+  with_context([&](genie::context& gs) {
+    EXPECT_EQ(map(gs)->page(), "");
+    EXPECT_EQ(map(gs)->get_tile({0, 0}), 0);
+    EXPECT_EQ(map(gs)->get_tile({0, 0}, "walk"), 2);
+  });
+  ok("undo");
+  with_context([&](genie::context& gs) { EXPECT_EQ(map(gs)->get_tile({0, 0}, "walk"), 0); });
+}
+
 // ── Undo history (spec/29_undo_history section 7) ────────────────────────────
 
 TEST_F(McpTest, UndoHistoryReportsEntriesSavePointsAndPosition) {

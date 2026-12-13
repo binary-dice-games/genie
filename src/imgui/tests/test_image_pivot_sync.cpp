@@ -71,7 +71,7 @@ struct ImagePivotSyncTest : public ::testing::Test {
   void write(const std::string& rel, const std::string& text) {
     auto full = resource_dir / rel;
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream out(full, std::ios::trunc);
+    std::ofstream out(full, std::ios::binary | std::ios::trunc);
     out << text;
   }
 

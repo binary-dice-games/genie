@@ -9,6 +9,8 @@ executables, or `ctest -E "genie_app_|[Dd]emo"`; app tests start `genie`.
 
 ## Step 1 -- Pages in `TilemapComponent`
 
+Status: [done] `page_names` returns an indexed list; revisions are unique across pages.
+
 **Goal.** A tilemap holds named pages and shows one.
 
 **Deliverables** (`src/scene/tilemap_component.{hpp,cpp}`):
@@ -31,6 +33,10 @@ a raw write to `"page"`.
 
 ## Step 2 -- A page switch reaches every consumer
 
+Status: [done, partly tested] Physics needs no page in `config_stamp` (unique revisions).
+No dedicated tests for the navigation bake, a prefab override of `"page"` or a
+property animation keying it.
+
 **Goal.** Drawing, picking, collision, navigation and shadows follow the active
 page, however it was changed.
 
@@ -47,6 +53,9 @@ physics (bodies replaced on a switch), navigation bake, prefab override of
 
 ## Step 3 -- Editing pages
 
+Status: [done, partly tested] No `test_tile_tool.cpp` case for a stroke across a page
+switch.
+
 **Goal.** Pages are managed and painted in the Tiles panel.
 
 **Deliverables:**
@@ -61,6 +70,10 @@ switching page changes the painted page only), `test_inspector_window.cpp`,
 `test_mcp.cpp`.
 
 ## Step 4 -- Mirroring geometry
+
+Status: [done, partly tested] No winding reorder or culling change was needed. No tests
+on isometric or hex grids, of picking a mirrored tile or of the sort point under
+`flip_y`.
 
 **Goal.** `flip_x` and `flip_y` mirror everything but lighting.
 
@@ -83,6 +96,10 @@ mirrored quad positions and UVs in `test_tilemap_render.cpp`.
 
 ## Step 5 -- Lighting mirrored tiles
 
+Status: [done] Checked by reading the normal target back in
+`test_geometry_normal_gl.cpp` instead of a lit screenshot; `sdl3_gpu` is
+compiled but not checked by pixels.
+
 **Goal.** A mirrored tile is lit from the correct side.
 
 **Deliverables:**
@@ -96,6 +113,8 @@ mirrored quad positions and UVs in `test_tilemap_render.cpp`.
 and one side light, mirrored and not, on `sdl3_gl` and `sdl3_gpu`.
 
 ## Step 6 -- Play once and pause
+
+Status: [done]
 
 **Goal.** A death or attack page plays from its first frame, once.
 
@@ -113,6 +132,8 @@ one end event; pause and resume.
 
 ## Step 7 -- Sorting as one unit
 
+Status: [done] Tested in `test_tilemap_draw.cpp`; `sort_cells()` needed no change.
+
 **Goal.** A character tilemap sorts like a sprite.
 
 **Deliverables:**
@@ -125,6 +146,10 @@ one end event; pause and resume.
 standing between its rows, with the setting on and off; picking follows.
 
 ## Step 8 -- Documentation and end-to-end check
+
+Status: [partly done] Documentation and specs are updated. The demo scene and its
+screenshots are not done: screenshots need `WISH_ENABLE_AUTOMATION`, and the
+character art tried so far (CraftPix) may not be redistributable.
 
 **Goal.** The feature is documented and verified in the running engine.
 
