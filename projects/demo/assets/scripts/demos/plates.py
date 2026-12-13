@@ -35,7 +35,8 @@ class Pickup(Behaviour):
             return
         score = genie.scene.find('Score')
         if score:
-            n = int(score.text.text.split(':')[1]) + self.value
+            # pocketpy's int() rejects surrounding whitespace.
+            n = int(score.text.text.split(':')[1].strip()) + self.value
             score.text.text = 'Gems: ' + str(n)
         snd = genie.scene.find('PickupSound')
         if snd:

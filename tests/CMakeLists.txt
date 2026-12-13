@@ -258,6 +258,13 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_persistence genie_demo_assets)
 endif()
 
+# The demo's triggers scene played in-process with its scripts.
+if(TARGET genie AND NOT EMSCRIPTEN)
+  genie_add_test(test_demo_triggers test_demo_triggers.cpp)
+  target_compile_definitions(test_demo_triggers PRIVATE GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_triggers genie_demo_assets)
+endif()
+
 # Two genie processes play the demo's multiplayer scene over UDP on
 # localhost (spec/39_networking PLAN.md step 12).
 if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)
