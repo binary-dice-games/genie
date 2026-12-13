@@ -866,6 +866,37 @@ TEST_F(RenderViewportTest, NegativeSizeFillsTheWindowContentRegion) {
   sa.stop();
 }
 
+// The player's edge-to-edge view: "reference_size" letterboxes it; the full
+// build's GameShell has no such field and fills its window.
+TEST_F(RenderViewportTest, EdgeToEdgeKeepsTheReferenceRatioOnlyWhenGiven) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto render = [&](const auto& vp) {
+    mock_scene_renderer renderer;
+    // in_frame() opens the window, so size it from inside; applied next frame.
+    in_frame([] { ImGui::SetWindowSize(ImVec2(400, 400)); });
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    EXPECT_TRUE(renderer.rendered());
+    return std::pair{renderer.target_w(), renderer.target_h()};
+  };
+
+  auto full = make_viewport(-1, -1);
+  (*full)["edge_to_edge"_key] = true;
+  const auto [full_w, full_h] = render(full);
+  EXPECT_GT(full_h, 300);
+
+  auto player = make_viewport(-1, -1);
+  (*player)["edge_to_edge"_key] = true;
+  (*player)["reference_size"_key] = std::vector<float>{1280.0f, 720.0f};
+  const auto [w, h] = render(player);
+  EXPECT_EQ(w, full_w);
+  EXPECT_NEAR(h, w * 9 / 16, 1);
+  sa.stop();
+}
+
 // ── Camera parallax (spec/25_camera_parallax/PLAN.md steps 4 and 7) ─────────
 
 namespace {

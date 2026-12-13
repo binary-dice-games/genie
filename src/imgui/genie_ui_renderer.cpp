@@ -4785,7 +4785,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
 /// @brief The Viewport's `"reference_size"` (the game's configured resolution,
 ///        set by the player), or zero.
 static vec2 reference_size(const wish::ui_element& node) {
-  return as_vector<vec2>(node["reference_size"_key]);
+  // Only the player sets it, so it is usually not there at all.
+  return read_vec2_or(node.findField("reference_size"_key), {});
 }
 
 std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) {
