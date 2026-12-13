@@ -918,9 +918,14 @@ void create_scene_command::redo(context& ctx) {
   if (!scene_) {
     scene_ = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
     auto* sc = static_cast<scene*>(scene_.get());
+    // "order" sorts the layers back to front; without it they would draw in
+    // the order of their hashed names.
+    int32_t order = 0;
     for (const auto& l : layers_) {
       register_key_name(hash(l.c_str()), l);
-      sc->add_layer(key_t{l}, dynamic::create_instance("genie"_key, "Layer"_key));
+      auto layer = dynamic::create_instance("genie"_key, "Layer"_key);
+      (*layer)["order"_key] = order++;
+      sc->add_layer(key_t{l}, layer);
     }
   }
   ctx.scene_manager->add(key_t{name_}, std::static_pointer_cast<scene>(scene_));

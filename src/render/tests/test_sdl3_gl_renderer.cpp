@@ -232,6 +232,40 @@ void main() { out_a = vec4(1.0, 0.0, 0.0, 1.0); }
   renderer.teardown();
 }
 
+// ── Frame capture ──────────────────────────────────────────────────────────
+
+TEST(Sdl3GlRendererLifecycleTest, FrameCaptureReportsOnlyViewsDrawnInThatFrame) {
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  std::vector<genie::frame_capture> frames;
+  const auto capture = [&] {
+    renderer.request_frame_capture([&](const genie::frame_capture& f) { frames.push_back(f); });
+  };
+
+  renderer.begin_frame();
+  renderer.mark_view_region(genie::captured_view::scene, {{0.0f, 0.0f, 0.5f, 1.0f}, {}});
+  capture();
+  renderer.end_frame();
+  // The next frame draws no view: its capture must not reuse the old mark.
+  renderer.begin_frame();
+  capture();
+  renderer.end_frame();
+  renderer.teardown();
+
+  ASSERT_EQ(frames.size(), 2u);
+  ASSERT_GT(frames[0].width, 0u);
+  ASSERT_EQ(frames[0].rgba.size(), size_t{frames[0].width} * frames[0].height * 4);
+  EXPECT_EQ(frames[0].rgba[3], 255);
+  ASSERT_TRUE(frames[0].scene.has_value());
+  EXPECT_FLOAT_EQ(frames[0].scene->window[2], 0.5f);
+  EXPECT_FALSE(frames[0].game.has_value());
+  EXPECT_FALSE(frames[1].scene.has_value());
+}
+
 // ── automation ─────────────────────────────────────────────────────────────
 //
 // Only built when WISH_ENABLE_AUTOMATION is also ON (this file is compiled

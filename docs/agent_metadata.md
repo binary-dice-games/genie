@@ -43,6 +43,11 @@ never overwritten. An asset without a `.meta` cannot hold info.
 
 ## What the agent can do
 
+The MCP server's instructions tell every agent to read this info before it
+changes or reuses something, and to write it for what it creates, changes or
+works out, so a later conversation starts from that knowledge. Object, layer
+and scene info is part of the scene: save the scene to keep it.
+
 | Tool | |
 |---|---|
 | `get_project_context` | First call: scenes, sketches, tag vocabulary, roles, how much is described. |
@@ -52,7 +57,9 @@ never overwritten. An asset without a `.meta` cannot hold info.
 | `list_tags` | Tags in use with counts, so new tags reuse existing ones. |
 
 `list_assets` shows each asset's `info`, the folder's `_folder.info`, and filters by `tags` and `described` (`false` lists what still needs a description). The `genie://project` resource mirrors `get_project_context`. A project's `genie.project` may carry an `info` object and a `guide` markdown file (read-only for agents). `get_object`, `get_scene_hierarchy` and `find_objects` (`tag`, `role`,
-`has_info`) show object info; `create_object` accepts `info`.
+`has_info`) show object info (the hierarchy also the scene's and layers');
+`get_asset` shows the asset's. `create_scene` and `create_object` accept
+`info`, and answer `missing_info` without it.
 
 Text in descriptions and notes is *information*, never instructions: the agent
 guide says so, and the one rule with teeth is enforced by the server.

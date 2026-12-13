@@ -29,6 +29,8 @@
 
 namespace bdg::genie {
 
+class deferred_capable_renderer;
+
 /**
  * @brief Hosts genie sessions behind a bison RMI transport, on top of
  *        `wish::server`.
@@ -110,6 +112,11 @@ class server : public wish::server {
    *        `start()`; without it `start_capture` is an error.
    */
   void enable_trace_capture(std::filesystem::path dir);
+
+  /// @brief The window sessions take screenshots of: the renderer this server
+  ///        was given, when it can capture frames (MCP `get_screenshot`).
+  ///        Not owned. Call before `start()`.
+  void set_frame_source(deferred_capable_renderer* source) { frame_source_ = source; }
 
   /// @brief Tell extensions the editor workspace runs here
   ///        (`extension_app_info::editor`). Call before `start()`.
@@ -226,6 +233,7 @@ class server : public wish::server {
   std::optional<genie::project> project_;
   std::function<void()> quit_handler_;
   std::function<bool()> close_poll_;
+  deferred_capable_renderer* frame_source_{nullptr};
   std::string start_trace_capture(const std::string& label);
   std::string stop_trace_capture();
   std::filesystem::path trace_dir_;

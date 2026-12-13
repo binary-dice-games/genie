@@ -175,7 +175,10 @@ std::vector<std::string> editor_manager::redo_descriptions(size_t limit) const {
 }
 
 void editor_manager::set_active_scene(key_t scene) {
-  *active_scene_.wlock() = scene;
+  const bool changed = std::exchange(*active_scene_.wlock(), scene) != scene;
+  // The shell follows the active scene when its panels refresh.
+  if (changed && event_manager_)
+    event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
   // The scene being edited is also the one simulated and shown by "*"
   // viewports (spec/35_async_loading section 4).
   if (scene_manager_ && scene.id != 0U && scene_manager_->find(scene))
@@ -429,6 +432,20 @@ void editor_manager::request_frame() {
 
 uint64_t editor_manager::frame_requests() const {
   return *frame_requests_.rlock();
+}
+
+void editor_manager::request_panel(std::string name) {
+  {
+    auto lp = panel_request_.wlock();
+    ++lp->first;
+    lp->second = std::move(name);
+  }
+  if (event_manager_)
+    event_manager_->send("on_editor_select_object"_key, key_t{0U}, nullptr);
+}
+
+std::pair<uint64_t, std::string> editor_manager::panel_request() const {
+  return *panel_request_.rlock();
 }
 
 void editor_manager::request_rename() {

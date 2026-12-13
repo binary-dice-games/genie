@@ -486,30 +486,34 @@ void sdl3_gl_renderer::end_frame() {
 
   ImGui_ImplOpenGL3_RenderDrawData(draw_data);
 
-#ifdef WISH_AUTOMATION_ENABLED
-  // Service any pending screenshot requests here -- after draw data has been
-  // submitted to the default framebuffer but before SDL_GL_SwapWindow(), the
-  // last point at which glReadPixels() still sees this frame's pixels.
-  {
-    std::deque<std::promise<std::vector<uint8_t>>> pending;
-    {
-      auto lock = pending_screenshots_.wlock();
-      pending = std::move(*lock);
-      lock->clear();
-    }
-    if (!pending.empty()) {
-      auto png = capture_frame_png(draw_w, draw_h);
-      for (auto& p : pending)
-        p.set_value(png);
-    }
-  }
-#endif
+  // Before SDL_GL_SwapWindow(), the last point at which glReadPixels() still
+  // sees this frame's pixels.
+  if (frame_capture_wanted())
+    complete_frame_captures(
+        static_cast<uint32_t>(draw_w), static_cast<uint32_t>(draw_h), read_frame_rgba(draw_w, draw_h));
 
   perf_submit.reset();
   end_gpu_timer();
   perf::monitor::instance().begin_present();
   SDL_GL_SwapWindow(window_);
   perf::monitor::instance().end_present();
+}
+
+std::vector<uint8_t> sdl3_gl_renderer::read_frame_rgba(int width, int height) {
+  if (width <= 0 || height <= 0)
+    return {};
+
+  std::vector<uint8_t> bottom_up(static_cast<size_t>(width) * height * 4);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bottom_up.data());
+
+  // glReadPixels' origin is bottom-left; captures are top-down -- flip.
+  std::vector<uint8_t> top_down(bottom_up.size());
+  size_t row_bytes = static_cast<size_t>(width) * 4;
+  for (int row = 0; row < height; ++row)
+    std::memcpy(
+        top_down.data() + row * row_bytes, bottom_up.data() + (height - 1 - row) * row_bytes, row_bytes);
+  return top_down;
 }
 
 GLuint sdl3_gl_renderer::create_rgba8_texture(uint32_t width, uint32_t height, const void* pixels) {
@@ -1016,29 +1020,7 @@ std::future<std::string> sdl3_gl_renderer::query_tree(uint32_t request_id, const
 }
 
 std::future<std::vector<uint8_t>> sdl3_gl_renderer::capture_screenshot() {
-  std::promise<std::vector<uint8_t>> promise;
-  auto fut = promise.get_future();
-  pending_screenshots_.wlock()->push_back(std::move(promise));
-  return fut;
-}
-
-std::vector<uint8_t> sdl3_gl_renderer::capture_frame_png(int width, int height) {
-  if (width <= 0 || height <= 0)
-    return {};
-
-  std::vector<uint8_t> bottom_up(static_cast<size_t>(width) * height * 4);
-  glPixelStorei(GL_PACK_ALIGNMENT, 1);
-  glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bottom_up.data());
-
-  // glReadPixels' origin is bottom-left; PNG rows are top-down -- flip.
-  std::vector<uint8_t> top_down(bottom_up.size());
-  size_t row_bytes = static_cast<size_t>(width) * 4;
-  for (int row = 0; row < height; ++row)
-    std::memcpy(
-        top_down.data() + row * row_bytes, bottom_up.data() + (height - 1 - row) * row_bytes, row_bytes);
-
-  return encode_png_rgba(
-      top_down.data(), width, height, static_cast<int>(row_bytes));
+  return capture_png();
 }
 
 void sdl3_gl_renderer::inject_mouse_move(float x, float y) {

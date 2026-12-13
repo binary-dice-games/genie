@@ -386,6 +386,12 @@ class editor_manager : public bison::dynamic {
   /// @brief Monotonic count of `request_frame()` calls.
   uint64_t frame_requests() const;
 
+  /// @brief Asks the shell to show the panel @p name (e.g. "game") and bring
+  ///        its tab to the front; same counter protocol as `request_frame()`.
+  void request_panel(std::string name);
+  /// @brief The count of `request_panel()` calls and the last name asked for.
+  std::pair<uint64_t, std::string> panel_request() const;
+
   /// @brief Asks the Inspector to focus the selection's name field (Rename,
   ///        F2); same counter protocol as `request_frame()`.
   void request_rename();
@@ -709,6 +715,7 @@ class editor_manager : public bison::dynamic {
   /// Stored active layer `{scene, layer}` (see `active_layer()`).
   bison::synchronized<std::optional<std::pair<bison::key_t, bison::key_t>>> active_layer_;
   bison::synchronized<uint64_t> frame_requests_{0};
+  bison::synchronized<std::pair<uint64_t, std::string>> panel_request_;
   bison::synchronized<uint64_t> revision_{0};
   /// Open command group (see begin_group()); null when none is open.
   bison::synchronized<std::unique_ptr<group_command>> group_;

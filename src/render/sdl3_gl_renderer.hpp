@@ -136,7 +136,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   // Mirrors sdl3_gpu_renderer's identical hooks -- see that class's doc
   // comments and wish::sdl3_renderer's own automation section
   // (extern/wish/src/sdl/sdl3_renderer.hpp) for the shared promise/future
-  // contract. capture_frame_png() here is the simple case: a plain
+  // contract. read_frame_rgba() here is the simple case: a plain
   // glReadPixels() readback, no GPU copy pass/fence round trip needed.
 
   void render_node(const bdg::wish::ui_element& node, const bdg::wish::context& s) override;
@@ -266,6 +266,9 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   GLuint create_rgba8_texture(uint32_t width, uint32_t height, const void* pixels);
   /// @brief An RGBA16F render-target texture (no initial contents).
   GLuint create_rgba16f_texture(uint32_t width, uint32_t height);
+  /// @brief The default framebuffer (bound and just drawn to by end_frame())
+  ///        as top-down RGBA; empty for an empty window. Render thread only.
+  std::vector<uint8_t> read_frame_rgba(int width, int height);
 
   std::string title_;
   int width_ = 0;
@@ -338,14 +341,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   };
 
   bison::synchronized<std::deque<pending_tree_query>> pending_tree_queries_;
-  bison::synchronized<std::deque<std::promise<std::vector<uint8_t>>>> pending_screenshots_;
   bison::synchronized<std::deque<std::string>> pending_text_inputs_;
 
-  /// @brief Read back the default framebuffer (bound and just drawn to by
-  ///        end_frame()) via glReadPixels(), flip vertically (GL's
-  ///        bottom-left origin vs. PNG's top-down), and PNG-encode.
-  ///        Render-thread only; called from end_frame().
-  std::vector<uint8_t> capture_frame_png(int width, int height);
 #endif
 };
 

@@ -9,6 +9,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/mcp_service.hpp"
+#include "src/scene/field_codec.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -19,6 +20,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <string>
 
 namespace genie = bdg::genie;
@@ -461,4 +463,125 @@ TEST_F(McpTest, CollapseHistoryDiscardsOlderEntries) {
   ASSERT_EQ(h["entries"].size(), 1u);
   EXPECT_EQ(h["entries"][0]["label"], "AI: Create \"B\"");
   EXPECT_EQ(ok("find_objects", {{"name", "A"}})["objects"].size(), 1u) << "the scene does not change";
+}
+
+// ── Layer order, on-demand assets, screenshots ───────────────────────────────
+
+TEST_F(McpTest, CreateSceneKeepsLayersBackToFront) {
+  const json names = json::array({"World", "Ground", "Zulu", "Alpha", "Props"});
+  ok("create_scene", {{"name", "S"}, {"layers", names}});
+  json listed = json::array();
+  const json tree = ok("get_scene_hierarchy");
+  for (const auto& l : tree["layers"])
+    listed.push_back(l["layer"]);
+  EXPECT_EQ(listed, names);
+}
+
+TEST_F(McpTest, GetAssetLoadsAnAssetNothingUsesYet) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  json a = ok("get_asset", {{"path", "tilesets/m.tileset"}, {"class", "TilesetAsset"}});
+  EXPECT_EQ(a["class"], "TilesetAsset");
+  EXPECT_EQ(a["fields"]["atlas"], "textures/m.atlas");
+  ASSERT_FALSE(a["groups"].empty());
+  EXPECT_TRUE(a["groups"][0].contains("id"));
+  EXPECT_FALSE(a["groups"][0]["name"].get<std::string>().empty());
+  EXPECT_EQ(fail("get_asset", {{"path", "tilesets/nope.tileset"}, {"class", "TilesetAsset"}})["code"], "not_found");
+}
+
+/// @brief Gives the session a window whose every frame is @p frame.
+class McpScreenshotTest : public McpTest {
+ protected:
+  void use_window(genie::frame_capture frame) {
+    with_context([&](genie::context& gs) {
+      gs.screen_capture = {[frame] {
+                             std::promise<genie::frame_capture> p;
+                             p.set_value(frame);
+                             return p.get_future();
+                           },
+          [] {}};
+    });
+  }
+
+  /// @brief 400x200 pixels; the Scene view is the right half.
+  static genie::frame_capture window_frame() {
+    genie::frame_capture f;
+    f.width = 400;
+    f.height = 200;
+    f.rgba.assign(400 * 200 * 4, 255);
+    f.scene = genie::view_region{{0.5f, 0.0f, 1.0f, 1.0f}, {-100.0f, -50.0f, 100.0f, 150.0f}};
+    return f;
+  }
+
+  json shot(json args) {
+    args["delay_ms"] = 0;
+    return ok("get_screenshot", std::move(args));
+  }
+};
+
+TEST_F(McpScreenshotTest, EditorShotIsTheWindowAndLocatesTheViews) {
+  use_window(window_frame());
+  json r = shot({{"max_size", 200}});
+  EXPECT_EQ(r["width"], 200);
+  EXPECT_EQ(r["height"], 100);
+  EXPECT_EQ(r["views"]["scene"]["rect"], json::array({100, 0, 100, 100}));
+  EXPECT_EQ(r["views"]["scene"]["world_visible"]["min"], json::array({-100.0, -50.0}));
+  EXPECT_FALSE(r["views"].contains("game"));
+  EXPECT_FALSE(r.contains("__image_png_base64"));
+}
+
+TEST_F(McpScreenshotTest, SceneShotIsCroppedAndSentAsAnImage) {
+  use_window(window_frame());
+  json req = {{"jsonrpc", "2.0"},
+      {"id", 1},
+      {"method", "tools/call"},
+      {"params", {{"name", "get_screenshot"}, {"arguments", {{"target", "scene"}, {"delay_ms", 0}}}}}};
+  json content = json::parse(svc_->handle(req.dump()))["result"]["content"];
+  ASSERT_EQ(content.size(), 2u);
+  EXPECT_EQ(content[1]["type"], "image");
+  EXPECT_EQ(content[1]["mimeType"], "image/png");
+  const auto png = genie::base64_decode(content[1]["data"].get<std::string>());
+  ASSERT_GT(png.size(), 24u);
+  // IHDR: width and height, big endian, at bytes 16 and 20.
+  const auto byte = [&](size_t i) { return static_cast<uint32_t>(static_cast<uint8_t>(png[i])); };
+  EXPECT_EQ((byte(18) << 8) | byte(19), 200u);
+  EXPECT_EQ((byte(22) << 8) | byte(23), 200u);
+}
+
+TEST_F(McpScreenshotTest, FailsForAHiddenViewNoWindowABatchAndBadArguments) {
+  EXPECT_EQ(fail("get_screenshot")["code"], "not_supported");
+  use_window(window_frame());
+  EXPECT_EQ(fail("get_screenshot", {{"target", "game"}, {"delay_ms", 0}})["code"], "not_found");
+  EXPECT_EQ(fail("get_screenshot", {{"target", "panel"}})["code"], "invalid_argument");
+  EXPECT_EQ(fail("get_screenshot", {{"max_size", 10}})["code"], "out_of_range");
+  json e = fail("batch", {{"operations", {{{"tool", "get_screenshot"}}}}});
+  EXPECT_NE(e["message"].get<std::string>().find("cannot run inside a batch"), std::string::npos);
+}
+
+TEST_F(McpTest, AgentInfoIsWrittenWithNewContentAndReadBack) {
+  json scene = ok("create_scene", {{"name", "S"}, {"layers", {"Actors"}},
+                                      {"info", {{"description", "Boss arena"}, {"notes", "Keep the centre clear"}}}});
+  EXPECT_FALSE(scene.contains("missing_info"));
+  ok("set_info", {{"target", {{"layer", "Actors"}}}, {"description", "Everything that moves"}});
+  json described = ok("create_object", {{"name", "Boss"}, {"info", {{"description", "The final enemy"}}}});
+  EXPECT_FALSE(described.contains("missing_info"));
+  EXPECT_TRUE(ok("create_object", {{"name", "Rock"}}).contains("missing_info"));
+
+  const json tree = ok("get_scene_hierarchy");
+  EXPECT_EQ(tree["info"]["description"], "Boss arena");
+  EXPECT_EQ(tree["info"]["notes"], "Keep the centre clear");
+  EXPECT_EQ(tree["layers"][0]["info"]["description"], "Everything that moves");
+  EXPECT_FALSE(ok("get_scene_hierarchy", {{"include_info", false}}).contains("info"));
+}
+
+TEST_F(McpTest, AgentGuideRequiresReadingAndWritingInfo) {
+  json init = json::parse(svc_->handle(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})"));
+  const auto text = init["result"]["instructions"].get<std::string>();
+  for (const char* needle : {"get_info", "set_info", "missing_info", "saved"})
+    EXPECT_NE(text.find(needle), std::string::npos) << needle;
+}
+
+TEST_F(McpTest, ShowPanelAsksTheShellAndRejectsUnknownNames) {
+  ok("show_panel", {{"panel", "game"}});
+  with_context([](genie::context& gs) { EXPECT_EQ(gs.editor_manager->panel_request().second, "game"); });
+  EXPECT_EQ(fail("show_panel", {{"panel", "nope"}})["code"], "invalid_argument");
 }

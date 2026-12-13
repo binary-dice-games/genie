@@ -12,6 +12,7 @@
 // includes that manager's header itself
 // (spec/05_server/DESIGN.md's "`genie::context`" section).
 #include "src/config/game_time.hpp"
+#include "src/render/frame_capture.hpp"
 #include "src/server/capture_hooks.hpp"
 
 #include <context/context.hpp>
@@ -266,6 +267,9 @@ class context : public wish::context {
   /// How `__GeniePerformance` reaches the server's trace capture; set by
   /// `genie::server` before the managers attach.
   capture_hooks capture;
+  /// Screenshots of the server's window (MCP `get_screenshot`); empty without
+  /// one. Set by `genie::server`.
+  screen_capture_hooks screen_capture;
   /// Performance statistics and capture (spec/38_performance_panel).
   performance_manager_ptr performance_manager;
 

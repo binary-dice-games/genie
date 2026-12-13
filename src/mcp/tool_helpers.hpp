@@ -72,6 +72,14 @@ json object_info_summary(object& obj, bool full = false);
 ///        (create_object's `info` shorthand), inside the caller's command group.
 void apply_object_info(tool_context& tc, const object_ref& ref, const json& info);
 
+/// @brief Applies `{description, tags, notes}` to a scene (create_scene's
+///        `info` shorthand), inside the caller's command group.
+void apply_scene_info(tool_context& tc, const std::string& scene, const json& info);
+
+/// @brief `{description, tags, notes}` authored on a scene or layer, or null
+///        when it has none.
+json text_info_summary(const bison::dynamic& scene_or_layer);
+
 /// @brief `{description (<= 160 chars), tags}` of the asset at resource path
 ///        @p rel, or null when it has no `.info` (spec 31).
 json asset_info_summary(tool_context& tc, const std::string& rel);

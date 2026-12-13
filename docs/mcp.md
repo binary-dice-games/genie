@@ -38,6 +38,21 @@ Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
 `get_undo_history`, `get_log`.
 
+Screenshots: `get_screenshot` returns a PNG of what the editor shows, so an
+agent can check its own work. `target` is `editor` (default: the whole window
+with every panel, plus where the Scene and Game views are in the image),
+`scene` or `game` (that view alone). For a view it reports `world_visible`,
+the world rectangle the image covers (y down), so pixels map to world
+positions. `max_size` (default 1600) scales the image down, `delay_ms`
+(default 150) gives assets time to load. The view must be on screen: the Game
+tab is behind the Scene tab (bring it forward with `show_panel`). It works
+in every editor build (no `WISH_ENABLE_AUTOMATION` needed) but not inside
+`batch`. `show_panel {panel}` shows an editor panel and brings its tab to the
+front (`game`, `scene`, `log`, `assets`, ...).
+
+`get_asset` loads the asset if nothing uses it yet; for a tileset it also
+lists the `groups` (id, name, terrain or stamp) that `paint_tiles` takes.
+
 Performance: `get_performance_stats` (`window`, default 600 frames) returns FPS,
 time per engine system with percentiles, scene/draw/texture counters, per-layer
 object counts, the most expensive scripts and post effects, and advice
@@ -48,6 +63,13 @@ Metadata (see [agent_metadata.md](agent_metadata.md)): `get_project_context`, `g
 `search_metadata`, `list_tags` (read) and `set_info` (edit: describe assets, objects, layers
 and scenes; role and `agent_access` on objects). `get_object`, `get_scene_hierarchy`,
 `find_objects` and `create_object` carry/accept an `info`.
+
+The server's instructions make this agent info part of every task: read it
+before changing or reusing something, pass `info` to `create_scene` and
+`create_object`, and record purpose and design intent with `set_info` before
+finishing. A `missing_info` entry in a result marks something left
+undescribed. `get_asset` returns the asset's `info`, and
+`get_scene_hierarchy` the scene's, layers' and objects'.
 
 Post-processing (read-only; see [post_processing.md](post_processing.md)):
 `list_post_effects` (built-in and project effects) and `describe_post_effect`
@@ -150,4 +172,6 @@ Ctrl+Z removes the whole scene.
   the session's resource directory.
 - A sprite's look is fields of its `SpriteComponent` (`image`, `color`,
   `emissive`, `shader_name`); set them with `set_fields`.
-- No `get_screenshot`, stdio transport or push notifications yet.
+- No stdio transport or push notifications yet.
+- `get_screenshot` shows the window as it is: it cannot pan or zoom the Scene
+  view, and fails if the window is minimized.

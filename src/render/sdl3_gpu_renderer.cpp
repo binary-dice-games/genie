@@ -255,12 +255,10 @@ void sdl3_gpu_renderer::teardown() {
   vertex_scratch_ = index_scratch_ = nullptr;
   upload_transfer_ = nullptr;
 
-#ifdef WISH_AUTOMATION_ENABLED
   if (download_transfer_)
     SDL_ReleaseGPUTransferBuffer(device_, download_transfer_);
   download_transfer_ = nullptr;
   download_transfer_capacity_ = 0;
-#endif
 
   if (default_sampler_)
     SDL_ReleaseGPUSampler(device_, default_sampler_);
@@ -398,19 +396,11 @@ void sdl3_gpu_renderer::end_frame() {
     ImGui_ImplSDLGPU3_RenderDrawData(draw_data, cmd_, pass);
     SDL_EndGPURenderPass(pass);
 
-#ifdef WISH_AUTOMATION_ENABLED
-    // Service any pending screenshot requests -- record a GPU copy of the
-    // just-drawn swapchain texture into a download transfer buffer in this
-    // same command buffer, then (unlike the plain submit below) submit with
-    // a fence and wait on it, since the transfer buffer's contents are only
-    // valid to read back once the GPU has actually executed the copy.
-    std::deque<std::promise<std::vector<uint8_t>>> pending;
-    {
-      auto lock = pending_screenshots_.wlock();
-      pending = std::move(*lock);
-      lock->clear();
-    }
-    if (!pending.empty()) {
+    // Frame capture: record a GPU copy of the just-drawn swapchain texture
+    // into a download transfer buffer in this same command buffer, then
+    // (unlike the plain submit below) submit with a fence and wait on it,
+    // since the buffer is only valid to read once the copy has executed.
+    if (frame_capture_wanted()) {
       uint32_t needed = sw * sh * 4;
       if (!download_transfer_ || download_transfer_capacity_ < needed) {
         if (download_transfer_)
@@ -422,6 +412,7 @@ void sdl3_gpu_renderer::end_frame() {
         download_transfer_capacity_ = download_transfer_ ? needed : 0;
       }
 
+      std::vector<uint8_t> rgba;
       if (download_transfer_) {
         SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd_);
         SDL_GPUTextureRegion src{};
@@ -439,19 +430,11 @@ void sdl3_gpu_renderer::end_frame() {
         if (fence) {
           SDL_WaitForGPUFences(device_, true, &fence, 1);
           SDL_ReleaseGPUFence(device_, fence);
-          auto png = capture_frame_png(swapchain_tex, sw, sh);
-          for (auto& p : pending)
-            p.set_value(png);
-        } else {
-          for (auto& p : pending)
-            p.set_value({});
+          rgba = read_download_rgba(sw, sh);
         }
-      } else {
-        for (auto& p : pending)
-          p.set_value({});
       }
+      complete_frame_captures(sw, sh, std::move(rgba));
     }
-#endif
   }
 
   perf::monitor::instance().begin_present();
@@ -1064,6 +1047,35 @@ void sdl3_gpu_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
   SDL_ReleaseGPUTexture(device_, sdl_tex);
 }
 
+// ── Frame capture ────────────────────────────────────────────────────────────
+
+std::vector<uint8_t> sdl3_gpu_renderer::read_download_rgba(uint32_t width, uint32_t height) {
+  // Called only once download_transfer_'s copy has been submitted and its
+  // fence waited on (end_frame()), so the mapped memory is valid to read.
+  void* mapped = SDL_MapGPUTransferBuffer(device_, download_transfer_, /*cycle=*/false);
+  if (!mapped)
+    return {};
+
+  // Normalize to RGBA whatever the swapchain's channel order (commonly
+  // B8G8R8A8 on Linux/Vulkan).
+  std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4);
+  const auto* src = static_cast<const uint8_t*>(mapped);
+  bool swap_rb = swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
+                 swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
+  if (swap_rb) {
+    for (size_t i = 0; i < rgba.size(); i += 4) {
+      rgba[i + 0] = src[i + 2];
+      rgba[i + 1] = src[i + 1];
+      rgba[i + 2] = src[i + 0];
+      rgba[i + 3] = src[i + 3];
+    }
+  } else {
+    std::memcpy(rgba.data(), src, rgba.size());
+  }
+  SDL_UnmapGPUTransferBuffer(device_, download_transfer_);
+  return rgba;
+}
+
 // ── automation ───────────────────────────────────────────────────────────────
 
 #ifdef WISH_AUTOMATION_ENABLED
@@ -1119,44 +1131,7 @@ std::future<std::string> sdl3_gpu_renderer::query_tree(uint32_t request_id, cons
 }
 
 std::future<std::vector<uint8_t>> sdl3_gpu_renderer::capture_screenshot() {
-  std::promise<std::vector<uint8_t>> promise;
-  auto fut = promise.get_future();
-  pending_screenshots_.wlock()->push_back(std::move(promise));
-  return fut;
-}
-
-std::vector<uint8_t> sdl3_gpu_renderer::capture_frame_png(SDL_GPUTexture*, uint32_t width, uint32_t height) {
-  // Called only once download_transfer_'s copy has already been submitted
-  // and its fence waited on (end_frame()) -- the transfer buffer's mapped
-  // memory is guaranteed valid to read at this point.
-  void* mapped = SDL_MapGPUTransferBuffer(device_, download_transfer_, /*cycle=*/false);
-  if (!mapped)
-    return {};
-
-  // Normalize to tightly-packed RGBA8888 regardless of the swapchain's
-  // actual channel order (commonly B8G8R8A8 on Linux/Vulkan) so
-  // encode_png_rgba() can be called with a fixed stride.
-  std::vector<uint8_t> rgba(static_cast<size_t>(width) * height * 4);
-  const auto* src = static_cast<const uint8_t*>(mapped);
-  bool swap_rb = swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM ||
-                 swapchain_format_ == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB;
-  if (swap_rb) {
-    for (size_t i = 0; i < rgba.size(); i += 4) {
-      rgba[i + 0] = src[i + 2];
-      rgba[i + 1] = src[i + 1];
-      rgba[i + 2] = src[i + 0];
-      rgba[i + 3] = src[i + 3];
-    }
-  } else {
-    std::memcpy(rgba.data(), src, rgba.size());
-  }
-  SDL_UnmapGPUTransferBuffer(device_, download_transfer_);
-
-  return encode_png_rgba(
-      rgba.data(),
-      static_cast<int>(width),
-      static_cast<int>(height),
-      static_cast<int>(width * 4));
+  return capture_png();
 }
 
 void sdl3_gpu_renderer::inject_mouse_move(float x, float y) {

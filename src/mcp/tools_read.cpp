@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tools_read.cpp
 /// @brief The read-only MCP tools (spec/22_mcp_server/DESIGN.md section 5.2).
+#include "src/assets/tileset_asset.hpp"
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/mcp/field_json.hpp"
@@ -137,6 +138,9 @@ json get_scene_hierarchy(tool_context& tc, const json& a) {
     auto ref = parse_object_ref(tc, a["root"], sc);
     out["root"] = object_node(tc, sc, require_object(tc, ref), 0, lim);
   } else {
+    if (lim.info)
+      if (json info = text_info_summary(*sc.sc); !info.is_null())
+        out["info"] = std::move(info);
     json layers = json::array();
     sc.sc->for_each_layer_ordered([&](key_t lk, layer& lyr) {
       if (auto* sk = dynamic_cast<sketch_layer*>(&lyr)) {
@@ -155,7 +159,11 @@ json get_scene_hierarchy(tool_context& tc, const json& a) {
         }
         objs.push_back(object_node(tc, sc, o, 0, lim));
       });
-      layers.push_back({{"layer", layer_display_name(lyr, lk)}, {"visible", lyr.visible()}, {"objects", objs}});
+      json entry = {{"layer", layer_display_name(lyr, lk)}, {"visible", lyr.visible()}, {"objects", objs}};
+      if (lim.info)
+        if (json info = text_info_summary(lyr); !info.is_null())
+          entry["info"] = std::move(info);
+      layers.push_back(std::move(entry));
     });
     out["layers"] = layers;
   }
@@ -431,11 +439,34 @@ json get_asset(tool_context& tc, const json& a) {
   std::string path = require_string(a, "path");
   std::string klass_name = require_string(a, "class");
   auto klass = require_class(klass_name, key_t{"Asset"});
-  auto as = tc.ctx.asset_manager->find(path, klass);
-  if (!as)
-    throw tool_error("not_found", "asset '" + path + "' is not loaded as " + klass_name,
-                     "list_assets shows the project's assets and their classes");
-  return {{"path", path}, {"class", key_name(class_of(*as))}, {"fields", fields_to_json(*as, class_of(*as), true)}};
+  asset_ptr as = tc.ctx.asset_manager->find(path, klass);
+  if (!as || as->state() != "loaded"_key) {
+    // Nothing uses it yet: load it now.
+    const bool cached = static_cast<bool>(as);
+    try {
+      as = tc.ctx.asset_manager->load_sync(path, klass);
+    } catch (const std::runtime_error& e) {
+      throw tool_error("invalid_argument", e.what());
+    }
+    if (as->state() != "loaded"_key) {
+      if (!cached) // do not leave a failed entry behind for a mistyped path
+        tc.ctx.asset_manager->unload(path, klass);
+      throw tool_error("not_found", "asset '" + path + "' could not be loaded as " + klass_name,
+                       "list_assets shows the project's assets; get_log says why loading failed");
+    }
+  }
+  json out = {{"path", path}, {"class", key_name(class_of(*as))}, {"fields", fields_to_json(*as, class_of(*as), true)}};
+  // A tileset's groups are nested data: list what paint_tiles needs.
+  if (auto* tileset = dynamic_cast<tileset_asset*>(as.get())) {
+    json groups = json::array();
+    for (const auto& g : tileset->definition().groups)
+      groups.push_back(
+          {{"id", g.id}, {"name", g.name}, {"kind", g.kind == tile_group_kind::Terrain ? "terrain" : "stamp"}});
+    out["groups"] = std::move(groups);
+  }
+  if (json info = asset_info_summary(tc, path); !info.is_null())
+    out["info"] = std::move(info);
+  return out;
 }
 
 json get_undo_history(tool_context& tc, const json& a) {
@@ -513,7 +544,7 @@ void register_read_tools(tool_registry& reg) {
                 {"depth", {{"type", "integer"}, {"description", "Max nesting depth (default 8)."}}},
                 {"limit", {{"type", "integer"}, {"description", "Max objects returned (default 500)."}}},
                 {"include_components", {{"type", "boolean"}}},
-                {"include_info", {{"type", "boolean"}, {"description", "Add each described object's description/tags/role (default true)."}}}}),
+                {"include_info", {{"type", "boolean"}, {"description", "Add the authored info of the scene, its layers and objects (default true)."}}}}),
     get_scene_hierarchy);
   q("get_object",
     "One object: class, own fields, every component with all field values, parent, layer and children.",
@@ -553,7 +584,7 @@ void register_read_tools(tool_registry& reg) {
                 {"limit", {{"type", "integer"}}}}),
     list_assets);
   q("get_asset",
-    "A loaded asset's fields, e.g. a shader (class ShaderAsset) or an atlas (class AtlasAsset).",
+    "An asset's fields (loaded if needed), e.g. a tileset (class TilesetAsset), a shader (class ShaderAsset) or an atlas (class AtlasAsset).",
     obj_schema({{"path", {{"type", "string"}}}, {"class", {{"type", "string"}, {"description", "Asset class, e.g. AtlasAsset."}}}},
                {"path", "class"}),
     get_asset);
@@ -576,6 +607,7 @@ void register_read_tools(tool_registry& reg) {
   register_postfx_tools(reg);
   register_package_tools(reg);
   register_perf_tools(reg);
+  register_screenshot_tools(reg);
   register_string_tools(reg);
 }
 

@@ -9,6 +9,8 @@
 #pragma once
 
 #include "src/math/rect.hpp"
+#include "src/render/frame_capture.hpp"
+#include "src/render/png_encode.hpp"
 #include "src/render/video_settings.hpp"
 
 #include <imgui.h>
@@ -16,6 +18,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <future>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -411,7 +416,67 @@ class deferred_capable_renderer {
   ///        construction -- what `--exit_after_frames` counts. Any thread.
   uint64_t frames_presented() const { return frames_presented_.load(std::memory_order_acquire); }
 
+  // ── Frame capture (frame_capture.hpp) ────────────────────────────────────
+
+  /// @brief Call @p fn with the next frame the window draws. Any thread.
+  void request_frame_capture(frame_capture_fn fn) {
+    std::lock_guard<std::mutex> lock{capture_mutex_};
+    captures_.push_back(std::move(fn));
+  }
+
+  /// @brief The next frame as a PNG file; empty bytes when the readback
+  ///        failed. Any thread.
+  std::future<std::vector<uint8_t>> capture_png() {
+    auto promise = std::make_shared<std::promise<std::vector<uint8_t>>>();
+    auto future = promise->get_future();
+    request_frame_capture([promise](const frame_capture& f) {
+      promise->set_value(f.rgba.empty() ? std::vector<uint8_t>{}
+              : encode_png_rgba(f.rgba.data(), static_cast<int>(f.width), static_cast<int>(f.height),
+                    static_cast<int>(f.width) * 4));
+    });
+    return future;
+  }
+
+  /// @brief Record where @p view was drawn in the frame being built. Render
+  ///        thread only.
+  void mark_view_region(captured_view view, const view_region& region) {
+    auto& slot = view == captured_view::scene ? scene_region_ : game_region_;
+    slot = {frames_presented(), region};
+  }
+
  protected:
+  /// @brief Whether someone is waiting for this frame. Render thread only.
+  bool frame_capture_wanted() const {
+    std::lock_guard<std::mutex> lock{capture_mutex_};
+    return !captures_.empty();
+  }
+
+  /**
+   * @brief Hand the frame just drawn to every waiting caller. Backends call
+   *        it from `end_frame()`, after `count_presented_frame()`.
+   * @param rgba Top-down RGBA8888 of @p width x @p height; empty on failure.
+   *             The window's alpha is not meaningful and is made opaque.
+   */
+  void complete_frame_captures(uint32_t width, uint32_t height, std::vector<uint8_t> rgba) {
+    std::vector<frame_capture_fn> waiting;
+    {
+      std::lock_guard<std::mutex> lock{capture_mutex_};
+      waiting.swap(captures_);
+    }
+    if (waiting.empty())
+      return;
+    for (size_t i = 3; i < rgba.size(); i += 4)
+      rgba[i] = 255;
+    frame_capture frame{width, height, std::move(rgba), {}, {}};
+    // Only views drawn in this frame: a hidden tab keeps an older mark.
+    if (scene_region_ && scene_region_->first + 1 == frames_presented())
+      frame.scene = scene_region_->second;
+    if (game_region_ && game_region_->first + 1 == frames_presented())
+      frame.game = game_region_->second;
+    for (auto& fn : waiting)
+      fn(frame);
+  }
+
   /// @brief Backend capability behind `supports_target_format()`.
   virtual bool backend_supports_target_format(gpu_target_format format) const = 0;
 
@@ -433,6 +498,11 @@ class deferred_capable_renderer {
   std::atomic<bool> confirm_close_{false};
   std::atomic<bool> window_close_{false};
   std::atomic<uint64_t> frames_presented_{0};
+  mutable std::mutex capture_mutex_;
+  std::vector<frame_capture_fn> captures_;
+  /// (frame it was drawn in, region); render thread only.
+  std::optional<std::pair<uint64_t, view_region>> scene_region_;
+  std::optional<std::pair<uint64_t, view_region>> game_region_;
   bool force_rgba8_ = false;
   std::unordered_set<ImTextureID> nearest_textures_;
 };

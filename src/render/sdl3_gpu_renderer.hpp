@@ -132,7 +132,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   //
   // Mirrors wish::sdl3_renderer's identical hooks/promise-future pattern
   // (see that class's own doc comments, extern/wish/src/sdl/sdl3_renderer.hpp) --
-  // the only genuinely new piece here is capture_frame_png()'s readback,
+  // the only genuinely new piece here is the frame readback,
   // which has no wish precedent since wish::sdl3_renderer targets the older
   // SDL_Renderer 2D API, not SDL_GPU.
 
@@ -227,9 +227,17 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   bool fullscreen_ = false;
   bool vsync_ = false;
   // Queried once in setup() -- SDL_GPU's swapchain format is platform/driver
-  // dependent (commonly B8G8R8A8 on Linux/Vulkan); capture_frame_png() reads
+  // dependent (commonly B8G8R8A8 on Linux/Vulkan); read_download_rgba() reads
   // this to swizzle to RGBA if needed.
   SDL_GPUTextureFormat swapchain_format_ = SDL_GPU_TEXTUREFORMAT_INVALID;
+
+  /// @brief The frame just copied into download_transfer_ as top-down RGBA
+  ///        (empty on failure). Render thread only; called from end_frame().
+  std::vector<uint8_t> read_download_rgba(uint32_t width, uint32_t height);
+
+  /// Reused, grown-on-demand download transfer buffer for frame captures.
+  SDL_GPUTransferBuffer* download_transfer_ = nullptr;
+  uint32_t download_transfer_capacity_ = 0;
 
   // One command buffer per frame: begin_frame() acquires it, every
   // begin_gpu_pass()/end_gpu_pass() pair (the deferred passes) and finally
@@ -286,7 +294,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   // ── automation ────────────────────────────────────────────────────────────
   //
   // Mirrors wish::sdl3_renderer's identical hit_test_map_/pending_tree_queries_/
-  // pending_screenshots_/pending_text_inputs_ fields -- see that class's own
+  // pending_text_inputs_ fields -- see that class's own
   // doc comments for the promise/future hand-off contract.
 
   bdg::wish::automation::hit_test_map hit_test_map_;
@@ -298,24 +306,6 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   };
 
   bison::synchronized<std::deque<pending_tree_query>> pending_tree_queries_;
-
-  /// capture_screenshot() pushes here; end_frame() drains it once the
-  /// swapchain texture's readback (a GPU copy-to-transfer-buffer + fence
-  /// wait, see capture_frame_png()) has completed for the frame just
-  /// submitted.
-  bison::synchronized<std::deque<std::promise<std::vector<uint8_t>>>> pending_screenshots_;
-
-  /// @brief Download @p texture (the swapchain texture just presented this
-  ///        frame, sized @p width x @p height) from the GPU via a transfer
-  ///        buffer + fence wait, convert to tightly-packed RGBA8888 (the
-  ///        swapchain's actual channel order, queried once via
-  ///        `SDL_GetGPUSwapchainTextureFormat()`, may be BGRA), and
-  ///        PNG-encode. Render-thread only; called from `end_frame()`.
-  std::vector<uint8_t> capture_frame_png(SDL_GPUTexture* texture, uint32_t width, uint32_t height);
-
-  /// Reused, grown-on-demand download transfer buffer for capture_frame_png().
-  SDL_GPUTransferBuffer* download_transfer_ = nullptr;
-  uint32_t download_transfer_capacity_ = 0;
 
   bison::synchronized<std::deque<std::string>> pending_text_inputs_;
 #endif

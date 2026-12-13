@@ -2,6 +2,8 @@
 /// @file genie_server.cpp
 /// @brief Implementation of genie::server.
 #include "src/server/genie_server.hpp"
+
+#include "src/render/deferred_renderer.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/server/package_manager.hpp"
@@ -288,6 +290,15 @@ void server::on_session_created(wish::context& s) {
     static_cast<context&>(s).capture = {
         [this](const std::string& label) { return start_trace_capture(label); },
         [this] { return stop_trace_capture(); }};
+  if (frame_source_)
+    static_cast<context&>(s).screen_capture = {
+        [source = frame_source_] {
+          auto promise = std::make_shared<std::promise<frame_capture>>();
+          auto future = promise->get_future();
+          source->request_frame_capture([promise](const frame_capture& f) { promise->set_value(f); });
+          return future;
+        },
+        [this] { request_render(); }};
   // bison::rmi::server::client_worker has already inserted this session into
   // session_contexts() before firing on_session_created -- look up its own
   // sync_context_ptr the same way wish::server::on_create_object() does, so

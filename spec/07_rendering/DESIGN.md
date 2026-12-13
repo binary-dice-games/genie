@@ -281,12 +281,20 @@ no-op. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 `#ifdef WISH_AUTOMATION_ENABLED`-gated interface `wish::sdl3_renderer`
 implements) so the `genie` app (`--screenshot`) and in-process C++ tests can
 introspect/drive it directly through `as_automation_backend()`, rather than
-through a client's automation RMI service. `capture_screenshot()`'s readback has
-no wish precedent to reuse (`wish::sdl3_renderer` targets the older
-`SDL_Renderer` 2D API) — it downloads the swapchain texture to a transfer
-buffer via a GPU copy pass, submits with a fence, waits on it, then
-PNG-encodes (swizzling B/R first if the swapchain's queried format is
-`B8G8R8A8`, common on Linux/Vulkan).
+through a client's automation RMI service. `capture_screenshot()` is
+`capture_png()` below.
+
+**Frame capture** (`frame_capture.hpp`, both backends, every build).
+`request_frame_capture()` (any thread) hands the next finished window frame to
+a callback on the render thread as top-down RGBA, with the alpha made opaque;
+`capture_png()` wraps it. The Viewport calls `mark_view_region()` where it
+draws the Scene or Game view, and a capture reports the regions marked in
+that same frame only. The MCP `get_screenshot` tool
+([../22_mcp_server/DESIGN.md](../22_mcp_server/DESIGN.md) 5.3a) is built on
+this. The SDL_GPU readback has no wish precedent (`wish::sdl3_renderer`
+targets the older `SDL_Renderer` 2D API): it downloads the swapchain texture
+to a transfer buffer in a GPU copy pass, submits with a fence, waits on it,
+and swizzles B/R if the swapchain is `B8G8R8A8` (common on Linux/Vulkan).
 
 ### `sdl3_gl_renderer` (`sdl3_gl_renderer.hpp/.cpp`)
 
@@ -350,8 +358,8 @@ Emscripten pace the main loop with `requestAnimationFrame`. Sprite shaders
 stay unsupported on this profile.
 
 **Automation.** Same `automation::automation_backend` implementation as
-`sdl3_gpu_renderer` (see that section) — the only real difference is
-`capture_frame_png()`'s readback, a plain `glReadPixels()` against the
+`sdl3_gpu_renderer` (see that section) — the only real difference is the
+frame capture's readback, a plain `glReadPixels()` against the
 default framebuffer right after `ImGui_ImplOpenGL3_RenderDrawData()`, with a
 manual row flip (GL's bottom-left origin vs. PNG's top-down), no GPU
 copy-pass/fence round trip needed.

@@ -179,10 +179,10 @@ Read-only (annotation `readOnlyHint`):
 | `list_classes` | `kind`: `object`/`component`/`asset`, `category?` | Registered classes: key, display name, category, description |
 | `describe_class` | `class` | Fields with type, default, description, range, enum values, asset-ref hints; methods exposed to tools. The agent's schema source |
 | `list_assets` | `folder?`, `type?` (`texture`/`atlas`/`sound`/`font`/`shader`/`video`), `search?`, `limit?` | Entries under `resource_dir`: path, type; an atlas lists its images and animation names; a texture its size |
-| `get_asset` | `path` or `{class, name}` | Loaded asset's fields (e.g. atlas images/animations, a post effect's parameters) |
+| `get_asset` | `path`, `class` | The asset's fields (e.g. atlas images, a tileset's groups), loading it synchronously if nothing uses it yet |
 | `get_undo_history` | `limit?` | Descriptions of undo and redo stacks, marking `AI:` entries |
 | `get_log` | `min_level?`, `component?`, `limit?` | Recent engine log entries (`src/logging/genie_log.hpp`), to see why an asset failed to load |
-| `get_screenshot` | `width?` | PNG of the Scene panel via wish automation readback; `not_supported` unless built with `WISH_ENABLE_AUTOMATION` |
+| `get_screenshot` | `target?` (`editor`/`scene`/`game`), `max_size?`, `delay_ms?` | PNG of the window or of one view, with the world rectangle a view shows (section 5.3a) |
 
 Mutating (each = one undo step; all require edit mode, accept
 `expected_revision?` and `label?`):
@@ -201,6 +201,10 @@ Mutating (each = one undo step; all require edit mode, accept
 | `batch` | `operations`: [{tool, arguments}], `label` | All operations as one group, atomic: on failure at index *i* the group is aborted and `failed_index` reported. Later operations may reference earlier results as `"$0.id"`, `"$1.ids[2]"` |
 | `undo` / `redo` | `count?` (default 1, max 20) | Operates on the shared stack, so it can undo a human edit; returns the labels reverted |
 
+`show_panel` (`panel`) shows a panel and focuses its tab through
+`editor_manager::request_panel()`: a screenshot can only see a tab in front,
+and play mode leaves the Game tab behind the Scene tab.
+
 Non-undoable, editor-state only (not scene mutations, like selection in
 [../09_editor/DESIGN.md](../09_editor/DESIGN.md) section 2): `select_objects`
 (`objects`, `mode`: replace/add/clear), `frame_selection`, `set_active_scene`,
@@ -210,6 +214,21 @@ Scene lifecycle that replaces the live tree, `load_scene`, `unload_scene`,
 `save_scene` (`name`, `path?`), is **not undoable** and matches the File
 menu: load/unload call `editor_manager::clear_history()`; the tool
 descriptions say so, and `unload_scene`/`load_scene` carry `destructiveHint`.
+
+### 5.3a Screenshots
+
+The renderer hands out finished frames
+([../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) "Frame capture"), so
+the tool needs no `WISH_ENABLE_AUTOMATION` and sees exactly what the user
+sees, overlays and panels included. A view is a crop of the same frame: the
+Viewport records where it drew, so a hidden tab yields `not_found` instead of
+stale pixels. `genie::server` puts `screen_capture_hooks` in each session's
+context.
+
+A frame only completes once the render loop can take the session lock, so the
+handler may not wait for it. It sets `tool_context::after_unlock`, which
+`mcp_service` runs after releasing the lock and the call mutex; such tools set
+`tool_def::waits` and are refused inside `batch`.
 
 ### 5.3 JSON <-> field value mapping (`field_json`)
 
@@ -317,8 +336,8 @@ New registrations must use `_rkey` for the same reason.
 - Handlers catch all exceptions and return `internal` errors; nothing
   propagates into civetweb's thread. Asset paths are normalized and must stay
   under `resource_dir` (same sandbox as `asset_window`).
-- Render-mode parity: the service never touches rendering; screenshot reads
-  whichever mode the Viewport uses.
+- The service never changes rendering; a screenshot is a readback of the
+  frame the user sees.
 - Platforms: Linux, MSYS2, MSVC. The HTTP transport is compiled out under
   Emscripten/Android (no listening sockets); the C ABI/host library does not
   start it.
@@ -343,7 +362,7 @@ New registrations must use `_rkey` for the same reason.
 
 ## 10. Known limitations / deferred
 
-- Not implemented yet: `get_screenshot`, the stdio transport, the
+- Not implemented yet: the stdio transport, the
   `genie://scene/{name}` resource (`genie://guide` and `genie://classes`
   exist), and the status-bar "agent connected" indicator (connections are
   logged to the Log panel, component `mcp`).

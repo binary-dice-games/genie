@@ -535,6 +535,7 @@ int run(int argc, char** argv) {
   server.set_project(p.project, layout().asset_processor);
   server.set_editor_mode(o.mode == app::app_mode::editor);
   server.set_quit_handler([gpu] { gpu->request_close(); });
+  server.set_frame_source(gpu);
 #ifndef GENIE_PLAYER_ONLY
   enable_trace_capture(server, p.project);
   if (o.mode == app::app_mode::editor) {

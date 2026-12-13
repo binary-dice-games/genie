@@ -28,6 +28,10 @@ struct tool_context {
   genie::editor_manager& em;
   /// Permit mutating tools while the simulation runs (`mcp.allow_play_edits`).
   bool allow_play_edits = false;
+  /// Set by a tool that must wait for the render loop: run once the session
+  /// lock is released, its result replaces the handler's. It must not touch
+  /// `ctx` or `em`. Such tools set `tool_def::waits` (not allowed in `batch`).
+  std::function<json()> after_unlock;
 };
 
 using tool_fn = std::function<json(tool_context&, const json&)>;
@@ -51,6 +55,8 @@ struct tool_def {
   json input_schema;
   tool_kind kind = tool_kind::query;
   bool destructive = false;
+  /// Finishes through `tool_context::after_unlock`.
+  bool waits = false;
   /// Label shown in Edit > Undo ("AI: <label>") unless the call passes `label`.
   std::string default_label;
   tool_fn fn;
@@ -121,6 +127,10 @@ void register_package_tools(tool_registry& reg);
 /// @brief Register `get_performance_stats` (`src/mcp/tools_perf.cpp`,
 ///        spec/38_performance_panel). Called by register_read_tools().
 void register_perf_tools(tool_registry& reg);
+
+/// @brief Register `get_screenshot` (`src/mcp/tools_screenshot.cpp`). Called
+///        by register_read_tools().
+void register_screenshot_tools(tool_registry& reg);
 
 /// @brief Register `list_strings`, `get_string`, `set_string` and
 ///        `preview_language` (`src/mcp/tools_strings.cpp`, spec/44_game_ui

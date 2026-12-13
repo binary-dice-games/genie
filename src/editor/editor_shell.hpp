@@ -237,6 +237,9 @@ class editor_shell : public wish::form {
 
   bison::key_t scene_name_;
   std::string scene_path_; ///< sandbox-relative path last saved/opened
+  /// scene_path_ of the scenes the shell moved away from, by scene name; only
+  /// good for the same scene instance.
+  std::map<uint64_t, std::pair<std::weak_ptr<scene>, std::string>> left_paths_;
   std::shared_ptr<hierarchy_window> hierarchy_;
   std::shared_ptr<inspector_window> inspector_;
   std::shared_ptr<asset_window> assets_;
@@ -267,6 +270,7 @@ class editor_shell : public wish::form {
   std::function<void(context&)> after_save_;  ///< runs once Save As succeeds
   std::function<void(context&)> after_close_; ///< runs once the closing modal is gone
   uint64_t frame_requests_seen_ = 0; ///< editor_manager::frame_requests() handled
+  uint64_t panel_requests_seen_ = 0; ///< editor_manager::panel_request() handled
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
   uint64_t history_sub_ = 0;

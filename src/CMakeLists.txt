@@ -895,6 +895,7 @@ add_library(genie_mcp STATIC
   mcp/tools_postfx.cpp
   mcp/tools_packages.cpp
   mcp/tools_perf.cpp
+  mcp/tools_screenshot.cpp
   mcp/tools_strings.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp

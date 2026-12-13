@@ -200,11 +200,16 @@ json create_scene(tool_context& tc, const json& a) {
   run(tc, std::make_unique<create_scene_command>(name, layers));
   if (a.value("activate", true))
     tc.em.set_active_scene(make_key(name));
+  if (a.contains("info"))
+    apply_scene_info(tc, name, a["info"]);
   json names = json::array();
   auto h = find_scene(tc, name);
   if (h.sc)
     h.sc->for_each_layer_ordered([&](key_t k, layer&) { names.push_back(key_name(k)); });
-  return {{"scene", name}, {"layers", names}};
+  json out = {{"scene", name}, {"layers", names}};
+  if (!a.contains("info"))
+    out["missing_info"] = "describe what this scene is for with set_info {target: {scene}}";
+  return out;
 }
 
 json create_object(tool_context& tc, const json& a) {
@@ -233,7 +238,10 @@ json create_object(tool_context& tc, const json& a) {
     apply_object_info(tc, ref, a["info"]);
   if (a.value("select", false))
     tc.em.select(ref);
-  return object_brief(tc, ref, require_object(tc, ref));
+  json out = object_brief(tc, ref, require_object(tc, ref));
+  if (!a.contains("info"))
+    out["missing_info"] = "describe what this object is for with set_info {target: {object: id}}";
+  return out;
 }
 
 // ── Editing existing objects ─────────────────────────────────────────────────
@@ -444,6 +452,19 @@ json set_active_scene(tool_context& tc, const json& a) {
   return {{"active_scene", key_name(sc.key)}};
 }
 
+const std::vector<std::string> kPanels = {"hierarchy", "scene", "game", "inspector", "tiles", "sketch", "history",
+    "assets", "animation", "navigation", "log", "performance"};
+
+json show_panel(tool_context& tc, const json& a) {
+  const std::string panel = require_string(a, "panel");
+  if (std::find(kPanels.begin(), kPanels.end(), panel) == kPanels.end())
+    throw tool_error("invalid_argument", "unknown panel '" + panel + "'", "panels: " + json(kPanels).dump());
+  if (!tc.em.ui_attached())
+    throw tool_error("not_supported", "this session has no editor window");
+  tc.em.request_panel(panel);
+  return {{"panel", panel}};
+}
+
 json set_play_state(tool_context& tc, const json& a) {
   const std::string s = require_string(a, "state");
   if (s == "play")
@@ -620,10 +641,15 @@ void register_write_tools(tool_registry& reg) {
   const auto E = tool_kind::edit;
   const auto S = tool_kind::editor;
 
+  add("show_panel",
+      "Show an editor panel and bring its tab to the front, e.g. \"game\" before get_screenshot of the Game view. "
+      "It changes what the user sees.",
+      {{"panel", {{"type", "string"}, {"enum", kPanels}}}}, {"panel"}, S, "", show_panel);
   add("create_scene", "Create an empty scene with named layers (back to front) and make it active. Undoable.",
       {{"name", {{"type", "string"}}},
        {"layers", {{"type", "array"}, {"items", {{"type", "string"}}}, {"description", "Default [\"Layer\"]."}}},
-       {"activate", {{"type", "boolean"}}}},
+       {"activate", {{"type", "boolean"}}},
+       {"info", {{"type", "object"}, {"description", "{description, tags, notes}: what the scene is for. Always give it."}}}},
       {"name"}, E, "Create scene", create_scene);
   add("create_object",
       "Create an object (optionally nested under a parent) with components, fields and a transform in one call. "
@@ -638,7 +664,7 @@ void register_write_tools(tool_registry& reg) {
          {"description", "[{class, fields}] components to attach and configure."},
          {"items", {{"type", "object"}}}}},
        {"fields", kFieldsProp},
-       {"info", {{"type", "object"}, {"description", "{description, tags, role, notes}: describe the new object for the next reader."}}},
+       {"info", {{"type", "object"}, {"description", "{description, tags, role, notes}: what the object is for, for later conversations. Always give it."}}},
        {"transform",
         {{"type", "object"},
          {"description", "{position: [x,y], rotation_degrees: n, scale: [x,y]} (local space)."},

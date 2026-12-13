@@ -731,6 +731,16 @@ dynamic editor_shell::on_set(const dynamic& patch) {
 }
 
 void editor_shell::retarget_scene(context& gs, key_t scene) {
+  // The file follows the scene: File > Save must never write one scene over
+  // another's file.
+  if (!(scene == scene_name_) && gs.scene_manager) {
+    if (auto old = gs.scene_manager->find(scene_name_))
+      left_paths_[scene_name_.id] = {old, scene_path_};
+    scene_path_.clear();
+    auto it = left_paths_.find(scene.id);
+    if (it != left_paths_.end() && it->second.first.lock() == gs.scene_manager->find(scene))
+      scene_path_ = it->second.second;
+  }
   scene_name_ = scene;
   if (gs.editor_manager)
     gs.editor_manager->set_active_scene(scene);
@@ -775,6 +785,22 @@ void editor_shell::refresh_chrome(context& gs) {
     if (exists(want) && !(want == scene_name_)) {
       retarget_scene(gs, want);
       return;
+    }
+  }
+
+  // A scene opened or saved by something else (MCP load_scene/save_scene).
+  if (std::string path = em->scene_path(scene_name_); !path.empty())
+    scene_path_ = std::move(path);
+
+  // A panel something else (MCP show_panel) asked to see.
+  if (auto [count, name] = em->panel_request(); count != panel_requests_seen_) {
+    panel_requests_seen_ = count;
+    const std::string path =
+        (name == "scene" || name == "game") ? internal_root_key_ + "." + name : panel_paths_[name];
+    if (auto it = gs.ui_objects.find(path); it != gs.ui_objects.end() && it->second) {
+      (*it->second)["visible"_key] = true;
+      (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
+      sync_performance_collection(gs);
     }
   }
 

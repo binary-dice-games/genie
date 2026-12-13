@@ -585,6 +585,37 @@ TEST_F(EditorShellTest, ViewFollowsTheActiveSceneAndLeavesAnUnloadedOne) {
   EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "Demo");
 }
 
+TEST_F(EditorShellTest, TheSceneFileFollowsTheShownScene) {
+  auto& em = *ctx_->editor_manager;
+  const auto status = [&] { return widget("menu.status")->get_as<std::string>("text"_key, std::string{}); };
+  em.mark_saved("Demo"_key, "scenes/demo.scene", /*opened=*/true);
+  em.execute(*ctx_, std::make_unique<genie::create_scene_command>("Other", std::vector<std::string>{"L2"}));
+  em.set_active_scene("Demo"_key);
+  server_->pump_editor_events();
+  EXPECT_NE(status().find("scenes/demo.scene"), std::string::npos) << status();
+
+  // A new scene has no file: it must not inherit (and overwrite) Demo's.
+  em.set_active_scene("Other"_key);
+  server_->pump_editor_events();
+  EXPECT_EQ(status().find("scenes/demo.scene"), std::string::npos) << status();
+
+  // Going back restores it, even after the history was cleared.
+  em.clear_history();
+  em.set_active_scene("Demo"_key);
+  server_->pump_editor_events();
+  EXPECT_NE(status().find("scenes/demo.scene"), std::string::npos) << status();
+}
+
+TEST_F(EditorShellTest, ARequestedPanelIsShownAndFocused) {
+  auto& em = *ctx_->editor_manager;
+  const auto before = widget("game")->get_as<int32_t>("focus_request"_key, 0);
+  em.request_panel("game");
+  server_->pump_editor_events();
+  EXPECT_EQ(widget("game")->get_as<int32_t>("focus_request"_key, 0), before + 1);
+  server_->pump_editor_events();
+  EXPECT_EQ(widget("game")->get_as<int32_t>("focus_request"_key, 0), before + 1); // once
+}
+
 // ── Camera parallax (spec/25_camera_parallax/PLAN.md step 7) ────────────────
 
 TEST_F(EditorShellTest, SceneBarShowsActiveLayerDistance) {

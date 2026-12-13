@@ -434,6 +434,23 @@ view_2d on_item(view_2d base) {
   return base;
 }
 
+/// @brief The part of the last item (a Viewport image drawn with @p view) that
+///        is inside the window, and the world rectangle it shows.
+view_region window_region(const view_2d& view) {
+  const ImGuiViewport* main = ImGui::GetMainViewport();
+  const ImVec2 item_min = ImGui::GetItemRectMin();
+  const ImVec2 item_max = ImGui::GetItemRectMax();
+  const ImVec2 lo{std::max(item_min.x, main->Pos.x), std::max(item_min.y, main->Pos.y)};
+  const ImVec2 hi{std::min(item_max.x, main->Pos.x + main->Size.x), std::min(item_max.y, main->Pos.y + main->Size.y)};
+  const float w = std::max(main->Size.x, 1.0f);
+  const float h = std::max(main->Size.y, 1.0f);
+  const vec2 world_lo = view.to_world(to_vec(lo));
+  const vec2 world_hi = view.to_world(to_vec(hi));
+  return view_region{
+      {(lo.x - main->Pos.x) / w, (lo.y - main->Pos.y) / h, (hi.x - main->Pos.x) / w, (hi.y - main->Pos.y) / h},
+      {world_lo.x, world_lo.y, world_hi.x, world_hi.y}};
+}
+
 /// @brief The layer @p obj belongs to, via its `object_parent` back-pointer
 ///        (set by `layer::link_objects()`), or null if it is unlinked.
 layer* owning_layer_of(object& obj) {
@@ -6027,6 +6044,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
   const view_2d screen_view = on_item(display_view);
+  // Where this view is in the window, for screenshots (frame_capture.hpp).
+  // Not marked when nothing of it shows (a tab behind another).
+  if (ImGui::IsItemVisible())
+    gpu->mark_view_region(game_view ? captured_view::game : captured_view::scene, window_region(screen_view));
 #ifndef GENIE_PLAYER_ONLY
   if (!game_view && gs.editor_manager) {
     // Publish what the Scene view shows so an agent can resolve "here"

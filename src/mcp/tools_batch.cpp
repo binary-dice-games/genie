@@ -115,7 +115,7 @@ void register_batch_tool(tool_registry& reg) {
         const tool_def* def = registry->find(name);
         if (!def)
           throw tool_error("not_found", "unknown tool '" + name + "'");
-        if (name == "batch" || def->kind == tool_kind::editor)
+        if (name == "batch" || def->kind == tool_kind::editor || def->waits)
           throw tool_error("invalid_argument", "tool '" + name + "' cannot run inside a batch");
         json args = op.contains("arguments") ? resolve_refs(op["arguments"], results) : json::object();
         results.push_back(registry->invoke(tc, name, args, true));
