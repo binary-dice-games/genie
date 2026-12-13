@@ -4,6 +4,7 @@
 /// "`sdl3_gl_renderer`" section).
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_window_video.hpp"
+#include "src/render/window_icon.hpp"
 #include "src/packaging/vfs.hpp"
 
 #ifdef GENIE_SDL3_GL_ENABLED
@@ -197,6 +198,7 @@ void sdl3_gl_renderer::setup() {
   window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
     throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
+  set_genie_window_icon(window_); // best effort
 
   gl_context_ = SDL_GL_CreateContext(window_);
   if (!gl_context_)

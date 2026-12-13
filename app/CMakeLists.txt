@@ -27,6 +27,12 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   set_target_properties(genie_app_client PROPERTIES FOLDER app)
 
   add_executable(genie main.cpp)
+  if(WIN32)
+    # The executable's own icon (Explorer, the taskbar); running windows also
+    # set it themselves (src/render/window_icon.hpp).
+    enable_language(RC)
+    target_sources(genie PRIVATE genie.rc)
+  endif()
   target_include_directories(genie PRIVATE
       ${CMAKE_SOURCE_DIR}
       ${CMAKE_SOURCE_DIR}/extern/wish/src

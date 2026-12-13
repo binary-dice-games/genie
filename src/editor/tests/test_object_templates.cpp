@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/object_templates.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 using namespace bdg::bison;
 namespace genie = bdg::genie;
@@ -231,6 +233,26 @@ TEST_F(ObjectTemplatesTest, UiCategoryListsEveryBuiltInWidget) {
   for (const char* name : {"Canvas", "Button", "Toggle", "Slider", "Dropdown", "Scroll View", "Text Input",
            "Tooltip", "Modal Dialog"})
     EXPECT_EQ(ui_choice(name).ui_widget, name);
+}
+
+TEST_F(ObjectTemplatesTest, EveryUiWidgetHasItsOwnEmbeddedIcon) {
+  const auto dir = std::filesystem::temp_directory_path() / "genie_ui_widget_icons";
+  std::filesystem::remove_all(dir);
+  genie::install_editor_icons(dir);
+  int widgets = 0;
+  std::set<std::string> icons;
+  for (const auto& [category, list] : genie::object_create_choices({}, {})) {
+    if (category != "UI")
+      continue;
+    for (const auto& c : list) {
+      ++widgets;
+      icons.insert(c.icon);
+      EXPECT_NE(c.icon, genie::genie_icon("object")) << c.label;
+      EXPECT_TRUE(std::filesystem::exists(dir / c.icon)) << c.label << ": " << c.icon;
+    }
+  }
+  EXPECT_GT(widgets, 0);
+  EXPECT_EQ(icons.size(), static_cast<size_t>(widgets)) << "two widgets share an icon";
 }
 
 TEST_F(ObjectTemplatesTest, AUiWidgetOutsideACanvasCreatesTheUiLayerAndCanvasInOneUndoStep) {

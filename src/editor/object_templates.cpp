@@ -20,6 +20,7 @@
 #include "src/server/genie_context.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -84,6 +85,29 @@ const char* const kBuiltinJson = R"JSON({
         { "class": "CameraComponent" } ] }
   ]
 })JSON";
+
+/// @brief The icon of built-in UI widget @p name: "Scroll View (Horizontal)"
+///        is `ui_scroll_view_horizontal`. Text and Image reuse the 2D icons.
+std::string ui_widget_icon(const std::string& name) {
+  if (name == "Text")
+    return genie_icon("text");
+  if (name == "Image")
+    return genie_icon("sprite");
+  std::string stem = "ui";
+  bool word_start = true;
+  for (const char ch : name) {
+    const auto c = static_cast<unsigned char>(ch);
+    if (!std::isalnum(c)) {
+      word_start = true;
+      continue;
+    }
+    if (word_start)
+      stem += '_';
+    word_start = false;
+    stem += static_cast<char>(std::tolower(c));
+  }
+  return genie_icon(stem);
+}
 
 std::vector<float> parse_hex_color(const std::string& s) {
   if ((s.size() != 7 && s.size() != 9) || s[0] != '#')
@@ -376,7 +400,7 @@ std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_ch
     for (const auto& n : names) {
       create_choice c;
       c.label = n;
-      c.icon = genie_icon("object");
+      c.icon = ui_widget_icon(n);
       c.tmpl.name = n;
       c.tmpl.category = "UI";
       c.tmpl.ui_widget = n;

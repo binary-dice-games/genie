@@ -1,7 +1,8 @@
 # genie editor icons
 
 `bone.png` is genie's own drawing (Material Symbols has no bone), so it is not
-listed in `icons.json`.
+listed in `icons.json`. The `ui_*.png` icons of the Create > UI menu are also
+genie's own, drawn by `tools/icons/draw_ui_icons.py`.
 
 Icons for genie's editor UI (see `spec/21_editor_ux/DESIGN.md` section 9).
 All are [Material Symbols](https://fonts.google.com/icons) (Apache License

@@ -252,6 +252,13 @@ only draws whatever state `update_session()` left the scene in, so a scene
 shown by zero, one, or several `Viewport`s is simulated exactly once either
 way. See `update_session()`'s own doc comment for the tick order.
 
+### Window icon (`window_icon.hpp/.cpp`)
+
+Both SDL3 renderers below put genie's icon on their window. The PNG
+(`resources/embedded/app/`) is embedded at build time; on Windows
+`app/genie.rc` also gives the executable the same icon. Both files are
+made from the logo by `tools/icons/make_app_icon.py`.
+
 ### `sdl3_gpu_renderer` (`sdl3_gpu_renderer.hpp/.cpp`)
 
 `class sdl3_gpu_renderer : public wish::imgui_renderer, public

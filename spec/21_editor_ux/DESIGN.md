@@ -503,6 +503,7 @@ namespace bdg::genie { class EditorIcon : public bison::attribute { … std::str
 | Play / Pause / Step | — / — / `step.png` | — / — / `skip_next` | wish `play`/`pause`, genie |
 | Shader / atlas / font asset | `shader.png` / `atlas.png` / `font.png` | `gradient` / `grid_view` / `font_download` | genie |
 | Undo / Redo / Add / Delete / Search / More / Save / Folder | — | — | wish |
+| Create > UI widgets | `ui_*.png` (Text and Image reuse `text.png`, `sprite.png`) | genie's own drawings (`tools/icons/draw_ui_icons.py`) | genie |
 
 The registration step finalizes the exact list. Unused entries are not
 shipped.
