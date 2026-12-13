@@ -19,7 +19,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/animation_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -139,7 +139,7 @@ struct ui_manager::pass {
         return out;
       }
     }
-    if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key))) {
+    if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key))) {
       const vec2 px = mesh->image_pixel_size();
       if (px.x > 0.0f && px.y > 0.0f)
         return px;
@@ -183,7 +183,7 @@ struct ui_manager::pass {
         pos = pos + it->second;
       }
     stats.writes += write_pose(obj, pos, std::nullopt);
-    if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key)))
+    if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key)))
       stats.writes += mesh->set_box(size.x, size.y, pivot);
     if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
       const rect before = text->local_rect();
@@ -397,7 +397,7 @@ bool same(const color4& a, const color4& b) {
 
 /// Shows @p w's state on its object's mesh (DESIGN 6.1).
 void apply_transition(object& obj, ui_interactable& w, float dt) {
-  auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
   if (!mesh)
     return;
   const ui_transition t = w.transition();
@@ -560,7 +560,7 @@ float smooth(float t) {
 
 /// The colour-carrying components of @p obj's subtree (Fade).
 void collect_tinted(object& obj, std::vector<std::pair<dynamic*, float>>& out) {
-  for (key_t cls : {"MeshComponent"_key, "TextComponent"_key}) {
+  for (key_t cls : {"SpriteComponent"_key, "TextComponent"_key}) {
     if (auto* comp = obj.find_component(cls)) {
       auto* f = comp->findField<std::vector<float>>("color"_key);
       out.emplace_back(comp, f && f->size() >= 4 ? (*f)[3] : 1.0f);
@@ -992,7 +992,7 @@ namespace {
 /// method, else its anchors along the direction.
 void show_fill(object& fill, float t, ui_fill_direction d) {
   t = std::clamp(t, 0.0f, 1.0f);
-  if (auto* mesh = comp_of<mesh_component>(fill, "MeshComponent"_key);
+  if (auto* mesh = comp_of<sprite_component>(fill, "SpriteComponent"_key);
       mesh && mesh->get_as<key_t>("fill_method"_key, "None"_key).id != "None"_key.id) {
     if (std::fabs(mesh->get_as<float>("fill_amount"_key, 1.0f) - t) > 1e-5f)
       (*mesh)["fill_amount"_key] = t;
@@ -1394,7 +1394,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
           target = o;
         if (t->transition() == ui_transition::sprite_swap)
           t->base_image = image; // states without their own image show it
-        else if (auto* mesh = comp_of<mesh_component>(*target, "MeshComponent"_key); mesh && mesh->image() != image)
+        else if (auto* mesh = comp_of<sprite_component>(*target, "SpriteComponent"_key); mesh && mesh->image() != image)
           mesh->set_image(image);
       }
     } else if (auto* s = selector_of(*o)) {
@@ -1446,7 +1446,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
       if (object* indicator = ref_field(sc, *o, *s, "indicator"_key)) {
         int i = 0;
         for (object* pip : ordered_children(*indicator)) {
-          if (auto* mesh = comp_of<mesh_component>(*pip, "MeshComponent"_key)) {
+          if (auto* mesh = comp_of<sprite_component>(*pip, "SpriteComponent"_key)) {
             color4 c = mesh->color();
             const float a = i == index ? 1.0f : 0.35f;
             if (std::fabs(c.a - a) > 1e-4f)
@@ -1515,14 +1515,14 @@ void ui_manager::sync_values(scene& sc, float dt) {
       object* fill = ref_field(sc, *o, *pb, "fill"_key);
       if (!fill)
         for (object* child : ordered_children(*o))
-          if (child->find_component("MeshComponent"_key)) {
+          if (child->find_component("SpriteComponent"_key)) {
             fill = child;
             break;
           }
       if (fill) {
         show_fill(*fill, *pb->shown, d);
         if (const auto keys = pb->gradient(); !keys.empty())
-          if (auto* mesh = comp_of<mesh_component>(*fill, "MeshComponent"_key)) {
+          if (auto* mesh = comp_of<sprite_component>(*fill, "SpriteComponent"_key)) {
             const color4 c = ui_gradient_at(keys, *pb->shown);
             const color4 now = mesh->color();
             if (std::fabs(now.r - c.r) + std::fabs(now.g - c.g) + std::fabs(now.b - c.b) + std::fabs(now.a - c.a) > 1e-4f)

@@ -7,7 +7,7 @@
 #include "src/i18n/localization_manager.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
@@ -202,9 +202,9 @@ TEST_F(LocalizationManagerTest, AssetOverridesSwapMeshImagesLive) {
   auto lyr = dynamic::instantiate<layer>("genie"_key, "Layer"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   auto obj = object::create("Logo");
-  auto mesh = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key);
   mesh->set_image("textures/ui.atlas#logo");
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   lyr->add_object("Logo"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   localize_mesh_images(*sc, *mgr); // en: no overrides

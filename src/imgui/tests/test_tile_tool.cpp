@@ -14,7 +14,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -117,10 +117,10 @@ class TileToolTest : public test::GenieSessionTest {
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(-50.0f, -50.0f);
     a->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 20.0f;
     (*mesh)["height"_key] = 20.0f;
-    a->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    a->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
     lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});

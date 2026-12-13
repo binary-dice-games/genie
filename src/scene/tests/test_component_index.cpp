@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -56,8 +56,8 @@ TEST_F(ComponentIndexTest, ForEachComponentFindsAnAttachedComponent) {
 TEST_F(ComponentIndexTest, ForEachComponentSkipsOtherClasses) {
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object_with_pose();
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   int pose_count = 0;
@@ -66,8 +66,8 @@ TEST_F(ComponentIndexTest, ForEachComponentSkipsOtherClasses) {
   EXPECT_EQ(pose_count, 1);
 
   int mesh_count = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++mesh_count; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++mesh_count; });
   EXPECT_EQ(mesh_count, 1);
 }
 
@@ -96,16 +96,16 @@ TEST_F(ComponentIndexTest, SetComponentOnAnAttachedObjectIsPickedUpByTheNextQuer
 
   // Force a build with nothing attached yet.
   int before = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++before; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++before; });
   EXPECT_EQ(before, 0);
 
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  obj_ptr->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  obj_ptr->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
   int after = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++after; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++after; });
   EXPECT_EQ(after, 1);
 }
 
@@ -115,20 +115,20 @@ TEST_F(ComponentIndexTest, RemoveComponentEvictsItFromSubsequentQueries) {
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   genie::object* obj_ptr = obj.get();
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   int before = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++before; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++before; });
   EXPECT_EQ(before, 1);
 
-  obj_ptr->remove_component("MeshComponent"_key);
+  obj_ptr->remove_component("SpriteComponent"_key);
 
   int after = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++after; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++after; });
   EXPECT_EQ(after, 0);
 }
 
@@ -137,26 +137,26 @@ TEST_F(ComponentIndexTest, RemoveSubtreeEvictsComponentsToo) {
 
   auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   genie::object* parent_ptr = parent.get();
-  auto parent_mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  parent->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_mesh)});
+  auto parent_mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  parent->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_mesh)});
 
   auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
-  auto child_mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
-  child->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_mesh)});
+  auto child_mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  child->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_mesh)});
 
   parent->add_child("child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
   game_layer->add_object("parent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
 
   int before = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++before; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++before; });
   EXPECT_EQ(before, 2);
 
   game_layer->remove_subtree(*parent_ptr);
 
   int after = 0;
-  game_layer->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::object&, genie::mesh_component&) { ++after; });
+  game_layer->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::object&, genie::sprite_component&) { ++after; });
   EXPECT_EQ(after, 0);
 }
 

@@ -5,7 +5,7 @@
 #include <gtest/gtest.h>
 
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/sort_order.hpp"
@@ -39,10 +39,10 @@ class SortOrderTest : public ::testing::Test {
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 1.0f;
     (*mesh)["height"_key] = 1.0f;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     if (add) {
       lyr->add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
       lyr->mark_dirty(*obj); // inserted even if the quad-tree is already built

@@ -65,7 +65,7 @@ namespace bdg::genie {
  * owns the mapping from an owning object's stable `"id"` to its live
  * miniaudio sound (the rationale in spec/10_audio/DESIGN.md's "`audio_source`"
  * section: a live sound is mutable, per-session runtime state, not a
- * re-derivable cache like `mesh_component::resolved_atlas_`, so it cannot safely ride along
+ * re-derivable cache like `sprite_component::resolved_atlas_`, so it cannot safely ride along
  * as a component member the way that pattern works for read-only asset
  * lookups).
  */

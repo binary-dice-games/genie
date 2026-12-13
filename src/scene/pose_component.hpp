@@ -28,7 +28,7 @@ namespace bdg::genie {
  *    position/rotation/scale, this has no dedicated setter:
  *    it doesn't affect the XY culling AABB `layer`'s quad-tree tracks, so
  *    there's nothing to mark dirty -- write it as a plain field, the same as
- *    `mesh_component`'s `width`/`height`; read it via the cached `depth()`
+ *    `sprite_component`'s `width`/`height`; read it via the cached `depth()`
  *    accessor below.
  *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key in a
  *    layer whose `"sort_mode"` is not `"Depth"`: higher is drawn in front.

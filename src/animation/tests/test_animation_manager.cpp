@@ -13,9 +13,9 @@
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
@@ -88,16 +88,16 @@ struct AnimationManagerTest : public ::testing::Test {
     return {sc, lyr};
   }
 
-  std::shared_ptr<genie::animated_mesh_component> add_anim(genie::object& obj, const std::string& animation,
+  std::shared_ptr<genie::animated_sprite_component> add_anim(genie::object& obj, const std::string& animation,
       float frame_rate = 1.0f, bool loop = true, int32_t iterations = 1, bool playing = true) {
-    auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+    auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
     comp->set_image("textures/demo.atlas#enemy", *assets);
     (*comp)["animation"_key] = animation;
     (*comp)["frame_rate"_key] = frame_rate;
     (*comp)["loop"_key] = loop;
     (*comp)["iterations"_key] = iterations;
     (*comp)["playing"_key] = playing;
-    obj.set_component("AnimatedMeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(comp)});
+    obj.set_component("AnimatedSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(comp)});
     return comp;
   }
 
@@ -114,7 +114,7 @@ struct AnimationManagerTest : public ::testing::Test {
 TEST_F(AnimationManagerTest, FirstStepShowsFrameZero) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Enemy");
-  add_anim(*obj, "attack"); // Triggers the atlas load (animated_mesh_component::set_image()).
+  add_anim(*obj, "attack"); // Triggers the atlas load (animated_sprite_component::set_image()).
   lyr->add_object("Enemy"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   wait_for_atlas_loaded();
 
@@ -212,7 +212,7 @@ TEST_F(AnimationManagerTest, ChangingAnimationRestartsAndRefiresStart) {
   ASSERT_EQ(start_calls.size(), 1u);
 
   // Re-writing the *same* animation name is not a change (mirrors
-  // mesh_component's "only an actual different image invalidates the
+  // sprite_component's "only an actual different image invalidates the
   // cache" convention) -- playback should keep advancing
   // from where it was, not reset.
   (*comp)["animation"_key] = std::string{"attack"};
@@ -257,7 +257,7 @@ TEST_F(AnimationManagerTest, EvictsTrackedStateWhenComponentRemoved) {
   anim_mgr->debug_step(*sc, 0.0f);
   EXPECT_NE(anim_mgr->current_frame_image_name(id), "");
 
-  obj->set_component("AnimatedMeshComponent"_key, dynamic_ptr{});
+  obj->set_component("AnimatedSpriteComponent"_key, dynamic_ptr{});
   anim_mgr->debug_step(*sc, 0.0f);
   EXPECT_EQ(anim_mgr->current_frame_image_name(id), "");
 }
@@ -357,11 +357,11 @@ TEST_F(AnimationManagerTest, SteppingAnotherSceneKeepsThisScenesTracks) {
 
 namespace {
 
-/// @brief Adds a MeshComponent showing @p image to @p obj.
-std::shared_ptr<genie::mesh_component> add_mesh(genie::object& obj, const std::string& image = "") {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+/// @brief Adds a SpriteComponent showing @p image to @p obj.
+std::shared_ptr<genie::sprite_component> add_mesh(genie::object& obj, const std::string& image = "") {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   mesh->set_image(image);
-  obj.set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj.set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   return mesh;
 }
 
@@ -384,7 +384,7 @@ TEST_F(AnimationManagerTest, PlaybackShowsEachFrameOnTheMeshAsARuntimeOverride) 
   // overrides and scene saving see) and a clone keep the mesh's own image.
   EXPECT_EQ(mesh->image(), "textures/demo.atlas#still");
   EXPECT_EQ(mesh->get_as<std::string>("image"_key), "textures/demo.atlas#still");
-  auto clone = std::dynamic_pointer_cast<genie::mesh_component>(std::shared_ptr<dynamic>{mesh->clone_ptr()});
+  auto clone = std::dynamic_pointer_cast<genie::sprite_component>(std::shared_ptr<dynamic>{mesh->clone_ptr()});
   ASSERT_NE(clone, nullptr);
   EXPECT_FALSE(clone->frame_image().has_value());
 }
@@ -404,7 +404,7 @@ TEST_F(AnimationManagerTest, ClearingTheAnimationFallsBackToTheMeshImage) {
   EXPECT_EQ(mesh->current_image(), "textures/demo.atlas#still");
 }
 
-TEST_F(AnimationManagerTest, RemovingTheAnimatedMeshFallsBackToTheMeshImage) {
+TEST_F(AnimationManagerTest, RemovingTheAnimatedSpriteFallsBackToTheMeshImage) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Enemy");
   auto mesh = add_mesh(*obj, "textures/demo.atlas#still");
@@ -414,7 +414,7 @@ TEST_F(AnimationManagerTest, RemovingTheAnimatedMeshFallsBackToTheMeshImage) {
 
   anim_mgr->debug_step(*sc, 0.0f);
   ASSERT_TRUE(mesh->frame_image().has_value());
-  obj->set_component("AnimatedMeshComponent"_key, dynamic_ptr{});
+  obj->set_component("AnimatedSpriteComponent"_key, dynamic_ptr{});
   anim_mgr->debug_step(*sc, 0.0f);
   EXPECT_FALSE(mesh->frame_image().has_value());
 }

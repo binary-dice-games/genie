@@ -3,7 +3,7 @@
 
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -30,7 +30,7 @@ namespace {
 // A throwaway Object subclass, registered only so a test below can exercise
 // dynamic::deserialize_instance() against a new, previously-unexercised
 // Object descendant -- every other test in this file only round-trips
-// component descendants (pose_component, mesh_component, ...) nested
+// component descendants (pose_component, sprite_component, ...) nested
 // inside a plain "Object", never a concrete object subclass itself (see
 // object.hpp's "Subclassing for scripting/extension" doc comment). Safe to
 // call more than once (dynamic::addClass() returns false, not throwing, on
@@ -74,7 +74,7 @@ struct SceneSerializationTest : public ::testing::Test {
   }
 
   // Builds a scene with one layer containing a two-level object tree:
-  // a parent object (pose_component + mesh_component)
+  // a parent object (pose_component + sprite_component)
   // and one child object (pose_component only).
   genie::scene_ptr build_test_scene() {
     auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
@@ -86,13 +86,13 @@ struct SceneSerializationTest : public ::testing::Test {
     (*parent_pose)["rotation"_key] = 0.25f;
     parent->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
 
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["grid_cols"_key] = int32_t{2};
     (*mesh)["grid_rows"_key] = int32_t{3};
     (*mesh)["width"_key] = 64.0f;
     (*mesh)["height"_key] = 32.0f;
     mesh->set_image("textures/hero.atlas#hero");
-    parent->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    parent->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
@@ -134,7 +134,7 @@ TEST_F(SceneSerializationTest, RoundTripPreservesConcreteTypesAtEveryLevel) {
 
   auto* loaded_pose = dynamic_cast<genie::pose_component*>(loaded_parent->find_component("PoseComponent"_key));
   ASSERT_NE(loaded_pose, nullptr);
-  auto* loaded_mesh = dynamic_cast<genie::mesh_component*>(loaded_parent->find_component("MeshComponent"_key));
+  auto* loaded_mesh = dynamic_cast<genie::sprite_component*>(loaded_parent->find_component("SpriteComponent"_key));
   ASSERT_NE(loaded_mesh, nullptr);
 
   auto* children = (*loaded_parent)["children"_key].as<dynamic_ptr>().get();
@@ -163,7 +163,7 @@ TEST_F(SceneSerializationTest, RoundTripPreservesFieldValues) {
   EXPECT_FLOAT_EQ(position.y, 5.0f);
   EXPECT_FLOAT_EQ((*pose)["rotation"_key].as<float>(), 0.25f);
 
-  auto* mesh = dynamic_cast<genie::mesh_component*>(loaded_parent->find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<genie::sprite_component*>(loaded_parent->find_component("SpriteComponent"_key));
   EXPECT_EQ((*mesh)["grid_cols"_key].as<int32_t>(), 2);
   EXPECT_EQ((*mesh)["grid_rows"_key].as<int32_t>(), 3);
   EXPECT_FLOAT_EQ((*mesh)["width"_key].as<float>(), 64.0f);
@@ -319,12 +319,12 @@ TEST(SceneSerializationLayerNames, AddLayerRecordsARegisteredKeyName) {
 
 namespace {
 
-genie::mesh_component* loaded_parent_mesh(const genie::scene_ptr& loaded) {
+genie::sprite_component* loaded_parent_mesh(const genie::scene_ptr& loaded) {
   auto* layers = (*loaded)["layers"_key].as<dynamic_ptr>().get();
   auto* loaded_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
   auto* objects = (*loaded_layer)["objects"_key].as<dynamic_ptr>().get();
   auto* parent = dynamic_cast<genie::object*>(objects->findField<dynamic_ptr>("parent"_key)->get());
-  return dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+  return dynamic_cast<genie::sprite_component*>(parent->find_component("SpriteComponent"_key));
 }
 
 } // namespace
@@ -335,7 +335,7 @@ TEST_F(SceneSerializationTest, MeshPivotFieldsRoundTrip) {
   auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
   auto* parent = dynamic_cast<genie::object*>(
       (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
-  auto* mesh = dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<genie::sprite_component*>(parent->find_component("SpriteComponent"_key));
   (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.875f};
   (*mesh)["pivot_source"_key] = "Image"_key;
   s->save("test.scene", resource_dir);
@@ -355,7 +355,7 @@ TEST_F(SceneSerializationTest, MeshSurfaceFieldsRoundTrip) {
   auto* game_layer = dynamic_cast<genie::layer*>(layers->findField<dynamic_ptr>("game"_key)->get());
   auto* parent = dynamic_cast<genie::object*>(
       (*game_layer)["objects"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("parent"_key)->get());
-  auto* mesh = dynamic_cast<genie::mesh_component*>(parent->find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<genie::sprite_component*>(parent->find_component("SpriteComponent"_key));
   mesh->set_image("textures/a.atlas#hero");
   (*mesh)["emissive"_key] = 0.25f;
   (*mesh)["shader_name"_key] = std::string{"shaders/toon.shader"};

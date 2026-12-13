@@ -224,8 +224,8 @@ Defaults set by this project:
 | `Object` (base) | `name`, `visible` |
 | `PoseComponent` | `position`, `rotation`, `scale` (Interpolated); `depth`, `sort_order` |
 | `RigidbodyComponent` | `velocity` (used for extrapolation and for kinematic replicas, section 10.2) |
-| `MeshComponent` | `image`, `color` (the frame override is never replicated: each app's playback sets its own) |
-| `AnimatedMeshComponent` | `animation`, `playing`, `loop`, `frame_rate` |
+| `SpriteComponent` | `image`, `color` (the frame override is never replicated: each app's playback sets its own) |
+| `AnimatedSpriteComponent` | `animation`, `playing`, `loop`, `frame_rate` |
 | `AnimationComponent` (spec 37) | none: its playback state lives in `property_animation_manager`, started by `play()`; use a `broadcast` RPC to play on every app (section 16) |
 | `TextComponent` | `text`, `color` |
 | `ScriptComponent` | the `net` map only (section 12.3); never `slots`/`params` |
@@ -806,7 +806,7 @@ assertions).
   `tools/demo_content/scenes/multiplayer.py`) with
   `scripts/demos/multiplayer.py` and `prefabs/avatar.prefab`. The pack has
   no key sprite: a gem is the key. Avatars need no NetVar: the
-  `AnimatedMeshComponent` animation already replicates from the owner; the
+  `AnimatedSpriteComponent` animation already replicates from the owner; the
   door uses an `is_open` NetVar so every app shows its state, and only the
   host writes its animation and removes its collider. The demo is not in
   the hub menu (that needs the hub scene regenerated); open it with

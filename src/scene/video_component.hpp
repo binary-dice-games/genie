@@ -21,13 +21,13 @@ namespace bdg::genie {
 /**
  * @brief References a `video_asset` by lookup name, played back by
  * `video_manager` (spec/16_video/DESIGN.md) over an object's own
- * `MeshComponent` geometry, with its audio track spatialized at the owning
+ * `SpriteComponent` geometry, with its audio track spatialized at the owning
  * object's world position (mirroring `audio_source`'s own spatialization
  * contract).
  *
- * Attaches alongside a plain `mesh_component` (which still supplies the
+ * Attaches alongside a plain `sprite_component` (which still supplies the
  * quad/grid geometry -- `"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`),
- * the same way `animated_mesh_component` does -- it is otherwise
+ * the same way `animated_sprite_component` does -- it is otherwise
  * self-contained: its texture is generated at runtime from decoded video
  * frames, never resolved through a baked atlas, and replaces the mesh's
  * image while present.
@@ -79,7 +79,7 @@ namespace bdg::genie {
  * **Holds zero engine state.** `video_manager` -- not this component --
  * owns the mapping from an owning object's stable `"id"` to its live decode
  * thread, decoded-frame queue, and GPU texture (spec/16_video/DESIGN.md's
- * rationale, identical to `audio_source`'s/`animated_mesh_component`'s own
+ * rationale, identical to `audio_source`'s/`animated_sprite_component`'s own
  * "component holds zero live engine state" convention).
  *
  * `play_state()`/`play_request_id()`/`autoplay()`/`loop()`/`volume()`/

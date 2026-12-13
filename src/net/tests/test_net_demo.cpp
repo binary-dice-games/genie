@@ -39,7 +39,7 @@ std::shared_ptr<object> with_class(std::shared_ptr<object> obj, const std::strin
 }
 
 std::string animation_of(object* obj) {
-  auto* anim = obj ? obj->find_component("AnimatedMeshComponent"_key) : nullptr;
+  auto* anim = obj ? obj->find_component("AnimatedSpriteComponent"_key) : nullptr;
   return anim ? anim->get_as<std::string>("animation"_key, std::string{}) : std::string{};
 }
 
@@ -58,7 +58,7 @@ TEST(NetDemo, KeyOpensTheDoorEverywhereAndForLateJoiners) {
   auto& late = w.add("late");
   write_scripts(w, {{kScript, source}});
   auto door = with_class(make_net_object("Door", 100, 10), "Door");
-  add_component(*door, "AnimatedMeshComponent");
+  add_component(*door, "AnimatedSpriteComponent");
   add_component(*door, "RigidbodyComponent");
   auto key = with_class(make_net_object("Key", -60, -90), "Key");
   make_arena(w, {door, key});

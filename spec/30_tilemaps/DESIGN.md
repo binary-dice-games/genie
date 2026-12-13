@@ -212,7 +212,7 @@ roof's edges) on a layer above it, since a cell holds one tile.
 | `"cell_size"` | `vec2` | World size of one cell's bounding box (`[0, 0]`, the default: the tileset's `tile_size`, the demo's 1 px = 1 unit). |
 | `"chunks"` | `dynamic_ptr` | Sparse array, one entry per non-empty chunk: `vector<int32>` `[cx, cy, 256 tile ids]`, ids row-major, 0 = empty. Coordinates live in the value because scene files store keys as hashes. |
 | `"color"` | `color4` | Tint (default white). |
-| `"emissive"` | `float` | As `mesh_component::"emissive"` (default 0). |
+| `"emissive"` | `float` | As `sprite_component::"emissive"` (default 0). |
 | `"collision"` | `bool` | Build physics bodies from collidable tiles (default `true`). |
 | `"friction"`, `"restitution"` | `float` | Box2D material of those bodies (Box2D defaults). |
 | `"seed"` | `int32` | Random seed for group painting (section 4.3). |
@@ -323,7 +323,7 @@ pre-cut pieces also works there, laid out in that grid's cell coordinates.
 
 `scene_manager` loads a scene; the first frame that touches a
 `tilemap_component` resolves `"tileset"` with `asset_manager.load()`
-(lazy, like `mesh_component::"image"`), which in turn loads the atlas. Until
+(lazy, like `sprite_component::"image"`), which in turn loads the atlas. Until
 both are `loaded` the tilemap draws nothing and builds no bodies.
 
 ### 4.2 Per frame

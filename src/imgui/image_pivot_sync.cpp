@@ -4,8 +4,8 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
-#include "src/scene/animated_mesh_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 
@@ -19,10 +19,10 @@ using namespace bdg::bison;
 
 namespace {
 
-/// @brief The pivot an animated mesh shows before its first tick (edit
+/// @brief The pivot an animated sprite shows before its first tick (edit
 ///        mode, a freshly loaded scene): the first frame of the selected
 ///        `"animation"`, else the base name if it is itself an image.
-std::optional<vec2> first_frame_pivot(animated_mesh_component& anim, asset_manager& am) {
+std::optional<vec2> first_frame_pivot(animated_sprite_component& anim, asset_manager& am) {
   atlas_asset* atlas = anim.resolved_atlas(am);
   if (!atlas)
     return std::nullopt;
@@ -41,8 +41,8 @@ std::optional<vec2> first_frame_pivot(animated_mesh_component& anim, asset_manag
 }
 
 /// @brief The pivot of the atlas image a mesh shows itself
-///        (spec/42_sprite_surface: `mesh_component::current_image()`).
-std::optional<vec2> mesh_pivot(mesh_component& mesh, asset_manager& am) {
+///        (spec/42_sprite_surface: `sprite_component::current_image()`).
+std::optional<vec2> mesh_pivot(sprite_component& mesh, asset_manager& am) {
   atlas_asset* atlas = mesh.resolved_atlas(am);
   if (!atlas)
     return std::nullopt;
@@ -55,7 +55,7 @@ std::optional<vec2> mesh_pivot(mesh_component& mesh, asset_manager& am) {
 } // namespace
 
 void sync_image_pivots(scene& sc, asset_manager& am) {
-  sc.for_each_component<mesh_component>("MeshComponent"_key, [&](layer&, object& obj, mesh_component& mesh) {
+  sc.for_each_component<sprite_component>("SpriteComponent"_key, [&](layer&, object& obj, sprite_component& mesh) {
     // Sliced/tiled/filled meshes (spec/44_game_ui section 9.1): the shown
     // image's size and border, then their pieces.
     if (mesh.uses_pieces()) {
@@ -72,7 +72,7 @@ void sync_image_pivots(scene& sc, asset_manager& am) {
     if (!mesh.uses_image_pivot())
       return;
     std::optional<vec2> pivot;
-    auto* anim = dynamic_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
+    auto* anim = dynamic_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));
     if (anim && !mesh.frame_image())
       pivot = first_frame_pivot(*anim, am);
     else if (!mesh.current_image().empty())

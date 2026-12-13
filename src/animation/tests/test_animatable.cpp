@@ -6,7 +6,7 @@
 
 #include "src/animation/animatable.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/sort_order.hpp"
@@ -33,10 +33,10 @@ class AnimatableTest : public ::testing::Test {
   static std::shared_ptr<genie::object> with_mesh(const std::string& name) {
     auto obj = genie::object::create(name);
     obj->set_component("PoseComponent"_key, component("PoseComponent"_key));
-    auto mesh = component("MeshComponent"_key);
+    auto mesh = component("SpriteComponent"_key);
     (*mesh)["width"_key] = 1.0f;
     (*mesh)["height"_key] = 1.0f;
-    obj->set_component("MeshComponent"_key, mesh);
+    obj->set_component("SpriteComponent"_key, mesh);
     return obj;
   }
 
@@ -53,7 +53,7 @@ TEST_F(AnimatableTest, ComponentFieldsAreListedWithTheirTypes) {
   EXPECT_EQ(genie::find_animatable_field(*pose, "rotation"_key)->type, genie::anim_type::Float);
   EXPECT_EQ(genie::find_animatable_field(*pose, "sort_order"_key)->type, genie::anim_type::Int);
 
-  auto mesh = component("MeshComponent"_key);
+  auto mesh = component("SpriteComponent"_key);
   EXPECT_TRUE(has(*mesh, "color"_key));
   EXPECT_EQ(genie::find_animatable_field(*mesh, "pivot_source"_key)->type, genie::anim_type::Key);
 }
@@ -67,8 +67,8 @@ TEST_F(AnimatableTest, ObjectExposesVisibleButNotStructure) {
 }
 
 TEST_F(AnimatableTest, DropSlotsAreAnimatableAndExcludedClassesAreNot) {
-  EXPECT_TRUE(has(*component("MeshComponent"_key), "image"_key));
-  EXPECT_TRUE(has(*component("AnimatedMeshComponent"_key), "animation"_key));
+  EXPECT_TRUE(has(*component("SpriteComponent"_key), "image"_key));
+  EXPECT_TRUE(has(*component("AnimatedSpriteComponent"_key), "animation"_key));
   EXPECT_TRUE(genie::animatable_fields(*component("ScriptComponent"_key)).empty());
   EXPECT_TRUE(genie::animatable_fields(*component("AgentInfoComponent"_key)).empty());
   EXPECT_TRUE(genie::animatable_fields(*component("PrefabInstanceComponent"_key)).empty());

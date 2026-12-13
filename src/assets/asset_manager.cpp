@@ -93,7 +93,7 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
           // texture_asset, ...; asset_manager only orchestrates caching,
           // scheduling, and session state) and the "state" flip below: the
           // calling thread that got this asset back from load() is free to
-          // read its fields/members (e.g. mesh_component::resolved_shader()
+          // read its fields/members (e.g. sprite_component::resolved_shader()
           // reading a still-loading shader's "state") at any point, so every
           // write here must run under the same lock those reads take -- see
           // asset::write_lock()'s doc comment.

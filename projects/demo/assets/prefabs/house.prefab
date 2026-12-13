@@ -7,7 +7,7 @@
         "class": "Object",
         "components": [
           {
-            "class": "AnimatedMeshComponent",
+            "class": "AnimatedSpriteComponent",
             "fields": {
               "animation": "burn",
               "frame_rate": 10.0,
@@ -32,7 +32,7 @@
             }
           },
           {
-            "class": "MeshComponent",
+            "class": "SpriteComponent",
             "fields": {
               "emissive": 1.0,
               "height": 32.0,
@@ -69,7 +69,7 @@
     "class": "Object",
     "components": [
       {
-        "class": "MeshComponent",
+        "class": "SpriteComponent",
         "fields": {
           "height": 192.0,
           "image": "textures/environment.atlas#house",

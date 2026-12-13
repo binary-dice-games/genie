@@ -82,7 +82,7 @@ class McpTest : public test::GenieSessionTest {
 
 const json kEnemyComponents = json::array(
     {json{{"class", "PoseComponent"}},
-     json{{"class", "MeshComponent"}, {"fields", {{"width", 32.0}, {"height", 48.0}}}}});
+     json{{"class", "SpriteComponent"}, {"fields", {{"width", 32.0}, {"height", 48.0}}}}});
 
 // ── Protocol ─────────────────────────────────────────────────────────────────
 
@@ -160,7 +160,7 @@ TEST_F(McpTest, CreateObjectIsOneUndoStepAndRedoKeepsTheId) {
   json obj = ok("get_object", {{"object", id}});
   EXPECT_EQ(obj["components"]["PoseComponent"]["position"], json::array({10.0, 20.0}));
   EXPECT_NEAR(obj["components"]["PoseComponent"]["rotation"].get<float>(), 1.5707964f, 1e-4);
-  EXPECT_EQ(obj["components"]["MeshComponent"]["width"], 32.0);
+  EXPECT_EQ(obj["components"]["SpriteComponent"]["width"], 32.0);
 
   json u = ok("undo");
   EXPECT_EQ(u["undone"][0], "AI: Create object");
@@ -210,14 +210,14 @@ TEST_F(McpTest, SetFieldsValidatesAndUndoes) {
   json o = ok("create_object", {{"name", "X"}, {"components", kEnemyComponents}});
   const auto id = o["id"].get<uint32_t>();
 
-  json bad = fail("set_fields", {{"object", id}, {"component", "MeshComponent"}, {"fields", {{"widht", 5}}}});
+  json bad = fail("set_fields", {{"object", id}, {"component", "SpriteComponent"}, {"fields", {{"widht", 5}}}});
   EXPECT_EQ(bad["code"], "unknown_field");
   EXPECT_NE(bad["hint"].get<std::string>().find("width"), std::string::npos);
 
-  ok("set_fields", {{"object", id}, {"component", "MeshComponent"}, {"fields", {{"width", 99}}}});
-  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["MeshComponent"]["width"], 99.0);
+  ok("set_fields", {{"object", id}, {"component", "SpriteComponent"}, {"fields", {{"width", 99}}}});
+  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["SpriteComponent"]["width"], 99.0);
   ok("undo");
-  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["MeshComponent"]["width"], 32.0);
+  EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["SpriteComponent"]["width"], 32.0);
 }
 
 TEST_F(McpTest, ReparentAndDeleteHonourTheTree) {
@@ -247,10 +247,10 @@ TEST_F(McpTest, ASpritesImageIsAFieldOfItsMesh) {
   // spec/42_sprite_surface: no material, the mesh shows the atlas image.
   ok("create_scene", {{"name", "S"}});
   auto id = ok("create_object", {{"name", "Ship"},
-      {"components", json::array({json{{"class", "MeshComponent"},
+      {"components", json::array({json{{"class", "SpriteComponent"},
           {"fields", {{"width", 16.0}, {"height", 16.0}, {"image", "demo.atlas#ship"}, {"emissive", 0.5}}}}})}})["id"]
                 .get<uint32_t>();
-  json mesh = ok("get_object", {{"object", id}, {"include_hidden", true}})["components"]["MeshComponent"];
+  json mesh = ok("get_object", {{"object", id}, {"include_hidden", true}})["components"]["SpriteComponent"];
   EXPECT_EQ(mesh["image"], "demo.atlas#ship");
   EXPECT_NEAR(mesh["emissive"].get<float>(), 0.5f, 1e-6);
 }
@@ -276,7 +276,7 @@ TEST_F(McpTest, PrefabToolsCreateInstantiateApplyAndUndo) {
 
   // A prefab node cannot be deleted or moved; an override applies to the file.
   EXPECT_EQ(fail("delete_objects", {{"objects", {gun}}})["code"], "wrong_state");
-  ok("set_fields", {{"object", gun}, {"component", "MeshComponent"}, {"fields", {{"width", 99.0}}}});
+  ok("set_fields", {{"object", gun}, {"component", "SpriteComponent"}, {"fields", {{"width", 99.0}}}});
   EXPECT_EQ(ok("get_object", {{"object", enemy}})["prefab"]["overrides"].size(), 1U);
   json applied = ok("apply_prefab_overrides", {{"object", enemy}});
   EXPECT_EQ(applied["applied"], 1);
@@ -287,14 +287,14 @@ TEST_F(McpTest, PrefabToolsCreateInstantiateApplyAndUndo) {
     ASSERT_NE(e2_obj, nullptr);
     auto* ch = e2_obj->findField<bdg::bison::dynamic_ptr>(bdg::bison::key_t{"children"});
     (*ch)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& c) {
-      e2_updated = c.find_component(bdg::bison::key_t{"MeshComponent"})->get_as<float>(bdg::bison::key_t{"width"}) == 99.0f;
+      e2_updated = c.find_component(bdg::bison::key_t{"SpriteComponent"})->get_as<float>(bdg::bison::key_t{"width"}) == 99.0f;
     });
   });
   EXPECT_TRUE(e2_updated) << "the other instance follows the applied prefab";
 
   ok("undo"); // apply
   EXPECT_EQ(ok("get_object", {{"object", enemy}})["prefab"]["overrides"].size(), 1U) << "the mark is back";
-  ok("revert_prefab_overrides", {{"object", gun}, {"component", "MeshComponent"}, {"field", "width"}});
+  ok("revert_prefab_overrides", {{"object", gun}, {"component", "SpriteComponent"}, {"field", "width"}});
   EXPECT_EQ(ok("get_object", {{"object", enemy}})["prefab"]["overrides"].size(), 0U);
 
   EXPECT_EQ(fail("unpack_prefab", {{"object", gun}})["code"], "invalid_argument") << "not an instance root";

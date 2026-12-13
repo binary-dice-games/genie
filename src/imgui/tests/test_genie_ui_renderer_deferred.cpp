@@ -27,11 +27,11 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -145,7 +145,7 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
 // "loading" -- atlas_asset::load_contents() runs for real on the background
 // worker (unlike GPU texture resolution, which mock_deferred_renderer
 // bypasses entirely), so callers must wait for it before
-// mesh_component::resolved_atlas() can find a populated atlas_asset.
+// sprite_component::resolved_atlas() can find a populated atlas_asset.
 void wait_for_atlas_loaded(genie::context& gs, const std::string& path) {
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   while (std::chrono::steady_clock::now() < deadline) {
@@ -173,11 +173,11 @@ void build_test_scene(genie::context& gs, const std::string& atlas_filter = "lin
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     return obj;
   };
@@ -260,11 +260,11 @@ void build_shader_test_scene(genie::context& gs) {
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     mesh->set_image("textures/test.atlas#chair");
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     lyr.add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     return mesh;
   };
@@ -496,11 +496,11 @@ TEST_F(RenderViewportDeferredTest, DebugViewNormalBufferDecodesNormalsInTheLight
 namespace {
 
 /// @brief Sets every mesh of the "DeferredTestScene" through @p edit.
-void edit_meshes(genie::context& gs, const std::function<void(genie::mesh_component&)>& edit) {
+void edit_meshes(genie::context& gs, const std::function<void(genie::sprite_component&)>& edit) {
   genie::scene_ptr sc = gs.scene_manager->find("DeferredTestScene"_key);
   ASSERT_NE(sc, nullptr);
-  sc->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::layer&, genie::object&, genie::mesh_component& mesh) { edit(mesh); });
+  sc->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::layer&, genie::object&, genie::sprite_component& mesh) { edit(mesh); });
 }
 
 } // namespace
@@ -513,7 +513,7 @@ TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMeshColorAndEmissive) {
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
-  edit_meshes(*gs, [](genie::mesh_component& mesh) {
+  edit_meshes(*gs, [](genie::sprite_component& mesh) {
     mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
     mesh["emissive"_key] = 0.4f;
   });
@@ -546,8 +546,8 @@ TEST_F(RenderViewportDeferredTest, MeshColorMultipliesTintAndHiddenObjectsAreNot
   auto vp = make_deferred_viewport();
   genie::scene_ptr sc = gs->scene_manager->find("DeferredTestScene"_key);
   ASSERT_NE(sc, nullptr);
-  sc->for_each_component<genie::mesh_component>("MeshComponent"_key,
-      [&](genie::layer&, genie::object& obj, genie::mesh_component& mesh) {
+  sc->for_each_component<genie::sprite_component>("SpriteComponent"_key,
+      [&](genie::layer&, genie::object& obj, genie::sprite_component& mesh) {
         mesh["color"_key] = std::vector<float>{0.5f, 1.0f, 1.0f, 0.25f};
         meshes.push_back(&obj);
       });
@@ -610,11 +610,11 @@ TEST_F(RenderViewportDeferredTest, UiMaskScissorsAndCullsItsChildren) {
     return obj;
   };
   auto add_mesh = [&](genie::object& obj) {
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
-    obj.set_component("MeshComponent"_key, as_ptr(mesh));
+    obj.set_component("SpriteComponent"_key, as_ptr(mesh));
   };
   auto add_rect = [&](genie::object& obj, genie::vec2 anchor, genie::vec2 lo, genie::vec2 hi, bool stretch) {
     auto rc = dynamic::instantiate<genie::ui_rect_component>("genie"_key, "UiRectComponent"_key);
@@ -698,11 +698,11 @@ void build_interleaved_scene(genie::context& gs) {
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(0.0f, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     (*mesh)["image"_key] = image;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     return obj;
   };
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -765,11 +765,11 @@ genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f)
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(0.0f, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     (*mesh)["image"_key] = std::string{"textures/one.atlas#chair"};
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     return obj;
   };
   auto emitter_obj = genie::object::create("Emitter");
@@ -1096,7 +1096,7 @@ TEST_F(RenderViewportDeferredTest, MeshEmissiveReachesEveryGeometryVertex) {
     sa.start();
     genie::context* gs = sa.ctx;
     build_test_scene(*gs);
-    edit_meshes(*gs, [&](genie::mesh_component& mesh) { mesh["emissive"_key] = emissive; });
+    edit_meshes(*gs, [&](genie::sprite_component& mesh) { mesh["emissive"_key] = emissive; });
 
     auto vp = make_deferred_viewport();
     mock_deferred_renderer renderer;
@@ -1384,11 +1384,11 @@ std::shared_ptr<genie::object> make_sorting_quad(float y, float depth) {
   pose->set_position(0.0f, y);
   (*pose)["depth"_key] = depth;
   obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 10.0f;
   (*mesh)["height"_key] = 10.0f;
   (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   return obj;
 }
 
@@ -1440,10 +1440,10 @@ void save_thumbnail_scene(genie::context& gs, const std::string& path) {
   obj->set_component("PoseComponent"_key,
       dynamic_ptr{std::static_pointer_cast<dynamic>(
           dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 10.0f;
   (*mesh)["height"_key] = 10.0f;
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   lyr->add_object("Thing"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
@@ -1581,8 +1581,8 @@ void enable_test_shadows(genie::context& gs, bool light_casts, bool mesh_casts, 
         l["shadow_softness"_key] = softness;
         l["floor_pivot"_key] = std::vector<float>{0.0f, light_height};
       });
-  sc->for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [&](genie::layer&, genie::object&, genie::mesh_component& m) {
+  sc->for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [&](genie::layer&, genie::object&, genie::sprite_component& m) {
         m["cast_shadows"_key] = mesh_casts;
       });
 }
@@ -1824,8 +1824,8 @@ TEST_F(RenderViewportDeferredTest, SpritesThatDoNotReceiveShadowsAreLitFromEvery
   sa.start();
   genie::context* gs = sa.ctx;
   build_test_scene(*gs);
-  deferred_scene_layer(*gs).for_each_component<genie::mesh_component>(
-      "MeshComponent"_key, [](genie::object&, genie::mesh_component& mesh) { mesh["receive_shadows"_key] = false; });
+  deferred_scene_layer(*gs).for_each_component<genie::sprite_component>(
+      "SpriteComponent"_key, [](genie::object&, genie::sprite_component& mesh) { mesh["receive_shadows"_key] = false; });
 
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
@@ -1916,14 +1916,14 @@ namespace {
 /// @param surface Configures the quad's components before the scene loads.
 /// @return false when the scene failed to load.
 bool load_one_quad(genie::context& gs, const std::string& scene_file,
-    const std::function<void(genie::object&, genie::mesh_component&)>& surface) {
+    const std::function<void(genie::object&, genie::sprite_component&)>& surface) {
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 10.0f;
   (*mesh)["height"_key] = 10.0f;
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   surface(*obj, *mesh);
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   lyr->add_object("Quad"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -1969,18 +1969,18 @@ TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface
   };
 
   // Reference: a still sprite on an atlas without normals.
-  ASSERT_TRUE(load_one_quad(*gs, "still.bin", [](genie::object&, genie::mesh_component& mesh) {
+  ASSERT_TRUE(load_one_quad(*gs, "still.bin", [](genie::object&, genie::sprite_component& mesh) {
     mesh.set_image("textures/test.atlas#chair");
   }));
   auto still = render();
 
-  ASSERT_TRUE(load_one_quad(*gs, "animated.bin", [&](genie::object& obj, genie::mesh_component& mesh) {
+  ASSERT_TRUE(load_one_quad(*gs, "animated.bin", [&](genie::object& obj, genie::sprite_component& mesh) {
     mesh["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
     mesh["emissive"_key] = 0.6f;
-    auto anim = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+    auto anim = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
     anim->set_image("textures/lit.atlas#hero", *gs->asset_manager);
     (*anim)["animation"_key] = std::string{"walk"};
-    obj.set_component("AnimatedMeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(anim)});
+    obj.set_component("AnimatedSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(anim)});
   }));
   // No frame yet (and no image of its own): nothing to draw.
   EXPECT_TRUE(render().empty());

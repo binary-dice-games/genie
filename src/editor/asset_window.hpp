@@ -58,7 +58,7 @@ class context;
  * one tile per contained logical image, captioned `"<image name>
  * (<atlas name>)"`, carrying `"AtlasImage|<atlas path>#<image name>"`
  * (`atlas_asset.hpp`'s `split_atlas_reference()` reference form) -- dropped
- * onto a `MeshComponent`'s `"image"` slot (spec/42_sprite_surface). The atlas's own packed
+ * onto a `SpriteComponent`'s `"image"` slot (spec/42_sprite_surface). The atlas's own packed
  * pages (`<stem>.albedo.<n>.png`/...) and per-image thumbnail crops
  * (`<stem>.thumbnails/*.png`) are excluded from the flat listing -- they're
  * atlas-internal data, not their own browsable assets. Other, non-image,

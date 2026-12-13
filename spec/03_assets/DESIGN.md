@@ -139,7 +139,7 @@ page index)`, via a small per-instance cache on the `atlas_asset` itself.
 
 An atlas image is referenced by a single string,
 `"<sandbox-relative atlas path>#<image name>"` (`split_atlas_reference()`)
-— `mesh_component::"image"` (spec/42_sprite_surface), the animated mesh's
+— `sprite_component::"image"` (spec/42_sprite_surface), the animated sprite's
 and particle emitter's `"image"` — never a `dynamic_ptr`, so every sprite
 naming the same atlas shares its one cached instance. The mesh's
 `resolved_atlas(asset_manager&)` caches the atlas keyed by the atlas path of
@@ -157,7 +157,7 @@ every image (sorted), for the tileset editor.
 
 ## Sprite shaders (`shader_asset`)
 
-`mesh_component::"shader_name"` optionally references a `shader_asset`
+`sprite_component::"shader_name"` optionally references a `shader_asset`
 customizing the deferred geometry pass's fragment stage (the rendering side
 lives in [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md); this section covers
 only the asset/reflection side). Scope: **fragment stage only** — vertex
@@ -216,7 +216,7 @@ Example manifest:
 }
 ```
 
-`mesh_component` holds two per-instance fields whose shape the shader
+`sprite_component` holds two per-instance fields whose shape the shader
 decides (registered `Hidden`), kept in sync by `resolved_shader()` →
 `rebuild_shader_bindings()`, which replaces both
 **wholesale** on every shader change (bison has no named-field erase, so

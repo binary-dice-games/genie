@@ -23,7 +23,7 @@ visibility, ...) of an object and its descendants over time:
 - A Bone tool poses hierarchies skeletally.
 
 Sprite-frame animation (spec 14) is unchanged and complementary: a property
-animation can switch `AnimatedMeshComponent::"animation"` with step keys.
+animation can switch `AnimatedSpriteComponent::"animation"` with step keys.
 
 Not in scope: mesh skinning/deformation, animation state machines and blend
 trees, layered or masked blending, keyframed events, animating shared asset
@@ -145,7 +145,7 @@ or one of its components, and its type is in the table above:
 
 - not `Hidden`/`Obsolete`, or `Hidden` but assigned through an Inspector drop
   slot (`AssetRef`) or opted in with a new `Animatable` attribute (the
-  animated mesh's `"animation"` combo);
+  animated sprite's `"animation"` combo);
 - not read-only, and not tagged with a new `NotAnimatable` attribute
   (`AnimationComponent`, `PrefabInstanceComponent`, `AgentInfoComponent`,
   `ScriptComponent`).
@@ -158,7 +158,7 @@ Writes go through the same route as other engine-driven writes: the field's
 field write followed by dirty-marking the object. This keeps culling and
 cached asset pointers correct.
 
-**Sprite color.** `MeshComponent::"color"` (color4, default white) is a
+**Sprite color.** `SpriteComponent::"color"` (color4, default white) is a
 sprite's only tint, a per-object value, so any sprite can fade or flash on
 its own. Its `"image"` is animatable with step keys; sprite-frame playback
 (spec 14) shows its frames through a runtime override instead of writing
@@ -405,7 +405,7 @@ code. The tool also works outside record mode.
 
 | Choice made here | Alternative |
 |---|---|
-| Add `MeshComponent::"color"` for per-object tint | animate shared assets (affects every user) |
+| Add `SpriteComponent::"color"` for per-object tint | animate shared assets (affects every user) |
 | Exclude shared-asset, script-slot and post-effect fields | add nested/asset field paths to tracks |
 | Loop is stored on the animation; `play()` can override | only a component or call setting |
 | `stop()` keeps current values by default | always restore |

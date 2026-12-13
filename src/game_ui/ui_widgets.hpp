@@ -35,7 +35,7 @@ enum class ui_transition { none, color_tint, sprite_swap, animation };
  *        `"press_sound"`, `"disabled_sound"`, `"tooltip"`, `"nav_mode"`, `"nav_up"`..
  *        `"nav_right"`) and the runtime
  *        state `ui_manager` drives. The transition shows on the target
- *        object's `MeshComponent` (and the label with `"label_colors"`).
+ *        object's `SpriteComponent` (and the label with `"label_colors"`).
  */
 class ui_interactable : public component {
  public:

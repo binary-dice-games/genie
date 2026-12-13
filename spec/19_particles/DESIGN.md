@@ -37,9 +37,9 @@ alongside them rather than rewritten.
 
 `particle_emitter_component` (`src/particle/particle_emitter_component.hpp/.cpp`)
 follows the standard `component` pattern (`spec/04_scene_graph/DESIGN.md`) and, like
-`animated_mesh_component`, resolves its own `atlas_asset` reference rather
+`animated_sprite_component`, resolves its own `atlas_asset` reference rather
 than going through a mesh — mirrors
-`animated_mesh_component::set_image()`/`resolved_atlas()`/`base_name()`/
+`animated_sprite_component::set_image()`/`resolved_atlas()`/`base_name()`/
 `atlas_path()` exactly (`spec/14_animation/DESIGN.md`'s identical rationale
 applies: per-emitter simulation state can't ride on an `asset_manager`-cached,
 name-shared asset).
@@ -57,7 +57,7 @@ default) reproduces milestone (a)'s exact fixed behavior:
 - `"sprite_animation"` (`std::string`) — an atlas animation name under
   `"image"`'s base name whose frame list `"frame_curve"` indexes into,
   reusing `atlas_asset::animation_frame_names()` exactly the way
-  `animated_mesh_component` does — the "sprite changes over a particle's
+  `animated_sprite_component` does — the "sprite changes over a particle's
   lifetime" case (e.g. a star becoming a heart) is an ordinary atlas
   animation, not a new manifest concept. Empty means no per-particle frame
   stepping.
@@ -127,7 +127,7 @@ default) reproduces milestone (a)'s exact fixed behavior:
 
 **Holds zero live particle state** — no particle positions/velocities/ages
 are stored here, the same "component is pure config, manager owns live
-state" principle `animated_mesh_component`/`rigidbody_component` follow.
+state" principle `animated_sprite_component`/`rigidbody_component` follow.
 `particle_manager` owns the per-emitter `seeded_rng` these ranges are
 sampled through, alongside the live particle pool.
 
@@ -268,7 +268,7 @@ path simply isn't reachable by dragging).
 `Inspector::build_field_widget()` gets a new branch,
 `proto_field.findAttribute<ParticleCurve>()`, checked **before** the
 existing `is<std::vector<float>>()` fallback (same ordering reason the
-pre-existing `AnimatedMeshComponent::"animation"` special case runs before
+pre-existing `AnimatedSpriteComponent::"animation"` special case runs before
 `is<std::string>()`) — the Inspector's first attribute-driven widget
 dispatch; no such mechanism existed before this milestone (`ShaderParam`/
 `ShaderTexture`, the only other custom `bison::attribute`s in the codebase,

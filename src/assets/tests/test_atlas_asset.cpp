@@ -5,7 +5,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -388,13 +388,13 @@ TEST(AtlasAssetAnimations, AnimationFrameNamesEmptyForUnknownAnimation) {
   EXPECT_TRUE(atlas->animation_frame_names("does_not_exist", "attack").empty());
 }
 
-// ── mesh_component::resolved_atlas() end-to-end (spec/42_sprite_surface) ───
+// ── sprite_component::resolved_atlas() end-to-end (spec/42_sprite_surface) ───
 
 namespace {
 
 // Mirrors test_asset_manager.cpp's asset_manager_fixture: a real
 // wish::context (sandboxed resource_dir) + asset_manager, so
-// mesh_component::resolved_atlas() exercises its real asset_manager::load()
+// sprite_component::resolved_atlas() exercises its real asset_manager::load()
 // path, not a hand-constructed dynamic_ptr.
 struct MeshAtlasResolutionTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;
@@ -436,7 +436,7 @@ struct MeshAtlasResolutionTest : public ::testing::Test {
 TEST_F(MeshAtlasResolutionTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
   write_atlas("textures/props.atlas", kValidManifest);
 
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   mesh->set_image("textures/props.atlas#chair");
 
   genie::atlas_asset* resolved = nullptr;
@@ -455,7 +455,7 @@ TEST_F(MeshAtlasResolutionTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
 
 TEST_F(MeshAtlasResolutionTest, UnresolvableImageNameReturnsNullopt) {
   write_atlas("textures/props.atlas", kValidManifest);
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   mesh->set_image("textures/props.atlas#does_not_exist");
   mesh->resolved_atlas(*manager); // starts the load
   wait_for_atlas("textures/props.atlas", std::chrono::seconds(2));

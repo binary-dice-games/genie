@@ -78,7 +78,7 @@ struct atlas_image_entry {
 
 /// @brief Splits a `"<atlas path>#<image name>"` reference (the form the
 ///        editor's Asset window drags onto a mesh's `"image"` slot, and
-///        the form `mesh_component::"image"` stores) into its two
+///        the form `sprite_component::"image"` stores) into its two
 ///        parts. Splits on the **first** `#` before any sandbox path
 ///        resolution is attempted -- mirrors the existing
 ///        `"<class>|<path>"` drag-payload split precedent
@@ -140,7 +140,7 @@ class atlas_asset : public asset {
   /// @brief Every distinct animation name found for @p base_name -- i.e.
   ///        every image entry whose `anim` field is `"<base_name>_<X>"`,
   ///        with the `"<base_name>_"` prefix stripped, deduplicated and
-  ///        sorted. Used by `animated_mesh_component`'s Inspector dropdown
+  ///        sorted. Used by `animated_sprite_component`'s Inspector dropdown
   ///        (spec/14_animation/DESIGN.md) to list the animations available for
   ///        a given referenced image.
   /// @param base_name  The image's base name, e.g. `"enemy"` for source
@@ -149,7 +149,7 @@ class atlas_asset : public asset {
 
   /// @brief Every frame of animation `"<base_name>_<animation_name>"`,
   ///        sorted by frame number ascending -- the exact sequence
-  ///        `animated_mesh_component` plays back.
+  ///        `animated_sprite_component` plays back.
   /// @return Logical image names (pass to `find_image()`), or empty if no
   ///         image entry matches.
   std::vector<std::string> animation_frame_names(const std::string& base_name, const std::string& animation_name) const;

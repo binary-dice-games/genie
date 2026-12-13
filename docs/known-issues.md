@@ -92,7 +92,7 @@ instance's field in place must not be visible through the other.
 immediately and populates it (`load_contents()`) on a background
 `std::async` task, so callers are expected to read/write a just-requested,
 possibly still-loading asset's fields right away (see
-`mesh_component::resolved_shader()`'s "still-loading" handling, and
+`sprite_component::resolved_shader()`'s "still-loading" handling, and
 `app/main.cpp`'s `build_demo_scene()`/`build_deferred_demo_pair()`, which
 call `asset_manager::load()` then immediately call `set_image()`/
 `set_shader_name()`/set a `"color"` field on the very same object). Nothing
@@ -114,7 +114,7 @@ for the whole `load_contents()` call and the `"state"` flip
 `fragment_spv()`) take `read_lock()`/`write_lock()` around every touch of a
 possibly-still-loading asset's fields, as did the material asset of the time
 (removed since, spec/42_sprite_surface: a sprite's surface is now
-`mesh_component` fields, and `rebuild_shader_bindings()` reads the shader
+`sprite_component` fields, and `rebuild_shader_bindings()` reads the shader
 under its `read_lock()`).
 
 **Not yet audited / follow-up:** `atlas_asset`, `font_asset`, `sound_asset`,

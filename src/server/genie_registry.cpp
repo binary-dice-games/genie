@@ -59,14 +59,14 @@
 #include "src/particle/particle_force_field_component.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/physics/physics_manager.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/assets/prefab_asset.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/server/performance_manager.hpp"
@@ -121,11 +121,11 @@ void register_engine_classes() {
   // component before its subclasses, then object, layer, scene.
   register_component();
   register_pose_component();
-  register_mesh_component();
+  register_sprite_component();
   // MaterialComponent was removed (spec/42_sprite_surface): its name stays
   // known so loading an old scene can warn about it by name (DESIGN D4).
   bison::register_key_name(bison::hash("MaterialComponent"), "MaterialComponent");
-  register_animated_mesh_component();
+  register_animated_sprite_component();
   register_animation_component();
   register_particle_emitter_component();
   register_particle_attractor_component();

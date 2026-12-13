@@ -31,12 +31,12 @@ TEST(ObjectTemplatesParse, BuiltInSetHasTheCommonObjects) {
 }
 
 TEST(ObjectTemplatesParse, SpriteTemplateIsAPoseAndAMesh) {
-  // The sprite's image is a field of its MeshComponent (spec/42_sprite_surface).
+  // The sprite's image is a field of its SpriteComponent (spec/42_sprite_surface).
   const std::string json = genie::builtin_object_templates_json();
   auto sprite = json.find("\"Sprite\"");
   ASSERT_NE(sprite, std::string::npos);
   const std::string entry = json.substr(sprite, json.find("\"Text\"", sprite) - sprite);
-  EXPECT_NE(entry.find("MeshComponent"), std::string::npos);
+  EXPECT_NE(entry.find("SpriteComponent"), std::string::npos);
   EXPECT_NE(entry.find("PoseComponent"), std::string::npos);
 }
 

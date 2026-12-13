@@ -606,10 +606,10 @@ TEST_F(EditorShellTest, FrameSelectedOnFarLayerFitsItsOnScreenSize) {
   genie::object* obj = resolve(a_);
   if (auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key)))
     pose->set_position(100.0f, 40.0f);
-  auto mesh = dynamic::create_instance("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::create_instance("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 100.0f;
   (*mesh)["height"_key] = 20.0f;
-  obj->set_component("MeshComponent"_key, mesh);
+  obj->set_component("SpriteComponent"_key, mesh);
   genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
   ASSERT_NE(lyr, nullptr);
   (*lyr)["camera_distance"_key] = 2.0f;

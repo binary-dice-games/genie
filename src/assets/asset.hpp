@@ -38,7 +38,7 @@ namespace bdg::genie {
  * running -- by design, a caller is expected to read a just-requested
  * asset's fields (and any concrete subclass's own C++-member state, e.g.
  * `shader_asset::fragment_spv()`) before that background load finishes (see
- * `mesh_component::resolved_shader()`'s "still-loading" handling). `fields_`
+ * `sprite_component::resolved_shader()`'s "still-loading" handling). `fields_`
  * (bison's field map, mutated even by notionally-const lookups -- see
  * `bison::dynamic::findField()`'s mutable cache) and any subclass's own
  * plain C++ members are otherwise unsynchronized, so this expected

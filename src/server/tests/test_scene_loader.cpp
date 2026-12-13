@@ -7,8 +7,8 @@
 #include "src/events/event_manager.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/loading/scene_loader.hpp"
-#include "src/scene/mesh_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -44,11 +44,11 @@ class SceneLoaderTest : public test::GenieSessionTest {
     auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
     world->add_layer(bdg::bison::key_t{"Layer"}, lyr);
     auto obj = genie::object::create("hero");
-    auto mesh = dynamic::instantiate<genie::mesh_component>(
-        "genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>(
+        "genie"_key, "SpriteComponent"_key);
     mesh->set_image("missing.atlas#hero");
     obj->set_component(
-        "MeshComponent"_key,
+        "SpriteComponent"_key,
         dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     dynamic_cast<genie::layer*>(lyr.get())->add_object(
         bdg::bison::key_t{"hero"}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -224,13 +224,13 @@ TEST_F(SceneLoaderTest, DependenciesAreCollectedOnce) {
 TEST_F(SceneLoaderTest, AMeshSurfaceNeedsItsAtlasShaderAndTextures) {
   // spec/42_sprite_surface: the image's atlas, the shader and its textures.
   auto obj = genie::object::create("sprite");
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   mesh->set_image("textures/hero.atlas#idle");
   mesh->set_shader_name("shaders/toon.shader");
   dynamic_ptr textures{std::make_shared<dynamic>()};
   (*textures)["mask"_key] = std::string{"textures/mask.png"};
   (*mesh)["shader_textures"_key] = textures;
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
   std::vector<genie::asset_dependency> deps;
   genie::collect_object_dependencies(*obj, deps);
@@ -255,8 +255,8 @@ TEST_F(SceneLoaderTest, AnImageTrackNeedsItsAtlases) {
   genie::anim_key b;
   b.frame = 10;
   b.value = std::string{"textures/b.atlas#two"};
-  data.set_key("swap", {}, "MeshComponent", "image", genie::anim_type::String, a);
-  data.set_key("swap", {}, "MeshComponent", "image", genie::anim_type::String, b);
+  data.set_key("swap", {}, "SpriteComponent", "image", genie::anim_type::String, a);
+  data.set_key("swap", {}, "SpriteComponent", "image", genie::anim_type::String, b);
   auto asset = dynamic::instantiate<genie::animation_asset>("genie"_key, "AnimationAsset"_key);
   asset->set_data(std::move(data));
 

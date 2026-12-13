@@ -29,8 +29,8 @@ namespace bdg::genie {
 class context;
 class component;
 class object;
-class animated_mesh_component;
-class mesh_component;
+class animated_sprite_component;
+class sprite_component;
 class particle_emitter_component;
 class script_component;
 class camera_component;
@@ -67,7 +67,7 @@ class camera_component;
  * fit "one value in, one value out") -- these are tagged `attr<Hidden>()`
  * on their field declarations so `object_inspector` skips them, and this
  * file appends its own hand-built row for each, exactly as it always did:
- * `AnimatedMeshComponent::"animation"` (atlas-driven `Combo`,
+ * `AnimatedSpriteComponent::"animation"` (atlas-driven `Combo`,
  * `build_animation_combo_row()`), `particle_emitter_component::
  * "frame_curve"`/`"tint_curve"` (`ParticleCurve` -> `CurveEditor`,
  * `build_particle_curve_row()`).
@@ -168,7 +168,7 @@ class inspector_window : public wish::form {
   ///        "Subclassing for scripting/extension" doc comment).
   wish::ui_element_ptr build_object_section(context& gs, object& obj);
   wish::ui_element_ptr build_component_section(context& gs, bison::key_t component_class, component& comp);
-  /// @brief `AnimatedMeshComponent::"animation"`'s hand-built row: a
+  /// @brief `AnimatedSpriteComponent::"animation"`'s hand-built row: a
   ///        dropdown of the animations actually available in the
   ///        referenced atlas image (spec/14_animation/DESIGN.md's "Editor
   ///        integration" section), instead of the plain
@@ -178,7 +178,7 @@ class inspector_window : public wish::form {
   ///        referenced elsewhere on the object -- not statically knowable
   ///        from the field's attributes.
   void build_animation_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
-                                  bison::key_t component_class, animated_mesh_component& comp,
+                                  bison::key_t component_class, animated_sprite_component& comp,
                                   bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief One `ParticleCurve`-tagged field's hand-built `CurveEditor` row
   ///        (milestone (g), `spec/19_particles/DESIGN.md`). `object_inspector`
@@ -322,7 +322,7 @@ class inspector_window : public wish::form {
   /// comment's "Widget rebuild" section).
   std::vector<inspector_section> sections_;
 
-  /// `animated_mesh_component::"animation"`'s dropdown `Combo`, keyed by
+  /// `animated_sprite_component::"animation"`'s dropdown `Combo`, keyed by
   /// `__wish_id`, mapped to which (component, field) it edits -- routed
   /// through `on_animation_combo_changed()` rather than the generic
   /// `object_inspector` edit path: a `Combo`'s `"changed"` event payload is
@@ -342,7 +342,7 @@ class inspector_window : public wish::form {
   };
   /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
   std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
-  /// One hand-built row of a `MeshComponent`'s sprite shader
+  /// One hand-built row of a `SpriteComponent`'s sprite shader
   /// (spec/42_sprite_surface/DESIGN.md section 3.1): which slot of
   /// `"shader_params"`/`"shader_textures"` it edits. Both fields are
   /// `Hidden` (the shader decides their shape), so no `object_inspector`
@@ -358,7 +358,7 @@ class inspector_window : public wish::form {
 
   /// @brief Rows for the selected mesh's sprite shader parameters and extra
   ///        textures, appended to its component section.
-  void build_mesh_shader_rows(context& gs, const std::string& base_path, mesh_component& mesh,
+  void build_mesh_shader_rows(context& gs, const std::string& base_path, sprite_component& mesh,
                               bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Commits one shader slot of the selected mesh: copies its
   ///        @p slot.nested_field object with @p value set and assigns it

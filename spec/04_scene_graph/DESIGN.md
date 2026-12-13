@@ -43,7 +43,7 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     helper `transform2d local_transform()` (not `const` -- `vec2_field_view`
     needs a mutable `bison::field&`). `depth()` is a cached read accessor
     (see "Hot field pointer cache" below).
-  - **`mesh_component`** — `grid_cols`/`grid_rows` (`int32_t`, default `1`;
+  - **`sprite_component`** — `grid_cols`/`grid_rows` (`int32_t`, default `1`;
     `>1` produces a grid of quads rather than a single quad), `width`/
     `height` (world-space size of the full mesh). `cell_count()`/
     `local_cell_rect()` read all four through cached accessors (`grid_cols()`/
@@ -75,10 +75,10 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     object's sort position (spec/34_post_processing/DESIGN.md section 3.8;
     `lit`, `align`, `outline_*`, `shadow_*` fields). `width`/`height` (default `0`,
     world-space box size, centered on the owning object's local origin —
-    same convention as `mesh_component`), `std::string text`, `std::string
+    same convention as `sprite_component`), `std::string text`, `std::string
     font_name` (lookup name, same pattern as the mesh's `"image"`), `color4
     color` (a single vector field, default `{1, 1, 1, 1}`, mirroring
-    `mesh_component`'s tint field — see `spec/03_assets/DESIGN.md`).
+    `sprite_component`'s tint field — see `spec/03_assets/DESIGN.md`).
     `resolved_font()` lazily resolves and caches the referenced `font_asset`,
     invalidated by `set_font_name()`.
   - **`tilemap_component`** (`"TilemapComponent"`, script alias
@@ -96,7 +96,7 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
 
 Layers render in `"order"`. Within a layer, `"sort_mode"` (`Depth` by
 default, `Index`, `YSort`, `Axis`) orders the objects, a top-level object
-and its subtree sorting as one group; `mesh_component`'s `"pivot"`/
+and its subtree sorting as one group; `sprite_component`'s `"pivot"`/
 `"pivot_source"` place a quad around a pivot, usually its atlas image's
 feet. One shared implementation (`src/scene/sort_order.hpp`) serves drawing
 (it is the only thing that decides overlap, spec 28) and picking. See
@@ -121,10 +121,10 @@ diverge. The resolved pointer is still cached, but only as a
 the id field changes, purely so hot per-frame code doesn't call
 `asset_manager::find()` every frame.
 
-Each of these name-setting setters (`mesh_component::set_image()`,
-`mesh_component::set_shader_name()`, `text_component::set_font_name()`, `audio_source::set_sound_name()`,
+Each of these name-setting setters (`sprite_component::set_image()`,
+`sprite_component::set_shader_name()`, `text_component::set_font_name()`, `audio_source::set_sound_name()`,
 `video_component::set_video_name()`) is also exposed as a bison method
-(spec/18_architecture_migration/PLAN.md step 7) -- unlike `animated_mesh_component::set_image()`,
+(spec/18_architecture_migration/PLAN.md step 7) -- unlike `animated_sprite_component::set_image()`,
 which eagerly resolves via an `asset_manager&` parameter not obtainable from
 within a generic bison method call, so it remains C++-only.
 
@@ -193,7 +193,7 @@ Covered so far: `object::"id"` and its `"components"` collection field (the
 latter cached inside `find_component()`, called at least once per ancestor
 per object per frame via `world_transform()`'s recursive walk);
 `layer::"visible"`; `pose_component::"position"/"rotation"/"scale"/"depth"`;
-`mesh_component::"grid_cols"/"grid_rows"/"width"/"height"`;
+`sprite_component::"grid_cols"/"grid_rows"/"width"/"height"`;
 `rigidbody_component`'s Box2D material/body fields plus `"velocity"`/
 `"pending_velocity"`/`"velocity_request_id"`/`"pending_impulse"`/
 `"impulse_request_id"` (re-read/written every fixed physics sub-step, not
@@ -201,7 +201,7 @@ just at body creation -- `"body_type"`/`"shape"`/`"width"`/`"height"`/
 `"radius"` stay plain `get_as()`, read only once at creation);
 `audio_source`/`audio_listener`/`video_component`'s per-tick playback/
 spatialization fields (mirroring each other's `set_play_state()` pattern);
-`animated_mesh_component`/`light_component`/`text_component`'s per-frame
+`animated_sprite_component`/`light_component`/`text_component`'s per-frame
 render fields (`"color"`, `"animation"`/`"playing"`/`"loop"`/`"iterations"`/
 `"frame_rate"`, `"light_type"`/`"intensity"`/`"range"`, `"text"`); every
 `*_component::"sound_name"/"font_name"/"video_name"/"image"/"shader_name"`
@@ -381,8 +381,8 @@ per-frame walk, and `genie_ui_renderer.cpp`'s `TextComponent`/
 `genie_ui_renderer.cpp` pass whose primary lookup is already driven by
 `layer::query()` (the mesh quad-tree above) — `find_object_at_point()`,
 `render_wireframe_overlay()`, and both render modes' geometry passes. Those
-already run in O(matches) via the spatial index; a `MeshComponent`,
-`VideoComponent` or `AnimatedMeshComponent` lookup on an
+already run in O(matches) via the spatial index; a `SpriteComponent`,
+`VideoComponent` or `AnimatedSpriteComponent` lookup on an
 already-culled candidate object is a single `find_component()` map lookup,
 not a tree walk, so routing it through `component_index_` too would add a
 second index with no matching win.

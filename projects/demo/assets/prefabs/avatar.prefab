@@ -5,7 +5,7 @@
     "class": "Object",
     "components": [
       {
-        "class": "AnimatedMeshComponent",
+        "class": "AnimatedSpriteComponent",
         "fields": {
           "animation": "idle-down",
           "frame_rate": 9.0,
@@ -15,7 +15,7 @@
         }
       },
       {
-        "class": "MeshComponent",
+        "class": "SpriteComponent",
         "fields": {
           "height": 64.0,
           "pivot_source": "Image",

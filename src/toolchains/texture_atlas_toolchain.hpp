@@ -107,7 +107,7 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * **Borders** (spec/44_game_ui/DESIGN.md section 9.1). An optional
  * `"borders"` array of `{"image": <name>, "border": [left, top, right,
  * bottom]}` (pixels, `<name>` matched like `"pivots"`) records nine-slice
- * borders, read by `MeshComponent`'s `Sliced`/`Tiled` draw modes.
+ * borders, read by `SpriteComponent`'s `Sliced`/`Tiled` draw modes.
  *
  * **Slices** (spec/30_tilemaps/DESIGN.md section 3.5). An optional `.meta`
  * `"slices"` array of `{"image": <name>, "tile_size": [w, h]}` (`<name>`

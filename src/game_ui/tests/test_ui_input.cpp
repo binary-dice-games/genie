@@ -10,7 +10,7 @@
 #include "src/game_ui/ui_widgets.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -53,10 +53,10 @@ class UiInputTest : public ::testing::Test {
     auto bc = dynamic::instantiate<ui_button_component>("genie"_key, "UiButtonComponent"_key);
     button = bc.get();
     button_obj->set_component("UiButtonComponent"_key, as_ptr(bc));
-    auto mc = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mc = dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key);
     mesh = mc.get();
     mesh->set_image("ui.atlas#normal");
-    button_obj->set_component("MeshComponent"_key, as_ptr(mc));
+    button_obj->set_component("SpriteComponent"_key, as_ptr(mc));
     canvas->add_child("Button"_key, as_ptr(button_obj));
     canvas_obj = canvas;
 
@@ -95,7 +95,7 @@ class UiInputTest : public ::testing::Test {
   std::shared_ptr<object> canvas_obj;
   std::shared_ptr<object> button_obj;
   ui_button_component* button = nullptr;
-  mesh_component* mesh = nullptr;
+  sprite_component* mesh = nullptr;
   std::shared_ptr<event_manager> events;
   ui_manager_ptr mgr;
   int clicks = 0;

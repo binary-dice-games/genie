@@ -3,7 +3,7 @@
 ## 1. Purpose and scope
 
 genie has no in-game UI toolkit today. A HUD or a menu is built from plain
-`MeshComponent` sprites and `TextComponent` labels on a `"screen_space"`
+`SpriteComponent` sprites and `TextComponent` labels on a `"screen_space"`
 layer (the demo's `text_ui.scene`), and every button needs a script that
 reacts to `on_click` and swaps images. Each game re-implements hover and
 pressed states, focus for gamepads, scrolling, sliders and layout that
@@ -53,7 +53,7 @@ Builds on:
 - `spec/34_post_processing/DESIGN.md` sections 3.8-3.9 -- text as geometry,
   overlay layers drawn after post-processing (the HUD).
 - `spec/42_sprite_surface/DESIGN.md` -- the single sprite surface on
-  `MeshComponent`.
+  `SpriteComponent`.
 - `spec/08_events/DESIGN.md`, `spec/12_input/DESIGN.md`,
   `spec/23_scripting/DESIGN.md` -- events, action maps, script routing.
 - `spec/24_prefabs/DESIGN.md` -- prefabs are how widgets are skinned and
@@ -87,7 +87,7 @@ Builds on:
 
 Chosen: game UI is a tree of `object`s on a screen-space layer (or a world
 layer, for in-world UI), with UI components next to the existing
-`MeshComponent`/`TextComponent`/`PoseComponent`.
+`SpriteComponent`/`TextComponent`/`PoseComponent`.
 
 Rejected: building game UI from wish's ImGui-backed `ui_element`s
 (`extern/wish/docs/ui-elements.md`). wish widgets are drawn by ImGui after
@@ -130,14 +130,14 @@ What genie adds on top (wish has no need for it):
 wish's `&` access-key marker is **not** interpreted in game text: game
 widgets navigate by focus, not access keys. A `&` shows as itself.
 
-### 3.3 Nine-slice is a draw mode of `MeshComponent`
+### 3.3 Nine-slice is a draw mode of `SpriteComponent`
 
-Chosen: `MeshComponent` gains `"draw_mode"` = `Simple` (today) /
+Chosen: `SpriteComponent` gains `"draw_mode"` = `Simple` (today) /
 `Sliced` / `Tiled`, with slice borders read from the atlas image (set in
 the atlas source) and overridable per component. The editor's Create menu
 offers it as **UI > Panel (9-slice)**.
 
-Rejected: a separate `NineSliceComponent`. spec 42 made `MeshComponent`
+Rejected: a separate `NineSliceComponent`. spec 42 made `SpriteComponent`
 the single sprite surface (image, tint, emissive, shader, normal maps); a
 second component would have to duplicate all of it or lose it. As a draw
 mode, nine-slice also works for world sprites (resizable platforms, signs,
@@ -184,7 +184,7 @@ screen-space bounding box (documented limitation).
 
 Chosen: `UiRectComponent` computes each element's position and size and
 **writes** them into `PoseComponent::"position"` and the
-`"width"`/`"height"` of the object's `MeshComponent`/`TextComponent`. The
+`"width"`/`"height"` of the object's `SpriteComponent`/`TextComponent`. The
 renderer, picking and every existing tool keep reading those fields; the
 Inspector greys them with a "Driven by UI layout" tooltip (wish's
 inspector has no per-field read-only flag, so an edit is still possible
@@ -199,10 +199,10 @@ physics, audio) for one feature.
 ```
  screen-space layer "UI" (sort_mode Index, optionally after_post_processing)
  └── object "HUD"            UiCanvasComponent, UiRectComponent
-     ├── object "Health"     UiRectComponent, MeshComponent(Sliced),
+     ├── object "Health"     UiRectComponent, SpriteComponent(Sliced),
      │                       UiProgressBarComponent ─binding─> global:Player...
      └── object "PauseMenu"  UiRectComponent, UiPanelComponent(modal),
-         │                   MeshComponent(Sliced)  ← 9-slice background
+         │                   SpriteComponent(Sliced)  ← 9-slice background
          ├── object "Layout" UiRectComponent, UiLayoutComponent(Vertical)
          │   ├── "Resume"    UiButtonComponent (prefab) ─action─> ClosePanel
          │   ├── "Music"     UiSliderComponent ─binding─> settings:audio.music
@@ -274,7 +274,7 @@ view in render pixels; the editor's Game view gets none.
 ### 5.2 `UiRectComponent` (`"UiRectComponent"`)
 
 Unity-style rect transform. Positions are in the parent rect's units, `+y`
-down (matching `MeshComponent::"pivot"`).
+down (matching `SpriteComponent::"pivot"`).
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -289,7 +289,7 @@ down (matching `MeshComponent::"pivot"`).
 
 Written by the layout pass (never by hand while the rect exists): the
 object's `PoseComponent::"position"`, and `"width"`/`"height"` of its
-`MeshComponent` and `TextComponent` plus their `"pivot"`. Rotation and
+`SpriteComponent` and `TextComponent` plus their `"pivot"`. Rotation and
 scale on the pose stay author-controlled and do not affect layout (like
 Unity), so a "pop" scale animation on a button never re-flows its
 siblings.
@@ -457,7 +457,7 @@ identical):
 | `"interactable"` | `bool` | `true` | `false` = `Disabled` state, no input, skipped by navigation. A disabled panel ancestor disables its subtree. |
 | `"target"` | object ref | self | Object whose look changes with the state. |
 | `"transition"` | key | `SpriteSwap` | `None`, `ColorTint`, `SpriteSwap`, `Animation`. |
-| `"normal_image"`, `"hover_image"`, `"pressed_image"`, `"selected_image"`, `"disabled_image"` | image path | `""` | `SpriteSwap`; an empty state falls back to `normal_image`. Written to the target's `MeshComponent::"image"`. |
+| `"normal_image"`, `"hover_image"`, `"pressed_image"`, `"selected_image"`, `"disabled_image"` | image path | `""` | `SpriteSwap`; an empty state falls back to `normal_image`. Written to the target's `SpriteComponent::"image"`. |
 | `"normal_color"`, `"hover_color"`, `"pressed_color"`, `"selected_color"`, `"disabled_color"` | `color4` | white, 0.96, 0.78, 0.96, 0.5 alpha | `ColorTint`, multiplied into the target mesh and its label. Applied together with sprite swap when both are set. |
 | `"fade_time"` | `float` | `0.1` | Colour blend time. |
 | `"state_animations"` | bool | `false` | `Animation`: plays `"normal"`, `"hover"`, `"pressed"`, `"selected"`, `"disabled"` on the target's `AnimationComponent` (spec 37), so scale/bounce effects need no code. |
@@ -944,7 +944,7 @@ language:
 ```
 
 `asset_manager` path resolution consults `localization_manager` for paths
-of image, sound and video references, so `MeshComponent::"image"`,
+of image, sound and video references, so `SpriteComponent::"image"`,
 interactable state images and audio sources pick up the override with no
 change to content. Overrides switch live, like text (cached resolved paths
 are invalidated on `language_changed`).
@@ -1083,7 +1083,7 @@ does not yet).
 
 ## 9. Rendering additions
 
-### 9.1 `MeshComponent::"draw_mode"`
+### 9.1 `SpriteComponent::"draw_mode"`
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -1104,7 +1104,7 @@ work unchanged; `"grid_cols"`/`"grid_rows"` are ignored outside `Simple`.
 
 Each piece is a quad with its own corners and image UVs
 (`src/scene/mesh_slicing.hpp`, `build_mesh_pieces()`), so radial fills are
-fans of triangles (a repeated corner); `mesh_component::cell_piece()` gives
+fans of triangles (a repeated corner); `sprite_component::cell_piece()` gives
 a piece for any mode, and the pieces are cached per component, rebuilt when
 the fields, size or image metrics change. The image's pixel size and atlas
 border reach the mesh each frame through `sync_image_pivots()`; until the
@@ -1118,7 +1118,7 @@ are sliced with the same rectangles.
 
 ### 9.2 Fill
 
-`MeshComponent` gains `"fill_method"` (`None`, `Horizontal`, `Vertical`,
+`SpriteComponent` gains `"fill_method"` (`None`, `Horizontal`, `Vertical`,
 `Radial90`, `Radial180`, `Radial360`), `"fill_origin"` (side or corner),
 `"fill_amount"` (`0..1`) and `"fill_clockwise"`. Horizontal and vertical
 fill crop the quad and its UVs on the CPU; radial fill is emitted as up to

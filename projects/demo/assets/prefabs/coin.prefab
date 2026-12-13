@@ -5,7 +5,7 @@
     "class": "Object",
     "components": [
       {
-        "class": "AnimatedMeshComponent",
+        "class": "AnimatedSpriteComponent",
         "fields": {
           "animation": "spin",
           "frame_rate": 8.0,
@@ -15,7 +15,7 @@
         }
       },
       {
-        "class": "MeshComponent",
+        "class": "SpriteComponent",
         "fields": {
           "emissive": 0.30000001192092896,
           "height": 16.0,

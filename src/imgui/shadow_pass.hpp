@@ -23,7 +23,7 @@
 
 namespace bdg::genie {
 
-class mesh_component;
+class sprite_component;
 class tilemap_component;
 
 /// @brief Most lights that cast shadows in one viewport (one mask channel each).
@@ -100,11 +100,11 @@ struct shadow_pass_result {
 /// @brief Builds the caster record of a drawn mesh cell, or false when the
 ///        mesh does not cast (`cast_shadows` off, `Flat`, or no height).
 ///        @p uv_min/@p uv_max are the cell's uv rect in @p albedo.
-bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transform2d& world, const void* owner,
+bool make_shadow_caster(const sprite_component& mesh, int cell_index, const transform2d& world, const void* owner,
     vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out);
 
 /// @brief Builds the receiver record of a drawn mesh cell.
-shadow_receiver make_shadow_receiver(const mesh_component& mesh, int cell_index, const transform2d& world,
+shadow_receiver make_shadow_receiver(const sprite_component& mesh, int cell_index, const transform2d& world,
     const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo);
 
 /// @brief The `part` identity of the card of tile @p cell (never 0).

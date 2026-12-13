@@ -49,7 +49,7 @@ Source directories this project owns or changes:
 | `src/assets/shader_asset.*` | `shader_param_desc` gains optional editor metadata (section 5.2). |
 | `src/scene/camera_component.*` | Effect slots, HDR, tonemapper, internal resolution, distance range, methods. |
 | `src/scene/layer.*` | `"after_post_processing"` flag (screen-space layers). |
-| `src/scene/mesh_component.*`, `src/particle/particle_emitter_component.*` | `"post_mask"` field. |
+| `src/scene/sprite_component.*`, `src/particle/particle_emitter_component.*` | `"post_mask"` field. |
 | `src/render/post_chain.*` | New: the pure chain planner and the per-viewport post state (targets, history, pipelines). |
 | `src/render/post_shader_prelude.*` | New: the generated shader prelude (both dialects). |
 | `src/render/deferred_renderer.hpp`, `sdl3_gpu_renderer.*`, `sdl3_gl_renderer.*` | Persistent targets, target formats, per-sampler filter/wrap. |
@@ -227,7 +227,7 @@ two-target pass with a built-in aux pipeline:
   part of it, so camera motion produces velocity on static geometry.
 - **Distance** is the layer's `"camera_distance"` (spec/25_camera_parallax)
   mapped linearly from the camera's `"distance_range"` to [0, 1].
-- **Mask** is the object's `mesh_component`'s (or
+- **Mask** is the object's `sprite_component`'s (or
   `particle_emitter_component`'s) `"post_mask"` (`color3`, default black). Gameplay marks objects for effects: outline
   the player in red channel, distort fire sprites in green.
 

@@ -30,8 +30,8 @@ class Burst(Behaviour):
             'initial_direction_spread_degrees': 360.0,
             'tint_curve': [0.0, 1.0, 0.9, 0.5, 1.0, 1.0, 1.0, 0.3, 0.1, 0.0], 'emissive': 1.0}})
         boom = genie.scene.spawn('Boom', at=at, components={
-            'MeshComponent': {'width': 64.0, 'height': 64.0, 'emissive': 1.0},
-            'AnimatedMeshComponent': {'image': 'textures/fx.atlas#explosion', 'animation': 'burst',
+            'SpriteComponent': {'width': 64.0, 'height': 64.0, 'emissive': 1.0},
+            'AnimatedSpriteComponent': {'image': 'textures/fx.atlas#explosion', 'animation': 'burst',
                                       'frame_rate': 14.0, 'loop': False}})
         boom.pose.sort_order = 100  # over the sprites around it (spec/27_sprite_sorting)
         yield genie.wait_seconds(0.15)

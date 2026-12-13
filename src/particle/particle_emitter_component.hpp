@@ -92,7 +92,7 @@ class ParticleCurve : public bison::attribute {
  *    files named `<base>_<channel>_life_01`, `<base>_<channel>_life_02`,
  *    ...) whose ordered frame list `"frame_curve"` indexes into, reusing
  *    `atlas_asset::animation_frame_names()` exactly the way
- *    `animated_mesh_component` does -- the discrete "sprite changes over a
+ *    `animated_sprite_component` does -- the discrete "sprite changes over a
  *    particle's lifetime" case (e.g. a star becoming a heart) is an ordinary
  *    atlas animation, not a new manifest concept. Empty means no per-particle
  *    frame stepping; every particle just shows `"image"`'s base name.
@@ -157,7 +157,7 @@ class ParticleCurve : public bison::attribute {
  *
  * **Holds zero live particle state** -- no particle positions/velocities/
  * ages are stored here, the same "component is pure config, manager owns
- * live state" principle `animated_mesh_component`/`rigidbody_component`
+ * live state" principle `animated_sprite_component`/`rigidbody_component`
  * follow. `particle_manager` owns the id-keyed map from owning object to
  * live particle pool, including the per-emitter `seeded_rng` these range
  * fields are sampled through.
@@ -189,12 +189,12 @@ class particle_emitter_component : public component {
 
   /// @brief Set the `"image"` reference and invalidate the cached
   ///        `atlas_asset` pointer -- mirrors
-  ///        `animated_mesh_component::set_image()`.
+  ///        `animated_sprite_component::set_image()`.
   void set_image(const std::string& reference, asset_manager& manager);
 
   /// @brief The `atlas_asset` named by the part of `"image"` before `#`,
   ///        resolving and caching it via @p manager on first access --
-  ///        mirrors `animated_mesh_component::resolved_atlas()` exactly.
+  ///        mirrors `animated_sprite_component::resolved_atlas()` exactly.
   /// @return The resolved asset, or `nullptr` if `"image"` is empty, has no
   ///         `#`, or the atlas path doesn't resolve.
   atlas_asset* resolved_atlas(asset_manager& manager);

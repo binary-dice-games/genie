@@ -17,7 +17,7 @@
 #include "src/imgui/post_processing.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -175,11 +175,11 @@ genie::object* add_sprite(genie::context& gs, float camera_distance = 1.0f) {
   obj->set_component("PoseComponent"_key,
       dynamic_ptr{std::static_pointer_cast<dynamic>(
           dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 10.0f;
   (*mesh)["height"_key] = 10.0f;
   mesh->set_image("textures/white.atlas#w");
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*lyr)["camera_distance"_key] = camera_distance;
   lyr->add_object("Sprite"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -426,7 +426,7 @@ TEST_P(PostProcessingRenderTest, AMissingEffectIsSkipped) {
 
 TEST_P(PostProcessingRenderTest, MaskInputCarriesTheSpritesPostMask) {
   genie::object* sprite = add_sprite(*gs_);
-  (*sprite->find_component("MeshComponent"_key))["post_mask"_key] = std::vector<float>{1.0f, 0.0f, 1.0f};
+  (*sprite->find_component("SpriteComponent"_key))["post_mask"_key] = std::vector<float>{1.0f, 0.0f, 1.0f};
   (*cam_)["orthographic_size"_key] = 8.0f; // 1 world unit per pixel at 16 px
   cam_->add_effect(fx("show_mask"));
   expect_near(frame(16, 8, 8), 1.0f, 0.0f, 1.0f);
@@ -513,8 +513,8 @@ TEST_P(PostProcessingRenderTest, TextSortsWithSpritesByLayerOrder) {
   // A white sprite covering the whole view, on a layer drawn after the
   // label, hides it.
   genie::object* sprite = add_sprite(*gs_);
-  (*sprite->find_component("MeshComponent"_key))["width"_key] = 40.0f;
-  (*sprite->find_component("MeshComponent"_key))["height"_key] = 40.0f;
+  (*sprite->find_component("SpriteComponent"_key))["width"_key] = 40.0f;
+  (*sprite->find_component("SpriteComponent"_key))["height"_key] = 40.0f;
   frame(16);
   EXPECT_EQ(count_color(1.0f, 1.0f, 1.0f, 3), 16 * 16);
   EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);

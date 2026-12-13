@@ -1,5 +1,5 @@
 """Moves an object from the Move action and plays the matching
-walk/run/idle animation (`<action>-<direction>`) of its AnimatedMesh.
+walk/run/idle animation (`<action>-<direction>`) of its AnimatedSprite.
 Demo scaffolding, not a player controller: no combat, no state machine.
 Uses the RigidbodyComponent when there is one, so walls block it. Passing
 in front of or behind props is the World layer's YSort

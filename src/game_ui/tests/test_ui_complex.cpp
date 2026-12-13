@@ -25,7 +25,7 @@
 #include "src/server/genie_context.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -259,8 +259,8 @@ class UiComplexTest : public ::testing::Test {
     auto rc = dynamic::instantiate<ui_rect_component>("genie"_key, "UiRectComponent"_key);
     rc->set_offsets(centre - size * 0.5f, centre + size * 0.5f);
     obj->set_component("UiRectComponent"_key, as_ptr(rc));
-    obj->set_component("MeshComponent"_key,
-        as_ptr(dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key)));
+    obj->set_component("SpriteComponent"_key,
+        as_ptr(dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key)));
     parent.add_child(bdg::bison::key_t{name}, as_ptr(obj));
     return obj;
   }
@@ -687,7 +687,7 @@ TEST_F(UiComplexTest, PromptGlyphFollowsTheLastDevice) {
   (*hint_text)["text"_key] = std::string{"Press {0}"};
   (*hint_text)["text_args"_key] = std::string{"@prompt:UI/ui_submit"};
   frame();
-  auto* mesh = dynamic_cast<mesh_component*>(glyph->find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<sprite_component*>(glyph->find_component("SpriteComponent"_key));
   EXPECT_EQ(mesh->image(), "ui/glyphs.atlas#keyboard-enter");
   EXPECT_EQ(hint_text->display_text(nullptr), "Press [Enter]");
 

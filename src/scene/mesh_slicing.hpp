@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file mesh_slicing.hpp
- * @brief The pieces a `MeshComponent` draws in its `Sliced`/`Tiled` draw
+ * @brief The pieces a `SpriteComponent` draws in its `Sliced`/`Tiled` draw
  *        modes and with a fill (spec/44_game_ui/DESIGN.md sections 9.1 and
  *        9.2): pure geometry, shared by the renderer, the quad tree and
  *        tests.
@@ -17,13 +17,13 @@
 
 namespace bdg::genie {
 
-/// @brief `MeshComponent::"draw_mode"`.
+/// @brief `SpriteComponent::"draw_mode"`.
 enum class mesh_draw_mode { simple, sliced, tiled };
 /// @brief How a nine-slice centre or edge covers its span.
 enum class slice_span { stretch, tile, hidden };
-/// @brief `MeshComponent::"fill_method"`.
+/// @brief `SpriteComponent::"fill_method"`.
 enum class fill_method { none, horizontal, vertical, radial90, radial180, radial360 };
-/// @brief `MeshComponent::"fill_origin"`: a side (horizontal, vertical,
+/// @brief `SpriteComponent::"fill_origin"`: a side (horizontal, vertical,
 ///        radial 180 and 360) or a corner (radial 90).
 enum class fill_origin { left, right, top, bottom, top_left, top_right, bottom_left, bottom_right };
 

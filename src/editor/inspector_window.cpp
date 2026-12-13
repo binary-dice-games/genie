@@ -32,10 +32,10 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/particle/particle_emitter_component.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/asset_meta.hpp"
@@ -108,7 +108,7 @@ dynamic_ptr alias_ptr(dynamic* raw) {
 /// @brief Renders a shader parameter's `std::vector<float>` value as a
 ///        comma-separated string for editing in a plain `InputText` widget
 ///        -- a mesh's `shader_params` are per-instance, not declared on
-///        `MeshComponent`'s prototype, so `object_inspector` can never
+///        `SpriteComponent`'s prototype, so `object_inspector` can never
 ///        discover them via reflection.
 std::string floats_to_text(const std::vector<float>& values) {
   std::string out;
@@ -349,7 +349,7 @@ std::shared_ptr<wish::object_inspector> inspector_window::stamp_object_inspector
 }
 
 void inspector_window::build_animation_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
-    key_t component_class, animated_mesh_component& comp, dynamic_ptr& section_children, int32_t& idx) {
+    key_t component_class, animated_sprite_component& comp, dynamic_ptr& section_children, int32_t& idx) {
   auto proto = find_class_prototype("genie"_key, component_class);
   const field* proto_field = proto ? proto->findField("animation"_key) : nullptr;
 
@@ -670,8 +670,8 @@ wish::ui_element_ptr inspector_window::build_component_section(
   // Hand-built rows for fields object_inspector can't produce generically
   // (see each builder's own doc comment for why).
   int32_t field_idx = 0;
-  if (component_class.id == "AnimatedMeshComponent"_key.id) {
-    if (auto* anim_comp = dynamic_cast<animated_mesh_component*>(&comp))
+  if (component_class.id == "AnimatedSpriteComponent"_key.id) {
+    if (auto* anim_comp = dynamic_cast<animated_sprite_component*>(&comp))
       build_animation_combo_row(gs, base_path, field_idx, component_class, *anim_comp, section_children, idx);
   } else if (component_class.id == "AnimationComponent"_key.id) {
     build_clip_combo_row(gs, base_path, field_idx, component_class, comp, section_children, idx);
@@ -710,7 +710,7 @@ wish::ui_element_ptr inspector_window::build_component_section(
     });
   }
 
-  if (auto* mesh = dynamic_cast<mesh_component*>(&comp))
+  if (auto* mesh = dynamic_cast<sprite_component*>(&comp))
     build_mesh_shader_rows(gs, base_path, *mesh, section_children, idx);
 
   (*header)["children"_key] = section_children;
@@ -893,7 +893,7 @@ bool driven_by_ui_layout(object& obj, key_t component_class, key_t field_key) {
   const hash_t c = component_class.id, f = field_key.id;
   if (c == "PoseComponent"_key.id)
     return f == "position"_key.id || f == "scale"_key.id;
-  if (c == "MeshComponent"_key.id || c == "TextComponent"_key.id)
+  if (c == "SpriteComponent"_key.id || c == "TextComponent"_key.id)
     return f == "width"_key.id || f == "height"_key.id || f == "pivot"_key.id;
   if (c == "UiRectComponent"_key.id && !rc->ignore_layout()) {
     auto ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
@@ -1406,7 +1406,7 @@ void inspector_window::on_field_dropped(
   gs.editor_manager->execute(gs, std::move(cmd));
 }
 
-void inspector_window::build_mesh_shader_rows(context& gs, const std::string& base_path, mesh_component& mesh,
+void inspector_window::build_mesh_shader_rows(context& gs, const std::string& base_path, sprite_component& mesh,
     dynamic_ptr& section_children, int32_t& idx) {
   // Resolving rebuilds the slots for the current shader first.
   if (!gs.asset_manager || !mesh.resolved_shader(*gs.asset_manager))
@@ -1440,7 +1440,7 @@ void inspector_window::build_mesh_shader_rows(context& gs, const std::string& ba
 void inspector_window::commit_mesh_shader_slot(context& gs, const mesh_shader_slot& slot, const field& value) {
   auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
-  component* mesh = obj ? obj->find_component("MeshComponent"_key) : nullptr;
+  component* mesh = obj ? obj->find_component("SpriteComponent"_key) : nullptr;
   const auto* current = mesh ? mesh->findField<dynamic_ptr>(slot.nested_field) : nullptr;
   if (!current || !*current)
     return;
@@ -1450,7 +1450,7 @@ void inspector_window::commit_mesh_shader_slot(context& gs, const mesh_shader_sl
   dynamic fields;
   fields[slot.nested_field] = copy;
   gs.editor_manager->execute(
-      gs, std::make_unique<set_field_command>(*selection, slot.nested_field, std::move(fields), "MeshComponent"_key));
+      gs, std::make_unique<set_field_command>(*selection, slot.nested_field, std::move(fields), "SpriteComponent"_key));
 }
 
 void inspector_window::on_asset_ref_dropped(context& gs, key_t widget_id, const dynamic& payload) {
@@ -1665,7 +1665,7 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         const mesh_shader_slot slot = mesh_param_widgets_.at(widget_id);
         auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
         object* obj = selection ? resolve_object(gs, *selection) : nullptr;
-        component* mesh = obj ? obj->find_component("MeshComponent"_key) : nullptr;
+        component* mesh = obj ? obj->find_component("SpriteComponent"_key) : nullptr;
         const auto* params = mesh ? mesh->findField<dynamic_ptr>(slot.nested_field) : nullptr;
         const auto* current = params && *params ? (*params)->findField<std::vector<float>>(slot.slot) : nullptr;
         if (current)

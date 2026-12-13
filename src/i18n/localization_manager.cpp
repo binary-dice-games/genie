@@ -7,7 +7,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -349,7 +349,7 @@ bool localization_manager::has_asset_overrides() const {
 
 void localize_mesh_images(scene& sc, const localization_manager& l10n) {
   const bool overrides = l10n.has_asset_overrides();
-  sc.for_each_component<mesh_component>("MeshComponent"_key, [&](layer&, object&, mesh_component& mesh) {
+  sc.for_each_component<sprite_component>("SpriteComponent"_key, [&](layer&, object&, sprite_component& mesh) {
     if (!overrides) {
       if (mesh.localized_image())
         mesh.set_localized_image(std::nullopt);

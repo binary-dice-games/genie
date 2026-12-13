@@ -40,8 +40,8 @@ class Navigator(Behaviour):
             genie.send(agent, 'follow', res.points)
             for q in to_vecs(res.points)[::2]:
                 self.dots.append(genie.scene.spawn('Dot', at=q, components={
-                    'MeshComponent': {'width': 6.0, 'height': 6.0, 'emissive': 1.0},
-                    'AnimatedMeshComponent': {'image': 'textures/fx.atlas#sparkle', 'animation': 'twinkle',
+                    'SpriteComponent': {'width': 6.0, 'height': 6.0, 'emissive': 1.0},
+                    'AnimatedSpriteComponent': {'image': 'textures/fx.atlas#sparkle', 'animation': 'twinkle',
                                               'frame_rate': 6.0}}))
 
 

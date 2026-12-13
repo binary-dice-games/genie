@@ -15,7 +15,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/toolchains/thumbnail.hpp"
 #include "src/video/video_manager.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sort_order.hpp"
@@ -62,7 +62,7 @@ bool scene_bounds(scene& sc, rect& out) {
       if (!cell.obj)
         continue;
       const transform2d world = cell.obj->world_transform();
-      auto* mesh = dynamic_cast<mesh_component*>(cell.obj->find_component("MeshComponent"_key));
+      auto* mesh = dynamic_cast<sprite_component*>(cell.obj->find_component("SpriteComponent"_key));
       if (cell.cell_index >= kTilemapCell || !mesh) {
         grow(world.apply({0.0f, 0.0f}));
         continue;
@@ -286,7 +286,7 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
     view.zoom = std::clamp(static_cast<float>(kThumbnailSize) * 0.85f / extent, 0.001f, 64.0f);
   }
 
-  // One animation tick picks each animated mesh's frame (no manager ticks the
+  // One animation tick picks each animated sprite's frame (no manager ticks the
   // scratch scene otherwise); harmless for scenes without any.
   if (gs.animation_manager)
     gs.animation_manager->tick(sc);

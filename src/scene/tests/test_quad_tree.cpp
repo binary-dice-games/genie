@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/server/genie_registry.hpp"
@@ -32,17 +32,17 @@ std::shared_ptr<genie::object> make_positioned_object(float x, float y, float wi
   pose->set_position(x, y);
   obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = width;
   (*mesh)["height"_key] = height;
   (*mesh)["grid_cols"_key] = grid_cols;
   (*mesh)["grid_rows"_key] = grid_rows;
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
   return obj;
 }
 
-/// @brief An object with a `pose_component` but no `mesh_component` -- pure
+/// @brief An object with a `pose_component` but no `sprite_component` -- pure
 ///        scene-graph plumbing that contributes no cells of its own, so
 ///        tests exercising dirty *propagation* to a child's cells aren't
 ///        also counting the parent's own (nonexistent) cells.
@@ -233,7 +233,7 @@ TEST_F(QuadTreeTest, RemoveSubtreeIsANoOpForAnObjectNeverQueried) {
 TEST_F(QuadTreeTest, QueryFindsMeshByPivotedBounds) {
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_positioned_object(0.0f, 0.0f, 2.0f, 10.0f);
-  auto* mesh = dynamic_cast<genie::mesh_component*>(obj->find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<genie::sprite_component*>(obj->find_component("SpriteComponent"_key));
   (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f}; // feet at the origin
   game_layer->add_object("tree"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
@@ -244,7 +244,7 @@ TEST_F(QuadTreeTest, QueryFindsMeshByPivotedBounds) {
 TEST_F(QuadTreeTest, SetImagePivotMovesQueriedBounds) {
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_positioned_object(0.0f, 0.0f, 2.0f, 10.0f);
-  auto* mesh = dynamic_cast<genie::mesh_component*>(obj->find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<genie::sprite_component*>(obj->find_component("SpriteComponent"_key));
   (*mesh)["pivot_source"_key] = "Image"_key;
   game_layer->add_object("tree"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   const genie::rect below{{-0.1f, 2.9f}, {0.1f, 3.1f}};

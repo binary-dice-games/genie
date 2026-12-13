@@ -38,9 +38,9 @@ genie::animation_data sample_data() {
   data.set_key("run", {}, "PoseComponent", "position", anim_type::Vector, key_at(0, std::vector<float>{1.0f, 2.0f}));
   data.set_key("run", {}, "PoseComponent", "sort_order", anim_type::Int, key_at(0, int32_t{3}));
   data.set_key("run", {}, "", "visible", anim_type::Bool, key_at(5, false, genie::anim_interp::Step));
-  data.set_key("run", {}, "MeshComponent", "image", anim_type::String,
+  data.set_key("run", {}, "SpriteComponent", "image", anim_type::String,
       key_at(0, std::string{"textures/a.atlas#run"}));
-  data.set_key("run", {}, "MeshComponent", "pivot_source", anim_type::Key, key_at(0, bdg::bison::key_t{"Image"}));
+  data.set_key("run", {}, "SpriteComponent", "pivot_source", anim_type::Key, key_at(0, bdg::bison::key_t{"Image"}));
   data.add_clip("jump");
   return data;
 }

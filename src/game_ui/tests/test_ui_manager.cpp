@@ -7,7 +7,7 @@
 #include "src/game_ui/ui_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -82,7 +82,7 @@ TEST_F(UiManagerTest, ScreenCanvasCoversTheViewAndAnchorsPlaceChildren) {
   auto badge = element(*canvas_obj, "Badge", &rc);
   rc->set_anchors({1.0f, 0.0f}, {1.0f, 0.0f}); // top-right corner
   rc->set_offsets({-50.0f, 10.0f}, {-10.0f, 30.0f});
-  auto& mesh = add<mesh_component>(*badge, "MeshComponent"_key);
+  auto& mesh = add<sprite_component>(*badge, "SpriteComponent"_key);
   run();
   // 800 x 600 px at zoom 2: a 400 x 300 layer-unit view, centred.
   EXPECT_EQ(mgr->last_stats().canvases, 1);
@@ -102,7 +102,7 @@ TEST_F(UiManagerTest, CleanCanvasWritesNothing) {
   auto panel = element(*canvas_obj, "Panel", &rc);
   rc->set_anchors({0.0f, 0.0f}, {1.0f, 1.0f});
   rc->set_offsets({10.0f, 10.0f}, {-10.0f, -10.0f});
-  add<mesh_component>(*panel, "MeshComponent"_key);
+  add<sprite_component>(*panel, "SpriteComponent"_key);
   add<text_component>(*panel, "TextComponent"_key);
   run();
   EXPECT_GT(mgr->last_stats().writes, 0);
@@ -167,7 +167,7 @@ TEST_F(UiManagerTest, LongerTranslationGrowsAContentSizedButton) {
   lc["layout"_key] = "Horizontal"_key;
   lc["padding"_key] = std::vector<float>{8.0f, 4.0f, 8.0f, 4.0f};
   lc["control_child_height"_key] = true;
-  auto& bg = add<mesh_component>(*button, "MeshComponent"_key);
+  auto& bg = add<sprite_component>(*button, "SpriteComponent"_key);
   ui_rect_component* label_rc = nullptr;
   auto label = element(*button, "Label", &label_rc);
   (*label_rc)["size_mode_x"_key] = "Content"_key;

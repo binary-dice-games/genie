@@ -14,7 +14,7 @@
 #include "src/perf/perf_stats.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -95,11 +95,11 @@ class PerfRenderTest : public ::testing::Test {
 
   void add_sprite(const std::string& name, float x, float size, const std::string& image) {
     auto obj = add(name, x);
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = size;
     (*mesh)["height"_key] = size;
     mesh->set_image(image);
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   }
 
   void make_scene() {

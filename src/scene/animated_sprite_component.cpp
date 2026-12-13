@@ -1,8 +1,8 @@
 // MIT License © 2026 Binary Dice Games
-/// @file animated_mesh_component.cpp
-/// @brief Registers the AnimatedMeshComponent prototype and implements its
+/// @file animated_sprite_component.cpp
+/// @brief Registers the AnimatedSpriteComponent prototype and implements its
 ///        cached atlas resolution.
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/net/net_attributes.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -15,13 +15,13 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
-void animated_mesh_component::set_image(const std::string& reference, asset_manager& manager) {
+void animated_sprite_component::set_image(const std::string& reference, asset_manager& manager) {
   *ensured_field(*this, image_field_, "image"_key) = reference;
   resolved_atlas_.reset();
   resolved_atlas(manager);
 }
 
-atlas_asset* animated_mesh_component::resolved_atlas(asset_manager& manager) {
+atlas_asset* animated_sprite_component::resolved_atlas(asset_manager& manager) {
   if (resolved_atlas_)
     return resolved_atlas_.get();
   const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
@@ -32,20 +32,20 @@ atlas_asset* animated_mesh_component::resolved_atlas(asset_manager& manager) {
   return resolved_atlas_.get();
 }
 
-std::string animated_mesh_component::base_name() const {
+std::string animated_sprite_component::base_name() const {
   const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   return split ? split->second : std::string{};
 }
 
-std::string animated_mesh_component::atlas_path() const {
+std::string animated_sprite_component::atlas_path() const {
   const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
   auto split = split_atlas_reference(reference);
   return split ? split->first : std::string{};
 }
 
-void register_animated_mesh_component() {
-  auto proto = dynamic_ptr{"AnimatedMeshComponent"_rkey, {}};
+void register_animated_sprite_component() {
+  auto proto = dynamic_ptr{"AnimatedSpriteComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("anim"));
   proto->addField(
       "image"_rkey,
@@ -106,12 +106,12 @@ void register_animated_mesh_component() {
           attr<Description>("Whether playback is actively advancing. Set to false to pause on the "
                             "current frame."),
           attr<Category>("Animation")});
-  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Mesh Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Sprite Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Animation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("animation"), 60));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Plays back a texture-atlas animation (selected animation + frame rate + "
-                        "loop/iterations) on the owning object's MeshComponent, which keeps the "
+                        "loop/iterations) on the owning object's SpriteComponent, which keeps the "
                         "sprite's tint, emissive and shader. Fires on_animation_start/"
                         "on_animation_end (bison method calling) and publishes animation_start/"
                         "animation_end through event_manager."));
@@ -119,7 +119,7 @@ void register_animated_mesh_component() {
       "genie"_key,
       std::move(proto),
       "Component"_key,
-      dynamic::make_factory<animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key));
+      dynamic::make_factory<animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key));
 }
 
 } // namespace bdg::genie

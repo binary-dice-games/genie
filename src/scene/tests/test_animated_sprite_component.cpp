@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
-// Tests for genie::animated_mesh_component (spec/14_animation/DESIGN.md's
-// "`animated_mesh_component`" section). Mirrors test_atlas_asset.cpp's
+// Tests for genie::animated_sprite_component (spec/14_animation/DESIGN.md's
+// "`animated_sprite_component`" section). Mirrors test_atlas_asset.cpp's
 // MeshAtlasResolutionTest fixture shape -- a real wish::context (sandboxed
 // resource_dir) + asset_manager, so resolved_atlas() exercises its real
 // asset_manager::load() path.
@@ -11,7 +11,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/math/field_vector_view.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <context/context.hpp>
@@ -37,7 +37,7 @@ constexpr const char* kAnimatedManifest = R"({
   ]
 })";
 
-struct AnimatedMeshComponentTest : public ::testing::Test {
+struct AnimatedSpriteComponentTest : public ::testing::Test {
   wish::sync_context_ptr sync_sess;
   genie::asset_manager_ptr manager;
   std::filesystem::path resource_dir;
@@ -58,7 +58,7 @@ struct AnimatedMeshComponentTest : public ::testing::Test {
     out << bdg::genie::test::baked_atlas(contents);
   }
 
-  genie::atlas_asset* wait_for_loaded_atlas(genie::animated_mesh_component& comp) {
+  genie::atlas_asset* wait_for_loaded_atlas(genie::animated_sprite_component& comp) {
     genie::atlas_asset* resolved = nullptr;
     auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     while (std::chrono::steady_clock::now() < deadline) {
@@ -73,15 +73,15 @@ struct AnimatedMeshComponentTest : public ::testing::Test {
 
 } // namespace
 
-TEST_F(AnimatedMeshComponentTest, DefaultsAreSensible) {
-  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+TEST_F(AnimatedSpriteComponentTest, DefaultsAreSensible) {
+  auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
   EXPECT_EQ(comp->get_as<std::string>("image"_key, "not-empty"), "");
   EXPECT_EQ(comp->get_as<std::string>("animation"_key, "not-empty"), "");
   EXPECT_FLOAT_EQ(comp->get_as<float>("frame_rate"_key, -1.0f), 5.0f);
   EXPECT_TRUE(comp->get_as<bool>("loop"_key, false));
   EXPECT_EQ(comp->get_as<int32_t>("iterations"_key, -1), 1);
   EXPECT_TRUE(comp->get_as<bool>("playing"_key, false));
-  // The tint and emissive live on the MeshComponent (spec/42_sprite_surface).
+  // The tint and emissive live on the SpriteComponent (spec/42_sprite_surface).
   EXPECT_EQ(comp->findField<std::vector<float>>("color"_key), nullptr);
   EXPECT_EQ(comp->findField<float>("emissive"_key), nullptr);
 
@@ -92,8 +92,8 @@ TEST_F(AnimatedMeshComponentTest, DefaultsAreSensible) {
   EXPECT_TRUE(comp->playing());
 }
 
-TEST_F(AnimatedMeshComponentTest, CachedAccessorsSurviveWritesAfterFirstRead) {
-  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+TEST_F(AnimatedSpriteComponentTest, CachedAccessorsSurviveWritesAfterFirstRead) {
+  auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
   // Warm every cached field* before writing through it.
   EXPECT_EQ(comp->animation(), "");
   EXPECT_FLOAT_EQ(comp->frame_rate(), 5.0f);
@@ -114,22 +114,22 @@ TEST_F(AnimatedMeshComponentTest, CachedAccessorsSurviveWritesAfterFirstRead) {
   EXPECT_FALSE(comp->playing());
 }
 
-TEST_F(AnimatedMeshComponentTest, BaseNameAndAtlasPathSplitImageReference) {
-  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+TEST_F(AnimatedSpriteComponentTest, BaseNameAndAtlasPathSplitImageReference) {
+  auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
   (*comp)["image"_key] = std::string{"textures/demo.atlas#enemy"};
   EXPECT_EQ(comp->atlas_path(), "textures/demo.atlas");
   EXPECT_EQ(comp->base_name(), "enemy");
 }
 
-TEST_F(AnimatedMeshComponentTest, BaseNameEmptyWhenImageUnset) {
-  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+TEST_F(AnimatedSpriteComponentTest, BaseNameEmptyWhenImageUnset) {
+  auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
   EXPECT_EQ(comp->base_name(), "");
   EXPECT_EQ(comp->atlas_path(), "");
 }
 
-TEST_F(AnimatedMeshComponentTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
+TEST_F(AnimatedSpriteComponentTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
   write_atlas("textures/demo.atlas", kAnimatedManifest);
-  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+  auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
   comp->set_image("textures/demo.atlas#enemy", *manager);
 
   genie::atlas_asset* resolved = wait_for_loaded_atlas(*comp);
@@ -137,11 +137,11 @@ TEST_F(AnimatedMeshComponentTest, ResolvedAtlasLoadsAndCachesReferencedAtlas) {
   EXPECT_EQ(resolved->animation_names("enemy"), (std::vector<std::string>{"attack"}));
 }
 
-TEST_F(AnimatedMeshComponentTest, SetImageInvalidatesPreviouslyResolvedAtlas) {
+TEST_F(AnimatedSpriteComponentTest, SetImageInvalidatesPreviouslyResolvedAtlas) {
   write_atlas("textures/a.atlas", kAnimatedManifest);
   write_atlas("textures/b.atlas", kAnimatedManifest);
 
-  auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+  auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
   comp->set_image("textures/a.atlas#enemy", *manager);
   genie::atlas_asset* first = wait_for_loaded_atlas(*comp);
   ASSERT_NE(first, nullptr);

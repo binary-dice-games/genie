@@ -115,10 +115,10 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(self.load("textures/my-hero.meta")["pivots"],
                          [{"image": "my-hero", "pivot_px": [1.0, 2.0]}])
         components = {c["class"]: c["fields"] for c in self.load("prefabs/my-hero.prefab")["root"]["components"]}
-        animated = components["AnimatedMeshComponent"]
+        animated = components["AnimatedSpriteComponent"]
         self.assertEqual((animated["image"], animated["animation"], animated["frame_rate"]),
                          ("textures/my-hero.atlas#my-hero", "walk", 10.0))
-        self.assertEqual(components["MeshComponent"]["width"], 2.0)
+        self.assertEqual(components["SpriteComponent"]["width"], 2.0)
 
     def test_layers_opacity_offsets_blending_and_normal_map(self):
         grey = (128, 128, 128, 255)

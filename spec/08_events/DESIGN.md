@@ -32,7 +32,7 @@ would keep the source alive forever just because something once subscribed
 to it (a silent leak), while a raw pointer risks comparing against a
 dangling pointer or a false-positive match against a reallocated object.
 This is the same rule `spec/04_scene_graph/DESIGN.md`'s "Referencing assets from the
-scene tree" applies to `mesh_component::"image"`: store a lookup
+scene tree" applies to `sprite_component::"image"`: store a lookup
 id, resolve lazily only when actually needed. `event_manager` never stores
 or resolves an actual object; it only ever compares `source_id` values. If a
 subscriber's handler needs the object's data, the publisher includes it in

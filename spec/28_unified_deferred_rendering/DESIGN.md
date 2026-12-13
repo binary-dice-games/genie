@@ -48,7 +48,7 @@ keys, per-pixel height for lighting, generating GL shaders from SPIR-V.
    source of overlap for drawing and picking; nothing on the GPU can
    disagree with it.
 2. **Everything visible is lit the same way.** Sprites, video meshes,
-   animated meshes and particles share one G-buffer and one lighting pass.
+   animated spritees and particles share one G-buffer and one lighting pass.
 3. **Fewer moving parts per backend.** No depth attachment, no
    cross-pass attachment reuse, one pipeline kind for geometry.
 4. **Lighting looks the same** for opaque content (section 6.4), so the

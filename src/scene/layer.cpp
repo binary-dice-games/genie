@@ -10,7 +10,7 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/scene/ref_param.hpp"
 
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -61,7 +61,7 @@ void layer::insert_object_cells(object& obj) {
           mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(chunk.x),
               static_cast<std::int16_t>(chunk.y)}));
   }
-  auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
   if (!mesh)
     return;
   mesh->bind_owner(obj); // so piece changes re-index it (mark_owner_dirty())

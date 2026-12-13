@@ -112,7 +112,7 @@ using yield_instruction = std::variant<wait_frames, wait_seconds, wait_until, wa
  * coroutine attack_sequence(object& obj, vec2 target) {
  *   auto* pose = static_cast<pose_component*>(obj.find_component("PoseComponent"_key));
  *   co_await move_to(*pose, target, 4.0f);        // nested coroutine, awaited directly
- *   auto* anim = static_cast<animated_mesh_component*>(obj.find_component("AnimatedMeshComponent"_key));
+ *   auto* anim = static_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));
  *   anim->as<std::string>("animation"_key) = "attack";
  *   co_await wait_seconds(0.5f);                  // let the animation play out
  * }

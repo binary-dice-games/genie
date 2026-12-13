@@ -470,7 +470,7 @@ namespace bdg::genie { class EditorIcon : public bison::attribute { … std::str
   hierarchy row. It uses the object's own class icon if that is not the
   base `Object`. Otherwise it uses the highest-priority attached
   component's icon, in priority order Light > Camera > ParticleEmitter >
-  Text > Video > AnimatedMesh > Audio > Rigidbody/Trigger > Mesh, and
+  Text > Video > AnimatedSprite > Audio > Rigidbody/Trigger > Mesh, and
   "empty" when there are none. The priority is a per-class integer on the
   same attribute (`EditorIcon(path, priority)`), so no class names appear
   in the editor (goal 4).
@@ -492,7 +492,7 @@ namespace bdg::genie { class EditorIcon : public bison::attribute { … std::str
 | Audio source / listener | `audio_source.png` / `listener.png` | `volume_up` / `hearing` | genie |
 | Rigidbody | `rigidbody.png` | `sports_basketball` | genie |
 | Trigger | `trigger.png` | `select_all` | genie |
-| Animated mesh | `animation.png` | `animation` | genie |
+| Animated sprite | `animation.png` | `animation` | genie |
 | Video | `video.png` | `videocam` | genie |
 | Particle emitter / attractor / force field | `particles.png` / `attractor.png` / `wind.png` | `grain` / `adjust` / `air` | genie |
 | Nav terrain / blocking | `terrain.png` / `block.png` | `landscape` / `block` | genie |

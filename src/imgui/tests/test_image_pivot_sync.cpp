@@ -9,9 +9,9 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
@@ -78,21 +78,21 @@ struct ImagePivotSyncTest : public ::testing::Test {
   /// @brief An object with a 32x32 image-pivoted mesh, added to the layer.
   std::shared_ptr<genie::object> add_object(const std::string& name, bool image_source = true) {
     auto obj = genie::object::create(name);
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 32.0f;
     (*mesh)["height"_key] = 32.0f;
     if (image_source)
       (*mesh)["pivot_source"_key] = "Image"_key;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     return obj;
   }
 
   void add_anim(genie::object& obj, const std::string& animation) {
-    auto comp = dynamic::instantiate<genie::animated_mesh_component>("genie"_key, "AnimatedMeshComponent"_key);
+    auto comp = dynamic::instantiate<genie::animated_sprite_component>("genie"_key, "AnimatedSpriteComponent"_key);
     comp->set_image("textures/demo.atlas#hero", *assets);
     (*comp)["animation"_key] = animation;
     (*comp)["frame_rate"_key] = 1.0f;
-    obj.set_component("AnimatedMeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(comp)});
+    obj.set_component("AnimatedSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(comp)});
   }
 
   void add_tree_image(genie::object& obj) {
@@ -103,8 +103,8 @@ struct ImagePivotSyncTest : public ::testing::Test {
     lyr->add_object(bdg::bison::key_t{name.c_str()}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   }
 
-  static genie::mesh_component& mesh_of(genie::object& obj) {
-    return *dynamic_cast<genie::mesh_component*>(obj.find_component("MeshComponent"_key));
+  static genie::sprite_component& mesh_of(genie::object& obj) {
+    return *dynamic_cast<genie::sprite_component*>(obj.find_component("SpriteComponent"_key));
   }
 
   /// @brief Runs sync_image_pivots() until @p obj's mesh has an image pivot

@@ -97,7 +97,7 @@ camera. See [../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
   direction come from the owning object's pose; the light's pose `"depth"`
   is its height above the scene plane. Collected every frame via
   `scene::for_each_component()` (lights have no mesh cell), capped at 16.
-- **`mesh_component::"image"`** (`spec/04_scene_graph/DESIGN.md`,
+- **`sprite_component::"image"`** (`spec/04_scene_graph/DESIGN.md`,
   [../42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)) — an
   atlas image, or the animation frame override when one is set: an albedo
   page and, when the atlas has one, a normal page; a missing normal page
@@ -373,7 +373,7 @@ tree walk.
 
 **`layer`'s render-culling instantiation** (`spec/04_scene_graph/DESIGN.md`) is a
 `quad_tree<mesh_cell_ref>` (`{object*, cell_index}`) indexing one entry per
-**mesh cell** (not per object — an object with a >1x1 `mesh_component` grid
+**mesh cell** (not per object — an object with a >1x1 `sprite_component` grid
 gets one AABB per cell), keyed by world-space AABB.
 
 Rebuild is lazy and **incremental**:
@@ -416,8 +416,8 @@ trade-off are gone.
 ## Sprite shaders — rendering side
 
 See [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for `shader_asset`/
-`mesh_component::"shader_name"`'s data model. On the rendering side, per
-mesh cell in the geometry pass: `mesh_component::resolved_shader()`
+`sprite_component::"shader_name"`'s data model. On the rendering side, per
+mesh cell in the geometry pass: `sprite_component::resolved_shader()`
 resolves the mesh's shader (`nullptr` keeps the built-in pipeline). If
 present, `surface_geometry_pipeline_desc()` swaps the geometry pipeline's
 fragment stage for the shader's SPIR-V; `create_gpu_pipeline()`

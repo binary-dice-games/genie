@@ -66,8 +66,8 @@ subsystem (section 4).
 | `src/toolchains/copy_toolchain.*` | New `"copy"` toolchain (G4). |
 | `src/toolchains/texture_atlas_toolchain.*` | `"filter"`, `"padding"` options (G1). |
 | `src/render/*`, `src/imgui/genie_ui_renderer.*`, `src/imgui/shaders/*` | Nearest sampling, ambient light, emissive, pixel snap (G1-G3, G5). |
-| `src/scene/` | `light_component` Ambient type, `camera_component` pixel snap, `animated_mesh_component` emissive. |
-| `src/assets/material_asset.*` (removed since: spec/42_sprite_surface) | `"emissive"` field, now on `mesh_component`. |
+| `src/scene/` | `light_component` Ambient type, `camera_component` pixel snap, `animated_sprite_component` emissive. |
+| `src/assets/material_asset.*` (removed since: spec/42_sprite_surface) | `"emissive"` field, now on `sprite_component`. |
 | `src/server/genie_server.*`, `src/server/genie_context.*` | Project-rooted session sandbox, source write-back (G6). |
 | `src/config/config.*` | Layered load (G7). |
 | `src/scene/layer.*`, `src/scene/scene.cpp` | Layers save their key's readable name (`"name"`), re-registered on load, so a scene loaded in a fresh process shows its layer names. |
@@ -241,7 +241,7 @@ lighting demo compares lights and debug views, not render modes.
 |---|---|---|---|
 | G1 | Pixel-art sampling | Atlas `.meta` gains `"filter": "linear"\|"nearest"` (default linear) and `"padding"` (px, default 1 -- the fixed border atlases always had; edge pixels extruded into it). The manifest records `filter`; a nearest atlas also gets point-sampled thumbnails and channel resampling. `deferred_capable_renderer::set_texture_filter()` registers each page texture's filter; `sdl3_gpu` binds a second (nearest) sampler, `sdl3_gl` sets the texture's filter at bind, `web_deferred` tags the texture id with bit 30 and `client.js` binds a WebGL2 sampler object, and the forward path brackets quads with ImGui's `DrawCallback_SetSampler*` callbacks. | 13, 07 |
 | G2 | Ambient light, directional elevation | `light_component.light_type` gains `"Ambient"`: adds `color * intensity` to every lit pixel, no position, no N·L. Several ambients add. Counts toward the 16-light cap. Directional lights were purely horizontal (`light_dir = -normalize(dir.xy, 0)`), so they never lit flat surfaces; a new `"elevation"` field (degrees, default 0 = old behavior) tilts them toward the light side: the uniform's `dir.xy` is scaled by `cos`, `dir.z = sin`. | 04, 07 |
-| G3 | Emissive | `material_asset` (and its `.material`/`.mat` files) and `animated_mesh_component` gain `"emissive"` (float 0..1, default 0; video stays 0). It rides in the geometry vertex (`uv_depth` grows to vec4) and the geometry pass writes `normal.a = 1 - emissive`; the lighting pass outputs `mix(albedo * lit, albedo, 1 - normal.a)`. The normal alpha (not albedo alpha, which carries transparency, nor the depth target, which custom material shaders fill with `final_depth` in every channel) keeps existing material shaders working: they write 1.0, i.e. fully lit. `1` = unlit (HUD, flames, lava, crystals). Particles stay unlit as before. Since spec/42_sprite_surface, `"emissive"` lives on `mesh_component` and materials are gone. | 03, 07, 14 |
+| G3 | Emissive | `material_asset` (and its `.material`/`.mat` files) and `animated_sprite_component` gain `"emissive"` (float 0..1, default 0; video stays 0). It rides in the geometry vertex (`uv_depth` grows to vec4) and the geometry pass writes `normal.a = 1 - emissive`; the lighting pass outputs `mix(albedo * lit, albedo, 1 - normal.a)`. The normal alpha (not albedo alpha, which carries transparency, nor the depth target, which custom material shaders fill with `final_depth` in every channel) keeps existing material shaders working: they write 1.0, i.e. fully lit. `1` = unlit (HUD, flames, lava, crystals). Particles stay unlit as before. Since spec/42_sprite_surface, `"emissive"` lives on `sprite_component` and materials are gone. | 03, 07, 14 |
 | G4 | Copy toolchain | `"copy"` toolchain: copies its `"file"` source unchanged to the output path. Used for `.wav`, `.scene`, `.prefab`, `.mp4`, `.webm`. | 13 |
 | G5 | Pixel snap | `camera_component` `"pixel_snap"` (bool, default false): rounds the camera position to a whole screen pixel and its zoom to an integer, so texels stay square. | 21 (section 15) |
 | G6 | Project sandbox | Section 3.4. | 05 |
@@ -373,7 +373,7 @@ Counts are targets; the generator definitions are the source of truth.
 | `ui` | 9-slice panel and dialog frames, buttons (normal/hover/pressed), heart container (full/half/empty), icons (sword, shield, bomb, key, coin, gem), cursor, minimap frame, title logo | Cursor blink (2) |
 
 Terrain chunks are drawn as plain textured quads (one object per chunk);
-water and lava chunks use `animated_mesh_component`; collisions are static
+water and lava chunks use `animated_sprite_component`; collisions are static
 `rigidbody_component`s placed in the scene.
 
 Fonts: a generated pixel font (`GenieSpritePx`, 12 px cap height, ASCII
@@ -467,7 +467,7 @@ other props are built per scene by the bootstrap helpers (6.3).
 | `sprites` | Mesh images, atlases, batching, depth-texture occlusion, pixel snap | A village of ground chunks, trees and houses; walk in front of and behind them; an overlay prints draw calls and object count. |
 | `lighting` | Point, directional (with elevation), ambient lights; normal and depth maps; emissive; sprite shader | Night camp: flickering torches (script), moonlight, glowing crystals, a statue drawn with the `demo_tint` shader, a day/night cycle on a key; keys toggle each light group. |
 | `particles` | Emitters, curves, attractors, force fields, collision, bounds | Campfire (fire + embers + smoke), anvil sparks, wind field with leaves, rain with ground-collision splashes, magic orb with an attractor, click-to-explode burst. |
-| `animation` | `animated_mesh_component`, frame rate, loop/iterations, start/end events | A gallery of every character, enemy and animated prop, keys to cycle actions and directions, an end event playing a sound. |
+| `animation` | `animated_sprite_component`, frame rate, loop/iterations, start/end events | A gallery of every character, enemy and animated prop, keys to cycle actions and directions, an end event playing a sound. |
 | `physics` | Dynamic/kinematic/static bodies, shapes, impulses, collision events | Push crates and barrels, a kinematic moving platform-style log bridge, bombs applying radial impulses, collision sounds. |
 | `triggers` | `trigger_component`, `on_enter`/`on_exit`, events | Pressure plates opening doors, a chest room, pickups that update the HUD. |
 | `audio` | Spatial sources, listener, music crossfade | River, waterfall and campfire loops panned by position; crossing zone triggers crossfades village → forest music. |

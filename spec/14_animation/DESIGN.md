@@ -6,7 +6,7 @@ See [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md) for t
 
 The texture-atlas toolchain (`spec/13_asset_toolchains/DESIGN.md`) records a
 `<base>_<channel>[_<anim>_<frame>]` naming convention and per-image
-`"anim"`/`"frame"` metadata in the `.atlas` manifest. `animated_mesh_component`
+`"anim"`/`"frame"` metadata in the `.atlas` manifest. `animated_sprite_component`
 plus `animation_manager` is what actually plays one of those animations back:
 selects an atlas image's animation, steps through its frames at an authored
 rate (looping or for a fixed number of iterations), and notifies both the
@@ -23,11 +23,11 @@ These are the exact sequence `animation_manager` plays back and the Inspector's
 dropdown lists (`spec/09_editor/DESIGN.md`) — this directory does not re-derive
 the naming convention, only consumes it.
 
-## `animated_mesh_component`
+## `animated_sprite_component`
 
-`animated_mesh_component` (`src/scene/animated_mesh_component.hpp/.cpp`)
+`animated_sprite_component` (`src/scene/animated_sprite_component.hpp/.cpp`)
 follows the standard `component` pattern (`spec/04_scene_graph/DESIGN.md`): it attaches
-alongside a plain `mesh_component`, which still supplies the quad/grid
+alongside a plain `sprite_component`, which still supplies the quad/grid
 geometry (`"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`) and the
 surface the frames appear on: tint, emissive and sprite shader
 ([../42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)). It
@@ -58,7 +58,7 @@ share.
 ## `animation_manager`
 
 Following `physics_manager`/`trigger_component`'s "component holds zero live
-engine state" convention, `animated_mesh_component` stores no current frame
+engine state" convention, `animated_sprite_component` stores no current frame
 index or elapsed time. `animation_manager` (`animation_manager.hpp/.cpp`, a
 per-session singleton registered `"__GenieAnimationManager"`, reachable as
 `genie::context::animation_manager`) owns that live state instead, in a flat
@@ -66,7 +66,7 @@ id-keyed map — object ids are session-global (not scoped to one scene), so
 there is no per-scene bucketing to do the way `physics_manager`'s
 `world_state` map needs.
 
-`tick(scene&)` walks every `AnimatedMeshComponent` in the scene once per
+`tick(scene&)` walks every `AnimatedSpriteComponent` in the scene once per
 `Viewport` render (`sc.for_each_layer_ordered()`, skipping invisible layers)
 and, for each tracked object:
 
@@ -110,7 +110,7 @@ bison method (spec/18_architecture_migration/PLAN.md step 7's public-API-surface
 
 ## Editor integration
 
-The Inspector special-cases `animated_mesh_component::"animation"`: instead
+The Inspector special-cases `animated_sprite_component::"animation"`: instead
 of the plain `InputText` every other `std::string` field gets, it renders a
 `Combo` populated from `resolved_atlas()->animation_names(base_name())`. A
 `Combo`'s `"changed"` event payload shape (`{value: index, text: string}`)
@@ -120,9 +120,9 @@ instead — see `spec/09_editor/DESIGN.md` for the full mechanism.
 
 ## Rendering integration & scope
 
-The renderer never reads `AnimatedMeshComponent`. On each tick
+The renderer never reads `AnimatedSpriteComponent`. On each tick
 `animation_manager` points the owning mesh at the current frame with
-`mesh_component::set_frame_image()`, a runtime-only override of the mesh's
+`sprite_component::set_frame_image()`, a runtime-only override of the mesh's
 `"image"` that is never serialized or replicated, and clears it when
 playback stops or the component is removed. The geometry pass then
 resolves the mesh's current image like any static sprite
@@ -135,7 +135,7 @@ sections 3.2-3.3).
 ## See also
 
 - [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — the `component` base pattern and
-  scene-graph core `animated_mesh_component` attaches into.
+  scene-graph core `animated_sprite_component` attaches into.
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — `atlas_asset` data model and
   page/channel resolution.
 - [../13_asset_toolchains/DESIGN.md](../13_asset_toolchains/DESIGN.md) — the atlas naming

@@ -156,13 +156,13 @@ genie::coroutine move_to(genie::pose_component& pose, float target_x, float targ
   }
 }
 
-genie::coroutine play_animation(genie::animated_mesh_component& anim, std::string name, float duration) {
+genie::coroutine play_animation(genie::animated_sprite_component& anim, std::string name, float duration) {
   anim.as<std::string>("animation"_key) = name;
   co_await genie::wait_seconds(duration);
 }
 
 // One straight-line function, spanning as many frames as movement takes:
-genie::coroutine attack_sequence(genie::pose_component& pose, genie::animated_mesh_component& anim, float tx, float ty) {
+genie::coroutine attack_sequence(genie::pose_component& pose, genie::animated_sprite_component& anim, float tx, float ty) {
   co_await move_to(pose, tx, ty, /*step=*/5.0f);
   co_await play_animation(anim, "attack", /*duration=*/0.5f);
 }
@@ -179,7 +179,7 @@ deterministically, via `debug_step()`.
 ## See also
 
 - [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) — `pose_component`/
-  `animated_mesh_component`, the fields a coroutine typically drives.
+  `animated_sprite_component`, the fields a coroutine typically drives.
 - [../14_animation/DESIGN.md](../14_animation/DESIGN.md) — `animation_manager`,
   the frame-based driver `play_animation()`-style coroutines hand off to
   once an animation starts playing.

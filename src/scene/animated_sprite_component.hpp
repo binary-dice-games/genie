@@ -1,9 +1,9 @@
 // MIT License © 2026 Binary Dice Games
 /**
- * @file animated_mesh_component.hpp
- * @brief genie::animated_mesh_component -- plays back a texture-atlas
+ * @file animated_sprite_component.hpp
+ * @brief genie::animated_sprite_component -- plays back a texture-atlas
  *        animation over an object's mesh, registered as
- *        "AnimatedMeshComponent" in the "genie" bison namespace.
+ *        "AnimatedSpriteComponent" in the "genie" bison namespace.
  */
 #pragma once
 
@@ -19,16 +19,16 @@ namespace bdg::genie {
 /**
  * @brief Selects and tints one texture-atlas animation, played back by
  * `animation_manager` (spec/14_animation/DESIGN.md) over an object's own
- * `MeshComponent` geometry.
+ * `SpriteComponent` geometry.
  *
- * Attaches alongside a plain `mesh_component` (which still supplies the
+ * Attaches alongside a plain `sprite_component` (which still supplies the
  * quad/grid geometry -- `"grid_cols"`/`"grid_rows"`/`"width"`/`"height"`)
  * and names the atlas and animation to play; `animation_manager` shows each
  * frame on the mesh's surface (spec/42_sprite_surface/DESIGN.md section 5),
  * so tint, emissive and shader come from the mesh. Playback state is
  * per-object, never a property of an `asset_manager`-cached asset.
  *
- * Fields (registered by `register_animated_mesh_component()`):
+ * Fields (registered by `register_animated_sprite_component()`):
  *  - `"image"` (`std::string`, default `""`) -- a `"<atlas path>#<base
  *    name>"` reference (`atlas_asset.hpp`'s `split_atlas_reference()`), e.g.
  *    `"textures/demo.atlas#enemy"` -- naming the atlas and the base image
@@ -51,9 +51,9 @@ namespace bdg::genie {
  *  - `"playing"` (`bool`, default `true`) -- whether playback is actively
  *    advancing. Set to `false` to pause on the current frame.
  *
- * The frames are shown by the owning object's `MeshComponent`:
+ * The frames are shown by the owning object's `SpriteComponent`:
  * `animation_manager` points the mesh at the current frame
- * (`mesh_component::set_frame_image()`), and the mesh's own tint, emissive
+ * (`sprite_component::set_frame_image()`), and the mesh's own tint, emissive
  * and shader apply to it (spec/42_sprite_surface/DESIGN.md section 3.2).
  *
  * **Holds zero live playback state** -- no current frame index or elapsed
@@ -66,21 +66,21 @@ namespace bdg::genie {
  * `animation()`/`playing()`/`loop()`/`iterations()`/`frame_rate()` are
  * cached read accessors (`component.hpp`'s "Hot field pointer cache"
  * section) -- `animation_manager::advance()` re-reads them from every
- * AnimatedMeshComponent on every tick. `base_name()`/
+ * AnimatedSpriteComponent on every tick. `base_name()`/
  * `atlas_path()` cache their own `"image"` field pointer too, even though
  * they still re-parse the reference string on each call (the field lookup,
  * not the parse, is what's cached).
  */
-class animated_mesh_component : public component {
+class animated_sprite_component : public component {
  public:
-  explicit animated_mesh_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit animated_sprite_component(bison::dynamic&& base) : component(std::move(base)) {}
 
-  /// @brief Manual `clone_ptr()` override so an `animated_mesh_component`
-  ///        clone stays an `animated_mesh_component` (see `component`'s doc
+  /// @brief Manual `clone_ptr()` override so an `animated_sprite_component`
+  ///        clone stays an `animated_sprite_component` (see `component`'s doc
   ///        comment). `resolved_atlas_` is intentionally not copied: it's a
   ///        lazy cache, not part of the component's data.
   bison::dynamic_ptr clone_ptr() const override {
-    bison::dynamic_ptr result{std::make_shared<animated_mesh_component>(bison::dynamic{})};
+    bison::dynamic_ptr result{std::make_shared<animated_sprite_component>(bison::dynamic{})};
     clone_into(*result);
     return result;
   }
@@ -137,11 +137,11 @@ class animated_mesh_component : public component {
 };
 
 /**
- * @brief Register `animated_mesh_component` as `"AnimatedMeshComponent"` in
+ * @brief Register `animated_sprite_component` as `"AnimatedSpriteComponent"` in
  *        the `"genie"` bison namespace, with parent `"Component"_key`.
  *
  * Safe to call more than once (see `register_asset()`).
  */
-void register_animated_mesh_component();
+void register_animated_sprite_component();
 
 } // namespace bdg::genie

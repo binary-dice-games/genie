@@ -20,8 +20,8 @@
 namespace bdg::genie {
 
 /// @brief One mesh-cell entry in a `layer`'s quad-tree culling index: cell
-///        @p cell_index (row-major, see `mesh_component::local_cell_rect()`)
-///        of the `mesh_component` attached to @p obj. @p obj is a
+///        @p cell_index (row-major, see `sprite_component::local_cell_rect()`)
+///        of the `sprite_component` attached to @p obj. @p obj is a
 ///        non-owning back-pointer, valid as long as the object is still
 ///        attached to this layer's tree.
 struct mesh_cell_ref {
@@ -208,7 +208,7 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   /// @brief Visits every object in this layer's subtree (all root objects
   ///        under `"objects"`, recursively through `"children"`),
-  ///        regardless of whether it carries a `mesh_component`. Used by
+  ///        regardless of whether it carries a `sprite_component`. Used by
   ///        the deferred lighting pass (spec/07_rendering/DESIGN.md's "Lighting
   ///        pass" section) to collect `light_component`s, which -- unlike mesh
   ///        cells -- are never inserted into this layer's quad-tree culling

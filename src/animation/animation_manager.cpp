@@ -5,8 +5,8 @@
 #include "src/animation/animation_manager.hpp"
 #include "src/scripting/script_attributes.hpp"
 
-#include "src/scene/animated_mesh_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -57,19 +57,19 @@ void animation_manager::fire_event(object& obj, key_t id, const std::string& ani
 
 namespace {
 
-/// @brief @p obj's MeshComponent as a shared pointer, or null.
+/// @brief @p obj's SpriteComponent as a shared pointer, or null.
 std::shared_ptr<dynamic> mesh_of(object& obj) {
   const auto* comps = obj.findField<dynamic_ptr>("components"_key);
   if (!comps || !*comps)
     return {};
-  const auto* mesh = (*comps)->findField<dynamic_ptr>("MeshComponent"_key);
+  const auto* mesh = (*comps)->findField<dynamic_ptr>("SpriteComponent"_key);
   return mesh ? std::shared_ptr<dynamic>{*mesh} : std::shared_ptr<dynamic>{};
 }
 
-/// @brief Point @p mesh (a MeshComponent, possibly null) at atlas image
+/// @brief Point @p mesh (a SpriteComponent, possibly null) at atlas image
 ///        @p frame, or back at its own "image" when @p frame is empty.
 void show_frame(const std::shared_ptr<dynamic>& mesh, const std::string& atlas_path, const std::string& frame) {
-  auto* m = dynamic_cast<mesh_component*>(mesh.get());
+  auto* m = dynamic_cast<sprite_component*>(mesh.get());
   if (!m)
     return;
   if (frame.empty())
@@ -80,7 +80,7 @@ void show_frame(const std::shared_ptr<dynamic>& mesh, const std::string& atlas_p
 
 } // namespace
 
-void animation_manager::advance(key_t id, object& obj, animated_mesh_component& anim, float dt) {
+void animation_manager::advance(key_t id, object& obj, animated_sprite_component& anim, float dt) {
   std::string animation = anim.animation();
 
   auto [it, inserted] = tracks_.try_emplace(id);
@@ -148,8 +148,8 @@ void animation_manager::advance(key_t id, object& obj, animated_mesh_component& 
 
 void animation_manager::step_scene(scene& sc, float dt) {
   std::unordered_set<key_t, key_t, key_t> seen_ids;
-  sc.for_each_component<animated_mesh_component>(
-      "AnimatedMeshComponent"_key, [&](layer&, object& obj, animated_mesh_component& anim) {
+  sc.for_each_component<animated_sprite_component>(
+      "AnimatedSpriteComponent"_key, [&](layer&, object& obj, animated_sprite_component& anim) {
         key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, anim, dt);
@@ -167,13 +167,13 @@ void animation_manager::step_scene(scene& sc, float dt) {
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
   // didn't visit (object removed from the scene, or its
-  // AnimatedMeshComponent detached) -- mirrors audio_manager::tick()'s
+  // AnimatedSpriteComponent detached) -- mirrors audio_manager::tick()'s
   // identical self-healing eviction. Only this scene's own tracks: another
   // loaded scene's (or the editor's offscreen thumbnail scene's) tick must not
   // wipe them.
   for (auto it = tracks_.begin(); it != tracks_.end();) {
     if (it->second.owner == &sc && !seen_ids.count(it->first)) {
-      // The animated mesh was detached: its mesh shows its own image again.
+      // The animated sprite was detached: its mesh shows its own image again.
       show_frame(it->second.mesh.lock(), {}, {});
       it = tracks_.erase(it);
     } else
@@ -259,12 +259,12 @@ void register_animation_manager() {
           attr<Scriptable>(),
           attr<ScriptArgs>(std::vector<std::string>{"object_id:key"}),
           attr<Description>("Atlas image name of the frame currently displayed for an object's "
-                            "animated_mesh_component, as of the most recent tick(). Params: "
+                            "animated_sprite_component, as of the most recent tick(). Params: "
                             "\"object_id\" (key_t). Returns \"value\" (string), empty if not tracked or "
                             "no frames resolve.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animation Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Per-session driver of every animated_mesh_component's playback state: "
+      attr<Description>("Per-session driver of every animated_sprite_component's playback state: "
                         "advances the current frame, loops or stops per its iterations setting, and "
                         "fires on_animation_start/on_animation_end (bison method calling) plus "
                         "animation_start/animation_end (event_manager) as playback starts and ends."));

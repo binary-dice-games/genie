@@ -26,7 +26,7 @@ namespace bdg::genie {
  *  - `"offset"` (`vec2`, default `{0, 0}`) -- collider centre relative to the
  *    object origin, in object-local space (scaled with the object).
  *  - `"width"`/`"height"` (`float`, default `1.0`) -- box full extents
- *    (matches `mesh_component::"width"/"height"`'s convention; halved by
+ *    (matches `sprite_component::"width"/"height"`'s convention; halved by
  *    `physics_manager` for `b2MakeBox()`'s half-extent params). Ignored
  *    unless `"shape"` is `"Box"_key`.
  *  - `"radius"` (`float`, default `0.5`) -- circle radius. Ignored unless

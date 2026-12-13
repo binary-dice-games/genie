@@ -58,7 +58,7 @@ void collect_object_dependencies(
   auto component_of = [&](key_t klass) -> dynamic* {
     return obj.find_component(klass);
   };
-  if (auto* c = component_of("MeshComponent"_key)) {
+  if (auto* c = component_of("SpriteComponent"_key)) {
     // The sprite surface (spec/42_sprite_surface/DESIGN.md section 4).
     add_atlas_of(out, text_of(*c, "image"_key));
     add(out, "ShaderAsset"_key, text_of(*c, "shader_name"_key));
@@ -70,7 +70,7 @@ void collect_object_dependencies(
   }
   if (auto* c = component_of("AnimationComponent"_key))
     add(out, "AnimationAsset"_key, text_of(*c, "asset"_key));
-  if (auto* c = component_of("AnimatedMeshComponent"_key))
+  if (auto* c = component_of("AnimatedSpriteComponent"_key))
     add_atlas_of(out, text_of(*c, "image"_key));
   if (auto* c = component_of("ParticleEmitterComponent"_key))
     add_atlas_of(out, text_of(*c, "image"_key));
@@ -141,7 +141,7 @@ void collect_asset_dependencies(
     for (const anim_clip& clip : animations->data()->clips)
       for (const anim_group& group : clip.groups)
         for (const anim_track& track : group.tracks)
-          if (group.component == "MeshComponent" && track.field == "image")
+          if (group.component == "SpriteComponent" && track.field == "image")
             for (const anim_key& key : track.keys)
               if (const auto* reference = std::get_if<std::string>(&key.value))
                 add_atlas_of(out, *reference);

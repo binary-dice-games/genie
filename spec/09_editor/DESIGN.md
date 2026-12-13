@@ -175,7 +175,7 @@ Key design points:
   several objects may reference it by name — so `set_asset_field_command`
   re-resolves the target via `context::asset_manager::find()` fresh in both
   `redo()` and `undo()` rather than caching a pointer. A sprite's surface is
-  not an asset: its image and shader are `mesh_component` fields
+  not an asset: its image and shader are `sprite_component` fields
   (spec/42_sprite_surface), set through the mesh's `set_image()`/
   `set_shader_name()` with `call_method_command`.
 - **`create_object_command` caches its created `dynamic_ptr`** on first
@@ -534,7 +534,7 @@ can't produce generically, so their declarations carry `attr<Hidden>()`
 table, and this file appends its own hand-built row for each after the
 `object_inspector`'s table, exactly as it always did:
 
-- `animated_mesh_component::"animation"` — an atlas-driven `Combo`
+- `animated_sprite_component::"animation"` — an atlas-driven `Combo`
   (`build_animation_combo_row()`): the choice list depends on which atlas is
   *currently* referenced elsewhere on the object, not statically knowable
   from the field's attributes.
@@ -546,7 +546,7 @@ table, and this file appends its own hand-built row for each after the
   attribute directly, not `object_inspector`'s "one value in, one value
   out" shape. Commits directly via `render_curve_editor()`
   (`genie_ui_renderer.cpp`), not through `on_event()`.
-- `mesh_component::"shader_params"`/`"shader_textures"` — rows built per
+- `sprite_component::"shader_params"`/`"shader_textures"` — rows built per
   shader slot (`build_mesh_shader_rows()`): their shape comes from the
   assigned shader, not the prototype. A parameter is a comma-separated
   float `InputText`, a texture a `TextureAsset` drop slot; both commit the
@@ -555,7 +555,7 @@ table, and this file appends its own hand-built row for each after the
 - `object::"components"`/`"children"` — structural, already shown elsewhere
   in the tree, not a value a user edits here.
 
-`object::"components"`/`"children"` and `mesh_component::"color"` (an RGBA
+`object::"components"`/`"children"` and `sprite_component::"color"` (an RGBA
 tint) additionally show the two other new attributes in use:
 `ColorField` (`attr<ColorField>()`) makes a `std::vector<float>` field
 render as `wish::ColorEdit`'s color-picker swatch instead of a raw
@@ -678,7 +678,7 @@ renderer are not refreshed by a rebuild.
 tagged `Hidden` plus `AssetRef(drag_class, setter)` (`src/assets/asset_ref.hpp`):
 Mesh image (`AtlasImage`, setter `set_image`) and shader (`ShaderAsset`,
 setter `set_shader_name`), Text font (`FontAsset`), Audio source
-(`SoundAsset`), Video (`VideoAsset`), Animated mesh and Particle emitter
+(`SoundAsset`), Video (`VideoAsset`), Animated sprite and Particle emitter
 image (`AtlasImage`), Animation (`AnimationAsset`), Tilemap tileset
 (`TilesetAsset`). `build_component_section()` walks the class prototype
 and stamps one `build_asset_slot()` per such field; a drop
@@ -705,7 +705,7 @@ component: each asset slot with a value has an "open" button beside it
 the OS file manager (`asset_source_location()`): its first `.meta` source file,
 else the baked file, else the current folder.
 
-An `animated_mesh_component::"animation"` field is a further special case
+An `animated_sprite_component::"animation"` field is a further special case
 (tagged `Hidden`, hand-built by `build_animation_combo_row()`): a `Combo`
 populated from the referenced atlas's `animation_names()`, routed through
 its own `on_animation_combo_changed()` (a `Combo`'s `"changed"` payload is
@@ -832,7 +832,7 @@ with no new subscription needed.
 quad-tree cells for a zero-size (point) query, inverse-transforms the point
 into each candidate's local space, and tests it against the object's exact
 (rotated/scaled) mesh-cell rect, not just the quad-tree's conservative AABB.
-Only requires a `MeshComponent` — an untextured object is still selectable
+Only requires a `SpriteComponent` — an untextured object is still selectable
 by its footprint. Candidates are tried front to back in draw order: front
 layer first, then the reverse of `sort_cells()` order inside a layer (pose
 depth, smaller in front, on a `Depth` layer) -- exactly what is drawn on

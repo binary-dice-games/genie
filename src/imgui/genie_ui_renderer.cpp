@@ -67,7 +67,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
@@ -208,7 +208,7 @@ struct resolved_surface_image {
   rect uv{};
 };
 
-/// @brief Resolves @p mesh's current image (`mesh_component::current_image()`:
+/// @brief Resolves @p mesh's current image (`sprite_component::current_image()`:
 ///        the playing animation frame, else `"image"`) end to end: the atlas, the image's page/UV rect,
 ///        the albedo page and, when the atlas has one, the normal page
 ///        (spec/42_sprite_surface/DESIGN.md section 4).
@@ -216,7 +216,7 @@ struct resolved_surface_image {
 ///         not resolve, the atlas has no image with that name, or the
 ///         albedo page fails to load.
 std::optional<resolved_surface_image> resolve_mesh_image(
-    wish::imgui_renderer& r, mesh_component& mesh, asset_manager& am, const wish::context& s) {
+    wish::imgui_renderer& r, sprite_component& mesh, asset_manager& am, const wish::context& s) {
   atlas_asset* atlas = mesh.resolved_atlas(am);
   if (!atlas)
     return std::nullopt;
@@ -301,7 +301,7 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 ///        `resolve_mesh_image()`'s shape, but the "atlas page" this
 ///        pulls from is runtime-decoded rather than baked; a video can
 ///        supply its own normal channel. Takes precedence over the mesh's
-///        image (and an animated mesh's frame) when present (spec/16_video/DESIGN.md's
+///        image (and an animated sprite's frame) when present (spec/16_video/DESIGN.md's
 ///        "`video_asset` + `video_component`" section) -- an object with more
 ///        than one image-producing component is unusual but not rejected; the
 ///        video always wins.
@@ -1338,7 +1338,7 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
 ///        the tint alpha (mirrors the draw loop's alpha blend: `final_alpha =
 ///        texture_alpha * tint_alpha`), and compares against
 ///        `kAlphaPickThreshold`.
-bool object_passes_alpha_test(context& gs, object& /*obj*/, mesh_component& mesh, int cell_index, vec2 local_point) {
+bool object_passes_alpha_test(context& gs, object& /*obj*/, sprite_component& mesh, int cell_index, vec2 local_point) {
   if (!gs.asset_manager)
     return true;
 
@@ -1428,7 +1428,7 @@ bool tile_passes_alpha_test(
 ///        (mirrors the corner-by-corner `world.apply(...)` the scene draw
 ///        loop above already does, just inverted).
 ///
-///        Requires only a `MeshComponent` for the geometric hit-test, so an
+///        Requires only a `SpriteComponent` for the geometric hit-test, so an
 ///        untextured object is still selectable by its mesh footprint. Every
 ///        geometric candidate under the point is then tried in depth order
 ///        (closest first) against `object_passes_alpha_test()` -- an object
@@ -1450,7 +1450,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
                              vec2* hit_layer_point = nullptr) {
   struct candidate {
     object* obj;
-    mesh_component* mesh;
+    sprite_component* mesh;
     int cell_index;
     vec2 local_point;
     bool is_text = false; ///< Text boxes are solid: no alpha test.
@@ -1508,7 +1508,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         }
         continue;
       }
-      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+      auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
       if (!mesh)
         continue;
 
@@ -2879,7 +2879,7 @@ void render_grid_overlay(const view_2d& view) {
 ///        cell's outline on top -- `editor_manager::viewport_debug_view::wireframe`'s
 ///        implementation (see the section comment above for why this is an
 ///        overlay rather than a real GPU fill-mode change). No image
-///        resolution needed: only `MeshComponent`'s own cell rect and the
+///        resolution needed: only `SpriteComponent`'s own cell rect and the
 ///        object's `world_transform()` matter for an outline, the same
 ///        "requires only a mesh, not an image" contract
 ///        `find_object_at_point()` already established for picking.
@@ -2894,7 +2894,7 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
     auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
     for (const mesh_cell_ref& cell : lyr.query(view.visible_rect())) {
       object* obj = cell.obj;
-      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+      auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
       if (!mesh)
         continue;
       rect local = mesh->local_cell_rect(cell.cell_index);
@@ -3445,8 +3445,8 @@ std::optional<rect> object_local_bounds(object& obj) {
     out->min = {std::min(out->min.x, r.min.x), std::min(out->min.y, r.min.y)};
     out->max = {std::max(out->max.x, r.max.x), std::max(out->max.y, r.max.y)};
   };
-  if (auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key))) {
-    // Same placement as mesh_component::local_cell_rect(): the pivot (0..1 of
+  if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key))) {
+    // Same placement as sprite_component::local_cell_rect(): the pivot (0..1 of
     // the mesh size) sits at the object's origin, not the mesh center.
     float w = mesh->width();
     float h = mesh->height();
@@ -4610,7 +4610,7 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       GENIE_PERF_SCOPE(audio);
       gs.audio_manager->tick(*active);
     }
-    // Animated meshes only draw once the animation manager has picked a frame:
+    // Animated spritees only draw once the animation manager has picked a frame:
     // a zero-time step shows each one's current frame without advancing it.
     if (active && gs.animation_manager) {
       GENIE_PERF_SCOPE(sprite_animation);
@@ -4937,7 +4937,7 @@ static std::optional<rect> ui_cell_bounds(object& obj, const mesh_cell_ref& cell
       return std::nullopt;
     local = text->local_rect();
   } else if (cell.cell_index < kTilemapTileCell) {
-    auto* mesh = dynamic_cast<mesh_component*>(obj.find_component("MeshComponent"_key));
+    auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
     if (!mesh)
       return std::nullopt;
     local = mesh->local_cell_rect(cell.cell_index);
@@ -5414,7 +5414,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     float emissive = 0.0f;
     bool ok = false;
   };
-  auto resolve_surface = [&](object& obj, mesh_component& mesh) -> visual {
+  auto resolve_surface = [&](object& obj, sprite_component& mesh) -> visual {
     visual out;
     if (!am)
       return out;
@@ -5437,7 +5437,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // The cell's uv rect inside its image: grid cells subdivide the image
   // proportionally to their (col, row).
-  auto cell_uv_rect = [](const mesh_component& m, int cell_index, const rect& uv) {
+  auto cell_uv_rect = [](const sprite_component& m, int cell_index, const rect& uv) {
     int32_t cols = std::max<int32_t>(m.grid_cols(), 1);
     int32_t rows = std::max<int32_t>(m.grid_rows(), 1);
     int col = cell_index % cols;
@@ -5509,7 +5509,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         }
         if (c.cell_index >= kTilemapTileCell)
           continue;
-        auto* cm = dynamic_cast<mesh_component*>(c.obj->find_component("MeshComponent"_key));
+        auto* cm = dynamic_cast<sprite_component*>(c.obj->find_component("SpriteComponent"_key));
         if (!cm || !cm->casts_shadows() || cm->shadow_surface_flat() || !visible_in_tree(*c.obj))
           continue;
         visual cv = resolve_surface(*c.obj, *cm);
@@ -5614,7 +5614,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           aux.now_to_prev = transform2d::compose(prev->second, inverse_of(now));
         aux_transforms_now[id] = now;
         aux.mask = color3{0.0f, 0.0f, 0.0f};
-        const char* mask_owner = cell.cell_index == kEmitterCell ? "ParticleEmitterComponent" : "MeshComponent";
+        const char* mask_owner = cell.cell_index == kEmitterCell ? "ParticleEmitterComponent" : "SpriteComponent";
         if (component* owner = obj->find_component(bison::key_t{mask_owner})) {
           if (auto* f = owner->findField("post_mask"_key))
             aux.mask = static_cast<color3>(color3_field_view(const_cast<field&>(*f)));
@@ -5651,7 +5651,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         }
         continue;
       }
-      auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+      auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
       if (!mesh)
         continue;
 
@@ -5687,7 +5687,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             pack_geometry_uniforms(*shader, *vis.surface, camera_x, camera_y, float(rw), float(rh), primary_light);
       }
 
-      // The piece's corners and image UVs (mesh_component::cell_piece(): a
+      // The piece's corners and image UVs (sprite_component::cell_piece(): a
       // grid cell, or a sliced/tiled/filled piece, spec/44_game_ui 9.1),
       // its UVs lerped within the atlas image's own UV sub-rect.
       const mesh_piece piece = mesh->cell_piece(cell.cell_index);

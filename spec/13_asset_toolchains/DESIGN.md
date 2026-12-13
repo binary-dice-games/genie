@@ -238,7 +238,7 @@ copies it to `<output_name><ext>`. Demo content: the demo project's `fonts/*`
 (`projects/demo/assets/`). The material toolchain and its `.mat` output
 were removed with materials
 ([spec/42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)): a
-sprite's image, tint and shader live on its `MeshComponent`.
+sprite's image, tint and shader live on its `SpriteComponent`.
 `"script"` (`script_toolchain.hpp/.cpp`): source role `"script"` (`.py`);
 rejects files over 1 MiB or not UTF-8, compiles the source with the same
 sandboxed PocketPy VM the engine uses (one shared VM, so a syntax error
@@ -402,7 +402,7 @@ them instead:
   per frame at most.
 - The scratch scene is registered with `scene_manager` only during each render,
   so no manager ticks it (no scripts, physics, audio); only the
-  `animation_manager` is ticked on it so animated meshes pick a frame.
+  `animation_manager` is ticked on it so animated spritees pick a frame.
 - When a sidecar is written, `on_asset_thumbnails_ready` makes open asset
   panels rescan.
 
@@ -480,7 +480,7 @@ built engine.
 ## See also
 
 - [../03_assets/DESIGN.md](../03_assets/DESIGN.md) — `atlas_asset` and
-  `mesh_component::"image"` consume this toolchain's `.atlas` manifest and
+  `sprite_component::"image"` consume this toolchain's `.atlas` manifest and
   packed pages at runtime.
 - [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) — the draw-call batching that
   atlas-packed textures make possible (grouping quads by resolved GPU

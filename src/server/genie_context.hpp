@@ -209,7 +209,7 @@ class context : public wish::context {
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/
-  /// `nav_manager`/`input_manager`. Advances every `animated_mesh_component`'s
+  /// `nav_manager`/`input_manager`. Advances every `animated_sprite_component`'s
   /// playback state -- see spec/14_animation/DESIGN.md.
   animation_manager_ptr animation_manager;
 

@@ -52,7 +52,7 @@ pattern every gameplay component follows). References a `sound_asset` by
 lookup name (`"sound_name"`, resolved/cached via
 `resolved_sound(asset_manager&)` — the same "lookup name, resolved and
 cached lazily as a non-serialized C++ member" pattern
-`mesh_component::resolved_atlas()` uses, never a `dynamic_ptr`).
+`sprite_component::resolved_atlas()` uses, never a `dynamic_ptr`).
 Other fields: `"volume"`, `"loop"`, `"autoplay"`, `"attenuation_model"`
 (`key_t`: `"None"`/`"Inverse"`/`"Linear"`/`"Exponential"`, default
 `"Inverse"`, mapped to `ma_attenuation_model`), `"min_distance"`/
@@ -69,7 +69,7 @@ finishes (the one place a plain field write happens outside those methods).
 `audio_manager` — not the component — owns the map from a scene object's
 stable `"id"` field to its live `ma_sound`: a live `ma_sound` is mutable,
 time-varying, per-session runtime state, not a re-derivable cache the way
-`mesh_component::resolved_atlas_` is for a read-only asset lookup, so it can't safely
+`sprite_component::resolved_atlas_` is for a read-only asset lookup, so it can't safely
 live as a component member. Storing it on the manager instead means cloning
 an object never has to think about engine state at all — the clone simply
 isn't in the manager's map until it's first ticked and, if `play_state` says

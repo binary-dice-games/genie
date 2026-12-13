@@ -438,7 +438,7 @@ struct script_ref {
 5. **Component aliases** on objects: a component class may carry a
    `ScriptAlias("pose")` class attribute. `obj.pose` is then
    `obj.find_component("PoseComponent")`. Aliases are declared once on
-   the component's prototype (`pose`, `mesh`, `rigidbody`,
+   the component's prototype (`pose`, `sprite`, `rigidbody`,
    `trigger`, `audio`, `anim`, `text`, `camera`, `light`, `particles`,
    `scripts`, ...), so no list lives in the bridge.
 6. Otherwise `AttributeError` with the class name and the closest
@@ -453,7 +453,7 @@ is routed through that bison method instead of the raw field write. That
 matters because `pose_component`'s `position`/`rotation`/`scale` must go
 through their setters to mark the culling quad-tree dirty
 (`spec/04_scene_graph/DESIGN.md`). A raw field write would silently break
-culling. `mesh_component.image` → `set_image` and
+culling. `sprite_component.image` → `set_image` and
 similar "name-setting setters" are tagged the same way.
 
 **`ref.members()`** lists scriptable fields and methods (PocketPy's `dir()`

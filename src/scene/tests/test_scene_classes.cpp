@@ -6,7 +6,7 @@
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
 #include "src/scene/object.hpp"
@@ -121,10 +121,10 @@ TEST_F(SceneClassesTest, PoseComponentPositionRotationScaleCachedAccessorsSurviv
   EXPECT_FLOAT_EQ(static_cast<genie::vec2>(genie::vec2_field_view((*pose)["scale"_key])).y, 0.5f);
 }
 
-// ── mesh_component ───────────────────────────────────────────────────────────
+// ── sprite_component ───────────────────────────────────────────────────────────
 
-TEST_F(SceneClassesTest, MeshComponentGridDefaultsToOneByOne) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentGridDefaultsToOneByOne) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   EXPECT_EQ((*mesh)["grid_cols"_key].as<int32_t>(), 1);
   EXPECT_EQ((*mesh)["grid_rows"_key].as<int32_t>(), 1);
@@ -133,8 +133,8 @@ TEST_F(SceneClassesTest, MeshComponentGridDefaultsToOneByOne) {
   EXPECT_EQ(mesh->cell_count(), 1);
 }
 
-TEST_F(SceneClassesTest, MeshComponentCachedAccessorsSurviveWritesAfterFirstRead) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentCachedAccessorsSurviveWritesAfterFirstRead) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
 
   // Warm every cached field* before writing through it (see the identical
@@ -159,10 +159,10 @@ TEST_F(SceneClassesTest, MeshComponentCachedAccessorsSurviveWritesAfterFirstRead
   EXPECT_FLOAT_EQ(cell0.max.y, -1.0f);
 }
 
-// ── mesh_component pivot (spec/27_sprite_sorting step 3) ─────────────────────
+// ── sprite_component pivot (spec/27_sprite_sorting step 3) ─────────────────────
 
-TEST_F(SceneClassesTest, MeshComponentCentrePivotMatchesLegacyRect) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentCentrePivotMatchesLegacyRect) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 4.0f;
   (*mesh)["height"_key] = 6.0f;
   EXPECT_FLOAT_EQ(mesh->pivot().x, 0.5f);
@@ -175,8 +175,8 @@ TEST_F(SceneClassesTest, MeshComponentCentrePivotMatchesLegacyRect) {
   EXPECT_FLOAT_EQ(r.max.y, 3.0f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentFeetPivotPlacesRectAboveOrigin) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentFeetPivotPlacesRectAboveOrigin) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 4.0f;
   (*mesh)["height"_key] = 6.0f;
   (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f};
@@ -200,8 +200,8 @@ TEST_F(SceneClassesTest, ReadVec2OrAcceptsIntegerAndFloatVectors) {
   EXPECT_FLOAT_EQ(genie::read_vec2_or(nullptr, {0.5f, 0.5f}).y, 0.5f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentGridCellsFollowPivot) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentGridCellsFollowPivot) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 4.0f;
   (*mesh)["height"_key] = 4.0f;
   (*mesh)["grid_cols"_key] = int32_t{2};
@@ -214,39 +214,39 @@ TEST_F(SceneClassesTest, MeshComponentGridCellsFollowPivot) {
   EXPECT_FLOAT_EQ(last.max.y, 4.0f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentImageSourceUsesImagePivotOnceSet) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentImageSourceUsesImagePivotOnceSet) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["pivot_source"_key] = "Image"_key;
   mesh->set_image_pivot({0.25f, 1.0f});
   EXPECT_FLOAT_EQ(mesh->pivot().x, 0.25f);
   EXPECT_FLOAT_EQ(mesh->pivot().y, 1.0f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentImageSourceFallsBackToFieldPivot) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentImageSourceFallsBackToFieldPivot) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["pivot_source"_key] = "Image"_key;
   (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.75f};
   EXPECT_FLOAT_EQ(mesh->pivot().y, 0.75f);
   // A Mesh-source component ignores an image pivot.
-  auto plain = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto plain = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   plain->set_image_pivot({0.0f, 0.0f});
   EXPECT_FLOAT_EQ(plain->pivot().x, 0.5f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentImagePivotIsNotCloned) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentImagePivotIsNotCloned) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["pivot_source"_key] = "Image"_key;
   mesh->set_image_pivot({0.25f, 1.0f});
-  auto clone = std::dynamic_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  auto clone = std::dynamic_pointer_cast<genie::sprite_component>(mesh->clone_ptr());
   ASSERT_NE(clone, nullptr);
   EXPECT_FALSE(clone->image_pivot().has_value());
   EXPECT_FLOAT_EQ(clone->pivot().y, 0.5f);
 }
 
-// ── mesh_component surface (spec/42_sprite_surface) ──────────────────────────
+// ── sprite_component surface (spec/42_sprite_surface) ──────────────────────────
 
-TEST_F(SceneClassesTest, MeshComponentSurfaceDefaults) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentSurfaceDefaults) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   EXPECT_EQ(mesh->image(), "");
   EXPECT_EQ(mesh->current_image(), "");
@@ -255,8 +255,8 @@ TEST_F(SceneClassesTest, MeshComponentSurfaceDefaults) {
   EXPECT_FALSE(mesh->frame_image().has_value());
 }
 
-TEST_F(SceneClassesTest, MeshComponentFrameImageOverridesImageAndIsNotCloned) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentFrameImageOverridesImageAndIsNotCloned) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   // Through generic bison dispatch, as RMI and MCP reach it.
   dynamic params;
   params["name"_key] = std::string{"textures/a.atlas#rest"};
@@ -271,15 +271,15 @@ TEST_F(SceneClassesTest, MeshComponentFrameImageOverridesImageAndIsNotCloned) {
   EXPECT_EQ(static_cast<dynamic&>(*mesh).call("current_image"_key, none).get_as<std::string>("image"_key, ""),
       "textures/a.atlas#walk_01");
 
-  auto clone = std::static_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  auto clone = std::static_pointer_cast<genie::sprite_component>(mesh->clone_ptr());
   EXPECT_EQ(clone->current_image(), "textures/a.atlas#rest");
 
   mesh->clear_frame_image();
   EXPECT_EQ(mesh->current_image(), "textures/a.atlas#rest");
 }
 
-TEST_F(SceneClassesTest, MeshComponentEmissiveIsClamped) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentEmissiveIsClamped) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["emissive"_key] = 3.0f;
   EXPECT_FLOAT_EQ(mesh->emissive(), 1.0f);
 }
@@ -479,8 +479,8 @@ TEST_F(SceneClassesTest, LightComponentShadowAccessorsSurviveWritesAndClone) {
   EXPECT_FLOAT_EQ(clone->shadow_softness(), 6.0f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentShadowDefaults) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentShadowDefaults) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   EXPECT_FALSE(mesh->casts_shadows());
   EXPECT_TRUE(mesh->receives_shadows());
@@ -488,8 +488,8 @@ TEST_F(SceneClassesTest, MeshComponentShadowDefaults) {
   EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f); // zero-height mesh
 }
 
-TEST_F(SceneClassesTest, MeshComponentShadowCardHeight) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentShadowCardHeight) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   (*mesh)["height"_key] = 40.0f;
 
@@ -511,12 +511,12 @@ TEST_F(SceneClassesTest, MeshComponentShadowCardHeight) {
   EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f);
 }
 
-TEST_F(SceneClassesTest, MeshComponentShadowFieldsClone) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+TEST_F(SceneClassesTest, SpriteComponentShadowFieldsClone) {
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   (*mesh)["cast_shadows"_key] = true;
   (*mesh)["receive_shadows"_key] = false;
-  auto clone = std::dynamic_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  auto clone = std::dynamic_pointer_cast<genie::sprite_component>(mesh->clone_ptr());
   ASSERT_NE(clone, nullptr);
   EXPECT_TRUE(clone->casts_shadows());
   EXPECT_FALSE(clone->receives_shadows());
@@ -840,9 +840,9 @@ TEST_F(SceneClassesTest, LayerObjectsFieldHasNoOrderingOfItsOwn) {
   EXPECT_EQ(count, 2u);
 }
 
-TEST_F(SceneClassesTest, LayerForEachDescendantVisitsWholeSubtreeRegardlessOfMeshComponent) {
+TEST_F(SceneClassesTest, LayerForEachDescendantVisitsWholeSubtreeRegardlessOfSpriteComponent) {
   // Proves for_each_descendant() isn't mesh-cell-gated: light_component
-  // objects (with no mesh_component at all) still get visited, since
+  // objects (with no sprite_component at all) still get visited, since
   // they're never inserted into the quad-tree culling index.
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
@@ -1090,7 +1090,7 @@ TEST_F(SceneClassesTest, CoreSceneGraphCapabilitiesReachableViaGenericBisonDispa
   query_params["max_x"_key] = 1'000'000.0f;
   query_params["max_y"_key] = 1'000'000.0f;
   dynamic query_result = lyr_dyn.call("query"_key, query_params);
-  (void)query_result; // No mesh_component attached, so this legitimately finds nothing --
+  (void)query_result; // No sprite_component attached, so this legitimately finds nothing --
                        // this call's purpose is proving it's reachable and doesn't throw.
 
   sc_dyn.call("reindex_objects"_key, dynamic{});

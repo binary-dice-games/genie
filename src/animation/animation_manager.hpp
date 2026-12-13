@@ -2,7 +2,7 @@
 /**
  * @file animation_manager.hpp
  * @brief genie::animation_manager -- per-session driver of every
- *        `animated_mesh_component`'s playback state, registered as
+ *        `animated_sprite_component`'s playback state, registered as
  *        "__GenieAnimationManager" in the "genie" bison namespace.
  */
 #pragma once
@@ -25,13 +25,13 @@ namespace bdg::genie {
 
 class scene;
 class object;
-class animated_mesh_component;
+class animated_sprite_component;
 
 class animation_manager;
 using animation_manager_ptr = std::shared_ptr<animation_manager>;
 
 /**
- * @brief Per-session singleton that advances every `animated_mesh_component`
+ * @brief Per-session singleton that advances every `animated_sprite_component`
  * in a scene (spec/14_animation/DESIGN.md's "`animation_manager`" section),
  * owning the live playback progress that component deliberately holds none of
  * -- mirrors `physics_manager`/`audio_manager`'s own "component holds zero live
@@ -85,7 +85,7 @@ class animation_manager : public bison::dynamic {
   void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
 
   /**
-   * @brief Advance every `animated_mesh_component` in @p sc by however much
+   * @brief Advance every `animated_sprite_component` in @p sc by however much
    *        wall-clock time has elapsed since @p sc was last ticked, firing
    *        `on_animation_start`/`on_animation_end` (bison method calls) and
    *        publishing `"animation_start"`/`"animation_end"` through
@@ -106,7 +106,7 @@ class animation_manager : public bison::dynamic {
   void forget_objects(const std::vector<bison::key_t>& ids);
 
   /**
-   * @brief Test-only: advance every `animated_mesh_component` in @p sc by
+   * @brief Test-only: advance every `animated_sprite_component` in @p sc by
    *        exactly @p dt_seconds, immediately, bypassing the wall-clock
    *        accumulator `tick()` otherwise uses -- mirrors
    *        `physics_manager::debug_step()`.
@@ -115,7 +115,7 @@ class animation_manager : public bison::dynamic {
 
   /**
    * @brief The atlas image name of the frame currently being displayed for
-   *        @p object_id's `animated_mesh_component` (e.g.
+   *        @p object_id's `animated_sprite_component` (e.g.
    *        `"enemy_attack_03"`), refreshed by the most recent `tick()`/
    *        `debug_step()` call. `render_viewport_deferred()` pass this to
    *        `atlas_asset::find_image()` to resolve the quad's UV rect.
@@ -149,7 +149,7 @@ class animation_manager : public bison::dynamic {
     float elapsed = 0.0f;
     bool finished = false;
     std::string current_frame_name;
-    /// The object's MeshComponent, which shows the current frame
+    /// The object's SpriteComponent, which shows the current frame
     /// (spec/42_sprite_surface/DESIGN.md section 3.3); weak, so a removed
     /// object is never touched.
     std::weak_ptr<bison::dynamic> mesh;
@@ -177,7 +177,7 @@ class animation_manager : public bison::dynamic {
   std::unordered_map<bison::key_t, scene_tick_state, bison::key_t, bison::key_t> scene_tick_state_;
 
   void step_scene(scene& sc, float dt);
-  void advance(bison::key_t id, object& obj, animated_mesh_component& anim, float dt);
+  void advance(bison::key_t id, object& obj, animated_sprite_component& anim, float dt);
   void fire_event(object& obj, bison::key_t id, const std::string& animation, bool is_start);
 };
 

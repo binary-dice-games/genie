@@ -53,7 +53,7 @@ const std::string& agent_guide() {
       "set_transform / create_object transform, which take degrees).\n"
       "Scenes contain layers (drawn back to front) that contain objects; an object carries components (pose, mesh, "
       "animation, physics, ...) and children. Objects are addressed by their stable integer id.\n"
-      "Sprites: give an object a mesh component with a size and an \"image\", an atlas image reference "
+      "Sprites: give an object a sprite component with a size and an \"image\", an atlas image reference "
       "\"<atlas path>#<image name>\" (list_assets shows atlases with their image and animation names); the mesh "
       "also holds the sprite's color (tint), emissive and optional shader_name.\n"
       "Prefer create_object with inline components/fields/transform, duplicate_object with copies/offset for "

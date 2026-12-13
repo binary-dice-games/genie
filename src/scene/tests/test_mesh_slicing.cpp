@@ -1,11 +1,11 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Nine-slice, tiled and fill pieces of MeshComponent
+// Nine-slice, tiled and fill pieces of SpriteComponent
 // (spec/44_game_ui/DESIGN.md sections 9.1, 9.2).
 #include <gtest/gtest.h>
 
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/mesh_slicing.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_registry.hpp"
@@ -203,14 +203,14 @@ TEST(MeshSlicing, RadialQuarterFromTheTopIsTheTopRightQuadrant) {
   EXPECT_NEAR(b.max.y, 0.0f, 1e-4f);
 }
 
-TEST(MeshSlicing, MeshComponentCellsFollowTheDrawMode) {
+TEST(MeshSlicing, SpriteComponentCellsFollowTheDrawMode) {
   register_engine_classes();
   auto lyr = dynamic::instantiate<layer>("genie"_key, "Layer"_key);
   auto obj = object::create("Panel");
-  auto mesh = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 100.0f;
   (*mesh)["height"_key] = 50.0f;
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   lyr->add_object("Panel"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   EXPECT_EQ(mesh->cell_count(), 1);
   EXPECT_FALSE(mesh->uses_pieces());

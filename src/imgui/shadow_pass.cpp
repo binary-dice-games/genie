@@ -4,7 +4,7 @@
 #include "src/imgui/shadow_pass.hpp"
 
 #include "src/render/gl_gbuffer_shaders.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 
 #if defined(GENIE_SDL3_GPU_ENABLED)
@@ -78,7 +78,7 @@ rect tile_card_local(const rect& tile_local) {
 
 } // namespace
 
-bool make_shadow_caster(const mesh_component& mesh, int cell_index, const transform2d& world, const void* owner,
+bool make_shadow_caster(const sprite_component& mesh, int cell_index, const transform2d& world, const void* owner,
     vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out) {
   if (!mesh.casts_shadows() || mesh.shadow_surface_flat())
     return false;
@@ -125,7 +125,7 @@ shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coo
   return r;
 }
 
-shadow_receiver make_shadow_receiver(const mesh_component& mesh, int cell_index, const transform2d& world,
+shadow_receiver make_shadow_receiver(const sprite_component& mesh, int cell_index, const transform2d& world,
     const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo) {
   shadow_receiver r;
   r.owner = owner;

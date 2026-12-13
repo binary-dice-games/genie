@@ -16,7 +16,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/render/post_chain.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/scene/camera_component.hpp"
@@ -669,7 +669,7 @@ TEST_F(InspectorWindowTest, AddComponentComboExcludesAlreadyAttachedClasses) {
   auto items = add_combo_items();
   EXPECT_EQ(
       std::find(items.begin(), items.end(), "Pose Component"), items.end());
-  EXPECT_NE(std::find(items.begin(), items.end(), "Mesh Component"), items.end());
+  EXPECT_NE(std::find(items.begin(), items.end(), "Sprite Component"), items.end());
   EXPECT_NE(std::find(items.begin(), items.end(), "Light Component"), items.end());
 }
 
@@ -989,15 +989,15 @@ TEST_F(InspectorWindowTest, PickingAnyAssetTypeShowsItsInfoInTheInspector) {
   EXPECT_NE(header_text().find("Font Asset"), std::string::npos);
 }
 
-// ── Sprite surface on MeshComponent (spec/42_sprite_surface step 5) ─────────
+// ── Sprite surface on SpriteComponent (spec/42_sprite_surface step 5) ─────────
 
 namespace {
 
-/// @brief The Inspector path of the MeshComponent section's drop slot whose
+/// @brief The Inspector path of the SpriteComponent section's drop slot whose
 ///        tooltip names @p kind ("AtlasImage", "Shader"), or "".
 std::string mesh_slot_path(const std::function<wish::ui_element_ptr(const std::string&)>& find,
     const std::string& kind) {
-  const std::string base = "vbox.sections.c" + std::to_string(bison::key_t{"MeshComponent"_key}.id) + ".ref";
+  const std::string base = "vbox.sections.c" + std::to_string(bison::key_t{"SpriteComponent"_key}.id) + ".ref";
   for (int i = 0; i < 8; ++i) {
     auto slot = find(base + std::to_string(i));
     if (slot && slot->get_as<std::string>("tooltip"_key, "").find(" " + kind + " ") != std::string::npos)
@@ -1010,19 +1010,19 @@ std::string mesh_slot_path(const std::function<wish::ui_element_ptr(const std::s
 
 TEST_F(InspectorWindowTest, DroppingAnAtlasImageOnTheMeshSetsItsImageUndoably) {
   auto ref = create_object("A");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "SpriteComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
 
   // "image" and the shader slots are drop slots, not text rows.
-  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Image"));
-  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Shader Parameters"));
-  EXPECT_FALSE(find_component_field_widget("MeshComponent"_key, "Shader Textures"));
+  EXPECT_FALSE(find_component_field_widget("SpriteComponent"_key, "Image"));
+  EXPECT_FALSE(find_component_field_widget("SpriteComponent"_key, "Shader Parameters"));
+  EXPECT_FALSE(find_component_field_widget("SpriteComponent"_key, "Shader Textures"));
   const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "AtlasImage");
   ASSERT_FALSE(slot.empty());
   auto image = [&] {
-    auto* mesh = dynamic_cast<genie::mesh_component*>(
-        genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key));
+    auto* mesh = dynamic_cast<genie::sprite_component*>(
+        genie::resolve_object(*ctx_, ref)->find_component("SpriteComponent"_key));
     return mesh->image();
   };
 
@@ -1045,11 +1045,11 @@ TEST_F(InspectorWindowTest, MeshShaderParamsAreEditableAndUndoWithTheShader) {
     "params": [{"name": "rim", "component_count": 1, "default_value": [1], "usage": "Custom"}],
     "textures": [{"name": "mask"}]})");
   auto ref = create_object("A");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "SpriteComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
   auto mesh = [&] {
-    return dynamic_cast<genie::mesh_component*>(genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key));
+    return dynamic_cast<genie::sprite_component*>(genie::resolve_object(*ctx_, ref)->find_component("SpriteComponent"_key));
   };
 
   const std::string slot = mesh_slot_path([&](const std::string& p) { return find_element(p); }, "Shader");
@@ -1060,7 +1060,7 @@ TEST_F(InspectorWindowTest, MeshShaderParamsAreEditableAndUndoWithTheShader) {
   EXPECT_EQ(mesh()->shader_name(), "shaders/toon.shader");
 
   // The shader loads off-thread; the rows appear once it has.
-  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"MeshComponent"_key}.id);
+  const std::string section = "vbox.sections.c" + std::to_string(bison::key_t{"SpriteComponent"_key}.id);
   for (int i = 0; i < 100 && !find_element(section + ".shaderparam0"); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     ctx_->editor_manager->select(ref); // rebuild
@@ -1504,20 +1504,20 @@ TEST_F(InspectorCameraEffectsTest, SoloTogglesTheDebugView) {
 // the class prototype's attributes.
 TEST_F(InspectorWindowTest, PivotSourceOfALoadedMeshCanBeChanged) {
   auto ref = create_object("A");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "MeshComponent"_key));
-  auto* mesh = genie::resolve_object(*ctx_, ref)->find_component("MeshComponent"_key);
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "SpriteComponent"_key));
+  auto* mesh = genie::resolve_object(*ctx_, ref)->find_component("SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   (*mesh)["pivot_source"_key] = field{bison::key_t{"Image"}};
   ctx_->editor_manager->select(ref);
   pump();
 
-  auto combo = find_component_field_widget("MeshComponent"_key, "Pivot Source");
+  auto combo = find_component_field_widget("SpriteComponent"_key, "Pivot Source");
   ASSERT_TRUE(combo);
   dynamic payload;
   payload["value"_key] = int32_t{0};
   payload["text"_key] = std::string{"Mesh"};
   fire_on(combo, "changed"_key, std::move(payload));
-  EXPECT_FALSE(static_cast<genie::mesh_component*>(mesh)->uses_image_pivot());
+  EXPECT_FALSE(static_cast<genie::sprite_component*>(mesh)->uses_image_pivot());
 }
 
 TEST(AssignFieldValueTest, EnumFieldsKeepTheirAttributesAcrossEdits) {

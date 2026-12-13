@@ -148,6 +148,6 @@ Ctrl+Z removes the whole scene.
 - Only the editor session with the editor UI attached is reachable.
 - It cannot import or bake new asset files; it works with what is already in
   the session's resource directory.
-- A sprite's look is fields of its `MeshComponent` (`image`, `color`,
+- A sprite's look is fields of its `SpriteComponent` (`image`, `color`,
   `emissive`, `shader_name`); set them with `set_fields`.
 - No `get_screenshot`, stdio transport or push notifications yet.

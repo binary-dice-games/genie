@@ -39,7 +39,7 @@ Language selector switches it).
 | `UiTooltipComponent` | A delayed popup on hover or focus. |
 
 Text is a `TextComponent`; images and nine-sliced frames are a
-`MeshComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`.
+`SpriteComponent` with `"draw_mode"` `Sliced`, `Tiled` or `Filled`.
 
 Use `sort_mode` `Index` on screen-space UI layers so elements draw in
 hierarchy order.

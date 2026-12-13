@@ -8,7 +8,7 @@
 
 #include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/scene.hpp"
@@ -61,9 +61,9 @@ TEST_F(RemovedMaterialTest, AnOldSceneLoadsWithAWarningAndKeepsItsOtherComponent
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = genie::object::create("Hero");
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 16.0f;
-  obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   auto old = dynamic_ptr{bdg::bison::key_t{"MaterialComponent"}, {}};
   (*old)["material_name"_key] = std::string{"materials/hero.mat"};
   obj->set_component(bdg::bison::key_t{"MaterialComponent"}, old);
@@ -81,7 +81,7 @@ TEST_F(RemovedMaterialTest, AnOldSceneLoadsWithAWarningAndKeepsItsOtherComponent
     l.for_each_descendant([&](genie::object& o) { hero = &o; });
   });
   ASSERT_NE(hero, nullptr);
-  auto* loaded_mesh = dynamic_cast<genie::mesh_component*>(hero->find_component("MeshComponent"_key));
+  auto* loaded_mesh = dynamic_cast<genie::sprite_component*>(hero->find_component("SpriteComponent"_key));
   ASSERT_NE(loaded_mesh, nullptr);
   EXPECT_FLOAT_EQ((*loaded_mesh)["width"_key].as<float>(), 16.0f);
   // Kept as inactive data, not as a component.
@@ -92,11 +92,11 @@ TEST_F(RemovedMaterialTest, AnOldPrefabSkipsTheMaterialWithAWarning) {
   const auto root = genie::from_prefab_text(R"({"genie_prefab": 1, "root": {"class": "Object",
       "fields": {"name": "Crate"},
       "components": [{"class": "MaterialComponent", "fields": {"material_name": "materials/crate.mat"}},
-                     {"class": "MeshComponent", "fields": {"width": 8}}],
+                     {"class": "SpriteComponent", "fields": {"width": 8}}],
       "children": []}})");
   ASSERT_NE(root, nullptr);
   EXPECT_EQ(material_warnings(), 1u);
-  ASSERT_NE(root->find_component("MeshComponent"_key), nullptr);
+  ASSERT_NE(root->find_component("SpriteComponent"_key), nullptr);
   EXPECT_EQ(root->find_component(bdg::bison::key_t{"MaterialComponent"}), nullptr);
 }
 

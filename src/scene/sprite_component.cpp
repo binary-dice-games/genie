@@ -1,8 +1,8 @@
 // MIT License © 2026 Binary Dice Games
-/// @file mesh_component.cpp
-/// @brief Registers the MeshComponent prototype in the "genie" bison
+/// @file sprite_component.cpp
+/// @brief Registers the SpriteComponent prototype in the "genie" bison
 ///        namespace.
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"
@@ -24,7 +24,7 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
-int mesh_component::cell_count() const {
+int sprite_component::cell_count() const {
   if (uses_pieces())
     return static_cast<int>(pieces().size());
   return static_cast<int>(grid_cols()) * static_cast<int>(grid_rows());
@@ -66,7 +66,7 @@ fill_origin origin_of(key_t k) {
 
 } // namespace
 
-bool mesh_component::uses_pieces() const {
+bool sprite_component::uses_pieces() const {
   const key_t mode = cached_field_or<key_t>(*this, draw_mode_field_, key_t{"draw_mode"}, key_t{"Simple"});
   if (mode.id != "Simple"_key.id)
     return true;
@@ -74,7 +74,7 @@ bool mesh_component::uses_pieces() const {
   return fill.id != "None"_key.id;
 }
 
-mesh_slice_params mesh_component::slice_params() const {
+mesh_slice_params sprite_component::slice_params() const {
   mesh_slice_params m;
   m.mode = draw_mode_of(cached_field_or<key_t>(*this, draw_mode_field_, key_t{"draw_mode"}, key_t{"Simple"}));
   m.width = width();
@@ -100,7 +100,7 @@ mesh_slice_params mesh_component::slice_params() const {
   return m;
 }
 
-const std::vector<mesh_piece>& mesh_component::pieces() const {
+const std::vector<mesh_piece>& sprite_component::pieces() const {
   mesh_slice_params m = slice_params();
   if (!pieces_params_ || !(*pieces_params_ == m)) {
     pieces_ = build_mesh_pieces(m);
@@ -109,12 +109,12 @@ const std::vector<mesh_piece>& mesh_component::pieces() const {
   return pieces_;
 }
 
-void mesh_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> border) {
+void sprite_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> border) {
   image_pixel_size_ = pixel_size;
   image_border_ = border;
 }
 
-int mesh_component::set_box(float width, float height, vec2 pivot) {
+int sprite_component::set_box(float width, float height, vec2 pivot) {
   int changed = 0;
   field* w = ensured_field(*this, width_field_, "width"_key);
   field* h = ensured_field(*this, height_field_, "height"_key);
@@ -138,7 +138,7 @@ int mesh_component::set_box(float width, float height, vec2 pivot) {
   return changed;
 }
 
-void mesh_component::refresh_pieces() {
+void sprite_component::refresh_pieces() {
   if (!uses_pieces()) {
     if (!pieces_.empty() || pieces_params_) {
       pieces_.clear();
@@ -160,7 +160,7 @@ void mesh_component::refresh_pieces() {
     mark_owner_dirty();
 }
 
-mesh_piece mesh_component::cell_piece(int cell_index) const {
+mesh_piece sprite_component::cell_piece(int cell_index) const {
   if (uses_pieces()) {
     const auto& all = pieces();
     if (cell_index < 0 || static_cast<size_t>(cell_index) >= all.size())
@@ -180,7 +180,7 @@ mesh_piece mesh_component::cell_piece(int cell_index) const {
   return q;
 }
 
-rect mesh_component::local_cell_rect(int cell_index) const {
+rect sprite_component::local_cell_rect(int cell_index) const {
   if (uses_pieces()) {
     const auto& all = pieces();
     if (cell_index < 0 || static_cast<size_t>(cell_index) >= all.size())
@@ -202,7 +202,7 @@ rect mesh_component::local_cell_rect(int cell_index) const {
   return rect{origin, {origin.x + cell_w, origin.y + cell_h}};
 }
 
-float mesh_component::shadow_card_height() const {
+float sprite_component::shadow_card_height() const {
   if (shadow_surface_flat())
     return 0.0f;
   const float explicit_height =
@@ -212,17 +212,17 @@ float mesh_component::shadow_card_height() const {
   return std::max(0.0f, height() * pivot().y);
 }
 
-vec2 mesh_component::field_pivot() const {
+vec2 sprite_component::field_pivot() const {
   return read_vec2_or(cached_field(*this, pivot_field_, "pivot"_key), {0.5f, 0.5f});
 }
 
-vec2 mesh_component::pivot() const {
+vec2 sprite_component::pivot() const {
   if (image_pivot_ && uses_image_pivot())
     return *image_pivot_;
   return field_pivot();
 }
 
-void mesh_component::set_image_pivot(vec2 image_pivot) {
+void sprite_component::set_image_pivot(vec2 image_pivot) {
   const vec2 before = pivot();
   image_pivot_ = image_pivot;
   const vec2 after = pivot();
@@ -230,7 +230,7 @@ void mesh_component::set_image_pivot(vec2 image_pivot) {
     mark_owner_dirty();
 }
 
-void mesh_component::bind_owner(object& obj) {
+void sprite_component::bind_owner(object& obj) {
   auto ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
   if (ud && ud->owner == &obj)
     return;
@@ -239,7 +239,7 @@ void mesh_component::bind_owner(object& obj) {
   setUserdata(std::move(owner));
 }
 
-void mesh_component::mark_owner_dirty() const {
+void sprite_component::mark_owner_dirty() const {
   auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
   if (!owner_ud || !owner_ud->owner)
     return;
@@ -249,26 +249,26 @@ void mesh_component::mark_owner_dirty() const {
     parent_ud->owning_layer->mark_dirty(obj);
 }
 
-color4 mesh_component::color() const {
+color4 sprite_component::color() const {
   field* f = cached_field(*this, color_field_, "color"_key);
   return f ? static_cast<color4>(color4_field_view(*f)) : color4{1.0f, 1.0f, 1.0f, 1.0f};
 }
 
 // ── Surface ─────────────────────────────────────────────────────────────────
 
-std::string mesh_component::image() const {
+std::string sprite_component::image() const {
   field* f = cached_field(*this, image_field_, "image"_key);
   return f && f->is<std::string>() ? f->as<std::string>() : std::string{};
 }
 
-void mesh_component::set_image(const std::string& reference) {
+void sprite_component::set_image(const std::string& reference) {
   const std::string before = current_image();
   *ensured_field(*this, image_field_, "image"_key) = reference;
   if (current_image() != before)
     mark_owner_dirty();
 }
 
-std::string mesh_component::current_image() const {
+std::string sprite_component::current_image() const {
   if (frame_image_)
     return *frame_image_;
   std::string base = image();
@@ -277,7 +277,7 @@ std::string mesh_component::current_image() const {
   return base;
 }
 
-void mesh_component::set_localized_image(std::optional<std::string> reference) {
+void sprite_component::set_localized_image(std::optional<std::string> reference) {
   const std::string base = image();
   if (localized_image_ == reference && (!reference || localized_from_ == base))
     return;
@@ -288,40 +288,40 @@ void mesh_component::set_localized_image(std::optional<std::string> reference) {
     mark_owner_dirty();
 }
 
-std::optional<std::string> mesh_component::localized_image() const {
+std::optional<std::string> sprite_component::localized_image() const {
   if (localized_image_ && image() == localized_from_)
     return localized_image_;
   return std::nullopt;
 }
 
-void mesh_component::set_frame_image(const std::string& reference) {
+void sprite_component::set_frame_image(const std::string& reference) {
   if (frame_image_ && *frame_image_ == reference)
     return;
   frame_image_ = reference;
   mark_owner_dirty();
 }
 
-void mesh_component::clear_frame_image() {
+void sprite_component::clear_frame_image() {
   if (!frame_image_)
     return;
   frame_image_.reset();
   mark_owner_dirty();
 }
 
-float mesh_component::emissive() const {
+float sprite_component::emissive() const {
   return std::clamp(cached_field_or<float>(*this, emissive_field_, "emissive"_key, 0.0f), 0.0f, 1.0f);
 }
 
-std::string mesh_component::shader_name() const {
+std::string sprite_component::shader_name() const {
   field* f = cached_field(*this, shader_name_field_, "shader_name"_key);
   return f && f->is<std::string>() ? f->as<std::string>() : std::string{};
 }
 
-void mesh_component::set_shader_name(const std::string& name) {
+void sprite_component::set_shader_name(const std::string& name) {
   *ensured_field(*this, shader_name_field_, "shader_name"_key) = name;
 }
 
-atlas_asset* mesh_component::resolved_atlas(asset_manager& manager) {
+atlas_asset* sprite_component::resolved_atlas(asset_manager& manager) {
   auto split = split_atlas_reference(current_image());
   if (!split) {
     resolved_atlas_.reset();
@@ -339,17 +339,17 @@ atlas_asset* mesh_component::resolved_atlas(asset_manager& manager) {
   return resolved_atlas_.get();
 }
 
-std::string mesh_component::current_image_name() const {
+std::string sprite_component::current_image_name() const {
   auto split = split_atlas_reference(current_image());
   return split ? split->second : std::string{};
 }
 
-std::string mesh_component::current_atlas_path() const {
+std::string sprite_component::current_atlas_path() const {
   auto split = split_atlas_reference(current_image());
   return split ? split->first : std::string{};
 }
 
-shader_asset* mesh_component::resolved_shader(asset_manager& manager) {
+shader_asset* sprite_component::resolved_shader(asset_manager& manager) {
   const std::string name = shader_name();
   if (name.empty()) {
     resolved_shader_.reset();
@@ -371,9 +371,9 @@ shader_asset* mesh_component::resolved_shader(asset_manager& manager) {
   return shader;
 }
 
-void register_mesh_component() {
-  auto proto = dynamic_ptr{"MeshComponent"_rkey, {}};
-  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("mesh"));
+void register_sprite_component() {
+  auto proto = dynamic_ptr{"SpriteComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("sprite"));
   proto->addField(
       "grid_cols"_rkey,
       field{
@@ -535,7 +535,7 @@ void register_mesh_component() {
           attr<Replicated>(),
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<image name>\" reference to the atlas image this mesh shows "
-                            "(its albedo, and its normal map when the atlas has one). An animated mesh "
+                            "(its albedo, and its normal map when the atlas has one). An animated sprite "
                             "shows its current frame instead while it plays."),
           attr<Category>("Surface"),
           attr<Order>(0),
@@ -588,7 +588,7 @@ void register_mesh_component() {
       "set_image"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<mesh_component&>(self).set_image(p.as<std::string>("name"_key));
+            static_cast<sprite_component&>(self).set_image(p.as<std::string>("name"_key));
             return dynamic{};
           },
           attr<DisplayName>("set_image"),
@@ -598,7 +598,7 @@ void register_mesh_component() {
       "set_shader_name"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<mesh_component&>(self).set_shader_name(p.as<std::string>("name"_key));
+            static_cast<sprite_component&>(self).set_shader_name(p.as<std::string>("name"_key));
             return dynamic{};
           },
           attr<DisplayName>("set_shader_name"),
@@ -610,7 +610,7 @@ void register_mesh_component() {
       method{
           [](dynamic& self, const dynamic&) -> dynamic {
             dynamic result;
-            result["image"_key] = static_cast<mesh_component&>(self).current_image();
+            result["image"_key] = static_cast<sprite_component&>(self).current_image();
             return result;
           },
           attr<DisplayName>("current_image"),
@@ -624,7 +624,7 @@ void register_mesh_component() {
           attr<Description>("Channels this mesh writes into the post-processing mask input "
                             "(e.g. red = outline, green = heat haze). Black = none."),
           attr<Category>("Rendering"), attr<ColorField>()});
-  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Mesh Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Sprite Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("sprite"), 10));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("World-space quad (or grid of quads) geometry."));
@@ -632,7 +632,7 @@ void register_mesh_component() {
       "genie"_key,
       std::move(proto),
       "Component"_key,
-      dynamic::make_factory<mesh_component>("genie"_key, "MeshComponent"_key));
+      dynamic::make_factory<sprite_component>("genie"_key, "SpriteComponent"_key));
 }
 
 } // namespace bdg::genie

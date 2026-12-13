@@ -265,7 +265,7 @@ New registrations must use `_rkey` for the same reason.
 
 1. `list_assets {search:"pirate"}` -> atlases/animations found.
 2. `list_classes {kind:"component"}`, `describe_class` for the components
-   an enemy needs (pose, mesh, animated mesh, rigidbody...).
+   an enemy needs (pose, mesh, animated sprite, rigidbody...).
 3. `batch {label:"Pirate level with 10 enemies", operations:[ create_scene,
    create_object (ground/background, mesh `"image"` from the atlas),
    create_object (one enemy, inline components), duplicate_object
@@ -349,7 +349,7 @@ New registrations must use `_rkey` for the same reason.
   logged to the Log panel, component `mcp`).
 - One tool names a component class: `set_transform` (`PoseComponent`,
   whose setters give the correct undo). `set_fields` is generic; a sprite's
-  image and shader are `MeshComponent` fields
+  image and shader are `SpriteComponent` fields
   (spec/42_sprite_surface/DESIGN.md).
 - Asset-reference fields pick the asset class from the path extension
   (`.png` texture, `.atlas`, `.ttf`, `.wav`, ...).

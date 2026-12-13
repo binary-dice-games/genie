@@ -80,7 +80,7 @@ code the rest of the way to this target architecture.
   transient, derived, or implementation-private state (a resolved-asset
   pointer cache, a live engine handle, a spatial index) stays a plain C++
   member — the split already used throughout (e.g.
-  `mesh_component::resolved_atlas_`, `layer`'s quad-tree,
+  `sprite_component::resolved_atlas_`, `layer`'s quad-tree,
   `physics_manager`'s `b2BodyId` map) is now a general rule, not a
   case-by-case judgment call.
 - **Vector-valued fields, not one scalar field per component.** A logically

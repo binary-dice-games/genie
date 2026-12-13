@@ -16,7 +16,7 @@ same light. This project lets lights **cast shadows** and sprites **cast** and
 
 - The author chooses **which lights cast shadows** and their reach
   (`light_component`), and **which sprites cast and receive**
-  (`mesh_component`).
+  (`sprite_component`).
 - **Shadow length follows the light's height**: a low light throws long
   shadows, a high one short ones; a light straight overhead throws almost
   none. Point lights use their pose `"depth"` (their height above the scene
@@ -79,7 +79,7 @@ screen-up**. A point at ground position `(x, y)` and height `z` appears at
 screen `(x, y - z)` (world +y is down). Every sprite is then an **upright
 card** standing on the floor:
 
-- its **base point `B`** is its pivot (`mesh_component::pivot()`, the "feet";
+- its **base point `B`** is its pivot (`sprite_component::pivot()`, the "feet";
   the same point that sorts it, spec 27);
 - a texel at local offset `(u, z)` from the pivot (`u` along the object's
   world-space right axis, `z` along its up axis, both in world units, so
@@ -311,10 +311,10 @@ pattern of `light_component.hpp`: `casts_shadows()`, `shadow_range()`,
 `shadow_max_length()`, `shadow_strength()`, `shadow_softness()`. Ambient lights
 ignore all five.
 
-### 5.2 `mesh_component` (`"MeshComponent"`, category "Shadows")
+### 5.2 `sprite_component` (`"SpriteComponent"`, category "Shadows")
 
-It lives on `mesh_component`, not on an animation component,
-because every drawn thing (sprite, animated mesh, video) has one, and the
+It lives on `sprite_component`, not on an animation component,
+because every drawn thing (sprite, animated sprite, video) has one, and the
 pivot and height the model needs are already its data.
 
 | Field | Type | Default | Meaning |

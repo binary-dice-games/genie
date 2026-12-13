@@ -88,7 +88,7 @@ void stretch(object& obj, float l = 0.0f, float t = 0.0f, float r = 0.0f, float 
 }
 
 void mesh(object& obj, const rgba& color) {
-  add_comp(obj, "MeshComponent")["color"_key] = color;
+  add_comp(obj, "SpriteComponent")["color"_key] = color;
 }
 
 void text(object& obj, const std::string& s, float size, key_t align = kAlignCenter) {

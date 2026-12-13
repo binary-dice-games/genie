@@ -146,7 +146,7 @@ document"); `prefab_manager::write_prefab()` writes both.
     "fields": { "name": "Enemy", "tags": "enemy" },
     "components": [
       { "class": "PoseComponent", "fields": { "position": [0, 0], "scale": [1, 1] } },
-      { "class": "MeshComponent", "fields": { "image": "textures/demo.atlas#enemy" } } ],
+      { "class": "SpriteComponent", "fields": { "image": "textures/demo.atlas#enemy" } } ],
     "children": [
       { "class": "Object", "node": 4712, "fields": { "name": "Weapon" },
         "components": [

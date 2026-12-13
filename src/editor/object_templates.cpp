@@ -38,7 +38,7 @@ const char* const kBuiltinJson = R"JSON({
     { "name": "Sprite", "category": "2D", "icon": "sprite",
       "components": [
         { "class": "PoseComponent" },
-        { "class": "MeshComponent", "fields": { "width": 100, "height": 100 } } ] },
+        { "class": "SpriteComponent", "fields": { "width": 100, "height": 100 } } ] },
     { "name": "Text", "category": "2D", "icon": "text",
       "components": [
         { "class": "PoseComponent" },
@@ -68,7 +68,7 @@ const char* const kBuiltinJson = R"JSON({
     { "name": "Rigidbody", "category": "Physics", "icon": "rigidbody",
       "components": [
         { "class": "PoseComponent" },
-        { "class": "MeshComponent", "fields": { "width": 100, "height": 100 } },
+        { "class": "SpriteComponent", "fields": { "width": 100, "height": 100 } },
         { "class": "RigidbodyComponent" } ] },
     { "name": "Trigger Volume", "category": "Physics", "icon": "trigger",
       "components": [

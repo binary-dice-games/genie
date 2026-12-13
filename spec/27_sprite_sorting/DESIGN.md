@@ -39,7 +39,7 @@ In scope:
   not the depth lighting reads (section 6.3).
 - Atlas image pivots: authored in the atlas `.meta`, baked into the
   `.atlas` manifest, read by `atlas_asset` (section 3.4).
-- `mesh_component` fields `"pivot"` and `"pivot_source"`, so a quad is
+- `sprite_component` fields `"pivot"` and `"pivot_source"`, so a quad is
   placed around its pivot, optionally the image's (section 3.5).
 - Editor: Inspector editing comes free from field registration; a sort-point
   marker for the selection (section 9).
@@ -58,7 +58,7 @@ Source files owned or changed:
 | `src/scene/sort_order.hpp/.cpp` (new) | `sort_mode` enum, `sort_key`, `sort_point()`, `sort_cells()`/`group_root()`/`group_key()` (section 7.1). |
 | `src/scene/layer.hpp/.cpp` | Sort fields and cached accessors; hierarchy index for `Index` mode. |
 | `src/scene/pose_component.hpp/.cpp` | `"sort_order"`, `"sort_offset"` fields. |
-| `src/scene/mesh_component.hpp/.cpp` | `"pivot"`, `"pivot_source"`; `pivot()`; `local_cell_rect()` uses the pivot; resolved image pivot cache. |
+| `src/scene/sprite_component.hpp/.cpp` | `"pivot"`, `"pivot_source"`; `pivot()`; `local_cell_rect()` uses the pivot; resolved image pivot cache. |
 | `src/toolchains/texture_atlas_toolchain.hpp/.cpp` | `"default_pivot"`/`"pivots"` in `.meta`, `"pivot"` per image in the manifest. |
 | `src/assets/atlas_asset.hpp/.cpp` | `atlas_image_entry::pivot`. |
 | `src/imgui/image_pivot_sync.hpp/.cpp` (new) | `sync_image_pivots()` (section 6.5). |
@@ -190,7 +190,7 @@ untrimmed size (section 11).
 | `"pivot"` | `vec2` | `{0.5, 0.5}` | Normalized point of the mesh placed at the object origin. |
 | `"pivot_source"` | key: `Mesh`, `Image` | `Mesh` | `Mesh`: use `"pivot"`. `Image`: use the pivot of the image this object currently shows, falling back to `"pivot"`. |
 
-`mesh_component::pivot()` returns the effective pivot. `local_cell_rect()`
+`sprite_component::pivot()` returns the effective pivot. `local_cell_rect()`
 spans `[-w * pivot.x, w * (1 - pivot.x)] x [-h * pivot.y, h * (1 - pivot.y)]`
 (today's rect for the centre pivot), subdivided into grid cells as before.
 Because every consumer (quad-tree AABBs, Forward/Deferred quads, picking,
@@ -199,7 +199,7 @@ selection outline, editor bounds) already goes through
 around the origin, i.e. around the pivot.
 
 The effective image pivot is a runtime cache on the component (not a
-field, not serialized, not cloned; like `mesh_component`'s
+field, not serialized, not cloned; like `sprite_component`'s
 `resolved_atlas_`), written by `sync_image_pivots()` (section 6.5).
 
 ## 4. Sort modes and keys
@@ -355,7 +355,7 @@ particles keep their emitter's pose depth, mapped into the slice. The
 particle fragment shader now writes this depth (`gl_FragDepth`): before,
 particles were drawn at clip z = 0 and their depth was used only for the CPU
 sort, so how far they were occluded depended on the backend. Video meshes and
-animated meshes are mesh cells and need nothing extra. The text overlay is
+animated spritees are mesh cells and need nothing extra. The text overlay is
 a separate pass and stays unsorted (section 11).
 
 ### 6.5 Image pivot resolution: a per-frame sync, not the renderer
@@ -365,10 +365,10 @@ the renderer resolves images. So the image pivot is resolved earlier, by
 `sync_image_pivots()`, once per scene per frame in both edit and play mode
 (animation does not tick in edit mode, but the editor still draws):
 
-- Mesh with an `animated_mesh_component` whose frame the mesh does not
+- Mesh with an `animated_sprite_component` whose frame the mesh does not
   show yet (edit mode, not yet ticked): the first frame of the selected
   animation; else the base name if it is itself an image.
-- Otherwise the mesh's current image (`mesh_component::resolved_atlas()` +
+- Otherwise the mesh's current image (`sprite_component::resolved_atlas()` +
   `current_image_name()`): the frame `animation_manager` set, or its own
   `"image"` (spec/42_sprite_surface/DESIGN.md).
 - Unresolved image (atlas not loaded yet, unknown name): keep the last
@@ -474,7 +474,7 @@ visible tiles in `tile_grid::render_order()`.
   zero axis reads as `{0, 1}`).
 - `pose_component`: `sort_order() const`, `sort_offset() const`; the sort
   point is `sort_point(object&)` in `sort_order.hpp`.
-- `mesh_component`: `vec2 pivot() const` (effective),
+- `sprite_component`: `vec2 pivot() const` (effective),
   `pivot_source() const`, `void set_image_pivot(vec2)` (used by
   `sync_image_pivots()`; marks the owner dirty when the value changes),
   `local_cell_rect()` as in section 3.5.

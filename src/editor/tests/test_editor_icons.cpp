@@ -103,7 +103,7 @@ TEST_F(EditorIconsTest, ObjectIconFollowsHighestPriorityComponent) {
   auto obj = genie::object::create("o");
   EXPECT_EQ(genie::object_icon(*obj), genie::genie_icon("object"));
   obj->set_component(
-      "MeshComponent"_key, dynamic::create_instance("genie"_key, "MeshComponent"_key));
+      "SpriteComponent"_key, dynamic::create_instance("genie"_key, "SpriteComponent"_key));
   EXPECT_EQ(genie::object_icon(*obj), genie::genie_icon("sprite"));
   obj->set_component(
       "IconTestComponent"_key, dynamic::create_instance("genie"_key, "IconTestComponent"_key));

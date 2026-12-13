@@ -34,7 +34,7 @@
 #include "src/editor/nav_mesh_editor_window.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
@@ -198,7 +198,7 @@ std::optional<rect> selection_world_bounds(context& ctx, const std::vector<objec
     if (!obj)
       continue;
     transform2d world = obj->world_transform();
-    auto* mesh = dynamic_cast<mesh_component*>(obj->find_component("MeshComponent"_key));
+    auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
     if (mesh && mesh->cell_count() > 0) {
       for (int i = 0; i < mesh->cell_count(); ++i) {
         rect local = mesh->local_cell_rect(i);

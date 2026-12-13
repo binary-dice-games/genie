@@ -8,7 +8,7 @@
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/prefab_instance_component.hpp"
@@ -129,9 +129,9 @@ TEST_F(PrefabCommandsTest, SetFieldRecordsOverrideAndUndoRemovesIt) {
 }
 
 TEST_F(PrefabCommandsTest, SettingAnInstancesMeshImageRecordsOneOverride) {
-  // The sprite's image lives on its MeshComponent (spec/42_sprite_surface):
+  // The sprite's image lives on its SpriteComponent (spec/42_sprite_surface):
   // the Inspector assigns it through set_image().
-  enemy_->set_component("MeshComponent"_key, dynamic::create_instance("genie"_key, "MeshComponent"_key));
+  enemy_->set_component("SpriteComponent"_key, dynamic::create_instance("genie"_key, "SpriteComponent"_key));
   ctx_->prefab_manager->create_from_object(*enemy_, "sprite.prefab", false);
   auto* b = ctx_->prefab_manager->instantiate_prefab("sprite.prefab", "Demo"_key, std::nullopt, nullptr, "B",
       std::nullopt).get();
@@ -141,10 +141,10 @@ TEST_F(PrefabCommandsTest, SettingAnInstancesMeshImageRecordsOneOverride) {
   redo_params["name"_key] = std::string{"textures/a.atlas#hero"};
   undo_params["name"_key] = std::string{};
   exec(std::make_unique<genie::call_method_command>(ref(*b), "set_image"_key, std::move(redo_params),
-      "set_image"_key, std::move(undo_params), "MeshComponent"_key));
+      "set_image"_key, std::move(undo_params), "SpriteComponent"_key));
 
   const std::string overrides = pic(*b).get_as<std::string>("overrides"_key);
-  const std::string mark = "MeshComponent image";
+  const std::string mark = "SpriteComponent image";
   const auto first = overrides.find(mark);
   ASSERT_NE(first, std::string::npos) << overrides;
   EXPECT_EQ(overrides.find(mark, first + 1), std::string::npos) << overrides;

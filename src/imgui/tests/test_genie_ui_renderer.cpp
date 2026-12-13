@@ -17,7 +17,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -121,7 +121,7 @@ class RenderViewportTest : public ::testing::Test {
 // get_or_load_texture() never touches disk (keyed purely by path string), so
 // no real page PNG is needed, but atlas_asset::load_contents() does real
 // file I/O + JSON parsing, unlike texture_asset's render-time resolution, so
-// this one file must actually exist for mesh_component::resolved_atlas() to
+// this one file must actually exist for sprite_component::resolved_atlas() to
 // find anything.
 std::string write_test_atlas(const genie::context& gs, const std::string& rel_path, const std::string& image_name) {
   auto full = gs.resource_dir / rel_path;
@@ -136,7 +136,7 @@ std::string write_test_atlas(const genie::context& gs, const std::string& rel_pa
 // atlas_asset::load_contents() (unlike texture_asset's render-time
 // resolution, which mock_scene_renderer's get_or_load_texture() bypasses
 // entirely) runs for real on asset_manager's background worker -- polls
-// until it settles so callers can rely on mesh_component::resolved_atlas()
+// until it settles so callers can rely on sprite_component::resolved_atlas()
 // finding a fully-populated atlas_asset on the very next call, rather than
 // racing the very first render_viewport() call after
 // build_test_scene().
@@ -168,12 +168,12 @@ void build_test_scene(genie::context& gs) {
     pose->set_position(x, y);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
     (*mesh)["color"_key] = std::vector<float>{0.5f, 0.25f, 0.75f, 1.0f};
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     return obj;
   };
@@ -400,10 +400,10 @@ void build_sorting_test_scene(genie::context& gs, bison::key_t sort_mode) {
     pose->set_position(0.0f, y);
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     (*mesh)["image"_key] = std::string{"textures/test.atlas#chair"};
     return obj;
   };

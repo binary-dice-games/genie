@@ -182,7 +182,7 @@ class localization_manager : public bison::dynamic {
 
 /**
  * @brief Applies @p l10n's `@` asset overrides (DESIGN 7.7) to the images of
- *        every `MeshComponent` of @p sc (`mesh_component::
+ *        every `SpriteComponent` of @p sc (`sprite_component::
  *        set_localized_image()`), and drops overrides no longer in effect.
  *        Cheap when the language has no overrides and none were applied.
  *        Called each frame before images are resolved.

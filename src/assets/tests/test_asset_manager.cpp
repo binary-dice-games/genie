@@ -6,7 +6,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/prefab_asset.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/assets/shader_asset.hpp"
 #include "src/math/color.hpp"
@@ -381,10 +381,10 @@ TEST_F(asset_manager_fixture, PrefabRevisionChangesWithContent) {
   EXPECT_NE(prefab->revision(), rev1);
 }
 
-// ── mesh_component surface (spec/42_sprite_surface) ──────────────────────────
+// ── sprite_component surface (spec/42_sprite_surface) ──────────────────────────
 
 TEST_F(asset_manager_fixture, MeshResolvedAtlasFollowsCurrentImageAndCachesPerAtlas) {
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   ASSERT_NE(mesh, nullptr);
   EXPECT_EQ(mesh->resolved_atlas(*manager), nullptr); // no image
 
@@ -416,7 +416,7 @@ TEST_F(asset_manager_fixture, MeshShaderSynthesizesParamsAndCarriesValuesForward
   manager->load(shader_path, kShaderAsset);
   wait_until_settled(shader_path, std::chrono::seconds(5), kShaderAsset);
 
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   dynamic params;
   params["name"_key] = shader_path;
   static_cast<dynamic&>(*mesh).call("set_shader_name"_key, params); // generic bison dispatch
@@ -435,7 +435,7 @@ TEST_F(asset_manager_fixture, MeshShaderSynthesizesParamsAndCarriesValuesForward
 
   // An edited value survives save/load-style serialization and clone.
   (*shader_params)["tint"_key] = std::vector<float>{9.0f, 8.0f};
-  auto clone = std::static_pointer_cast<genie::mesh_component>(mesh->clone_ptr());
+  auto clone = std::static_pointer_cast<genie::sprite_component>(mesh->clone_ptr());
   ASSERT_NE(clone, nullptr);
   ASSERT_NE(clone->resolved_shader(*manager), nullptr);
   auto clone_params = (*clone)["shader_params"_key].as<dynamic_ptr>();
@@ -454,7 +454,7 @@ TEST_F(asset_manager_fixture, MeshShaderSynthesizesParamsAndCarriesValuesForward
 TEST_F(asset_manager_fixture, MeshShaderParamsSurviveAShaderThatIsStillUnknown) {
   // A loaded scene names its shader before the shader is loaded: the saved
   // values must not be replaced by an empty slot list meanwhile.
-  auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   dynamic_ptr saved{std::make_shared<dynamic>()};
   (*saved)["tint"_key] = std::vector<float>{3.0f, 4.0f};
   (*mesh)["shader_params"_key] = saved;

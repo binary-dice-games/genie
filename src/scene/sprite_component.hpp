@@ -1,8 +1,8 @@
 // MIT License © 2026 Binary Dice Games
 /**
- * @file mesh_component.hpp
- * @brief genie::mesh_component -- quad/grid geometry component, registered
- *        as "MeshComponent" in the "genie" bison namespace.
+ * @file sprite_component.hpp
+ * @brief genie::sprite_component -- quad/grid geometry component, registered
+ *        as "SpriteComponent" in the "genie" bison namespace.
  */
 #pragma once
 
@@ -28,7 +28,7 @@ class shader_asset;
 /**
  * @brief World-space quad (or grid of quads) an `object` renders as.
  *
- * Fields (registered by `register_mesh_component()`):
+ * Fields (registered by `register_sprite_component()`):
  *  - `"grid_cols"`/`"grid_rows"` (`int32_t`, default `1`) -- a value `>1`
  *    produces a grid of quads rather than a single quad.
  *  - `"width"`/`"height"` (`float`, default `0`) -- world-space size of the
@@ -44,7 +44,7 @@ class shader_asset;
  *  - The sprite surface (spec/42_sprite_surface/DESIGN.md section 3.1):
  *    `"image"` (`"<atlas path>#<image name>"`), `"color"` (the only tint),
  *    `"emissive"`, `"shader_name"` and the shader's `"shader_params"`/
- *    `"shader_textures"` (texture paths). An `animated_mesh_component`
+ *    `"shader_textures"` (texture paths). An `animated_sprite_component`
  *    shows its current frame through `set_frame_image()`, a runtime-only
  *    override of `"image"`.
  *
@@ -54,14 +54,14 @@ class shader_asset;
  * on (nearly) every render/picking pass, so both route through them rather
  * than `get_as()`.
  */
-class mesh_component : public component {
+class sprite_component : public component {
  public:
-  explicit mesh_component(bison::dynamic&& base) : component(std::move(base)) {}
+  explicit sprite_component(bison::dynamic&& base) : component(std::move(base)) {}
 
-  /// @brief Manual `clone_ptr()` override so a `mesh_component` clone stays
-  ///        a `mesh_component` (see `component`'s doc comment).
+  /// @brief Manual `clone_ptr()` override so a `sprite_component` clone stays
+  ///        a `sprite_component` (see `component`'s doc comment).
   bison::dynamic_ptr clone_ptr() const override {
-    bison::dynamic_ptr result{std::make_shared<mesh_component>(bison::dynamic{})};
+    bison::dynamic_ptr result{std::make_shared<sprite_component>(bison::dynamic{})};
     clone_into(*result);
     return result;
   }
@@ -285,11 +285,11 @@ class mesh_component : public component {
 };
 
 /**
- * @brief Register `mesh_component` as `"MeshComponent"` in the `"genie"`
+ * @brief Register `sprite_component` as `"SpriteComponent"` in the `"genie"`
  *        bison namespace, with parent `"Component"_key`.
  *
  * Safe to call more than once (see `register_asset()`).
  */
-void register_mesh_component();
+void register_sprite_component();
 
 } // namespace bdg::genie

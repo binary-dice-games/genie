@@ -1,6 +1,6 @@
 genie_add_test(genie_scene_tests
   test_scene_classes.cpp
-  test_animated_mesh_component.cpp
+  test_animated_sprite_component.cpp
   test_scene_serialization.cpp
   test_quad_tree.cpp
   test_component_index.cpp

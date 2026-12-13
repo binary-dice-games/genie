@@ -6,7 +6,7 @@
  *        the declarative parameter/texture slot descriptors
  *        (`shader_param_desc`/`shader_texture_desc`) and the two new bison
  *        attributes (`ShaderParam`/`ShaderTexture`) that mark which
- *        `mesh_component` fields are bound to a shader's declared slots.
+ *        `sprite_component` fields are bound to a shader's declared slots.
  */
 #pragma once
 

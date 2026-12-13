@@ -55,8 +55,8 @@ decode thread actually plays the video (`video_manager`), never on
 `video_component` (`src/scene/video_component.hpp/.cpp`) follows the
 standard `component` pattern described in
 [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md); it attaches alongside a plain
-`mesh_component` (which still supplies the quad/grid geometry) the same way
-`animated_mesh_component` does, and needs no mesh `"image"`, since its
+`sprite_component` (which still supplies the quad/grid geometry) the same way
+`animated_sprite_component` does, and needs no mesh `"image"`, since its
 texture is generated at runtime from decoded frames, never resolved through
 a baked atlas. Fields:
 
@@ -74,7 +74,7 @@ a baked atlas. Fields:
   `pause()`/`stop()` are line-for-line `audio_source`'s.
 
 **Holds zero engine state** -- no decode handle, frame buffer, or thread --
-following `animated_mesh_component`'s/`audio_source`'s own convention;
+following `animated_sprite_component`'s/`audio_source`'s own convention;
 `video_manager` owns all of it.
 
 ## `video_manager` & the AV-sync algorithm
@@ -263,7 +263,7 @@ present, mirroring the chain's existing "highest-precedence one wins" rule.
 raw-pixel-upload hook and never will without a wish-level change
 (deliberately avoided, same scope cut as the deferred renderer interface
 itself). It does not (yet) special-case `video_component` in
-click-to-select picking the way `animated_mesh_component` is special-cased
+click-to-select picking the way `animated_sprite_component` is special-cased
 -- a video object falls back to mesh-footprint-only (solid) picking rather
 than sampling its actual decoded alpha, a known, disclosed gap rather than
 a rendering-visible one (clicking a transparent region of a video still

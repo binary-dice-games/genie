@@ -18,7 +18,7 @@
 #include "src/persistence/settings_store.hpp"
 #include "src/scene/animation_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -112,8 +112,8 @@ class UiValuesTest : public ::testing::Test {
     auto rc = dynamic::instantiate<ui_rect_component>("genie"_key, "UiRectComponent"_key);
     rc->set_offsets(centre - size * 0.5f, centre + size * 0.5f);
     obj->set_component("UiRectComponent"_key, as_ptr(rc));
-    obj->set_component("MeshComponent"_key,
-        as_ptr(dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key)));
+    obj->set_component("SpriteComponent"_key,
+        as_ptr(dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key)));
     parent.add_child(bdg::bison::key_t{name}, as_ptr(obj));
     return obj;
   }
@@ -136,8 +136,8 @@ class UiValuesTest : public ::testing::Test {
   ui_rect_component* rect_of(const std::string& name) {
     return dynamic_cast<ui_rect_component*>(objects.at(name)->find_component("UiRectComponent"_key));
   }
-  mesh_component* mesh_of(const std::string& name) {
-    return dynamic_cast<mesh_component*>(objects.at(name)->find_component("MeshComponent"_key));
+  sprite_component* mesh_of(const std::string& name) {
+    return dynamic_cast<sprite_component*>(objects.at(name)->find_component("SpriteComponent"_key));
   }
 
   /// One frame: layout, then input.

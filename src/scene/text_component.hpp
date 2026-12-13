@@ -28,7 +28,7 @@ namespace bdg::genie {
  * Fields (registered by `register_text_component()`):
  *  - `"width"`/`"height"` (`float`, default `0`) -- world-space size of the
  *    text box, centered on the owning object's local origin, same
- *    convention as `mesh_component::"width"`/`"height"` (position/rotation/
+ *    convention as `sprite_component::"width"`/`"height"` (position/rotation/
  *    scale come from `pose_component`, not a separate offset field).
  *  - `"text"` (`std::string`, default `""`) -- the string to render. May
  *    contain `'\n'` line breaks; lines also word-wrap at the box width.
@@ -41,7 +41,7 @@ namespace bdg::genie {
  *    `"FontAsset"_key` class.
  *  - `"color"` (`color4`, a single vector field -- see
  * `spec/02_math/DESIGN.md`, default `{1, 1, 1, 1}`) -- tint, mirroring
- * `mesh_component`'s own `"color"`.
+ * `sprite_component`'s own `"color"`.
  *
  * Game UI and localization fields (spec/44_game_ui/DESIGN.md section 6.11):
  *  - `"vertical_align"` (`Top`/`Middle`/`Bottom`, default `Top`) and
@@ -54,7 +54,7 @@ namespace bdg::genie {
  *    the key.
  *
  * `"font_name"` is deliberately **not** a `dynamic_ptr` to the `font_asset`
- * itself, for the same reason `mesh_component::"image"` isn't:
+ * itself, for the same reason `sprite_component::"image"` isn't:
  * `asset_manager` caches exactly one `font_asset` instance per name, and a
  * `dynamic_ptr` field would break that sharing on (de)serialization/
  * `clone_ptr()`. See spec/04_scene_graph/DESIGN.md's "Referencing assets from
@@ -91,7 +91,7 @@ class text_component : public component {
   ///        placed so that `"pivot"` (default centre, `{0, 0}` top-left,
   ///        +y down) is at the object's origin -- `[-width/2, -height/2]` to
   ///        `[width/2, height/2]` for the default, same shape as
-  ///        `mesh_component::local_cell_rect()`'s full-mesh extent.
+  ///        `sprite_component::local_cell_rect()`'s full-mesh extent.
   rect local_rect() const;
 
   /// @brief Set `"width"`/`"height"` (UI layout, spec/44_game_ui section
@@ -144,7 +144,7 @@ class text_component : public component {
 
   /// @brief Cached `get_as<std::string>("text"_key, "")`. Returns a
   ///        reference into the cached field's own storage -- no copy, same
-  ///        as `animated_mesh_component::base_name()`'s pattern -- since
+  ///        as `animated_sprite_component::base_name()`'s pattern -- since
   ///        `"text"` is always a registered default and thus never absent.
   const std::string& text() const { return cached_field(*this, text_field_, bison::key_t{"text"})->as<std::string>(); }
   /// @brief Cached read of `"color"` via `color4_field_view`.

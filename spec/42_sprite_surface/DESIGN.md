@@ -6,7 +6,7 @@ Status: implemented (Linux; wasm, MSYS2 and MSVC not verified).
 
 Remove `MaterialAsset` and `MaterialComponent`. A sprite's surface (atlas
 image, tint, emissive, optional shader and its parameters) becomes fields of
-`MeshComponent`. `AnimatedMeshComponent` becomes a playback driver that
+`SpriteComponent`. `AnimatedSpriteComponent` becomes a playback driver that
 tells the mesh which frame to show, so an animated sprite renders through
 exactly the same surface path as a static one and gains normal maps and
 custom shaders.
@@ -15,16 +15,16 @@ Why: in practice a material is a 1:1 wrapper around one atlas image. The
 demo generator (`tools/demo_content/scenes/genie_scene.py`) writes one
 `.material` per atlas image (39 files, one with a shader); objects share the
 *image*, which the atlas reference already shares. The intermediate asset
-costs a second tint (`MeshComponent::"color"` x the material's), a
+costs a second tint (`SpriteComponent::"color"` x the material's), a
 name-shared mutable object (a script recolouring one crate recolours all 86),
 and two render paths, of which only the material one gets normal maps and
 shaders (spec/14_animation/DESIGN.md "Rendering integration & scope").
-`AnimatedMeshComponent`, `TilemapComponent` and `VideoComponent` already
+`AnimatedSpriteComponent`, `TilemapComponent` and `VideoComponent` already
 carry their surface inline.
 
 In scope:
 
-- `src/scene`: `mesh_component` gains the surface; `animated_mesh_component`
+- `src/scene`: `sprite_component` gains the surface; `animated_sprite_component`
   loses `"color"`/`"emissive"`; `material_component` is deleted.
 - `src/assets`: `material_asset` is deleted; `shader_asset` stays.
 - `src/baked/baked_material.*`, `src/toolchains/material_toolchain.*` and the
@@ -49,7 +49,7 @@ Not in scope:
 
 ## 2. Design goals
 
-1. One component describes how a sprite looks: `MeshComponent`. No asset
+1. One component describes how a sprite looks: `SpriteComponent`. No asset
    sits between an object and its atlas image.
 2. One surface path in the renderer. Static and animated sprites differ
    only in which atlas image is shown; tint, emissive, normal map and shader
@@ -63,7 +63,7 @@ Not in scope:
 
 ## 3. Key abstractions
 
-### 3.1 `mesh_component` (`"MeshComponent"`, script alias `mesh`)
+### 3.1 `sprite_component` (`"SpriteComponent"`, script alias `sprite`)
 
 Geometry fields are unchanged (spec/04_scene_graph, spec/27_sprite_sorting
 section 3.5, spec/33_2d_shadows). The surface is new, Inspector category
@@ -110,11 +110,11 @@ Invariants: caches are C++ members (spec/04 "Referencing assets from the
 scene tree"); a clone re-resolves on first use; `"shader_params"` values
 survive save/load and clone (they are lost today: `.mat` never stored them).
 
-### 3.2 `animated_mesh_component` (`"AnimatedMeshComponent"`, alias `anim`)
+### 3.2 `animated_sprite_component` (`"AnimatedSpriteComponent"`, alias `anim`)
 
 Keeps `"image"` (the `"<atlas>#<base name>"` animation source), `"animation"`,
 `"frame_rate"`, `"loop"`, `"iterations"`, `"playing"`. Loses `"color"` and
-`"emissive"` (the mesh's apply). Requires a `MeshComponent` on the same
+`"emissive"` (the mesh's apply). Requires a `SpriteComponent` on the same
 object, as today. Holds no playback state (spec/14 unchanged).
 
 ### 3.3 `animation_manager`
@@ -159,35 +159,36 @@ Per frame, unchanged order (spec/14 "Tick ordering"):
    shader params still batch.
 
 Asset loading (spec/35): `asset_dependencies` lists, per mesh, the
-`"image"` atlas and the `"shader_name"` shader; per animated mesh, its
-atlas; per `.anim` string track on `MeshComponent.image`, each keyed atlas.
+`"image"` atlas and the `"shader_name"` shader; per animated sprite, its
+atlas; per `.anim` string track on `SpriteComponent.image`, each keyed atlas.
 
 ## 5. Public API contract
 
 - Bison: the fields and methods of 3.1/3.2. No C ABI additions; everything
   is reached through the generic field/method calls.
-- Scripts: `obj.mesh.image = "textures/demo.atlas#crate"`,
-  `obj.mesh.emissive`, `obj.mesh.shader_name`, `obj.mesh.color` via the
+- Scripts: `obj.sprite.image = "textures/demo.atlas#crate"`,
+  `obj.sprite.emissive`, `obj.sprite.shader_name`, `obj.sprite.color` via the
   existing `Scriptable` reflection (spec/23); `material_name` disappears.
 - Keyframe animation (spec/37): sprite swaps are string tracks on
-  `MeshComponent.image` (formerly `MaterialComponent.material_name`);
+  `SpriteComponent.image` (formerly `MaterialComponent.material_name`);
   `"emissive"` becomes animatable. `"shader_params"` stays excluded (nested).
-- Networking (spec/39) default replication: `MeshComponent` `"image"` and
-  `"color"` replace `MaterialComponent` material and `AnimatedMeshComponent`
+- Networking (spec/39) default replication: `SpriteComponent` `"image"` and
+  `"color"` replace `MaterialComponent` material and `AnimatedSpriteComponent`
   colour. Frame overrides are not replicated; each peer derives them from
   the replicated animation fields.
 - MCP (spec/22): `create_material`/`set_material` are removed; agents set
-  `MeshComponent` fields with the generic object-field tools. `get_asset`'s
+  `SpriteComponent` fields with the generic object-field tools. `get_asset`'s
   default class (`MaterialAsset`) is removed.
 - Prefabs (spec/24): surface fields override per field like any other;
   `"shader_params"` is one field (whole-object override).
 
 ## 6. Design decisions
 
-- **D1. Surface on `MeshComponent`, not a new `SpriteComponent`.** A mesh
-  without an image draws nothing, and the mesh already holds `"color"`,
-  `"pivot_source": "Image"` and the shadow settings. A separate component
-  would bring back the two-components-per-sprite shape this project removes.
+- **D1. Surface on the geometry component (now `SpriteComponent`), not a
+  second one.** A sprite without an image draws nothing, and the component
+  already holds `"color"`, `"pivot_source": "Image"` and the shadow settings.
+  A separate surface component would bring back the two-components-per-sprite
+  shape this project removes.
 - **D2. Remove the asset entirely, not keep it as an optional shared
   override.** Two ways to give a sprite its look is the confusion being
   removed. Shared looks are prefabs, which also share geometry, shadows and
@@ -254,13 +255,13 @@ Documents updated by the implementation (step 9):
 |---|---|
 | spec/01 | Overview and decision examples stop naming materials. |
 | spec/03 | Remove `material_asset`; "Material shaders" becomes "Sprite shaders" on the mesh. |
-| spec/04 | Asset-reference examples use `mesh_component::"image"`. |
+| spec/04 | Asset-reference examples use `sprite_component::"image"`. |
 | spec/07 | "Scene-graph inputs", "Per-cell image resolution order" (video > mesh current image), "Material shaders — rendering side". |
 | spec/09, spec/21 | Inspector surface section, removed material commands and drag class. |
 | spec/13, spec/40 | Material toolchain and `.mat` rows removed. |
-| spec/14 | `animated_mesh_component` fields, frame override, rendering section. |
+| spec/14 | `animated_sprite_component` fields, frame override, rendering section. |
 | spec/22, docs/mcp.md | Material tools removed. |
-| spec/24, docs/prefabs.md | Examples use `MeshComponent` `"image"`. |
+| spec/24, docs/prefabs.md | Examples use `SpriteComponent` `"image"`. |
 | spec/37 | "Sprite color" note and the material exclusion. |
 | spec/39, docs/networking.md | Default replicated fields. |
 | README, docs/examples.md, docs/known-issues.md | Material wording, "Authoring a sprite shader". |

@@ -164,7 +164,7 @@ tree is never mutated again.
 
 ## Authoring a sprite shader
 
-A sprite's `MeshComponent` can reference a `shader_asset`
+A sprite's `SpriteComponent` can reference a `shader_asset`
 (`spec/03_assets/DESIGN.md`'s "Sprite shaders" section) that
 customizes the deferred geometry pass's fragment stage, with declared
 parameters/textures reflected onto the mesh for editing. A shader
@@ -201,7 +201,7 @@ asset is a small JSON manifest, loaded via
   assigned -- see `spec/07_rendering/DESIGN.md`'s "Sprite shaders" section
   for why). Each is a texture path on the mesh.
 
-Assign it with `mesh_component::set_shader_name()` (scripts: `mesh.shader_name
+Assign it with `sprite_component::set_shader_name()` (scripts: `sprite.shader_name
 = "shaders/toon.shader"`; in the editor, drop the shader tile on the mesh's
 Shader slot in the Inspector) -- the mesh's `"shader_params"`/
 `"shader_textures"` fields are then synthesized automatically to match.
@@ -231,7 +231,7 @@ genie::coroutine move_to(genie::pose_component& pose, float target_x, float targ
   }
 }
 
-genie::coroutine attack_sequence(genie::pose_component& pose, genie::animated_mesh_component& anim, float tx, float ty) {
+genie::coroutine attack_sequence(genie::pose_component& pose, genie::animated_sprite_component& anim, float tx, float ty) {
   co_await move_to(pose, tx, ty, /*step=*/5.0f);       // nested coroutine, awaited directly
   anim.as<std::string>("animation"_key) = "attack";
   co_await genie::wait_seconds(0.5f);                  // let the animation play out

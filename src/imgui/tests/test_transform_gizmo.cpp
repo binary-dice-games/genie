@@ -25,7 +25,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -77,7 +77,7 @@ class GizmoTest : public test::GenieSessionTest {
     io.Fonts->SetTexID(ImTextureID{1});
     io.MousePos = ImVec2(-1.0f, -1.0f); // starts well outside the viewport
 
-    // A single object "A" at the world origin, with a 20x20 MeshComponent --
+    // A single object "A" at the world origin, with a 20x20 SpriteComponent --
     // click-to-select's find_object_at_point() requires one (it hit-tests
     // mesh cells, the gizmo itself never needed one since it only reads
     // object::world_transform()/find_component()). No image:
@@ -87,10 +87,10 @@ class GizmoTest : public test::GenieSessionTest {
     object_id_ = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 20.0f;
     (*mesh)["height"_key] = 20.0f;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -181,10 +181,10 @@ class GizmoTest : public test::GenieSessionTest {
     pose->set_position(x, y);
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 20.0f;
     (*mesh)["height"_key] = 20.0f;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     auto sc = ctx_->scene_manager->find("GizmoScene"_key);
     genie::layer* lyr = nullptr;
@@ -208,7 +208,7 @@ class GizmoTest : public test::GenieSessionTest {
   // convention requires (format is sniffed from content, not the
   // extension). Also writes the matching .atlas manifest (one image,
   // "obj", spanning the whole 2x2 page) required for
-  // mesh_component::resolved_atlas()/atlas_asset::find_image() to resolve
+  // sprite_component::resolved_atlas()/atlas_asset::find_image() to resolve
   // it at all.
   void ensure_half_transparent_texture() {
     auto dir = ctx_->resource_dir / "textures";
@@ -293,7 +293,7 @@ class GizmoTest : public test::GenieSessionTest {
     return id;
   }
 
-  // Adds an object with Pose+Mesh components (a 20x20 single-cell mesh
+  // Adds an object with Pose+Sprite components (a 20x20 single-cell mesh
   // showing ensure_half_transparent_texture()'s image) directly
   // to the already-loaded scene's one layer -- mirrors add_object_with_mesh()
   // but for alpha-aware picking tests, which need an object whose rendered
@@ -312,10 +312,10 @@ class GizmoTest : public test::GenieSessionTest {
     (*pose)["depth"_key] = depth;
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
-    auto mesh = dynamic::instantiate<genie::mesh_component>("genie"_key, "MeshComponent"_key);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 20.0f;
     (*mesh)["height"_key] = 20.0f;
-    obj->set_component("MeshComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
 
     mesh->set_image("textures/half_transparent.atlas#obj");
     (*mesh)["color"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, tint_a};

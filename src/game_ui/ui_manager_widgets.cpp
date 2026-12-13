@@ -13,7 +13,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/rmi/shared/ids.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
@@ -110,8 +110,8 @@ object& ensure_quad(object& parent, const std::string& name) {
   auto obj = object::create(name);
   obj->set_component("PoseComponent"_key,
       dynamic_ptr{dynamic::instantiate<pose_component>("genie"_key, "PoseComponent"_key)});
-  obj->set_component("MeshComponent"_key,
-      dynamic_ptr{dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key)});
+  obj->set_component("SpriteComponent"_key,
+      dynamic_ptr{dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key)});
   (*obj)["sibling_order"_key] = int32_t{1000000};
   (*obj)["visible"_key] = false;
   object& ref = *obj;
@@ -125,7 +125,7 @@ void place_quad(object& quad, vec2 top_left, vec2 size, const color4& color) {
     if (std::fabs(now.x - top_left.x) > 1e-4f || std::fabs(now.y - top_left.y) > 1e-4f)
       pose->set_position(top_left.x, top_left.y);
   }
-  if (auto* mesh = comp_of<mesh_component>(quad, "MeshComponent"_key)) {
+  if (auto* mesh = comp_of<sprite_component>(quad, "SpriteComponent"_key)) {
     mesh->set_box(size.x, size.y, {0.0f, 0.0f});
     const color4 c = mesh->color();
     if (std::fabs(c.r - color.r) + std::fabs(c.g - color.g) + std::fabs(c.b - color.b) + std::fabs(c.a - color.a) >
@@ -1028,7 +1028,7 @@ void ui_manager::sync_prompts(scene& sc) {
       const auto [family, control] = prompt_for(prompt->action());
       const std::string glyphs = prompt->glyphs();
       auto* text = comp_of<text_component>(*obj, "TextComponent"_key);
-      if (auto* mesh = comp_of<mesh_component>(*obj, "MeshComponent"_key); mesh && !glyphs.empty() && !control.empty()) {
+      if (auto* mesh = comp_of<sprite_component>(*obj, "SpriteComponent"_key); mesh && !glyphs.empty() && !control.empty()) {
         const std::string image = glyphs + "#" + family + "-" + control;
         if (mesh->image() != image)
           mesh->set_image(image);

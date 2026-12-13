@@ -425,7 +425,7 @@ uint32_t fnv1a(const std::string& text) {
 } // namespace
 
 TEST(DemoContentPack, NoSourceUsesMaterials) {
-  // Sprites keep their image on the MeshComponent: no demo source may name
+  // Sprites keep their image on the SpriteComponent: no demo source may name
   // the material component, its field or a material file -- as text or, in
   // binary scenes, as the class key's hash.
   const uint32_t component_hash = fnv1a("MaterialComponent");

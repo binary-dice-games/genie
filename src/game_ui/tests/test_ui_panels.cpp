@@ -13,7 +13,7 @@
 #include "src/math/field_vector_view.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/mesh_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
@@ -96,8 +96,8 @@ class UiPanelsTest : public ::testing::Test {
     obj->set_component("UiRectComponent"_key, as_ptr(rc));
     obj->set_component("UiPanelComponent"_key,
         as_ptr(dynamic::instantiate<ui_panel_component>("genie"_key, "UiPanelComponent"_key)));
-    auto mc = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
-    obj->set_component("MeshComponent"_key, as_ptr(mc));
+    auto mc = dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key);
+    obj->set_component("SpriteComponent"_key, as_ptr(mc));
     canvas->add_child(bdg::bison::key_t{name}, as_ptr(obj));
     return obj;
   }
@@ -110,8 +110,8 @@ class UiPanelsTest : public ::testing::Test {
     obj->set_component("UiRectComponent"_key, as_ptr(rc));
     obj->set_component("UiButtonComponent"_key,
         as_ptr(dynamic::instantiate<ui_button_component>("genie"_key, "UiButtonComponent"_key)));
-    auto mc = dynamic::instantiate<mesh_component>("genie"_key, "MeshComponent"_key);
-    obj->set_component("MeshComponent"_key, as_ptr(mc));
+    auto mc = dynamic::instantiate<sprite_component>("genie"_key, "SpriteComponent"_key);
+    obj->set_component("SpriteComponent"_key, as_ptr(mc));
     parent.add_child(bdg::bison::key_t{name}, as_ptr(obj));
     objects[name] = obj.get();
     return obj;
@@ -368,7 +368,7 @@ TEST_F(UiPanelsTest, PauseGamePanelsFreezeGameTimeAndTransitionsRunUnscaled) {
   (*panel(options))["pause_game"_key] = true;
   (*panel(options))["transition"_key] = "Fade"_key;
   (*panel(options))["transition_time"_key] = 0.2f;
-  auto* o1 = dynamic_cast<mesh_component*>(objects.at("O1")->find_component("MeshComponent"_key));
+  auto* o1 = dynamic_cast<sprite_component*>(objects.at("O1")->find_component("SpriteComponent"_key));
 
   mgr->open_panel(*sc, *options);
   EXPECT_EQ(time->scale(), 0.0f);

@@ -9,7 +9,7 @@ be soft. The design is in
 ## Turn shadows on
 
 1. On a **Light Component** (Point or Directional), tick **Cast Shadows**.
-2. On each **Mesh Component** whose sprite should throw a shadow, tick **Cast
+2. On each **Sprite Component** whose sprite should throw a shadow, tick **Cast
    Shadows**. Trees, characters and props usually do; the ground does not.
 3. Set the ground, rugs, puddles and other floor decals to **Shadow Surface:
    Flat**. A `Flat` sprite never casts and receives shadows on the floor plane.

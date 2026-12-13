@@ -7,7 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "src/math/field_vector_view.hpp"
-#include "src/scene/animated_mesh_component.hpp"
+#include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
@@ -114,7 +114,7 @@ genie::coroutine move_to(
 // "animation"/"playing" the same way a real script would select and start
 // an animation, then "finishes playing" after a fixed duration.
 genie::coroutine play_animation(
-    genie::animated_mesh_component& anim,
+    genie::animated_sprite_component& anim,
     std::string name,
     float duration) {
   anim.as<std::string>("animation"_key) = name;
@@ -127,7 +127,7 @@ genie::coroutine play_animation(
 // position, then plays an animation once it arrives, spanning many frames.
 genie::coroutine move_then_play_animation(
     genie::pose_component& pose,
-    genie::animated_mesh_component& anim,
+    genie::animated_sprite_component& anim,
     float target_x,
     float target_y) {
   co_await move_to(pose, target_x, target_y, /*step=*/5.0f);
@@ -291,13 +291,13 @@ TEST_F(CoroutineManagerTest, MoveThenPlayAnimationExample) {
   auto obj = genie::object::create("Hero");
   auto pose = dynamic::instantiate<genie::pose_component>(
       "genie"_key, "PoseComponent"_key);
-  auto anim = dynamic::instantiate<genie::animated_mesh_component>(
-      "genie"_key, "AnimatedMeshComponent"_key);
+  auto anim = dynamic::instantiate<genie::animated_sprite_component>(
+      "genie"_key, "AnimatedSpriteComponent"_key);
   obj->set_component(
       "PoseComponent"_key,
       dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
   obj->set_component(
-      "AnimatedMeshComponent"_key,
+      "AnimatedSpriteComponent"_key,
       dynamic_ptr{std::static_pointer_cast<dynamic>(anim)});
 
   auto id = mgr->start(move_then_play_animation(*pose, *anim, 10.0f, 0.0f));
