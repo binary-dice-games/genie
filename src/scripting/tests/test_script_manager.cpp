@@ -866,6 +866,38 @@ class Play(Behaviour):
   EXPECT_EQ(var<std::string>(*play, "state"), "Pressed");
 }
 
+// sprite_points events reach on_sprite_points with the points as vec2s
+// (spec/27_sprite_sorting/DESIGN.md section 3.6).
+TEST_F(ScriptManagerTest, SpritePointsReachOnSpritePoints) {
+  write("scripts/fighter.py", R"(
+from genie import Behaviour
+class Fighter(Behaviour):
+    def on_sprite_points(self, event):
+        fist = event['points']['fist']
+        self.fist_x = fist.x
+        self.fist_y = fist.y
+        self.image = event['image']
+        self.cell_y = event['cell'][1]
+)");
+  auto fighter = add_object("Fighter", 0, 0, {"scripts/fighter.py"});
+  frames(1);
+  auto points = std::make_shared<dynamic>();
+  (*points)["fist"_rkey] = std::vector<float>{12.5f, -3.0f};
+  auto params = std::make_shared<dynamic>();
+  (*params)["image"_rkey] = std::string{"hero_punch_03"};
+  (*params)["animation"_rkey] = std::string{"punch"};
+  (*params)["cell"_rkey] = std::vector<int32_t>{2, 5};
+  (*params)["points"_rkey] = dynamic_ptr{points};
+  events_->send("sprite_points"_key, fighter->id(), dynamic_ptr{params});
+  events_->dispatch(); // the animation manager's dispatch, in the engine
+  frames(1);
+
+  EXPECT_FLOAT_EQ(var<float>(*fighter, "fist_x"), 12.5f);
+  EXPECT_FLOAT_EQ(var<float>(*fighter, "fist_y"), -3.0f);
+  EXPECT_EQ(var<std::string>(*fighter, "image"), "hero_punch_03");
+  EXPECT_EQ(var<int32_t>(*fighter, "cell_y"), 5);
+}
+
 // genie.time.scale writes the session's game time; unscaled_dt defaults to
 // dt when the host gives none (spec/44_game_ui section 9.5).
 TEST_F(ScriptManagerTest, TimeScaleIsReadableAndWritable) {

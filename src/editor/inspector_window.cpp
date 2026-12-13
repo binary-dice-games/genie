@@ -2600,8 +2600,15 @@ void inspector_window::on_sprite_value_changed(context& gs, const wish::object_i
       sprite_meta::set_pivot(meta, image, point, {v[0], v[1]});
       return true;
     };
-  } else if (name == "collider" && value->is<int32_t>()) {
-    const int32_t shape = value->as<int32_t>();
+  } else if (name == "collider" && (value->is<int32_t>() || value->is<std::string>())) {
+    // The object inspector reports an Enum combo by its entry name.
+    int32_t shape = 0;
+    if (value->is<int32_t>())
+      shape = value->as<int32_t>();
+    else if (const std::string& text = value->as<std::string>(); text == "Box")
+      shape = 1;
+    else if (text == "Circle")
+      shape = 2;
     std::optional<atlas_collider> c;
     if (shape == 1) {
       c = atlas_collider{};

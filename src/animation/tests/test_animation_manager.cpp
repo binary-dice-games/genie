@@ -542,7 +542,8 @@ void record_points_on(genie::object& obj, std::vector<points_call>& out) {
     call.cell = p.get_as<std::vector<int32_t>>("cell"_key, {});
     if (const auto* pts = p.findField<dynamic_ptr>("points"_key); pts && *pts)
       (*pts)->forEach([&](bdg::bison::key_t k, const field& f) {
-        call.points[lookup_registered_key_name(k.id).value_or("?")] = f.as<std::vector<float>>();
+        if (f.is<std::vector<float>>()) // skips the class field
+          call.points[lookup_registered_key_name(k.id).value_or("?")] = f.as<std::vector<float>>();
       });
     out.push_back(std::move(call));
     return dynamic{};
