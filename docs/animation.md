@@ -121,7 +121,9 @@ step through the image's animation. Inherited pivots (hollow) come from a
 base or animation entry; dragging one overrides it for this image.
 
 Every edit is undoable and goes into the atlas `.meta`, so it can also be
-written by hand; the atlas is rebaked into its binary `.atlas`:
+written by hand. Edits do not rebake the atlas (that takes a few seconds): the
+Assets panel highlights its name, and **Bake Changes** there bakes it into its
+binary `.atlas`. Play mode uses the old values until then.
 
 ```json
 {
@@ -161,6 +163,10 @@ def on_sprite_points(self, event):
 ```
 
 **Colliders.** A RigidbodyComponent with shape `Sprite` takes the shown
-image's collider, mapped onto the sprite's quad (size, pivot, scale). Tiles
-whose tileset collision is `Sprite` do the same per cell
+image's collider, mapped onto the sprite's quad (size, pivot, scale). Set the
+collider on the atlas image, press **Bake Changes** in the Assets window, and
+give the object a SpriteComponent showing that image. An image without a
+collider gives the RigidbodyComponent's Width/Height box. The physics overlay
+shows the shape in use; a body already simulating keeps its shape until the
+next Play. Tiles whose tileset collision is `Sprite` do the same per cell
 ([tilemaps](tilemaps.md)).

@@ -725,9 +725,22 @@ class, out of scope for now.
 Clicking any file tile (picture or caption) selects the asset, and the
 Inspector edits what that asset itself owns: a post effect's parameters (spec/34 section 5.6), a texture atlas's `filter` /
 `padding` / `page_size`, a shader's parameter defaults. The last two rewrite
-the `.meta` and rebake synchronously. Types with no settings (fonts, sounds,
+the `.meta` only (see "Deferred bakes"). Types with no settings (fonts, sounds,
 video, scripts) show their source and Agent Info; tilesets and prefabs keep
 their own editors.
+
+### Deferred bakes
+
+Baking a texture atlas takes seconds, so `.meta` edits (the settings above and
+the sprite section's pivots and colliders, spec/27) never bake. The command
+records the edit in `editor_manager::unbaked_assets()` (`pending_bakes`): an
+asset is pending while its `.meta` differs from what its baked file was built
+from, until undo restores the text or any bake writes the baked file after the
+`.meta`. The Assets panel colors the names of pending files and the folders
+above them and shows **Bake Changes**, which runs the processor on just those assets.
+Until then the game (play mode included) uses the old bake; the sprite section
+reads pivots and colliders from the `.meta`. The list is not persisted: opening
+a project (`--rebake`) and a package build bake stale assets anyway.
 
 ### Asset lists
 

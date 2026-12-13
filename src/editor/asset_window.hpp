@@ -17,8 +17,10 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -96,8 +98,9 @@ class asset_window : public wish::form {
   ///        no up-to-date thumbnail and its `.meta` does not opt out (see
   ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
   void request_thumbnail(context& gs, const std::string& rel_path);
-  /// What a "Rebuild" menu entry reruns the asset toolchains on.
-  enum class rebuild_scope { selected, folder, type, all };
+  /// What a "Rebuild" menu entry reruns the asset toolchains on; `modified`
+  /// is the "Bake Changes" button (`editor_manager::unbaked_assets()`).
+  enum class rebuild_scope { selected, folder, type, all, modified };
   /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced) on
   ///        the chosen part of the source-asset tree, writing into the
   ///        sandbox, then reloads the loaded assets and rescans the disk --
@@ -109,6 +112,9 @@ class asset_window : public wish::form {
   /// toolbar's progress bar tracks it and the reload happens when it ends.
   /// Only one rebuild runs at a time (a second request logs and is ignored).
   void rebuild(context& gs, rebuild_scope scope);
+  /// @brief Assets awaiting a bake, as one string: the view is rebuilt when
+  ///        it changes.
+  std::string unbaked_signature(context& gs) const;
   /// @brief Whether a rebuild is currently running.
   bool rebuild_running() const;
   /// @brief Reveals `asset_source_location()` of the selected asset (or the current
@@ -169,6 +175,11 @@ class asset_window : public wish::form {
   wish::ui_element_ptr grid_ptr_; ///< WrapLayout of tiles
   wish::ui_element_ptr folders_ptr_; ///< folder tree pane
   wish::ui_element_ptr crumbs_ptr_; ///< breadcrumb HorizontalLayout
+  /// The breadcrumb's widgets, rebuilt only when the folder changes.
+  std::optional<std::string> crumb_folder_;
+  std::vector<bison::key_t> crumb_ids_;
+  std::vector<std::string> crumb_paths_;
+  std::vector<std::pair<bison::key_t, std::string>> crumb_targets_; ///< Button -> folder.
   bison::key_t window_id_;
   bison::key_t btn_refresh_id_;
   bison::key_t search_id_;
@@ -207,6 +218,10 @@ class asset_window : public wish::form {
   std::string link_package_;
   /// package_signature() at the last rebuild_view().
   std::string package_signature_;
+  /// unbaked_signature() at the last rebuild_view().
+  std::string unbaked_signature_;
+  /// "Bake Changes" toolbar button, shown while assets await a bake.
+  wish::ui_element_ptr btn_bake_ptr_;
   /// "on_editor_scene_changed": rebuilds when package_signature() changed.
   subscription_id scene_changed_sub_{0};
   /// "Rebuild" menu entries -> scope.

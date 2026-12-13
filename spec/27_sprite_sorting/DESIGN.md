@@ -270,7 +270,9 @@ Consumers map it onto the quad the image is drawn on, like the points:
 
 - `rigidbody_component` shape `Sprite`: the shown image's collider on the
   `SpriteComponent` quad (size, pivot, pose scale). The body is created once
-  the atlas has loaded; an image without a collider gets no shape.
+  the atlas has loaded; an image without a collider gets the component's
+  `"width"`/`"height"` box. `rigidbody_collider()` computes the shape for the
+  simulation, the editor's physics overlay and the navigation bake.
 - Tileset collision `Sprite` (`spec/30_tilemaps`): per cell, the tile's
   first-frame image's collider (a circle becomes an octagon) as its own
   polygon, not merged with neighbours; `Full` when the image has none.
@@ -283,16 +285,19 @@ Inspector a **Sprite** section: a `SpritePivotEditor` preview
 ground pivot, named points and collider as draggable handles (integer
 pixel snap, Shift for quarter pixels; the preview keeps its zoom while
 dragging so points can leave the image), previous/next frame buttons, an
-object inspector with the values in pixels and the collider shape, and per
-own point a name box and remove button, plus **Add Pivot**.
+object inspector with the ground pivot and collider values in pixels, a
+table of named pivots (name, position and, for own points, a remove button
+on one row), plus **Add Pivot**.
 
 Edits go to the image's **exact** entries of the atlas `.meta`
 (`src/editor/sprite_meta`): an inherited point or collider is shown
 (hollow / "(inherited)") and editing it writes an override for this image;
 remove and rename apply to own entries only. Each edit is one
-`set_asset_files_command` (write `.meta`, rebake, reload), so it is
-undoable and the file stays hand-editable. The preview shows the dragged
-value until the rebaked atlas reports it.
+`set_asset_files_command` (write `.meta`), so it is undoable and the file
+stays hand-editable. The atlas is not rebaked until the user asks (spec/09
+"Deferred bakes"); meanwhile the section and preview recompute pivots and the
+collider from the `.meta` (`sprite_meta::apply_to_entry()`, the toolchain's
+matching rules).
 
 ## 4. Sort modes and keys
 

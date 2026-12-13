@@ -97,7 +97,7 @@ class HierarchyWindowTest : public test::GenieSessionTest {
     return node ? node->get_as<std::string>("label"_key, std::string{}) : std::string{};
   }
 
-  /// A row's label without the " [active]" marker.
+  /// A row's label without its "  [...]" notes.
   std::string label_name(size_t row_idx) const {
     std::string l = row_label(row_idx);
     auto pos = l.find("  [");
@@ -822,19 +822,27 @@ TEST_F(HierarchyWindowTest, LayerRowClickSelectsAndActivatesLayer) {
   EXPECT_TRUE(row_node(0)->get_as<bool>("selected"_key, false));
 }
 
-TEST_F(HierarchyWindowTest, LayerRowLabelShowsParallaxAndActiveMarker) {
+TEST_F(HierarchyWindowTest, TheActiveLayerAndItsObjectsAreColored) {
+  click_create();
   refresh_tree();
-  EXPECT_TRUE(ends_with(row_label(0), "  [active]")) << row_label(0);
+  const auto color = [&](size_t row) { return row_node(row)->get_as<std::string>("text_color"_key, ""); };
+  EXPECT_EQ(color(0), "#50D2F0") << "the active layer";
+  EXPECT_EQ(color(1), "#50D2F0") << "an object in it";
+  EXPECT_EQ(row_label(0).find("active"), std::string::npos) << row_label(0);
+}
+
+TEST_F(HierarchyWindowTest, LayerRowLabelShowsParallax) {
+  refresh_tree();
 
   genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
   ASSERT_NE(lyr, nullptr);
   (*lyr)["camera_distance"_key] = 2.0f;
   refresh_tree();
-  EXPECT_TRUE(ends_with(row_label(0), "  [x0.5, active]")) << row_label(0);
+  EXPECT_TRUE(ends_with(row_label(0), "  [x0.5]")) << row_label(0);
 
   (*lyr)["screen_space"_key] = true;
   refresh_tree();
-  EXPECT_TRUE(ends_with(row_label(0), "  [screen, active]")) << row_label(0);
+  EXPECT_TRUE(ends_with(row_label(0), "  [screen]")) << row_label(0);
 }
 
 TEST_F(HierarchyWindowTest, CreateWithNoSelectionUsesActiveLayer) {

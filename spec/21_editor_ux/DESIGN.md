@@ -297,7 +297,7 @@ flat `rows_` vector it builds a node tree:
 
 | Gesture | Effect |
 |---|---|
-| Click label | `select()`; on a layer row, `select_layer()`: the layer's fields show in the Inspector and it becomes the active layer (spec/25_camera_parallax/DESIGN.md section 3.3). A layer row's label also shows its parallax and the active marker, e.g. "Far  [x0.33, active]". |
+| Click label | `select()`; on a layer row, `select_layer()`: the layer's fields show in the Inspector and it becomes the active layer (spec/25_camera_parallax/DESIGN.md section 3.3). A layer row's label also shows its parallax, e.g. "Far  [x0.33]"; the active layer's row and every object in it have cyan icons and text (TreeNode `text_color`). |
 | Ctrl+click / Shift+click | `toggle_selection()` / range select. Needs `ctrl`/`shift` in `clicked`'s payload. |
 | Double-click label | Frame the object in the Scene view (Unity). Needs `activated`. |
 | Drag a node onto a node | Reparent (unchanged command and guards). Needs drag/drop on the node's own item. |

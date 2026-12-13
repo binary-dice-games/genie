@@ -214,6 +214,8 @@ constexpr const char* kAssetWindowLayout = R"({
                            "folder": { "type": "MenuItem", "label": "Current Folder", "order": 1 },
                            "type": { "type": "MenuItem", "label": "All of the Selected Type", "order": 2 },
                            "all": { "type": "MenuItem", "label": "All Assets", "order": 3 } } },
+            "btn_bake": { "type": "Button", "label": "Bake Changes", "visible": false, "order": 1,
+                          "tooltip": "Bake the assets whose settings or pivots were edited, highlighted in the tree" },
             "btn_explorer": { "type": "Button", "label": "Show in Explorer", "order": 3,
                               "tooltip": "Open the selected asset's source file location in the file explorer" },
             "packages": { "type": "Combo", "label": "##packages", "items": "Linked Packages\nAll Packages",
@@ -246,6 +248,13 @@ constexpr const char* kAssetWindowLayout = R"({
     }
   }
 })";
+
+} // namespace
+
+namespace {
+
+/// Text color of files and folders awaiting a bake.
+constexpr const char* kUnbakedColor = "#D8A657";
 
 } // namespace
 
@@ -284,6 +293,11 @@ void asset_window::on_init() {
     tree.with(std::string("vbox.toolbar.rebuild.") + name, [&, scope = scope](const auto& e) {
       rebuild_items_[wish_id_of(e)] = scope;
     });
+  tree.with("vbox.toolbar.btn_bake", [&](const auto& e) {
+    btn_bake_ptr_ = e;
+    rebuild_items_[wish_id_of(e)] = rebuild_scope::modified;
+    (*e)["icon"_key] = wish_icon("refresh");
+  });
   tree.with("vbox.toolbar.btn_explorer", [&](const auto& e) {
     btn_explorer_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("folder_open");
@@ -318,7 +332,7 @@ void asset_window::on_init() {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
       dispatch_scope scope{*sess_lock};
       auto& gs = static_cast<context&>(*sess_lock);
-      if (package_signature(gs) != package_signature_)
+      if (package_signature(gs) != package_signature_ || unbaked_signature(gs) != unbaked_signature_)
         rebuild_view(gs);
     });
   }
@@ -606,8 +620,15 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     return dir + name.substr(0, name.find('.')) + ".meta";
   };
 
+  std::vector<std::string> filters; // one processor run each
   std::string filter;
-  if (scope == rebuild_scope::selected || scope == rebuild_scope::type) {
+  if (scope == rebuild_scope::modified) {
+    if (gs.editor_manager)
+      for (const auto& e : gs.editor_manager->unbaked_assets().pending())
+        filters.push_back(" --only_meta=\"" + e.meta.lexically_relative(source).generic_string() + "\"");
+    if (filters.empty())
+      return;
+  } else if (scope == rebuild_scope::selected || scope == rebuild_scope::type) {
     if (selected_path_.empty()) {
       log_warning(kLogAssets, "rebuild: no asset selected (click an asset's name first)");
       return;
@@ -641,7 +662,9 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     std::filesystem::path root = source;
     if (scope == rebuild_scope::folder && !current_folder_.empty())
       root = source / current_folder_;
-    if (scope == rebuild_scope::selected) {
+    if (scope == rebuild_scope::modified) {
+      expected = filters.size();
+    } else if (scope == rebuild_scope::selected) {
       expected = 1;
     } else if (scope != rebuild_scope::type) {
       for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
@@ -650,11 +673,19 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     }
   }
 
-  std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
-      gs.resource_dir.string() + "\" --force" + filter + " 2>&1";
+  if (filters.empty())
+    filters.push_back(filter);
+  std::vector<std::string> cmds;
+  for (const auto& f : filters) {
+    std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
+        gs.resource_dir.string() + "\" --force" + f + " 2>&1";
 #ifdef _WIN32
-  cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
+    cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
 #endif
+    cmds.push_back(std::move(cmd));
+  }
+  if (gs.editor_manager)
+    gs.editor_manager->unbaked_assets().begin_bake();
 
   auto job = std::make_shared<rebuild_job>();
   job->window = this;
@@ -668,46 +699,50 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   }
   log_info(kLogAssets, "asset rebuild started");
 
-  std::thread([job, cmd]() {
-    int rc = -1;
-#ifdef _WIN32
-    FILE* pipe = _popen(cmd.c_str(), "r");
-#else
-    FILE* pipe = popen(cmd.c_str(), "r");
-#endif
+  std::thread([job, cmds]() {
+    bool ok = true;
     size_t baked = 0;
-    if (pipe) {
-      std::string line;
-      int ch;
-      auto flush_line = [&] {
-        if (line.empty())
-          return;
-        const bool failed = line.find("FAILED") != std::string::npos;
-        (failed ? log_error : log_info)(kLogAssets, line);
-        if (line.find("] baked ") != std::string::npos)
-          ++baked;
-        line.clear();
-        auto sess = wish::context_wlock{*job->sync};
-        dispatch_scope scope{*sess};
-        std::lock_guard<std::mutex> lock(job->mtx);
-        if (job->window && job->window->progress_ptr_ && job->expected > 0)
-          (*job->window->progress_ptr_)["value"_key] =
-              std::min(0.95f, static_cast<float>(baked) / static_cast<float>(job->expected));
-      };
-      while ((ch = std::fgetc(pipe)) != EOF) {
-        if (ch == 10 || ch == 13)
-          flush_line();
-        else
-          line.push_back(static_cast<char>(ch));
-      }
-      flush_line();
+    for (const std::string& cmd : cmds) {
+      int rc = -1;
 #ifdef _WIN32
-      rc = _pclose(pipe);
+      FILE* pipe = _popen(cmd.c_str(), "r");
 #else
-      rc = pclose(pipe);
+      FILE* pipe = popen(cmd.c_str(), "r");
 #endif
-    } else {
-      log_error(kLogAssets, "rebuild: could not start the asset processor");
+      if (pipe) {
+        std::string line;
+        int ch;
+        auto flush_line = [&] {
+          if (line.empty())
+            return;
+          const bool failed = line.find("FAILED") != std::string::npos;
+          (failed ? log_error : log_info)(kLogAssets, line);
+          if (line.find("] baked ") != std::string::npos)
+            ++baked;
+          line.clear();
+          auto sess = wish::context_wlock{*job->sync};
+          dispatch_scope scope{*sess};
+          std::lock_guard<std::mutex> lock(job->mtx);
+          if (job->window && job->window->progress_ptr_ && job->expected > 0)
+            (*job->window->progress_ptr_)["value"_key] =
+                std::min(0.95f, static_cast<float>(baked) / static_cast<float>(job->expected));
+        };
+        while ((ch = std::fgetc(pipe)) != EOF) {
+          if (ch == 10 || ch == 13)
+            flush_line();
+          else
+            line.push_back(static_cast<char>(ch));
+        }
+        flush_line();
+#ifdef _WIN32
+        rc = _pclose(pipe);
+#else
+        rc = pclose(pipe);
+#endif
+      } else {
+        log_error(kLogAssets, "rebuild: could not start the asset processor");
+      }
+      ok = ok && rc == 0;
     }
 
     // Finish on the UI side: reload the assets and rescan, under the session
@@ -716,7 +751,9 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     dispatch_scope scope{*sess};
     std::lock_guard<std::mutex> lock(job->mtx);
     auto& gs = static_cast<context&>(*sess);
-    log_info(kLogAssets, rc == 0 ? "asset rebuild finished" : "asset rebuild failed");
+    log_info(kLogAssets, ok ? "asset rebuild finished" : "asset rebuild failed");
+    if (gs.editor_manager)
+      gs.editor_manager->unbaked_assets().end_bake();
     if (job->window) {
       auto* w = job->window;
       if (w->progress_ptr_) {
@@ -829,10 +866,21 @@ void asset_window::rebuild_view(context& gs) {
     return is_atlas(f) ? genie_icon("atlas") : wish_icon("folder");
   };
   // A package folder shows its package name when it differs from the folder.
+  // Assets awaiting a bake, and every folder above them.
+  std::set<std::string> unbaked;
+  if (gs.editor_manager)
+    for (const auto& e : gs.editor_manager->unbaked_assets().pending())
+      for (std::string p = e.asset; !p.empty(); p = parent_of(p))
+        unbaked.insert(p);
+  unbaked_signature_ = unbaked_signature(gs);
+  if (btn_bake_ptr_)
+    (*btn_bake_ptr_)["visible"_key] = !unbaked.empty();
   auto folder_label = [&](const std::string& f) {
     auto it = package_folders.find(f);
     std::string leaf = leaf_name(f);
-    return it == package_folders.end() || it->second == leaf ? leaf : leaf + " (" + it->second + ")";
+    if (it != package_folders.end() && it->second != leaf)
+      leaf += " (" + it->second + ")";
+    return leaf;
   };
 
   // A package folder is the package's reference: drag it onto the Inspector's
@@ -857,6 +905,8 @@ void asset_window::rebuild_view(context& gs) {
     (*node)["open_on_arrow"_key] = true;
     (*node)["open"_key] = f.empty() || current_folder_ == f || current_folder_.rfind(f + "/", 0) == 0;
     (*node)["selected"_key] = f == current_folder_;
+    if (unbaked.count(f))
+      (*node)["text_color"_key] = std::string{kUnbakedColor};
     folder_targets_[wish_id_of(node)] = f;
     // Dropping a Hierarchy row on a folder saves it as a prefab there
     // (spec/24_prefabs/DESIGN.md section 7.3).
@@ -888,7 +938,18 @@ void asset_window::rebuild_view(context& gs) {
   folders_ptr_->refresh_children_order();
 
   // ── Breadcrumb: Assets > textures > demo.atlas
-  {
+  // Kept while the folder is the same: a new widget has no measured width on
+  // its first frame, which shifts the search box after it, out of the window
+  // and so out of keyboard focus.
+  if (crumb_folder_ != current_folder_) {
+    for (key_t old_id : crumb_ids_)
+      c.objects.erase(old_id.id);
+    for (const auto& old_path : crumb_paths_)
+      gs.ui_objects.erase(old_path);
+    crumb_targets_.clear();
+    const size_t first_id = dynamic_widget_ids_.size();
+    const size_t first_path = dynamic_widget_paths_.size();
+
     auto crumbs = dynamic_ptr{key_t{0U}, {}};
     std::vector<std::string> chain{""};
     std::string f = current_folder_;
@@ -910,12 +971,21 @@ void asset_window::rebuild_view(context& gs) {
       auto b = stamp_widget(gs, "Button"_key, internal_root_key_ + ".vbox.toolbar.crumbs.c" + std::to_string(i));
       (*b)["label"_key] = chain[i].empty() ? std::string{"Assets"} : leaf_name(chain[i]);
       (*b)["order"_key] = order;
-      folder_targets_[wish_id_of(b)] = chain[i];
+      crumb_targets_.emplace_back(wish_id_of(b), chain[i]);
       (*crumbs)[static_cast<size_t>(order++)] = dynamic_ptr{b};
     }
     crumbs_ptr_["children"_key] = crumbs;
     crumbs_ptr_->refresh_children_order();
+
+    // These outlive the next rebuild, unlike the other stamped widgets.
+    crumb_ids_.assign(dynamic_widget_ids_.begin() + first_id, dynamic_widget_ids_.end());
+    crumb_paths_.assign(dynamic_widget_paths_.begin() + first_path, dynamic_widget_paths_.end());
+    dynamic_widget_ids_.resize(first_id);
+    dynamic_widget_paths_.resize(first_path);
+    crumb_folder_ = current_folder_;
   }
+  for (const auto& [id, folder] : crumb_targets_)
+    folder_targets_[id] = folder;
 
   // ── Tiles: subfolders first, then files (or every match when searching).
   auto* children_p = grid_ptr_->findField<dynamic_ptr>("children"_key);
@@ -969,6 +1039,8 @@ void asset_window::rebuild_view(context& gs) {
       folder_targets_[wish_id_of(thumb)] = f;
       set_package_drag(*thumb, f);
       add_tile(thumb, folder_label(f), f, tile_path, {});
+      if (unbaked.count(f))
+        (*tiles_.back().caption)["text_color"_key] = std::string{kUnbakedColor};
     }
   }
   for (size_t si = 0; si < shown.size(); ++si) {
@@ -1016,7 +1088,15 @@ void asset_window::rebuild_view(context& gs) {
     }
     if (unlinked)
       (*thumb)["icon_color"_key] = std::string{"#5C6068"};
+    const bool modified = unbaked.count(entry.relative_path) > 0;
+    if (modified)
+      tip += "\n\nModified: not baked yet (Bake Changes)";
+    (*thumb)["tooltip"_key] = tip;
     add_tile(thumb, entry.filename, entry.relative_path, tile_path, entry.relative_path);
+    if (modified) {
+      auto& caption = tiles_.back().caption;
+      (*caption)["text_color"_key] = std::string{kUnbakedColor};
+          }
     if (unlinked || unpackaged) {
       auto& caption = tiles_.back().caption;
       (*caption)["text_color"_key] = std::string{unlinked ? "#8A909A" : "#D8A657"};
@@ -1039,6 +1119,14 @@ std::string asset_window::package_signature(context& gs) const {
   std::string sig = std::to_string(scene.id);
   for (const auto& p : scene_visible_set(gs, scene))
     sig += "|" + p;
+  return sig;
+}
+
+std::string asset_window::unbaked_signature(context& gs) const {
+  std::string sig;
+  if (gs.editor_manager)
+    for (const auto& e : gs.editor_manager->unbaked_assets().pending())
+      sig += "|" + e.asset;
   return sig;
 }
 

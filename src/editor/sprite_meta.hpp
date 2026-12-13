@@ -60,12 +60,27 @@ void set_collider(ojson& meta, const std::string& image, const std::optional<atl
 /// @brief Whether @p meta has a `"colliders"` entry for exactly @p image.
 bool has_collider(const ojson& meta, const std::string& image);
 
+/**
+ * @brief Recomputes @p entry's pivot, named points and collider from @p meta,
+ *        matched as the atlas toolchain does (most specific entry wins): what
+ *        a rebake of @p image would give. Used while the atlas is not rebaked.
+ */
+void apply_to_entry(const ojson& meta, const std::string& image, atlas_image_entry& entry);
+
 } // namespace sprite_meta
+
+/**
+ * @brief @p entry of atlas image @p path (`"<atlas>#<image>"`) as the editor
+ *        shows it: with the `.meta`'s pivots and collider when the atlas has
+ *        edits waiting for a rebuild.
+ */
+atlas_image_entry current_sprite_entry(context& ctx, const std::string& path, atlas_image_entry entry);
 
 /**
  * @brief An undoable edit of the `.meta` of atlas image @p path
  *        (`"<atlas>#<image>"`): @p mutate changes the parsed `.meta`, the
- *        file is written and the atlas rebaked (`set_asset_files_command`).
+ *        file is written (`set_asset_files_command`); the atlas waits for a
+ *        rebuild.
  * @param setting  What changes, for the history label (e.g. `pivot "fist"`).
  * @return Null if the atlas has no `.meta`, @p path names no image, or
  *         @p mutate returns false.

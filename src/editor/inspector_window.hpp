@@ -17,6 +17,8 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <nlohmann/json.hpp>
+
 #include <functional>
 #include <optional>
 #include <string>
@@ -456,6 +458,12 @@ class inspector_window : public wish::form {
   ///        pivot and "Add Pivot". Every edit is written to the atlas
   ///        `.meta` (`make_sprite_meta_command()`).
   void build_sprite_section(context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The named pivots of @p image as a table: per row the name, its
+  ///        pixel position and, for the image's own points, a remove button.
+  wish::ui_element_ptr build_sprite_points(context& gs, const std::string& base_path, const atlas_image_entry& entry,
+      const nlohmann::ordered_json& meta, const std::string& image);
+  /// @brief Writes pivot @p point (`""`: the ground pivot) at @p px pixels.
+  void set_sprite_point(context& gs, const std::string& point, vec2 px);
   void on_sprite_value_changed(context& gs, const wish::object_inspector::field_edit& edit);
   void on_sprite_button(context& gs, const std::string& action);
   void on_sprite_point_renamed(context& gs, const std::string& from, const std::string& to);
@@ -463,13 +471,14 @@ class inspector_window : public wish::form {
   struct sprite_section {
     std::string path;                    ///< `"<atlas>#<image>"`.
     std::shared_ptr<wish::object_inspector> inspector;
-    std::vector<std::string> points;     ///< Named pivots, by view field `p<i>`.
     vec2 pixel_size{0, 0};
     std::optional<atlas_collider> collider;
   };
   std::optional<sprite_section> sprite_;
   /// Point name InputText id -> the point's current name.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> sprite_name_widgets_;
+  /// Point position widget id -> {point name, whether it is the image's own}.
+  std::unordered_map<bison::key_t, std::pair<std::string, bool>, bison::key_t, bison::key_t> sprite_point_widgets_;
   /// Button id -> "add", "remove:<name>" or "select:<atlas>#<image>".
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> sprite_buttons_;
   /// Effect texture drop slot wish id -> texture name.

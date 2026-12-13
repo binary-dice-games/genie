@@ -1668,11 +1668,17 @@ TEST_F(InspectorSpriteTest, ShowsThePreviewWithInheritedPointsHollow) {
   EXPECT_EQ(preview->get_as<std::string>("inherited"_key, ""), "head\n");
   auto fields = find_element("vbox.sections.sprite.fields");
   ASSERT_TRUE(find_table_value_widget(fields, "Ground Pivot (px)"));
-  EXPECT_TRUE(find_table_value_widget(fields, "fist"));
-  EXPECT_TRUE(find_table_value_widget(fields, "head (inherited)"));
-  // Only the own point can be renamed or removed.
-  EXPECT_TRUE(find_element("vbox.sections.sprite.point0.name"));
-  EXPECT_FALSE(find_element("vbox.sections.sprite.point1.name"));
+  // One row per named pivot; only the own point can be renamed or removed.
+  auto own = find_element("vbox.sections.sprite.point0.name");
+  ASSERT_TRUE(own);
+  EXPECT_EQ(own->get_as<std::string>("value"_key, ""), "fist");
+  EXPECT_TRUE(find_element("vbox.sections.sprite.point0.value"));
+  EXPECT_TRUE(find_element("vbox.sections.sprite.point0.remove"));
+  auto inherited = find_element("vbox.sections.sprite.point1.name");
+  ASSERT_TRUE(inherited);
+  EXPECT_EQ(inherited->get_as<std::string>("text"_key, ""), "head (inherited)");
+  EXPECT_TRUE(find_element("vbox.sections.sprite.point1.value"));
+  EXPECT_FALSE(find_element("vbox.sections.sprite.point1.remove"));
 }
 
 TEST_F(InspectorSpriteTest, AddRenameAndRemovePivotsEditTheMetaUndoably) {
@@ -1702,8 +1708,7 @@ TEST_F(InspectorSpriteTest, AddRenameAndRemovePivotsEditTheMetaUndoably) {
 
 TEST_F(InspectorSpriteTest, EditingValuesWritesPixelsAndTheCollider) {
   select_hero();
-  auto fields = find_element("vbox.sections.sprite.fields");
-  auto head = find_table_value_widget(fields, "head (inherited)");
+  auto head = find_element("vbox.sections.sprite.point1.value");
   ASSERT_TRUE(head);
   dynamic payload;
   payload["value"_key] = std::vector<float>{8.0f, -3.5f};
@@ -1724,6 +1729,40 @@ TEST_F(InspectorSpriteTest, EditingValuesWritesPixelsAndTheCollider) {
   ASSERT_EQ(colliders.size(), 1u);
   EXPECT_EQ(colliders[0]["image"], "hero");
   EXPECT_EQ(colliders[0]["box_px"], nlohmann::ordered_json::parse("[0, 0, 16, 16]"));
+}
+
+TEST_F(InspectorSpriteTest, EditsShowBeforeTheAtlasIsRebaked) {
+  select_hero();
+  const auto baked = ctx_->resource_dir / "textures/hero.atlas";
+  const auto baked_time = std::filesystem::last_write_time(baked);
+  fire("vbox.sections.sprite.add_pivot", "clicked"_key);
+  pump();
+  EXPECT_EQ(std::filesystem::last_write_time(baked), baked_time) << "nothing is baked by an edit";
+  EXPECT_TRUE(ctx_->editor_manager->unbaked_assets().contains("textures/hero.atlas#hero"));
+  auto added = find_element("vbox.sections.sprite.point1.name");
+  ASSERT_TRUE(added);
+  EXPECT_EQ(added->get_as<std::string>("value"_key, ""), "pivot");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_TRUE(ctx_->editor_manager->unbaked_assets().pending().empty());
+}
+
+TEST_F(InspectorSpriteTest, FrameButtonsOfAnAnimationHaveIcons) {
+  select_hero();
+  test::write_baked_atlas(ctx_->resource_dir / "textures/walk.atlas", R"({"page_size": 64, "channels": {"albedo": 1},
+      "images": [{"name": "walk_01", "anim": "walk", "frame": 1, "page": 0, "x": 0, "y": 0, "w": 16, "h": 16},
+                 {"name": "walk_02", "anim": "walk", "frame": 2, "page": 0, "x": 16, "y": 0, "w": 16, "h": 16}]})");
+  ASSERT_TRUE(ctx_->asset_manager->load_sync("textures/walk.atlas", "AtlasAsset"_key));
+  ctx_->editor_manager->select_asset("AtlasImage", "textures/walk.atlas#walk_01");
+  pump();
+  // The buttons are icon-only: a name with no file leaves them blank.
+  const auto icons = std::filesystem::path{SKETCH_RESOURCE_DIR} / "../../extern/wish/resources/embedded";
+  for (const char* key : {"prev", "next"}) {
+    auto button = find_element(std::string("vbox.sections.sprite.frames.") + key);
+    ASSERT_TRUE(button) << key;
+    const std::string icon = button->get_as<std::string>("icon"_key, "");
+    ASSERT_EQ(icon.rfind("res/", 0), 0u) << icon;
+    EXPECT_TRUE(std::filesystem::is_regular_file(icons / icon.substr(4))) << icon;
+  }
 }
 
 TEST_F(InspectorSpriteTest, OtherAssetsHaveNoSpriteSection) {

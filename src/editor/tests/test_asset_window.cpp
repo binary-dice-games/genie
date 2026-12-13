@@ -18,8 +18,13 @@
 
 #include <ui/ui_element.hpp>
 
+#include <imgui.h>
+#include <imgui/imgui_renderer.hpp>
+#include <imgui_internal.h>
+
 #include "src/rmi/rmi.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -355,6 +360,96 @@ TEST_F(AssetWindowTest, RebuildWithoutASourceDirectoryDoesNothing) {
   instantiate_window();
   fire("vbox.toolbar.rebuild.all", "clicked"_key); // no source dir/processor: logs, no crash
   EXPECT_TRUE(find_thumb_for("a.txt"));
+}
+
+TEST_F(AssetWindowTest, AssetsAwaitingABakeAreMarkedAndOfferBakeChanges) {
+  write_file("fx/glow.shader");
+  write_file("fx/glow.meta.source", "v2"); // stands in for the source .meta
+  instantiate_window();
+  auto button = [&] { return ctx_->ui_objects.at(root_ + ".vbox.toolbar.btn_bake"); };
+  EXPECT_FALSE(button()->get_as<bool>("visible"_key, true));
+
+  const auto meta = ctx_->resource_dir / "fx/glow.meta.source";
+  std::filesystem::last_write_time(
+      ctx_->resource_dir / "fx/glow.shader", std::filesystem::last_write_time(meta) - std::chrono::hours{1});
+  ctx_->editor_manager->unbaked_assets().note_edit({"fx/glow.shader", meta, ctx_->resource_dir / "fx/glow.shader"}, "v1");
+  fire("vbox.toolbar.btn_refresh", "clicked"_key);
+  EXPECT_TRUE(button()->get_as<bool>("visible"_key, false));
+  open_folder("fx");
+  auto marked = [&] {
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (elem && elem->get_as<std::string>("text"_key, "") == "glow.shader")
+        return !elem->get_as<std::string>("text_color"_key, "").empty();
+    return false;
+  };
+  EXPECT_TRUE(marked());
+}
+
+// The search box sits after the breadcrumb: a rebuild that recreated the
+// breadcrumb pushed the box out of the window for a frame, dropping focus.
+TEST_F(AssetWindowTest, TypingInTheSearchBoxKeepsItFocused) {
+  const std::string outer = "a_folder_with_a_long_name";
+  const std::string inner = outer + "/another_long_folder_name";
+  write_file(inner + "/hero.png");
+  instantiate_window();
+  open_folder(outer);
+  open_folder(inner);
+  auto window = ctx_->ui_objects.at(root_);
+  (*window)["width"_key] = int32_t{1200};
+  (*window)["height"_key] = int32_t{500};
+
+  ImGuiContext* imgui = ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.DisplaySize = ImVec2(1280.0f, 720.0f);
+  io.DeltaTime = 1.0f / 60.0f;
+  unsigned char* pixels;
+  int w, h;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+  io.Fonts->SetTexID(ImTextureID{1});
+  {
+    wish::imgui_renderer renderer;
+    // One frame, then the events it raised, as the server's loop does.
+    auto frame = [&] {
+      renderer.begin_frame();
+      wish::detail::current_context = ctx_;
+      for (const auto& [key, top] : ctx_->top_level_objects)
+        if (top) {
+          ctx_->current_top_level_key = key;
+          renderer.render_session(*top, *ctx_);
+        }
+      wish::detail::current_context = nullptr;
+      renderer.end_frame();
+      auto events = std::move(ctx_->pending_events);
+      ctx_->pending_events.clear();
+      for (auto& e : events)
+        if (auto handler = ctx_->top_level_handlers.find(root_); handler != ctx_->top_level_handlers.end())
+          handler->second->on_event(e.id, e.event_name, std::move(e.payload));
+    };
+    for (int i = 0; i < 4; ++i)
+      frame();
+    const ImGuiWindow* box = nullptr;
+    for (const ImGuiWindow* win : GImGui->Windows)
+      if (std::string{win->Name}.find("toolbar.search") != std::string::npos)
+        box = win;
+    ASSERT_NE(box, nullptr);
+    io.AddMousePosEvent(box->Pos.x + 20.0f, box->Pos.y + box->Size.y * 0.5f);
+    frame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    frame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame();
+    const ImGuiID focused = GImGui->ActiveId;
+    ASSERT_NE(focused, 0u) << "clicking the box focuses it";
+    for (char c : std::string{"he"}) {
+      io.AddInputCharacter(static_cast<unsigned int>(c));
+      for (int i = 0; i < 3; ++i)
+        frame();
+      EXPECT_EQ(GImGui->ActiveId, focused) << "after typing " << c;
+    }
+    EXPECT_EQ((*ctx_->ui_objects.at(root_ + ".vbox.toolbar.search"))["value"_key].as<std::string>(), "he");
+  }
+  ImGui::DestroyContext(imgui);
 }
 
 TEST_F(AssetWindowTest, NonImageFileTileCarriesNoDragType) {

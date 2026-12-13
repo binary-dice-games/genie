@@ -564,17 +564,17 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     row.node = node;
     std::string label = row.name.empty() ? std::string{"(unnamed)"} : row.name;
     if (row.is_layer) {
-      // "Far  [x0.5, active]": parallax info and the active-layer marker.
-      std::string info = row.parallax;
-      if (active_layer && active_layer->id == row.layer_key.id)
-        info += info.empty() ? "active" : ", active";
-      if (!info.empty())
-        label += "  [" + info + "]";
+      // "Far  [x0.5]": parallax info.
+      if (!row.parallax.empty())
+        label += "  [" + row.parallax + "]";
     }
     if (row.agent_read_only)
       label += "  [AI: read-only]";
     node["label"_key] = label;
     node["icon"_key] = row.icon;
+    // The active layer and everything in it.
+    if (active_layer && active_layer->id == row.layer_key.id)
+      node["text_color"_key] = std::string{"#50D2F0"};
     if (!row.agent_description.empty() || row.agent_read_only) {
       std::string tip = row.agent_description;
       if (row.agent_read_only)

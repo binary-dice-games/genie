@@ -35,9 +35,11 @@ std::optional<nlohmann::ordered_json> read_json_file(const std::filesystem::path
 
 /**
  * @brief Replaces the text of some of an asset's files, then makes the engine
- *        pick them up: by reloading @p reload, or (with a @p rebake_meta) by
- *        rerunning that asset's toolchain. Undo restores the previous text.
- *        Consecutive edits of the same setting merge.
+ *        pick them up by reloading @p reload. With a @p rebake_meta nothing is
+ *        baked: the asset (baked file @p reload) is listed in
+ *        `editor_manager::unbaked_assets()` until the user rebuilds it. Undo
+ *        restores the previous text. Consecutive edits of the same setting
+ *        merge.
  */
 class set_asset_files_command : public editor_command {
  public:
@@ -79,7 +81,7 @@ std::unique_ptr<editor_command> make_effect_texture_command(
 
 /**
  * @brief An edit of `.meta` key @p key (a shader parameter's default when
- *        @p shader_param) of asset @p path, followed by a rebake.
+ *        @p shader_param) of asset @p path; takes effect at the next rebuild.
  * @return Null if the asset has no `.meta`.
  */
 std::unique_ptr<editor_command> make_meta_setting_command(context& ctx, const std::string& path,

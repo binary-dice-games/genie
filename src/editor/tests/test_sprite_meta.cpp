@@ -90,3 +90,30 @@ TEST(SpriteMeta, NoColliderOverridesAnInheritableEntry) {
   ASSERT_EQ(meta["colliders"].size(), 2u);
   EXPECT_EQ(meta["colliders"][1], ojson::parse(R"({"image": "hero_jump_01", "none": true})"));
 }
+
+// ── Entries not rebaked yet ─────────────────────────────────────────────────
+
+TEST(SpriteMeta, ApplyToEntryMatchesPivotsAndCollidersByPrecedence) {
+  auto meta = ojson::parse(R"({"default_pivot": [0.5, 1],
+    "pivots": [{"image": "hero", "name": "fist", "pivot_px": [1, 2]},
+               {"image": "hero_run", "name": "fist", "pivot_px": [4, 8]},
+               {"image": "hero", "name": "head", "pivot": [0.5, 0]},
+               {"image": "other", "pivot_px": [0, 0]}],
+    "colliders": [{"image": "hero", "box_px": [1, 2, 3, 4]},
+                  {"image": "hero_run_02", "none": true}]})");
+  genie::atlas_image_entry entry;
+  entry.anim = "hero_run";
+  entry.pixel_size = {16.0f, 16.0f};
+  entry.points.push_back({"removed", {0.0f, 0.0f}});
+  sm::apply_to_entry(meta, "hero_run_01", entry);
+  EXPECT_EQ(entry.pivot.y, 1.0f) << "the .meta's default";
+  ASSERT_EQ(entry.points.size(), 2u);
+  EXPECT_EQ(entry.points[0].name, "fist");
+  EXPECT_EQ(entry.points[0].pos.x, 0.25f) << "the animation beats the base name";
+  EXPECT_EQ(entry.points[1].name, "head");
+  ASSERT_TRUE(entry.collider);
+  EXPECT_EQ(entry.collider->box.max.x, 4.0f);
+
+  sm::apply_to_entry(meta, "hero_run_02", entry);
+  EXPECT_FALSE(entry.collider) << "\"none\" removes the inherited one";
+}

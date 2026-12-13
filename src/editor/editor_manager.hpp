@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/editor/history_kind.hpp"
+#include "src/editor/pending_bakes.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/math/rect.hpp"
@@ -247,6 +248,9 @@ class editor_manager : public bison::dynamic {
    *         a warning is logged. True otherwise.
    */
   bool execute(context& ctx, std::unique_ptr<editor_command> cmd, uint64_t merge_id = 0);
+
+  /// @brief Assets whose `.meta` was edited and not rebaked yet.
+  pending_bakes& unbaked_assets() { return unbaked_; }
 
   /// @brief Pop the undo stack, call its `undo(ctx)`, and push it onto the
   ///        redo stack.
@@ -671,6 +675,7 @@ class editor_manager : public bison::dynamic {
   std::vector<vec2> nav_test_path() const;
 
  private:
+  pending_bakes unbaked_;
   /// Pops/runs/pushes one undo (redo) step without events; false if none.
   bool undo_step(context& ctx);
   bool redo_step(context& ctx);

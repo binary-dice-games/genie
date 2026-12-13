@@ -448,6 +448,8 @@ add_library(genie_core STATIC
   editor/asset_settings_commands.cpp
   editor/sprite_meta.hpp
   editor/sprite_meta.cpp
+  editor/pending_bakes.hpp
+  editor/pending_bakes.cpp
   editor/layer_commands.hpp
   editor/package_commands.hpp
   editor/package_commands.cpp

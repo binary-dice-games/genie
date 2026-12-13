@@ -26,9 +26,6 @@ namespace {
 
 constexpr float kHandleRadius = 5.0f;
 constexpr float kHitRadius = 8.0f;
-/// Frames a committed drag keeps showing its value while the atlas rebakes.
-constexpr int kPendingFrames = 120;
-
 constexpr ImU32 kChecker0 = IM_COL32(58, 62, 72, 255);
 constexpr ImU32 kChecker1 = IM_COL32(70, 75, 86, 255);
 constexpr ImU32 kBounds = IM_COL32(200, 205, 215, 160);
@@ -42,9 +39,6 @@ class pivot_editor_state : public bison::userdata {
  public:
   std::optional<sprite_handle> drag;   ///< The handle being dragged.
   vec2 value{0, 0};                    ///< Its current position.
-  std::optional<sprite_handle> pending; ///< Committed, awaiting the rebake.
-  vec2 pending_value{0, 0};
-  int pending_frames = 0;
   float scale = 1.0f;  ///< Framing, frozen while dragging so the handle
   vec2 offset{0, 0};   ///< does not run away from the mouse.
 };
@@ -202,23 +196,14 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
     return;
   }
 
+  // Edits not rebaked yet show from the .meta.
+  entry = current_sprite_entry(gs, path, *entry);
+
   pivot_editor_state& state = state_of(node);
   std::vector<sprite_handle> handles = handles_of(*entry);
-  // A committed edit shows until the rebaked atlas has it (or times out).
-  if (state.pending) {
-    bool arrived = false;
-    for (const auto& h : handles)
-      if (same_handle(h, *state.pending))
-        arrived = std::abs(h.px.x - state.pending_value.x) < 0.01f && std::abs(h.px.y - state.pending_value.y) < 0.01f;
-    if (arrived || --state.pending_frames <= 0)
-      state.pending.reset();
-  }
-  for (auto& h : handles) {
+  for (auto& h : handles)
     if (state.drag && same_handle(h, *state.drag))
       h.px = state.value;
-    else if (state.pending && same_handle(h, *state.pending))
-      h.px = state.pending_value;
-  }
   // The collider as currently shown (moved by a drag of one of its handles).
   std::optional<atlas_collider> collider = entry->collider;
   if (collider) {
@@ -232,8 +217,7 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
       }
     }
     for (const auto& h : handles)
-      if (h.what == sprite_handle::kind::circle_radius &&
-          ((state.drag && same_handle(h, *state.drag)) || (state.pending && same_handle(h, *state.pending))))
+      if (h.what == sprite_handle::kind::circle_radius && state.drag && same_handle(h, *state.drag))
         collider->radius = std::hypot(h.px.x - collider->centre.x, h.px.y - collider->centre.y);
     if (collider->shape == atlas_collider::kind::Circle)
       for (auto& h : handles)
@@ -344,12 +328,8 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
       for (const auto& h : handles_of(*entry))
         if (same_handle(h, handle))
           start = h.px;
-      if ((state.value.x != start.x || state.value.y != start.y) &&
-          commit_sprite_handle(gs, path, handle, state.value, entry->collider)) {
-        state.pending = handle;
-        state.pending_value = state.value;
-        state.pending_frames = kPendingFrames;
-      }
+      if (state.value.x != start.x || state.value.y != start.y)
+        commit_sprite_handle(gs, path, handle, state.value, entry->collider);
     }
   } else if (hovered && hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     state.drag = *hot;

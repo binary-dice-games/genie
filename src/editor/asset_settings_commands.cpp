@@ -5,10 +5,10 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_postfx.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -170,33 +170,22 @@ void set_asset_files_command::undo(context& ctx) {
 }
 
 void set_asset_files_command::apply(context& ctx, bool forward) {
+  const std::string replaced = rebake_meta_.empty() ? std::string{} : read_text(rebake_meta_);
   for (const change& c : changes_) {
     std::ofstream out(c.file, std::ios::binary | std::ios::trunc);
     out << (forward ? c.text : c.previous);
     if (!out)
       log_error(kLogAssets, "cannot write " + c.file.string());
   }
-  if (!ctx.asset_manager)
+  if (!rebake_meta_.empty()) {
+    // Baking is slow: it waits for the user (Assets panel).
+    if (ctx.editor_manager)
+      ctx.editor_manager->unbaked_assets().note_edit(
+          {asset_.substr(0, asset_.find('#')), rebake_meta_, reload_}, replaced);
     return;
-  if (rebake_meta_.empty()) {
+  }
+  if (ctx.asset_manager)
     ctx.asset_manager->reload(reload_);
-    return;
-  }
-  const fs::path processor = ctx.asset_manager->processor_path();
-  if (processor.empty()) {
-    log_warning(kLogAssets, "saved " + rebake_meta_.string() + "; rebuild assets to apply it");
-    return;
-  }
-  const fs::path source = ctx.asset_manager->source_dir();
-  std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
-      ctx.resource_dir.string() + "\" --force --only_meta=\"" +
-      rebake_meta_.lexically_relative(source).generic_string() + "\"";
-#ifdef _WIN32
-  cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
-#endif
-  if (std::system(cmd.c_str()) != 0)
-    log_error(kLogAssets, "asset bake failed for " + asset_);
-  ctx.asset_manager->reload_all();
 }
 
 bool set_asset_files_command::try_merge(editor_command& next) {
