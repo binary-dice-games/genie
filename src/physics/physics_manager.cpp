@@ -196,58 +196,10 @@ struct world_state {
   asset_manager* assets = nullptr;
 };
 
-/// @brief An object's sprite collider in its local space (unscaled):
-///        a box (`min`/`max`) or a circle (`centre`, `radius`).
-struct local_sprite_collider {
-  bool circle = false;
-  vec2 min{0, 0};
-  vec2 max{0, 0};
-  vec2 centre{0, 0};
-  float radius = 0.0f;
-};
-
-/// @brief Result of looking up a `"Sprite"` shape.
-enum class sprite_lookup { pending, none, found };
-
-/// @brief The collider of the image @p obj's SpriteComponent shows
-///        (spec/27_sprite_sorting/DESIGN.md section 3.7), mapped onto the
-///        mesh quad. `pending` while its atlas is still loading.
-sprite_lookup find_sprite_collider(object& obj, asset_manager* assets, local_sprite_collider& out) {
-  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
-  if (!mesh || !assets || mesh->current_image().empty())
-    return sprite_lookup::none;
-  atlas_asset* atlas = mesh->resolved_atlas(*assets);
-  if (!atlas)
-    return sprite_lookup::none;
-  const key_t state = atlas->state();
-  if (state != "loaded"_key)
-    return state == "failed"_key ? sprite_lookup::none : sprite_lookup::pending;
-  auto entry = atlas->find_image(mesh->current_image_name());
-  if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
-    return sprite_lookup::none;
-  const vec2 pivot = mesh->uses_image_pivot() ? entry->pivot : mesh->field_pivot();
-  const vec2 size{mesh->width(), mesh->height()};
-  const vec2 px = entry->pixel_size;
-  auto local = [&](vec2 p) { return image_point_local({p.x / px.x, p.y / px.y}, pivot, size); };
-  const atlas_collider& c = *entry->collider;
-  if (c.shape == atlas_collider::kind::Box) {
-    out.min = local(c.box.min);
-    out.max = local(c.box.max);
-  } else {
-    out.circle = true;
-    out.centre = local(c.centre);
-    out.radius = c.radius * 0.5f * (std::abs(size.x / px.x) + std::abs(size.y / px.y));
-  }
-  return sprite_lookup::found;
-}
-
 void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id) {
   // A "Sprite" shape waits for its atlas, so the body is built with it.
-  local_sprite_collider sprite;
-  const bool sprite_shape = rb.get_as<key_t>("shape"_key, "Box"_key).id == "Sprite"_key.id;
-  const sprite_lookup lookup =
-      sprite_shape ? find_sprite_collider(obj, state.assets, sprite) : sprite_lookup::none;
-  if (lookup == sprite_lookup::pending)
+  const body_collider collider = rigidbody_collider(obj, rb, state.assets);
+  if (collider.pending)
     return;
   transform2d world = obj.world_transform();
   vec2 scale = extract_scale(world);
@@ -289,30 +241,14 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   tb.last_velocity_request_id = rb.velocity_request_id();
   tb.last_impulse_request_id = rb.impulse_request_id();
 
-  // Collider centre in body-local space: the component's offset, scaled with
-  // the object (the body itself carries the rotation).
-  const vec2 offset = rb.offset();
-  const b2Vec2 center{offset.x * scale.x, offset.y * scale.y};
-  if (lookup == sprite_lookup::found && sprite.circle) {
-    // The sprite's collider, moved by "offset" and scaled with the object.
-    b2Circle circle{{(sprite.centre.x + offset.x) * scale.x, (sprite.centre.y + offset.y) * scale.y},
-        sprite.radius * std::max(scale.x, scale.y)};
-    tb.shape = b2CreateCircleShape(body, &shape_def, &circle);
-  } else if (lookup == sprite_lookup::found) {
-    const float half_w = 0.5f * (sprite.max.x - sprite.min.x) * scale.x;
-    const float half_h = 0.5f * (sprite.max.y - sprite.min.y) * scale.y;
-    const b2Vec2 c{(0.5f * (sprite.min.x + sprite.max.x) + offset.x) * scale.x,
-        (0.5f * (sprite.min.y + sprite.max.y) + offset.y) * scale.y};
-    b2Polygon box = b2MakeOffsetBox(std::abs(half_w), std::abs(half_h), c, b2MakeRot(0.0f));
-    tb.shape = b2CreatePolygonShape(body, &shape_def, &box);
-  } else if (rb.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id) {
-    float radius = rb.get_as<float>("radius"_key, 0.5f) * std::max(scale.x, scale.y);
-    b2Circle circle{center, radius};
+  // Scaled with the object (the body itself carries the rotation).
+  const b2Vec2 center{collider.centre.x * scale.x, collider.centre.y * scale.y};
+  if (collider.circle) {
+    b2Circle circle{center, collider.radius * std::max(scale.x, scale.y)};
     tb.shape = b2CreateCircleShape(body, &shape_def, &circle);
   } else {
-    float half_w = 0.5f * rb.get_as<float>("width"_key, 1.0f) * scale.x;
-    float half_h = 0.5f * rb.get_as<float>("height"_key, 1.0f) * scale.y;
-    b2Polygon box = b2MakeOffsetBox(half_w, half_h, center, b2MakeRot(0.0f));
+    b2Polygon box =
+        b2MakeOffsetBox(collider.half.x * scale.x, collider.half.y * scale.y, center, b2MakeRot(0.0f));
     tb.shape = b2CreatePolygonShape(body, &shape_def, &box);
   }
 
@@ -824,6 +760,53 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
 }
 
 } // namespace
+
+body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, asset_manager* assets) {
+  const key_t shape = rb.get_as<key_t>("shape"_key, "Box"_key);
+  const vec2 offset = rb.offset();
+  body_collider out;
+  out.centre = offset;
+  if (shape.id == "Circle"_key.id) {
+    out.circle = true;
+    out.radius = rb.get_as<float>("radius"_key, 0.5f);
+    return out;
+  }
+  out.half = {0.5f * rb.get_as<float>("width"_key, 1.0f), 0.5f * rb.get_as<float>("height"_key, 1.0f)};
+  if (shape.id != "Sprite"_key.id || !assets)
+    return out;
+  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  if (!mesh || mesh->current_image().empty())
+    return out;
+  atlas_asset* atlas = mesh->resolved_atlas(*assets);
+  if (!atlas)
+    return out;
+  const key_t state = atlas->state();
+  if (state != "loaded"_key) {
+    out.pending = state != "failed"_key;
+    return out;
+  }
+  auto entry = atlas->find_image(mesh->current_image_name());
+  if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
+    return out;
+  // The image's collider, mapped onto the mesh quad.
+  const vec2 pivot = mesh->uses_image_pivot() ? entry->pivot : mesh->field_pivot();
+  const vec2 size{mesh->width(), mesh->height()};
+  const vec2 px = entry->pixel_size;
+  auto local = [&](vec2 p) { return image_point_local({p.x / px.x, p.y / px.y}, pivot, size); };
+  const atlas_collider& c = *entry->collider;
+  if (c.shape == atlas_collider::kind::Box) {
+    const vec2 a = local(c.box.min);
+    const vec2 b = local(c.box.max);
+    out.centre = {0.5f * (a.x + b.x) + offset.x, 0.5f * (a.y + b.y) + offset.y};
+    out.half = {0.5f * std::abs(b.x - a.x), 0.5f * std::abs(b.y - a.y)};
+  } else {
+    const vec2 centre = local(c.centre);
+    out.circle = true;
+    out.centre = {centre.x + offset.x, centre.y + offset.y};
+    out.radius = c.radius * 0.5f * (std::abs(size.x / px.x) + std::abs(size.y / px.y));
+  }
+  return out;
+}
 
 // ── impl ──────────────────────────────────────────────────────────────────────
 

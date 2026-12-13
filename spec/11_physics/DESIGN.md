@@ -33,6 +33,13 @@ the origin is an image pivot rather than the sprite centre), box
 `0.0` — rather than inventing new defaults), `"fixed_rotation"`,
 `"gravity_scale"`, `"linear_damping"`/`"angular_damping"`.
 
+The resulting local shape comes from `rigidbody_collider()`
+(`physics_manager.hpp`), which `physics_manager`, the editor's physics overlay
+and `nav_manager::bake()` all call, so they cannot disagree. A `"Sprite"`
+shape whose image has no collider is the `"width"`/`"height"` box. The shape is
+read when the body is created: changing it during play takes effect on the
+next Play.
+
 **Holds zero live engine state** — no `b2BodyId` is ever stored on the
 component, the same principle `audio_source` follows for its live `ma_sound`.
 `physics_manager` owns the id-keyed (`object::"id"`) map from object to live

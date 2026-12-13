@@ -4,6 +4,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/physics/physics_manager.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -34,32 +35,35 @@ key_t scene_key(const scene& sc) {
   return key_t{sc.get_as<std::string>("name"_key, "")};
 }
 
-/// @brief The world-space AABB a `"shape"`/`"width"`/`"height"`/`"radius"`
-///        component (`rigidbody_component`, `nav_terrain_component`,
-///        `nav_blocking_component` -- they all share this field
-///        convention) occupies, given @p world.
-rect shape_world_aabb(const transform2d& world, const dynamic& comp) {
-  key_t shape = comp.get_as<key_t>("shape"_key, "Box"_key);
-  if (shape.id == "Circle"_key.id) {
-    float r = comp.get_as<float>("radius"_key, 0.5f);
-    return world.transform_rect(rect{{-r, -r}, {r, r}});
-  }
-  float w = comp.get_as<float>("width"_key, 1.0f);
-  float h = comp.get_as<float>("height"_key, 1.0f);
-  return world.transform_rect(rect{{-w * 0.5f, -h * 0.5f}, {w * 0.5f, h * 0.5f}});
+/// @brief The local shape of a `"shape"`/`"width"`/`"height"`/`"radius"`
+///        component: a `rigidbody_component`'s is the one physics builds
+///        (`rigidbody_collider()`); `nav_terrain_component` and
+///        `nav_blocking_component` share the field convention.
+body_collider local_shape(object& obj, const dynamic& comp, asset_manager* assets) {
+  if (auto* rb = dynamic_cast<const rigidbody_component*>(&comp))
+    return rigidbody_collider(obj, *rb, assets);
+  body_collider out;
+  out.circle = comp.get_as<key_t>("shape"_key, "Box"_key).id == "Circle"_key.id;
+  out.radius = comp.get_as<float>("radius"_key, 0.5f);
+  out.half = {0.5f * comp.get_as<float>("width"_key, 1.0f), 0.5f * comp.get_as<float>("height"_key, 1.0f)};
+  return out;
 }
 
-/// @brief True iff @p local (a point already transformed into the shape's
+/// @brief The world-space AABB @p shape occupies, given @p world.
+rect shape_world_aabb(const transform2d& world, const body_collider& shape) {
+  const vec2 half = shape.circle ? vec2{shape.radius, shape.radius} : shape.half;
+  const vec2 c = shape.centre;
+  return world.transform_rect(rect{{c.x - half.x, c.y - half.y}, {c.x + half.x, c.y + half.y}});
+}
+
+/// @brief True iff @p local (a point already transformed into the object's
 ///        own local space, i.e. `world.inverse().apply(world_point)`) is
-///        inside the `"shape"`/`"width"`/`"height"`/`"radius"` component's
-///        shape.
-bool point_in_shape_local(vec2 local, const dynamic& comp) {
-  key_t shape = comp.get_as<key_t>("shape"_key, "Box"_key);
-  if (shape.id == "Circle"_key.id)
-    return local.length() <= comp.get_as<float>("radius"_key, 0.5f);
-  float w = comp.get_as<float>("width"_key, 1.0f);
-  float h = comp.get_as<float>("height"_key, 1.0f);
-  return std::abs(local.x) <= w * 0.5f && std::abs(local.y) <= h * 0.5f;
+///        inside @p shape.
+bool point_in_shape_local(vec2 local, const body_collider& shape) {
+  const vec2 p{local.x - shape.centre.x, local.y - shape.centre.y};
+  if (shape.circle)
+    return p.length() <= shape.radius;
+  return std::abs(p.x) <= shape.half.x && std::abs(p.y) <= shape.half.y;
 }
 
 /// @brief Calls @p fn once per grid cell whose *center* falls inside
@@ -69,10 +73,11 @@ bool point_in_shape_local(vec2 local, const dynamic& comp) {
 ///        comment). Candidate cells are narrowed first to @p comp's world
 ///        AABB (`shape_world_aabb()`), so this never scans more of the grid
 ///        than the shape could possibly cover.
-void for_each_cell_in_shape(const nav_grid& grid, object& obj, const dynamic& comp,
+void for_each_cell_in_shape(const nav_grid& grid, object& obj, const dynamic& comp, asset_manager* assets,
                              const std::function<void(nav_cell_coord)>& fn) {
+  const body_collider shape = local_shape(obj, comp, assets);
   transform2d world = obj.world_transform();
-  rect world_aabb = shape_world_aabb(world, comp);
+  rect world_aabb = shape_world_aabb(world, shape);
   transform2d inv = world.inverse();
 
   nav_cell_coord min_c = grid.world_to_cell(world_aabb.min);
@@ -81,7 +86,7 @@ void for_each_cell_in_shape(const nav_grid& grid, object& obj, const dynamic& co
     for (std::int32_t cx = min_c.cx; cx <= max_c.cx; ++cx) {
       nav_cell_coord c{cx, cy};
       vec2 local = inv.apply(grid.cell_to_world(c));
-      if (point_in_shape_local(local, comp))
+      if (point_in_shape_local(local, shape))
         fn(c);
     }
   }
@@ -221,8 +226,10 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     });
   };
 
-  for_each_static_and_terrain([&](object& obj, dynamic& comp, bool) { expand_bounds(shape_world_aabb(obj.world_transform(), comp)); });
   auto assets = assets_.lock();
+  for_each_static_and_terrain([&](object& obj, dynamic& comp, bool) {
+    expand_bounds(shape_world_aabb(obj.world_transform(), local_shape(obj, comp, assets.get())));
+  });
   for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset&) {
     for (tile_coord chunk : map.chunk_coords())
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
@@ -248,7 +255,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   for_each_static_and_terrain([&](object& obj, dynamic& comp, bool is_blocking) {
     if (!is_blocking)
       return;
-    for_each_cell_in_shape(grid, obj, comp, [&](nav_cell_coord c) {
+    for_each_cell_in_shape(grid, obj, comp, assets.get(), [&](nav_cell_coord c) {
       grid.mark_blocked(c);
       newly_blocked.push_back(c);
     });
@@ -291,7 +298,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     if (is_blocking)
       return;
     float multiplier = comp.get_as<float>("cost_multiplier"_key, 1.0f);
-    for_each_cell_in_shape(grid, obj, comp, [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
+    for_each_cell_in_shape(grid, obj, comp, assets.get(), [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
   });
   // Tile "nav_cost" multipliers.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
@@ -335,11 +342,12 @@ void nav_manager::tick(scene& sc) {
     return;
 
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> new_blocked;
+  auto assets = assets_.lock();
   sc.for_each_component<nav_blocking_component>(
       "NavBlockingComponent"_key, [&](layer&, object& obj, nav_blocking_component& nb) {
         if (!nb.blocking())
           return;
-        for_each_cell_in_shape(*state->grid, obj, nb, [&](nav_cell_coord c) { new_blocked.insert(c); });
+        for_each_cell_in_shape(*state->grid, obj, nb, assets.get(), [&](nav_cell_coord c) { new_blocked.insert(c); });
       });
 
   bool changed = false;

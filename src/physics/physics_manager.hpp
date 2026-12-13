@@ -28,6 +28,7 @@ class object;
 class scene;
 
 class asset_manager;
+class rigidbody_component;
 class physics_manager;
 using physics_manager_ptr = std::shared_ptr<physics_manager>;
 
@@ -254,6 +255,29 @@ class physics_manager : public bison::dynamic {
 
   void step_scene(scene& sc, float total_dt);
 };
+
+/// @brief The collider of a RigidbodyComponent in its object's local space,
+///        before the object's scale: a box (`centre`, `half`) or a circle
+///        (`centre`, `radius`). The component's "offset" is included.
+struct body_collider {
+  /// A "Sprite" shape whose atlas is still loading; the rest is the fallback.
+  bool pending = false;
+  bool circle = false;
+  vec2 centre{0.0f, 0.0f};
+  vec2 half{0.0f, 0.0f};
+  float radius = 0.0f;
+};
+
+/**
+ * @brief The shape @p rb builds on @p obj, shared by the simulation, the
+ *        editor's physics overlay and the navigation bake.
+ *
+ * "Sprite" is the collider of the image @p obj's SpriteComponent shows
+ * (spec/27_sprite_sorting/DESIGN.md section 3.7). Without one (no sprite,
+ * no collider, failed atlas or null @p assets) it is the "width"/"height"
+ * box. Starts loading the atlas if needed.
+ */
+body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, asset_manager* assets);
 
 /**
  * @brief Register `"__GeniePhysicsManager"` in the `"genie"` bison

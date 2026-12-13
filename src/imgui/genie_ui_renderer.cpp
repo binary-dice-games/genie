@@ -2924,10 +2924,11 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
 ///        shapes (green static, orange dynamic, blue kinematic, including
 ///        their `"offset"`), trigger volumes (cyan) and tilemap collision
 ///        polygons (green) -- gated by `editor_manager::show_physics_overlay()`.
-///        Drawn from the same component fields `physics_manager` reads, so it
-///        matches the simulated shapes (bodies move because play mode writes
-///        their pose back).
-void render_physics_overlay(scene& sc, const view_2d& base) {
+///        Rigidbodies come from `rigidbody_collider()`, which
+///        `physics_manager` also builds them from, so the outlines match the
+///        simulated shapes (bodies move because play mode writes their pose
+///        back).
+void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* assets) {
   constexpr ImU32 kStaticColor = IM_COL32(80, 230, 110, 255);
   constexpr ImU32 kDynamicColor = IM_COL32(255, 150, 40, 255);
   constexpr ImU32 kKinematicColor = IM_COL32(90, 160, 255, 255);
@@ -2970,9 +2971,11 @@ void render_physics_overlay(scene& sc, const view_2d& base) {
         const ImU32 color = type.id == "Dynamic"_key.id     ? kDynamicColor
                             : type.id == "Kinematic"_key.id ? kKinematicColor
                                                             : kStaticColor;
+        const body_collider c = rigidbody_collider(obj, rb, assets);
+        if (c.pending)
+          return;
         draw_outline(view, obj.world_transform(),
-            shape_points(rb.get_as<key_t>("shape"_key, "Box"_key), rb.offset(), rb.get_as<float>("width"_key, 1.0f),
-                rb.get_as<float>("height"_key, 1.0f), rb.get_as<float>("radius"_key, 0.5f)),
+            shape_points(c.circle ? "Circle"_key : "Box"_key, c.centre, 2.0f * c.half.x, 2.0f * c.half.y, c.radius),
             color);
       });
 
@@ -6051,7 +6054,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (debug_tools && gs.editor_manager->show_nav_overlay())
     render_nav_overlay(gs, *sc, screen_view);
   if (debug_tools && gs.editor_manager->show_physics_overlay())
-    render_physics_overlay(*sc, screen_view);
+    render_physics_overlay(*sc, screen_view, gs.asset_manager.get());
 
 #endif // GENIE_PLAYER_ONLY
   // Input/coroutines/physics/nav/audio are ticked once per frame by

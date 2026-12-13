@@ -822,3 +822,50 @@ TEST_F(PhysicsManagerTest, SpriteShapeUsesTheImagesColliderOnTheMeshQuad) {
   ASSERT_TRUE(hit);
   EXPECT_NEAR(hit->point.y, 184.0f, 0.05f);
 }
+
+// The physics overlay and the nav bake read the same shape the body gets.
+TEST_F(PhysicsManagerTest, RigidbodyColliderReportsTheSpriteShapeAndItsOffset) {
+  static std::atomic<uint32_t> next_id{2000};
+  auto sync_sess = std::make_shared<bdg::wish::sync_context>(
+      std::in_place, std::make_unique<bdg::wish::context>(bison::key_t{next_id.fetch_add(1)}));
+  const auto resource_dir = bdg::wish::context_wlock{*sync_sess}->resource_dir;
+  auto assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  genie::test::write_baked_atlas(resource_dir / "textures/ball.atlas", R"({"page_size": 64,
+      "channels": {"albedo": 1}, "images": [
+      {"name": "ball", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32,
+       "collider": {"shape": "circle", "values": [16, 16, 8]}},
+      {"name": "bare", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32}]})");
+
+  auto obj = make_object_with_pose("Ball", 0.0f, 0.0f);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  mesh->set_image("textures/ball.atlas#ball");
+  (*mesh)["width"_key] = 64.0f;
+  (*mesh)["height"_key] = 64.0f;
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 1.0f};
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto rb = add_rigidbody(*obj, "Static"_key);
+  (*rb)["shape"_key] = "Sprite"_key;
+  (*rb)["width"_key] = 10.0f;
+  (*rb)["height"_key] = 20.0f;
+  (*rb)["offset"_key] = std::vector<float>{3.0f, 0.0f};
+
+  genie::body_collider collider = genie::rigidbody_collider(*obj, *rb, assets.get());
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (collider.pending && std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    collider = genie::rigidbody_collider(*obj, *rb, assets.get());
+  }
+  ASSERT_FALSE(collider.pending);
+  EXPECT_TRUE(collider.circle);
+  EXPECT_NEAR(collider.centre.x, 3.0f, 1e-4f);
+  EXPECT_NEAR(collider.centre.y, -32.0f, 1e-4f);
+  EXPECT_NEAR(collider.radius, 16.0f, 1e-4f);
+
+  // An image without a collider gives the "width"/"height" box.
+  mesh->set_image("textures/ball.atlas#bare");
+  collider = genie::rigidbody_collider(*obj, *rb, assets.get());
+  EXPECT_FALSE(collider.circle);
+  EXPECT_FLOAT_EQ(collider.half.x, 5.0f);
+  EXPECT_FLOAT_EQ(collider.half.y, 10.0f);
+  EXPECT_FLOAT_EQ(collider.centre.x, 3.0f);
+}

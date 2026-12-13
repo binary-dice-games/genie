@@ -1,10 +1,14 @@
 // MIT License © 2026 Binary Dice Games
 // Tests for genie::nav_manager (spec/17_navigation/DESIGN.md).
 // Mirrors test_physics_manager.cpp's PhysicsManagerTest fixture shape.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/physics/physics_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/nav_blocking_component.hpp"
 #include "src/scene/nav_terrain_component.hpp"
@@ -12,10 +16,15 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
+#include <context/context.hpp>
+
+#include <chrono>
+#include <thread>
 #include <memory>
 #include <string>
 #include <utility>
@@ -127,6 +136,46 @@ TEST_F(NavManagerTest, BakeMarksCellsInsideAStaticObstacleAsNotWalkable) {
   EXPECT_GT(nav->debug_cell_count(*sc), 0u);
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 0.0f})) << "inside the 20x20 obstacle";
   EXPECT_TRUE(nav->debug_cell_walkable(*sc, {30.0f, 30.0f})) << "within the auto-derived bounds, outside the obstacle";
+}
+
+TEST_F(NavManagerTest, BakeBlocksOnlyTheSpriteColliderOfASpriteShapedBody) {
+  auto sync_sess = std::make_shared<bdg::wish::sync_context>(
+      std::in_place, std::make_unique<bdg::wish::context>(bison::key_t{3000U}));
+  const auto resource_dir = bdg::wish::context_wlock{*sync_sess}->resource_dir;
+  auto assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  genie::test::write_baked_atlas(resource_dir / "textures/crate.atlas", R"({"page_size": 64,
+      "channels": {"albedo": 1}, "images": [{"name": "crate", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32,
+      "collider": {"shape": "box", "values": [8, 16, 16, 16]}}]})");
+  nav->set_asset_manager(assets);
+
+  auto [sc, lyr] = make_scene();
+  auto crate = make_object_with_pose("Crate", 0.0f, 0.0f);
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  mesh->set_image("textures/crate.atlas#crate");
+  (*mesh)["width"_key] = 64.0f;
+  (*mesh)["height"_key] = 64.0f;
+  (*mesh)["pivot"_key] = std::vector<float>{0.5f, 0.5f};
+  crate->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  add_static_box(*crate, 64.0f, 64.0f);
+  auto* rb = dynamic_cast<genie::rigidbody_component*>(crate->find_component("RigidbodyComponent"_key));
+  ASSERT_NE(rb, nullptr);
+  (*rb)["shape"_key] = "Sprite"_key;
+  lyr->add_object("Crate"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(crate)});
+
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  while (genie::rigidbody_collider(*crate, *rb, assets.get()).pending && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  ASSERT_FALSE(genie::rigidbody_collider(*crate, *rb, assets.get()).pending);
+
+  genie::nav_bake_params params;
+  params.cell_size = 4.0f;
+  params.agent_radius = 0.0f;
+  params.bounds_margin = 32.0f;
+  nav->bake(*sc, params);
+
+  ASSERT_TRUE(nav->debug_is_baked(*sc));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 16.0f})) << "inside the image's collider";
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {0.0f, -16.0f})) << "in the 64x64 box, above the collider";
 }
 
 TEST_F(NavManagerTest, DynamicBodiesAreNeverBakedAsStaticBlockingGeometry) {

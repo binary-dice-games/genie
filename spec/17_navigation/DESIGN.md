@@ -117,7 +117,8 @@ overlap.
    the margin to have any walkable area there at all). No geometry at all
    leaves the scene un-baked.
 2. Marks every cell within bounds open.
-3. Rasterizes every `Static` body's shape as blocked. **Only `Static`
+3. Rasterizes every `Static` body's shape (`rigidbody_collider()`, so with
+   its `"offset"` and `"Sprite"` collider) as blocked. **Only `Static`
    bodies ever bake as blocking** — a `Dynamic` body's position isn't
    stable authoring data (re-baking every physics step would be far too
    expensive), and `Kinematic` bodies (the natural fit for a door) are the
