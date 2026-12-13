@@ -56,15 +56,23 @@ full wasm tree (`-DGENIE_PLAYER_ONLY=OFF`), which the unit tests use.
 - **Content:** the player holds no project and bakes nothing, so one build
   serves every game. `tools/wasm/pack_project.py` packs a project (a `--build`
   output) into one data file; the page downloads the one named by `?package=`
-  (default `demo.data`, same origin only, since a project runs its scripts in
-  the page) and writes it to `/project` before `main()`. The format is genie's
+  (default `demo.data`) and writes it to `/project` before `main()`.
+  `package` may be another site's `http(s)` URL, fetched with CORS, so one
+  published player (GitHub Pages, `docs/releases.md`) plays games hosted
+  anywhere. This was same-origin only at first, because a project runs its
+  scripts in the page; it was opened up because those scripts are
+  sandboxed (`spec/23_scripting`), the site holds nothing of value but
+  other games' saves (kept apart by project name), and a shared player is
+  the point of a release. Hosts that cannot send COOP/COEP (GitHub Pages)
+  get them from `coi-serviceworker.js`, registered by the page. The format is genie's
   own (an index followed by the file bytes, see the script) rather than
   Emscripten's `file_packager`, so packing needs no emsdk and yields one file
   that no engine build refers to. With `--on-demand` the file holds only
   what startup needs and the page points `packages_url` at
-  `<name>.packages/` beside it, so the other packages are downloaded when
-  used (`spec/36_asset_packages/DESIGN.md` section 4.5; `packages_url` in
-  the query string is ignored, so a link cannot redirect it). The full wasm
+  `<name>.packages/` beside the data file (on its site), so the other
+  packages are downloaded when used (`spec/36_asset_packages/DESIGN.md`
+  section 4.5; `packages_url` in the query string is ignored, so a link
+  cannot point it away from the data file). The full wasm
   tree still preloads the demo as `genie.data`.
 
 ## Status

@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <fstream>
+#include <iterator>
 
 namespace toolchains = bdg::genie::toolchains;
 
@@ -93,11 +94,12 @@ TEST_F(AssetProcessorTest, SecondRunSkipsUpToDateAsset) {
   EXPECT_EQ(fake->call_count(), 1); // not called again
 }
 
-TEST_F(AssetProcessorTest, TouchingSourceTriggersReprocess) {
+TEST_F(AssetProcessorTest, EditingSourceTriggersReprocess) {
   write_asset("a");
   make_processor().run();
   ASSERT_EQ(fake->call_count(), 1);
 
+  std::ofstream(assets_dir / "a.src", std::ios::trunc) << "edited contents";
   bump_mtime(assets_dir / "a.src");
 
   auto results = make_processor().run();
@@ -106,15 +108,40 @@ TEST_F(AssetProcessorTest, TouchingSourceTriggersReprocess) {
   EXPECT_EQ(fake->call_count(), 2);
 }
 
-TEST_F(AssetProcessorTest, TouchingMetaFileTriggersReprocess) {
+TEST_F(AssetProcessorTest, EditingMetaFileTriggersReprocess) {
   write_asset("a");
   make_processor().run();
   ASSERT_EQ(fake->call_count(), 1);
 
+  std::ofstream(assets_dir / "a.meta", std::ios::app) << " ";
   bump_mtime(assets_dir / "a.meta");
 
   auto results = make_processor().run();
   EXPECT_TRUE(results[0].processed);
+  EXPECT_EQ(fake->call_count(), 2);
+}
+
+// A fresh checkout or an unpacked release archive changes every timestamp
+// but no byte: the bake stays up to date (docs/releases.md).
+TEST_F(AssetProcessorTest, TouchingWithoutEditingKeepsTheBake) {
+  write_asset("a");
+  make_processor().run();
+  ASSERT_EQ(fake->call_count(), 1);
+
+  bump_mtime(assets_dir / "a.src");
+  bump_mtime(assets_dir / "a.meta");
+
+  auto second = make_processor().run();
+  ASSERT_EQ(second.size(), 1u);
+  EXPECT_TRUE(second[0].success) << second[0].error;
+  EXPECT_FALSE(second[0].processed);
+  EXPECT_EQ(fake->call_count(), 1);
+
+  // The new timestamps were recorded: a third run needs no content check
+  // to agree, and an edit after that still rebakes.
+  EXPECT_FALSE(make_processor().run()[0].processed);
+  std::ofstream(assets_dir / "a.src", std::ios::trunc) << "edited contents";
+  EXPECT_TRUE(make_processor().run()[0].processed);
   EXPECT_EQ(fake->call_count(), 2);
 }
 
@@ -233,4 +260,26 @@ TEST_F(AssetProcessorTest, NoMetaFilesReturnsEmptyResults) {
 TEST_F(AssetProcessorTest, MissingAssetsDirReturnsEmptyResultsWithoutThrowing) {
   std::filesystem::remove_all(assets_dir);
   EXPECT_TRUE(make_processor().run().empty());
+}
+
+// A cache written before content hashes existed gains them on the next run,
+// so a later timestamp-only change keeps the bake.
+TEST_F(AssetProcessorTest, OldCacheEntriesGainAContentHash) {
+  write_asset("a");
+  make_processor().run();
+  const auto cache_path = output_dir / toolchains::kAssetCacheFileName;
+  std::string text;
+  {
+    std::ifstream in(cache_path);
+    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }
+  const auto at = text.find(", \"content\": \"");
+  ASSERT_NE(at, std::string::npos) << text;
+  text.erase(at, text.find('"', at + 14) + 1 - at); // drop the content field
+  std::ofstream(cache_path, std::ios::trunc) << text;
+
+  EXPECT_FALSE(make_processor().run()[0].processed); // signature still matches
+  bump_mtime(assets_dir / "a.src");
+  EXPECT_FALSE(make_processor().run()[0].processed); // checked by content
+  EXPECT_EQ(fake->call_count(), 1);
 }

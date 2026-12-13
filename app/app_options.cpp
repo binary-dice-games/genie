@@ -49,6 +49,7 @@ DEFINE_bool(rebake, true, "Bake the project's stale assets before opening it (de
 DEFINE_bool(perf, false, "Game mode: start with the compact performance overlay (F3 cycles it)");
 DEFINE_bool(build, false, "Bake, build the project's packages into its build_dir, then exit (spec/36)");
 DEFINE_bool(clean_build, false, "With --build: ignore the build cache and recompress every file");
+DEFINE_string(new_project, "", "Create a new, empty project in this directory, then open it (docs/releases.md)");
 DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp); 0 = off (config mcp.port)");
 DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
 DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>' (config mcp.token)");
@@ -68,7 +69,7 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "packages_url", "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
-    "list_scenes", "build", "clean_build", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang"};
+    "list_scenes", "build", "clean_build", "new_project", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
 struct config_key {
@@ -304,6 +305,9 @@ app_options parse_app_options(const flag_map& flags) {
   o.list_scenes = boolean(flags, "list_scenes", false);
   o.build = boolean(flags, "build", false) || boolean(flags, "clean_build", false);
   o.clean_build = boolean(flags, "clean_build", false);
+  o.new_project = str(flags, "new_project", "");
+  if (!o.new_project.empty() && !o.project.empty())
+    bad("new_project", o.new_project, "conflicts with --project (the new project is opened)");
   o.font_size = integer(flags, "font_size", o.font_size);
   o.config = str(flags, "config", o.config);
   o.mcp_port = integer(flags, "mcp_port", o.mcp_port);

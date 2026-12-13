@@ -11,6 +11,8 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
   add_library(genie_app_options STATIC
       app_options.hpp
       app_options.cpp
+      install_layout.hpp
+      install_layout.cpp
   )
   target_include_directories(genie_app_options PUBLIC ${CMAKE_SOURCE_DIR})
   target_link_libraries(genie_app_options PUBLIC genie_core gflags)
@@ -53,6 +55,8 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
     endif()
     set(genie_wasm_shell ${CMAKE_CURRENT_BINARY_DIR}/wasm/shell.html)
     configure_file(wasm/shell.html ${genie_wasm_shell} @ONLY)
+    # Beside genie.html: adds COOP/COEP on hosts that cannot (GitHub Pages).
+    configure_file(wasm/coi-serviceworker.js ${CMAKE_CURRENT_BINARY_DIR}/coi-serviceworker.js COPYONLY)
     set(GENIE_WASM_PTHREAD_POOL_SIZE 32 CACHE STRING
         "Web Workers preallocated for pthreads (must cover every thread started before the first frame)")
     target_link_options(genie PRIVATE
@@ -86,9 +90,10 @@ if(WISH_ENABLE_SDL3 OR WISH_ENABLE_WEB)
       target_link_options(genie PRIVATE -sASSERTIONS=1)
     endif()
     set_property(TARGET genie APPEND PROPERTY LINK_DEPENDS ${genie_wasm_shell})
-  elseif(NOT GENIE_PLAYER_ONLY)
+  elseif(NOT GENIE_PLAYER_ONLY AND NOT GENIE_RELOCATABLE)
     # The project opened without --project, and the baker --rebake runs,
-    # regardless of the process's working directory.
+    # regardless of the process's working directory. A relocatable release
+    # finds both beside the executable instead (app/install_layout.hpp).
     target_compile_definitions(genie PRIVATE
       GENIE_DEFAULT_PROJECT="${CMAKE_SOURCE_DIR}/projects/demo"
       GENIE_ASSET_PROCESSOR="$<TARGET_FILE:genie_asset_processor>")

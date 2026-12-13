@@ -3,10 +3,15 @@
      Page shell for the browser build of the genie app
      (spec/20_webassembly/DESIGN.md). Emscripten replaces {{{ SCRIPT }}}.
      "package" names the project data file to play, made by
-     tools/wasm/pack_project.py and served from the same origin:
+     tools/wasm/pack_project.py: a path on this site or an http(s) URL of
+     another one, which must allow this page with CORS
+     (Access-Control-Allow-Origin):
        genie.html?package=mygame.data
+       genie.html?package=https://example.com/games/mygame.data
      Packages left out of it (pack_project.py --on-demand) are downloaded as
      the game needs them from "mygame.packages/" beside it.
+     Hosts that cannot send the COOP/COEP headers threads need (GitHub
+     Pages) get them from coi-serviceworker.js, registered below.
      Every other query-string parameter becomes a command-line flag:
        genie.html?width=1600&height=900  ->  --width=1600 --height=900 -->
 <html lang="en">
@@ -28,9 +33,25 @@
   <div id="status">Loading…</div>
   <script>
     const statusEl = document.getElementById('status');
+    // Without COOP/COEP headers, coi-serviceworker.js adds them: register it
+    // and reload once it controls the page (at most once per tab session).
+    let reloading = false;
     if (!self.crossOriginIsolated) {
-      statusEl.textContent = 'This page needs cross-origin isolation (COOP/COEP headers) for threads. ' +
-                             'Serve it with tools/wasm/serve.py.';
+      if (self.isSecureContext && 'serviceWorker' in navigator && !sessionStorage.getItem('genie-coi-reload')) {
+        reloading = true;
+        statusEl.textContent = 'Enabling cross-origin isolation…';
+        navigator.serviceWorker.register('coi-serviceworker.js').then(() => navigator.serviceWorker.ready).then(() => {
+          sessionStorage.setItem('genie-coi-reload', '1');
+          location.reload();
+        }).catch((error) => {
+          statusEl.textContent = `Error: cannot enable cross-origin isolation: ${error.message}`;
+        });
+      } else {
+        statusEl.textContent = 'This page needs cross-origin isolation (COOP/COEP headers) for threads. ' +
+                               'Serve it with tools/wasm/serve.py.';
+      }
+    } else {
+      sessionStorage.removeItem('genie-coi-reload');
     }
     const args = [];
     const params = new URLSearchParams(location.search);
@@ -40,16 +61,32 @@
       // packages_url is the page's to set: a link must not point it elsewhere.
       if (key !== 'package' && key !== 'packages_url')
         args.push(value === '' ? `--${key}` : `--${key}=${value}`);
-    if (packageName) {
-      const beside = packageName.replace(/\.data$/, '') + '.packages/';
-      args.push(`--packages_url=${new URL(beside, location.href)}`);
+    // The data file's address: relative to this page, or another site's.
+    // Its scripts run in this page, sandboxed (spec/23_scripting), and share
+    // this site's browser storage with every other game played here.
+    let packageUrl = null;
+    try {
+      if (packageName) packageUrl = new URL(packageName, location.href);
+    } catch (error) {
+      // reported by fetchPackage()
+    }
+    if (packageUrl && /^https?:$/.test(packageUrl.protocol)) {
+      // Always beside the data file: a link cannot point it elsewhere.
+      const beside = packageUrl.pathname.replace(/\.data$/, '').replace(/^.*\//, '') + '.packages/';
+      args.push(`--packages_url=${new URL(beside, packageUrl)}`);
     }
 
-    async function fetchPackage(name) {
-      const url = new URL(name, location.href);
-      // A project runs its scripts in this page: never take one from elsewhere.
-      if (url.origin !== location.origin) throw new Error('not on this site');
-      const response = await fetch(url, { cache: 'no-cache' });
+    async function fetchPackage() {
+      if (!packageUrl || !/^https?:$/.test(packageUrl.protocol))
+        throw new Error('not an http(s) address');
+      let response;
+      try {
+        response = await fetch(packageUrl, { cache: 'no-cache' });
+      } catch (error) {
+        // A network error, or another site that does not allow this page.
+        throw new Error(packageUrl.origin === location.origin ? error.message
+            : `${error.message} (does ${packageUrl.origin} send Access-Control-Allow-Origin?)`);
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return new Uint8Array(await response.arrayBuffer());
     }
@@ -72,7 +109,7 @@
     }
 
     // Downloads alongside the engine; main() waits for it (run dependency).
-    const download = packageName ? fetchPackage(packageName) : null;
+    const download = packageName && !reloading ? fetchPackage() : null;
     download?.catch(() => {}); // reported from preRun
     function loadProject() {
       Module.addRunDependency('project');
@@ -89,15 +126,16 @@
 
     var Module = {
       arguments: args,
-      preRun: download ? [loadProject] : [],
+      // While reloading for isolation, main() never starts.
+      preRun: reloading ? [() => Module.addRunDependency('isolation')] : download ? [loadProject] : [],
       canvas: document.getElementById('canvas'),
       print: (text) => console.log(text),
       printErr: (text) => console.error(text),
-      setStatus: (text) => { statusEl.textContent = text; },
+      setStatus: (text) => { if (!reloading) statusEl.textContent = text; },
       monitorRunDependencies: (left) => {
         if (left === 0) statusEl.textContent = '';
       },
-      onAbort: (what) => { statusEl.textContent = 'Error: ' + what; },
+      onAbort: (what) => { if (!reloading) statusEl.textContent = 'Error: ' + what; },
     };
     // A click gives keyboard focus to the canvas (SDL reads keys from it).
     Module.canvas.addEventListener('pointerdown', () => Module.canvas.focus());

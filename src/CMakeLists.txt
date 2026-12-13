@@ -79,7 +79,9 @@ add_library(genie_sketch STATIC
 )
 target_include_directories(genie_sketch PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_sketch PUBLIC genie_math)
-target_compile_definitions(genie_sketch PRIVATE GENIE_SKETCH_DEFAULT_DIR="${CMAKE_SOURCE_DIR}/resources/sketch")
+if(NOT GENIE_RELOCATABLE) # a release sets it beside the executable (app/install_layout.hpp)
+  target_compile_definitions(genie_sketch PRIVATE GENIE_SKETCH_DEFAULT_DIR="${CMAKE_SOURCE_DIR}/resources/sketch")
+endif()
 # nanosvg (zlib licence, single header) is vendored for SVG symbols (DESIGN 5.3).
 target_include_directories(genie_sketch PRIVATE ${CMAKE_SOURCE_DIR}/extern/nanosvg ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb
     ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
@@ -313,6 +315,8 @@ add_library(genie_core STATIC
   server/performance_manager.cpp
   server/project.hpp
   server/project.cpp
+  server/new_project.hpp
+  server/new_project.cpp
   assets/asset.hpp
   assets/asset.cpp
   assets/prefab_asset.hpp

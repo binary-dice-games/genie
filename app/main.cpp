@@ -13,6 +13,7 @@
  */
 #include "app/app_client.hpp"
 #include "app/app_options.hpp"
+#include "app/install_layout.hpp"
 #include "src/config/config.hpp"
 #include "src/extensions/install_extensions.hpp"
 #include "src/imgui/genie_theme.hpp"
@@ -32,10 +33,16 @@
 #include "src/server/genie_server.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/server/project.hpp"
+#include "src/sketch/sketch_symbols.hpp"
+#ifndef GENIE_PLAYER_ONLY
+#include "src/server/new_project.hpp"
+#endif
 
 #include "src/rmi/transport/memory_transport.hpp"
 
 #include <gflags/gflags.h>
+
+#include <SDL3/SDL_filesystem.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -83,6 +90,23 @@ namespace wish = bdg::wish;
 namespace genie = bdg::genie;
 namespace app = bdg::genie::app;
 
+/// @brief The files the app runs with (app/install_layout.hpp): the build
+///        tree's, else a release archive's beside the executable.
+const app::install_layout& layout() {
+  static const app::install_layout resolved = [] {
+    std::filesystem::path exe_dir;
+#ifndef __EMSCRIPTEN__
+    if (const char* base = SDL_GetBasePath())
+      exe_dir = std::filesystem::path(reinterpret_cast<const char8_t*>(base));
+#endif
+    app::install_layout built;
+    built.asset_processor = GENIE_ASSET_PROCESSOR;
+    built.default_project = GENIE_DEFAULT_PROJECT;
+    return app::resolve_install_layout(exe_dir, built);
+  }();
+  return resolved;
+}
+
 /// A renderer plus genie's control surface on it (frame count, close).
 struct renderer_pair {
   std::unique_ptr<wish::renderer> renderer;
@@ -127,8 +151,8 @@ bool rebake(const genie::project& p) {
   std::error_code ec;
   if (!std::filesystem::is_directory(p.assets_dir, ec))
     return true; // a project shipped pre-baked
-  const std::filesystem::path processor = GENIE_ASSET_PROCESSOR;
-  if (processor.empty() || !std::filesystem::exists(processor, ec)) {
+  const std::filesystem::path& processor = layout().asset_processor;
+  if (processor.empty()) {
     std::cerr << "[genie] no genie_asset_processor in this build; opening the project as baked\n";
     return true;
   }
@@ -149,7 +173,7 @@ int build_packages(const genie::project& p, bool clean) {
   o.source = p;
   o.clean = clean;
   o.bake = [&p](std::string& error) {
-    return genie::bake_project(p, GENIE_ASSET_PROCESSOR, [](const std::string& line) { std::cout << line << "\n"; },
+    return genie::bake_project(p, layout().asset_processor, [](const std::string& line) { std::cout << line << "\n"; },
         error);
   };
   genie::package_builder builder(o, [](const genie::package_build_progress& progress) {
@@ -227,8 +251,20 @@ prepared prepare(int argc, char** argv) {
     std::fprintf(stderr, "[genie] warning: %s\n", w.c_str());
   genie::set_log_echo_level(out.options.echo_level);
 
-  const std::string path =
-      app::resolve_project_path(out.options.project, std::filesystem::current_path().string(), GENIE_DEFAULT_PROJECT);
+#ifndef GENIE_PLAYER_ONLY
+  if (!out.options.new_project.empty()) {
+    try {
+      out.options.project = genie::create_project(out.options.new_project).string();
+    } catch (const std::runtime_error& e) {
+      throw app::app_error(app::kExitBadOption, std::string("--new_project: ") + e.what());
+    }
+    std::cout << "[genie] created project " << out.options.project << std::endl;
+  }
+#endif // GENIE_PLAYER_ONLY
+  if (!layout().sketch_dir.empty() && !std::getenv("GENIE_SKETCH_DIR"))
+    genie::sketch_set_builtin_dir(layout().sketch_dir);
+  const std::string path = app::resolve_project_path(
+      out.options.project, std::filesystem::current_path().string(), layout().default_project.string());
   std::optional<genie::package_catalog> catalog;
   try {
     out.project = genie::project::open(path);
@@ -438,7 +474,15 @@ int run_in_browser(prepared p) {
 ///        build's player project as a separate process.
 void install_player_launcher(const char* argv0) {
   std::error_code ec;
-  const auto exe = std::filesystem::absolute(argv0, ec);
+  // Beside this executable: argv[0] may be a bare name found on PATH.
+  const char* base = SDL_GetBasePath();
+  auto exe = base ? std::filesystem::path(reinterpret_cast<const char8_t*>(base)) /
+          std::filesystem::path(argv0).filename()
+                  : std::filesystem::absolute(argv0, ec);
+#if defined(_WIN32)
+  if (!exe.has_extension())
+    exe += ".exe"; // started as "genie"
+#endif
   genie::package_manager::set_player_launcher([exe](const std::filesystem::path& build_dir, std::string& error) {
     if (exe.empty() || !std::filesystem::exists(exe)) {
       error = "cannot find the genie executable to run the build";
@@ -486,7 +530,7 @@ int run(int argc, char** argv) {
   wish::renderer* renderer = rp.renderer.get();
   bison::rmi::transport::memory_server_transport transport;
   genie::server server{transport, std::move(rp.renderer)};
-  server.set_project(p.project, GENIE_ASSET_PROCESSOR);
+  server.set_project(p.project, layout().asset_processor);
   server.set_editor_mode(o.mode == app::app_mode::editor);
   server.set_quit_handler([gpu] { gpu->request_close(); });
 #ifndef GENIE_PLAYER_ONLY

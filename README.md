@@ -87,7 +87,9 @@ undoable commands, guided by metadata on assets and objects.
 **Platforms.** A standalone application for Linux, Windows and the browser
 (WebAssembly), not a library; layered runtime configuration. A player-only
 build (`GENIE_PLAYER_ONLY`, the browser's default) has game mode alone.
-[Building](docs/building.md),
+Tagged releases ship the engine for Linux and Windows, ready to make games
+with, and publish the browser player on GitHub Pages.
+[Releases](docs/releases.md), [building](docs/building.md),
 [configuration](docs/examples.md#global-runtime-configuration)
 
 ## Quick Build
@@ -111,7 +113,11 @@ it opens the demo project's hub in the editor:
 ./build/app/genie --mode=game                       # play the demo hub
 ./build/app/genie --mode=game --scene=scenes/lighting.scene --renderer=sdl3_gl
 ./build/app/genie --project=path/to/my_game         # any project
+./build/app/genie --new_project=path/to/my_game     # create a project
 ```
+
+No compiler needed: a [release](docs/releases.md) archive's `genie` does
+the same.
 
 See [docs/examples.md](docs/examples.md) for every flag and exit code.
 
@@ -132,6 +138,7 @@ object hierarchy, transports, and rendering model genie builds on.
 |------|----------|
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
+| [docs/releases.md](docs/releases.md) | Engine releases: the downloads, making a game with them, the browser player on GitHub Pages, cutting a release. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/extensions.md](docs/extensions.md) | C++ project extensions: layout, hooks, options. |
 | [docs/loading.md](docs/loading.md) | Background scene loading, loading screens, the active scene. |

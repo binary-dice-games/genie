@@ -10,6 +10,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/server/new_project.hpp"
 #include "src/server/project.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -150,6 +151,42 @@ TEST(ProjectTest, StartupSceneMayExistOnlyAsABakedResource) {
   EXPECT_NE(open_error(dir).find("not found"), std::string::npos);
   write(dir / "resources" / "scenes" / "baked.scene", "x");
   EXPECT_NO_THROW(genie::project::open(dir));
+  fs::remove_all(dir);
+}
+
+// ── New projects (docs/releases.md, "Making a game") ────────────────────────
+
+TEST(ProjectTest, CreateProjectWritesAProjectThatOpens) {
+  auto dir = make_project_dir() / "my_game";
+  const auto manifest = genie::create_project(dir);
+  EXPECT_EQ(manifest, dir / "genie.project");
+  auto p = genie::project::open(dir);
+  EXPECT_EQ(p.name, "my_game");
+  EXPECT_EQ(p.startup_scene, genie::kNewProjectScene);
+  EXPECT_EQ(p.startup_package, genie::kNewProjectPackage);
+  EXPECT_EQ(p.list_scenes(), (std::vector<std::string>{genie::kNewProjectScene}));
+  EXPECT_TRUE(fs::exists(dir / "assets" / "main.package.meta"));
+  EXPECT_TRUE(fs::exists(dir / "assets" / "scenes" / "main.meta"));
+  EXPECT_TRUE(fs::exists(dir / ".gitignore"));
+
+  auto sc = genie::scene::load(genie::kNewProjectScene, dir / "assets");
+  ASSERT_TRUE(sc);
+  int layers = 0;
+  sc->for_each_layer_ordered([&layers](bdg::bison::key_t, genie::layer&) { ++layers; });
+  EXPECT_EQ(layers, 1);
+  fs::remove_all(dir.parent_path());
+}
+
+TEST(ProjectTest, CreateProjectEscapesTheNameAndRefusesAnExistingProject) {
+  auto dir = make_project_dir();
+  genie::create_project(dir / "game/", "My \"Quoted\" Game");
+  EXPECT_EQ(genie::project::open(dir / "game").name, "My \"Quoted\" Game");
+  try {
+    genie::create_project(dir / "game");
+    FAIL() << "created a project over an existing one";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string(e.what()).find("already holds a genie.project"), std::string::npos);
+  }
   fs::remove_all(dir);
 }
 

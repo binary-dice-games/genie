@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <optional>
+#include <stdexcept>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -30,6 +32,10 @@ constexpr const char* kCacheFileName = ".genie_asset_cache.json";
 ///        `asset_processor.hpp`'s class doc comment for the schema.
 struct cache_entry {
   std::string signature;
+  /// Hash of the same inputs' bytes: an asset whose timestamps changed but
+  /// whose content did not (a fresh checkout, an unpacked release archive)
+  /// stays up to date. Empty in caches written before it existed.
+  std::string content;
   std::vector<std::string> outputs;
 };
 using cache_map = std::unordered_map<std::string, cache_entry>;
@@ -109,6 +115,48 @@ std::string compute_signature(const std::vector<std::filesystem::path>& files) {
   return oss.str();
 }
 
+/// @brief Folds the bytes of the file at @p path into @p h.
+/// @throws std::runtime_error when it cannot be read.
+uint64_t fnv_combine_file(uint64_t h, const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  if (!in)
+    throw std::runtime_error("cannot read " + path.generic_string());
+  char buf[65536];
+  while (in.read(buf, sizeof buf) || in.gcount() > 0) {
+    for (std::streamsize i = 0; i < in.gcount(); ++i)
+      h = fnv_combine(h, static_cast<unsigned char>(buf[i]));
+  }
+  return h;
+}
+
+/// @brief A content signature over @p files: like compute_signature(), with
+///        each file's bytes in place of its last-write time and size.
+/// @throws std::filesystem::filesystem_error or std::runtime_error when a
+///         file or directory cannot be read.
+std::string compute_content_hash(const std::vector<std::filesystem::path>& files) {
+  uint64_t h = 1469598103934665603ull;
+  for (const auto& f : files) {
+    if (std::filesystem::is_directory(f)) {
+      std::vector<std::filesystem::path> entries;
+      for (const auto& e : std::filesystem::directory_iterator(f)) {
+        if (e.is_regular_file())
+          entries.push_back(e.path());
+      }
+      std::sort(entries.begin(), entries.end(),
+          [](const auto& a, const auto& b) { return a.filename() < b.filename(); });
+      for (const auto& e : entries) {
+        h = fnv_combine_string(h, e.filename().string());
+        h = fnv_combine_file(h, e);
+      }
+      continue;
+    }
+    h = fnv_combine_file(h, f);
+  }
+  std::ostringstream oss;
+  oss << std::hex << h;
+  return oss.str();
+}
+
 /// @brief Loads the persisted cache at @p cache_path. A missing or corrupt
 ///        cache is silently treated as empty -- safe, it just means every
 ///        asset reprocesses once.
@@ -146,6 +194,7 @@ cache_map load_cache(const std::filesystem::path& cache_path) {
 
     cache_entry ce;
     ce.signature = entry->get_as<std::string>("signature"_key, "");
+    ce.content = entry->get_as<std::string>("content"_key, "");
     if (const auto* outs = entry->findField<dynamic_ptr>("outputs"_key)) {
       for (size_t j = 0; j < (*outs)->size(); ++j) {
         field& of = (**outs)[j];
@@ -174,6 +223,7 @@ void save_cache(
     first_entry = false;
     oss << "    {\"meta_path\": " << json_string(meta_rel)
         << ", \"signature\": " << json_string(entry.signature)
+        << ", \"content\": " << json_string(entry.content)
         << ", \"outputs\": [";
     for (size_t i = 0; i < entry.outputs.size(); ++i) {
       if (i)
@@ -300,22 +350,45 @@ std::vector<asset_process_result> asset_processor::run() {
       continue;
     }
 
+    std::string version_suffix;
     if (auto versioned = registry_.find(parsed->toolchain); versioned && versioned->output_version() != 0)
-      signature += ":v" + std::to_string(versioned->output_version());
+      version_suffix = ":v" + std::to_string(versioned->output_version());
+    signature += version_suffix;
+
+    // The inputs' content hash, computed at most once, when needed: to
+    // confirm a timestamp mismatch, or to record a new bake.
+    std::string content;
+    auto content_hash = [&]() -> const std::string& {
+      if (content.empty()) {
+        try {
+          content = compute_content_hash(signature_files) + version_suffix;
+        } catch (const std::exception&) {
+          content = "?"; // unreadable: never matches, the bake reports it
+        }
+      }
+      return content;
+    };
 
     bool needs_process = options_.force;
     if (!needs_process) {
-      auto lp = cache.rlock();
-      auto it = lp->find(meta_rel);
-      if (it == lp->end() || it->second.signature != signature) {
-        needs_process = true;
-      } else {
-        for (const auto& out_rel : it->second.outputs) {
-          if (!std::filesystem::exists(options_.output_dir / out_rel)) {
-            needs_process = true;
-            break;
-          }
-        }
+      std::optional<cache_entry> cached;
+      cache.withRLock([&](const cache_map& c) {
+        if (auto it = c.find(meta_rel); it != c.end())
+          cached = it->second;
+      });
+      needs_process = !cached;
+      for (size_t o = 0; !needs_process && o < cached->outputs.size(); ++o)
+        needs_process = !std::filesystem::exists(options_.output_dir / cached->outputs[o]);
+      if (!needs_process && cached->signature != signature) {
+        // Other timestamps, same bytes: up to date under the new signature.
+        needs_process = cached->content.empty() || cached->content != content_hash();
+        if (!needs_process)
+          cache.withWLock([&](cache_map& c) { c[meta_rel].signature = signature; });
+      } else if (!needs_process && cached->content.empty()) {
+        // Up to date, from a cache older than content hashes: record one, so
+        // the next timestamp change (a copy, an unpacked archive) is checked
+        // by content.
+        cache.withWLock([&](cache_map& c) { c[meta_rel].content = content_hash(); });
       }
     }
 
@@ -349,6 +422,7 @@ std::vector<asset_process_result> asset_processor::run() {
                   tc,
                   manual_thumbnail,
                   signature,
+                  content = content_hash(),
                   meta_abs = meta_path]() {
       toolchain_input input{
           meta.output_name, meta.raw, resolved_sources, asset_output_dir, meta.thumbnail, meta_abs};
@@ -383,6 +457,7 @@ std::vector<asset_process_result> asset_processor::run() {
       if (ok) {
         cache_entry ce;
         ce.signature = signature;
+        ce.content = content;
         for (const auto& out : outputs)
           ce.outputs.push_back(
               std::filesystem::relative(out, options_.output_dir)

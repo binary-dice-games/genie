@@ -121,7 +121,10 @@ wrong type or a missing `startup_scene` file.
 Project resolution order when `--project` is unset: a `genie.project` in the
 working directory, then the compile-time `GENIE_DEFAULT_PROJECT`
 (`projects/demo` in a source build, `/project` in the wasm build), else
-exit code 2.
+exit code 2. A relocatable release build (`GENIE_RELOCATABLE`,
+`docs/releases.md`) compiles in no path: it looks for `projects/demo`, the
+asset baker and the sketch resources beside its executable
+(`app/install_layout.hpp`).
 
 ### 3.2 Command line
 
@@ -145,6 +148,7 @@ gflags, as today. Flags not listed keep their current meaning
 | `--exit_after_frames` | `0` | Quit after N rendered frames (0 = never); for CI smoke runs. |
 | `--screenshot` | `""` | With `--exit_after_frames`, write the last frame as PNG to this path (through the renderer's automation readback, spec/07_rendering/DESIGN.md). |
 | `--list_scenes` | `false` | Print the project's `.scene` files and exit 0. |
+| `--new_project` | `""` | Create an empty project in this directory (`genie::create_project()`, `src/server/new_project.hpp`: manifest, one-layer startup scene, startup package `main`), then open it as `--project`. Conflicts with `--project`. |
 | `--version` | — | Print engine and project format version, exit 0 (gflags' own `--version`, fed by `gflags::SetVersionString()`). |
 
 `app/app_options.*` owns the flags. `collect_flags()` snapshots them into a
