@@ -40,7 +40,8 @@ Not in scope (v1), designed so they can be added later:
   (browsers cannot open UDP sockets; a WebRTC or WebSocket driver is a new
   `net_driver`, section 5).
 - Host migration: if the host leaves, the network session ends.
-- Client-side prediction and server reconciliation.
+- Client-side prediction and server reconciliation (designed in
+  [../46_network_prediction/DESIGN.md](../46_network_prediction/DESIGN.md)).
 - Encryption, authentication and NAT traversal / relay servers. v1 targets
   LAN and trusted direct connections (section 14).
 - Value quantization and compression beyond varints (section 9.4).
