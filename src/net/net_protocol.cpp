@@ -3,6 +3,7 @@
 /// @brief Wire encoding of genie network messages
 ///        (spec/39_networking/DESIGN.md section 9.4, docs/networking.md).
 #include "src/net/net_protocol.hpp"
+#include "src/net/prediction.hpp"
 
 #include "src/bison/bison_serialization.hpp"
 
@@ -369,6 +370,7 @@ std::vector<std::byte> encode(const msg_hello& m) {
   w.str(m.name);
   w.str(m.listen_address);
   w.varint(m.listen_port);
+  w.varint(m.sim_rate);
   return w.release();
 }
 
@@ -384,6 +386,10 @@ bool decode(std::span<const std::byte> data, msg_hello& m) {
   if (port > 0xFFFF)
     r.fail();
   m.listen_port = static_cast<uint16_t>(port);
+  const uint64_t rate = r.varint();
+  if (rate > 0xFFFFFFFFull)
+    r.fail();
+  m.sim_rate = static_cast<uint32_t>(rate);
   return finish(r);
 }
 
@@ -497,6 +503,9 @@ std::vector<std::byte> encode(const msg_spawn& m) {
     w.object(*m.subtree);
   else
     w.object(dynamic{});
+  w.u8(m.key.owner);
+  w.varint(m.key.tick);
+  w.u8(m.key.index);
   return w.release();
 }
 
@@ -512,6 +521,12 @@ bool decode(std::span<const std::byte> data, msg_spawn& m) {
   for (size_t i = 0; i < n && r.ok(); ++i)
     m.subtree_ids[i] = r.id();
   m.subtree = r.object();
+  m.key.owner = r.u8();
+  const uint64_t tick = r.varint();
+  if (tick > 0xFFFFFFFFull)
+    r.fail();
+  m.key.tick = static_cast<uint32_t>(tick);
+  m.key.index = r.u8();
   return finish(r) && m.subtree != nullptr;
 }
 
@@ -672,7 +687,49 @@ std::vector<std::byte> encode(const msg_state& m) {
   w.u32(m.ack_bits);
   w.varint(m.host_time);
   write_objects(w, m.objects);
+  w.varint(m.predicted.size());
+  for (const auto& p : m.predicted) {
+    w.id(p.id);
+    w.u8(p.epoch);
+    w.varint(p.tick);
+    w.bytes(p.state);
+  }
   return w.release();
+}
+
+std::vector<std::byte> encode(const msg_input& m) {
+  auto w = begin(msg_kind::input);
+  w.id(m.id);
+  w.varint(m.commands.size());
+  for (const auto& c : m.commands) {
+    w.varint(c.tick);
+    w.varint(c.view_time);
+    w.bytes(c.data);
+  }
+  return w.release();
+}
+
+bool decode(std::span<const std::byte> data, msg_input& m) {
+  net_reader r{data};
+  if (!open(data, msg_kind::input, r))
+    return false;
+  m.id = r.id();
+  const size_t n = r.count(3);
+  if (n > kMaxInputCommands)
+    return false;
+  m.commands.resize(n);
+  for (size_t i = 0; i < n && r.ok(); ++i) {
+    auto& c = m.commands[i];
+    const uint64_t tick = r.varint();
+    if (tick == 0 || tick > 0xFFFFFFFFull)
+      r.fail();
+    c.tick = static_cast<uint32_t>(tick);
+    c.view_time = r.varint();
+    c.data = r.bytes();
+    if (c.data.size() > kMaxCommandBytes)
+      r.fail();
+  }
+  return finish(r);
 }
 
 bool decode(std::span<const std::byte> data, msg_state& m) {
@@ -684,6 +741,20 @@ bool decode(std::span<const std::byte> data, msg_state& m) {
   m.ack_bits = r.u32();
   m.host_time = r.varint();
   read_objects(r, m.objects);
+  const size_t n = r.count(5);
+  m.predicted.resize(n);
+  for (size_t i = 0; i < n && r.ok(); ++i) {
+    auto& p = m.predicted[i];
+    p.id = r.id();
+    p.epoch = r.u8();
+    const uint64_t tick = r.varint();
+    if (tick > 0xFFFFFFFFull)
+      r.fail();
+    p.tick = static_cast<uint32_t>(tick);
+    p.state = r.bytes();
+    if (p.state.size() > kMaxStateBytes)
+      r.fail();
+  }
   return finish(r);
 }
 

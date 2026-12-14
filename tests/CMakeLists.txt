@@ -158,6 +158,7 @@ foreach(dir IN LISTS GENIE_EXTENSION_DIRS)
     genie_extension_id("${name}" id)
     genie_add_test(genie_ext_${id}_tests ${extension_tests})
     target_link_libraries(genie_ext_${id}_tests PRIVATE genie_ext_${id})
+    target_compile_definitions(genie_ext_${id}_tests PRIVATE GENIE_DEMO_ASSETS_DIR="${dir}/assets")
   endif()
 endforeach()
 

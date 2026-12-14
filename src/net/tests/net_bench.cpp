@@ -17,10 +17,13 @@
  */
 #include "src/net/tests/net_test_harness.hpp"
 
+#include "src/net/prediction.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -155,7 +158,76 @@ bench_result run(int count) {
   return r;
 }
 
+/// A dot the joiner drives, predicted: the cost of the host's step and of
+/// one full replay on the client.
+struct bench_simulation : predicted_simulation {
+  bison::key_t component_class() const override { return "PoseComponent"_key; }
+  void sample_input(object&, std::vector<std::byte>& command) override { command.assign(3, std::byte{1}); }
+  void clear_presses(std::vector<std::byte>&) const override {}
+  void step(object& obj, std::span<const std::byte>, const sim_step& s) override {
+    const auto at = position_of(&obj);
+    pose_of(&obj)->set_position(at[0] + 100.0f * s.dt, at[1]);
+  }
+  void save(const object& obj, std::vector<std::byte>& state) const override {
+    const auto at = position_of(const_cast<object*>(&obj));
+    state.resize(2 * sizeof(float));
+    std::memcpy(state.data(), at.data(), state.size());
+  }
+  void load(object& obj, std::span<const std::byte> state) override {
+    float v[2] = {0, 0};
+    if (state.size() == sizeof(v))
+      std::memcpy(v, state.data(), sizeof(v));
+    pose_of(&obj)->set_position(v[0], v[1]);
+  }
+  float error(std::span<const std::byte> a, std::span<const std::byte> b) const override {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end()) ? 0.0f : 1e9f;
+  }
+  bool owns_field(bison::key_t, bison::key_t field) const override { return field == "position"_key; }
+};
+
 } // namespace
+
+TEST(NetBench, PredictionCost) {
+  net_test_world w;
+  auto& host = w.add("host");
+  auto& joiner = w.add("joiner");
+  host.net->register_simulation(std::make_shared<bench_simulation>());
+  joiner.net->register_simulation(std::make_shared<bench_simulation>());
+  auto obj = make_net_object("dot", 0, 0);
+  (*obj->find_component("NetworkComponent"_key))["authority"_key] = "Predicted"_key;
+  make_arena(w, {obj});
+  ASSERT_TRUE(start_session(w));
+  host.net->set_owner(*host.find("dot"), joiner.net->local_peer());
+  ASSERT_TRUE(w.step_until([&] { return joiner.net->predicts(*joiner.find("dot")); }));
+
+  // 100 ms each way, a correction forced every 30 frames.
+  loopback_impairment imp;
+  imp.latency_ms = 100;
+  w.hub->set_impairment(imp);
+  std::vector<double> frame_us, replay_us;
+  for (int frame = 0; frame < 300; ++frame) {
+    if (frame % 30 == 29)
+      pose_of(host.find("dot"))->set_position(0.0f, static_cast<float>(frame));
+    w.hub->advance(16);
+    host.net->debug_step(1.0 / 60.0);
+    const uint64_t before = joiner.net->corrections();
+    auto t0 = std::chrono::steady_clock::now();
+    joiner.net->receive();
+    const auto t1 = std::chrono::steady_clock::now();
+    joiner.net->simulate(1.0 / 60.0);
+    const auto t2 = std::chrono::steady_clock::now();
+    joiner.net->debug_step();
+    if (joiner.net->corrections() != before)
+      replay_us.push_back(std::chrono::duration<double, std::micro>(t1 - t0).count());
+    frame_us.push_back(std::chrono::duration<double, std::micro>(t2 - t1).count());
+  }
+  std::sort(frame_us.begin(), frame_us.end());
+  std::sort(replay_us.begin(), replay_us.end());
+  ASSERT_FALSE(replay_us.empty());
+  std::printf("\nPrediction, 1 object, 200 ms round trip: simulate() median %.1f us; receive() with a replay "
+              "median %.1f us (%zu replays)\n",
+      frame_us[frame_us.size() / 2], replay_us[replay_us.size() / 2], replay_us.size());
+}
 
 TEST(NetBench, ReplicationCostPerObjectCount) {
   std::printf("\n| Objects | send() median ms | send() p95 ms | Host -> joiner bytes/s | Converge @10%% loss ms |\n");

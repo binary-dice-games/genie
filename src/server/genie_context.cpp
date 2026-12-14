@@ -190,6 +190,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   // default (UDP with GENIE_ENABLE_NET, none in the browser build).
   net.make_driver = make_net_driver ? make_net_driver : std::function<std::unique_ptr<net_driver>()>{&make_default_net_driver};
   net.content_hash = [dir = resource_dir] { return project_content_hash(dir); };
+  net.game_time = game_time;
   network_manager = network_manager::instantiate(std::move(net));
   std::weak_ptr<genie::network_manager> weak_net = network_manager;
   physics_manager->set_remote_query([weak_net](const object& obj) {

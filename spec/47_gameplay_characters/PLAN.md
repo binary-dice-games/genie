@@ -4,10 +4,10 @@ Design: [DESIGN.md](DESIGN.md). Follow the steps in order, update this plan
 before diverging, and tag each step with its result when done. Every step ends
 with its tests passing on both renderers where it draws.
 
-**Order across projects:** steps 1-8 here, then all of
-[46_network_prediction](../46_network_prediction/PLAN.md), then steps 9-14,
-then [48_gameplay_world](../48_gameplay_world/PLAN.md). Prediction comes
-before the enemies so that its problems show while little is built on it.
+**Order across projects:** all of
+[46_network_prediction](../46_network_prediction/PLAN.md) (done first, at the
+user's request), then steps 1-14 here,
+then [48_gameplay_world](../48_gameplay_world/PLAN.md).
 
 From step 2 on, all runtime state of a character lives in one serializable
 struct per object in `gameplay_manager`, and code that runs in a step reads no
@@ -21,8 +21,8 @@ rendering, wall-clock or unseeded data (DESIGN 15). Step 9 depends on it.
 (DESIGN 3, 4, 8; spec 46 section 3.3).
 
 **Deliverables:** `src/gameplay/` in `genie_core` with `tests/`
-(`genie_gameplay_tests`); `src/net/sim_clock.hpp` (fixed `net.sim_rate`,
-accumulator, at most 5 steps, pause and time scale); `gameplay_manager` wired
+(`genie_gameplay_tests`); the fixed step of `src/net/sim_clock.hpp` (spec 46);
+`gameplay_manager` wired
 into `genie::context`, the registry and the frame order of DESIGN 4, with
 `debug_step(dt)`; `StatsComponent` with its fields, ratios, regeneration,
 levelling and methods; class category `Gameplay`.

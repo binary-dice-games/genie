@@ -86,6 +86,21 @@ class pose_component : public component {
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 
+  /// @brief `"position"` (default `{0, 0}`), read without writing.
+  vec2 position() const;
+
+  /// @brief Local translation added when drawing only, never serialized:
+  ///        smooths predicted motion (spec/46_network_prediction section 4).
+  ///        `local_transform()`, collision and picking ignore it.
+  vec2 draw_offset() const { return draw_offset_; }
+  /// @brief Same dirty-tracking contract as `set_position()`.
+  void set_draw_offset(vec2 offset) {
+    if (offset.x == draw_offset_.x && offset.y == draw_offset_.y)
+      return;
+    draw_offset_ = offset;
+    mark_owner_dirty();
+  }
+
   /// @brief Cached `get_as<float>("depth"_key, 0.0f)`. Read for every object
   ///        carrying a `PoseComponent` on (nearly) every render pass -- see
   ///        `component.hpp`'s "Hot field pointer cache" section.
@@ -105,6 +120,8 @@ class pose_component : public component {
   ///        then calls `layer::mark_dirty()`. No-op if either link is
   ///        missing.
   void mark_owner_dirty() const;
+
+  vec2 draw_offset_{0.0f, 0.0f};
 
   // Hot field pointer cache (component.hpp) for local_transform()/depth()/
   // the set_*() setters -- position/rotation/scale/depth are read or

@@ -58,13 +58,14 @@ void expect_values_equal(const genie::net_object_values& a, const genie::net_obj
 // ── Round trips ─────────────────────────────────────────────────────────────
 
 TEST_F(NetProtocolTest, HandshakeMessagesRoundTrip) {
-  genie::msg_hello h{"demo", 0xDEADBEEFCAFEull, "Ann", "127.0.0.1", 27016};
+  genie::msg_hello h{"demo", 0xDEADBEEFCAFEull, "Ann", "127.0.0.1", 27016, 60000};
   auto h2 = round_trip(h);
   EXPECT_EQ(h2.project_id, "demo");
   EXPECT_EQ(h2.content_hash, 0xDEADBEEFCAFEull);
   EXPECT_EQ(h2.name, "Ann");
   EXPECT_EQ(h2.listen_address, "127.0.0.1");
   EXPECT_EQ(h2.listen_port, 27016);
+  EXPECT_EQ(h2.sim_rate, 60000u);
 
   auto w = round_trip(genie::msg_welcome{4, genie::net_mode::p2p, 123456});
   EXPECT_EQ(w.peer_id, 4);
@@ -269,6 +270,8 @@ TEST_F(NetProtocolTest, RandomBytesNeverCrash) {
     (void)genie::decode(data, rpc);
     (void)genie::decode(data, h);
     (void)genie::decode(data, pl);
+    genie::msg_input in;
+    (void)genie::decode(data, in);
     (void)genie::decode(data, fv);
     (void)genie::decode(data, ca);
   }

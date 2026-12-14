@@ -2981,6 +2981,17 @@ struct script_runtime::impl
       current()->push_net_proxy(py_retval(), o->id().id);
       return true;
     });
+    py_bindfunc(m, "mp_predicted", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      impl* rt = current();
+      dynamic_ptr t = script_bridge::ref_target(py_arg(0));
+      auto* o = dynamic_cast<object*>(t.get());
+      if (o == nullptr)
+        return TypeError("predicted() target must be a live object");
+      auto nm = rt->net();
+      py_newbool(py_retval(), nm && nm->predicts(*o));
+      return true;
+    });
     py_bindfunc(m, "mp_broadcast", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(3);
       PY_CHECK_ARG_TYPE(1, tp_str);

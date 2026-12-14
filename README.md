@@ -61,7 +61,8 @@ a global object tree that survives level changes. [Guide](docs/persistence.md)
 **Extensions.** A project's `src/` folder is compiled into genie, adding C++
 components and game logic. [Guide](docs/extensions.md)
 
-**Multiplayer.** Replicated objects, client-server or peer-to-peer.
+**Multiplayer.** Replicated objects, client-server or peer-to-peer, with
+client-side prediction.
 [Guide](docs/networking.md)
 
 **Assets.** Sources in `assets/` are baked into `resources/` by toolchains

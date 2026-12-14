@@ -147,6 +147,11 @@ class object : public bison::cloneable_dynamic<object> {
   ///        structurally changed, or every object is treated as a root.
   transform2d world_transform() const;
 
+  /// @brief Where the object is drawn: `world_transform()` with every
+  ///        `pose_component::draw_offset()` of the chain added. Only for
+  ///        rendering and culling.
+  transform2d draw_transform() const;
+
   /// @brief Cached `get_as<key_t>("id"_key, key_t{0U})`. Every per-frame
   ///        manager (render, physics, particles, audio, animation, video)
   ///        reads an object's stable id at least once per object per tick to

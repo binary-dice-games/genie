@@ -115,6 +115,20 @@ transform2d object::world_transform() const {
   return local;
 }
 
+transform2d object::draw_transform() const {
+  transform2d local;
+  if (auto* pose = dynamic_cast<pose_component*>(find_component("PoseComponent"_key))) {
+    local = pose->local_transform();
+    const vec2 offset = pose->draw_offset();
+    local.tx += offset.x;
+    local.ty += offset.y;
+  }
+
+  if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(getUserdata()); parent_ud && parent_ud->parent)
+    return transform2d::compose(parent_ud->parent->draw_transform(), local);
+  return local;
+}
+
 bool visible_in_tree(const object& obj) {
   const object* cur = &obj;
   while (cur) {

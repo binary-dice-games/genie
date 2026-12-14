@@ -121,7 +121,7 @@ pose.members()                           # what a reference exposes
 | `genie.packages.mount(name)`, `unmount(name)`, `mounted()`, `find_package(path)` | Mount a package for content chosen at run time (DLC, a level picked from a menu); each `mount` is one reference, dropped by `unmount` (an error when none is outstanding). `mounted()` lists `{name, references}` rows. In the editor and an unbuilt project only references are counted. See [packages.md](packages.md). |
 | `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
 | `genie.net.get(url, on_done)` | HTTP GET, only to hosts in `scripting.net.allowed_hosts` (none by default). |
-| `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()`, `broadcast(obj, name, ...)` | The network session (see "Multiplayer" below). |
+| `genie.multiplayer.active`, `is_host`, `local_peer`, `sender`, `peers()`, `host(port, mode=)`, `connect(address, port)`, `disconnect()`, `broadcast(obj, name, ...)`, `predicted(obj)` | The network session (see "Multiplayer" below). |
 | `genie.NetVar(default)`, `@genie.rpc`, `self.net` | Network variables and remote calls. |
 | `genie.clamp`, `lerp`, `move_towards`, `vec2`, `vec3` | Math helpers. |
 | `print()`, `self.log()`, `self.warn()` | The engine log (Log panel). |

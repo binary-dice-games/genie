@@ -24,6 +24,10 @@ transform2d pose_component::local_transform() {
   return transform2d::from_trs(position, rotation, scale);
 }
 
+vec2 pose_component::position() const {
+  return read_vec2_or(cached_field(*this, position_field_, "position"_key), {0.0f, 0.0f});
+}
+
 vec2 pose_component::sort_offset() const {
   return read_vec2_or(cached_field(*this, sort_offset_field_, "sort_offset"_key), {0.0f, 0.0f});
 }

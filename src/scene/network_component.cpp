@@ -109,6 +109,10 @@ bool network_component::owner_authority() const {
   return get_as<key_t>("authority"_key, "Server"_key).id == "Owner"_key.id;
 }
 
+bool network_component::predicted() const {
+  return get_as<key_t>("authority"_key, "Server"_key).id == "Predicted"_key.id;
+}
+
 int32_t network_component::owner() const {
   return get_as<int32_t>("owner"_key, 0);
 }
@@ -235,9 +239,11 @@ void register_network_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("network"));
   proto->addField("authority"_rkey,
       field{"Server"_rkey, attr<DisplayName>("Authority"),
-          attr<Description>("Who decides this object's replicated values: Server (the host) or Owner (the "
-                            "app that spawned it, or was given ownership)."),
-          attr<Enum>(Enum::table{{"Server", 0}, {"Owner", 1}}), attr<Category>("Network"), attr<Order>(0)});
+          attr<Description>("Who decides this object's replicated values: Server (the host), Owner (the app "
+                            "that spawned it, or was given ownership) or Predicted (the host, while the owner "
+                            "simulates ahead of it from its own input)."),
+          attr<Enum>(Enum::table{{"Server", 0}, {"Owner", 1}, {"Predicted", 2}}), attr<Category>("Network"),
+          attr<Order>(0)});
   proto->addField("owner"_rkey,
       field{int32_t{0}, attr<DisplayName>("Owner"),
           attr<Description>("Owner peer id (0 = the host). Set by the network manager at spawn or "

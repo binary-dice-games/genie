@@ -669,6 +669,11 @@ class _Multiplayer:
     def disconnect(self):
         _genie.mp_disconnect()
 
+    def predicted(self, obj):
+        """True when this app runs `obj` ahead of the host
+        (spec/46_network_prediction); False offline and on the host."""
+        return _genie.mp_predicted(obj)
+
     def broadcast(self, target, name, *args, **kwargs):
         """Call the `@genie.rpc` method `name` on `target`'s scripts on every
         app, this one included. Allowed on the host and on the target's

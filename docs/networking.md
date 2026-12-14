@@ -37,7 +37,7 @@ From code, the `network_manager` (`find_manager("network_manager")` over
 RMI) has `host` (`port`, `mode`, `address`, `name`),
 `connect` (`address`, `port`, `name`), `disconnect`, `state`, `local_peer`,
 `peers`, `stats` (per peer: RTT, loss, bytes in/out, pending fields, direct
-link) and `set_owner` (`object`, `peer`).
+link, prediction counters) and `set_owner` (`object`, `peer`).
 
 The host must run the same project content: a joiner whose package catalog
 (or, unpackaged, project files) differs is rejected with a reason.
@@ -58,7 +58,7 @@ An object is networked when it has a `NetworkComponent`:
 
 | Field | Meaning |
 |---|---|
-| `authority` | `Server`: the host decides its values. `Owner`: its owner does (avatars, anything a player drives). |
+| `authority` | `Server`: the host decides its values. `Owner`: its owner does, and is trusted. `Predicted`: the host decides, the owner moves it at once from its own input (below). |
 | `owner` | The owner's peer id; set by the host (`owner=` on spawn, `set_owner`, ownership requests). |
 | `include` / `exclude` | Component classes to replicate beyond, or instead of, the defaults. |
 | `interpolate` | Show remote motion smoothly (default on). |
@@ -74,6 +74,30 @@ and destroying are replicated too.
 Only the authority's writes count: on other apps a write to a replicated
 field is overwritten by the next received value (and logged as a warning).
 A remote object's physics body is kinematic, driven by the received pose.
+
+## Prediction
+
+A `Predicted` object answers its owner's input on the next frame while the
+host still has the final word
+([design](../spec/46_network_prediction/DESIGN.md)). The owner runs the
+movement ahead of the host and sends the host its input; the host runs the
+same code and answers with the result, and the owner is corrected only when
+the two differ by more than `net.prediction_tolerance`. Small corrections
+glide over `net.correction_ms`; jumps beyond `net.snap_distance` snap.
+
+Only a component class with a registered `predicted_simulation`
+(`src/net/prediction.hpp`, `network_manager::register_simulation()`) can be
+predicted; a `Predicted` object without one behaves as `Server`. Such
+simulations step at `net.sim_rate`, offline too. Scripts are not predicted:
+what they change on the host reaches the owner as a correction;
+`genie.multiplayer.predicted(obj)` tells a script whether this app is
+running `obj` ahead.
+
+A predicted step that creates an object calls
+`network_manager::predict_spawn()`: the shooter sees a local copy at once,
+and the host's object replaces it. For hit tests, `track_hit_target()` and
+`position_at(obj, step.view_time)` judge a shot against where the shooter
+saw the target, up to `net.lag_compensation_ms` back.
 
 ## Scripting
 
@@ -99,11 +123,40 @@ A remote object's physics body is kinematic, driven by the received pose.
 | `net.timeout_ms` | `5000` | Silence before a peer counts as gone. |
 | `net.max_packets_per_tick` | `4` | Unreliable packets per peer per tick. |
 | `net.max_peers` | `16` | Players per session, host included. |
+| `net.sim_rate` | `60` | Fixed steps per second of predicted simulations; every app of a session needs the same value. |
+| `net.input_buffer_ticks` | `2` | Commands the host holds back to absorb jitter. |
+| `net.input_repeat_ms` | `100` | How long the host repeats the last command when none arrives. |
+| `net.prediction_tolerance` | `2` | Position error (world units) left uncorrected. |
+| `net.correction_ms` | `100` | Time over which a correction is smoothed. |
+| `net.lag_compensation_ms` | `200` | How far back a command's view time may reach (0: off). |
+| `net.debug_latency_ms` | `0` | Testing: hold everything this app sends for this long. |
+| `net.debug_loss` | `0` | Testing: drop this fraction (0 to 1) of the unreliable packets this app sends. |
+
+## Trying it on one machine
+
+Two apps on one machine see no delay, so prediction looks like nothing at all.
+`projects/demo` has an arena for it, and `projects/demo/lag.config.json` adds
+100 ms and 5% loss to each app's sending (a 200 ms round trip). From the
+repository root:
+
+```sh
+genie --project=projects/demo --scene=scenes/prediction.scene --config=projects/demo/lag.config.json --net_host --rebake
+genie --project=projects/demo --scene=scenes/prediction.scene --config=projects/demo/lag.config.json --net_connect=127.0.0.1
+```
+
+Start the host first: `--rebake` bakes the arena scene if it is stale.
+
+On the joiner, WASD and Space (dash) answer at once, while the host's window
+shows the same movement about 100 ms later. E on the host pushes the other
+players: the joiner was wrong, so it counts a correction and glides to the
+host's position. The mover is the demo's extension (`projects/demo/src/`).
 
 ## Measuring
 
 `network_manager.stats` reports per-peer RTT, loss, bytes and pending
-fields at runtime. `genie_net_bench` (`GENIE_NET_BENCH_OBJECTS=100,500,2000`)
+fields at runtime, and for prediction `corrections_per_s` and `mean_error`
+(on a joiner) and `input_buffer` (on the host); the performance panel shows
+the first and last. `genie_net_bench` (`GENIE_NET_BENCH_OBJECTS=100,500,2000`)
 measures the host's `send()` cost, bandwidth and convergence under loss;
 results are in the design's section 16.1. A peer's bandwidth is capped at
 `net.max_packets_per_tick` x 1200 bytes per tick.
@@ -113,13 +166,13 @@ results are in the design's section 16.1. A peer's bandwidth is capped at
 - No encryption or authentication: play on a LAN or with trusted peers.
   Owner authority trusts the owner; keep scores and pickups in host-side
   NetVars changed by validating RPCs.
-- No client-side prediction: a player pushing a Server-authority object
-  sees it react after a round trip.
+- Prediction covers only the owner's own object: a player pushing a
+  Server-authority object sees it react after a round trip.
 - No NAT traversal: the host's port must be reachable.
 
 ## Wire format
 
-Version `kNetProtocolVersion` = 1 (`src/net/net_protocol.hpp`). Every
+Version `kNetProtocolVersion` = 2 (`src/net/net_protocol.hpp`). Every
 message is one driver payload:
 
 ```
@@ -146,14 +199,14 @@ Messages (`R` = reliable channel, `U` = unreliable):
 
 | Kind | # | Ch | Body |
 |---|---|---|---|
-| `hello` | 1 | R | `str project_id, varint content_hash, str name, str listen_address, varint listen_port` |
+| `hello` | 1 | R | `str project_id, varint content_hash, str name, str listen_address, varint listen_port, varint sim_rate_x1000` |
 | `welcome` | 2 | R | `u8 peer_id, u8 mode (0 client-server, 1 p2p), varint host_time_ms` |
 | `reject` | 3 | R | `str reason` |
 | `peer_list` | 4 | R | `u8 mode, varint count`, per peer `u8 id, str name, str address, varint port` |
 | `scene_load` | 5 | R | `varint load_id, str path, str name` |
 | `scene_loaded` | 6 | R | `varint load_id` |
 | `snapshot_begin` / `snapshot_end` | 7 / 8 | R | `varint load_id` |
-| `spawn` | 9 | R | `net_id id, u8 owner, where, varint n, n x net_id (networked objects of the subtree, pre-order), object subtree` |
+| `spawn` | 9 | R | `net_id id, u8 owner, where, varint n, n x net_id (networked objects of the subtree, pre-order), object subtree, u8 key_owner, varint key_tick, u8 key_index` (the key names a predicted spawn; tick 0 = none) |
 | `spawned` | 10 | R | `net_id` |
 | `destroy` | 11 | R | `net_id` |
 | `component_added` | 12 | R | `net_id, key entry, object component` |
@@ -165,10 +218,11 @@ Messages (`R` = reliable channel, `U` = unreliable):
 | `time_ping` | 18 | U | `varint client_time_ms` |
 | `time_pong` | 19 | U | `varint client_time_ms, varint host_time_ms` |
 | `bye` | 20 | R | `str reason` |
-| `state` | 21 | U | `u16 seq, u16 ack, u32 ack_bits, varint host_time_ms, varint n, n x values` |
+| `state` | 21 | U | `u16 seq, u16 ack, u32 ack_bits, varint host_time_ms, varint n, n x values, varint m, m x (net_id, u8 epoch, varint command_tick, bytes state)` (the last list: predicted objects, host to owner) |
 | `field_values` | 22 | R | `varint n, n x values` (join snapshot) |
 | `link_hello` | 23 | R | `u8 peer_id` (P2P direct link) |
 | `link_status` | 24 | R | `varint n, n x u8 peer` (P2P: direct links, to the host) |
+| `input` | 25 | U | `net_id, varint n` (at most 16), `n x (varint tick, varint view_time_ms, bytes command)` |
 
 State packets: `seq` starts at 1 and skips 0 on wrap-around, so `ack = 0`
 with `ack_bits = 0` means "nothing received yet". `ack` is the newest

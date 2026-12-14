@@ -4,6 +4,7 @@
 ///        snapshots, scene loads, links and timeouts
 ///        (spec/39_networking/DESIGN.md sections 3, 9.6 and 10).
 #include "src/net/net_session.hpp"
+#include "src/net/delayed_driver.hpp"
 #include "src/net/network_manager.hpp"
 
 #include "src/events/event_manager.hpp"
@@ -14,6 +15,7 @@
 #include "src/server/scene_manager.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -123,6 +125,16 @@ void network_manager::flush_events() {
   svc_.events->dispatch(channels);
 }
 
+std::unique_ptr<net_driver> network_manager::make_session_driver() const {
+  std::unique_ptr<net_driver> driver = svc_.make_driver();
+  if (driver && (settings_.debug_latency_ms > 0.0f || settings_.debug_loss > 0.0f)) {
+    log_warning(kLogNet, "net.debug_latency_ms / net.debug_loss: sending is slowed on purpose");
+    driver = std::make_unique<delayed_driver>(
+        std::move(driver), svc_.clock, settings_.debug_latency_ms, settings_.debug_loss);
+  }
+  return driver;
+}
+
 // ── Session control ────────────────────────────────────────────────────────
 
 void network_manager::record_scene_ids(const scene& sc) {
@@ -155,7 +167,7 @@ void network_manager::host(uint16_t port, net_mode mode, const std::string& addr
     log_warning(kLogNet, "hosting a scene that was not loaded from a file: joiners cannot load it");
   if (!svc_.make_driver)
     throw std::runtime_error("host: networking is not available in this build");
-  driver_ = svc_.make_driver();
+  driver_ = make_session_driver();
   if (!driver_)
     throw std::runtime_error("host: networking is not available in this build");
   if (!driver_->listen(net_endpoint{address, port})) {
@@ -171,6 +183,9 @@ void network_manager::host(uint16_t port, net_mode mode, const std::string& addr
   last_send_ms_ = 0;
   repl_.clear();
   interp_.clear();
+  predicted_.clear();
+  sim_tick_ = 0;
+  sim_clock_.reset();
   scene_ = sc;
   scene_name_ = svc_.scenes->active();
   record_scene_ids(*sc);
@@ -183,7 +198,7 @@ void network_manager::connect(const std::string& address, uint16_t port) {
     throw std::runtime_error("connect: already in a network session");
   if (!svc_.make_driver)
     throw std::runtime_error("connect: networking is not available in this build");
-  driver_ = svc_.make_driver();
+  driver_ = make_session_driver();
   if (!driver_)
     throw std::runtime_error("connect: networking is not available in this build");
   if (!listen_endpoint_.address.empty() || listen_endpoint_.port != 0)
@@ -201,6 +216,9 @@ void network_manager::connect(const std::string& address, uint16_t port) {
   pings_sent_ = 0;
   repl_.clear();
   interp_.clear();
+  predicted_.clear();
+  sim_tick_ = 0;
+  sim_clock_.reset();
   clock_.reset();
   connect_started_ms_ = now();
   net_peer& h = peers_[kHostPeer];
@@ -224,6 +242,7 @@ void network_manager::disconnect(const std::string& reason) {
 void network_manager::end_session(const std::string& reason, bool notify) {
   if (state_ == net_state::offline)
     return;
+  forget_prediction_objects();
   if (driver_) {
     for (auto& [pid, p] : peers_)
       if (p.link != 0)
@@ -240,6 +259,8 @@ void network_manager::end_session(const std::string& reason, bool notify) {
   host_link_ = 0;
   repl_.clear();
   interp_.clear();
+  predicted_.clear();
+  recent_corrections_.clear();
   clock_.reset();
   in_snapshot_ = false;
   state_ = net_state::offline;
@@ -292,6 +313,7 @@ void network_manager::on_connected(const net_driver_event& ev) {
     hello.name = display_name_;
     hello.listen_address = listen_endpoint_.address;
     hello.listen_port = listen_endpoint_.port;
+    hello.sim_rate = static_cast<uint32_t>(std::lround(settings_.sim_rate * 1000.0f));
     hello_sent_ms_ = now();
     driver_->send(host_link_, net_channel::reliable, encode(hello));
     return;
@@ -531,6 +553,13 @@ void network_manager::dispatch(uint8_t from, msg_kind kind, std::span<const std:
   }
   case msg_kind::state:
     return handle_state(from, data);
+  case msg_kind::input: {
+    msg_input m;
+    if (!to_host || !decode(data, m))
+      return violation(from, "malformed input");
+    handle_input(from, m);
+    return;
+  }
   case msg_kind::link_status: {
     msg_link_status m;
     if (!to_host || !decode(data, m))
@@ -564,6 +593,8 @@ void network_manager::handle_hello(net_link_id link, std::span<const std::byte> 
   const uint64_t ours = svc_.content_hash ? svc_.content_hash() : 0;
   if (ours != 0 && m.content_hash != 0 && ours != m.content_hash)
     return reject("different content (rebuild or update the project)");
+  if (m.sim_rate != static_cast<uint32_t>(std::lround(settings_.sim_rate * 1000.0f)))
+    return reject("different net.sim_rate");
   if (static_cast<int32_t>(peers_.size()) + 1 >= settings_.max_peers || next_peer_id_ == 255)
     return reject("the session is full");
   const uint8_t id = next_peer_id_++;
@@ -655,7 +686,7 @@ void network_manager::send_snapshot(net_peer& p) {
   send_component_diffs(p.id);
   for (auto& [id, o] : repl_.objects())
     if (o.obj && o.epoch != 0)
-      send_to(p.id, net_channel::reliable, encode(msg_ownership_changed{id, object_authority(o), o.epoch}));
+      send_to(p.id, net_channel::reliable, encode(msg_ownership_changed{id, wire_owner(o), o.epoch}));
 
   // Every current value, in chunks.
   msg_field_values chunk;
@@ -734,6 +765,9 @@ void network_manager::check_host_scene() {
   ++load_id_;
   repl_.clear_objects();
   interp_.clear();
+  predicted_.clear();
+  local_spawns_.clear();
+  spawn_keys_.clear();
   record_scene_ids(*active);
   scan();
   for (auto& [pid, p] : peers_)
@@ -800,6 +834,9 @@ void network_manager::load_scene(const msg_scene_load& m) {
   load_id_ = m.load_id;
   repl_.clear_objects();
   interp_.clear();
+  predicted_.clear();
+  local_spawns_.clear();
+  spawn_keys_.clear();
   repl_.record_scene_file(*sc);
   in_snapshot_ = false;
   state_ = net_state::loading;

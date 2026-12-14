@@ -10,6 +10,7 @@ genie_add_test(genie_net_tests
   test_net_scripts.cpp
   test_net_vars.cpp
   test_net_p2p.cpp
+  test_prediction.cpp
 )
 
 # The UDP driver exists only with GENIE_ENABLE_NET.

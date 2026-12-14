@@ -64,6 +64,7 @@ struct tracked_object {
   uint8_t epoch = 0;              ///< ownership epoch (DESIGN 10.3)
   bool owner_authority = false;   ///< `net`'s authority as of the latest scan (valid once `net` is gone)
   int32_t owner = 0;              ///< `net`'s owner as of the latest scan
+  bool predicted = false;         ///< `net`'s authority is Predicted (spec/46)
   net_id spawn_root;              ///< runtime: the spawn message that created it; scene file: invalid
   bool runtime = false;
   bool seen = false;              ///< found by the latest scan

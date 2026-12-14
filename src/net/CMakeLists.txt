@@ -19,6 +19,14 @@ target_sources(genie_core PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/net_session.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/network_manager.hpp
   ${CMAKE_CURRENT_SOURCE_DIR}/network_manager.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/prediction.hpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/prediction.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/sim_clock.hpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/net_prediction.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/lag_history.hpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/lag_history.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/delayed_driver.hpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/delayed_driver.cpp
   ${CMAKE_SOURCE_DIR}/src/scene/network_component.hpp
   ${CMAKE_SOURCE_DIR}/src/scene/network_component.cpp
 )

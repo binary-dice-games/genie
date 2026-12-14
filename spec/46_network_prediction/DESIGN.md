@@ -1,6 +1,6 @@
 # 46_network_prediction — client-side prediction and reconciliation
 
-Status: proposed. Implementation steps: [PLAN.md](PLAN.md).
+Status: being implemented; steps and results in [PLAN.md](PLAN.md).
 
 Builds on [../39_networking/DESIGN.md](../39_networking/DESIGN.md) (hosts,
 authority, net ids, state packets, interpolation). Its first user is
@@ -63,8 +63,14 @@ struct sim_step { uint32_t tick; float dt; bool replaying; int64_t view_time; };
 class predicted_simulation {
  public:
   virtual ~predicted_simulation() = default;
-  /// Owner only: this tick's input, encoded.
+  /// The component class that makes an object use this simulation.
+  virtual bison::key_t component_class() const = 0;
+  /// Controlling app, once per frame: remember presses until the next tick.
+  virtual void latch_input(object&) {}
+  /// Controlling app: this tick's input, encoded. Empty means neutral.
   virtual void sample_input(object&, std::vector<std::byte>& command) = 0;
+  /// Turn a command into its repeat: held input stays, presses are dropped.
+  virtual void clear_presses(std::vector<std::byte>& command) const = 0;
   virtual void step(object&, std::span<const std::byte> command, const sim_step&) = 0;
   /// Everything step() reads and writes.
   virtual void save(const object&, std::vector<std::byte>& state) const = 0;
@@ -109,12 +115,14 @@ the accumulator; in a network session time scale is fixed at 1.
 
 4. Take one command per object from that peer's buffer. The buffer holds
    `net.input_buffer_ticks` (default 2) to absorb jitter.
-5. No command: repeat the last one with button *presses* cleared for up to
-   `net.input_repeat_ms` (100), then use a neutral command.
-6. Backlog: consume at most 2 per tick and drop beyond 30, so a sped-up client
-   gains nothing.
-7. `step()`, then send the owner `(net id, last command tick, state)` with the
-   next state packet. Other peers receive ordinary replicated fields and
+5. No command: repeat the last one with `clear_presses()` for up to
+   `net.input_repeat_ms` (100), then use a neutral command. Each such step is
+   counted as *debt*.
+6. Never more than one command per tick, so a sped-up client gains nothing.
+   While there is debt, commands beyond the jitter buffer are stale and are
+   dropped; so is anything more than 6 above the buffer.
+7. `step()`, then send the owner `(net id, last command tick, state)` every
+   net tick, in a state packet of its own. Other peers receive ordinary replicated fields and
    interpolate them (spec 39 section 11).
 
 **Owner, on a state ack**
@@ -135,8 +143,10 @@ respawn) needs no special message: it shows up as a mismatch in step 9.
 
 ## 5. Predicted spawns
 
-A predicted ability may create a cosmetic object (a muzzle flash, an arrow).
-The owner creates it locally with the key `(owner, command tick, index)`; the
+A predicted ability may create a cosmetic object (a muzzle flash, an arrow);
+its `step()` then calls `predict_spawn(object, index)`.
+The owner keeps it as a local copy (no `NetworkComponent`) with the key
+`(owner, command tick, index)`; the
 host's authoritative spawn carries the same key, and the owner then replaces
 its local copy, continuing from the local position with the smoothing of
 section 4. A local copy not confirmed within 1 s is removed.
@@ -144,8 +154,8 @@ section 4. A local copy not confirmed within 1 s is removed.
 ## 6. Lag compensation
 
 A client aims at remote objects as they were `interp_delay + rtt / 2` ago.
-The host keeps 500 ms of positions for networked objects that register as hit
-targets and answers `position_at(object, host_time)`. A hit test made while
+The host keeps 500 ms of world positions for objects registered with
+`track_hit_target()` and answers `position_at(object, host_time)`. A hit test made while
 stepping a remote peer's command uses that command's `view_time`, clamped to
 `net.lag_compensation_ms` (default 200; 0 turns it off) in the past. Only hit
 tests are rewound, never movement.
@@ -157,6 +167,9 @@ tests are rewound, never movement.
 | `NetworkComponent."authority" = "Predicted"` | field value | Section 3.1. |
 | `network_manager.stats()` | method | Adds per peer: `corrections_per_s`, `mean_error`, `input_buffer`. |
 | `genie.multiplayer.predicted(obj)` | script | True on an app that predicts `obj`. |
+| `network_manager::register_simulation()` | C++ | Section 3.2. |
+| `network_manager::predict_spawn()` | C++ | Section 5; only meaningful inside `step()`. |
+| `network_manager::track_hit_target()`, `position_at()` | C++ | Section 6. |
 
 Configuration (`genie::config`):
 
@@ -168,6 +181,7 @@ Configuration (`genie::config`):
 | `net.prediction_tolerance` | `2.0` world units |
 | `net.correction_ms` | `100` |
 | `net.lag_compensation_ms` | `200` |
+| `net.debug_latency_ms` / `net.debug_loss` | `0` (testing: `delayed_driver` wraps the session's driver) |
 
 Protocol: a new `input` message (unreliable) and a predicted-state block in the
 state packet; `kNetProtocolVersion` is raised and the host rejects a different

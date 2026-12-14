@@ -277,6 +277,10 @@ class tilemap_component : public component {
   ///        cell size; omitted, the cached one does.
   transform2d world_transform(const tileset_asset* tileset = nullptr) const;
 
+  /// @brief `world_transform()` at the owner's drawn position
+  ///        (`object::draw_transform()`).
+  transform2d draw_transform(const tileset_asset* tileset = nullptr) const;
+
   /// @brief The owning object, or null.
   object* owner() const;
 

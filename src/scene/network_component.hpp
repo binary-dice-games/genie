@@ -56,7 +56,7 @@ class network_component_host {
 /**
  * @brief Data-only marker of a networked object.
  *
- * Fields (DESIGN 7): `"authority"` (`Server`/`Owner`), `"owner"` (peer id,
+ * Fields (DESIGN 7): `"authority"` (`Server`/`Owner`/`Predicted`), `"owner"` (peer id,
  * 0 = host), `"net_id"` (`int32[2]`, set by the manager), `"include"`/
  * `"exclude"` (comma-separated component classes), `"interpolate"`,
  * `"on_owner_leave"` (`Destroy`/`TransferToHost`).
@@ -73,6 +73,9 @@ class network_component : public component {
 
   /// @brief True for `"authority": "Owner"`.
   bool owner_authority() const;
+  /// @brief True for `"authority": "Predicted"`: the host decides, the owner
+  ///        simulates ahead of it (spec/46_network_prediction).
+  bool predicted() const;
   /// @brief `"owner"` (0 = host).
   int32_t owner() const;
   void set_owner(int32_t peer);

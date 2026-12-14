@@ -15,6 +15,18 @@ net_settings net_settings::from_config() {
   s.max_packets_per_tick = config::get_as<int32_t>("net.max_packets_per_tick", s.max_packets_per_tick);
   s.max_peers = config::get_as<int32_t>("net.max_peers", s.max_peers);
   s.port = config::get_as<int32_t>("net.port", s.port);
+  s.sim_rate = config::get_as<float>("net.sim_rate", s.sim_rate);
+  s.input_buffer_ticks = config::get_as<int32_t>("net.input_buffer_ticks", s.input_buffer_ticks);
+  s.input_repeat_ms = config::get_as<float>("net.input_repeat_ms", s.input_repeat_ms);
+  s.prediction_tolerance = config::get_as<float>("net.prediction_tolerance", s.prediction_tolerance);
+  s.correction_ms = config::get_as<float>("net.correction_ms", s.correction_ms);
+  s.lag_compensation_ms = config::get_as<float>("net.lag_compensation_ms", s.lag_compensation_ms);
+  s.debug_latency_ms = config::get_as<float>("net.debug_latency_ms", s.debug_latency_ms);
+  s.debug_loss = config::get_as<float>("net.debug_loss", s.debug_loss);
+  if (s.sim_rate <= 0.0f)
+    s.sim_rate = 60.0f;
+  if (s.input_buffer_ticks < 0)
+    s.input_buffer_ticks = 0;
   if (s.tick_rate <= 0.0f)
     s.tick_rate = 30.0f;
   if (s.max_packets_per_tick < 1)

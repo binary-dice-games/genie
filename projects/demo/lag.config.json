@@ -1,0 +1,6 @@
+{
+  "net": {
+    "debug_latency_ms": 100,
+    "debug_loss": 0.05
+  }
+}

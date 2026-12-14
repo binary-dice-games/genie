@@ -46,7 +46,7 @@ net_link_id forged_peer(net_test_world& w, loopback_driver& raw, net_test_app& h
         return true;
     return false;
   });
-  raw.send(link, net_channel::reliable, encode(msg_hello{"net_test", project_content_hash(host.res), "raw", "", 0}));
+  raw.send(link, net_channel::reliable, encode(msg_hello{"net_test", project_content_hash(host.res), "raw", "", 0, 60000}));
   w.step();
   w.step();
   return link;

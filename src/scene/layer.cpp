@@ -66,7 +66,7 @@ void layer::insert_object_cells(object& obj) {
     return;
   mesh->bind_owner(obj); // so piece changes re-index it (mark_owner_dirty())
 
-  transform2d world = obj.world_transform();
+  transform2d world = obj.draw_transform();
   int count = mesh->cell_count();
   auto& ids = object_entries_[&obj];
   ids.reserve(static_cast<std::size_t>(count));

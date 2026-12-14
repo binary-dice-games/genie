@@ -22,16 +22,22 @@
 #pragma once
 
 #include "src/net/interpolator.hpp"
+#include "src/net/lag_history.hpp"
 #include "src/net/net_config.hpp"
 #include "src/net/net_driver.hpp"
 #include "src/net/net_protocol.hpp"
 #include "src/net/net_session.hpp"
+#include "src/net/prediction.hpp"
 #include "src/net/replicator.hpp"
+#include "src/net/sim_clock.hpp"
+#include "src/math/transform2d.hpp"
+#include "src/config/game_time.hpp"
 #include "src/scene/network_component.hpp"
 
 #include "src/bison/bison_object.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -67,7 +73,14 @@ struct net_services {
   std::function<uint64_t()> content_hash;
   /// Settings; default: `net_settings::from_config()` at instantiation.
   std::optional<net_settings> settings;
+  /// Time scale of the fixed simulation clock; may be null (1).
+  game_time_ptr game_time;
 };
+
+/// @brief The peer an `"owner"` value names (0 and out of range: the host).
+inline uint8_t peer_of_owner(int32_t owner) {
+  return owner <= 0 || owner > 254 ? kHostPeer : static_cast<uint8_t>(owner);
+}
 
 /// @brief Per-peer statistics (`network_manager.stats()`).
 struct net_peer_stats {
@@ -78,6 +91,10 @@ struct net_peer_stats {
   uint64_t bytes_in = 0;
   size_t pending_fields = 0;
   bool direct = false;
+  // Prediction (spec/46_network_prediction).
+  float corrections_per_s = 0.0f; ///< on a joiner, the host's entry: rewinds in the last second
+  float mean_error = 0.0f;        ///< their average size (world units)
+  int32_t input_buffer = 0;       ///< on the host: commands held for this peer
 };
 
 class network_manager;
@@ -133,10 +150,64 @@ class network_manager : public bison::dynamic {
   void receive();
   /// @brief Compare and send, at most `tick_rate` times per second.
   void send();
-  /// @brief `receive()` + `send()` regardless of the tick rate (tests).
-  void debug_step();
+  /// @brief `receive()` + `send()` regardless of the tick rate (tests), with
+  ///        `simulate(sim_dt)` between them.
+  void debug_step(double sim_dt = 0.0);
   /// @brief Write interpolated values for this frame (after `receive()`).
   void update_display();
+
+  // ── Prediction (spec/46_network_prediction) ─────────────────────────────
+
+  /// @brief Make objects carrying @p sim's component class run at the fixed
+  ///        `net.sim_rate`, predicted when their authority says so. One per
+  ///        class; a later one replaces it.
+  void register_simulation(std::shared_ptr<predicted_simulation> sim);
+  /// @brief The simulation of @p obj, or null.
+  predicted_simulation* find_simulation(const object& obj) const;
+  /// @brief Run the fixed steps due since the last call (the frame loop, in
+  ///        play mode, after `receive()`). Also offline.
+  void simulate();
+  /// @brief Run the fixed steps due after @p dt more seconds.
+  void simulate(double dt);
+  /// @brief Forget elapsed time; the next `simulate()` advances @p first_dt.
+  void reset_sim_clock(float first_dt = 0.0f);
+  /// @brief Whether this app runs @p obj ahead of the host.
+  bool predicts(const object& obj) const;
+  /// @brief How long a predicted spawn waits for the host's object.
+  static constexpr int64_t kSpawnConfirmMs = 1000;
+
+  /**
+   * @brief Call from `predicted_simulation::step()` right after creating an
+   *        object, so the shooter sees it at once and only once (DESIGN 5).
+   *
+   * On the predicting client @p spawned loses its `NetworkComponent` and
+   * stays as a local copy until the host's object arrives, which replaces it
+   * smoothly, or `kSpawnConfirmMs` passes. On the host the spawn is tagged
+   * with the command that made it. A copy made while replaying is removed.
+   * Offline, and outside `step()`, this does nothing.
+   *
+   * @param spawned  Already attached to the scene.
+   * @param index    Tells apart several objects made by one step.
+   */
+  void predict_spawn(object& spawned, uint8_t index = 0);
+  /// @brief Keep @p obj's recent positions for lag-compensated hit tests
+  ///        (DESIGN 6). Forgotten when it leaves the scene.
+  void track_hit_target(const object& obj);
+  /// @brief World position of @p obj at host time @p host_ms, never further
+  ///        back than `net.lag_compensation_ms`; its current position when it
+  ///        is not a hit target. A simulation passes `sim_step::view_time`.
+  vec2 position_at(const object& obj, int64_t host_ms) const;
+  /// @brief Number of fixed steps run in this session.
+  uint32_t sim_tick() const { return sim_tick_; }
+  /// @brief Times a predicted object was rewound and replayed (statistics).
+  uint64_t corrections() const { return corrections_; }
+  /// @brief Rewinds of the last second, and their average size.
+  float corrections_per_s() const;
+  float mean_correction_error() const;
+  /// @brief Host: commands held for every peer's objects.
+  size_t buffered_commands() const;
+  /// @brief Commands the host holds for @p obj, and its debt (tests, stats).
+  const input_buffer* input_of(const object& obj) const;
 
   // ── Authority (DESIGN 10.2) ───────────────────────────────────────────────
 
@@ -277,6 +348,65 @@ class network_manager : public bison::dynamic {
   void handle_ping(uint8_t from, const msg_time_ping& m);
   void handle_pong(const msg_time_pong& m);
 
+  // net_prediction.cpp: prediction.
+  struct predicted_object {
+    input_buffer input;            ///< host: the remote owner's commands
+    uint32_t ack_tick = 0;         ///< host: last real command simulated
+    std::vector<std::byte> ack_state;
+    prediction_history history;    ///< owner: unacknowledged commands
+    uint32_t acked = 0;            ///< owner: latest state ack applied
+  };
+  /// Whether this app predicts @p o (joiner, owner, simulation known).
+  bool predicting(const tracked_object& o) const;
+  /// The owner `msg_spawn`/`msg_ownership_changed` carry for @p o.
+  uint8_t wire_owner(const tracked_object& o) const;
+  /// A field the owner @p peer takes from state acks, not from the stream.
+  bool owned_by_prediction(const tracked_object& o, bison::key_t component, bison::key_t field) const;
+  void simulate_step(const std::vector<std::pair<object*, predicted_simulation*>>& objects, float dt,
+      std::vector<net_id>& predicted_now);
+  void send_input(const net_id& id);
+  void send_predicted_states();
+  void handle_input(uint8_t from, const msg_input& m);
+  void handle_predicted_state(const net_predicted_state& s);
+  void warn_unsimulated();
+  /// The object with local id @p id, found by walking @p sc (the scene's id
+  /// index can name objects that are gone).
+  static object* find_live(const scene& sc, uint32_t id);
+  void hand_over_spawn(object& replica, vec2 from);
+  /// Removes the local copy of @p key, returning where it was.
+  std::optional<vec2> take_local_spawn(const net_spawn_key& key);
+  void expire_local_spawns();
+  void record_hit_targets();
+  void forget_prediction_objects();
+  // Drawing: interpolation between the last two steps and smoothed
+  // corrections, as a pose draw offset.
+  struct draw_state {
+    vec2 step_delta{0.0f, 0.0f};  ///< motion of the latest step
+    vec2 correction{0.0f, 0.0f};  ///< offset left by corrections, at its start
+    float correction_left = 0.0f; ///< seconds until it is gone
+    uint32_t tick = 0;            ///< latest step
+    bool handover = false;        ///< a replica taking over from a local copy
+  };
+  /// The command being stepped, for predict_spawn().
+  struct step_context {
+    bool inside = false;
+    bool predicting = false; ///< a joiner running ahead of the host
+    bool replaying = false;
+    bool confirmed = false;  ///< a remote owner's real command
+    uint8_t owner = 0;
+    uint32_t tick = 0;
+  };
+  struct local_spawn {
+    net_spawn_key key;
+    uint32_t local_id = 0;
+    int64_t expires_ms = 0;
+  };
+  vec2 correction_offset(const draw_state& d) const;
+  void smooth_correction(const object& obj, vec2 error);
+  void update_draw_offsets(double dt, bool stepped);
+  void clear_draw_offsets();
+  std::shared_ptr<scene> simulated_scene() const;
+
   // Links.
   net_peer* find_peer(uint8_t id);
   const net_peer* find_peer(uint8_t id) const;
@@ -286,6 +416,8 @@ class network_manager : public bison::dynamic {
   /// @brief Send to every ready peer except @p except.
   void send_all(net_channel channel, const std::vector<std::byte>& bytes, uint8_t except = 0);
   int64_t now() const;
+  /// The session's driver, worsened when the `net.debug_*` settings ask.
+  std::unique_ptr<net_driver> make_session_driver() const;
 
   net_services svc_;
   std::shared_ptr<int> guard_token_ = std::make_shared<int>(0);
@@ -324,6 +456,21 @@ class network_manager : public bison::dynamic {
   net_clock clock_;                    ///< joiner: host clock estimate
   interpolator interp_;
   uint64_t dropped_messages_ = 0;
+  std::vector<std::shared_ptr<predicted_simulation>> simulations_;
+  std::unordered_map<net_id, predicted_object, net_id_hash> predicted_;
+  std::unordered_set<uint32_t> warned_unsimulated_; ///< local object ids
+  sim_clock sim_clock_;
+  uint32_t sim_tick_ = 0;
+  int64_t sim_last_ms_ = -1;
+  double sim_first_dt_ = 0.0;
+  uint64_t corrections_ = 0;
+  std::deque<std::pair<int64_t, float>> recent_corrections_; ///< (time, size), the last second
+  std::unordered_map<uint32_t, draw_state> draw_; ///< by local object id
+  step_context stepping_;
+  std::vector<local_spawn> local_spawns_;                    ///< client
+  std::unordered_map<uint32_t, net_spawn_key> spawn_keys_;   ///< host, by local id
+  std::unordered_set<uint32_t> hit_targets_;                 ///< local ids
+  lag_history lag_;
 };
 
 /**

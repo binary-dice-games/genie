@@ -35,10 +35,6 @@ int64_t steady_ms() {
       .count();
 }
 
-uint8_t normalize_owner(int32_t owner) {
-  return owner <= 0 || owner > 254 ? kHostPeer : static_cast<uint8_t>(owner);
-}
-
 /// Pre-order walk of @p root's subtree.
 void preorder(object& root, const std::function<void(object&)>& fn) {
   fn(root);
@@ -205,7 +201,7 @@ uint8_t network_manager::object_authority(const tracked_object& o) const {
   // The values the last scan (or ownership change) saw: `net` may be gone.
   if (!o.owner_authority)
     return kHostPeer;
-  return normalize_owner(o.owner);
+  return peer_of_owner(o.owner);
 }
 
 uint8_t network_manager::field_authority(const tracked_object& o, const tracked_field& f) const {
@@ -220,7 +216,7 @@ uint8_t network_manager::field_authority(const tracked_object& o, const tracked_
     if (role == 1)
       return kHostPeer;
     if (role == 2)
-      return o.owner_authority ? normalize_owner(o.owner) : kHostPeer;
+      return o.owner_authority ? peer_of_owner(o.owner) : kHostPeer;
   }
   return object_authority(o);
 }
@@ -258,6 +254,8 @@ bool network_manager::provides_field(const tracked_object& o, const tracked_fiel
   const uint8_t a = field_authority(o, f);
   if (peer == a || peer == local_peer_)
     return false;
+  if (o.predicted && peer == peer_of_owner(o.owner) && owned_by_prediction(o, f.ref.component, f.ref.field))
+    return false;
   if (a == local_peer_)
     return local_peer_ == kHostPeer || linked_directly(local_peer_, peer);
   if (local_peer_ == kHostPeer)
@@ -294,9 +292,9 @@ uint8_t network_manager::owner_peer(const object& obj) const {
   if (state_ == net_state::offline)
     return local_peer_;
   auto* nc = net_of(const_cast<object&>(obj));
-  if (!nc || !nc->owner_authority())
+  if (!nc || !(nc->owner_authority() || (nc->predicted() && find_simulation(obj))))
     return kHostPeer;
-  return normalize_owner(nc->owner());
+  return peer_of_owner(nc->owner());
 }
 
 object* network_manager::object_of(const net_id& id) const {
@@ -328,9 +326,10 @@ bool network_manager::is_owner(const object& obj) const {
   auto* nc = net_of(const_cast<object&>(obj));
   if (!nc)
     return true;
-  if (!nc->owner_authority())
+  // A Predicted object without a simulation behaves as Server.
+  if (!(nc->owner_authority() || (nc->predicted() && find_simulation(obj))))
     return local_peer_ == kHostPeer;
-  return normalize_owner(nc->owner()) == local_peer_;
+  return peer_of_owner(nc->owner()) == local_peer_;
 }
 
 bool network_manager::is_remote(const object& obj) const {
@@ -338,7 +337,7 @@ bool network_manager::is_remote(const object& obj) const {
     return false;
   auto* self = const_cast<network_manager*>(this);
   tracked_object* o = self->repl_.find_local(obj.id().id);
-  return o && object_authority(*o) != local_peer_;
+  return o && object_authority(*o) != local_peer_ && !predicting(*o);
 }
 
 void network_manager::request_ownership(const object& obj) {
@@ -348,7 +347,7 @@ void network_manager::request_ownership(const object& obj) {
   if (!o)
     throw std::runtime_error("request_ownership: the object is not networked");
   if (local_peer_ == kHostPeer) {
-    if (o->net && o->owner_authority)
+    if (o->net && (o->owner_authority || o->predicted))
       change_owner(*o, kHostPeer);
     return;
   }
@@ -384,6 +383,13 @@ void network_manager::change_owner(tracked_object& o, uint8_t peer) {
   o.owner = o.net->owner();
   o.epoch = static_cast<uint8_t>(o.epoch + 1);
   repl_.reset_sequences(o);
+  if (o.predicted) {
+    // The host stays the authority, so nothing changes by itself: resend
+    // what the previous owner was taking from state acks.
+    for (auto& f : o.fields)
+      f.change_seq = tick_ + 1;
+    predicted_.erase(o.id);
+  }
   if (object_authority(o) == local_peer_)
     interp_.forget(o.id);
   send_all(net_channel::reliable, encode(msg_ownership_changed{o.id, peer, o.epoch}));
@@ -412,6 +418,9 @@ void network_manager::handle_ownership_changed(uint8_t from, const msg_ownership
   o->owner = o->net->owner();
   o->epoch = m.epoch;
   repl_.reset_sequences(*o);
+  predicted_.erase(o->id);
+  if (predicting(*o))
+    interp_.forget(o->id);
   if (object_authority(*o) == local_peer_) {
     interp_.forget(o->id);
     // Our displayed values become the baseline of the new sequence space.
@@ -423,7 +432,7 @@ void network_manager::handle_ownership_changed(uint8_t from, const msg_ownership
 void network_manager::apply_owner_leave(uint8_t peer) {
   std::vector<net_id> destroy;
   for (auto& [id, o] : repl_.objects()) {
-    if (!o.net || !o.owner_authority || normalize_owner(o.owner) != peer)
+    if (!o.net || !(o.owner_authority || o.predicted) || peer_of_owner(o.owner) != peer)
       continue;
     if (o.net->transfer_to_host_on_leave())
       change_owner(o, kHostPeer);
@@ -448,6 +457,7 @@ void network_manager::remove_local(object& obj) {
   for (uint32_t lid : ids) {
     if (tracked_object* o = repl_.find_local(lid)) {
       interp_.forget(o->id);
+      predicted_.erase(o->id);
       repl_.forget(o->id);
     }
   }
@@ -515,7 +525,7 @@ bool network_manager::place(object& obj, const net_parent_ref& where, dynamic_pt
 msg_spawn network_manager::make_spawn(const tracked_object& root) const {
   msg_spawn m;
   m.id = root.id;
-  m.owner = object_authority(root);
+  m.owner = wire_owner(root);
   m.where = where_of(*root.obj);
   auto* self = const_cast<network_manager*>(this);
   preorder(*root.obj, [&](object& n) {
@@ -523,6 +533,8 @@ msg_spawn network_manager::make_spawn(const tracked_object& root) const {
       m.subtree_ids.push_back(t->id);
   });
   m.subtree = slot_of(*root.obj).ptr;
+  if (auto it = spawn_keys_.find(root.local_id); it != spawn_keys_.end())
+    m.key = it->second;
   return m;
 }
 
@@ -548,6 +560,7 @@ void network_manager::scan() {
   for (object* obj : res.rejected)
     remove_local(*obj);
   handle_vanished(res.vanished);
+  warn_unsimulated();
   for (auto& [id, o] : repl_.objects())
     if (o.net)
       o.net->set_host(adapter_);
@@ -556,6 +569,7 @@ void network_manager::scan() {
 void network_manager::handle_vanished(std::vector<tracked_object>& vanished) {
   for (auto& o : vanished) {
     interp_.forget(o.id);
+    predicted_.erase(o.id);
     const uint8_t a = object_authority(o);
     if (a != local_peer_ && local_peer_ != kHostPeer) {
       log_warning(kLogNet, "a networked object this app is not authority for was destroyed locally");
@@ -617,7 +631,7 @@ void network_manager::send_spawns() {
       }
       send_to(pid, net_channel::reliable, encode(m));
       if (o->epoch != 0)
-        send_to(pid, net_channel::reliable, encode(msg_ownership_changed{o->id, object_authority(*o), o->epoch}));
+        send_to(pid, net_channel::reliable, encode(msg_ownership_changed{o->id, wire_owner(*o), o->epoch}));
     }
   }
 }
@@ -751,13 +765,16 @@ void network_manager::send() {
     send_spawns();
   }
   send_state_packets();
+  send_predicted_states();
   send_pings();
   check_timeouts();
 }
 
-void network_manager::debug_step() {
+void network_manager::debug_step(double sim_dt) {
   receive();
   update_display();
+  if (sim_dt > 0.0)
+    simulate(sim_dt);
   last_send_ms_ = 0;
   send();
 }
@@ -820,6 +837,10 @@ void network_manager::handle_spawn(uint8_t from, std::span<const std::byte> data
   if (networked.size() != m.subtree_ids.size() || networked.empty() || m.subtree_ids.front() != m.id)
     return violation(from, "spawn net ids do not match its subtree");
   root_nc->set_owner(m.owner == kHostPeer ? 0 : m.owner);
+  // The object this app already shows as a predicted copy.
+  std::optional<vec2> predicted_at;
+  if (m.key.valid() && m.key.owner == local_peer_)
+    predicted_at = take_local_spawn(m.key);
   if (!place(*root, m.where, m.subtree)) {
     ++dropped_messages_;
     log_warning(kLogNet, "spawn dropped: its parent is unknown here");
@@ -834,6 +855,8 @@ void network_manager::handle_spawn(uint8_t from, std::span<const std::byte> data
     static const std::unordered_map<uint64_t, uint32_t> nothing;
     repl_.mark_ready(repl_.peer(from), t, &nothing);
   }
+  if (predicted_at)
+    hand_over_spawn(*root, *predicted_at);
   reply();
 }
 
@@ -936,6 +959,13 @@ void network_manager::handle_state(uint8_t from, std::span<const std::byte> data
   peer_replication& rp = repl_.peer(from);
   rp.bytes_in += data.size();
   repl_.on_ack(rp, m.ack, m.ack_bits);
+  if (!m.predicted.empty()) {
+    if (from != kHostPeer || local_peer_ == kHostPeer)
+      return violation(from, "predicted state from a non-host");
+    if (state_ == net_state::connected)
+      for (const auto& s : m.predicted)
+        handle_predicted_state(s);
+  }
   if (m.objects.empty())
     return;
   if (state_ != net_state::hosting && state_ != net_state::connected)
@@ -956,6 +986,8 @@ void network_manager::handle_state(uint8_t from, std::span<const std::byte> data
             violation(from, "state for a field this app is authority for");
           return false;
         }
+        if (predicting(o) && owned_by_prediction(o, fv.component, fv.key))
+          return false; // ours to predict; the state ack corrects it
         if (from == a || from == kHostPeer)
           return true;
         violation(from, "state for a field it is not authority for");
@@ -1020,6 +1052,13 @@ std::vector<net_peer_stats> network_manager::stats() {
       s.bytes_out = rp->bytes_out;
       s.pending_fields = repl_.pending_fields(*rp, pol);
     }
+    if (pid == kHostPeer && local_peer_ != kHostPeer) {
+      s.corrections_per_s = corrections_per_s();
+      s.mean_error = mean_correction_error();
+    }
+    for (const auto& [id, pr] : predicted_)
+      if (const tracked_object* o = repl_.find(id); o && peer_of_owner(o->owner) == pid)
+        s.input_buffer += static_cast<int32_t>(pr.input.queued());
     out.push_back(s);
   }
   return out;
@@ -1228,6 +1267,9 @@ void register_network_manager() {
                  (*e)["bytes_in"_key] = static_cast<float>(s.bytes_in);
                  (*e)["pending_fields"_key] = static_cast<int32_t>(s.pending_fields);
                  (*e)["direct"_key] = s.direct;
+                 (*e)["corrections_per_s"_key] = s.corrections_per_s;
+                 (*e)["mean_error"_key] = s.mean_error;
+                 (*e)["input_buffer"_key] = s.input_buffer;
                  list[i++] = e;
                }
                dynamic r;
@@ -1238,7 +1280,8 @@ void register_network_manager() {
              },
           attr<DisplayName>("stats"),
           attr<Description>("Per peer: \"rtt_ms\", \"loss\", \"bytes_out\", \"bytes_in\", \"pending_fields\", "
-                            "\"direct\"; plus \"dropped_messages\".")});
+                            "\"direct\", \"corrections_per_s\", \"mean_error\", \"input_buffer\"; plus "
+                            "\"dropped_messages\".")});
   proto->addMethod("set_owner"_rkey,
       method{[self_of](dynamic& self, const dynamic& p) -> dynamic {
                auto ptr = resolve_ref_param(p, "object"_key);

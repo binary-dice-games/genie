@@ -27,7 +27,7 @@
 namespace bdg::genie {
 
 /// @brief Wire protocol version; bumped on any incompatible change.
-inline constexpr uint8_t kNetProtocolVersion = 1;
+inline constexpr uint8_t kNetProtocolVersion = 2;
 /// @brief Largest accepted message (reliable channel), bytes.
 inline constexpr size_t kNetMaxMessageBytes = 4u * 1024u * 1024u;
 
@@ -57,6 +57,7 @@ enum class msg_kind : uint8_t {
   field_values, ///< reliable field values (join snapshot)
   link_hello,   ///< P2P: identifies a direct link's peer
   link_status,  ///< P2P: a peer's direct links, reported to the host
+  input,        ///< unreliable input commands of a predicted object (spec 46)
   kind_count,
 };
 
@@ -154,6 +155,7 @@ struct msg_hello {
   std::string name;
   std::string listen_address; ///< P2P: where this peer accepts links
   uint16_t listen_port = 0;
+  uint32_t sim_rate = 0;      ///< `net.sim_rate` x 1000; must match the host's
 };
 struct msg_welcome {
   uint8_t peer_id = 0;
@@ -188,12 +190,22 @@ struct net_parent_ref {
   bison::key_t layer{0U};     ///< top-level layer when !has_parent
   bison::key_t entry{0U};     ///< key in the parent's collection
 };
+/// @brief Names a predicted spawn (spec 46 section 5): the command that
+///        caused it. `tick` 0 = not predicted.
+struct net_spawn_key {
+  uint8_t owner = 0;
+  uint32_t tick = 0;
+  uint8_t index = 0;
+  bool valid() const { return tick != 0; }
+  bool operator==(const net_spawn_key& o) const { return owner == o.owner && tick == o.tick && index == o.index; }
+};
 struct msg_spawn {
   net_id id;
   uint8_t owner = 0;
   net_parent_ref where;
   std::vector<net_id> subtree_ids; ///< networked objects of the subtree, pre-order
   bison::dynamic_ptr subtree;      ///< the serialized object
+  net_spawn_key key;               ///< predicted spawns only
 };
 /// @brief spawned, destroy and ownership_request share this body.
 struct msg_object_ref {
@@ -234,12 +246,30 @@ struct msg_time_pong {
 struct msg_bye {
   std::string reason;
 };
+/// @brief The host's simulation state of a predicted object, for its owner.
+struct net_predicted_state {
+  net_id id;
+  uint8_t epoch = 0; ///< ownership epoch
+  uint32_t tick = 0; ///< the last command of the owner that was simulated
+  std::vector<std::byte> state;
+};
+struct msg_input_command {
+  uint32_t tick = 0;
+  uint64_t view_time = 0; ///< host time on the sender's screen, ms
+  std::vector<std::byte> data;
+};
+/// @brief Unacknowledged commands for one predicted object.
+struct msg_input {
+  net_id id;
+  std::vector<msg_input_command> commands;
+};
 struct msg_state {
   uint16_t seq = 0;
   uint16_t ack = 0;
   uint32_t ack_bits = 0;
   uint64_t host_time = 0;
   std::vector<net_object_values> objects;
+  std::vector<net_predicted_state> predicted; ///< host -> owner only
 };
 struct msg_field_values {
   std::vector<net_object_values> objects;
@@ -276,6 +306,7 @@ std::vector<std::byte> encode(const msg_state& m);
 std::vector<std::byte> encode(const msg_field_values& m);
 std::vector<std::byte> encode(const msg_link_hello& m);
 std::vector<std::byte> encode(const msg_link_status& m);
+std::vector<std::byte> encode(const msg_input& m);
 /// @}
 
 /// @name Decoding: false on a wrong kind/version or malformed body.
@@ -300,10 +331,15 @@ bool decode(std::span<const std::byte> data, msg_state& m);
 bool decode(std::span<const std::byte> data, msg_field_values& m);
 bool decode(std::span<const std::byte> data, msg_link_hello& m);
 bool decode(std::span<const std::byte> data, msg_link_status& m);
+bool decode(std::span<const std::byte> data, msg_input& m);
 /// @}
 
 /// @brief Encoded size of one object's values in a state packet.
 size_t encoded_size(const net_object_values& v);
+/// @brief Upper bound of one predicted state's size in a state packet.
+inline size_t encoded_size(const net_predicted_state& s) {
+  return s.state.size() + 20;
+}
 
 // ── Sequence numbers and acks (DESIGN 9.2) ─────────────────────────────────
 

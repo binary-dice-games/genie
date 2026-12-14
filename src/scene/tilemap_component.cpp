@@ -604,6 +604,12 @@ transform2d tilemap_component::world_transform(const tileset_asset* tileset) con
   return flip_x() || flip_y() ? transform2d::compose(base, mirror(tileset)) : base;
 }
 
+transform2d tilemap_component::draw_transform(const tileset_asset* tileset) const {
+  object* obj = owner();
+  const transform2d base = obj ? obj->draw_transform() : transform2d{};
+  return flip_x() || flip_y() ? transform2d::compose(base, mirror(tileset)) : base;
+}
+
 tile_coord tilemap_component::world_to_cell(const tileset_asset* tileset, vec2 world) const {
   return grid(tileset).local_to_cell(inverse_transform(world_transform(tileset)).apply(world));
 }

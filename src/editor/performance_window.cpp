@@ -392,7 +392,9 @@ void performance_window::fill_sections(const perf::summary& s) {
       line("Substeps", value(counter_id::physics_substeps)) +
       line("Script instances", value(counter_id::script_instances)) +
       line("Coroutines", value(counter_id::coroutines)) + line("Sounds playing", value(counter_id::sounds_playing)) +
-      line("Videos playing", value(counter_id::videos_playing));
+      line("Videos playing", value(counter_id::videos_playing)) +
+      line("Net corrections/s", value(counter_id::net_corrections_per_s)) +
+      line("Net input buffer", value(counter_id::net_input_buffer));
 
   text[5] = line("Lights", value(counter_id::lights_total)) +
       line("Lights in view", value(counter_id::lights_in_view)) +

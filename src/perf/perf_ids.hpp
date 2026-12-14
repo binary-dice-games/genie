@@ -94,6 +94,8 @@ enum class counter_id : uint8_t {
   coroutines,
   sounds_playing,
   videos_playing,
+  net_corrections_per_s,
+  net_input_buffer,
   gpu_ms, ///< negative when the backend cannot measure it
   count
 };

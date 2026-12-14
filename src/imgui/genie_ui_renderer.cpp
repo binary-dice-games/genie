@@ -354,7 +354,7 @@ void add_text_cells(layer& lyr, const rect& visible, std::vector<mesh_cell_ref>&
   lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
     if (text.text().empty())
       return;
-    const rect box = obj.world_transform().transform_rect(text.local_rect());
+    const rect box = obj.draw_transform().transform_rect(text.local_rect());
     if (visible.intersects(box))
       cells.push_back({&obj, kTextCell});
   });
@@ -3013,7 +3013,7 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
         if (!ts || ts->state() != "loaded"_key)
           return;
         const view_2d view = layer_view(base, lyr);
-        const transform2d world = map.world_transform(ts);
+        const transform2d world = map.draw_transform(ts);
         for (tile_coord chunk : map.chunk_coords())
           for (const collision_polygon& poly : tilemap_chunk_collision(map, *ts, chunk))
             if (poly.size() >= 3)
@@ -3431,7 +3431,7 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.found = true;
     out.component = &cam;
     out.object_id = static_cast<uint64_t>(obj.id());
-    out.position = obj.world_transform().apply({0.0f, 0.0f});
+    out.position = obj.draw_transform().apply({0.0f, 0.0f});
     const float size = std::max(cam.orthographic_size(), 0.001f);
     out.zoom = height / (2.0f * size);
     if (cam.pixel_snap()) {
@@ -3926,7 +3926,7 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   if (!font)
     return;
 
-  const transform2d world = obj.world_transform();
+  const transform2d world = obj.draw_transform();
   const rect box = text.local_rect();
   float font_size = text.font_size();
   if (font_size <= 0.0f)
@@ -4116,7 +4116,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     return;
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
-  const transform2d world = map.world_transform();
+  const transform2d world = map.draw_transform();
   // A mirrored tile's normals are mirrored with it.
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
@@ -4513,6 +4513,10 @@ void publish_session_counters(const context& gs, scene* active) {
     m.set(counter_id::videos_playing, static_cast<double>(gs.video_manager->debug_live_track_count()));
   if (gs.particle_manager)
     m.set(counter_id::particles_live, static_cast<double>(gs.particle_manager->live_particle_total()));
+  if (gs.network_manager && gs.network_manager->active()) {
+    m.set(counter_id::net_corrections_per_s, gs.network_manager->corrections_per_s());
+    m.set(counter_id::net_input_buffer, static_cast<double>(gs.network_manager->buffered_commands()));
+  }
   if (active && gs.physics_manager) {
     m.set(counter_id::physics_bodies, static_cast<double>(gs.physics_manager->debug_live_body_count(*active)));
     m.set(counter_id::physics_triggers, static_cast<double>(gs.physics_manager->debug_live_trigger_count(*active)));
@@ -4628,12 +4632,17 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.particle_manager->reset_clock(preroll);
     if (gs.coroutine_manager)
       gs.coroutine_manager->reset_clock(preroll);
+    if (gs.network_manager)
+      gs.network_manager->reset_sim_clock(preroll);
     if (gs.script_manager)
       gs.script_manager->reset_clock(preroll);
     if (mgs.extensions)
       mgs.extensions->reset_clock(preroll);
   }
   if (!simulate) {
+    // Predicted simulations do not catch up on time spent paused.
+    if (gs.network_manager)
+      gs.network_manager->reset_sim_clock();
     // Stop ends the extensions' scene; Pause does not (spec/41 section 5.1).
     if (mgs.extensions && gs.simulation_now() == context::simulation_state::stopped)
       mgs.extensions->stop_scene(mgs);
@@ -4692,6 +4701,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(network);
     gs.network_manager->receive();
     gs.network_manager->update_display();
+  }
+  // Predicted simulations (spec/46_network_prediction) run here at a fixed
+  // rate, offline too.
+  if (gs.network_manager) {
+    GENIE_PERF_SCOPE(network);
+    gs.network_manager->simulate();
   }
 
   // Extensions (spec/41_project_extensions): after input and network receive,
@@ -4997,7 +5012,7 @@ static std::optional<rect> ui_cell_bounds(object& obj, const mesh_cell_ref& cell
   } else {
     return std::nullopt;
   }
-  const transform2d world = obj.world_transform();
+  const transform2d world = obj.draw_transform();
   const vec2 corners[4] = {world.apply(local.min), world.apply({local.max.x, local.min.y}), world.apply(local.max),
       world.apply({local.min.x, local.max.y})};
   rect out{corners[0], corners[0]};
@@ -5279,7 +5294,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (measured) {
       count(perf::counter_id::lights_total, 1);
       // A Point light is in view when its range circle reaches the view.
-      const vec2 at = light_layer.layer_to_view(light.placement(obj.world_transform()).floor, base_view.camera);
+      const vec2 at = light_layer.layer_to_view(light.placement(obj.draw_transform()).floor, base_view.camera);
       const float reach = light.range() * light_layer.parallax_scale();
       const rect seen = base_view.visible_rect();
       const auto type = light.light_type().id;
@@ -5291,7 +5306,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (uniforms.light_count >= kMaxLights)
       return;
 
-    transform2d world = obj.world_transform();
+    transform2d world = obj.draw_transform();
     // A Point light is placed by the floor point it stands on and its height
     // above it (spec/33 section 3.7).
     const light_placement place = light.placement(world);
@@ -5571,7 +5586,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         const rect cuv = cell_uv_rect(*cm, c.cell_index, cv.image->uv);
         ImTextureID calbedo = cv.image->albedo;
         shadow_caster caster;
-        if (make_shadow_caster(*cm, c.cell_index, c.obj->world_transform(), c.obj, cuv.min, cuv.max, calbedo, caster))
+        if (make_shadow_caster(*cm, c.cell_index, c.obj->draw_transform(), c.obj, cuv.min, cuv.max, calbedo, caster))
           shadow_rec->casters.push_back(caster);
       }
       for (auto& [obj, chunks] : caster_chunks) {
@@ -5583,7 +5598,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (!atlas || !ts)
           continue;
         const std::string& atlas_path = ts->definition().atlas;
-        const transform2d map_world = map->world_transform();
+        const transform2d map_world = map->draw_transform();
         for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time)) {
           auto entry = atlas->find_image(*tile.image);
           if (!entry)
@@ -5659,7 +5674,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       } clip_guard{cell_clip};
       if (g_aux) {
         // The object's motion since last frame and its mask channels.
-        const transform2d now = obj->world_transform();
+        const transform2d now = obj->draw_transform();
         const uint64_t id = static_cast<uint64_t>(obj->id());
         auto prev = aux_hist->transforms.find(id);
         aux.object_moved = prev != aux_hist->transforms.end();
@@ -5744,7 +5759,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // grid cell, or a sliced/tiled/filled piece, spec/44_game_ui 9.1),
       // its UVs lerped within the atlas image's own UV sub-rect.
       const mesh_piece piece = mesh->cell_piece(cell.cell_index);
-      transform2d world = obj->world_transform();
+      transform2d world = obj->draw_transform();
       ImVec2 c1 = to_clip(world.apply(piece.p[0]));
       ImVec2 c2 = to_clip(world.apply(piece.p[1]));
       ImVec2 c3 = to_clip(world.apply(piece.p[2]));

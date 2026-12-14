@@ -127,6 +127,7 @@ tracked_object& replicator::track(object& obj, network_component& nc, const net_
   nc.set_owning_object(&obj);
   o.owner_authority = nc.owner_authority();
   o.owner = nc.owner();
+  o.predicted = nc.predicted();
   by_local_[o.local_id] = id;
   o.signature = layout_signature(obj);
   o.fields.clear();
@@ -214,6 +215,7 @@ scan_result replicator::scan(scene& sc, const replicator_policy& policy,
         o->seen = true;
         o->owner_authority = nc.owner_authority();
         o->owner = nc.owner();
+        o->predicted = nc.predicted();
         nc.set_owning_object(&obj);
         const uint64_t sig = layout_signature(obj);
         if (sig != o->signature) {

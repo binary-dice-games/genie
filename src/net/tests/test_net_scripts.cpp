@@ -4,6 +4,8 @@
 ///        (spec/39_networking/PLAN.md step 9).
 #include "src/net/tests/net_script_harness.hpp"
 
+#include "src/net/prediction.hpp"
+
 #include <map>
 
 using namespace bdg::bison;
@@ -157,6 +159,58 @@ TEST(NetScripts, NonNetworkedObjectRunsOwnerBehaviourEverywhere) {
   frame(w, scripts);
   EXPECT_EQ(scripts[0]->classes(), kAll);
   EXPECT_EQ(scripts[1]->classes(), (std::vector<std::string>{"any.py", "ctl.py"}));
+}
+
+// ── Prediction ─────────────────────────────────────────────────────────────
+
+namespace {
+
+/// The least a simulation can be: it only marks its objects predictable.
+struct still_simulation : predicted_simulation {
+  bison::key_t component_class() const override { return "PoseComponent"_key; }
+  void sample_input(object&, std::vector<std::byte>&) override {}
+  void clear_presses(std::vector<std::byte>&) const override {}
+  void step(object&, std::span<const std::byte>, const sim_step&) override {}
+  void save(const object&, std::vector<std::byte>&) const override {}
+  void load(object&, std::span<const std::byte>) override {}
+  float error(std::span<const std::byte>, std::span<const std::byte>) const override { return 0.0f; }
+  bool owns_field(bison::key_t, bison::key_t) const override { return false; }
+};
+
+} // namespace
+
+TEST(NetScripts, PredictedIsTrueOnlyOnTheOwner) {
+  net_test_world w;
+  auto& host = w.add("host");
+  auto& owner = w.add("owner");
+  auto& third = w.add("third");
+  for (auto* app : {&host, &owner, &third})
+    app->net->register_simulation(std::make_shared<still_simulation>());
+  write_scripts(w, {{"ask.py",
+                       "import genie\n"
+                       "class Ask(genie.Behaviour):\n"
+                       "    def on_tick(self, dt):\n"
+                       "        genie.publish('asked', value=genie.multiplayer.predicted(self.object))\n"}});
+  auto player = make_net_object("Player", 0, 0);
+  (*player->find_component("NetworkComponent"_key))["authority"_key] = "Predicted"_key;
+  make_arena(w, {scripted(player, {"ask.py"})});
+  ASSERT_TRUE(start_session(w));
+  host.net->set_owner(*host.find("Player"), owner.net->local_peer());
+  ASSERT_TRUE(w.step_until([&] { return owner.net->predicts(*owner.find("Player")); }));
+
+  std::vector<std::unique_ptr<app_scripts>> scripts;
+  std::vector<std::shared_ptr<std::vector<dynamic_ptr>>> asked;
+  for (auto* app : {&host, &owner, &third}) {
+    asked.push_back(app->record("asked"));
+    scripts.push_back(std::make_unique<app_scripts>(*app));
+  }
+  for (int i = 0; i < 3; ++i)
+    frame(w, scripts);
+
+  for (size_t i = 0; i < 3; ++i) {
+    ASSERT_FALSE(asked[i]->empty()) << i;
+    EXPECT_EQ(asked[i]->back()->get_as<bool>("value"_key, i != 1), i == 1) << i;
+  }
 }
 
 // ── genie.multiplayer and owner= ───────────────────────────────────────────

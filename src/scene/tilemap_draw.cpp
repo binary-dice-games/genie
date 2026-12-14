@@ -54,7 +54,7 @@ rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
   local.min.y -= oh[1];
   local.max.x += oh[2];
   local.max.y += oh[3];
-  return map.world_transform().transform_rect(local);
+  return map.draw_transform().transform_rect(local);
 }
 
 void sync_tilemap_geometry(layer& lyr, asset_manager& manager) {
@@ -168,7 +168,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   const double time = map.playback_time().value_or(time_seconds);
   const tile_grid grid = map.grid(ts);
   const vec2 tile_size = ts->definition().grid.tile_size;
-  const transform2d world = map.world_transform();
+  const transform2d world = map.draw_transform();
   std::vector<std::pair<tile_coord, int32_t>> cells;
   map.for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
     if (std::find(chunks.begin(), chunks.end(), chunk) == chunks.end())
