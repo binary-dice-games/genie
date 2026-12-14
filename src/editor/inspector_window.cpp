@@ -657,7 +657,7 @@ wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::
 // ── Shared property table ───────────────────────────────────────────────────
 
 void inspector_window::share_property_table(wish::object_inspector& oi, key_t owner_class) {
-  property_rows_ = dynamic_ptr{};
+  property_rows_.reset();
   const auto* children = oi.findField<dynamic_ptr>("children"_key);
   if (!children || !*children)
     return;
@@ -860,7 +860,7 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
   if (auto* mesh = dynamic_cast<sprite_component*>(&comp))
     build_mesh_shader_rows(gs, base_path, *mesh, section_children, idx);
-  property_rows_ = dynamic_ptr{};
+  property_rows_.reset();
 
   (*header)["children"_key] = section_children;
   return header;
@@ -2535,7 +2535,7 @@ void inspector_window::build_effect_asset_section(
         gs, base_path + ".texture" + std::to_string(t), tex.name, tex.default_path, "texture", children, ci);
     effect_texture_widgets_[wish_id_of(slot)] = tex.name;
   }
-  property_rows_ = dynamic_ptr{};
+  property_rows_.reset();
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
 }

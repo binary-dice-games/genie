@@ -20,6 +20,8 @@
 #include "src/scene/script_component.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/scene/camera_component.hpp"
+#include <imgui/imgui_ui_renderer.hpp>
+#include <imgui.h>
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -1499,6 +1501,38 @@ TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlot
   EXPECT_EQ(cam()->effect_count(), 1);
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
   EXPECT_EQ(cam()->effect_count(), 2);
+}
+
+// Drawn for real: a row can be in ui_objects yet hang from no drawn table.
+TEST_F(InspectorCameraEffectsTest, EffectSlotsAreDrawn) {
+  select_camera_with_effect();
+  ImGuiContext* imgui = ImGui::CreateContext();
+  ImGuiIO& io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.DisplaySize = ImVec2(400.0f, 1400.0f);
+  io.DeltaTime = 1.0f / 60.0f;
+  unsigned char* pixels;
+  int w, h;
+  io.Fonts->GetTexDataAsRGBA32(&pixels, &w, &h);
+  io.Fonts->SetTexID(ImTextureID{1});
+  {
+    wish::imgui_renderer renderer;
+    for (int frame = 0; frame < 12; ++frame) {
+      renderer.begin_frame();
+      wish::detail::current_context = ctx_;
+      ImGui::SetNextWindowSize(io.DisplaySize);
+      ctx_->current_top_level_key = bison::key_t{root_};
+      renderer.render_session(*ctx_->top_level_objects.at(bison::key_t{root_}), *ctx_);
+      wish::detail::current_context = nullptr;
+      renderer.end_frame();
+    }
+    for (const char* row : {".effect0.asset", ".effect0.remove", ".effect_add"}) {
+      auto widget = find_element(base_ + row);
+      ASSERT_TRUE(widget) << row;
+      EXPECT_GT(widget->last_rendered_size().y, 0.0f) << row;
+    }
+  }
+  ImGui::DestroyContext(imgui);
 }
 
 TEST_F(InspectorCameraEffectsTest, SoloTogglesTheDebugView) {

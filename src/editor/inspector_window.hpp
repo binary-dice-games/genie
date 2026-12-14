@@ -373,7 +373,7 @@ class inspector_window : public wish::form {
   void append_property_row(context& gs, const std::string& row_path, const wish::ui_element_ptr& caption,
                            const wish::ui_element_ptr& value);
   /// The children of the property table rows join, or null (own table each).
-  bison::dynamic_ptr property_rows_;
+  bison::dynamic_ptr property_rows_{nullptr};
   /// Drawn sizes of the current sections' widgets, by position in the tree.
   std::unordered_map<std::string, std::pair<float, float>> drawn_sizes() const;
   /// @brief Gives rebuilt widgets the sizes their predecessors were drawn at.
