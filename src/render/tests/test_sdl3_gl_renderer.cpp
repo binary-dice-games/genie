@@ -20,10 +20,14 @@
 // Only built when GENIE_ENABLE_SDL3_GL is ON (src/render/tests/CMakeLists.txt).
 #include <gtest/gtest.h>
 
+#include "src/render/png_encode.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 
 #include <stdexcept>
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace genie = bdg::genie;
@@ -183,6 +187,37 @@ void main() { out_a = v_color; out_b = v_color; }
 }
 
 // ── Offscreen readback (read_gpu_target) ────────────────────────────────────
+
+TEST(Sdl3GlRendererLifecycleTest, StaleTextureIsReleasedOnceItsFileChanges) {
+  genie::sdl3_gl_renderer r{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    r.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  const auto file = std::filesystem::temp_directory_path() / "genie_stale_texture.png";
+  const std::vector<uint8_t> pixels(4 * 4 * 4, 255);
+  auto write = [&](int size) {
+    const auto png = genie::encode_png_rgba(pixels.data(), size, size, size * 4);
+    std::ofstream(file, std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+  };
+  write(4);
+  const auto written = std::filesystem::last_write_time(file);
+  ASSERT_NE(r.get_or_load_texture(file.string(), file.parent_path(), nullptr), ImTextureID{});
+
+  r.release_stale_texture(file.string()); // unchanged: kept
+  EXPECT_TRUE(r.has_cached_texture(file.string()));
+
+  write(2);
+  std::filesystem::last_write_time(file, written + std::chrono::seconds{2});
+  r.release_stale_texture(file.string());
+  EXPECT_FALSE(r.has_cached_texture(file.string()));
+  EXPECT_NE(r.get_or_load_texture(file.string(), file.parent_path(), nullptr), ImTextureID{});
+
+  r.teardown();
+  std::filesystem::remove(file);
+}
 
 TEST(Sdl3GlRendererLifecycleTest, ReadGpuTargetReturnsTopRowFirst) {
   genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};

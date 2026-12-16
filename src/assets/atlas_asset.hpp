@@ -201,9 +201,9 @@ class atlas_asset : public asset {
   /// @brief Every sliced source name in this atlas, sorted, deduplicated.
   std::vector<std::string> slice_sources() const;
 
-  /// @brief The page's edge length in pixels (both dimensions -- pages are
-  ///        always square), or 0 if this atlas hasn't loaded successfully.
-  int32_t page_size() const {
+  /// @brief Every page's width and height in pixels, or zero if this atlas
+  ///        hasn't loaded successfully.
+  vec2 page_size() const {
     return page_size_;
   }
 
@@ -231,7 +231,7 @@ class atlas_asset : public asset {
   void set_cached_page_texture(atlas_channel channel, int32_t page_index, ImTextureID id);
 
  private:
-  int32_t page_size_ = 0;
+  vec2 page_size_{0, 0};
   texture_filter filter_ = texture_filter::Linear;
   int32_t albedo_pages_ = 0;
   int32_t normal_pages_ = 0;

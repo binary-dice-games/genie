@@ -33,7 +33,8 @@ std::string manifest_as_json(const std::filesystem::path& output_dir) {
     return {};
   }
   nlohmann::ordered_json j;
-  j["page_size"] = data.page_size;
+  j["page_width"] = data.page_width;
+  j["page_height"] = data.page_height;
   j["filter"] = data.filter;
   j["channels"] = {{"albedo", data.albedo_pages}, {"normal", data.normal_pages}};
   j["images"] = nlohmann::ordered_json::array();
@@ -210,7 +211,8 @@ TEST_F(TextureAtlasToolchainTest, PacksAlbedoOnlyImagesAndWritesManifest) {
   std::string manifest_text = manifest_as_json(output_dir);
   auto manifest = extensions::from_json(manifest_text);
   ASSERT_NE(manifest, nullptr);
-  EXPECT_EQ(manifest->get_as<int32_t>("page_size"_key, 0), 256);
+  EXPECT_EQ(manifest->get_as<int32_t>("page_width"_key, 0), 32); // two 10x10 padded rects
+  EXPECT_EQ(manifest->get_as<int32_t>("page_height"_key, 0), 16);
 
   auto* channels = manifest->findField<dynamic_ptr>("channels"_key);
   ASSERT_NE(channels, nullptr);
@@ -339,6 +341,79 @@ TEST_F(TextureAtlasToolchainTest, OpensAdditionalPageWhenFirstPageFills) {
 
   EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.albedo.0.png"));
   EXPECT_TRUE(std::filesystem::exists(output_dir / "atlas.albedo.1.png"));
+}
+
+TEST_F(TextureAtlasToolchainTest, PageShrinksToSmallestPowerOfTwoThatFits) {
+  write_solid_png(images_dir / "a_color.png", 60, 20, 255, 0, 0, 255);
+  write_solid_png(images_dir / "a_normal.png", 60, 20, 128, 128, 255, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(4096), outputs, error)) << error;
+
+  auto manifest = extensions::from_json(manifest_as_json(output_dir));
+  EXPECT_EQ(manifest->get_as<int32_t>("page_width"_key, 0), 64);
+  EXPECT_EQ(manifest->get_as<int32_t>("page_height"_key, 0), 32);
+  for (const char* page : {"atlas.albedo.0.png", "atlas.normal.0.png"}) {
+    int w = 0, h = 0, comp = 0;
+    ASSERT_TRUE(stbi_info((output_dir / page).string().c_str(), &w, &h, &comp)) << page;
+    EXPECT_EQ(w, 64) << page;
+    EXPECT_EQ(h, 32) << page;
+  }
+}
+
+TEST_F(TextureAtlasToolchainTest, ShrinkingNeverAddsPages) {
+  // Three 202x202 padded rects need three 256 pages; a smaller page holds
+  // none, and 512 is above the maximum.
+  write_solid_png(images_dir / "a_color.png", 200, 200, 255, 0, 0, 255);
+  write_solid_png(images_dir / "b_color.png", 200, 200, 0, 255, 0, 255);
+  write_solid_png(images_dir / "c_color.png", 200, 200, 0, 0, 255, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256), outputs, error)) << error;
+
+  auto manifest = extensions::from_json(manifest_as_json(output_dir));
+  EXPECT_EQ(manifest->get_as<int32_t>("page_width"_key, 0), 256);
+  EXPECT_EQ(manifest->get_as<int32_t>("page_height"_key, 0), 256);
+  auto* channels = manifest->findField<dynamic_ptr>("channels"_key);
+  EXPECT_EQ((*channels)->get_as<int32_t>("albedo"_key, -1), 3);
+}
+
+TEST_F(TextureAtlasToolchainTest, PageWidthAndHeightAreLimitedSeparately) {
+  // Three 66x18 padded rects: at most 80 wide, so they stack.
+  for (const char* name : {"a", "b", "c"})
+    write_solid_png(images_dir / (std::string{name} + "_color.png"), 64, 16, 255, 0, 0, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(4096, ", \"page_width\": 80"), outputs, error)) << error;
+
+  auto manifest = extensions::from_json(manifest_as_json(output_dir));
+  EXPECT_EQ(manifest->get_as<int32_t>("page_width"_key, 0), 80);
+  EXPECT_EQ(manifest->get_as<int32_t>("page_height"_key, 0), 64);
+  int w = 0, h = 0, comp = 0;
+  ASSERT_TRUE(stbi_info((output_dir / "atlas.albedo.0.png").string().c_str(), &w, &h, &comp));
+  EXPECT_EQ(w, 80);
+  EXPECT_EQ(h, 64);
+}
+
+TEST_F(TextureAtlasToolchainTest, RebakeRemovesPagesItNoLongerWrites) {
+  for (const char* name : {"a", "b", "c"}) {
+    write_solid_png(images_dir / (std::string{name} + "_color.png"), 200, 200, 255, 0, 0, 255);
+    write_solid_png(images_dir / (std::string{name} + "_normal.png"), 200, 200, 128, 128, 255, 255);
+  }
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256), outputs, error)) << error;
+  ASSERT_TRUE(std::filesystem::exists(output_dir / "atlas.albedo.2.png"));
+
+  ASSERT_TRUE(toolchain.process(make_input(1024), outputs, error)) << error; // one page now
+  for (const char* channel : {"albedo", "normal"}) {
+    EXPECT_TRUE(std::filesystem::exists(output_dir / (std::string{"atlas."} + channel + ".0.png")));
+    EXPECT_FALSE(std::filesystem::exists(output_dir / (std::string{"atlas."} + channel + ".1.png")));
+    EXPECT_FALSE(std::filesystem::exists(output_dir / (std::string{"atlas."} + channel + ".2.png")));
+  }
 }
 
 TEST_F(TextureAtlasToolchainTest, ImageTooLargeForPageFailsCleanly) {

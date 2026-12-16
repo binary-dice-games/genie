@@ -18,6 +18,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -194,6 +195,14 @@ class deferred_capable_renderer;
 ///        is destroyed so a later renderer never sees stale handles.
 void forget_post_states(const deferred_capable_renderer* gpu);
 
+/// @brief The last write time of @p file, or the clock's minimum if it has
+///        none (missing, or inside a package).
+inline std::filesystem::file_time_type write_time_of(const std::filesystem::path& file) {
+  std::error_code ec;
+  const auto time = std::filesystem::last_write_time(file, ec);
+  return ec ? std::filesystem::file_time_type::min() : time;
+}
+
 class deferred_capable_renderer {
  public:
   virtual ~deferred_capable_renderer() { forget_post_states(this); }
@@ -335,6 +344,16 @@ class deferred_capable_renderer {
   virtual bool has_cached_texture(const std::string& src) const {
     (void)src;
     return false;
+  }
+
+  /**
+   * @brief Drop the cached texture of @p src if its file was written since it
+   *        was loaded (a rebake), so the next `get_or_load_texture()` reads
+   *        it again. Its handle becomes invalid: call before drawing with it.
+   *        Render thread only.
+   */
+  virtual void release_stale_texture(const std::string& src) {
+    (void)src;
   }
 
   /**

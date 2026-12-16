@@ -69,7 +69,7 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
 
 /**
  * @brief Packs every source image in a `.meta`-declared directory source
- *        into the smallest number of fixed-size pages, one page set per
+ *        into the fewest pages of one size, one page set per
  *        channel (albedo always; normal only if any source image supplies
  *        it), both channels of one logical image sharing the same packed
  *        rect across their respective pages. `*_depth` sources are skipped.
@@ -77,15 +77,18 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * Registered as `"texture_atlas"`. Expects an `"images"` source role naming
  * a directory (not a file -- see `asset_processor.cpp`'s directory-source
  * handling) of loose PNGs following `parse_atlas_image_name()`'s
- * convention, and reads an optional `"page_size"` field (`int32_t`, default
- * 4096) off the `.meta` document directly. Writes:
+ * convention, and reads the largest page allowed off the `.meta` document:
+ * optional `"page_width"` and `"page_height"` (`int32_t`), each defaulting to
+ * `"page_size"` (default 4096). The images are packed at that size, then the
+ * pages shrink to the smallest area, each side a power of two or its maximum,
+ * that needs no more pages. Writes:
  *  - `<output_name>.albedo.<n>.png` / `.normal.<n>.png`
  *    for each page `<n>` and each channel actually used anywhere in this
  *    atlas.
  *  - `<output_name>.thumbnails/<image name>.png` -- a small, standalone,
  *    downscaled crop per logical image, referenced directly by the editor's
  *    Asset window (no cropped-subrect `Image` widget support needed).
- *  - `<output_name>.atlas` -- a binary baked manifest (`page_size`,
+ *  - `<output_name>.atlas` -- a binary baked manifest (`page_width`, `page_height`,
  *    filter, channel page counts and each logical image's page index,
  *    pixel rect, animation, pivot and slice -- `src/baked/baked_atlas.hpp`).
  *
@@ -146,9 +149,10 @@ class texture_atlas_toolchain : public toolchain {
     return "texture_atlas";
   }
 
-  /// 1: binary `.atlas` (spec/40_binary_baked_assets).
+  /// 1: binary `.atlas` (spec/40_binary_baked_assets). 2: pages shrink to fit.
+  /// 3: rectangular pages.
   uint32_t output_version() const override {
-    return 1;
+    return 3;
   }
 
   bool process(

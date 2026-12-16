@@ -147,11 +147,11 @@ std::string logical_image_key(const std::string& base_name, const std::string& a
 ///        linear-filtering sampler (`sdl3_gpu_renderer`'s `default_sampler_`)
 ///        at a packed image's own edges.
 void blit_padded(
-    std::vector<uint8_t>& page, int page_size, int px, int py, int w, int h, const unsigned char* src, int pad) {
+    std::vector<uint8_t>& page, int page_w, int page_h, int px, int py, int w, int h, const unsigned char* src, int pad) {
   auto set_px = [&](int x, int y, const unsigned char* rgba) {
-    if (x < 0 || y < 0 || x >= page_size || y >= page_size)
+    if (x < 0 || y < 0 || x >= page_w || y >= page_h)
       return;
-    size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(page_size) + static_cast<size_t>(x)) * 4;
+    size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(page_w) + static_cast<size_t>(x)) * 4;
     page[idx + 0] = rgba[0];
     page[idx + 1] = rgba[1];
     page[idx + 2] = rgba[2];
@@ -168,8 +168,8 @@ void blit_padded(
   }
 }
 
-std::vector<uint8_t> make_filled_page(int page_size, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
-  std::vector<uint8_t> page(static_cast<size_t>(page_size) * static_cast<size_t>(page_size) * 4);
+std::vector<uint8_t> make_filled_page(int page_w, int page_h, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+  std::vector<uint8_t> page(static_cast<size_t>(page_w) * static_cast<size_t>(page_h) * 4);
   for (size_t i = 0; i < page.size(); i += 4) {
     page[i + 0] = r;
     page[i + 1] = g;
@@ -727,6 +727,75 @@ std::vector<baked::atlas_image_record> image_records(const std::vector<logical_i
   return out;
 }
 
+// ── Packing ─────────────────────────────────────────────────────────────
+
+/// @brief Where every image landed; vectors are indexed by image.
+struct page_layout {
+  std::vector<int> page_of, x_of, y_of;
+  int num_pages = 0;
+};
+
+/// @brief Packs the padded @p rects (`id` is the image index) into as many
+///        `width x height` pages as needed; empty if a rect fits no page.
+std::optional<page_layout> pack_pages(std::vector<stbrp_rect> remaining, int width, int height, int pad) {
+  page_layout out;
+  out.page_of.assign(remaining.size(), -1);
+  out.x_of.assign(remaining.size(), 0);
+  out.y_of.assign(remaining.size(), 0);
+  for (const auto& r : remaining)
+    if (r.w > width || r.h > height)
+      return std::nullopt;
+  while (!remaining.empty()) {
+    std::vector<stbrp_node> nodes(static_cast<size_t>(width));
+    stbrp_context ctx{};
+    stbrp_init_target(&ctx, width, height, nodes.data(), static_cast<int>(nodes.size()));
+    stbrp_pack_rects(&ctx, remaining.data(), static_cast<int>(remaining.size()));
+
+    std::vector<stbrp_rect> next_remaining;
+    for (const auto& r : remaining) {
+      if (r.was_packed) {
+        out.page_of[static_cast<size_t>(r.id)] = out.num_pages;
+        out.x_of[static_cast<size_t>(r.id)] = r.x + pad;
+        out.y_of[static_cast<size_t>(r.id)] = r.y + pad;
+      } else {
+        next_remaining.push_back(r);
+      }
+    }
+    if (next_remaining.size() == remaining.size())
+      return std::nullopt;
+    remaining = std::move(next_remaining);
+    ++out.num_pages;
+  }
+  return out;
+}
+
+/// @brief Page sizes worth trying below `max_w x max_h`: each side a power of
+///        two or its maximum. Smallest area first, then the squarer one, then
+///        the wider one.
+std::vector<std::pair<int32_t, int32_t>> smaller_pages(int32_t max_w, int32_t max_h) {
+  auto sides = [](int32_t max) {
+    std::vector<int32_t> out;
+    for (int32_t s = 1; s < max && s <= (1 << 29); s *= 2)
+      out.push_back(s);
+    out.push_back(max);
+    return out;
+  };
+  std::vector<std::pair<int32_t, int32_t>> out;
+  for (int32_t w : sides(max_w))
+    for (int32_t h : sides(max_h))
+      if (w != max_w || h != max_h)
+        out.emplace_back(w, h);
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+    const int64_t area_a = static_cast<int64_t>(a.first) * a.second;
+    const int64_t area_b = static_cast<int64_t>(b.first) * b.second;
+    if (area_a != area_b)
+      return area_a < area_b;
+    const int32_t long_a = std::max(a.first, a.second), long_b = std::max(b.first, b.second);
+    return long_a != long_b ? long_a < long_b : a.first > b.first;
+  });
+  return out;
+}
+
 } // namespace
 
 std::optional<parsed_atlas_image_name> parse_atlas_image_name(const std::string& file_stem) {
@@ -777,9 +846,12 @@ bool texture_atlas_toolchain::process(
     return false;
   }
 
-  int32_t page_size = input.meta ? input.meta->get_as<int32_t>("page_size"_key, 4096) : 4096;
-  if (page_size <= 0) {
-    error = "texture_atlas toolchain: \"page_size\" must be positive";
+  // The largest page allowed. "page_size" sets both sides.
+  const int32_t square = input.meta ? input.meta->get_as<int32_t>("page_size"_key, 4096) : 4096;
+  const int32_t max_w = input.meta ? input.meta->get_as<int32_t>("page_width"_key, square) : square;
+  const int32_t max_h = input.meta ? input.meta->get_as<int32_t>("page_height"_key, square) : square;
+  if (max_w <= 0 || max_h <= 0) {
+    error = "texture_atlas toolchain: \"page_size\", \"page_width\" and \"page_height\" must be positive";
     return false;
   }
   // "padding": edge pixels extruded around every packed image so neither
@@ -882,45 +954,45 @@ bool texture_atlas_toolchain::process(
 
   // ── Pack (largest-first, opening a new page whenever the current one
   //    fills; see stb_rect_pack.h's own recommended usage) ──────────────
-  std::vector<stbrp_rect> remaining(images.size());
+  std::vector<stbrp_rect> rects(images.size());
   for (size_t i = 0; i < images.size(); ++i) {
-    remaining[i].id = static_cast<int>(i);
-    remaining[i].w = images[i].width + 2 * kPad;
-    remaining[i].h = images[i].height + 2 * kPad;
+    rects[i].id = static_cast<int>(i);
+    rects[i].w = images[i].width + 2 * kPad;
+    rects[i].h = images[i].height + 2 * kPad;
   }
-  std::sort(remaining.begin(), remaining.end(), [](const stbrp_rect& a, const stbrp_rect& b) {
+  std::sort(rects.begin(), rects.end(), [](const stbrp_rect& a, const stbrp_rect& b) {
     return std::max(a.w, a.h) > std::max(b.w, b.h);
   });
 
-  std::vector<int> page_of(images.size(), -1), x_of(images.size(), 0), y_of(images.size(), 0);
-  int num_pages = 0;
-  while (!remaining.empty()) {
-    std::vector<stbrp_node> nodes(static_cast<size_t>(page_size));
-    stbrp_context ctx{};
-    stbrp_init_target(&ctx, page_size, page_size, nodes.data(), static_cast<int>(nodes.size()));
-    stbrp_pack_rects(&ctx, remaining.data(), static_cast<int>(remaining.size()));
-
-    std::vector<stbrp_rect> next_remaining;
-    for (const auto& r : remaining) {
-      if (r.was_packed) {
-        page_of[static_cast<size_t>(r.id)] = num_pages;
-        x_of[static_cast<size_t>(r.id)] = r.x + kPad;
-        y_of[static_cast<size_t>(r.id)] = r.y + kPad;
-      } else {
-        next_remaining.push_back(r);
-      }
-    }
-    if (next_remaining.size() == remaining.size()) {
-      error = "texture_atlas toolchain: an image is too large to fit in a " + std::to_string(page_size) + "x" +
-          std::to_string(page_size) + " page";
-      return false;
-    }
-    remaining = std::move(next_remaining);
-    ++num_pages;
+  // Pack at the largest size first, then take the smallest page, by area,
+  // that needs no more pages.
+  std::optional<page_layout> layout = pack_pages(rects, max_w, max_h, kPad);
+  if (!layout) {
+    error = "texture_atlas toolchain: an image is too large to fit in a " + std::to_string(max_w) + "x" +
+        std::to_string(max_h) + " page";
+    return false;
   }
+  int32_t page_w = max_w, page_h = max_h;
+  int64_t packed_area = 0;
+  for (const auto& r : rects)
+    packed_area += static_cast<int64_t>(r.w) * r.h;
+  for (const auto& [w, h] : smaller_pages(max_w, max_h)) {
+    if (static_cast<int64_t>(w) * h * layout->num_pages < packed_area)
+      continue;
+    if (auto smaller = pack_pages(rects, w, h, kPad); smaller && smaller->num_pages <= layout->num_pages) {
+      page_w = w;
+      page_h = h;
+      layout = std::move(smaller);
+      break;
+    }
+  }
+  const std::vector<int>& page_of = layout->page_of;
+  const std::vector<int>& x_of = layout->x_of;
+  const std::vector<int>& y_of = layout->y_of;
+  const int num_pages = layout->num_pages;
 
   // ── Compose page buffers ──────────────────────────────────────────────
-  size_t page_area = static_cast<size_t>(page_size) * static_cast<size_t>(page_size) * 4;
+  size_t page_area = static_cast<size_t>(page_w) * static_cast<size_t>(page_h) * 4;
   std::vector<std::vector<uint8_t>> albedo_pages(static_cast<size_t>(num_pages), std::vector<uint8_t>(page_area, 0));
   // Flat-normal (128,128,255) / zero-depth (0,0,0) defaults match the
   // renderer's own flat-normal placeholder colour
@@ -930,7 +1002,7 @@ bool texture_atlas_toolchain::process(
   // normal pages at all.
   std::vector<std::vector<uint8_t>> normal_pages;
   if (use_normal)
-    normal_pages.assign(static_cast<size_t>(num_pages), make_filled_page(page_size, 128, 128, 255, 255));
+    normal_pages.assign(static_cast<size_t>(num_pages), make_filled_page(page_w, page_h, 128, 128, 255, 255));
 
   for (size_t i = 0; i < images.size(); ++i) {
     logical_image& img = images[i];
@@ -944,7 +1016,7 @@ bool texture_atlas_toolchain::process(
       std::vector<uint8_t> pixels;
       if (!load_channel_pixels(img, c, nearest, pixels, error))
         return false;
-      blit_padded(*target, page_size, x_of[i], y_of[i], img.width, img.height, pixels.data(), kPad);
+      blit_padded(*target, page_w, page_h, x_of[i], y_of[i], img.width, img.height, pixels.data(), kPad);
     }
   }
 
@@ -952,7 +1024,7 @@ bool texture_atlas_toolchain::process(
   auto write_pages = [&](const std::vector<std::vector<uint8_t>>& pages, const char* suffix) -> bool {
     for (size_t p = 0; p < pages.size(); ++p) {
       std::filesystem::path out = input.output_dir / (input.output_name + "." + suffix + "." + std::to_string(p) + ".png");
-      if (!stbi_write_png(out.string().c_str(), page_size, page_size, 4, pages[p].data(), page_size * 4)) {
+      if (!stbi_write_png(out.string().c_str(), page_w, page_h, 4, pages[p].data(), page_w * 4)) {
         error = "texture_atlas toolchain: failed writing " + out.string();
         return false;
       }
@@ -964,6 +1036,14 @@ bool texture_atlas_toolchain::process(
     return false;
   if (use_normal && !write_pages(normal_pages, "normal"))
     return false;
+  // An earlier bake may have needed more pages: they are consecutive.
+  for (const auto& [suffix, count] : {std::pair{"albedo", num_pages}, std::pair{"normal", use_normal ? num_pages : 0}}) {
+    for (int p = count;; ++p) {
+      const auto stale = input.output_dir / (input.output_name + "." + suffix + "." + std::to_string(p) + ".png");
+      if (!std::filesystem::remove(stale, ec))
+        break;
+    }
+  }
 
   // ── Write per-image thumbnails ─────────────────────────────────────────
   constexpr int kThumbSize = 64;
@@ -997,7 +1077,8 @@ bool texture_atlas_toolchain::process(
 
   // ── Write the binary .atlas manifest (spec/40_binary_baked_assets) ────
   baked::atlas_data manifest;
-  manifest.page_size = page_size;
+  manifest.page_width = page_w;
+  manifest.page_height = page_h;
   manifest.filter = filter;
   manifest.albedo_pages = num_pages;
   manifest.normal_pages = use_normal ? num_pages : 0;

@@ -188,11 +188,15 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
       page_path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
   if (full_path.empty())
     return ImTextureID{};
+  // The renderer caches by path; the atlas asks again after a reload.
+  auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r);
+  if (gpu)
+    gpu->release_stale_texture(full_path.string());
   ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
   if (id) {
     // Pixel-art atlases ("filter": "nearest") are point-sampled wherever
     // the renderer draws this page (deferred_capable_renderer::set_texture_filter()).
-    if (auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r))
+    if (gpu)
       gpu->set_texture_filter(id, atlas.filter());
   }
   atlas.set_cached_page_texture(channel, page_index, id);
@@ -2139,9 +2143,9 @@ void draw_tile_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
         resolve_atlas_page_texture(r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
     if (!tex)
       continue;
-    const float page = static_cast<float>(t.atlas->page_size());
+    const vec2 page = t.atlas->page_size();
     rect local = tile_image_rect(grid, t.ts->definition().grid.tile_size, result.cells[i],
-        {(entry->uv.max.x - entry->uv.min.x) * page, (entry->uv.max.y - entry->uv.min.y) * page});
+        {(entry->uv.max.x - entry->uv.min.x) * page.x, (entry->uv.max.y - entry->uv.min.y) * page.y});
     auto at = [&](float x, float y) { return to_im(view.to_screen(world.apply({x, y}))); };
     dl->AddImageQuad(tex, at(local.min.x, local.min.y), at(local.max.x, local.min.y), at(local.max.x, local.max.y),
         at(local.min.x, local.max.y), ImVec2(entry->uv.min.x, entry->uv.min.y), ImVec2(entry->uv.max.x, entry->uv.min.y),
@@ -2384,7 +2388,7 @@ void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, co
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::InvisibleButton("##cells", size);
-    const float page = static_cast<float>(target->atlas->page_size());
+    const vec2 page = target->atlas->page_size();
     for (size_t i = 0; i < layout.size() && cols > 0; ++i) {
       const tile_def* def = layout[i] ? target->ts->tile(layout[i]) : nullptr;
       auto entry = def ? target->atlas->find_image(tile_frame_image(*def, *target->atlas, 0.0)) : std::nullopt;
@@ -2397,8 +2401,8 @@ void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, co
       const ImVec2 at{origin.x + static_cast<float>(static_cast<int32_t>(i) % cols) * cell,
           origin.y + static_cast<float>(static_cast<int32_t>(i) / cols) * cell};
       // Images larger than a tile are fitted into their cell.
-      const float w = (entry->uv.max.x - entry->uv.min.x) * page;
-      const float h = (entry->uv.max.y - entry->uv.min.y) * page;
+      const float w = (entry->uv.max.x - entry->uv.min.x) * page.x;
+      const float h = (entry->uv.max.y - entry->uv.min.y) * page.y;
       const float scale = cell / std::max(std::max(w, h), 1.0f);
       dl->AddImage(tex, at, ImVec2(at.x + w * scale, at.y + h * scale), ImVec2(entry->uv.min.x, entry->uv.min.y),
           ImVec2(entry->uv.max.x, entry->uv.max.y));

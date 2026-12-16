@@ -183,16 +183,16 @@ std::array<float, 2> tileset_asset::ramp_heights(int32_t tile_id) const {
 
 std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
   std::array<float, 4> out{0, 0, 0, 0};
-  if (!atlas || atlas->page_size() <= 0)
+  if (!atlas || atlas->page_size().x <= 0)
     return out;
-  const float page = static_cast<float>(atlas->page_size());
+  const vec2 page = atlas->page_size();
   const bool ortho = def_.grid.orientation == tile_orientation::Orthogonal;
   for (const auto& t : def_.tiles) {
     auto entry = atlas->find_image(t.image);
     if (!entry)
       continue;
-    float w = (entry->uv.max.x - entry->uv.min.x) * page;
-    float h = (entry->uv.max.y - entry->uv.min.y) * page;
+    float w = (entry->uv.max.x - entry->uv.min.x) * page.x;
+    float h = (entry->uv.max.y - entry->uv.min.y) * page.y;
     float extra_w = std::max(0.0f, w - def_.grid.tile_size.x);
     out[1] = std::max(out[1], std::max(0.0f, h - def_.grid.tile_size.y));  // up
     if (ortho) {

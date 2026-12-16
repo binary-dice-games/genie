@@ -125,7 +125,8 @@ TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
   auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
   ASSERT_TRUE(atlas->load_contents(path));
 
-  EXPECT_EQ(atlas->page_size(), 4096);
+  EXPECT_EQ(atlas->page_size().x, 4096.0f);
+  EXPECT_EQ(atlas->page_size().y, 4096.0f);
   EXPECT_EQ(atlas->page_count(genie::atlas_channel::Albedo), 1);
   EXPECT_EQ(atlas->page_count(genie::atlas_channel::Normal), 1);
 
@@ -138,6 +139,29 @@ TEST(AtlasAssetLoadContents, ParsesPageSizeChannelsAndImages) {
   EXPECT_NEAR(chair->uv.max.y, 256.0f / 4096.0f, 1e-6f);
 
   EXPECT_FALSE(atlas->find_image("does_not_exist").has_value());
+}
+
+TEST(AtlasAssetLoadContents, ReloadForgetsCachedPageTextures) {
+  auto path = write_temp_atlas(kValidManifest);
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  atlas->set_cached_page_texture(genie::atlas_channel::Albedo, 0, ImTextureID{7});
+
+  ASSERT_TRUE(atlas->load_contents(path)); // as after a rebake
+  EXPECT_EQ(atlas->cached_page_texture(genie::atlas_channel::Albedo, 0), ImTextureID{});
+}
+
+TEST(AtlasAssetLoadContents, RectangularPagesScaleEachUvAxis) {
+  auto path = write_temp_atlas(R"({"page_width": 128, "page_height": 64, "channels": {"albedo": 1},
+    "images": [{"name": "a", "page": 0, "x": 32, "y": 32, "w": 32, "h": 16}]})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  const auto image = atlas->find_image("a");
+  ASSERT_TRUE(image);
+  EXPECT_EQ(image->uv.min.x, 0.25f);
+  EXPECT_EQ(image->uv.min.y, 0.5f);
+  EXPECT_EQ(image->uv.max.x, 0.5f);
+  EXPECT_EQ(image->uv.max.y, 0.75f);
 }
 
 TEST(AtlasAssetLoadContents, FilterDefaultsToLinearWhenAbsent) {

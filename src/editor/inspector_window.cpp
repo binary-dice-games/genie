@@ -33,6 +33,8 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"
 #include "src/assets/atlas_asset.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/editor/atlas_coverage.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -1615,6 +1617,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     build_asset_info_section(gs, asset_class, path, sections_children, section_idx);
     if (asset_class == "AtlasImage")
       build_sprite_section(gs, path, sections_children, section_idx);
+      build_atlas_coverage_section(gs, path, sections_children, section_idx);
     if (asset_class == "PostEffectAsset") {
       build_effect_asset_section(gs, path, sections_children, section_idx);
     } else {
@@ -2656,7 +2659,11 @@ void inspector_window::build_meta_settings_section(
         field{int32_t{meta->value("filter", std::string{"linear"}) == "nearest" ? 1 : 0}, attr<DisplayName>("Filter"),
             attr<Enum>(Enum::table{{"Linear", 0}, {"Nearest", 1}})});
     fields.emplace_back("padding", field{int32_t{meta->value("padding", 1)}, attr<DisplayName>("Padding")});
-    fields.emplace_back("page_size", field{int32_t{meta->value("page_size", 4096)}, attr<DisplayName>("Page Size")});
+    const int32_t square = meta->value("page_size", 4096);
+    fields.emplace_back(
+        "page_width", field{int32_t{meta->value("page_width", square)}, attr<DisplayName>("Max Page Width")});
+    fields.emplace_back(
+        "page_height", field{int32_t{meta->value("page_height", square)}, attr<DisplayName>("Max Page Height")});
   } else if (toolchain == "shader" && meta->contains("shader_params")) {
     for (const auto& p : (*meta)["shader_params"]) {
       const std::string name = p.value("name", std::string{});
@@ -2799,6 +2806,39 @@ void inspector_window::set_sprite_point(context& gs, const std::string& point, v
       });
   if (cmd)
     gs.editor_manager->execute(gs, std::move(cmd), kInspectorMergeId);
+}
+
+void inspector_window::build_atlas_coverage_section(
+    context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  const auto ref = split_atlas_reference(path);
+  if (!ref)
+    return;
+  baked::atlas_data manifest;
+  try {
+    const auto bytes = baked::read_file(gs.resource_dir / ref->first);
+    manifest = baked::decode_atlas(bytes.data(), bytes.size());
+  } catch (const std::exception&) {
+    return;
+  }
+  const std::string base_path = internal_root_key_ + ".vbox.sections.coverage";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = std::string{"Atlas coverage"};
+  (*header)["icon"_key] = genie_icon("atlas");
+  (*header)["open"_key] = !collapsed_sections_.count("AtlasCoverage"_key);
+  section_headers_[wish_id_of(header)] = "AtlasCoverage"_key;
+
+  auto summary = stamp_widget(gs, "Label"_key, base_path + ".summary");
+  (*summary)["text"_key] = describe_coverage(measure_atlas(manifest, atlas_padding(gs, ref->first)));
+  (*summary)["wrap"_key] = true;
+  auto map = stamp_widget(gs, "AtlasCoverageMap"_key, base_path + ".map");
+  (*map)["image"_key] = path;
+
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  (*children)[size_t{0}] = dynamic_ptr{summary};
+  (*children)[size_t{1}] = dynamic_ptr{map};
+  (*header)["children"_key] = children;
+  header->refresh_children_order();
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
 }
 
 void inspector_window::build_sprite_section(

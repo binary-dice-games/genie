@@ -299,7 +299,8 @@ toolchain error. `anim`/`frame` are recorded in the manifest but not yet played
 back — the naming/manifest shape doesn't need to be revisited when
 animated-texture playback is eventually built.
 
-**Options.** `"page_size"` (default 4096); `"padding"` (default 1, range
+**Options.** `"page_width"` and `"page_height"`, the largest page allowed,
+each defaulting to `"page_size"` (default 4096); `"padding"` (default 1, range
 0-64): pixels of extruded edge around each packed image, so filtering and
 sub-texel UV error never sample a neighbour; `"filter"`: `"linear"` (default)
 or `"nearest"` for pixel art. The filter is written into the manifest
@@ -314,7 +315,18 @@ underscores split tokens.
 one `stb_impl.cpp` translation unit defining every `STB_*_IMPLEMENTATION`
 macro once, linked `PRIVATE` into `genie_toolchains`. `stbrp_pack_rects()`
 packs every logical image's pixel size (from its albedo file) largest-first,
-opening additional `page_size × page_size` pages as needed. **The same
+opening additional pages as needed.
+
+**Page size.** Every page of an atlas has one size. The images are first
+packed at the largest page allowed; the pages then shrink to the smallest
+area, each side a power of two or its maximum, that needs no more pages than
+that. So a small atlas costs little memory, a half-filled square becomes a
+rectangle, and a shrink never adds a texture switch. The chosen size is the
+manifest's `page_width` and `page_height`. The last page of a multi-page
+atlas can still be mostly empty: per-page sizes would need a manifest format
+change.
+
+**The same
 packed rect is reused for every channel of a logical image** — this is what
 makes albedo/normal UV-identical per image, and is the actual
 point of packing against albedo sizes once rather than per-channel: a
@@ -329,10 +341,11 @@ Outputs, all `.gitignore`d like the shader toolchain's `.spv`s:
 `<name>.albedo.<n>.png`/`.normal.<n>.png` (packed pages),
 `<name>.thumbnails/<image>.png` (a small downscaled crop per logical image,
 so an asset browser never has to sample a sub-rect out of a shared page for
-a preview), and `<name>.atlas`, the binary manifest (spec/40): page size,
+a preview), and `<name>.atlas`, the binary manifest (spec/40): page width and height,
 channels, and an indexed list of images, each with its name as a string
 value plus page and pixel rect (pixel rects, not pre-divided UVs, so no
-float-precision choice gets baked into the file format).
+float-precision choice gets baked into the file format). A rebake that needs
+fewer pages deletes the page files it no longer writes.
 
 ### Pivots
 

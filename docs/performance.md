@@ -47,6 +47,21 @@ its legend entry to list that category's 15 largest consumers.
 
 Set a budget to see how much of it is left (the bar is then the budget).
 
+## Atlas coverage
+
+The "Atlas coverage" section lists the project's baked atlases, the one
+wasting most memory first: page size and count, the share of pixels inside
+sprites and the memory the unused pixels take. Click an atlas to open its map
+in the Inspector; "Rescan" reads the files again after a rebake.
+
+The Inspector shows the same map under "Atlas coverage" for any selected
+atlas image: sprites, their padding (amber) and unused space (magenta).
+Hover a sprite for its name and size, click it to select it.
+
+Pages shrink to the smallest rectangle with power-of-two sides that fits, up
+to the atlas's "Max Page Width" and "Max Page Height". Waste that remains
+usually comes from the last page of a multi-page atlas.
+
 ## Sections
 
 | Section | What to watch |

@@ -517,6 +517,11 @@ class inspector_window : public wish::form {
   ///        pivot and "Add Pivot". Every edit is written to the atlas
   ///        `.meta` (`make_sprite_meta_command()`).
   void build_sprite_section(context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The "Atlas coverage" section of a selected atlas image: the used
+  ///        and unused shares and an `AtlasCoverageMap` of its atlas
+  ///        (spec/38_performance_panel/DESIGN.md section 9).
+  void build_atlas_coverage_section(
+      context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief The named pivots of @p image as a table: per row the name, its
   ///        pixel position and, for the image's own points, a remove button.
   wish::ui_element_ptr build_sprite_points(context& gs, const std::string& base_path, const atlas_image_entry& entry,

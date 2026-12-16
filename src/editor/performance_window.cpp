@@ -6,6 +6,7 @@
 #include "src/editor/performance_window.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/memory_collector.hpp"
+#include "src/editor/atlas_coverage.hpp"
 #include "src/perf/process_memory.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/server/performance_manager.hpp"
@@ -62,19 +63,25 @@ constexpr const char* kLayout = R"({
         "title": { "type": "Label", "text": "", "wrap": true, "order": 2 },
         "items": { "type": "Table", "id": "##perf_memory", "columns": 3, "headers": true,
           "flags": "Resizable|RowBg|BordersInnerV", "order": 3, "children": {} } } },
-      "advice": { "type": "CollapsingHeader", "label": "Advice", "open": true, "order": 5, "children": {
+      "atlases": { "type": "CollapsingHeader", "label": "Atlas coverage", "order": 5, "children": {
+        "rescan": { "type": "Button", "label": "Rescan", "order": 0,
+                    "tooltip": "Read the project's baked atlases again" },
+        "total": { "type": "Label", "text": "", "wrap": true, "order": 1 },
+        "items": { "type": "Table", "id": "##perf_atlases", "columns": 4, "headers": true,
+          "flags": "Resizable|RowBg|BordersInnerV", "order": 2, "children": {} } } },
+      "advice": { "type": "CollapsingHeader", "label": "Advice", "open": true, "order": 6, "children": {
         "text": { "type": "Label", "text": "", "wrap": true } } },
-      "scene": { "type": "CollapsingHeader", "label": "Scene", "order": 6, "children": {
+      "scene": { "type": "CollapsingHeader", "label": "Scene", "order": 7, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "draw": { "type": "CollapsingHeader", "label": "Draw", "order": 7, "children": {
+      "draw": { "type": "CollapsingHeader", "label": "Draw", "order": 8, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "memory": { "type": "CollapsingHeader", "label": "Textures & memory", "order": 8, "children": {
+      "memory": { "type": "CollapsingHeader", "label": "Textures & memory", "order": 9, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "simulation": { "type": "CollapsingHeader", "label": "Particles, physics & logic", "order": 9,
+      "simulation": { "type": "CollapsingHeader", "label": "Particles, physics & logic", "order": 10,
         "children": { "text": { "type": "Label", "text": "" } } },
-      "lights": { "type": "CollapsingHeader", "label": "Lights & post", "order": 10, "children": {
+      "lights": { "type": "CollapsingHeader", "label": "Lights & post", "order": 11, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "costs": { "type": "CollapsingHeader", "label": "Scripts, effects & background", "order": 11,
+      "costs": { "type": "CollapsingHeader", "label": "Scripts, effects & background", "order": 12,
         "children": { "text": { "type": "Label", "text": "" } } }
     } }
   }
@@ -138,7 +145,7 @@ void performance_window::set_compact(bool compact) {
     auto it = objects.find(internal_root_key_ + ".vbox." + path);
     return it != objects.end() ? it->second : wish::ui_element_ptr{};
   };
-  for (const char* name : {"toolbar", "usage", "table"})
+  for (const char* name : {"toolbar", "usage", "atlases", "table"})
     if (auto e = find(name))
       (*e)["visible"_key] = !compact;
   for (const char* name : kSections)
@@ -192,6 +199,9 @@ void performance_window::on_init() {
   tree.with("vbox.usage.system", [&](const auto& e) { system_bar_ = e; });
   tree.with("vbox.usage.gpu", [&](const auto& e) { gpu_bar_ = e; });
   tree.with("vbox.usage.items", [&](const auto& e) { memory_table_ = e; });
+
+  rescan_id_ = id_of("vbox.atlases.rescan");
+  tree.with("vbox.atlases.items", [&](const auto& e) { atlas_table_ = e; });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
   auto& gs = static_cast<context&>(sess());
@@ -279,6 +289,32 @@ void performance_window::on_init() {
     memory_rows_.push_back(row);
   }
 
+  // The atlas list's rows are attached as needed (fill_atlases()).
+  const std::string atlas_path = internal_root_key_ + ".vbox.atlases.items.";
+  const char* atlas_headers[kAtlasColumns] = {"Atlas", "Pages", "Coverage", "Unused"};
+  for (size_t col = 0; col < kAtlasColumns; ++col) {
+    auto column = stamp("TableColumn", atlas_path + "col" + std::to_string(col));
+    (*column)["label"_key] = std::string{atlas_headers[col]};
+    if (col > 0) {
+      (*column)["flags"_key] = int32_t{16}; // ImGuiTableColumnFlags_WidthFixed
+      (*column)["init_width"_key] = ui_px(col == 1 ? 130.0f : 90.0f);
+    }
+    atlas_columns_.push_back(column);
+  }
+  for (size_t r = 0; r < kAtlasRows; ++r) {
+    const std::string row_path = atlas_path + "r" + std::to_string(r);
+    auto row = stamp("TableRow", row_path);
+    std::vector<wish::ui_element_ptr> cells;
+    cells.push_back(stamp("Selectable", row_path + ".c0"));
+    cells.push_back(stamp("Label", row_path + ".c1"));
+    cells.push_back(stamp("ProgressBar", row_path + ".c2"));
+    cells.push_back(stamp("Label", row_path + ".c3"));
+    attach(row, cells);
+    atlas_ids_.push_back((*cells[0])["__wish_id"_key].as<key_t>());
+    atlas_cells_.push_back(std::move(cells));
+    atlas_rows_.push_back(row);
+  }
+
   if (gs.event_manager) {
     perf_sub_ = gs.event_manager->subscribe(kPerfEventChannel, [this](const event&) {
       auto sess_lock = wish::context_wlock{*sync_ctx_};
@@ -287,6 +323,7 @@ void performance_window::on_init() {
     });
   }
   set_collecting(true);
+  fill_atlases();
   refresh(true);
 }
 
@@ -322,6 +359,49 @@ void performance_window::refresh(bool force) {
   fill_sections(s);
   collect_memory();
   fill_memory();
+}
+
+// ── Atlas coverage ───────────────────────────────────────────────────────────
+
+void performance_window::fill_atlases() {
+  if (!atlas_table_)
+    return;
+  atlases_ = scan_atlases(static_cast<context&>(sess()));
+  uint64_t bytes = 0, unused = 0;
+  for (const auto& a : atlases_) {
+    bytes += a.coverage.bytes();
+    unused += a.coverage.unused_bytes();
+  }
+  std::string total = atlases_.empty() ? std::string{"The project has no baked atlases."}
+                                       : std::to_string(atlases_.size()) + " atlases, " + perf::format_bytes(bytes) +
+          " when loaded, " + perf::format_bytes(unused) + " unused. Click an atlas to map it in the Inspector.";
+  if (atlases_.size() > kAtlasRows)
+    total += " The " + std::to_string(kAtlasRows) + " with most unused space are listed.";
+  set_text("vbox.atlases.total", total);
+
+  std::vector<wish::ui_element_ptr> children = atlas_columns_;
+  for (size_t r = 0; r < std::min(atlases_.size(), kAtlasRows); ++r) {
+    const atlas_report& a = atlases_[r];
+    const atlas_coverage& c = a.coverage;
+    (*atlas_cells_[r][0])["label"_key] = a.path;
+    std::string pages = std::to_string(c.page_width) + " x " + std::to_string(c.page_height) + ", " +
+        std::to_string(c.pages);
+    if (c.normal_pages > 0)
+      pages += " + normal";
+    (*atlas_cells_[r][1])["text"_key] = pages;
+    const double coverage = c.fraction(c.sprite_px);
+    (*atlas_cells_[r][2])["value"_key] = static_cast<float>(coverage);
+    (*atlas_cells_[r][2])["label"_key] = percent_text(coverage);
+    (*atlas_cells_[r][3])["text"_key] = perf::format_bytes(c.unused_bytes());
+    children.push_back(atlas_rows_[r]);
+  }
+  auto list = dynamic_ptr{key_t{0U}, {}};
+  for (size_t i = 0; i < children.size(); ++i) {
+    (*children[i])["order"_key] = static_cast<int32_t>(i);
+    (*list)[i] = dynamic_ptr{children[i]};
+  }
+  (*atlas_table_)["children"_key] = list;
+  atlas_table_->refresh_children_order();
 }
 
 // ── Memory usage ─────────────────────────────────────────────────────────────
@@ -544,6 +624,17 @@ void performance_window::on_event(key_t widget_id, key_t event_name, const dynam
   if (widget_id == window_id_ && event_name == "closed"_key) {
     set_collecting(false);
     remove_internal_objects();
+    return;
+  }
+  if (widget_id == rescan_id_ && event_name == "clicked"_key) {
+    fill_atlases();
+    return;
+  }
+  if (const auto at = std::find(atlas_ids_.begin(), atlas_ids_.end(), widget_id);
+      at != atlas_ids_.end() && (event_name == "clicked"_key || event_name == "changed"_key)) {
+    const size_t row = static_cast<size_t>(at - atlas_ids_.begin());
+    if (row < atlases_.size() && !atlases_[row].first_image.empty() && gs.editor_manager)
+      gs.editor_manager->select_asset("AtlasImage", atlases_[row].path + "#" + atlases_[row].first_image);
     return;
   }
   if ((widget_id == system_bar_id_ || widget_id == gpu_bar_id_) && event_name == "changed"_key) {

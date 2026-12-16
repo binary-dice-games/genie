@@ -22,7 +22,8 @@ constexpr format kAtlasFormat{{'G', 'A', 'T', 'L'}, kAtlasFormatVersion, "atlas"
 
 std::vector<uint8_t> encode_atlas(const atlas_data& data) {
   auto root = node();
-  (*root)[key_t{"page_size"}] = data.page_size;
+  (*root)[key_t{"page_width"}] = data.page_width;
+  (*root)[key_t{"page_height"}] = data.page_height;
   (*root)[key_t{"filter"}] = data.filter;
   (*root)[key_t{"albedo_pages"}] = data.albedo_pages;
   (*root)[key_t{"normal_pages"}] = data.normal_pages;
@@ -62,7 +63,8 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
 atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
   return decode(kAtlasFormat, bytes, size, [](const dynamic& root) {
     atlas_data data;
-    data.page_size = get<int32_t>(root, "page_size");
+    data.page_width = get<int32_t>(root, "page_width");
+    data.page_height = get<int32_t>(root, "page_height");
     data.filter = get<std::string>(root, "filter");
     data.albedo_pages = get<int32_t>(root, "albedo_pages");
     data.normal_pages = get<int32_t>(root, "normal_pages");
@@ -145,9 +147,11 @@ atlas_data atlas_from_json(const std::string& text) {
     auto it = j.find(key);
     return it != j.end() && it->is_string() ? it->get<std::string>() : fallback;
   };
-  data.page_size = int_of(doc, "page_size", 0);
-  if (data.page_size <= 0)
-    throw std::runtime_error("\"page_size\" must be a positive integer");
+  const int32_t square = int_of(doc, "page_size", 0);
+  data.page_width = int_of(doc, "page_width", square);
+  data.page_height = int_of(doc, "page_height", square);
+  if (data.page_width <= 0 || data.page_height <= 0)
+    throw std::runtime_error("\"page_size\", or \"page_width\" and \"page_height\", must be positive integers");
   data.filter = str_of(doc, "filter", "linear");
   if (auto c = doc.find("channels"); c != doc.end() && c->is_object()) {
     data.albedo_pages = int_of(*c, "albedo", 0);

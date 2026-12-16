@@ -1722,6 +1722,20 @@ TEST_F(InspectorSpriteTest, ShowsThePreviewWithInheritedPointsHollow) {
   EXPECT_FALSE(find_element("vbox.sections.sprite.point1.remove"));
 }
 
+TEST_F(InspectorSpriteTest, ShowsTheCoverageOfItsAtlas) {
+  select_hero();
+  auto map = find_element("vbox.sections.coverage.map");
+  ASSERT_TRUE(map);
+  EXPECT_EQ(map->as<bison::key_t>(dynamic::CLASS), "AtlasCoverageMap"_key);
+  EXPECT_EQ(map->get_as<std::string>("image"_key, ""), "textures/hero.atlas#hero");
+  // One 16x16 image in a 64x64 page; the default 1 px padding, clipped at
+  // the top and left edges, adds 33 px.
+  auto summary = find_element("vbox.sections.coverage.summary");
+  ASSERT_TRUE(summary);
+  EXPECT_EQ(summary->get_as<std::string>("text"_key, "").rfind("Sprites 6.2% · Padding 0.8% · Unused 92.9%", 0), 0u)
+      << summary->get_as<std::string>("text"_key, "");
+}
+
 TEST_F(InspectorSpriteTest, AddRenameAndRemovePivotsEditTheMetaUndoably) {
   select_hero();
   fire("vbox.sections.sprite.add_pivot", "clicked"_key);

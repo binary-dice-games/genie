@@ -4,6 +4,7 @@
 #include "src/extensions/extension_registry.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/sprite_pivot_editor.hpp"
+#include "src/imgui/atlas_coverage_map.hpp"
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -208,6 +209,7 @@ void register_engine_classes() {
   register_timeline_element();
   register_memory_bar_element();
   register_sprite_pivot_editor_element();
+  register_atlas_coverage_map_element();
 #endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.
   extension_registry::register_classes();

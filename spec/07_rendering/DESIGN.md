@@ -164,6 +164,12 @@ registers every page of an atlas whose manifest says `"filter": "nearest"`.
 such textures; `sdl3_gl_renderer::draw_gpu()` sets `GL_NEAREST` on the
 texture object at bind.
 
+**Rebaked pages.** Both the atlas asset and the renderer cache page textures,
+the renderer by path. A reload clears the asset's handles, and
+`resolve_atlas_page_texture()` calls `release_stale_texture()`, which drops
+the renderer's texture if its file was written since it was read. Without
+both, new rects would be drawn from the old page image.
+
 ### Shadow pass
 
 Between the geometry and lighting passes, a light with `"cast_shadows"` makes

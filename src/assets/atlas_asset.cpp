@@ -73,20 +73,20 @@ bool atlas_asset::load_contents(const std::filesystem::path& resolved_path) {
 }
 
 bool atlas_asset::apply(const baked::atlas_data& manifest) {
-  const int32_t page_size = manifest.page_size;
-  if (page_size <= 0 || manifest.albedo_pages <= 0)
+  if (manifest.page_width <= 0 || manifest.page_height <= 0 || manifest.albedo_pages <= 0)
     return false; // Every atlas has at least an albedo page set.
 
   std::unordered_map<std::string, atlas_image_entry> images;
-  const float inv = 1.0f / static_cast<float>(page_size);
+  const float inv_w = 1.0f / static_cast<float>(manifest.page_width);
+  const float inv_h = 1.0f / static_cast<float>(manifest.page_height);
   for (const auto& entry : manifest.images) {
     if (entry.name.empty() || entry.page < 0 || entry.w <= 0 || entry.h <= 0)
       continue;
     atlas_image_entry image;
     image.page = entry.page;
     image.uv = rect{
-        {static_cast<float>(entry.x) * inv, static_cast<float>(entry.y) * inv},
-        {static_cast<float>(entry.x + entry.w) * inv, static_cast<float>(entry.y + entry.h) * inv}};
+        {static_cast<float>(entry.x) * inv_w, static_cast<float>(entry.y) * inv_h},
+        {static_cast<float>(entry.x + entry.w) * inv_w, static_cast<float>(entry.y + entry.h) * inv_h}};
     image.anim = entry.anim;
     image.frame = entry.frame;
     // Pivot (spec/27_sprite_sorting/DESIGN.md section 3.4): a non-finite
@@ -133,7 +133,9 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
     return false;
 
   filter_ = manifest.filter == "nearest" ? texture_filter::Nearest : texture_filter::Linear;
-  page_size_ = page_size;
+  page_size_ = {static_cast<float>(manifest.page_width), static_cast<float>(manifest.page_height)};
+  // A reload after a rebake: the pages are different images now.
+  page_texture_cache_.clear();
   albedo_pages_ = manifest.albedo_pages;
   normal_pages_ = manifest.normal_pages;
   images_ = std::move(images);

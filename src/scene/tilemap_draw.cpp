@@ -35,8 +35,8 @@ uint64_t float_bits(float f) {
 }
 
 vec2 image_size_px(const atlas_asset& atlas, const atlas_image_entry& entry) {
-  const float page = static_cast<float>(atlas.page_size());
-  return {(entry.uv.max.x - entry.uv.min.x) * page, (entry.uv.max.y - entry.uv.min.y) * page};
+  const vec2 page = atlas.page_size();
+  return {(entry.uv.max.x - entry.uv.min.x) * page.x, (entry.uv.max.y - entry.uv.min.y) * page.y};
 }
 
 bool sorts_per_tile(object& obj) {

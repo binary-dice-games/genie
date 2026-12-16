@@ -18,7 +18,7 @@
 namespace bdg::genie::baked {
 
 /// @brief Version of the baked `.atlas` format.
-inline constexpr uint32_t kAtlasFormatVersion = 1;
+inline constexpr uint32_t kAtlasFormatVersion = 2; // 2: pages may be rectangular
 
 /// @brief One piece of a sliced source image (spec/30_tilemaps section 3.5).
 struct atlas_slice_record {
@@ -75,7 +75,8 @@ struct atlas_image_record {
 
 /// @brief The content of one atlas manifest.
 struct atlas_data {
-  int32_t page_size = 0;
+  int32_t page_width = 0;  ///< Of every page.
+  int32_t page_height = 0;
   std::string filter = "linear"; ///< "linear" or "nearest".
   int32_t albedo_pages = 0;
   int32_t normal_pages = 0;
@@ -91,7 +92,8 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data);
 atlas_data decode_atlas(const uint8_t* bytes, size_t size);
 
 /**
- * @brief Parse the JSON manifest form (`page_size`, `filter`, `channels`
+ * @brief Parse the JSON manifest form (`page_width` and `page_height`, or
+ *        `page_size` for a square page; `filter`, `channels`
  *        `{albedo, normal}`, `images` `[{name, page, x, y, w, h, anim,
  *        frame, pivot, slice, border, points, collider}]`; `points` is an
  *        array of `{name, pivot: [x, y]}`, `collider` an object

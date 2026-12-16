@@ -181,6 +181,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   bool has_cached_texture(const std::string& src) const override {
     return texture_cache_.count(src) != 0;
   }
+  void release_stale_texture(const std::string& src) override;
   void upload_texture_rows(
       const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) override;
 
@@ -274,6 +275,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   uint64_t target_frame_ = 0; ///< frames ended, for release_idle_targets()
   /// src -> pixel size of each texture_cache_ image, for the memory report.
   std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> texture_dims_;
+  /// src -> write time of the file each texture_cache_ entry was read from.
+  std::unordered_map<std::string, std::filesystem::file_time_type> texture_times_;
   std::unordered_map<std::string, ImTextureID> texture_cache_;
   std::unordered_map<std::string, SDL_GPUTexture*> partial_textures_; ///< being uploaded in rows
   std::unordered_map<uint32_t, ImTextureID> solid_texture_cache_;

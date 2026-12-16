@@ -456,12 +456,30 @@ void sdl3_gpu_renderer::end_frame() {
   perf::monitor::instance().end_present();
 }
 
+void sdl3_gpu_renderer::release_stale_texture(const std::string& src) {
+  auto it = texture_cache_.find(src);
+  if (it == texture_cache_.end() || texture_times_[src] == write_time_of(src))
+    return;
+  if (it->second) { // a failed load is cached as no texture
+    SDL_ReleaseGPUTexture(device_, reinterpret_cast<SDL_GPUTexture*>(it->second));
+    set_texture_filter(it->second, texture_filter::Linear); // forget the handle
+    const auto [w, h] = texture_dims_[src];
+    --resident_textures_;
+    resident_texture_bytes_ -= static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+  }
+  texture_dims_.erase(src);
+  texture_times_.erase(src);
+  texture_cache_.erase(it);
+}
+
 ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const std::filesystem::path&,
     const std::unordered_map<std::string, uint32_t>*) {
   auto it = texture_cache_.find(src);
   if (it != texture_cache_.end())
     return it->second;
 
+  // Taken before reading, so a write during the read counts as newer.
+  texture_times_[src] = write_time_of(src);
   int w = 0, h = 0, channels = 0;
   // Through genie's virtual file system, so packaged textures load too
   // (spec/36_asset_packages section 4.3).
@@ -580,6 +598,7 @@ void sdl3_gpu_renderer::upload_texture_rows(
     ++resident_textures_;
     resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
     texture_dims_[src] = {static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
+    texture_times_[src] = write_time_of(src);
     partial_textures_.erase(it);
   }
 }

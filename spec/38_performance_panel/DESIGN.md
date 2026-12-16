@@ -301,3 +301,23 @@ selected category's largest items.
   particle data runs only when the visible panel refreshes, not per frame.
 
 Not tracked: loaded asset documents, physics worlds, decoder internals.
+
+## 9. Atlas coverage
+
+Atlas memory is wasted where pages are larger than their sprites need. Two
+views show it (`src/editor/atlas_coverage.hpp` measures for both):
+
+- **Which atlas:** the panel's "Atlas coverage" list, every `.atlas` of the
+  project, baked on disk whether loaded or not. It is ranked by unused
+  bytes, not by percentage: a small atlas at 1% wastes little. Clicking a
+  row selects the atlas in the Inspector. Read on opening and on "Rescan"
+  only, since it walks the resource folder.
+- **Why:** the Inspector's "Atlas coverage" section of a selected atlas
+  image, with an `AtlasCoverageMap` (`src/imgui/atlas_coverage_map.hpp`).
+
+**Coverage** is the area of the image rects over the area of the pages.
+Padding is counted apart from unused space, since it is deliberate.
+Transparent pixels inside a rect count as covered: trimming frames, not
+smaller pages, is what would remove them. The padding comes from the
+`.meta`, as the manifest does not record it. Bytes assume RGBA8 without
+mipmaps, albedo and normal pages both.

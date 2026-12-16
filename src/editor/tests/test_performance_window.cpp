@@ -11,6 +11,8 @@
 #include "src/perf/perf_monitor.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "tests/bake_fixture.hpp"
 
 #include <ui/ui_element.hpp>
 
@@ -184,6 +186,34 @@ TEST_F(PerformanceWindowTest, CaptureWithoutProfilingReportsTheError) {
 }
 
 } // namespace
+
+// ── Atlas coverage ───────────────────────────────────────────────────────────
+
+TEST_F(PerformanceWindowTest, ListsAtlasesByUnusedSpaceAfterARescan) {
+  const auto dir = std::filesystem::temp_directory_path() / "genie_perf_atlases";
+  std::filesystem::remove_all(dir);
+  ctx_->resource_dir = dir;
+  auto atlas = [](int page, int side) {
+    return R"({"page_size": )" + std::to_string(page) + R"(, "channels": {"albedo": 1},
+        "images": [{"name": "a", "page": 0, "x": 1, "y": 1, "w": )" + std::to_string(side) +
+        R"(, "h": )" + std::to_string(side) + "}]}";
+  };
+  test::write_baked_atlas(dir / "textures/full.atlas", atlas(64, 62));
+  test::write_baked_atlas(dir / "textures/empty.atlas", atlas(1024, 16));
+  fire("vbox.atlases.rescan", "clicked"_key);
+
+  EXPECT_EQ(widget("vbox.atlases.items.r0.c0")->get_as<std::string>("label"_key, ""), "textures/empty.atlas");
+  EXPECT_EQ(text("vbox.atlases.items.r0.c1"), "1024 x 1024, 1");
+  EXPECT_EQ(widget("vbox.atlases.items.r0.c2")->get_as<std::string>("label"_key, ""), "0.0%");
+  EXPECT_EQ(widget("vbox.atlases.items.r1.c0")->get_as<std::string>("label"_key, ""), "textures/full.atlas");
+  EXPECT_EQ(widget("vbox.atlases.items.r1.c2")->get_as<std::string>("label"_key, ""), "93.8%");
+  EXPECT_NE(text("vbox.atlases.total").find("2 atlases"), std::string::npos);
+
+  change("vbox.atlases.items.r0.c0", true);
+  ASSERT_TRUE(ctx_->editor_manager->current_asset());
+  EXPECT_EQ(ctx_->editor_manager->current_asset()->second, "textures/empty.atlas#a");
+  std::filesystem::remove_all(dir);
+}
 
 // ── Memory usage ─────────────────────────────────────────────────────────────
 
