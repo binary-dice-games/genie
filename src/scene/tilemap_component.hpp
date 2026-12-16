@@ -129,6 +129,9 @@ class tilemap_component : public component {
   /// @brief The named pages, in order (the default page is not listed).
   std::vector<std::string> page_names() const;
 
+  /// @brief Bytes of cell ids held in chunks, over every page.
+  uint64_t memory_bytes() const;
+
   /// @brief Position of @p name in `page_names()`, or -1.
   int32_t page_position(const std::string& name) const;
 

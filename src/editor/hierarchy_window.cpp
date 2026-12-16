@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file hierarchy_window.cpp
 /// @brief Implementation of the HierarchyWindow form.
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/events/event_manager.hpp"
@@ -139,6 +140,7 @@ void hierarchy_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
@@ -317,6 +319,7 @@ void hierarchy_window::refresh_from_scene(context& gs) {
       gs.editor_manager->current_play_state(gs) !=
           editor_manager::play_state::editing)
     collect_global_rows(gs, rows);
+  const std::vector<hierarchy_row> previous = std::move(rows_);
   rows_ = std::move(rows);
 
   std::vector<object_ref> selected;
@@ -338,7 +341,63 @@ void hierarchy_window::refresh_from_scene(context& gs) {
     }
   }
 
+  // Rebuilding costs a tree of widgets and a menu per row, far too much for
+  // every scene edit (each keystroke in a text field is one): only when what
+  // the tree shows changed. A rename alone just relabels its row.
+  std::string signature = tree_signature(gs, selected);
+  if (signature == built_signature_ && previous.size() == rows_.size()) {
+    bool renamed_under_filter = false;
+    for (size_t i = 0; i < rows_.size(); ++i) {
+      rows_[i].node = previous[i].node;
+      if (rows_[i].name == previous[i].name)
+        continue;
+      renamed_under_filter = renamed_under_filter || !filter_.empty();
+      if (rows_[i].node)
+        (*rows_[i].node)["label"_key] = row_label(rows_[i]);
+    }
+    if (!renamed_under_filter)
+      return;
+  }
+  built_signature_ = std::move(signature);
   rebuild_tree(gs, selected);
+}
+
+std::string hierarchy_window::row_label(const hierarchy_row& row) {
+  std::string label = row.name.empty() ? std::string{"(unnamed)"} : row.name;
+  // "Far  [x0.5]": parallax info.
+  if (row.is_layer && !row.parallax.empty())
+    label += "  [" + row.parallax + "]";
+  if (row.agent_read_only)
+    label += "  [AI: read-only]";
+  return label;
+}
+
+std::string hierarchy_window::tree_signature(context& gs, const std::vector<object_ref>& selected) const {
+  std::string out;
+  auto add = [&](const auto&... values) { ((out += std::to_string(values) + ","), ...); };
+  auto text = [&](const std::string& value) { out += std::to_string(value.size()) + ":" + value; };
+  add(scene_name_.id, create_choices_.size());
+  text(filter_);
+  if (gs.editor_manager) {
+    if (const auto active = gs.editor_manager->active_layer(gs, scene_name_))
+      add(active->id);
+    if (const auto layer = gs.editor_manager->selected_layer())
+      add(layer->first.id, layer->second.id);
+    add(gs.editor_manager->selected_scene().has_value());
+  }
+  for (const auto& ref : selected)
+    add(ref.scene_name.id, ref.object_id.id);
+  for (const auto& row : rows_) {
+    add(row.is_layer, row.is_sketch, row.layer_key.id, row.own_key.id, row.depth, row.has_children,
+        row.prefab_locked, row.agent_read_only, row.layer_visible, row.layer_locked, row.object_visible, row.global,
+        row.target ? row.target->object_id.id : 0U, row.parent_object ? row.parent_object->object_id.id : 0U,
+        collapsed_.count(row.is_layer || !row.target ? row.layer_key : row.target->object_id));
+    text(row.parallax);
+    text(row.icon);
+    text(row.prefab_path);
+    text(row.agent_description);
+  }
+  return out;
 }
 
 std::vector<bool> hierarchy_window::filter_mask() const {
@@ -562,15 +621,7 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     // drag survives the rebuild.
     node["__path__"_key] = path;
     row.node = node;
-    std::string label = row.name.empty() ? std::string{"(unnamed)"} : row.name;
-    if (row.is_layer) {
-      // "Far  [x0.5]": parallax info.
-      if (!row.parallax.empty())
-        label += "  [" + row.parallax + "]";
-    }
-    if (row.agent_read_only)
-      label += "  [AI: read-only]";
-    node["label"_key] = label;
+    node["label"_key] = row_label(row);
     node["icon"_key] = row.icon;
     // The active layer and everything in it.
     if (active_layer && active_layer->id == row.layer_key.id)

@@ -31,8 +31,12 @@ class shader_asset;
  * Fields (registered by `register_sprite_component()`):
  *  - `"grid_cols"`/`"grid_rows"` (`int32_t`, default `1`) -- a value `>1`
  *    produces a grid of quads rather than a single quad.
+ *  - `"size_mode"` (key, `"Sprite"` or `"Manual"`, default `"Sprite"`) --
+ *    `"Sprite"` gives the mesh the pixel size of the image it shows (pushed in
+ *    by `sync_image_pivots()`), falling back to `"width"`/`"height"` while no
+ *    image is known; `"Manual"` always uses `"width"`/`"height"`.
  *  - `"width"`/`"height"` (`float`, default `0`) -- world-space size of the
- *    full mesh.
+ *    full mesh (see `"size_mode"`).
  *  - `"pivot"` (`vec2`, a single vector field, default `{0.5, 0.5}`) -- the
  *    normalized point of the mesh (`{0, 0}` top-left, `{1, 1}`
  *    bottom-right, +y down) placed at the owning object's origin.
@@ -72,11 +76,26 @@ class sprite_component : public component {
   /// @brief Cached `get_as<int32_t>("grid_rows"_key, 1)`.
   int32_t grid_rows() const { return cached_field_or<int32_t>(*this, grid_rows_field_, bison::key_t{"grid_rows"}, 1); }
 
-  /// @brief Cached `get_as<float>("width"_key, 0.0f)`.
-  float width() const { return cached_field_or<float>(*this, width_field_, bison::key_t{"width"}, 0.0f); }
+  /// @brief Whether `"size_mode"` is `"Sprite"`: the image gives the size.
+  bool sizes_from_image() const {
+    return cached_field_or<bison::key_t>(*this, size_mode_field_, bison::key_t{"size_mode"}, bison::key_t{"Sprite"})
+               .id == bison::key_t{"Sprite"}.id;
+  }
 
-  /// @brief Cached `get_as<float>("height"_key, 0.0f)`.
-  float height() const { return cached_field_or<float>(*this, height_field_, bison::key_t{"height"}, 0.0f); }
+  /// @brief The mesh width: the shown image's when sizes_from_image() and it
+  ///        is known, else `"width"`.
+  float width() const {
+    if (image_pixel_size_.x > 0.0f && sizes_from_image())
+      return image_pixel_size_.x;
+    return cached_field_or<float>(*this, width_field_, bison::key_t{"width"}, 0.0f);
+  }
+
+  /// @brief The mesh height, as width().
+  float height() const {
+    if (image_pixel_size_.y > 0.0f && sizes_from_image())
+      return image_pixel_size_.y;
+    return cached_field_or<float>(*this, height_field_, bison::key_t{"height"}, 0.0f);
+  }
 
   /// @brief `grid_cols() * grid_rows()`, the number of mesh cells
   ///        `layer`'s quad-tree culling index (spec/07_rendering/DESIGN.md's
@@ -108,7 +127,7 @@ class sprite_component : public component {
   mesh_slice_params slice_params() const;
   /// @brief The size (pixels) and nine-slice border of the image the mesh
   ///        shows, pushed in each frame by `sync_image_pivots()` for meshes
-  ///        that use pieces. Runtime-only.
+  ///        that use pieces or take their size from the image. Runtime-only.
   void set_image_metrics(vec2 pixel_size, std::array<float, 4> border);
   /// @brief The current image's pixel size (set_image_metrics()); zero
   ///        before the first sync or without an image.
@@ -277,6 +296,7 @@ class sprite_component : public component {
   mutable bison::field* shadow_height_field_ = nullptr;
   mutable bison::field* grid_cols_field_ = nullptr;
   mutable bison::field* grid_rows_field_ = nullptr;
+  mutable bison::field* size_mode_field_ = nullptr;
   mutable bison::field* width_field_ = nullptr;
   mutable bison::field* height_field_ = nullptr;
   mutable bison::field* color_field_ = nullptr;

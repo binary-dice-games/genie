@@ -26,6 +26,7 @@
 
 #include "src/perf/perf_monitor.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/render/target_cache.hpp"
 
 #include <imgui/imgui_renderer.hpp>
 
@@ -165,6 +166,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
       size_t uniform_bytes = 0) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
   void release_gpu_targets(uint64_t target_id) override;
+  /// @brief Shared (shape-keyed) target groups held now; for tests.
+  size_t debug_shared_target_count() const { return target_groups_.size(); }
   bool read_gpu_target(gpu_target_group targets, int color_index, std::vector<uint8_t>& rgba) override;
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
   gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
@@ -188,6 +191,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     GLuint fbo = 0;
     std::vector<GLuint> color_textures;
     gpu_target_format format = gpu_target_format::RGBA8;
+    uint64_t last_used = 0; ///< target_frame_ of the last pass into it
   };
   struct compiled_pipeline {
     GLuint program = 0;
@@ -300,6 +304,9 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   std::optional<perf::scope> perf_ui_;
   size_t resident_textures_ = 0;
   uint64_t resident_texture_bytes_ = 0;
+  uint64_t target_frame_ = 0; ///< frames ended, for release_idle_targets()
+  /// src -> pixel size of each texture_cache_ image, for the memory report.
+  std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> texture_dims_;
   /// Whole-frame GL_TIME_ELAPSED queries, read when ready (never stalls).
   /// Desktop GL only; elsewhere "gpu_ms" stays unavailable.
   void begin_gpu_timer();

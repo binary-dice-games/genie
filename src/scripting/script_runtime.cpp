@@ -4,6 +4,7 @@
 ///        section 8): VM, script modules, Behaviour instances, event routes,
 ///        generator coroutines, the `_genie` native API and deferred scene
 ///        operations.
+#include "src/scene/object_ref.hpp"
 #include "src/scene/prefab_links.hpp"
 #include "src/scripting/script_runtime.hpp"
 #include "src/perf/perf_monitor.hpp"
@@ -93,6 +94,11 @@ const event_route kRoutes[] = {
      "on_value_committed",
      event_route::args::value},
     {key_t{"ui_submit"}, "on_ui_submit", event_route::args::text},
+    // The widget's own handlers (spec/44_game_ui section 8.1).
+    {key_t{"ui_click"}, "on_click", event_route::args::pointer},
+    {key_t{"ui_toggle"}, "on_toggle", event_route::args::value},
+    {key_t{"ui_submit"}, "on_submit", event_route::args::text},
+    {key_t{"ui_scrolled"}, "on_scrolled", event_route::args::value},
 };
 
 std::string key_name(key_t k) {
@@ -1761,7 +1767,9 @@ struct script_runtime::impl
            key_t{"ui_panel_closed"},
            key_t{"ui_value_changed"},
            key_t{"ui_value_committed"},
-           key_t{"ui_submit"}});
+           key_t{"ui_submit"},
+           key_t{"ui_toggle"},
+           key_t{"ui_scrolled"}});
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)
@@ -3519,18 +3527,6 @@ struct script_runtime::impl
     }
   }
 
-  static void fresh_ids(object& obj) {
-    obj["id"_key] = rmi::shared::generate_id();
-    if (auto* children = obj.findField<dynamic_ptr>("children"_key);
-        children && *children) {
-      (*children)->forEach([&](key_t, const field& f) {
-        if (f.is<dynamic_ptr>())
-          if (auto* c = dynamic_cast<object*>(f.as<dynamic_ptr>().get()))
-            fresh_ids(*c);
-      });
-    }
-  }
-
   bool clone(int argc, py_StackRef argv) {
     PY_CHECK_ARGC(4);
     dynamic_ptr src = script_bridge::ref_target(py_arg(0));
@@ -3541,7 +3537,7 @@ struct script_runtime::impl
         std::shared_ptr<dynamic>(original->clone_ptr()));
     if (!copy)
       return RuntimeError("clone failed");
-    fresh_ids(*copy);
+    assign_fresh_object_ids(*copy);
     // A copy of a node inside a prefab instance is an object the instance
     // added, not a second prefab node (spec/24_prefabs D5).
     if (is_locked_prefab_node(*original))
@@ -3627,6 +3623,11 @@ script_runtime::script_runtime(script_services services, script_limits limits)
 
 script_runtime::~script_runtime() {
   impl_->shutdown();
+}
+
+int64_t script_runtime::heap_bytes() const {
+  std::lock_guard lock(impl_->mutex);
+  return impl_->vm ? impl_->vm->heap_bytes() : 0;
 }
 
 void script_runtime::tick(float dt) {

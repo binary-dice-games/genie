@@ -3,6 +3,7 @@
 /// @brief Implementation of the editor's History panel
 ///        (spec/29_undo_history/DESIGN.md section 4).
 
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/events/event_manager.hpp"
 
@@ -155,6 +156,7 @@ void history_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   auto bind = [&](const char* path, key_t& id, wish::ui_element_ptr& ptr, const char* icon) {
@@ -231,6 +233,7 @@ void history_window::refresh(context& gs, bool force) {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
     elem["__path__"_key] = path;
     row_ids_.push_back(id);
     gs.ui_objects[path] = elem;
@@ -261,6 +264,7 @@ void history_window::refresh(context& gs, bool force) {
     (*image)["src"_key] = icon;
     (*image)["width"_key] = int32_t{16};
     (*image)["height"_key] = int32_t{16};
+    scale_ui_sizes(*image);
     if (!text_color.empty())
       (*image)["tint"_key] = text_color;
     (*image)["order"_key] = int32_t{0};

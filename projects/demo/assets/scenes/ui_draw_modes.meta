@@ -1,1 +1,1 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "ui_draw_modes.scene"}]}
+{"toolchain": "scene", "sources": [{"role": "scene", "path": "ui_draw_modes.scene"}]}

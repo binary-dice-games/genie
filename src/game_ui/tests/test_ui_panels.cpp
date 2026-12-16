@@ -4,6 +4,8 @@
 // sections 5.5, 5.6).
 #include <gtest/gtest.h>
 
+#include "src/game_ui/tests/ui_test_refs.hpp"
+
 #include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
@@ -61,9 +63,9 @@ class UiPanelsTest : public ::testing::Test {
         add_button(*main, "B" + std::to_string(row) + std::to_string(col),
                    {(col - 1) * 100.0f, (row - 1) * 60.0f});
     options = add_panel("Options");
-    (*panel(options))["default_focus"_key] = std::string{"O2"};
     add_button(*options, "O1", {0.0f, -40.0f});
     add_button(*options, "O2", {0.0f, 40.0f});
+    test::link(*sc, *panel(options), "default_focus", "O2");
     dialog = add_panel("Dialog");
     (*panel(dialog))["modal"_key] = true;
     (*panel(dialog))["hide_below"_key] = false;
@@ -211,31 +213,11 @@ TEST_F(UiPanelsTest, OpeningAPanelInTheStackPopsBackToIt) {
   EXPECT_FALSE(dialog->visible());
 }
 
-TEST_F(UiPanelsTest, ScriptRequestsAndPanelActionsOpenAndClose) {
+TEST_F(UiPanelsTest, ScriptRequestsOpenAndClose) {
   panel(options)->request_open();
   frame();
   EXPECT_TRUE(panel(options)->is_open());
   panel(options)->request_close();
-  frame();
-  EXPECT_FALSE(panel(options)->is_open());
-
-  // B00 opens Options; O1 closes its own panel (ClosePanel without target).
-  auto open = dynamic::instantiate("genie"_key, "UiAction"_key);
-  open["kind"_key] = field{std::string{"OpenPanel"}}; // scene files store enums as strings
-  open["target"_key] = std::string{"../../Options"};
-  auto list = std::make_shared<dynamic>();
-  (*list)[bdg::bison::key_t{0U}] = std::make_shared<dynamic>(std::move(open));
-  (*button("B00"))["on_click"_key] = dynamic_ptr{list};
-  auto close = dynamic::instantiate("genie"_key, "UiAction"_key);
-  close["kind"_key] = field{std::string{"ClosePanel"}};
-  auto list2 = std::make_shared<dynamic>();
-  (*list2)[bdg::bison::key_t{0U}] = std::make_shared<dynamic>(std::move(close));
-  (*button("O1"))["on_click"_key] = dynamic_ptr{list2};
-
-  button("B00")->click();
-  frame();
-  EXPECT_TRUE(panel(options)->is_open());
-  button("O1")->click();
   frame();
   EXPECT_FALSE(panel(options)->is_open());
 }
@@ -283,7 +265,7 @@ TEST_F(UiPanelsTest, AutomaticNavigationMovesThroughTheGrid) {
 }
 
 TEST_F(UiPanelsTest, ExplicitNavigationOverridesAutomatic) {
-  (*button("B00"))["nav_right"_key] = std::string{"../B22"};
+  test::link(*sc, *button("B00"), "nav_right", "../B22");
   (*button("B22"))["nav_mode"_key] = "Explicit"_key;
   focus("B00");
   press(kRight);

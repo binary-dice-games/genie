@@ -114,15 +114,6 @@ dynamic& interactable(object& obj, const char* cls) {
   return w;
 }
 
-/// An action list holding one entry of @p kind.
-dynamic_ptr one_action(const char* kind) {
-  auto list = std::make_shared<dynamic>();
-  auto entry = std::make_shared<dynamic>();
-  (*entry)["kind"_key] = std::string{kind};
-  (*list)[key_t{0U}] = dynamic_ptr{entry};
-  return dynamic_ptr{list};
-}
-
 dynamic_ptr options_list(const std::vector<std::string>& labels) {
   auto list = std::make_shared<dynamic>();
   for (std::size_t i = 0; i < labels.size(); ++i) {
@@ -187,8 +178,8 @@ std::shared_ptr<object> make_toggle(const std::string& name = "Toggle", bool on 
   stretch(l, 36.0f, 0.0f, 0.0f, 0.0f);
   text(l, name, 20.0f, kAlignLeft);
   dynamic& t = interactable(*root, "UiToggleComponent");
-  t["target"_key] = std::string{"Box"};
-  t["checkmark"_key] = std::string{"Box/Checkmark"};
+  t["target"_key] = box.id();
+  t["checkmark"_key] = check.id();
   t["is_on"_key] = on;
   return root;
 }
@@ -210,7 +201,7 @@ std::shared_ptr<object> make_switch() {
   set_offsets(on_knob, -26.0f, -11.0f, -4.0f, 11.0f);
   mesh(on_knob, kKnob);
   dynamic& t = interactable(*root, "UiToggleComponent");
-  t["checkmark"_key] = std::string{"On"};
+  t["checkmark"_key] = on.id();
   t["is_on"_key] = true;
   return root;
 }
@@ -221,7 +212,7 @@ std::shared_ptr<object> make_radio_group() {
   add_comp(*root, "UiToggleGroupComponent");
   for (int i = 1; i <= 3; ++i) {
     object& option = attach(*root, make_toggle("Option " + std::to_string(i), i == 1));
-    (*option.find_component("UiToggleComponent"_key))["group"_key] = std::string{".."};
+    (*option.find_component("UiToggleComponent"_key))["group"_key] = root->id();
   }
   return root;
 }
@@ -245,17 +236,17 @@ std::shared_ptr<object> make_tabs() {
     set_anchors(underline, 0.0f, 1.0f, 1.0f, 1.0f);
     set_offsets(underline, 0.0f, -4.0f, 0.0f, 0.0f);
     mesh(underline, kAccent);
-    label(tab, "Tab " + n, 20.0f);
-    dynamic& t = interactable(tab, "UiToggleComponent");
-    t["group"_key] = std::string{"../.."};
-    t["checkmark"_key] = std::string{"Underline"};
-    t["page"_key] = "../../Pages/Page " + n;
-    t["label"_key] = std::string{"Label"};
-    t["is_on"_key] = i == 1;
+    object& caption = label(tab, "Tab " + n, 20.0f);
     object& page = add(pages, "Page " + n, 0.0f, 0.0f);
     stretch(page);
     mesh(page, kPanel);
     label(page, "Page " + n, 24.0f);
+    dynamic& t = interactable(tab, "UiToggleComponent");
+    t["group"_key] = root->id();
+    t["checkmark"_key] = underline.id();
+    t["page"_key] = page.id();
+    t["label"_key] = caption.id();
+    t["is_on"_key] = i == 1;
   }
   return root;
 }
@@ -269,12 +260,12 @@ std::shared_ptr<object> make_selector() {
   object& next = attach(*root, make_button("Next", ">"));
   set_anchors(next, 1.0f, 0.0f, 1.0f, 1.0f);
   set_offsets(next, -40.0f, 0.0f, 0.0f, 0.0f);
-  label(*root, "Option A", 20.0f, kAlignCenter, 44.0f);
+  object& caption = label(*root, "Option A", 20.0f, kAlignCenter, 44.0f);
   dynamic& s = interactable(*root, "UiSelectorComponent");
   s["options"_key] = options_list({"Option A", "Option B", "Option C"});
-  s["prev_button"_key] = std::string{"Prev"};
-  s["next_button"_key] = std::string{"Next"};
-  s["label"_key] = std::string{"Label"};
+  s["prev_button"_key] = prev.id();
+  s["next_button"_key] = next.id();
+  s["label"_key] = caption.id();
   return root;
 }
 
@@ -313,12 +304,12 @@ std::shared_ptr<object> make_dropdown() {
   stretch(item_label, 12.0f, 0.0f, 8.0f, 0.0f);
   text(item_label, "Item", 20.0f, kAlignLeft);
   dynamic& it = interactable(item, "UiToggleComponent");
-  it["checkmark"_key] = std::string{"Checkmark"};
-  it["label"_key] = std::string{"Label"};
+  it["checkmark"_key] = check.id();
+  it["label"_key] = item_label.id();
   dynamic& d = interactable(*root, "UiDropdownComponent");
   d["options"_key] = options_list({"Option A", "Option B", "Option C"});
-  d["label"_key] = std::string{"Label"};
-  d["template"_key] = std::string{"List"};
+  d["label"_key] = caption.id();
+  d["template"_key] = list.id();
   return root;
 }
 
@@ -337,9 +328,9 @@ std::shared_ptr<object> make_slider() {
   set_offsets(handle, -8.0f, -12.0f, 8.0f, 12.0f);
   mesh(handle, kKnob);
   dynamic& s = interactable(*root, "UiSliderComponent");
-  s["target"_key] = std::string{"Handle"};
-  s["fill"_key] = std::string{"Track/Fill"};
-  s["handle"_key] = std::string{"Handle"};
+  s["target"_key] = handle.id();
+  s["fill"_key] = fill.id();
+  s["handle"_key] = handle.id();
   s["value"_key] = 0.5f;
   return root;
 }
@@ -351,8 +342,8 @@ std::shared_ptr<object> make_scrollbar() {
   stretch(handle, 2.0f, 0.0f, 2.0f, 0.0f);
   mesh(handle, kWidget);
   dynamic& b = interactable(*root, "UiScrollbarComponent");
-  b["target"_key] = std::string{"Handle"};
-  b["handle"_key] = std::string{"Handle"};
+  b["target"_key] = handle.id();
+  b["handle"_key] = handle.id();
   b["direction"_key] = "BottomToTop"_key;
   b["value"_key] = 1.0f;
   return root;
@@ -388,7 +379,7 @@ std::shared_ptr<object> make_scroll_view(bool vertical) {
     object& bar = attach(*root, make_scrollbar());
     set_anchors(bar, 1.0f, 0.0f, 1.0f, 1.0f);
     set_offsets(bar, -16.0f, 0.0f, 0.0f, 0.0f);
-    sv["vertical_scrollbar"_key] = std::string{"Scrollbar"};
+    sv["vertical_scrollbar"_key] = bar.id();
   }
   return root;
 }
@@ -405,8 +396,8 @@ std::shared_ptr<object> make_progress_bar() {
   set_anchors(fill, 0.0f, 0.0f, 0.75f, 1.0f);
   mesh(fill, kAccent);
   dynamic& p = add_comp(*root, "UiProgressBarComponent");
-  p["fill"_key] = std::string{"Fill"};
-  p["delayed_fill"_key] = std::string{"Trail"};
+  p["fill"_key] = fill.id();
+  p["delayed_fill"_key] = trail.id();
   p["value"_key] = 0.75f;
   return root;
 }
@@ -418,7 +409,7 @@ std::shared_ptr<object> make_text_input() {
   stretch(l, 10.0f, 0.0f, 10.0f, 0.0f);
   text(l, "", 20.0f, kAlignLeft);
   dynamic& t = interactable(*root, "UiTextInputComponent");
-  t["label"_key] = std::string{"Text"};
+  t["label"_key] = l.id();
   t["placeholder"_key] = std::string{"Enter text..."};
   return root;
 }
@@ -439,7 +430,8 @@ std::shared_ptr<object> make_tooltip() {
 }
 
 /// A modal dialog: a dimming backdrop panel over the whole canvas with a
-/// window holding a title, a message and OK/Cancel buttons that close it.
+/// window holding a title, a message and OK/Cancel buttons. The buttons only
+/// raise events: a script decides what they do ("back" closes the panel).
 std::shared_ptr<object> make_modal_dialog() {
   auto root = node("Modal Dialog", 0.0f, 0.0f);
   stretch(*root);
@@ -457,15 +449,17 @@ std::shared_ptr<object> make_modal_dialog() {
   object& message = add(window, "Message", 0.0f, 0.0f);
   stretch(message, 20.0f, 56.0f, 20.0f, 64.0f);
   text(message, "Message", 20.0f, kAlignLeft);
+  key_t ok_id{0U};
   for (const char* name : {"Cancel", "OK"}) {
     object& b = attach(window, make_button(name, name));
     const bool ok = std::string{name} == "OK";
     set_anchors(b, 1.0f, 1.0f, 1.0f, 1.0f);
     const float right = ok ? -20.0f : -150.0f;
     set_offsets(b, right - 120.0f, -56.0f, right, -16.0f);
-    (*b.find_component("UiButtonComponent"_key))["on_click"_key] = one_action("ClosePanel");
+    if (ok)
+      ok_id = b.id();
   }
-  panel["default_focus"_key] = std::string{"Window/OK"};
+  panel["default_focus"_key] = ok_id;
   return root;
 }
 

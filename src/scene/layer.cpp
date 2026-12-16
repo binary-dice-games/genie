@@ -280,7 +280,7 @@ void register_layer() {
           dynamic_ptr{key_t{0U}, {}},
           attr<DisplayName>("Objects"),
           attr<Description>("Nested objects belonging to this layer."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(0),
           // Structural -- shown by the Hierarchy window's tree, not as a raw
           // Inspector field (same as Object's "children").
           attr<Hidden>()});
@@ -292,21 +292,21 @@ void register_layer() {
           attr<Description>("Readable name of the layer's key in its scene, saved with the scene so a "
                             "reloaded scene shows (and scripts can address) the layer by name."),
           
-          attr<Category>("Layout")});
+          attr<Category>("Layout"), attr<Order>(1)});
   proto->addField(
       "order"_rkey,
       field{
           int32_t{0},
           attr<DisplayName>("Order"),
           attr<Description>("Depth-sort key within the owning scene. Lower values render first."),
-          attr<Category>("Layout")});
+          attr<Category>("Layout"), attr<Order>(2)});
   proto->addField(
       "visible"_rkey,
       field{
           true,
           attr<DisplayName>("Visible"),
           attr<Description>("Whether this layer is rendered."),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"), attr<Order>(3)});
   proto->addField(
       "locked"_rkey,
       field{
@@ -315,7 +315,7 @@ void register_layer() {
           attr<Description>("Editor lock: the layer and every object in it cannot be edited (no "
                             "selection in the Scene view, gizmo, Inspector edits, create, delete or "
                             "reparent) until it is unlocked. Has no effect on the running game."),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"), attr<Order>(4)});
   proto->addField(
       "camera_distance"_rkey,
       field{
@@ -325,7 +325,7 @@ void register_layer() {
                             "(> 1) move less and look smaller when the camera moves; nearer layers (< 1) "
                             "move more and look bigger."),
           attr<Range>(0.01, 1000.0),
-          attr<Category>("Parallax")});
+          attr<Category>("Parallax"), attr<Order>(5)});
   proto->addField(
       "screen_space"_rkey,
       field{
@@ -333,7 +333,7 @@ void register_layer() {
           attr<DisplayName>("Screen Space"),
           attr<Description>("Fixed to the camera: ignores the camera position (keeps its zoom) and the "
                             "camera distance. For a sky backdrop or a HUD."),
-          attr<Category>("Parallax")});
+          attr<Category>("Parallax"), attr<Order>(6)});
   proto->addField(
       "after_post_processing"_rkey,
       field{
@@ -341,7 +341,7 @@ void register_layer() {
           attr<DisplayName>("After Post-Processing"),
           attr<Description>("Screen-space layers only: drawn over the camera's finished post-processing "
                             "(a HUD that stays crisp). Always drawn above post-processed layers."),
-          attr<Category>("Rendering")});
+          attr<Category>("Rendering"), attr<Order>(7)});
   proto->addField(
       "sort_mode"_rkey,
       field{
@@ -352,7 +352,7 @@ void register_layer() {
                             "(along \"sort_axis\"). Objects sort with their children as one group; a pose's "
                             "\"sort_order\" wins over position in every mode but Depth."),
           attr<Enum>(Enum::table{{"Depth", 0}, {"Index", 1}, {"YSort", 2}, {"Axis", 3}}),
-          attr<Category>("Sorting")});
+          attr<Category>("Sorting"), attr<Order>(8)});
   add_agent_text_fields(*proto); // description / tags / notes for AI agents (spec 31)
   proto->addField(
       "sort_axis"_rkey,
@@ -361,7 +361,7 @@ void register_layer() {
           attr<DisplayName>("Sort Axis"),
           attr<Description>("Axis for the \"Axis\" sort mode: a larger projection of the sort point on it "
                             "is drawn in front. (0, 1) is YSort; (1, 1) an isometric diamond."),
-          attr<Category>("Sorting")});
+          attr<Category>("Sorting"), attr<Order>(9)});
   // Register the mode names so the Inspector and saved scenes show them.
   (void)"Index"_rkey;
   (void)"YSort"_rkey;

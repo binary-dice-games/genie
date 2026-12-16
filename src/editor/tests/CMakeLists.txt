@@ -28,5 +28,8 @@ genie_add_test(genie_editor_tests
   test_animation_window.cpp
   test_performance_window.cpp
   test_game_shell.cpp
+  # Last on purpose: listed first, the linker takes stb from wish before
+  # the toolchains and then finds it defined twice.
+  test_asset_files.cpp
 )
 target_compile_definitions(genie_editor_tests PRIVATE SKETCH_RESOURCE_DIR="${CMAKE_SOURCE_DIR}/resources/sketch")

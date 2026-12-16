@@ -19,7 +19,9 @@
         0.3
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Intensity",
+      "description": "Overall strength of the glitches."
     },
     {
       "name": "blocks",
@@ -28,7 +30,9 @@
         16.0
       ],
       "min": 2,
-      "max": 64
+      "max": 64,
+      "display_name": "Blocks",
+      "description": "Size and number of displaced blocks."
     },
     {
       "name": "rate",
@@ -38,7 +42,8 @@
       ],
       "description": "Changes per second.",
       "min": 1,
-      "max": 60
+      "max": 60,
+      "display_name": "Rate"
     }
   ],
   "passes": [

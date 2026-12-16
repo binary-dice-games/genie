@@ -174,7 +174,7 @@ void register_text_component() {
           attr<Description>("World-space width of the text box."),
           attr<Range>(0.0, 100000.0),
           attr<Step>(1.0),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"), attr<Order>(6)});
   proto->addField(
       "height"_rkey,
       field{
@@ -183,7 +183,7 @@ void register_text_component() {
           attr<Description>("World-space height of the text box."),
           attr<Range>(0.0, 100000.0),
           attr<Step>(1.0),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"), attr<Order>(7)});
   proto->addField(
       "text"_rkey,
       field{
@@ -191,7 +191,7 @@ void register_text_component() {
           attr<Replicated>(),
           attr<DisplayName>("Text"),
           attr<Description>("The string to render, or a $$KEY translated into the game language."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(0),
           attr<Multiline>(4)});
   proto->addField(
       "font_size"_rkey,
@@ -201,14 +201,14 @@ void register_text_component() {
           attr<Description>("Glyph size in world units (0 = the font asset's own size)."),
           attr<Range>(0.0, 10000.0),
           attr<Step>(0.5),
-          attr<Category>("Content")});
+          attr<Category>("Content"), attr<Order>(5)});
   proto->addField(
       "font_name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Font"),
           attr<Description>("Lookup name of the font_asset this component references."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(4),
           attr<Hidden>(), // assigned through the Inspector's drop slot
           attr<AssetRef>("FontAsset", "set_font_name")});
   proto->addField(
@@ -218,23 +218,23 @@ void register_text_component() {
           attr<Replicated>(),
           attr<DisplayName>("Color"),
           attr<Description>("Tint."),
-          attr<Category>("Appearance"),
+          attr<Category>("Appearance"), attr<Order>(9),
           attr<ColorField>()});
   // Drawn in the frame since spec/34_post_processing (DESIGN section 3.8).
   proto->addField(
       "lit"_rkey,
       field{false, attr<DisplayName>("Lit"),
           attr<Description>("Lit by scene lights like a sprite; off = always shows its own colour."),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"), attr<Order>(10)});
   proto->addField(
       "align"_rkey,
       field{"Left"_key, attr<DisplayName>("Align"), attr<Description>("Horizontal alignment of each line."),
-          attr<Enum>(Enum::table{{"Left", 0}, {"Center", 1}, {"Right", 2}}), attr<Category>("Appearance")});
+          attr<Enum>(Enum::table{{"Left", 0}, {"Center", 1}, {"Right", 2}}), attr<Category>("Appearance"), attr<Order>(11)});
   // UI text (spec/44_game_ui/DESIGN.md section 6.11).
   proto->addField(
       "vertical_align"_rkey,
       field{"Top"_key, attr<DisplayName>("Vertical Align"), attr<Description>("Where the lines sit in the box."),
-          attr<Enum>(Enum::table{{"Top", 0}, {"Middle", 1}, {"Bottom", 2}}), attr<Category>("Appearance")});
+          attr<Enum>(Enum::table{{"Top", 0}, {"Middle", 1}, {"Bottom", 2}}), attr<Category>("Appearance"), attr<Order>(12)});
   proto->addField(
       "overflow"_rkey,
       field{"Wrap"_key, attr<DisplayName>("Overflow"),
@@ -243,54 +243,54 @@ void register_text_component() {
                             "(reduce the size down to Min Font Size until it fits) or Overflow (draw past the "
                             "box)."),
           attr<Enum>(Enum::table{{"Wrap", 0}, {"Clip", 1}, {"Ellipsis", 2}, {"Shrink", 3}, {"Overflow", 4}}),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"), attr<Order>(13)});
   proto->addField(
       "min_font_size"_rkey,
       field{float{0.0f}, attr<DisplayName>("Min Font Size"),
           attr<Description>("Smallest size Shrink may use (0 = half the font size)."), attr<Range>(0.0, 10000.0),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"), attr<Order>(14)});
   proto->addField(
       "line_spacing"_rkey,
       field{float{1.0f}, attr<DisplayName>("Line Spacing"), attr<Description>("Line height multiplier."),
-          attr<Range>(0.1, 10.0), attr<Step>(0.05), attr<Category>("Appearance")});
+          attr<Range>(0.1, 10.0), attr<Step>(0.05), attr<Category>("Appearance"), attr<Order>(15)});
   proto->addField(
       "pivot"_rkey,
       field{std::vector<float>{0.5f, 0.5f}, attr<DisplayName>("Pivot"),
           attr<Description>("Point of the box at the object's origin ({0, 0} top-left, {1, 1} bottom-right)."),
-          attr<Category>("Geometry")});
+          attr<Category>("Geometry"), attr<Order>(8)});
   proto->addField(
       "text_args"_rkey,
       field{std::string{""}, attr<DisplayName>("Arguments"),
           attr<Description>("Values for {0}, {1}... in the (translated) text, separated by |. An argument may be "
                             "a $$KEY. {0:n} formats a number, {0:p} a percent, in the current language."),
-          attr<Category>("Content")});
+          attr<Category>("Content"), attr<Order>(1)});
   proto->addField(
       "plural_count"_rkey,
       field{int32_t{-1}, attr<DisplayName>("Plural Count"),
           attr<Description>("With a $$KEY text: picks KEY.one, KEY.few, KEY.other... for this count (-1 = not a "
                             "plural)."),
-          attr<Range>(-1.0, 2147483647.0), attr<Category>("Content")});
+          attr<Range>(-1.0, 2147483647.0), attr<Category>("Content"), attr<Order>(2)});
   proto->addField(
       "uppercase"_rkey,
       field{false, attr<DisplayName>("Uppercase"), attr<Description>("Show the text upper-cased."),
-          attr<Category>("Content")});
+          attr<Category>("Content"), attr<Order>(3)});
   proto->addField(
       "outline_width"_rkey,
       field{float{0.0f}, attr<DisplayName>("Outline Width"),
           attr<Description>("Outline thickness as a fraction of the glyph size (SDF fonts only)."),
-          attr<Range>(0.0, 0.4), attr<Category>("Appearance")});
+          attr<Range>(0.0, 0.4), attr<Category>("Appearance"), attr<Order>(16)});
   proto->addField(
       "outline_color"_rkey,
       field{std::vector<float>{0.0f, 0.0f, 0.0f, 1.0f}, attr<DisplayName>("Outline Color"),
-          attr<Category>("Appearance"), attr<ColorField>()});
+          attr<Category>("Appearance"), attr<Order>(17), attr<ColorField>()});
   proto->addField(
       "shadow_offset"_rkey,
       field{std::vector<float>{0.0f, 0.0f}, attr<DisplayName>("Shadow Offset"),
-          attr<Description>("Drop shadow offset in local units; zero = no shadow."), attr<Category>("Appearance")});
+          attr<Description>("Drop shadow offset in local units; zero = no shadow."), attr<Category>("Appearance"), attr<Order>(18)});
   proto->addField(
       "shadow_color"_rkey,
       field{std::vector<float>{0.0f, 0.0f, 0.0f, 0.5f}, attr<DisplayName>("Shadow Color"),
-          attr<Category>("Appearance"), attr<ColorField>()});
+          attr<Category>("Appearance"), attr<Order>(19), attr<ColorField>()});
   proto->addMethod(
       "set_font_name"_rkey,
       method{

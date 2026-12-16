@@ -19,7 +19,9 @@
         0.12
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Intensity",
+      "description": "Strength of the grain."
     },
     {
       "name": "size",
@@ -29,7 +31,8 @@
       ],
       "description": "Grain size in pixels.",
       "min": 1,
-      "max": 8
+      "max": 8,
+      "display_name": "Size"
     },
     {
       "name": "luma_response",
@@ -38,7 +41,9 @@
         0.7
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Luma Response",
+      "description": "How much less grain bright areas get."
     }
   ],
   "passes": [

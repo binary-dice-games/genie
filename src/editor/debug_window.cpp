@@ -2,6 +2,7 @@
 /// @file debug_window.cpp
 /// @brief Implementation of the player's Debug panel.
 
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/debug_window.hpp"
 
 #include "src/editor/editor_manager.hpp"
@@ -72,6 +73,7 @@ void debug_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   tree.with("vbox.view", [&](const auto& e) { view_id_ = wish_id_of(e); });
   tree.with("vbox.grid", [&](const auto& e) { grid_id_ = wish_id_of(e); });

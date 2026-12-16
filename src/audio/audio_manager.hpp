@@ -10,6 +10,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/math/vec2.hpp"
+#include "src/perf/memory_report.hpp"
 
 #include "src/bison/bison_object.hpp"
 
@@ -199,6 +200,10 @@ class audio_manager : public bison::dynamic {
   ///        (`false` means it degraded to `noDevice` mode -- see the class
   ///        doc comment). Test-only introspection hook, mirroring
   ///        `asset_manager::debug_decode_count()`'s precedent.
+  /// @brief Appends the estimated stream and video audio buffers this
+  ///        manager holds, for the performance panel's memory report.
+  void memory_usage(std::vector<perf::memory_item>& out) const;
+
   bool debug_has_real_device() const;
 
   /// @brief Number of `audio_source`s this manager currently has a live

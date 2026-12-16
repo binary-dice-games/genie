@@ -55,6 +55,8 @@ struct texture_def {
   std::string default_path; ///< Asset path; empty binds a white texture.
   texture_filter filter = texture_filter::Linear;
   texture_wrap wrap = texture_wrap::Clamp;
+  std::string display_name; ///< Inspector caption.
+  std::string description;  ///< Inspector tooltip.
 };
 
 /// @brief One pass (mirrors `"PostPassDesc"`) with its loaded code.

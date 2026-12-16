@@ -13,6 +13,9 @@
 #include "src/rmi/rmi.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <vector>
@@ -177,4 +180,33 @@ TEST_F(LogWindowTest, OnlyTheNewestRowsAreKept) {
   auto shown = shown_messages();
   ASSERT_EQ(shown.size(), genie::log_window::kMaxRows);
   EXPECT_EQ(shown.back(), std::to_string(genie::log_window::kMaxRows + 19));
+}
+
+// ── Saving ───────────────────────────────────────────────────────────────────
+
+TEST(SaveLogFileTest, WritesEveryEntryToANewFile) {
+  genie::log_clear();
+  genie::log_debug("scene", "first");
+  genie::log_error("audio", "second");
+  const auto dir = std::filesystem::temp_directory_path() / "genie_save_log_test";
+  std::filesystem::remove_all(dir);
+
+  std::string error;
+  const auto file = genie::save_log_file(dir, error);
+  ASSERT_FALSE(file.empty()) << error;
+  std::ifstream in{file};
+  const std::string text{std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+  EXPECT_NE(text.find("[debug] scene: first"), std::string::npos) << text;
+  EXPECT_LT(text.find("first"), text.find("second"));
+  in.close();
+  std::filesystem::remove_all(dir);
+}
+
+TEST(SaveLogFileTest, ReportsAFolderItCannotWriteTo) {
+  const auto blocker = std::filesystem::temp_directory_path() / "genie_save_log_blocker";
+  std::ofstream(blocker) << "a file where the folder should be";
+  std::string error;
+  EXPECT_TRUE(genie::save_log_file(blocker, error).empty());
+  EXPECT_FALSE(error.empty());
+  std::filesystem::remove(blocker);
 }

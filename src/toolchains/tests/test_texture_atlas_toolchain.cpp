@@ -181,7 +181,7 @@ struct TextureAtlasToolchainTest : public ::testing::Test {
     std::filesystem::path meta_path = output_dir / "atlas.meta";
     std::ofstream meta_file(meta_path, std::ios::trunc);
     meta_file << "{\"toolchain\": \"texture_atlas\", \"sources\": [{\"role\": \"images\", \"path\": \""
-              << images_dir.string() << "\"}], \"output_name\": \"atlas\", \"page_size\": " << page_size << extra_fields << "}";
+              << images_dir.generic_string() << "\"}], \"output_name\": \"atlas\", \"page_size\": " << page_size << extra_fields << "}";
     meta_file.close();
     std::string error;
     auto meta = toolchains::parse_asset_meta(meta_path, error);

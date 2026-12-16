@@ -18,7 +18,7 @@ bool is_structured_text(const std::filesystem::path& source) {
   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
     return static_cast<char>(std::tolower(c));
   });
-  return ext == ".json" || ext == ".yaml" || ext == ".yml" || ext == ".prefab";
+  return ext == ".json" || ext == ".yaml" || ext == ".yml" || ext == ".prefab" || ext == ".scene";
 }
 
 } // namespace
@@ -39,7 +39,7 @@ bool copy_toolchain::process(
     return false;
   }
   if (is_structured_text(source)) {
-    error = "copy toolchain does not install JSON/YAML or prefab sources (" +
+    error = "copy toolchain does not install JSON/YAML, prefab or scene sources (" +
             source.string() + "): use the type's own toolchain so the baked file is binary";
     return false;
   }

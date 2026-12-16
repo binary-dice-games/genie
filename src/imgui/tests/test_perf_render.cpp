@@ -98,6 +98,7 @@ class PerfRenderTest : public ::testing::Test {
     auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = size;
     (*mesh)["height"_key] = size;
+    (*mesh)["size_mode"_key] = "Manual"_key;
     mesh->set_image(image);
     obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   }

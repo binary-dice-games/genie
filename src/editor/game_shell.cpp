@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file game_shell.cpp
 /// @brief Implementation of the GameShell form (game_shell.hpp).
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/game_shell.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -102,6 +103,7 @@ void game_shell::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   tree.with("game.view", [&](const auto& e) { view_ = e; });
   auto id_of = [&](const char* path, key_t& out) {

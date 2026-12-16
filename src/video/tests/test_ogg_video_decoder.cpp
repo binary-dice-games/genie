@@ -103,6 +103,7 @@ TEST(OggVideoDecoderTest, DecodesEveryFrameWithItsSizeAndTimestamp) {
     EXPECT_EQ(frames[i].rgba.size(), 32u * 32u * 4u);
     EXPECT_NEAR(frames[i].pts_seconds, 0.1 * static_cast<double>(i), 1e-9);
   }
+  dec.open({}); // Release the file: Windows cannot remove an open one.
   std::filesystem::remove(path);
 }
 
@@ -114,6 +115,7 @@ TEST(OggVideoDecoderTest, FramesAreTopRowFirstWithTheEncodedColors) {
   ASSERT_FALSE(frames.empty());
   expect_color_near(frames[0], 28, 4, genie_test::kTopRgb);
   expect_color_near(frames[0], 28, 28, genie_test::kBottomRgb);
+  dec.open({}); // Release the file: Windows cannot remove an open one.
   std::filesystem::remove(path);
 }
 
@@ -135,6 +137,7 @@ TEST(OggVideoDecoderTest, DecodesTheVorbisTrack) {
   const double expected = 0.6 * 22050 * 2;
   EXPECT_GT(static_cast<double>(values), expected * 0.9);
   EXPECT_LT(static_cast<double>(values), expected * 1.2);
+  dec.open({}); // Release the file: Windows cannot remove an open one.
   std::filesystem::remove(path);
 }
 
@@ -150,6 +153,7 @@ TEST(OggVideoDecoderTest, RewindRestartsFromTheFirstFrame) {
   ASSERT_EQ(second_pass.size(), first_pass.size());
   EXPECT_DOUBLE_EQ(second_pass[0].pts_seconds, 0.0);
   EXPECT_EQ(second_pass[0].rgba, first_pass[0].rgba);
+  dec.open({}); // Release the file: Windows cannot remove an open one.
   std::filesystem::remove(path);
 }
 
@@ -165,4 +169,31 @@ TEST(OggVideoDecoderTest, RejectsMissingAndNonOggFiles) {
   std::vector<float> pcm;
   EXPECT_EQ(dec.read(frame, pcm), decoder::result::error);
   std::filesystem::remove(text);
+}
+
+// ── Separate audio and video pulls ───────────────────────────────────────────
+
+// A player keeps its audio fed while it holds back video, so audio must be
+// readable to the end without consuming (or losing) a single video frame.
+TEST(OggVideoDecoderTest, ReadingAudioAheadKeepsEveryVideoFrame) {
+  genie_test::ogv_clip_options options;
+  options.audio_channels = 1;
+  options.frame_count = 30;
+  const auto path = temp_clip("genie_ogg_read_ahead.ogv", options);
+  decoder dec;
+  ASSERT_TRUE(dec.open(path));
+  std::vector<float> pcm;
+  std::size_t samples = 0;
+  while (dec.read_audio(pcm) == decoder::result::audio)
+    samples += pcm.size();
+  EXPECT_GT(samples, 0u);
+  decoder::video_frame frame;
+  int frames = 0;
+  while (dec.read_video(frame) == decoder::result::video)
+    ++frames;
+  EXPECT_EQ(frames, options.frame_count);
+
+  ASSERT_TRUE(dec.rewind());
+  EXPECT_EQ(dec.read_video(frame), decoder::result::video);
+  EXPECT_EQ(dec.read_audio(pcm), decoder::result::audio);
 }

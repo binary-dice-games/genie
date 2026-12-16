@@ -2,6 +2,7 @@
 /// @file tile_palette_window.cpp
 /// @brief The editor's Tiles panel (spec/30_tilemaps/DESIGN.md section 6.2).
 
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/tile_palette_window.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -40,6 +41,7 @@ void size_preview(wish::ui_element& button, int32_t size) {
   button["width"_key] = size;
   button["height"_key] = size;
   button["icon_size"_key] = static_cast<float>(size - 8);
+  scale_ui_sizes(button);
 }
 
 // Unpositioned, so it docks: EditorShell's DockLayout places it.
@@ -154,6 +156,7 @@ void tile_palette_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   tree.with("vbox.target", [&](const auto& e) { target_ptr_ = e; });

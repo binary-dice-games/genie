@@ -42,6 +42,8 @@ struct postfx_texture_record {
   std::string filter = "Linear"; ///< `Linear` or `Nearest`.
   std::string wrap = "Clamp";    ///< `Clamp` or `Repeat`.
   bool operator==(const postfx_texture_record&) const = default;
+  std::string display_name; ///< Empty: show the name.
+  std::string description;
 };
 
 /// @brief One pass.

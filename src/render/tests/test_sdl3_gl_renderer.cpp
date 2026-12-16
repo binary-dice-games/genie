@@ -512,3 +512,23 @@ TEST(Sdl3GlRendererLifecycleTest, TextureUploadedInBandsMatchesItsPixels) {
   EXPECT_EQ(read_back, pixels);
   renderer.teardown();
 }
+
+// ── Shared target eviction ─────────────────────────────────────────────────
+
+TEST(Sdl3GlRendererLifecycleTest, ResizingAViewportFreesTheTargetsOfItsOldSizes) {
+  genie::sdl3_gl_renderer renderer{"sdl3_gl_renderer test", 320, 240, 16};
+  try {
+    renderer.setup();
+  } catch (const std::exception& e) {
+    GTEST_SKIP() << "No usable OpenGL context in this environment: " << e.what();
+  }
+  // A new size every frame, as while dragging a panel's edge.
+  for (int i = 0; i < 40; ++i) {
+    renderer.begin_frame();
+    renderer.begin_gpu_pass(genie::gpu_pass_desc{64 + i, 64, /*color_count=*/3});
+    renderer.end_gpu_pass();
+    renderer.end_frame();
+  }
+  EXPECT_LE(renderer.debug_shared_target_count(), genie::kIdleTargetFrames + 1);
+  renderer.teardown();
+}

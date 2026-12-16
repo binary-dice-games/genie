@@ -222,6 +222,73 @@ struct ogg_video_decoder::impl {
     return true;
   }
 
+  /// Read one more page into the streams; false at the end of the file.
+  bool next_page() {
+    for (;;) {
+      const int r = ogg_sync_pageout(&sync, &page);
+      if (r > 0) {
+        queue_page();
+        return true;
+      }
+      if (r == 0 && !fill())
+        return false;
+    }
+  }
+
+  /// The next audio block from the packets already buffered, if any.
+  bool buffered_audio(std::vector<float>& pcm) {
+    if (!vorbis_ready)
+      return false;
+    ogg_packet packet;
+    for (;;) {
+      float** planes = nullptr;
+      const int samples = vorbis_synthesis_pcmout(&vorbis_dsp, &planes);
+      if (samples > 0) {
+        const int channels = vorbis_inf.channels;
+        pcm.resize(static_cast<std::size_t>(samples) * static_cast<std::size_t>(channels));
+        for (int s = 0; s < samples; ++s)
+          for (int c = 0; c < channels; ++c)
+            pcm[static_cast<std::size_t>(s) * channels + c] = planes[c][s];
+        vorbis_synthesis_read(&vorbis_dsp, samples);
+        return true;
+      }
+      const int r = ogg_stream_packetout(&audio_stream, &packet);
+      if (r == 0)
+        return false;
+      if (r < 0)
+        continue; // A gap in the audio: skip it.
+      if (audio_headers_to_skip > 0)
+        --audio_headers_to_skip;
+      else if (vorbis_synthesis(&vorbis_blk, &packet) == 0)
+        vorbis_synthesis_blockin(&vorbis_dsp, &vorbis_blk);
+    }
+  }
+
+  /// The next video frame from the packets already buffered, if any.
+  bool buffered_video(video_frame& frame) {
+    ogg_packet packet;
+    for (;;) {
+      const int r = ogg_stream_packetout(&video_stream, &packet);
+      if (r == 0)
+        return false;
+      if (r < 0)
+        continue;
+      if (video_headers_to_skip > 0) {
+        --video_headers_to_skip;
+        continue;
+      }
+      ogg_int64_t granule = -1;
+      // TH_DUPFRAME (an unchanged frame) and decode errors produce nothing:
+      // the previous frame stays on screen.
+      if (th_decode_packetin(theora_dec, &packet, &granule) != 0)
+        continue;
+      convert_frame(frame);
+      const ogg_int64_t index = th_granule_frame(theora_dec, granule);
+      frame.pts_seconds = index >= 0 ? static_cast<double>(index) * frame_duration() : 0.0;
+      return true;
+    }
+  }
+
   double frame_duration() const {
     if (theora_info.fps_numerator == 0 || theora_info.fps_denominator == 0)
       return 1.0 / 30.0;
@@ -287,63 +354,48 @@ ogg_video_decoder::result ogg_video_decoder::read(video_frame& frame, std::vecto
   impl& d = *impl_;
   if (!d.theora_dec)
     return result::error;
-  ogg_packet packet;
   for (;;) {
-    // Audio first: hand out decoded samples, else decode the next packet.
-    if (d.vorbis_ready) {
-      float** planes = nullptr;
-      const int samples = vorbis_synthesis_pcmout(&d.vorbis_dsp, &planes);
-      if (samples > 0) {
-        const int channels = d.vorbis_inf.channels;
-        pcm.resize(static_cast<std::size_t>(samples) * static_cast<std::size_t>(channels));
-        for (int s = 0; s < samples; ++s)
-          for (int c = 0; c < channels; ++c)
-            pcm[static_cast<std::size_t>(s) * channels + c] = planes[c][s];
-        vorbis_synthesis_read(&d.vorbis_dsp, samples);
-        return result::audio;
-      }
-      const int r = ogg_stream_packetout(&d.audio_stream, &packet);
-      if (r > 0) {
-        if (d.audio_headers_to_skip > 0)
-          --d.audio_headers_to_skip;
-        else if (vorbis_synthesis(&d.vorbis_blk, &packet) == 0)
-          vorbis_synthesis_blockin(&d.vorbis_dsp, &d.vorbis_blk);
-        continue;
-      }
-      if (r < 0)
-        continue; // A gap in the audio: skip it.
-    }
-
-    const int r = ogg_stream_packetout(&d.video_stream, &packet);
-    if (r > 0) {
-      if (d.video_headers_to_skip > 0) {
-        --d.video_headers_to_skip;
-        continue;
-      }
-      ogg_int64_t granule = -1;
-      // TH_DUPFRAME (an unchanged frame) and decode errors produce nothing:
-      // the previous frame stays on screen.
-      if (th_decode_packetin(d.theora_dec, &packet, &granule) != 0)
-        continue;
-      d.convert_frame(frame);
-      const ogg_int64_t index = th_granule_frame(d.theora_dec, granule);
-      frame.pts_seconds = index >= 0 ? static_cast<double>(index) * d.frame_duration() : 0.0;
+    if (d.buffered_audio(pcm))
+      return result::audio;
+    if (d.buffered_video(frame))
       return result::video;
-    }
-    if (r < 0)
-      continue;
-
-    // Both streams are dry: read another page.
-    const int pr = ogg_sync_pageout(&d.sync, &d.page);
-    if (pr > 0) {
-      d.queue_page();
-      continue;
-    }
-    if (pr < 0)
-      continue;
-    if (!d.fill())
+    if (!d.next_page())
       return result::end_of_stream;
   }
+}
+
+ogg_video_decoder::result ogg_video_decoder::read_audio(std::vector<float>& pcm) {
+  impl& d = *impl_;
+  if (!d.theora_dec)
+    return result::error;
+  for (;;) {
+    if (d.buffered_audio(pcm))
+      return result::audio;
+    if (!d.vorbis_ready || !d.next_page())
+      return result::end_of_stream;
+  }
+}
+
+ogg_video_decoder::result ogg_video_decoder::read_video(video_frame& frame) {
+  impl& d = *impl_;
+  if (!d.theora_dec)
+    return result::error;
+  for (;;) {
+    if (d.buffered_video(frame))
+      return result::video;
+    if (!d.next_page())
+      return result::end_of_stream;
+  }
+}
+
+void ogg_video_decoder::discard_audio() {
+  impl& d = *impl_;
+  ogg_packet packet;
+  if (d.audio_active)
+    while (ogg_stream_packetout(&d.audio_stream, &packet) != 0) {
+      if (d.audio_headers_to_skip > 0)
+        --d.audio_headers_to_skip;
+    }
 }
 
 bool ogg_video_decoder::rewind() {

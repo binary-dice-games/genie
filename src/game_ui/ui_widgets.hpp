@@ -46,10 +46,10 @@ class ui_interactable : public component {
   ui_transition transition() const;
   /// @brief `"target"`: the object path whose look follows the state
   ///        (empty: the widget's own object).
-  std::string target_path() const { return get_as<std::string>(bison::key_t{"target"}, std::string{}); }
+  bison::key_t target_ref() const { return get_as<bison::key_t>(bison::key_t{"target"}, bison::key_t{0U}); }
   /// @brief `"label"`: the label's object path (empty: the first child
   ///        with a `TextComponent`).
-  std::string label_path() const { return get_as<std::string>(bison::key_t{"label"}, std::string{}); }
+  bison::key_t label_ref() const { return get_as<bison::key_t>(bison::key_t{"label"}, bison::key_t{0U}); }
   /// @brief `"label_colors"`: `ColorTint` also tints the label.
   bool label_colors() const { return get_as<bool>(bison::key_t{"label_colors"}, false); }
   /// @brief Whether state changes play animations on the target
@@ -69,7 +69,7 @@ class ui_interactable : public component {
   ui_nav_mode nav_mode() const;
   /// @brief The explicit `"nav_up"`/`"nav_down"`/`"nav_left"`/`"nav_right"`
   ///        object path for @p dir (empty when not set).
-  std::string nav_target(ui_nav_dir dir) const;
+  bison::key_t nav_target(ui_nav_dir dir) const;
 
   /// @brief The current state (runtime, set by `ui_manager`).
   ui_state state() const { return state_; }

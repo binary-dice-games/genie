@@ -19,10 +19,10 @@ using namespace bdg::bison;
 
 namespace {
 
-/// @brief The pivot an animated sprite shows before its first tick (edit
+/// @brief The image an animated sprite shows before its first tick (edit
 ///        mode, a freshly loaded scene): the first frame of the selected
 ///        `"animation"`, else the base name if it is itself an image.
-std::optional<vec2> first_frame_pivot(animated_sprite_component& anim, asset_manager& am) {
+std::optional<atlas_image_entry> first_frame(animated_sprite_component& anim, asset_manager& am) {
   atlas_asset* atlas = anim.resolved_atlas(am);
   if (!atlas)
     return std::nullopt;
@@ -37,7 +37,7 @@ std::optional<vec2> first_frame_pivot(animated_sprite_component& anim, asset_man
   auto entry = atlas->find_image(frame);
   if (!entry)
     return std::nullopt;
-  return entry->pivot;
+  return *entry;
 }
 
 /// @brief The pivot of the atlas image a mesh shows itself
@@ -56,25 +56,33 @@ std::optional<vec2> mesh_pivot(sprite_component& mesh, asset_manager& am) {
 
 void sync_image_pivots(scene& sc, asset_manager& am) {
   sc.for_each_component<sprite_component>("SpriteComponent"_key, [&](layer&, object& obj, sprite_component& mesh) {
-    // Sliced/tiled/filled meshes (spec/44_game_ui section 9.1): the shown
-    // image's size and border, then their pieces.
-    if (mesh.uses_pieces()) {
+    // The shown image's size and border: for meshes sized by their image and
+    // for sliced/tiled/filled ones (spec/44_game_ui section 9.1).
+    auto* anim = dynamic_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));
+    if (mesh.uses_pieces() || mesh.sizes_from_image()) {
       vec2 size{0.0f, 0.0f};
       std::array<float, 4> border{};
-      if (atlas_asset* atlas = mesh.resolved_atlas(am))
-        if (auto entry = atlas->find_image(mesh.current_image_name())) {
-          size = entry->pixel_size;
-          border = entry->border;
-        }
+      std::optional<atlas_image_entry> entry;
+      if (anim && !mesh.frame_image())
+        entry = first_frame(*anim, am);
+      if (!entry)
+        if (atlas_asset* atlas = mesh.resolved_atlas(am))
+          if (auto found = atlas->find_image(mesh.current_image_name()))
+            entry = *found;
+      if (entry) {
+        size = entry->pixel_size;
+        border = entry->border;
+      }
       mesh.set_image_metrics(size, border);
     }
     mesh.refresh_pieces();
     if (!mesh.uses_image_pivot())
       return;
     std::optional<vec2> pivot;
-    auto* anim = dynamic_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));
-    if (anim && !mesh.frame_image())
-      pivot = first_frame_pivot(*anim, am);
+    if (anim && !mesh.frame_image()) {
+      if (auto first = first_frame(*anim, am))
+        pivot = first->pivot;
+    }
     else if (!mesh.current_image().empty())
       pivot = mesh_pivot(mesh, am);
     if (pivot)

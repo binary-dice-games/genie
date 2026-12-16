@@ -100,7 +100,7 @@ class asset_window : public wish::form {
   void request_thumbnail(context& gs, const std::string& rel_path);
   /// What a "Rebuild" menu entry reruns the asset toolchains on; `modified`
   /// is the "Bake Changes" button (`editor_manager::unbaked_assets()`).
-  enum class rebuild_scope { selected, folder, type, all, modified };
+  enum class rebuild_scope { selected, folder, type, all, modified, meta };
   /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced) on
   ///        the chosen part of the source-asset tree, writing into the
   ///        sandbox, then reloads the loaded assets and rescans the disk --
@@ -132,6 +132,14 @@ class asset_window : public wish::form {
   /// @brief Save the Hierarchy object a drop @p payload names as a new
   ///        prefab in @p folder (spec/24_prefabs).
   void create_prefab_from_drop(context& gs, const std::string& folder, const bison::dynamic& payload);
+  /// @brief Give @p entry's tile its right-click Rename/Delete menu.
+  void add_tile_menu(context& gs, const asset_entry& entry, const std::string& tile_path);
+  /// @brief The "+" menu and the tile menu's actions (asset_files.hpp).
+  void create_new_asset(context& gs, const std::string& type);
+  void rename_file(context& gs, const std::string& path, const std::string& name);
+  void delete_file(context& gs, const std::string& path);
+  /// @brief Rescan, then bake the asset of @p meta (source-relative).
+  void bake_new_meta(context& gs, const std::string& meta);
   static std::string folder_of(const std::string& relative_path);
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
@@ -224,6 +232,12 @@ class asset_window : public wish::form {
   wish::ui_element_ptr btn_bake_ptr_;
   /// "on_editor_scene_changed": rebuilds when package_signature() changed.
   subscription_id scene_changed_sub_{0};
+  /// "+" menu entries -> new_asset_type id.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> create_items_;
+  /// A tile menu's name box / delete item -> the resource it acts on.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> rename_targets_;
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> delete_targets_;
+  std::string pending_meta_; ///< What rebuild_scope::meta bakes.
   /// "Rebuild" menu entries -> scope.
   std::unordered_map<bison::key_t, rebuild_scope, bison::key_t, bison::key_t> rebuild_items_;
 

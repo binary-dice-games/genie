@@ -20,7 +20,8 @@
       ],
       "description": "Offset in pixels.",
       "min": 0,
-      "max": 10
+      "max": 10,
+      "display_name": "Wobble"
     },
     {
       "name": "tint",
@@ -30,7 +31,9 @@
         0.8,
         0.9
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Tint",
+      "description": "Colour of the water."
     },
     {
       "name": "tint_strength",
@@ -39,7 +42,9 @@
         0.6
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Tint Strength",
+      "description": "How strongly the water colour applies."
     },
     {
       "name": "caustics",
@@ -48,7 +53,9 @@
         0.12
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Caustics",
+      "description": "Brightness of the moving caustic light."
     }
   ],
   "passes": [

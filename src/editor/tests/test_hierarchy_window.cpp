@@ -1147,3 +1147,26 @@ TEST_F(HierarchyWindowTest, PlayModeShowsTheGlobalTreeAsAGlobalsRoot) {
   for (size_t i = 0; i < table_row_count(); ++i)
     EXPECT_NE(label_name(i), "Globals");
 }
+
+// Rebuilding every row is slow, so a change that leaves the tree's shape
+// alone (typing in an Inspector field) keeps the widgets.
+TEST_F(HierarchyWindowTest, RefreshKeepsTheRowsUnlessTheTreeChanged) {
+  click_create();
+  auto node = row_node(1);
+  ASSERT_TRUE(node);
+  refresh_tree();
+  EXPECT_EQ(row_node(1), node);
+
+  select_row(1);
+  auto* created = genie::resolve_object(*ctx_, *ctx_->editor_manager->current_selection());
+  refresh_tree();
+  node = row_node(1); // selecting marks the row, which rebuilds once
+  ASSERT_TRUE(created);
+  (*created)["name"_key] = std::string{"Renamed"};
+  refresh_tree();
+  EXPECT_EQ(row_node(1), node);
+  EXPECT_EQ(label_name(1), "Renamed");
+
+  click_create();
+  EXPECT_EQ(table_row_count(), 3u);
+}

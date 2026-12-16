@@ -318,3 +318,15 @@ TEST(AppInstallLayoutTest, BuildTreePathsWinWhenTheyExistAndMissingFilesAreEmpty
   EXPECT_TRUE(app::resolve_install_layout(other, {}).sketch_dir.empty());
   std::filesystem::remove_all(dir);
 }
+
+// ── Build and Run ────────────────────────────────────────────────────────────
+
+TEST(AppOptionsTest, PlayerRunCommandSurvivesTheShell) {
+  const std::string command = bdg::genie::app::player_run_command("dir a/genie", "project b/build");
+#if defined(_WIN32)
+  // cmd /c drops the outer pair, leaving the two quoted paths intact.
+  EXPECT_EQ(command, "\"\"dir a/genie\" --project=\"project b/build\" --mode=game\"");
+#else
+  EXPECT_EQ(command, "\"dir a/genie\" --project=\"project b/build\" --mode=game");
+#endif
+}

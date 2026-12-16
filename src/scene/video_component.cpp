@@ -58,7 +58,7 @@ void register_video_component() {
           std::string{""},
           attr<DisplayName>("Video"),
           attr<Description>("Lookup name of the video_asset this component plays."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(0),
           attr<Hidden>(), // assigned through the Inspector's drop slot
           attr<AssetRef>("VideoAsset", "set_video_name")});
   proto->addField(
@@ -68,7 +68,7 @@ void register_video_component() {
           attr<DisplayName>("Loop"),
           attr<Description>("Whether playback repeats when it reaches the end. When false, the "
                             "last decoded frame is held and playback stops."),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(2)});
   proto->addField(
       "autoplay"_rkey,
       field{
@@ -76,14 +76,14 @@ void register_video_component() {
           attr<DisplayName>("Autoplay"),
           attr<Description>("Start playing the first tick this component is discovered, with no "
                             "explicit play() call."),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(3)});
   proto->addField(
       "volume"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Volume"),
           attr<Description>("Audio track volume multiplier."),
-          attr<Category>("Audio")});
+          attr<Category>("Audio"), attr<Order>(4)});
   proto->addField(
       "muted"_rkey,
       field{
@@ -91,7 +91,7 @@ void register_video_component() {
           attr<DisplayName>("Muted"),
           attr<Description>("Suppress the audio track entirely; the video still decodes and "
                             "renders normally."),
-          attr<Category>("Audio")});
+          attr<Category>("Audio"), attr<Order>(5)});
   proto->addField(
       "attenuation_model"_rkey,
       field{
@@ -100,21 +100,21 @@ void register_video_component() {
           attr<Description>("One of \"None\", \"Inverse\", \"Linear\", \"Exponential\" -- how the "
                             "audio track's volume falls off with distance from the listener."),
           attr<Enum>(Enum::table{{"None", 0}, {"Inverse", 1}, {"Linear", 2}, {"Exponential", 3}}),
-          attr<Category>("Spatialization")});
+          attr<Category>("Spatialization"), attr<Order>(6)});
   proto->addField(
       "min_distance"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Min Distance"),
           attr<Description>("Distance at which attenuation begins."),
-          attr<Category>("Spatialization")});
+          attr<Category>("Spatialization"), attr<Order>(7)});
   proto->addField(
       "max_distance"_rkey,
       field{
           float{1000.0f},
           attr<DisplayName>("Max Distance"),
           attr<Description>("Distance beyond which volume no longer attenuates further."),
-          attr<Category>("Spatialization")});
+          attr<Category>("Spatialization"), attr<Order>(8)});
   proto->addField(
       "channel_layout"_rkey,
       field{
@@ -129,7 +129,7 @@ void register_video_component() {
                             "none of these channels natively, so this packed convention is how "
                             "they're authored for video."),
           attr<Enum>(Enum::table{{"None", 0}, {"SideBySideRightIsMask", 1}, {"StackedBottomIsMask", 2}, {"Grid2x2", 3}}),
-          attr<Category>("Content")});
+          attr<Category>("Content"), attr<Order>(1)});
   proto->addField(
       "play_state"_rkey,
       field{
@@ -138,7 +138,7 @@ void register_video_component() {
           attr<Description>("One of \"stopped\"/\"playing\"/\"paused\". Written by play()/pause()/"
                             "stop(), or by video_manager when a non-looping video finishes."),
           attr<Enum>(Enum::table{{"stopped", 0}, {"playing", 1}, {"paused", 2}}),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"), attr<Order>(9)});
   proto->addField(
       "play_request_id"_rkey,
       field{
@@ -146,7 +146,7 @@ void register_video_component() {
           attr<DisplayName>("Play Request ID"),
           attr<Description>("Bumped by every play() call -- lets video_manager distinguish a "
                             "restart of an already-playing video from leaving it alone."),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"), attr<Order>(10)});
   proto->addMethod(
       "set_video_name"_rkey,
       method{

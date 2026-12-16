@@ -22,6 +22,10 @@
 
 namespace bdg::genie::baked {
 
+/// @brief @p f as the shortest decimal that reads back to the same float, so
+///        sources say 0.93 instead of 0.9300000071525574.
+double short_double(float f);
+
 /// @brief Version of the baked `.prefab` format.
 inline constexpr uint32_t kPrefabBakedVersion = 1;
 

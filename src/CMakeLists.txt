@@ -136,6 +136,7 @@ add_library(genie_baked STATIC
   baked/baked_postfx.cpp
   baked/baked_prefab.hpp
   baked/baked_prefab.cpp
+  baked/baked_scene.hpp
   baked/baked_strings.hpp
   baked/baked_strings.cpp
   baked/tileset_definition.hpp
@@ -187,6 +188,8 @@ add_library(genie_toolchains STATIC
   toolchains/strings_toolchain.cpp
   toolchains/prefab_toolchain.hpp
   toolchains/prefab_toolchain.cpp
+  toolchains/scene_toolchain.hpp
+  toolchains/scene_toolchain.cpp
   toolchains/animation_toolchain.hpp
   toolchains/animation_toolchain.cpp
   animation/animation_data.hpp
@@ -264,6 +267,8 @@ add_library(genie_perf STATIC
   perf/perf_advisor.cpp
   perf/process_memory.hpp
   perf/process_memory.cpp
+  perf/memory_report.hpp
+  perf/memory_report.cpp
 )
 target_include_directories(genie_perf PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison)
 target_link_libraries(genie_perf PUBLIC bison)
@@ -411,8 +416,8 @@ add_library(genie_core STATIC
   game_ui/ui_manager.cpp
   game_ui/ui_navigation.cpp
   game_ui/ui_panel.cpp
-  game_ui/ui_actions.hpp
-  game_ui/ui_actions.cpp
+  game_ui/ui_path.hpp
+  game_ui/ui_path.cpp
   game_ui/ui_bindings.hpp
   game_ui/ui_bindings.cpp
   game_ui/ui_widgets.hpp
@@ -464,6 +469,8 @@ add_library(genie_core STATIC
   editor/sketch_panel.hpp
   editor/sketch_panel.cpp
   editor/editor_command.cpp
+  editor/asset_files.hpp
+  editor/asset_files.cpp
   editor/object_templates.hpp
   editor/object_templates.cpp
   editor/editor_manager.hpp
@@ -486,6 +493,8 @@ add_library(genie_core STATIC
   editor/history_window.cpp
   editor/log_window.cpp
   editor/performance_window.cpp
+  editor/memory_collector.hpp
+  editor/memory_collector.cpp
   editor/tile_palette_window.hpp
   editor/tile_palette_window.cpp
   editor/editor_icons.hpp
@@ -544,6 +553,10 @@ add_library(genie_core STATIC
   scene/field_codec.cpp
   scene/prefab_codec.hpp
   scene/prefab_codec.cpp
+  scene/scene_codec.hpp
+  scene/scene_codec.cpp
+  scene/object_ref.hpp
+  scene/object_ref.cpp
   scene/prefab_instance_component.hpp
   scene/prefab_instance_component.cpp
   scene/prefab_links.hpp
@@ -571,6 +584,8 @@ add_library(genie_core STATIC
   imgui/thumbnail_generator.cpp
   imgui/timeline_renderer.hpp
   imgui/timeline_renderer.cpp
+  imgui/memory_bar.hpp
+  imgui/memory_bar.cpp
   imgui/sprite_pivot_editor.hpp
   imgui/sprite_pivot_editor.cpp
   imgui/genie_theme.hpp
@@ -858,7 +873,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/sprite_pivot_editor|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/sprite_pivot_editor|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp

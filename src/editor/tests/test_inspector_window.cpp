@@ -1263,7 +1263,7 @@ TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWritten
   ctx_->asset_manager->set_source_dir(src);
   ctx_->editor_manager->select_asset("FontAsset", "fonts/Face.ttf");
   pump();
-  auto desc = find_element("vbox.sections.agent_info.description");
+  auto desc = find_table_value_widget(find_element("vbox.sections.agent_info.fields"), "Description");
   ASSERT_TRUE(desc) << "assets with a .meta get an Agent Info section";
   dynamic payload;
   payload["value"_key] = std::string{"Handwriting font"};
@@ -1282,7 +1282,7 @@ TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWritten
   // No .meta: no section.
   ctx_->editor_manager->select_asset("FontAsset", "fonts/Other.ttf");
   pump();
-  EXPECT_FALSE(find_element("vbox.sections.agent_info.description"));
+  EXPECT_FALSE(find_element("vbox.sections.agent_info"));
   fs::remove_all(src);
 }
 
@@ -1842,6 +1842,13 @@ TEST_F(InspectorWindowTest, UiToggleReferenceFieldsGetSlotsForAssetsAndObjects) 
         ->find_component("UiToggleComponent"_key)
         ->get_as<std::string>(bison::key_t{field_name}, "");
   };
+  // Object references are stored as ids.
+  auto linked = [&](const char* field_name) {
+    return genie::resolve_object(*ctx_, ref)
+        ->find_component("UiToggleComponent"_key)
+        ->get_as<bison::key_t>(bison::key_t{field_name}, bison::key_t{})
+        .id;
+  };
   auto drop = [&](const std::string& slot, const char* type, const std::string& payload) {
     dynamic params;
     params["type"_key] = std::string{type};
@@ -1853,7 +1860,7 @@ TEST_F(InspectorWindowTest, UiToggleReferenceFieldsGetSlotsForAssetsAndObjects) 
   EXPECT_FALSE(slot_of("Focus Up").empty());
   ASSERT_FALSE(slot_of("Page").empty());
   drop(slot_of("Page"), "HierarchyObject", std::to_string(page.object_id.id));
-  EXPECT_EQ(value("page"), "/L/Page");
+  EXPECT_EQ(linked("page"), page.object_id.id);
 
   // The atlas image tile binds as is.
   ASSERT_FALSE(slot_of("On Image").empty());
@@ -1862,13 +1869,13 @@ TEST_F(InspectorWindowTest, UiToggleReferenceFieldsGetSlotsForAssetsAndObjects) 
 
   // A group needs a UiToggleGroupComponent.
   drop(slot_of("Group"), "HierarchyObject", std::to_string(page.object_id.id));
-  EXPECT_EQ(value("group"), "");
+  EXPECT_EQ(linked("group"), 0u);
 
   fire(slot_of("Page") + ".clear", "clicked"_key, dynamic{});
   pump();
-  EXPECT_EQ(value("page"), "");
+  EXPECT_EQ(linked("page"), 0u);
   ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
-  EXPECT_EQ(value("page"), "/L/Page");
+  EXPECT_EQ(linked("page"), page.object_id.id);
 }
 
 TEST_F(InspectorWindowTest, PickerRowsJoinThePropertyTableAndKeepTheirDrawnSizesAcrossRebuilds) {
@@ -1890,4 +1897,19 @@ TEST_F(InspectorWindowTest, PickerRowsJoinThePropertyTableAndKeepTheirDrawnSizes
   ASSERT_TRUE(rebuilt);
   EXPECT_EQ(rebuilt->last_rendered_size().x, 100.0f);
   EXPECT_EQ(rebuilt->last_rendered_size().y, 18.0f);
+}
+
+// ── Lock ──────────────────────────────────────────────────────────────────────
+
+TEST_F(InspectorWindowTest, ALockedInspectorKeepsItsObjectWhenTheSelectionChanges) {
+  auto a = create_object("A");
+  auto b = create_object("B");
+  ctx_->editor_manager->select(a);
+  pump();
+  fire("vbox.title.lock", "clicked"_key);
+  ctx_->editor_manager->select(b);
+  pump();
+  EXPECT_EQ(name_value(), "A");
+  fire("vbox.title.lock", "clicked"_key);
+  EXPECT_EQ(name_value(), "B");
 }

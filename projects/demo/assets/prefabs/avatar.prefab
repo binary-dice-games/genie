@@ -19,6 +19,7 @@
         "fields": {
           "height": 64.0,
           "pivot_source": "Image",
+          "size_mode": "Manual",
           "width": 64.0
         }
       },

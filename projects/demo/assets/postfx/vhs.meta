@@ -20,7 +20,9 @@
         0.6
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Tracking Noise",
+      "description": "Noise bands from poor tracking."
     },
     {
       "name": "chroma_bleed",
@@ -29,7 +31,9 @@
         2.0
       ],
       "min": 0,
-      "max": 10
+      "max": 10,
+      "display_name": "Chroma Bleed",
+      "description": "Horizontal smearing of colour."
     },
     {
       "name": "wobble",
@@ -38,7 +42,9 @@
         1.5
       ],
       "min": 0,
-      "max": 10
+      "max": 10,
+      "display_name": "Wobble",
+      "description": "Horizontal line wobble."
     },
     {
       "name": "head_switch",
@@ -47,7 +53,9 @@
         0.6
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Head Switch",
+      "description": "Distortion at the bottom edge."
     },
     {
       "name": "smear",
@@ -56,7 +64,9 @@
         0.25
       ],
       "min": 0,
-      "max": 0.9
+      "max": 0.9,
+      "display_name": "Smear",
+      "description": "Horizontal softening."
     }
   ],
   "passes": [

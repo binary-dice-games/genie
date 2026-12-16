@@ -20,7 +20,9 @@
         0.0,
         0.0
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Lift",
+      "description": "Tint added to the shadows."
     },
     {
       "name": "gamma",
@@ -29,7 +31,9 @@
         1.0,
         1.0,
         1.0
-      ]
+      ],
+      "display_name": "Gamma",
+      "description": "Per-channel curve of the midtones."
     },
     {
       "name": "gain",
@@ -39,7 +43,9 @@
         1.0,
         1.0
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Gain",
+      "description": "Per-channel multiplier of the highlights."
     },
     {
       "name": "contrast",
@@ -48,7 +54,9 @@
         1.0
       ],
       "min": 0,
-      "max": 2
+      "max": 2,
+      "display_name": "Contrast",
+      "description": "Spread of the tones around mid grey."
     },
     {
       "name": "saturation",
@@ -57,7 +65,9 @@
         1.0
       ],
       "min": 0,
-      "max": 2
+      "max": 2,
+      "display_name": "Saturation",
+      "description": "Colour intensity; 0 is greyscale."
     },
     {
       "name": "temperature",
@@ -67,7 +77,8 @@
       ],
       "description": "Cool (-) to warm (+).",
       "min": -1,
-      "max": 1
+      "max": 1,
+      "display_name": "Temperature"
     },
     {
       "name": "lut_strength",
@@ -77,7 +88,8 @@
       ],
       "description": "Blend with the LUT texture (1024x32 strip of 32 slices).",
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Lut Strength"
     }
   ],
   "textures": [
@@ -85,7 +97,9 @@
       "name": "lut",
       "default": "",
       "filter": "Linear",
-      "wrap": "Clamp"
+      "wrap": "Clamp",
+      "display_name": "Lookup Table",
+      "description": "Colour lookup strip applied after grading."
     }
   ],
   "passes": [

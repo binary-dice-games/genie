@@ -17,6 +17,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <algorithm>
@@ -505,6 +506,40 @@ std::optional<object_ref> instantiate_object_template(context& gs, const object_
   if (own_group)
     em->end_group();
   return ref;
+}
+
+std::optional<object_ref> create_under_selection(context& gs, key_t scene_name, const object_template& tmpl) {
+  auto* em = gs.editor_manager.get();
+  if (!em || !gs.scene_manager || !scene_name.id)
+    return std::nullopt;
+  auto sc = gs.scene_manager->find(scene_name);
+  if (!sc)
+    return std::nullopt;
+  auto usable = [&](key_t key) {
+    layer* l = key.id ? resolve_layer(gs, scene_name, key) : nullptr;
+    return l && !dynamic_cast<sketch_layer*>(l);
+  };
+  key_t layer_key{};
+  std::optional<object_ref> parent;
+  if (auto selected = em->current_selection(); selected && selected->scene_name.id == scene_name.id)
+    if (auto loc = locate_object(gs, *selected); loc && usable(loc->layer_key)) {
+      layer_key = loc->layer_key;
+      parent = *selected;
+    }
+  if (!layer_key.id)
+    if (auto active = em->active_layer(gs, scene_name); active && usable(*active))
+      layer_key = *active;
+  if (!layer_key.id)
+    sc->for_each_layer_ordered([&](key_t k, layer& l) {
+      if (!layer_key.id && !dynamic_cast<sketch_layer*>(&l))
+        layer_key = k;
+    });
+  if (!layer_key.id)
+    return std::nullopt;
+  auto created = instantiate_object_template(gs, tmpl, scene_name, layer_key, parent);
+  if (created)
+    em->select(*created);
+  return created;
 }
 
 } // namespace bdg::genie

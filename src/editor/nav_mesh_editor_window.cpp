@@ -1,11 +1,15 @@
 // MIT License © 2026 Binary Dice Games
 /// @file nav_mesh_editor_window.cpp
 /// @brief Implementation of the NavMeshEditorWindow form.
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/nav_mesh_editor_window.hpp"
 
 #include "src/editor/editor_icons.hpp"
 
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/editor_ui_util.hpp"
+#include "src/editor/layer_commands.hpp"
+#include "src/events/event_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -50,8 +54,7 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
         "bake": {
           "type": "CollapsingHeader", "label": "Bake", "open": true, "order": 0,
           "children": {
-            "hint": { "type": "Label", "wrap": true, "order": 0,
-                      "text": "Bake settings belong to the scene: select it in the Hierarchy to edit them." },
+            "settings": { "type": "VerticalLayout", "order": 0 },
             "btn_bake": { "type": "Button", "label": "Bake", "width": -1, "order": 1 }
           }
         },
@@ -88,12 +91,32 @@ constexpr const char* kNavMeshEditorLayout = R"NAVMESH({
 
 } // namespace
 
+namespace {
+
+/// Consecutive edits of one bake setting become a single history entry.
+constexpr uint64_t kNavSettingsMergeId = 0x1a5bec7002ULL;
+
+} // namespace
+
 // ── nav_mesh_editor_window ───────────────────────────────────────────────
 
 nav_mesh_editor_window::nav_mesh_editor_window(dynamic&& base) : form(std::move(base)) {}
 
-// No event subscriptions to tear down (see the class doc comment).
-nav_mesh_editor_window::~nav_mesh_editor_window() = default;
+nav_mesh_editor_window::~nav_mesh_editor_window() {
+  if (!sync_ctx_)
+    return;
+  auto do_unsubscribe = [&](const context& gs) {
+    if (gs.event_manager)
+      gs.event_manager->unsubscribe(scene_changed_sub_);
+  };
+  // Not always "outside dispatch": see hierarchy_window::~hierarchy_window().
+  if (wish::detail::current_context) {
+    do_unsubscribe(static_cast<const context&>(*wish::detail::current_context));
+  } else {
+    auto sess_lock = wish::context_rlock{*sync_ctx_};
+    do_unsubscribe(static_cast<const context&>(*sess_lock));
+  }
+}
 
 void nav_mesh_editor_window::on_init() {
   internal_root_key_ = next_available_key("__form_nav_mesh_editor_window_");
@@ -104,6 +127,7 @@ void nav_mesh_editor_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
@@ -125,6 +149,56 @@ void nav_mesh_editor_window::on_init() {
 
   auto* scene_f = findField<std::string>("scene"_key);
   scene_name_ = scene_f ? key_t{*scene_f} : key_t{};
+
+  settings_ = dynamic::instantiate<wish::object_inspector>("wish"_key, "ObjectInspector"_key);
+  settings_->init(ctx(), sync_ctx_);
+  (*settings_)["label_ratio"_key] = 0.55f;
+  (*settings_)["show_description_panel"_key] = false;
+  const key_t settings_id = rmi::shared::generate_id();
+  c.put_object(settings_id, dynamic_ptr{settings_});
+  (*settings_)["__wish_id"_key] = settings_id;
+  auto& gs = static_cast<context&>(sess());
+  const std::string settings_path = internal_root_key_ + ".vbox.bake.settings";
+  if (auto it = gs.ui_objects.find(settings_path); it != gs.ui_objects.end() && it->second) {
+    auto children = dynamic_ptr{key_t{0U}, {}};
+    (*children)[size_t{0}] = dynamic_ptr{settings_};
+    (*it->second)["children"_key] = children;
+  }
+  if (gs.event_manager)
+    scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
+      if (std::exchange(suppress_refresh_, false))
+        return;
+      auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
+      show_settings(static_cast<context&>(*sess_lock));
+    });
+  show_settings(gs);
+}
+
+void nav_mesh_editor_window::show_settings(context& gs) {
+  if (!settings_)
+    return;
+  scene_ptr sc = gs.scene_manager ? gs.scene_manager->find(scene_name_) : nullptr;
+  auto proto = find_class_prototype("genie"_key, "Scene"_key);
+  if (!sc || !proto) {
+    settings_->set_target(gs, dynamic_ptr{});
+    return;
+  }
+  // The scene's "Navigation" fields, with their attributes and live values.
+  std::vector<std::pair<std::string, field>> fields;
+  proto->forEach([&](key_t field_key, const field& declared) {
+    const auto* category = declared.findAttribute<Category>();
+    const auto name = lookup_registered_key_name(field_key.id);
+    if (!category || category->name() != "Navigation" || !name)
+      return;
+    field shown = declared;
+    if (shown.is<float>())
+      shown.as<float>() = sc->get_as<float>(field_key, shown.as<float>());
+    else if (shown.is<key_t>())
+      shown.as<key_t>() = sc->get_as<key_t>(field_key, shown.as<key_t>());
+    fields.emplace_back(*name, std::move(shown));
+  });
+  settings_->set_target(gs, make_view("genie.NavSettingsView", fields));
 }
 
 dynamic nav_mesh_editor_window::on_set(const dynamic& patch) {
@@ -133,6 +207,8 @@ dynamic nav_mesh_editor_window::on_set(const dynamic& patch) {
     // The references name objects of the previous scene.
     start_.clear();
     end_.clear();
+    if (settings_)
+      show_settings(static_cast<context&>(sess()));
   }
   return patch;
 }
@@ -198,11 +274,29 @@ void nav_mesh_editor_window::on_find_path_clicked(context& gs) {
 // ── Event routing ─────────────────────────────────────────────────────────
 
 void nav_mesh_editor_window::on_event(key_t widget_id, key_t event_name, const dynamic& payload) {
-  // Own lock scope -- Bake/
-  // Find Path both mutate scene/nav_manager/editor_manager state, none of
-  // which publishes an event to drain, so no dispatch() call follows.
-  auto sess = wish::context_wlock{*sync_ctx_};
-  auto& gs = static_cast<context&>(*sess);
+  editor_manager_ptr edited; // set when a setting changed: dispatch unlocked
+  event_manager_ptr em;
+  {
+    auto sess = wish::context_wlock{*sync_ctx_};
+    dispatch_scope scope{*sess};
+    auto& gs = static_cast<context&>(*sess);
+    em = gs.event_manager;
+    if (event_name == "changed"_key && settings_ && gs.editor_manager && gs.scene_manager)
+      if (auto edit = settings_->handle_changed(widget_id, payload)) {
+        suppress_refresh_ = true; // the widget already shows its value
+        gs.editor_manager->execute(gs,
+            std::make_unique<set_scene_field_command>(scene_name_, edit->field_name, edit->new_value),
+            kNavSettingsMergeId);
+        edited = gs.editor_manager;
+      }
+    if (!edited)
+      handle_event(gs, widget_id, event_name, payload);
+  }
+  if (edited && em)
+    em->dispatch({"on_editor_scene_changed"_key});
+}
+
+void nav_mesh_editor_window::handle_event(context& gs, key_t widget_id, key_t event_name, const dynamic& payload) {
 
   if (widget_id == window_id_ && event_name == "closed"_key) {
     remove_internal_objects();

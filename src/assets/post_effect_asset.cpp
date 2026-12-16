@@ -82,6 +82,8 @@ bool parse_definition(const baked::postfx_data& m, const std::filesystem::path& 
     if (!post::is_valid_declared_name(tex.name) || !names.insert(tex.name).second)
       return false;
     tex.default_path = t.default_path;
+    tex.display_name = t.display_name.empty() ? t.name : t.display_name;
+    tex.description = t.description;
     tex.filter = t.filter == "Nearest" ? texture_filter::Nearest : texture_filter::Linear;
     tex.wrap = t.wrap == "Repeat" ? texture_wrap::Repeat : texture_wrap::Clamp;
     def.textures.push_back(std::move(tex));

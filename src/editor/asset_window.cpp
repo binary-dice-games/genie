@@ -1,7 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 /// @file asset_window.cpp
 /// @brief Implementation of the AssetWindow form.
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/asset_window.hpp"
+
+#include "src/editor/asset_files.hpp"
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/editor/package_commands.hpp"
@@ -206,6 +209,7 @@ constexpr const char* kAssetWindowLayout = R"({
           "spacing": 4.0,
           "order": 0,
           "children": {
+            "add": { "type": "MenuButton", "label": "", "tooltip": "New asset in this folder", "order": -1 },
             "btn_refresh": { "type": "Button", "label": "", "tooltip": "Refresh", "order": 0 },
             "rebuild": { "type": "MenuButton", "label": "Rebuild", "order": 2,
                          "tooltip": "Rerun the asset toolchains on source files changed outside the editor",
@@ -281,12 +285,30 @@ void asset_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   tree.with("vbox.toolbar.btn_refresh", [&](const auto& e) {
     btn_refresh_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("refresh");
+  });
+  tree.with("vbox.toolbar.add", [&](const auto& e) {
+    (*e)["icon"_key] = wish_icon("add");
+    auto items = dynamic_ptr{key_t{0U}, {}};
+    size_t i = 0;
+    for (const new_asset_type& type : new_asset_types()) {
+      auto item = wish::ui_element_ptr::create("wish"_key, "MenuItem"_key);
+      const key_t id = rmi::shared::generate_id();
+      c.put_object(id, item);
+      (*item)["__wish_id"_key] = id;
+      (*item)["label"_key] = type.label;
+      (*item)["order"_key] = static_cast<int32_t>(i);
+      create_items_[id] = type.id;
+      (*items)[i++] = dynamic_ptr{item};
+    }
+    (*e)["children"_key] = items;
+    e->refresh_children_order();
   });
   for (auto [name, scope] : {std::pair{"selected", rebuild_scope::selected}, std::pair{"folder", rebuild_scope::folder},
            std::pair{"type", rebuild_scope::type}, std::pair{"all", rebuild_scope::all}})
@@ -496,6 +518,7 @@ wish::ui_element_ptr asset_window::stamp_widget(context& gs, key_t klass, const 
   key_t id = rmi::shared::generate_id();
   c.put_object(id, elem);
   elem["__wish_id"_key] = id;
+  scale_ui_sizes(*elem);
   dynamic_widget_ids_.push_back(id);
   gs.ui_objects[path] = elem;
   dynamic_widget_paths_.push_back(path);
@@ -628,6 +651,8 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
         filters.push_back(" --only_meta=\"" + e.meta.lexically_relative(source).generic_string() + "\"");
     if (filters.empty())
       return;
+  } else if (scope == rebuild_scope::meta) {
+    filters.push_back(" --only_meta=\"" + pending_meta_ + "\"");
   } else if (scope == rebuild_scope::selected || scope == rebuild_scope::type) {
     if (selected_path_.empty()) {
       log_warning(kLogAssets, "rebuild: no asset selected (click an asset's name first)");
@@ -664,7 +689,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
       root = source / current_folder_;
     if (scope == rebuild_scope::modified) {
       expected = filters.size();
-    } else if (scope == rebuild_scope::selected) {
+    } else if (scope == rebuild_scope::selected || scope == rebuild_scope::meta) {
       expected = 1;
     } else if (scope != rebuild_scope::type) {
       for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
@@ -808,6 +833,8 @@ void asset_window::rebuild_view(context& gs) {
     gs.ui_objects.erase(old_path);
   dynamic_widget_paths_.clear();
   folder_targets_.clear();
+  rename_targets_.clear();
+  delete_targets_.clear();
   asset_targets_.clear();
   caption_targets_.clear();
   tiles_.clear();
@@ -992,9 +1019,9 @@ void asset_window::rebuild_view(context& gs) {
   dynamic_ptr children = (children_p && *children_p) ? *children_p : dynamic_ptr{key_t{0U}, {}};
   children->clear();
   const std::string grid_base = internal_root_key_ + ".vbox.body.files.grid";
-  const int32_t tile = std::clamp(tile_size_, 24, 256);
+  const int32_t tile = static_cast<int32_t>(ui_px(static_cast<float>(std::clamp(tile_size_, 24, 256))));
   // ~9 px per glyph at the default font size keeps a caption inside its cell.
-  const size_t caption_chars = static_cast<size_t>(std::max(5, (tile + 4) / 9));
+  const size_t caption_chars = static_cast<size_t>(std::max(5, static_cast<int32_t>(static_cast<float>(tile + 4) / ui_px(9.0f))));
   int32_t ti = 0;
   auto add_tile = [&](wish::ui_element_ptr thumb, const std::string& caption_text, const std::string& tooltip,
                       const std::string& tile_path, const std::string& select_path) {
@@ -1013,10 +1040,12 @@ void asset_window::rebuild_view(context& gs) {
     if (!select_path.empty()) {
       (*caption)["label"_key] = ellipsize(caption_text, caption_chars);
       (*caption)["selected"_key] = select_path == selected_path_;
+      // An explicit width clips a long name to the cell.
+      (*caption)["width"_key] = static_cast<float>(tile + 8);
       caption_targets_[wish_id_of(caption)] = select_path;
     }
     (*caption)["tooltip"_key] = tooltip;
-    (*caption)["order"_key] = int32_t{1};
+    (*caption)["order"_key] = int32_t{2}; // 1 is the tile menu
     (*box_children)[size_t{1}] = dynamic_ptr{caption};
     (*box)["children"_key] = box_children;
     box->refresh_children_order();
@@ -1024,6 +1053,7 @@ void asset_window::rebuild_view(context& gs) {
     tiles_.push_back({box, thumb, caption, caption_text, select_path});
   };
 
+  const bool can_edit_files = gs.asset_manager && !gs.asset_manager->source_dir().empty();
   const std::string needle = lowercase(filter_);
   if (needle.empty()) {
     for (const auto& f : folders) {
@@ -1093,20 +1123,23 @@ void asset_window::rebuild_view(context& gs) {
       tip += "\n\nModified: not baked yet (Bake Changes)";
     (*thumb)["tooltip"_key] = tip;
     add_tile(thumb, entry.filename, entry.relative_path, tile_path, entry.relative_path);
+    if (can_edit_files && entry.relative_path.find('#') == std::string::npos)
+      add_tile_menu(gs, entry, tile_path);
     if (modified) {
       auto& caption = tiles_.back().caption;
       (*caption)["text_color"_key] = std::string{kUnbakedColor};
-          }
+    }
     if (unlinked || unpackaged) {
+      // Orange, like anything else the next build has to deal with; the
+      // tooltip says which of the two it is.
       auto& caption = tiles_.back().caption;
-      (*caption)["text_color"_key] = std::string{unlinked ? "#8A909A" : "#D8A657"};
-      if (unlinked)
+      (*caption)["text_color"_key] = std::string{unlinked ? "#8A909A" : kUnbakedColor};
+      if (unlinked) {
         tiles_.back().caption_text = entry.filename + " [" + package + "]";
-      else
-        tiles_.back().caption_text = entry.filename + " *";
-      (*caption)["text"_key] = ellipsize(tiles_.back().caption_text, caption_chars);
-      if (!tiles_.back().select_path.empty())
-        (*caption)["label"_key] = ellipsize(tiles_.back().caption_text, caption_chars);
+        (*caption)["text"_key] = ellipsize(tiles_.back().caption_text, caption_chars);
+        if (!tiles_.back().select_path.empty())
+          (*caption)["label"_key] = ellipsize(tiles_.back().caption_text, caption_chars);
+      }
     }
   }
   grid_ptr_["children"_key] = children;
@@ -1171,16 +1204,18 @@ bool asset_window::matches_search(context& gs, const asset_entry& entry, const s
 }
 
 void asset_window::resize_tiles() {
-  const int32_t tile = std::clamp(tile_size_, 24, 256);
-  const size_t caption_chars = static_cast<size_t>(std::max(5, (tile + 4) / 9));
+  const int32_t tile = static_cast<int32_t>(ui_px(static_cast<float>(std::clamp(tile_size_, 24, 256))));
+  const size_t caption_chars = static_cast<size_t>(std::max(5, static_cast<int32_t>(static_cast<float>(tile + 4) / ui_px(9.0f))));
   for (auto& t : tiles_) {
     (*t.box)["width"_key] = static_cast<float>(tile + 12);
     (*t.thumb)["width"_key] = tile;
     (*t.thumb)["height"_key] = tile;
     (*t.thumb)["icon_size"_key] = static_cast<float>(tile - 8);
     (*t.caption)["text"_key] = ellipsize(t.caption_text, caption_chars);
-    if (!t.select_path.empty())
+    if (!t.select_path.empty()) {
       (*t.caption)["label"_key] = ellipsize(t.caption_text, caption_chars);
+      (*t.caption)["width"_key] = static_cast<float>(tile + 8);
+    }
   }
 }
 
@@ -1215,6 +1250,17 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
       refresh_from_disk(gs);
     } else if (widget_id == btn_explorer_id_ && event_name == "clicked"_key) {
       show_in_explorer(gs);
+    } else if (auto type = create_items_.find(widget_id);
+               type != create_items_.end() && event_name == "clicked"_key) {
+      create_new_asset(gs, type->second);
+    } else if (auto r = rename_targets_.find(widget_id); r != rename_targets_.end() && event_name == "changed"_key) {
+      const std::string path = r->second; // the rebuild drops the map entry
+      rename_file(gs, path, payload.get_as<std::string>("value"_key, std::string{}));
+      linked_em = gs.event_manager;
+    } else if (auto d = delete_targets_.find(widget_id); d != delete_targets_.end() && event_name == "clicked"_key) {
+      const std::string path = d->second;
+      delete_file(gs, path);
+      linked_em = gs.event_manager;
     } else if (auto sc = rebuild_items_.find(widget_id); sc != rebuild_items_.end() && event_name == "clicked"_key) {
       rebuild(gs, sc->second);
     } else if (auto cap = caption_targets_.find(widget_id);
@@ -1247,7 +1293,108 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
   }
   // Lock released: let the Inspector and Hierarchy see the new link.
   if (linked_em)
-    linked_em->dispatch({"on_editor_scene_changed"_key});
+    linked_em->dispatch({"on_editor_scene_changed"_key, "on_editor_select_object"_key});
+}
+
+// ── New, renamed and deleted assets ───────────────────────────────────────────
+
+void asset_window::add_tile_menu(context& gs, const asset_entry& entry, const std::string& tile_path) {
+  const auto box = std::find_if(tiles_.rbegin(), tiles_.rend(),
+      [&](const tile_widgets& t) { return t.select_path == entry.relative_path; });
+  if (box == tiles_.rend())
+    return;
+  const std::string base = tile_path + ".menu";
+  auto one = [](const wish::ui_element_ptr& child) {
+    auto list = dynamic_ptr{key_t{0U}, {}};
+    (*list)[size_t{0}] = dynamic_ptr{child};
+    return list;
+  };
+  auto menu = stamp_widget(gs, "ContextMenu"_key, base);
+  (*menu)["order"_key] = int32_t{1}; // after the thumbnail it opens on
+
+  auto rename = stamp_widget(gs, "Menu"_key, base + ".rename");
+  (*rename)["label"_key] = std::string{"Rename"};
+  (*rename)["order"_key] = int32_t{0};
+  auto name = stamp_widget(gs, "InputText"_key, base + ".rename.name");
+  (*name)["label"_key] = std::string{"##name"};
+  (*name)["value"_key] = entry.filename.substr(0, entry.filename.find('.'));
+  (*name)["flags"_key] = int32_t{64}; // EnterReturnsTrue
+  (*name)["width"_key] = ui_px(180.0f);
+  (*name)["tooltip"_key] = std::string{"Press Enter to rename. References from other assets are not updated."};
+  rename_targets_[wish_id_of(name)] = entry.relative_path;
+  (*rename)["children"_key] = one(name);
+
+  auto remove = stamp_widget(gs, "Menu"_key, base + ".delete");
+  (*remove)["label"_key] = std::string{"Delete"};
+  (*remove)["order"_key] = int32_t{1};
+  auto confirm = stamp_widget(gs, "MenuItem"_key, base + ".delete.confirm");
+  (*confirm)["label"_key] = "Delete " + entry.filename + " and its source files";
+  delete_targets_[wish_id_of(confirm)] = entry.relative_path;
+  (*remove)["children"_key] = one(confirm);
+
+  auto items = dynamic_ptr{key_t{0U}, {}};
+  (*items)[size_t{0}] = dynamic_ptr{rename};
+  (*items)[size_t{1}] = dynamic_ptr{remove};
+  (*menu)["children"_key] = items;
+  menu->refresh_children_order();
+  auto* children = box->box->findField<dynamic_ptr>("children"_key);
+  if (children && *children) {
+    (**children)[size_t{2}] = dynamic_ptr{menu};
+    box->box->refresh_children_order();
+  }
+}
+
+void asset_window::bake_new_meta(context& gs, const std::string& meta) {
+  refresh_from_disk(gs); // the old files are gone already
+  pending_meta_ = meta;
+  rebuild(gs, rebuild_scope::meta);
+}
+
+void asset_window::create_new_asset(context& gs, const std::string& type) {
+  if (!gs.asset_manager || gs.asset_manager->source_dir().empty()) {
+    log_warning(kLogAssets, "new asset: this session has no source asset directory");
+    return;
+  }
+  std::string error;
+  const auto meta = create_asset(gs.asset_manager->source_dir(), current_folder_, type, error);
+  if (!meta) {
+    log_warning(kLogAssets, "new asset: " + error);
+    return;
+  }
+  log_info(kLogAssets, "created " + *meta);
+  if (type != "package") // a declaration bakes nothing on its own
+    bake_new_meta(gs, *meta);
+}
+
+void asset_window::rename_file(context& gs, const std::string& path, const std::string& name) {
+  if (!gs.asset_manager)
+    return;
+  std::string error;
+  const auto meta = rename_asset(gs.asset_manager->source_dir(), gs.resource_dir, path, name, error);
+  if (!meta) {
+    log_warning(kLogAssets, "rename " + path + ": " + error);
+    return;
+  }
+  log_info(kLogAssets, "renamed " + path + " to " + name);
+  selected_path_.clear();
+  if (gs.editor_manager)
+    gs.editor_manager->clear_selection();
+  bake_new_meta(gs, *meta);
+}
+
+void asset_window::delete_file(context& gs, const std::string& path) {
+  if (!gs.asset_manager)
+    return;
+  std::string error;
+  if (!delete_asset(gs.asset_manager->source_dir(), gs.resource_dir, path, error)) {
+    log_warning(kLogAssets, "delete " + path + ": " + error);
+    return;
+  }
+  log_info(kLogAssets, "deleted " + path);
+  selected_path_.clear();
+  if (gs.editor_manager)
+    gs.editor_manager->clear_selection();
+  refresh_from_disk(gs);
 }
 
 void asset_window::create_prefab_from_drop(context& gs, const std::string& folder, const dynamic& payload) {

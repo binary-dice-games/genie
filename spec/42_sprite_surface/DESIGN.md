@@ -72,6 +72,7 @@ section 3.5, spec/33_2d_shadows). The surface is new, Inspector category
 | Field | Type, default | Meaning |
 |---|---|---|
 | `"image"` | `std::string`, `""` | `"<atlas path>#<image name>"` (`split_atlas_reference()`); `AssetRef("AtlasImage")`. Empty draws nothing unless a video or animation frame supplies the image. |
+| `"size_mode"` | key, `Sprite` | `Sprite`: the mesh has the pixel size of the image shown and `width`/`height` are ignored (they apply while there is no image). `Manual`: `width`/`height` give the size. A Geometry field. |
 | `"color"` | color4, white | The sprite's only tint (and opacity). Existing field; no longer multiplied with anything. |
 | `"emissive"` | `float` [0, 1], `0` | 0 lit, 1 unlit full albedo (spec/07 "Lighting pass"). |
 | `"shader_name"` | `std::string`, `""` | Lookup name of a `shader_asset`; `AssetRef("ShaderAsset")`. Empty: built-in geometry shader. |

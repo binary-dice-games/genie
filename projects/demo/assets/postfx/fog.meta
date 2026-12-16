@@ -20,7 +20,9 @@
         0.7,
         0.8
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Color",
+      "description": "Colour of the fog."
     },
     {
       "name": "density",
@@ -29,7 +31,9 @@
         0.8
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Density",
+      "description": "How quickly the fog thickens with distance."
     },
     {
       "name": "start",
@@ -38,7 +42,9 @@
         0.2
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Start",
+      "description": "Distance where the fog begins."
     },
     {
       "name": "height_fog",
@@ -48,7 +54,8 @@
       ],
       "description": "Extra fog toward the bottom of the screen.",
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Height Fog"
     },
     {
       "name": "noise",
@@ -57,7 +64,9 @@
         0.4
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Noise",
+      "description": "Amount of variation in the fog."
     },
     {
       "name": "noise_scale",
@@ -66,7 +75,9 @@
         120.0
       ],
       "min": 1,
-      "max": 1000
+      "max": 1000,
+      "display_name": "Noise Scale",
+      "description": "Size of the fog patches."
     },
     {
       "name": "drift",
@@ -75,7 +86,9 @@
         10.0
       ],
       "min": -100,
-      "max": 100
+      "max": 100,
+      "display_name": "Drift",
+      "description": "Speed the patches move."
     }
   ],
   "passes": [

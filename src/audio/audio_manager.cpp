@@ -234,6 +234,7 @@ struct audio_manager::engine_impl {
   // that wiring.
   struct live_sound {
     ma_sound sound{};
+    std::string name; ///< The file, for the memory report.
     key_t last_play_state{0U};
     std::int32_t last_request_id = 0;
   };
@@ -259,6 +260,7 @@ struct audio_manager::engine_impl {
   // live_sound is never relocated after ma_sound_init_from_file().
   struct music_slot {
     ma_sound sound{};
+    std::string name;
   };
   std::unique_ptr<music_slot> music_current;
   /// One-shot UI sounds (play_ui_sound()); reaped by tick() when done.
@@ -441,6 +443,35 @@ audio_manager::~audio_manager() {
   // down in place.
   if (impl_ && impl_->created_on_main_thread)
     run_on_browser_main_thread([this] { impl_.reset(); });
+}
+
+void audio_manager::memory_usage(std::vector<perf::memory_item>& out) const {
+  auto add = [&](const std::string& name, const char* kind, uint64_t bytes) {
+    out.push_back({perf::memory_domain::system, perf::memory_category::audio, name, kind, bytes});
+  };
+  // Every sound streams: miniaudio keeps two decoded one-second pages.
+  auto stream = [&](const ma_sound& sound, const std::string& name, const char* kind) {
+    ma_format format = ma_format_unknown;
+    ma_uint32 channels = 0, rate = 0;
+    // Fails while the sound is still opening.
+    if (ma_sound_get_data_format(const_cast<ma_sound*>(&sound), &format, &channels, &rate, nullptr, 0) != MA_SUCCESS)
+      return;
+    add(name.empty() ? std::string{"UI sound"} : name, kind,
+        uint64_t{2} * rate * channels * ma_get_bytes_per_sample(format));
+  };
+  for (const auto& [id, live] : impl_->live_sources)
+    stream(live.sound, live.name, "stream");
+  if (impl_->music_current)
+    stream(impl_->music_current->sound, impl_->music_current->name, "music stream");
+  if (impl_->music_fading_out)
+    stream(impl_->music_fading_out->sound, impl_->music_fading_out->name, "music stream (fading out)");
+  for (const auto& slot : impl_->ui_sounds)
+    stream(slot->sound, slot->name, "UI sound stream");
+  for (const auto& [id, live] : impl_->video_sources) {
+    const auto& src = live.data_source; // a half-second ring buffer
+    add("Video soundtrack", "ring buffer",
+        uint64_t{src.sample_rate / 2} * src.channels * ma_get_bytes_per_sample(src.format));
+  }
 }
 
 bool audio_manager::debug_has_real_device() const {
@@ -636,6 +667,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
       impl_->live_sources.erase(inserted_it);
       return;
     }
+    live.name = path.filename().string();
 
     ma_sound_set_attenuation_model(&live.sound, attenuation_model_of(src.attenuation_model()));
     ma_sound_set_min_distance(&live.sound, src.min_distance());
@@ -828,6 +860,7 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
     impl_->music_current.reset();
     return;
   }
+  impl_->music_current->name = path.filename().string();
 
   if (fade_in_ms > 0)
     ma_sound_set_fade_in_milliseconds(&impl_->music_current->sound, 0.0f, volume, fade_in_ms);

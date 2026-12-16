@@ -612,6 +612,8 @@ json save_scene(tool_context& tc, const json& a) {
     if (tc.ctx.animation_session)
       tc.ctx.animation_session->suspend(tc.ctx); // save the real values
     tc.ctx.scene_manager->save(sc.key, path);
+    if (tc.ctx.asset_manager)
+      tc.ctx.asset_manager->write_back_copy(path); // the scene source in assets/
   } catch (const std::exception& e) {
     throw tool_error("invalid_argument", std::string("cannot save scene: ") + e.what());
   }

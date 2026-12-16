@@ -249,61 +249,78 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
   int frames_this_pass = 0;
 
   ogg_video_decoder::video_frame frame;
-  std::vector<float> pcm;
+  std::vector<float> pcm; // Decoded audio the track has not taken yet.
+  std::size_t pcm_pushed = 0; // Frames of `pcm` already pushed.
+  bool audio_ended = false;
+  bool video_ended = false;
 
-  // Pushes `pcm` into the audio track, retrying on backpressure (ring buffer
-  // full) rather than dropping samples -- the ~500ms buffer plus this short
-  // sleep is enough slack for ordinary decode jitter.
-  auto push_audio = [&]() {
-    audio_handle = track->audio_handle.load(std::memory_order_acquire);
-    if (!audio_handle || audio_channels == 0)
-      return;
-    std::size_t frames_to_push = pcm.size() / audio_channels;
-    const float* cursor = pcm.data();
-    while (frames_to_push > 0 && !track->stop_requested.load(std::memory_order_relaxed)) {
-      const std::size_t written = audio->push_video_audio_frames(audio_handle, cursor, frames_to_push);
-      cursor += written * audio_channels;
-      frames_to_push -= written;
-      if (frames_to_push > 0)
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-  };
-
+  // Audio and video are pulled independently: the file interleaves them
+  // coarsely (a second of audio can follow a second of video), so decoding in
+  // file order while holding back video would starve the audio clock and make
+  // playback stutter. Neither side ever blocks the other.
   while (!track->stop_requested.load(std::memory_order_relaxed)) {
     if (track->paused.load(std::memory_order_relaxed)) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
+    bool progressed = false;
+    audio_handle = track->audio_handle.load(std::memory_order_acquire);
+    const bool playing_audio = audio_handle != nullptr && audio_channels != 0;
+    if (playing_audio && !audio_ended) {
+      if (pcm_pushed * audio_channels >= pcm.size()) {
+        pcm_pushed = 0;
+        perf::background_scope perf_scope(perf::background_id::video_decode);
+        if (decoder.read_audio(pcm) != ogg_video_decoder::result::audio) {
+          audio_ended = true;
+          pcm.clear();
+        }
+      }
+      const std::size_t total = pcm.size() / audio_channels;
+      if (pcm_pushed < total) {
+        const std::size_t written = audio->push_video_audio_frames(
+            audio_handle, pcm.data() + pcm_pushed * audio_channels, total - pcm_pushed);
+        pcm_pushed += written;
+        progressed = written > 0;
+      }
+    }
+
     const bool queue_full = track->pending_frames.withRLock(
         [](const std::deque<decoded_frame>& q) { return q.size() >= kMaxQueuedFrames; });
-    if (queue_full) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      continue;
+    if (!queue_full && !video_ended) {
+      ogg_video_decoder::result result;
+      {
+        perf::background_scope perf_scope(perf::background_id::video_decode);
+        result = decoder.read_video(frame);
+      }
+      if (result == ogg_video_decoder::result::video) {
+        decoded_frame out;
+        out.pts_seconds = frame.pts_seconds + loop_pts_offset;
+        pass_end_seconds = std::max(pass_end_seconds, frame.pts_seconds + decoder.frame_duration());
+        ++frames_this_pass;
+        composite_channels(frame.rgba.data(), frame.width, frame.height, channel_layout, out);
+        track->pending_frames.withWLock([&](std::deque<decoded_frame>& q) { q.push_back(std::move(out)); });
+        if (!playing_audio)
+          decoder.discard_audio();
+        progressed = true;
+      } else {
+        video_ended = true;
+      }
     }
 
-    ogg_video_decoder::result result;
-    {
-      perf::background_scope perf_scope(perf::background_id::video_decode);
-      result = decoder.read(frame, pcm);
-    }
-
-    if (result == ogg_video_decoder::result::video) {
-      decoded_frame out;
-      out.pts_seconds = frame.pts_seconds + loop_pts_offset;
-      pass_end_seconds = std::max(pass_end_seconds, frame.pts_seconds + decoder.frame_duration());
-      ++frames_this_pass;
-      composite_channels(frame.rgba.data(), frame.width, frame.height, channel_layout, out);
-      track->pending_frames.withWLock([&](std::deque<decoded_frame>& q) { q.push_back(std::move(out)); });
-    } else if (result == ogg_video_decoder::result::audio) {
-      push_audio();
-    } else if (result == ogg_video_decoder::result::end_of_stream && track->loop.load(std::memory_order_relaxed) &&
-        frames_this_pass > 0 && decoder.rewind()) {
+    const bool audio_drained =
+        !playing_audio || (audio_ended && pcm_pushed * audio_channels >= pcm.size());
+    if (video_ended && audio_drained) {
+      if (!track->loop.load(std::memory_order_relaxed) || frames_this_pass == 0 || !decoder.rewind())
+        break; // Non-looping end of stream, or a decode error.
       loop_pts_offset += pass_end_seconds;
       pass_end_seconds = 0.0;
       frames_this_pass = 0;
-    } else {
-      break; // Non-looping end of stream, or a decode error.
+      video_ended = false;
+      audio_ended = false;
+      continue;
     }
+    if (!progressed)
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
   }
 
   track->decode_thread_done.store(true, std::memory_order_release);
@@ -629,6 +646,21 @@ bool video_manager::debug_is_finished(key_t object_id) const {
 bool video_manager::debug_has_audio(key_t object_id) const {
   auto it = impl_->tracks.find(object_id);
   return it != impl_->tracks.end() && it->second->has_audio;
+}
+
+void video_manager::memory_usage(std::vector<perf::memory_item>& out) const {
+  for (const auto& [id, track] : impl_->tracks) {
+    size_t frames = 0;
+    uint64_t bytes = track->front_rgba.capacity() + track->front_normal_rgba.capacity();
+    track->pending_frames.withRLock([&](const std::deque<decoded_frame>& queue) {
+      frames = queue.size();
+      for (const decoded_frame& frame : queue)
+        bytes += frame.rgba.capacity() + frame.normal_rgba.capacity();
+    });
+    out.push_back({perf::memory_domain::system, perf::memory_category::video,
+        "Video " + std::to_string(track->front_width) + " x " + std::to_string(track->front_height),
+        std::to_string(frames) + " frames queued", bytes});
+  }
 }
 
 std::size_t video_manager::debug_live_track_count() const {

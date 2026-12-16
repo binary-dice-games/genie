@@ -80,7 +80,7 @@ class TilesetAssetTest : public ::testing::Test {
 
   std::shared_ptr<genie::atlas_asset> atlas(const std::string& manifest) {
     auto path = temp_path(".atlas");
-    std::ofstream(path) << bdg::genie::test::baked_atlas(manifest);
+    std::ofstream(path, std::ios::binary) << bdg::genie::test::baked_atlas(manifest);
     auto a = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
     EXPECT_TRUE(a->load_contents(path));
     std::filesystem::remove(path);

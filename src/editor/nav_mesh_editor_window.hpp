@@ -9,11 +9,15 @@
 
 #include "src/editor/object_ref_field.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/events/event.hpp"
 
 #include <ui/forms/form.hpp>
 #include <ui/ui_element.hpp>
+#include <ui/ui_elements/object_inspector.hpp>
 
 #include "src/bison/bison_object.hpp"
+
+#include <memory>
 
 namespace bdg::genie {
 
@@ -28,15 +32,14 @@ class context;
  * layout imported in `on_init()`) -- the simplest of the editor windows
  * structurally: like `hierarchy_window`, it reads a `"scene"` field (set
  * externally, e.g. by the EditorShell) to know which scene to operate on,
- * but it neither subscribes to any
- * `editor_manager` event channel nor needs one itself, since **Bake** and
- * **Find Path** are both explicit, one-shot button actions rather than
- * something that needs to stay in sync with a live event stream.
+ * and it follows the editor's scene-changed channel to keep the bake settings
+ * in step with edits made elsewhere (Inspector, undo).
  *
  * ## Bake
  *
- * The settings are the scene's own `"nav_*"` fields (`scene.hpp`), edited in
- * the Inspector with the scene selected; this panel holds none of its own.
+ * The settings are the scene's own `"nav_*"` fields (`scene.hpp`), shown here
+ * and edited through the same undoable `set_scene_field_command` as the
+ * Inspector's scene section; this panel holds no copy of its own.
  *
  * ## Test Path
  *
@@ -65,6 +68,14 @@ class nav_mesh_editor_window : public wish::form {
   void on_bake_clicked(context& gs);
   void on_find_path_clicked(context& gs);
   void set_status(const std::string& text);
+  /// @brief Show the scene's current navigation fields in the Bake section.
+  void show_settings(context& gs);
+  /// @brief Buttons, drops and the overlay toggle; the session is locked.
+  void handle_event(context& gs, bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload);
+
+  std::shared_ptr<wish::object_inspector> settings_;
+  subscription_id scene_changed_sub_{0};
+  bool suppress_refresh_ = false; ///< the change came from these widgets
 
   bison::key_t scene_name_;
 

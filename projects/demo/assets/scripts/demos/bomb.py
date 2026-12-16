@@ -20,7 +20,7 @@ class Bombs(Behaviour):
 
     def bomb(self, at):
         b = genie.scene.spawn('Bomb', at=at, components={
-            'SpriteComponent': {'width': 16.0, 'height': 16.0, 'image': 'textures/items.atlas#bomb'}})
+            'SpriteComponent': {'size_mode': 'Manual', 'width': 16.0, 'height': 16.0, 'image': 'textures/items.atlas#bomb'}})
         yield genie.wait_seconds(1.2)
         genie.scene.destroy(b)
         boom = genie.scene.spawn('Boom', at=at, components={

@@ -2,6 +2,7 @@
 /// @file log_window.cpp
 /// @brief Implementation of the editor's Log panel.
 
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/events/event_manager.hpp"
 
@@ -16,6 +17,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <fstream>
 
 namespace bdg::genie {
 
@@ -36,6 +38,8 @@ constexpr const char* kLogWindowLayout = R"({
     "vbox": { "type": "VerticalLayout", "children": {
       "toolbar": { "type": "HorizontalLayout", "spacing": 4.0, "order": 0, "children": {
         "btn_clear": { "type": "Button", "label": "", "tooltip": "Clear", "order": 0 },
+        "btn_save": { "type": "Button", "label": "", "tooltip": "Save to a file in the project's logs folder",
+                      "order": 0 },
         "level": { "type": "Combo", "label": "##level", "items": "Debug\nInfo\nWarning\nError",
                    "value": 1, "width": 90, "tooltip": "Minimum level", "order": 1 },
         "component": { "type": "Combo", "label": "##component", "items": "All",
@@ -89,6 +93,33 @@ std::string format_time(std::int64_t time_ms) {
 
 } // namespace
 
+std::filesystem::path save_log_file(const std::filesystem::path& dir, std::string& error) {
+  const auto entries = log_snapshot(log_filter{}, kLogCapacity);
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+#if defined(_WIN32)
+  localtime_s(&local, &now);
+#else
+  localtime_r(&now, &local);
+#endif
+  char name[64];
+  std::strftime(name, sizeof(name), "genie-%Y%m%d-%H%M%S.log", &local);
+
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const std::filesystem::path file = dir / name;
+  std::ofstream out{file, std::ios::binary};
+  for (const log_entry& e : entries)
+    out << format_time(e.time_ms) << " [" << log_level_name(e.level) << "] " << e.component << ": " << e.message
+        << '\n';
+  out.close();
+  if (!out) {
+    error = "cannot write " + file.string();
+    return {};
+  }
+  return file;
+}
+
 // ── log_window ───────────────────────────────────────────────────────────────
 
 log_window::log_window(dynamic&& base) : form(std::move(base)) {}
@@ -119,12 +150,17 @@ void log_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
 
   tree.with("vbox.toolbar.btn_clear", [&](const auto& e) {
     btn_clear_id_ = wish_id_of(e);
     (*e)["icon"_key] = wish_icon("delete");
+  });
+  tree.with("vbox.toolbar.btn_save", [&](const auto& e) {
+    btn_save_id_ = wish_id_of(e);
+    (*e)["icon"_key] = wish_icon("save");
   });
   tree.with("vbox.toolbar.level", [&](const auto& e) {
     level_id_ = wish_id_of(e);
@@ -199,6 +235,7 @@ void log_window::refresh(context& gs, bool force) {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
     row_ids_.push_back(id);
     gs.ui_objects[path] = elem;
     row_paths_.push_back(path);
@@ -247,7 +284,17 @@ void log_window::on_event(key_t widget_id, key_t event_name,
     remove_internal_objects();
     return;
   }
-  if (widget_id == btn_clear_id_ && event_name == "clicked"_key) {
+  if (widget_id == btn_save_id_ && event_name == "clicked"_key) {
+    const std::filesystem::path base =
+        gs.project_dir.empty() ? std::filesystem::temp_directory_path() / "genie" : gs.project_dir;
+    std::string error;
+    const auto file = save_log_file(base / "logs", error);
+    if (file.empty())
+      log_error(kLogEditor, "cannot save the log: " + error);
+    else
+      log_info(kLogEditor, "log saved to " + file.string());
+    refresh(gs, true);
+  } else if (widget_id == btn_clear_id_ && event_name == "clicked"_key) {
     log_clear();
     refresh(gs, true);
   } else if (widget_id == level_id_ && event_name == "changed"_key) {

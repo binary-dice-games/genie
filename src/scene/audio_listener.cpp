@@ -20,7 +20,7 @@ void register_audio_listener() {
           attr<DisplayName>("Master Volume"),
           attr<Description>("Scales every audio_source-driven sound at once (the spatial mix bus), "
                             "independent of the music/crossfade bus."),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(0)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Audio Listener Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Audio"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("listener"), 30));

@@ -3,7 +3,7 @@
 /// @brief Implementation of the bison field <-> JSON bridge.
 #include "src/mcp/field_json.hpp"
 #include "src/assets/asset_ref.hpp"
-#include "src/scene/object_path.hpp"
+#include "src/scene/object_ref.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/server/genie_context.hpp"
@@ -133,7 +133,7 @@ std::vector<reflected_field> reflect_class(key_t klass, bool include_hidden) {
   std::vector<std::pair<int32_t, reflected_field>> sorted;
   for (key_t fk : order) {
     const field* f = by_key[fk];
-    if (!include_hidden && ((f->findAttribute<Hidden>() && !f->findAttribute<AssetRef>() && !f->findAttribute<ObjectPath>()) || f->findAttribute<Obsolete>()))
+    if (!include_hidden && ((f->findAttribute<Hidden>() && !f->findAttribute<AssetRef>() && !f->findAttribute<ObjectRef>()) || f->findAttribute<Obsolete>()))
       continue;
     int32_t prio = 0;
     if (const auto* o = f->findAttribute<Order>())
@@ -215,9 +215,9 @@ json describe_class(key_t klass, bool include_hidden) {
       f["color"] = true;
     if (pf.findAttribute<DropTarget>() || pf.findAttribute<AssetRef>())
       f["asset_reference"] = true;
-    if (pf.findAttribute<ObjectPath>())
-      f["object_path"] = true;
-    if (pf.findAttribute<Hidden>() && !pf.findAttribute<AssetRef>() && !pf.findAttribute<ObjectPath>())
+    if (pf.findAttribute<ObjectRef>())
+      f["object_ref"] = true;
+    if (pf.findAttribute<Hidden>() && !pf.findAttribute<AssetRef>() && !pf.findAttribute<ObjectRef>())
       f["hidden"] = true;
     f["default"] = field_to_json(pf, &pf);
     fields.push_back(std::move(f));
@@ -253,8 +253,11 @@ json field_to_json(const field& value, const field* proto) {
     return value.as<float>();
   if (value.is<std::string>())
     return value.as<std::string>();
-  if (value.is<key_t>())
+  if (value.is<key_t>()) {
+    if (proto && proto->findAttribute<ObjectRef>())
+      return value.as<key_t>().id; // an object id, as every tool reports it
     return key_name(value.as<key_t>());
+  }
   if (value.is<hash_t>())
     return value.as<hash_t>();
   if (value.is<std::vector<float>>())

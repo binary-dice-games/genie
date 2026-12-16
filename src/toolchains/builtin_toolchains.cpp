@@ -8,6 +8,7 @@
 #include "src/toolchains/input_map_toolchain.hpp"
 #include "src/toolchains/postfx_toolchain.hpp"
 #include "src/toolchains/prefab_toolchain.hpp"
+#include "src/toolchains/scene_toolchain.hpp"
 #include "src/toolchains/script_toolchain.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/strings_toolchain.hpp"
@@ -28,6 +29,7 @@ void register_builtin_toolchains(toolchain_registry& registry, const std::string
   register_animation_toolchain(registry);
   register_input_map_toolchain(registry);
   register_prefab_toolchain(registry);
+  register_scene_toolchain(registry);
   register_copy_toolchain(registry);
   register_strings_toolchain(registry);
 }

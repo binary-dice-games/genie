@@ -71,7 +71,7 @@ struct ParticleManagerTest : public ::testing::Test {
   void write_particle_atlas() {
     auto full = resource_dir / "textures/particles.atlas";
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream out(full, std::ios::trunc);
+    std::ofstream out(full, std::ios::trunc | std::ios::binary);
     out << bdg::genie::test::baked_atlas(kParticleAtlasManifest);
   }
 

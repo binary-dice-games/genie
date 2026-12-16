@@ -66,6 +66,8 @@ std::vector<uint8_t> encode_postfx(const postfx_data& data) {
     (*n)[key_t{"default"}] = t.default_path;
     (*n)[key_t{"filter"}] = t.filter;
     (*n)[key_t{"wrap"}] = t.wrap;
+    (*n)[key_t{"display_name"}] = t.display_name;
+    (*n)[key_t{"description"}] = t.description;
     return n;
   });
   (*root)[key_t{"passes"}] = make_list(data.passes, [](const postfx_pass_record& p) {
@@ -130,6 +132,8 @@ postfx_data decode_postfx(const uint8_t* bytes, size_t size) {
       t.default_path = get<std::string>(n, "default");
       t.filter = get<std::string>(n, "filter");
       t.wrap = get<std::string>(n, "wrap");
+      t.display_name = get<std::string>(n, "display_name");
+      t.description = get<std::string>(n, "description");
       d.textures.push_back(std::move(t));
     });
     read_list(root, "passes", [&](const dynamic& n) {
@@ -209,6 +213,8 @@ postfx_data postfx_from_json(const std::string& text) {
     r.default_path = str(t, "default");
     r.filter = str(t, "filter", "Linear");
     r.wrap = str(t, "wrap", "Clamp");
+    r.display_name = str(t, "display_name");
+    r.description = str(t, "description");
     d.textures.push_back(std::move(r));
   }
   for (const json& p : member(m, "passes", json::array())) {

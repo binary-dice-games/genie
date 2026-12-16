@@ -5,8 +5,11 @@
  *        (spec/24_prefabs/DESIGN.md section 5.1).
  *
  * Plain JSON for bool, int, float, string, key (registered name, or
- * `"#xxxxxxxx"` for an unregistered hash) and number arrays; anything else
- * (nested objects, byte and bool arrays, raw hashes, empty fields) is written
+ * `"#xxxxxxxx"` for an unregistered hash) and number arrays. Nested objects
+ * stay readable: `{"$list": [...]}` for a classless collection keyed 0..n-1,
+ * `{"$obj": {"class": name?, "fields": {...}}}` for any other (`null` for an
+ * empty pointer), and `{"$ints": [...]}` for an int array no prototype names.
+ * Anything else (byte and bool arrays, raw hashes, empty fields) is written
  * as `{"$bison": "<base64>"}` holding the field's bison serialization, so
  * every value round-trips exactly. Unlike MCP's `field_json`, nothing here
  * validates ranges, resolves assets or loses data.
@@ -54,6 +57,12 @@ json field_to_value(const bison::field& value, const bison::field* proto);
  * @throws std::runtime_error on a malformed `$bison` value.
  */
 bison::field value_to_field(const json& value, const bison::field* proto);
+
+/// @brief The prototype field @p field_key of class @p klass (searching
+///        its parent chain in the "genie" namespace), or null.
+const bison::field* class_field_proto(
+    bison::key_t klass,
+    bison::key_t field_key);
 
 /// @brief Standard base64 (RFC 4648) encode.
 std::string base64_encode(const bison::buffer& bytes);

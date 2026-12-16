@@ -19,7 +19,9 @@
         8.0
       ],
       "min": 4,
-      "max": 32
+      "max": 32,
+      "display_name": "Cell Size",
+      "description": "Size of one character cell in pixels."
     },
     {
       "name": "color_mode",
@@ -31,7 +33,9 @@
       "options": [
         "Green",
         "Source Colour"
-      ]
+      ],
+      "display_name": "Color Mode",
+      "description": "How the characters are coloured."
     }
   ],
   "passes": [

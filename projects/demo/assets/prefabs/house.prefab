@@ -36,6 +36,7 @@
             "fields": {
               "emissive": 1.0,
               "height": 32.0,
+              "size_mode": "Manual",
               "width": 16.0
             }
           },
@@ -74,6 +75,7 @@
           "height": 192.0,
           "image": "textures/environment.atlas#house",
           "pivot_source": "Image",
+          "size_mode": "Manual",
           "width": 192.0
         }
       },

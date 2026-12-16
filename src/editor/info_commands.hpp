@@ -27,6 +27,7 @@ class set_asset_info_command : public editor_command {
   void undo(context& ctx) override;
   std::string description() const override { return "Describe \"" + label_text_ + "\""; }
   history_kind kind() const override { return history_kind::property; }
+  bool try_merge(editor_command& next) override;
 
  private:
   void write(const std::optional<std::string>& text);

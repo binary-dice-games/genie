@@ -20,7 +20,8 @@
       ],
       "description": "Vertical position of the sharp band (0 = top).",
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Center"
     },
     {
       "name": "band",
@@ -29,7 +30,9 @@
         0.2
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Band",
+      "description": "Size of the sharp band."
     },
     {
       "name": "falloff",
@@ -38,7 +41,9 @@
         0.25
       ],
       "min": 0.01,
-      "max": 1
+      "max": 1,
+      "display_name": "Falloff",
+      "description": "Distance over which the blur grows."
     },
     {
       "name": "max_blur",
@@ -47,7 +52,9 @@
         4.0
       ],
       "min": 0,
-      "max": 12
+      "max": 12,
+      "display_name": "Max Blur",
+      "description": "Largest blur radius in pixels."
     },
     {
       "name": "saturation_boost",
@@ -56,7 +63,9 @@
         0.2
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Saturation Boost",
+      "description": "Extra saturation for the miniature look."
     }
   ],
   "passes": [

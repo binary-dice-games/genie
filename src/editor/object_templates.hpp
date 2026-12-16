@@ -97,4 +97,14 @@ std::vector<std::pair<std::string, std::vector<create_choice>>> object_create_ch
 std::optional<object_ref> instantiate_object_template(context& gs, const object_template& tmpl,
     bison::key_t scene_name, bison::key_t parent_layer, std::optional<object_ref> parent_object);
 
+/**
+ * @brief What a Create menu does: add @p tmpl under the selected object, else
+ *        at the top of the active layer of @p scene_name, and select it.
+ *
+ * Never creates in a sketch layer: the first other layer takes its place.
+ * @return Reference to the created object, or nullopt if there is no layer
+ *         to put it in or creating it failed.
+ */
+std::optional<object_ref> create_under_selection(context& gs, bison::key_t scene_name, const object_template& tmpl);
+
 } // namespace bdg::genie

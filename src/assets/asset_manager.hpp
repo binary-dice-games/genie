@@ -181,15 +181,15 @@ class asset_manager : public bison::dynamic {
   const std::filesystem::path& source_dir() const { return source_dir_; }
 
   /**
-   * @brief Mirror the baked file @p path (resource-relative) back into the
-   *        source directory as a `"copy"`-toolchain asset: copies it to
-   *        `<source_dir>/<path>` and, when missing, writes
-   *        `<source_dir>/<dir>/<stem>.meta` naming it -- so an editor save of
-   *        a scene survives the next rebake and is committed with
-   *        the project (spec/26_genie_app_and_demos/DESIGN.md section 3.4).
+   * @brief Makes the baked file at resource path @p path part of the project's
+   *        source directory, so an editor save survives the next rebake and is
+   *        committed with the project (spec/26_genie_app_and_demos/DESIGN.md
+   *        section 3.4). A `.scene` is written as its JSON source with a
+   *        `"scene"` `.meta`; any other file is copied and, when missing,
+   *        given a `"copy"` `.meta`.
    * @return `false` (and nothing written) when no source directory is set,
    *         @p path escapes the sandbox or the baked file is missing; also
-   *         `false`, with an error logged, if a copy fails. Never throws.
+   *         `false`, with an error logged, if a write fails. Never throws.
    */
   bool write_back_copy(const std::string& path) const;
 

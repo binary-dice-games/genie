@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file sketch_panel.cpp
 /// @brief The editor's Sketch panel (spec/32_sketch_layer/DESIGN.md 6.3).
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/sketch_panel.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/events/event_manager.hpp"
@@ -223,6 +224,7 @@ void sketch_panel::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   auto reg = [&](const char* name, const std::string& path) {
@@ -241,6 +243,7 @@ void sketch_panel::on_init() {
     (*w_[std::string{"tool_"} + name])["icon_size"_key] = static_cast<float>(kThumb) * 0.62f;
     (*w_[std::string{"tool_"} + name])["width"_key] = kThumb;
     (*w_[std::string{"tool_"} + name])["height"_key] = kThumb;
+    scale_ui_sizes(*w_[std::string{"tool_"} + name]);
   }
   reg("h_cells", "vbox.h_cells");
   reg("mode", "vbox.h_cells.t.mode.w");
@@ -281,6 +284,7 @@ void sketch_panel::on_init() {
     (*b)["icon_color"_key] = std::string{hex};
     (*b)["width"_key] = kSwatch;
     (*b)["height"_key] = kSwatch;
+    scale_ui_sizes(*b);
     (*b)["tooltip"_key] = tip;
     (*b)["order"_key] = order;
     ids_[wish_id_of(b)] = logical;
@@ -302,6 +306,7 @@ void sketch_panel::on_init() {
     (*b)["label"_key] = std::string{"x"};
     (*b)["width"_key] = kSwatch;
     (*b)["height"_key] = kSwatch;
+    scale_ui_sizes(*b);
     (*b)["tooltip"_key] = std::string{"No fill"};
     (*b)["order"_key] = order;
     ids_[wish_id_of(b)] = "swatchF:none";
@@ -404,6 +409,7 @@ void sketch_panel::refresh_symbols(context& gs) {
     (*b)["icon_size"_key] = static_cast<float>(kSymbolThumb) - 6.0f;
     (*b)["width"_key] = kSymbolThumb;
     (*b)["height"_key] = kSymbolThumb;
+    scale_ui_sizes(*b);
     (*b)["tooltip"_key] = e->description.empty() ? e->name : e->name + ": " + e->description;
     (*b)["order"_key] = static_cast<int32_t>(i);
     symbol_buttons_[wish_id_of(b)] = e->id;

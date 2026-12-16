@@ -2,6 +2,11 @@
 /// @file asset_manager.cpp
 /// @brief Registers and implements the async asset loader.
 #include "src/assets/asset_manager.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_scene.hpp"
+#ifndef GENIE_PLAYER_ONLY
+#include "src/toolchains/scene_toolchain.hpp"
+#endif // GENIE_PLAYER_ONLY
 #include "src/packaging/vfs.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/logging/genie_log.hpp"
@@ -263,6 +268,24 @@ bool asset_manager::write_back_copy(const std::string& path) const {
     return false;
   const auto source = source_dir_ / rel;
   std::filesystem::create_directories(source.parent_path(), ec);
+  // A scene's source is JSON (spec/40 "Baked scenes"), rebuilt from the
+  // baked file; its .meta names the scene toolchain.
+  const bool is_scene = source.extension() == ".scene";
+  if (is_scene) {
+#ifndef GENIE_PLAYER_ONLY
+    std::string error;
+    try {
+      const auto bytes = baked::read_file(baked);
+      const std::string text = baked::decode_scene(bytes.data(), bytes.size()).dump(2) + "\n";
+      if (toolchains::save_scene_source(source_dir_, path, text, error))
+        return true;
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    log_error(kLogAssets, "cannot write source " + source.string() + ": " + error);
+#endif // GENIE_PLAYER_ONLY
+    return false;
+  }
   std::filesystem::copy_file(baked, source, std::filesystem::copy_options::overwrite_existing, ec);
   if (ec) {
     log_error(kLogAssets, "cannot write source " + source.string() + ": " + ec.message());

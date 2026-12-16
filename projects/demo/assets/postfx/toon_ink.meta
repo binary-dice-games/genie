@@ -19,7 +19,9 @@
         1.0
       ],
       "min": 0.5,
-      "max": 4
+      "max": 4,
+      "display_name": "Thickness",
+      "description": "Width of the lines."
     },
     {
       "name": "threshold",
@@ -28,7 +30,9 @@
         0.3
       ],
       "min": 0.01,
-      "max": 1
+      "max": 1,
+      "display_name": "Threshold",
+      "description": "Change needed to draw a line."
     },
     {
       "name": "normal_weight",
@@ -37,7 +41,9 @@
         1.0
       ],
       "min": 0,
-      "max": 8
+      "max": 8,
+      "display_name": "Normal Weight",
+      "description": "How much normals count compared with brightness."
     },
     {
       "name": "ink_color",
@@ -47,7 +53,9 @@
         0.04,
         0.08
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Ink Color",
+      "description": "Colour of the lines."
     }
   ],
   "passes": [

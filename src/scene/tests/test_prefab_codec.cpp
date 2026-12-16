@@ -102,7 +102,7 @@ TEST_F(PrefabCodecTest, UntypedAmbiguousValuesAreTagged) {
   EXPECT_EQ(bytes_of(round_trip(key_value)), bytes_of(key_value));
 
   field ints{std::vector<int32_t>{1, 2}};
-  EXPECT_TRUE(genie::field_to_value(ints).contains("$bison"));
+  EXPECT_TRUE(genie::field_to_value(ints).contains("$ints"));
   EXPECT_EQ(bytes_of(round_trip(ints)), bytes_of(ints));
 }
 
@@ -110,8 +110,9 @@ TEST_F(PrefabCodecTest, NestedObjectsBytesAndNonFiniteFloatsUseBisonEscape) {
   dynamic_ptr nested{bison::key_t{0U}, {}};
   (*nested)["a"_key] = int32_t{5};
   (*nested)["b"_key] = std::string{"x"};
+  EXPECT_TRUE(genie::field_to_value(field{nested}).contains("$obj")); // readable
+  EXPECT_EQ(bytes_of(round_trip(field{nested})), bytes_of(field{nested}));
   std::vector<field> values = {
-      field{nested},
       field{std::vector<uint8_t>{0, 1, 255, 7}},
       field{std::numeric_limits<float>::infinity()},
       field{std::vector<bool>{true, false}},

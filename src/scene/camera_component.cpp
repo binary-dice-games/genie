@@ -272,77 +272,77 @@ void register_camera_component() {
   proto->addField(
       "enabled"_rkey,
       field{true, attr<DisplayName>("Enabled"), attr<Description>("Disabled cameras are never the active one."),
-          attr<Category>("Camera")});
+          attr<Category>("Camera"), attr<Order>(0)});
   proto->addField(
       "priority"_rkey,
       field{int32_t{0}, attr<DisplayName>("Priority"),
           attr<Description>("The enabled camera with the highest priority renders the game (Unity: Depth)."),
-          attr<Category>("Camera")});
+          attr<Category>("Camera"), attr<Order>(1)});
   proto->addField(
       "orthographic_size"_rkey,
       field{float{360.0f}, attr<DisplayName>("Size"),
           attr<Description>("World units from the view centre to its top edge (Unity: Orthographic Size)."),
-          attr<Range>(0.001, 100000.0), attr<Category>("Camera")});
+          attr<Range>(0.001, 100000.0), attr<Category>("Camera"), attr<Order>(2)});
   proto->addField(
       "clear_flags"_rkey,
       field{"SolidColor"_key, attr<DisplayName>("Clear Flags"),
           attr<Description>("\"SolidColor\" paints the background colour first; \"DontClear\" leaves it."),
-          attr<Enum>(Enum::table{{"SolidColor", 0}, {"DontClear", 1}}), attr<Category>("Camera")});
+          attr<Enum>(Enum::table{{"SolidColor", 0}, {"DontClear", 1}}), attr<Category>("Camera"), attr<Order>(6)});
   proto->addField(
       "background_color"_rkey,
       field{std::vector<float>{0.1f, 0.1f, 0.12f, 1.0f}, attr<DisplayName>("Background"),
-          attr<Description>("Colour drawn behind the scene."), attr<Category>("Camera"), attr<ColorField>()});
+          attr<Description>("Colour drawn behind the scene."), attr<Category>("Camera"), attr<Order>(7), attr<ColorField>()});
   proto->addField(
       "pixel_snap"_rkey,
       field{false, attr<DisplayName>("Pixel Snap"),
           attr<Description>("Pixel-art mode: integer zoom (screen pixels per world unit) and a position "
                             "snapped so texel edges land on screen pixels."),
-          attr<Category>("Camera")});
+          attr<Category>("Camera"), attr<Order>(5)});
   proto->addField(
       "gamma"_rkey,
       field{float{1.0f}, attr<DisplayName>("Gamma"), attr<Description>("Gamma post-process (1 = unchanged)."),
-          attr<Range>(0.1, 4.0), attr<Category>("Post-processing")});
+          attr<Range>(0.1, 4.0), attr<Category>("Post-processing"), attr<Order>(11)});
   proto->addField(
       "exposure"_rkey,
       field{float{1.0f}, attr<DisplayName>("Exposure"), attr<Description>("Linear brightness multiplier."),
-          attr<Range>(0.0, 8.0), attr<Category>("Post-processing")});
+          attr<Range>(0.0, 8.0), attr<Category>("Post-processing"), attr<Order>(10)});
   proto->addField(
       "color_filter"_rkey,
       field{std::vector<float>{1.0f, 1.0f, 1.0f}, attr<DisplayName>("Color Filter"),
-          attr<Description>("Multiplies the final image by this colour."), attr<Category>("Post-processing"),
+          attr<Description>("Multiplies the final image by this colour."), attr<Category>("Post-processing"), attr<Order>(12),
           attr<ColorField>()});
   // ── Post-processing stack (spec/34_post_processing/DESIGN.md 5.1) ────────
   proto->addField(
       "post_effects"_rkey,
       field{dynamic_ptr{std::make_shared<dynamic>()}, attr<DisplayName>("Effects"),
           attr<Description>("Effect slots: \"<index>\" -> {effect, enabled, weight, params, textures}."),
-          attr<Category>("Post-processing"), attr<Hidden>()});
+          attr<Category>("Post-processing"), attr<Order>(13), attr<Hidden>()});
   proto->addField(
       "hdr"_rkey,
       field{false, attr<DisplayName>("HDR"),
           attr<Description>("Render the lit scene and Scene-stage effects in RGBA16F (values above 1)."),
-          attr<Category>("Post-processing")});
+          attr<Category>("Post-processing"), attr<Order>(8)});
   proto->addField(
       "tonemapper"_rkey,
       field{int32_t{0}, attr<DisplayName>("Tonemapper"),
           attr<Description>("Tone curve of the resolve between the Scene and Final stages."),
           attr<Enum>(Enum::table{{"None", 0}, {"Reinhard", 1}, {"ACES", 2}, {"AgX", 3}}),
-          attr<Category>("Post-processing")});
+          attr<Category>("Post-processing"), attr<Order>(9)});
   proto->addField(
       "internal_resolution"_rkey,
       field{std::vector<float>{0.0f, 0.0f}, attr<DisplayName>("Internal Resolution"),
           attr<Description>("Render the scene at this fixed size (0, 0 = the view's size), then upscale."),
-          attr<Category>("Camera")});
+          attr<Category>("Camera"), attr<Order>(3)});
   proto->addField(
       "upscale_filter"_rkey,
       field{int32_t{0}, attr<DisplayName>("Upscale Filter"),
           attr<Description>("How an internal resolution is scaled to the view."),
-          attr<Enum>(Enum::table{{"Nearest", 0}, {"Linear", 1}}), attr<Category>("Camera")});
+          attr<Enum>(Enum::table{{"Nearest", 0}, {"Linear", 1}}), attr<Category>("Camera"), attr<Order>(4)});
   proto->addField(
       "distance_range"_rkey,
       field{std::vector<float>{0.5f, 4.0f}, attr<DisplayName>("Distance Range"),
           attr<Description>("Layer camera distance mapped to 0..1 in the post-processing depth input."),
-          attr<Category>("Post-processing")});
+          attr<Category>("Post-processing"), attr<Order>(14)});
 
   auto slot_method = [&](const char* name, std::vector<std::string> args, const char* description, auto fn) {
     proto->addMethod(key_t{name}, method{fn, attr<DisplayName>(name), attr<ScriptArgs>(std::move(args)),

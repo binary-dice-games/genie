@@ -178,6 +178,8 @@ bool build_textures(const ojson& meta, ojson& out, std::set<std::string>& names,
     entry["default"] = t.value("default", std::string{});
     entry["filter"] = filter;
     entry["wrap"] = wrap;
+    entry["display_name"] = t.value("display_name", name);
+    entry["description"] = t.value("description", std::string{});
     out.push_back(entry);
   }
   return true;

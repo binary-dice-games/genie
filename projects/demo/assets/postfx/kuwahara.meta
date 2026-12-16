@@ -20,7 +20,9 @@
       ],
       "min": 1,
       "max": 6,
-      "kind": "Int"
+      "kind": "Int",
+      "display_name": "Radius",
+      "description": "Size of the brush strokes."
     }
   ],
   "passes": [

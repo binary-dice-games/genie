@@ -9,6 +9,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   target_sources(genie_imgui_tests PRIVATE
     test_genie_ui_renderer.cpp
     test_timeline_renderer.cpp
+    test_memory_bar.cpp
     test_transform_gizmo.cpp
     test_genie_ui_renderer_deferred.cpp
     test_tilemap_render.cpp

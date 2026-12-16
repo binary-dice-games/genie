@@ -278,3 +278,26 @@ the pump must run in game mode too. A scene change clears the history.
   "Objects total" comes from per-layer maintained counts.
 - Counting never changes draw order or batching.
 - Works in `wasm`; GPU time and process memory may show "n/a".
+
+## 8. Memory usage
+
+The panel draws a `MemoryBar` (`src/imgui/memory_bar.hpp`) for system memory
+and one for GPU memory, split by `perf::memory_category`, and a table of the
+selected category's largest items.
+
+- **Items, not counters.** A `memory_item` (domain, category, name, detail,
+  bytes) gives both the bar sums and the breakdown (`src/perf/memory_report.hpp`).
+- **Two sources.** GPU resources belong to the render thread, so the backends
+  publish them to `perf::memory_monitor` at most twice a second and only while
+  a panel holds a reference (`publish_backend_memory()`). Engine subsystems
+  belong to the session, so the panel reads them itself under its lock
+  (`src/editor/memory_collector.cpp`).
+- **Anonymous GPU resources** (video frames, glyph pages) are named by their
+  creator with `memory_monitor::label()`, so the renderer interface does not
+  change.
+- **The system bar adds up to the process.** The remainder over the tracked
+  items is "Other / Not tracked" rather than hidden.
+- This relaxes section 7's "no full scene walks": the walk for tilemap and
+  particle data runs only when the visible panel refreshes, not per frame.
+
+Not tracked: loaded asset documents, physics worlds, decoder internals.

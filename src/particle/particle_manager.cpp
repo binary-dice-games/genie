@@ -309,6 +309,13 @@ void particle_manager::release_scene_state() {
   scene_tick_state_.clear();
 }
 
+std::vector<particle_manager::pool_memory> particle_manager::memory_usage() const {
+  std::vector<pool_memory> pools;
+  for (const auto& [id, track] : tracks_)
+    pools.push_back({id, track.particles.size(), track.particles.capacity() * sizeof(live_particle)});
+  return pools;
+}
+
 void particle_manager::forget_objects(const std::vector<key_t>& ids) {
   for (key_t id : ids)
     tracks_.erase(id);

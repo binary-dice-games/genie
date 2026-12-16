@@ -34,6 +34,7 @@
         "fields": {
           "emissive": 1.0,
           "height": 32.0,
+          "size_mode": "Manual",
           "width": 16.0
         }
       },

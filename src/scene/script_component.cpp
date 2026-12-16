@@ -101,6 +101,11 @@ void script_component::set_param(int32_t index, key_t name, field value) {
 }
 
 void register_script_component() {
+  // The slot entries are plain nested data: name their keys, so scene and
+  // prefab sources spell them out instead of writing hashes.
+  register_key_name(hash("class_name"), "class_name");
+  for (int32_t i = 0; i < 16; ++i)
+    register_key_name(slot_key(i).id, std::to_string(i));
   auto proto = dynamic_ptr{"ScriptComponent"_rkey, {}};
   proto->addField(
       "slots"_rkey,

@@ -1,1 +1,1 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "tilemap_shadows.scene"}]}
+{"toolchain": "scene", "sources": [{"role": "scene", "path": "tilemap_shadows.scene"}]}

@@ -114,6 +114,14 @@ class particle_manager : public bison::dynamic {
   ///        tick rebuilds it from their fields.
   void forget_objects(const std::vector<bison::key_t>& ids);
 
+  struct pool_memory {
+    bison::key_t emitter{}; ///< The emitter object's id.
+    std::size_t particles = 0;
+    uint64_t bytes = 0;
+  };
+  /// @brief The live particle pools, for the performance panel's memory report.
+  std::vector<pool_memory> memory_usage() const;
+
   /**
    * @brief Test-only: advance every `particle_emitter_component` in @p sc by
    *        exactly @p dt_seconds, immediately, bypassing the wall-clock

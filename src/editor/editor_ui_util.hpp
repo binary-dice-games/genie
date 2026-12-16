@@ -89,4 +89,46 @@ inline bison::key_t element_id(const wish::ui_element_ptr& element) {
   return element->as<bison::key_t>(bison::key_t{bison::hash("__wish_id")});
 }
 
+/// An instance of a class registered with exactly these fields, for
+/// object_inspector to reflect over; @p signature must differ when they do.
+inline bison::dynamic_ptr make_view(const std::string& signature, const std::vector<std::pair<std::string, bison::field>>& fields) {
+  using namespace bison;
+  register_key_name(hash(signature.c_str()), signature);
+  const key_t view_class{signature};
+  const key_t ns{hash("genie")};
+  dynamic_ptr view = dynamic::create_instance(ns, view_class);
+  if (!view || view->as<key_t>(dynamic::CLASS).id != view_class.id) {
+    auto proto = dynamic_ptr{view_class, {}};
+    for (const auto& [name, f] : fields) {
+      register_key_name(hash(name.c_str()), name);
+      proto->addField(key_t{name}, field{f});
+    }
+    dynamic::addClass(ns, std::move(proto), key_t{0U});
+    view = dynamic::create_instance(ns, view_class);
+  }
+  for (const auto& [name, f] : fields)
+    static_cast<field_base&>((*view)[key_t{name}]) = static_cast<const field_base&>(f);
+  return view;
+}
+
+/// @brief Word-wrap every multiline text input under @p node (wish does not
+///        ask ImGui to).
+inline void wrap_multiline_inputs(bison::dynamic& node) {
+  const bison::key_t children_key{bison::hash("children")};
+  auto* children = node.findField<bison::dynamic_ptr>(children_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEach([&](bison::key_t, const bison::field& f) {
+    if (!f.is<bison::dynamic_ptr>() || !f.as<bison::dynamic_ptr>())
+      return;
+    bison::dynamic& child = *f.as<bison::dynamic_ptr>();
+    if (child.get_as<bool>(bison::key_t{bison::hash("multiline")}, false)) {
+      constexpr int32_t kWordWrap = 1 << 24; // ImGuiInputTextFlags_WordWrap
+      const bison::key_t flags{bison::hash("flags")};
+      child[flags] = child.get_as<int32_t>(flags, 0) | kWordWrap;
+    }
+    wrap_multiline_inputs(child);
+  });
+}
+
 } // namespace bdg::genie

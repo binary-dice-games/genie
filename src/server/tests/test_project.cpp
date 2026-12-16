@@ -241,18 +241,18 @@ TEST_F(ProjectSessionTest, SessionWorksInTheProjectsResourcesWithoutUploads) {
   with_context([](genie::context& gs) { EXPECT_NE(gs.scene_manager->find("Level"_key), nullptr); });
 }
 
-TEST_F(ProjectSessionTest, WriteBackCopiesTheBakedFileAndAddsACopyMeta) {
+TEST_F(ProjectSessionTest, WriteBackOfASceneWritesItsJsonSourceAndSceneMeta) {
   with_context([&](genie::context& gs) {
     gs.scene_manager->load("scenes/level.scene", "Level"_key);
     gs.scene_manager->save("Level"_key, "scenes/saved.scene");
     ASSERT_TRUE(gs.asset_manager->write_back_copy("scenes/saved.scene"));
   });
   EXPECT_TRUE(fs::exists(dir_ / "assets" / "scenes" / "saved.scene"));
-  EXPECT_EQ(fs::file_size(dir_ / "assets" / "scenes" / "saved.scene"),
-      fs::file_size(dir_ / "resources" / "scenes" / "saved.scene"));
+  std::ifstream source(dir_ / "assets" / "scenes" / "saved.scene");
+  EXPECT_EQ(source.peek(), '{') << "a scene's source is JSON, not the baked bytes";
   std::ifstream meta(dir_ / "assets" / "scenes" / "saved.meta");
   std::string text((std::istreambuf_iterator<char>(meta)), std::istreambuf_iterator<char>());
-  EXPECT_NE(text.find("\"copy\""), std::string::npos);
+  EXPECT_NE(text.find("\"scene\""), std::string::npos);
   EXPECT_NE(text.find("saved.scene"), std::string::npos);
 }
 

@@ -159,6 +159,7 @@ class editor_shell : public wish::form {
     build,       ///< File > Build (spec/36_asset_packages)
     build_run,   ///< File > Build and Run
     clean_build, ///< File > Clean Build
+    exit_application, ///< File > Exit
     play, ///< toggles Play/Stop
     pause,
     step,

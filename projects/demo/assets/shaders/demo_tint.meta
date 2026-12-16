@@ -4,7 +4,7 @@
     { "role": "fragment", "path": "demo_tint.frag.glsl" }
   ],
   "shader_params": [
-    { "name": "rim_power", "component_count": 1, "default_value": [0.6], "usage": "Custom" }
+    { "name": "rim_power", "display_name": "Rim Power", "description": "How strongly the sprite is tinted magenta.", "component_count": 1, "default_value": [0.6], "usage": "Custom" }
   ],
   "shader_textures": []
 }

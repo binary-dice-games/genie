@@ -97,8 +97,8 @@ class ui_scroll_view_component : public component {
 
 /**
  * @brief A selector that opens a list (DESIGN 6.5): the selector's
- *        `"options"`, `"options_source"`, `"index"`, `"value"`, `"label"`
- *        and `"on_changed"`, plus `"template"` (path of a hidden list with
+ *        `"options"`, `"options_source"`, `"index"`, `"value"`, `"label"`,
+ *        plus `"template"` (path of a hidden list with
  *        a `UiScrollViewComponent`; empty: the first such child) and
  *        `"max_visible"`.
  *
@@ -138,8 +138,7 @@ class ui_dropdown_component : public ui_selector_component {
  *        `"mask_char"`, `"multiline"`, `"label"` (the interactable field:
  *        the text display), `"caret"` / `"selection"` (paths of quads the
  *        manager places; empty: created under the label at run time),
- *        `"caret_color"`, `"selection_color"`, `"on_changed"` and
- *        `"on_submit"`.
+ *        `"caret_color"`, `"selection_color"`.
  */
 class ui_text_input_component : public ui_interactable {
  public:

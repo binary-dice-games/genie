@@ -23,15 +23,15 @@ void add_agent_text_fields(dynamic& proto) {
   proto.addField("description"_rkey,
       field{std::string{}, attr<DisplayName>("Description"),
           attr<Description>("What this is and what it is for, written for someone (or an AI agent) who cannot see it."),
-          attr<Category>("Agent"), attr<Multiline>(3)});
+          attr<Category>("Agent"), attr<Order>(0), attr<Multiline>(3)});
   proto.addField("tags"_rkey,
       field{std::string{}, attr<DisplayName>("Tags"),
           attr<Description>("Comma-separated classification tags, e.g. theme:pirate, biome:coast."),
-          attr<Category>("Agent")});
+          attr<Category>("Agent"), attr<Order>(1)});
   proto.addField("notes"_rkey,
       field{std::string{}, attr<DisplayName>("Notes"),
           attr<Description>("Guidance for whoever edits this: how to use it, constraints, pitfalls."),
-          attr<Category>("Agent"), attr<Multiline>(3)});
+          attr<Category>("Agent"), attr<Order>(2), attr<Multiline>(3)});
 }
 
 void register_agent_info_component() {
@@ -42,16 +42,16 @@ void register_agent_info_component() {
       field{std::string{}, attr<DisplayName>("Role"),
           attr<Description>("Semantic role in the level: spawn_point, goal, hazard, waypoint, zone, decoration, npc, "
                             "camera_anchor ... Free text."),
-          attr<Category>("Agent")});
+          attr<Category>("Agent"), attr<Order>(3)});
   proto->addField("agent_access"_rkey,
       field{"Editable"_rkey, attr<DisplayName>("Agent Access"),
           attr<Description>("ReadOnly freezes this object and everything under it against AI agent edits (MCP "
                             "tools refuse); you can still edit it yourself."),
-          attr<Enum>(Enum::table{{"Editable", 0}, {"ReadOnly", 1}}), attr<Category>("Agent")});
+          attr<Enum>(Enum::table{{"Editable", 0}, {"ReadOnly", 1}}), attr<Category>("Agent"), attr<Order>(4)});
   proto->addField("authored_by"_rkey,
       field{"human"_rkey, attr<DisplayName>("Authored By"),
           attr<Description>("Who last wrote the text: a person or an AI agent (so AI text can be reviewed)."),
-          attr<Enum>(Enum::table{{"human", 0}, {"ai", 1}}), attr<Category>("Agent")});
+          attr<Enum>(Enum::table{{"human", 0}, {"ai", 1}}), attr<Category>("Agent"), attr<Order>(5)});
   (*proto)[dynamic::CLASS].addAttribute(attr<NotAnimatable>());
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Agent Info"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Agent"));

@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file editor_shell.cpp
 /// @brief Implementation of the EditorShell form (editor_shell.hpp).
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/editor_shell.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -173,6 +174,7 @@ std::map<std::string, uint64_t> stamp_ids(bison::rmi::context& c, wish::ui_tree&
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
     ids[path] = id.id;
   }
   return ids;
@@ -329,7 +331,9 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("sep3", kSeparator)
       .add("build", menu_item("&Build", "Ctrl+B", genie_icon("package")))
       .add("build_run", menu_item("Build and R&un", "Ctrl+Shift+B"))
-      .add("clean_build", menu_item("C&lean Build"));
+      .add("clean_build", menu_item("C&lean Build"))
+      .add("sep4", kSeparator)
+      .add("exit", menu_item("E&xit", {}, wish_icon("close")));
 
   children_builder edit;
   edit.add("undo", menu_item("&Undo", "Ctrl+Z", wish_icon("undo")))
@@ -568,14 +572,14 @@ void editor_shell::on_init() {
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
+  animation_ = make_panel<animation_window>("AnimationWindow"_key, "animation");
   // wish renders top-level windows in hash order and a window takes focus
-  // (so its dock tab) when it first appears: the Inspector's neighbours must
-  // not, or one of them replaces it as the default tab.
-  for (const char* tab : {"tiles", "sketch", "history"})
+  // (so its dock tab) when it first appears: the default tabs' neighbours
+  // must not, or one of them replaces the Inspector or the Assets panel.
+  for (const char* tab : {"tiles", "sketch", "history", "animation", "navigation", "log", "performance"})
     if (auto it = gs.ui_objects.find(panel_paths_[tab]); it != gs.ui_objects.end() && it->second)
       (*it->second)["flags"_key] =
           it->second->get_as<int32_t>("flags"_key, 0) | (1 << 12); // NoFocusOnAppearing
-  animation_ = make_panel<animation_window>("AnimationWindow"_key, "animation");
   build_ = dynamic::instantiate<build_window>("genie"_key, "BuildWindow"_key);
   build_->init(ctx(), sync_ctx_);
   panel_paths_["scene"] = internal_root_key_ + "_scene";
@@ -597,6 +601,7 @@ void editor_shell::on_init() {
   bind("menu.file.build", action::build);
   bind("menu.file.build_run", action::build_run);
   bind("menu.file.clean_build", action::clean_build);
+  bind("menu.file.exit", action::exit_application);
   bind("toolbar.build", action::build);
   bind("menu.edit.undo", action::undo);
   bind("menu.edit.redo", action::redo);
@@ -1061,6 +1066,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
       (*view)["camera_zoom"_key] = 1.0f;
     }
     break;
+  case action::exit_application:
+    request_application_close(gs); // the same question as the window's close
+    break;
   case action::build:
   case action::build_run:
   case action::clean_build:
@@ -1277,34 +1285,8 @@ void editor_shell::start_build(context& gs, bool clean, bool run) {
 }
 
 void editor_shell::create_object(context& gs, size_t choice) {
-  auto* em = gs.editor_manager.get();
-  if (!gs.scene_manager || !scene_name_.id || choice >= create_choices_.size())
-    return;
-  auto sc = gs.scene_manager->find(scene_name_);
-  if (!sc)
-    return;
-  key_t layer_key{};
-  std::optional<object_ref> parent;
-  if (auto sel = em->current_selection()) {
-    if (auto loc = locate_object(gs, *sel)) {
-      layer_key = loc->layer_key;
-      parent = *sel; // Unity: create under the selected object
-    }
-  }
-  if (layer_key.id && is_sketch_layer(gs, scene_name_, layer_key)) {
-    layer_key = key_t{0U}; // a sketch layer holds sketch elements, never objects
-    parent.reset();
-  }
-  if (!layer_key.id) {
-    sc->for_each_layer_ordered([&](key_t k, layer& l) {
-      if (!layer_key.id && !dynamic_cast<sketch_layer*>(&l))
-        layer_key = k;
-    });
-  }
-  if (!layer_key.id)
-    return;
-  if (auto created = instantiate_object_template(gs, create_choices_[choice].tmpl, scene_name_, layer_key, parent))
-    em->select(*created);
+  if (choice < create_choices_.size())
+    create_under_selection(gs, scene_name_, create_choices_[choice].tmpl);
 }
 
 void editor_shell::create_layer(context& gs, bool sketch) {

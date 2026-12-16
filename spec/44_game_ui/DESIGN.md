@@ -31,7 +31,7 @@ In scope:
 - Widgets: button, toggle, toggle group (radio buttons, tabs), selector,
   slider, scrollbar, scroll view, progress bar, dropdown, text input,
   tooltip, input prompt.
-- No-code behaviour: declarative actions on widget events and value
+- Behaviour: script handlers for widget events, and value
   bindings to settings and game state.
 - Localization: string tables in wish's `.lang` format, baked to binary,
   runtime language switching, arguments and plurals, per-language fonts and
@@ -65,8 +65,8 @@ Builds on:
 
 ## 2. Design goals
 
-1. **No code for common UI.** Menus, options screens and HUDs are built
-   from components, prefabs and declarative actions/bindings only.
+1. **Little code for common UI.** Menus, options screens and HUDs are built
+   from components, prefabs and bindings; what a widget does is script code.
 2. **Scene objects, not a second UI system.** Widgets are components on
    ordinary objects, so the editor (Hierarchy, Inspector, undo, prefabs),
    save/load, scripts, MCP and the renderer already handle them.
@@ -204,14 +204,14 @@ physics, audio) for one feature.
      └── object "PauseMenu"  UiRectComponent, UiPanelComponent(modal),
          │                   SpriteComponent(Sliced)  ← 9-slice background
          ├── object "Layout" UiRectComponent, UiLayoutComponent(Vertical)
-         │   ├── "Resume"    UiButtonComponent (prefab) ─action─> ClosePanel
+         │   ├── "Resume"    UiButtonComponent (prefab) ─script─> close_panel()
          │   ├── "Music"     UiSliderComponent ─binding─> settings:audio.music
-         │   └── "Language"  UiSelectorComponent ─action─> SetLanguage($value)
+         │   └── "Language"  UiSelectorComponent ─script─> set_language(value)
          └── object "Title"  UiRectComponent, TextComponent("$$PAUSE_TITLE")
 
  per session:
    ui_manager            canvases, layout pass, hit test, focus, panel stack,
-                         widget state machines, actions, bindings, tooltips
+                         widget state machines, events, bindings, tooltips
    localization_manager  current language, StringTables, fonts/asset overrides
 ```
 
@@ -479,13 +479,12 @@ A clickable image, with or without a label. The user's
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
-| `"on_click"` | action list | empty | Section 8.1. |
 | `"click_on"` | key | `Release` | `Release` (click when released over the button, cancelled if dragged off) or `Press` (games that want instant response). |
 | `"repeat"` | `bool` | `false` | Held button repeats `on_click` (0.4 s delay, 0.1 s rate) -- "+"/"-" steppers. |
 | `"hold_time"` | `float` | `0` | `> 0`: must be held that long to click ("hold to confirm"); `progress()` exposes the hold fraction for a fill image. |
 
 Events: `ui_click` (`source_id` = the button object). Script callback:
-`on_ui_click(event)`. Method: `click()` (runs the actions, for scripts and
+`on_click(event)`. Method: `click()` (raises the events, for scripts and
 tests).
 
 ### 6.3 `UiToggleComponent` and `UiToggleGroupComponent`
@@ -498,7 +497,6 @@ A checkbox or switch: on/off with a separate "checkmark" graphic.
 | `"checkmark"` | object ref | none | Shown when on, hidden when off (or faded, `"checkmark_fade"`). |
 | `"on_image"`, `"off_image"` | image path | `""` | Alternative to a checkmark: swap the target's image (switches). |
 | `"group"` | object ref | none | A `UiToggleGroupComponent`. |
-| `"on_changed"`, `"on_turned_on"`, `"on_turned_off"` | action list | empty | |
 
 `UiToggleGroupComponent`: radio buttons and **tabs**.
 
@@ -507,7 +505,6 @@ A checkbox or switch: on/off with a separate "checkmark" graphic.
 | `"allow_none"` | `bool` | `false` | Whether all toggles may be off. |
 | `"pages"` | `bool` | `false` | Tabs: each toggle's `"page"` object (a field added on the toggle when in a group) is shown when the toggle is on and hidden otherwise. `ui_page_prev`/`next` switch tabs. |
 | `"value"` | string | `""` | Name of the active toggle's object; bindable. |
-| `"on_changed"` | action list | empty | `$value` is the active toggle's name. |
 
 Events: `ui_value_changed` with `value` (bool for a toggle, name for a
 group). Script callback: `on_value_changed(value)`.
@@ -527,12 +524,11 @@ navigated with left/right when focused.
 | `"label"` | object ref | child `TextComponent` | Shows the current option. |
 | `"prev_button"`, `"next_button"` | object ref | none | Child `UiButtonComponent`s; disabled at the ends when not wrapping. |
 | `"indicator"` | object ref | none | Optional: a `UiLayoutComponent` whose children (pips) are highlighted by index. |
-| `"on_changed"` | action list | empty | `$value`, `$index`. |
 
 Implementation notes (step 10, sections 6.1-6.9): `ui_manager` writes a
 value widget's field on user input (click, drag, navigation, a
-selector's arrow buttons, shoulders on tabs) and only then runs its
-`"on_changed"` actions and publishes `ui_value_changed`; a value written
+selector's arrow buttons, shoulders on tabs) and only then publishes
+`ui_value_changed`; a value written
 from outside (a binding source, a script, the Inspector) only updates the
 visuals, which follow the fields every frame. Differences from the tables
 above: a toggle's checkmark is shown or hidden (`"checkmark_fade"` is not
@@ -555,7 +551,7 @@ the fade.
 ### 6.5 `UiDropdownComponent` (`"UiDropdownComponent"`)
 
 A selector that opens a list. Same `"options"`, `"options_source"`,
-`"index"` and `"on_changed"` as the selector, plus:
+`"index"` as the selector, plus:
 
 | Field | Type | Default | Notes |
 |---|---|---|---|
@@ -581,9 +577,7 @@ Selects a number in a range (volume, sensitivity, brightness).
 | `"track_click"` | key | `Jump` | Clicking the track: `Jump` to that point or `Step` towards it. |
 | `"nav_step"` | `float` | `0.1` of range or `step` | Change per left/right press; repeats while held, accelerating. |
 | `"value_label"` | object ref | none | Text showing the value through `"value_format"`. |
-| `"value_format"` | string | `"{0}"` | Pattern or `$$KEY` with `{0}` = the value; `"percent"` shows `round(100*t)%` in the current locale. |
-| `"on_changed"` | action list | empty | Every change while dragging. |
-| `"on_committed"` | action list | empty | Once on release / after navigation stops (write settings, play a sample sound). |
+| `"value_format"` | string | `"{0}"` | Pattern or `$$KEY` with `{0}` = the value; `"percent"` shows `round(100*t)%` in the current locale. |
 
 ### 6.7 `UiScrollbarComponent` (`"UiScrollbarComponent"`)
 
@@ -610,8 +604,7 @@ option lists, level selects.
 | `"scrollbar_visibility"` | key | `AutoHide` | `Permanent`, `AutoHide` (hidden when the content fits), `AutoHideAndExpandViewport`. |
 | `"snap"` | key | `None` | `None` or `Children`: after a drag, settles on the nearest child (carousels, paged level select). |
 | `"follow_focus"` | `bool` | `true` | Scroll so the focused descendant is fully visible (gamepad menus). |
-| `"normalized_position"` | `vec2` | `(0, 1)` | Bindable/settable; `1` = top. |
-| `"on_scrolled"` | action list | empty | |
+| `"normalized_position"` | `vec2` | `(0, 1)` | Bindable/settable; `1` = top. |
 
 Methods: `scroll_to(object)`, `scroll_to_normalized(vec2, animate)`.
 
@@ -646,7 +639,6 @@ Single- or multi-line text entry (player name, save name, chat, seed).
 | `"multiline"` | `bool` | `false` | Enter inserts a newline; submit is Ctrl+Enter. |
 | `"label"` | object ref | child `TextComponent` | Text display. |
 | `"caret_color"`, `"selection_color"` | `color4` | | Caret and selection drawn as solid quads. |
-| `"on_changed"`, `"on_submit"` | action list | empty | |
 
 Editing uses SDL text input (`SDL_StartTextInput` on focus), so IME
 composition (Chinese, Japanese, Korean) and the platform's on-screen
@@ -972,47 +964,27 @@ Following wish: log output, console/editor-only text, ids and object
 names. The editor itself stays English in this project (wish can translate
 it later through its own module mechanism).
 
-## 8. No-code behaviour
+## 8. Behaviour
 
-### 8.1 Actions
+### 8.1 Widget events
 
-An **action list** (`"on_click"`, `"on_changed"`, ...) is an ordered
-`dynamic_ptr` collection of `UiAction` entries, run in order when the event
-fires. Each entry has a `"kind"` and kind-specific fields:
+Widgets have no editor-side action lists (they were removed: an editable
+action list would have to grow a verb for everything a game can do).
+`ui_manager` publishes events with the widget's object as `source_id`, and
+`script_runtime` routes them to handlers on that object's script:
 
-| Kind | Fields | Effect |
-|---|---|---|
-| `OpenPanel` | `target` | Push a `UiPanelComponent` (5.5). |
-| `ClosePanel` | `target` (default: nearest panel ancestor) | Pop it. |
-| `Back` | | Same as `ui_cancel`. |
-| `SetActive` | `target`, `active` (`true`/`false`/`Toggle`) | Object visibility. |
-| `SetField` | `target`, `component`, `field`, `value` | Writes a field through bison reflection (as the Inspector does). |
-| `Call` | `target`, `method`, `args` | Calls a `Scriptable` method, including script methods (spec 23 section 7.6). |
-| `SendEvent` | `channel`, `params` | `event_manager::send` with `source_id` = the widget. |
-| `PlaySound` | `sound`, `volume` | |
-| `LoadScene` | `scene`, `loading_scene` | Asynchronous scene load (spec 35). |
-| `SetLanguage` | `language` | `localization_manager::set_language`. |
-| `SetSetting` | `key`, `value` | Writes a `settings:` value (8.2). |
-| `Save` / `Load` | `slot` | Persistence (spec 43). |
-| `Quit` | | Ends the game session (application exit in the player). |
+| Event | Handler |
+|---|---|
+| `ui_click` | `on_click(event)` |
+| `ui_toggle` | `on_toggle(value)` |
+| `ui_value_changed` | `on_value_changed(value)` |
+| `ui_value_committed` | `on_value_committed(value)` |
+| `ui_submit` | `on_submit(text)` |
+| `ui_scrolled` | `on_scrolled(position)` |
 
-An action list is stored as a `dynamic` whose numeric entries `0..n-1`
-are `"UiAction"` objects (`src/game_ui/ui_actions.hpp`); `"kind"` and
-`"active"` may be keys or strings. `Call` without a `component` sends the
-method to the target's scripts (`genie.send`); `Save` saves the active
-scene and the global tree; `LoadScene` replaces the active scene (same
-name, activated when done).
-
-`target` is an object reference resolved by path relative to the widget
-(`"../Options"`, `"/UI/HUD/PauseMenu"`), as prefab overrides already do,
-so it survives prefab instancing. Values may be literals or the tokens
-`$value`, `$index`, `$text` (the widget's new value). Action errors (no
-such target, wrong field type) are logged once per action with the widget
-path and do not stop the remaining actions.
-
-`Call` and `SetField` go through the same reflection and the same
-`Scriptable` gate as scripts, so a UI action can do nothing a script could
-not.
+Object references between UI components are stable ids (`object_ref`), as
+everywhere else; `src/game_ui/ui_path.hpp` resolves relative paths only for
+binding sources.
 
 ### 8.2 Value bindings
 
@@ -1072,7 +1044,7 @@ running frame after scripts and coroutines (`update_session()`), over every
 object below the active scene's canvases (hidden ones included;
 `src/game_ui/ui_bindings.hpp`). Each binding keeps its parsed source and
 the last source and widget values; a changed source value updates the
-widget (converted to the field's type, without running any action list),
+widget (converted to the field's type, without raising events),
 a widget change on a two-way source writes the source. Object sources are
 resolved each frame (a replaced object rebinds by itself) and only expose
 fields scripts may read. A binding whose source cannot be resolved keeps
@@ -1178,7 +1150,7 @@ prefabs, editable in the Inspector, reachable over RMI and MCP:
 `UiDropdownComponent`, `UiSliderComponent`, `UiScrollbarComponent`,
 `UiScrollViewComponent`, `UiProgressBarComponent`,
 `UiTextInputComponent`, `UiInputPromptComponent`, `UiTooltipComponent`,
-`UiAction`, `StringTable`. Managers: `ui_manager` (`"__GenieUiManager"`),
+`StringTable`. Managers: `ui_manager` (`"__GenieUiManager"`),
 `localization_manager` (`"__GenieLocalizationManager"`), found by RMI like
 the other managers.
 
@@ -1231,11 +1203,10 @@ existing field tools.
   handles and snapping to the parent and siblings are future work.
 - **Inspector**: anchor presets (5.2), driven fields (pose position and
   scale, mesh/text box and pivot, and the rect itself under a
-  `UiLayoutComponent`) greyed with "Driven by UI layout", action list editor (kind combo, target picker by drag from the
-  Hierarchy), binding field with source autocomplete, border editor for
+  `UiLayoutComponent`) greyed with "Driven by UI layout", binding field with source autocomplete, border editor for
   sliced images, key picker for `$$` strings (search keys, shows the
   translation). *Implemented so far:* anchor presets and greyed driven
-  fields; action lists and bindings use the generic Inspector, keys are
+  fields; bindings use the generic Inspector, keys are
   listed by the `list_strings` MCP tool (PLAN step 12).
   Widget fields naming an asset are tagged `AssetRef` (images, sounds, the
   prompt's glyph atlas, which takes any image of the atlas), and fields

@@ -20,7 +20,8 @@
       ],
       "description": "Split at the corners, in pixels.",
       "min": 0,
-      "max": 30
+      "max": 30,
+      "display_name": "Strength"
     }
   ],
   "passes": [

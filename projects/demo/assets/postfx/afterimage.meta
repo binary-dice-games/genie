@@ -20,7 +20,9 @@
         0.85
       ],
       "min": 0,
-      "max": 0.99
+      "max": 0.99,
+      "display_name": "Decay",
+      "description": "How much of the previous frame remains; higher leaves longer trails."
     }
   ],
   "passes": [

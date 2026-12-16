@@ -22,6 +22,7 @@
 #include "src/imgui/post_processing.hpp"
 #include "src/logging/genie_log.hpp"
 #ifndef GENIE_PLAYER_ONLY
+#include "src/editor/object_templates.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_manager.hpp"
@@ -61,6 +62,7 @@
 #include "src/render/post_chain.hpp"
 #include "src/render/text_layout.hpp"
 #include "src/particle/particle_emitter_component.hpp"
+#include "src/perf/memory_report.hpp"
 #include "src/particle/particle_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/component.hpp"
@@ -286,6 +288,7 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
   void* handle = video_mgr.cached_gpu_texture(object_id, channel);
   if (!handle) {
     handle = gpu.create_dynamic_texture(width, height);
+    perf::memory_monitor::instance().label(handle, perf::memory_category::video, "Video frame texture");
     video_mgr.set_cached_gpu_texture(object_id, channel, handle);
   }
   gpu.update_dynamic_texture(handle, pixels);
@@ -2476,6 +2479,32 @@ void handle_prefab_drop(const wish::context& s, const view_2d& base, key_t scene
 /// Pan and wheel zoom are anchored to the editor's active layer
 /// (spec/25_camera_parallax/DESIGN.md section 5): its content stays under the
 /// cursor. The gizmo uses the selected object's own layer view.
+/// @brief The Scene view's right-click menu: create an object under the
+///        selection (else in the active layer). A right drag still zooms.
+void viewport_create_menu(context& gs, key_t scene_name) {
+  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+      ImGui::IsMouseReleased(ImGuiMouseButton_Right)) {
+    const ImVec2 drag = ImGui::GetMouseDragDelta(ImGuiMouseButton_Right); // zero below the drag threshold
+    if (drag.x == 0.0f && drag.y == 0.0f)
+      ImGui::OpenPopup("##viewport_create");
+  }
+  if (!ImGui::BeginPopup("##viewport_create"))
+    return;
+  ImGui::TextDisabled("Create");
+  ImGui::Separator();
+  for (const auto& [category, choices] : object_create_choices(gs.project_dir, gs.resource_dir))
+    if (ImGui::BeginMenu(category.c_str())) {
+      for (const create_choice& choice : choices) {
+        ImGui::PushID(&choice);
+        if (ImGui::MenuItem(choice.label.c_str()))
+          create_under_selection(gs, scene_name, choice.tmpl);
+        ImGui::PopID();
+      }
+      ImGui::EndMenu();
+    }
+  ImGui::EndPopup();
+}
+
 void draw_and_handle_gizmo(
     const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc, key_t scene_name) {
   const auto& gs = static_cast<const context&>(s);
@@ -2489,6 +2518,8 @@ void draw_and_handle_gizmo(
   // `const_cast<ui_element&>(node)[...] = ...` field writes (see
   // DragFloat's identical pattern in wish's own imgui_ui_renderer.cpp).
   auto& mut_gs = const_cast<context&>(gs);
+
+  viewport_create_menu(mut_gs, scene_name);
 
   gizmo_drag_state& state = gizmo_state_for(node);
   transform_tool tool = gs.editor_manager->current_tool();
@@ -2837,6 +2868,9 @@ void render_curve_editor(wish::imgui_renderer&, const wish::ui_element& node, co
         state.keyframe_index = static_cast<int32_t>(i);
         state.channel_index = c;
         state.target = *selection;
+        // The Inspector's object, which its lock keeps apart from the selection.
+        if (const key_t shown = node.get_as<key_t>("target_object"_key, key_t{0U}); shown.id != 0U)
+          state.target.object_id = shown;
         state.component_class = node.get_as<key_t>("target_component_class"_key, key_t{0U});
         state.field_name = node.get_as<key_t>("target_field"_key, key_t{0U});
         state.start_value = v;
@@ -3856,8 +3890,10 @@ ImTextureID glyph_page_texture(deferred_capable_renderer& gpu, gpu_font& font, i
   auto& pages = font.face->pages();
   if (index < 0 || static_cast<size_t>(index) >= pages.size())
     return ImTextureID{};
-  while (font.pages.size() < pages.size())
+  while (font.pages.size() < pages.size()) {
     font.pages.push_back(gpu.create_dynamic_texture(text::kPageSize, text::kPageSize));
+    perf::memory_monitor::instance().label(font.pages.back(), perf::memory_category::fonts, "Text glyph page");
+  }
   text::glyph_page& page = pages[static_cast<size_t>(index)];
   gpu_dynamic_texture handle = font.pages[static_cast<size_t>(index)];
   if (page.dirty) {

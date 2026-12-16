@@ -3,6 +3,7 @@
  * @file build_window.cpp
  * @brief Implements genie::build_window.
  */
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/build_window.hpp"
 #include "src/packaging/vfs.hpp"
 
@@ -165,6 +166,7 @@ std::string build_window::open_modal(const std::string& prefix, const std::strin
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
     ids[path] = id;
   }
   auto root_elem = tree[""];

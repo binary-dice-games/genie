@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file timeline_renderer.cpp
 #include "src/imgui/timeline_renderer.hpp"
+#include "src/imgui/ui_scale.hpp"
 
 #include "src/animation/animation_binding.hpp"
 #include "src/bison/bison_object.hpp"
@@ -27,6 +28,7 @@ using namespace timeline_metrics;
 namespace {
 
 constexpr float kKeyRadius = 5.0f;
+constexpr float kMinHeight = 160.0f; // However small the panel is.
 constexpr const char* kInterpNames[] = {"Step", "Linear", "Ease In", "Ease Out", "Ease In-Out", "Bezier"};
 
 constexpr ImU32 kBackground = IM_COL32(38, 43, 56, 255);
@@ -93,26 +95,29 @@ std::string group_label(const anim_group& group, const std::string& root_name) {
 }
 
 void draw_diamond(ImDrawList* dl, float x, float y, ImU32 color) {
-  dl->AddQuadFilled({x, y - kKeyRadius}, {x + kKeyRadius, y}, {x, y + kKeyRadius}, {x - kKeyRadius, y}, color);
+  const float r = kKeyRadius * ui_scale();
+  dl->AddQuadFilled({x, y - r}, {x + r, y}, {x, y + r}, {x - r, y}, color);
 }
 
 void draw_trash(ImDrawList* dl, ImVec2 c, ImU32 color) {
-  dl->AddLine({c.x - 5, c.y - 4}, {c.x + 5, c.y - 4}, color, 1.5f);
-  dl->AddLine({c.x - 2, c.y - 6}, {c.x + 2, c.y - 6}, color, 1.5f);
-  dl->AddRect({c.x - 4, c.y - 3}, {c.x + 4, c.y + 6}, color, 1.0f, 0, 1.5f);
+  const float u = ui_scale();
+  dl->AddLine({c.x - 5 * u, c.y - 4 * u}, {c.x + 5 * u, c.y - 4 * u}, color, 1.5f * u);
+  dl->AddLine({c.x - 2 * u, c.y - 6 * u}, {c.x + 2 * u, c.y - 6 * u}, color, 1.5f * u);
+  dl->AddRect({c.x - 4 * u, c.y - 3 * u}, {c.x + 4 * u, c.y + 6 * u}, color, 1.0f, 0, 1.5f * u);
 }
 
 void draw_curve_glyph(ImDrawList* dl, ImVec2 c, anim_interp interp, ImU32 color) {
-  const ImVec2 a{c.x - 6, c.y + 4}, b{c.x + 6, c.y - 4};
+  const float u = ui_scale();
+  const ImVec2 a{c.x - 6 * u, c.y + 4 * u}, b{c.x + 6 * u, c.y - 4 * u};
   if (interp == anim_interp::Step) {
-    dl->AddLine(a, {b.x, a.y}, color, 1.5f);
-    dl->AddLine({b.x, a.y}, b, color, 1.5f);
+    dl->AddLine(a, {b.x, a.y}, color, 1.5f * u);
+    dl->AddLine({b.x, a.y}, b, color, 1.5f * u);
   } else if (interp == anim_interp::Linear) {
-    dl->AddLine(a, b, color, 1.5f);
+    dl->AddLine(a, b, color, 1.5f * u);
   } else {
-    const float in = interp == anim_interp::EaseOut ? 0.0f : 7.0f;
-    const float out = interp == anim_interp::EaseIn ? 0.0f : 7.0f;
-    dl->AddBezierCubic(a, {a.x + in, a.y}, {b.x - out, b.y}, b, color, 1.5f);
+    const float in = interp == anim_interp::EaseOut ? 0.0f : 7.0f * u;
+    const float out = interp == anim_interp::EaseIn ? 0.0f : 7.0f * u;
+    dl->AddBezierCubic(a, {a.x + in, a.y}, {b.x - out, b.y}, b, color, 1.5f * u);
   }
 }
 
@@ -126,7 +131,7 @@ void collect_keys(const anim_group& group, const anim_track& track, std::map<int
 
 void register_timeline_element() {
   auto proto = dynamic_ptr{"Timeline"_rkey, {}};
-  proto->addField("height"_rkey, field{160.0f, attr<DisplayName>("Minimum Height"), attr<Category>("Layout")});
+  proto->addField("height"_rkey, field{-1.0f, attr<DisplayName>("Height"), attr<Category>("Layout")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Timeline"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The Animation panel's keyframe timeline."));
   dynamic::addClass("wish"_key, std::move(proto), "Element"_key,
@@ -136,8 +141,18 @@ void register_timeline_element() {
 void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const wish::context& s) {
   auto& gs = const_cast<context&>(static_cast<const context&>(s));
   const ImVec2 avail = ImGui::GetContentRegionAvail();
-  const float width = std::max(avail.x, kTreeWidth + kActionsWidth + 120.0f);
-  const float height = std::max(avail.y, node.get_as<float>("height"_key, 160.0f));
+  // The metrics follow the UI scale, and never clip the font.
+  const float u = ui_scale();
+  const float line = ImGui::GetTextLineHeight();
+  const float kTreeWidth = timeline_metrics::kTreeWidth * u;
+  const float kActionsWidth = timeline_metrics::kActionsWidth * u;
+  const float kRulerHeight = std::max(timeline_metrics::kRulerHeight * u, line + 8.0f);
+  const float kRowHeight = std::max(timeline_metrics::kRowHeight * u, line + 4.0f);
+  const float kFooterHeight = std::max(timeline_metrics::kFooterHeight * u, line + 10.0f);
+  const float kFrameZeroInset = timeline_metrics::kFrameZeroInset * u;
+  const float kTextTop = (kRowHeight - line) * 0.5f;
+  const float width = std::max(avail.x, kTreeWidth + kActionsWidth + 120.0f * u);
+  const float height = std::max(avail.y, kMinHeight * u);
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   const ImVec2 corner{origin.x + width, origin.y + height};
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -211,13 +226,13 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
   int32_t step = 1;
   for (int32_t candidate : {1, 5, 10, 25, 50, 100, 500, 1000}) {
     step = candidate;
-    if (static_cast<float>(candidate) * state.frame_width >= 40.0f)
+    if (static_cast<float>(candidate) * state.frame_width >= 40.0f * u)
       break;
   }
   const int32_t first = std::max(static_cast<int32_t>(state.scroll) / step * step, 0);
   for (int32_t f = first; x_of(f) < right; f += step) {
     dl->AddLine({x_of(f), origin.y + 4.0f}, {x_of(f), body_bottom}, kGridLine);
-    dl->AddText({x_of(f) + 3.0f, origin.y + 5.0f}, f <= clip->duration ? kText : kDimText, std::to_string(f).c_str());
+    dl->AddText({x_of(f) + 3.0f, origin.y + (kRulerHeight - line) * 0.5f}, f <= clip->duration ? kText : kDimText, std::to_string(f).c_str());
   }
   dl->PopClipRect();
 
@@ -238,7 +253,7 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
 
     std::map<int32_t, std::vector<key_ref>> frames;
     ImU32 color = kKey;
-    float text_x = origin.x + 8.0f;
+    float text_x = origin.x + 8.0f * u;
     if (item.what == row::kind::summary) {
       color = kSummaryKey;
       for (const anim_group& group : clip->groups)
@@ -248,24 +263,24 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
       for (const anim_track& track : item.group->tracks)
         collect_keys(*item.group, track, frames);
       // Disclosure triangle.
-      const ImVec2 c{origin.x + 10.0f, mid};
+      const ImVec2 c{origin.x + 10.0f * u, mid};
       if (item.open)
-        dl->AddTriangleFilled({c.x - 4, c.y - 2}, {c.x + 4, c.y - 2}, {c.x, c.y + 3}, kText);
+        dl->AddTriangleFilled({c.x - 4 * u, c.y - 2 * u}, {c.x + 4 * u, c.y - 2 * u}, {c.x, c.y + 3 * u}, kText);
       else
-        dl->AddTriangleFilled({c.x - 2, c.y - 4}, {c.x + 3, c.y}, {c.x - 2, c.y + 4}, kText);
+        dl->AddTriangleFilled({c.x - 2 * u, c.y - 4 * u}, {c.x + 3 * u, c.y}, {c.x - 2 * u, c.y + 4 * u}, kText);
       if (row_clicked && mouse.x < left) {
         if (!state.collapsed.erase(item.label))
           state.collapsed.insert(item.label);
         consumed = true;
       }
-      text_x = origin.x + 20.0f;
+      text_x = origin.x + 20.0f * u;
     } else {
       collect_keys(*item.group, *item.track, frames);
-      text_x = origin.x + 34.0f;
-      draw_diamond(dl, origin.x + 24.0f, mid, kKey);
+      text_x = origin.x + 34.0f * u;
+      draw_diamond(dl, origin.x + 24.0f * u, mid, kKey);
     }
     dl->PushClipRect({origin.x, std::max(y, body_top)}, {left - 4.0f, std::min(y + kRowHeight, body_bottom)}, true);
-    dl->AddText({text_x, y + 3.0f}, item.missing ? kWarning : kText, item.label.c_str());
+    dl->AddText({text_x, y + kTextTop}, item.missing ? kWarning : kText, item.label.c_str());
     dl->PopClipRect();
 
     for (const auto& [frame, refs] : frames)
@@ -273,10 +288,10 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
 
     // Right column: interpolation and delete, or relink for a lost group.
     if (item.what == row::kind::track) {
-      const ImVec2 curve_at{right + 16.0f, mid};
-      const ImVec2 trash_at{right + 40.0f, mid};
-      const bool over_curve = std::abs(mouse.x - curve_at.x) <= 11.0f;
-      const bool over_trash = std::abs(mouse.x - trash_at.x) <= 11.0f;
+      const ImVec2 curve_at{right + 16.0f * u, mid};
+      const ImVec2 trash_at{right + 40.0f * u, mid};
+      const bool over_curve = std::abs(mouse.x - curve_at.x) <= 11.0f * u;
+      const bool over_trash = std::abs(mouse.x - trash_at.x) <= 11.0f * u;
       const anim_interp interp = item.track->keys.empty() ? anim_interp::Linear : item.track->keys.front().interp;
       draw_curve_glyph(dl, curve_at, interp, over_curve ? kText : kDimText);
       draw_trash(dl, trash_at, kDimText);
@@ -298,7 +313,7 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
         ImGui::OpenPopup("##track_interp");
       }
     } else if (item.what == row::kind::group && item.missing) {
-      dl->AddText({right + 4.0f, y + 3.0f}, kWarning, "relink");
+      dl->AddText({right + 4.0f * u, y + kTextTop}, kWarning, "relink");
       if (row_clicked && mouse.x >= right) {
         consumed = true;
         const auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
@@ -317,7 +332,7 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
   if (state.drag == timeline_state::drag_t::none && !consumed && hovered) {
     const drawn_key* hit = nullptr;
     for (const drawn_key& k : keys)
-      if (std::abs(k.x - mouse.x) <= kKeyRadius + 1.0f && std::abs(k.y - mouse.y) < kRowHeight * 0.5f &&
+      if (std::abs(k.x - mouse.x) <= (kKeyRadius + 1.0f) * u && std::abs(k.y - mouse.y) < kRowHeight * 0.5f &&
           mouse.y >= body_top && mouse.x >= left && mouse.x < right)
         hit = &k;
     auto all_selected = [&](const drawn_key& k) {
@@ -389,7 +404,7 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
   if (head >= left && head < right) {
     const ImU32 color = session->recording() ? kRecordHead : kPlayhead;
     dl->AddLine({head, origin.y + 4.0f}, {head, body_bottom}, color, 2.0f);
-    dl->AddTriangleFilled({head - 5, origin.y + 2}, {head + 5, origin.y + 2}, {head, origin.y + 9}, color);
+    dl->AddTriangleFilled({head - 5 * u, origin.y + 2}, {head + 5 * u, origin.y + 2}, {head, origin.y + 9 * u}, color);
   }
   dl->AddLine({left, origin.y}, {left, body_bottom}, kGridLine);
   dl->AddLine({right, origin.y}, {right, body_bottom}, kGridLine);
@@ -417,20 +432,20 @@ void render_timeline(wish::imgui_renderer&, const wish::ui_element& node, const 
 
   // ── Footer: frame scroll and zoom ──
   // Thin sliders, clear of the frame above.
-  ImGui::SetCursorScreenPos({left, body_bottom + 6.0f});
+  ImGui::SetCursorScreenPos({left, body_bottom + (kFooterHeight - line) * 0.5f});
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f, 0.0f));
-  const float scroll_width = std::max(right - left - 180.0f, 60.0f);
+  const float scroll_width = std::max(right - left - 180.0f * u, 60.0f);
   const float visible = (right - left) / state.frame_width;
   const float length = static_cast<float>(std::max(clip->duration, 1));
   // The grab covers the visible share, like a scrollbar's.
-  ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(scroll_width * visible / (visible + length), 12.0f));
+  ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, std::max(scroll_width * visible / (visible + length), 12.0f * u));
   ImGui::SetNextItemWidth(scroll_width);
   ImGui::SliderFloat("##scroll", &state.scroll, 0.0f, length, "");
   ImGui::PopStyleVar();
   ImGui::SameLine();
   ImGui::TextUnformatted("Zoom");
   ImGui::SameLine();
-  ImGui::SetNextItemWidth(120.0f);
+  ImGui::SetNextItemWidth(120.0f * u);
   ImGui::SliderFloat("##zoom", &state.frame_width, 1.0f, 60.0f, "", ImGuiSliderFlags_Logarithmic);
   ImGui::PopStyleVar();
 

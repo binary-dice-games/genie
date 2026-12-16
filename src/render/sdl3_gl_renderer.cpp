@@ -2,6 +2,8 @@
 /// @file sdl3_gl_renderer.cpp
 /// @brief Implements sdl3_gl_renderer (spec/07_rendering/DESIGN.md's
 /// "`sdl3_gl_renderer`" section).
+#include "src/imgui/ui_scale.hpp"
+#include "src/render/window_scale.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_window_video.hpp"
 #include "src/render/window_icon.hpp"
@@ -198,6 +200,8 @@ void sdl3_gl_renderer::setup() {
   window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
     throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
+  set_display_scale(SDL_GetWindowDisplayScale(window_));
+  scale_window(window_, width_, height_);
   set_genie_window_icon(window_); // best effort
 
   gl_context_ = SDL_GL_CreateContext(window_);
@@ -244,7 +248,9 @@ void sdl3_gl_renderer::setup() {
   io.ConfigDockingWithShift = false;
   io.ConfigWindowsMoveFromTitleBarOnly = true;
   ImFontConfig font_cfg;
-  font_cfg.SizePixels = font_size_;
+  font_cfg.SizePixels = static_cast<float>(font_size_) * ui_scale();
+  ImGui::GetStyle().ScaleAllSizes(ui_scale());
+  set_ui_font_size(font_size_);
   io.Fonts->AddFontDefault(&font_cfg);
 
   ImGui_ImplSDL3_InitForOpenGL(window_, gl_context_);
@@ -286,6 +292,7 @@ void sdl3_gl_renderer::teardown() {
       glDeleteTextures(1, &tex);
   }
   texture_cache_.clear();
+  texture_dims_.clear();
   resident_textures_ = 0;
   resident_texture_bytes_ = 0;
   for (auto& [key, id] : solid_texture_cache_) {
@@ -468,6 +475,8 @@ void sdl3_gl_renderer::render_session(const bdg::wish::ui_element& root, const b
 
 void sdl3_gl_renderer::end_frame() {
   count_presented_frame();
+  // Sizes no viewport has any more, e.g. after a panel was resized.
+  release_idle_targets(target_groups_, ++target_frame_, [this](target_group_state& g) { destroy_target_group(g); });
   perf_ui_.reset();
   perf_frame_closer perf_closer;
   std::optional<perf::scope> perf_submit;
@@ -476,6 +485,9 @@ void sdl3_gl_renderer::end_frame() {
   ImDrawData* draw_data = ImGui::GetDrawData();
   report_backend_counters(
       draw_data, resident_textures_, resident_texture_bytes_, target_groups_, persistent_groups_);
+  publish_backend_memory(draw_data, texture_dims_, dynamic_texture_dims_,
+      [](auto tex) { return reinterpret_cast<const void*>(static_cast<uintptr_t>(tex)); },
+      {}, target_groups_, persistent_groups_);
 
   gl_.BindFramebuffer(GL_FRAMEBUFFER, 0);
   int draw_w = 0, draw_h = 0;
@@ -575,6 +587,7 @@ ImTextureID sdl3_gl_renderer::get_or_load_texture(const std::string& src, const 
   texture_cache_[src] = id;
   ++resident_textures_;
   resident_texture_bytes_ += static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+  texture_dims_[src] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
   return id;
 }
 
@@ -598,6 +611,7 @@ void sdl3_gl_renderer::upload_texture_rows(
     texture_cache_[src] = static_cast<ImTextureID>(it->second);
     ++resident_textures_;
     resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
+    texture_dims_[src] = {static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
     partial_textures_.erase(it);
   }
 }
@@ -621,10 +635,13 @@ sdl3_gl_renderer::target_group_state& sdl3_gl_renderer::target_group_for(const g
   const uint64_t key = desc.target_id != 0 ? desc.target_id : pass_shape_key(desc);
   auto it = groups.find(key);
   if (it != groups.end() && it->second.width == desc.width && it->second.height == desc.height &&
-      it->second.format == desc.format && it->second.color_textures.size() == static_cast<size_t>(desc.color_count))
+      it->second.format == desc.format && it->second.color_textures.size() == static_cast<size_t>(desc.color_count)) {
+    it->second.last_used = target_frame_;
     return it->second;
+  }
 
   target_group_state group;
+  group.last_used = target_frame_;
   group.width = desc.width;
   group.height = desc.height;
   group.format = desc.format;

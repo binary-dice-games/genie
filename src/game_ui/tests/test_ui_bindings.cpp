@@ -214,21 +214,3 @@ TEST_F(UiBindingsTest, BrokenBindingsKeepTheLiteral) {
   EXPECT_EQ(text_of(label), "literal");
   EXPECT_EQ(text_of(other), "kept");
 }
-
-TEST_F(UiBindingsTest, BindingWritesRunNoActions) {
-  ui_action_services actions;
-  actions.settings = settings;
-  mgr->set_action_services(actions);
-  auto act = std::make_shared<dynamic>(dynamic::instantiate("genie"_key, "UiAction"_key));
-  (*act)["kind"_key] = field{std::string{"SetSetting"}};
-  (*act)["key"_key] = field{std::string{"clicked"}};
-  (*act)["value"_key] = field{true};
-  auto list = std::make_shared<dynamic>();
-  (*list)[std::size_t{0}] = dynamic_ptr{act};
-  (*button)["on_click"_key] = dynamic_ptr{list};
-  settings->set("ui.hold", field{1.0f});
-  (*button)["hold_time_binding"_key] = std::string{"settings:ui.hold"};
-  frame();
-  EXPECT_FLOAT_EQ(button->hold_time(), 1.0f);
-  EXPECT_FALSE(settings->get("clicked").has_value()) << "a source change is not a click";
-}

@@ -522,6 +522,9 @@ bake fails loudly instead of reading shifted uniforms.
 
 Additive, genie-owned (no wish change):
 
+- A shape-keyed group no pass used for `kIdleTargetFrames` frames is freed
+  (`src/render/target_cache.hpp`): without that, every size a viewport was
+  resized to stays allocated.
 - `gpu_pass_desc::target_id` (`uint64_t`, 0 = today's shape-keyed cache).
   Non-zero ids name persistent target groups that survive across frames and
   are never shared with another id; `release_gpu_targets(id)` frees one.

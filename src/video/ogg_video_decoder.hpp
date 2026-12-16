@@ -77,6 +77,24 @@ class ogg_video_decoder {
   result read(video_frame& frame, std::vector<float>& pcm);
 
   /**
+   * @brief Decode the next audio block only, reading as far ahead in the file
+   *        as needed; video packets met on the way stay buffered for
+   *        read_video(). Lets a player keep its audio fed while it holds
+   *        back video (interleaving is coarse: a page of audio can follow a
+   *        second of video).
+   * @return `result::audio`, `result::end_of_stream` (also without audio) or
+   *         `result::error`.
+   */
+  result read_audio(std::vector<float>& pcm);
+
+  /// @brief Decode the next video frame only, as read_audio().
+  result read_video(video_frame& frame);
+
+  /// @brief Drop the audio packets buffered so far (a player with no audio
+  ///        output, which would otherwise keep them all in memory).
+  void discard_audio();
+
+  /**
    * @brief Restart decoding from the first frame. Timestamps restart at 0.
    * @return `false` if the file could not be re-read.
    */

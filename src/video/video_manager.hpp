@@ -9,6 +9,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
+#include "src/perf/memory_report.hpp"
 
 #include "src/bison/bison_object.hpp"
 
@@ -130,6 +131,10 @@ class video_manager : public bison::dynamic {
   ///         currently tracked, or its decode thread hasn't produced a
   ///         first frame yet.
   frame_view current_frame(bison::key_t object_id) const;
+
+  /// @brief Appends each playing video's decoded frames (queued and shown),
+  ///        for the performance panel's memory report.
+  void memory_usage(std::vector<perf::memory_item>& out) const;
 
   /// @brief Which texture channel (spec/03_assets/DESIGN.md's
   ///        "Texture atlases" section's `atlas_channel`) a cached GPU texture

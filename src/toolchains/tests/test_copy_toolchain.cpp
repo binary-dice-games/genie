@@ -52,9 +52,9 @@ TEST_F(CopyToolchainTest, CopiesBytesUnchangedKeepingTheExtension) {
 }
 
 TEST_F(CopyToolchainTest, OverwritesAPreviousBake) {
-  ASSERT_TRUE(bake("first", "level.scene")) << error;
-  ASSERT_TRUE(bake("second", "level.scene")) << error;
-  EXPECT_EQ(read(output_dir / "baked.scene"), "second");
+  ASSERT_TRUE(bake("first", "level.dat")) << error;
+  ASSERT_TRUE(bake("second", "level.dat")) << error;
+  EXPECT_EQ(read(output_dir / "baked.dat"), "second");
 }
 
 TEST_F(CopyToolchainTest, RejectsMissingRoleAndDirectorySource) {

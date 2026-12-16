@@ -25,7 +25,9 @@
         "Iris",
         "Dissolve",
         "Pixel Dissolve"
-      ]
+      ],
+      "display_name": "Mode",
+      "description": "Shape of the transition."
     },
     {
       "name": "progress",
@@ -34,7 +36,9 @@
         0.0
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Progress",
+      "description": "From 0 (scene) to 1 (covered); animate it."
     },
     {
       "name": "color",
@@ -44,7 +48,9 @@
         0.0,
         0.0
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Color",
+      "description": "Colour that covers the screen."
     },
     {
       "name": "center",
@@ -54,7 +60,8 @@
         0.0
       ],
       "description": "Iris centre.",
-      "kind": "WorldPosition"
+      "kind": "WorldPosition",
+      "display_name": "Center"
     },
     {
       "name": "angle",
@@ -63,7 +70,8 @@
         0.0
       ],
       "description": "Wipe direction (radians).",
-      "kind": "Direction"
+      "kind": "Direction",
+      "display_name": "Angle"
     },
     {
       "name": "softness",
@@ -72,7 +80,9 @@
         0.08
       ],
       "min": 0,
-      "max": 0.5
+      "max": 0.5,
+      "display_name": "Softness",
+      "description": "Softness of the edge."
     }
   ],
   "passes": [

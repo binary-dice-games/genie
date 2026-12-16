@@ -128,6 +128,12 @@ class hierarchy_window : public wish::form {
     wish::ui_element_ptr node;
   };
 
+  /// @brief A row's tree label.
+  static std::string row_label(const hierarchy_row& row);
+  /// @brief Everything rebuild_tree() shows except the row names.
+  std::string tree_signature(context& gs, const std::vector<object_ref>& selected) const;
+  std::string built_signature_; ///< tree_signature() of the built tree.
+
   /// What a context-menu item does.
   enum class row_action {
     create_child,

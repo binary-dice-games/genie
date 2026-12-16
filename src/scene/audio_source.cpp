@@ -58,7 +58,7 @@ void register_audio_source() {
           std::string{""},
           attr<DisplayName>("Sound"),
           attr<Description>("Lookup name of the sound_asset this source plays."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(0),
           attr<Hidden>(), // assigned through the Inspector's drop slot
           attr<AssetRef>("SoundAsset", "set_sound_name")});
   proto->addField(
@@ -67,14 +67,14 @@ void register_audio_source() {
           float{1.0f},
           attr<DisplayName>("Volume"),
           attr<Description>("Per-source volume multiplier."),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(2)});
   proto->addField(
       "loop"_rkey,
       field{
           false,
           attr<DisplayName>("Loop"),
           attr<Description>("Whether playback repeats when it reaches the end."),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(3)});
   proto->addField(
       "autoplay"_rkey,
       field{
@@ -82,7 +82,7 @@ void register_audio_source() {
           attr<DisplayName>("Autoplay"),
           attr<Description>("Start playing the first tick this source is discovered, with no "
                             "explicit play() call."),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(4)});
   proto->addField(
       "attenuation_model"_rkey,
       field{
@@ -91,7 +91,7 @@ void register_audio_source() {
           attr<Description>("One of \"None\", \"Inverse\", \"Linear\", \"Exponential\" -- how "
                             "volume falls off with distance from the listener."),
           attr<Enum>(Enum::table{{"None", 0}, {"Inverse", 1}, {"Linear", 2}, {"Exponential", 3}}),
-          attr<Category>("Spatialization")});
+          attr<Category>("Spatialization"), attr<Order>(5)});
   proto->addField(
       "bus"_rkey,
       field{
@@ -101,21 +101,21 @@ void register_audio_source() {
                             "bus volume (settings audio.sfx_volume / audio.music_volume). Read when the "
                             "sound starts."),
           attr<Enum>(Enum::table{{"Sfx", 0}, {"Music", 1}}),
-          attr<Category>("Playback")});
+          attr<Category>("Playback"), attr<Order>(1)});
   proto->addField(
       "min_distance"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Min Distance"),
           attr<Description>("Distance at which attenuation begins."),
-          attr<Category>("Spatialization")});
+          attr<Category>("Spatialization"), attr<Order>(6)});
   proto->addField(
       "max_distance"_rkey,
       field{
           float{1000.0f},
           attr<DisplayName>("Max Distance"),
           attr<Description>("Distance beyond which volume no longer attenuates further."),
-          attr<Category>("Spatialization")});
+          attr<Category>("Spatialization"), attr<Order>(7)});
   proto->addField(
       "play_state"_rkey,
       field{
@@ -124,7 +124,7 @@ void register_audio_source() {
           attr<Description>("One of \"stopped\"/\"playing\"/\"paused\". Written by play()/pause()/"
                             "stop(), or by audio_manager when a non-looping sound finishes."),
           attr<Enum>(Enum::table{{"stopped", 0}, {"playing", 1}, {"paused", 2}}),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"), attr<Order>(8)});
   proto->addField(
       "play_request_id"_rkey,
       field{
@@ -132,7 +132,7 @@ void register_audio_source() {
           attr<DisplayName>("Play Request ID"),
           attr<Description>("Bumped by every play() call -- lets audio_manager distinguish a "
                             "restart of an already-playing sound from leaving it alone."),
-          attr<Category>("Behavior")});
+          attr<Category>("Behavior"), attr<Order>(9)});
   proto->addMethod(
       "set_sound_name"_rkey,
       method{

@@ -1,1 +1,1 @@
-{"toolchain": "copy", "sources": [{"role": "file", "path": "physics.scene"}]}
+{"toolchain": "scene", "sources": [{"role": "scene", "path": "physics.scene"}]}

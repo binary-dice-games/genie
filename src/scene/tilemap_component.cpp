@@ -170,6 +170,19 @@ std::vector<std::string> tilemap_component::page_names() const {
   return names;
 }
 
+uint64_t tilemap_component::memory_bytes() const {
+  std::vector<std::string> names = page_names();
+  if (names.empty())
+    names.push_back(page());
+  uint64_t bytes = 0;
+  for (const std::string& name : names)
+    if (const page_state* state = ensure_index(name))
+      for (const auto& [key, slot] : state->index)
+        if (const std::vector<int32_t>* values = chunk_values(*state, slot.index))
+          bytes += values->capacity() * sizeof(int32_t);
+  return bytes;
+}
+
 int32_t tilemap_component::page_position(const std::string& name) const {
   const std::vector<std::string> names = page_names();
   auto it = std::find(names.begin(), names.end(), name);
@@ -729,7 +742,7 @@ void register_tilemap_component() {
           std::string{""},
           attr<DisplayName>("Tileset"),
           attr<Description>("Lookup path of the .tileset this tile layer draws with."),
-          attr<Category>("Tiles"),
+          attr<Category>("Tiles"), attr<Order>(0),
           attr<Hidden>(),  // assigned through the Inspector's drop slot
           attr<AssetRef>("TilesetAsset", "set_tileset")});
   proto->addField(
@@ -738,7 +751,7 @@ void register_tilemap_component() {
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Cell Size"),
           attr<Description>("World size of one cell's bounding box; [0, 0] uses the tileset's tile size."),
-          attr<Category>("Tiles")});
+          attr<Category>("Tiles"), attr<Order>(1)});
   proto->addField(
       "chunks"_rkey,
       field{
@@ -746,7 +759,7 @@ void register_tilemap_component() {
           attr<DisplayName>("Chunks"),
           attr<Description>("Tile ids in 16x16 chunks: [cx, cy, 256 ids row-major], 0 = empty. Edit with the tile "
                             "tool or set_tiles."),
-          attr<Category>("Tiles"),
+          attr<Category>("Tiles"), attr<Order>(4),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
   // Pages (spec/45_animated_tilemap/DESIGN.md section 3.1).
@@ -756,7 +769,7 @@ void register_tilemap_component() {
           std::string{""},
           attr<DisplayName>("Page"),
           attr<Description>("The page shown: drawn, collided and painted. Empty is the default page."),
-          attr<Category>("Pages"),
+          attr<Category>("Pages"), attr<Order>(5),
           attr<Hidden>(),  // the Inspector draws a dropdown of the pages
           attr<Replicated>(),
           attr<Animatable>(),
@@ -767,7 +780,7 @@ void register_tilemap_component() {
           dynamic_ptr{},
           attr<DisplayName>("Pages"),
           attr<Description>("The named pages, {name, chunks} each. Manage them with add_page and friends."),
-          attr<Category>("Pages"),
+          attr<Category>("Pages"), attr<Order>(6),
           attr<Hidden>(),
           attr<ScriptReadOnly>()});
   // Playback (section 3.2).
@@ -778,7 +791,7 @@ void register_tilemap_component() {
           attr<DisplayName>("Loop"),
           attr<Description>("True: tiles animate with the session clock. False: play once, then hold each tile's "
                             "last frame."),
-          attr<Category>("Animation"),
+          attr<Category>("Animation"), attr<Order>(12),
           attr<Replicated>()});
   proto->addField(
       "playing"_rkey,
@@ -786,7 +799,7 @@ void register_tilemap_component() {
           true,
           attr<DisplayName>("Playing"),
           attr<Description>("False pauses the tile animations."),
-          attr<Category>("Animation"),
+          attr<Category>("Animation"), attr<Order>(13),
           attr<Replicated>()});
   // Mirroring (section 3.3).
   proto->addField(
@@ -795,7 +808,7 @@ void register_tilemap_component() {
           false,
           attr<DisplayName>("Flip X"),
           attr<Description>("Mirror the whole map left to right."),
-          attr<Category>("Mirroring"),
+          attr<Category>("Mirroring"), attr<Order>(9),
           attr<Replicated>()});
   proto->addField(
       "flip_y"_rkey,
@@ -803,7 +816,7 @@ void register_tilemap_component() {
           false,
           attr<DisplayName>("Flip Y"),
           attr<Description>("Mirror the whole map upside down."),
-          attr<Category>("Mirroring"),
+          attr<Category>("Mirroring"), attr<Order>(10),
           attr<Replicated>()});
   proto->addField(
       "flip_pivot"_rkey,
@@ -811,7 +824,7 @@ void register_tilemap_component() {
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Flip Pivot"),
           attr<Description>("The point mirrored around, in cells from the map origin."),
-          attr<Category>("Mirroring"),
+          attr<Category>("Mirroring"), attr<Order>(11),
           attr<Replicated>()});
   // Sorting (section 3.4).
   proto->addField(
@@ -821,14 +834,14 @@ void register_tilemap_component() {
           attr<DisplayName>("Sort Per Tile"),
           attr<Description>("On YSort and Axis layers, sort each tile on its own. Off: sort the map as one "
                             "object, as a character needs."),
-          attr<Category>("Tiles")});
+          attr<Category>("Tiles"), attr<Order>(3)});
   proto->addField(
       "color"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Color"),
           attr<Description>("Tint multiplied into every tile."),
-          attr<Category>("Appearance"),
+          attr<Category>("Appearance"), attr<Order>(7),
           attr<ColorField>()});
   proto->addField(
       "emissive"_rkey,
@@ -838,14 +851,14 @@ void register_tilemap_component() {
           attr<Description>("0 = lit, 1 = unlit full albedo."),
           attr<Range>(0.0, 1.0),
           attr<Step>(0.01),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"), attr<Order>(8)});
   proto->addField(
       "collision"_rkey,
       field{
           true,
           attr<DisplayName>("Collision"),
           attr<Description>("Build static physics bodies from tiles whose collision property is not None."),
-          attr<Category>("Physics")});
+          attr<Category>("Physics"), attr<Order>(18)});
   proto->addField(
       "friction"_rkey,
       field{
@@ -854,7 +867,7 @@ void register_tilemap_component() {
           attr<Description>("Box2D friction of the tile collision bodies."),
           attr<Range>(0.0, 10.0),
           attr<Step>(0.01),
-          attr<Category>("Physics")});
+          attr<Category>("Physics"), attr<Order>(19)});
   proto->addField(
       "restitution"_rkey,
       field{
@@ -863,14 +876,14 @@ void register_tilemap_component() {
           attr<Description>("Box2D restitution of the tile collision bodies."),
           attr<Range>(0.0, 1.0),
           attr<Step>(0.01),
-          attr<Category>("Physics")});
+          attr<Category>("Physics"), attr<Order>(20)});
   proto->addField(
       "seed"_rkey,
       field{
           int32_t{0},
           attr<DisplayName>("Seed"),
           attr<Description>("Random seed for group painting; change and repaint to re-roll variants."),
-          attr<Category>("Tiles")});
+          attr<Category>("Tiles"), attr<Order>(2)});
 
   // Shadows (spec/33_2d_shadows/DESIGN.md section 5.3): one setting for the
   // whole map. Defaults keep tilemaps the floor they were before.
@@ -882,7 +895,7 @@ void register_tilemap_component() {
           attr<Description>("Every tile throws a shadow (its image's silhouette) from every light that has "
                             "\"Cast Shadows\" on. Only for an \"Upright\" map."),
           attr<Category>("Shadows"),
-          attr<Order>(0)});
+          attr<Order>(14)});
   proto->addField(
       "receive_shadows"_rkey,
       field{
@@ -890,7 +903,7 @@ void register_tilemap_component() {
           attr<DisplayName>("Receive Shadows"),
           attr<Description>("Shadows falling on the tiles darken them."),
           attr<Category>("Shadows"),
-          attr<Order>(1)});
+          attr<Order>(15)});
   proto->addField(
       "shadow_surface"_rkey,
       field{
@@ -901,7 +914,7 @@ void register_tilemap_component() {
                             "climb it and it hides floor shadows behind it."),
           attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
           attr<Category>("Shadows"),
-          attr<Order>(2)});
+          attr<Order>(16)});
   (void)"Upright"_rkey;
   proto->addField(
       "shadow_height"_rkey,
@@ -913,7 +926,7 @@ void register_tilemap_component() {
           attr<Range>(0.0, 100000.0),
           attr<Step>(1.0),
           attr<Category>("Shadows"),
-          attr<Order>(3)});
+          attr<Order>(17)});
 
   // Script positional arguments per method (spec/23_scripting ScriptArgs).
   const std::map<std::string, std::vector<std::string>> script_args{

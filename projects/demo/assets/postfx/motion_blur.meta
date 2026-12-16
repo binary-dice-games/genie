@@ -20,7 +20,8 @@
       ],
       "description": "Shutter: 1 = one frame of motion.",
       "min": 0,
-      "max": 4
+      "max": 4,
+      "display_name": "Strength"
     },
     {
       "name": "samples",
@@ -30,7 +31,9 @@
       ],
       "min": 2,
       "max": 32,
-      "kind": "Int"
+      "kind": "Int",
+      "display_name": "Samples",
+      "description": "Samples per pixel; more is smoother and slower."
     }
   ],
   "passes": [

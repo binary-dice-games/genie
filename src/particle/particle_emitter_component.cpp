@@ -84,7 +84,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<image name>\" reference naming the atlas image spawned "
                             "particles render as."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(0),
           attr<Hidden>(), // assigned through the Inspector's drop slot
           attr<AssetRef>("AtlasImage")});
   proto->addField(
@@ -94,7 +94,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Sprite Animation"),
           attr<Description>("Atlas animation name under Image's base name whose frame list "
                             "Frame Curve indexes into. Empty means no per-particle frame stepping."),
-          attr<Category>("Content")});
+          attr<Category>("Content"), attr<Order>(1)});
   proto->addField(
       "frame_curve"_rkey,
       field{
@@ -103,7 +103,7 @@ void register_particle_emitter_component() {
           attr<Description>("Flat (time, frame_index) keyframe pairs, step interpolation, selecting "
                             "which frame of Sprite Animation shows at a given particle age. Empty "
                             "always shows frame 0."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(2),
           attr<ParticleCurve>(curve_interpolation::step, /*value_components=*/1, /*domain_max=*/5.0f,
               /*value_min=*/0.0f, /*value_max=*/16.0f),
           // ParticleCurve fields need the bespoke CurveEditor widget (its
@@ -120,7 +120,7 @@ void register_particle_emitter_component() {
           attr<Description>("Flat (time, r, g, b, a) keyframe pairs, linear interpolation, multiplied "
                             "over the particle's sampled base tint at its current age. Empty means "
                             "identity (no effect), not black."),
-          attr<Category>("Appearance"),
+          attr<Category>("Appearance"), attr<Order>(9),
           attr<ParticleCurve>(curve_interpolation::linear, /*value_components=*/4, /*domain_max=*/5.0f,
               /*value_min=*/0.0f, /*value_max=*/1.0f),
           attr<Hidden>()});
@@ -131,14 +131,14 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Size"),
           attr<Description>("World-space edge length (min, max) range of the (square) particle quad, "
                             "sampled once per spawn."),
-          attr<Category>("Appearance")});
+          attr<Category>("Appearance"), attr<Order>(10)});
   proto->addField(
       "tint_min"_rkey,
       field{
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Tint Min"),
           attr<Description>("Low end of the per-particle tint range."),
-          attr<Category>("Appearance"),
+          attr<Category>("Appearance"), attr<Order>(11),
           attr<ColorField>()});
   proto->addField(
       "tint_max"_rkey,
@@ -146,7 +146,7 @@ void register_particle_emitter_component() {
           std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f},
           attr<DisplayName>("Tint Max"),
           attr<Description>("High end of the per-particle tint range."),
-          attr<Category>("Appearance"),
+          attr<Category>("Appearance"), attr<Order>(12),
           attr<ColorField>()});
   proto->addField(
       "life"_rkey,
@@ -154,14 +154,14 @@ void register_particle_emitter_component() {
           std::vector<float>{2.0f, 2.0f},
           attr<DisplayName>("Life"),
           attr<Description>("Seconds (min, max) range a particle survives after spawning."),
-          attr<Category>("Spawning")});
+          attr<Category>("Spawning"), attr<Order>(6)});
   proto->addField(
       "spawn_rate"_rkey,
       field{
           float{10.0f},
           attr<DisplayName>("Spawn Rate"),
           attr<Description>("Particles spawned per second while Playing is true."),
-          attr<Category>("Spawning")});
+          attr<Category>("Spawning"), attr<Order>(5)});
   proto->addField(
       "max_particles"_rkey,
       field{
@@ -169,7 +169,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Max Particles"),
           attr<Description>("Hard cap on this emitter's live particle count; spawns beyond it are "
                             "dropped silently."),
-          attr<Category>("Spawning")});
+          attr<Category>("Spawning"), attr<Order>(4)});
   proto->addField(
       "initial_speed"_rkey,
       field{
@@ -177,7 +177,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Initial Speed"),
           attr<Description>("Speed (min, max) range a spawned particle moves at, along its spawn "
                             "direction."),
-          attr<Category>("Spawning")});
+          attr<Category>("Spawning"), attr<Order>(7)});
   proto->addField(
       "initial_direction_spread_degrees"_rkey,
       field{
@@ -186,7 +186,7 @@ void register_particle_emitter_component() {
           attr<Description>("Spawn direction is picked uniformly within this many degrees, centered "
                             "on the emitter's own local +X direction. 0 means always exactly +X; 360 "
                             "means fully random."),
-          attr<Category>("Spawning")});
+          attr<Category>("Spawning"), attr<Order>(8)});
   proto->addField(
       "playing"_rkey,
       field{
@@ -194,7 +194,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Playing"),
           attr<Description>("Whether spawning is active. False stops new spawns; already-live "
                             "particles keep simulating until they expire."),
-          attr<Category>("Spawning")});
+          attr<Category>("Spawning"), attr<Order>(3)});
   proto->addField(
       "bounds"_rkey,
       field{
@@ -202,7 +202,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Bounds"),
           attr<Description>("World-space play area a particle's position is checked against every "
                             "tick; see Bounds Mode for what happens on exit."),
-          attr<Category>("Bounds")});
+          attr<Category>("Bounds"), attr<Order>(13)});
   proto->addField(
       "bounds_mode"_rkey,
       field{
@@ -212,7 +212,7 @@ void register_particle_emitter_component() {
                             "it at the boundary instead, zeroing the outward component of its "
                             "velocity."),
           attr<Enum>(Enum::table{{"Kill", 0}, {"Clamp", 1}}),
-          attr<Category>("Bounds")});
+          attr<Category>("Bounds"), attr<Order>(14)});
   proto->addField(
       "collide_with_geometry"_rkey,
       field{
@@ -221,7 +221,7 @@ void register_particle_emitter_component() {
           attr<Description>("When true, each live particle is checked every tick against the "
                             "scene's Box2D physics world and bounces off any overlapping body. "
                             "Opt-in due to the extra per-particle query cost."),
-          attr<Category>("Collision")});
+          attr<Category>("Collision"), attr<Order>(15)});
   proto->addField(
       "collision_bounce"_rkey,
       field{
@@ -229,7 +229,7 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Collision Bounce"),
           attr<Description>("Restitution multiplier applied to a particle's reflected velocity on "
                             "collision."),
-          attr<Category>("Collision")});
+          attr<Category>("Collision"), attr<Order>(16)});
   proto->addField(
       "emissive"_rkey,
       field{
@@ -237,14 +237,14 @@ void register_particle_emitter_component() {
           attr<DisplayName>("Emissive"),
           attr<Description>("0 = particles are lit by the scene's lights like sprites, 1 = they show "
                             "their own colour unlit (fire, sparks). Clamped to [0, 1]."),
-          attr<Category>("Rendering")});
+          attr<Category>("Rendering"), attr<Order>(17)});
   // Post-processing mask (spec/34_post_processing/DESIGN.md section 3.5).
   proto->addField(
       "post_mask"_rkey,
       field{std::vector<float>{0.0f, 0.0f, 0.0f}, attr<DisplayName>("Post Mask"),
           attr<Description>("Channels this emitter's particles write into the post-processing mask input "
                             "(e.g. red = outline, green = heat haze). Black = none."),
-          attr<Category>("Rendering"), attr<ColorField>()});
+          attr<Category>("Rendering"), attr<Order>(18), attr<ColorField>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Emitter Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("particles"), 85));

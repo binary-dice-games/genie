@@ -231,7 +231,7 @@ void register_ui_components() {
             attr<Order>(9)});
     (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("UI Canvas"));
     (*proto)[dynamic::CLASS].addAttribute(attr<Category>("UI"));
-    (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("frame"), 40));
+    (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("ui_canvas"), 40));
     (*proto)[dynamic::CLASS].addAttribute(
         attr<Description>("The root of a game UI tree: sizes and scales it to the window (or a world size)."));
     dynamic::addClass("genie"_key, std::move(proto), "Component"_key,

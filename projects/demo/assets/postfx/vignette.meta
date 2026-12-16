@@ -20,7 +20,9 @@
         0.0,
         0.0
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Color",
+      "description": "Colour of the edges."
     },
     {
       "name": "intensity",
@@ -29,7 +31,9 @@
         0.45
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Intensity",
+      "description": "Strength of the darkening."
     },
     {
       "name": "roundness",
@@ -38,7 +42,9 @@
         1.0
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Roundness",
+      "description": "From screen shaped to circular."
     },
     {
       "name": "smoothness",
@@ -47,7 +53,9 @@
         0.45
       ],
       "min": 0.01,
-      "max": 0.75
+      "max": 0.75,
+      "display_name": "Smoothness",
+      "description": "Softness of the transition."
     }
   ],
   "passes": [

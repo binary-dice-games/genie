@@ -5,7 +5,7 @@
  */
 #include "src/game_ui/ui_panel.hpp"
 #include "src/assets/asset_ref.hpp"
-#include "src/scene/object_path.hpp"
+#include "src/scene/object_ref.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -63,9 +63,9 @@ void register_ui_panel() {
   flag("hide_below", true, "Hide Below",
        "Hide the panel underneath while open (screens); off for popups over the previous panel.");
   proto->addField(named("default_focus"),
-      field{std::string{}, attr<DisplayName>("Default Focus"),
+      field{bison::key_t{0U}, attr<DisplayName>("Default Focus"),
           attr<Description>("Widget focused when it opens (empty: the first interactable)."), attr<Category>("Panel"),
-          attr<Order>(order++), attr<Hidden>(), attr<ObjectPath>()});
+          attr<Order>(order++), attr<Hidden>(), attr<ObjectRef>()});
   flag("remember_focus", true, "Remember Focus", "Returning to this panel restores its last focused widget.");
   proto->addField("transition"_rkey,
       field{"None"_rkey, attr<DisplayName>("Transition"),
@@ -108,7 +108,7 @@ void register_ui_panel() {
           attr<Description>("Whether the panel is in its canvas's panel stack.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("UI Panel"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("UI"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component"), 44));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("ui_panel"), 44));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A menu screen or popup: opened and closed as a stack, modal, with transitions."));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key,

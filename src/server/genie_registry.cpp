@@ -5,6 +5,7 @@
 #ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/timeline_renderer.hpp"
+#include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/server/genie_registry.hpp"
 #include "src/net/net_attributes.hpp"
@@ -46,7 +47,6 @@
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_manager.hpp"
-#include "src/game_ui/ui_actions.hpp"
 #include "src/game_ui/ui_widgets.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/input/input_action_map.hpp"
@@ -136,7 +136,6 @@ void register_engine_classes() {
   register_text_component();
   register_ui_components();
   register_ui_widgets();
-  register_ui_actions();
   register_tilemap_component();
   register_audio_source();
   register_audio_listener();
@@ -207,6 +206,7 @@ void register_engine_classes() {
 #ifndef GENIE_PLAYER_ONLY
   register_curve_editor_element();
   register_timeline_element();
+  register_memory_bar_element();
   register_sprite_pivot_editor_element();
 #endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.

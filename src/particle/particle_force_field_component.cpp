@@ -24,14 +24,14 @@ void register_particle_force_field_component() {
           std::vector<float>{1.0f, 0.0f},
           attr<DisplayName>("Direction"),
           attr<Description>("Wind direction, normalized each tick (not required to be pre-normalized)."),
-          attr<Category>("Wind")});
+          attr<Category>("Wind"), attr<Order>(0)});
   proto->addField(
       "strength"_rkey,
       field{
           float{50.0f},
           attr<DisplayName>("Strength"),
           attr<Description>("Acceleration magnitude along Direction."),
-          attr<Category>("Wind")});
+          attr<Category>("Wind"), attr<Order>(1)});
   proto->addField(
       "turbulence"_rkey,
       field{
@@ -39,7 +39,7 @@ void register_particle_force_field_component() {
           attr<DisplayName>("Turbulence"),
           attr<Description>("Optional per-tick random jitter added on top of the steady directional "
                             "force."),
-          attr<Category>("Wind")});
+          attr<Category>("Wind"), attr<Order>(2)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Particle Force Field Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Effects"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("wind"), 80));

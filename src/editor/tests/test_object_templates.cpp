@@ -4,6 +4,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/object_templates.hpp"
+#include "src/editor/scene_path.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -298,4 +299,27 @@ TEST_F(ObjectTemplatesTest, ACanvasGoesIntoAScreenSpaceLayerAsIs) {
   ASSERT_NE(canvas, nullptr);
   EXPECT_EQ(parent_object(*canvas), nullptr) << "a top-level object";
   EXPECT_NE(canvas->find_component("UiCanvasComponent"_key), nullptr);
+}
+
+// ── Create under the selection ───────────────────────────────────────────────
+
+TEST_F(ObjectTemplatesTest, CreateUnderSelectionMakesAChildOfTheSelectedObject) {
+  auto all = genie::parse_object_templates(genie::builtin_object_templates_json());
+  auto first = genie::create_under_selection(*ctx_, "Demo"_key, find(all, "Text"));
+  ASSERT_TRUE(first.has_value());
+  // Creating selects, so the second object goes under the first.
+  auto second = genie::create_under_selection(*ctx_, "Demo"_key, find(all, "Text"));
+  ASSERT_TRUE(second.has_value());
+  auto loc = genie::locate_object(*ctx_, *second);
+  ASSERT_TRUE(loc && loc->parent_object);
+  EXPECT_EQ(*loc->parent_object, *first);
+}
+
+TEST_F(ObjectTemplatesTest, CreateUnderSelectionWithNothingSelectedUsesALayer) {
+  auto all = genie::parse_object_templates(genie::builtin_object_templates_json());
+  auto ref = genie::create_under_selection(*ctx_, "Demo"_key, find(all, "Text"));
+  ASSERT_TRUE(ref.has_value());
+  auto loc = genie::locate_object(*ctx_, *ref);
+  ASSERT_TRUE(loc.has_value());
+  EXPECT_FALSE(loc->parent_object.has_value());
 }

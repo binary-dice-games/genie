@@ -13,7 +13,7 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/assets/asset_ref.hpp"
-#include "src/scene/object_path.hpp"
+#include "src/scene/object_ref.hpp"
 #include "src/scripting/script_attributes.hpp"
 
 #include <string>
@@ -66,13 +66,13 @@ void add_ui_interactable_fields(dynamic& proto) {
           attr<Enum>(Enum::table{{"None", 0}, {"ColorTint", 1}, {"SpriteSwap", 2}, {"Animation", 3}}),
           attr<Category>("Interaction"), attr<Order>(2)});
   proto.addField("target"_rkey,
-      field{std::string{}, attr<DisplayName>("Target"),
-          attr<Description>("Object whose look follows the state (empty: this object)."), attr<Hidden>(), attr<ObjectPath>(),
+      field{bison::key_t{0U}, attr<DisplayName>("Target"),
+          attr<Description>("Object whose look follows the state (empty: this object)."), attr<Hidden>(), attr<ObjectRef>(),
           attr<Category>("Interaction"), attr<Order>(4)});
   proto.addField("label"_rkey,
-      field{std::string{}, attr<DisplayName>("Label"),
+      field{bison::key_t{0U}, attr<DisplayName>("Label"),
           attr<Description>("Label text object (empty: the first child with a TextComponent)."), attr<Hidden>(),
-          attr<ObjectPath>("TextComponent"),
+          attr<ObjectRef>("TextComponent"),
           attr<Category>("Interaction"), attr<Order>(5)});
   proto.addField("label_colors"_rkey,
       field{false, attr<DisplayName>("Tint Label"),
@@ -125,10 +125,10 @@ void add_ui_interactable_fields(dynamic& proto) {
   int nav_order = 2;
   for (const auto& [name, label] : {std::pair{"nav_up", "Focus Up"}, std::pair{"nav_down", "Focus Down"},
            std::pair{"nav_left", "Focus Left"}, std::pair{"nav_right", "Focus Right"}}) {
-    proto.addField(named(name), field{std::string{}, attr<DisplayName>(label),
+    proto.addField(named(name), field{bison::key_t{0U}, attr<DisplayName>(label),
                                     attr<Description>("Widget focused by this direction (overrides Automatic)."),
                                     attr<Category>("Navigation"), attr<Order>(nav_order++), attr<Hidden>(),
-                                    attr<ObjectPath>()});
+                                    attr<ObjectRef>()});
   }
 }
 
@@ -151,12 +151,12 @@ ui_nav_mode ui_interactable::nav_mode() const {
                                     : ui_nav_mode::automatic;
 }
 
-std::string ui_interactable::nav_target(ui_nav_dir dir) const {
+bison::key_t ui_interactable::nav_target(ui_nav_dir dir) const {
   const key_t k = dir == ui_nav_dir::up ? "nav_up"_key
       : dir == ui_nav_dir::down        ? "nav_down"_key
       : dir == ui_nav_dir::left        ? "nav_left"_key
                                        : "nav_right"_key;
-  return get_as<std::string>(k, std::string{});
+  return get_as<bison::key_t>(k, bison::key_t{0U});
 }
 
 ui_transition ui_interactable::transition() const {
@@ -223,10 +223,6 @@ void register_ui_widgets() {
       field{0.0f, attr<DisplayName>("Hold Time"),
           attr<Description>("> 0: seconds the button must be held to click (hold to confirm)."),
           attr<Range>(0.0, 10.0), attr<Category>("Button"), attr<Order>(3)});
-  proto->addField("on_click"_rkey,
-      field{dynamic_ptr{}, attr<DisplayName>("On Click"),
-          attr<Description>("Actions run on each click, in order (UiAction entries 0..n-1; spec/44_game_ui 8.1)."),
-          attr<Category>("Button"), attr<Order>(4)});
   proto->addMethod("click"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                static_cast<ui_button_component&>(self).click();
@@ -244,7 +240,7 @@ void register_ui_widgets() {
           attr<Description>("Hold-to-confirm progress, 0..1.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("UI Button"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("UI"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component"), 44));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("ui_button"), 44));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A clickable image: state images or tints, sounds, and a ui_click event."));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key,

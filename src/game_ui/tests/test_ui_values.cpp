@@ -5,6 +5,8 @@
 // (spec/44_game_ui/DESIGN.md sections 6.1, 6.3, 6.4, 6.6, 6.7, 6.9).
 #include <gtest/gtest.h>
 
+#include "src/game_ui/tests/ui_test_refs.hpp"
+
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_strings.hpp"
 #include "src/events/event_manager.hpp"
@@ -182,7 +184,7 @@ TEST_F(UiValuesTest, ToggleFlipsOnClickAndShowsItsCheckmarkAndImage) {
   auto box = add(*canvas, "Check", {0.0f, 0.0f}, {40.0f, 40.0f});
   add(*box, "Mark", {0.0f, 0.0f}, {20.0f, 20.0f});
   auto* t = attach<ui_toggle_component>(*box, "UiToggleComponent");
-  (*t)["checkmark"_key] = std::string{"Mark"};
+  test::link(*sc, *t, "checkmark", "Mark");
   (*t)["on_image"_key] = std::string{"ui.atlas#on"};
   (*t)["off_image"_key] = std::string{"ui.atlas#off"};
   frame();
@@ -212,7 +214,7 @@ TEST_F(UiValuesTest, RadioGroupKeepsOneOnUnlessAllowNone) {
   for (int i = 0; i < 2; ++i) {
     auto o = add(*radio, "R" + std::to_string(i + 1), {i * 100.0f - 50.0f, 0.0f}, {40.0f, 40.0f});
     r.push_back(attach<ui_toggle_component>(*o, "UiToggleComponent"));
-    (*r.back())["group"_key] = std::string{".."};
+    test::link(*sc, *r.back(), "group", "..");
   }
   frame();
   EXPECT_TRUE(r[0]->is_on()) << "allow_none off: the first is turned on";
@@ -246,9 +248,9 @@ TEST_F(UiValuesTest, TabsShowTheirPagesAndPageWithShoulders) {
     const std::string n = std::to_string(i + 1);
     auto o = add(*tabs, "T" + n, {i * 100.0f - 100.0f, 0.0f}, {80.0f, 30.0f});
     t.push_back(attach<ui_toggle_component>(*o, "UiToggleComponent"));
-    (*t.back())["group"_key] = std::string{".."};
-    (*t.back())["page"_key] = std::string{"../../P" + n};
+    test::link(*sc, *t.back(), "group", "..");
     add(*canvas, "P" + n, {0.0f, 50.0f}, {300.0f, 100.0f});
+    test::link(*sc, *t.back(), "page", "../../P" + n);
   }
   frame();
   EXPECT_TRUE(objects["P1"]->visible());
@@ -292,8 +294,8 @@ TEST_F(UiValuesTest, SelectorStepsStopsAtTheEndsAndShowsTheOptionLabel) {
       entry({{"label", field{std::string{"Normal"}}}, {"value", field{std::string{"normal"}}}}),
       entry({{"label", field{std::string{"Hard"}}}})});
   (*s)["wrap"_key] = false;
-  (*s)["prev_button"_key] = std::string{"Prev"};
-  (*s)["next_button"_key] = std::string{"Next"};
+  test::link(*sc, *s, "prev_button", "Prev");
+  test::link(*sc, *s, "next_button", "Next");
   frame();
   auto* text = dynamic_cast<text_component*>(label->find_component("TextComponent"_key));
   EXPECT_EQ(text->get_as<std::string>("text"_key), "$$EASY") << "the key is kept: a language switch re-translates it";
@@ -345,9 +347,7 @@ TEST_F(UiValuesTest, LanguageSelectorListsLanguagesAndLabelsRetranslate) {
   index.languages = {{"en", "English"}, {"es", "Espanol"}};
   ASSERT_TRUE(baked::write_file(root / "i18n" / "strings.languages", baked::encode_language_index(index), error));
   auto l10n = localization_manager::instantiate(std::make_shared<file_system>(root), events);
-  ui_action_services svc;
-  svc.localization = l10n;
-  mgr->set_action_services(svc);
+  mgr->set_localization(l10n);
 
   auto langs = add(*canvas, "Lang", {0.0f, -60.0f}, {200.0f, 40.0f});
   auto lang_label = add(*langs, "LangLabel", {0.0f, 0.0f}, {100.0f, 30.0f});
@@ -367,7 +367,7 @@ TEST_F(UiValuesTest, LanguageSelectorListsLanguagesAndLabelsRetranslate) {
   nav({1.0f, 0.0f});
   EXPECT_EQ(ls->get_as<std::string>("value"_key), "es");
   EXPECT_EQ(lang_text->get_as<std::string>("text"_key), "Espanol");
-  l10n->set_language(ls->get_as<std::string>("value"_key)); // what a SetLanguage action does
+  l10n->set_language(ls->get_as<std::string>("value"_key)); // what a script picking a language does
   frame();
   EXPECT_EQ(diff_text->display_text(l10n.get()), "Facil") << "the option label follows the language";
   l10n.reset();
@@ -387,11 +387,11 @@ class UiSliderTest : public UiValuesTest {
     slider = attach<ui_slider_component>(*obj, "UiSliderComponent");
     (*slider)["max"_key] = 10.0f;
     (*slider)["step"_key] = 1.0f;
-    (*slider)["fill"_key] = std::string{"Fill"};
-    (*slider)["handle"_key] = std::string{"Handle"};
+    test::link(*sc, *slider, "fill", "Fill");
+    test::link(*sc, *slider, "handle", "Handle");
     auto label = add(*canvas, "VolLabel", {0.0f, 50.0f}, {100.0f, 20.0f});
     attach<text_component>(*label, "TextComponent");
-    (*slider)["value_label"_key] = std::string{"../VolLabel"};
+    test::link(*sc, *slider, "value_label", "../VolLabel");
     frame();
   }
 
@@ -495,7 +495,7 @@ TEST_F(UiValuesTest, ScrollbarDragsItsHandleAndPagesOnTrackClicks) {
   auto* bar = attach<ui_scrollbar_component>(*obj, "UiScrollbarComponent");
   (*bar)["direction"_key] = "TopToBottom"_key;
   (*bar)["size"_key] = 0.25f;
-  (*bar)["handle"_key] = std::string{"Thumb"};
+  test::link(*sc, *bar, "handle", "Thumb");
   frame();
   EXPECT_NEAR(rect_of("Thumb")->spec().anchor_max.y, 0.25f, 1e-5f);
   click({0.0f, 90.0f}); // below the handle: one page down
@@ -515,8 +515,8 @@ TEST_F(UiValuesTest, ProgressBarSmoothsTrailsAndColoursByGradient) {
   add_fill(*obj, "Fill");
   auto* bar = attach<ui_progress_bar_component>(*obj, "UiProgressBarComponent");
   (*bar)["value"_key] = 1.0f;
-  (*bar)["fill"_key] = std::string{"Fill"};
-  (*bar)["delayed_fill"_key] = std::string{"Trail"};
+  test::link(*sc, *bar, "fill", "Fill");
+  test::link(*sc, *bar, "delayed_fill", "Trail");
   (*bar)["smoothing"_key] = 0.2f;
   (*bar)["delay"_key] = 0.3f;
   (*bar)["catch_up_speed"_key] = 1.0f;
@@ -562,7 +562,7 @@ TEST_F(UiValuesTest, TransitionsShowOnTheTargetLabelAndAnimation) {
   auto* text = attach<text_component>(*label, "TextComponent");
   auto* anim = attach<animation_component>(*objects["Bg"], "AnimationComponent");
   auto* b = attach<ui_button_component>(*obj, "UiButtonComponent");
-  (*b)["target"_key] = std::string{"Bg"};
+  test::link(*sc, *b, "target", "Bg");
   (*b)["transition"_key] = "ColorTint"_key;
   (*b)["fade_time"_key] = 0.0f;
   (*b)["label_colors"_key] = true;

@@ -4,6 +4,9 @@
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_scene.hpp"
+#include "src/scene/scene_codec.hpp"
 #include "src/scene/component.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/agent_info_component.hpp"
@@ -16,11 +19,7 @@
 
 #include <context/file_service.hpp>
 
-#include "src/bison/bison_serialization.hpp"
-
 #include <algorithm>
-#include <fstream>
-#include <sstream>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -158,12 +157,9 @@ void scene::for_each_layer_ordered(const std::function<void(key_t, layer&)>& fn)
 void scene::save(const std::string& path, const std::filesystem::path& resource_dir) const {
   auto resolved = resolve_or_throw(path, resource_dir);
 
-  std::ofstream out(resolved, std::ios::binary | std::ios::trunc);
-  if (!out.is_open())
-    throw std::runtime_error("genie::scene: failed to open file for writing: " + path);
-
-  stream_serializer ser{out};
-  serialize(ser);
+  std::string error;
+  if (!baked::write_file(resolved, baked::encode_scene(to_scene_json(*this)), error))
+    throw std::runtime_error("genie::scene: failed to write " + path + ": " + error);
 }
 
 scene_ptr scene::load(const std::string& path, const std::filesystem::path& resource_dir) {
@@ -172,24 +168,14 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   auto bytes = vfs::read_all(resolved);
   if (!bytes)
     throw std::runtime_error("genie::scene: failed to open file for reading: " + path);
-  std::istringstream in(std::move(*bytes), std::ios::binary);
-  // stream_deserializer's reads don't throw by themselves on a short read
-  // (in_.read() just sets failbit); ask the stream to throw instead so a
-  // truncated/corrupted file surfaces as an exception here rather than
-  // silently handing back a partially-built tree.
-  in.exceptions(std::ios::failbit | std::ios::badbit);
 
-  dynamic_ptr root;
+  scene_ptr loaded;
   try {
-    stream_deserializer deser{in};
-    root = dynamic::deserialize_instance(deser);
-  } catch (const std::exception&) {
-    throw std::runtime_error("genie::scene: failed to load scene file (corrupt or truncated): " + path);
+    loaded = from_scene_json(
+        baked::decode_scene(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()));
+  } catch (const std::exception& e) {
+    throw std::runtime_error("genie::scene: failed to load scene file " + path + ": " + e.what());
   }
-
-  auto loaded = std::dynamic_pointer_cast<scene>(root);
-  if (!loaded)
-    throw std::runtime_error("genie::scene: file does not contain a Scene root: " + path);
 
   // link_objects() sets every root object's owning-layer back-pointer and
   // runs link_parents() on its subtree, so both world_transform() and
@@ -264,7 +250,7 @@ void register_scene() {
           attr<DisplayName>("Layers"),
           attr<Description>("Depth-ordered layers making up this scene."),
           attr<Hidden>(), // structural: edited by the Hierarchy, not as a raw Inspector field
-          attr<Category>("Content")});
+          attr<Category>("Content"), attr<Order>(0)});
   proto->addField(
       "active_sketch"_rkey,
       field{
@@ -272,14 +258,14 @@ void register_scene() {
           attr<DisplayName>("Active Sketch"),
           attr<Description>("Name of the sketch layer being edited (editor state saved with the scene)."),
           attr<Hidden>(),
-          attr<Category>("Sketch")});
+          attr<Category>("Sketch"), attr<Order>(1)});
   proto->addField(
       "name"_rkey,
       field{
           std::string{""},
           attr<DisplayName>("Name"),
           attr<Description>("Name for lookup/debugging."),
-          attr<Category>("Identity")});
+          attr<Category>("Identity"), attr<Order>(2)});
   add_agent_text_fields(*proto); // description / tags / notes for AI agents (spec 31)
   proto->addField(
       "packages"_rkey,
@@ -289,14 +275,14 @@ void register_scene() {
           attr<Description>("Packages linked to this scene: with its own package and the startup package, the "
                             "only packages it may use (spec/36_asset_packages)."),
           attr<Hidden>(), // edited by the Inspector's package list, not as a raw field
-          attr<Category>("Packages")});
+          attr<Category>("Packages"), attr<Order>(3)});
   proto->addField(
       "nav_grid_cell_size"_rkey,
       field{
           float{32.0f},
           attr<DisplayName>("Nav Grid Cell Size"),
           attr<Description>("World-unit size of one navigation-mesh grid cell (nav_manager::bake())."),
-          attr<Category>("Navigation")});
+          attr<Category>("Navigation"), attr<Order>(4)});
   proto->addField(
       "nav_mode"_rkey,
       field{
@@ -304,28 +290,28 @@ void register_scene() {
           attr<DisplayName>("Nav Mode"),
           attr<Description>("One of \"Topdown\" (omnidirectional) or \"Sideview\" (ground/jump/fall-aware)."),
           attr<Enum>(Enum::table{{"Topdown", 0}, {"Sideview", 1}}),
-          attr<Category>("Navigation")});
+          attr<Category>("Navigation"), attr<Order>(5)});
   proto->addField(
       "nav_jump_height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Height"),
           attr<Description>("Sideview only: maximum vertical rise a jump edge may cover, world units."),
-          attr<Category>("Navigation")});
+          attr<Category>("Navigation"), attr<Order>(6)});
   proto->addField(
       "nav_jump_distance"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Distance"),
           attr<Description>("Sideview only: maximum horizontal reach a jump edge may cover, world units."),
-          attr<Category>("Navigation")});
+          attr<Category>("Navigation"), attr<Order>(7)});
   proto->addField(
       "nav_agent_radius"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Agent Radius"),
           attr<Description>("Grows every blocked cell outward by this many world units at bake time."),
-          attr<Category>("Navigation")});
+          attr<Category>("Navigation"), attr<Order>(8)});
   proto->addField(
       "nav_bounds_margin"_rkey,
       field{
@@ -333,7 +319,7 @@ void register_scene() {
           attr<DisplayName>("Nav Bounds Margin"),
           attr<Description>("World units added around the auto-derived bake bounds (the union of every "
                             "blocking/terrain shape's AABB)."),
-          attr<Category>("Navigation")});
+          attr<Category>("Navigation"), attr<Order>(9)});
   proto->addMethod(
       "add_layer"_rkey,
       method{

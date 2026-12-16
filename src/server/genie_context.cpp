@@ -240,25 +240,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   // Read at each use: tests and tools may replace the network manager.
   services.network = [this] { return network_manager; };
   services.saves = save_manager;
-  // UI action lists (spec/44_game_ui section 8.1): the same quit policy
-  // as genie.app.quit(), scripts reached through queued messages.
-  ui_action_services actions;
-  actions.events = event_manager;
-  actions.audio = audio_manager;
-  actions.localization = localization_manager;
-  actions.settings = settings_store;
-  actions.loader = scene_loader;
-  actions.saves = save_manager;
-  actions.quit = services.request_quit;
   script_manager = script_manager::instantiate(std::move(services));
-  actions.send_message = [weak_scripts = std::weak_ptr<genie::script_manager>(script_manager)](
-                             std::uint32_t object_id, const std::string& method, bison::dynamic_ptr params) {
-    auto sm = weak_scripts.lock();
-    if (!sm || !sm->runtime())
-      throw std::runtime_error("scripts are not available");
-    sm->runtime()->queue_message(object_id, method, std::move(params));
-  };
-  ui_manager->set_action_services(std::move(actions));
+  ui_manager->set_localization(localization_manager);
   // UI bindings (spec/44_game_ui section 8.2).
   ui_binding_services bindings;
   bindings.settings = settings_store;

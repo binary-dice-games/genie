@@ -61,6 +61,13 @@ hostile input: packages and sandbox uploads are untrusted.
   (`deserialize_instance()`), so a prefab's classes must be registered before
   loading, as for scenes.
 
+## Scene sources
+
+Scene and prefab sources under `assets/` are JSON (`.scene`/`.prefab` with
+a `.meta`), readable and editable by hand or by an agent. The scene
+toolchain (`src/toolchains/scene_toolchain`) serializes a scene to a binary
+baked file, which the game loads; the codec is `src/scene/scene_codec`.
+
 ## Decisions
 
 - **Binary only, no JSON fallback.** One format per file and one code path.

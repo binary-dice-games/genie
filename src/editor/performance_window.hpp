@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/events/event.hpp"
+#include "src/perf/memory_report.hpp"
 #include "src/perf/perf_stats.hpp"
 
 #include <ui/forms/form.hpp>
@@ -25,7 +26,8 @@ class context;
 
 /**
  * Stacked frame-time graph by system group, a percentile table, counter
- * sections and advice over the newest frames of `perf::monitor`.
+ * sections and advice over the newest frames of `perf::monitor`, and system
+ * and GPU memory usage bars with a per-category breakdown (section 8).
  *
  * The window holds one collection reference from creation until it is closed
  * or destroyed. The server's pump sends `kPerfEventChannel` at most 4 times a
@@ -60,6 +62,10 @@ class performance_window : public wish::form {
   void fill_table(const perf::summary& s);
   void fill_sections(const perf::summary& s);
   void set_text(const std::string& path, const std::string& text);
+  /// @brief Gather what holds memory now.
+  void collect_memory();
+  /// @brief Redraw the bars and the selected category's table.
+  void fill_memory();
 
   bison::key_t window_id_{};
   bison::key_t pause_id_{};
@@ -73,6 +79,21 @@ class performance_window : public wish::form {
   wish::ui_element_ptr capture_ptr_;
   wish::ui_element_ptr root_ptr_;
   wish::ui_element_ptr graph_ptr_;
+
+  /// Largest consumers listed in the breakdown table.
+  static constexpr size_t kMemoryRows = 15;
+  bison::key_t system_bar_id_{};
+  bison::key_t gpu_bar_id_{};
+  wish::ui_element_ptr system_bar_;
+  wish::ui_element_ptr gpu_bar_;
+  wish::ui_element_ptr memory_table_;
+  std::vector<wish::ui_element_ptr> memory_columns_;
+  std::vector<wish::ui_element_ptr> memory_rows_; ///< kMemoryRows, plus "more".
+  std::vector<std::vector<wish::ui_element_ptr>> memory_cells_;
+  std::vector<perf::memory_item> memory_items_;
+  uint64_t process_bytes_ = 0;
+  perf::memory_domain memory_domain_ = perf::memory_domain::gpu;
+  perf::memory_category memory_category_ = perf::memory_category::textures;
 
   bool collecting_ = false;
   bool paused_ = false;

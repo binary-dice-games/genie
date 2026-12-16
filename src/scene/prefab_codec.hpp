@@ -14,8 +14,9 @@
  *     "children": [ { "key": "Weapon", "class": "Object" } ] } }
  * @endcode
  * `"fields"` holds every field the instance itself holds except the
- * structural ones (`"components"`, `"children"`) and `"id"`, which is never
- * written. `"key"` is a child's collection key, or a component's when it
+ * structural ones (`"components"`, `"children"`) and `"id"`, which a
+ * prefab writes only for objects another field references (see
+ * `node_options`). `"key"` is a child's collection key, or a component's when it
  * differs from its class. Values use field_codec, so nothing is lost.
  */
 #pragma once
@@ -25,11 +26,40 @@
 
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 namespace bdg::genie {
 
 /// @brief Current `"genie_prefab"` format version.
 inline constexpr int kPrefabFormatVersion = 1;
+
+/// @brief What the object node codec keeps beyond a prefab's needs; scene
+///        sources (scene_codec.hpp) set both.
+struct node_options {
+  /// Write every object's stable `"id"` (read back whenever present).
+  bool all_ids = false;
+  /// Keep a component whose class this build lacks as plain data, instead of
+  /// skipping it.
+  bool keep_unknown_components = false;
+  /// Ids written even without `all_ids`: the targets of reference fields.
+  std::unordered_set<bison::hash_t> referenced;
+};
+
+/// @brief One object and its subtree as a document node.
+json object_to_node(const object& obj, const node_options& options);
+
+/// @brief The name to write for child @p key of the object named @p name:
+///        the registered one, else @p name when the key is its hash.
+std::string child_key_name(bison::key_t key, const std::string& name);
+
+/**
+ * @brief Inverse of object_to_node(). Parent back-pointers are not linked
+ *        (see `link_parents()`); an object without `"id"` gets 0.
+ * @throws std::runtime_error on a malformed node or a corrupt value.
+ */
+std::shared_ptr<object> object_from_node(
+    const json& node,
+    const node_options& options);
 
 /// @brief Serialize @p root and its subtree to a prefab JSON document.
 json to_prefab_json(const object& root);
@@ -54,12 +84,6 @@ std::shared_ptr<object> from_prefab_json(const json& doc);
 /// @brief Parse @p text and call from_prefab_json().
 /// @throws std::runtime_error on malformed JSON or a bad document.
 std::shared_ptr<object> from_prefab_text(const std::string& text);
-
-/// @brief The prototype field @p field_key of class @p klass (searching
-///        its parent chain in the "genie" namespace), or null.
-const bison::field* class_field_proto(
-    bison::key_t klass,
-    bison::key_t field_key);
 
 /**
  * @brief Point every component's `component_owner` back at its own object

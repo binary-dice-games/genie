@@ -1,8 +1,10 @@
 // MIT License © 2026 Binary Dice Games
 /// @file baked_prefab.cpp
 #include "src/baked/baked_prefab.hpp"
+#include "src/baked/baked_scene.hpp"
 #include "src/baked/baked_tree.hpp"
 
+#include <charconv>
 #include <limits>
 #include <stdexcept>
 
@@ -14,9 +16,26 @@ using json = nlohmann::json;
 namespace {
 
 constexpr format kPrefabFormat{{'G', 'P', 'F', 'B'}, kPrefabBakedVersion, "prefab"};
+constexpr format kSceneFormat{{'G', 'S', 'C', 'N'}, kSceneBakedVersion, "scene"};
 
 /// Kinds of a field value record; the inverse of each is in value_json().
-enum value_kind : int32_t { Bool, Int, Float, String, IntArray, FloatArray, Key, Bison, KindCount };
+enum value_kind : int32_t {
+  Bool,
+  Int,
+  Float,
+  String,
+  IntArray,
+  FloatArray,
+  Key,
+  Bison,
+  List,
+  Obj,
+  Ints,
+  KindCount
+};
+
+/// Deepest nesting a document may have (objects and nested values).
+constexpr int kMaxDepth = 256;
 
 [[noreturn]] void invalid(const std::string& where, const std::string& what) {
   throw std::runtime_error("prefab: " + where + ": " + what);
@@ -32,7 +51,9 @@ bool is_int32(const json& v) {
   return false;
 }
 
-value_kind kind_of(const json& v, const std::string& where) {
+value_kind kind_of(const json& v, const std::string& where, int depth = 0) {
+  if (depth > kMaxDepth)
+    invalid(where, "nesting too deep");
   if (v.is_boolean())
     return Bool;
   if (v.is_number_integer()) {
@@ -59,8 +80,32 @@ value_kind kind_of(const json& v, const std::string& where) {
       return Key;
     if (auto it = v.find("$bison"); it != v.end() && it->is_string())
       return Bison;
+    if (auto it = v.find("$ints"); it != v.end() && it->is_array()) {
+      for (const json& e : *it)
+        if (!is_int32(e))
+          invalid(where, "\"$ints\" element is not a 32-bit integer");
+      return Ints;
+    }
+    if (auto it = v.find("$list"); it != v.end() && it->is_array()) {
+      for (const json& e : *it)
+        kind_of(e, where, depth + 1);
+      return List;
+    }
+    if (auto it = v.find("$obj"); it != v.end() && (it->is_null() || it->is_object())) {
+      if (it->is_object()) {
+        if (auto c = it->find("class"); c != it->end() && !c->is_string())
+          invalid(where, "\"class\" must be a string");
+        if (auto f = it->find("fields"); f != it->end()) {
+          if (!f->is_object())
+            invalid(where, "\"fields\" must be an object");
+          for (const auto& [name, value] : f->items())
+            kind_of(value, where + "." + name, depth + 1);
+        }
+      }
+      return Obj;
+    }
   }
-  invalid(where, "unsupported value (expected bool, number, string, number array, $key or $bison)");
+  invalid(where, "unsupported value (expected bool, number, string, number array, $key, $ints, $list, $obj or $bison)");
 }
 
 void validate_fields(const json& node, const std::string& where) {
@@ -83,6 +128,7 @@ void validate_node(const json& node, const std::string& where) {
     invalid(where, "a node must be an object");
   validate_string(node, "class", where);
   validate_string(node, "key", where);
+  validate_string(node, "id", where);
   if (auto n = node.find("node"); n != node.end())
     kind_of(*n, where + " \"node\"");
   validate_fields(node, where);
@@ -108,6 +154,8 @@ void validate_node(const json& node, const std::string& where) {
 }
 
 // ── Encode ───────────────────────────────────────────────────────────────────
+
+dynamic_ptr fields_list(const json& fields);
 
 void set_value(dynamic& n, const json& v) {
   const value_kind kind = kind_of(v, "value");
@@ -145,16 +193,42 @@ void set_value(dynamic& n, const json& v) {
   case Bison:
     n[key_t{"v"}] = v["$bison"].get<std::string>();
     break;
+  case List: {
+    const std::vector<json> items(v["$list"].begin(), v["$list"].end());
+    n[key_t{"v"}] = make_list(items, [](const json& item) {
+      auto e = baked::node();
+      set_value(*e, item);
+      return e;
+    });
+    break;
+  }
+  case Obj: {
+    const json& obj = v["$obj"];
+    if (obj.is_null())
+      break; // no "v": an empty pointer
+    auto o = baked::node();
+    if (auto c = obj.find("class"); c != obj.end())
+      (*o)[key_t{"class"}] = c->get<std::string>();
+    (*o)[key_t{"fields"}] = fields_list(obj.value("fields", json::object()));
+    n[key_t{"v"}] = o;
+    break;
+  }
+  case Ints: {
+    std::vector<int32_t> out;
+    for (const json& e : v["$ints"])
+      out.push_back(e.get<int32_t>());
+    n[key_t{"v"}] = std::move(out);
+    break;
+  }
   case KindCount:
     break;
   }
 }
 
-dynamic_ptr fields_node(const json& node) {
+dynamic_ptr fields_list(const json& fields) {
   std::vector<std::pair<std::string, json>> items;
-  if (auto it = node.find("fields"); it != node.end())
-    for (const auto& [name, value] : it->items())
-      items.emplace_back(name, value);
+  for (const auto& [name, value] : fields.items())
+    items.emplace_back(name, value);
   return make_list(items, [](const auto& item) {
     auto n = baked::node();
     (*n)[key_t{"name"}] = item.first;
@@ -163,10 +237,16 @@ dynamic_ptr fields_node(const json& node) {
   });
 }
 
+dynamic_ptr fields_node(const json& node) {
+  return fields_list(node.value("fields", json::object()));
+}
+
 void set_identity(dynamic& n, const json& node, const char* default_class) {
   n[key_t{"class"}] = node.value("class", std::string{default_class});
   if (auto k = node.find("key"); k != node.end())
     n[key_t{"key"}] = k->get<std::string>();
+  if (auto id = node.find("id"); id != node.end())
+    n[key_t{"id"}] = id->get<std::string>();
 }
 
 dynamic_ptr encode_node(const json& node) {
@@ -195,7 +275,11 @@ dynamic_ptr encode_node(const json& node) {
 
 // ── Decode ───────────────────────────────────────────────────────────────────
 
-json value_json(const dynamic& n) {
+json fields_json(const dynamic& n, int depth);
+
+json value_json(const dynamic& n, int depth = 0) {
+  if (depth > kMaxDepth)
+    malformed("tree: nesting too deep");
   const int32_t kind = get<int32_t>(n, "kind");
   switch (kind) {
   case Bool:
@@ -203,25 +287,46 @@ json value_json(const dynamic& n) {
   case Int:
     return get<int32_t>(n, "v");
   case Float:
-    return get<float>(n, "v");
+    return short_double(get<float>(n, "v"));
   case String:
     return get<std::string>(n, "v");
   case IntArray:
     return get<std::vector<int32_t>>(n, "v");
-  case FloatArray:
-    return get<std::vector<float>>(n, "v");
+  case FloatArray: {
+    json arr = json::array();
+    for (float f : get<std::vector<float>>(n, "v"))
+      arr.push_back(short_double(f));
+    return arr;
+  }
   case Key:
     return json{{"$key", get<std::string>(n, "v")}};
   case Bison:
     return json{{"$bison", get<std::string>(n, "v")}};
+  case List: {
+    json arr = json::array();
+    read_list(n, "v", [&](const dynamic& e) { arr.push_back(value_json(e, depth + 1)); });
+    return json{{"$list", std::move(arr)}};
+  }
+  case Obj: {
+    if (!n.findField(key_t{"v"}))
+      return json{{"$obj", nullptr}};
+    const dynamic& o = child(n, "v");
+    json obj = json::object();
+    if (o.findField(key_t{"class"}))
+      obj["class"] = get<std::string>(o, "class");
+    obj["fields"] = fields_json(o, depth + 1);
+    return json{{"$obj", std::move(obj)}};
+  }
+  case Ints:
+    return json{{"$ints", get<std::vector<int32_t>>(n, "v")}};
   default:
     malformed("value kind");
   }
 }
 
-json fields_json(const dynamic& n) {
+json fields_json(const dynamic& n, int depth) {
   json out = json::object();
-  read_list(n, "fields", [&](const dynamic& f) { out[get<std::string>(f, "name")] = value_json(f); });
+  read_list(n, "fields", [&](const dynamic& f) { out[get<std::string>(f, "name")] = value_json(f, depth); });
   return out;
 }
 
@@ -229,6 +334,8 @@ void read_identity(json& out, const dynamic& n) {
   out["class"] = get<std::string>(n, "class");
   if (n.findField(key_t{"key"}))
     out["key"] = get<std::string>(n, "key");
+  if (n.findField(key_t{"id"}))
+    out["id"] = get<std::string>(n, "id");
 }
 
 json decode_node(const dynamic& n, int depth) {
@@ -238,12 +345,12 @@ json decode_node(const dynamic& n, int depth) {
   read_identity(out, n);
   if (n.findField(key_t{"node"}))
     out["node"] = value_json(child(n, "node"));
-  out["fields"] = fields_json(n);
+  out["fields"] = fields_json(n, 0);
   json comps = json::array();
   read_list(n, "components", [&](const dynamic& c) {
     json cj = json::object();
     read_identity(cj, c);
-    cj["fields"] = fields_json(c);
+    cj["fields"] = fields_json(c, 0);
     comps.push_back(std::move(cj));
   });
   out["components"] = std::move(comps);
@@ -253,7 +360,83 @@ json decode_node(const dynamic& n, int depth) {
   return out;
 }
 
+/// A scene document as one node tree: the layers are the root's children and
+/// their objects theirs, so scenes share the prefab's node records.
+json scene_tree(const json& doc) {
+  if (!doc.is_object() || !doc.contains("genie_scene"))
+    throw std::runtime_error("scene: not a scene document (missing \"genie_scene\")");
+  if (!doc["genie_scene"].is_number_integer() || doc["genie_scene"].get<int64_t>() < 1 ||
+      doc["genie_scene"].get<int64_t>() > kSceneDocumentVersion)
+    throw std::runtime_error("scene: unsupported format version");
+  json root = json::object();
+  root["class"] = "Scene";
+  root["fields"] = doc.value("fields", json::object());
+  json layers = doc.value("layers", json::array());
+  if (!layers.is_array())
+    throw std::runtime_error("scene: \"layers\" must be an array");
+  for (json& layer : layers) {
+    if (!layer.is_object())
+      throw std::runtime_error("scene: a layer must be an object");
+    json objects = json::array();
+    if (auto it = layer.find("objects"); it != layer.end()) {
+      objects = std::move(*it);
+      layer.erase("objects");
+    }
+    layer["children"] = std::move(objects);
+  }
+  root["children"] = std::move(layers);
+  validate_node(root, "scene");
+  return root;
+}
+
 } // namespace
+
+double short_double(float f) {
+  char buf[32];
+  const auto end = std::to_chars(buf, buf + sizeof buf, f).ptr;
+  double out = f;
+  std::from_chars(buf, end, out);
+  return out;
+}
+
+void validate_scene_document(const json& doc) {
+  scene_tree(doc);
+}
+
+json scene_document_from_text(const std::string& text) {
+  json doc;
+  try {
+    doc = json::parse(text);
+  } catch (const std::exception& e) {
+    throw std::runtime_error(std::string("scene: malformed JSON: ") + e.what());
+  }
+  validate_scene_document(doc);
+  return doc;
+}
+
+std::vector<uint8_t> encode_scene(const json& doc) {
+  const json tree = scene_tree(doc);
+  auto root = node();
+  (*root)[key_t{"genie_scene"}] = doc["genie_scene"].get<int32_t>();
+  (*root)[key_t{"root"}] = encode_node(tree);
+  return write(kSceneFormat, *root);
+}
+
+json decode_scene(const uint8_t* bytes, size_t size) {
+  return decode(kSceneFormat, bytes, size, [](const dynamic& root) {
+    json tree = decode_node(child(root, "root"), 0);
+    for (json& layer : tree["children"]) {
+      layer["objects"] = std::move(layer["children"]);
+      layer.erase("children");
+      layer.erase("components");
+    }
+    json doc = json::object();
+    doc["genie_scene"] = get<int32_t>(root, "genie_scene");
+    doc["fields"] = std::move(tree["fields"]);
+    doc["layers"] = std::move(tree["children"]);
+    return doc;
+  });
+}
 
 void validate_prefab_document(const json& doc) {
   if (!doc.is_object() || !doc.contains("genie_prefab") || !doc.contains("root"))

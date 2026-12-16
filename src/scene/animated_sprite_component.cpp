@@ -54,7 +54,7 @@ void register_animated_sprite_component() {
           attr<DisplayName>("Image"),
           attr<Description>("\"<atlas path>#<base name>\" reference naming the atlas and base image "
                             "whose animation frames (e.g. \"enemy_attack_01\") this component plays."),
-          attr<Category>("Content"),
+          attr<Category>("Content"), attr<Order>(0),
           attr<Hidden>(), // assigned through the Inspector's drop slot
           attr<AssetRef>("AtlasImage")});
   proto->addField(
@@ -64,7 +64,7 @@ void register_animated_sprite_component() {
           attr<Replicated>(),
           attr<DisplayName>("Animation"),
           attr<Description>("Selected animation name, e.g. \"attack\". Empty means nothing plays."),
-          attr<Category>("Animation"),
+          attr<Category>("Animation"), attr<Order>(1),
           // The choice list is computed at Inspector-build time from the
           // currently-resolved atlas (see inspector_window.cpp), which
           // ObjectInspector's static reflection can't discover -- the
@@ -79,7 +79,7 @@ void register_animated_sprite_component() {
           attr<Replicated>(),
           attr<DisplayName>("Frame Rate"),
           attr<Description>("Playback speed, in frames per second."),
-          attr<Category>("Animation")});
+          attr<Category>("Animation"), attr<Order>(2)});
   proto->addField(
       "loop"_rkey,
       field{
@@ -88,7 +88,7 @@ void register_animated_sprite_component() {
           attr<DisplayName>("Loop"),
           attr<Description>("True repeats the animation indefinitely; false plays it \"Iterations\" "
                             "times then holds the last frame."),
-          attr<Category>("Animation")});
+          attr<Category>("Animation"), attr<Order>(3)});
   proto->addField(
       "iterations"_rkey,
       field{
@@ -96,7 +96,7 @@ void register_animated_sprite_component() {
           attr<DisplayName>("Iterations"),
           attr<Description>("Number of full play-throughs before stopping, when Loop is false. "
                             "Ignored when Loop is true."),
-          attr<Category>("Animation")});
+          attr<Category>("Animation"), attr<Order>(4)});
   proto->addField(
       "playing"_rkey,
       field{
@@ -105,7 +105,7 @@ void register_animated_sprite_component() {
           attr<DisplayName>("Playing"),
           attr<Description>("Whether playback is actively advancing. Set to false to pause on the "
                             "current frame."),
-          attr<Category>("Animation")});
+          attr<Category>("Animation"), attr<Order>(5)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Animated Sprite Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Animation"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("animation"), 60));

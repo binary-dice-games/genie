@@ -5,9 +5,10 @@
  *        components: field registration and accessors
  *        (spec/44_game_ui/DESIGN.md sections 6.5, 6.8, 6.10, 6.12, 6.13).
  */
+#include "src/game_ui/ui_component_icon.hpp"
 #include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/assets/asset_ref.hpp"
-#include "src/scene/object_path.hpp"
+#include "src/scene/object_ref.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -46,7 +47,7 @@ struct fields {
     add(name, field{std::string{}, attr<Hidden>(), attr<AssetRef>(drag_class)}, label, help);
   }
   void object(const char* name, const char* label, const char* help, const char* component = "") {
-    add(name, field{std::string{}, attr<Hidden>(), attr<ObjectPath>(component)}, label, help);
+    add(name, field{bison::key_t{0U}, attr<Hidden>(), attr<ObjectRef>(component)}, label, help);
   }
   void list(const char* name, const char* label, const char* help) { add(name, field{dynamic_ptr{}}, label, help); }
   void vec(const char* name, vec2 v, const char* label, const char* help) {
@@ -62,7 +63,7 @@ struct fields {
 void finish(dynamic_ptr proto, const char* display, const char* help, bison::dynamic::factory_fn factory) {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>(display));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("UI"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component"), 44));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(ui_component_icon(display), 44));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(help));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key, std::move(factory));
 }
@@ -210,7 +211,6 @@ void register_ui_complex_widgets() {
           "Children: after a drag, settle on the nearest child (carousels, paged lists).");
     f.add("follow_focus", field{true}, "Follow Focus", "Scroll the focused descendant into view (gamepad menus).");
     f.vec("normalized_position", {0.0f, 1.0f}, "Normalized Position", "x: 0 = left; y: 1 = top (bindable).");
-    f.list("on_scrolled", "On Scrolled", "Actions when the position changes ($value: normalized y, or x).");
     proto->addMethod("scroll_to"_rkey,
         method{[](dynamic& self, const dynamic& p) -> dynamic {
                  static_cast<ui_scroll_view_component&>(self).scroll_to(
@@ -248,7 +248,6 @@ void register_ui_complex_widgets() {
     f.object("template", "Template",
         "The hidden list (a UiScrollViewComponent whose content holds one item template).", "UiScrollViewComponent");
     f.add("max_visible", field{int32_t{6}}, "Max Visible", "Items shown before the list scrolls.");
-    f.list("on_changed", "On Changed", "Actions on every change ($value, $index).");
     proto->addMethod("open"_rkey,
         no_args("open", "Open the list.", [](dynamic& self) { static_cast<ui_dropdown_component&>(self).open(); }));
     finish(proto, "UI Dropdown", "A selector that opens a list of its options.",
@@ -271,8 +270,6 @@ void register_ui_complex_widgets() {
     f.object("selection", "Selection", "The selection quad (empty: created under the label).");
     f.color("caret_color", {1.0f, 1.0f, 1.0f, 1.0f}, "Caret Color", "Colour of the caret.");
     f.color("selection_color", {0.4f, 0.6f, 1.0f, 0.4f}, "Selection Color", "Colour of the selection.");
-    f.list("on_changed", "On Changed", "Actions on every edit ($text).");
-    f.list("on_submit", "On Submit", "Actions on Enter (Ctrl+Enter when multiline) ($text).");
     finish(proto, "UI Text Input", "Single- or multi-line text entry with IME, selection and clipboard.",
         dynamic::make_factory<ui_text_input_component>("genie"_key, "UiTextInputComponent"_key));
   }

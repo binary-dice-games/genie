@@ -6,7 +6,8 @@
  */
 #pragma once
 
-#include "src/game_ui/ui_actions.hpp"
+#include "src/game_ui/ui_path.hpp"
+#include "src/scene/scene.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/game_ui/ui_panel.hpp"
@@ -114,14 +115,14 @@ inline T* comp_of(object& obj, key_t cls) {
   return dynamic_cast<T*>(obj.find_component(cls));
 }
 
-/// @p path from @p from, or null for an empty path.
-inline object* ref(scene& sc, object& from, const std::string& path) {
-  return path.empty() ? nullptr : resolve_ui_path(sc, from, path);
+/// The object with stable id @p id, or null (0, or deleted).
+inline object* ref(scene& sc, bison::key_t id) {
+  return id.id == 0U ? nullptr : sc.find_object(id);
 }
 
-/// The object of @p comp's path field @p name (null when empty or broken).
-inline object* ref_field(scene& sc, object& from, const dynamic& comp, key_t name) {
-  return ref(sc, from, comp.get_as<std::string>(name, std::string{}));
+/// The object @p comp's reference field @p name names (null when unset or gone).
+inline object* ref_field(scene& sc, const dynamic& comp, key_t name) {
+  return ref(sc, comp.get_as<bison::key_t>(name, bison::key_t{0U}));
 }
 
 inline void set_visible(object& obj, bool visible) {

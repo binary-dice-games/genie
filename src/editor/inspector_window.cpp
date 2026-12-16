@@ -1,18 +1,20 @@
 // MIT License © 2026 Binary Dice Games
 /// @file inspector_window.cpp
 /// @brief Implementation of the InspectorWindow form.
+#include "src/imgui/ui_scale.hpp"
 #include "src/assets/animation_asset.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/events/event_manager.hpp"
-#include "src/game_ui/ui_actions.hpp"
 #include "src/game_ui/ui_components.hpp"
-#include "src/scene/object_path.hpp"
+#include "src/scene/object_ref.hpp"
+#include "src/scene/field_codec.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/editor/asset_settings_commands.hpp"
 #include "src/editor/sprite_meta.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/scene/camera_component.hpp"
+#include "src/editor/asset_window.hpp"
 #include "src/editor/info_commands.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/metadata/info_paths.hpp"
@@ -58,6 +60,12 @@
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
+
+// Declared here rather than through <ui/forms/file_browser_utils.hpp>, whose
+// helpers clash (by argument-dependent lookup) with this file's own.
+namespace bdg::wish {
+bool open_in_host_shell(const std::string& target);
+} // namespace bdg::wish
 
 namespace bdg::genie {
 
@@ -169,10 +177,12 @@ constexpr const char* kInspectorLayout = R"({
           "visible": false,
           "children": {
             "icon": { "type": "Image", "width": 18, "height": 18, "tint": "#DCDFE4", "order": 0 },
-            "visible": { "type": "Checkbox", "label": "##visible", "tooltip": "Visible", "order": 1 },
-            "name": { "type": "InputText", "label": "##name", "width": -1, "flags": 64, "order": 2 },
+            "visible": { "type": "Button", "label": "", "tooltip": "Visible", "order": 1 },
+            "lock": { "type": "Button", "label": "", "order": 2 },
+            "name": { "type": "InputText", "label": "##name", "width": -1, "flags": 64, "order": 3 },
+            "collapse": { "type": "Button", "label": "", "order": 4 },
             "menu": {
-              "type": "MenuButton", "label": "", "tooltip": "Object", "order": 3,
+              "type": "MenuButton", "label": "", "tooltip": "Object", "order": 5,
               "children": {
                 "duplicate": { "type": "MenuItem", "label": "Duplicate", "order": 0 },
                 "delete": { "type": "MenuItem", "label": "Delete", "order": 1 },
@@ -189,25 +199,8 @@ constexpr const char* kInspectorLayout = R"({
   }
 })";
 
-/// An instance of a class registered with exactly these fields, for
-/// object_inspector to reflect over; @p signature must differ when they do.
-dynamic_ptr make_view(const std::string& signature, const std::vector<std::pair<std::string, field>>& fields) {
-  register_key_name(hash(signature.c_str()), signature);
-  const key_t view_class{signature};
-  dynamic_ptr view = dynamic::create_instance("genie"_key, view_class);
-  if (!view || view->as<key_t>(dynamic::CLASS).id != view_class.id) {
-    auto proto = dynamic_ptr{view_class, {}};
-    for (const auto& [name, f] : fields) {
-      register_key_name(hash(name.c_str()), name);
-      proto->addField(key_t{name}, field{f});
-    }
-    dynamic::addClass("genie"_key, std::move(proto), key_t{0U});
-    view = dynamic::create_instance("genie"_key, view_class);
-  }
-  for (const auto& [name, f] : fields)
-    static_cast<field_base&>((*view)[key_t{name}]) = static_cast<const field_base&>(f);
-  return view;
-}
+/// Consecutive keystrokes in an asset's info become a single history entry.
+constexpr uint64_t kAssetInfoMergeId = 0x1a5bec7003ULL;
 
 } // namespace
 
@@ -229,6 +222,10 @@ void inspector_window::release_nested_inspectors(context& gs) {
   if (sprite_ && sprite_->inspector) {
     sprite_->inspector->release(gs);
     sprite_->inspector.reset();
+  }
+  if (info_inspector_) {
+    info_inspector_->release(gs);
+    info_inspector_.reset();
   }
 }
 
@@ -258,6 +255,12 @@ inspector_window::~inspector_window() {
   }
 }
 
+std::function<bool(const std::string&)> inspector_window::external_opener_ = &wish::open_in_host_shell;
+
+void inspector_window::set_external_opener(std::function<bool(const std::string&)> opener) {
+  external_opener_ = opener ? std::move(opener) : &wish::open_in_host_shell;
+}
+
 // ── on_init ───────────────────────────────────────────────────────────────────
 
 void inspector_window::on_init() {
@@ -269,6 +272,7 @@ void inspector_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
 
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
@@ -283,6 +287,14 @@ void inspector_window::on_init() {
   tree.with("vbox.title.visible", [&](const auto& e) {
     visible_ptr_ = e;
     visible_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.title.lock", [&](const auto& e) {
+    lock_ptr_ = e;
+    lock_id_ = wish_id_of(e);
+  });
+  tree.with("vbox.title.collapse", [&](const auto& e) {
+    collapse_ptr_ = e;
+    collapse_id_ = wish_id_of(e);
   });
   tree.with("vbox.title.menu", [&](const auto& e) { (*e)["icon"_key] = wish_icon("more"); });
   tree.with("vbox.title.menu.duplicate", [&](const auto& e) {
@@ -336,6 +348,7 @@ wish::ui_element_ptr inspector_window::stamp_widget(context& gs, key_t klass, co
   key_t id = rmi::shared::generate_id();
   c.put_object(id, elem);
   elem["__wish_id"_key] = id;
+  scale_ui_sizes(*elem);
   dynamic_widget_ids_.push_back(id);
   gs.ui_objects[path] = elem;
   dynamic_widget_paths_.push_back(path);
@@ -422,7 +435,7 @@ void inspector_window::build_tilemap_rows(context& gs, const std::string& base_p
 }
 
 void inspector_window::on_center_pivot_clicked(context& gs) {
-  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  auto selection = inspected_selection(gs);
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
   auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
   if (!map)
@@ -550,6 +563,8 @@ void inspector_window::build_particle_curve_row(context& gs, const std::string& 
   (*widget)["value_max"_key] = pc->value_max();
   (*widget)["target_component_class"_key] = component_class;
   (*widget)["target_field"_key] = field_key;
+  if (auto shown = inspected_selection(gs))
+    (*widget)["target_object"_key] = shown->object_id;
   (*widget)["label"_key] = display_name;
   // Commits directly via set_field_command in render_curve_editor()
   // (genie_ui_renderer.cpp), not through on_event() -- mirrors the
@@ -573,6 +588,8 @@ wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::
   auto slot = stamp_widget(gs, "Selectable"_key, field_path);
   (*slot)["label"_key] = current.empty() ? "None - drop " + kind + " here" : current;
   (*slot)["selected"_key] = false;
+  // As tall as the rows that have buttons and input boxes, set or not.
+  (*slot)["height"_key] = ui_frame_height();
   (*slot)["drag_type"_key] = std::string{};
   (*slot)["drop_type"_key] = std::string{"GenieAsset"};
   (*slot)["tooltip"_key] = "Drag a " + kind + " from the Assets panel and drop it here to assign it.";
@@ -645,7 +662,7 @@ wish::ui_element_ptr inspector_window::build_asset_slot(context& gs, const std::
     auto col = stamp_widget(gs, "TableColumn"_key, field_path + ".row.col_button" + std::to_string(b));
     (*col)["label"_key] = std::string{"Button"};
     (*col)["flags"_key] = int32_t{actions.empty() ? 8 : 16}; // WidthStretch : WidthFixed
-    (*col)["init_width"_key] = actions.empty() ? 0.1f : 24.0f;
+    (*col)["init_width"_key] = actions.empty() ? 0.1f : ui_px(24.0f);
     (*table_children)[tc++] = dynamic_ptr{col};
   }
   (*table_children)[tc++] = dynamic_ptr{row};
@@ -794,7 +811,7 @@ wish::ui_element_ptr inspector_window::build_component_section(
   // component_owner back-pointer is not trusted here, since a cloned
   // component keeps its original's until something relinks it.
   object* owner_obj = nullptr;
-  if (auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt)
+  if (auto sel = inspected_selection(gs))
     owner_obj = resolve_object(gs, *sel);
   if (owner_obj && owner_obj->find_component(component_class) == &comp) {
     oi->set_field_decorator(field_decorator_for(*owner_obj, component_class));
@@ -878,15 +895,15 @@ void inspector_window::build_reference_slots(context& gs, const std::string& bas
     std::string caption;
     key_t key;
     const AssetRef* asset;
-    const ObjectPath* object;
+    const ObjectRef* object;
   };
   std::vector<reference> refs;
   class_proto->forEach([&](key_t field_key, const field& f) {
     const auto* asset = f.findAttribute<AssetRef>();
-    const auto* path = f.findAttribute<ObjectPath>();
-    if ((!asset && !path) || !f.is<std::string>())
+    const auto* ref = f.findAttribute<ObjectRef>();
+    if ((!asset || !f.is<std::string>()) && (!ref || !f.is<key_t>()))
       return;
-    reference r{{}, 0, "#" + std::to_string(field_key.id), field_key, asset, path};
+    reference r{{}, 0, "#" + std::to_string(field_key.id), field_key, asset, ref};
     if (const auto* c = f.findAttribute<Category>())
       r.category = c->name();
     if (const auto* o = f.findAttribute<Order>())
@@ -902,7 +919,15 @@ void inspector_window::build_reference_slots(context& gs, const std::string& bas
   int32_t slot_idx = 0;
   for (const reference& r : refs) {
     const std::string path = base_path + ".ref" + std::to_string(slot_idx++);
-    const std::string current = comp.get_as<std::string>(r.key, std::string{});
+    std::string current;
+    if (r.asset) {
+      current = comp.get_as<std::string>(r.key, std::string{});
+    } else if (const key_t id = comp.get_as<key_t>(r.key, key_t{0U}); id.id != 0U) {
+      // Shown by the referenced object's name; the field keeps its id.
+      auto selection = inspected_selection(gs);
+      object* target = selection ? resolve_object(gs, object_ref{selection->scene_name, id}) : nullptr;
+      current = target ? target->get_as<std::string>("name"_key, std::string{}) : std::string{"Missing object"};
+    }
     // A field with a setter has no "empty" assignment to offer.
     std::vector<wish::ui_element_ptr> actions;
     if (!current.empty() && (!r.asset || r.asset->setter().empty())) {
@@ -925,14 +950,14 @@ void inspector_window::build_reference_slots(context& gs, const std::string& bas
       auto slot = build_asset_slot(gs, path, r.caption, current, "object", section_children, idx, {}, actions);
       (*slot)["drop_type"_key] = std::string{"HierarchyObject"};
       (*slot)["tooltip"_key] = std::string{"Drag an object from the Hierarchy and drop it here to reference it."};
-      object_path_widgets_[wish_id_of(slot)] = object_path_binding{component_class, r.key, r.object->component()};
+      object_ref_widgets_[wish_id_of(slot)] = object_ref_binding{component_class, r.key, r.object->component()};
     }
   }
 }
 
-void inspector_window::on_object_path_dropped(context& gs, key_t widget_id, const dynamic& payload) {
-  const object_path_binding binding = object_path_widgets_.at(widget_id);
-  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+void inspector_window::on_object_ref_dropped(context& gs, key_t widget_id, const dynamic& payload) {
+  const object_ref_binding binding = object_ref_widgets_.at(widget_id);
+  auto selection = inspected_selection(gs);
   object* owner = selection ? resolve_object(gs, *selection) : nullptr;
   if (!owner || !gs.scene_manager || !owner->find_component(binding.component_class))
     return;
@@ -943,22 +968,17 @@ void inspector_window::on_object_path_dropped(context& gs, key_t widget_id, cons
   const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id);
   if (error != std::errc{} || end != text.data() + text.size())
     return; // a layer row, not an object
-  object* target = resolve_object(gs, object_ref{selection->scene_name, key_t{static_cast<hash_t>(id)}});
-  auto sc = gs.scene_manager->find(selection->scene_name);
-  if (!target || !sc)
+  const key_t target_id{static_cast<hash_t>(id)};
+  object* target = resolve_object(gs, object_ref{selection->scene_name, target_id});
+  if (!target)
     return;
-  const std::string target_name = target->get_as<std::string>("name"_key, std::string{});
   if (!binding.required_component.empty() && !target->find_component(key_t{binding.required_component})) {
-    log_warning(kLogEditor, "'" + target_name + "' has no " + binding.required_component);
-    return;
-  }
-  const auto path = make_ui_path(*sc, *owner, *target);
-  if (!path) {
-    log_warning(kLogEditor, "no path names '" + target_name + "': give it a name unique among its siblings");
+    log_warning(kLogEditor,
+        "'" + target->get_as<std::string>("name"_key, std::string{}) + "' has no " + binding.required_component);
     return;
   }
   dynamic fields;
-  fields[binding.field_name] = *path;
+  fields[binding.field_name] = target_id;
   gs.editor_manager->execute(gs,
       std::make_unique<set_field_command>(*selection, binding.field_name, std::move(fields), binding.component_class));
 }
@@ -981,6 +1001,16 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
   };
   add_line("Type: " + class_label(asset_class));
   add_line("File: " + path);
+  {
+    auto open = stamp_widget(gs, "Button"_key, base_path + ".open_external");
+    (*open)["label"_key] = std::string{"Open Externally"};
+    (*open)["icon"_key] = wish_icon("open_in_new");
+    (*open)["tooltip"_key] =
+        std::string{"Open the source file with the program the system associates with its extension"};
+    external_open_id_ = wish_id_of(open);
+    external_open_asset_ = path;
+    (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{open};
+  }
   if (asset_class == "PrefabAsset") {
     auto open = stamp_widget(gs, "Button"_key, base_path + ".open_prefab");
     (*open)["label"_key] = std::string{"Open Prefab"};
@@ -1031,22 +1061,22 @@ void inspector_window::build_agent_info_section(
   (*header)["label"_key] = std::string{"Agent Info"};
   (*header)["icon"_key] = genie_icon("component");
   (*header)["open"_key] = true;
-  auto children = dynamic_ptr{key_t{0U}, {}};
-  int32_t ci = 0;
-  auto field = [&](const char* name, const char* caption, const std::string& value, int max_length) {
-    auto row = stamp_widget(gs, "InputText"_key, base_path + "." + name);
-    (*row)["label"_key] = std::string{caption};
-    (*row)["value"_key] = value;
-    (*row)["flags"_key] = int32_t{64}; // EnterReturnsTrue
-    (*row)["max_length"_key] = max_length;
-    (*row)["hint"_key] = std::string{"press Enter to apply"};
-    info_fields_[wish_id_of(row)] = name;
-    (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{row};
+  // The same property grid as the Agent Info component: names on the left.
+  auto text = [](const char* caption, const std::string& value, int order, const char* help, int lines) {
+    field f{value, attr<DisplayName>(caption), attr<Description>(help), attr<Order>(order)};
+    if (lines > 0)
+      f.addAttribute(attr<Multiline>(lines));
+    return f;
   };
-  field("description", "Description", info.description, 2000);
-  field("tags", "Tags", metadata::join_tags(info.tags), 1600);
-  field("notes", "Notes", info.notes, 2000);
-  field("license", "License", info.license, 200);
+  const std::vector<std::pair<std::string, field>> fields{
+      {"description", text("Description", info.description, 0, "What this asset is and what it is for.", 3)},
+      {"tags", text("Tags", metadata::join_tags(info.tags), 1, "Comma-separated classification tags.", 0)},
+      {"notes", text("Notes", info.notes, 2, "Guidance for whoever edits or uses it.", 3)},
+      {"license", text("License", info.license, 3, "License and attribution.", 0)}};
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  info_inspector_ = stamp_object_inspector(gs, base_path + ".fields");
+  info_inspector_->set_target(gs, make_view("genie.AssetInfoView", fields));
+  (*children)[size_t{0}] = dynamic_ptr{info_inspector_};
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
 }
@@ -1069,7 +1099,7 @@ void inspector_window::on_asset_info_changed(context& gs, const std::string& fie
       return;
     const std::string text = info.empty() && info.extra.empty() ? std::string{} : metadata::serialize_asset_info(info);
     gs.editor_manager->execute(
-        gs, std::make_unique<set_asset_info_command>(*info_file, text, info_asset_path_), 0);
+        gs, std::make_unique<set_asset_info_command>(*info_file, text, info_asset_path_), kAssetInfoMergeId);
   } catch (const std::exception& e) {
     log_warning("editor", std::string{"cannot save asset info: "} + e.what());
   }
@@ -1193,7 +1223,7 @@ void inspector_window::build_anchor_preset_row(context& gs, const std::string& b
 
 void inspector_window::on_anchor_preset_changed(context& gs, const dynamic& payload) {
   auto* em = gs.editor_manager.get();
-  auto selection = em ? em->current_selection() : std::nullopt;
+  auto selection = inspected_selection(gs);
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
   auto* rc = obj ? dynamic_cast<ui_rect_component*>(obj->find_component("UiRectComponent"_key)) : nullptr;
   const int32_t index = payload.get_as<int32_t>("value"_key, 0);
@@ -1249,7 +1279,7 @@ wish::object_inspector::field_decorator inspector_window::prefab_field_decorator
 
 void inspector_window::run_prefab_override_action(
     context& gs, const std::string& action, key_t component_class, std::optional<key_t> field) {
-  auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  auto sel = inspected_selection(gs);
   object* obj = sel ? resolve_object(gs, *sel) : nullptr;
   auto loc = obj ? locate_prefab_node(*obj) : std::nullopt;
   if (!loc)
@@ -1288,7 +1318,7 @@ void inspector_window::on_prefab_button(context& gs, const std::string& action) 
     }
     return;
   }
-  auto sel = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  auto sel = inspected_selection(gs);
   object* obj = sel ? resolve_object(gs, *sel) : nullptr;
   auto loc = obj ? locate_prefab_node(*obj) : std::nullopt;
   if (!loc)
@@ -1316,13 +1346,51 @@ void inspector_window::focus_name_field(context& gs) {
     (*name_ptr_)["focus_request"_key] = name_ptr_->get_as<int32_t>("focus_request"_key, 0) + 1;
 }
 
+std::optional<object_ref> inspector_window::inspected_selection(context& gs) const {
+  if (locked_)
+    return locked_;
+  return gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+}
+
+void inspector_window::update_title_buttons(const object& obj) {
+  (*visible_ptr_)["icon"_key] = wish_icon(obj.visible() ? "visibility" : "visibility_off");
+  (*visible_ptr_)["tooltip"_key] = std::string{obj.visible() ? "Visible (click to hide)" : "Hidden (click to show)"};
+  (*lock_ptr_)["icon"_key] = wish_icon(locked_ ? "lock" : "lock_open");
+  (*lock_ptr_)["tooltip"_key] = std::string{
+      locked_ ? "Locked on this object (click to follow the selection)" : "Keep showing this object"};
+}
+
+bool inspector_window::any_section_open() const {
+  return std::any_of(section_headers_.begin(), section_headers_.end(),
+      [&](const auto& header) { return !collapsed_sections_.count(header.second); });
+}
+
+void inspector_window::update_collapse_button() {
+  const bool open = any_section_open();
+  (*collapse_ptr_)["icon"_key] = wish_icon(open ? "expand_less" : "expand_more");
+  (*collapse_ptr_)["tooltip"_key] = std::string{open ? "Collapse all" : "Expand all"};
+}
+
+void inspector_window::toggle_all_sections(context& gs) {
+  const bool collapse = any_section_open();
+  for (const auto& [widget, shown_class] : section_headers_) {
+    if (collapse)
+      collapsed_sections_.insert(shown_class);
+    else
+      collapsed_sections_.erase(shown_class);
+  }
+  refresh_from_selection(gs);
+}
+
 void inspector_window::refresh_from_selection(context& gs) {
-  std::optional<object_ref> selection;
-  if (gs.editor_manager)
-    selection = gs.editor_manager->current_selection();
+  // A lock ends with its object (deleted, or its scene closed).
+  if (locked_ && !resolve_object(gs, *locked_))
+    locked_.reset();
+  std::optional<object_ref> selection = inspected_selection(gs);
 
   // Only a single selected object is shown and edited.
-  const size_t selected_count = gs.editor_manager ? gs.editor_manager->selected_objects().size() : 0;
+  const size_t selected_count =
+      locked_ ? 1 : (gs.editor_manager ? gs.editor_manager->selected_objects().size() : 0);
   if (selected_count > 1)
     selection.reset();
 
@@ -1367,7 +1435,7 @@ void inspector_window::refresh_from_selection(context& gs) {
     key_t obj_class = obj->as<key_t>(dynamic::CLASS);
     (*title_icon_ptr_)["src"_key] = object_icon(*obj);
     (*name_ptr_)["value"_key] = obj->get_as<std::string>("name"_key, std::string{});
-    (*visible_ptr_)["value"_key] = obj->visible();
+    update_title_buttons(*obj);
     (*header_ptr_)["text"_key] =
         class_display_name("genie"_key, obj_class) + "  |  #" + std::to_string(obj->id().id) + locked_suffix;
     (*copy_id_ptr_)["copy_text"_key] = std::to_string(obj->id().id);
@@ -1385,7 +1453,8 @@ void inspector_window::refresh_from_selection(context& gs) {
   }
   if (gs.editor_manager && gs.editor_manager->rename_requests() != rename_requests_seen_) {
     rename_requests_seen_ = gs.editor_manager->rename_requests();
-    if (obj)
+    // F2 renames the selection: not an object the lock keeps here instead.
+    if (obj && (!locked_ || *locked_ == gs.editor_manager->current_selection()))
       focus_name_field(gs);
   }
 
@@ -1401,6 +1470,9 @@ void inspector_window::refresh_from_selection(context& gs) {
     if (sec.inspector)
       sec.inspector->release(gs);
   script_sections_.clear();
+  if (info_inspector_)
+    info_inspector_->release(gs);
+  info_inspector_.reset();
   if (asset_settings_ && asset_settings_->inspector)
     asset_settings_->inspector->release(gs);
   asset_settings_.reset();
@@ -1422,9 +1494,10 @@ void inspector_window::refresh_from_selection(context& gs) {
   dynamic_widget_paths_.clear();
   animation_combo_widgets_.clear();
   center_pivot_button_id_ = {};
+  external_open_id_ = key_t{0U};
   anchor_combo_id_ = key_t{0U};
   asset_ref_widgets_.clear();
-  object_path_widgets_.clear();
+  object_ref_widgets_.clear();
   clear_buttons_.clear();
   mesh_param_widgets_.clear();
   mesh_texture_widgets_.clear();
@@ -1435,7 +1508,6 @@ void inspector_window::refresh_from_selection(context& gs) {
   effect_texture_widgets_.clear();
   asset_open_buttons_.clear();
   prefab_buttons_.clear();
-  info_fields_.clear();
   prefab_component_items_.clear();
   remove_buttons_.clear();
   package_unlink_buttons_.clear();
@@ -1581,7 +1653,10 @@ void inspector_window::refresh_from_selection(context& gs) {
   }
   (*add_ptr_)["children"_key] = menus;
   add_ptr_->refresh_children_order();
+  if (sections_ptr_)
+    wrap_multiline_inputs(*sections_ptr_);
   restore_drawn_sizes(sizes);
+  update_collapse_button();
 }
 
 // ── Event routing ─────────────────────────────────────────────────────────────
@@ -1601,7 +1676,7 @@ void inspector_window::on_field_changed(
     context& gs, const wish::object_inspector::field_edit& edit, std::optional<key_t> component_class) {
   if (!gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection) {
     // The scene section: an undoable scene field edit.
     if (auto sk = gs.editor_manager->selected_scene()) {
@@ -1634,7 +1709,7 @@ void inspector_window::on_field_dropped(
     context& gs, const wish::object_inspector::field_drop& drop, std::optional<key_t> component_class) {
   if (!gs.editor_manager || !gs.asset_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection)
     return;
   auto* obj = resolve_object(gs, *selection);
@@ -1697,7 +1772,7 @@ void inspector_window::build_mesh_shader_rows(context& gs, const std::string& ba
 }
 
 void inspector_window::commit_mesh_shader_slot(context& gs, const mesh_shader_slot& slot, const field& value) {
-  auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+  auto selection = inspected_selection(gs);
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
   component* mesh = obj ? obj->find_component("SpriteComponent"_key) : nullptr;
   const auto* current = mesh ? mesh->findField<dynamic_ptr>(slot.nested_field) : nullptr;
@@ -1717,7 +1792,7 @@ void inspector_window::on_asset_ref_dropped(context& gs, key_t widget_id, const 
   if (it == asset_ref_widgets_.end() || !gs.editor_manager || !gs.asset_manager)
     return;
   const asset_ref_binding binding = it->second;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   auto* obj = selection ? resolve_object(gs, *selection) : nullptr;
   component* comp = obj ? obj->find_component(binding.component_class) : nullptr;
   if (!comp)
@@ -1768,7 +1843,7 @@ void inspector_window::on_animation_combo_changed(context& gs, key_t widget_id, 
   auto it = animation_combo_widgets_.find(widget_id);
   if (it == animation_combo_widgets_.end() || !gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection)
     return;
 
@@ -1800,7 +1875,7 @@ void inspector_window::on_remove_component_clicked(context& gs, key_t widget_id)
   auto it = remove_buttons_.find(widget_id);
   if (it == remove_buttons_.end() || !gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection)
     return;
   auto cmd = std::make_unique<remove_component_command>(*selection, it->second);
@@ -1811,7 +1886,7 @@ void inspector_window::on_add_component_clicked(context& gs, key_t widget_id) {
   auto it = add_menu_items_.find(widget_id);
   if (it == add_menu_items_.end() || !gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection)
     return;
   auto* obj = resolve_object(gs, *selection);
@@ -1823,7 +1898,7 @@ void inspector_window::on_add_component_clicked(context& gs, key_t widget_id) {
 void inspector_window::on_name_changed(context& gs, const dynamic& payload) {
   if (!gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection)
     return;
   auto* obj = resolve_object(gs, *selection);
@@ -1839,7 +1914,7 @@ void inspector_window::on_name_changed(context& gs, const dynamic& payload) {
 void inspector_window::on_object_menu(context& gs, key_t widget_id) {
   if (!gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   if (!selection)
     return;
   auto loc = locate_object(gs, *selection);
@@ -1877,6 +1952,7 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           collapsed_sections_.erase(it->second);
         else
           collapsed_sections_.insert(it->second);
+        update_collapse_button();
       }
       return;
     }
@@ -1896,25 +1972,37 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
     } else if (event_name == "clicked"_key && sprite_buttons_.count(widget_id)) {
       on_sprite_button(gs, sprite_buttons_.at(widget_id));
-    } else if (event_name == "changed"_key && info_fields_.count(widget_id)) {
-      suppress_refresh_ = true;
-      on_asset_info_changed(gs, info_fields_.at(widget_id), payload.get_as<std::string>("value"_key, std::string{}));
     } else if (widget_id == name_id_ && event_name == "changed"_key) {
       suppress_refresh_ = true;
       on_name_changed(gs, payload);
-    } else if (widget_id == visible_id_ && event_name == "changed"_key) {
-      if (gs.editor_manager)
-        if (auto selection = gs.editor_manager->current_selection()) {
+    } else if (widget_id == visible_id_ && event_name == "clicked"_key) {
+      if (auto selection = inspected_selection(gs))
+        if (const object* shown = resolve_object(gs, *selection)) {
           dynamic value;
-          value["visible"_key] = payload.get_as<bool>("value"_key, true);
+          value["visible"_key] = !shown->visible();
           gs.editor_manager->execute(
               gs, std::make_unique<set_field_command>(*selection, "visible"_key, value, std::nullopt));
         }
+    } else if (widget_id == lock_id_ && event_name == "clicked"_key) {
+      if (locked_)
+        locked_.reset();
+      else
+        locked_ = inspected_selection(gs);
+      refresh_from_selection(gs);
+    } else if (widget_id == collapse_id_ && event_name == "clicked"_key) {
+      toggle_all_sections(gs);
     } else if (event_name == "clicked"_key && (widget_id == duplicate_id_ || widget_id == delete_id_)) {
       on_object_menu(gs, widget_id);
     } else if (event_name == "clicked"_key && center_pivot_button_id_.id != 0U
         && widget_id == center_pivot_button_id_) {
       on_center_pivot_clicked(gs);
+    } else if (event_name == "clicked"_key && external_open_id_.id != 0U && widget_id == external_open_id_) {
+      const auto file = asset_source_location(gs, external_open_asset_, std::string{});
+      std::error_code ec;
+      if (!std::filesystem::is_regular_file(file, ec))
+        log_warning(kLogEditor, "no file on disk for " + external_open_asset_);
+      else if (!external_opener_(file.string()))
+        log_warning(kLogEditor, "the system could not open " + file.string());
     } else if (event_name == "clicked"_key && add_menu_items_.count(widget_id)) {
       on_add_component_clicked(gs, widget_id);
     } else if (event_name == "row_selected"_key || event_name == "row_activated"_key) {
@@ -1923,6 +2011,14 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           sec.inspector->handle_row_event(widget_id, event_name, payload);
     } else if (event_name == "changed"_key) {
       bool handled = false;
+      if (info_inspector_) {
+        if (auto edit = info_inspector_->handle_changed(widget_id, payload)) {
+          suppress_refresh_ = true;
+          if (const auto name = lookup_registered_key_name(edit->field_name.id))
+            on_asset_info_changed(gs, *name, edit->new_value.get_as<std::string>(edit->field_name, std::string{}));
+          handled = true;
+        }
+      }
       for (auto& sec : script_sections_) {
         if (!sec.inspector)
           continue;
@@ -1963,7 +2059,7 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_anchor_preset_changed(gs, payload);
       else if (!handled && mesh_param_widgets_.count(widget_id)) {
         const mesh_shader_slot slot = mesh_param_widgets_.at(widget_id);
-        auto selection = gs.editor_manager ? gs.editor_manager->current_selection() : std::nullopt;
+        auto selection = inspected_selection(gs);
         object* obj = selection ? resolve_object(gs, *selection) : nullptr;
         component* mesh = obj ? obj->find_component("SpriteComponent"_key) : nullptr;
         const auto* params = mesh ? mesh->findField<dynamic_ptr>(slot.nested_field) : nullptr;
@@ -2019,8 +2115,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       }
       if (!handled && asset_ref_widgets_.count(widget_id))
         on_asset_ref_dropped(gs, widget_id, payload);
-      else if (!handled && object_path_widgets_.count(widget_id))
-        on_object_path_dropped(gs, widget_id, payload);
+      else if (!handled && object_ref_widgets_.count(widget_id))
+        on_object_ref_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && prefab_buttons_.count(widget_id)) {
       on_prefab_button(gs, prefab_buttons_.at(widget_id));
     } else if (event_name == "clicked"_key && prefab_component_items_.count(widget_id)) {
@@ -2035,9 +2131,13 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     } else if (event_name == "clicked"_key && clear_buttons_.count(widget_id)) {
       const auto [component_class, field_name] = clear_buttons_.at(widget_id);
       if (gs.editor_manager)
-        if (auto selection = gs.editor_manager->current_selection()) {
+        if (auto selection = inspected_selection(gs)) {
           dynamic fields;
-          fields[field_name] = std::string{};
+          const field* proto = class_field_proto(component_class, field_name);
+          if (proto && proto->is<key_t>())
+            fields[field_name] = key_t{0U}; // an object reference
+          else
+            fields[field_name] = std::string{};
           gs.editor_manager->execute(
               gs, std::make_unique<set_field_command>(*selection, field_name, std::move(fields), component_class));
         }
@@ -2286,7 +2386,7 @@ void inspector_window::build_script_slots(context& gs, const std::string& base_p
     // Compile errors and faults, inline (DESIGN 8.4).
     std::string problem = error;
     if (problem.empty() && gs.script_manager && gs.script_manager->runtime() && gs.editor_manager) {
-      auto selection = gs.editor_manager->current_selection();
+      auto selection = inspected_selection(gs);
       for (const auto& st : gs.script_manager->runtime()->status())
         if (selection && st.object_id == selection->object_id.id && st.slot == i && !st.error.empty())
           problem = st.state + ": " + st.error;
@@ -2304,7 +2404,7 @@ void inspector_window::build_script_slots(context& gs, const std::string& base_p
 void inspector_window::commit_script_slots(context& gs, const std::function<void(dynamic& slots)>& mutate) {
   if (!gs.editor_manager)
     return;
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   auto* obj = selection ? resolve_object(gs, *selection) : nullptr;
   auto* comp = obj ? dynamic_cast<script_component*>(obj->find_component("ScriptComponent"_key)) : nullptr;
   if (!comp)
@@ -2407,7 +2507,7 @@ void inspector_window::edit_asset_list(context& gs, const asset_list_binding& bi
   if (!gs.editor_manager)
     return;
   const asset_list& list = asset_lists_[binding.list];
-  auto selection = gs.editor_manager->current_selection();
+  auto selection = inspected_selection(gs);
   auto* obj = selection ? resolve_object(gs, *selection) : nullptr;
   component* comp = obj ? obj->find_component(list.component_class) : nullptr;
   if (!comp)
@@ -2532,7 +2632,10 @@ void inspector_window::build_effect_asset_section(
   for (size_t t = 0; t < def->textures.size(); ++t) {
     const post::texture_def& tex = def->textures[t];
     auto slot = build_asset_slot(
-        gs, base_path + ".texture" + std::to_string(t), tex.name, tex.default_path, "texture", children, ci);
+        gs, base_path + ".texture" + std::to_string(t), tex.display_name.empty() ? tex.name : tex.display_name,
+        tex.default_path, "texture", children, ci);
+    if (!tex.description.empty())
+      (*slot)["tooltip"_key] = tex.description;
     effect_texture_widgets_[wish_id_of(slot)] = tex.name;
   }
   property_rows_.reset();
@@ -2560,7 +2663,8 @@ void inspector_window::build_meta_settings_section(
       std::vector<float> value = p.value("default_value", std::vector<float>{});
       value.resize(static_cast<size_t>(std::max(1, p.value("component_count", 1))), 0.0f);
       field f = value.size() == 1 ? field{value[0]} : field{value};
-      f.addAttribute(attr<DisplayName>(name));
+      f.addAttribute(attr<DisplayName>(p.value("display_name", name)));
+      f.addAttribute(attr<Description>(p.value("description", std::string{})));
       fields.emplace_back(name, std::move(f));
     }
   }
@@ -2633,7 +2737,7 @@ wish::ui_element_ptr inspector_window::build_sprite_points(context& gs, const st
     auto col = stamp_widget(gs, "TableColumn"_key, table_path + "." + key);
     (*col)["label"_key] = std::string{key};
     (*col)["flags"_key] = int32_t{width > 1.0f ? 16 : 8}; // WidthFixed : WidthStretch
-    (*col)["init_width"_key] = width;
+    (*col)["init_width"_key] = width > 1.0f ? ui_px(width) : width;
     (*table_children)[tc++] = dynamic_ptr{col};
   }
 

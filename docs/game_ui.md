@@ -12,8 +12,8 @@ instance as prefabs like everything else. Design and field reference:
    anything inside one) selected, the widget goes there.
 2. Select the button and pick the **Rect tool** (`T`) to drag its edges,
    corners or body, or choose an **Anchors** preset in the Inspector.
-3. Fill the button's `UiButtonComponent` `"on_click"` action list (for
-   example `OpenPanel` with target `../Options`).
+3. Add a script to the button that defines `on_click(event)` (for example
+   `genie.ui.open_panel(...)`).
 4. Press Play: the button works with mouse, touch, keyboard and gamepad.
 
 The demo's `scenes/ui.scene` (hub entry "Game UI") is a complete title menu, tabbed options
@@ -58,15 +58,22 @@ A `ReferenceResolution` canvas authors everything at its
 between width and height). The player's `ui.scale` and `ui.text_scale`
 settings scale the whole UI or only its text.
 
-## Behaviour without code
+## Widget events
 
-**Actions.** Event fields (`"on_click"`, `"on_changed"`, ...) hold an
-ordered list of `UiAction`s: `OpenPanel`, `ClosePanel`, `Back`,
-`SetActive`, `SetField`, `Call`, `SendEvent`, `PlaySound`, `LoadScene`,
-`SetLanguage`, `SetSetting`, `Save`/`Load` and `Quit`. Targets are object
-paths relative to the widget (`../Options`, `/UI/HUD`), so they survive
-prefab instancing. `$value`, `$index` and `$text` stand for the widget's new
-value.
+Widgets raise events on their own object; a script on it handles them in
+code. There are no editor-side action lists.
+
+| Handler | Called when |
+|---|---|
+| `on_click(event)` | A button (or any widget) is clicked. |
+| `on_toggle(value)` | A toggle is turned on or off by the player. |
+| `on_value_changed(value)` / `on_value_committed(value)` | A widget's value changes / settles. |
+| `on_submit(text)` | A text input is submitted. |
+| `on_scrolled(position)` | A scroll view or scrollbar moves. |
+| `on_ui_panel_opened(event)` / `on_ui_panel_closed(event)` | A panel is opened or closed. |
+
+References between UI objects are stable object ids, set with the
+Inspector's object picker (drag from the Hierarchy).
 
 **Bindings.** A widget value bound with `"<field>_binding": "{{source}}"`
 follows (and for two-way sources writes) the source:

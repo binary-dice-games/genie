@@ -142,7 +142,16 @@ class inspector_window : public wish::form {
   void on_init() override;
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
 
+ public:
+  /// @brief Replace what "Open Externally" launches files with (tests); an
+  ///        empty function restores the system's association.
+  static void set_external_opener(std::function<bool(const std::string&)> opener);
+
  private:
+  static std::function<bool(const std::string&)> external_opener_;
+  bison::key_t external_open_id_{0U};
+  std::string external_open_asset_; ///< The asset that button opens.
+
   /// @brief One `object_inspector`-backed section for the object's own
   ///        fields (`component_class` unset) or one attached component's
   ///        fields (`component_class` set) -- edits/drops route through
@@ -302,6 +311,22 @@ class inspector_window : public wish::form {
   wish::ui_element_ptr title_icon_ptr_;
   wish::ui_element_ptr name_ptr_;
   wish::ui_element_ptr visible_ptr_;
+  wish::ui_element_ptr lock_ptr_;
+  wish::ui_element_ptr collapse_ptr_;
+  bison::key_t lock_id_;
+  bison::key_t collapse_id_;
+  /// The object the lock button pins here, whatever gets selected.
+  std::optional<object_ref> locked_;
+  /// @brief The object this window shows and edits: the locked one, else the
+  ///        primary selection.
+  std::optional<object_ref> inspected_selection(context& gs) const;
+  /// @brief Icons and tooltips of the visibility and lock buttons.
+  void update_title_buttons(const object& obj);
+  bool any_section_open() const;
+  /// @brief The collapse/expand-all button's icon, from the sections' state.
+  void update_collapse_button();
+  /// @brief Collapse every section, or expand them all if none is open.
+  void toggle_all_sections(context& gs);
   wish::ui_element_ptr copy_id_ptr_;
   wish::ui_element_ptr add_ptr_; ///< "Add Component" MenuButton
   bison::key_t window_id_;
@@ -352,15 +377,15 @@ class inspector_window : public wish::form {
   };
   /// Every `AssetRef` slot of the last rebuild, keyed by `__wish_id`.
   std::unordered_map<bison::key_t, asset_ref_binding, bison::key_t, bison::key_t> asset_ref_widgets_;
-  /// One `ObjectPath` slot: the component field it assigns and the component
+  /// One `ObjectRef` slot: the component field it assigns and the component
   /// class the dropped object must have (empty: any).
-  struct object_path_binding {
+  struct object_ref_binding {
     bison::key_t component_class;
     bison::key_t field_name;
     std::string required_component;
   };
-  /// Every `ObjectPath` slot of the last rebuild, keyed by `__wish_id`.
-  std::unordered_map<bison::key_t, object_path_binding, bison::key_t, bison::key_t> object_path_widgets_;
+  /// Every `ObjectRef` slot of the last rebuild, keyed by `__wish_id`.
+  std::unordered_map<bison::key_t, object_ref_binding, bison::key_t, bison::key_t> object_ref_widgets_;
   /// The "clear" button of an assigned reference slot, keyed by `__wish_id`:
   /// (component class, field).
   std::unordered_map<bison::key_t, std::pair<bison::key_t, bison::key_t>, bison::key_t, bison::key_t>
@@ -380,12 +405,12 @@ class inspector_window : public wish::form {
   ///        A new widget is unmeasured until drawn, which would collapse the
   ///        panel for a frame and lose its scroll position.
   void restore_drawn_sizes(const std::unordered_map<std::string, std::pair<float, float>>& sizes);
-  /// @brief Drop slots for @p comp's `AssetRef` and `ObjectPath` fields, in
+  /// @brief Drop slots for @p comp's `AssetRef` and `ObjectRef` fields, in
   ///        (category, order) order.
   void build_reference_slots(context& gs, const std::string& base_path, bison::key_t component_class, component& comp,
                              bison::dynamic_ptr& section_children, int32_t& idx);
-  /// @brief A Hierarchy object dropped on an `ObjectPath` slot.
-  void on_object_path_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
+  /// @brief A Hierarchy object dropped on an `ObjectRef` slot.
+  void on_object_ref_dropped(context& gs, bison::key_t widget_id, const bison::dynamic& payload);
   /// One hand-built row of a `SpriteComponent`'s sprite shader
   /// (spec/42_sprite_surface/DESIGN.md section 3.1): which slot of
   /// `"shader_params"`/`"shader_textures"` it edits. Both fields are
@@ -526,7 +551,7 @@ class inspector_window : public wish::form {
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> prefab_buttons_;
   /// Agent Info fields of the selected asset, keyed by `__wish_id`: field name
   /// (`description`, `tags`, `notes`, `license`) -> applied on Enter (spec/31).
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> info_fields_;
+  std::shared_ptr<wish::object_inspector> info_inspector_; ///< The Agent Info property grid.
   std::string info_asset_path_; ///< The asset those fields edit.
   /// @brief Writes one `.info` field of the selected asset (undoable).
   void build_agent_info_section(context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);

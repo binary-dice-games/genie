@@ -382,4 +382,13 @@ std::string resolve_project_path(
       "no project: pass --project=<dir>, or run from a directory holding a genie.project");
 }
 
+std::string player_run_command(const std::filesystem::path& executable, const std::filesystem::path& build_dir) {
+  const std::string command = "\"" + executable.string() + "\" --project=\"" + build_dir.string() + "\" --mode=game";
+#if defined(_WIN32)
+  return "\"" + command + "\"";
+#else
+  return command;
+#endif
+}
+
 } // namespace bdg::genie::app

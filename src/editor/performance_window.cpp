@@ -2,8 +2,11 @@
 /// @file performance_window.cpp
 /// @brief Implementation of the performance panel.
 
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/performance_window.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/memory_collector.hpp"
+#include "src/perf/process_memory.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/server/performance_manager.hpp"
 
@@ -31,6 +34,7 @@ constexpr size_t kColumns = 10;
 /// Group subtotal and system rows, then work, present, idle and interval.
 constexpr size_t kTableRows = perf::kGroupCount + perf::kSystemCount + 4;
 constexpr const char* kSections[] = {"advice", "scene", "draw", "memory", "simulation", "lights", "costs"};
+constexpr size_t kMemoryColumns = 3;
 
 constexpr const char* kLayout = R"({
   "type": "Window", "title": "Performance", "width": 720, "height": 520,
@@ -52,19 +56,25 @@ constexpr const char* kLayout = R"({
                  "x_flags": "AutoFit|NoDecorations", "order": 2, "children": {} },
       "table": { "type": "Table", "id": "##perf_table", "columns": 10, "headers": true,
         "flags": "Resizable|RowBg|BordersInnerV", "order": 3, "children": {} },
-      "advice": { "type": "CollapsingHeader", "label": "Advice", "open": true, "order": 4, "children": {
+      "usage": { "type": "CollapsingHeader", "label": "Memory usage", "open": true, "order": 4, "children": {
+        "system": { "type": "MemoryBar", "title": "System memory", "selected": -1, "order": 0 },
+        "gpu": { "type": "MemoryBar", "title": "GPU memory", "selected": 0, "order": 1 },
+        "title": { "type": "Label", "text": "", "wrap": true, "order": 2 },
+        "items": { "type": "Table", "id": "##perf_memory", "columns": 3, "headers": true,
+          "flags": "Resizable|RowBg|BordersInnerV", "order": 3, "children": {} } } },
+      "advice": { "type": "CollapsingHeader", "label": "Advice", "open": true, "order": 5, "children": {
         "text": { "type": "Label", "text": "", "wrap": true } } },
-      "scene": { "type": "CollapsingHeader", "label": "Scene", "order": 5, "children": {
+      "scene": { "type": "CollapsingHeader", "label": "Scene", "order": 6, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "draw": { "type": "CollapsingHeader", "label": "Draw", "order": 6, "children": {
+      "draw": { "type": "CollapsingHeader", "label": "Draw", "order": 7, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "memory": { "type": "CollapsingHeader", "label": "Textures & memory", "order": 7, "children": {
+      "memory": { "type": "CollapsingHeader", "label": "Textures & memory", "order": 8, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "simulation": { "type": "CollapsingHeader", "label": "Particles, physics & logic", "order": 8,
+      "simulation": { "type": "CollapsingHeader", "label": "Particles, physics & logic", "order": 9,
         "children": { "text": { "type": "Label", "text": "" } } },
-      "lights": { "type": "CollapsingHeader", "label": "Lights & post", "order": 9, "children": {
+      "lights": { "type": "CollapsingHeader", "label": "Lights & post", "order": 10, "children": {
         "text": { "type": "Label", "text": "" } } },
-      "costs": { "type": "CollapsingHeader", "label": "Scripts, effects & background", "order": 10,
+      "costs": { "type": "CollapsingHeader", "label": "Scripts, effects & background", "order": 11,
         "children": { "text": { "type": "Label", "text": "" } } }
     } }
   }
@@ -113,10 +123,13 @@ void performance_window::set_collecting(bool collecting) {
   if (collecting == collecting_)
     return;
   collecting_ = collecting;
-  if (collecting)
+  if (collecting) {
     perf::monitor::instance().acquire();
-  else
+    perf::memory_monitor::instance().acquire();
+  } else {
     perf::monitor::instance().release();
+    perf::memory_monitor::instance().release();
+  }
 }
 
 void performance_window::set_compact(bool compact) {
@@ -125,14 +138,14 @@ void performance_window::set_compact(bool compact) {
     auto it = objects.find(internal_root_key_ + ".vbox." + path);
     return it != objects.end() ? it->second : wish::ui_element_ptr{};
   };
-  for (const char* name : {"toolbar", "table"})
+  for (const char* name : {"toolbar", "usage", "table"})
     if (auto e = find(name))
       (*e)["visible"_key] = !compact;
   for (const char* name : kSections)
     if (auto e = find(name))
       (*e)["visible"_key] = !compact;
   if (auto graph = find("graph")) {
-    (*graph)["height"_key] = compact ? 80.0f : 220.0f;
+    (*graph)["height"_key] = ui_px(compact ? 80.0f : 220.0f);
     (*graph)["flags"_key] = int32_t{compact ? 2 /* ImPlotFlags_NoLegend */ : 0};
   }
   if (root_ptr_) {
@@ -150,6 +163,7 @@ void performance_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   auto id_of = [&](const char* path) {
     key_t id{};
@@ -173,6 +187,12 @@ void performance_window::on_init() {
   graph_ptr_ = graph;
   tree.with("vbox.table", [&](const auto& e) { table = e; });
 
+  system_bar_id_ = id_of("vbox.usage.system");
+  gpu_bar_id_ = id_of("vbox.usage.gpu");
+  tree.with("vbox.usage.system", [&](const auto& e) { system_bar_ = e; });
+  tree.with("vbox.usage.gpu", [&](const auto& e) { gpu_bar_ = e; });
+  tree.with("vbox.usage.items", [&](const auto& e) { memory_table_ = e; });
+
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
   auto& gs = static_cast<context&>(sess());
 
@@ -182,6 +202,7 @@ void performance_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
     gs.ui_objects[path] = elem;
     return elem;
   };
@@ -221,7 +242,7 @@ void performance_window::on_init() {
     (*column)["label"_key] = std::string{headers[col]};
     if (col == 0) { // system names need room
       (*column)["flags"_key] = int32_t{16}; // ImGuiTableColumnFlags_WidthFixed
-      (*column)["init_width"_key] = 170.0f;
+      (*column)["init_width"_key] = ui_px(170.0f);
     }
     rows.push_back(column);
   }
@@ -235,6 +256,28 @@ void performance_window::on_init() {
     rows.push_back(row);
   }
   attach(table, rows);
+
+  // The breakdown's rows are attached as needed (fill_memory()).
+  const std::string memory_path = internal_root_key_ + ".vbox.usage.items.";
+  const char* memory_headers[kMemoryColumns] = {"Asset", "Details", "Size"};
+  for (size_t col = 0; col < kMemoryColumns; ++col) {
+    auto column = stamp("TableColumn", memory_path + "col" + std::to_string(col));
+    (*column)["label"_key] = std::string{memory_headers[col]};
+    if (col == 2) {
+      (*column)["flags"_key] = int32_t{16}; // ImGuiTableColumnFlags_WidthFixed
+      (*column)["init_width"_key] = ui_px(90.0f);
+    }
+    memory_columns_.push_back(column);
+  }
+  memory_cells_.resize(kMemoryRows + 1);
+  for (size_t r = 0; r <= kMemoryRows; ++r) {
+    const std::string row_path = memory_path + "r" + std::to_string(r);
+    auto row = stamp("TableRow", row_path);
+    for (size_t col = 0; col < kMemoryColumns; ++col)
+      memory_cells_[r].push_back(stamp("Label", row_path + ".c" + std::to_string(col)));
+    attach(row, memory_cells_[r]);
+    memory_rows_.push_back(row);
+  }
 
   if (gs.event_manager) {
     perf_sub_ = gs.event_manager->subscribe(kPerfEventChannel, [this](const event&) {
@@ -277,6 +320,83 @@ void performance_window::refresh(bool force) {
     (*graph_ptr_)["y_max"_key] = static_cast<float>(std::max(budget_ms_ * 1.25, s.work.p99 * 1.25));
   fill_table(s);
   fill_sections(s);
+  collect_memory();
+  fill_memory();
+}
+
+// ── Memory usage ─────────────────────────────────────────────────────────────
+
+void performance_window::collect_memory() {
+  auto& gs = static_cast<context&>(sess());
+  memory_items_ = perf::memory_monitor::instance().published();
+  collect_session_memory(gs, memory_items_);
+  // Show resources by their path inside the project.
+  const std::string root = gs.resource_dir.generic_string() + "/";
+  for (perf::memory_item& item : memory_items_) {
+    std::string name = item.name;
+    std::replace(name.begin(), name.end(), '\\', '/');
+    if (name.rfind(root, 0) == 0)
+      item.name = name.substr(root.size());
+  }
+  process_bytes_ = perf::process_memory_bytes();
+  const uint64_t tracked = perf::summarize_memory(memory_items_, perf::memory_domain::system).total;
+  if (process_bytes_ > tracked)
+    memory_items_.push_back({perf::memory_domain::system, perf::memory_category::other, "Not tracked",
+        "code, drivers, engine objects", process_bytes_ - tracked});
+}
+
+void performance_window::fill_memory() {
+  if (!system_bar_ || !gpu_bar_ || !memory_table_)
+    return;
+  auto fill_bar = [&](wish::ui_element_ptr& bar, perf::memory_domain domain, const char* budget_key) {
+    const perf::memory_summary summary = perf::summarize_memory(memory_items_, domain);
+    const uint64_t budget = static_cast<uint64_t>(std::max(config::get_as<int32_t>(budget_key, 0), 0)) << 20;
+    std::vector<float> values;
+    for (uint64_t bytes : summary.bytes)
+      values.push_back(static_cast<float>(bytes));
+    (*bar)["values"_key] = values;
+    (*bar)["capacity"_key] = static_cast<float>(budget);
+    (*bar)["total"_key] = budget
+        ? perf::format_bytes(summary.total) + " of " + perf::format_bytes(budget) + " budget"
+        : perf::format_bytes(summary.total) + " used";
+    (*bar)["selected"_key] = domain == memory_domain_ ? static_cast<int32_t>(memory_category_) : int32_t{-1};
+  };
+  fill_bar(system_bar_, perf::memory_domain::system, "perf.memory_budget_mb");
+  fill_bar(gpu_bar_, perf::memory_domain::gpu, "perf.gpu_memory_budget_mb");
+
+  const auto items = perf::memory_items_of(memory_items_, memory_domain_, memory_category_);
+  uint64_t bytes = 0;
+  for (const auto& item : items)
+    bytes += item.bytes;
+  const std::string where = memory_domain_ == perf::memory_domain::gpu ? "GPU" : "System";
+  set_text("vbox.usage.title",
+      where + " / " + perf::memory_category_label(memory_category_) + ": " +
+          (items.empty() ? std::string{"nothing tracked"}
+                         : perf::format_bytes(bytes) + " in " + std::to_string(items.size()) +
+                  (items.size() == 1 ? " item" : " items")));
+
+  std::vector<wish::ui_element_ptr> children = memory_columns_;
+  auto write = [&](size_t row, const std::string& name, const std::string& detail, uint64_t size) {
+    (*memory_cells_[row][0])["text"_key] = name;
+    (*memory_cells_[row][1])["text"_key] = detail;
+    (*memory_cells_[row][2])["text"_key] = perf::format_bytes(size);
+    children.push_back(memory_rows_[row]);
+  };
+  uint64_t rest = bytes;
+  for (size_t i = 0; i < std::min(items.size(), kMemoryRows); ++i) {
+    write(i, items[i].name, items[i].detail, items[i].bytes);
+    rest -= items[i].bytes;
+  }
+  if (items.size() > kMemoryRows)
+    write(kMemoryRows, std::to_string(items.size() - kMemoryRows) + " more", "", rest);
+
+  auto list = dynamic_ptr{key_t{0U}, {}};
+  for (size_t i = 0; i < children.size(); ++i) {
+    (*children[i])["order"_key] = static_cast<int32_t>(i);
+    (*list)[i] = dynamic_ptr{children[i]};
+  }
+  (*memory_table_)["children"_key] = list;
+  memory_table_->refresh_children_order();
 }
 
 void performance_window::fill_graph(const perf::snapshot& snap, uint64_t view) {
@@ -426,7 +546,13 @@ void performance_window::on_event(key_t widget_id, key_t event_name, const dynam
     remove_internal_objects();
     return;
   }
-  if (widget_id == pause_id_ && event_name == "changed"_key) {
+  if ((widget_id == system_bar_id_ || widget_id == gpu_bar_id_) && event_name == "changed"_key) {
+    const int32_t category = payload.get_as<int32_t>("value"_key, 0);
+    memory_domain_ = widget_id == gpu_bar_id_ ? perf::memory_domain::gpu : perf::memory_domain::system;
+    memory_category_ = static_cast<perf::memory_category>(
+        std::clamp(category, 0, static_cast<int32_t>(perf::kMemoryCategories) - 1));
+    fill_memory(); // also while paused
+  } else if (widget_id == pause_id_ && event_name == "changed"_key) {
     paused_ = payload.get_as<bool>("value"_key, false);
     refresh(!paused_);
   } else if (widget_id == window_size_id_ && event_name == "changed"_key) {

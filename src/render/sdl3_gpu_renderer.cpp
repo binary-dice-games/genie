@@ -15,6 +15,8 @@
 /// (believed: vertex stage sets 0/1, fragment stage sets 2/3, matching this
 /// file's shaders), and ImGui's SDL3-platform-backend GPU entry point's exact
 /// name.
+#include "src/imgui/ui_scale.hpp"
+#include "src/render/window_scale.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 #include "src/packaging/vfs.hpp"
 
@@ -149,6 +151,8 @@ void sdl3_gpu_renderer::setup() {
   window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
     throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
+  set_display_scale(SDL_GetWindowDisplayScale(window_));
+  scale_window(window_, width_, height_);
   set_genie_window_icon(window_); // best effort
 
   device_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, /*debug_mode=*/false, /*name=*/nullptr);
@@ -201,7 +205,9 @@ void sdl3_gpu_renderer::setup() {
   io.ConfigDockingWithShift = false;
   io.ConfigWindowsMoveFromTitleBarOnly = true;
   ImFontConfig font_cfg;
-  font_cfg.SizePixels = font_size_;
+  font_cfg.SizePixels = static_cast<float>(font_size_) * ui_scale();
+  ImGui::GetStyle().ScaleAllSizes(ui_scale());
+  set_ui_font_size(font_size_);
   io.Fonts->AddFontDefault(&font_cfg);
 
   // NOTE: ImGui's SDL3 platform backend historically exposes
@@ -369,6 +375,8 @@ void sdl3_gpu_renderer::render_session(const bdg::wish::ui_element& root, const 
 
 void sdl3_gpu_renderer::end_frame() {
   count_presented_frame();
+  // Sizes no viewport has any more, e.g. after a panel was resized.
+  release_idle_targets(target_groups_, ++target_frame_, [this](target_group_state& g) { destroy_target_group(g); });
   perf_ui_.reset();
   perf_frame_closer perf_closer;
   std::optional<perf::scope> perf_submit;
@@ -377,6 +385,10 @@ void sdl3_gpu_renderer::end_frame() {
   ImDrawData* draw_data = ImGui::GetDrawData();
   report_backend_counters(
       draw_data, resident_textures_, resident_texture_bytes_, target_groups_, persistent_groups_);
+  publish_backend_memory(draw_data, texture_dims_, dynamic_texture_dims_,
+      [](auto* tex) { return static_cast<const void*>(tex); },
+      {{"Sprite vertex buffer", vertex_scratch_capacity_}, {"Sprite index buffer", index_scratch_capacity_},
+          {"Upload staging buffer", upload_transfer_capacity_}, {"Capture staging buffer", download_transfer_capacity_}}, target_groups_, persistent_groups_);
 
   Uint32 sw = 0, sh = 0;
   SDL_GPUTexture* swapchain_tex = nullptr;
@@ -477,6 +489,7 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
   texture_cache_[src] = id;
   ++resident_textures_;
   resident_texture_bytes_ += static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * 4u;
+  texture_dims_[src] = {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
   return id;
 }
 
@@ -566,6 +579,7 @@ void sdl3_gpu_renderer::upload_texture_rows(
     texture_cache_[src] = reinterpret_cast<ImTextureID>(it->second);
     ++resident_textures_;
     resident_texture_bytes_ += static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
+    texture_dims_[src] = {static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
     partial_textures_.erase(it);
   }
 }
@@ -589,10 +603,13 @@ sdl3_gpu_renderer::target_group_state& sdl3_gpu_renderer::target_group_for(const
   const uint64_t key = desc.target_id != 0 ? desc.target_id : pass_shape_key(desc);
   auto it = groups.find(key);
   if (it != groups.end() && it->second.width == desc.width && it->second.height == desc.height &&
-      it->second.format == desc.format && it->second.color_textures.size() == static_cast<size_t>(desc.color_count))
+      it->second.format == desc.format && it->second.color_textures.size() == static_cast<size_t>(desc.color_count)) {
+    it->second.last_used = target_frame_;
     return it->second;
+  }
 
   target_group_state group;
+  group.last_used = target_frame_;
   group.width = desc.width;
   group.height = desc.height;
   group.format = desc.format;

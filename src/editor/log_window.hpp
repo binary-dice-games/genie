@@ -15,12 +15,20 @@
 #include "src/bison/bison_object.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
 namespace bdg::genie {
 
 class context;
+
+/**
+ * @brief Write every kept log entry, whatever the panel filters, to a new
+ *        time-stamped file in @p dir (created if missing).
+ * @return The file written, or an empty path with @p error set.
+ */
+std::filesystem::path save_log_file(const std::filesystem::path& dir, std::string& error);
 
 /**
  * Shows the engine log (`genie_log.hpp`) as a scrolling table: time, level,
@@ -60,6 +68,7 @@ class log_window : public wish::form {
 
   bison::key_t window_id_{};
   bison::key_t btn_clear_id_{};
+  bison::key_t btn_save_id_{};
   bison::key_t level_id_{};
   bison::key_t component_id_{};
   bison::key_t search_id_{};

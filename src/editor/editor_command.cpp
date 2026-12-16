@@ -11,6 +11,7 @@
 #include "src/editor/command_text.hpp"
 
 #include "src/assets/asset_manager.hpp"
+#include "src/scene/object_ref.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -328,17 +329,6 @@ std::string remove_object_command::description() const {
 
 // ── duplicate_object_command ─────────────────────────────────────────────────
 
-namespace {
-
-/// @brief Gives @p obj and every descendant a fresh stable id.
-void assign_fresh_ids(object& obj) {
-  obj["id"_key] = rmi::shared::generate_id();
-  if (auto* cf = obj.findField<dynamic_ptr>("children"_key); cf && *cf)
-    (*cf)->forEachChild<object>([](key_t, object& child) { assign_fresh_ids(child); });
-}
-
-} // namespace
-
 duplicate_object_command::duplicate_object_command(object_ref source, object_location location)
     : source_(source), location_(std::move(location)), new_key_(rmi::shared::generate_id()) {}
 
@@ -356,7 +346,7 @@ void duplicate_object_command::redo(context& ctx) {
       clone_ = bison::dynamic_ptr{nullptr};
       return;
     }
-    assign_fresh_ids(*copy);
+    assign_fresh_object_ids(*copy);
     // A copy of a node inside a prefab instance is an object the instance
     // added, not a second prefab node (spec/24_prefabs/DESIGN.md D5).
     if (is_locked_prefab_node(*src))

@@ -187,6 +187,10 @@ TEST_F(PrefabManagerTest, WritesBakedFileAndJsonSourceWithItsMeta) {
   ASSERT_TRUE(a);
   EXPECT_EQ(a->revision(), genie::prefab_content_hash(baked));
 
+  baked_in.close(); // Windows cannot delete an open file
+  source_in.close();
+  meta_in.close();
+
   // Deleting (undoing the create) removes all three, so a rebake cannot
   // bring the prefab back.
   prefabs().delete_prefab("prefabs/enemy.prefab");

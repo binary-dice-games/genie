@@ -97,6 +97,9 @@ class script_runtime {
   script_runtime(const script_runtime&) = delete;
   script_runtime& operator=(const script_runtime&) = delete;
 
+  /// @brief The Python heap's size (0 before the first script ran).
+  int64_t heap_bytes() const;
+
   /// @brief Reconcile instances with the scene tree, then on_start/on_tick.
   void tick(float dt);
   /// @brief This frame's wall-clock delta before the game time scale

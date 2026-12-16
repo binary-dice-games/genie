@@ -45,6 +45,14 @@ void set_asset_info_command::redo(context&) {
   write(new_text_);
 }
 
+bool set_asset_info_command::try_merge(editor_command& next) {
+  auto* other = dynamic_cast<set_asset_info_command*>(&next);
+  if (!other || other->file_ != file_)
+    return false;
+  new_text_ = other->new_text_; // the first one keeps what undo restores
+  return true;
+}
+
 void set_asset_info_command::undo(context&) {
   write(previous_);
 }

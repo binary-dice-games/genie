@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file genie_theme.cpp
 /// @brief Implementation of genie_theme.hpp.
+#include "src/imgui/ui_scale.hpp"
 #include "src/imgui/genie_theme.hpp"
 
 #ifdef WISH_IMGUI_ENABLED
@@ -21,6 +22,14 @@ constexpr ImVec4 rgb(int r, int g, int b, float a = 1.0f) {
 
 void style_colors_genie(ImGuiStyle* dst) {
   ImGuiStyle& style = dst ? *dst : ImGui::GetStyle();
+  if (ui_scale() != 1.0f) {
+    // Start from unscaled sizes: this runs again on an already scaled style.
+    const ImGuiStyle previous = style;
+    style = ImGuiStyle();
+    style.FontSizeBase = previous.FontSizeBase;
+    style.FontScaleMain = previous.FontScaleMain;
+    style.FontScaleDpi = previous.FontScaleDpi;
+  }
   ImGui::StyleColorsDark(&style);
 
   style.WindowRounding = 4.0f;
@@ -34,6 +43,7 @@ void style_colors_genie(ImGuiStyle* dst) {
   style.ItemSpacing = ImVec2(6.0f, 4.0f);
   style.ItemInnerSpacing = ImVec2(4.0f, 4.0f);
   style.IndentSpacing = 16.0f;
+  style.SelectableTextAlign = ImVec2(0.0f, 0.5f); // centred in a taller row
   style.WindowBorderSize = 1.0f;
   style.FrameBorderSize = 0.0f;
   style.TabBarBorderSize = 1.0f;
@@ -89,6 +99,8 @@ void style_colors_genie(ImGuiStyle* dst) {
   c[ImGuiCol_TextSelectedBg] = rgb(71, 140, 191, 0.45f);
   c[ImGuiCol_NavCursor] = accent_hi;
   c[ImGuiCol_DragDropTarget] = accent_hi;
+  if (ui_scale() != 1.0f)
+    style.ScaleAllSizes(ui_scale());
 }
 
 void register_genie_theme() {

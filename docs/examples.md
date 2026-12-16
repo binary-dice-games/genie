@@ -166,6 +166,17 @@ The `genie` app itself uses this for its own `--width`/`--height` defaults
 safe to call concurrently from any thread with no locking, since the loaded
 tree is never mutated again.
 
+### Editor DPI scaling
+
+The editor scales its fonts, icons and widgets to the display's DPI. To turn
+that off, set this in `genie.json` or in the project's `"settings"`:
+
+```json
+{ "editor": { "dpi_scaling": false } }
+```
+
+It is read at startup and is on by default.
+
 ## Authoring a sprite shader
 
 A sprite's `SpriteComponent` can reference a `shader_asset`

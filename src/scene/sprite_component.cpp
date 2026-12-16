@@ -110,12 +110,20 @@ const std::vector<mesh_piece>& sprite_component::pieces() const {
 }
 
 void sprite_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> border) {
+  const bool resized = sizes_from_image() && !(image_pixel_size_ == pixel_size);
   image_pixel_size_ = pixel_size;
+  if (resized)
+    mark_owner_dirty();
   image_border_ = border;
 }
 
 int sprite_component::set_box(float width, float height, vec2 pivot) {
   int changed = 0;
+  // A box given from outside is the size, whatever image is shown.
+  if (sizes_from_image()) {
+    *ensured_field(*this, size_mode_field_, "size_mode"_key) = "Manual"_key;
+    ++changed;
+  }
   field* w = ensured_field(*this, width_field_, "width"_key);
   field* h = ensured_field(*this, height_field_, "height"_key);
   if (w->get_as<float>() != width) {
@@ -381,7 +389,7 @@ void register_sprite_component() {
           attr<DisplayName>("Grid Columns"),
           attr<Description>("Number of quad columns; >1 produces a grid instead of a single quad."),
           attr<Category>("Geometry"),
-          attr<Order>(2)});
+          attr<Order>(11)});
   proto->addField(
       "grid_rows"_rkey,
       field{
@@ -389,27 +397,37 @@ void register_sprite_component() {
           attr<DisplayName>("Grid Rows"),
           attr<Description>("Number of quad rows; >1 produces a grid instead of a single quad."),
           attr<Category>("Geometry"),
-          attr<Order>(3)});
+          attr<Order>(12)});
+  proto->addField(
+      "size_mode"_rkey,
+      field{
+          "Sprite"_rkey,
+          attr<DisplayName>("Size Mode"),
+          attr<Description>("\"Sprite\": the mesh has the pixel size of the image it shows, and width/height "
+                            "are ignored (they still apply while there is no image). \"Manual\": width and "
+                            "height give the size."),
+          attr<Enum>(Enum::table{{"Sprite", 0}, {"Manual", 1}}),
+          attr<Category>("Geometry"), attr<Order>(6)});
   proto->addField(
       "width"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Width"),
-          attr<Description>("World-space width of the full mesh."),
+          attr<Description>("World-space width of the full mesh (Size Mode \"Manual\", or no image)."),
           attr<Range>(0.0, 100000.0),
           attr<Step>(1.0),
           attr<Category>("Geometry"),
-          attr<Order>(0)});
+          attr<Order>(7)});
   proto->addField(
       "height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Height"),
-          attr<Description>("World-space height of the full mesh."),
+          attr<Description>("World-space height of the full mesh (Size Mode \"Manual\", or no image)."),
           attr<Range>(0.0, 100000.0),
           attr<Step>(1.0),
           attr<Category>("Geometry"),
-          attr<Order>(1)});
+          attr<Order>(8)});
   proto->addField(
       "pivot"_rkey,
       field{
@@ -419,7 +437,7 @@ void register_sprite_component() {
                             "top-left corner, (1, 1) the bottom-right, (0.5, 0.5) the centre. Used when "
                             "\"pivot_source\" is \"Mesh\", and as the fallback for \"Image\"."),
           attr<Category>("Geometry"),
-          attr<Order>(4)});
+          attr<Order>(10)});
   proto->addField(
       "pivot_source"_rkey,
       field{
@@ -429,7 +447,7 @@ void register_sprite_component() {
                             "object currently shows (set in the atlas .meta), falling back to \"pivot\"."),
           attr<Enum>(Enum::table{{"Mesh", 0}, {"Image", 1}}),
           attr<Category>("Geometry"),
-          attr<Order>(5)});
+          attr<Order>(9)});
   // Draw modes and fill (spec/44_game_ui/DESIGN.md sections 9.1, 9.2).
   proto->addField(
       "draw_mode"_rkey,
@@ -437,36 +455,36 @@ void register_sprite_component() {
           attr<Description>("Simple: the image stretched over the mesh (or its grid). Sliced: nine-slice, "
                             "corners at native size. Tiled: the image repeated at native size."),
           attr<Enum>(Enum::table{{"Simple", 0}, {"Sliced", 1}, {"Tiled", 2}}), attr<Category>("Draw Mode"),
-          attr<Order>(1)});
+          attr<Order>(13)});
   proto->addField(
       "border"_rkey,
       field{std::vector<float>{0.0f, 0.0f, 0.0f, 0.0f}, attr<DisplayName>("Border"),
           attr<Description>("Nine-slice border in image pixels: left, top, right, bottom. All zero: the "
                             "atlas image's own border (\"borders\" in the atlas .meta)."),
-          attr<Category>("Draw Mode"), attr<Order>(2)});
+          attr<Category>("Draw Mode"), attr<Order>(14)});
   proto->addField(
       "border_scale"_rkey,
       field{float{1.0f}, attr<DisplayName>("Border Scale"),
           attr<Description>("Local units per image pixel of the corners, edges and tiles."), attr<Range>(0.0, 100.0),
-          attr<Step>(0.05), attr<Category>("Draw Mode"), attr<Order>(3)});
+          attr<Step>(0.05), attr<Category>("Draw Mode"), attr<Order>(15)});
   proto->addField(
       "center"_rkey,
       field{"Stretch"_rkey, attr<DisplayName>("Center"),
           attr<Description>("How a sliced centre is drawn: stretched, tiled or hidden (frames)."),
           attr<Enum>(Enum::table{{"Stretch", 0}, {"Tile", 1}, {"Hidden", 2}}), attr<Category>("Draw Mode"),
-          attr<Order>(4)});
+          attr<Order>(16)});
   proto->addField(
       "edges"_rkey,
       field{"Stretch"_rkey, attr<DisplayName>("Edges"),
           attr<Description>("How sliced edges are drawn: stretched or tiled."),
-          attr<Enum>(Enum::table{{"Stretch", 0}, {"Tile", 1}}), attr<Category>("Draw Mode"), attr<Order>(5)});
+          attr<Enum>(Enum::table{{"Stretch", 0}, {"Tile", 1}}), attr<Category>("Draw Mode"), attr<Order>(17)});
   proto->addField(
       "fill_method"_rkey,
       field{"None"_rkey, attr<DisplayName>("Fill Method"),
           attr<Description>("Draw only part of the mesh (bars, cooldowns): horizontal, vertical or radial."),
           attr<Enum>(Enum::table{{"None", 0}, {"Horizontal", 1}, {"Vertical", 2}, {"Radial90", 3}, {"Radial180", 4},
               {"Radial360", 5}}),
-          attr<Category>("Draw Mode"), attr<Order>(6)});
+          attr<Category>("Draw Mode"), attr<Order>(18)});
   proto->addField(
       "fill_origin"_rkey,
       field{"Left"_rkey, attr<DisplayName>("Fill Origin"),
@@ -474,15 +492,15 @@ void register_sprite_component() {
                             "any side for radial 180/360) or a corner (radial 90)."),
           attr<Enum>(Enum::table{{"Left", 0}, {"Right", 1}, {"Top", 2}, {"Bottom", 3}, {"TopLeft", 4}, {"TopRight", 5},
               {"BottomLeft", 6}, {"BottomRight", 7}}),
-          attr<Category>("Draw Mode"), attr<Order>(7)});
+          attr<Category>("Draw Mode"), attr<Order>(19)});
   proto->addField(
       "fill_amount"_rkey,
       field{float{1.0f}, attr<DisplayName>("Fill Amount"), attr<Description>("Filled fraction, 0..1."),
-          attr<Range>(0.0, 1.0), attr<Step>(0.01), attr<Category>("Draw Mode"), attr<Order>(8)});
+          attr<Range>(0.0, 1.0), attr<Step>(0.01), attr<Category>("Draw Mode"), attr<Order>(20)});
   proto->addField(
       "fill_clockwise"_rkey,
       field{true, attr<DisplayName>("Fill Clockwise"), attr<Description>("Direction of a radial fill."),
-          attr<Category>("Draw Mode"), attr<Order>(9)});
+          attr<Category>("Draw Mode"), attr<Order>(21)});
   proto->addField(
       "color"_rkey,
       field{std::vector<float>{1.0f, 1.0f, 1.0f, 1.0f}, attr<DisplayName>("Color"),
@@ -496,7 +514,7 @@ void register_sprite_component() {
           attr<Description>("The object throws a shadow (its image's silhouette) from every light that has "
                             "\"Cast Shadows\" on. It stands on the floor at its pivot."),
           attr<Category>("Shadows"),
-          attr<Order>(0)});
+          attr<Order>(22)});
   proto->addField(
       "receive_shadows"_rkey,
       field{
@@ -504,7 +522,7 @@ void register_sprite_component() {
           attr<DisplayName>("Receive Shadows"),
           attr<Description>("Shadows falling on this object darken it."),
           attr<Category>("Shadows"),
-          attr<Order>(1)});
+          attr<Order>(23)});
   proto->addField(
       "shadow_surface"_rkey,
       field{
@@ -514,7 +532,7 @@ void register_sprite_component() {
                             "\"Flat\": a decal on the floor (rug, puddle); it never casts."),
           attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
           attr<Category>("Shadows"),
-          attr<Order>(2)});
+          attr<Order>(24)});
   (void)"Flat"_rkey;
   proto->addField(
       "shadow_height"_rkey,
@@ -526,7 +544,7 @@ void register_sprite_component() {
           attr<Range>(0.0, 100000.0),
           attr<Step>(1.0),
           attr<Category>("Shadows"),
-          attr<Order>(3)});
+          attr<Order>(25)});
   // Surface (spec/42_sprite_surface/DESIGN.md section 3.1).
   proto->addField(
       "image"_rkey,
@@ -572,7 +590,7 @@ void register_sprite_component() {
           attr<DisplayName>("Shader Parameters"),
           attr<Description>("One value per parameter the shader declares for authoring, rebuilt when the "
                             "shader changes (same-named values carry over)."),
-          attr<Category>("Surface"),
+          attr<Category>("Surface"), attr<Order>(4),
           attr<Hidden>(), // the Inspector draws one row per parameter
           attr<NotAnimatable>()});
   proto->addField(
@@ -581,7 +599,7 @@ void register_sprite_component() {
           dynamic_ptr{},
           attr<DisplayName>("Shader Textures"),
           attr<Description>("One texture path per extra texture the shader declares; empty binds white."),
-          attr<Category>("Surface"),
+          attr<Category>("Surface"), attr<Order>(5),
           attr<Hidden>(),
           attr<NotAnimatable>()});
   proto->addMethod(
@@ -623,7 +641,7 @@ void register_sprite_component() {
       field{std::vector<float>{0.0f, 0.0f, 0.0f}, attr<DisplayName>("Post Mask"),
           attr<Description>("Channels this mesh writes into the post-processing mask input "
                             "(e.g. red = outline, green = heat haze). Black = none."),
-          attr<Category>("Rendering"), attr<ColorField>()});
+          attr<Category>("Rendering"), attr<Order>(26), attr<ColorField>()});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Sprite Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("sprite"), 10));

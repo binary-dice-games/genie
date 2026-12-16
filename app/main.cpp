@@ -18,9 +18,11 @@
 #include "src/extensions/install_extensions.hpp"
 #include "src/imgui/genie_theme.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
+#include "src/imgui/ui_scale.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/timeline_renderer.hpp"
+#include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_directory.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
@@ -121,10 +123,14 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
 #ifndef GENIE_PLAYER_ONLY
   // The editor's own widgets.
   render_fns.insert({{"CurveEditor"_key.id, genie::render_curve_editor},
-      {"Timeline"_key.id, genie::render_timeline}, {"TileStampPicker"_key.id, genie::render_tile_stamp_picker},
+      {"Timeline"_key.id, genie::render_timeline}, {"MemoryBar"_key.id, genie::render_memory_bar},
+      {"TileStampPicker"_key.id, genie::render_tile_stamp_picker},
       {"SpritePivotEditor"_key.id, genie::render_sprite_pivot_editor}});
 #endif // GENIE_PLAYER_ONLY
   renderer_pair out;
+  // "editor.dpi_scaling": follow the display's scale (on by default).
+  genie::set_ui_scaling(
+      o.mode == app::app_mode::editor && genie::config::get_as<bool>("editor.dpi_scaling", true));
   if (o.renderer == "sdl3_gpu") {
 #ifdef GENIE_SDL3_GPU_ENABLED
     auto r = std::make_unique<genie::sdl3_gpu_renderer>(title.c_str(), o.width, o.height, o.font_size, render_fns);
@@ -490,7 +496,7 @@ void install_player_launcher(const char* argv0) {
       error = "cannot find the genie executable to run the build";
       return false;
     }
-    const std::string cmd = "\"" + exe.string() + "\" --project=\"" + build_dir.string() + "\" --mode=game";
+    const std::string cmd = genie::app::player_run_command(exe, build_dir);
     std::cout << "[genie] build and run: " << cmd << std::endl;
     // A detached waiter: the player runs beside the editor.
     std::thread([cmd] { (void)std::system(cmd.c_str()); }).detach();

@@ -39,7 +39,7 @@ class ui_panel_component : public component {
   bool modal() const { return get_as<bool>(bison::key_t{"modal"}, false); }
   bool close_on_back() const { return get_as<bool>(bison::key_t{"close_on_back"}, true); }
   bool hide_below() const { return get_as<bool>(bison::key_t{"hide_below"}, true); }
-  std::string default_focus() const { return get_as<std::string>(bison::key_t{"default_focus"}, std::string{}); }
+  bison::key_t default_focus() const { return get_as<bison::key_t>(bison::key_t{"default_focus"}, bison::key_t{0U}); }
   bool remember_focus() const { return get_as<bool>(bison::key_t{"remember_focus"}, true); }
   ui_panel_transition transition() const;
   float transition_time() const { return get_as<float>(bison::key_t{"transition_time"}, 0.15f); }

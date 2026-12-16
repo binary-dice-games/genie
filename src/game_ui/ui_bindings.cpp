@@ -5,7 +5,7 @@
  */
 #include "src/game_ui/ui_bindings.hpp"
 
-#include "src/game_ui/ui_actions.hpp"
+#include "src/game_ui/ui_path.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/persistence/settings_store.hpp"
 #include "src/scene/component.hpp"

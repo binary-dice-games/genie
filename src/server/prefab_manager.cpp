@@ -10,6 +10,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/object_ref.hpp"
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/prefab_links.hpp"
 #include "src/scene/ref_param.hpp"
@@ -276,6 +277,15 @@ void move_nested_records(object& root, prefab_instance_component& pic) {
   }
 }
 
+/// @brief An id for every node of a prefab tree that was not stored with one
+///        (only referenced nodes are).
+void assign_missing_object_ids(object& root) {
+  for_each_subtree_object(root, [](object& o) {
+    if (o.id().id == 0U)
+      o["id"_key] = bison::key_t{fresh_id()};
+  });
+}
+
 /**
  * @brief The in-place sync of section 6.5: bring instance @p inst (whose
  *        root is @p inst_root, owning @p inst_synced) up to date with @p e.
@@ -358,6 +368,9 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
   }
 
   // Pass 2: content of every matched or created node.
+  object_id_map to_instance; // prefab tree id -> instance id
+  for (const auto& [v, inode] : pairs)
+    to_instance[v->node->id().id] = inode->id().id;
   for (const auto& [v, inode] : pairs) {
     const auto& path = v->path;
     object& x = *v->node;
@@ -451,6 +464,7 @@ void sync_into(object& inst_root, const prefab_manager::expanded& e) {
     }
   }
 
+  remap_object_refs(inst_root, to_instance);
   pic->set_synced_nodes(e.root_nodes);
   (*pic)["synced_revision"_key] = e.revision;
   link_parents(inst_root);
@@ -605,6 +619,7 @@ prefab_manager::expanded prefab_manager::expand_impl(
     out.root->remove_component(kPic);
   }
   assign_missing_prefab_ids(*out.root);
+  assign_missing_object_ids(*out.root);
 
   stack.push_back(path);
   std::string revision = asset->revision();
@@ -650,8 +665,7 @@ std::shared_ptr<object> prefab_manager::make_instance(
     const std::string& path) const {
   expanded e = expand(path);
   std::shared_ptr<object> root = e.root;
-  for_each_subtree_object(
-      *root, [](object& o) { o["id"_key] = bison::key_t{fresh_id()}; });
+  assign_fresh_object_ids(*root);
   // A top-level instance is no node of any other prefab (yet).
   set_pid(*root, 0U);
   auto pic = dynamic::create_instance("genie"_key, kPic);
@@ -877,6 +891,7 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
     throw std::runtime_error(
         "genie::prefab_manager: prefab '" + path + "' is empty");
   assign_missing_prefab_ids(*tree);
+  assign_missing_object_ids(*tree);
 
   std::map<std::string, object*> target_by_path;
   for (auto& v : owned_nodes(*tree, all_ids(*tree)))
@@ -1015,6 +1030,11 @@ size_t prefab_manager::apply(object& node, const override_filter& filter) {
   }
   if (applied == 0)
     return 0;
+  object_id_map to_tree; // instance id -> prefab tree id
+  for (const auto& [node_path, inode] : inst_by_path)
+    if (auto it = target_by_path.find(node_path); it != target_by_path.end())
+      to_tree[inode->id().id] = it->second->id().id;
+  remap_object_refs(*tree, to_tree);
 
   try {
     check_nesting(path, *tree); // before anything is written

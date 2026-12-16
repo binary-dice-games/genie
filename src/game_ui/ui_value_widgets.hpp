@@ -7,8 +7,9 @@
  *
  * Like the button, these components hold settings and runtime state;
  * `ui_manager` routes input to them, writes their values (running their
- * `"on_changed"`/`"on_committed"` actions and publishing
- * `ui_value_changed`/`ui_value_committed`) and keeps their visuals
+ * publishing
+ * `ui_value_changed`/`ui_value_committed`, which call the object's script
+ * handlers) and keeps their visuals
  * (checkmark, label, fill, handle) in step with their values every frame,
  * whoever wrote them (a binding, a script, the Inspector).
  */
@@ -35,8 +36,7 @@ inline bool is_horizontal(ui_fill_direction d) {
  * @brief A checkbox or switch (DESIGN 6.3): `"is_on"`, `"checkmark"`
  *        (object path shown when on), `"on_image"`/`"off_image"` (target
  *        image when on/off), `"group"` (path to a `UiToggleGroupComponent`),
- *        `"page"` (tabs: object shown while on), `"on_changed"`,
- *        `"on_turned_on"`, `"on_turned_off"`.
+ *        `"page"` (tabs: object shown while on).
  */
 class ui_toggle_component : public ui_interactable {
  public:
@@ -56,8 +56,8 @@ class ui_toggle_component : public ui_interactable {
 
 /**
  * @brief Radio buttons and tabs (DESIGN 6.3): `"allow_none"`, `"pages"`,
- *        `"value"` (the active toggle's object name, bindable) and
- *        `"on_changed"`. Its members are the toggles whose `"group"` path
+ *        `"value"` (the active toggle's object name, bindable).
+ *        Its members are the toggles whose `"group"` path
  *        names it.
  */
 class ui_toggle_group_component : public component {
@@ -89,8 +89,8 @@ struct ui_option {
  *        0..n-1 with `"label"` and `"value"`), `"options_source"` (`List`,
  *        `Languages`), `"index"` (bindable), `"value"` (the current
  *        option's value, kept in step; bind it to bind by value), `"wrap"`,
- *        `"label"`, `"prev_button"`, `"next_button"`, `"indicator"` and
- *        `"on_changed"` (`$value`, `$index`). Left/right change it while
+ *        `"label"`, `"prev_button"`, `"next_button"`, `"indicator"`.
+ *        Left/right change it while
  *        focused.
  */
 class ui_selector_component : public ui_interactable {
@@ -119,8 +119,7 @@ class ui_selector_component : public ui_interactable {
  * @brief A number in a range (DESIGN 6.6): `"min"`, `"max"`, `"value"`,
  *        `"step"`, `"direction"`, `"fill"`, `"handle"`, `"track_click"`
  *        (`Jump`/`Step`), `"nav_step"` (0 = step, else a tenth of the
- *        range), `"value_label"`, `"value_format"`, `"on_changed"`,
- *        `"on_committed"`.
+ *        range), `"value_label"`, `"value_format"`.
  */
 class ui_slider_component : public ui_interactable {
  public:
@@ -152,7 +151,7 @@ class ui_slider_component : public ui_interactable {
 /**
  * @brief A handle in a track (DESIGN 6.7): `"value"` (0..1), `"size"`
  *        (handle fraction), `"direction"`, `"steps"` (0 = continuous),
- *        `"handle"`, `"on_changed"`.
+ *        `"handle"`.
  */
 class ui_scrollbar_component : public ui_interactable {
  public:

@@ -33,6 +33,20 @@ drawn frames are sampled: an idle editor adds none.
 - **Pause** freezes the display to inspect a spike.
 - **View** limits render times and counters to the Scene or Game viewport.
 
+## Memory usage
+
+Two stacked bars show what holds memory now, by category: textures, fonts,
+render targets, geometry, audio, video, scripts and other. Click a segment or
+its legend entry to list that category's 15 largest consumers.
+
+- **System memory** is the whole process. What no category claims (code,
+  drivers, engine objects) is **Other**.
+- **GPU memory** is what genie's renderer allocated; the driver's own use and
+  the swapchain are not in it.
+- Sizes of audio streams, draw lists and buffers are estimates.
+
+Set a budget to see how much of it is left (the bar is then the budget).
+
 ## Sections
 
 | Section | What to watch |
@@ -55,6 +69,8 @@ Project settings or the `--config` file:
 | `perf.allow` | `true` | `false` disables the player overlay in a shipped game. |
 | `perf.trace_dir` | `profiles` | Where traces are written (relative to the project; to the temp directory for a packaged one). |
 | `perf.texture_budget_mb` | `512` | Texture memory that triggers advice. |
+| `perf.memory_budget_mb` | `0` | System memory budget of the usage bar (0: none). |
+| `perf.gpu_memory_budget_mb` | `0` | GPU memory budget of the usage bar (0: none). |
 | `perf.advice.*` | | `draw_calls` 200, `batch_breaks` 50, `overdraw` 4, `particles` 5000, `top_cost_share` 0.2, `script_ms` 2, `hitch_ratio` 2, `hitch_min_ms` 4, `present_share` 0.5. |
 
 ## Capturing a trace

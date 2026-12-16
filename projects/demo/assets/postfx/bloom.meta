@@ -32,7 +32,8 @@
       ],
       "description": "Brightness where blooming starts (above 1 needs HDR).",
       "min": 0,
-      "max": 4
+      "max": 4,
+      "display_name": "Threshold"
     },
     {
       "name": "knee",
@@ -42,7 +43,8 @@
       ],
       "description": "Softness of the threshold.",
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Knee"
     },
     {
       "name": "intensity",
@@ -51,7 +53,9 @@
         0.8
       ],
       "min": 0,
-      "max": 4
+      "max": 4,
+      "display_name": "Intensity",
+      "description": "Strength of the light added back to the image."
     },
     {
       "name": "radius",
@@ -61,7 +65,8 @@
       ],
       "description": "Blur spread.",
       "min": 0.5,
-      "max": 3
+      "max": 3,
+      "display_name": "Radius"
     },
     {
       "name": "tint",
@@ -71,7 +76,9 @@
         1.0,
         1.0
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Tint",
+      "description": "Colour of the glow."
     }
   ],
   "passes": [

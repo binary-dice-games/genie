@@ -10,7 +10,6 @@
 
 #include "src/bison/bison_object.hpp"
 #include "src/config/game_time.hpp"
-#include "src/game_ui/ui_actions.hpp"
 #include "src/game_ui/ui_bindings.hpp"
 #include "src/game_ui/ui_layout.hpp"
 #include "src/game_ui/ui_navigation.hpp"
@@ -27,6 +26,7 @@
 
 namespace bdg::genie {
 
+class localization_manager;
 class audio_manager;
 class event_manager;
 class input_manager;
@@ -284,18 +284,8 @@ class ui_manager : public bison::dynamic {
   /// @brief Whether the focus highlight shows (hidden after pointer use).
   bool focus_visible() const { return focus_visible_; }
 
-  // ── Actions (DESIGN 8.1) ──────────────────────────────────────────────
-
-  /// @brief What widget action lists may use (genie::context sets it).
-  void set_action_services(ui_action_services services);
-
-  /**
-   * @brief Run @p widget's action list in @p list_field (of @p component,
-   *        e.g. a button's `"on_click"`). Failures log once per action.
-   * @return The number of failed actions.
-   */
-  int run_actions(scene& sc, object& widget, const bison::dynamic& component, bison::key_t list_field,
-                  const ui_action_args& args = {});
+  /// @brief Where the "Languages" option source comes from.
+  void set_localization(std::shared_ptr<localization_manager> localization);
 
   // ── Bindings (DESIGN 8.2) ─────────────────────────────────────────────
 
@@ -331,7 +321,8 @@ class ui_manager : public bison::dynamic {
 
   // Value widgets.
   void sync_values(scene& sc, float dt);
-  void value_changed(scene& sc, object& obj, const bison::dynamic& comp, const ui_action_args& args, bool committed);
+  /// Publishes `ui_value_changed` (or `ui_value_committed`) on @p obj.
+  void value_changed(scene& sc, object& obj, const bison::field& value, bool committed, int32_t index = -1);
   void user_toggle(scene& sc, object& obj, ui_toggle_component& toggle, bool on);
   std::vector<ui_option> options_of(const ui_selector_component& selector) const;
   void step_selector(scene& sc, object& obj, ui_selector_component& selector, int delta);
@@ -427,11 +418,10 @@ class ui_manager : public bison::dynamic {
   float next_repeat_ = 0.0f;
   vec2 last_point_{0.0f, 0.0f};
   int clicks_ = 0;
-  ui_action_services action_services_;
+  std::shared_ptr<localization_manager> localization_;
   ui_binding_services binding_services_;
   std::unordered_map<const scene*, ui_binding_set> bindings_;
   float fps_ = 0.0f;
-  std::unordered_set<const void*> warned_actions_;
 };
 
 /// @brief Register `ui_manager` as `"__GenieUiManager"`.

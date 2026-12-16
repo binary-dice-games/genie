@@ -6,6 +6,8 @@
 // 6.12, 6.13).
 #include <gtest/gtest.h>
 
+#include "src/game_ui/tests/ui_test_refs.hpp"
+
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/game_ui/ui_components.hpp"
@@ -14,7 +16,7 @@
 #include "src/game_ui/ui_scroll.hpp"
 #include "src/game_ui/ui_text_edit.hpp"
 #include "src/editor/editor_icons.hpp"
-#include "src/game_ui/ui_actions.hpp"
+#include "src/game_ui/ui_path.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
 #include "src/game_ui/ui_widget_recipes.hpp"
 #include "src/game_ui/ui_widgets.hpp"
@@ -401,7 +403,7 @@ TEST_F(UiComplexTest, WheelScrollsAndScrollbarsFollowBothWays) {
   auto bar_obj = add(*canvas, "Bar", {110.0f, 0.0f}, {10.0f, 100.0f});
   auto* bar = attach<ui_scrollbar_component>(*bar_obj, "UiScrollbarComponent");
   (*bar)["direction"_key] = "BottomToTop"_key;
-  (*sv)["vertical_scrollbar"_key] = std::string{"../Bar"};
+  test::link(*sc, *sv, "vertical_scrollbar", "../Bar");
   frame();
   EXPECT_NEAR(bar->size(), 1.0f / 3.0f, 1e-4f) << "the handle shows the visible share";
   EXPECT_FLOAT_EQ(bar->value(), 1.0f) << "at the top";
@@ -467,7 +469,7 @@ class UiDropdownTest : public UiComplexTest {
     attach<text_component>(*caption, "TextComponent");
     auto* dd = attach<ui_dropdown_component>(*dd_obj, "UiDropdownComponent");
     (*dd)["options"_key] = list_of({option("Low", "low"), option("Mid", "mid"), option("High", "high")});
-    (*dd)["label"_key] = std::string{"Caption"};
+    test::link(*sc, *dd, "label", "Caption");
     auto list = add(*dd_obj, "List", {0.0f, 80.0f}, {200.0f, 100.0f});
     attach<ui_mask_component>(*list, "UiMaskComponent");
     attach<ui_scroll_view_component>(*list, "UiScrollViewComponent");
@@ -758,6 +760,8 @@ TEST(UiWidgetRecipes, EveryFieldMatchesItsClassAndEveryPathResolves) {
     auto root = build_ui_widget(name);
     ASSERT_NE(root, nullptr);
     EXPECT_EQ(root->get_as<std::string>("name"_key, ""), name);
+    std::set<uint32_t> ids;
+    walk(*root, [&](object& obj) { ids.insert(obj.id().id); });
     walk(*root, [&](object& obj) {
       EXPECT_NE(obj.find_component("UiRectComponent"_key), nullptr) << obj.get_as<std::string>("name"_key, "");
       std::set<int32_t> orders;
@@ -780,12 +784,12 @@ TEST(UiWidgetRecipes, EveryFieldMatchesItsClassAndEveryPathResolves) {
           EXPECT_EQ(static_cast<const field_base&>(value).index(), static_cast<const field_base&>(*pf).index())
               << codec_key_name(cls) << "." << codec_key_name(k);
         });
+        // References hold the id of an object of the same widget.
         for (const std::string& pfield : path_fields) {
           const field* f = comp.findField(bdg::bison::key_t{pfield});
-          if (!f || !f->is<std::string>() || f->as<std::string>().empty())
+          if (!f || !f->is<bdg::bison::key_t>() || f->as<bdg::bison::key_t>().id == 0U)
             continue;
-          EXPECT_NE(resolve_ui_path(*sc, obj, f->as<std::string>()), nullptr)
-              << codec_key_name(cls) << "." << pfield << " = " << f->as<std::string>();
+          EXPECT_TRUE(ids.count(f->as<bdg::bison::key_t>().id)) << codec_key_name(cls) << "." << pfield;
         }
       });
     });
@@ -860,12 +864,15 @@ TEST_F(UiRecipeTest, BuiltInDropdownOpensAndTextInputTakesText) {
   EXPECT_EQ(ti->text(), "Ada");
 }
 
-TEST_F(UiRecipeTest, BuiltInModalDialogOpensAndOkClosesIt) {
+// Its buttons only raise events (a script decides what they do); "back"
+// closes it without one.
+TEST_F(UiRecipeTest, BuiltInModalDialogOpensAndBackClosesIt) {
   object& dialog = place("Modal Dialog", {0.0f, 0.0f});
   frame();
   ASSERT_TRUE(dialog.visible());
-  // OK sits 20 from the right and 16 from the bottom of the 440 x 220 window.
-  click({140.0f, 74.0f});
+  ui_nav_input cancel;
+  cancel.cancel = true;
+  frame({}, cancel);
   frames(30); // the fade out
   EXPECT_FALSE(dialog.visible());
 }
@@ -941,7 +948,7 @@ TEST_F(UiComplexTest, ResolutionAndDisplayModeSourcesListTheDisplay) {
   attach<text_component>(*label, "TextComponent");
   auto* sel = attach<ui_selector_component>(*obj, "UiSelectorComponent");
   (*sel)["options_source"_key] = "Resolutions"_key;
-  (*sel)["label"_key] = std::string{"Label"};
+  test::link(*sc, *sel, "label", "Label");
   frames(2);
   EXPECT_EQ(text_of(*label)->get_as<std::string>("text"_key), "1920 x 1080");
   EXPECT_EQ(sel->get_as<std::string>("value"_key, ""), "1920x1080");
@@ -965,7 +972,7 @@ TEST_F(UiComplexTest, AnUnlistedValueIsKeptUntilAnOptionIsPicked) {
   attach<text_component>(*label, "TextComponent");
   auto* sel = attach<ui_selector_component>(*obj, "UiSelectorComponent");
   (*sel)["options_source"_key] = "Resolutions"_key;
-  (*sel)["label"_key] = std::string{"Label"};
+  test::link(*sc, *sel, "label", "Label");
   (*sel)["value"_key] = std::string{"1024x768"}; // e.g. a bound setting
   frames(2);
   EXPECT_EQ(sel->index(), 1) << "a value set before the first pass selects its option";

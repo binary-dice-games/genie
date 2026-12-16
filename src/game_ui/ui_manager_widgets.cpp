@@ -5,6 +5,7 @@
  *        and tooltips (spec/44_game_ui/DESIGN.md sections 5.7, 6.5, 6.8,
  *        6.10, 6.12, 6.13).
  */
+#include "src/scene/object_ref.hpp"
 #include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/game_ui/ui_manager_detail.hpp"
@@ -80,13 +81,6 @@ object* child_named(object& parent, const std::string& name) {
   return nullptr;
 }
 
-/// Gives @p obj and its descendants fresh ids (dropdown item clones).
-void fresh_ids(object& obj) {
-  obj["id"_key] = rmi::shared::generate_id();
-  if (auto* cf = obj.findField<dynamic_ptr>("children"_key); cf && *cf)
-    (*cf)->forEachChild<object>([](key_t, object& child) { fresh_ids(child); });
-}
-
 /// Removes @p child (a runtime-created object) from @p parent.
 void remove_child(object& parent, object& child) {
   key_t found{0U};
@@ -135,7 +129,7 @@ void place_quad(object& quad, vec2 top_left, vec2 size, const color4& color) {
 }
 
 object* label_of(scene& sc, object& obj, const ui_interactable& w) {
-  object* label = ref(sc, obj, w.label_path());
+  object* label = ref(sc, w.label_ref());
   return label ? label : first_text_child(obj);
 }
 
@@ -165,12 +159,12 @@ struct scroll_geometry {
 namespace {
 
 object* viewport_of(scene& sc, object& obj, const ui_scroll_view_component& sv) {
-  object* v = ref_field(sc, obj, sv, "viewport"_key);
+  object* v = ref_field(sc, sv, "viewport"_key);
   return v ? v : &obj;
 }
 
 object* content_of(scene& sc, object& obj, object& viewport, const ui_scroll_view_component& sv) {
-  if (object* c = ref_field(sc, obj, sv, "content"_key))
+  if (object* c = ref_field(sc, sv, "content"_key))
     return c;
   for (object* c : ordered_children(viewport))
     if (c->find_component("UiRectComponent"_key))
@@ -420,8 +414,8 @@ void ui_manager::sync_scroll_views(scene& sc, float dt) {
         reveal(sc, *item, false);
       sv->scroll_to_request = 0;
     }
-    object* bars[2] = {ref_field(sc, *obj, *sv, "horizontal_scrollbar"_key),
-                       ref_field(sc, *obj, *sv, "vertical_scrollbar"_key)};
+    object* bars[2] = {ref_field(sc, *sv, "horizontal_scrollbar"_key),
+                       ref_field(sc, *sv, "vertical_scrollbar"_key)};
     for (int a = 0; a < 2; ++a) {
       auto* bar = bars[a] ? comp_of<ui_scrollbar_component>(*bars[a], "UiScrollbarComponent"_key) : nullptr;
       if (bar && sv->bar_written[a] && std::fabs(bar->value() - *sv->bar_written[a]) > 1e-4f) {
@@ -502,9 +496,9 @@ void ui_manager::sync_scroll_views(scene& sc, float dt) {
       (*sv)["normalized_position"_key] = std::vector<float>{n.x, n.y};
     if (!first && (std::fabs(n.x - sv->applied_normalized->x) > 1e-4f ||
                    std::fabs(n.y - sv->applied_normalized->y) > 1e-4f)) {
-      ui_action_args args;
-      args.value = field{sv->vertical() ? n.y : n.x};
-      run_actions(sc, *obj, *sv, "on_scrolled"_key, args);
+      auto params = std::make_shared<dynamic>();
+      (*params)["value"_rkey] = sv->vertical() ? n.y : n.x;
+      publish("ui_scrolled"_key, obj->id().id, dynamic_ptr{params});
     }
     sv->applied_normalized = n;
     for (int a = 0; a < 2; ++a) {
@@ -531,7 +525,7 @@ void ui_manager::sync_scroll_views(scene& sc, float dt) {
 void ui_manager::open_dropdown(scene& sc, object& obj, ui_dropdown_component& dd) {
   if (dd.list)
     return;
-  object* list = ref_field(sc, obj, dd, "template"_key);
+  object* list = ref_field(sc, dd, "template"_key);
   if (!list)
     for (object* c : ordered_children(obj))
       if (c->find_component("UiScrollViewComponent"_key)) {
@@ -564,13 +558,13 @@ void ui_manager::open_dropdown(scene& sc, object& obj, ui_dropdown_component& dd
   for (int i = 0; i < n; ++i) {
     dynamic_ptr copy = item->clone_ptr();
     auto& clone = static_cast<object&>(*copy);
-    fresh_ids(clone);
+    assign_fresh_object_ids(clone);
     clone["name"_key] = item->get_as<std::string>("name"_key, std::string{"Item"}) + "_" + std::to_string(i);
     clone["visible"_key] = true;
     clone["sibling_order"_key] = static_cast<int32_t>(order + 1 + i);
     const ui_option& option = options[static_cast<std::size_t>(i)];
     ui_interactable* w = widget_of(clone);
-    object* label = w ? ref(sc, clone, w->label_path()) : nullptr;
+    object* label = w ? ref(sc, w->label_ref()) : nullptr;
     if (!label)
       label = clone.find_component("TextComponent"_key) ? &clone : first_text_child(clone);
     if (label)
@@ -607,7 +601,6 @@ void ui_manager::open_dropdown(scene& sc, object& obj, ui_dropdown_component& dd
     (*panel)["hide_below"_key] = false;
     list->set_component("UiPanelComponent"_key, dynamic_ptr{panel});
   }
-  sc.reindex_objects();
   sync_panels(sc);
   dd.list = list->id().id;
   sv->applied_normalized.reset();
@@ -643,10 +636,7 @@ bool ui_manager::pick_dropdown_item(scene& sc, object& item) {
       (*dd)["index"_key] = static_cast<int32_t>(index);
       (*dd)["value"_key] = option.value;
       dd->applied_value = option.value;
-      ui_action_args args;
-      args.value = field{option.value};
-      args.index = index;
-      value_changed(sc, *obj, *dd, args, false);
+      value_changed(sc, *obj, field{option.value}, false, index);
     }
     close_dropdown(sc, *obj, *dd);
     return true;
@@ -684,7 +674,6 @@ void ui_manager::sync_dropdowns(scene& sc) {
     dd->items.clear();
     dd->list = 0;
     dd->list_offsets.reset();
-    sc.reindex_objects();
     sync_panels(sc);
     want_focus_ = obj->id().id;
   }
@@ -760,10 +749,7 @@ void ui_manager::text_pointer(scene& sc, object& obj, ui_text_input_component& i
 void ui_manager::text_changed(scene& sc, object& obj, ui_text_input_component& input) {
   input["text"_key] = input.edit.text;
   input.applied_text = input.edit.text;
-  ui_action_args args;
-  args.value = field{input.edit.text};
-  args.text = input.edit.text;
-  value_changed(sc, obj, input, args, false);
+  value_changed(sc, obj, field{input.edit.text}, false);
 }
 
 void ui_manager::edit_text(scene& sc, const ui_text_entry& entry, float dt) {
@@ -844,10 +830,6 @@ void ui_manager::edit_text(scene& sc, const ui_text_entry& entry, float dt) {
   if (changed)
     text_changed(sc, *obj, *input);
   if (submit) {
-    ui_action_args args;
-    args.value = field{e.text};
-    args.text = e.text;
-    run_actions(sc, *obj, *input, "on_submit"_key, args);
     auto params = std::make_shared<dynamic>();
     (*params)["text"_rkey] = e.text;
     publish("ui_submit"_key, obj->id().id, dynamic_ptr{params});
@@ -946,8 +928,8 @@ void ui_manager::sync_text_inputs(scene& sc, const view_2d& base) {
       (*text)["color"_key] = std::vector<float>{c.r, c.g, c.b, c.a};
 
     // Caret and selection quads.
-    object* caret = ref_field(sc, *obj, *input, "caret"_key);
-    object* selection = ref_field(sc, *obj, *input, "selection"_key);
+    object* caret = ref_field(sc, *input, "caret"_key);
+    object* selection = ref_field(sc, *input, "selection"_key);
     if (!editing) {
       if (!caret)
         caret = child_named(*label, "__caret");
@@ -1097,7 +1079,7 @@ void ui_manager::sync_tooltips(scene& sc, const view_2d& base, const ui_pointer&
       continue;
     }
     tt->shown = true;
-    object* label = ref_field(sc, *tip, *tt, "label"_key);
+    object* label = ref_field(sc, *tt, "label"_key);
     if (!label)
       label = tip->find_component("TextComponent"_key) ? tip : first_text_child(*tip);
     if (label) {

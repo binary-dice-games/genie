@@ -2,7 +2,7 @@ genie_add_test(genie_ui_tests
   test_ui_layout.cpp
   test_ui_manager.cpp
   test_ui_input.cpp
-  test_ui_actions.cpp
+  test_ui_path.cpp
   test_ui_bindings.cpp
   test_ui_navigation.cpp
   test_ui_panels.cpp

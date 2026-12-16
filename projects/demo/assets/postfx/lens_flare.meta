@@ -19,7 +19,9 @@
         0.4
       ],
       "min": 0,
-      "max": 4
+      "max": 4,
+      "display_name": "Intensity",
+      "description": "Brightness of the flare."
     },
     {
       "name": "ghosts",
@@ -29,7 +31,9 @@
       ],
       "min": 0,
       "max": 4,
-      "kind": "Int"
+      "kind": "Int",
+      "display_name": "Ghosts",
+      "description": "Number of mirrored ghosts."
     },
     {
       "name": "halo",
@@ -38,7 +42,9 @@
         0.1
       ],
       "min": 0,
-      "max": 2
+      "max": 2,
+      "display_name": "Halo",
+      "description": "Strength of the halo ring."
     }
   ],
   "passes": [

@@ -1,5 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file animation_window.cpp
+#include "src/imgui/ui_scale.hpp"
 #include "src/editor/animation_window.hpp"
 #include "src/events/event_manager.hpp"
 
@@ -28,7 +29,7 @@ namespace {
 constexpr const char* kAnimationWindowLayout = R"json({
   "type": "Window", "title": "Animation", "width": 640, "height": 260,
   "children": {
-    "vbox": { "type": "VerticalLayout", "children": {
+    "vbox": { "type": "VerticalLayout", "height": -1, "children": {
       "toolbar": { "type": "HorizontalLayout", "spacing": 4.0, "order": 0, "children": {
         "record": { "type": "Button", "label": "", "tooltip": "Record: property edits become keys", "order": 0 },
         "prev": { "type": "Button", "label": "", "tooltip": "Previous key", "order": 1 },
@@ -48,7 +49,7 @@ constexpr const char* kAnimationWindowLayout = R"json({
                       "tooltip": "Length in frames", "order": 12 },
         "loop": { "type": "Button", "label": "", "tooltip": "Loop", "order": 13 }
       } },
-      "timeline": { "type": "Timeline", "height": 160, "order": 1 }
+      "timeline": { "type": "Timeline", "height": -1, "order": 1 }
     } }
   }
 })json";
@@ -117,6 +118,7 @@ void animation_window::on_init() {
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
+    scale_ui_sizes(*elem);
   }
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
   const std::pair<const char*, std::string> widgets[] = {{"vbox.toolbar.record", genie_icon("record")},

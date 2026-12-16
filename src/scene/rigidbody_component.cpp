@@ -49,7 +49,7 @@ void register_rigidbody_component() {
           attr<DisplayName>("Body Type"),
           attr<Description>("One of \"Static\", \"Dynamic\", \"Kinematic\"."),
           attr<Enum>(Enum::table{{"Static", 0}, {"Dynamic", 1}, {"Kinematic", 2}}),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(0)});
   proto->addField(
       "shape"_rkey,
       field{
@@ -59,7 +59,7 @@ void register_rigidbody_component() {
                             "the shown atlas image (Inspector, atlas image selected), placed on the "
                             "SpriteComponent quad; Box with Width/Height when the image has none."),
           attr<Enum>(Enum::table{{"Box", 0}, {"Circle", 1}, {"Sprite", 2}}),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(5)});
   proto->addField(
       "offset"_rkey,
       field{
@@ -68,35 +68,35 @@ void register_rigidbody_component() {
           attr<Description>("Collider centre relative to the object origin, in the object's local space "
                             "(scaled and rotated with it). Use it when the origin is not the sprite's "
                             "centre, e.g. an image pivot at the feet."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(6)});
   proto->addField(
       "width"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Width"),
           attr<Description>("Box full width. Ignored unless shape is \"Box\"."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(7)});
   proto->addField(
       "height"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Height"),
           attr<Description>("Box full height. Ignored unless shape is \"Box\"."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(8)});
   proto->addField(
       "radius"_rkey,
       field{
           float{0.5f},
           attr<DisplayName>("Radius"),
           attr<Description>("Circle radius. Ignored unless shape is \"Circle\"."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(9)});
   proto->addField(
       "density"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Density"),
           attr<Description>("Shape density, kg/m^2. Matches Box2D's own default."),
-          attr<Category>("Material")});
+          attr<Category>("Material"), attr<Order>(10)});
   proto->addField(
       "friction"_rkey,
       field{
@@ -104,42 +104,42 @@ void register_rigidbody_component() {
           attr<DisplayName>("Friction"),
           attr<Description>("Coulomb friction coefficient, usually [0,1]. Matches Box2D's own "
                             "default."),
-          attr<Category>("Material")});
+          attr<Category>("Material"), attr<Order>(11)});
   proto->addField(
       "restitution"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Restitution"),
           attr<Description>("Bounciness coefficient, usually [0,1]."),
-          attr<Category>("Material")});
+          attr<Category>("Material"), attr<Order>(12)});
   proto->addField(
       "fixed_rotation"_rkey,
       field{
           false,
           attr<DisplayName>("Fixed Rotation"),
           attr<Description>("Prevent this body from rotating (maps to Box2D's motionLocks.angularZ)."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(1)});
   proto->addField(
       "gravity_scale"_rkey,
       field{
           float{1.0f},
           attr<DisplayName>("Gravity Scale"),
           attr<Description>("Scales the world gravity applied to this body."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(2)});
   proto->addField(
       "linear_damping"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Linear Damping"),
           attr<Description>("Reduces linear velocity over time."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(3)});
   proto->addField(
       "angular_damping"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Angular Damping"),
           attr<Description>("Reduces angular velocity over time."),
-          attr<Category>("Body")});
+          attr<Category>("Body"), attr<Order>(4)});
   proto->addField(
       "velocity"_rkey,
       field{
@@ -148,14 +148,14 @@ void register_rigidbody_component() {
           attr<DisplayName>("Velocity (read-only)"),
           attr<Description>("Last-synced linear velocity, written by physics_manager every tick. "
                             "Hand-editing this field has no effect -- use set_linear_velocity()."),
-          attr<Category>("Runtime")});
+          attr<Category>("Runtime"), attr<Order>(13)});
   proto->addField(
       "pending_velocity"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Pending Velocity"),
           attr<Description>("Set by set_linear_velocity(); consumed by physics_manager's next tick."),
-          attr<Category>("Runtime")});
+          attr<Category>("Runtime"), attr<Order>(14)});
   proto->addField(
       "velocity_request_id"_rkey,
       field{
@@ -163,14 +163,14 @@ void register_rigidbody_component() {
           attr<DisplayName>("Velocity Request ID"),
           attr<Description>("Bumped by every set_linear_velocity() call -- lets physics_manager "
                             "detect a new command since it last looked."),
-          attr<Category>("Runtime")});
+          attr<Category>("Runtime"), attr<Order>(15)});
   proto->addField(
       "pending_impulse"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Pending Impulse"),
           attr<Description>("Set by apply_linear_impulse(); consumed by physics_manager's next tick."),
-          attr<Category>("Runtime")});
+          attr<Category>("Runtime"), attr<Order>(16)});
   proto->addField(
       "impulse_request_id"_rkey,
       field{
@@ -178,7 +178,7 @@ void register_rigidbody_component() {
           attr<DisplayName>("Impulse Request ID"),
           attr<Description>("Bumped by every apply_linear_impulse() call -- lets physics_manager "
                             "detect a new command since it last looked."),
-          attr<Category>("Runtime")});
+          attr<Category>("Runtime"), attr<Order>(17)});
   proto->addMethod(
       "set_linear_velocity"_rkey,
       method{

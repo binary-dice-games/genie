@@ -140,7 +140,7 @@ struct ui_manager::pass {
       }
     }
     if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key))) {
-      const vec2 px = mesh->image_pixel_size();
+      const vec2 px = mesh->image_pixel_size(); // zero until an image is known
       if (px.x > 0.0f && px.y > 0.0f)
         return px;
     }
@@ -296,7 +296,6 @@ ui_manager_ptr ui_manager::instantiate() {
 }
 
 ui_manager::ui_manager(dynamic&& base) : dynamic(std::move(base)) {
-  set_action_services({});
 }
 
 ui_manager::~ui_manager() = default;
@@ -448,7 +447,6 @@ void ui_manager::fire_click(scene& sc, object& obj, ui_button_component& button)
   play(button, "press_sound");
   if (pick_dropdown_item(sc, obj))
     return;
-  run_actions(sc, obj, button, "on_click"_key);
   // A selector's arrow buttons step it (DESIGN 6.4).
   int depth = 0;
   for (object* up = parent_of(obj); up && depth < 4; up = parent_of(*up), ++depth) {
@@ -456,8 +454,7 @@ void ui_manager::fire_click(scene& sc, object& obj, ui_button_component& button)
     if (!selector)
       continue;
     for (const bool next : {false, true}) {
-      const std::string path = selector->get_as<std::string>(next ? "next_button"_key : "prev_button"_key, "");
-      if (!path.empty() && resolve_ui_path(sc, *up, path) == &obj)
+      if (ref_field(sc, *selector, next ? "next_button"_key : "prev_button"_key) == &obj)
         step_selector(sc, *up, *selector, next ? 1 : -1);
     }
     break;
@@ -475,6 +472,7 @@ void ui_manager::set_binding_services(ui_binding_services services) {
 }
 
 int ui_manager::update_bindings(scene& sc, float dt) {
+  sc.reindex_objects();
   if (dt > 0.0f) // smoothed frame rate for engine:fps
     fps_ = fps_ <= 0.0f ? 1.0f / dt : fps_ + (1.0f / dt - fps_) * 0.1f;
   std::vector<object*> elements;
@@ -494,20 +492,8 @@ int ui_manager::update_bindings(scene& sc, float dt) {
   return bindings_[&sc].update(sc, elements, binding_services_, fps_);
 }
 
-void ui_manager::set_action_services(ui_action_services services) {
-  action_services_ = std::move(services);
-  // The panel actions are this manager's own (it owns the services).
-  action_services_.open_panel = [this](scene& sc, object& panel) { return open_panel(sc, panel); };
-  action_services_.close_panel = [this](scene& sc, object& panel) { return close_panel(sc, panel); };
-  action_services_.back = [this](scene& sc) { return back(sc); };
-}
-
-int ui_manager::run_actions(scene& sc, object& widget, const dynamic& component, key_t list_field,
-                            const ui_action_args& args) {
-  auto* list = component.findField<dynamic_ptr>(list_field);
-  if (!list || !*list)
-    return 0;
-  return run_ui_actions(**list, sc, widget, args, action_services_, warned_actions_);
+void ui_manager::set_localization(std::shared_ptr<localization_manager> localization) {
+  localization_ = std::move(localization);
 }
 
 // ── Panels (DESIGN 5.5) ─────────────────────────────────────────────────────
@@ -592,6 +578,9 @@ void ui_manager::publish(key_t channel, std::uint32_t source, dynamic_ptr params
 }
 
 void ui_manager::sync_panels(scene& sc) {
+  // References between UI objects are ids: index the objects as they are now
+  // (created or removed since the scene loaded).
+  sc.reindex_objects();
   auto& slot = panels_[&sc];
   if (!slot)
     slot = std::make_unique<scene_panels>();
@@ -746,6 +735,7 @@ void ui_manager::animate_panels(scene& sc, float dt) {
 }
 
 bool ui_manager::open_panel(scene& sc, object& panel) {
+  sc.reindex_objects();
   auto* comp = panel_of(panel);
   object* canvas = root_canvas_of(panel);
   if (!comp || !canvas)
@@ -793,6 +783,7 @@ bool ui_manager::open_panel(scene& sc, object& panel) {
 }
 
 bool ui_manager::close_panel(scene& sc, object& panel) {
+  sc.reindex_objects();
   object* canvas = root_canvas_of(panel);
   auto slot = panels_.find(&sc);
   if (!canvas || slot == panels_.end() || !slot->second)
@@ -897,9 +888,7 @@ void ui_manager::navigate(scene& sc, const nav_scope& scope, const ui_nav_input&
              (!focused_ && !scope.candidates.empty())) {
     int index = scope.candidates.empty() ? -1 : 0;
     if (auto* panel = scope.root ? panel_of(*scope.root) : nullptr) {
-      const std::string path = panel->default_focus();
-      if (!path.empty())
-        if (object* target = resolve_ui_path(sc, *scope.root, path); target && scope.index_of(target->id().id) >= 0)
+      if (object* target = ref(sc, panel->default_focus()); target && scope.index_of(target->id().id) >= 0)
           index = scope.index_of(target->id().id);
     }
     set_focus(sc, focus_obj(index), focus_visible_);
@@ -925,8 +914,8 @@ void ui_manager::navigate(scene& sc, const nav_scope& scope, const ui_nav_input&
       const bool horizontal = *dir == ui_nav_dir::left || *dir == ui_nav_dir::right;
       const bool automatic = mode == ui_nav_mode::automatic || (mode == ui_nav_mode::horizontal && horizontal) ||
                              (mode == ui_nav_mode::vertical && !horizontal);
-      if (const std::string path = from.widget->nav_target(*dir); !path.empty()) {
-        if (object* t = resolve_ui_path(sc, *from.obj, path); t && scope.index_of(t->id().id) >= 0)
+      if (const bison::key_t id = from.widget->nav_target(*dir); id.id != 0U) {
+        if (object* t = ref(sc, id); t && scope.index_of(t->id().id) >= 0)
           target = t;
       } else if (automatic) {
         std::vector<ui_nav_candidate> cands;
@@ -1093,21 +1082,19 @@ float fraction(float v, float lo, float hi) {
 
 } // namespace
 
-void ui_manager::value_changed(scene& sc, object& obj, const dynamic& comp, const ui_action_args& args,
-                               bool committed) {
-  run_actions(sc, obj, comp, committed ? "on_committed"_key : "on_changed"_key, args);
+void ui_manager::value_changed(scene&, object& obj, const field& value, bool committed, int32_t index) {
   auto params = std::make_shared<dynamic>();
-  if (!args.value.is<std::monostate>())
-    (*params)["value"_rkey] = args.value;
-  if (args.index >= 0)
-    (*params)["index"_rkey] = args.index;
+  if (!value.is<std::monostate>())
+    (*params)["value"_rkey] = value;
+  if (index >= 0)
+    (*params)["index"_rkey] = index;
   publish(committed ? "ui_value_committed"_key : "ui_value_changed"_key, obj.id().id, dynamic_ptr{params});
 }
 
 void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, bool on) {
   if (pick_dropdown_item(sc, obj))
     return;
-  object* group_obj = ref_field(sc, obj, t, "group"_key);
+  object* group_obj = ref_field(sc, t, "group"_key);
   auto* group = group_obj ? comp_of<ui_toggle_group_component>(*group_obj, "UiToggleGroupComponent"_key) : nullptr;
   if (!on && group && !group->allow_none())
     return; // a radio button turns off only by another turning on
@@ -1116,10 +1103,10 @@ void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, boo
   auto set = [&](object& o, ui_toggle_component& tc, bool value) {
     tc["is_on"_key] = value;
     tc.last_on = value;
-    ui_action_args args;
-    args.value = field{value};
-    run_actions(sc, o, tc, value ? "on_turned_on"_key : "on_turned_off"_key, args);
-    value_changed(sc, o, tc, args, false);
+    auto params = std::make_shared<dynamic>();
+    (*params)["value"_rkey] = value;
+    publish("ui_toggle"_key, o.id().id, dynamic_ptr{params});
+    value_changed(sc, o, field{value}, false);
   };
   if (group && on) { // turn the other members off first
     scene_panels& ps = *panels_[&sc];
@@ -1127,7 +1114,7 @@ void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, boo
       auto* other = comp_of<ui_toggle_component>(*o, "UiToggleComponent"_key);
       if (!other || other == &t || !other->is_on())
         continue;
-      if (ref_field(sc, *o, *other, "group"_key) == group_obj)
+      if (ref_field(sc, *other, "group"_key) == group_obj)
         set(*o, *other, false);
     }
   }
@@ -1137,9 +1124,7 @@ void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, boo
     if (group->value() != name) {
       (*group)["value"_key] = name;
       group->applied_value = name;
-      ui_action_args args;
-      args.value = field{name};
-      value_changed(sc, *group_obj, *group, args, false);
+      value_changed(sc, *group_obj, field{name}, false);
     }
   }
 }
@@ -1162,8 +1147,8 @@ std::vector<ui_option> ui_manager::options_of(const ui_selector_component& s) co
   }
   if (source.id == "Languages"_key.id) {
     std::vector<ui_option> out;
-    if (action_services_.localization)
-      for (const auto& lang : action_services_.localization->languages())
+    if (localization_)
+      for (const auto& lang : localization_->languages())
         out.push_back({lang.name.empty() ? lang.code : lang.name, lang.code});
     return out;
   }
@@ -1184,10 +1169,7 @@ void ui_manager::step_selector(scene& sc, object& obj, ui_selector_component& s,
   s["index"_key] = static_cast<int32_t>(index);
   s["value"_key] = options[static_cast<std::size_t>(index)].value;
   s.applied_value = options[static_cast<std::size_t>(index)].value;
-  ui_action_args args;
-  args.value = field{options[static_cast<std::size_t>(index)].value};
-  args.index = index;
-  value_changed(sc, obj, s, args, false);
+  value_changed(sc, obj, field{options[static_cast<std::size_t>(index)].value}, false, index);
 }
 
 void ui_manager::set_slider(scene& sc, object& obj, ui_slider_component& s, float v) {
@@ -1197,9 +1179,7 @@ void ui_manager::set_slider(scene& sc, object& obj, ui_slider_component& s, floa
   if (std::fabs(v - s.value()) < 1e-6f)
     return;
   s["value"_key] = v;
-  ui_action_args args;
-  args.value = field{v};
-  value_changed(sc, obj, s, args, false);
+  value_changed(sc, obj, field{v}, false);
 }
 
 void ui_manager::commit_slider(scene& sc, object& obj, ui_slider_component& s) {
@@ -1209,9 +1189,7 @@ void ui_manager::commit_slider(scene& sc, object& obj, ui_slider_component& s) {
   s.edit_start.reset();
   if (std::fabs(start - s.value()) < 1e-6f)
     return;
-  ui_action_args args;
-  args.value = field{s.value()};
-  value_changed(sc, obj, s, args, true);
+  value_changed(sc, obj, field{s.value()}, true);
 }
 
 void ui_manager::set_scrollbar(scene& sc, object& obj, ui_scrollbar_component& s, float v) {
@@ -1219,9 +1197,7 @@ void ui_manager::set_scrollbar(scene& sc, object& obj, ui_scrollbar_component& s
   if (std::fabs(v - s.value()) < 1e-6f)
     return;
   s["value"_key] = v;
-  ui_action_args args;
-  args.value = field{v};
-  value_changed(sc, obj, s, args, false);
+  value_changed(sc, obj, field{v}, false);
 }
 
 bool ui_manager::nav_adjust(scene& sc, object& obj, ui_interactable& w, ui_nav_dir dir) {
@@ -1265,7 +1241,7 @@ void ui_manager::drag_value(scene& sc, object& obj, ui_interactable& w, vec2 poi
       slider->edit_start = slider->value();
       slider->dragging = true;
       const bool step_mode = slider->get_as<key_t>("track_click"_key, "Jump"_key).id == "Step"_key.id;
-      object* handle = ref_field(sc, obj, *slider, "handle"_key);
+      object* handle = ref_field(sc, *slider, "handle"_key);
       bool on_handle = false;
       if (handle)
         if (auto* hr = comp_of<ui_rect_component>(*handle, "UiRectComponent"_key))
@@ -1315,7 +1291,7 @@ void ui_manager::page_tabs(scene& sc, object& root, int delta) {
   std::vector<std::pair<object*, ui_toggle_component*>> members;
   for (object* o : ps.ordered)
     if (auto* t = comp_of<ui_toggle_component>(*o, "UiToggleComponent"_key))
-      if (t->interactable() && ref_field(sc, *o, *t, "group"_key) == group_obj)
+      if (t->interactable() && ref_field(sc, *t, "group"_key) == group_obj)
         members.emplace_back(o, t);
   if (members.empty())
     return;
@@ -1347,7 +1323,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
   std::unordered_map<object*, std::vector<std::pair<object*, ui_toggle_component*>>> groups;
   for (object* o : ps.ordered)
     if (auto* t = comp_of<ui_toggle_component>(*o, "UiToggleComponent"_key))
-      if (object* g = ref_field(sc, *o, *t, "group"_key))
+      if (object* g = ref_field(sc, *t, "group"_key))
         if (g->find_component("UiToggleGroupComponent"_key))
           groups[g].emplace_back(o, t);
   for (auto& [gobj, members] : groups) {
@@ -1377,7 +1353,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
     group->applied_value = name;
     if (group->pages())
       for (auto& [o, t] : members)
-        if (object* page = ref_field(sc, *o, *t, "page"_key))
+        if (object* page = ref_field(sc, *t, "page"_key))
           set_visible(*page, t->is_on());
   }
 
@@ -1385,11 +1361,11 @@ void ui_manager::sync_values(scene& sc, float dt) {
     if (auto* t = comp_of<ui_toggle_component>(*o, "UiToggleComponent"_key)) {
       const bool on = t->is_on();
       t->last_on = on;
-      if (object* check = ref_field(sc, *o, *t, "checkmark"_key))
+      if (object* check = ref_field(sc, *t, "checkmark"_key))
         set_visible(*check, on);
       const std::string image = t->get_as<std::string>(on ? "on_image"_key : "off_image"_key, std::string{});
       if (!image.empty()) {
-        object* target = ref(sc, *o, t->target_path());
+        object* target = ref(sc, t->target_ref());
         if (!target)
           target = o;
         if (t->transition() == ui_transition::sprite_swap)
@@ -1430,20 +1406,20 @@ void ui_manager::sync_values(scene& sc, float dt) {
       if (value != option.value)
         (*s)["value"_key] = option.value;
       s->applied_value = option.value;
-      object* label = ref(sc, *o, s->label_path());
+      object* label = ref(sc, s->label_ref());
       if (!label)
         label = first_text_child(*o);
       if (label)
         set_label(*label, option.label, option.label, option.value);
       const bool wrap = s->wrap();
       for (const bool next : {false, true}) {
-        object* button = ref_field(sc, *o, *s, next ? "next_button"_key : "prev_button"_key);
+        object* button = ref_field(sc, *s, next ? "next_button"_key : "prev_button"_key);
         auto* bw = button ? widget_of(*button) : nullptr;
         const bool enabled = wrap || (next ? index < n - 1 : index > 0);
         if (bw && bw->interactable() != enabled)
           (*bw)["interactable"_key] = enabled;
       }
-      if (object* indicator = ref_field(sc, *o, *s, "indicator"_key)) {
+      if (object* indicator = ref_field(sc, *s, "indicator"_key)) {
         int i = 0;
         for (object* pip : ordered_children(*indicator)) {
           if (auto* mesh = comp_of<sprite_component>(*pip, "SpriteComponent"_key)) {
@@ -1460,11 +1436,11 @@ void ui_manager::sync_values(scene& sc, float dt) {
       if (std::fabs(v - sl->value()) > 1e-6f)
         (*sl)["value"_key] = v;
       const float t = fraction(v, sl->min_value(), sl->max_value());
-      if (object* fill = ref_field(sc, *o, *sl, "fill"_key))
+      if (object* fill = ref_field(sc, *sl, "fill"_key))
         show_fill(*fill, t, sl->direction());
-      if (object* handle = ref_field(sc, *o, *sl, "handle"_key))
+      if (object* handle = ref_field(sc, *sl, "handle"_key))
         place_handle(*handle, t, 0.0f, sl->direction());
-      if (object* label = ref_field(sc, *o, *sl, "value_label"_key)) {
+      if (object* label = ref_field(sc, *sl, "value_label"_key)) {
         const std::string format = sl->get_as<std::string>("value_format"_key, std::string{"{0}"});
         const std::string text = ui_format_value(format, v, sl->max_value(), t);
         set_label(*label, format, text, ui_format_value("{0}", v, sl->max_value(), t));
@@ -1474,7 +1450,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
       if (std::fabs(v - bar->value()) > 1e-6f)
         (*bar)["value"_key] = v;
       const float size = std::clamp(bar->size(), 0.0f, 1.0f);
-      if (object* handle = ref_field(sc, *o, *bar, "handle"_key))
+      if (object* handle = ref_field(sc, *bar, "handle"_key))
         place_handle(*handle, v * (1.0f - size), size, bar->direction());
     } else if (auto* pb = comp_of<ui_progress_bar_component>(*o, "UiProgressBarComponent"_key)) {
       const float target = fraction(pb->value(), pb->min_value(), pb->max_value());
@@ -1512,7 +1488,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
             : k.id == "TopToBottom"_key.id ? ui_fill_direction::top_to_bottom
                                            : ui_fill_direction::left_to_right;
       }();
-      object* fill = ref_field(sc, *o, *pb, "fill"_key);
+      object* fill = ref_field(sc, *pb, "fill"_key);
       if (!fill)
         for (object* child : ordered_children(*o))
           if (child->find_component("SpriteComponent"_key)) {
@@ -1529,9 +1505,9 @@ void ui_manager::sync_values(scene& sc, float dt) {
               (*mesh)["color"_key] = std::vector<float>{c.r, c.g, c.b, c.a};
           }
       }
-      if (object* trail = ref_field(sc, *o, *pb, "delayed_fill"_key))
+      if (object* trail = ref_field(sc, *pb, "delayed_fill"_key))
         show_fill(*trail, *pb->trail, d);
-      if (object* label = ref_field(sc, *o, *pb, "value_label"_key)) {
+      if (object* label = ref_field(sc, *pb, "value_label"_key)) {
         const std::string format = pb->get_as<std::string>("value_format"_key, std::string{"{0}"});
         set_label(*label, format, ui_format_value(format, pb->value(), pb->max_value(), target),
                   ui_format_value("{0}", pb->value(), pb->max_value(), target));
@@ -1804,7 +1780,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
         events_->send("ui_state_changed"_key, e.obj->id(), dynamic_ptr{params});
       }
     }
-    object* target = ref(sc, *e.obj, e.widget->target_path());
+    object* target = ref(sc, e.widget->target_ref());
     if (!target)
       target = e.obj;
     if (e.widget->state_animations() && e.widget->animated_state != state) {
@@ -1817,7 +1793,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
     }
     apply_transition(*target, *e.widget, dt);
     if (e.widget->label_colors() && e.widget->transition() == ui_transition::color_tint) {
-      object* label = ref(sc, *e.obj, e.widget->label_path());
+      object* label = ref(sc, e.widget->label_ref());
       if (!label)
         label = first_text_child(*e.obj);
       if (auto* text = label ? comp_of<text_component>(*label, "TextComponent"_key) : nullptr) {

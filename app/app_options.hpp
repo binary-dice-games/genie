@@ -16,6 +16,7 @@
 
 #include <map>
 #include <stdexcept>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -154,5 +155,13 @@ void apply_packaged_project(app_options& options, const flag_map& flags);
  */
 std::string resolve_project_path(
     const std::string& option, const std::string& working_dir, const std::string& fallback);
+
+/**
+ * @brief The command line Build and Run passes to `std::system()` to start
+ *        @p executable as a player on the build in @p build_dir. On Windows
+ *        the whole line is wrapped in one more quote pair, because `cmd /c`
+ *        strips the outermost pair and would otherwise break the paths.
+ */
+std::string player_run_command(const std::filesystem::path& executable, const std::filesystem::path& build_dir);
 
 } // namespace bdg::genie::app

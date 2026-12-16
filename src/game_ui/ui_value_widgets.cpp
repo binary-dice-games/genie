@@ -4,9 +4,10 @@
  * @brief Game UI value widgets: field registration and value helpers
  *        (spec/44_game_ui/DESIGN.md sections 6.3, 6.4, 6.6, 6.7, 6.9).
  */
+#include "src/game_ui/ui_component_icon.hpp"
 #include "src/game_ui/ui_value_widgets.hpp"
 #include "src/assets/asset_ref.hpp"
-#include "src/scene/object_path.hpp"
+#include "src/scene/object_ref.hpp"
 
 #include "src/editor/editor_icons.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -69,7 +70,7 @@ struct fields {
     add(name, field{std::string{}, attr<Hidden>(), attr<AssetRef>(drag_class)}, label, help);
   }
   void object(const char* name, const char* label, const char* help, const char* component = "") {
-    add(name, field{std::string{}, attr<Hidden>(), attr<ObjectPath>(component)}, label, help);
+    add(name, field{bison::key_t{0U}, attr<Hidden>(), attr<ObjectRef>(component)}, label, help);
   }
   void list(const char* name, const char* label, const char* help) { add(name, field{dynamic_ptr{}}, label, help); }
   void direction() {
@@ -84,7 +85,7 @@ void finish(dynamic_ptr proto, const char* display, const char* help, key_t cls,
             bison::dynamic::factory_fn factory) {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>(display));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("UI"));
-  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component"), 44));
+  (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(ui_component_icon(display), 44));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>(help));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key, std::move(factory));
   (void)cls;
@@ -213,9 +214,6 @@ void register_ui_value_widgets() {
     f.asset("off_image", "AtlasImage", "Off Image", "Target image while off.");
     f.object("group", "Group", "UiToggleGroupComponent (radio buttons, tabs).", "UiToggleGroupComponent");
     f.object("page", "Page", "Tabs: object path shown while this toggle is on (group with pages).");
-    f.list("on_changed", "On Changed", "Actions on every change ($value: true/false).");
-    f.list("on_turned_on", "On Turned On", "Actions when it turns on.");
-    f.list("on_turned_off", "On Turned Off", "Actions when it turns off.");
     proto->addMethod("toggle"_rkey,
         method{[](dynamic& self, const dynamic&) -> dynamic {
                  auto& t = static_cast<ui_toggle_component&>(self);
@@ -234,7 +232,6 @@ void register_ui_value_widgets() {
     f.add("pages", field{false}, "Pages",
           "Tabs: each toggle's page is shown while it is on; ui_page_prev/next switch tabs.");
     f.text("value", "Value", "Name of the active toggle's object (bindable).");
-    f.list("on_changed", "On Changed", "Actions when the active toggle changes ($value: its name).");
     finish(proto, "UI Toggle Group", "Radio buttons and tabs: at most one member toggle on.",
         "UiToggleGroupComponent"_key,
         dynamic::make_factory<ui_toggle_group_component>("genie"_key, "UiToggleGroupComponent"_key));
@@ -254,7 +251,6 @@ void register_ui_value_widgets() {
     f.object("prev_button", "Previous Button", "The \"<\" UiButtonComponent.", "UiButtonComponent");
     f.object("next_button", "Next Button", "The \">\" UiButtonComponent.", "UiButtonComponent");
     f.object("indicator", "Indicator", "Object whose children (pips) highlight the current index.");
-    f.list("on_changed", "On Changed", "Actions on every change ($value, $index).");
     finish(proto, "UI Selector", "The \"< Option >\" settings picker: left/right or arrow buttons step the options.",
         "UiSelectorComponent"_key,
         dynamic::make_factory<ui_selector_component>("genie"_key, "UiSelectorComponent"_key));
@@ -276,8 +272,6 @@ void register_ui_value_widgets() {
     f.object("value_label", "Value Label", "Text showing the value.", "TextComponent");
     f.add("value_format", field{std::string{"{0}"}}, "Value Format",
           "{0} = the value, {1} = max; \"percent\" shows 0-100%; a $$KEY gets the value as its argument.");
-    f.list("on_changed", "On Changed", "Actions on every change while dragging ($value).");
-    f.list("on_committed", "On Committed", "Actions once on release or when navigation stops ($value).");
     finish(proto, "UI Slider", "A number in a range: drag the handle, click the track or step it with left/right.",
         "UiSliderComponent"_key, dynamic::make_factory<ui_slider_component>("genie"_key, "UiSliderComponent"_key));
   }
@@ -290,7 +284,6 @@ void register_ui_value_widgets() {
     f.direction();
     f.add("steps", field{int32_t{0}}, "Steps", "0: continuous; else the number of positions.");
     f.object("handle", "Handle", "The handle.");
-    f.list("on_changed", "On Changed", "Actions on every change ($value).");
     finish(proto, "UI Scrollbar", "A handle in a track: drag it, click the track to page, or step it.",
         "UiScrollbarComponent"_key,
         dynamic::make_factory<ui_scrollbar_component>("genie"_key, "UiScrollbarComponent"_key));

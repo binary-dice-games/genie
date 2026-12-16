@@ -718,3 +718,23 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
 The right dock area opens on the Inspector: its other tabs (Tiles, Sketch,
 History) set `NoFocusOnAppearing`, because a window takes its tab when it
 first appears and wish renders top-level windows in no fixed order.
+
+## 16. Inspector, Assets and viewport conveniences
+
+- **Inspector title row:** visibility (eye), lock and expand/collapse-all
+  buttons. A locked Inspector keeps showing its object whatever is selected
+  elsewhere. Multiline fields wrap.
+- **Selected asset:** "Open Externally" hands the source file to the system's
+  file association (`inspector_window::set_external_opener` for tests).
+- **Assets panel:** "+" creates an asset (source, `.meta`, `.info`) in the
+  current folder; a tile's context menu renames (with its `.meta`/`.info`;
+  references are not rewritten) or deletes it (`src/editor/asset_files`).
+- **Viewport:** right click without a drag opens the Create menu; the object
+  goes under the selected one, else in the active layer.
+- **Navigation panel:** its bake settings are the scene's own navigation
+  properties, edited through the same undoable command.
+- **DPI:** in editor mode the style, fonts, window and fixed layout widths
+  follow the display scale (`src/imgui/ui_scale.hpp`; `GENIE_UI_SCALE`
+  overrides it). The `editor.dpi_scaling` config key (default `true`) turns it
+  off. Widgets built at runtime scale their own sizes (`ui_px`,
+  `scale_ui_sizes`). A change of monitor applies on the next start.

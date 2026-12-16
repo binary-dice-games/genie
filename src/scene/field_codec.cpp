@@ -2,11 +2,13 @@
 /// @file field_codec.cpp
 /// @brief Implementation of the exact field <-> JSON value codec.
 #include "src/scene/field_codec.hpp"
+#include "src/baked/baked_prefab.hpp"
 
 #include "src/bison/bison_serialization.hpp"
 
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -36,7 +38,104 @@ bool all_finite(const std::vector<float>& v) {
   return true;
 }
 
+const bison::key_t kNs{"genie"};
+
+dynamic_ptr find_proto(bison::key_t klass) {
+  auto lp = dynamic::getRegistry().rlock();
+  auto ns_it = lp->find(kNs);
+  if (ns_it == lp->end())
+    return dynamic_ptr{nullptr};
+  auto it = ns_it->second.find(klass);
+  return it != ns_it->second.end() ? it->second : dynamic_ptr{nullptr};
+}
+
+bool is_identity_key(bison::key_t k) {
+  return k == dynamic::CLASS || k == dynamic::PARENT || k == dynamic::NAMESPACE;
+}
+
+/// A nested dynamic as `{"$list": ...}` or `{"$obj": ...}`.
+json nested_to_value(const dynamic_ptr& ptr) {
+  if (!ptr)
+    return json{{"$obj", nullptr}};
+  const dynamic& d = *ptr;
+  const auto klass = d.get_as<bison::key_t>(dynamic::CLASS, bison::key_t{0U});
+  std::map<hash_t, const field*> entries;
+  d.forEach([&](bison::key_t k, const field& f) {
+    if (!is_identity_key(k))
+      entries.emplace(k.id, &f);
+  });
+  bool list = klass.id == 0U;
+  hash_t next = 0;
+  for (const auto& entry : entries)
+    if (entry.first != next++)
+      list = false;
+  if (list) {
+    json arr = json::array();
+    for (const auto& entry : entries)
+      arr.push_back(field_to_value(*entry.second));
+    return json{{"$list", std::move(arr)}};
+  }
+  json fields = json::object();
+  for (const auto& [id, f] : entries) {
+    const bison::key_t k{id};
+    fields[codec_key_name(k)] = field_to_value(*f, class_field_proto(klass, k));
+  }
+  json obj{{"fields", std::move(fields)}};
+  if (klass.id != 0U)
+    obj["class"] = codec_key_name(klass);
+  return json{{"$obj", std::move(obj)}};
+}
+
+field list_from_value(const json& list) {
+  if (!list.is_array())
+    throw std::runtime_error("field_codec: \"$list\" must be an array");
+  dynamic_ptr out{bison::key_t{0U}, {}};
+  for (size_t i = 0; i < list.size(); ++i)
+    (*out)[bison::key_t{static_cast<hash_t>(i)}] =
+        value_to_field(list[i], nullptr);
+  return field{out};
+}
+
+field object_from_value(const json& obj) {
+  if (obj.is_null())
+    return field{dynamic_ptr{nullptr}};
+  if (!obj.is_object())
+    throw std::runtime_error("field_codec: \"$obj\" must be an object");
+  bison::key_t klass{0U};
+  if (auto it = obj.find("class"); it != obj.end())
+    klass = codec_parse_key(it->get<std::string>());
+  dynamic_ptr out{nullptr};
+  if (klass.id != 0U)
+    out = dynamic::create_instance(kNs, klass);
+  if (!out) {
+    out = dynamic_ptr{bison::key_t{0U}, {}};
+    if (klass.id != 0U) {
+      (*out)[dynamic::NAMESPACE] = kNs;
+      (*out)[dynamic::CLASS] = klass;
+    }
+  }
+  if (auto it = obj.find("fields"); it != obj.end()) {
+    for (const auto& [name, value] : it->items()) {
+      const bison::key_t k = codec_parse_key(name);
+      (*out)[k] = value_to_field(value, class_field_proto(klass, k));
+    }
+  }
+  return field{out};
+}
+
 } // namespace
+
+const field* class_field_proto(bison::key_t klass, bison::key_t field_key) {
+  for (bison::key_t cur = klass; cur.id != 0U;) {
+    auto proto = find_proto(cur);
+    if (!proto)
+      return nullptr;
+    if (auto* f = proto->findField(field_key))
+      return f;
+    cur = proto->get_as<bison::key_t>(dynamic::PARENT, bison::key_t{0U});
+  }
+  return nullptr;
+}
 
 std::string codec_key_name(bison::key_t k) {
   if (auto n = lookup_registered_key_name(k.id))
@@ -70,7 +169,7 @@ json field_to_value(const field& value, const field* proto) {
     const float f = value.as<float>();
     if (!std::isfinite(f))
       return tagged_bison(value);
-    return static_cast<double>(f);
+    return baked::short_double(f);
   }
   if (value.is<std::string>())
     return value.as<std::string>();
@@ -85,11 +184,16 @@ json field_to_value(const field& value, const field* proto) {
       return tagged_bison(value);
     json arr = json::array();
     for (float f : v)
-      arr.push_back(static_cast<double>(f));
+      arr.push_back(baked::short_double(f));
     return arr;
   }
-  if (value.is<std::vector<int32_t>>() && typed)
-    return value.as<std::vector<int32_t>>();
+  if (value.is<std::vector<int32_t>>()) {
+    if (typed)
+      return value.as<std::vector<int32_t>>();
+    return json{{"$ints", value.as<std::vector<int32_t>>()}};
+  }
+  if (value.is<dynamic_ptr>())
+    return nested_to_value(value.as<dynamic_ptr>());
   return tagged_bison(value);
 }
 
@@ -107,6 +211,12 @@ field value_to_field(const json& value, const field* proto) {
     }
     if (auto it = value.find("$key"); it != value.end() && it->is_string())
       return field{codec_parse_key(it->get<std::string>())};
+    if (auto it = value.find("$list"); it != value.end())
+      return list_from_value(*it);
+    if (auto it = value.find("$obj"); it != value.end())
+      return object_from_value(*it);
+    if (auto it = value.find("$ints"); it != value.end() && it->is_array())
+      return field{it->get<std::vector<int32_t>>()};
     throw std::runtime_error("field_codec: unexpected JSON object value");
   }
   if (value.is_boolean())

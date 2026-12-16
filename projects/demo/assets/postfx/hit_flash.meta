@@ -19,7 +19,9 @@
         0.0
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Amount",
+      "description": "Strength of the flash; animate it from a script."
     },
     {
       "name": "color",
@@ -29,7 +31,9 @@
         0.15,
         0.1
       ],
-      "kind": "Color"
+      "kind": "Color",
+      "display_name": "Color",
+      "description": "Colour of the flash."
     },
     {
       "name": "edge",
@@ -38,7 +42,9 @@
         0.6
       ],
       "min": 0,
-      "max": 1
+      "max": 1,
+      "display_name": "Edge",
+      "description": "How much the flash keeps to the screen edges."
     }
   ],
   "passes": [

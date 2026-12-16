@@ -184,3 +184,32 @@ TEST_F(PerformanceWindowTest, CaptureWithoutProfilingReportsTheError) {
 }
 
 } // namespace
+
+// ── Memory usage ─────────────────────────────────────────────────────────────
+
+TEST_F(PerformanceWindowTest, ClickingAMemoryCategoryListsItsLargestConsumers) {
+  using perf::memory_category;
+  std::vector<perf::memory_item> items;
+  for (int i = 1; i <= 17; ++i)
+    items.push_back({perf::memory_domain::gpu, memory_category::textures, "tex" + std::to_string(i), "",
+        static_cast<uint64_t>(i) << 20});
+  items.push_back({perf::memory_domain::gpu, memory_category::fonts, "UI font atlas", "", 2ull << 20});
+  perf::memory_monitor::instance().publish(std::move(items));
+  sample(1);
+  notify();
+
+  // The GPU textures are selected at first: the 15 largest, then the rest.
+  EXPECT_EQ(text("vbox.usage.title"), "GPU / Textures: 153.0 MB in 17 items");
+  EXPECT_EQ(text("vbox.usage.items.r0.c0"), "tex17");
+  EXPECT_EQ(text("vbox.usage.items.r0.c2"), "17.0 MB");
+  EXPECT_EQ(text("vbox.usage.items.r15.c0"), "2 more");
+  EXPECT_EQ(text("vbox.usage.items.r15.c2"), "3.0 MB");
+
+  change("vbox.usage.gpu", int32_t{static_cast<int32_t>(memory_category::fonts)});
+  EXPECT_EQ(text("vbox.usage.title"), "GPU / Fonts: 2.0 MB in 1 item");
+  EXPECT_EQ(text("vbox.usage.items.r0.c0"), "UI font atlas");
+
+  // The system bar accounts for the whole process.
+  change("vbox.usage.system", int32_t{static_cast<int32_t>(memory_category::other)});
+  EXPECT_EQ(text("vbox.usage.items.r0.c0"), "Not tracked");
+}
