@@ -42,13 +42,13 @@ namespace bdg::genie::gl_gbuffer_shaders {
 
 // Vertex layout matches genie_ui_renderer.cpp's geometry_vertex: location 0 =
 // clip-space xy, location 1 = uv + emissive, location 2 = RGBA tint, location 3 = height above
-// the sprite base + upright flag, location 4 = normal map sign (-1 mirrored).
+// the sprite base + upright flag, location 4 = normal map sign (-1 mirrored) + clip w.
 inline constexpr std::string_view kGeometryVertSrc = R"GLSL(#version 330 core
 layout(location = 0) in vec2 in_position;
 layout(location = 1) in vec3 in_uv_emissive;
 layout(location = 2) in vec4 in_color;
 layout(location = 3) in vec2 in_facing;
-layout(location = 4) in vec2 in_normal_sign;
+layout(location = 4) in vec3 in_normal_sign_w;
 out vec2 v_uv;
 out float v_emissive;
 out vec4 v_color;
@@ -58,9 +58,9 @@ void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
-  v_normal_sign = in_normal_sign;
+  v_normal_sign = in_normal_sign_w.xy;
   v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
-  gl_Position = vec4(in_position, 0.0, 1.0);
+  gl_Position = vec4(in_position * in_normal_sign_w.z, 0.0, in_normal_sign_w.z);
 }
 )GLSL";
 
@@ -140,7 +140,7 @@ struct GpuLight {
 };
 
 layout(std140) uniform LightingUniforms {
-  vec4 camera;         // x, y, zoom, unused
+  vec4 camera;         // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size;  // width, height, debug view (1 = normals), unused
   ivec4 light_count;   // x = count, yzw unused
   GpuLight lights[MAX_LIGHTS];
@@ -173,8 +173,12 @@ void main() {
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
   vec2 screen_px = v_uv * viewport_size.xy;
-  vec2 world_xy = camera.xy + (screen_px - viewport_size.xy * 0.5) / camera.z;
-  vec3 frag_pos = vec3(world_xy, 0.0);
+  // With ground perspective (camera.w = strength, spec/49_fake_perspective)
+  // the mapping is the plane homography; k is its depth slope per world unit.
+  vec2 sp = (screen_px - viewport_size.xy * 0.5) / camera.z;
+  float persp_k = camera.w * 2.0 / viewport_size.y * camera.z;
+  float ground_w = 1.0 / max(1.0 + persp_k * sp.y, 0.02);
+  vec2 world_xy = camera.xy + sp * ground_w;
 
   vec4 shadow_mask = texture(uShadow, v_uv);
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
@@ -189,7 +193,17 @@ void main() {
   float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
   float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
   float height_enc = (facing.r + facing.b / 255.0) * inv_facing;
-  float base_y = world_xy.y + height_enc * 512.0 - 64.0;
+  float height = height_enc * 512.0 - 64.0;
+  float base_y = world_xy.y + height;
+  if (persp_k != 0.0 && upright > 0.5) {
+    // An upright pixel stands on a ground base point; its screen offset above
+    // the base is height scaled by the ground scale there. Solve for the base.
+    float base_sy = (sp.y + height) / max(1.0 - persp_k * height, 0.02);
+    float base_w = 1.0 / max(1.0 + persp_k * base_sy, 0.02);
+    base_y = camera.y + base_sy * base_w;
+    world_xy = vec2(camera.x + sp.x * base_w, base_y - height);
+  }
+  vec3 frag_pos = vec3(world_xy, 0.0);
   vec3 lit = vec3(0.0);
   int count = light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
@@ -244,6 +258,7 @@ layout(location = 1) in vec2 in_caster_uv;
 layout(location = 2) in vec2 in_local;
 layout(location = 3) in vec4 in_rect;
 layout(location = 4) in vec4 in_color;
+layout(location = 5) in vec2 in_w;
 out vec2 v_caster_uv;
 out vec2 v_local;
 flat out vec4 v_rect;
@@ -253,7 +268,7 @@ void main() {
   v_local = in_local;
   v_rect = in_rect;
   v_color = in_color;
-  gl_Position = vec4(in_position, 0.0, 1.0);
+  gl_Position = vec4(in_position * in_w.x, 0.0, in_w.x);
 }
 )GLSL";
 

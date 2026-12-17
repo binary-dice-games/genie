@@ -32,7 +32,7 @@ step's result when done (`[done]`, `[done, deviated: ...]`).
   `"shadow_strength"`, `"shadow_softness"` registered under category
   "Shadows" with `DisplayName`, `Description`, `Range` attributes, cached
   accessors; `light_component.hpp` doc comment updated.
-- `mesh_component`: `"cast_shadows"`, `"receive_shadows"`, `"shadow_surface"`
+- `mesh_component`: `"cast_shadows"`, `"receive_shadows"`, `"ground_orientation"`
   (`Enum` Upright/Flat), `"shadow_height"`, cached accessors, plus
   `shadow_card_height()` returning the resolved `H` (explicit, else
   `height * pivot().y`, 0 for `Flat`).
@@ -202,7 +202,7 @@ setting is per tilemap, not per tile.
 
 **Deliverables:**
 - `tilemap_component`: `"cast_shadows"`, `"receive_shadows"`,
-  `"shadow_surface"` (default `Flat`), `"shadow_height"` with cached
+  `"ground_orientation"` (default `Flat`), `"shadow_height"` with cached
   accessors, under "Shadows".
 - `shadow_pass`: `shadow_caster`/`shadow_receiver::part` (no self shadow per
   tile), `tile_shadow_part()`, `tile_card_world()`,

@@ -474,6 +474,15 @@ bool in_locked_layer(object& obj) {
 
 /// @brief The view @p obj is drawn with: its owning layer's
 ///        `layer_view()`, or @p base for an unlinked object.
+/// @brief @p obj's floor pivot: the object-local offset from its origin to
+///        the floor point it stands on (pose `"sort_offset"`, (0, 0) without a
+///        pose). The base camera perspective scales it about, the point it is
+///        sorted by and the base of its shadows (spec/49 DESIGN 3.9).
+vec2 object_floor_offset(object& obj) {
+  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  return pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
+}
+
 view_2d object_view(const view_2d& base, object& obj) {
   layer* lyr = owning_layer_of(obj);
   return lyr ? layer_view(base, *lyr) : base;
@@ -1494,8 +1503,12 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       return;
     const int layer_rank = static_cast<int>(layer_ranks.size());
     layer_ranks.emplace(&lyr, layer_rank);
-    const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
-    rect point_rect{world_point, world_point};
+    const view_2d lview = layer_view(base, lyr);
+    const vec2 world_point = lview.to_world(screen_point);
+    // Under perspective an upright object is drawn away from its ground point,
+    // so every object that could cover the point is a candidate (spec/49 3.7).
+    const bool tilted = lview.perspective != 0.0f;
+    rect point_rect = tilted ? lview.visible_rect() : rect{world_point, world_point};
     if (gs.asset_manager)
       sync_tilemap_geometry(lyr, *gs.asset_manager);
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
@@ -1515,15 +1528,28 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         float det = world.m00 * world.m11 - world.m01 * world.m10;
         if (std::abs(det) < 1e-8f)
           continue;
-        const vec2 local_point = world.inverse().apply(world_point);
-        auto tiles = cell.cell_index == kTilemapCell ? visible_tiles(*map, tile_vis[obj], point_rect, 0.0)
+        const transform2d inv_world = world.inverse();
+        const vec2 local_point = inv_world.apply(world_point);
+        // A flat map is ground: its tiles are found at the ground point.
+        const rect tile_rect_query = tilted && map->flat_on_ground() ? rect{world_point, world_point} : point_rect;
+        auto tiles = cell.cell_index == kTilemapCell ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0)
                                                      : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
         // Tiles later in draw order are in front: each is a candidate at
         // its own position, the frontmost tried first below.
         for (size_t t = 0; t < tiles.size(); ++t) {
-          if (!tiles[t].local.contains(local_point))
+          // An upright map's tile is a billboard standing on its cell's
+          // bottom edge: invert it about its own feet (spec/49 3.4).
+          vec2 tile_point = local_point;
+          if (tilted && !map->flat_on_ground()) {
+            const rect& tl = tiles[t].local;
+            const float foot = map->flip_y() ? tl.min.y : tl.max.y;
+            const vec2 pivot = object_floor_offset(*obj); // shared floor of a stack
+            const vec2 feet = world.apply({(tl.min.x + tl.max.x) * 0.5f + pivot.x, foot + pivot.y});
+            tile_point = inv_world.apply(lview.to_world_upright(feet, screen_point));
+          }
+          if (!tiles[t].local.contains(tile_point))
             continue;
-          candidate c{obj, nullptr, 0, local_point, false, world_point, layer_rank, static_cast<int>(pos)};
+          candidate c{obj, nullptr, 0, tile_point, false, world_point, layer_rank, static_cast<int>(pos)};
           c.map = map;
           c.tile_image = *tiles[t].image;
           c.tile_rect = tiles[t].local;
@@ -1541,7 +1567,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       float det = world.m00 * world.m11 - world.m01 * world.m10;
       if (std::abs(det) < 1e-8f)
         continue; // Degenerate (zero-scale) transform -- nothing to hit-test against.
-      vec2 local_point = world.inverse().apply(world_point);
+      const transform2d inv_world = world.inverse();
+      vec2 local_point = inv_world.apply(world_point);
+      if (tilted && !mesh->flat_on_ground())
+        local_point = inv_world.apply(lview.to_world_upright(world.apply(object_floor_offset(*obj)), screen_point));
       if (!mesh->local_cell_rect(cell.cell_index).contains(local_point))
         continue;
 
@@ -3453,6 +3482,8 @@ struct game_camera {
   float exposure = 1.0f;      ///< For the post-processing resolve.
   ImVec4 filter_gamma{1, 1, 1, 1}; ///< Colour filter x gamma (resolve, after the tone curve).
   bool clears = true;
+  float perspective = 0.0f; ///< Ground perspective strength (spec/49), 0 = orthographic.
+  float lean = 1.0f;        ///< Upright lean with height (`view_2d::lean`).
 };
 
 /// @brief The enabled camera with the highest priority (first wins ties),
@@ -3486,6 +3517,8 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.exposure = cam.exposure();
     out.filter_gamma = ImVec4(g * f.r, g * f.g, g * f.b, 1.0f);
     out.clears = cam.clears();
+    out.perspective = cam.perspective();
+    out.lean = cam.perspective_lean();
     if (cam.clears()) {
       const color4 b = cam.background_color();
       out.background = ImVec4(b.r, b.g, b.b, b.a);
@@ -3599,8 +3632,12 @@ struct geometry_vertex {
   // Multiplied into the normal map's x and y: -1 for a mirrored tile.
   float normal_x = 1.0f;
   float normal_y = 1.0f;
+  // Clip-space w: 1 except for ground-perspective flat quads, where it is the
+  // depth factor so the GPU interpolates uv perspective-correctly (spec/49
+  // DESIGN 3.5). x and y stay NDC; the vertex shader multiplies them by w.
+  float w = 1.0f;
 };
-static_assert(sizeof(geometry_vertex) == 13 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
+static_assert(sizeof(geometry_vertex) == 14 * sizeof(float), "mirrors the vertex layout in the geometry shaders");
 
 // Deferred lighting pass vertex: a hardcoded full-screen quad needs only
 // clip-space position and uv, no per-object data.
@@ -3667,6 +3704,7 @@ struct aux_vertex {
   float vx, vy;      ///< velocity, pixels per frame (screen y down)
   float depth;       ///< layer camera distance mapped to 0..1
   float mr, mg, mb;  ///< mask channels
+  float w;           ///< clip w (the geometry vertex's; perspective-correct uv)
 };
 
 /// The walk's current cell, set before each cell's quads are appended.
@@ -3712,14 +3750,14 @@ void record_aux_quad(size_t run_count, const geometry_vertex (&verts)[4]) {
     if (aux.track_motion && aux.has_prev) {
       // Clip -> this layer's world, back through last frame's transform and
       // camera, -> last frame's clip.
-      const vec2 world{v.x * 0.5f * size.x / aux.lv.zoom + aux.lv.camera.x,
-          v.y * 0.5f * size.y / aux.lv.zoom + aux.lv.camera.y};
+      const vec2 world = aux.lv.to_world(
+          {(v.x * 0.5f + 0.5f) * size.x + aux.lv.origin.x, (v.y * 0.5f + 0.5f) * size.y + aux.lv.origin.y});
       const vec2 prev_world = aux.object_moved ? aux.now_to_prev.apply(world) : world;
       const vec2 prev_clip = aux.lv_prev.to_clip(prev_world);
       vx = (v.x - prev_clip.x) * 0.5f * size.x;
       vy = (v.y - prev_clip.y) * 0.5f * size.y;
     }
-    out.push_back({v.x, v.y, v.u, v.v, v.a, vx, vy, aux.depth, aux.mask.r, aux.mask.g, aux.mask.b});
+    out.push_back({v.x, v.y, v.u, v.v, v.a, vx, vy, aux.depth, aux.mask.r, aux.mask.g, aux.mask.b, v.w});
   }
 }
 
@@ -3951,6 +3989,40 @@ color4 color4_of(const field* f, color4 fallback) {
   return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : fallback;
 }
 
+// ── Ground perspective (spec/49_fake_perspective/DESIGN.md) ─────────────────
+
+/// @brief Appends the quad with world corners @p p (top-left, top-right,
+///        bottom-right, bottom-left) and atlas uvs @p uv under @p view's
+///        ground perspective. An @p upright surface is one billboard about
+///        the ground point @p base (`view_2d::to_clip_upright()`). A flat one
+///        is one quad whose vertices come from `view_2d::to_clip()` and carry
+///        their depth factor as clip `w`, so the GPU interpolates uv
+///        perspective-correctly: exact for any size or rotation, with no
+///        subdivision. Quads sharing a corner share its projected vertex, so
+///        tiles never crack (DESIGN 3.4, 3.5). @p tmpl supplies emissive,
+///        tint and normal signs; @p mark_upright records the height above
+///        @p base for the lighting pass.
+void append_perspective_quad(std::vector<geometry_run>& runs, const geometry_batch_key& key, const view_2d& view,
+    bool upright, bool mark_upright, vec2 base, const vec2 (&p)[4], const vec2 (&uv)[4], const geometry_vertex& tmpl) {
+  geometry_vertex verts[4];
+  for (int i = 0; i < 4; ++i) {
+    geometry_vertex v = tmpl;
+    const vec2 c = upright ? view.to_clip_upright(base, p[i]) : view.to_clip(p[i]);
+    v.x = c.x;
+    v.y = c.y;
+    v.u = uv[i].x;
+    v.v = uv[i].y;
+    if (!upright)
+      v.w = view.depth(p[i].y);
+    if (upright && mark_upright) {
+      v.height = base.y - p[i].y;
+      v.upright = 1.0f;
+    }
+    verts[i] = v;
+  }
+  append_geometry_quad(runs, key, verts);
+}
+
 /// @brief Appends @p text's glyph quads (shadow first, then the text) to
 ///        @p runs, in the font shader, at the current sort position.
 void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, asset_manager& am,
@@ -4015,6 +4087,22 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
       ImTextureID page = glyph_page_texture(gpu, *font, g.page);
       if (!page)
         continue;
+      if (view.perspective != 0.0f) {
+        // Glyphs lie in the ground or stand on it with the text (spec/49 3.3).
+        const vec2 corners[4] = {world.apply({g.x0 + offset.x, g.y0 + offset.y}),
+            world.apply({g.x1 + offset.x, g.y0 + offset.y}), world.apply({g.x1 + offset.x, g.y1 + offset.y}),
+            world.apply({g.x0 + offset.x, g.y1 + offset.y})};
+        const vec2 uvs[4] = {{g.u0, g.v0}, {g.u1, g.v0}, {g.u1, g.v1}, {g.u0, g.v1}};
+        geometry_vertex tmpl{};
+        tmpl.emissive = emissive;
+        tmpl.r = tint.r;
+        tmpl.g = tint.g;
+        tmpl.b = tint.b;
+        tmpl.a = tint.a;
+        append_perspective_quad(runs, geometry_batch_key{pipeline, {page}, bytes}, view, !text.flat_on_ground(),
+            false, world.apply(object_floor_offset(obj)), corners, uvs, tmpl);
+        continue;
+      }
       const ImVec2 c1 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y0 + offset.y})));
       const ImVec2 c2 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y0 + offset.y})));
       const ImVec2 c3 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y1 + offset.y})));
@@ -4122,6 +4210,23 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
         world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
       continue;
 
+    if (view.perspective != 0.0f) {
+      // Each particle lies in the ground or stands on it at its own position.
+      const vec2 corners[4] = {{world_rect.min.x, world_rect.min.y}, {world_rect.max.x, world_rect.min.y},
+          {world_rect.max.x, world_rect.max.y}, {world_rect.min.x, world_rect.max.y}};
+      const vec2 uvs[4] = {{image->uv.min.x, image->uv.min.y}, {image->uv.max.x, image->uv.min.y},
+          {image->uv.max.x, image->uv.max.y}, {image->uv.min.x, image->uv.max.y}};
+      geometry_vertex tmpl{};
+      tmpl.emissive = emissive;
+      tmpl.r = p.tint.r;
+      tmpl.g = p.tint.g;
+      tmpl.b = p.tint.b;
+      tmpl.a = p.tint.a;
+      append_perspective_quad(runs,
+          geometry_batch_key{pipeline, {image->albedo, image->normal ? image->normal : flat_normal}, {}}, view,
+          !emitter.flat_on_ground(), false, p.world_position, corners, uvs, tmpl);
+      continue;
+    }
     ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
     ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
     ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
@@ -4163,8 +4268,11 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const color4 t = map.color();
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(view.to_clip(w)); };
-  const bool upright = facing_scale > 0.0f && !map.shadow_surface_flat() && map.receives_shadows();
+  const bool upright = facing_scale > 0.0f && !map.flat_on_ground() && map.receives_shadows();
   const object* owner = map.owner();
+  // The owner's Floor Pivot shifts where every upright tile stands: a tilemap
+  // drawn as the upper boxes of a stack shares the bottom box's floor.
+  const vec2 floor_pivot = map.owner() ? object_floor_offset(*map.owner()) : vec2{0.0f, 0.0f};
   for (const tile_draw& tile : tiles) {
     auto entry = atlas->find_image(*tile.image);
     if (!entry)
@@ -4178,6 +4286,33 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     if (!normal)
       normal = flat_normal;
     const rect& l = tile.local;
+    if (view.perspective != 0.0f) {
+      // Flat tiles are ground; upright tiles stand on their cell's bottom
+      // edge (spec/49 DESIGN 3.4).
+      const vec2 corners[4] = {world.apply({l.min.x, l.min.y}), world.apply({l.max.x, l.min.y}),
+          world.apply({l.max.x, l.max.y}), world.apply({l.min.x, l.max.y})};
+      const vec2 uvs[4] = {{entry->uv.min.x, entry->uv.min.y}, {entry->uv.max.x, entry->uv.min.y},
+          {entry->uv.max.x, entry->uv.max.y}, {entry->uv.min.x, entry->uv.max.y}};
+      const float foot = map.flip_y() ? l.min.y : l.max.y;
+      geometry_vertex tmpl{};
+      tmpl.emissive = emissive;
+      tmpl.r = t.r;
+      tmpl.g = t.g;
+      tmpl.b = t.b;
+      tmpl.a = t.a;
+      tmpl.normal_x = normal_x;
+      tmpl.normal_y = normal_y;
+      append_perspective_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, view,
+          !map.flat_on_ground(), facing_scale > 0.0f && map.receives_shadows(),
+          world.apply({(l.min.x + l.max.x) * 0.5f + floor_pivot.x, foot + floor_pivot.y}), corners, uvs, tmpl);
+      if (shadow_rec) {
+        shadow_receiver rec =
+            make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
+        if (shadow_receiver_matters(rec))
+          shadow_rec->cells.push_back(rec);
+      }
+      continue;
+    }
     ImVec2 c1 = to_clip(world.apply({l.min.x, l.min.y}));
     ImVec2 c2 = to_clip(world.apply({l.max.x, l.min.y}));
     ImVec2 c3 = to_clip(world.apply({l.max.x, l.max.y}));
@@ -4225,7 +4360,7 @@ struct gpu_light_uniform {
 static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole number of 16-byte std140 groups");
 
 struct gpu_lighting_uniforms {
-  float camera_x, camera_y, camera_zoom, _pad0;
+  float camera_x, camera_y, camera_zoom, camera_perspective;
   float viewport_width, viewport_height;
   float debug_view; ///< 1: output the decoded normals ("Normal Buffer"); 2: lighting only (white albedo); 3: the shadow mask.
   float _pad2;
@@ -4256,7 +4391,7 @@ gpu_pipeline_desc geometry_pipeline_desc() {
       {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(geometry_vertex, u))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(geometry_vertex, r))},
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, height))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(geometry_vertex, normal_x))},
+      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(geometry_vertex, normal_x))}, // + w
   };
   desc.vertex_stride = sizeof(geometry_vertex);
   desc.color_target_count = 3; // albedo, normal, facing (spec/28 3.2, spec/33 3.6)
@@ -4507,7 +4642,7 @@ gpu_pipeline_desc aux_pipeline_desc() {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(aux_vertex, x))},
       {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, u))},
       {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, vx))},
-      {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(aux_vertex, mr))},
+      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(aux_vertex, mr))},
   };
   desc.vertex_stride = sizeof(aux_vertex);
   desc.color_target_count = 2;
@@ -5236,7 +5371,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // The viewport's base view (reference plane); each layer draws with its
   // own layer_view() of it (spec/25_camera_parallax/DESIGN.md section 5).
-  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}};
+  // Only a Game view is tilted by its camera's perspective (spec/49 3.2).
+  const float perspective = game_view && game_cam.found ? game_cam.perspective : 0.0f;
+  const float lean = game_view && game_cam.found ? game_cam.lean : 1.0f;
+  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}, perspective, lean};
 
   // Performance monitor (spec/38_performance_panel): offscreen thumbnail
   // renders are not part of the scene's numbers.
@@ -5273,7 +5411,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   enter(perf::system_id::geometry_build);
   // The same view at the Viewport's on-screen size (overlays, picking).
   const view_2d display_view{
-      {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}};
+      {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}, perspective, lean};
 
   // World -> screen pixels (view_2d::to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
   // through: NDC y = -1 is the screen's top row. Each backend's vertex
@@ -5296,6 +5434,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.camera_x = camera_x;
   uniforms.camera_y = camera_y;
   uniforms.camera_zoom = camera_zoom;
+  uniforms.camera_perspective = base_view.perspective;
   uniforms.viewport_width = float(rw);
   uniforms.viewport_height = float(rh);
   uniforms.light_count = 0;
@@ -5618,7 +5757,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (c.cell_index >= kTilemapTileCell)
           continue;
         auto* cm = dynamic_cast<sprite_component*>(c.obj->find_component("SpriteComponent"_key));
-        if (!cm || !cm->casts_shadows() || cm->shadow_surface_flat() || !visible_in_tree(*c.obj))
+        if (!cm || !cm->casts_shadows() || cm->flat_on_ground() || !visible_in_tree(*c.obj))
           continue;
         visual cv = resolve_surface(*c.obj, *cm);
         if (!cv.ok)
@@ -5626,12 +5765,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         const rect cuv = cell_uv_rect(*cm, c.cell_index, cv.image->uv);
         ImTextureID calbedo = cv.image->albedo;
         shadow_caster caster;
-        if (make_shadow_caster(*cm, c.cell_index, c.obj->draw_transform(), c.obj, cuv.min, cuv.max, calbedo, caster))
+        if (make_shadow_caster(*cm, c.cell_index, c.obj->draw_transform(), c.obj, cuv.min, cuv.max, calbedo, caster,
+                object_floor_offset(*c.obj)))
           shadow_rec->casters.push_back(caster);
       }
       for (auto& [obj, chunks] : caster_chunks) {
         auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
-        if (!map || !map->casts_shadows() || map->shadow_surface_flat() || !visible_in_tree(*obj))
+        if (!map || !map->casts_shadows() || map->flat_on_ground() || !visible_in_tree(*obj))
           continue;
         auto* atlas = map->cached_atlas();
         auto* ts = map->cached_tileset();
@@ -5819,6 +5959,24 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
       const float emissive = vis.emissive;
 
+      if (lv.perspective != 0.0f) {
+        const vec2 corners[4] = {world.apply(piece.p[0]), world.apply(piece.p[1]), world.apply(piece.p[2]),
+            world.apply(piece.p[3])};
+        const vec2 uvs[4] = {t1, t2, t3, t4};
+        geometry_vertex tmpl{};
+        tmpl.emissive = emissive;
+        tmpl.r = tint.r;
+        tmpl.g = tint.g;
+        tmpl.b = tint.b;
+        tmpl.a = tint.a;
+        append_perspective_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, lv,
+            !mesh->flat_on_ground(), sprite_backlight && mesh->receives_shadows(),
+            world.apply(object_floor_offset(*obj)), corners, uvs, tmpl);
+        if (shadow_rec)
+          shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
+              vec2{u1, v1}, albedo_tex, object_floor_offset(*obj)));
+        continue;
+      }
       geometry_vertex verts[4] = {
           {c1.x, c1.y, t1.x, t1.y, emissive, tint.r, tint.g, tint.b, tint.a},
           {c2.x, c2.y, t2.x, t2.y, emissive, tint.r, tint.g, tint.b, tint.a},
@@ -5827,8 +5985,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       };
       // Upright sprites record where they stand, so the lighting pass can tell
       // whether a light is in front of or behind them (spec/33 section 3.6).
-      if (sprite_backlight && mesh->receives_shadows() && !mesh->shadow_surface_flat()) {
-        const float base_y = lv.to_clip(world.apply({0.0f, 0.0f})).y;
+      if (sprite_backlight && mesh->receives_shadows() && !mesh->flat_on_ground()) {
+        const float base_y = lv.to_clip(world.apply(object_floor_offset(*obj))).y;
         for (geometry_vertex& vert : verts) {
           vert.height = (base_y - vert.y) * 0.5f * float(rh) / camera_zoom;
           vert.upright = 1.0f;
@@ -5836,8 +5994,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       append_geometry_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
       if (shadow_rec)
-        shadow_rec->cells.push_back(make_shadow_receiver(
-            *mesh, cell.cell_index, world, obj, vec2{u0, v0}, vec2{u1, v1}, albedo_tex));
+        shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
+            vec2{u1, v1}, albedo_tex, object_floor_offset(*obj)));
     }
   });
 

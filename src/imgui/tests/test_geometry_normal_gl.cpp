@@ -22,7 +22,7 @@ constexpr int kSize = 8;
 
 /// The geometry pass's vertex layout (genie_ui_renderer.cpp).
 struct vertex {
-  float x, y, u, v, emissive, r, g, b, a, height, upright, normal_x, normal_y;
+  float x, y, u, v, emissive, r, g, b, a, height, upright, normal_x, normal_y, w;
 };
 
 /// The normal target's centre texel after a full-target quad whose normal map
@@ -39,7 +39,7 @@ std::vector<uint8_t> drawn_normal(genie::sdl3_gl_renderer& r, float sign_x, floa
       {format::float3, static_cast<uint32_t>(offsetof(vertex, u))},
       {format::float4, static_cast<uint32_t>(offsetof(vertex, r))},
       {format::float2, static_cast<uint32_t>(offsetof(vertex, height))},
-      {format::float2, static_cast<uint32_t>(offsetof(vertex, normal_x))},
+      {format::float3, static_cast<uint32_t>(offsetof(vertex, normal_x))}, // + clip w
   };
   desc.vertex_stride = sizeof(vertex);
   desc.color_target_count = 3;
@@ -47,7 +47,7 @@ std::vector<uint8_t> drawn_normal(genie::sdl3_gl_renderer& r, float sign_x, floa
   const ImTextureID albedo = r.create_solid_texture(255, 255, 255, 255);
   const ImTextureID normal = r.create_solid_texture(200, 60, 255, 255);
   const auto at = [&](float x, float y) {
-    return vertex{x, y, 0.5f, 0.5f, 0, 1, 1, 1, 1, 0, 0, sign_x, sign_y};
+    return vertex{x, y, 0.5f, 0.5f, 0, 1, 1, 1, 1, 0, 0, sign_x, sign_y, 1.0f};
   };
   const vertex quad[4] = {at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)};
   const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};

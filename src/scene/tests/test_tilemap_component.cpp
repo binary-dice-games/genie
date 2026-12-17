@@ -252,7 +252,7 @@ TEST_F(TilemapComponentTest, ShadowFieldsDefaultToReceivingFloor) {
   auto tm = make();
   EXPECT_FALSE(tm->casts_shadows());
   EXPECT_TRUE(tm->receives_shadows());
-  EXPECT_TRUE(tm->shadow_surface_flat());
+  EXPECT_TRUE(tm->flat_on_ground());
   EXPECT_FLOAT_EQ(tm->shadow_height_override(), 0.0f);
 }
 
@@ -260,16 +260,16 @@ TEST_F(TilemapComponentTest, ShadowFieldsReadBackAndSurviveClone) {
   auto tm = make();
   (*tm)["cast_shadows"_key] = true;
   (*tm)["receive_shadows"_key] = false;
-  (*tm)["shadow_surface"_key] = bdg::bison::key_t{"Upright"};
+  (*tm)["ground_orientation"_key] = bdg::bison::key_t{"Upright"};
   (*tm)["shadow_height"_key] = 24.0f;
   EXPECT_TRUE(tm->casts_shadows());
   EXPECT_FALSE(tm->receives_shadows());
-  EXPECT_FALSE(tm->shadow_surface_flat());
+  EXPECT_FALSE(tm->flat_on_ground());
   EXPECT_FLOAT_EQ(tm->shadow_height_override(), 24.0f);
   auto copy = std::dynamic_pointer_cast<genie::tilemap_component>(tm->clone_ptr());
   ASSERT_NE(copy, nullptr);
   EXPECT_TRUE(copy->casts_shadows());
-  EXPECT_FALSE(copy->shadow_surface_flat());
+  EXPECT_FALSE(copy->flat_on_ground());
   EXPECT_FLOAT_EQ(copy->shadow_height_override(), 24.0f);
 }
 

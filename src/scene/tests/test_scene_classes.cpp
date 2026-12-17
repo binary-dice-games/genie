@@ -484,7 +484,7 @@ TEST_F(SceneClassesTest, SpriteComponentShadowDefaults) {
   ASSERT_NE(mesh, nullptr);
   EXPECT_FALSE(mesh->casts_shadows());
   EXPECT_TRUE(mesh->receives_shadows());
-  EXPECT_FALSE(mesh->shadow_surface_flat());
+  EXPECT_FALSE(mesh->flat_on_ground());
   EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f); // zero-height mesh
 }
 
@@ -506,8 +506,8 @@ TEST_F(SceneClassesTest, SpriteComponentShadowCardHeight) {
   EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 64.0f);
 
   // Flat surfaces have no card.
-  (*mesh)["shadow_surface"_key] = "Flat"_key;
-  EXPECT_TRUE(mesh->shadow_surface_flat());
+  (*mesh)["ground_orientation"_key] = "Flat"_key;
+  EXPECT_TRUE(mesh->flat_on_ground());
   EXPECT_FLOAT_EQ(mesh->shadow_card_height(), 0.0f);
 }
 
@@ -1167,4 +1167,18 @@ TEST(LightComponent, FloorPivotSetsFloorPointAndHeight) {
   EXPECT_FLOAT_EQ(p.floor.x, 15.0f);
   EXPECT_FLOAT_EQ(p.floor.y, 32.0f);
   EXPECT_FLOAT_EQ(p.height, 12.0f);
+}
+
+// ── camera_component::perspective (spec/49_fake_perspective) ───────────────
+
+TEST(CameraPerspective, DefaultsToOrthographicAndClampsToTheSupportedRange) {
+  using bdg::bison::dynamic;
+  genie::camera_component cam{dynamic{}};
+  EXPECT_FLOAT_EQ(cam.perspective(), 0.0f);
+  cam["perspective"_key] = 0.3f;
+  EXPECT_FLOAT_EQ(cam.perspective(), 0.3f);
+  cam["perspective"_key] = 5.0f;
+  EXPECT_FLOAT_EQ(cam.perspective(), 0.9f);
+  cam["perspective"_key] = -1.0f;
+  EXPECT_FLOAT_EQ(cam.perspective(), 0.0f);
 }

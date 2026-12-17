@@ -11,6 +11,8 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
+#include "src/math/view_2d.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
@@ -23,6 +25,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -122,6 +125,20 @@ class TilemapRenderTest : public ::testing::Test {
       light_obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
       lyr->add_object("Light"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light_obj)});
     }
+    if (camera_perspective_ > 0.0f) {
+      // A Game view renders through the scene's camera (spec/49 DESIGN 3.2):
+      // orthographic_size 100 on the 200 px viewport is zoom 1.
+      auto cam_obj = genie::object::create("Camera");
+      auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+      pose->set_position(camera_at_.x, camera_at_.y);
+      cam_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+      auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+      (*cam)["orthographic_size"_key] = 100.0f;
+      (*cam)["perspective"_key] = camera_perspective_;
+      (*cam)["perspective_lean"_key] = 0.5f; // the tests below check the lean
+      cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+      lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
+    }
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("tilemap_scene.bin", gs_->resource_dir);
     ASSERT_NE(gs_->scene_manager->load("tilemap_scene.bin", "TilemapScene"_key), nullptr);
@@ -134,6 +151,8 @@ class TilemapRenderTest : public ::testing::Test {
     (*vp)["height"_key] = int32_t{200};
     (*vp)["scene"_key] = std::string{"TilemapScene"};
     (*vp)["camera_position"_key] = std::vector<float>{camera.x, camera.y};
+    if (camera_perspective_ > 0.0f)
+      (*vp)["game_view"_key] = true;
     renderer_ = std::make_unique<mock_deferred_renderer>();
     ImGui::NewFrame();
     ImGui::Begin("W", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
@@ -163,6 +182,11 @@ class TilemapRenderTest : public ::testing::Test {
       n += d.pass_index == 0;
     return n;
   }
+
+  /// > 0 adds a camera with this `"perspective"` at @ref camera_at_ and
+  /// renders a Game view through it.
+  float camera_perspective_ = 0.0f;
+  genie::vec2 camera_at_{};
 
   ImGuiContext* ctx_ = nullptr;
   std::unique_ptr<test::session_host> host_;
@@ -309,7 +333,7 @@ TEST_F(TilemapRenderTest, UprightTilemapCastsHidesFloorAndShadowsItsOtherTiles) 
   build_scene(
       [](genie::tilemap_component& m) {
         m["cast_shadows"_key] = true;
-        m["shadow_surface"_key] = bison::key_t{"Upright"};
+        m["ground_orientation"_key] = bison::key_t{"Upright"};
         m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
       },
       "Depth", /*shadow_light=*/true);
@@ -333,7 +357,7 @@ TEST_F(TilemapRenderTest, OneUprightTileNeverShadowsItself) {
   build_scene(
       [](genie::tilemap_component& m) {
         m["cast_shadows"_key] = true;
-        m["shadow_surface"_key] = bison::key_t{"Upright"};
+        m["ground_orientation"_key] = bison::key_t{"Upright"};
         m.set_tiles({{0, 0}}, {1});
       },
       "Depth", /*shadow_light=*/true);
@@ -348,7 +372,7 @@ TEST_F(TilemapRenderTest, UprightTilemapThatDoesNotCastAddsNoShadowPass) {
   write_assets();
   build_scene(
       [](genie::tilemap_component& m) {
-        m["shadow_surface"_key] = bison::key_t{"Upright"};
+        m["ground_orientation"_key] = bison::key_t{"Upright"};
         m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
       },
       "Depth", /*shadow_light=*/true);
@@ -385,4 +409,134 @@ TEST_F(TilemapRenderTest, OnlyTheActivePageDraws) {
     m.set_page("one");
   });
   EXPECT_EQ(render().size(), 1u);
+}
+
+// ── Ground perspective (spec/49_fake_perspective/DESIGN.md) ──────────────────
+
+namespace {
+/// The Game view the perspective tests render through: camera (24, 24), zoom 1.
+genie::view_2d perspective_view(float strength) {
+  return genie::view_2d{{24.0f, 24.0f}, 1.0f, {200.0f, 200.0f}, {}, strength, 0.5f}; // the camera's default lean
+}
+
+void expect_near(ImVec2 got, genie::vec2 want, const char* what) {
+  EXPECT_NEAR(got.x, want.x, 0.02f) << what;
+  EXPECT_NEAR(got.y, want.y, 0.02f) << what;
+}
+} // namespace
+
+TEST_F(TilemapRenderTest, PerspectiveFloorTilesFollowTheGroundAndShareVertices) {
+  write_assets();
+  camera_perspective_ = 0.4f;
+  camera_at_ = {24, 24};
+  build_scene([](genie::tilemap_component& m) {
+    std::vector<tile_coord> cells;
+    for (int32_t y = 0; y < 3; ++y)
+      for (int32_t x = 0; x < 3; ++x)
+        cells.push_back({x, y});
+    m.set_tiles(cells, std::vector<int32_t>(cells.size(), 1)); // default: Flat
+  });
+  auto quads = render();
+  ASSERT_EQ(quads.size(), 9u);
+  std::sort(quads.begin(), quads.end(), [](const test::captured_quad& a, const test::captured_quad& b) {
+    return a.p1.y != b.p1.y ? a.p1.y < b.p1.y : a.p1.x < b.p1.x;
+  });
+  const genie::view_2d v = perspective_view(0.4f);
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col) {
+      const test::captured_quad& q = quads[size_t(row * 3 + col)];
+      const float x0 = 16.0f * float(col), y0 = 16.0f * float(row);
+      expect_near(q.p1, v.to_screen({x0, y0}), "top-left");
+      expect_near(q.p2, v.to_screen({x0 + 16, y0}), "top-right");
+      expect_near(q.p3, v.to_screen({x0 + 16, y0 + 16}), "bottom-right");
+      expect_near(q.p4, v.to_screen({x0, y0 + 16}), "bottom-left");
+      if (col > 0) { // neighbours share their edge exactly: no crack
+        const test::captured_quad& left = quads[size_t(row * 3 + col - 1)];
+        EXPECT_NEAR(left.p2.x, q.p1.x, 1e-3f);
+        EXPECT_NEAR(left.p3.y, q.p4.y, 1e-3f);
+      }
+      if (row > 0) {
+        const test::captured_quad& above = quads[size_t((row - 1) * 3 + col)];
+        EXPECT_NEAR(above.p4.x, q.p1.x, 1e-3f);
+        EXPECT_NEAR(above.p4.y, q.p1.y, 1e-3f);
+      }
+    }
+  }
+  // Farther rows are narrower and shorter than nearer ones.
+  EXPECT_LT(quads[0].p2.x - quads[0].p1.x, quads[6].p2.x - quads[6].p1.x);
+  EXPECT_LT(quads[0].p4.y - quads[0].p1.y, quads[6].p4.y - quads[6].p1.y);
+}
+
+TEST_F(TilemapRenderTest, PerspectiveWallTilesStandOnTheFloorsBottomEdgeAndConnect) {
+  write_assets();
+  camera_perspective_ = 0.4f;
+  camera_at_ = {24, 24};
+  build_scene([](genie::tilemap_component& m) {
+    m["ground_orientation"_key] = bison::key_t{"Upright"};
+    m.set_tiles({{0, 2}, {1, 2}, {2, 2}}, {1, 1, 1});
+  });
+  auto quads = render();
+  ASSERT_EQ(quads.size(), 3u);
+  std::sort(quads.begin(), quads.end(),
+      [](const test::captured_quad& a, const test::captured_quad& b) { return a.p1.x < b.p1.x; });
+  const genie::view_2d v = perspective_view(0.4f);
+  const float bottom = 48.0f; // row 2's bottom edge in the world
+  const float scale = v.scale_at(bottom);
+  for (int col = 0; col < 3; ++col) {
+    const test::captured_quad& q = quads[size_t(col)];
+    const float x0 = 16.0f * float(col);
+    // The wall's feet are exactly where a floor tile's bottom edge would be.
+    expect_near(q.p3, v.to_screen({x0 + 16, bottom}), "bottom-right on the floor line");
+    expect_near(q.p4, v.to_screen({x0, bottom}), "bottom-left on the floor line");
+    // Height keeps world units; the top is nearer the camera, so it is
+    // drawn wider than the feet (spec/49 section 2).
+    EXPECT_NEAR(q.p3.x - q.p4.x, 16.0f * scale, 0.02f);
+    EXPECT_NEAR(q.p4.y - q.p1.y, 16.0f * scale, 0.02f);
+    EXPECT_GT(q.p2.x - q.p1.x, q.p3.x - q.p4.x);
+    if (col > 0) {
+      const test::captured_quad& left = quads[size_t(col - 1)];
+      EXPECT_NEAR(left.p2.x, q.p1.x, 1e-3f);
+      EXPECT_NEAR(left.p2.y, q.p1.y, 1e-3f);
+      EXPECT_NEAR(left.p3.x, q.p4.x, 1e-3f);
+    }
+  }
+}
+
+TEST_F(TilemapRenderTest, PerspectiveWallColumnsLeanOutwardFromTheCenter) {
+  write_assets();
+  camera_perspective_ = 0.4f;
+  camera_at_ = {24, 24};
+  build_scene([](genie::tilemap_component& m) {
+    m["ground_orientation"_key] = bison::key_t{"Upright"};
+    m.set_tiles({{0, 0}, {0, 1}, {0, 2}}, {1, 1, 1}); // a wall left of the camera, running away
+  });
+  auto quads = render();
+  ASSERT_EQ(quads.size(), 3u);
+  for (const auto& q : quads)
+    EXPECT_LT(q.p1.x, q.p4.x) << "the top leans away from the middle, to the left";
+}
+
+TEST_F(TilemapRenderTest, PerspectiveKeepsShadowsAndUprightHeightsInWorldUnits) {
+  write_assets();
+  camera_perspective_ = 0.3f;
+  build_scene(
+      [](genie::tilemap_component& m) {
+        m["cast_shadows"_key] = true;
+        m["ground_orientation"_key] = bison::key_t{"Upright"};
+        m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
+      },
+      "Depth", /*shadow_light=*/true);
+  auto quads = render();
+  ASSERT_EQ(quads.size(), 2u);
+  ASSERT_EQ(renderer_->pass_descs.size(), 3u); // geometry, shadow mask, lighting: not skipped
+  const shadow_draw_counts n = count_shadow_draws(*renderer_);
+  EXPECT_GT(n.ground, 0);
+  EXPECT_GT(n.erase, 0);
+  EXPECT_GT(n.receive, 0);
+  // The lighting pass gets the height above the feet in world units, not
+  // pixels: a 16 unit tile is 16 high at its top-left whatever the scale.
+  for (const auto& q : quads) {
+    EXPECT_FLOAT_EQ(q.v0.upright, 1.0f);
+    EXPECT_NEAR(q.v0.height, 16.0f, 0.01f);
+  }
 }

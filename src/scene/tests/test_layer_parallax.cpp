@@ -139,6 +139,27 @@ TEST_F(LayerParallaxTest, ProjectionMethodsReachableViaGenericBisonDispatch) {
   EXPECT_NEAR(back["y"_key].as<float>(), 60.0f, kEps);
 }
 
+TEST_F(LayerParallaxTest, PerspectiveFlagTurnsTheCameraTiltOffPerLayer) {
+  // spec/49_fake_perspective: a layer follows the camera's ground perspective
+  // unless its "perspective" flag is off; screen-space layers never do.
+  genie::view_2d base{{50.0f, 20.0f}, 2.0f, {640.0f, 480.0f}, {}, 0.4f};
+  auto lyr = make_layer();
+  EXPECT_TRUE(lyr->perspective_enabled());
+  EXPECT_FLOAT_EQ(genie::layer_view(base, *lyr).perspective, 0.4f);
+
+  (*lyr)["perspective"_key] = false;
+  EXPECT_FALSE(lyr->perspective_enabled());
+  genie::view_2d v = genie::layer_view(base, *lyr);
+  EXPECT_FLOAT_EQ(v.perspective, 0.0f);
+  EXPECT_FLOAT_EQ(v.zoom, 2.0f); // only the tilt changes, not the parallax
+  const genie::vec2 p{100.0f, 300.0f};
+  EXPECT_FLOAT_EQ(v.to_screen(p).y, (p.y - 20.0f) * 2.0f + 240.0f); // orthographic again
+
+  (*lyr)["perspective"_key] = true;
+  (*lyr)["screen_space"_key] = true;
+  EXPECT_FLOAT_EQ(genie::layer_view(base, *lyr).perspective, 0.0f);
+}
+
 TEST_F(LayerParallaxTest, LayerViewSelectsScaledOrFixedView) {
   genie::view_2d base{{50.0f, 20.0f}, 2.0f, {640.0f, 480.0f}, {}};
   auto lyr = make_layer();

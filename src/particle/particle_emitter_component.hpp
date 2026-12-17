@@ -259,10 +259,20 @@ class particle_emitter_component : public component {
     return e < 0.0f ? 0.0f : (e > 1.0f ? 1.0f : e);
   }
 
+  /// @brief Whether `"ground_orientation"` is `"Flat"`: every particle lies in the
+  ///        ground under camera perspective (spec/49_fake_perspective)
+  ///        instead of standing on it (the default, `"Upright"`).
+  bool flat_on_ground() const {
+    return cached_field_or<bison::key_t>(
+               *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Upright"})
+               .id == bison::key_t{"Flat"}.id;
+  }
+
  private:
   std::shared_ptr<atlas_asset> resolved_atlas_;
 
   mutable bison::field* image_field_ = nullptr;
+  mutable bison::field* ground_orientation_field_ = nullptr;
   mutable bison::field* playing_field_ = nullptr;
   mutable bison::field* spawn_rate_field_ = nullptr;
   mutable bison::field* max_particles_field_ = nullptr;

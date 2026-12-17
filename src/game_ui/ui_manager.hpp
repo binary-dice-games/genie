@@ -215,6 +215,22 @@ class ui_manager : public bison::dynamic {
   /// @brief The last process_input() result (`genie.ui.is_pointer_over_ui`).
   bool pointer_over_ui() const { return pointer_over_ui_; }
 
+  // ── The Game view (spec/49_fake_perspective/DESIGN.md section 3.7) ─────
+
+  /// @brief The Game view as of the last process_input(): the base view
+  ///        (camera, zoom, ground perspective) and the pointer in its screen
+  ///        units. Empty before the first Game-view frame.
+  const std::optional<view_2d>& game_view() const { return view_; }
+  /// @brief The pointer in the last Game view's screen units.
+  const ui_pointer& game_pointer() const { return pointer_; }
+  /// @brief The ground point under screen point @p screen: the exact inverse
+  ///        of the Game view's projection, perspective included. Without a
+  ///        Game view the point is returned unchanged.
+  vec2 screen_to_world(vec2 screen) const { return view_ ? view_->to_world(screen) : screen; }
+  /// @brief The screen position of the ground point @p world (inverse of
+  ///        `screen_to_world()`).
+  vec2 world_to_screen(vec2 world) const { return view_ ? view_->to_screen(world) : world; }
+
   /// @brief Clicks published since the manager was created (tests).
   int click_count() const { return clicks_; }
 
@@ -412,6 +428,8 @@ class ui_manager : public bison::dynamic {
   bison::key_t captured_{0U};
   bool was_down_ = false;
   bool pointer_over_ui_ = false;
+  std::optional<view_2d> view_; ///< The last Game view (process_input()).
+  ui_pointer pointer_;          ///< The pointer in it.
   bool hold_fired_ = false;
   bool repeat_fired_ = false;
   float held_ = 0.0f;

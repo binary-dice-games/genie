@@ -11,6 +11,7 @@
 #include "src/render/post_chain.hpp"
 #include "src/scene/component.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
@@ -36,6 +37,10 @@ namespace bdg::genie {
  *    position snaps so texel edges land on screen pixels
  *    (`snap_to_pixels()`). A view with a reference size snaps at that size
  *    instead (`snap_to_reference()`).
+ *  - `"perspective"` (`float`, default 0, `[0, 0.9]`) -- fake ground
+ *    perspective of the Game view (spec/49_fake_perspective/DESIGN.md): the
+ *    ground is tilted so far objects shrink; `Flat` objects lie in it,
+ *    `Upright` ones stand on it.
  *  - Post-processing: `"gamma"` (brightness curve, the Viewport's own
  *    `"gamma"` semantics), `"exposure"` (linear brightness multiplier) and
  *    `"color_filter"` (`color3` multiply tint). They apply in both render
@@ -76,6 +81,12 @@ class camera_component : public component {
   float exposure() const { return get_as<float>(bison::key_t{"exposure"}, 1.0f); }
   color3 color_filter() const;
   bool pixel_snap() const { return get_as<bool>(bison::key_t{"pixel_snap"}, false); }
+  /// @brief `"perspective"` clamped to `[0, 0.9]`: the ground perspective
+  ///        strength (`view_2d::perspective`, spec/49_fake_perspective).
+  /// @brief `"perspective_lean"` clamped to `[0, 1]`: how much upright objects
+  ///        lean with height (`view_2d::lean`).
+  float perspective_lean() const { return std::clamp(get_as<float>(bison::key_t{"perspective_lean"}, 0.0f), 0.0f, 1.0f); }
+  float perspective() const { return std::clamp(get_as<float>(bison::key_t{"perspective"}, 0.0f), 0.0f, 0.9f); }
 
   // ── Post-processing (spec/34_post_processing/DESIGN.md section 5.1) ──────
 

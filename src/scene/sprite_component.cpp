@@ -211,7 +211,7 @@ rect sprite_component::local_cell_rect(int cell_index) const {
 }
 
 float sprite_component::shadow_card_height() const {
-  if (shadow_surface_flat())
+  if (flat_on_ground())
     return 0.0f;
   const float explicit_height =
       cached_field_or<float>(*this, shadow_height_field_, bison::key_t{"shadow_height"}, 0.0f);
@@ -524,14 +524,16 @@ void register_sprite_component() {
           attr<Category>("Shadows"),
           attr<Order>(23)});
   proto->addField(
-      "shadow_surface"_rkey,
+      "ground_orientation"_rkey,
       field{
           "Upright"_rkey,
-          attr<DisplayName>("Shadow Surface"),
-          attr<Description>("\"Upright\": a standing card (tree, character, wall); shadows climb it. "
-                            "\"Flat\": a decal on the floor (rug, puddle); it never casts."),
+          attr<DisplayName>("Ground Orientation"),
+          attr<Description>("How the object sits in the world. \"Upright\": a card standing on the ground "
+                            "(tree, character, wall): perspective scales it as a billboard and shadows climb it. "
+                            "\"Flat\": part of the ground (rug, puddle): perspective foreshortens it and it never "
+                            "casts shadows."),
           attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
-          attr<Category>("Shadows"),
+          attr<Category>("Ground"),
           attr<Order>(24)});
   (void)"Flat"_rkey;
   proto->addField(

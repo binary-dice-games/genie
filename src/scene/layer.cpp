@@ -247,7 +247,10 @@ vec2 layer::view_to_layer(vec2 point, vec2 camera) const {
 view_2d layer_view(const view_2d& base, const layer& lyr) {
   if (lyr.screen_space())
     return base.fixed_to_camera();
-  return base.for_scale(lyr.parallax_scale());
+  view_2d view = base.for_scale(lyr.parallax_scale());
+  if (!lyr.perspective_enabled())
+    view.perspective = 0.0f;
+  return view;
 }
 
 namespace {
@@ -334,6 +337,15 @@ void register_layer() {
           attr<Description>("Fixed to the camera: ignores the camera position (keeps its zoom) and the "
                             "camera distance. For a sky backdrop or a HUD."),
           attr<Category>("Parallax"), attr<Order>(6)});
+  proto->addField(
+      "perspective"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Perspective"),
+          attr<Description>("The camera's ground perspective tilts this layer. Turn it off for a layer that "
+                            "must stay flat on screen, such as a HUD or backdrop (screen-space layers are "
+                            "never tilted)."),
+          attr<Category>("Parallax"), attr<Order>(7)});
   proto->addField(
       "after_post_processing"_rkey,
       field{

@@ -299,6 +299,21 @@ void register_camera_component() {
                             "snapped so texel edges land on screen pixels."),
           attr<Category>("Camera"), attr<Order>(5)});
   proto->addField(
+      "perspective"_rkey,
+      field{float{0.0f}, attr<DisplayName>("Perspective"),
+          attr<Description>("Fake ground perspective (spec/49_fake_perspective): 0 is orthographic; larger "
+                            "values tilt the ground away, so far objects shrink (the scale is 1 + value at the "
+                            "bottom of the view and 1 - value at the top). Flat objects lie in the ground, "
+                            "Upright ones stand on it (Ground Orientation). Game view only."),
+          attr<Range>(0.0, 0.9), attr<Category>("Camera"), attr<Order>(6)});
+  proto->addField(
+      "perspective_lean"_rkey,
+      field{float{0.0f}, attr<DisplayName>("Perspective Lean"),
+          attr<Description>("How much upright objects lean with height under Perspective: 1 is a camera looking "
+                            "down (tops lean away from the middle of the screen), 0 keeps verticals parallel to "
+                            "the screen's y axis (the most Don't Starve-like)."),
+          attr<Range>(0.0, 1.0), attr<Category>("Camera"), attr<Order>(9)});
+  proto->addField(
       "gamma"_rkey,
       field{float{1.0f}, attr<DisplayName>("Gamma"), attr<Description>("Gamma post-process (1 = unchanged)."),
           attr<Range>(0.1, 4.0), attr<Category>("Post-processing"), attr<Order>(11)});

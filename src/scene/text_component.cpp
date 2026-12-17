@@ -254,6 +254,17 @@ void register_text_component() {
       field{float{1.0f}, attr<DisplayName>("Line Spacing"), attr<Description>("Line height multiplier."),
           attr<Range>(0.1, 10.0), attr<Step>(0.05), attr<Category>("Appearance"), attr<Order>(15)});
   proto->addField(
+      "ground_orientation"_rkey,
+      field{
+          "Upright"_rkey,
+          attr<DisplayName>("Ground Orientation"),
+          attr<Description>("How the text sits in the world under camera perspective. \"Upright\": stands on "
+                            "the ground at its origin as a billboard. \"Flat\": lies in the ground and is "
+                            "foreshortened with it."),
+          attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
+          attr<Category>("Appearance"), attr<Order>(16)});
+  (void)"Flat"_rkey;
+  proto->addField(
       "pivot"_rkey,
       field{std::vector<float>{0.5f, 0.5f}, attr<DisplayName>("Pivot"),
           attr<Description>("Point of the box at the object's origin ({0, 0} top-left, {1, 1} bottom-right)."),

@@ -30,6 +30,11 @@ animation with a timeline and bone tool, and lit particle systems.
 [Animation](docs/animation.md),
 [Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase), [particles](spec/19_particles/DESIGN.md)
 
+**Perspective.** A fake ground perspective for top-down and isometric
+games: flat objects lie in the ground, upright ones stand on it, tilemap floors
+and walls still connect. [Guide](docs/perspective.md),
+[design](spec/49_fake_perspective/DESIGN.md)
+
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
 multi-tile stamps, per-tile collision and wall tiles that cast
 [shadows](docs/shadows.md#tilemaps). [Guide](docs/tilemaps.md),
@@ -155,6 +160,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades; sprite pivots, pivot events and colliders. |
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |
 | [docs/performance.md](docs/performance.md) | The performance panel: opening it, reading timings and counters, advice, capturing a Perfetto trace. |
+| [docs/perspective.md](docs/perspective.md) | Ground perspective: the camera setting, Flat/Upright objects, tilemap floors and walls, limits. |
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, panels, widget events, settings bindings, the Rect tool. |
 | [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |

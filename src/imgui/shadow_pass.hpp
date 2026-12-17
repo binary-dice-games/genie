@@ -100,12 +100,15 @@ struct shadow_pass_result {
 /// @brief Builds the caster record of a drawn mesh cell, or false when the
 ///        mesh does not cast (`cast_shadows` off, `Flat`, or no height).
 ///        @p uv_min/@p uv_max are the cell's uv rect in @p albedo.
+///        @p floor_offset is the object's floor pivot (pose `"sort_offset"`):
+///        the card stands on that point instead of the origin.
 bool make_shadow_caster(const sprite_component& mesh, int cell_index, const transform2d& world, const void* owner,
-    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out);
+    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out, vec2 floor_offset = {});
 
 /// @brief Builds the receiver record of a drawn mesh cell.
+///        @p floor_offset as for `make_shadow_caster()`.
 shadow_receiver make_shadow_receiver(const sprite_component& mesh, int cell_index, const transform2d& world,
-    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo);
+    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo, vec2 floor_offset = {});
 
 /// @brief The `part` identity of the card of tile @p cell (never 0).
 uint64_t tile_shadow_part(tile_coord cell);

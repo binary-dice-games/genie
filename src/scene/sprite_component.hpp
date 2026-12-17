@@ -167,10 +167,12 @@ class sprite_component : public component {
   bool receives_shadows() const {
     return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
   }
-  /// @brief Whether `"shadow_surface"` is `"Flat"` (a floor decal, never casts).
-  bool shadow_surface_flat() const {
+  /// @brief Whether `"ground_orientation"` is `"Flat"`: part of the ground
+  ///        (a rug or puddle; foreshortened by perspective, never casts
+  ///        shadows) rather than standing on it.
+  bool flat_on_ground() const {
     return cached_field_or<bison::key_t>(
-               *this, shadow_surface_field_, bison::key_t{"shadow_surface"}, bison::key_t{"Upright"})
+               *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Upright"})
                .id == bison::key_t{"Flat"}.id;
   }
   /// @brief The shadow card height `H` in world units, before the object's
@@ -292,7 +294,7 @@ class sprite_component : public component {
   mutable bison::field* pivot_source_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;
   mutable bison::field* receive_shadows_field_ = nullptr;
-  mutable bison::field* shadow_surface_field_ = nullptr;
+  mutable bison::field* ground_orientation_field_ = nullptr;
   mutable bison::field* shadow_height_field_ = nullptr;
   mutable bison::field* grid_cols_field_ = nullptr;
   mutable bison::field* grid_rows_field_ = nullptr;

@@ -11,7 +11,7 @@ be soft. The design is in
 1. On a **Light Component** (Point or Directional), tick **Cast Shadows**.
 2. On each **Sprite Component** whose sprite should throw a shadow, tick **Cast
    Shadows**. Trees, characters and props usually do; the ground does not.
-3. Set the ground, rugs, puddles and other floor decals to **Shadow Surface:
+3. Set the ground, rugs, puddles and other floor decals to **Ground Orientation:
    Flat**. A `Flat` sprite never casts and receives shadows on the floor plane.
    Everything else is `Upright` (the default): a card standing on the floor at
    its pivot.
@@ -61,7 +61,7 @@ shadow would be a flat line, so it fades out.
 |---|---|
 | Cast Shadows | The sprite throws a shadow (default off). |
 | Receive Shadows | Shadows falling on the sprite darken it (default on). |
-| Shadow Surface | `Upright` (a standing card) or `Flat` (a floor decal that never casts). |
+| Ground Orientation | `Upright` (a standing card) or `Flat` (a floor decal that never casts). |
 | Shadow Height | Card height in world units; 0 = mesh height above the pivot. |
 
 ## Tilemaps
@@ -73,7 +73,7 @@ apply to the whole map:
 |---|---|
 | Cast Shadows | Every tile throws a shadow (default off; needs `Upright`). |
 | Receive Shadows | Shadows falling on the tiles darken them (default on). |
-| Shadow Surface | `Flat` (default): the tiles are floor, shadows lie on them and they never cast. `Upright`: every tile is a wall card standing on its cell's bottom edge. |
+| Ground Orientation | `Flat` (default): the tiles are floor, shadows lie on them and they never cast. `Upright`: every tile is a wall card standing on its cell's bottom edge. |
 | Shadow Height | Card height of every tile in world units; 0 = the tile image's height. |
 
 The demo scene `scenes/tilemap_shadows.scene` (Tab from the hex tilemap
@@ -96,7 +96,7 @@ screen than the sprite's base** is behind it and does not light it. This holds
 for every Point and Directional light, with or without Cast Shadows, and fades
 in as the light moves behind. Ambient light is unaffected.
 
-It applies to mesh sprites with **Receive Shadows** on and **Shadow Surface**
+It applies to mesh sprites with **Receive Shadows** on and **Ground Orientation**
 `Upright`. Turn either off for a sprite that should be lit from every side, for
 example a flame. (A torch light with a Floor Pivot at the torch's base lights
 its own torch.) `Upright` tilemaps behave the same way; `Flat` tilemaps,

@@ -11,6 +11,7 @@ layout(location = 1) in vec2 in_caster_uv; // caster silhouette (or erased sprit
 layout(location = 2) in vec2 in_local; // receiver-local coordinates, 0..1 inside the receiver quad
 layout(location = 3) in vec4 in_rect; // receiver uv rect (u0, v0, u1, v1)
 layout(location = 4) in vec4 in_color; // one-hot light channel * fade
+layout(location = 5) in vec2 in_w; // x = clip w (ground depth factor under perspective, else 1)
 
 layout(location = 0) out vec2 v_caster_uv;
 layout(location = 1) out vec2 v_local;
@@ -23,5 +24,5 @@ void main() {
   v_rect = in_rect;
   v_color = in_color;
   // Same Y negation as geometry.vert.glsl (SDL_GPU: Y-up NDC, top-left texture origin).
-  gl_Position = vec4(in_position.x, -in_position.y, 0.0, 1.0);
+  gl_Position = vec4(in_position.x * in_w.x, -in_position.y * in_w.x, 0.0, in_w.x);
 }

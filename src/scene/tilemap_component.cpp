@@ -905,15 +905,16 @@ void register_tilemap_component() {
           attr<Category>("Shadows"),
           attr<Order>(15)});
   proto->addField(
-      "shadow_surface"_rkey,
+      "ground_orientation"_rkey,
       field{
           "Flat"_rkey,
-          attr<DisplayName>("Shadow Surface"),
-          attr<Description>("\"Flat\": the tiles are floor; shadows lie on them and they never cast. "
-                            "\"Upright\": every tile is a wall standing on its cell's bottom edge; shadows "
+          attr<DisplayName>("Ground Orientation"),
+          attr<Description>("How the tiles sit in the world. \"Flat\": the tiles are floor: perspective "
+                            "foreshortens them and shadows lie on them. \"Upright\": every tile is a wall "
+                            "standing on its cell's bottom edge: perspective scales it as a billboard, shadows "
                             "climb it and it hides floor shadows behind it."),
           attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
-          attr<Category>("Shadows"),
+          attr<Category>("Ground"),
           attr<Order>(16)});
   (void)"Upright"_rkey;
   proto->addField(
