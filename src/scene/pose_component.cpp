@@ -117,9 +117,12 @@ void register_pose_component() {
       "sort_offset"_rkey,
       field{
           std::vector<float>{0.0f, 0.0f},
-          attr<DisplayName>("Sort Offset"),
-          attr<Description>("Local offset from the object origin to the point it is sorted by (its feet). "
-                            "Leave at (0, 0) when the mesh pivot already puts the origin at the feet."),
+          attr<DisplayName>("Floor Pivot"),
+          attr<Description>("Local offset from the object origin down to the floor point it stands on (its "
+                            "feet): the point it is sorted by, the base that camera perspective scales it "
+                            "about, and the base of its shadows. Leave at (0, 0) when the sprite pivot "
+                            "already puts the origin at the feet; a flame above a torch uses the offset "
+                            "down to the torch's base so both keep their place under perspective."),
           attr<Category>("Sorting"),
           attr<Order>(5)});
   proto->addMethod(

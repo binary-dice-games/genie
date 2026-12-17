@@ -27,6 +27,7 @@
             {
               "class": "SpriteComponent",
               "fields": {
+                "ground_orientation": "Flat",
                 "height": 512.0,
                 "image": "textures/terrain.atlas#chunk-forest",
                 "size_mode": "Manual",
@@ -58,6 +59,7 @@
             {
               "class": "SpriteComponent",
               "fields": {
+                "ground_orientation": "Flat",
                 "height": 512.0,
                 "image": "textures/terrain.atlas#chunk-forest",
                 "size_mode": "Manual",
@@ -89,6 +91,7 @@
             {
               "class": "SpriteComponent",
               "fields": {
+                "ground_orientation": "Flat",
                 "height": 512.0,
                 "image": "textures/terrain.atlas#chunk-forest",
                 "size_mode": "Manual",
@@ -115,122 +118,7 @@
       "key": "World",
       "objects": [
         {
-          "children": [
-            {
-              "children": [],
-              "class": "Object",
-              "components": [
-                {
-                  "class": "PoseComponent",
-                  "fields": {
-                    "depth": 0.01,
-                    "position": [
-                      0.0,
-                      -162.0
-                    ]
-                  }
-                },
-                {
-                  "class": "TextComponent",
-                  "fields": {
-                    "color": [
-                      1.0,
-                      0.9,
-                      0.55,
-                      1.0
-                    ],
-                    "font_name": "fonts/GenieSpritePx.ttf",
-                    "font_size": 20.0,
-                    "height": 20.0,
-                    "text": "Lighting",
-                    "width": 620.0
-                  }
-                }
-              ],
-              "fields": {
-                "name": "Title",
-                "sibling_order": 2
-              },
-              "id": "#d9b4a983",
-              "key": "Title"
-            },
-            {
-              "children": [],
-              "class": "Object",
-              "components": [
-                {
-                  "class": "PoseComponent",
-                  "fields": {
-                    "depth": 0.01,
-                    "position": [
-                      0.0,
-                      161.0
-                    ]
-                  }
-                },
-                {
-                  "class": "TextComponent",
-                  "fields": {
-                    "color": [
-                      0.85,
-                      0.9,
-                      1.0,
-                      1.0
-                    ],
-                    "font_name": "fonts/GenieSpritePx.ttf",
-                    "font_size": 10.0,
-                    "height": 30.0,
-                    "text": "T: day/night   Tab: switch a light group   WASD: walk   H: help   Esc: hub",
-                    "width": 620.0
-                  }
-                }
-              ],
-              "fields": {
-                "name": "Help",
-                "sibling_order": 3
-              },
-              "id": "#1359773e",
-              "key": "Help"
-            },
-            {
-              "children": [],
-              "class": "Object",
-              "components": [
-                {
-                  "class": "PoseComponent",
-                  "fields": {
-                    "depth": 0.01,
-                    "position": [
-                      0.0,
-                      -143.0
-                    ]
-                  }
-                },
-                {
-                  "class": "TextComponent",
-                  "fields": {
-                    "color": [
-                      1.0,
-                      1.0,
-                      1.0,
-                      1.0
-                    ],
-                    "font_name": "fonts/GenieSpritePx.ttf",
-                    "font_size": 10.0,
-                    "height": 14.0,
-                    "text": "",
-                    "width": 620.0
-                  }
-                }
-              ],
-              "fields": {
-                "name": "Status",
-                "sibling_order": 4
-              },
-              "id": "#9533ac90",
-              "key": "Status"
-            }
-          ],
+          "children": [],
           "class": "Object",
           "components": [
             {
@@ -1806,6 +1694,131 @@
           },
           "id": "#8c90310f",
           "key": "LightController"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "HUD",
+        "order": 2,
+        "screen_space": true
+      },
+      "key": "HUD",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "depth": 0.01,
+                "position": [
+                  0.0,
+                  -162.0
+                ]
+              }
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "color": [
+                  1.0,
+                  0.9,
+                  0.55,
+                  1.0
+                ],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 20.0,
+                "height": 20.0,
+                "text": "Lighting",
+                "width": 620.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Title",
+            "sibling_order": 2
+          },
+          "id": "#d9b4a983",
+          "key": "Title"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "depth": 0.01,
+                "position": [
+                  0.0,
+                  161.0
+                ]
+              }
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "color": [
+                  0.85,
+                  0.9,
+                  1.0,
+                  1.0
+                ],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 10.0,
+                "height": 30.0,
+                "text": "T: day/night   Tab: switch a light group   WASD: walk   H: help   Esc: hub",
+                "width": 620.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Help",
+            "sibling_order": 3
+          },
+          "id": "#1359773e",
+          "key": "Help"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "depth": 0.01,
+                "position": [
+                  0.0,
+                  -143.0
+                ]
+              }
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 10.0,
+                "height": 14.0,
+                "text": "",
+                "width": 620.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Status",
+            "sibling_order": 4
+          },
+          "id": "#9533ac90",
+          "key": "Status"
         }
       ]
     }

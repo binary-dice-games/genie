@@ -2169,7 +2169,7 @@
                 "emissive": 0.0,
                 "receive_shadows": true,
                 "seed": 0,
-                "shadow_surface": "Flat",
+                "ground_orientation": "Flat",
                 "tileset": "tilesets/terrain.tileset"
               }
             }
@@ -2422,7 +2422,7 @@
                                 "params": {
                                   "$obj": {
                                     "fields": {
-                                      "next_scene": "scenes/tilemap.scene"
+                                      "next_scene": "scenes/tilemap_perspective.scene"
                                     }
                                   }
                                 },
@@ -3647,7 +3647,7 @@
                 "emissive": 0.0,
                 "receive_shadows": true,
                 "shadow_height": 0.0,
-                "shadow_surface": "Upright",
+                "ground_orientation": "Upright",
                 "tileset": "tilesets/walls.tileset"
               }
             }
@@ -3860,7 +3860,7 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "shadow_surface": "Upright",
+                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 64.0
               }
@@ -3957,7 +3957,7 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "shadow_surface": "Upright",
+                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 96.0
               }
@@ -4054,7 +4054,7 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "shadow_surface": "Upright",
+                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 96.0
               }
@@ -4196,7 +4196,7 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "shadow_surface": "Upright",
+                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 64.0
               }

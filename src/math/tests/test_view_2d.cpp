@@ -3,6 +3,8 @@
 
 #include "src/math/view_2d.hpp"
 
+#include <cmath>
+
 using bdg::genie::rect;
 using bdg::genie::vec2;
 using bdg::genie::view_2d;
@@ -81,4 +83,197 @@ TEST(View2dTest, FixedToCameraIgnoresCameraPosition) {
   EXPECT_FLOAT_EQ(sa.x, sb.x);
   EXPECT_FLOAT_EQ(sa.y, sb.y);
   EXPECT_FLOAT_EQ(a.fixed_to_camera().zoom, a.zoom);
+}
+
+// ── Ground perspective (spec/49_fake_perspective/DESIGN.md) ──────────────────
+
+namespace {
+view_2d tilted_view(float strength = 0.3f) {
+  view_2d v = sample_view();
+  v.perspective = strength;
+  return v;
+}
+} // namespace
+
+TEST(View2dPerspectiveTest, ZeroStrengthIsOrthographic) {
+  view_2d flat = sample_view();
+  view_2d zero = flat;
+  zero.perspective = 0.0f;
+  const vec2 p{-40.0f, 310.0f};
+  EXPECT_EQ(zero.to_screen(p).x, flat.to_screen(p).x);
+  EXPECT_EQ(zero.to_screen(p).y, flat.to_screen(p).y);
+  EXPECT_EQ(zero.scale_at(p.y), 1.0f);
+  const vec2 a = zero.to_screen_upright({0.0f, 0.0f}, p);
+  EXPECT_NEAR(a.x, flat.to_screen(p).x, kEps);
+  EXPECT_NEAR(a.y, flat.to_screen(p).y, kEps);
+}
+
+TEST(View2dPerspectiveTest, FocusPointIsUnchanged) {
+  const view_2d v = tilted_view();
+  const vec2 s = v.to_screen(v.camera);
+  EXPECT_NEAR(s.x, v.origin.x + v.size.x * 0.5f, kEps);
+  EXPECT_NEAR(s.y, v.origin.y + v.size.y * 0.5f, kEps);
+  EXPECT_NEAR(v.scale_at(v.camera.y), 1.0f, kEps);
+}
+
+TEST(View2dPerspectiveTest, ToWorldInvertsToScreen) {
+  const view_2d v = tilted_view(0.5f);
+  for (vec2 p : {vec2{-123.5f, 77.25f}, vec2{200.0f, -150.0f}, vec2{30.0f, 90.0f}}) {
+    const vec2 back = v.to_world(v.to_screen(p));
+    EXPECT_NEAR(back.x, p.x, 1e-3f);
+    EXPECT_NEAR(back.y, p.y, 1e-3f);
+  }
+}
+
+TEST(View2dPerspectiveTest, ScaleIsOnePlusSAtBottomAndOneMinusSAtTop) {
+  const view_2d v = tilted_view(0.3f);
+  const float bottom_y = v.to_world({v.origin.x + v.size.x * 0.5f, v.origin.y + v.size.y}).y;
+  const float top_y = v.to_world({v.origin.x + v.size.x * 0.5f, v.origin.y}).y;
+  EXPECT_NEAR(v.scale_at(bottom_y), 1.3f, 1e-3f);
+  EXPECT_NEAR(v.scale_at(top_y), 0.7f, 1e-3f);
+}
+
+TEST(View2dPerspectiveTest, FartherRowsAreSmallerAndHigherOnScreen) {
+  const view_2d v = tilted_view();
+  const vec2 near_a = v.to_screen({0.0f, 100.0f});
+  const vec2 near_b = v.to_screen({50.0f, 100.0f});
+  const vec2 far_a = v.to_screen({0.0f, -100.0f});
+  const vec2 far_b = v.to_screen({50.0f, -100.0f});
+  EXPECT_GT(near_a.y, far_a.y);
+  EXPECT_GT(near_b.x - near_a.x, far_b.x - far_a.x);
+  EXPECT_NEAR(near_a.y, near_b.y, kEps); // a world row stays a screen row
+}
+
+TEST(View2dPerspectiveTest, RowsConvergeOnOneVanishingPoint) {
+  // Two vertical world lines meet where their screen lines cross: x = +-100
+  // must converge at the same screen y (the horizon) at the same x.
+  const view_2d v = tilted_view(0.4f);
+  const float far_t = -1.0e7f;
+  const vec2 l = v.to_screen({-100.0f + v.camera.x, v.camera.y + far_t});
+  const vec2 r = v.to_screen({100.0f + v.camera.x, v.camera.y + far_t});
+  EXPECT_NEAR(l.x, r.x, 0.5f);
+  EXPECT_NEAR(l.y, r.y, 0.5f);
+}
+
+TEST(View2dPerspectiveTest, UprightBaseLandsOnItsGroundPoint) {
+  const view_2d v = tilted_view();
+  const vec2 base{60.0f, 120.0f};
+  const vec2 s = v.to_screen_upright(base, base);
+  const vec2 g = v.to_screen(base);
+  EXPECT_NEAR(s.x, g.x, kEps);
+  EXPECT_NEAR(s.y, g.y, kEps);
+}
+
+TEST(View2dPerspectiveTest, UprightHeightIsInWorldUnitsAndTopsLeanOutward) {
+  const view_2d v = tilted_view();
+  const vec2 base{-60.0f, 100.0f}; // left of the camera column
+  const vec2 foot = v.to_screen_upright(base, base);
+  const vec2 head = v.to_screen_upright(base, {base.x, base.y - 40.0f});
+  const float k = v.zoom * v.scale_at(base.y);
+  EXPECT_NEAR(foot.y - head.y, 40.0f * k, 1e-3f); // height keeps world units
+  EXPECT_LT(head.x, foot.x) << "the top of a wall on the left leans left";
+  const vec2 right_foot = v.to_screen_upright({60.0f, 100.0f}, {60.0f, 100.0f});
+  const vec2 right_head = v.to_screen_upright({60.0f, 100.0f}, {60.0f, 60.0f});
+  EXPECT_GT(right_head.x, right_foot.x) << "and one on the right leans right";
+}
+
+TEST(View2dPerspectiveTest, ZeroLeanKeepsVerticalsParallelToTheScreen) {
+  view_2d v = tilted_view();
+  v.lean = 0.0f;
+  const vec2 base{-60.0f, 100.0f};
+  const vec2 foot = v.to_screen_upright(base, base);
+  const vec2 head = v.to_screen_upright(base, {base.x, base.y - 40.0f});
+  EXPECT_NEAR(head.x, foot.x, kEps);
+  EXPECT_NEAR(foot.y - head.y, 40.0f * v.zoom * v.scale_at(base.y), 1e-3f);
+  const vec2 back = v.to_world_upright(base, head);
+  EXPECT_NEAR(back.y, base.y - 40.0f, 1e-3f);
+  v.lean = 0.5f; // half way between none and the full lean
+  const float half = v.to_screen_upright(base, {base.x, base.y - 40.0f}).x - foot.x;
+  v.lean = 1.0f;
+  const float full = v.to_screen_upright(base, {base.x, base.y - 40.0f}).x - foot.x;
+  EXPECT_LT(full, 0.0f);
+  EXPECT_LT(full, half); // (x is 1 / depth, so not exactly half)
+  EXPECT_LT(half, 0.0f);
+}
+
+TEST(View2dPerspectiveTest, FloorPivotSharesTheBottomBoxsBaseForAStack) {
+  // A box standing on another is the same upright object from the bottom
+  // box's base: its screen point equals the point of a taller single wall.
+  const view_2d v = tilted_view();
+  const vec2 base{-60.0f, 100.0f};
+  const vec2 stacked = v.to_screen_upright(base, {-60.0f, 100.0f - 32.0f - 8.0f});
+  const vec2 tall = v.to_screen_upright(base, {-60.0f, 60.0f});
+  EXPECT_NEAR(stacked.x, tall.x, kEps);
+  EXPECT_NEAR(stacked.y, tall.y, kEps);
+}
+
+TEST(View2dPerspectiveTest, WallRowSharesTheFloorsBottomLine) {
+  // The tilemap rule (DESIGN 3.4): a wall billboard based at the bottom-centre
+  // of a cell has its feet on the floor tile's bottom edge, and the edges of
+  // neighbouring walls in the row coincide.
+  const view_2d v = tilted_view(0.5f);
+  const float cell = 32.0f;
+  const float bottom = 80.0f;
+  float prev_right = 0.0f;
+  for (int i = 0; i < 4; ++i) {
+    const float x0 = -64.0f + cell * float(i);
+    const vec2 base{x0 + cell * 0.5f, bottom};
+    const vec2 left = v.to_screen_upright(base, {x0, bottom});
+    const vec2 right = v.to_screen_upright(base, {x0 + cell, bottom});
+    const vec2 floor_left = v.to_screen({x0, bottom});
+    const vec2 floor_right = v.to_screen({x0 + cell, bottom});
+    EXPECT_NEAR(left.x, floor_left.x, 1e-3f);
+    EXPECT_NEAR(left.y, floor_left.y, 1e-3f);
+    EXPECT_NEAR(right.x, floor_right.x, 1e-3f);
+    EXPECT_NEAR(right.y, floor_right.y, 1e-3f);
+    if (i > 0)
+      EXPECT_NEAR(left.x, prev_right, 1e-3f);
+    prev_right = right.x;
+  }
+}
+
+TEST(View2dPerspectiveTest, VisibleRectContainsEveryVisibleGroundPoint) {
+  const view_2d v = tilted_view(0.6f);
+  const rect r = v.visible_rect();
+  for (vec2 s : {vec2{v.origin.x, v.origin.y}, vec2{v.origin.x + v.size.x, v.origin.y},
+           vec2{v.origin.x, v.origin.y + v.size.y}, vec2{v.origin.x + v.size.x, v.origin.y + v.size.y}}) {
+    const vec2 w = v.to_world(s);
+    EXPECT_GE(w.x, r.min.x);
+    EXPECT_LE(w.x, r.max.x);
+    EXPECT_GE(w.y, r.min.y);
+    EXPECT_LE(w.y, r.max.y);
+  }
+}
+
+TEST(View2dPerspectiveTest, ScreenSpaceViewsAreNotTilted) {
+  const view_2d v = tilted_view();
+  EXPECT_EQ(v.fixed_to_camera().perspective, 0.0f);
+  EXPECT_EQ(v.for_scale(0.5f).perspective, v.perspective);
+}
+
+TEST(View2dPerspectiveTest, HorizonClampsInsteadOfDividingByZero) {
+  const view_2d v = tilted_view(0.9f);
+  const vec2 s = v.to_screen({0.0f, -1.0e9f});
+  EXPECT_TRUE(std::isfinite(s.x));
+  EXPECT_TRUE(std::isfinite(s.y));
+}
+
+TEST(View2dPerspectiveTest, ToWorldUprightInvertsToScreenUpright) {
+  const view_2d v = tilted_view(0.5f);
+  const vec2 base{40.0f, 130.0f};
+  for (vec2 p : {vec2{base.x + 12.0f, base.y - 70.0f}, vec2{base.x - 30.0f, base.y + 5.0f}, base}) {
+    const vec2 back = v.to_world_upright(base, v.to_screen_upright(base, p));
+    EXPECT_NEAR(back.x, p.x, 1e-3f);
+    EXPECT_NEAR(back.y, p.y, 1e-3f);
+  }
+}
+
+TEST(View2dPerspectiveTest, PickingAnUprightPointDiffersFromPickingTheGround) {
+  // A screen point above an object's feet is on the object (upright inverse)
+  // but over farther ground (ground inverse): the two must not be confused.
+  const view_2d v = tilted_view(0.5f);
+  const vec2 base{0.0f, 100.0f};
+  const vec2 head = v.to_screen_upright(base, {0.0f, 100.0f - 40.0f});
+  EXPECT_NEAR(v.to_world_upright(base, head).y, 60.0f, 1e-3f);
+  EXPECT_GT(std::fabs(v.to_world(head).y - 60.0f), 5.0f); // the ground under that pixel is elsewhere
 }

@@ -217,6 +217,35 @@ std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, do
                                     image_size_px(*atlas, *entry))}};
 }
 
+int tile_stack_rows(const tilemap_component& map, tile_coord cell) {
+  const tileset_asset* ts = map.cached_tileset();
+  return loaded(ts) ? tile_stack_rows(map, ts, cell) : 0;
+}
+
+int tile_stack_rows(const tilemap_component& map, const tileset_asset* ts, tile_coord cell) {
+  if (!ts || map.flip_y() || ts->definition().grid.orientation != tile_orientation::Orthogonal)
+    return 0;
+  const tile_def* t = ts->tile(map.get_tile(cell));
+  const tile_group* g = t ? ts->group(t->group) : nullptr;
+  if (!g || g->kind != tile_group_kind::Stamp)
+    return 0;
+  int rows = 0;
+  for (;;) {
+    const tile_def* below = ts->tile(map.get_tile({cell.x, cell.y + rows + 1}));
+    if (!below || below->group != t->group || below->stamp_cell[0] != t->stamp_cell[0] ||
+        below->stamp_cell[1] != t->stamp_cell[1] + rows + 1)
+      return rows;
+    ++rows;
+  }
+}
+
+float tile_floor_y(const tilemap_component& map, tile_coord cell) {
+  const tileset_asset* ts = map.cached_tileset();
+  const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
+  const rect bounds = grid.cell_bounds({cell.x, cell.y + tile_stack_rows(map, cell)});
+  return map.flip_y() ? bounds.min.y : bounds.max.y;
+}
+
 vec2 tile_sort_point(const tilemap_component& map, tile_coord cell) {
   const tileset_asset* ts = map.cached_tileset();
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);

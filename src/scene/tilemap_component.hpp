@@ -324,11 +324,12 @@ class tilemap_component : public component {
   bool receives_shadows() const {
     return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
   }
-  /// @brief Whether `"shadow_surface"` is `"Flat"` (the default: tiles are
-  ///        floor, never cast). `"Upright"` makes every tile a standing card.
-  bool shadow_surface_flat() const {
+  /// @brief Whether `"ground_orientation"` is `"Flat"` (the default: tiles are
+  ///        part of the ground, never cast). `"Upright"` makes every tile a
+  ///        standing wall (a billboard under perspective).
+  bool flat_on_ground() const {
     return cached_field_or<bison::key_t>(
-               *this, shadow_surface_field_, bison::key_t{"shadow_surface"}, bison::key_t{"Flat"})
+               *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Flat"})
         == bison::key_t{"Flat"};
   }
   /// @brief `"shadow_height"`: card height of every tile in world units,
@@ -383,7 +384,7 @@ class tilemap_component : public component {
   mutable bison::field* seed_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;
   mutable bison::field* receive_shadows_field_ = nullptr;
-  mutable bison::field* shadow_surface_field_ = nullptr;
+  mutable bison::field* ground_orientation_field_ = nullptr;
   mutable bison::field* shadow_height_field_ = nullptr;
   mutable bison::field* pages_field_ = nullptr;
   mutable bison::field* page_field_ = nullptr;

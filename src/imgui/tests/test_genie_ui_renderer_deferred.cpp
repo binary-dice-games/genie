@@ -309,7 +309,27 @@ std::shared_ptr<wish::ui_element> make_deferred_viewport(
 // Mirrors test_genie_ui_renderer.cpp's build_text_test_scene() -- a single
 // TextComponent object referencing a FontAsset, saved/reloaded as
 // "TextScene". Used by the text overlay test below.
-void build_text_test_scene(genie::context& gs) {
+/// @brief Adds a camera 150 units above the origin to @p lyr that tilts the
+///        ground by @p perspective (spec/49_fake_perspective), so objects at
+///        the origin sit at depth factor 1 - perspective * 150 / 360.
+void add_perspective_camera(genie::layer& lyr, float perspective) {
+  auto obj = genie::object::create("Camera");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(0.0f, -150.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+  (*cam)["perspective"_key] = perspective;
+  (*cam)["perspective_lean"_key] = 0.5f;
+  obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
+  lyr.add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+}
+
+/// @brief Width over height of a captured quad.
+float quad_aspect(const genie::test::captured_quad& q) {
+  return (q.p2.x - q.p1.x) / (q.p4.y - q.p1.y);
+}
+
+void build_text_test_scene(genie::context& gs, float perspective = 0.0f, bool flat = false) {
   // A real TTF: text is rasterized by genie's own glyph atlas
   // (spec/34_post_processing section 3.8).
   std::filesystem::create_directories(gs.resource_dir / "fonts");
@@ -326,10 +346,14 @@ void build_text_test_scene(genie::context& gs) {
   (*text)["height"_key] = 20.0f;
   (*text)["text"_key] = std::string{"Hello"};
   text->set_font_name("fonts/test.ttf");
+  if (flat)
+    (*text)["ground_orientation"_key] = "Flat"_key;
   obj->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
 
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   lyr->add_object("Label"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  if (perspective > 0.0f)
+    add_perspective_camera(*lyr, perspective);
 
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
@@ -755,12 +779,13 @@ namespace {
 ///        a particle emitter (atlas two, no mesh) at y = 0 whose particles
 ///        fly along +X, and sprite "Front" (atlas one) at y = 20. Two
 ///        debug_step()s spawn two particles of different ages.
-genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f) {
+genie::scene_ptr build_particle_scene(
+    genie::context& gs, float emissive = 0.0f, float perspective = 0.0f, bool flat = false, bool flat_sprites = false) {
   write_test_atlas(gs, "textures/one.atlas", "chair");
   write_test_atlas(gs, "textures/two.atlas", "chair");
   gs.asset_manager->load("textures/one.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/one.atlas");
-  auto sprite = [](const std::string& name, float y) {
+  auto sprite = [flat_sprites](const std::string& name, float y) {
     auto obj = genie::object::create(name);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(0.0f, y);
@@ -769,6 +794,8 @@ genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f)
     (*mesh)["width"_key] = 10.0f;
     (*mesh)["height"_key] = 10.0f;
     (*mesh)["image"_key] = std::string{"textures/one.atlas#chair"};
+    if (flat_sprites)
+      (*mesh)["ground_orientation"_key] = "Flat"_key;
     obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
     return obj;
   };
@@ -778,6 +805,8 @@ genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f)
   auto emitter = dynamic::instantiate<genie::particle_emitter_component>("genie"_key, "ParticleEmitterComponent"_key);
   (*emitter)["spawn_rate"_key] = 10.0f;
   (*emitter)["emissive"_key] = emissive;
+  if (flat)
+    (*emitter)["ground_orientation"_key] = "Flat"_key;
   genie::vec2_field_view life((*emitter)["life"_key]);
   life = genie::vec2{10.0f, 10.0f};
   genie::vec2_field_view speed((*emitter)["initial_speed"_key]);
@@ -793,6 +822,8 @@ genie::scene_ptr build_particle_scene(genie::context& gs, float emissive = 0.0f)
   lyr->add_object("Back"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Back", -20.0f))});
   lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(emitter_obj)});
   lyr->add_object("Front"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Front", 20.0f))});
+  if (perspective > 0.0f)
+    add_perspective_camera(*lyr, perspective);
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   sc->save("particles.bin", gs.resource_dir);
@@ -920,6 +951,134 @@ TEST_F(RenderViewportDeferredTest, ParticleEmissiveReachesVertex) {
     EXPECT_FLOAT_EQ(quads[i].v0.emissive, 0.7f);
   EXPECT_FLOAT_EQ(quads.front().v0.emissive, 0.0f); // the sprites stay lit
   sa.stop();
+}
+
+// ── Ground perspective for particles and text (spec/49_fake_perspective 3.3) ──
+
+TEST_F(RenderViewportDeferredTest, PerspectiveParticlesStandUpOrLieInTheGround) {
+  // Particles sit at depth factor w = 1 - 0.4 * 150 / 360 ~ 0.83. A standing
+  // particle is scaled uniformly (aspect unchanged); a flat one is
+  // foreshortened, so its aspect shrinks by w.
+  float aspect[2] = {0, 0};
+  for (int flat = 0; flat < 2; ++flat) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    ASSERT_NE(build_particle_scene(*gs, 0.0f, 0.4f, flat != 0), nullptr);
+    auto vp = make_deferred_viewport(400, 400);
+    (*vp)["game_view"_key] = true;
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+    ASSERT_GE(quads.size(), 4u);
+    auto positions = particle_quad_positions(quads, quads[1].albedo);
+    ASSERT_FALSE(positions.empty());
+    aspect[flat] = quad_aspect(quads[positions.front()]);
+    sa.stop();
+  }
+  EXPECT_NEAR(aspect[0], 1.0f, 0.01f); // 4 x 4 units stay square
+  EXPECT_NEAR(aspect[1] / aspect[0], 0.83f, 0.03f);
+}
+
+TEST_F(RenderViewportDeferredTest, PerspectiveSpritesStandUpOrLieInTheGround) {
+  float aspect[2] = {0, 0};
+  float clip_w[2] = {0, 0};
+  size_t quad_count[2] = {0, 0};
+  for (int flat = 0; flat < 2; ++flat) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    ASSERT_NE(build_particle_scene(*gs, 0.0f, 0.4f, false, flat != 0), nullptr);
+    auto vp = make_deferred_viewport(400, 400);
+    (*vp)["game_view"_key] = true;
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+    ASSERT_GE(quads.size(), 4u);
+    aspect[flat] = quad_aspect(quads.front()); // "Back", the first sprite in YSort order
+    clip_w[flat] = quads.front().v0.w;
+    quad_count[flat] = quads.size();
+    sa.stop();
+  }
+  EXPECT_NEAR(aspect[0], 1.0f, 0.01f);
+  EXPECT_LT(aspect[1], 0.95f) << "a flat sprite is foreshortened";
+  // A flat sprite stays one quad: the GPU interpolates uv perspective-
+  // correctly from the vertices' clip w (the depth factor); upright has w = 1.
+  EXPECT_EQ(quad_count[0], quad_count[1]);
+  EXPECT_FLOAT_EQ(clip_w[0], 1.0f);
+  EXPECT_NEAR(clip_w[1], 1.0f - 0.4f * 125.0f / 360.0f, 0.01f); // top-left of "Back" at y = -25
+}
+
+TEST_F(RenderViewportDeferredTest, PerspectiveScalesASpriteAboutItsFloorPivot) {
+  // A "stick" stands at y = 20; a "flame" 50 units higher has a floor pivot
+  // down to the same point, so it shares the stick's ground scale and keeps
+  // its place above it under perspective (spec/49 DESIGN 3.9).
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  write_test_atlas(*gs, "textures/one.atlas", "chair");
+  gs->asset_manager->load("textures/one.atlas", "AtlasAsset"_key);
+  wait_for_atlas_loaded(*gs, "textures/one.atlas");
+  auto sprite = [](const std::string& name, float y, float floor_offset_y) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(0.0f, y);
+    genie::vec2_field_view floor_offset((*pose)["sort_offset"_key]);
+    floor_offset = genie::vec2{0.0f, floor_offset_y};
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+    (*mesh)["width"_key] = 10.0f;
+    (*mesh)["height"_key] = 10.0f;
+    (*mesh)["image"_key] = std::string{"textures/one.atlas#chair"};
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    return obj;
+  };
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr)["sort_mode"_key] = "YSort"_key;
+  lyr->add_object("Stick"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Stick", 20.0f, 0.0f))});
+  lyr->add_object("Flame"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite("Flame", -30.0f, 50.0f))});
+  add_perspective_camera(*lyr, 0.4f);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("floor_pivot.bin", gs->resource_dir);
+  ASSERT_NE(gs->scene_manager->load("floor_pivot.bin", "DeferredTestScene"_key), nullptr);
+
+  auto vp = make_deferred_viewport(400, 400);
+  (*vp)["game_view"_key] = true;
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  auto quads = genie::test::geometry_quads(renderer, 400.0f, 400.0f);
+  ASSERT_EQ(quads.size(), 2u);
+  const genie::test::captured_quad& stick = quads[0].center.y > quads[1].center.y ? quads[0] : quads[1];
+  const genie::test::captured_quad& flame = quads[0].center.y > quads[1].center.y ? quads[1] : quads[0];
+
+  const genie::view_2d view{{0.0f, -150.0f}, 400.0f / 720.0f, {400.0f, 400.0f}, {}, 0.4f, 0.5f};
+  const float scale = view.scale_at(20.0f); // the floor point's ground scale
+  // The same size, but the flame is higher, so nearer the camera: a little wider.
+  EXPECT_GE(flame.p2.x - flame.p1.x, stick.p2.x - stick.p1.x);
+  EXPECT_NEAR(flame.p2.x - flame.p1.x, stick.p2.x - stick.p1.x, 1.0f);
+  EXPECT_NEAR(stick.center.y - flame.center.y, 50.0f * view.zoom * scale, 0.05f); // 50 units above
+  EXPECT_NEAR(flame.center.x, stick.center.x, 0.01f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, PerspectiveTextStandsUpOrLiesInTheGround) {
+  float aspect[2] = {0, 0};
+  for (int flat = 0; flat < 2; ++flat) {
+    test::session_host sa{std::make_unique<wish::null_renderer>()};
+    sa.start();
+    genie::context* gs = sa.ctx;
+    build_text_test_scene(*gs, 0.4f, flat != 0);
+    auto vp = make_text_viewport();
+    (*vp)["game_view"_key] = true;
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
+    ASSERT_FALSE(quads.empty());
+    aspect[flat] = quad_aspect(quads.front());
+    sa.stop();
+  }
+  EXPECT_NEAR(aspect[1] / aspect[0], 0.83f, 0.04f);
 }
 
 // ── Texture filtering (spec/26_genie_app_and_demos G1) ───────────────────────

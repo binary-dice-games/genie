@@ -78,12 +78,29 @@ rect tile_card_local(const rect& tile_local) {
 
 } // namespace
 
+namespace {
+
+/// @p world moved to the floor point @p floor_offset (object-local) away.
+transform2d rebased_on_floor(const transform2d& world, vec2 floor_offset) {
+  transform2d t = world;
+  const vec2 floor = world.apply(floor_offset);
+  t.tx = floor.x;
+  t.ty = floor.y;
+  return t;
+}
+
+} // namespace
+
 bool make_shadow_caster(const sprite_component& mesh, int cell_index, const transform2d& world, const void* owner,
-    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out) {
-  if (!mesh.casts_shadows() || mesh.shadow_surface_flat())
+    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out, vec2 floor_offset) {
+  if (!mesh.casts_shadows() || mesh.flat_on_ground())
     return false;
-  return make_card_caster(mesh.local_cell_rect(cell_index), mesh.height() * mesh.pivot().y,
-      mesh.shadow_height_override(), world, owner, 0, uv_min, uv_max, albedo, out);
+  // The card stands on the floor point: its rect and height are measured
+  // from there (spec/49_fake_perspective DESIGN 3.9).
+  const rect cell = mesh.local_cell_rect(cell_index);
+  return make_card_caster(rect{cell.min - floor_offset, cell.max - floor_offset},
+      mesh.height() * mesh.pivot().y + floor_offset.y, mesh.shadow_height_override(),
+      rebased_on_floor(world, floor_offset), owner, 0, uv_min, uv_max, albedo, out);
 }
 
 uint64_t tile_shadow_part(tile_coord cell) {
@@ -110,7 +127,7 @@ transform2d tile_card_world(const transform2d& map_world, const rect& tile_local
 bool make_tile_shadow_caster(const tilemap_component& map, tile_coord cell, const rect& tile_local,
     const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo,
     shadow_caster& out) {
-  if (!map.casts_shadows() || map.shadow_surface_flat())
+  if (!map.casts_shadows() || map.flat_on_ground())
     return false;
   if (map.flip_y())
     std::swap(uv_min.y, uv_max.y);
@@ -132,21 +149,22 @@ shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coo
   r.uv_max = uv_max;
   r.albedo = albedo;
   r.receives = map.receives_shadows();
-  r.flat = map.shadow_surface_flat();
+  r.flat = map.flat_on_ground();
   return r;
 }
 
 shadow_receiver make_shadow_receiver(const sprite_component& mesh, int cell_index, const transform2d& world,
-    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo) {
+    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo, vec2 floor_offset) {
   shadow_receiver r;
   r.owner = owner;
-  r.world = world;
-  r.local = mesh.local_cell_rect(cell_index);
+  r.world = rebased_on_floor(world, floor_offset);
+  const rect cell = mesh.local_cell_rect(cell_index);
+  r.local = rect{cell.min - floor_offset, cell.max - floor_offset};
   r.uv_min = uv_min;
   r.uv_max = uv_max;
   r.albedo = albedo;
   r.receives = mesh.receives_shadows();
-  r.flat = mesh.shadow_surface_flat();
+  r.flat = mesh.flat_on_ground();
   return r;
 }
 
@@ -161,8 +179,10 @@ struct shadow_vertex {
   float lx, ly;         // receiver-local coordinates, 0..1 inside its quad
   float ru0, rv0, ru1, rv1; // receiver uv rect
   float r, g, b, a;     // one-hot channel * fade
+  float w = 1.0f;       // clip w: depth factor of a ground vertex under perspective, else 1
+  float pad_w = 0.0f;
 };
-static_assert(sizeof(shadow_vertex) == 14 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
+static_assert(sizeof(shadow_vertex) == 16 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
 
 struct fullscreen_vertex {
   float x, y, u, v;
@@ -193,6 +213,7 @@ gpu_pipeline_desc stamp_pipeline_desc(
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, lx))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, ru0))},
       {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, r))},
+      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, w))},
   };
   desc.vertex_stride = sizeof(shadow_vertex);
   desc.color_target_count = 1;
@@ -397,7 +418,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
   // or onto a receiver's card plane, and appends its strips to the writer.
   auto emit_caster = [&](const shadow_layer& layer, const shadow_light& light, const shadow_caster& c,
                          const shadow_receiver* receiver, const rect* receiver_bounds) {
-    const int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
+    int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
     std::vector<stamp_row> rows(static_cast<size_t>(n) + 1);
     const float plane_y = receiver ? receiver->world.ty : 0.0f;
     rect bounds{};
@@ -448,9 +469,14 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
 
     auto make_vertex = [&](vec2 world_pos, float fade, float uu, float vv) {
       shadow_vertex v{};
-      const vec2 clip = layer.view.to_clip(world_pos);
+      // A shadow on an upright receiver lies on its billboard: map it about
+      // the receiver's feet under perspective (spec/49 section 3.6).
+      const vec2 clip = receiver ? layer.view.to_clip_upright({receiver->world.tx, receiver->world.ty}, world_pos)
+                                 : layer.view.to_clip(world_pos);
       v.x = clip.x;
       v.y = clip.y;
+      // Ground vertices carry their depth as clip w: perspective-correct uv.
+      v.w = receiver ? 1.0f : layer.view.depth(world_pos.y);
       v.cu = uu;
       v.cv = vv;
       if (receiver) {
@@ -516,10 +542,12 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         const vec2 uvs[4] = {{cell.uv_min.x, cell.uv_min.y}, {cell.uv_max.x, cell.uv_min.y},
             {cell.uv_max.x, cell.uv_max.y}, {cell.uv_min.x, cell.uv_max.y}};
         shadow_vertex quad[4]{};
+        const vec2 feet{cell.world.tx, cell.world.ty};
         for (int i = 0; i < 4; ++i) {
-          const vec2 clip = layer.view.to_clip(corners[i]);
+          const vec2 clip = cell.flat ? layer.view.to_clip(corners[i]) : layer.view.to_clip_upright(feet, corners[i]);
           quad[i].x = clip.x;
           quad[i].y = clip.y;
+          quad[i].w = cell.flat ? layer.view.depth(corners[i].y) : 1.0f;
           quad[i].cu = uvs[i].x;
           quad[i].cv = uvs[i].y;
         }

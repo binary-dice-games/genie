@@ -484,6 +484,44 @@ class _Ui:
 
 ui = _Ui()
 
+
+class _Camera:
+    """The Game view's camera: exact screen <-> ground conversion, with the
+    camera's ground perspective included (spec/49_fake_perspective)."""
+
+    def screen_to_world(self, x, y):
+        """The ground point (x, y) under a screen position of the Game view."""
+        r = _genie.manager('ui').screen_to_world(x, y)
+        return (r.x, r.y)
+
+    def world_to_screen(self, x, y):
+        """The screen position of the ground point (x, y)."""
+        r = _genie.manager('ui').world_to_screen(x, y)
+        return (r.x, r.y)
+
+    def pointer_world(self):
+        """The ground point under the mouse (or touch), or None when it is
+        not over the Game view."""
+        r = _genie.manager('ui').pointer_world()
+        return (r.x, r.y) if r.inside else None
+
+    def pointer_cast(self, scene, from_x, from_y, ignore=None, include_triggers=False):
+        """Ray cast on the ground from (from_x, from_y) to the point under
+        the mouse, exact under perspective. Returns what
+        ``genie.physics.ray_cast`` returns, or None when the pointer is not
+        over the Game view."""
+        p = self.pointer_world()
+        if p is None:
+            return None
+        if ignore is None:
+            return physics.ray_cast(scene, from_x, from_y, p[0], p[1],
+                                    include_triggers=include_triggers)
+        return physics.ray_cast(scene, from_x, from_y, p[0], p[1],
+                                ignore=ignore, include_triggers=include_triggers)
+
+
+camera = _Camera()
+
 class _Settings:
     """The player's settings (bool, number or string values), persisted by
     the engine in settings.json; keys such as ``audio.music_volume``,

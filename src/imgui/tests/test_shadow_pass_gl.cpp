@@ -265,7 +265,8 @@ struct fullscreen_vertex {
 /// Lights one white pixel with a point light that has shadow channel 0 and
 /// returns its red value for a mask texel of @p mask_r.
 int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float strength, float light_y = 0.0f,
-    bool upright = false, bool directional = false) {
+    bool upright = false, bool directional = false, float perspective = 0.0f, int row = 4, float light_x = 0.0f,
+    float light_height = 40.0f, float light_range = 200.0f) {
   genie::gpu_pipeline_desc desc;
   desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingFragSrc);
@@ -278,14 +279,16 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
 
   test_lighting_uniforms u{};
   u.camera[2] = 1.0f;
+  u.camera[3] = perspective; // ground perspective strength (spec/49)
   u.viewport[0] = u.viewport[1] = 8.0f;
   u.light_count[0] = 1;
-  u.lights[0].pos[2] = 40.0f; // height
+  u.lights[0].pos[0] = light_x;
+  u.lights[0].pos[2] = light_height;
   u.lights[0].pos[3] = 0.0f;  // shadow channel 0
   u.lights[0].dir[3] = strength;
   u.lights[0].color_intensity[0] = u.lights[0].color_intensity[1] = u.lights[0].color_intensity[2] = 1.0f;
   u.lights[0].color_intensity[3] = 1.0f;
-  u.lights[0].range = 200.0f;
+  u.lights[0].range = light_range;
   u.lights[0].light_type = directional ? 1 : 0;
   u.lights[0].pos[1] = light_y;
   if (directional) {
@@ -307,10 +310,34 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
   renderer.end_gpu_pass();
   std::vector<uint8_t> rgba;
   EXPECT_TRUE(renderer.read_gpu_target(target, 0, rgba));
-  return rgba.empty() ? -1 : rgba[(4 * 8 + 4) * 4];
+  return rgba.empty() ? -1 : rgba[(static_cast<size_t>(row) * 8 + 4) * 4];
+}
+
+/// The red value (0-255) a white pixel at (@p sp_x, @p sp_y) world units
+/// from the camera gets from a point light at ground (@p lx, @p ly): its
+/// normal is flat, so it is `height / dist * (1 - dist / range)`.
+int expected_red(float wx, float wy, float lx, float ly, float h, float range) {
+  const float dist = std::sqrt((lx - wx) * (lx - wx) + (ly - wy) * (ly - wy) + h * h);
+  return static_cast<int>(255.0f * (h / dist) * std::max(0.0f, 1.0f - dist / range));
 }
 
 } // namespace
+
+TEST_F(ShadowPassGlTest, LightingShaderReconstructsGroundPositionsUnderPerspective) {
+  // 8x8 view, zoom 1, strength 0.5: the bottom row (screen offset 3.5 below
+  // the centre) is ground at 3.5 / (1 + 0.5 * 2 / 8 * 3.5) = 2.435, not 3.5
+  // (the ground inverse, spec/49 section 2). A tight light at that spot
+  // distinguishes the two.
+  const float s = 0.5f, k = s * 2.0f / 8.0f;
+  const float sy = 3.5f, sx = 0.5f;
+  const float w = 1.0f / (1.0f + k * sy);
+  const int tilted = lit_red_with_mask(*renderer_, 0, 1.0f, sy * w, false, false, s, 7, sx * w, 1.0f, 6.0f);
+  EXPECT_NEAR(tilted, expected_red(sx * w, sy * w, sx * w, sy * w, 1.0f, 6.0f), 4); // light straight above
+  // The same light and pixel without perspective: the pixel is farther away.
+  const int flat = lit_red_with_mask(*renderer_, 0, 1.0f, sy * w, false, false, 0.0f, 7, sx * w, 1.0f, 6.0f);
+  EXPECT_NEAR(flat, expected_red(sx, sy, sx * w, sy * w, 1.0f, 6.0f), 4);
+  EXPECT_GT(tilted, flat + 20);
+}
 
 TEST_F(ShadowPassGlTest, LightingShaderScalesAShadowLightByTheMask) {
   const int lit = lit_red_with_mask(*renderer_, 0, 1.0f);
@@ -340,7 +367,7 @@ std::shared_ptr<genie::tilemap_component> upright_map(bool casts, float shadow_h
   auto map = bdg::bison::dynamic::instantiate<genie::tilemap_component>(
       bdg::bison::key_t{"genie"}, bdg::bison::key_t{"TilemapComponent"});
   (*map)[bdg::bison::key_t{"cast_shadows"}] = casts;
-  (*map)[bdg::bison::key_t{"shadow_surface"}] = bdg::bison::key_t{"Upright"};
+  (*map)[bdg::bison::key_t{"ground_orientation"}] = bdg::bison::key_t{"Upright"};
   (*map)[bdg::bison::key_t{"shadow_height"}] = shadow_height;
   return map;
 }
@@ -382,7 +409,7 @@ TEST(TileShadowCards, ShadowHeightStretchesEveryTileAndFlatOrOffDoesNotCast) {
   EXPECT_FLOAT_EQ(c.z_top, 40.0f);
   EXPECT_FALSE(genie::make_tile_shadow_caster(*upright_map(false), {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
   auto flat = upright_map(true);
-  (*flat)[bdg::bison::key_t{"shadow_surface"}] = bdg::bison::key_t{"Flat"};
+  (*flat)[bdg::bison::key_t{"ground_orientation"}] = bdg::bison::key_t{"Flat"};
   EXPECT_FALSE(genie::make_tile_shadow_caster(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
   // A receiving floor tile needs no record; one that opts out does.
   genie::shadow_receiver r = genie::make_tile_shadow_receiver(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {});

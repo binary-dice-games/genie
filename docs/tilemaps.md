@@ -168,7 +168,7 @@ methods take an optional `page`. Design:
 ## Shadows
 
 A tilemap is floor by default: shadows lie on it and it casts none. Set its
-**Shadow Surface** to `Upright` and turn on **Cast Shadows** to make every
+**Ground Orientation** to `Upright` and turn on **Cast Shadows** to make every
 tile a wall that throws shadows; see [shadows.md](shadows.md#tilemaps).
 The setting is per tilemap, so keep floor and walls on separate maps. The
 `tilemap_shadows` demo scene is a walled courtyard built this way.

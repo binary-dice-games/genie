@@ -64,6 +64,10 @@ struct mesh_cell_ref {
  *  - `"screen_space"` (`bool`, default `false`) -- the layer ignores the
  *    camera position (keeps its zoom) and `"camera_distance"`: a sky backdrop
  *    or HUD (DESIGN section 3.4).
+ *  - `"perspective"` (`bool`, default `true`) -- whether the active camera's
+ *    ground perspective (spec/49_fake_perspective) tilts this layer. Off: the
+ *    layer is drawn orthographically, e.g. a HUD or a backdrop. Screen-space
+ *    layers are never tilted.
  *  - `"after_post_processing"` (`bool`, default `false`) -- a screen-space
  *    layer drawn over the finished post-processing (spec/34_post_processing
  *    DESIGN section 3.9).
@@ -111,6 +115,11 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        Cached like `visible()`: read once per layer per frame.
   float camera_distance() const;
 
+  /// @brief `"perspective"` (default `true`): the camera's ground
+  ///        perspective applies to this layer (`layer_view()`).
+  bool perspective_enabled() const {
+    return cached_field_or<bool>(*this, perspective_field_, bison::key_t{"perspective"}, true);
+  }
   /// @brief Cached `"screen_space"` (default `false`).
   bool screen_space() const {
     return cached_field_or<bool>(*this, screen_space_field_, bison::key_t{"screen_space"}, false);
@@ -284,6 +293,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   mutable bison::field* locked_field_ = nullptr;
   mutable bison::field* camera_distance_field_ = nullptr;
   mutable bison::field* screen_space_field_ = nullptr;
+  mutable bison::field* perspective_field_ = nullptr;
   mutable bison::field* sort_mode_field_ = nullptr;
   mutable bison::field* sort_axis_field_ = nullptr;
 

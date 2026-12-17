@@ -232,6 +232,11 @@ positional arguments use the keys `"0"`, `"1"`, ...
 
 ## Ray casting
 
+From the mouse: `genie.camera.pointer_cast(scene, from_x, from_y, ignore=obj)`
+casts from a world point to the ground point under the mouse, exact under
+[perspective](perspective.md); `genie.camera.screen_to_world(x, y)` converts a
+Game-view screen position to a ground point.
+
 `genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
 physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
 `normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the

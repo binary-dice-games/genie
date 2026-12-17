@@ -88,7 +88,7 @@ card** standing on the floor:
   mesh above the pivot: `mesh height * pivot.y` in world units. Texels below
   the pivot (`z < 0`) are ignored by the shadow code.
 
-A sprite whose `"shadow_surface"` is `"Flat"` is instead a decal **on** the
+A sprite whose `"ground_orientation"` is `"Flat"` is instead a decal **on** the
 floor (rug, puddle, floor tile): `H = 0`, it never casts, it receives on the
 floor plane.
 
@@ -321,7 +321,7 @@ pivot and height the model needs are already its data.
 |---|---|---|---|
 | `"cast_shadows"` | bool | false | The object projects a shadow (its albedo alpha silhouette). |
 | `"receive_shadows"` | bool | true | The object is darkened by shadows that fall on it. |
-| `"shadow_surface"` | enum `Upright`/`Flat` | `Upright` | `Upright` = standing card (3.1); `Flat` = decal on the floor, never casts. |
+| `"ground_orientation"` | enum `Upright`/`Flat` | `Upright` | `Upright` = standing card (3.1); `Flat` = decal on the floor, never casts. |
 | `"shadow_height"` | float | 0 | Card height in world units; 0 = auto (mesh height above the pivot). |
 
 Defaults keep existing scenes unchanged (casting is off); `receive_shadows`
@@ -339,7 +339,7 @@ is a wall or every tile is floor. Walls and floor go on separate tilemaps.
 |---|---|---|---|
 | `"cast_shadows"` | bool | false | Every tile of an `Upright` map projects a shadow (its image's alpha silhouette, current animation frame). |
 | `"receive_shadows"` | bool | true | Shadows falling on the tiles darken them. |
-| `"shadow_surface"` | enum `Upright`/`Flat` | `Flat` | `Flat` = floor (the previous behaviour); `Upright` = every tile is a standing card. |
+| `"ground_orientation"` | enum `Upright`/`Flat` | `Flat` | `Flat` = floor (the previous behaviour); `Upright` = every tile is a standing card. |
 | `"shadow_height"` | float | 0 | Card height of every tile in world units; 0 = the tile image's height. |
 
 **Tile cards.** A drawn tile of an `Upright` map is the card of 3.1 with its

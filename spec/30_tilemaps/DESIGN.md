@@ -218,7 +218,7 @@ roof's edges) on a layer above it, since a cell holds one tile.
 | `"collision"` | `bool` | Build physics bodies from collidable tiles (default `true`). |
 | `"friction"`, `"restitution"` | `float` | Box2D material of those bodies (Box2D defaults). |
 | `"seed"` | `int32` | Random seed for group painting (section 4.3). |
-| `"cast_shadows"`, `"receive_shadows"`, `"shadow_surface"`, `"shadow_height"` | | Shadows for the whole map (spec/33_2d_shadows/DESIGN.md section 5.3): `Flat` (default) = floor, `Upright` = every tile a standing wall card. |
+| `"cast_shadows"`, `"receive_shadows"`, `"ground_orientation"`, `"shadow_height"` | | Shadows for the whole map (spec/33_2d_shadows/DESIGN.md section 5.3): `Flat` (default) = floor, `Upright` = every tile a standing wall card. |
 
 Cell `(0, 0)`'s bounding box starts at the local origin; +y is down
 (spec 07 conventions). The owning object's world transform places, rotates

@@ -16,7 +16,7 @@ layout(location = 0) in vec2 in_position; // clip-space (NDC) x, y
 layout(location = 1) in vec3 in_uv_emissive; // texture u, v, emissive
 layout(location = 2) in vec4 in_color; // tint: mesh colour or particle colour
 layout(location = 3) in vec2 in_facing; // height above the sprite base, upright flag
-layout(location = 4) in vec2 in_normal_sign; // -1 for a mirrored axis of the normal map
+layout(location = 4) in vec3 in_normal_sign_w; // -1 for a mirrored axis of the normal map; clip w
 
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out float v_emissive;
@@ -28,7 +28,7 @@ void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
-  v_normal_sign = in_normal_sign;
+  v_normal_sign = in_normal_sign_w.xy;
   // Stored as (h + 64) / 512, so an 8-bit channel covers -64..448.
   v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
   // to_clip() (genie_ui_renderer.cpp) emits NDC with -1 = the screen's top
@@ -36,5 +36,9 @@ void main() {
   // render-target row v=0 is then the screen's top, the orientation the
   // lighting pass's UV -> world reconstruction and the final composite both
   // assume (spec/07_rendering/DESIGN.md's "Clip-space orientation").
-  gl_Position = vec4(in_position.x, -in_position.y, 0.0, 1.0);
+  // Ground-perspective flat quads carry their depth factor as clip w, so uv
+  // and the other varyings interpolate perspective-correctly (spec/49 3.5);
+  // everything else has w = 1.
+  float w = in_normal_sign_w.z;
+  gl_Position = vec4(in_position.x * w, -in_position.y * w, 0.0, w);
 }

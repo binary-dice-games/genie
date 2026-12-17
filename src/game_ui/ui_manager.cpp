@@ -1518,6 +1518,8 @@ void ui_manager::sync_values(scene& sc, float dt) {
 
 bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer& pointer, float dt,
                                const ui_nav_input& nav, const ui_text_entry& text) {
+  view_ = base;
+  pointer_ = pointer;
   // Panels: new ones, script requests, transitions.
   sync_panels(sc);
   scene_panels& ps = *panels_[&sc];
@@ -1850,6 +1852,39 @@ void register_ui_manager() {
              },
           attr<DisplayName>("ui_scale"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
           attr<Description>("The player's UI scale.")});
+  // Ground picking for scripts (spec/49 section 3.7): exact under perspective.
+  auto point_result = [](vec2 p) {
+    dynamic result;
+    result["x"_key] = p.x;
+    result["y"_key] = p.y;
+    return result;
+  };
+  proto->addMethod("pointer_world"_rkey,
+      method{[point_result](dynamic& self, const dynamic&) -> dynamic {
+               auto& ui = static_cast<ui_manager&>(self);
+               dynamic result = point_result(ui.screen_to_world(ui.game_pointer().screen));
+               result["inside"_key] = ui.game_pointer().inside;
+               return result;
+             },
+          attr<DisplayName>("pointer_world"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("The ground point under the pointer in the Game view (exact under perspective): "
+                            "\"x\", \"y\", and \"inside\" (the pointer is over the view).")});
+  proto->addMethod("screen_to_world"_rkey,
+      method{[point_result](dynamic& self, const dynamic& p) -> dynamic {
+               return point_result(static_cast<ui_manager&>(self).screen_to_world(
+                   {p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)}));
+             },
+          attr<DisplayName>("screen_to_world"), attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<Description>("The ground point under a Game-view screen position: \"x\", \"y\".")});
+  proto->addMethod("world_to_screen"_rkey,
+      method{[point_result](dynamic& self, const dynamic& p) -> dynamic {
+               return point_result(static_cast<ui_manager&>(self).world_to_screen(
+                   {p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)}));
+             },
+          attr<DisplayName>("world_to_screen"), attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<Description>("The Game-view screen position of a ground point: \"x\", \"y\".")});
   proto->addMethod("pointer_over_ui"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                dynamic result;

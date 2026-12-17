@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Fake perspective: a Flat floor tilemap and an Upright wall tilemap on a tilted ground, with a stacked box sharing the bottom box\u0027s floor pivot.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps",
+    "topic:perspective"
+  ],
+  "authored_by": "ai"
+}

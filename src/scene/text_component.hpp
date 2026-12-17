@@ -93,6 +93,15 @@ class text_component : public component {
   ///        `[width/2, height/2]` for the default, same shape as
   ///        `sprite_component::local_cell_rect()`'s full-mesh extent.
   rect local_rect() const;
+  /// @brief Whether `"ground_orientation"` is `"Flat"`: the text lies in the
+  ///        ground under camera perspective (spec/49_fake_perspective)
+  ///        instead of standing on it (the default, `"Upright"`).
+  bool flat_on_ground() const {
+    return cached_field_or<bison::key_t>(
+               *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Upright"})
+               .id == bison::key_t{"Flat"}.id;
+  }
+
 
   /// @brief Set `"width"`/`"height"` (UI layout, spec/44_game_ui section
   ///        5.2); no-op when unchanged.
@@ -164,6 +173,7 @@ class text_component : public component {
 
  private:
   mutable bison::field* font_size_field_ = nullptr;
+  mutable bison::field* ground_orientation_field_ = nullptr;
   float size_scale_ = 1.0f;
   std::shared_ptr<font_asset> resolved_font_;
   std::string resolved_font_name_; ///< The name resolved_font_ was loaded for.

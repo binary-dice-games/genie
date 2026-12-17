@@ -57,7 +57,7 @@ struct gpu_light {
 };
 
 layout(set = 3, binding = 0) uniform LightingUniforms {
-  vec4 camera; // x, y, zoom, unused
+  vec4 camera; // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size; // width, height, debug view (1 = normals), unused
   ivec4 light_count; // x = count, yzw unused
   gpu_light lights[MAX_LIGHTS];
@@ -91,8 +91,12 @@ void main() {
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
   vec2 screen_px = v_uv * u.viewport_size.xy;
-  vec2 world_xy = u.camera.xy + (screen_px - u.viewport_size.xy * 0.5) / u.camera.z;
-  vec3 frag_pos = vec3(world_xy, 0.0);
+  // With ground perspective (u.camera.w = strength, spec/49_fake_perspective)
+  // the mapping is the plane homography; k is its depth slope per world unit.
+  vec2 sp = (screen_px - u.viewport_size.xy * 0.5) / u.camera.z;
+  float persp_k = u.camera.w * 2.0 / u.viewport_size.y * u.camera.z;
+  float ground_w = 1.0 / max(1.0 + persp_k * sp.y, 0.02);
+  vec2 world_xy = u.camera.xy + sp * ground_w;
 
   vec4 shadow_mask = texture(shadow_tex, v_uv);
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
@@ -108,7 +112,17 @@ void main() {
   float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
   // Height = coarse (R) + remainder (B, in 1/255 steps), see geometry.frag.glsl.
   float height_enc = (facing.r + facing.b / 255.0) * inv_facing;
-  float base_y = world_xy.y + height_enc * 512.0 - 64.0;
+  float height = height_enc * 512.0 - 64.0;
+  float base_y = world_xy.y + height;
+  if (persp_k != 0.0 && upright > 0.5) {
+    // An upright pixel stands on a ground base point; its screen offset above
+    // the base is height scaled by the ground scale there. Solve for the base.
+    float base_sy = (sp.y + height) / max(1.0 - persp_k * height, 0.02);
+    float base_w = 1.0 / max(1.0 + persp_k * base_sy, 0.02);
+    base_y = u.camera.y + base_sy * base_w;
+    world_xy = vec2(u.camera.x + sp.x * base_w, base_y - height);
+  }
+  vec3 frag_pos = vec3(world_xy, 0.0);
   vec3 lit = vec3(0.0);
   int count = u.light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {

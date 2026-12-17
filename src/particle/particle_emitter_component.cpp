@@ -238,6 +238,17 @@ void register_particle_emitter_component() {
           attr<Description>("0 = particles are lit by the scene's lights like sprites, 1 = they show "
                             "their own colour unlit (fire, sparks). Clamped to [0, 1]."),
           attr<Category>("Rendering"), attr<Order>(17)});
+  proto->addField(
+      "ground_orientation"_rkey,
+      field{
+          "Upright"_rkey,
+          attr<DisplayName>("Ground Orientation"),
+          attr<Description>("How the particles sits in the world under camera perspective. \"Upright\": stands on "
+                            "the ground at its origin as a billboard. \"Flat\": lies in the ground and is "
+                            "foreshortened with it."),
+          attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
+          attr<Category>("Rendering"), attr<Order>(18)});
+  (void)"Flat"_rkey;
   // Post-processing mask (spec/34_post_processing/DESIGN.md section 3.5).
   proto->addField(
       "post_mask"_rkey,
