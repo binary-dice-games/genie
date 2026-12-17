@@ -158,6 +158,16 @@ tiles share only diagonal corners with their neighbours, so their bottom
 corners can differ from the neighbour's by a fraction of a pixel under strong
 perspective: documented limitation (7).
 
+**Stamps: stacked in z or placed in y.** A tilemap cannot tell a tile above in
+y from a tile above in height, but a stamp can: within one stamp, a piece with
+another piece of the same stamp directly below it is stacked in z, and stands
+where the pieces below stand (`tile_stack_rows()` / `tile_floor_y()` in
+`tilemap_draw`); a piece with nothing under it stands on its own cell. A house
+sliced into 4 x 4 pieces is therefore one rigid billboard on its bottom row
+(one scale, no steps), while a lone wall run in y is still separate boxes.
+Orthogonal, un-mirrored maps only; shadow receivers still use each piece's own
+cell.
+
 ### 3.5 Flat quads: perspective-correct interpolation
 
 The ground map is a projective transform, which a GPU interpolates exactly when

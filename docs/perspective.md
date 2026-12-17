@@ -80,6 +80,13 @@ the same way; the whole ground plane is tilted. An upright isometric tile
 touches its diagonal neighbours only at corners, so under strong perspective a
 sub-pixel mismatch there is possible.
 
+**Stamps stack.** On an Upright map, a piece of a stamp (a house sliced into
+pieces) with another piece of the same stamp directly below it is stacked in
+height: the column stands on the stamp's bottom row, so the house is one rigid
+standing object. A piece with nothing under it, and any tile that is not part
+of a stamp, stands on its own cell, so a wall running away from the camera is
+still a row of separate boxes. This applies to orthogonal, un-mirrored maps.
+
 ## Limits
 
 - Shadow softness does not widen toward the camera.

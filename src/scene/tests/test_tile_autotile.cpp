@@ -3,6 +3,7 @@
 
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/tile_autotile.hpp"
+#include "src/scene/tilemap_draw.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -337,6 +338,21 @@ TEST_F(TileAutotile, StampPlacedAtAnchor) {
   EXPECT_EQ(map->get_tile({6, 4}), 11);
   EXPECT_EQ(map->get_tile({5, 5}), 12);
   EXPECT_EQ(map->get_tile({6, 5}), 13);
+}
+
+TEST_F(TileAutotile, StampPiecesOnTopOfEachOtherStackInZ) {
+  use(stamp_set());
+  genie::apply_paint(*map, genie::place_stamp(*map, *ts, {5, 5}, 2, 0, 0));
+  // The top row stands where the bottom row does: one cell down.
+  EXPECT_EQ(genie::tile_stack_rows(*map, ts.get(), {5, 4}), 1);
+  EXPECT_EQ(genie::tile_stack_rows(*map, ts.get(), {6, 4}), 1);
+  EXPECT_EQ(genie::tile_stack_rows(*map, ts.get(), {5, 5}), 0);
+  // A piece with nothing under it (here: erased) stands on its own cell, and
+  // so does a tile that is not part of a stamp.
+  map->set_tiles({{5, 5}}, {0});
+  EXPECT_EQ(genie::tile_stack_rows(*map, ts.get(), {5, 4}), 0);
+  genie::apply_paint(*map, genie::place_stamp(*map, *ts, {9, 9}, 3, 0, 0));
+  EXPECT_EQ(genie::tile_stack_rows(*map, ts.get(), {9, 9}), 0);
 }
 
 TEST_F(TileAutotile, StampRegionPlacesOnlyThatPart) {

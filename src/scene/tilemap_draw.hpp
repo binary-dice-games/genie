@@ -87,6 +87,21 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
 ///        nothing if the cell is empty or its tileset/atlas is not loaded.
 std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, double time_seconds);
 
+/// @brief How many cells below @p cell the floor of the tile standing there
+///        is, under fake perspective (spec/49 DESIGN 3.4): within one stamp,
+///        a piece with another piece of the same stamp directly below it is
+///        stacked in z (it stands where the pieces below stand), while a
+///        piece with nothing below it stands on its own cell. 0 for every
+///        other tile, for non-orthogonal grids and for mirrored maps.
+int tile_stack_rows(const tilemap_component& map, tile_coord cell);
+/// @overload With an explicit @p tileset (the map's own when null).
+int tile_stack_rows(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell);
+
+/// @brief Local y of the floor line the tile at @p cell stands on: the bottom
+///        edge of its cell (the top one when mirrored upside down), moved
+///        down by `tile_stack_rows()` cells.
+float tile_floor_y(const tilemap_component& map, tile_coord cell);
+
 /// @brief World sort point of the tile at @p cell: its cell's bounding-box
 ///        bottom-centre plus the tile's `sort_offset` property (DESIGN 4.4).
 vec2 tile_sort_point(const tilemap_component& map, tile_coord cell);

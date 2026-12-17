@@ -1542,7 +1542,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           vec2 tile_point = local_point;
           if (tilted && !map->flat_on_ground()) {
             const rect& tl = tiles[t].local;
-            const float foot = map->flip_y() ? tl.min.y : tl.max.y;
+            const float foot = tile_floor_y(*map, tiles[t].cell);
             const vec2 pivot = object_floor_offset(*obj); // shared floor of a stack
             const vec2 feet = world.apply({(tl.min.x + tl.max.x) * 0.5f + pivot.x, foot + pivot.y});
             tile_point = inv_world.apply(lview.to_world_upright(feet, screen_point));
@@ -4293,7 +4293,9 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
           world.apply({l.max.x, l.max.y}), world.apply({l.min.x, l.max.y})};
       const vec2 uvs[4] = {{entry->uv.min.x, entry->uv.min.y}, {entry->uv.max.x, entry->uv.min.y},
           {entry->uv.max.x, entry->uv.max.y}, {entry->uv.min.x, entry->uv.max.y}};
-      const float foot = map.flip_y() ? l.min.y : l.max.y;
+      // The floor: the tile's own cell bottom, or for a piece stacked in z on
+      // other pieces of its stamp, the bottom of the stack (spec/49 3.4).
+      const float foot = map.flat_on_ground() ? (map.flip_y() ? l.min.y : l.max.y) : tile_floor_y(map, tile.cell);
       geometry_vertex tmpl{};
       tmpl.emissive = emissive;
       tmpl.r = t.r;
