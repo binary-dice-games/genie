@@ -110,8 +110,15 @@ enum class tile_collision { None, Full, RampLeft, RampRight, Sprite };
 /// @brief Parses a `collision` property value; unknown reads as `None`.
 tile_collision parse_tile_collision(const std::string& value);
 
+/// @brief `occluder` values (spec/50_light_occlusion/DESIGN.md section 3.2):
+///        `Full` is the whole cell, `Collision` the tile's collision shapes.
+enum class tile_occluder { None, Full, Collision };
+
+/// @brief Parses an `occluder` property value; unknown reads as `None`.
+tile_occluder parse_tile_occluder(const std::string& value);
+
 /// @brief The built-in schema entries (`collision`, `ramp_heights`,
-///        `nav_cost`), always present in every tileset.
+///        `nav_cost`, `occluder`), always present in every tileset.
 const std::vector<tile_property_def>& builtin_tile_properties();
 
 /// @brief Parses tileset definition JSON text (a `.tileset.json` source) into @p out (DESIGN 5.2) and

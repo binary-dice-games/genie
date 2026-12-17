@@ -55,6 +55,12 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
       (*c)[key_t{"values"}] = img.collider->values;
       (*n)[key_t{"collider"}] = c;
     }
+    if (img.occluder) {
+      auto o = node();
+      (*o)[key_t{"shape"}] = img.occluder->shape;
+      (*o)[key_t{"values"}] = img.occluder->values;
+      (*n)[key_t{"occluder"}] = o;
+    }
     return n;
   });
   return write(kAtlasFormat, *root);
@@ -122,6 +128,13 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
         col.shape = get<std::string>(c, "shape");
         col.values = get<std::vector<float>>(c, "values");
         img.collider = std::move(col);
+      }
+      if (n.findField(key_t{"occluder"})) {
+        const dynamic& o = child(n, "occluder");
+        atlas_occluder_record occ;
+        occ.shape = get<std::string>(o, "shape");
+        occ.values = get<std::vector<float>>(o, "values");
+        img.occluder = std::move(occ);
       }
       data.images.push_back(std::move(img));
     });
@@ -191,6 +204,8 @@ atlas_data atlas_from_json(const std::string& text) {
         }
       if (auto c = e.find("collider"); c != e.end() && c->is_object() && c->contains("values"))
         img.collider = atlas_collider_record{str_of(*c, "shape", ""), (*c)["values"].get<std::vector<float>>()};
+      if (auto o = e.find("occluder"); o != e.end() && o->is_object() && o->contains("values"))
+        img.occluder = atlas_occluder_record{str_of(*o, "shape", ""), (*o)["values"].get<std::vector<float>>()};
       data.images.push_back(std::move(img));
     }
   }

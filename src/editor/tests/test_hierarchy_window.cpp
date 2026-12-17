@@ -8,7 +8,9 @@
 #include "src/events/event_manager.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/occluder_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/scene/agent_info_component.hpp"
 #include "src/server/genie_context.hpp"
@@ -342,6 +344,23 @@ TEST_F(HierarchyWindowTest, ContextMenuDuplicateAndCreateChild) {
   ASSERT_EQ(table_row_count(), 4u);
   auto loc = genie::locate_object(*ctx_, *ctx_->editor_manager->current_selection());
   ASSERT_TRUE(loc && loc->parent_object);
+}
+
+TEST_F(HierarchyWindowTest, SpriteRowsOfferAddOccluderUndoably) {
+  click_create();
+  const auto sel = ctx_->editor_manager->current_selection();
+  ASSERT_TRUE(sel);
+  auto* obj = genie::resolve_object(*ctx_, genie::object_ref{"Demo"_key, sel->object_id});
+  ASSERT_NE(obj, nullptr);
+  auto sprite = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  // Rebuild the tree so the row's menu sees the sprite.
+  deselect();
+  select_row(1);
+  row_menu(1, "add_occluder");
+  ASSERT_NE(obj->find_component("OccluderComponent"_key), nullptr);
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(obj->find_component("OccluderComponent"_key), nullptr);
 }
 
 TEST_F(HierarchyWindowTest, DoubleClickRequestsFrameAndRenameRequestsFocus) {

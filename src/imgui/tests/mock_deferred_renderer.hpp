@@ -164,6 +164,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   }
   void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t*) override {
     ASSERT_TRUE(dynamic_texture_dims.count(tex));
+    ++dynamic_texture_updates;
   }
   ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override {
     return ImTextureID{0x60000000u + static_cast<uint32_t>(reinterpret_cast<uintptr_t>(tex))};
@@ -203,6 +204,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   int scissor_calls = 0;
   bool fail_readback = false;
   std::vector<draw_record> draws;
+  int dynamic_texture_updates = 0; ///< `update_dynamic_texture()` calls.
   std::unordered_map<std::string, ImTextureID> texture_ids;
   uint64_t next_texture_id = 1;
 

@@ -2,10 +2,17 @@
 /// @file sprite_meta.cpp
 #include "src/editor/sprite_meta.hpp"
 
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/editor/alpha_trace.hpp"
 #include "src/editor/asset_settings_commands.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/server/genie_context.hpp"
 
+#include <stb_image.h>
+
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -105,8 +112,10 @@ std::string unused_pivot_name(const ojson& meta, const std::string& image, const
       return "pivot" + std::to_string(i);
 }
 
-bool has_collider(const ojson& meta, const std::string& image) {
-  auto it = meta.find("colliders");
+namespace {
+
+bool has_shape(const ojson& meta, const char* list, const std::string& image) {
+  auto it = meta.find(list);
   if (it == meta.end() || !it->is_array())
     return false;
   for (const auto& e : *it)
@@ -115,14 +124,15 @@ bool has_collider(const ojson& meta, const std::string& image) {
   return false;
 }
 
-void set_collider(ojson& meta, const std::string& image, const std::optional<atlas_collider>& collider) {
-  if (!meta.contains("colliders") || !meta["colliders"].is_array())
-    meta["colliders"] = ojson::array();
-  ojson& list = meta["colliders"];
+/// Writes @p shape (a box or circle) as @p image's exact entry of `meta[list]`.
+void set_shape(ojson& meta, const char* list, const std::string& image, const std::optional<atlas_collider>& shape) {
+  if (!meta.contains(list) || !meta[list].is_array())
+    meta[list] = ojson::array();
+  ojson& entries = meta[list];
   bool others = false;
-  for (auto e = list.begin(); e != list.end();) {
+  for (auto e = entries.begin(); e != entries.end();) {
     if (is_entry(*e, image)) {
-      e = list.erase(e);
+      e = entries.erase(e);
     } else {
       others = true;
       ++e;
@@ -130,20 +140,38 @@ void set_collider(ojson& meta, const std::string& image, const std::optional<atl
   }
   ojson entry = ojson::object();
   entry["image"] = image;
-  if (!collider) {
+  if (!shape) {
     // Without an entry a base or animation entry would still apply.
     if (!others) {
-      meta.erase("colliders");
+      meta.erase(list);
       return;
     }
     entry["none"] = true;
-  } else if (collider->shape == atlas_collider::kind::Box) {
-    const rect& b = collider->box;
+  } else if (shape->shape == atlas_collider::kind::Box) {
+    const rect& b = shape->box;
     entry["box_px"] = ojson::array({number(b.min.x), number(b.min.y), number(b.max.x - b.min.x), number(b.max.y - b.min.y)});
   } else {
-    entry["circle_px"] = ojson::array({number(collider->centre.x), number(collider->centre.y), number(collider->radius)});
+    entry["circle_px"] = ojson::array({number(shape->centre.x), number(shape->centre.y), number(shape->radius)});
   }
-  list.push_back(std::move(entry));
+  entries.push_back(std::move(entry));
+}
+
+} // namespace
+
+bool has_collider(const ojson& meta, const std::string& image) {
+  return has_shape(meta, "colliders", image);
+}
+
+void set_collider(ojson& meta, const std::string& image, const std::optional<atlas_collider>& collider) {
+  set_shape(meta, "colliders", image, collider);
+}
+
+bool has_occluder(const ojson& meta, const std::string& image) {
+  return has_shape(meta, "occluders", image);
+}
+
+void set_occluder(ojson& meta, const std::string& image, const std::optional<atlas_occluder>& occluder) {
+  set_shape(meta, "occluders", image, occluder);
 }
 
 namespace {
@@ -179,9 +207,8 @@ std::vector<float> numbers(const ojson& e, const char* key, size_t n) {
 } // namespace
 
 void apply_to_entry(const ojson& meta, const std::string& image, atlas_image_entry& entry) {
-  // Pieces of sliced images carry no authored pivots or collider.
-  if (entry.slice)
-    return;
+  // Pieces of sliced images carry no authored pivots, only a collider and occluder.
+  const bool piece = entry.slice.has_value();
   const vec2 size = entry.pixel_size;
   const auto normalized = [&](const ojson& e) -> std::optional<vec2> {
     if (auto px = numbers(e, "pivot_px", 2); !px.empty() && size.x > 0 && size.y > 0)
@@ -192,47 +219,55 @@ void apply_to_entry(const ojson& meta, const std::string& image, atlas_image_ent
   };
 
   std::map<std::string, std::pair<const ojson*, int>> pivots;
-  if (auto it = meta.find("pivots"); it != meta.end() && it->is_array())
+  if (auto it = meta.find("pivots"); !piece && it != meta.end() && it->is_array())
     for (const auto& e : *it)
       if (const int rank = rank_of(e, image, entry.anim); rank > 0) {
         auto& best = pivots[e.value("name", std::string{})];
         if (rank > best.second)
           best = {&e, rank};
       }
-  const auto fallback = numbers(meta, "default_pivot", 2);
-  entry.pivot = fallback.empty() ? vec2{0.5f, 0.5f} : vec2{fallback[0], fallback[1]};
-  entry.points.clear();
-  for (const auto& [name, best] : pivots) {
-    const auto p = normalized(*best.first);
-    if (!p)
-      continue;
-    if (name.empty())
-      entry.pivot = *p;
-    else
-      entry.points.push_back({name, *p});
+  if (!piece) {
+    const auto fallback = numbers(meta, "default_pivot", 2);
+    entry.pivot = fallback.empty() ? vec2{0.5f, 0.5f} : vec2{fallback[0], fallback[1]};
+    entry.points.clear();
+    for (const auto& [name, best] : pivots) {
+      const auto p = normalized(*best.first);
+      if (!p)
+        continue;
+      if (name.empty())
+        entry.pivot = *p;
+      else
+        entry.points.push_back({name, *p});
+    }
   }
 
-  const ojson* collider = nullptr;
-  int collider_rank = 0;
-  if (auto it = meta.find("colliders"); it != meta.end() && it->is_array())
-    for (const auto& e : *it)
-      if (const int rank = rank_of(e, image, entry.anim); rank > collider_rank) {
-        collider = &e;
-        collider_rank = rank;
-      }
-  entry.collider.reset();
-  if (!collider)
-    return;
-  atlas_collider c;
-  if (auto b = numbers(*collider, "box_px", 4); !b.empty()) {
-    c.box = rect{{b[0], b[1]}, {b[0] + b[2], b[1] + b[3]}};
-    entry.collider = c;
-  } else if (auto r = numbers(*collider, "circle_px", 3); !r.empty()) {
-    c.shape = atlas_collider::kind::Circle;
-    c.centre = {r[0], r[1]};
-    c.radius = r[2];
-    entry.collider = c;
-  }
+  // Collider and light occluder: the most specific entry of each list.
+  const auto resolve = [&](const char* list) -> std::optional<atlas_collider> {
+    const ojson* best = nullptr;
+    int best_rank = 0;
+    if (auto it = meta.find(list); it != meta.end() && it->is_array())
+      for (const auto& e : *it)
+        if (const int rank = rank_of(e, image, entry.anim); rank > best_rank) {
+          best = &e;
+          best_rank = rank;
+        }
+    if (!best)
+      return std::nullopt;
+    atlas_collider c;
+    if (auto b = numbers(*best, "box_px", 4); !b.empty()) {
+      c.box = rect{{b[0], b[1]}, {b[0] + b[2], b[1] + b[3]}};
+      return c;
+    }
+    if (auto r = numbers(*best, "circle_px", 3); !r.empty()) {
+      c.shape = atlas_collider::kind::Circle;
+      c.centre = {r[0], r[1]};
+      c.radius = r[2];
+      return c;
+    }
+    return std::nullopt;
+  };
+  entry.collider = resolve("colliders");
+  entry.occluder = resolve("occluders");
 }
 
 } // namespace sprite_meta
@@ -245,6 +280,39 @@ atlas_image_entry current_sprite_entry(context& ctx, const std::string& path, at
   if (auto meta = files.meta.empty() ? std::nullopt : read_json_file(files.meta))
     sprite_meta::apply_to_entry(*meta, path.substr(hash + 1), entry);
   return entry;
+}
+
+std::vector<vec2> trace_image_outline(context& ctx, const std::string& path) {
+  using namespace bdg::bison;
+  const auto ref = split_atlas_reference(path);
+  if (!ref || !ctx.asset_manager)
+    return {};
+  auto atlas = std::dynamic_pointer_cast<atlas_asset>(ctx.asset_manager->find(ref->first, "AtlasAsset"_key));
+  if (!atlas || atlas->state() != bison::key_t{"loaded"})
+    return {};
+  const auto entry = atlas->find_image(ref->second);
+  const vec2 page = atlas->page_size();
+  if (!entry || entry->page < 0 || page.x <= 0 || page.y <= 0)
+    return {};
+  const std::string page_path = atlas_page_relative_path(ref->first, atlas_channel::Albedo, entry->page);
+  std::ifstream in(ctx.resource_dir / page_path, std::ios::binary);
+  if (page_path.empty() || !in)
+    return {};
+  const std::vector<char> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  int w = 0, h = 0, channels = 0;
+  unsigned char* pixels = stbi_load_from_memory(
+      reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
+  if (!pixels)
+    return {};
+  const int x0 = static_cast<int>(std::lround(entry->uv.min.x * static_cast<float>(w)));
+  const int y0 = static_cast<int>(std::lround(entry->uv.min.y * static_cast<float>(h)));
+  const int iw = std::min(static_cast<int>(std::lround(entry->pixel_size.x)), w - x0);
+  const int ih = std::min(static_cast<int>(std::lround(entry->pixel_size.y)), h - y0);
+  std::vector<vec2> outline;
+  if (x0 >= 0 && y0 >= 0 && iw > 0 && ih > 0)
+    outline = trace_alpha(pixels + (static_cast<size_t>(y0) * w + x0) * 4, iw, ih, w * 4);
+  stbi_image_free(pixels);
+  return outline;
 }
 
 std::unique_ptr<editor_command> make_sprite_meta_command(context& ctx, const std::string& path,

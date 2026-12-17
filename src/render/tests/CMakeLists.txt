@@ -6,6 +6,8 @@ genie_add_test(genie_render_tests
   test_gl_gbuffer_shaders.cpp
   # Pure shadow geometry (spec/33_2d_shadows/DESIGN.md section 3.2).
   test_shadow_projection.cpp
+  # Pure light-occlusion rows (spec/50_light_occlusion/DESIGN.md section 3.3).
+  test_occlusion_map.cpp
   test_post_chain.cpp
   test_text_layout.cpp
   test_target_cache.cpp

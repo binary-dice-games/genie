@@ -11,6 +11,8 @@
 #include "src/math/tile_grid.hpp"
 #include "src/math/vec2.hpp"
 
+#include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace bdg::genie {
@@ -37,6 +39,26 @@ using collision_polygon = std::vector<vec2>;
  * @param tileset  Must be loaded.
  */
 std::vector<collision_polygon> tilemap_chunk_collision(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk,
+    const std::function<bool(int32_t tile_id)>& include = {});
+
+/// @brief The occluders of one tilemap chunk, in the tilemap's local space.
+struct tile_occluder_outline {
+  /// `Full` tiles merged into the outlines of their blobs: outer loops
+  /// clockwise on screen, holes counter-clockwise. One shape (one polygon
+  /// id): the loops must keep their orientation.
+  std::vector<collision_polygon> loops;
+  /// The collision polygons of `Collision` tiles; each its own convex shape.
+  std::vector<collision_polygon> shapes;
+};
+
+/**
+ * @brief The light occluders of chunk @p chunk (spec/50_light_occlusion
+ *        DESIGN 3.2): the tiles whose `occluder` property is `Full` with
+ *        shared cell edges cancelled and collinear edges merged, plus the
+ *        collision polygons of `Collision` tiles.
+ */
+tile_occluder_outline tilemap_chunk_occluders(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk);
 
 } // namespace bdg::genie

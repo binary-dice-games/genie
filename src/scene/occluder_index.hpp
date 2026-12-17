@@ -1,0 +1,37 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file occluder_index.hpp
+ * @brief Collects the occluder edges of a layer for a light
+ *        (spec/50_light_occlusion/DESIGN.md section 3.6).
+ *
+ * There is no persistent index: the layer's component index already finds
+ * every `OccluderComponent` and `TilemapComponent` in O(matches), tile
+ * outlines are cached per chunk, and the renderer skips rebuilding a light's
+ * row when the hash of its edges is unchanged. See PLAN step 2.
+ */
+#pragma once
+
+#include "src/math/rect.hpp"
+#include "src/render/occlusion_map.hpp"
+
+#include <vector>
+
+namespace bdg::genie {
+
+class layer;
+
+/**
+ * @brief Appends, in world space, the edges of every enabled occluder of
+ *        @p lyr whose shape's bounds intersect @p bounds.
+ *
+ * Shapes are appended whole (the "light inside" test needs closed loops) and
+ * get consecutive polygon ids from @p first_polygon_id.
+ * @return The next unused polygon id.
+ */
+int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+/// @brief FNV-1a hash over the edge data, a cheap "did the occluders this
+///        light sees change" key for the row cache.
+uint64_t hash_edges(const std::vector<occlusion::edge>& edges);
+
+} // namespace bdg::genie

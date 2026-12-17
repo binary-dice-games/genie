@@ -7,5 +7,5 @@
   "atlas": "textures/tiles.atlas",
   "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
   "loose": ["stone-wall"],
-  "tiles": {"stone-wall": {"properties": {"collision": "Full"}}}
+  "tiles": {"stone-wall": {"properties": {"collision": "Full", "occluder": "Full"}}}
 }

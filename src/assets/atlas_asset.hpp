@@ -65,6 +65,11 @@ struct atlas_collider {
   float radius = 0.0f;  ///< Circle radius.
 };
 
+/// @brief An image's light occluder (spec/50_light_occlusion/DESIGN.md
+///        section 3.2.1): a box or circle in the image's pixels (+y down),
+///        drawn like the collider in the Inspector's sprite preview.
+using atlas_occluder = atlas_collider;
+
 /// @brief One logical image's location within its atlas: which page (per
 ///        channel -- every channel of one logical image shares the same
 ///        page index and rect, see `texture_atlas_toolchain.hpp`) and its
@@ -96,6 +101,8 @@ struct atlas_image_entry {
   std::vector<atlas_point> points;
   /// Collider shape (the `.meta`'s `"colliders"`), if any.
   std::optional<atlas_collider> collider;
+  /// Light occluder polygon (the `.meta`'s `"occluders"`), if any.
+  std::optional<atlas_occluder> occluder;
 };
 
 /// @brief The local-space position of image point @p uv (normalized, +y

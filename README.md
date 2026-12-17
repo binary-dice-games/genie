@@ -16,7 +16,8 @@ app runs both in one process over the in-memory transport. See
 **Scene and rendering.** Scenes hold layers of objects built from components.
 One deferred pipeline on `sdl3_gpu` and `sdl3_gl`: normal-mapped lights, soft
 2D shadows, y/depth/axis sprite sorting, camera parallax, draw-call batching,
-text, sprite shaders and video textures.
+text, sprite shaders and video textures. Walls and props can block light
+([occlusion](docs/occlusion.md)).
 [Rendering](spec/07_rendering/DESIGN.md),
 [sorting](spec/27_sprite_sorting/DESIGN.md), [shadows](docs/shadows.md)
 
@@ -157,6 +158,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
 | [docs/lights.md](docs/lights.md) | Lights: point/spot lights with inner and outer radius and angle, directional lights, the Scene view light gizmos. |
 | [docs/shadows.md](docs/shadows.md) | 2D shadows: lights, sprites and tilemaps that cast/receive, light height and shadow length, softness, limits, settings. |
+| [docs/occlusion.md](docs/occlusion.md) | Light occlusion: occluder components, tile occluders, light fields, soft edges, settings. |
 | [docs/post_processing.md](docs/post_processing.md) | Camera post-processing: effect slots, the built-in library, writing effects, HUD layers. |
 | [docs/animation.md](docs/animation.md) | Property animation: `.animation` assets, the Animation Component, playback and cross-fades; sprite pivots, pivot events and colliders. |
 | [docs/networking.md](docs/networking.md) | Multiplayer: hosting and joining, client-server and P2P, NetworkComponent, scripts, the demo, the wire format. |

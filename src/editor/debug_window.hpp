@@ -17,7 +17,7 @@ namespace bdg::genie {
 
 /**
  * A small floating panel for the player (`game_shell`): a combo that picks the
- * render view (Lit, Wireframe, Albedo, Normals, Lighting Only, Shadow Buffer)
+ * render view (Lit, Wireframe, Albedo, Normals, Lighting Only, Shadow Buffer, Occlusion)
  * and checkboxes for the grid, navigation and collision overlays.
  *
  * It writes the same transient `editor_manager` state as the editor's View

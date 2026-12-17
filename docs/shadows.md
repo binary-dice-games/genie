@@ -124,8 +124,17 @@ particles and sprites with a custom sprite shader are not affected.
 | `render.shadow_max_casters` | `256` | Casters kept per light and layer (nearest first). |
 | `render.sprite_backlight` | `true` | Lights behind an upright sprite do not light it. |
 
+## Shadows and occlusion
+
+Shadows are the height-based silhouettes of sprites. **Light occlusion**
+([occlusion.md](occlusion.md)) is separate: an occluder (a wall tile or a
+footprint) stops the light on the ground behind it, whatever the sprite
+heights. The two multiply, so a wall tile on an `Upright` map with both turned
+on throws a floor shadow and darkens everything behind it.
+
 ## Debug views
 
 **Lighting Only** shows the illumination including shadows; **Shadow Buffer**
-shows the mask itself (one colour channel per shadow light). Both are in the
+shows the mask itself (one colour channel per shadow light); **Occlusion**
+shows where occluders block the lights (white reached, black blocked). All are in the
 Scene view's render-mode dropdown.

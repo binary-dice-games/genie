@@ -461,11 +461,20 @@ tile_collision parse_tile_collision(const std::string& value) {
   return tile_collision::None;
 }
 
+tile_occluder parse_tile_occluder(const std::string& value) {
+  if (value == "Full")
+    return tile_occluder::Full;
+  if (value == "Collision")
+    return tile_occluder::Collision;
+  return tile_occluder::None;
+}
+
 const std::vector<tile_property_def>& builtin_tile_properties() {
   static const std::vector<tile_property_def> kBuiltins{
       {"collision", tile_property_type::Key, std::string{"None"}},
       {"ramp_heights", tile_property_type::FloatList, std::vector<float>{0.0f, 1.0f}},
       {"nav_cost", tile_property_type::Float, 1.0f},
+      {"occluder", tile_property_type::Key, std::string{"None"}},
   };
   return kBuiltins;
 }

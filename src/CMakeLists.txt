@@ -453,6 +453,8 @@ add_library(genie_core STATIC
   editor/info_commands.cpp
   editor/asset_settings_commands.hpp
   editor/asset_settings_commands.cpp
+  editor/alpha_trace.hpp
+  editor/alpha_trace.cpp
   editor/sprite_meta.hpp
   editor/sprite_meta.cpp
   editor/pending_bakes.hpp
@@ -515,6 +517,10 @@ add_library(genie_core STATIC
   scene/camera_component.cpp
   scene/light_component.hpp
   scene/light_component.cpp
+  scene/occluder_component.hpp
+  scene/occluder_component.cpp
+  scene/occluder_index.hpp
+  scene/occluder_index.cpp
   scene/text_component.hpp
   scene/text_component.cpp
   scene/tilemap_component.hpp
@@ -525,6 +531,7 @@ add_library(genie_core STATIC
   scene/tilemap_draw.cpp
   scene/tilemap_collision.hpp
   scene/tilemap_collision.cpp
+  scene/tilemap_occluder.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp
   scene/audio_listener.hpp
@@ -580,6 +587,8 @@ add_library(genie_core STATIC
   imgui/genie_ui_renderer.cpp
   imgui/shadow_pass.hpp
   imgui/shadow_pass.cpp
+  imgui/occlusion_pass.hpp
+  imgui/occlusion_pass.cpp
   imgui/post_processing.hpp
   imgui/post_processing.cpp
   imgui/thumbnail_generator.hpp

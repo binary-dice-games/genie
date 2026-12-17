@@ -503,7 +503,7 @@ property stays future work (section 9).
   silhouette levels (alpha in RGBA channels of a `.shadow` page); the stamp
   shader picks the blur level by texel height `z`, so a shadow is sharp where
   it touches the caster and soft farther away, without a screen blur.
-- **Polygon occluders** (Godot/Unity style) for non-sprite casters.
+- **Polygon occluders** (Godot/Unity style) for non-sprite casters: done as light occlusion, [spec/50_light_occlusion/DESIGN.md](../50_light_occlusion/DESIGN.md) (it blocks light on the ground; these height-based shadows are unchanged).
 - **Cross-layer shadows** and **self shadows** (a tall sprite shading its own
   lower half).
 - **Blob/drop shadow style** as a cheaper alternative to projected shadows.

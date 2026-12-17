@@ -157,6 +157,49 @@ void register_light_component() {
           attr<Range>(0.0, 1000.0),
           attr<Step>(0.5),
           attr<Category>("Shadows"), attr<Order>(10)});
+  proto->addField(
+      "occlusion"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Blocked By Occluders"),
+          attr<Description>("Occluders (Occluder Component, tiles with an occluder) in the same layer stop this "
+                            "light: ground behind them is not lit. Ambient light is never blocked."),
+          attr<Category>("Occlusion"), attr<Order>(11)});
+  proto->addField(
+      "occlusion_mask"_rkey,
+      field{
+          int32_t{1},
+          attr<DisplayName>("Occlusion Mask"),
+          attr<Description>("Bit mask: only occluders whose Light Mask shares a bit with this block the light."),
+          attr<Category>("Occlusion"), attr<Order>(12)});
+  proto->addField(
+      "occlusion_strength"_rkey,
+      field{
+          float{1.0f},
+          attr<DisplayName>("Occlusion Strength"),
+          attr<Description>("How much of this light an occluded point loses: 1 blocks it fully. Ambient light "
+                            "sets how dark occluded ground gets."),
+          attr<Range>(0.0, 1.0),
+          attr<Step>(0.05),
+          attr<Category>("Occlusion"), attr<Order>(13)});
+  proto->addField(
+      "occlusion_softness"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Occlusion Softness"),
+          attr<Description>("The light's source radius in world units: occlusion edges are sharp at the "
+                            "occluder and soften with distance behind it. 0 gives hard edges."),
+          attr<Range>(0.0, 1000.0),
+          attr<Step>(0.5),
+          attr<Category>("Occlusion"), attr<Order>(14)});
+  proto->addField(
+      "occlusion_max_distance"_rkey,
+      field{
+          float{1024.0f},
+          attr<DisplayName>("Occlusion Max Distance"),
+          attr<Description>("\"Directional\" only: occluders farther upstream of the view than this are ignored."),
+          attr<Range>(0.0, 100000.0),
+          attr<Category>("Occlusion"), attr<Order>(15)});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Light Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("light"), 100));

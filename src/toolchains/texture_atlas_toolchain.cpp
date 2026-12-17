@@ -14,6 +14,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -119,6 +120,9 @@ struct logical_image {
   std::vector<baked::atlas_point_record> points;
   /// Collider in pixels, from the `.meta`'s `"colliders"` (section 3.8).
   std::optional<baked::atlas_collider_record> collider;
+  /// Light occluder polygon in pixels, from the `.meta`'s `"occluders"`
+  /// (spec/50_light_occlusion/DESIGN.md section 3.2.1).
+  std::optional<baked::atlas_occluder_record> occluder;
   /// Set on a piece cut out of a larger image by a `.meta` `"slices"`
   /// entry (spec/30_tilemaps/DESIGN.md section 3.5): `width`/`height` are
   /// the piece's, the channel files are the source's, and the piece is the
@@ -335,21 +339,27 @@ bool resolve_pivots(const dynamic_ptr& meta, std::vector<logical_image>& images,
 
 /**
  * @brief Applies the `.meta`'s `"colliders"` (spec/27_sprite_sorting/
- *        DESIGN.md section 3.7): `[{"image", "box_px": [x, y, w, h]} |
+ *        DESIGN.md section 3.7) or `"occluders"` (spec/50_light_occlusion/
+ *        DESIGN.md section 3.2.1) list into @p member: `[{"image", "box_px": [x, y, w, h]} |
  *        {"image", "circle_px": [cx, cy, r]} | {"image", "none": true}]`,
  *        in image pixels, matched like `"pivots"` (most specific wins;
  *        `"none"` removes a broader entry's collider).
+ *        A slice piece is named `<image>@<col>,<row>`: its entries (`@` in the
+ *        name) are resolved in the @p pieces pass, after slicing; every other
+ *        entry before it.
  * @return false (with @p error set) for a malformed field or entry, a
  *         duplicate entry, or an entry that matches no image.
  */
-bool resolve_colliders(const dynamic_ptr& meta, std::vector<logical_image>& images, std::string& error) {
+bool resolve_shapes(const dynamic_ptr& meta, std::vector<logical_image>& images, const char* list_name,
+    std::optional<baked::atlas_collider_record> logical_image::*member, bool pieces, std::string& error) {
+  const std::string quoted = std::string{"\""} + list_name + "\"";
   if (!meta)
     return true;
-  const field* arr_field = meta->findField("colliders"_key);
+  const field* arr_field = meta->findField(bison::key_t{list_name});
   if (!arr_field)
     return true;
   if (!arr_field->is<dynamic_ptr>() || !arr_field->as<dynamic_ptr>()) {
-    error = "texture_atlas toolchain: \"colliders\" must be an array of {image, box_px | circle_px | none} objects";
+    error = "texture_atlas toolchain: " + quoted + " must be an array of {image, box_px | circle_px | none} objects";
     return false;
   }
   struct collider_rule {
@@ -371,20 +381,20 @@ bool resolve_colliders(const dynamic_ptr& meta, std::vector<logical_image>& imag
   for (size_t i = 0; i < arr->size(); ++i) {
     const field& f = (*arr)[i];
     if (!f.is<dynamic_ptr>() || !f.as<dynamic_ptr>()) {
-      error = "texture_atlas toolchain: \"colliders\" entries must be objects";
+      error = "texture_atlas toolchain: " + quoted + " entries must be objects";
       return false;
     }
     const dynamic& entry = *f.as<dynamic_ptr>();
     collider_rule rule;
     rule.image = entry.get_as<std::string>("image"_key, std::string{});
     if (rule.image.empty()) {
-      error = "texture_atlas toolchain: a \"colliders\" entry has no \"image\"";
+      error = "texture_atlas toolchain: a " + quoted + " entry has no \"image\"";
       return false;
     }
     const field* box = entry.findField("box_px"_key);
     const field* circle = entry.findField("circle_px"_key);
     const bool none = entry.findField("none"_key) != nullptr;
-    const std::string what = "collider of \"" + rule.image + "\"";
+    const std::string what = std::string{list_name, std::strlen(list_name) - 1} + " of \"" + rule.image + "\"";
     if ((box ? 1 : 0) + (circle ? 1 : 0) + (none ? 1 : 0) != 1) {
       error = "texture_atlas toolchain: " + what + " needs exactly one of \"box_px\", \"circle_px\" or \"none\"";
       return false;
@@ -401,14 +411,18 @@ bool resolve_colliders(const dynamic_ptr& meta, std::vector<logical_image>& imag
       }
       rule.collider = baked::atlas_collider_record{box ? "box" : "circle", std::move(v)};
     }
+    if ((rule.image.find('@') != std::string::npos) != pieces)
+      continue;
     for (const auto& other : rules)
       if (other.image == rule.image) {
-        error = "texture_atlas toolchain: duplicate \"colliders\" entry for \"" + rule.image + "\"";
+        error = "texture_atlas toolchain: duplicate " + quoted + " entry for \"" + rule.image + "\"";
         return false;
       }
     rules.push_back(std::move(rule));
   }
   for (auto& img : images) {
+    if (pieces && img.base_name.find('@') == std::string::npos)
+      continue;
     const std::string logical =
         atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
     const std::string anim = img.anim_name.empty() ? std::string{} : img.base_name + "_" + img.anim_name;
@@ -424,11 +438,11 @@ bool resolve_colliders(const dynamic_ptr& meta, std::vector<logical_image>& imag
         best = &rule;
       }
     }
-    img.collider = best ? best->collider : std::nullopt;
+    img.*member = best ? best->collider : std::nullopt;
   }
   for (const auto& rule : rules)
     if (!rule.used) {
-      error = "texture_atlas toolchain: \"colliders\" entry \"" + rule.image + "\" matches no image";
+      error = "texture_atlas toolchain: " + quoted + " entry \"" + rule.image + "\" matches no image";
       return false;
     }
   return true;
@@ -676,6 +690,7 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
         // A source's named pivots and collider do not carry over to pieces.
         piece.points.clear();
         piece.collider.reset();
+        piece.occluder.reset();
         std::vector<uint8_t> albedo;
         if (!load_channel_pixels(piece, static_cast<int>(atlas_channel::Albedo), nearest, albedo, error))
           return false;
@@ -720,6 +735,7 @@ std::vector<baked::atlas_image_record> image_records(const std::vector<logical_i
     r.border = img.border;
     r.points = img.points;
     r.collider = img.collider;
+    r.occluder = img.occluder;
     if (img.sliced)
       r.slice = baked::atlas_slice_record{img.slice_source, img.slice_col, img.slice_row, img.slice_cols, img.slice_rows};
     out.push_back(std::move(r));
@@ -947,9 +963,13 @@ bool texture_atlas_toolchain::process(
     return false;
   if (!resolve_borders(input.meta, images, error))
     return false;
-  if (!resolve_colliders(input.meta, images, error))
+  if (!resolve_shapes(input.meta, images, "colliders", &logical_image::collider, false, error) ||
+      !resolve_shapes(input.meta, images, "occluders", &logical_image::occluder, false, error))
     return false;
   if (!apply_slices(input.meta, nearest, images, error))
+    return false;
+  if (!resolve_shapes(input.meta, images, "colliders", &logical_image::collider, true, error) ||
+      !resolve_shapes(input.meta, images, "occluders", &logical_image::occluder, true, error))
     return false;
 
   // ── Pack (largest-first, opening a new page whenever the current one

@@ -1,1 +1,61 @@
-{"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "tiles"}], "output_name": "tiles", "page_size": 2048, "filter": "nearest", "padding": 2, "slices": [{"image": "house", "tile_size": [32, 32]}]}
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "tiles"
+    }
+  ],
+  "output_name": "tiles",
+  "page_size": 2048,
+  "filter": "nearest",
+  "padding": 2,
+  "slices": [
+    {
+      "image": "house",
+      "tile_size": [
+        32,
+        32
+      ]
+    }
+  ],
+  "occluders": [
+    {
+      "image": "house@2,3",
+      "box_px": [
+        0,
+        16,
+        32,
+        16
+      ]
+    },
+    {
+      "image": "ramp-left-high",
+      "box_px": [
+        0,
+        16,
+        32,
+        16
+      ]
+    }
+  ],
+  "colliders": [
+    {
+      "image": "house@2,3",
+      "box_px": [
+        0,
+        0,
+        32,
+        32
+      ]
+    },
+    {
+      "image": "ramp-left-high",
+      "circle_px": [
+        16,
+        16,
+        16
+      ]
+    }
+  ]
+}

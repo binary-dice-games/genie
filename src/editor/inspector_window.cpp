@@ -2900,7 +2900,7 @@ void inspector_window::build_sprite_section(
   (*preview)["image"_key] = path;
   (*preview)["inherited"_key] = inherited;
   add(preview);
-  label("hint", meta ? "Drag the ground pivot (orange), named pivots (cyan) and the collider (green). "
+  label("hint", meta ? "Drag the ground pivot (orange), named pivots (cyan), the collider (green) and the light occluder (yellow). "
                        "Shift: quarter pixels. Pivots may lie outside the image."
                      : "This atlas has no .meta source: its pivots cannot be edited.");
 
@@ -2949,7 +2949,7 @@ void inspector_window::build_sprite_section(
     f.addAttribute(attr<Description>("Where the sprite touches the ground: the object's origin."));
     fields.emplace_back("ground", std::move(f));
   }
-  sprite_section section{path, nullptr, size, entry->collider};
+  sprite_section section{path, nullptr, size, entry->collider, entry->occluder};
   const int32_t shape = !entry->collider ? 0 : entry->collider->shape == atlas_collider::kind::Box ? 1 : 2;
   fields.emplace_back("collider", field{shape, attr<DisplayName>("Collider"),
       attr<Description>("The image's collider: used by a RigidbodyComponent with shape Sprite and by tiles with "
@@ -2964,6 +2964,21 @@ void inspector_window::build_sprite_section(
     const auto& c = *entry->collider;
     fields.emplace_back("collider_circle", field{std::vector<float>{c.centre.x, c.centre.y, c.radius},
         attr<DisplayName>("Circle (x, y, radius px)")});
+  }
+  const int32_t occluder_shape = !entry->occluder ? 0 : entry->occluder->shape == atlas_collider::kind::Box ? 1 : 2;
+  fields.emplace_back("occluder", field{occluder_shape, attr<DisplayName>("Light Occluder"),
+      attr<Description>("The image's light occluder: the footprint on the ground that blocks light, used by an "
+                        "Occluder Component with source Image. Drag its handles (yellow) in the preview."),
+      attr<Enum>(Enum::table{{"None", 0}, {"Box", 1}, {"Circle", 2}})});
+  signature += "_o" + std::to_string(occluder_shape);
+  if (occluder_shape == 1) {
+    const rect& b = entry->occluder->box;
+    fields.emplace_back("occluder_box", field{std::vector<float>{b.min.x, b.min.y, b.max.x - b.min.x, b.max.y - b.min.y},
+        attr<DisplayName>("Occluder Box (x, y, w, h px)")});
+  } else if (occluder_shape == 2) {
+    const auto& c = *entry->occluder;
+    fields.emplace_back("occluder_circle", field{std::vector<float>{c.centre.x, c.centre.y, c.radius},
+        attr<DisplayName>("Occluder Circle (x, y, radius px)")});
   }
   auto oi = stamp_object_inspector(gs, base_path + ".fields");
   oi->set_target(gs, make_view(signature, fields));
@@ -2980,6 +2995,12 @@ void inspector_window::build_sprite_section(
                   "position each time an animation shows the frame (on_sprite_points)."};
   sprite_buttons_[wish_id_of(add_button)] = "add";
   add(add_button);
+  auto trace_button = stamp_widget(gs, "Button"_key, base_path + ".trace_occluder");
+  (*trace_button)["label"_key] = std::string{"Fit Occluder To Opaque Pixels"};
+  (*trace_button)["tooltip"_key] =
+      std::string{"Make the light occluder a box around this image's opaque pixels (alpha above 0.5)."};
+  sprite_buttons_[wish_id_of(trace_button)] = "trace_occluder";
+  add(trace_button);
   sprite_ = std::move(section);
   finish();
 }
@@ -3041,6 +3062,49 @@ void inspector_window::on_sprite_value_changed(context& gs, const wish::object_i
       sprite_meta::set_collider(meta, image, c);
       return true;
     };
+  } else if (name == "occluder" && (value->is<int32_t>() || value->is<std::string>())) {
+    int32_t shape = 0;
+    if (value->is<int32_t>())
+      shape = value->as<int32_t>();
+    else if (const std::string& text = value->as<std::string>(); text == "Box")
+      shape = 1;
+    else if (text == "Circle")
+      shape = 2;
+    std::optional<atlas_occluder> o;
+    if (shape == 1) {
+      // Starts as the lower half of the image: a wall's foot.
+      o = atlas_occluder{};
+      o->shape = atlas_collider::kind::Box;
+      o->box = rect{{0, size.y * 0.5f}, size};
+    } else if (shape == 2) {
+      o = atlas_occluder{};
+      o->shape = atlas_collider::kind::Circle;
+      o->centre = {size.x * 0.5f, size.y * 0.5f};
+      o->radius = std::max(1.0f, std::min(size.x, size.y) * 0.5f);
+    }
+    setting = "occluder";
+    mutate = [o](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_occluder(meta, image, o);
+      return true;
+    };
+  } else if (name == "occluder_box" && v.size() == 4 && v[2] > 0 && v[3] > 0) {
+    atlas_occluder o;
+    o.box = rect{{v[0], v[1]}, {v[0] + v[2], v[1] + v[3]}};
+    setting = "occluder";
+    mutate = [o](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_occluder(meta, image, o);
+      return true;
+    };
+  } else if (name == "occluder_circle" && v.size() == 3 && v[2] > 0) {
+    atlas_occluder o;
+    o.shape = atlas_collider::kind::Circle;
+    o.centre = {v[0], v[1]};
+    o.radius = v[2];
+    setting = "occluder";
+    mutate = [o](nlohmann::ordered_json& meta, const std::string& image) {
+      sprite_meta::set_occluder(meta, image, o);
+      return true;
+    };
   } else {
     return;
   }
@@ -3068,6 +3132,24 @@ void inspector_window::on_sprite_button(context& gs, const std::string& action) 
         [&](nlohmann::ordered_json& meta, const std::string& image) {
           const std::string name = sprite_meta::unused_pivot_name(meta, image, entry ? &*entry : nullptr);
           sprite_meta::set_pivot(meta, image, name, {size.x * 0.5f, size.y * 0.5f});
+          return true;
+        });
+  } else if (action == "trace_occluder") {
+    const std::vector<vec2> outline = trace_image_outline(gs, sprite_->path);
+    if (outline.size() < 3) {
+      log_warning("editor", "cannot fit \"" + sprite_->path + "\": the image has no opaque pixels or its atlas page cannot be read");
+      return;
+    }
+    atlas_occluder traced;
+    traced.shape = atlas_collider::kind::Box;
+    traced.box = rect{outline[0], outline[0]};
+    for (const vec2& p : outline) {
+      traced.box.min = {std::min(traced.box.min.x, p.x), std::min(traced.box.min.y, p.y)};
+      traced.box.max = {std::max(traced.box.max.x, p.x), std::max(traced.box.max.y, p.y)};
+    }
+    cmd = make_sprite_meta_command(gs, sprite_->path, "occluder",
+        [&](nlohmann::ordered_json& meta, const std::string& image) {
+          sprite_meta::set_occluder(meta, image, traced);
           return true;
         });
   } else if (action.rfind("remove:", 0) == 0) {

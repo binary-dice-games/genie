@@ -16,6 +16,8 @@ genie_add_test(genie_scene_tests
   test_agent_info.cpp
   test_removed_material.cpp
   test_mesh_slicing.cpp
+  test_occluder.cpp
+  test_tilemap_occluder.cpp
 )
 target_compile_definitions(genie_scene_tests PRIVATE SKETCH_LIBRARY_DIR="${CMAKE_SOURCE_DIR}/resources/sketch/library" SKETCH_TEST_FONT="${CMAKE_SOURCE_DIR}/resources/sketch/fonts/Caveat-Regular.ttf")
 target_compile_definitions(genie_scene_tests PRIVATE GENIE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

@@ -147,6 +147,7 @@ class hierarchy_window : public wish::form {
     revert_prefab,
     unpack_prefab,
     unpack_prefab_completely,
+    add_occluder, ///< Adds an OccluderComponent to a sprite (spec/50_light_occlusion).
   };
   struct menu_binding {
     row_action action;

@@ -1786,6 +1786,32 @@ TEST_F(InspectorSpriteTest, EditingValuesWritesPixelsAndTheCollider) {
   EXPECT_EQ(colliders[0]["box_px"], nlohmann::ordered_json::parse("[0, 0, 16, 16]"));
 }
 
+TEST_F(InspectorSpriteTest, TheLightOccluderIsABoxOrCircleLikeTheCollider) {
+  select_hero();
+  auto occluder = find_table_value_widget(find_element("vbox.sections.sprite.fields"), "Light Occluder");
+  ASSERT_TRUE(occluder);
+  dynamic choice;
+  choice["value"_key] = int32_t{1};
+  choice["text"_key] = std::string{"Box"};
+  fire_on(occluder, "changed"_key, std::move(choice));
+  auto occluders = read_json(meta_)["occluders"];
+  ASSERT_EQ(occluders.size(), 1u);
+  EXPECT_EQ(occluders[0]["image"], "hero");
+  // A new box starts on the lower half of the 16 x 16 image.
+  EXPECT_EQ(occluders[0]["box_px"], nlohmann::ordered_json::parse("[0, 8, 16, 8]"));
+
+  select_hero();
+  occluder = find_table_value_widget(find_element("vbox.sections.sprite.fields"), "Light Occluder");
+  ASSERT_TRUE(occluder);
+  dynamic circle;
+  circle["value"_key] = int32_t{2};
+  circle["text"_key] = std::string{"Circle"};
+  fire_on(occluder, "changed"_key, std::move(circle));
+  occluders = read_json(meta_)["occluders"];
+  ASSERT_EQ(occluders.size(), 1u);
+  EXPECT_EQ(occluders[0]["circle_px"], nlohmann::ordered_json::parse("[8, 8, 8]"));
+}
+
 TEST_F(InspectorSpriteTest, EditsShowBeforeTheAtlasIsRebaked) {
   select_hero();
   const auto baked = ctx_->resource_dir / "textures/hero.atlas";

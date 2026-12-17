@@ -823,6 +823,50 @@ TEST_F(TextureAtlasToolchainTest, BadCollidersFail) {
   EXPECT_NE(error.find("matches no image"), std::string::npos);
 }
 
+// ── Occluders (spec/50_light_occlusion DESIGN 3.2.1) ───────────────────────
+
+TEST_F(TextureAtlasToolchainTest, OccludersResolveMostSpecificFirst) {
+  write_solid_png(images_dir / "crate_color_idle_01.png", 16, 16, 255, 0, 0, 255);
+  write_solid_png(images_dir / "crate_color_idle_02.png", 16, 16, 255, 0, 0, 255);
+  write_solid_png(images_dir / "post_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256,
+                                    ", \"occluders\": ["
+                                    "{\"image\": \"crate\", \"box_px\": [0, 8, 16, 8]},"
+                                    "{\"image\": \"crate_idle_02\", \"none\": true},"
+                                    "{\"image\": \"post\", \"circle_px\": [4, 4, 3]}]"),
+      outputs, error))
+      << error;
+  const auto crate = baked_image(output_dir, "crate_idle_01");
+  ASSERT_TRUE(crate.occluder);
+  EXPECT_EQ(crate.occluder->shape, "box");
+  EXPECT_EQ(crate.occluder->values, (std::vector<float>{0, 8, 16, 8}));
+  EXPECT_FALSE(baked_image(output_dir, "crate_idle_02").occluder);
+  const auto post = baked_image(output_dir, "post");
+  ASSERT_TRUE(post.occluder);
+  EXPECT_EQ(post.occluder->shape, "circle");
+}
+
+TEST_F(TextureAtlasToolchainTest, BadOccludersFail) {
+  write_solid_png(images_dir / "post_color.png", 8, 8, 255, 0, 0, 255);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  // A box needs a positive size.
+  EXPECT_FALSE(toolchain.process(
+      make_input(256, ", \"occluders\": [{\"image\": \"post\", \"box_px\": [0, 0, 0, 4]}]"), outputs, error));
+  EXPECT_NE(error.find("box_px"), std::string::npos);
+  EXPECT_NE(error.find("occluder"), std::string::npos);
+  EXPECT_FALSE(toolchain.process(make_input(256,
+                                     ", \"occluders\": [{\"image\": \"post\", \"box_px\": [0, 0, 4, 4], \"none\": true}]"),
+      outputs, error));
+  EXPECT_NE(error.find("exactly one"), std::string::npos);
+  EXPECT_FALSE(toolchain.process(make_input(256,
+                                     ", \"occluders\": [{\"image\": \"nope\", \"circle_px\": [0, 0, 4]}]"),
+      outputs, error));
+  EXPECT_NE(error.find("matches no image"), std::string::npos);
+}
+
 // ── Slices (spec/30_tilemaps step 2) ───────────────────────────────────────
 
 namespace {
@@ -869,6 +913,23 @@ size_t manifest_image_count(const std::filesystem::path& output_dir) {
 const std::string kHouseSlice = ", \"filter\": \"nearest\", \"slices\": [{\"image\": \"house\", \"tile_size\": [16, 16]}]";
 
 } // namespace
+
+TEST_F(TextureAtlasToolchainTest, SlicePiecesTakeTheirOwnColliderAndOccluderEntries) {
+  write_coord_png(images_dir / "house_color.png", 32, 16);
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256,
+                                    kHouseSlice +
+                                        ", \"colliders\": [{\"image\": \"house@1,0\", \"box_px\": [0, 0, 16, 16]}],"
+                                        " \"occluders\": [{\"image\": \"house@1,0\", \"box_px\": [0, 8, 16, 8]}]"),
+      outputs, error))
+      << error;
+  const auto piece = baked_image(output_dir, "house@1,0");
+  ASSERT_TRUE(piece.collider);
+  ASSERT_TRUE(piece.occluder);
+  EXPECT_EQ(piece.occluder->values, (std::vector<float>{0, 8, 16, 8}));
+  EXPECT_FALSE(baked_image(output_dir, "house@0,0").occluder);
+}
 
 TEST_F(TextureAtlasToolchainTest, NoSlicesBakesUnchangedManifest) {
   write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);

@@ -144,6 +144,11 @@ right, +y down, +z toward the lights).
 
 ### Lighting pass
 
+(Light occlusion, [spec/50_light_occlusion/DESIGN.md](../50_light_occlusion/DESIGN.md):
+per-light visibility rows built on the CPU, uploaded to one RGBA8 dynamic
+texture and sampled as a fifth sampler at each pixel's ground position;
+`gpu_light_uniform` is 112 bytes.)
+
 `begin_gpu_pass({width, height, color_count=1})`. Collected lights are
 packed into `gpu_lighting_uniforms` with the camera position/zoom and
 viewport size (so the shader reconstructs each pixel's world XY from its

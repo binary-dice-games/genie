@@ -129,6 +129,8 @@ uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 uniform sampler2D uShadow; // shadow mask, one channel per shadow light (spec/33)
 uniform sampler2D uFacing; // encoded height above the sprite base, upright (spec/33)
+uniform sampler2D uOcclusion; // light occlusion map, one row per occluded light (spec/50)
+#define OCC_TEX uOcclusion
 
 struct GpuLight {
   vec4 pos;             // xyz = world pos (z = height above the z = 0 plane), w = shadow channel (-1 none)
@@ -137,14 +139,114 @@ struct GpuLight {
   float range;
   int light_type;       // 0 = Point, 1 = Directional, 2 = Ambient
   vec2 cone;            // Point: 1 + cos(half outer angle), 1 + cos(half inner angle); x == 0: no cone
+  vec4 occ;             // row + 1 (0 = not occluded), strength, source size, reach
+  vec4 occ_a;           // directional: frame origin.xy, travel.xy
+  vec4 occ_b;           // directional: s_min, s_max
 };
 
 layout(std140) uniform LightingUniforms {
   vec4 camera;         // x, y, zoom, ground perspective strength (0 = none)
-  vec4 viewport_size;  // width, height, debug view (1 = normals), unused
-  ivec4 light_count;   // x = count, yzw unused
+  vec4 viewport_size;  // width, height, debug view (1 = normals), occlusion bias
+  ivec4 light_count;   // x = count, y = occlusion row length, z = occlusion taps
   GpuLight lights[MAX_LIGHTS];
 };
+
+
+// ---- Light occlusion (spec/50_light_occlusion/DESIGN.md 3.4) ----------------
+// One row of the occlusion map per occluded light; texel = (enter, exit) of
+// the first solid along that ray, 16 bits each, normalised by the light's reach.
+vec2 occ_fetch(int row, int col, float reach) {
+  vec4 t = floor(texelFetch(OCC_TEX, ivec2(col, row), 0) * 255.0 + 0.5);
+  float e = t.r * 256.0 + t.g;
+  float x = t.b * 256.0 + t.a;
+  return vec2(e >= 65535.0 ? 1.0e9 : e / 65534.0 * reach, x >= 65535.0 ? 1.0e9 : x / 65534.0 * reach);
+}
+
+// Lit (1) or occluded (0) at fractional ray index f, blending the two nearest rays.
+float occ_tap(int row, float f, float dist, float bias, float reach, int n, bool wrap_rays) {
+  float fl = floor(f);
+  float w = f - fl;
+  int k0;
+  int k1;
+  if (wrap_rays) {
+    float nf = float(n);
+    k0 = int(fl - nf * floor(fl / nf));
+    k1 = k0 + 1 >= n ? 0 : k0 + 1;
+  } else {
+    k0 = clamp(int(fl), 0, n - 1);
+    k1 = clamp(int(fl) + 1, 0, n - 1);
+  }
+  float v0 = dist <= occ_fetch(row, k0, reach).y + bias ? 1.0 : 0.0;
+  float v1 = dist <= occ_fetch(row, k1, reach).y + bias ? 1.0 : 0.0;
+  return mix(v0, v1, w);
+}
+
+// a = (row + 1, strength, source size, reach); fa = (origin, travel) and
+// fb = (s_min, s_max) for a directional light. Returns 1 lit .. 0 occluded.
+float occ_visibility(vec4 a, vec4 fa, vec4 fb, bool directional, vec2 light_pos, vec2 ground, int n, float bias, int taps) {
+  int row = int(a.x + 0.5) - 1;
+  float reach = max(a.w, 1.0);
+  float nf = float(n);
+  float f;
+  float dist;
+  float per_sample;
+  if (directional) {
+    vec2 perp = vec2(-fa.w, fa.z);
+    vec2 q = ground - fa.xy;
+    float width = max(fb.y - fb.x, 0.0001);
+    f = (dot(q, perp) - fb.x) / width * nf - 0.5;
+    if (f < -0.5 || f > nf - 0.5)
+      return 1.0;
+    dist = dot(q, fa.zw);
+    per_sample = width / nf;
+  } else {
+    vec2 d = ground - light_pos;
+    dist = length(d);
+    if (dist < 0.0001)
+      return 1.0;
+    f = atan(d.y, d.x) / 6.28318530718 * nf - 0.5;
+    per_sample = max(dist * 6.28318530718 / nf, 0.0001);
+  }
+  float soft = a.z;
+  if (soft <= 0.0 || taps <= 1)
+    return occ_tap(row, f, dist, bias, reach, n, !directional);
+  // Blocker search: how far behind the occluder is this point?
+  float search = directional ? clamp(soft * dist / 100.0 / per_sample, 1.0, 24.0)
+                             : clamp(soft / per_sample, 1.0, 24.0);
+  float blocker_sum = 0.0;
+  float blockers = 0.0;
+  for (int i = 0; i < 5; ++i) {
+    float fi = f + (float(i) - 2.0) * 0.5 * search;
+    float fl = floor(fi + 0.5);
+    int k;
+    if (directional) {
+      k = clamp(int(fl), 0, n - 1);
+    } else {
+      k = int(fl - nf * floor(fl / nf));
+    }
+    vec2 ee = occ_fetch(row, k, reach);
+    if (dist > ee.y + bias) {
+      blocker_sum += ee.x;
+      blockers += 1.0;
+    }
+  }
+  if (blockers < 0.5)
+    return occ_tap(row, f, dist, bias, reach, n, !directional);
+  float blocker = blocker_sum / blockers;
+  float pen = directional ? soft * max(dist - blocker, 0.0) / 100.0
+                          : soft * max(dist - blocker, 0.0) / max(blocker, 1.0);
+  float half_w = clamp(pen / per_sample * 0.5, 0.0, 48.0);
+  if (half_w < 0.5)
+    return occ_tap(row, f, dist, bias, reach, n, !directional);
+  float sum = 0.0;
+  for (int i = 0; i < 13; ++i) {
+    if (i >= taps)
+      break;
+    float t = taps > 1 ? float(i) / float(taps - 1) * 2.0 - 1.0 : 0.0;
+    sum += occ_tap(row, f + t * half_w, dist, bias, reach, n, !directional);
+  }
+  return sum / float(taps);
+}
 
 void main() {
   // Both targets were blended "over" a cleared (0,0,0,0) target, so their
@@ -182,7 +284,7 @@ void main() {
 
   vec4 shadow_mask = texture(uShadow, v_uv);
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
-  if (viewport_size.z > 2.5) {
+  if (viewport_size.z > 2.5 && viewport_size.z < 3.5) {
     out_color = vec4(max(shadow_mask.rgb, vec3(shadow_mask.a)), 1.0);
     out_light = vec4(0.0, 0.0, 0.0, 1.0);
     return;
@@ -205,6 +307,7 @@ void main() {
   }
   vec3 frag_pos = vec3(world_xy, 0.0);
   vec3 lit = vec3(0.0);
+  float occlusion_debug = 1.0;
   int count = light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
     GpuLight light = lights[i];
@@ -239,6 +342,13 @@ void main() {
       float m = ch == 0 ? shadow_mask.r : (ch == 1 ? shadow_mask.g : (ch == 2 ? shadow_mask.b : shadow_mask.a));
       visibility = 1.0 - clamp(light.dir.w, 0.0, 1.0) * m;
     }
+    if (light.occ.x > 0.5 && light_count.y > 0) {
+      vec2 ground = upright > 0.5 ? vec2(world_xy.x, base_y) : world_xy;
+      float ov = occ_visibility(light.occ, light.occ_a, light.occ_b, light.light_type == LIGHT_TYPE_DIRECTIONAL,
+          light.pos.xy, ground, light_count.y, viewport_size.w, light_count.z);
+      visibility *= 1.0 - clamp(light.occ.y, 0.0, 1.0) * (1.0 - ov);
+      occlusion_debug *= 1.0 - clamp(light.occ.y, 0.0, 1.0) * (1.0 - ov);
+    }
     // Direction the light travels along the floor to reach the sprite's base;
     // positive y (down the screen) means it arrives from behind.
     vec2 travel = light.light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
@@ -249,6 +359,12 @@ void main() {
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }
 
+  // viewport_size.z = 4: the "Occlusion" debug view (1 = every light reaches, 0 = blocked).
+  if (viewport_size.z > 3.5) {
+    out_color = vec4(vec3(occlusion_debug), 1.0);
+    out_light = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
   out_light = vec4(lit, coverage);
 }

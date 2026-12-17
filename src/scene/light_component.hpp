@@ -12,6 +12,7 @@
 #include "src/scene/component.hpp"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace bdg::genie {
 
@@ -131,6 +132,28 @@ class light_component : public component {
   float shadow_softness() const {
     return cached_field_or<float>(*this, shadow_softness_field_, bison::key_t{"shadow_softness"}, 0.0f);
   }
+  /// @brief `"occlusion"`: whether occluders block this light
+  ///        (spec/50_light_occlusion/DESIGN.md section 3.7). Ambient lights ignore it.
+  bool occludes() const { return cached_field_or<bool>(*this, occlusion_field_, bison::key_t{"occlusion"}, false); }
+  /// @brief `"occlusion_mask"`: bit mask; only occluders sharing a bit with it block the light.
+  uint32_t occlusion_mask() const {
+    return static_cast<uint32_t>(cached_field_or<int32_t>(*this, occlusion_mask_field_, bison::key_t{"occlusion_mask"}, 1));
+  }
+  /// @brief `"occlusion_strength"` in [0, 1]: how much of the light an occluded point loses.
+  float occlusion_strength() const {
+    return std::clamp(
+        cached_field_or<float>(*this, occlusion_strength_field_, bison::key_t{"occlusion_strength"}, 1.0f), 0.0f, 1.0f);
+  }
+  /// @brief `"occlusion_softness"`: the light's source radius in world units, 0 = hard edges.
+  float occlusion_softness() const {
+    return std::max(cached_field_or<float>(*this, occlusion_softness_field_, bison::key_t{"occlusion_softness"}, 0.0f), 0.0f);
+  }
+  /// @brief `"occlusion_max_distance"` (Directional only): occluders farther
+  ///        upstream of the view than this are ignored.
+  float occlusion_max_distance() const {
+    return std::max(
+        cached_field_or<float>(*this, occlusion_max_distance_field_, bison::key_t{"occlusion_max_distance"}, 1024.0f), 0.0f);
+  }
   /// @brief `"elevation"` (degrees, Directional only) in radians: 0 is a
   ///        purely horizontal light (lights only slopes of a normal map),
   ///        90 shines straight onto the scene (lights flat surfaces fully).
@@ -153,6 +176,11 @@ class light_component : public component {
   mutable bison::field* shadow_max_length_field_ = nullptr;
   mutable bison::field* shadow_strength_field_ = nullptr;
   mutable bison::field* shadow_softness_field_ = nullptr;
+  mutable bison::field* occlusion_field_ = nullptr;
+  mutable bison::field* occlusion_mask_field_ = nullptr;
+  mutable bison::field* occlusion_strength_field_ = nullptr;
+  mutable bison::field* occlusion_softness_field_ = nullptr;
+  mutable bison::field* occlusion_max_distance_field_ = nullptr;
 };
 
 /**

@@ -7,6 +7,7 @@
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/occluder_component.hpp"
 #include "src/scene/scene.hpp"
 
 #include <array>
@@ -56,6 +57,19 @@ std::optional<vec2> mesh_pivot(sprite_component& mesh, asset_manager& am) {
 
 void sync_image_pivots(scene& sc, asset_manager& am) {
   sc.for_each_component<sprite_component>("SpriteComponent"_key, [&](layer&, object& obj, sprite_component& mesh) {
+    // The shown image's light occluder polygon (spec/50_light_occlusion
+    // DESIGN 3.2.1) for the sibling OccluderComponent's Image source.
+    if (auto* occluder = dynamic_cast<occluder_component*>(obj.find_component("OccluderComponent"_key))) {
+      auto* shown_anim = dynamic_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));
+      std::optional<atlas_image_entry> entry;
+      if (shown_anim && !mesh.frame_image())
+        entry = first_frame(*shown_anim, am);
+      if (!entry)
+        if (atlas_asset* atlas = mesh.resolved_atlas(am))
+          if (auto found = atlas->find_image(mesh.current_image_name()))
+            entry = *found;
+      occluder->set_image_occluder(entry ? entry->occluder : std::nullopt, entry ? entry->pixel_size : vec2{});
+    }
     // The shown image's size and border: for meshes sized by their image and
     // for sliced/tiled/filled ones (spec/44_game_ui section 9.1).
     auto* anim = dynamic_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));

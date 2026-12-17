@@ -1,0 +1,318 @@
+// MIT License © 2026 Binary Dice Games
+// OccluderComponent, the light occlusion fields and edge gathering
+// (spec/50_light_occlusion/DESIGN.md sections 3.2, 3.6 and 3.7).
+#include <gtest/gtest.h>
+
+#include "src/scene/layer.hpp"
+#include "src/scene/light_component.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/occluder_component.hpp"
+#include "src/scene/occluder_index.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/sprite_component.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+
+using namespace bdg::bison;
+
+namespace genie = bdg::genie;
+namespace oc = bdg::genie::occlusion;
+
+namespace {
+
+class OccluderTest : public ::testing::Test {
+ protected:
+  void SetUp() override { genie::register_engine_classes(); }
+
+  static std::shared_ptr<genie::object> make_object(genie::vec2 pos = {0, 0}) {
+    auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    (*pose)["position"_key] = std::vector<float>{pos.x, pos.y};
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    return obj;
+  }
+
+  static genie::occluder_component* add_occluder(genie::object& obj) {
+    auto occ = dynamic::instantiate<genie::occluder_component>("genie"_key, "OccluderComponent"_key);
+    auto* raw = occ.get();
+    obj.set_component("OccluderComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(occ)});
+    return raw;
+  }
+
+  /// A 10 x 10 footprint occluder centred on the object's position.
+  static genie::occluder_component* add_box(genie::object& obj, float size = 10.0f) {
+    auto* occ = add_occluder(obj);
+    (*occ)["source"_key] = "Footprint"_key;
+    (*occ)["footprint_width"_key] = size;
+    (*occ)["footprint_depth"_key] = size;
+    return occ;
+  }
+
+  static genie::sprite_component* add_sprite(genie::object& obj, bool flat) {
+    auto sprite = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+    auto* raw = sprite.get();
+    (*sprite)["width"_key] = 32.0f;
+    (*sprite)["height"_key] = 48.0f;
+    if (flat)
+      (*sprite)["ground_orientation"_key] = "Flat"_key;
+    obj.set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+    return raw;
+  }
+
+};
+
+float min_x(const std::vector<oc::edge>& e) {
+  float m = 1e30f;
+  for (const auto& x : e)
+    m = std::min({m, x.a.x, x.b.x});
+  return m;
+}
+float max_x(const std::vector<oc::edge>& e) {
+  float m = -1e30f;
+  for (const auto& x : e)
+    m = std::max({m, x.a.x, x.b.x});
+  return m;
+}
+float min_y(const std::vector<oc::edge>& e) {
+  float m = 1e30f;
+  for (const auto& x : e)
+    m = std::min({m, x.a.y, x.b.y});
+  return m;
+}
+float max_y(const std::vector<oc::edge>& e) {
+  float m = -1e30f;
+  for (const auto& x : e)
+    m = std::max({m, x.a.y, x.b.y});
+  return m;
+}
+
+} // namespace
+
+// ── Light fields ────────────────────────────────────────────────────────────
+
+TEST_F(OccluderTest, LightOcclusionDefaultsKeepExistingScenesUnchanged) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  EXPECT_FALSE(light->occludes());
+  EXPECT_EQ(light->occlusion_mask(), 1u);
+  EXPECT_FLOAT_EQ(light->occlusion_strength(), 1.0f);
+  EXPECT_FLOAT_EQ(light->occlusion_softness(), 0.0f);
+  EXPECT_FLOAT_EQ(light->occlusion_max_distance(), 1024.0f);
+}
+
+TEST_F(OccluderTest, LightOcclusionAccessorsSurviveWritesAndClone) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  EXPECT_FALSE(light->occludes()); // warm the caches
+  (*light)["occlusion"_key] = true;
+  (*light)["occlusion_mask"_key] = int32_t{6};
+  (*light)["occlusion_strength"_key] = 5.0f;
+  (*light)["occlusion_softness"_key] = 4.0f;
+  (*light)["occlusion_max_distance"_key] = 300.0f;
+  EXPECT_TRUE(light->occludes());
+  EXPECT_EQ(light->occlusion_mask(), 6u);
+  EXPECT_FLOAT_EQ(light->occlusion_strength(), 1.0f); // clamped
+  EXPECT_FLOAT_EQ(light->occlusion_softness(), 4.0f);
+  auto clone = std::dynamic_pointer_cast<genie::light_component>(light->clone_ptr());
+  ASSERT_NE(clone, nullptr);
+  EXPECT_TRUE(clone->occludes());
+  EXPECT_EQ(clone->occlusion_mask(), 6u);
+  EXPECT_FLOAT_EQ(clone->occlusion_max_distance(), 300.0f);
+}
+
+// ── Component ───────────────────────────────────────────────────────────────
+
+TEST_F(OccluderTest, DefaultsAndCloneRoundTrip) {
+  auto occ = dynamic::instantiate<genie::occluder_component>("genie"_key, "OccluderComponent"_key);
+  ASSERT_NE(occ, nullptr);
+  EXPECT_TRUE(occ->enabled());
+  EXPECT_EQ(occ->light_mask(), 1u);
+  EXPECT_EQ(occ->source(), genie::occluder_source::Auto);
+  EXPECT_FLOAT_EQ(occ->footprint_depth(), 8.0f);
+
+  (*occ)["source"_key] = "Footprint"_key;
+  (*occ)["light_mask"_key] = int32_t{6};
+  auto clone = std::dynamic_pointer_cast<genie::occluder_component>(occ->clone_ptr());
+  ASSERT_NE(clone, nullptr);
+  EXPECT_EQ(clone->source(), genie::occluder_source::Footprint);
+  EXPECT_EQ(clone->light_mask(), 6u);
+}
+
+TEST_F(OccluderTest, AutoUsesTheImageOccluderWhenTheShownImageHasOne) {
+  auto bare = make_object();
+  auto* occ = add_occluder(*bare);
+  EXPECT_EQ(occ->resolved_source(*bare), genie::occluder_source::Footprint);
+
+  auto sprite_obj = make_object();
+  occ = add_occluder(*sprite_obj);
+  add_sprite(*sprite_obj, false);
+  EXPECT_EQ(occ->resolved_source(*sprite_obj), genie::occluder_source::Footprint);
+
+  genie::atlas_occluder box;
+  box.box = {{0, 8}, {16, 16}};
+  occ->set_image_occluder(box, {16, 16});
+  EXPECT_EQ(occ->resolved_source(*sprite_obj), genie::occluder_source::Image);
+  occ->set_image_occluder(std::nullopt, {16, 16});
+  EXPECT_EQ(occ->resolved_source(*sprite_obj), genie::occluder_source::Footprint);
+}
+
+TEST_F(OccluderTest, EdgesAreWorldSpaceClosedAndClockwise) {
+  auto obj = make_object({100, 50});
+  auto* occ = add_box(*obj);
+  std::vector<oc::edge> edges;
+  ASSERT_TRUE(occ->append_edges(*obj, 7, edges));
+  ASSERT_EQ(edges.size(), 4u);
+  EXPECT_FLOAT_EQ(min_x(edges), 95.0f);
+  EXPECT_FLOAT_EQ(max_x(edges), 105.0f);
+  EXPECT_FLOAT_EQ(min_y(edges), 45.0f);
+  EXPECT_EQ(edges[0].polygon, 7);
+  EXPECT_TRUE(edges[0].closed);
+  // Normalised clockwise on screen: positive shoelace.
+  std::vector<genie::vec2> loop;
+  for (const auto& e : edges)
+    loop.push_back(e.a);
+  EXPECT_GT(oc::shoelace(loop), 0.0f);
+}
+
+TEST_F(OccluderTest, ScaleAndRotationApplyToTheShape) {
+  auto obj = make_object();
+  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  (*pose)["scale"_key] = std::vector<float>{2.0f, 3.0f};
+  auto* occ = add_box(*obj);
+  std::vector<oc::edge> edges;
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_FLOAT_EQ(max_x(edges), 10.0f);
+  EXPECT_FLOAT_EQ(max_y(edges), 15.0f);
+
+  (*pose)["scale"_key] = std::vector<float>{1.0f, 1.0f};
+  (*pose)["rotation"_key] = 3.14159265f / 4.0f;
+  edges.clear();
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_NEAR(max_x(edges), 5.0f * std::sqrt(2.0f), 1e-3f); // a rotated square's corner
+}
+
+TEST_F(OccluderTest, FootprintIsCentredOnTheFloorPointAndUsesTheSpriteWidth) {
+  auto obj = make_object({100, 100});
+  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  (*pose)["sort_offset"_key] = std::vector<float>{0.0f, 20.0f};
+  add_sprite(*obj, false);
+  auto* occ = add_occluder(*obj);
+  std::vector<oc::edge> edges;
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_FLOAT_EQ(min_x(edges), 84.0f); // sprite width 32
+  EXPECT_FLOAT_EQ(max_x(edges), 116.0f);
+  EXPECT_FLOAT_EQ(min_y(edges), 116.0f); // floor point y 120, depth 8
+  EXPECT_FLOAT_EQ(max_y(edges), 124.0f);
+
+  (*occ)["footprint_width"_key] = 10.0f;
+  (*occ)["footprint_depth"_key] = 2.0f;
+  edges.clear();
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_FLOAT_EQ(max_x(edges) - min_x(edges), 10.0f);
+  EXPECT_FLOAT_EQ(max_y(edges) - min_y(edges), 2.0f);
+}
+
+TEST_F(OccluderTest, DisabledOrEmptyShapesAddNothingAndTheMaskIsKept) {
+  auto obj = make_object();
+  auto* occ = add_occluder(*obj);
+  std::vector<oc::edge> edges;
+  EXPECT_FALSE(occ->append_edges(*obj, 1, edges)); // no sprite and no footprint width
+  (*occ)["source"_key] = "Footprint"_key;
+  (*occ)["footprint_width"_key] = 10.0f;
+  (*occ)["light_mask"_key] = int32_t{4};
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_EQ(edges[0].mask, 4u);
+  (*occ)["enabled"_key] = false;
+  edges.clear();
+  EXPECT_FALSE(occ->append_edges(*obj, 1, edges));
+  EXPECT_TRUE(edges.empty());
+}
+
+// ── Gathering ───────────────────────────────────────────────────────────────
+
+TEST_F(OccluderTest, GatherFindsShapesInReachAndSkipsFarOnes) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto near_obj = make_object({0, 0});
+  add_box(*near_obj);
+  auto far_obj = make_object({1000, 1000});
+  add_box(*far_obj);
+  lyr->add_object("near"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(near_obj)});
+  lyr->add_object("far"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(far_obj)});
+
+  std::vector<oc::edge> edges;
+  const int next = genie::gather_occluder_edges(*lyr, {{-50, -50}, {50, 50}}, edges, 5);
+  EXPECT_EQ(edges.size(), 4u);
+  EXPECT_EQ(next, 6);
+  EXPECT_EQ(edges[0].polygon, 5);
+
+  edges.clear();
+  genie::gather_occluder_edges(*lyr, {{-5000, -5000}, {5000, 5000}}, edges);
+  EXPECT_EQ(edges.size(), 8u);
+  EXPECT_NE(edges.front().polygon, edges.back().polygon);
+}
+
+TEST_F(OccluderTest, HashChangesWhenAnOccluderMoves) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object({0, 0});
+  add_box(*obj);
+  lyr->add_object("o"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  const genie::rect all{{-500, -500}, {500, 500}};
+  std::vector<oc::edge> a, b, c;
+  genie::gather_occluder_edges(*lyr, all, a);
+  genie::gather_occluder_edges(*lyr, all, b);
+  EXPECT_EQ(genie::hash_edges(a), genie::hash_edges(b));
+  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  (*pose)["position"_key] = std::vector<float>{3.0f, 0.0f};
+  genie::gather_occluder_edges(*lyr, all, c);
+  EXPECT_NE(genie::hash_edges(a), genie::hash_edges(c));
+}
+
+// ── Image source ────────────────────────────────────────────────────────────
+
+TEST_F(OccluderTest, ImageSourceMapsTheImageBoxOntoTheDrawnQuad) {
+  auto obj = make_object({100, 100});
+  add_sprite(*obj, /*flat=*/false); // width 32, height 48, centre pivot
+  auto* occ = add_occluder(*obj);
+  (*occ)["source"_key] = "Image"_key;
+  std::vector<oc::edge> edges;
+  EXPECT_FALSE(occ->append_edges(*obj, 1, edges)); // no image occluder known yet
+
+  genie::atlas_occluder box;
+  box.box = {{0, 8}, {16, 16}}; // the lower half of a 16 x 16 image
+  occ->set_image_occluder(box, {16, 16});
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_EQ(edges.size(), 4u);
+  EXPECT_FLOAT_EQ(min_x(edges), 84.0f); // 100 - 32/2
+  EXPECT_FLOAT_EQ(max_x(edges), 116.0f);
+  EXPECT_FLOAT_EQ(min_y(edges), 100.0f); // half way down the 48 high quad
+  EXPECT_FLOAT_EQ(max_y(edges), 124.0f);
+}
+
+TEST_F(OccluderTest, ImageCircleBecomesAPolygonAndAFrameChangeSwapsTheShape) {
+  auto obj = make_object();
+  add_sprite(*obj, false);
+  auto* occ = add_occluder(*obj);
+  genie::atlas_occluder circle;
+  circle.shape = genie::atlas_collider::kind::Circle;
+  circle.centre = {8, 8};
+  circle.radius = 4;
+  occ->set_image_occluder(circle, {16, 16});
+  std::vector<oc::edge> edges;
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_GE(edges.size(), 12u);
+  EXPECT_NEAR(max_x(edges) - min_x(edges), 16.0f, 0.2f); // diameter 8 px at 32 / 16 = 2x scale
+  EXPECT_NEAR(max_y(edges) - min_y(edges), 24.0f, 0.5f); // 48 / 16 = 3x scale vertically
+
+  // A new frame brings a different shape, or none.
+  genie::atlas_occluder box;
+  box.box = {{0, 0}, {16, 16}};
+  occ->set_image_occluder(box, {16, 16});
+  edges.clear();
+  ASSERT_TRUE(occ->append_edges(*obj, 1, edges));
+  EXPECT_EQ(edges.size(), 4u);
+  occ->set_image_occluder(std::nullopt, {16, 16});
+  edges.clear();
+  EXPECT_TRUE(occ->append_edges(*obj, 1, edges)); // Auto falls back to the sprite footprint
+}

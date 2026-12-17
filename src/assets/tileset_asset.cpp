@@ -165,6 +165,12 @@ std::optional<tile_property_value> tileset_asset::property(int32_t tile_id, cons
   return pd->default_value;
 }
 
+tile_occluder tileset_asset::occluder(int32_t tile_id) const {
+  auto v = property(tile_id, "occluder");
+  return v && std::holds_alternative<std::string>(*v) ? parse_tile_occluder(std::get<std::string>(*v))
+                                                      : tile_occluder::None;
+}
+
 tile_collision tileset_asset::collision(int32_t tile_id) const {
   auto v = property(tile_id, "collision");
   return v && std::holds_alternative<std::string>(*v) ? parse_tile_collision(std::get<std::string>(*v))

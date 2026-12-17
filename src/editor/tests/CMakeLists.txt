@@ -4,6 +4,7 @@ genie_add_test(genie_editor_tests
   test_hierarchy_window.cpp
   test_inspector_window.cpp
   test_sprite_meta.cpp
+  test_alpha_trace.cpp
   test_pending_bakes.cpp
   test_asset_window.cpp
   test_nav_mesh_editor_window.cpp

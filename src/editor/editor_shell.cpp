@@ -129,7 +129,7 @@ constexpr const char* kPivotLabels[] = {"Center", "Individual", "Active"};
 const std::vector<std::string>& debug_view_names() {
   static const std::vector<std::string> names{
       "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)",
-      "Lighting Only", "Shadow Buffer"};
+      "Lighting Only", "Shadow Buffer", "Occlusion"};
   return names;
 }
 
@@ -384,7 +384,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
       .add("post_fx", menu_item("&Preview Post-Processing", {}, genie_icon("camera")))
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
-      .add("physics", menu_item("Show &Colliders", {}, genie_icon("rigidbody")))
+      .add("physics", menu_item("Show &Colliders && Occluders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
       .add("sketch_mode", menu_item("S&ketch Mode", "K", wish_icon("edit")))
       .add("show_sketch", menu_item("Show S&ketches", {}, wish_icon("edit")))
@@ -441,7 +441,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
       .add("post_fx", icon_button(genie_icon("camera"), "Preview the camera's post-processing"))
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
-      .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders"))
+      .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders & Occluders"))
       .add("tiles", icon_button(genie_icon("tile_brush"), "Paint Tiles (select a tilemap)"))
       .add("sketch", icon_button(genie_icon("sketch"), "Sketch Mode (K)"))
       .add("spring_l", "\"type\":\"Spring\"")

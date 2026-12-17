@@ -118,7 +118,12 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * `{"image": <name>, "circle_px": [cx, cy, r]}` or `{"image": <name>,
  * "none": true}` (image pixels, `<name>` matched like `"pivots"`) records
  * each image's collider shape. Pieces of sliced images carry no named
- * pivots or collider.
+ * pivots, collider or occluder.
+ *
+ * **Occluders** (spec/50_light_occlusion/DESIGN.md section 3.2.1). An
+ * optional `"occluders"` array with exactly the entries of `"colliders"`
+ * (`box_px`, `circle_px` or `none`) records each image's light occluder
+ * shape. `process()` fails on a malformed entry or one matching no image.
  *
  * **Borders** (spec/44_game_ui/DESIGN.md section 9.1). An optional
  * `"borders"` array of `{"image": <name>, "border": [left, top, right,

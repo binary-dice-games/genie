@@ -32,6 +32,7 @@ constexpr ImU32 kBounds = IM_COL32(200, 205, 215, 160);
 constexpr ImU32 kGround = IM_COL32(240, 150, 60, 255);
 constexpr ImU32 kPoint = IM_COL32(80, 210, 240, 255);
 constexpr ImU32 kCollider = IM_COL32(90, 220, 110, 255);
+constexpr ImU32 kOccluder = IM_COL32(245, 205, 70, 255);
 constexpr ImU32 kText = IM_COL32(220, 224, 232, 255);
 
 /// @brief Per-node drag state (never serialized).
@@ -70,6 +71,16 @@ std::vector<sprite_handle> handles_of(const atlas_image_entry& entry) {
       out.push_back({sprite_handle::kind::circle_radius, {}, {c.centre.x + c.radius, c.centre.y}});
     }
   }
+  if (entry.occluder) {
+    const atlas_collider& c = *entry.occluder;
+    if (c.shape == atlas_collider::kind::Box) {
+      out.push_back({sprite_handle::kind::occluder_min, {}, c.box.min});
+      out.push_back({sprite_handle::kind::occluder_max, {}, c.box.max});
+    } else {
+      out.push_back({sprite_handle::kind::occluder_centre, {}, c.centre});
+      out.push_back({sprite_handle::kind::occluder_radius, {}, {c.centre.x + c.radius, c.centre.y}});
+    }
+  }
   out.push_back({sprite_handle::kind::ground, {}, {entry.pivot.x * size.x, entry.pivot.y * size.y}});
   for (const atlas_point& p : entry.points)
     out.push_back({sprite_handle::kind::point, p.name, {p.pos.x * size.x, p.pos.y * size.y}});
@@ -98,8 +109,88 @@ std::string handle_label(const sprite_handle& h) {
     return "collider centre";
   case sprite_handle::kind::circle_radius:
     return "collider radius";
+  case sprite_handle::kind::occluder_min:
+  case sprite_handle::kind::occluder_max:
+    return "occluder corner";
+  case sprite_handle::kind::occluder_centre:
+    return "occluder centre";
+  case sprite_handle::kind::occluder_radius:
+    return "occluder radius";
   }
   return {};
+}
+
+
+/// @brief The handle kinds of one editable shape (collider or occluder).
+struct shape_kinds {
+  sprite_handle::kind min, max, centre, radius;
+};
+constexpr shape_kinds kColliderKinds{sprite_handle::kind::box_min, sprite_handle::kind::box_max,
+    sprite_handle::kind::circle_centre, sprite_handle::kind::circle_radius};
+constexpr shape_kinds kOccluderKinds{sprite_handle::kind::occluder_min, sprite_handle::kind::occluder_max,
+    sprite_handle::kind::occluder_centre, sprite_handle::kind::occluder_radius};
+
+bool is_kind_of(const shape_kinds& k, sprite_handle::kind what) {
+  return what == k.min || what == k.max || what == k.centre || what == k.radius;
+}
+
+/// @brief @p shape as shown while one of its handles is dragged: the handles
+///        in @p handles carry the live positions.
+std::optional<atlas_collider> shown_shape(std::optional<atlas_collider> shape, std::vector<sprite_handle>& handles,
+    const shape_kinds& k, const std::optional<sprite_handle>& drag) {
+  if (!shape)
+    return shape;
+  for (const auto& h : handles) {
+    if (h.what == k.min || h.what == k.max) {
+      const vec2 a = h.what == k.min ? h.px : shape->box.min;
+      const vec2 b = h.what == k.max ? h.px : shape->box.max;
+      shape->box = rect{a, b};
+    } else if (h.what == k.centre) {
+      shape->centre = h.px;
+    }
+  }
+  for (const auto& h : handles)
+    if (h.what == k.radius && drag && same_handle(h, *drag))
+      shape->radius = std::hypot(h.px.x - shape->centre.x, h.px.y - shape->centre.y);
+  if (shape->shape == atlas_collider::kind::Circle)
+    for (auto& h : handles)
+      if (h.what == k.radius && !(drag && same_handle(h, *drag)))
+        h.px = {shape->centre.x + shape->radius, shape->centre.y};
+  return shape;
+}
+
+/// @brief Draws @p shape (a translucent fill and an outline) in @p colour.
+template <typename ToScreen>
+void draw_shape(ImDrawList* dl, const atlas_collider& shape, ImU32 colour, float scale, const ToScreen& to_screen) {
+  const ImU32 fill = (colour & 0x00FFFFFFu) | (40u << 24);
+  if (shape.shape == atlas_collider::kind::Box) {
+    const vec2 mn{std::min(shape.box.min.x, shape.box.max.x), std::min(shape.box.min.y, shape.box.max.y)};
+    const vec2 mx{std::max(shape.box.min.x, shape.box.max.x), std::max(shape.box.min.y, shape.box.max.y)};
+    dl->AddRectFilled(to_screen(mn), to_screen(mx), fill);
+    dl->AddRect(to_screen(mn), to_screen(mx), colour, 0.0f, 0, 1.5f);
+  } else {
+    dl->AddCircleFilled(to_screen(shape.centre), shape.radius * scale, fill, 32);
+    dl->AddCircle(to_screen(shape.centre), shape.radius * scale, colour, 32, 1.5f);
+  }
+}
+
+/// @brief @p shape after dragging handle @p what to @p px; nullopt when that
+///        would leave it empty.
+std::optional<atlas_collider> dragged_shape(
+    atlas_collider c, const shape_kinds& k, sprite_handle::kind what, vec2 px) {
+  if (what == k.min || what == k.max) {
+    const vec2 other = what == k.min ? c.box.max : c.box.min;
+    c.box = rect{{std::min(px.x, other.x), std::min(px.y, other.y)}, {std::max(px.x, other.x), std::max(px.y, other.y)}};
+    if (c.box.max.x - c.box.min.x <= 0.0f || c.box.max.y - c.box.min.y <= 0.0f)
+      return std::nullopt;
+  } else if (what == k.centre) {
+    c.centre = px;
+  } else {
+    c.radius = std::hypot(px.x - c.centre.x, px.y - c.centre.y);
+    if (c.radius <= 0.0f)
+      return std::nullopt;
+  }
+  return c;
 }
 
 } // namespace
@@ -123,43 +214,38 @@ void register_sprite_pivot_editor_element() {
       dynamic::make_factory<wish::ui_element>("wish"_key, "SpritePivotEditor"_key));
 }
 
+std::optional<atlas_collider> dragged_sprite_shape(const atlas_collider& shape, sprite_handle::kind what, vec2 px) {
+  return dragged_shape(shape, is_kind_of(kOccluderKinds, what) ? kOccluderKinds : kColliderKinds, what, px);
+}
+
 bool commit_sprite_handle(context& ctx, const std::string& path, const sprite_handle& handle, vec2 px,
-    const std::optional<atlas_collider>& collider) {
+    const std::optional<atlas_collider>& collider, const std::optional<atlas_collider>& occluder) {
   if (!ctx.editor_manager)
     return false;
   std::string setting;
   std::function<bool(nlohmann::ordered_json&, const std::string&)> mutate;
-  switch (handle.what) {
-  case sprite_handle::kind::ground:
-  case sprite_handle::kind::point:
+  if (handle.what == sprite_handle::kind::ground || handle.what == sprite_handle::kind::point) {
     setting = handle.what == sprite_handle::kind::ground ? "pivot" : "pivot \"" + handle.name + "\"";
     mutate = [&](nlohmann::ordered_json& meta, const std::string& image) {
       sprite_meta::set_pivot(meta, image, handle.what == sprite_handle::kind::ground ? std::string{} : handle.name, px);
       return true;
     };
-    break;
-  default: {
-    if (!collider)
+  } else {
+    const bool for_occluder = is_kind_of(kOccluderKinds, handle.what);
+    const auto& current = for_occluder ? occluder : collider;
+    if (!current)
       return false;
-    atlas_collider c = *collider;
-    if (handle.what == sprite_handle::kind::box_min || handle.what == sprite_handle::kind::box_max) {
-      const vec2 other = handle.what == sprite_handle::kind::box_min ? c.box.max : c.box.min;
-      c.box = rect{{std::min(px.x, other.x), std::min(px.y, other.y)}, {std::max(px.x, other.x), std::max(px.y, other.y)}};
-      if (c.box.max.x - c.box.min.x <= 0.0f || c.box.max.y - c.box.min.y <= 0.0f)
-        return false;
-    } else if (handle.what == sprite_handle::kind::circle_centre) {
-      c.centre = px;
-    } else {
-      c.radius = std::hypot(px.x - c.centre.x, px.y - c.centre.y);
-      if (c.radius <= 0.0f)
-        return false;
-    }
-    setting = "collider";
-    mutate = [c](nlohmann::ordered_json& meta, const std::string& image) {
-      sprite_meta::set_collider(meta, image, c);
+    const auto moved = dragged_shape(*current, for_occluder ? kOccluderKinds : kColliderKinds, handle.what, px);
+    if (!moved)
+      return false;
+    setting = for_occluder ? "occluder" : "collider";
+    mutate = [moved, for_occluder](nlohmann::ordered_json& meta, const std::string& image) {
+      if (for_occluder)
+        sprite_meta::set_occluder(meta, image, moved);
+      else
+        sprite_meta::set_collider(meta, image, moved);
       return true;
     };
-  }
   }
   auto cmd = make_sprite_meta_command(ctx, path, setting, mutate);
   return cmd && ctx.editor_manager->execute(ctx, std::move(cmd));
@@ -204,26 +290,9 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
   for (auto& h : handles)
     if (state.drag && same_handle(h, *state.drag))
       h.px = state.value;
-  // The collider as currently shown (moved by a drag of one of its handles).
-  std::optional<atlas_collider> collider = entry->collider;
-  if (collider) {
-    for (const auto& h : handles) {
-      if (h.what == sprite_handle::kind::box_min || h.what == sprite_handle::kind::box_max) {
-        const vec2 a = h.what == sprite_handle::kind::box_min ? h.px : collider->box.min;
-        const vec2 b = h.what == sprite_handle::kind::box_max ? h.px : collider->box.max;
-        collider->box = rect{a, b};
-      } else if (h.what == sprite_handle::kind::circle_centre) {
-        collider->centre = h.px;
-      }
-    }
-    for (const auto& h : handles)
-      if (h.what == sprite_handle::kind::circle_radius && state.drag && same_handle(h, *state.drag))
-        collider->radius = std::hypot(h.px.x - collider->centre.x, h.px.y - collider->centre.y);
-    if (collider->shape == atlas_collider::kind::Circle)
-      for (auto& h : handles)
-        if (h.what == sprite_handle::kind::circle_radius && !(state.drag && same_handle(h, *state.drag)))
-          h.px = {collider->centre.x + collider->radius, collider->centre.y};
-  }
+  // The collider and occluder as currently shown (moved by a drag of one of their handles).
+  const std::optional<atlas_collider> collider = shown_shape(entry->collider, handles, kColliderKinds, state.drag);
+  const std::optional<atlas_collider> occluder = shown_shape(entry->occluder, handles, kOccluderKinds, state.drag);
 
   // Fit the image and every handle, with a margin.
   const vec2 img = entry->pixel_size;
@@ -232,10 +301,11 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
     lo = {std::min(lo.x, h.px.x), std::min(lo.y, h.px.y)};
     hi = {std::max(hi.x, h.px.x), std::max(hi.y, h.px.y)};
   }
-  if (collider && collider->shape == atlas_collider::kind::Circle) {
-    lo = {std::min(lo.x, collider->centre.x - collider->radius), std::min(lo.y, collider->centre.y - collider->radius)};
-    hi = {std::max(hi.x, collider->centre.x + collider->radius), std::max(hi.y, collider->centre.y + collider->radius)};
-  }
+  for (const auto* shape : {&collider, &occluder})
+    if (*shape && (*shape)->shape == atlas_collider::kind::Circle) {
+      lo = {std::min(lo.x, (*shape)->centre.x - (*shape)->radius), std::min(lo.y, (*shape)->centre.y - (*shape)->radius)};
+      hi = {std::max(hi.x, (*shape)->centre.x + (*shape)->radius), std::max(hi.y, (*shape)->centre.y + (*shape)->radius)};
+    }
   const float margin = 16.0f;
   const float span_x = std::max(hi.x - lo.x, 1.0f), span_y = std::max(hi.y - lo.y, 1.0f);
   float scale = std::min((width - 2 * margin) / span_x, (height - 2 * margin) / span_y);
@@ -265,17 +335,10 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
     dl->AddImage(tex, a, b, {entry->uv.min.x, entry->uv.min.y}, {entry->uv.max.x, entry->uv.max.y});
   dl->AddRect(a, b, kBounds);
 
-  if (collider) {
-    if (collider->shape == atlas_collider::kind::Box) {
-      const vec2 mn{std::min(collider->box.min.x, collider->box.max.x), std::min(collider->box.min.y, collider->box.max.y)};
-      const vec2 mx{std::max(collider->box.min.x, collider->box.max.x), std::max(collider->box.min.y, collider->box.max.y)};
-      dl->AddRectFilled(to_screen(mn), to_screen(mx), IM_COL32(90, 220, 110, 40));
-      dl->AddRect(to_screen(mn), to_screen(mx), kCollider, 0.0f, 0, 1.5f);
-    } else {
-      dl->AddCircleFilled(to_screen(collider->centre), collider->radius * scale, IM_COL32(90, 220, 110, 40), 32);
-      dl->AddCircle(to_screen(collider->centre), collider->radius * scale, kCollider, 32, 1.5f);
-    }
-  }
+  if (collider)
+    draw_shape(dl, *collider, kCollider, scale, to_screen);
+  if (occluder)
+    draw_shape(dl, *occluder, kOccluder, scale, to_screen);
 
   const std::set<std::string> inherited = split_lines(node.get_as<std::string>("inherited"_key, std::string{}));
   const ImVec2 mouse = ImGui::GetIO().MousePos;
@@ -307,7 +370,8 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
       break;
     }
     default:
-      dl->AddRectFilled({p.x - 4, p.y - 4}, {p.x + 4, p.y + 4}, lit ? IM_COL32(255, 255, 255, 255) : kCollider);
+      dl->AddRectFilled({p.x - 4, p.y - 4}, {p.x + 4, p.y + 4},
+          lit ? IM_COL32(255, 255, 255, 255) : is_kind_of(kOccluderKinds, h.what) ? kOccluder : kCollider);
       break;
     }
   }
@@ -329,7 +393,7 @@ void render_sprite_pivot_editor(wish::imgui_renderer& r, const wish::ui_element&
         if (same_handle(h, handle))
           start = h.px;
       if (state.value.x != start.x || state.value.y != start.y)
-        commit_sprite_handle(gs, path, handle, state.value, entry->collider);
+        commit_sprite_handle(gs, path, handle, state.value, entry->collider, entry->occluder);
     }
   } else if (hovered && hot && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
     state.drag = *hot;

@@ -111,22 +111,28 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
       }
     std::sort(image.points.begin(), image.points.end(),
         [](const atlas_point& a, const atlas_point& b) { return a.name < b.name; });
-    if (const auto& c = entry.collider) {
-      const auto& v = c->values;
-      const bool finite = std::all_of(v.begin(), v.end(), [](float f) { return std::isfinite(f); });
-      if (finite && c->shape == "box" && v.size() == 4 && v[2] > 0 && v[3] > 0) {
-        atlas_collider col;
+    const auto shape_of = [](const baked::atlas_collider_record& c) -> std::optional<atlas_collider> {
+      const auto& v = c.values;
+      if (!std::all_of(v.begin(), v.end(), [](float f) { return std::isfinite(f); }))
+        return std::nullopt;
+      atlas_collider col;
+      if (c.shape == "box" && v.size() == 4 && v[2] > 0 && v[3] > 0) {
         col.shape = atlas_collider::kind::Box;
         col.box = rect{{v[0], v[1]}, {v[0] + v[2], v[1] + v[3]}};
-        image.collider = col;
-      } else if (finite && c->shape == "circle" && v.size() == 3 && v[2] > 0) {
-        atlas_collider col;
+        return col;
+      }
+      if (c.shape == "circle" && v.size() == 3 && v[2] > 0) {
         col.shape = atlas_collider::kind::Circle;
         col.centre = {v[0], v[1]};
         col.radius = v[2];
-        image.collider = col;
+        return col;
       }
-    }
+      return std::nullopt;
+    };
+    if (entry.collider)
+      image.collider = shape_of(*entry.collider);
+    if (entry.occluder)
+      image.occluder = shape_of(*entry.occluder);
     images[entry.name] = image;
   }
   if (images.empty())

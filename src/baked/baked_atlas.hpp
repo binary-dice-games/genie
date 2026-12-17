@@ -50,6 +50,11 @@ struct atlas_collider_record {
   bool operator==(const atlas_collider_record&) const = default;
 };
 
+/// @brief An image's light occluder (spec/50_light_occlusion/DESIGN.md
+///        section 3.2.1): a box or circle in image pixels, stored exactly like
+///        a collider.
+using atlas_occluder_record = atlas_collider_record;
+
 /// @brief One logical image: its pixel rect on a page and metadata.
 struct atlas_image_record {
   std::string name;
@@ -70,6 +75,8 @@ struct atlas_image_record {
   std::vector<atlas_point_record> points;
   /// Collider shape; stored only when set.
   std::optional<atlas_collider_record> collider;
+  /// Light occluder polygon; stored only when set.
+  std::optional<atlas_occluder_record> occluder;
   bool operator==(const atlas_image_record&) const = default;
 };
 
@@ -95,9 +102,9 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size);
  * @brief Parse the JSON manifest form (`page_width` and `page_height`, or
  *        `page_size` for a square page; `filter`, `channels`
  *        `{albedo, normal}`, `images` `[{name, page, x, y, w, h, anim,
- *        frame, pivot, slice, border, points, collider}]`; `points` is an
+ *        frame, pivot, slice, border, points, collider, occluder}]`; `points` is an
  *        array of `{name, pivot: [x, y]}`, `collider` an object
- *        `{shape, values}`). Malformed images are skipped, as the
+ *        `{shape, values}`, `occluder` an object `{points, closed}`). Malformed images are skipped, as the
  *        engine always did.
  * @throws std::runtime_error on invalid JSON or a missing page size.
  */

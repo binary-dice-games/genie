@@ -33,12 +33,12 @@ constexpr const char* kDebugWindowLayout = R"({
     "vbox": { "type": "VerticalLayout", "children": {
       "view_label": { "type": "Label", "text": "View", "order": 0 },
       "view": { "type": "Combo", "label": "##debug_view",
-                "items": "Lit\nWireframe\nAlbedo\nNormals\nLighting Only\nShadow Buffer",
+                "items": "Lit\nWireframe\nAlbedo\nNormals\nLighting Only\nShadow Buffer\nOcclusion",
                 "value": 0, "order": 1 },
       "overlay_label": { "type": "Label", "text": "Overlays", "order": 2 },
       "grid": { "type": "Checkbox", "label": "Grid", "value": false, "order": 3 },
       "nav": { "type": "Checkbox", "label": "Navigation", "value": false, "order": 4 },
-      "collision": { "type": "Checkbox", "label": "Collision", "value": false, "order": 5 }
+      "collision": { "type": "Checkbox", "label": "Collision & Occluders", "value": false, "order": 5 }
     } }
   }
 })";

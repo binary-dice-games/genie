@@ -398,6 +398,36 @@ TEST(AtlasAssetLoadContents, ReadsNamedPointsAndColliders) {
   EXPECT_FALSE(atlas->find_image("bad")->collider.has_value()); // malformed: dropped
 }
 
+// Light occluders: a box or circle like the collider (spec/50_light_occlusion DESIGN 3.2.1).
+TEST(AtlasAssetLoadContents, ReadsOccluders) {
+  auto path = write_temp_atlas(R"({
+  "page_size": 64,
+  "channels": {"albedo": 1, "normal": 0},
+  "images": [
+    {"name": "crate", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16,
+     "occluder": {"shape": "box", "values": [2, 8, 12, 8]}},
+    {"name": "post", "page": 0, "x": 16, "y": 0, "w": 8, "h": 8,
+     "occluder": {"shape": "circle", "values": [4, 4, 3]}},
+    {"name": "bad", "page": 0, "x": 24, "y": 0, "w": 8, "h": 8,
+     "occluder": {"shape": "box", "values": [0, 0, 0, 8]}},
+    {"name": "plain", "page": 0, "x": 32, "y": 0, "w": 8, "h": 8}
+  ]
+})");
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(path));
+  auto crate = atlas->find_image("crate");
+  ASSERT_TRUE(crate->occluder.has_value());
+  EXPECT_EQ(crate->occluder->shape, genie::atlas_collider::kind::Box);
+  EXPECT_FLOAT_EQ(crate->occluder->box.min.y, 8.0f);
+  EXPECT_FLOAT_EQ(crate->occluder->box.max.x, 14.0f);
+  auto post = atlas->find_image("post");
+  ASSERT_TRUE(post->occluder.has_value());
+  EXPECT_EQ(post->occluder->shape, genie::atlas_collider::kind::Circle);
+  EXPECT_FLOAT_EQ(post->occluder->radius, 3.0f);
+  EXPECT_FALSE(atlas->find_image("bad")->occluder.has_value()); // empty box: dropped
+  EXPECT_FALSE(atlas->find_image("plain")->occluder.has_value());
+}
+
 TEST(ImagePointLocal, MapsNormalizedPointOntoQuadAroundPivot) {
   const genie::vec2 p = genie::image_point_local({1.25f, -0.5f}, {0.5f, 1.0f}, {32.0f, 16.0f});
   EXPECT_FLOAT_EQ(p.x, 24.0f);

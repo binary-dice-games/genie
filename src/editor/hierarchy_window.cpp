@@ -552,6 +552,11 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
     } else {
       item("create_prefab", "Create Prefab", "", genie_icon("prefab"), row_action::create_prefab);
     }
+    // A sprite can block light: one click adds the component, whose Auto source
+    // follows the sprite's image occluder or its footprint.
+    if (const object* obj = resolve_object(gs, *r.target);
+        obj && obj->find_component("SpriteComponent"_key) && !obj->find_component("OccluderComponent"_key) && !r.prefab_locked)
+      item("add_occluder", "Add Occluder", "", genie_icon("block"), row_action::add_occluder);
     item("rename", "Rename", "F2", wish_icon("edit"), row_action::rename);
     item("duplicate", "Duplicate", "Ctrl+D", wish_icon("copy"), row_action::duplicate);
     if (!r.prefab_locked) // a prefab's own node cannot be deleted (D5)
@@ -1166,6 +1171,10 @@ void hierarchy_window::run_row_action(context& gs, const menu_binding& binding) 
     break;
   case row_action::frame:
     gs.editor_manager->request_frame();
+    break;
+  case row_action::add_occluder:
+    if (row.target)
+      gs.editor_manager->execute(gs, std::make_unique<add_component_command>(*row.target, "OccluderComponent"_key));
     break;
   case row_action::create_prefab:
   case row_action::open_prefab:

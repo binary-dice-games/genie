@@ -13,6 +13,7 @@
 #include "src/math/tile_grid.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/tilemap_collision.hpp"
 
 #include <array>
 #include <cstdint>
@@ -332,6 +333,23 @@ class tilemap_component : public component {
                *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Flat"})
         == bison::key_t{"Flat"};
   }
+  /// @brief `"occlusion"`: the map's occluder tiles block light
+  ///        (spec/50_light_occlusion/DESIGN.md section 3.2); default true.
+  bool occludes() const { return cached_field_or<bool>(*this, occlusion_field_, bison::key_t{"occlusion"}, true); }
+  /// @brief `"light_mask"`: bit mask of the lights the occluder tiles block.
+  uint32_t occluder_light_mask() const {
+    return static_cast<uint32_t>(cached_field_or<int32_t>(*this, light_mask_field_, bison::key_t{"light_mask"}, 1));
+  }
+
+  /// @brief Per-chunk occluder outlines (`tilemap_chunk_occluders()`),
+  ///        cached by `gather_occluder_edges()`. `stamp` identifies the
+  ///        tileset state the entries were built for.
+  struct occluder_cache {
+    uint64_t stamp = 0;
+    std::map<std::pair<int32_t, int32_t>, std::pair<uint64_t, tile_occluder_outline>> chunks;
+  };
+  occluder_cache& occluders() const { return occluder_cache_; }
+
   /// @brief `"shadow_height"`: card height of every tile in world units,
   ///        before the object's scale; 0 = each tile image's own height.
   float shadow_height_override() const {
@@ -386,6 +404,9 @@ class tilemap_component : public component {
   mutable bison::field* receive_shadows_field_ = nullptr;
   mutable bison::field* ground_orientation_field_ = nullptr;
   mutable bison::field* shadow_height_field_ = nullptr;
+  mutable bison::field* occlusion_field_ = nullptr;
+  mutable bison::field* light_mask_field_ = nullptr;
+  mutable occluder_cache occluder_cache_;
   mutable bison::field* pages_field_ = nullptr;
   mutable bison::field* page_field_ = nullptr;
   mutable bison::field* flip_x_field_ = nullptr;

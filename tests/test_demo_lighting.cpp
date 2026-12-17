@@ -238,3 +238,32 @@ TEST_P(DemoScreenshotTest, UiSceneDrawsSlicedPanelsAndFills) {
 
 INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("sdl3_gpu", "sdl3_gl"),
     [](const ::testing::TestParamInfo<const char*>& info) { return std::string(info.param); });
+
+// spec/50_light_occlusion: the occlusion demo (a torch circling a walled
+// courtyard under a tilted camera). With `render.occlusion_quality=off` the
+// same frame is lit through the walls, trees, crate and barrel; with occlusion
+// on, a large part of the lit floor goes dark and nothing gets brighter.
+TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
+  auto on = render(GetParam(), "occlusion", "", "on");
+  if (!on.available)
+    GTEST_SKIP() << on.why;
+  auto off = render(GetParam(), "occlusion", "--render.occlusion_quality=off", "off");
+  ASSERT_TRUE(off.available);
+  ASSERT_EQ(on.img.w, off.img.w);
+  ASSERT_EQ(on.img.h, off.img.h);
+  auto luminance = [](const uint8_t* p) { return 0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]; };
+  long darker = 0, brighter = 0, lit = 0;
+  for (int y = 40; y < 700; ++y)
+    for (int x = 0; x < on.img.w; ++x) {
+      const double a = luminance(on.img.px(x, y)), b = luminance(off.img.px(x, y));
+      if (b > 60)
+        ++lit;
+      if (b - a > 25)
+        ++darker;
+      if (a - b > 25)
+        ++brighter;
+    }
+  ASSERT_GT(lit, 20000L) << "the torch lights nothing without occlusion";
+  EXPECT_GT(darker, lit / 20) << darker << " of " << lit << " lit pixels blocked";
+  EXPECT_LT(brighter, darker / 50 + 50) << brighter << " pixels got brighter";
+}

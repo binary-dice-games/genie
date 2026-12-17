@@ -2,6 +2,7 @@ genie_add_test(genie_imgui_tests
   test_curve_editor_render.cpp
   test_image_pivot_sync.cpp
   test_light_gizmo.cpp
+  test_sprite_pivot_editor.cpp
 )
 set(genie_test_font
     "${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf")
@@ -18,6 +19,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     test_tilemap_render.cpp
     test_tile_tool.cpp
     test_perf_render.cpp
+    test_occlusion_pass.cpp
   )
   target_compile_definitions(genie_imgui_tests PRIVATE
     GENIE_TEST_FONT="${genie_test_font}")

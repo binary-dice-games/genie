@@ -173,6 +173,13 @@ tile a wall that throws shadows; see [shadows.md](shadows.md#tilemaps).
 The setting is per tilemap, so keep floor and walls on separate maps. The
 `tilemap_shadows` demo scene is a walled courtyard built this way.
 
+## Blocking light
+
+Give a tile the property `occluder` (`Full`: the whole cell, `Collision`: its
+collision shapes) and lights with **Occlusion** on stop at the map; adjacent
+cells merge into one outline. See [occlusion.md](occlusion.md). The
+`occlusion` demo scene is the walled courtyard with a circling torch.
+
 ## Scripts and MCP
 
 A script reaches the component as `obj.tilemap`; cells are flat lists

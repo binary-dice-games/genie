@@ -117,3 +117,51 @@ TEST(SpriteMeta, ApplyToEntryMatchesPivotsAndCollidersByPrecedence) {
   sm::apply_to_entry(meta, "hero_run_02", entry);
   EXPECT_FALSE(entry.collider) << "\"none\" removes the inherited one";
 }
+
+// ── Occluders (spec/50_light_occlusion DESIGN 3.2.1) ───────────────────────
+
+TEST(SpriteMeta, SetOccluderWritesAnExactEntryAndAppliesToTheEntry) {
+  ojson meta = ojson::object();
+  genie::atlas_occluder box;
+  box.box = {{0, 8}, {16, 16}};
+  sm::set_occluder(meta, "crate", box);
+  ASSERT_EQ(meta["occluders"].size(), 1u);
+  EXPECT_EQ(meta["occluders"][0]["box_px"], ojson::parse("[0, 8, 16, 8]"));
+  EXPECT_TRUE(sm::has_occluder(meta, "crate"));
+
+  genie::atlas_image_entry entry;
+  entry.pixel_size = {16, 16};
+  sm::apply_to_entry(meta, "crate", entry);
+  ASSERT_TRUE(entry.occluder.has_value());
+  EXPECT_EQ(entry.occluder->shape, genie::atlas_collider::kind::Box);
+  EXPECT_FLOAT_EQ(entry.occluder->box.max.y, 16.0f);
+  sm::apply_to_entry(meta, "other", entry);
+  EXPECT_FALSE(entry.occluder.has_value());
+}
+
+TEST(SpriteMeta, OccluderOverridesABroaderEntryAndNoneBlocksInheritance) {
+  auto meta = ojson::parse(R"({"occluders": [{"image": "hero", "box_px": [0, 0, 8, 8]}]})");
+  genie::atlas_occluder circle;
+  circle.shape = genie::atlas_collider::kind::Circle;
+  circle.centre = {4, 4};
+  circle.radius = 3;
+  sm::set_occluder(meta, "hero_run_01", circle);
+  EXPECT_EQ(meta["occluders"][1]["circle_px"], ojson::parse("[4, 4, 3]"));
+  genie::atlas_image_entry entry;
+  sm::apply_to_entry(meta, "hero_run_01", entry);
+  ASSERT_TRUE(entry.occluder.has_value());
+  EXPECT_EQ(entry.occluder->shape, genie::atlas_collider::kind::Circle);
+
+  sm::set_occluder(meta, "hero_run_02", std::nullopt); // another image's entry could be inherited
+  EXPECT_EQ(meta["occluders"].back()["none"], true);
+  sm::apply_to_entry(meta, "hero_run_02", entry);
+  EXPECT_FALSE(entry.occluder.has_value());
+
+  sm::set_occluder(meta, "hero_run_01", std::nullopt);
+  sm::set_occluder(meta, "hero_run_02", std::nullopt);
+  EXPECT_TRUE(meta["occluders"].size() >= 1u);
+  auto lone = ojson::object();
+  sm::set_occluder(lone, "a", genie::atlas_occluder{});
+  sm::set_occluder(lone, "a", std::nullopt);
+  EXPECT_FALSE(lone.contains("occluders"));
+}

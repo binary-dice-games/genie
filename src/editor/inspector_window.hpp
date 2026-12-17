@@ -537,6 +537,7 @@ class inspector_window : public wish::form {
     std::shared_ptr<wish::object_inspector> inspector;
     vec2 pixel_size{0, 0};
     std::optional<atlas_collider> collider;
+    std::optional<atlas_occluder> occluder;
   };
   std::optional<sprite_section> sprite_;
   /// Point name InputText id -> the point's current name.

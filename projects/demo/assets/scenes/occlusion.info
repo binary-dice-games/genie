@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Light occlusion: a torch that cannot shine through stone-wall tiles, tree footprints, a crate and barrel with image occluders and a door that opens and closes.",
+  "tags": [
+    "kind:scene",
+    "topic:lighting",
+    "topic:occlusion"
+  ],
+  "authored_by": "ai"
+}

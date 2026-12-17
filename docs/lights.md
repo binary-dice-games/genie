@@ -29,6 +29,12 @@ old range.
 Aimed by the object's rotation; **Elevation** (0-90 degrees) tilts the light
 toward the viewer, 0 lighting only normal-mapped slopes.
 
+## Blocking light
+
+Tick **Occlusion** on a Point or Directional light so walls stop it; its fields
+(mask, strength, softness, distance) and the occluders are in
+[occlusion.md](occlusion.md).
+
 ## Scene view gizmos
 
 Select a light to see its gizmo, whatever the transform tool (hidden with the

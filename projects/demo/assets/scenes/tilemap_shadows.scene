@@ -2422,7 +2422,7 @@
                                 "params": {
                                   "$obj": {
                                     "fields": {
-                                      "next_scene": "scenes/tilemap_perspective.scene"
+                                      "next_scene": "scenes/occlusion.scene"
                                     }
                                   }
                                 },

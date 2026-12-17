@@ -54,8 +54,8 @@ std::optional<collision_polygon> sprite_collision(
 
 } // namespace
 
-std::vector<collision_polygon> tilemap_chunk_collision(
-    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk) {
+std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& map, const tileset_asset& ts,
+    tile_coord chunk, const std::function<bool(int32_t tile_id)>& include) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
   const tile_orientation orientation = grid.orientation();
@@ -68,7 +68,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(
   for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
     for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
       int32_t id = map.get_tile({x0 + lx, y0 + ly});
-      if (!id)
+      if (!id || (include && !include(id)))
         continue;
       cell_info info;
       info.kind = ts.collision(id);

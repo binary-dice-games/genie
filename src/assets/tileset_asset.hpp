@@ -127,6 +127,10 @@ class tileset_asset : public asset {
   /// @brief Resolved `collision` of @p tile_id.
   tile_collision collision(int32_t tile_id) const;
 
+  /// @brief Resolved `occluder` of @p tile_id (`None` for a tileset baked
+  ///        before the property existed).
+  tile_occluder occluder(int32_t tile_id) const;
+
   /// @brief Resolved `ramp_heights` of @p tile_id (`{0, 1}` if malformed).
   std::array<float, 2> ramp_heights(int32_t tile_id) const;
 

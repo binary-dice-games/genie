@@ -905,6 +905,23 @@ void register_tilemap_component() {
           attr<Category>("Shadows"),
           attr<Order>(15)});
   proto->addField(
+      "occlusion"_rkey,
+      field{
+          true,
+          attr<DisplayName>("Occludes Light"),
+          attr<Description>("Tiles whose tileset \"occluder\" property is Full or Collision block light from "
+                            "lights with \"Blocked By Occluders\" on. Tiles default to no occluder."),
+          attr<Category>("Occlusion"),
+          attr<Order>(30)});
+  proto->addField(
+      "light_mask"_rkey,
+      field{
+          int32_t{1},
+          attr<DisplayName>("Light Mask"),
+          attr<Description>("Bit mask: the occluder tiles block only lights whose Occlusion Mask shares a bit."),
+          attr<Category>("Occlusion"),
+          attr<Order>(31)});
+  proto->addField(
       "ground_orientation"_rkey,
       field{
           "Flat"_rkey,

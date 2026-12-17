@@ -249,14 +249,17 @@ struct test_light {
   float range;
   int32_t light_type;
   float pad[2];
+  float occ[4];   // row + 1, strength, source size, reach (spec/50)
+  float occ_a[4]; // directional frame origin, travel
+  float occ_b[4]; // directional s_min, s_max
 };
 struct test_lighting_uniforms {
   float camera[4];
   float viewport[4];
-  int32_t light_count[4];
+  int32_t light_count[4]; // x = count, y = occlusion row length, z = taps
   test_light lights[16];
 };
-static_assert(sizeof(test_lighting_uniforms) == 48 + 16 * 64, "mirrors gpu_lighting_uniforms");
+static_assert(sizeof(test_lighting_uniforms) == 48 + 16 * 112, "mirrors gpu_lighting_uniforms");
 
 struct fullscreen_vertex {
   float x, y, u, v;
@@ -266,11 +269,12 @@ struct fullscreen_vertex {
 /// returns its red value for a mask texel of @p mask_r.
 int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float strength, float light_y = 0.0f,
     bool upright = false, bool directional = false, float perspective = 0.0f, int row = 4, float light_x = 0.0f,
-    float light_height = 40.0f, float light_range = 200.0f) {
+    float light_height = 40.0f, float light_range = 200.0f, const uint8_t* occlusion_texel = nullptr,
+    float occlusion_strength = 1.0f, bool directional_occ = false, uint8_t facing_height = 32) {
   genie::gpu_pipeline_desc desc;
   desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kLightingFragSrc);
-  desc.fragment_shader.sampler_count = 4;
+  desc.fragment_shader.sampler_count = 5;
   desc.fragment_shader.uniform_buffer_size = sizeof(test_lighting_uniforms);
   desc.vertex_layout = {{genie::gpu_vertex_attr::format::float2, 0}, {genie::gpu_vertex_attr::format::float2, 8}};
   desc.vertex_stride = sizeof(fullscreen_vertex);
@@ -297,6 +301,25 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
     u.lights[0].dir[2] = 0.7071f;
   }
 
+  ImTextureID occlusion_map = renderer.create_solid_texture(255, 255, 255, 255); // no hit
+  if (occlusion_texel) {
+    // A one-sample row: the whole circle (or the whole lateral range) is that texel.
+    occlusion_map = renderer.create_solid_texture(
+        occlusion_texel[0], occlusion_texel[1], occlusion_texel[2], occlusion_texel[3]);
+    u.light_count[1] = 1;
+    u.light_count[2] = 1;
+    u.lights[0].occ[0] = 1.0f;
+    u.lights[0].occ[1] = occlusion_strength;
+    u.lights[0].occ[3] = 100.0f;
+    if (directional_occ) {
+      // Travel +y from a start line at y = -50, lateral range x in [-50, 50].
+      u.lights[0].occ_a[1] = -50.0f;
+      u.lights[0].occ_a[3] = 1.0f;
+      u.lights[0].occ_b[0] = -50.0f;
+      u.lights[0].occ_b[1] = 50.0f;
+    }
+  }
+
   genie::gpu_pass_desc pass{8, 8, 1};
   pass.slot = 7;
   genie::gpu_target_group target = renderer.begin_gpu_pass(pass);
@@ -305,7 +328,8 @@ int lit_red_with_mask(genie::sdl3_gl_renderer& renderer, uint8_t mask_r, float s
   renderer.draw_gpu(pipeline, kQuad, 4, kIdx, 6,
       {renderer.create_solid_texture(255, 255, 255, 255), renderer.create_solid_texture(128, 128, 0, 255),
           renderer.create_solid_texture(mask_r, 0, 0, 0),
-          renderer.create_solid_texture(32, upright ? 255 : 0, 0, 255)}, // 32 -> height 0
+          renderer.create_solid_texture(facing_height, upright ? 255 : 0, 0, 255), // 32 -> height 0
+          occlusion_map},
       &u, sizeof(u));
   renderer.end_gpu_pass();
   std::vector<uint8_t> rgba;
@@ -346,6 +370,47 @@ TEST_F(ShadowPassGlTest, LightingShaderScalesAShadowLightByTheMask) {
   EXPECT_GT(lit, 150);           // the point light lights the pixel
   EXPECT_EQ(shadowed, 0);        // mask 1, strength 1: the light is gone
   EXPECT_NEAR(half, lit / 2, 6); // strength 0.5 removes half of it
+}
+
+TEST_F(ShadowPassGlTest, LightingShaderBlocksALightBehindAnOccluder) {
+  // Row texel: enter = exit = 10 of reach 100 (0x1999); a point light 20 units
+  // above the pixel (y = -20) is blocked beyond 10 units, not within 30.
+  const uint8_t wall_at_10[4] = {0x19, 0x99, 0x19, 0x99};
+  const uint8_t wall_at_30[4] = {0x4C, 0xCC, 0x4C, 0xCC};
+  const uint8_t none[4] = {255, 255, 255, 255};
+  auto red = [&](const uint8_t* texel, float strength = 1.0f) {
+    return lit_red_with_mask(*renderer_, 0, 0.0f, -20.0f, false, false, 0.0f, 4, 0.0f, 40.0f, 200.0f, texel, strength);
+  };
+  const int open = red(none);
+  EXPECT_GT(open, 100);
+  EXPECT_EQ(red(wall_at_10), 0);
+  EXPECT_EQ(red(wall_at_30), open); // a wall 30 units out lies beyond the pixel (20.5 away)
+  EXPECT_NEAR(red(wall_at_10, 0.5f), open / 2, 6);
+}
+
+TEST_F(ShadowPassGlTest, AnUprightPixelLooksUpTheOcclusionMapAtItsBaseNotAtTheScreenPoint) {
+  // The wall starts 60 units from a light at y = 100. The pixel is drawn at
+  // y ~ 0.5 (99.5 units away) but stands 64 units lower down the ground, at
+  // y ~ 64.5 (35.5 units away): an upright card is lit by what reaches its
+  // base, a flat decal at the same place by what reaches that point.
+  const uint8_t wall_at_60[4] = {0x99, 0x99, 0x99, 0x99}; // 0.6 of reach 100
+  auto red = [&](bool upright) {
+    return lit_red_with_mask(*renderer_, 0, 0.0f, 100.0f, upright, false, 0.0f, 4, 0.0f, 40.0f, 200.0f, wall_at_60,
+        1.0f, false, /*facing_height=*/64);
+  };
+  EXPECT_EQ(red(false), 0);
+  EXPECT_GT(red(true), 5);
+}
+
+TEST_F(ShadowPassGlTest, LightingShaderBlocksADirectionalLightBehindAnOccluder) {
+  const uint8_t wall_at_10[4] = {0x19, 0x99, 0x19, 0x99}; // 10 units past the start line (y = -50 + 10)
+  const uint8_t none[4] = {255, 255, 255, 255};
+  auto red = [&](const uint8_t* texel) {
+    // A directional light travelling +y (light_y < 0 means "from the top").
+    return lit_red_with_mask(*renderer_, 0, 0.0f, -1.0f, false, true, 0.0f, 4, 0.0f, 40.0f, 200.0f, texel, 1.0f, true);
+  };
+  EXPECT_GT(red(none), 50);
+  EXPECT_EQ(red(wall_at_10), 0);
 }
 
 TEST_F(ShadowPassGlTest, ALightBehindAnUprightSpriteDoesNotLightIt) {

@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -60,8 +61,18 @@ void set_collider(ojson& meta, const std::string& image, const std::optional<atl
 /// @brief Whether @p meta has a `"colliders"` entry for exactly @p image.
 bool has_collider(const ojson& meta, const std::string& image);
 
+/// @brief Sets @p image's light occluder (spec/50_light_occlusion DESIGN
+///        3.2.1), a box or circle like `set_collider()`: an exact
+///        `"box_px"`/`"circle_px"` entry, or with no @p occluder
+///        an exact `{"none": true}` entry when another image's entry could be
+///        inherited, else no entry.
+void set_occluder(ojson& meta, const std::string& image, const std::optional<atlas_occluder>& occluder);
+
+/// @brief Whether @p meta has an `"occluders"` entry for exactly @p image.
+bool has_occluder(const ojson& meta, const std::string& image);
+
 /**
- * @brief Recomputes @p entry's pivot, named points and collider from @p meta,
+ * @brief Recomputes @p entry's pivot, named points, collider and occluder from @p meta,
  *        matched as the atlas toolchain does (most specific entry wins): what
  *        a rebake of @p image would give. Used while the atlas is not rebaked.
  */
@@ -75,6 +86,15 @@ void apply_to_entry(const ojson& meta, const std::string& image, atlas_image_ent
  *        edits waiting for a rebuild.
  */
 atlas_image_entry current_sprite_entry(context& ctx, const std::string& path, atlas_image_entry entry);
+
+/**
+ * @brief The traced alpha outline of atlas image @p path (`"<atlas>#<image>"`),
+ *        in image pixels (`trace_alpha()` on the image's rect of the baked
+ *        albedo page; spec/50_light_occlusion DESIGN 3.2.1).
+ * @return Empty when the atlas or its page cannot be read, or the image has
+ *         no opaque pixels.
+ */
+std::vector<vec2> trace_image_outline(context& ctx, const std::string& path);
 
 /**
  * @brief An undoable edit of the `.meta` of atlas image @p path

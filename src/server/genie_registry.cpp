@@ -68,6 +68,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
+#include "src/scene/occluder_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/assets/prefab_asset.hpp"
 #include "src/server/package_manager.hpp"
@@ -133,6 +134,7 @@ void register_engine_classes() {
   register_particle_attractor_component();
   register_particle_force_field_component();
   register_light_component();
+  register_occluder_component();
   register_camera_component();
   register_text_component();
   register_ui_components();

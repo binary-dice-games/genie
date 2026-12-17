@@ -31,6 +31,7 @@
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
+#include "src/scene/occluder_component.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -80,12 +81,15 @@ struct captured_light {
   float range;
   int32_t light_type;
   float cone_outer, cone_inner;
+  float occ_row, occ_strength, occ_softness, occ_reach;
+  float occ_origin_x, occ_origin_y, occ_travel_x, occ_travel_y;
+  float occ_s_min, occ_s_max, _occ_pad0, _occ_pad1;
 };
 struct captured_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
-  float viewport_width, viewport_height, debug_view, _pad2;
+  float viewport_width, viewport_height, debug_view, occlusion_bias;
   int32_t light_count;
-  int32_t _pad2b[3];
+  int32_t occlusion_samples, occlusion_taps, _pad2b;
   captured_light lights[16];
 };
 
@@ -393,7 +397,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthTh
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
     EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 3 : 1);
-    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 4u); // albedo, normal (+ mask, facing)
+    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 5u); // albedo, normal (+ mask, facing, occlusion)
   }
 
   sa.stop();
@@ -1224,6 +1228,91 @@ TEST_F(RenderViewportDeferredTest, AmbientLightPacksLightTypeTwo) {
   sa.stop();
 }
 
+// -- Light occlusion (spec/50_light_occlusion/DESIGN.md) ---------------------
+
+namespace {
+
+/// Adds a wall (a polygon occluder) to the test scene's layer.
+void add_test_wall(genie::context& gs) {
+  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
+  genie::layer* target = nullptr;
+  sc->for_each_component<genie::light_component>(
+      "LightComponent"_key, [&](genie::layer& l, genie::object&, genie::light_component&) { target = &l; });
+  ASSERT_NE(target, nullptr);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(30.0f, 70.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto wall = dynamic::instantiate<genie::occluder_component>("genie"_key, "OccluderComponent"_key);
+  (*wall)["source"_key] = "Footprint"_key;
+  (*wall)["footprint_width"_key] = 40.0f;
+  (*wall)["footprint_depth"_key] = 8.0f;
+  obj->set_component("OccluderComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+  target->add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, OccludedLightGetsARowAndUploadsTheMapOncePerChange) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  build_test_scene(*sa.ctx);
+  add_test_wall(*sa.ctx);
+  auto sc = sa.ctx->scene_manager->find("DeferredTestScene"_key);
+  sc->for_each_component<genie::light_component>(
+      "LightComponent"_key, [](genie::layer&, genie::object&, genie::light_component& l) { l["occlusion"_key] = true; });
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  auto frame = [&] {
+    ImGui::NewFrame();
+    ImGui::Begin("TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    genie::render_viewport(renderer, *vp, *sa.ctx);
+    ImGui::End();
+    ImGui::EndFrame();
+  };
+  frame();
+  captured_lighting_uniforms u{};
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 1 && draw.uniform_bytes.size() == sizeof(u))
+      std::memcpy(&u, draw.uniform_bytes.data(), sizeof(u));
+  ASSERT_EQ(u.light_count, 1);
+  EXPECT_FLOAT_EQ(u.lights[0].occ_row, 1.0f);
+  EXPECT_FLOAT_EQ(u.lights[0].occ_strength, 1.0f);
+  EXPECT_GT(u.lights[0].occ_reach, 0.0f);
+  EXPECT_GT(u.occlusion_samples, 0);
+  EXPECT_GE(renderer.dynamic_texture_updates, 1);
+
+  // Nothing moved: the rows are reused and the map is not uploaded again.
+  const int uploads = renderer.dynamic_texture_updates;
+  frame();
+  EXPECT_EQ(renderer.dynamic_texture_updates, uploads);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, LightWithoutOcclusionBindsNoMapAndUploadsNothing) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  build_test_scene(*sa.ctx);
+  add_test_wall(*sa.ctx); // the light keeps the default `occlusion` = false
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  ImGui::NewFrame();
+  ImGui::Begin("TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+  genie::render_viewport(renderer, *vp, *sa.ctx);
+  ImGui::End();
+  ImGui::EndFrame();
+  captured_lighting_uniforms u{};
+  for (const auto& draw : renderer.draws)
+    if (draw.pass_index == 1 && draw.uniform_bytes.size() == sizeof(u))
+      std::memcpy(&u, draw.uniform_bytes.data(), sizeof(u));
+  ASSERT_EQ(u.light_count, 1);
+  EXPECT_FLOAT_EQ(u.lights[0].occ_row, 0.0f);
+  EXPECT_EQ(u.occlusion_samples, 0);
+  EXPECT_EQ(renderer.dynamic_texture_updates, 0);
+  sa.stop();
+}
+
 TEST_F(RenderViewportDeferredTest, DirectionalElevationTiltsTheLightTowardTheViewerSide) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
@@ -1871,7 +1960,7 @@ TEST_F(RenderViewportDeferredTest, NoShadowPassWithoutCasters) {
   EXPECT_EQ(renderer.pass_descs.size(), 2u);
   // The lighting pass still gets a (zero) mask so its third sampler is bound.
   const auto& lit = renderer.draws.back();
-  ASSERT_EQ(lit.textures.size(), 4u);
+  ASSERT_EQ(lit.textures.size(), 5u);
   EXPECT_EQ(lit.textures[2], renderer.create_solid_texture(0, 0, 0, 0));
   sa.stop();
 }
@@ -1909,7 +1998,7 @@ TEST_F(RenderViewportDeferredTest, ShadowLightAddsAHalfResolutionMaskPassBeforeL
   // carries channel 0 / strength 1 for the light.
   const auto& lit = renderer.draws.back();
   ASSERT_EQ(lit.pass_index, 2);
-  ASSERT_EQ(lit.textures.size(), 4u);
+  ASSERT_EQ(lit.textures.size(), 5u);
   EXPECT_EQ(lit.textures[2], ImTextureID{(uintptr_t{2} << 8) | 0u});
   captured_lighting_uniforms u = lighting_uniforms_of(renderer, 2);
   EXPECT_FLOAT_EQ(u.lights[0]._pad0, 0.0f);
@@ -1998,6 +2087,45 @@ TEST_F(RenderViewportDeferredTest, DebugViewShadowBufferSetsTheLightingDebugMode
   mock_deferred_renderer renderer;
   in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
   EXPECT_FLOAT_EQ(lighting_uniforms_of(renderer, 2).debug_view, 3.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, DebugViewOcclusionSetsTheLightingDebugMode) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  gs->editor_manager->set_debug_view(genie::viewport_debug_view::occlusion_map);
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+  EXPECT_FLOAT_EQ(lighting_uniforms_of(renderer, 1).debug_view, 4.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, TheCollisionOverlayAlsoDrawsOccluderOutlines) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  add_test_wall(*gs);
+  gs->editor_manager->set_game_debug_tools(true);
+  auto vp = make_deferred_viewport();
+  auto vertices = [&](bool overlay) {
+    gs->editor_manager->set_show_physics_overlay(overlay);
+    mock_deferred_renderer renderer;
+    int count = 0;
+    ImGui::NewFrame();
+    ImGui::Begin("TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    genie::render_viewport(renderer, *vp, *gs);
+    count = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    ImGui::End();
+    ImGui::EndFrame();
+    return count;
+  };
+  const int without = vertices(false);
+  const int with = vertices(true);
+  EXPECT_GT(with, without); // the wall's four yellow edges
   sa.stop();
 }
 

@@ -65,6 +65,11 @@ const char* const kBuiltinJson = R"JSON({
       "components": [
         { "class": "PoseComponent" },
         { "class": "LightComponent", "fields": { "light_type": "Directional", "intensity": 1.0 } } ] },
+    { "name": "Light Occluder", "category": "Lighting", "icon": "block",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "OccluderComponent",
+          "fields": { "source": "Footprint", "footprint_width": 64, "footprint_depth": 16 } } ] },
     { "name": "Sound Emitter", "category": "Audio", "icon": "audio_source",
       "components": [
         { "class": "PoseComponent" },

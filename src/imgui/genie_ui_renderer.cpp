@@ -19,6 +19,7 @@
 #include "src/config/config.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 #include "src/imgui/light_gizmo.hpp"
+#include "src/imgui/occlusion_pass.hpp"
 #include "src/imgui/shadow_pass.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/logging/genie_log.hpp"
@@ -70,6 +71,8 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
+#include "src/scene/occluder_component.hpp"
+#include "src/scene/occluder_index.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -3398,6 +3401,45 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
               draw_outline(view, world, poly, kStaticColor);
       });
 
+  // Light occluders (spec/50_light_occlusion/DESIGN.md 5.3): the edges that
+  // block light -- components and merged tile outlines -- in yellow, and a red
+  // cross on every occluding light whose floor point lies inside one (such a
+  // light ignores that occluder).
+  constexpr ImU32 kOccluderColor = IM_COL32(250, 210, 60, 255);
+  constexpr ImU32 kInsideColor = IM_COL32(255, 70, 60, 255);
+  std::vector<layer*> occluder_layers;
+  auto note_layer = [&](layer& lyr) {
+    if (std::find(occluder_layers.begin(), occluder_layers.end(), &lyr) == occluder_layers.end())
+      occluder_layers.push_back(&lyr);
+  };
+  sc.for_each_component<occluder_component>(
+      "OccluderComponent"_key, [&](layer& lyr, object&, occluder_component&) { note_layer(lyr); });
+  sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer& lyr, object&, tilemap_component& map) {
+    if (map.occludes())
+      note_layer(lyr);
+  });
+  std::vector<std::vector<occlusion::edge>> layer_edges(occluder_layers.size());
+  for (size_t i = 0; i < occluder_layers.size(); ++i) {
+    const view_2d view = layer_view(base, *occluder_layers[i]);
+    gather_occluder_edges(*occluder_layers[i], view.visible_rect(), layer_edges[i]);
+    for (const occlusion::edge& e : layer_edges[i])
+      dl->AddLine(to_im(view.to_screen(e.a)), to_im(view.to_screen(e.b)), kOccluderColor, 2.0f);
+  }
+  sc.for_each_component<light_component>("LightComponent"_key, [&](layer& lyr, object& obj, light_component& light) {
+    if (!light.occludes() || light.get_as<key_t>("light_type"_key, "Point"_key).id != "Point"_key.id)
+      return;
+    const auto it = std::find(occluder_layers.begin(), occluder_layers.end(), &lyr);
+    if (it == occluder_layers.end())
+      return;
+    const vec2 floor = light.placement(obj.world_transform()).floor;
+    const auto& edges = layer_edges[static_cast<size_t>(it - occluder_layers.begin())];
+    if (occlusion::polygons_containing(edges, floor, 1.0f).empty())
+      return;
+    const ImVec2 c = to_im(layer_view(base, lyr).to_screen(floor));
+    dl->AddLine({c.x - 6, c.y - 6}, {c.x + 6, c.y + 6}, kInsideColor, 2.5f);
+    dl->AddLine({c.x - 6, c.y + 6}, {c.x + 6, c.y - 6}, kInsideColor, 2.5f);
+  });
+
   dl->PopClipRect();
 }
 
@@ -4672,16 +4714,27 @@ struct gpu_light_uniform {
   /// {0, 0} (also a zeroed struct) is a full circle. The cone's forward
   /// direction is dir_x/dir_y and the inner radius is _pad1.
   float cone_outer, cone_inner;
+  /// Occlusion (spec/50_light_occlusion/DESIGN.md 3.4): `occ_row` is the
+  /// map row + 1 (0, as in a zeroed struct, means the light is not occluded),
+  /// then the strength, the source radius and the reach the row's distances
+  /// are normalised by.
+  float occ_row, occ_strength, occ_softness, occ_reach;
+  /// Directional rows: the frame's origin and the unit travel direction.
+  float occ_origin_x, occ_origin_y, occ_travel_x, occ_travel_y;
+  /// Directional rows: the lateral extent covered.
+  float occ_s_min, occ_s_max, _occ_pad0, _occ_pad1;
 };
-static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole number of 16-byte std140 groups");
+static_assert(sizeof(gpu_light_uniform) == 112, "keep gpu_light_uniform a whole number of 16-byte std140 groups");
 
 struct gpu_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, camera_perspective;
   float viewport_width, viewport_height;
   float debug_view; ///< 1: output the decoded normals ("Normal Buffer"); 2: lighting only (white albedo); 3: the shadow mask.
-  float _pad2;
+  float occlusion_bias; ///< Spec 50: world units a point on a solid's far edge may exceed its exit.
   int32_t light_count;
-  int32_t _pad2b[3];
+  int32_t occlusion_samples; ///< Row length of the occlusion map.
+  int32_t occlusion_taps;    ///< Soft-edge filter taps (1, 5 or 13).
+  int32_t _pad2b;
   gpu_light_uniform lights[kMaxLights];
 };
 
@@ -4927,7 +4980,7 @@ gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_f
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingFragSrc);
 #endif
-  desc.fragment_shader.sampler_count = 4; // albedo, normal, shadow mask, facing
+  desc.fragment_shader.sampler_count = 5; // albedo, normal, shadow mask, facing, occlusion map
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
@@ -5765,6 +5818,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f
                         : debug_view == viewport_debug_view::lighting    ? 2.0f
                         : debug_view == viewport_debug_view::shadow_buffer ? 3.0f
+                        : debug_view == viewport_debug_view::occlusion_map ? 4.0f
                                                                          : 0.0f;
 
   const shadow_quality shadow_quality_setting =
@@ -5777,6 +5831,21 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     vec2 world_pos{}, travel{};
   };
   std::vector<shadow_candidate> shadow_candidates;
+
+  // Lights blocked by occluders (spec/50_light_occlusion/DESIGN.md): each
+  // gets a row of the occlusion map once the walk below has found them.
+  const occlusion_quality occlusion_quality_setting =
+      parse_occlusion_quality(genie::config::get_as<std::string>("render.occlusion_quality", "soft"));
+  struct occlusion_candidate {
+    int uniform_index = 0;
+    float strength = 1, softness = 0;
+  };
+  std::vector<occlusion_candidate> occlusion_candidates;
+  std::vector<occlusion_light> occlusion_lights;
+  const int occlusion_samples = std::clamp(genie::config::get_as<int32_t>("render.occlusion_resolution", 1024), 64, 4096);
+  const float occlusion_bias = std::max(genie::config::get_as<float>("render.occlusion_bias", 1.0f), 0.0f);
+  const size_t occlusion_max_edges =
+      static_cast<size_t>(std::max(genie::config::get_as<int32_t>("render.occlusion_max_edges", 4096), 16));
 
   // Lights are projected into the reference plane with their own layer's
   // view (position and range), so the lighting shader's UV -> world
@@ -5859,6 +5928,37 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     u._pad0 = -1.0f; // shadow channel: none (spec/33_2d_shadows/DESIGN.md 3.4)
     u._pad2 = 0.0f;  // shadow strength
+    u.occ_row = 0.0f; // not occluded
+    if (occlusion_quality_setting != occlusion_quality::Off && !ambient && light.occludes()) {
+      occlusion_light ol;
+      ol.directional = directional;
+      ol.mask = light.occlusion_mask();
+      const vec2 camera = base_view.camera;
+      rect bounds_layer;
+      if (directional) {
+        ol.travel = travel_dir;
+        ol.max_distance = light.occlusion_max_distance();
+        ol.view = base_view.visible_rect();
+        const vec2 a = light_layer.view_to_layer(ol.view.min, camera);
+        const vec2 b = light_layer.view_to_layer(ol.view.max, camera);
+        const float pad = ol.max_distance + 1.0f;
+        bounds_layer = rect{{std::min(a.x, b.x) - pad, std::min(a.y, b.y) - pad},
+            {std::max(a.x, b.x) + pad, std::max(a.y, b.y) + pad}};
+      } else {
+        ol.position = light_pos;
+        ol.range = u.range;
+        const float r = std::max(light.range(), 1.0f);
+        bounds_layer = rect{{place.floor.x - r, place.floor.y - r}, {place.floor.x + r, place.floor.y + r}};
+      }
+      gather_occluder_edges(light_layer, bounds_layer, ol.edges);
+      for (occlusion::edge& e : ol.edges) {
+        e.a = light_layer.layer_to_view(e.a, camera);
+        e.b = light_layer.layer_to_view(e.b, camera);
+      }
+      occlusion_candidates.push_back({uniforms.light_count, std::clamp(light.occlusion_strength(), 0.0f, 1.0f),
+          std::max(light.occlusion_softness(), 0.0f) * light_layer.parallax_scale()});
+      occlusion_lights.push_back(std::move(ol));
+    }
     if (shadow_quality_setting != shadow_quality::Off && !ambient && light.casts_shadows()) {
       shadow_candidate cand;
       cand.uniform_index = uniforms.light_count;
@@ -5912,6 +6012,34 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       warned = true;
       log_warning(kLogRendering,
           "more than 4 lights have \"Cast Shadows\" on; only the 4 brightest cast shadows");
+    }
+  }
+  // Build or reuse the occlusion rows and tell each light where its row is.
+  ImTextureID occlusion_tex{};
+  if (!occlusion_lights.empty()) {
+    occlusion_result occ = build_occlusion_rows(
+        *gpu, post_state_key, occlusion_lights, occlusion_samples, occlusion_bias, occlusion_max_edges);
+    occlusion_tex = occ.texture;
+    uniforms.occlusion_samples = occlusion_samples;
+    uniforms.occlusion_bias = occlusion_bias;
+    uniforms.occlusion_taps = occlusion_taps(occlusion_quality_setting);
+    for (size_t i = 0; i < occlusion_candidates.size(); ++i) {
+      const occlusion_row& row = occ.rows[i];
+      if (row.row < 0 || !occlusion_tex)
+        continue; // no row, or the map texture is not ready yet: the light is unblocked
+      gpu_light_uniform& u = uniforms.lights[occlusion_candidates[i].uniform_index];
+      u.occ_row = static_cast<float>(row.row + 1);
+      u.occ_strength = occlusion_candidates[i].strength;
+      u.occ_softness = occlusion_candidates[i].softness;
+      u.occ_reach = row.reach;
+      if (occlusion_lights[i].directional) {
+        u.occ_origin_x = row.frame.origin.x;
+        u.occ_origin_y = row.frame.origin.y;
+        u.occ_travel_x = row.frame.travel.x;
+        u.occ_travel_y = row.frame.travel.y;
+        u.occ_s_min = row.frame.s_min;
+        u.occ_s_max = row.frame.s_max;
+      }
     }
   }
   const bool shadows_active = !shadow_lights.empty();
@@ -6415,6 +6543,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   gpu_target_group lit_targets = gpu->begin_gpu_pass(lit_desc);
 
   gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format, lit_count));
+  // The occlusion map, or an all-"no hit" texel when no light is occluded.
+  const ImTextureID occlusion_binding = occlusion_tex ? occlusion_tex : gpu->create_solid_texture(255, 255, 255, 255);
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
   ImTextureID facing_g = gpu->gpu_target_texture(gbuffer, 2);
@@ -6426,7 +6556,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       {-1.0f, 1.0f, 0.0f, 1.0f},
   };
   static constexpr uint16_t kFullscreenIndices[6] = {0, 1, 2, 0, 2, 3};
-  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g, shadow_mask_tex, facing_g},
+  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g, shadow_mask_tex, facing_g, occlusion_binding},
       &uniforms,
       sizeof(uniforms));
 
@@ -6449,7 +6579,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu_target_group overlay_lit_group = gpu->begin_gpu_pass(overlay_lit_desc);
     gpu->draw_gpu(gpu->create_gpu_pipeline(lighting_pipeline_desc()), kFullscreenVerts, 4, kFullscreenIndices, 6,
         {gpu->gpu_target_texture(overlay_gbuffer, 0), gpu->gpu_target_texture(overlay_gbuffer, 1),
-            gpu->create_solid_texture(0, 0, 0, 0), gpu->gpu_target_texture(overlay_gbuffer, 2)},
+            gpu->create_solid_texture(0, 0, 0, 0), gpu->gpu_target_texture(overlay_gbuffer, 2), occlusion_binding},
         &uniforms, sizeof(uniforms));
     gpu->end_gpu_pass();
     count_pass(static_cast<double>(overlay_runs.size()));
