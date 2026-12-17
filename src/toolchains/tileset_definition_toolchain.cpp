@@ -83,6 +83,8 @@ bool save_tileset_source(
     if (old_meta.is_discarded())
       old_meta = json{};
   }
+  if (!old_meta.is_object())
+    old_meta = json::object(); // no .meta yet (a baked-only tileset)
   if (old_meta.value("toolchain", std::string{}) != "tileset_definition") {
     json new_meta;
     new_meta["toolchain"] = "tileset_definition";

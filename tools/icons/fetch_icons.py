@@ -7,7 +7,7 @@ Symbols name), downloads each symbol's Outlined 48px SVG, recolors it white
 and rasterizes it to a 64x64 transparent PNG -- the same style as wish's own
 built-in icons (extern/wish/resources/README.md), so wish tints both alike.
 
-Run by hand when the set changes (needs network + `pip install cairosvg`);
+Run by hand when the set changes (needs network + `pip install cairosvg`, or `pymupdf`);
 the PNGs are committed, so a normal build needs neither.
 
 Usage: tools/icons/fetch_icons.py [--only name ...]
@@ -35,8 +35,20 @@ def to_white(svg: str) -> str:
     return svg.replace("<svg ", '<svg fill="#FFFFFF" ', 1)
 
 
+def rasterize(svg: str, out: pathlib.Path) -> None:
+    """SVG -> 64x64 transparent PNG: cairosvg, else PyMuPDF (no cairo DLL)."""
+    try:
+        import cairosvg
+        cairosvg.svg2png(bytestring=svg.encode(), write_to=str(out),
+                         output_width=SIZE, output_height=SIZE)
+    except OSError:
+        import fitz  # pip install pymupdf
+        page = fitz.open(stream=svg.encode(), filetype="svg")[0]
+        zoom = SIZE / page.rect.width
+        page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=True).save(str(out))
+
+
 def main() -> int:
-    import cairosvg  # imported lazily so --help works without it
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--only", nargs="*", help="only these file stems")
@@ -47,8 +59,7 @@ def main() -> int:
             continue
         svg = to_white(fetch_svg(symbol))
         out = ICON_DIR / f"{stem}.png"
-        cairosvg.svg2png(bytestring=svg.encode(), write_to=str(out),
-                         output_width=SIZE, output_height=SIZE)
+        rasterize(svg, out)
         print(f"{stem}.png <- {symbol}")
     return 0
 

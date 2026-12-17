@@ -522,6 +522,11 @@ class inspector_window : public wish::form {
   ///        (spec/38_performance_panel/DESIGN.md section 9).
   void build_atlas_coverage_section(
       context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The "Tileset" section of a selected tileset: a `TilesetEditor`
+  ///        painting tile properties into the tileset's generator `.meta`
+  ///        (spec/51_tileset_editor/DESIGN.md).
+  void build_tileset_section(
+      context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief The named pivots of @p image as a table: per row the name, its
   ///        pixel position and, for the image's own points, a remove button.
   wish::ui_element_ptr build_sprite_points(context& gs, const std::string& base_path, const atlas_image_entry& entry,

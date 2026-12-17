@@ -1617,7 +1617,9 @@ void inspector_window::refresh_from_selection(context& gs) {
     build_asset_info_section(gs, asset_class, path, sections_children, section_idx);
     if (asset_class == "AtlasImage")
       build_sprite_section(gs, path, sections_children, section_idx);
-      build_atlas_coverage_section(gs, path, sections_children, section_idx);
+    if (asset_class == "TilesetAsset")
+      build_tileset_section(gs, path, sections_children, section_idx);
+    build_atlas_coverage_section(gs, path, sections_children, section_idx);
     if (asset_class == "PostEffectAsset") {
       build_effect_asset_section(gs, path, sections_children, section_idx);
     } else {
@@ -2836,6 +2838,23 @@ void inspector_window::build_atlas_coverage_section(
   auto children = dynamic_ptr{key_t{0U}, {}};
   (*children)[size_t{0}] = dynamic_ptr{summary};
   (*children)[size_t{1}] = dynamic_ptr{map};
+  (*header)["children"_key] = children;
+  header->refresh_children_order();
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+}
+
+void inspector_window::build_tileset_section(
+    context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  const std::string base_path = internal_root_key_ + ".vbox.sections.tileset";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = std::string{"Tiles"};
+  (*header)["icon"_key] = genie_icon("tileset");
+  (*header)["open"_key] = !collapsed_sections_.count("TilesetTiles"_key);
+  section_headers_[wish_id_of(header)] = "TilesetTiles"_key;
+  auto editor = stamp_widget(gs, "TilesetEditor"_key, base_path + ".editor");
+  (*editor)["tileset"_key] = path;
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  (*children)[size_t{0}] = dynamic_ptr{editor};
   (*header)["children"_key] = children;
   header->refresh_children_order();
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};

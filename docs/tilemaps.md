@@ -26,8 +26,9 @@ Maps made in Tiled itself can be [imported](importing.md).
 
 A tileset is a baked asset, like an atlas: the `tileset` toolchain generates
 the `.tileset` from a `.meta` and the file names of an atlas's source images.
-There is no tileset editor; edit the `.meta` or add images, then rebuild
-(Assets panel rebuild, or any build).
+Tile properties can be painted in the Inspector ([Editing a
+tileset](#editing-a-tileset)); everything else comes from the `.meta` and the
+images, so edit those and rebuild (Assets panel rebuild, or any build).
 
 1. **Art.** Put the images in an atlas source directory as usual
    ([demo_content.md](demo_content.md)). To use a large drawing as a stamp,
@@ -97,6 +98,45 @@ ramps merge into one shape, so bodies roll along without catching on tile
 seams. Set collision on a group (water) or on single tiles (a house's
 walls but not its roof). The navigation bake treats solid tiles as walls
 and multiplies costs by `nav_cost`.
+
+## Editing a tileset
+
+Select a `.tileset` in the Assets panel: the Inspector shows its **Tiles**
+section, which lists the terrains, the transition tiles, the loose tiles and
+the stamps (each variant laid out as it is placed) as thumbnails.
+
+The tool buttons at the top choose the property to paint, each drawn like what
+it paints: collision (red square), ramp heights (orange slope), light occluder
+(yellow outline), nav cost, tile weight, then any custom property, and an
+eraser. Only the chosen tool's overlay is drawn on the tiles, so a click shows
+at once: collision as a red solid, orange ramp or green sprite-shape cell,
+the occluder as a yellow cell, nav cost as a tinted cell with `x2.5`, weights
+as `w 0.3`, other values as text. A white dot marks a value the tile sets
+itself rather than inherits.
+
+| Control | Effect |
+|---|---|
+| **Value** | What the tool paints (a combo for `collision` and `occluder`). |
+| **Tiles / Whole groups** | Paint single tiles, or the group the clicked tile (or group header) belongs to. |
+| **Group**, **Tile size** | Show one group, the transitions or the loose tiles only; resize the thumbnails. |
+
+Click or drag to paint (a stroke is one undo step); right click, or the
+eraser, clears the value so the tile inherits its group's again. Hover a tile
+for its resolved properties and where each comes from (tile, group or
+default); click it to list them below with a **clear** button on its own
+values.
+
+Where the edit goes depends on the tileset's source:
+
+- **Generated** (a `"tileset"` `.meta`): the same keys you would write by
+  hand, `"tiles"` overrides by image name and `"properties"` on the
+  `"terrains"`/`"stamps"` entry. The generator stays the source, the edit
+  shows at once and reaches the game at the next rebuild.
+- **Definition source or none** (a `tileset_definition` `.meta`, or only a
+  baked `.tileset`): the definition is written to `<name>.tileset.json`, with
+  a `.meta` created if needed, and rebaked immediately. The first edit of a
+  baked-only tileset turns it into a hand-edited definition (see
+  [Tileset definition](#tileset-definition)).
 
 ## Painting a map
 

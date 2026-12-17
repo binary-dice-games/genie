@@ -26,8 +26,8 @@ Tile-based level building in genie's editor:
 4. **Editor tooling**: a tile tool in the Scene view (brush, rectangle,
    bucket fill, eraser, picker) that paints terrain groups — choosing a
    random member tile and resolving transitions automatically — places
-   stamps, or paints exact tiles; a **Tiles** palette panel; nothing else: tilesets are generated at build time (section 5.6), not
-   edited in the editor.
+   stamps, or paints exact tiles; a **Tiles** palette panel. Tilesets are generated at build time (section 5.6);
+   the editor only paints their tile properties (section 6.3).
 
 Pages, play-once playback, mirroring a whole map and sorting it as one unit
 are spec/45_animated_tilemap, which extends this design.
@@ -634,13 +634,18 @@ Thumbnails are the atlas toolchain's per-image thumbnails, shown as
 untinted Button icons filling the button. A **Tile size** slider (24-128 px,
 default 64) resizes the buttons in place. Without a tilemap selection the panel shows a hint.
 
-### 6.3 No tileset editor
+### 6.3 Tileset editor (properties only)
 
 The Tileset panel (and its `edit_tileset_command`) of the first
 implementation was removed: tilesets are generated assets like atlases
-(section 5.6), so hand edits had two sources of truth. Create ▸ 2D ▸ Tilemap
-creates an object with an empty `TilemapComponent`; a `.tileset` dropped on
-its `tileset` slot assigns it.
+(section 5.6), so hand edits of the structure had two sources of truth.
+Properties are different: they are keyed by image or group name, which the
+generator already accepts as `"tiles"` overrides and group `"properties"`, so
+the Inspector's **Tiles** section for a selected `.tileset` paints them into
+the `.meta` and a rebake replays them
+([../51_tileset_editor/DESIGN.md](../51_tileset_editor/DESIGN.md)). Create >
+2D > Tilemap creates an object with an empty `TilemapComponent`; a `.tileset`
+dropped on its `tileset` slot assigns it.
 
 ### 6.4 Name patterns
 

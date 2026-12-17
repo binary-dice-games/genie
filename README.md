@@ -38,7 +38,8 @@ and walls still connect. [Guide](docs/perspective.md),
 
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
 multi-tile stamps, per-tile collision and wall tiles that cast
-[shadows](docs/shadows.md#tilemaps). [Guide](docs/tilemaps.md),
+[shadows](docs/shadows.md#tilemaps); paint a tileset's tile properties in the
+Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps.md),
 [Tiled import](docs/importing.md)
 
 **Physics and navigation.** Box2D rigid bodies, collisions and triggers;

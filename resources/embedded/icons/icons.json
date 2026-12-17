@@ -55,5 +55,12 @@
   "sketch_text": "text_fields",
   "sketch_symbol": "category",
   "sketch_eraser": "ink_eraser",
-  "package": "package_2"
+  "package": "package_2",
+  "tile_prop_collision": "block",
+  "tile_prop_ramp_heights": "trending_up",
+  "tile_prop_occluder": "visibility_off",
+  "tile_prop_nav_cost": "alt_route",
+  "tile_prop_weight": "balance",
+  "tile_prop_footstep": "directions_walk",
+  "tile_prop_custom": "tune"
 }

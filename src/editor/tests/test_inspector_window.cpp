@@ -4,7 +4,10 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/tileset_definition.hpp"
 #include "src/editor/editor_command.hpp"
+#include "src/editor/tileset_meta.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/inspector_window.hpp"
@@ -1734,6 +1737,83 @@ TEST_F(InspectorSpriteTest, ShowsTheCoverageOfItsAtlas) {
   ASSERT_TRUE(summary);
   EXPECT_EQ(summary->get_as<std::string>("text"_key, "").rfind("Sprites 6.2% · Padding 0.8% · Unused 92.9%", 0), 0u)
       << summary->get_as<std::string>("text"_key, "");
+}
+
+// ── Selected tileset ────────────────────────────────────────────────────────
+
+class InspectorTilesetTest : public InspectorWindowTest {
+ protected:
+  std::filesystem::path src_;
+  std::filesystem::path meta_;
+
+  /// Selects "tilesets/set.tileset": grass and water, baked, with a
+  /// generator `.meta` that gives water collision.
+  void select_tileset() {
+    namespace fs = std::filesystem;
+    src_ = fs::temp_directory_path() / ("genie_inspector_tileset_" +
+        std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+    fs::remove_all(src_);
+    fs::create_directories(src_ / "tilesets");
+    meta_ = src_ / "tilesets/set.meta";
+    std::ofstream(meta_) << R"({"toolchain": "tileset", "terrains": [{"name": "grass"}, {"name": "water"}]})";
+    ctx_->asset_manager->set_source_dir(src_);
+    genie::tileset_definition def;
+    std::string error;
+    ASSERT_TRUE(genie::parse_tileset(R"({"format": 1, "atlas": "textures/none.atlas",
+        "groups": [{"id": 1, "name": "grass", "kind": "Terrain"}, {"id": 2, "name": "water", "kind": "Terrain"}],
+        "tiles": [{"id": 1, "image": "grass", "group": 1}, {"id": 2, "image": "water", "group": 2}],
+        "next_tile_id": 3, "next_group_id": 3})",
+        def, error)) << error;
+    fs::create_directories(ctx_->resource_dir / "tilesets");
+    ASSERT_TRUE(genie::baked::write_file(
+        ctx_->resource_dir / "tilesets/set.tileset", genie::baked::encode_tileset(def), error)) << error;
+    ctx_->editor_manager->select_asset("TilesetAsset", "tilesets/set.tileset");
+    pump();
+  }
+
+  void TearDown() override {
+    std::filesystem::remove_all(src_);
+    InspectorWindowTest::TearDown();
+  }
+};
+
+TEST_F(InspectorTilesetTest, ShowsTheTilesetEditor) {
+  select_tileset();
+  auto editor = find_element("vbox.sections.tileset.editor");
+  ASSERT_TRUE(editor);
+  EXPECT_EQ(editor->as<bison::key_t>(dynamic::CLASS), "TilesetEditor"_key);
+  EXPECT_EQ(editor->get_as<std::string>("tileset"_key, ""), "tilesets/set.tileset");
+}
+
+TEST_F(InspectorTilesetTest, PaintingEditsTheMetaUndoablyAndWaitsForARebuild) {
+  select_tileset();
+  const genie::tile_def tile{.id = 1, .image = "grass", .group = 1};
+  auto cmd = genie::make_tileset_meta_command(*ctx_, "tilesets/set.tileset", "collision",
+      [&](nlohmann::ordered_json& meta) {
+        return genie::tileset_meta::set_tile_property(meta, tile, "collision", std::string{"Full"});
+      });
+  ASSERT_TRUE(cmd);
+  const std::string before = [&] {
+    std::ifstream in(meta_);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+  }();
+  ASSERT_TRUE(ctx_->editor_manager->execute(*ctx_, std::move(cmd)));
+  EXPECT_EQ(read_json(meta_)["tiles"]["grass"]["properties"]["collision"], "Full");
+  EXPECT_TRUE(ctx_->editor_manager->unbaked_assets().contains("tilesets/set.tileset"));
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  std::ifstream in(meta_);
+  EXPECT_EQ(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()), before);
+  EXPECT_FALSE(ctx_->editor_manager->unbaked_assets().contains("tilesets/set.tileset"));
+}
+
+TEST_F(InspectorTilesetTest, ATilesetWithoutAGeneratorMetaCannotBePainted) {
+  select_tileset();
+  std::ofstream(meta_) << R"({"toolchain": "tileset_definition", "sources": []})";
+  const genie::tile_def tile{.id = 1, .image = "grass", .group = 1};
+  EXPECT_FALSE(genie::make_tileset_meta_command(*ctx_, "tilesets/set.tileset", "collision",
+      [&](nlohmann::ordered_json& meta) {
+        return genie::tileset_meta::set_tile_property(meta, tile, "collision", std::string{"Full"});
+      }));
 }
 
 TEST_F(InspectorSpriteTest, AddRenameAndRemovePivotsEditTheMetaUndoably) {
