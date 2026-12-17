@@ -33,7 +33,7 @@ frame.
 | Field | Meaning |
 |---|---|
 | Cast Shadows | The light produces shadows. Ambient lights cannot. |
-| Shadow Range | Point lights: casters farther than this are ignored and shadows fade near it. 0 uses **Range**. |
+| Shadow Range | Point lights: casters farther than this are ignored and shadows fade near it. 0 uses **Outer Radius**. |
 | Shadow Max Length | The longest shadow, in world units (default 128). Bounds the shadows of low lights. |
 | Shadow Strength | 0-1: how much of the light a shadow removes. Ambient light is never shadowed, so it sets how dark shadows get. |
 | Shadow Softness | Penumbra width in world units. 0 = hard edges. |

@@ -55,6 +55,12 @@ const char* const kBuiltinJson = R"JSON({
         { "class": "PoseComponent" },
         { "class": "LightComponent",
           "fields": { "light_type": "Point", "intensity": 1.0, "range": 300 } } ] },
+    { "name": "Spot Light", "category": "Lighting", "icon": "light",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "LightComponent",
+          "fields": { "light_type": "Point", "intensity": 1.0, "range": 300, "inner_range": 30,
+                      "outer_angle": 90, "inner_angle": 45, "cast_shadows": false } } ] },
     { "name": "Directional Light", "category": "Lighting", "icon": "light",
       "components": [
         { "class": "PoseComponent" },

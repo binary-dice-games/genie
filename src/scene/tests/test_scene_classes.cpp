@@ -423,6 +423,29 @@ TEST_F(SceneClassesTest, LightComponentDefaultsAreSensible) {
   EXPECT_GT(light->range(), 0.0f);
 }
 
+TEST_F(SceneClassesTest, LightComponentSpotDefaultsToARoundLight) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  EXPECT_FLOAT_EQ(light->inner_range(), 0.0f);
+  EXPECT_FLOAT_EQ(light->outer_angle(), 360.0f);
+  EXPECT_FLOAT_EQ(light->inner_angle(), 360.0f);
+  EXPECT_FALSE(light->is_spot());
+}
+
+TEST_F(SceneClassesTest, LightComponentSpotInnerValuesNeverExceedTheOuterOnes) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  ASSERT_NE(light, nullptr);
+  (*light)["range"_key] = 100.0f;
+  (*light)["inner_range"_key] = 250.0f;
+  (*light)["outer_angle"_key] = 90.0f;
+  (*light)["inner_angle"_key] = 120.0f;
+  EXPECT_TRUE(light->is_spot());
+  EXPECT_FLOAT_EQ(light->inner_range(), 100.0f);
+  EXPECT_FLOAT_EQ(light->inner_angle(), 90.0f);
+  (*light)["inner_range"_key] = -5.0f;
+  EXPECT_FLOAT_EQ(light->inner_range(), 0.0f);
+}
+
 TEST_F(SceneClassesTest, LightComponentCachedAccessorsSurviveWritesAfterFirstRead) {
   auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
   ASSERT_NE(light, nullptr);

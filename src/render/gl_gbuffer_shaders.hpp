@@ -136,7 +136,7 @@ struct GpuLight {
   vec4 color_intensity; // rgb = color, a = intensity
   float range;
   int light_type;       // 0 = Point, 1 = Directional, 2 = Ambient
-  vec2 _pad;
+  vec2 cone;            // Point: 1 + cos(half outer angle), 1 + cos(half inner angle); x == 0: no cone
 };
 
 layout(std140) uniform LightingUniforms {
@@ -223,7 +223,14 @@ void main() {
       float dist = length(to_light);
       light_dir = dist > 0.0001 ? to_light / dist : vec3(0.0, 0.0, 1.0);
       float range = max(light.range, 0.0001);
-      attenuation = clamp(1.0 - dist / range, 0.0, 1.0);
+      float inner = clamp(light.dir.z, 0.0, range);
+      attenuation = 1.0 - clamp((dist - inner) / max(range - inner, 0.0001), 0.0, 1.0);
+      if (light.cone.x > 0.0001) {
+        vec2 away = frag_pos.xy - light.pos.xy;
+        float away_length = length(away);
+        float c = away_length > 0.0001 ? dot(away / away_length, light.dir.xy) + 1.0 : 2.0;
+        attenuation *= clamp((c - light.cone.x) / max(light.cone.y - light.cone.x, 0.0001), 0.0, 1.0);
+      }
     }
 
     float visibility = 1.0;

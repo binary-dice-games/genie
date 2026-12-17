@@ -151,8 +151,13 @@ UV), and a full-screen quad samples both G-buffer targets. Per pixel:
 `albedo = albedo.rgb / coverage`, `normal.xy = normal.rg / coverage * 2 - 1`,
 `normal.z = sqrt(1 - x² - y²)`, `emissive = normal.b / coverage`. The scene
 is the plane z = 0 and a point light sits at its pose depth above it, so
-`light_dir = normalize(light.pos - (world_xy, 0))`, attenuated linearly over
-its range. A directional light's `dir.xy` is its direction times
+`light_dir = normalize(light.pos - (world_xy, 0))`, attenuated linearly from
+full brightness at its inner radius (`dir.z`) to 0 at its range (outer
+radius). A spot cone (`outer_angle` < 360, Unity 2D point light model)
+multiplies that by a linear fade in `cos` of the angle between `dir.xy` (the
+object's up) and the direction to the pixel, between `cone.y = 1 +
+cos(inner / 2)` and `cone.x = 1 + cos(outer / 2)`; `cone.x = 0` means no cone,
+so a zeroed light struct is a round light. A directional light's `dir.xy` is its direction times
 `cos(elevation)` and `dir.z = sin(elevation)`; an ambient light adds
 `color * intensity`. Output: `(mix(albedo * lit, albedo, emissive),
 coverage)`.

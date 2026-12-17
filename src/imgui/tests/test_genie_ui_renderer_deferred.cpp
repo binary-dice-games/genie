@@ -79,7 +79,7 @@ struct captured_light {
   float color_r, color_g, color_b, intensity;
   float range;
   int32_t light_type;
-  float _pad3[2];
+  float cone_outer, cone_inner;
 };
 struct captured_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
@@ -1246,6 +1246,49 @@ TEST_F(RenderViewportDeferredTest, DirectionalWithoutElevationStaysHorizontal) {
   const auto& light = u.lights[0];
   EXPECT_NEAR(std::sqrt(light.dir_x * light.dir_x + light.dir_y * light.dir_y), 1.0f, 1e-4f);
   EXPECT_FLOAT_EQ(light._pad1, 0.0f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, PointLightWithoutConeIsAFullCircle) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto u = render_with_light(*sa.ctx, [](genie::light_component&) {});
+  const auto& light = u.lights[0];
+  EXPECT_FLOAT_EQ(light.cone_outer, 0.0f);
+  EXPECT_FLOAT_EQ(light.cone_inner, 0.0f);
+  EXPECT_FLOAT_EQ(light._pad1, 0.0f); // inner radius
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, SpotLightPacksInnerRadiusAndCone) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto u = render_with_light(*sa.ctx, [](genie::light_component& l) {
+    l["inner_range"_key] = 40.0f;
+    l["outer_angle"_key] = 90.0f;
+    l["inner_angle"_key] = 60.0f;
+  });
+  const auto& light = u.lights[0];
+  EXPECT_NEAR(light._pad1, 40.0f, 1e-3f);
+  EXPECT_NEAR(light.cone_outer, 1.0f + std::cos(0.7853982f), 1e-4f);
+  EXPECT_NEAR(light.cone_inner, 1.0f + std::cos(0.5235988f), 1e-4f);
+  // Unrotated, the cone points up the screen.
+  EXPECT_NEAR(light.dir_x, 0.0f, 1e-4f);
+  EXPECT_NEAR(light.dir_y, -1.0f, 1e-4f);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, SpotLightInnerValuesAreClampedToTheOuterOnes) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  auto u = render_with_light(*sa.ctx, [](genie::light_component& l) {
+    l["inner_range"_key] = 1000.0f;
+    l["outer_angle"_key] = 80.0f;
+    l["inner_angle"_key] = 200.0f;
+  });
+  const auto& light = u.lights[0];
+  EXPECT_NEAR(light._pad1, light.range, 1e-3f);
+  EXPECT_NEAR(light.cone_inner, light.cone_outer, 1e-5f);
   sa.stop();
 }
 

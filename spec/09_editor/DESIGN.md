@@ -896,6 +896,23 @@ not a deselect — a plain click also arms the "Pan" tool's camera-drag, and
 an accidental deselect mid-pan-attempt would be surprising. There is
 currently no marquee/rubber-band selection and no deselect-by-clicking-empty-space.
 
+### Light gizmo
+
+A selected Point or Directional `LightComponent` (unlocked layer, edit mode,
+"Lights" category visible) gets its own handles whatever the transform tool
+is, and grabbing one takes priority over the transform gizmo and the Rect
+tool (`gizmo_handle::light_edit`, `try_begin_light_drag()`). A Point light
+shows its outer/inner radius and outer/inner angle (the Unity 2D point light
+model: `range`, `inner_range`, `outer_angle`, `inner_angle`); a Directional
+light shows an aim handle (rotates the object) and an elevation arc. The
+handle positions and drag results are world-space math in
+`src/imgui/light_gizmo.{hpp,cpp}` (exact under the ground perspective,
+unit-tested without ImGui); `genie_ui_renderer.cpp` draws and hit-tests them.
+Like the transform gizmo, a drag writes the fields live and
+`commit_light_drag()` records one undo step ("Edit light": the changed
+`set_field_command`s, or `set_rotation` for an aim). Inner values never exceed
+the outer ones. See `docs/lights.md`.
+
 ### Component icons
 
 Components with no mesh (light, audio source/listener, trigger, particle

@@ -11,6 +11,8 @@
 #include "src/math/vec2.hpp"
 #include "src/scene/component.hpp"
 
+#include <algorithm>
+
 namespace bdg::genie {
 
 /// @brief Where a Point light is: the floor point it stands on and how high
@@ -30,8 +32,14 @@ struct light_placement {
  *  - `"color"` (`color3`, a single vector field -- see
  * `spec/02_math/DESIGN.md`, default `{1, 1, 1}`) -- light color.
  *  - `"intensity"` (`float`, default `1.0`) -- brightness multiplier.
- *  - `"range"` (`float`, default `200.0`) -- world-space attenuation radius;
- *    meaningful only for `"Point"_key`, ignored for `"Directional"_key`.
+ *  - `"range"` (`float`, default `200.0`) -- the outer radius: world-space
+ *    attenuation radius; meaningful only for `"Point"_key`.
+ *  - `"inner_range"` (`float`, default `0`) -- the inner radius: full
+ *    brightness inside it, linear fade to 0 at `"range"`.
+ *  - `"outer_angle"`/`"inner_angle"` (degrees, default `360`) -- spot cone
+ *    (Unity 2D point light model): full brightness within `inner_angle`,
+ *    fading to 0 at `outer_angle`, centered on the object's local `{0, -1}`
+ *    (rotate the object to aim it). 360 is an ordinary round point light.
  *
  * Deliberately no position/direction fields: this component's world
  * position comes from the owning `object`'s `world_transform()`, same as
@@ -76,6 +84,25 @@ class light_component : public component {
   }
   /// @brief Cached `get_as<float>("range"_key, 200.0f)`.
   float range() const { return cached_field_or<float>(*this, range_field_, bison::key_t{"range"}, 200.0f); }
+  /// @brief `"inner_range"` (Point only): radius inside which the light is at
+  ///        full brightness, clamped to [0, range()]. 0 fades from the center.
+  float inner_range() const {
+    return std::clamp(
+        cached_field_or<float>(*this, inner_range_field_, bison::key_t{"inner_range"}, 0.0f), 0.0f, std::max(range(), 0.0f));
+  }
+  /// @brief `"outer_angle"` (degrees, Point only): full opening of the spot
+  ///        cone, clamped to [0, 360]; 360 is a full circle (no cone).
+  float outer_angle() const {
+    return std::clamp(cached_field_or<float>(*this, outer_angle_field_, bison::key_t{"outer_angle"}, 360.0f), 0.0f, 360.0f);
+  }
+  /// @brief `"inner_angle"` (degrees, Point only): opening of the cone at full
+  ///        brightness, clamped to [0, outer_angle()].
+  float inner_angle() const {
+    return std::clamp(cached_field_or<float>(*this, inner_angle_field_, bison::key_t{"inner_angle"}, 360.0f), 0.0f,
+        outer_angle());
+  }
+  /// @brief Whether this Point light is a spot (`outer_angle() < 360`).
+  bool is_spot() const { return outer_angle() < 359.99f; }
   /// @brief `"floor_pivot"` (Point only): object-local offset from the light
   ///        (where it glows) down to the point of the floor it stands on.
   vec2 floor_pivot() const;
@@ -117,6 +144,9 @@ class light_component : public component {
   mutable bison::field* intensity_field_ = nullptr;
   mutable bison::field* range_field_ = nullptr;
   mutable bison::field* elevation_field_ = nullptr;
+  mutable bison::field* inner_range_field_ = nullptr;
+  mutable bison::field* inner_angle_field_ = nullptr;
+  mutable bison::field* outer_angle_field_ = nullptr;
   mutable bison::field* floor_pivot_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;
   mutable bison::field* shadow_range_field_ = nullptr;

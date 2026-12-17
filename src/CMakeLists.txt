@@ -596,6 +596,8 @@ add_library(genie_core STATIC
   imgui/genie_theme.cpp
   imgui/image_pivot_sync.hpp
   imgui/image_pivot_sync.cpp
+  imgui/light_gizmo.hpp
+  imgui/light_gizmo.cpp
   editor/prefab_commands.hpp
   editor/prefab_commands.cpp
   editor/prefab_mode.hpp

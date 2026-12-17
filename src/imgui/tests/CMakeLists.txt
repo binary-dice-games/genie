@@ -1,6 +1,7 @@
 genie_add_test(genie_imgui_tests
   test_curve_editor_render.cpp
   test_image_pivot_sync.cpp
+  test_light_gizmo.cpp
 )
 set(genie_test_font
     "${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf")

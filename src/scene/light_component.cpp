@@ -59,9 +59,41 @@ void register_light_component() {
       "range"_rkey,
       field{
           float{200.0f},
-          attr<DisplayName>("Range"),
-          attr<Description>("World-space attenuation radius. Meaningful only for \"Point\" lights."),
+          attr<DisplayName>("Outer Radius"),
+          attr<Description>("World-space attenuation radius: the light fades to nothing here. "
+                            "Meaningful only for \"Point\" lights."),
+          attr<Range>(0.0, 100000.0),
           attr<Category>("Light"), attr<Order>(3)});
+  proto->addField(
+      "inner_range"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Inner Radius"),
+          attr<Description>("\"Point\" only: the light is at full brightness inside this radius and fades "
+                            "to nothing at the outer radius. Edit it with the light's viewport gizmo."),
+          attr<Range>(0.0, 100000.0),
+          attr<Category>("Light"), attr<Order>(3)});
+  proto->addField(
+      "outer_angle"_rkey,
+      field{
+          float{360.0f},
+          attr<DisplayName>("Outer Angle"),
+          attr<Description>("\"Point\" only: opening of the spot cone in degrees, centered on the "
+                            "object's up direction (rotate the object to aim it). The light fades to "
+                            "nothing at this angle; 360 is a round light."),
+          attr<Range>(0.0, 360.0),
+          attr<Step>(1.0),
+          attr<Category>("Light"), attr<Order>(4)});
+  proto->addField(
+      "inner_angle"_rkey,
+      field{
+          float{360.0f},
+          attr<DisplayName>("Inner Angle"),
+          attr<Description>("\"Point\" only: opening in degrees of the cone at full brightness; it is "
+                            "kept within the outer angle."),
+          attr<Range>(0.0, 360.0),
+          attr<Step>(1.0),
+          attr<Category>("Light"), attr<Order>(4)});
   proto->addField(
       "floor_pivot"_rkey,
       field{

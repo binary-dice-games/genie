@@ -18,6 +18,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/config/config.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/imgui/light_gizmo.hpp"
 #include "src/imgui/shadow_pass.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/logging/genie_log.hpp"
@@ -106,6 +107,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstddef>
 #include <cstring>
 #include <fstream>
@@ -506,6 +508,7 @@ enum class gizmo_handle {
   bone_ik,   ///< Two-bone IK: rotate the grandparent and the parent.
   bone_move, ///< Move the joint itself.
   rect_edit, ///< Rect tool: a UI element's edge, corner or body.
+  light_edit, ///< Light gizmo: a radius, angle, aim or elevation handle.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -558,6 +561,13 @@ class gizmo_drag_state : public bison::userdata {
   ui::rect_handle rect_part = ui::rect_handle::none;
   ui::rect_spec rect_start{};
   transform2d rect_parent_inverse{};
+  // Light gizmo drag: the dragged handle, the light's shape and raw field
+  // values when it began (the undo state) and its object's rotation.
+  light_part light_handle = light_part::none;
+  spot_shape spot_start{};
+  sun_shape sun_start{};
+  float light_start_raw[5]{}; ///< range, inner_range, outer_angle, inner_angle, elevation.
+  float light_start_rotation = 0.0f;
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// Where the gizmo was when the drag began (the pivot for move/rotate/
@@ -1274,6 +1284,284 @@ void commit_rect_drag(gizmo_drag_state& state, context& gs) {
   };
   set("offset_min"_key, now.offset_min);
   set("offset_max"_key, now.offset_max);
+  if (grouped)
+    em.end_group();
+}
+
+// ── Light gizmo ─────────────────────────────────────────────────────────────
+//
+// The selected light's own handles, drawn whatever the transform tool is:
+// a Point light shows its outer/inner radius and outer/inner angle (the
+// Unity 2D point light model), a Directional light its aim and elevation.
+// Geometry and drag math are in light_gizmo.hpp; a drag edits the fields
+// live and records one undo step on release.
+
+constexpr float kLightHandleHitRadius = 9.0f;
+constexpr float kLightHandleSize = 5.5f;
+constexpr float kLightMinHandleOffset = 16.0f; ///< Screen px: keeps an inner radius of 0 grabbable.
+constexpr float kSunAimLength = 110.0f;        ///< Screen px.
+constexpr float kSunElevationRadius = 72.0f;   ///< Screen px.
+constexpr float kLightAimSnapDegrees = 15.0f;
+constexpr ImU32 kLightOuterColor = IM_COL32(255, 220, 90, 255);
+constexpr ImU32 kLightInnerColor = IM_COL32(255, 220, 90, 120);
+
+/// @brief The raw (unclamped) `LightComponent` fields a gizmo drag edits, in
+///        the order of `gizmo_drag_state::light_start_raw`.
+constexpr const char* kLightRawFields[5] = {"range", "inner_range", "outer_angle", "inner_angle", "elevation"};
+constexpr float kLightRawDefaults[5] = {200.0f, 0.0f, 360.0f, 360.0f, 0.0f};
+
+/// @brief The selected object's light the gizmo edits: the primary selection,
+///        when it has a Point or Directional `LightComponent` on an unlocked
+///        layer, the "Lights" gizmos are shown and the editor is not playing.
+object* light_gizmo_target(context& gs, light_component** light_out = nullptr) {
+  if (light_out)
+    *light_out = nullptr;
+  if (!gs.editor_manager || !gs.editor_manager->gizmo_category_visible("Lights") ||
+      gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
+    return nullptr;
+  auto selection = gs.editor_manager->current_selection();
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  if (!obj || in_locked_layer(*obj))
+    return nullptr;
+  auto* light = dynamic_cast<light_component*>(obj->find_component("LightComponent"_key));
+  if (!light || (light->light_type().id != "Point"_key.id && light->light_type().id != "Directional"_key.id))
+    return nullptr;
+  if (light_out)
+    *light_out = light;
+  return obj;
+}
+
+spot_shape spot_shape_of(object& obj, const light_component& light) {
+  const transform2d world = obj.world_transform();
+  spot_shape shape;
+  shape.center = light.placement(world).floor;
+  shape.forward = safe_normalized(world.apply_vector({0.0f, -1.0f}), {0.0f, -1.0f});
+  shape.outer_radius = light.range();
+  shape.inner_radius = light.inner_range();
+  shape.outer_angle = light.outer_angle();
+  shape.inner_angle = light.inner_angle();
+  return shape;
+}
+
+sun_shape sun_shape_of(object& obj, const light_component& light) {
+  const transform2d world = obj.world_transform();
+  sun_shape shape;
+  shape.origin = world.apply({0.0f, 0.0f});
+  shape.forward = safe_normalized(world.apply_vector({0.0f, -1.0f}), {0.0f, -1.0f});
+  shape.elevation = std::clamp(light.elevation_radians() * (180.0f / kPi), 0.0f, 90.0f);
+  return shape;
+}
+
+/// @brief The part of the circle arc around @p center (world units) from
+///        @p from_deg to @p to_deg off @p forward, as screen points.
+void arc_points(std::vector<ImVec2>& out, const view_2d& view, vec2 center, vec2 forward, float radius, float from_deg,
+    float to_deg) {
+  const int segments = std::max(8, static_cast<int>(std::abs(to_deg - from_deg) / 6.0f));
+  for (int i = 0; i <= segments; ++i) {
+    const float a = (from_deg + (to_deg - from_deg) * float(i) / float(segments)) * (kPi / 180.0f);
+    const float c = std::cos(a), sn = std::sin(a);
+    const vec2 dir{forward.x * c - forward.y * sn, forward.x * sn + forward.y * c};
+    out.push_back(to_im(view.to_screen(center + dir * radius)));
+  }
+}
+
+void draw_light_handle(ImDrawList* dl, ImVec2 at, ImU32 color, bool active) {
+  dl->AddCircleFilled(at, kLightHandleSize, active ? kGizmoActiveColor : IM_COL32(255, 255, 255, 255));
+  dl->AddCircle(at, kLightHandleSize, color, 0, 2.0f);
+}
+
+/// @brief Draws a Point light's cone/circles and handles. A full-circle light
+///        (angle 360) shows both radii as circles.
+void draw_spot_gizmo(ImDrawList* dl, const view_2d& view, const spot_shape& s, light_part active) {
+  const float min_offset = kLightMinHandleOffset / view.zoom;
+  std::vector<ImVec2> pts;
+  auto polyline = [&](ImU32 color, float thickness) {
+    dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), color, ImDrawFlags_None, thickness);
+    pts.clear();
+  };
+  auto line = [&](vec2 from, vec2 to, ImU32 color) {
+    dl->AddLine(to_im(view.to_screen(from)), to_im(view.to_screen(to)), color, 1.5f);
+  };
+  const bool spot = s.outer_angle < 359.99f;
+  const float half_outer = s.outer_angle * 0.5f;
+  const float half_inner = s.inner_angle * 0.5f;
+  const float inner_radius = std::min(s.inner_radius, s.outer_radius);
+  if (!spot) {
+    arc_points(pts, view, s.center, s.forward, s.outer_radius, 0.0f, 360.0f);
+    polyline(kLightOuterColor, 2.0f);
+    if (inner_radius > 0.0f) {
+      arc_points(pts, view, s.center, s.forward, inner_radius, 0.0f, 360.0f);
+      polyline(kLightInnerColor, 1.5f);
+    }
+  } else {
+    arc_points(pts, view, s.center, s.forward, s.outer_radius, -half_outer, half_outer);
+    polyline(kLightOuterColor, 2.0f);
+    if (inner_radius > 0.0f) {
+      arc_points(pts, view, s.center, s.forward, inner_radius, -half_outer, half_outer);
+      polyline(kLightInnerColor, 1.5f);
+    }
+    for (float side : {-1.0f, 1.0f}) {
+      const float radians = side * half_outer * (kPi / 180.0f);
+      const vec2 edge{s.forward.x * std::cos(radians) - s.forward.y * std::sin(radians),
+          s.forward.x * std::sin(radians) + s.forward.y * std::cos(radians)};
+      line(s.center, s.center + edge * s.outer_radius, kLightOuterColor);
+      const float inner_radians = side * half_inner * (kPi / 180.0f);
+      const vec2 inner_edge{s.forward.x * std::cos(inner_radians) - s.forward.y * std::sin(inner_radians),
+          s.forward.x * std::sin(inner_radians) + s.forward.y * std::cos(inner_radians)};
+      line(s.center, s.center + inner_edge * s.outer_radius, kLightInnerColor);
+    }
+  }
+  for (light_part part : {light_part::outer_radius, light_part::inner_radius, light_part::outer_angle, light_part::inner_angle})
+    draw_light_handle(dl, to_im(view.to_screen(spot_handle_world(s, part, min_offset))),
+        part == light_part::outer_radius || part == light_part::outer_angle ? kLightOuterColor : kLightInnerColor,
+        active == part);
+}
+
+/// @brief Draws a Directional light's aim arrow and elevation arc.
+void draw_sun_gizmo(ImDrawList* dl, const view_2d& view, const sun_shape& s, light_part active) {
+  const ImVec2 origin = to_im(view.to_screen(s.origin));
+  const ImVec2 tip = to_im(view.to_screen(sun_aim_world(s, kSunAimLength / view.zoom)));
+  dl->AddLine(origin, tip, kLightOuterColor, 2.5f);
+  std::vector<ImVec2> pts;
+  arc_points(pts, view, s.origin, s.forward, kSunElevationRadius / view.zoom, 0.0f, 90.0f);
+  dl->AddPolyline(pts.data(), static_cast<int>(pts.size()), kLightInnerColor, ImDrawFlags_None, 1.5f);
+  const ImVec2 elevation = to_im(view.to_screen(sun_elevation_world(s, kSunElevationRadius / view.zoom)));
+  dl->AddLine(origin, elevation, kLightInnerColor, 1.5f);
+  draw_light_handle(dl, tip, kLightOuterColor, active == light_part::aim);
+  draw_light_handle(dl, elevation, kLightInnerColor, active == light_part::elevation);
+  char label[32];
+  std::snprintf(label, sizeof(label), "%.0f deg", s.elevation);
+  dl->AddText(ImVec2(elevation.x + 9.0f, elevation.y - 7.0f), kLightOuterColor, label);
+}
+
+/// @brief Starts a light gizmo drag when @p mouse is on a handle of the
+///        selected light. Returns whether it did.
+bool try_begin_light_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse) {
+  light_component* light = nullptr;
+  object* obj = light_gizmo_target(gs, &light);
+  if (!obj)
+    return false;
+  const view_2d view = object_view(base, *obj);
+  const bool directional = light->light_type() == "Directional"_key;
+  const spot_shape spot = directional ? spot_shape{} : spot_shape_of(*obj, *light);
+  const sun_shape sun = directional ? sun_shape_of(*obj, *light) : sun_shape{};
+  auto near_handle = [&](vec2 world) {
+    const vec2 screen = view.to_screen(world);
+    return std::hypot(screen.x - mouse.x, screen.y - mouse.y) <= kLightHandleHitRadius;
+  };
+  light_part picked = light_part::none;
+  if (directional) {
+    if (near_handle(sun_aim_world(sun, kSunAimLength / view.zoom)))
+      picked = light_part::aim;
+    else if (near_handle(sun_elevation_world(sun, kSunElevationRadius / view.zoom)))
+      picked = light_part::elevation;
+  } else {
+    for (light_part part : {light_part::outer_radius, light_part::inner_radius, light_part::outer_angle, light_part::inner_angle})
+      if (picked == light_part::none && near_handle(spot_handle_world(spot, part, kLightMinHandleOffset / view.zoom)))
+        picked = part;
+  }
+  if (picked == light_part::none)
+    return false;
+  state.handle = gizmo_handle::light_edit;
+  state.target = *gs.editor_manager->current_selection();
+  state.light_handle = picked;
+  state.spot_start = spot;
+  state.sun_start = sun;
+  for (int i = 0; i < 5; ++i)
+    state.light_start_raw[i] = light->get_as<float>(key_t{kLightRawFields[i]}, kLightRawDefaults[i]);
+  auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
+  state.light_start_rotation = pose ? pose->get_as<float>("rotation"_key, 0.0f) : 0.0f;
+  state.start_mouse_world = view.to_world(to_vec(mouse));
+  return true;
+}
+
+/// @brief Applies the light gizmo drag to the light live (no undo yet).
+void update_light_drag(gizmo_drag_state& state, context& gs, const view_2d& base) {
+  object* obj = resolve_object(gs, state.target);
+  auto* light = obj ? dynamic_cast<light_component*>(obj->find_component("LightComponent"_key)) : nullptr;
+  if (!light) {
+    state.handle = gizmo_handle::none;
+    return;
+  }
+  const vec2 mouse = object_view(base, *obj).to_world(to_vec(ImGui::GetMousePos()));
+  const bool snap = ImGui::GetIO().KeyCtrl;
+  auto set = [&](const char* name, float value) { (*light)[key_t{name}] = value; };
+  switch (state.light_handle) {
+    case light_part::outer_radius:
+    case light_part::inner_radius:
+    case light_part::outer_angle:
+    case light_part::inner_angle: {
+      const spot_shape now = drag_spot_part(state.spot_start, state.light_handle, state.start_mouse_world, mouse, snap);
+      set("range", now.outer_radius);
+      set("inner_range", now.inner_radius);
+      set("outer_angle", now.outer_angle);
+      set("inner_angle", now.inner_angle);
+      break;
+    }
+    case light_part::elevation:
+      set("elevation", drag_sun_elevation(state.sun_start, mouse, snap));
+      break;
+    case light_part::aim: {
+      float turn = sun_aim_turn(state.sun_start.origin, state.start_mouse_world, mouse);
+      if (snap) {
+        const float step = kLightAimSnapDegrees * (kPi / 180.0f);
+        turn = snap_to_step(state.light_start_rotation + turn, step) - state.light_start_rotation;
+      }
+      if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)))
+        pose->set_rotation(state.light_start_rotation + turn);
+      break;
+    }
+    case light_part::none:
+      break;
+  }
+}
+
+/// @brief Ends the light gizmo drag: the edited fields (or the rotation of an
+///        aimed Directional light) become one undo step.
+void commit_light_drag(gizmo_drag_state& state, context& gs) {
+  state.handle = gizmo_handle::none;
+  object* obj = resolve_object(gs, state.target);
+  auto* light = obj ? dynamic_cast<light_component*>(obj->find_component("LightComponent"_key)) : nullptr;
+  if (!light || !gs.editor_manager)
+    return;
+  editor_manager& em = *gs.editor_manager;
+
+  if (state.light_handle == light_part::aim) {
+    auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
+    if (!pose)
+      return;
+    const float now = pose->get_as<float>("rotation"_key, 0.0f);
+    if (!changed(now, state.light_start_rotation))
+      return;
+    dynamic new_p, old_p;
+    new_p["radians"_key] = now;
+    old_p["radians"_key] = state.light_start_rotation;
+    em.execute(gs,
+        std::make_unique<call_method_command>(state.target, "set_rotation"_key, std::move(new_p), "set_rotation"_key,
+            std::move(old_p), "PoseComponent"_key));
+    return;
+  }
+
+  float now[5];
+  for (int i = 0; i < 5; ++i)
+    now[i] = light->get_as<float>(key_t{kLightRawFields[i]}, kLightRawDefaults[i]);
+  bool any = false;
+  for (int i = 0; i < 5; ++i)
+    any = any || changed(now[i], state.light_start_raw[i]);
+  if (!any)
+    return;
+  // The commands record the pre-drag values as their undo state.
+  for (int i = 0; i < 5; ++i)
+    (*light)[key_t{kLightRawFields[i]}] = state.light_start_raw[i];
+  const bool grouped = em.begin_group("Edit light");
+  for (int i = 0; i < 5; ++i) {
+    if (!changed(now[i], state.light_start_raw[i]))
+      continue;
+    dynamic value;
+    value[key_t{kLightRawFields[i]}] = now[i];
+    em.execute(gs,
+        std::make_unique<set_field_command>(state.target, key_t{kLightRawFields[i]}, std::move(value), "LightComponent"_key));
+  }
   if (grouped)
     em.end_group();
 }
@@ -2609,6 +2897,10 @@ void draw_and_handle_gizmo(
     update_rect_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_rect_drag(state, mut_gs);
+  } else if (state.handle == gizmo_handle::light_edit) {
+    update_light_drag(state, mut_gs, base);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_light_drag(state, mut_gs);
   } else if (state.handle != gizmo_handle::none) {
     update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
@@ -2636,6 +2928,22 @@ void draw_and_handle_gizmo(
     if (object* obj = rect_tool_target(mut_gs, &rc))
       draw_rect_tool(ImGui::GetWindowDrawList(), object_view(base, *obj), *obj, *rc,
           state.handle == gizmo_handle::rect_edit ? state.rect_part : ui::rect_handle::none);
+  }
+  {
+    light_component* light = nullptr;
+    if (object* obj = light_gizmo_target(mut_gs, &light)) {
+      const view_2d light_view = object_view(base, *obj);
+      const light_part active = state.handle == gizmo_handle::light_edit ? state.light_handle : light_part::none;
+      // Clipped to the Viewport image so the gizmo never spills over the
+      // toolbars around it.
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
+      if (light->light_type() == "Directional"_key)
+        draw_sun_gizmo(dl, light_view, sun_shape_of(*obj, *light), active);
+      else
+        draw_spot_gizmo(dl, light_view, spot_shape_of(*obj, *light), active);
+      dl->PopClipRect();
+    }
   }
   std::vector<bone_joint> bones;
   if (tool == transform_tool::bone && selection) {
@@ -2697,6 +3005,9 @@ void draw_and_handle_gizmo(
   if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tile_tool_owns_clicks(mut_gs)) {
       // The tile tool paints instead (draw_and_handle_tile_tool()).
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        try_begin_light_drag(state, mut_gs, base, ImGui::GetMousePos())) {
+      // Grabbed a handle of the selected light's gizmo; no click-to-select.
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tool == transform_tool::rect &&
         try_begin_rect_drag(state, mut_gs, base, ImGui::GetMousePos())) {
       // Grabbed the selected UI element's rect; no click-to-select.
@@ -4357,7 +4668,10 @@ struct gpu_light_uniform {
   float color_r, color_g, color_b, intensity;
   float range;
   int32_t light_type; // 0 = Point, 1 = Directional, 2 = Ambient
-  float _pad3[2];
+  /// Point spot cone: 1 + cos(half outer angle), 1 + cos(half inner angle).
+  /// {0, 0} (also a zeroed struct) is a full circle. The cone's forward
+  /// direction is dir_x/dir_y and the inner radius is _pad1.
+  float cone_outer, cone_inner;
 };
 static_assert(sizeof(gpu_light_uniform) == 64, "keep gpu_light_uniform a whole number of 16-byte std140 groups");
 
@@ -5528,6 +5842,21 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     u.intensity = light.intensity();
     u.range = light.range() * light_layer.parallax_scale();
     u.light_type = ambient ? 2 : (directional ? 1 : 0);
+    u.cone_outer = u.cone_inner = 0.0f;
+    if (!directional && !ambient) {
+      // Point light: inner radius (full brightness) and the spot cone, whose
+      // forward direction is the object's local up (spec/33 section 3.7).
+      u._pad1 = light.inner_range() * light_layer.parallax_scale();
+      if (light.is_spot()) {
+        vec2 forward = world.apply_vector({0.0f, -1.0f});
+        const float len = std::sqrt(forward.x * forward.x + forward.y * forward.y);
+        u.dir_x = len > 1e-6f ? forward.x / len : 0.0f;
+        u.dir_y = len > 1e-6f ? forward.y / len : -1.0f;
+        constexpr float kHalfRadians = 0.5f * 0.017453292519943295f;
+        u.cone_outer = 1.0f + std::cos(light.outer_angle() * kHalfRadians);
+        u.cone_inner = 1.0f + std::cos(light.inner_angle() * kHalfRadians);
+      }
+    }
     u._pad0 = -1.0f; // shadow channel: none (spec/33_2d_shadows/DESIGN.md 3.4)
     u._pad2 = 0.0f;  // shadow strength
     if (shadow_quality_setting != shadow_quality::Off && !ambient && light.casts_shadows()) {

@@ -42,7 +42,12 @@ layout(set = 2, binding = 3) uniform sampler2D facing_tex;
 //   dir.xy  = direction * cos(elevation), dir.z = sin(elevation) (Directional only),
 //   dir.w   = shadow strength (0-1)
 //   color_intensity.rgb = light color, .a = intensity
-//   range = range, light_type = 0 Point, 1 Directional, 2 Ambient (an int)
+//   range = outer radius, light_type = 0 Point, 1 Directional, 2 Ambient (an int)
+//   Point lights also carry a spot cone (Unity 2D point light model):
+//   dir.xy = unit forward direction, dir.z = inner radius (full brightness
+//   inside it, linear fade to 0 at `range`), cone.x/.y = 1 + cos(half outer
+//   angle) / 1 + cos(half inner angle); cone.x == 0 means a full circle (no
+//   cone), so a zeroed struct is an ordinary point light.
 // range + light_type are declared as float + int, exactly as C++ writes
 // them (gpu_light_uniform::light_type is an int32_t): reading the int's bit
 // pattern through a vec4 component made every light a Point light (a
@@ -53,7 +58,7 @@ struct gpu_light {
   vec4 color_intensity;
   float range;
   int light_type;
-  vec2 _pad;
+  vec2 cone;
 };
 
 layout(set = 3, binding = 0) uniform LightingUniforms {
@@ -145,7 +150,14 @@ void main() {
       float dist = length(to_light);
       light_dir = dist > 0.0001 ? to_light / dist : vec3(0.0, 0.0, 1.0);
       float range = max(light.range, 0.0001);
-      attenuation = clamp(1.0 - dist / range, 0.0, 1.0);
+      float inner = clamp(light.dir.z, 0.0, range);
+      attenuation = 1.0 - clamp((dist - inner) / max(range - inner, 0.0001), 0.0, 1.0);
+      if (light.cone.x > 0.0001) {
+        vec2 away = frag_pos.xy - light.pos.xy;
+        float away_length = length(away);
+        float c = away_length > 0.0001 ? dot(away / away_length, light.dir.xy) + 1.0 : 2.0;
+        attenuation *= clamp((c - light.cone.x) / max(light.cone.y - light.cone.x, 0.0001), 0.0, 1.0);
+      }
     }
 
     float visibility = 1.0;
