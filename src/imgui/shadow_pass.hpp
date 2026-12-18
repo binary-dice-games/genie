@@ -43,6 +43,7 @@ struct shadow_caster {
   const void* owner = nullptr; ///< The owning object (identity, for "no self shadow").
   uint64_t part = 0;           ///< Card within @p owner (a tile; 0 for a mesh): one card never shadows itself.
   vec2 base{};                 ///< The pivot on the floor.
+  vec2 axis{1.0f, 0.0f};       ///< Unit ground direction of the card's base line.
   float u0 = 0, u1 = 0;        ///< Lateral extent of the card around the base.
   float z_bottom = 0, z_top = 0; ///< Card height range, `0 <= z_bottom < z_top`.
   float uv_u0 = 0, uv_u1 = 1;  ///< Texture u at `u0` / `u1`.
@@ -133,6 +134,13 @@ bool make_tile_shadow_caster(const tilemap_component& map, tile_coord cell, cons
 ///        the map is `Upright`).
 shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coord cell, const rect& tile_local,
     const transform2d& map_world, const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo);
+
+/// @brief Builds the card of a wall face standing on the ground segment
+///        @p left to @p right (view space), spanning heights @p bottom to
+///        @p top. @p u_left/@p u_right are the image's u at each end. False for
+///        an empty segment or height (spec/53_view_directions DESIGN 3.7).
+bool make_wall_shadow_caster(vec2 left, vec2 right, float bottom, float top, const void* owner, uint64_t part,
+    float u_left, float u_right, float v_bottom, float v_top, ImTextureID albedo, shadow_caster& out);
 
 /// @brief Whether a receiver record changes the mask at all: upright cells
 ///        and cells that opt out of receiving do (DESIGN 3.3); a receiving

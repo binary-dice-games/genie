@@ -50,6 +50,10 @@ const char* const kBuiltinJson = R"JSON({
       "components": [
         { "class": "PoseComponent" },
         { "class": "TilemapComponent" } ] },
+    { "name": "Volume Tilemap", "category": "2D", "icon": "tilemap",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "TilemapComponent", "fields": { "volume": true } } ] },
     { "name": "Point Light", "category": "Lighting", "icon": "light",
       "components": [
         { "class": "PoseComponent" },

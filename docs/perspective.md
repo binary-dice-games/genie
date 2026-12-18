@@ -87,9 +87,35 @@ standing object. A piece with nothing under it, and any tile that is not part
 of a stamp, stands on its own cell, so a wall running away from the camera is
 still a row of separate boxes. This applies to orthogonal, un-mirrored maps.
 
+## View directions
+
+The camera's **View Direction** ("Ground" category) turns the whole view a
+quarter at a time: `North` (default) puts world -y up on screen, `East` +x,
+`South` +y, `West` -x. Flat things turn with the ground; upright things stay
+standing. In the editor, the Scene view has its own direction (the **N E S W**
+control in the toolbar, or `,` and `.`), and a compass shows it when turned.
+Scripts read `genie.camera.direction`, and convert input so that "up" stays up:
+
+```python
+x, y = genie.camera.view_to_world(stick.x, stick.y)
+self.object.get_component('CameraComponent').view_direction = 'East'
+```
+
+Things placed in the world for the screen (texts parented to the camera) turn
+with it; put HUDs on a screen-space layer, or convert their offsets with
+`view_to_world`.
+
+## Walls on both axes
+
+A **volume tilemap** holds walls on the grid lines as well as floor tiles, so
+walls running east-west and north-south both stand and join at corners. See
+[tilemaps.md](tilemaps.md#volume-tilemaps-and-walls) and
+`scenes/view_directions.scene` (T turns the view).
+
 ## Limits
 
 - Shadow softness does not widen toward the camera.
 - Picking in a tilted layer tests every visible object of the layer (only
   while pointer listeners exist), so very large layers cost more.
-- Rotated cameras are not supported.
+- Cameras turn only in quarter turns (View Direction); free rotation is not
+  supported.

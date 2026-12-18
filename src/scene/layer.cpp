@@ -15,6 +15,7 @@
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 
+#include <set>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -56,10 +57,15 @@ void layer::insert_object_cells(object& obj) {
   if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
     map->bind_owner(obj);
     auto& ids = object_entries_[&obj];
-    for (tile_coord chunk : map->chunk_coords())
-      ids.push_back(quad_tree_.insert(tilemap_chunk_world_rect(*map, chunk),
-          mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(chunk.x),
-              static_cast<std::int16_t>(chunk.y)}));
+    // A volume map's chunk may hold walls only: index every surface's.
+    std::set<std::pair<int, int>> chunks;
+    for (const face_ref& at : map->faces())
+      for (tile_coord chunk : map->chunk_coords(std::nullopt, at))
+        chunks.insert({chunk.x, chunk.y});
+    for (const auto& [cx, cy] : chunks)
+      ids.push_back(quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}),
+          mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx),
+              static_cast<std::int16_t>(cy)}));
   }
   auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
   if (!mesh)

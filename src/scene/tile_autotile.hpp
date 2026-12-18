@@ -12,6 +12,8 @@
 
 #include "src/assets/tileset_asset.hpp"
 #include "src/math/tile_grid.hpp"
+#include "src/math/view_2d.hpp"
+#include "src/scene/tilemap_component.hpp"
 
 #include <array>
 #include <cstdint>
@@ -19,8 +21,6 @@
 #include <vector>
 
 namespace bdg::genie {
-
-class tilemap_component;
 
 /// @brief Cells to write and the ids to write there (only cells whose id
 ///        changes), plus cells that got a best-match tile because no tile
@@ -116,5 +116,37 @@ std::optional<stamp_instance> find_intact_stamp(
 
 /// @brief Writes @p result into @p map. @return The previous ids.
 std::vector<int32_t> apply_paint(tilemap_component& map, const paint_result& result);
+
+// ── Painting walls (spec/53_view_directions/DESIGN.md section 4) ─────────────
+
+/// @brief One wall slot to write: its value may carry `kTileMirrored`; 0
+///        erases.
+struct wall_write {
+  tile_coord cell;
+  face_ref at;
+  int32_t value = 0;
+};
+
+/// @brief The slot a brush over cell @p hovered paints in a view looking
+///        @p heading: the cell's edge at the bottom of the screen.
+tile_edge wall_slot(tile_coord hovered, view_heading heading);
+
+/// @brief One cell to the screen's right along the walls of that view.
+tile_coord wall_run_step(view_heading heading);
+
+/// @brief The value that shows @p id as painted from that view.
+int32_t wall_value(int32_t id, view_heading heading);
+
+/// @brief Stamp group @p group (or its @p region) as a wall: its columns
+///        along the run starting at the slot of @p hovered minus the anchor,
+///        its bottom row on level 0 and each row above on the next level.
+///        @p variant -1 picks one by weight. Empty layout cells are skipped.
+std::vector<wall_write> place_wall_stamp(const tileset_asset& ts, tile_coord hovered, view_heading heading,
+    int32_t group, int32_t variant, int32_t seed, const stamp_region& region = {});
+
+/// @brief Clears the slot under @p hovered: every level of it, or with
+///        @p bottom_only the first.
+std::vector<wall_write> erase_wall(
+    const tilemap_component& map, tile_coord hovered, view_heading heading, bool bottom_only);
 
 } // namespace bdg::genie

@@ -231,7 +231,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     expand_bounds(shape_world_aabb(obj.world_transform(), local_shape(obj, comp, assets.get())));
   });
   for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset&) {
-    for (tile_coord chunk : map.chunk_coords())
+    for (tile_coord chunk : tilemap_collision_chunks(map))
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
   });
 
@@ -289,6 +289,21 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     for (const nav_cell_coord& c : dilated)
       grid.mark_blocked(c);
   }
+
+  // Tile walls block the steps across them, not whole cells
+  // (spec/53_view_directions/DESIGN.md section 3.7). Grown here by the exact
+  // agent radius, so a doorway is not closed by the dilation above.
+  for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset& ts) {
+    const transform2d world = map.world_transform(&ts);
+    for (tile_coord chunk : tilemap_collision_chunks(map))
+      for (const collision_polygon& poly :
+          tilemap_chunk_wall_collision(map, ts, chunk, std::max(0.0f, params.agent_radius))) {
+        std::vector<vec2> world_poly;
+        for (vec2 p : poly)
+          world_poly.push_back(world.apply(p));
+        grid.add_wall(std::move(world_poly));
+      }
+  });
 
   // Pass 4: apply terrain cost for nav_terrain_component shapes -- after
   // blocking, so a cost zone overlapping an obstacle never re-opens it
@@ -391,6 +406,11 @@ std::optional<std::vector<vec2>> nav_manager::find_path(scene& sc, vec2 start, v
   if (!state || !state->grid)
     return std::nullopt;
   return state->grid->find_path(start, end, state->jump_height, state->jump_distance, allow_flight);
+}
+
+void nav_manager::for_each_wall(scene& sc, const std::function<void(const std::vector<vec2>&)>& fn) const {
+  if (const scene_nav_state* state = impl_->find(scene_key(sc)); state && state->grid)
+    state->grid->for_each_wall(fn);
 }
 
 bool nav_manager::debug_is_baked(scene& sc) const {

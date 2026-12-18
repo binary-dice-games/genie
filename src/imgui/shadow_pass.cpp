@@ -109,6 +109,27 @@ uint64_t tile_shadow_part(tile_coord cell) {
   return uint64_t{1} << 32 | uint64_t{static_cast<uint16_t>(cell.x)} << 16 | static_cast<uint16_t>(cell.y);
 }
 
+bool make_wall_shadow_caster(vec2 left, vec2 right, float bottom, float top, const void* owner, uint64_t part,
+    float u_left, float u_right, float v_bottom, float v_top, ImTextureID albedo, shadow_caster& out) {
+  const float length = (right - left).length();
+  if (length < 1e-4f || top <= bottom)
+    return false;
+  out.owner = owner;
+  out.part = part;
+  out.base = (left + right) * 0.5f;
+  out.axis = (right - left) / length;
+  out.u0 = -length * 0.5f;
+  out.u1 = length * 0.5f;
+  out.z_bottom = bottom;
+  out.z_top = top;
+  out.uv_u0 = u_left;
+  out.uv_u1 = u_right;
+  out.uv_v_bottom = v_bottom;
+  out.uv_v_top = v_top;
+  out.albedo = albedo;
+  return true;
+}
+
 transform2d tile_card_world(const transform2d& map_world, const rect& tile_local, bool flip_y) {
   transform2d t = map_world;
   // Mirrored upside down, the card stands on the image's local top edge and
@@ -431,11 +452,11 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       shadow::card_point a;
       shadow::card_point b;
       if (!receiver) {
-        a = shadow::project_to_ground(light.desc, c.base, c.u0, z);
-        b = shadow::project_to_ground(light.desc, c.base, c.u1, z);
+        a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
+        b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
       } else {
-        a = shadow::project_to_card_plane(light.desc, c.base, c.u0, z, plane_y);
-        b = shadow::project_to_card_plane(light.desc, c.base, c.u1, z, plane_y);
+        a = shadow::project_to_card_plane(light.desc, c.base, c.u0, z, plane_y, c.axis);
+        b = shadow::project_to_card_plane(light.desc, c.base, c.u1, z, plane_y, c.axis);
         a.pos.y = plane_y - a.pos.y; // (x', z') -> screen/world y
         b.pos.y = plane_y - b.pos.y;
       }

@@ -8,6 +8,8 @@
 #include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <map>
 #include <unordered_map>
 #include <utility>
 
@@ -30,6 +32,14 @@ std::vector<std::pair<bison::key_t, object*>> ordered_entries(const dynamic& own
     return oa != ob ? oa < ob : a.first.id < b.first.id;
   });
   return out;
+}
+
+/// @brief World sort point @p p as seen in a view looking @p heading: only
+///        the order matters, so the turn's origin does not.
+vec2 as_viewed(vec2 p, view_heading heading) {
+  view_2d view;
+  view.heading = heading;
+  return view.turn_vector(p);
 }
 
 float pose_depth(const object& obj) {
@@ -83,7 +93,7 @@ vec2 sort_point(object& obj) {
   return obj.world_transform().apply(offset);
 }
 
-sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index) {
+sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index, view_heading heading) {
   sort_key key;
   key.order = pose_sort_order(root);
   key.id = root.id().id;
@@ -92,13 +102,13 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index) {
       key.primary = static_cast<float>(hierarchy_index);
       break;
     case sort_mode::YSort: {
-      const vec2 p = sort_point(root);
+      const vec2 p = as_viewed(sort_point(root), heading);
       key.primary = p.y;
       key.secondary = p.x;
       break;
     }
     case sort_mode::Axis: {
-      const vec2 p = sort_point(root);
+      const vec2 p = as_viewed(sort_point(root), heading);
       const vec2 axis = lyr.sort_axis();
       key.primary = p.x * axis.x + p.y * axis.y;
       key.secondary = p.x;
@@ -110,7 +120,7 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index) {
   return key;
 }
 
-void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
+void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading, vec2 camera) {
   // Hidden objects neither draw nor pick (spec/37_animation_system 3.1).
   std::erase_if(cells, [](const mesh_cell_ref& c) { return !visible_in_tree(*c.obj); });
   const sort_mode mode = layer_sort_mode(lyr);
@@ -162,14 +172,14 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
     auto [it, inserted] = groups.try_emplace(&root);
     if (inserted) {
       auto idx = top_index.find(&root);
-      it->second.key = group_key(lyr, root, idx == top_index.end() ? 0 : idx->second);
+      it->second.key = group_key(lyr, root, idx == top_index.end() ? 0 : idx->second, heading);
     }
     item entry{cell, &root, 0};
     // A tile of a tilemap on a YSort/Axis layer is its own group at its
     // own sort point (spec/30_tilemaps/DESIGN.md section 4.4).
     if (cell.cell_index == kTilemapTileCell) {
       if (auto* map = dynamic_cast<tilemap_component*>(cell.obj->find_component("TilemapComponent"_key))) {
-        const vec2 p = tile_sort_point(*map, {cell.tile_x, cell.tile_y});
+        const vec2 p = as_viewed(tile_sort_point(*map, {cell.tile_x, cell.tile_y}, heading), heading);
         entry.own_key = true;
         entry.key = it->second.key;
         if (mode == sort_mode::Axis) {
@@ -214,6 +224,52 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells) {
 
   for (size_t i = 0; i < items.size(); ++i)
     cells[i] = items[i].cell;
+
+  // A volume map (spec/53_view_directions 3.6): walls cannot be sorted by one
+  // y, so its rows and columns order the walls and the objects.
+  const tilemap_component* volume = nullptr;
+  for (const item& it : items)
+    if (!volume && (it.cell.cell_index == kTilemapWallCell || it.cell.cell_index == kTilemapTileCell))
+      if (auto* map = dynamic_cast<tilemap_component*>(it.cell.obj->find_component("TilemapComponent"_key)))
+        if (map->volume())
+          volume = map;
+  if (!volume)
+    return;
+  const volume_rows rows = volume_rows_of(*volume, heading, camera);
+
+  std::map<int32_t, std::pair<std::vector<mesh_cell_ref>, std::vector<size_t>>> by_order;
+  std::vector<volume_item> volume_items(items.size());
+  for (size_t i = 0; i < items.size(); ++i) {
+    const item& it = items[i];
+    const int32_t order = it.own_key ? it.key.order : groups[it.root].key.order;
+    auto* map = it.cell.cell_index == kTilemapWallCell || it.cell.cell_index == kTilemapTileCell
+        ? dynamic_cast<tilemap_component*>(it.cell.obj->find_component("TilemapComponent"_key))
+        : nullptr;
+    if (map && map->volume() && it.cell.cell_index == kTilemapTileCell) {
+      by_order[order].first.push_back(it.cell); // the ground, under everything
+      continue;
+    }
+    volume_item& v = volume_items[i];
+    if (map && it.cell.cell_index == kTilemapWallCell) {
+      v = wall_volume_item(*map, {it.cell.tile_x, it.cell.tile_y},
+          {static_cast<tile_face>(it.cell.face), it.cell.level}, heading);
+    } else if (map) {
+      v.point = as_viewed(tile_sort_point(*map, {it.cell.tile_x, it.cell.tile_y}, heading), heading);
+    } else {
+      v.point = as_viewed(sort_point(*it.root), heading);
+    }
+    by_order[order].second.push_back(i);
+  }
+  size_t next = 0;
+  for (auto& [order, group] : by_order) {
+    for (const mesh_cell_ref& floor : group.first)
+      cells[next++] = floor;
+    std::vector<volume_item> chosen;
+    for (size_t i : group.second)
+      chosen.push_back(volume_items[i]);
+    for (size_t k : volume_draw_order(chosen, rows))
+      cells[next++] = items[group.second[k]].cell;
+  }
 }
 
 } // namespace bdg::genie

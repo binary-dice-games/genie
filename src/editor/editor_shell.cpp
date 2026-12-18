@@ -386,6 +386,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
       .add("physics", menu_item("Show &Colliders && Occluders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
+      .add("side_walls", menu_item("Side &Walls", {}, genie_icon("tilemap")))
       .add("sketch_mode", menu_item("S&ketch Mode", "K", wish_icon("edit")))
       .add("show_sketch", menu_item("Show S&ketches", {}, wish_icon("edit")))
       .add("sep", kSeparator)
@@ -469,8 +470,15 @@ std::string editor_shell::build_layout_json(context& gs) {
     }
   preview_languages_.push_back("qps");
   language_items.add("l" + std::to_string(preview_languages_.size() - 1), menu_item("Pseudo-localized (qps)"));
+  // Which way the Scene view looks (spec/53_view_directions).
+  children_builder directions;
+  for (int i = 0; i < 4; ++i)
+    directions.add("d" + std::to_string(i), menu_item(view_heading_name(static_cast<view_heading>(i))));
   children_builder bar;
-  bar.add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
+  bar.add("direction",
+         "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
+         "(, and . turn it)\"," + directions.str())
+      .add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
       .add("gizmos",
           "\"type\":\"MenuButton\",\"label\":\"Icons\",\"tooltip\":\"Which component icons the Scene view draws\"," +
               gizmo_items.str())
@@ -627,6 +635,7 @@ void editor_shell::on_init() {
   bind("menu.view.nav", action::toggle_nav_overlay);
   bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
+  bind("menu.view.side_walls", action::toggle_side_walls);
   bind("menu.view.sketch_mode", action::toggle_sketch_mode);
   bind("menu.view.show_sketch", action::toggle_show_sketch);
   bind("toolbar.tiles", action::toggle_tile_tool);
@@ -675,6 +684,8 @@ void editor_shell::on_init() {
   bind("toolbar.physics", action::toggle_physics_overlay);
   bind("scene.bar.frame", action::frame_selected);
   bind("scene.bar.reset", action::reset_camera);
+  for (int i = 0; i < 4; ++i)
+    bind("scene.bar.direction.d" + std::to_string(i), action::view_direction, std::to_string(i));
 
   if (gs.editor_manager) {
     frame_requests_seen_ = gs.editor_manager->frame_requests();
@@ -868,6 +879,9 @@ void editor_shell::refresh_chrome(context& gs) {
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
+  set("scene.bar.direction", "label"_key, std::string(view_heading_name(em->view_direction())));
+  for (int i = 0; i < 4; ++i)
+    set("scene.bar.direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction()));
   set("toolbar.post_fx", "checked"_key, em->post_preview());
   set("menu.view.post_fx", "checked"_key, em->post_preview());
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
@@ -876,6 +890,7 @@ void editor_shell::refresh_chrome(context& gs) {
   set("toolbar.physics", "checked"_key, em->show_physics_overlay());
   set("menu.view.physics", "checked"_key, em->show_physics_overlay());
   set("menu.view.tile_grid", "checked"_key, em->show_tile_grid());
+  set("menu.view.side_walls", "checked"_key, em->show_side_walls());
   set("menu.view.sketch_mode", "checked"_key, em->sketch_mode());
   set("menu.view.show_sketch", "checked"_key, em->show_sketch());
   set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
@@ -1121,6 +1136,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::toggle_gizmo_space:
     em->set_gizmo_space(em->current_gizmo_space() == gizmo_space::local ? gizmo_space::world : gizmo_space::local);
     break;
+  case action::view_direction:
+    em->set_view_direction(static_cast<view_heading>(std::stoi(a.arg)));
+    break;
   case action::toggle_grid:
     em->set_show_grid(!em->show_grid());
     break;
@@ -1166,6 +1184,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   }
   case action::toggle_show_sketch:
     em->set_show_sketch(!em->show_sketch());
+    break;
+  case action::toggle_side_walls:
+    em->set_show_side_walls(!em->show_side_walls());
     break;
   case action::toggle_tile_grid:
     em->set_show_tile_grid(!em->show_tile_grid());
@@ -1371,6 +1392,10 @@ void editor_shell::frame_objects(context& gs, const std::vector<object_ref>& ref
   // (spec/25_camera_parallax/DESIGN.md section 4).
   const float s = lyr ? lyr->parallax_scale() : 1.0f;
   const float current = view->get_as<float>("camera_zoom"_key, 1.0f);
+  // A quarter-turned view sees the world's width along its height.
+  const view_heading heading = gs.editor_manager->view_direction();
+  if (heading == view_heading::east || heading == view_heading::west)
+    std::swap(vw, vh);
   auto [center, layer_zoom] = frame_camera(*bounds, vw, vh, current * s);
   const float zoom = std::clamp(layer_zoom / s, 0.05f, 20.0f);
   if (!lyr || !lyr->screen_space())
@@ -1379,6 +1404,8 @@ void editor_shell::frame_objects(context& gs, const std::vector<object_ref>& ref
 }
 
 void editor_shell::apply_view_request(context& gs, const view_request& request) {
+  if (request.direction && gs.editor_manager)
+    gs.editor_manager->set_view_direction(*request.direction);
   if (!request.frame.empty()) {
     layer* lyr = nullptr;
     if (auto loc = locate_object(gs, request.frame.front()))

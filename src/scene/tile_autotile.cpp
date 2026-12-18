@@ -376,4 +376,77 @@ std::vector<int32_t> apply_paint(tilemap_component& map, const paint_result& res
   return map.set_tiles(result.cells, result.ids);
 }
 
+// ── Painting walls ───────────────────────────────────────────────────────────
+
+tile_edge wall_slot(tile_coord hovered, view_heading heading) {
+  switch (heading) {
+  case view_heading::east:
+    return {hovered, tile_face::wall_y};
+  case view_heading::south:
+    return {{hovered.x, hovered.y - 1}, tile_face::wall_x};
+  case view_heading::west:
+    return {{hovered.x + 1, hovered.y}, tile_face::wall_y};
+  default:
+    return {hovered, tile_face::wall_x};
+  }
+}
+
+tile_coord wall_run_step(view_heading heading) {
+  switch (heading) {
+  case view_heading::east:
+    return {0, 1};
+  case view_heading::south:
+    return {-1, 0};
+  case view_heading::west:
+    return {0, -1};
+  default:
+    return {1, 0};
+  }
+}
+
+int32_t wall_value(int32_t id, view_heading heading) {
+  // Stored as seen from the north (X walls) and east (Y walls).
+  const bool mirrored = heading == view_heading::south || heading == view_heading::west;
+  return id && mirrored ? id | kTileMirrored : id;
+}
+
+std::vector<wall_write> place_wall_stamp(const tileset_asset& ts, tile_coord hovered, view_heading heading,
+    int32_t group, int32_t variant, int32_t seed, const stamp_region& region) {
+  std::vector<wall_write> out;
+  const tile_group* whole = ts.group(group);
+  if (!whole || whole->kind != tile_group_kind::Stamp || whole->variants.empty())
+    return out;
+  const tile_group g = crop_stamp(*whole, region);
+  if (variant < 0 || variant >= static_cast<int32_t>(g.variants.size())) {
+    std::vector<tile_candidate> choices;
+    for (size_t i = 0; i < g.variants.size(); ++i)
+      choices.push_back({static_cast<int32_t>(i) + 1, g.variant_weights.empty() ? 1.0f : g.variant_weights[i]});
+    const int32_t picked = pick_weighted(choices, hovered, seed ^ 0x5A17);
+    variant = picked ? picked - 1 : 0;
+  }
+  const tile_edge slot = wall_slot(hovered, heading);
+  const tile_coord step = wall_run_step(heading);
+  const auto& layout = g.variants[static_cast<size_t>(variant)];
+  for (size_t i = 0; i < layout.size(); ++i) {
+    if (!layout[i])
+      continue;
+    const int32_t col = static_cast<int32_t>(i) % g.size[0];
+    const int32_t row = static_cast<int32_t>(i) / g.size[0];
+    const int32_t along = col - g.anchor[0];
+    out.push_back({{slot.cell.x + along * step.x, slot.cell.y + along * step.y},
+        {slot.face, g.size[1] - 1 - row}, wall_value(layout[i], heading)});
+  }
+  return out;
+}
+
+std::vector<wall_write> erase_wall(
+    const tilemap_component& map, tile_coord hovered, view_heading heading, bool bottom_only) {
+  const tile_edge slot = wall_slot(hovered, heading);
+  std::vector<wall_write> out;
+  for (const face_ref& at : map.faces())
+    if (at.face == slot.face && (!bottom_only || at.level == 0) && map.get_tile(slot.cell, std::nullopt, at))
+      out.push_back({slot.cell, at, 0});
+  return out;
+}
+
 } // namespace bdg::genie

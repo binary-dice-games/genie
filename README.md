@@ -33,7 +33,8 @@ animation with a timeline and bone tool, and lit particle systems.
 
 **Perspective.** A fake ground perspective for top-down and isometric
 games: flat objects lie in the ground, upright ones stand on it, tilemap floors
-and walls still connect. [Guide](docs/perspective.md),
+and walls still connect. The view turns in quarter turns, and volume
+tilemaps stand walls along both grid axes. [Guide](docs/perspective.md),
 [design](spec/49_fake_perspective/DESIGN.md)
 
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,

@@ -121,6 +121,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <tuple>
 #include <memory>
 #include <set>
 #include <optional>
@@ -460,8 +461,11 @@ view_region window_region(const view_2d& view) {
   const ImVec2 hi{std::min(item_max.x, main->Pos.x + main->Size.x), std::min(item_max.y, main->Pos.y + main->Size.y)};
   const float w = std::max(main->Size.x, 1.0f);
   const float h = std::max(main->Size.y, 1.0f);
-  const vec2 world_lo = view.to_world(to_vec(lo));
-  const vec2 world_hi = view.to_world(to_vec(hi));
+  const vec2 a = view.to_world(to_vec(lo));
+  const vec2 b = view.to_world(to_vec(hi));
+  // A turned view (spec/53_view_directions) swaps the corners around.
+  const vec2 world_lo{std::min(a.x, b.x), std::min(a.y, b.y)};
+  const vec2 world_hi{std::max(a.x, b.x), std::max(a.y, b.y)};
   return view_region{
       {(lo.x - main->Pos.x) / w, (lo.y - main->Pos.y) / h, (hi.x - main->Pos.x) / w, (hi.y - main->Pos.y) / h},
       {world_lo.x, world_lo.y, world_hi.x, world_hi.y}};
@@ -556,6 +560,8 @@ class gizmo_drag_state : public bison::userdata {
   // call_method_command(set_tiles) on release.
   bool tile_stroke = false;
   object_ref tile_target{};
+  /// First old value of each wall slot of the stroke: (level, face, x, y).
+  std::map<std::tuple<int32_t, int32_t, int32_t, int32_t>, int32_t> wall_old;
   std::map<std::pair<int32_t, int32_t>, int32_t> tile_old;
   std::string tile_page; ///< The page `tile_old` belongs to.
   tile_coord tile_last{};
@@ -1841,6 +1847,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     vec2 layer_point{};   ///< The point in the candidate's layer coordinates.
     int layer_rank = 0;   ///< Layer draw position: larger is in front.
     int sort_pos = 0;     ///< Draw position inside its layer.
+    int sub_pos = 0;      ///< Order among one entry's walls; 0 for the rest.
+    bool is_wall = false; ///< A wall face: its drawn quad is solid.
     tilemap_component* map = nullptr; ///< A tile hit (spec/30_tilemaps).
     std::string tile_image;           ///< The tile's atlas image.
     rect tile_rect{};                 ///< The tile's local image rect.
@@ -1855,9 +1863,37 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     layer_ranks.emplace(&lyr, layer_rank);
     const view_2d lview = layer_view(base, lyr);
     const vec2 world_point = lview.to_world(screen_point);
-    // Under perspective an upright object is drawn away from its ground point,
-    // so every object that could cover the point is a candidate (spec/49 3.7).
-    const bool tilted = lview.perspective != 0.0f;
+    // Local points are found through the objects' view-space transforms
+    // (spec/53_view_directions 3.1), as they are drawn.
+    const view_2d north = lview.facing_north();
+    const vec2 view_point = north.to_world(screen_point);
+    // Under perspective or in a turned view an upright object is drawn away
+    // from its ground point, so every object that could cover the point is a
+    // candidate (spec/49 3.7).
+    const bool tilted = !lview.is_identity();
+    int walls_found = 0;
+    // A wall is hit where its quad is drawn (spec/53_view_directions 3.7).
+    auto add_wall_candidate = [&](object& owner, tilemap_component& map, const wall_draw& w, int pos) {
+      const vec2 a = lview.turn(w.left), b = lview.turn(w.right);
+      if (lview.perspective == 0.0f && std::abs(a.y - b.y) > std::abs(a.x - b.x))
+        return;
+      auto at = [&](vec2 g, float z) { return north.to_screen_upright(g, {g.x, g.y - z}); };
+      const vec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
+      int left = 0, right = 0;
+      for (int i = 0; i < 4; ++i) {
+        const vec2 edge = quad[(i + 1) % 4] - quad[i], to = screen_point - quad[i];
+        const float cross = edge.x * to.y - edge.y * to.x;
+        left += cross < 0.0f;
+        right += cross > 0.0f;
+      }
+      if (left && right)
+        return;
+      candidate c{&owner, nullptr, 0, world_point, false, world_point, layer_rank, pos};
+      c.map = &map;
+      c.is_wall = true;
+      c.sub_pos = ++walls_found;
+      candidates.push_back(std::move(c));
+    };
     rect point_rect = tilted ? lview.visible_rect() : rect{world_point, world_point};
     if (gs.asset_manager)
       sync_tilemap_geometry(lyr, *gs.asset_manager);
@@ -1866,10 +1902,17 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     expand_tilemap_cells(lyr, cells, point_rect, tile_vis);
     // sort_cells() is a total order, so sorting only the hit cells gives
     // their relative draw order.
-    sort_cells(lyr, cells);
+    sort_cells(lyr, cells, lview.heading, lview.camera);
     for (size_t pos = 0; pos < cells.size(); ++pos) {
       const mesh_cell_ref& cell = cells[pos];
       object* obj = cell.obj;
+      if (cell.cell_index == kTilemapWallCell) {
+        if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)))
+          for (const wall_draw& w : wall_at(*map, {cell.tile_x, cell.tile_y},
+                   {static_cast<tile_face>(cell.face), cell.level}, 0.0))
+            add_wall_candidate(*obj, *map, w, static_cast<int>(pos));
+        continue;
+      }
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
         if (!map)
@@ -1878,12 +1921,12 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         float det = world.m00 * world.m11 - world.m01 * world.m10;
         if (std::abs(det) < 1e-8f)
           continue;
-        const transform2d inv_world = world.inverse();
-        const vec2 local_point = inv_world.apply(world_point);
+        const vec2 local_point = lview.view_transform(world, false).inverse().apply(view_point);
         // A flat map is ground: its tiles are found at the ground point.
         const rect tile_rect_query = tilted && map->flat_on_ground() ? rect{world_point, world_point} : point_rect;
-        auto tiles = cell.cell_index == kTilemapCell ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0)
-                                                     : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
+        auto tiles = cell.cell_index == kTilemapCell
+            ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0, lview.heading)
+            : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
         // Tiles later in draw order are in front: each is a candidate at
         // its own position, the frontmost tried first below.
         for (size_t t = 0; t < tiles.size(); ++t) {
@@ -1891,11 +1934,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           // bottom edge: invert it about its own feet (spec/49 3.4).
           vec2 tile_point = local_point;
           if (tilted && !map->flat_on_ground()) {
-            const rect& tl = tiles[t].local;
-            const float foot = tile_floor_y(*map, tiles[t].cell);
             const vec2 pivot = object_floor_offset(*obj); // shared floor of a stack
-            const vec2 feet = world.apply({(tl.min.x + tl.max.x) * 0.5f + pivot.x, foot + pivot.y});
-            tile_point = inv_world.apply(lview.to_world_upright(feet, screen_point));
+            const vec2 floor = tile_floor_point(*map, tiles[t].cell, lview.heading) + pivot;
+            const transform2d turned = lview.view_transform(world, true, floor);
+            tile_point = turned.inverse().apply(north.to_world_upright(turned.apply(floor), screen_point));
           }
           if (!tiles[t].local.contains(tile_point))
             continue;
@@ -1907,6 +1949,13 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           c.sort_pos = static_cast<int>(pos);
           candidates.push_back(std::move(c));
         }
+        // A map with one sort entry draws its walls over its floor.
+        if (cell.cell_index == kTilemapCell && map->volume()) {
+          std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], 0.0);
+          order_walls(*map, walls, lview.heading, lview.camera);
+          for (const wall_draw& w : walls)
+            add_wall_candidate(*obj, *map, w, static_cast<int>(pos));
+        }
         continue;
       }
       auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
@@ -1917,10 +1966,12 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       float det = world.m00 * world.m11 - world.m01 * world.m10;
       if (std::abs(det) < 1e-8f)
         continue; // Degenerate (zero-scale) transform -- nothing to hit-test against.
-      const transform2d inv_world = world.inverse();
-      vec2 local_point = inv_world.apply(world_point);
+      const vec2 floor = object_floor_offset(*obj);
+      const transform2d turned = lview.view_transform(world, !mesh->flat_on_ground(), floor);
+      const transform2d inv_turned = turned.inverse();
+      vec2 local_point = inv_turned.apply(view_point);
       if (tilted && !mesh->flat_on_ground())
-        local_point = inv_world.apply(lview.to_world_upright(world.apply(object_floor_offset(*obj)), screen_point));
+        local_point = inv_turned.apply(north.to_world_upright(turned.apply(floor), screen_point));
       if (!mesh->local_cell_rect(cell.cell_index).contains(local_point))
         continue;
 
@@ -1937,8 +1988,10 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     float det = world.m00 * world.m11 - world.m01 * world.m10;
     if (std::abs(det) < 1e-8f)
       return;
-    const vec2 world_point = layer_view(base, lyr).to_world(screen_point);
-    vec2 local_point = world.inverse().apply(world_point);
+    const view_2d lview = layer_view(base, lyr);
+    const vec2 world_point = lview.to_world(screen_point);
+    const transform2d turned = lview.view_transform(world, !text.flat_on_ground(), object_floor_offset(obj));
+    vec2 local_point = turned.inverse().apply(lview.facing_north().to_world(screen_point));
     if (!text.local_rect().contains(local_point))
       return;
     auto rank = layer_ranks.find(&lyr);
@@ -1952,13 +2005,15 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   std::stable_sort(candidates.begin(), candidates.end(), [](const candidate& a, const candidate& b) {
     if (a.layer_rank != b.layer_rank)
       return a.layer_rank > b.layer_rank;
-    return a.sort_pos > b.sort_pos;
+    if (a.sort_pos != b.sort_pos)
+      return a.sort_pos > b.sort_pos;
+    return a.sub_pos > b.sub_pos;
   });
 
   for (candidate& c : candidates) {
     if (accept && !accept(*c.obj))
       continue;
-    const bool solid = c.is_text ||
+    const bool solid = c.is_text || c.is_wall ||
         (c.map ? tile_passes_alpha_test(gs, *c.map, c.tile_image, c.tile_rect, c.local_point)
                : object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point));
     if (solid) {
@@ -2442,6 +2497,60 @@ std::vector<tile_coord> stamp_anchors(const tile_target& t, const tile_brush& br
 
 void commit_tile_stroke(gizmo_drag_state& state, context& gs);
 
+/// @brief Writes wall slots live, remembering each one's first old value.
+void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std::vector<wall_write>& writes) {
+  state.tile_page = t.map->page();
+  for (const wall_write& w : writes) {
+    state.wall_old.try_emplace({w.at.level, static_cast<int32_t>(w.at.face), w.cell.x, w.cell.y},
+        t.map->get_tile(w.cell, std::nullopt, w.at));
+    t.map->set_tiles({w.cell}, {w.value}, std::nullopt, w.at);
+  }
+}
+
+/// @brief Ends a wall stroke: one undo step, a `set_tiles` call per surface.
+void commit_wall_stroke(gizmo_drag_state& state, context& gs) {
+  if (state.wall_old.empty())
+    return;
+  object* obj = resolve_object(gs, state.tile_target);
+  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+  struct change {
+    std::vector<int32_t> cells, old_ids, new_ids;
+  };
+  std::map<std::pair<int32_t, int32_t>, change> surfaces; // (level, face)
+  for (const auto& [key, old_id] : state.wall_old) {
+    const auto [level, face, x, y] = key;
+    if (!map)
+      break;
+    const int32_t now = map->get_tile({x, y}, state.tile_page, {static_cast<tile_face>(face), level});
+    if (now == old_id)
+      continue;
+    change& c = surfaces[{level, face}];
+    c.cells.push_back(x);
+    c.cells.push_back(y);
+    c.old_ids.push_back(old_id);
+    c.new_ids.push_back(now);
+  }
+  state.wall_old.clear();
+  if (surfaces.empty())
+    return;
+  const bool grouped = gs.editor_manager->begin_group("Paint walls");
+  for (const auto& [surface, c] : surfaces) {
+    auto params = [&, &where = surface, &chg = c](const std::vector<int32_t>& ids) {
+      dynamic p;
+      p["cells"_key] = chg.cells;
+      p["ids"_key] = ids;
+      p["page"_key] = state.tile_page;
+      p["face"_key] = std::string{tile_face_name(static_cast<tile_face>(where.second))};
+      p["level"_key] = where.first;
+      return p;
+    };
+    gs.editor_manager->execute(gs, std::make_unique<call_method_command>(state.tile_target, "set_tiles"_key,
+                                       params(c.new_ids), "set_tiles"_key, params(c.old_ids), "TilemapComponent"_key));
+  }
+  if (grouped)
+    gs.editor_manager->end_group();
+}
+
 /// @brief Writes @p r live, remembering each cell's first old id. A page
 ///        switch mid-stroke ends the stroke on the old page first.
 void apply_tile_stroke(gizmo_drag_state& state, context& gs, const tile_target& t, const paint_result& r) {
@@ -2460,6 +2569,7 @@ void apply_tile_stroke(gizmo_drag_state& state, context& gs, const tile_target& 
 /// @brief Ends a stroke: one undoable `set_tiles` call for its net diff.
 void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
   state.tile_stroke = false;
+  commit_wall_stroke(state, gs);
   if (state.tile_old.empty())
     return;
   object* obj = resolve_object(gs, state.tile_target);
@@ -2525,7 +2635,13 @@ void draw_tile_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
     const vec2 page = t.atlas->page_size();
     rect local = tile_image_rect(grid, t.ts->definition().grid.tile_size, result.cells[i],
         {(entry->uv.max.x - entry->uv.min.x) * page.x, (entry->uv.max.y - entry->uv.min.y) * page.y});
-    auto at = [&](float x, float y) { return to_im(view.to_screen(world.apply({x, y}))); };
+    // Upright tiles stay standing in a turned view (spec/53_view_directions).
+    const bool stands = view.heading != view_heading::north && !t.map->flat_on_ground();
+    const view_2d shown = stands ? view.facing_north() : view;
+    const transform2d placed = stands
+        ? view.view_transform(world, true, tile_floor_point(*t.map, result.cells[i], view.heading))
+        : world;
+    auto at = [&](float x, float y) { return to_im(shown.to_screen(placed.apply({x, y}))); };
     dl->AddImageQuad(tex, at(local.min.x, local.min.y), at(local.max.x, local.min.y), at(local.max.x, local.max.y),
         at(local.min.x, local.max.y), ImVec2(entry->uv.min.x, entry->uv.min.y), ImVec2(entry->uv.max.x, entry->uv.min.y),
         ImVec2(entry->uv.max.x, entry->uv.max.y), ImVec2(entry->uv.min.x, entry->uv.max.y), IM_COL32(255, 255, 255, 160));
@@ -2600,6 +2716,200 @@ void handle_tile_tool_keys(context& gs, const tile_target& t) {
   em.set_tile_brush(brush);
 }
 
+/// @brief Draws translucent images of the wall faces @p writes would draw,
+///        and marks their slots on the ground.
+void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawList* dl, const view_2d& view,
+    const tile_target& t, const std::vector<wall_write>& writes) {
+  const view_2d north = view.facing_north();
+  for (const wall_write& write : writes) {
+    const rect cell = t.map->grid(t.ts).cell_bounds(write.cell);
+    const vec2 from = write.at.face == tile_face::wall_x ? vec2{cell.min.x, cell.max.y} : cell.min;
+    const vec2 to = write.at.face == tile_face::wall_x ? cell.max : vec2{cell.min.x, cell.max.y};
+    const transform2d world = t.map->world_transform();
+    dl->AddLine(to_im(view.to_screen(world.apply(from))), to_im(view.to_screen(world.apply(to))),
+        write.value ? IM_COL32(255, 220, 60, 220) : IM_COL32(255, 80, 80, 230), 3.0f);
+    if (!write.value || !t.atlas)
+      continue;
+    for (const wall_draw& w : wall_preview(*t.map, write.cell, write.at, write.value)) {
+      auto entry = t.atlas->find_image(*w.image);
+      if (!entry)
+        continue;
+      ImTextureID tex = resolve_atlas_page_texture(
+          r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
+      if (!tex)
+        continue;
+      const vec2 a = view.turn(w.left), b = view.turn(w.right);
+      auto at = [&](vec2 g, float z) { return to_im(north.to_screen_upright(g, {g.x, g.y - z})); };
+      const float u0 = w.mirrored ? entry->uv.max.x : entry->uv.min.x;
+      const float u1 = w.mirrored ? entry->uv.min.x : entry->uv.max.x;
+      dl->AddImageQuad(tex, at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom), ImVec2(u0, entry->uv.min.y),
+          ImVec2(u1, entry->uv.min.y), ImVec2(u1, entry->uv.max.y), ImVec2(u0, entry->uv.max.y),
+          IM_COL32(255, 255, 255, 160));
+    }
+  }
+}
+
+/// @brief The tile tool on a volume map's walls (spec/53_view_directions
+///        DESIGN section 4): the slot at the bottom of the hovered cell, runs
+///        along the screen's horizontal axis, stamps rising level by level.
+void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_drag_state& state, context& gs,
+    const tile_target& t, const view_2d& view, tile_tool tool) {
+  ImGuiIO& io = ImGui::GetIO();
+  const bool exact = io.KeyShift;
+  const tile_brush brush = gs.editor_manager->current_tile_brush();
+  const int32_t size = gs.editor_manager->tile_brush_size();
+  const view_heading heading = view.heading;
+  const tile_coord step = wall_run_step(heading);
+  const tile_coord cell = t.map->world_to_cell(t.ts, view.to_world(to_vec(io.MousePos)));
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto along = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * step.x, from.y + n * step.y}; };
+  const bool stamped = brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase;
+
+  auto id_at = [&](tile_coord c) {
+    if (brush.kind == tile_brush::kind_t::terrain) {
+      // Transitions are for floors: a terrain paints its full tiles.
+      const std::vector<int32_t> full(static_cast<size_t>(t.ts->grid().vertex_count()), brush.id);
+      return pick_weighted(t.ts->candidates(full), c, t.map->seed());
+    }
+    return brush.id;
+  };
+  auto writes_at = [&](tile_coord c, tile_tool how) {
+    if (how == tile_tool::erase)
+      return erase_wall(*t.map, c, heading, exact);
+    if (brush.kind == tile_brush::kind_t::stamp)
+      return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.map->seed(), brush.region);
+    const tile_edge slot = wall_slot(c, heading);
+    const int32_t id = id_at(slot.cell);
+    return id ? std::vector<wall_write>{{slot.cell, {slot.face, 0}, wall_value(id, heading)}}
+              : std::vector<wall_write>{};
+  };
+  auto brush_writes = [&](tile_coord c) {
+    std::vector<wall_write> out;
+    const int32_t n = stamped ? 1 : size;
+    for (int32_t i = 0; i < n; ++i) {
+      const auto one = writes_at(along(c, i - n / 2), tool);
+      out.insert(out.end(), one.begin(), one.end());
+    }
+    return out;
+  };
+  // The run from the stroke's start to the hovered column.
+  auto rect_writes = [&] {
+    const tile_coord start = state.tile_rect_start;
+    const int32_t end = (cell.x - start.x) * step.x + (cell.y - start.y) * step.y;
+    int32_t width = 1;
+    if (stamped)
+      if (const tile_group* g = t.ts->group(brush.id))
+        width = std::max(crop_stamp(*g, brush.region).size[0], 1);
+    std::vector<wall_write> out;
+    for (int32_t i = std::min(0, end); i <= std::max(0, end); i += width) {
+      const auto one = writes_at(along(start, i), tile_tool::brush);
+      out.insert(out.end(), one.begin(), one.end());
+    }
+    return out;
+  };
+  auto overlaps_last = [&](const std::vector<wall_write>& writes) {
+    for (const wall_write& w : writes)
+      if (std::find(state.tile_last_stamp.begin(), state.tile_last_stamp.end(), w.cell) !=
+          state.tile_last_stamp.end())
+        return true;
+    return false;
+  };
+  auto remember = [&](const std::vector<wall_write>& writes) {
+    state.tile_last_stamp.clear();
+    for (const wall_write& w : writes)
+      state.tile_last_stamp.push_back(w.cell);
+  };
+
+  if (state.tile_stroke) {
+    if (tool == tile_tool::rect) {
+      const std::vector<wall_write> preview = rect_writes();
+      draw_wall_ghosts(r, s, dl, view, t, preview);
+      if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+        apply_wall_stroke(state, t, preview);
+        commit_tile_stroke(state, gs);
+      }
+      return;
+    }
+    if (!(cell == state.tile_last)) {
+      const auto path = t.map->grid(t.ts).line(state.tile_last, cell);
+      for (size_t i = 1; i < path.size(); ++i) {
+        const std::vector<wall_write> next = brush_writes(path[i]);
+        if (stamped && tool == tile_tool::brush) {
+          if (overlaps_last(next))
+            continue;
+          remember(next);
+        }
+        apply_wall_stroke(state, t, next);
+      }
+      state.tile_last = cell;
+    }
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+      commit_tile_stroke(state, gs);
+    return;
+  }
+  if (!ImGui::IsItemHovered())
+    return;
+
+  if (tool == tile_tool::erase) {
+    draw_wall_ghosts(r, s, dl, view, t, brush_writes(cell));
+  } else if (tool != tile_tool::pick) {
+    draw_wall_ghosts(r, s, dl, view, t, brush_writes(cell));
+  }
+  if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    return;
+  state.tile_target = t.ref;
+  state.wall_old.clear();
+  state.tile_last_stamp.clear();
+  const tile_edge slot = wall_slot(cell, heading);
+  switch (tool) {
+  case tile_tool::pick: {
+    const tile_def* def = t.ts->tile(t.map->get_tile(slot.cell, std::nullopt, {slot.face, 0}) & kTileIdMask);
+    if (!def)
+      break;
+    const tile_group* g = t.ts->group(def->group);
+    tile_brush picked{tile_brush::kind_t::tile, def->id, -1};
+    if (!exact && g)
+      picked = {g->kind == tile_group_kind::Stamp ? tile_brush::kind_t::stamp : tile_brush::kind_t::terrain, g->id, -1};
+    gs.editor_manager->set_tile_brush(picked);
+    break;
+  }
+  case tile_tool::fill: {
+    // The unbroken run of one value along the wall line.
+    const face_ref at{slot.face, 0};
+    const int32_t value = t.map->get_tile(slot.cell, std::nullopt, at);
+    if (!value || brush.kind == tile_brush::kind_t::stamp)
+      break;
+    std::vector<wall_write> writes;
+    for (const int sign : {1, -1})
+      for (int32_t i = sign == 1 ? 0 : 1; i < 4096; ++i) {
+        const tile_coord c = along(slot.cell, sign * i);
+        if (t.map->get_tile(c, std::nullopt, at) != value)
+          break;
+        writes.push_back({c, at, wall_value(id_at(c), heading)});
+      }
+    apply_wall_stroke(state, t, writes);
+    commit_tile_stroke(state, gs);
+    break;
+  }
+  case tile_tool::rect:
+    state.tile_stroke = true;
+    state.tile_rect_start = cell;
+    break;
+  case tile_tool::brush:
+  case tile_tool::erase: {
+    state.tile_stroke = true;
+    state.tile_last = cell;
+    const std::vector<wall_write> first = brush_writes(cell);
+    if (stamped && tool == tile_tool::brush)
+      remember(first);
+    apply_wall_stroke(state, t, first);
+    break;
+  }
+  case tile_tool::none:
+    break;
+  }
+}
+
 /**
  * @brief The Scene view's tile tool (spec/30_tilemaps/DESIGN.md section
  *        6.1): grid overlay, brush preview, and brush/rectangle/fill/
@@ -2619,8 +2929,11 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
       commit_tile_stroke(state, gs);
     return;
   }
-  if (ImGui::IsItemHovered())
+  if (ImGui::IsItemHovered()) {
     handle_tile_tool_keys(gs, *target);
+    if (target->map->volume() && !state.tile_stroke && ImGui::IsKeyPressed(ImGuiKey_T, false))
+      gs.editor_manager->set_tile_wall_mode(!gs.editor_manager->tile_wall_mode());
+  }
   tile_tool tool = gs.editor_manager->current_tile_tool();
   if (tool == tile_tool::none) {
     if (state.tile_stroke)
@@ -2641,6 +2954,10 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
 
   if (gs.editor_manager->show_tile_grid())
     draw_tile_grid(dl, view, *target);
+  if (target->map->volume() && gs.editor_manager->tile_wall_mode()) {
+    handle_wall_tool(r, s, state, gs, *target, view, tool);
+    return;
+  }
   for (tile_coord c : state.tile_unresolved)
     draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 40, 40, 255), 2.0f);
 
@@ -2921,13 +3238,12 @@ void draw_and_handle_gizmo(
     const vec2 mouse = to_vec(ImGui::GetMousePos());
     const view_2d anchor = base.for_scale(anchor_scale);
     const vec2 under_cursor = anchor.to_world(mouse);
-    const float rel_x = mouse.x - base.origin.x - base.size.x * 0.5f;
-    const float rel_y = mouse.y - base.origin.y - base.size.y * 0.5f;
+    const vec2 rel = base.unturn_vector(mouse - base.origin - base.size * 0.5f);
     const float new_layer_zoom = new_zoom * anchor_scale;
     auto& mut_node = const_cast<wish::ui_element&>(node);
     mut_node["camera_zoom"_key] = new_zoom;
     vec2_field_view camera_position_view(mut_node["camera_position"_key]);
-    camera_position_view = vec2{under_cursor.x - rel_x / new_layer_zoom, under_cursor.y - rel_y / new_layer_zoom};
+    camera_position_view = vec2{under_cursor.x - rel.x / new_layer_zoom, under_cursor.y - rel.y / new_layer_zoom};
   }
 
   // 1. Continue or end whatever drag (if any) is already in progress. This
@@ -2940,8 +3256,8 @@ void draw_and_handle_gizmo(
     auto& mut_node = const_cast<wish::ui_element&>(node);
     vec2_field_view camera_position_view(mut_node["camera_position"_key]);
     const float pan_zoom = camera_zoom * anchor_scale;
-    camera_position_view =
-        vec2{base.camera.x - io.MouseDelta.x / pan_zoom, base.camera.y - io.MouseDelta.y / pan_zoom};
+    const vec2 drag = base.unturn_vector(to_vec(io.MouseDelta));
+    camera_position_view = vec2{base.camera.x - drag.x / pan_zoom, base.camera.y - drag.y / pan_zoom};
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       state.handle = gizmo_handle::none;
     return;
@@ -3067,7 +3383,8 @@ void draw_and_handle_gizmo(
 
       ImDrawList* dl = ImGui::GetWindowDrawList();
       if (tool == transform_tool::rotate) {
-        draw_rotate_gizmo(dl, pivot_screen, kGizmoRotateRadius, std::atan2(axis_x.y, axis_x.x),
+        const vec2 shown = view.turn_vector(axis_x);
+        draw_rotate_gizmo(dl, pivot_screen, kGizmoRotateRadius, std::atan2(shown.y, shown.x),
             state.handle == gizmo_handle::rotate);
       } else {
         draw_move_or_scale_gizmo(dl, tool, pivot_screen, x_tip, y_tip, state.handle);
@@ -3715,8 +4032,8 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
     const vec2 under = base.to_world(mouse);
     mut_node["camera_zoom"_key] = new_zoom;
     vec2_field_view cam(mut_node["camera_position"_key]);
-    cam = vec2{under.x - (mouse.x - base.origin.x - base.size.x * 0.5f) / new_zoom,
-        under.y - (mouse.y - base.origin.y - base.size.y * 0.5f) / new_zoom};
+    const vec2 rel = base.unturn_vector(mouse - base.origin - base.size * 0.5f);
+    cam = vec2{under.x - rel.x / new_zoom, under.y - rel.y / new_zoom};
   }
   // Pan: middle drag, Space + left drag, or the hand tool.
   const bool panning = (hovered || ImGui::IsMouseDown(ImGuiMouseButton_Middle)) &&
@@ -3725,7 +4042,8 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
               (ImGui::IsKeyDown(ImGuiKey_Space) || tool.tool() == sketch_tool_kind::hand)));
   if (panning && base.zoom != 0.0f) {
     vec2_field_view cam(mut_node["camera_position"_key]);
-    cam = vec2{base.camera.x - io.MouseDelta.x / base.zoom, base.camera.y - io.MouseDelta.y / base.zoom};
+    const vec2 drag = base.unturn_vector(to_vec(io.MouseDelta));
+    cam = vec2{base.camera.x - drag.x / base.zoom, base.camera.y - drag.y / base.zoom};
     return;
   }
 
@@ -3879,6 +4197,12 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
       color = kNavWalkableColor;
     dl->AddRectFilled(to_screen(cell.world_rect.min), to_screen(cell.world_rect.max), color);
   });
+  gs.nav_manager->for_each_wall(sc, [&](const std::vector<vec2>& polygon) {
+    std::vector<ImVec2> points;
+    for (vec2 p : polygon)
+      points.push_back(to_screen(p));
+    dl->AddPolyline(points.data(), static_cast<int>(points.size()), kNavBlockedColor, ImDrawFlags_Closed, 2.0f);
+  });
 
   if (gs.editor_manager) {
     std::vector<vec2> path = gs.editor_manager->nav_test_path();
@@ -3911,6 +4235,7 @@ struct game_camera {
   bool clears = true;
   float perspective = 0.0f; ///< Ground perspective strength (spec/49), 0 = orthographic.
   float lean = 1.0f;        ///< Upright lean with height (`view_2d::lean`).
+  view_heading heading = view_heading::north; ///< `"view_direction"` (spec/53).
 };
 
 /// @brief The enabled camera with the highest priority (first wins ties),
@@ -3946,6 +4271,7 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.clears = cam.clears();
     out.perspective = cam.perspective();
     out.lean = cam.perspective_lean();
+    out.heading = cam.heading();
     if (cam.clears()) {
       const color4 b = cam.background_color();
       out.background = ImVec4(b.r, b.g, b.b, b.a);
@@ -3994,6 +4320,8 @@ std::optional<rect> object_local_bounds(object& obj) {
 
 /// @brief Size, in screen pixels, of each arm of the sort-point marker.
 constexpr float kSortPointMarkerArm = 5.0f;
+/// World units added around the view when culling a turned view.
+constexpr float kTurnedCullMargin = 256.0f;
 
 /// @brief Draws the selection's sort-point marker: a small cyan cross at
 ///        @p center (screen space).
@@ -4002,6 +4330,58 @@ void draw_sort_point_marker(ImDrawList& dl, ImVec2 center) {
   const float k = kSortPointMarkerArm;
   dl.AddLine(ImVec2(center.x - k, center.y), ImVec2(center.x + k, center.y), col, 2.0f);
   dl.AddLine(ImVec2(center.x, center.y - k), ImVec2(center.x, center.y + k), col, 2.0f);
+}
+
+/// @brief Marks the walls seen edge on, which a flat view cannot draw.
+void render_side_walls(scene& sc, const view_2d& base) {
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.visible())
+      return;
+    const view_2d view = layer_view(base, lyr);
+    lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
+      if (!map.volume() || !visible_in_tree(obj))
+        return;
+      std::vector<tile_coord> chunks;
+      for (const face_ref& at : map.faces())
+        for (tile_coord c : map.chunk_coords(std::nullopt, at))
+          if (std::find(chunks.begin(), chunks.end(), c) == chunks.end())
+            chunks.push_back(c);
+      for (const wall_draw& w : visible_walls(map, chunks, 0.0)) {
+        const vec2 a = view.turn(w.left), b = view.turn(w.right);
+        if (std::abs(a.y - b.y) > std::abs(a.x - b.x))
+          dl->AddLine(to_im(view.to_screen(w.left)), to_im(view.to_screen(w.right)), IM_COL32(170, 200, 255, 220), 2.0f);
+      }
+    });
+  });
+  dl->PopClipRect();
+}
+
+/// @brief `,` and `.` turn the hovered Scene view left and right.
+void handle_view_direction_keys(const context& gs) {
+  if (!gs.editor_manager || !ImGui::IsItemHovered() || ImGui::GetIO().WantTextInput)
+    return;
+  const int turn = (ImGui::IsKeyPressed(ImGuiKey_Period, false) ? 1 : 0) -
+      (ImGui::IsKeyPressed(ImGuiKey_Comma, false) ? 1 : 0);
+  if (turn != 0)
+    gs.editor_manager->set_view_direction(turned_heading(gs.editor_manager->view_direction(), turn));
+}
+
+/// @brief A compass in a turned view's top-right corner: the needle points to
+///        the world's north.
+void draw_view_compass(const view_2d& view) {
+  if (view.heading == view_heading::north)
+    return;
+  constexpr float kRadius = 16.0f;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const ImVec2 c(view.origin.x + view.size.x - kRadius - 8.0f, view.origin.y + kRadius + 8.0f);
+  const vec2 north = view.turn_vector({0.0f, -1.0f});
+  const ImVec2 tip(c.x + north.x * (kRadius - 3.0f), c.y + north.y * (kRadius - 3.0f));
+  dl->AddCircleFilled(c, kRadius, IM_COL32(20, 20, 20, 170));
+  dl->AddCircle(c, kRadius, IM_COL32(200, 200, 200, 200));
+  dl->AddLine(c, tip, IM_COL32(255, 90, 80, 255), 2.5f);
+  dl->AddText(ImVec2(tip.x - 3.5f, tip.y - 6.5f), IM_COL32(255, 255, 255, 255), "N");
 }
 
 void render_selection_outline(const wish::context& s, const view_2d& base, scene& sc) {
@@ -4028,11 +4408,18 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
     if (!bounds)
       continue;
     transform2d world = obj->world_transform();
+    view_2d shown = view;
+    const auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
+    if (view.heading != view_heading::north && mesh && !mesh->flat_on_ground()) {
+      // An upright sprite stays standing in a turned view.
+      world = view.view_transform(world, true, object_floor_offset(*obj));
+      shown = view.facing_north();
+    }
     ImVec2 pts[4] = {
-        to_im(view.to_screen(world.apply({bounds->min.x, bounds->min.y}))),
-        to_im(view.to_screen(world.apply({bounds->max.x, bounds->min.y}))),
-        to_im(view.to_screen(world.apply({bounds->max.x, bounds->max.y}))),
-        to_im(view.to_screen(world.apply({bounds->min.x, bounds->max.y})))};
+        to_im(shown.to_screen(world.apply({bounds->min.x, bounds->min.y}))),
+        to_im(shown.to_screen(world.apply({bounds->max.x, bounds->min.y}))),
+        to_im(shown.to_screen(world.apply({bounds->max.x, bounds->max.y}))),
+        to_im(shown.to_screen(world.apply({bounds->min.x, bounds->max.y})))};
     dl->AddPolyline(pts, 4, IM_COL32(255, 160, 40, 255), ImDrawFlags_Closed, 2.0f);
   }
   dl->PopClipRect();
@@ -4442,17 +4829,18 @@ color4 color4_of(const field* f, color4 fallback) {
 ///        than the sprite (a tree's trunk under its canopy). Judged column by
 ///        column, the canopy would fall in its own trunk's shadow. None: each
 ///        column is judged at its own x (a wall as wide as its art).
-std::optional<float> own_occluder_center(object& obj, const sprite_component& mesh) {
+std::optional<float> own_occluder_center(object& obj, const sprite_component& mesh, const view_2d& view) {
   const auto* occ = dynamic_cast<const occluder_component*>(obj.find_component("OccluderComponent"_key));
   if (!occ || !occ->enabled())
     return std::nullopt;
   std::vector<occlusion::edge> edges;
   if (!occ->append_edges(obj, 0, edges))
     return std::nullopt;
-  float lo = edges.front().a.x, hi = lo;
+  float lo = view.turn(edges.front().a).x, hi = lo;
   for (const occlusion::edge& e : edges) {
-    lo = std::min({lo, e.a.x, e.b.x});
-    hi = std::max({hi, e.a.x, e.b.x});
+    const float a = view.turn(e.a).x, b = view.turn(e.b).x;
+    lo = std::min({lo, a, b});
+    hi = std::max({hi, a, b});
   }
   if (hi - lo >= mesh.width() * std::abs(obj.draw_transform().apply_vector({1.0f, 0.0f}).x))
     return std::nullopt;
@@ -4464,6 +4852,30 @@ std::optional<float> own_occluder_center(object& obj, const sprite_component& me
 ///        shader tells apart from a plain upright pixel (1).
 float upright_offset_code(float dx) {
   return 2.0f + (128.0f + std::clamp(dx * 0.5f, -127.0f, 127.0f)) / 255.0f;
+}
+
+/// @brief Turns a ground surface's normal map with the view
+///        (spec/53_view_directions 3.1): @p v's mirror signs become the signs
+///        of the turned normal; a magnitude of 2 tells the geometry shader to
+///        swap the map's x and y first.
+void turn_normals(geometry_vertex& v, view_heading heading) {
+  const float mx = v.normal_x, my = v.normal_y;
+  switch (heading) {
+  case view_heading::east:
+    v.normal_x = 2.0f * my;
+    v.normal_y = -2.0f * mx;
+    break;
+  case view_heading::south:
+    v.normal_x = -mx;
+    v.normal_y = -my;
+    break;
+  case view_heading::west:
+    v.normal_x = -2.0f * my;
+    v.normal_y = 2.0f * mx;
+    break;
+  default:
+    break;
+  }
 }
 
 void append_perspective_quad(std::vector<geometry_run>& runs, const geometry_batch_key& key, const view_2d& view,
@@ -4503,7 +4915,10 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
   if (!font)
     return;
 
-  const transform2d world = obj.draw_transform();
+  // Laid out in view space and drawn through the north view.
+  const view_2d draw = view.facing_north();
+  const transform2d world =
+      view.view_transform(obj.draw_transform(), !text.flat_on_ground(), object_floor_offset(obj));
   const rect box = text.local_rect();
   float font_size = text.font_size();
   if (font_size <= 0.0f)
@@ -4564,14 +4979,14 @@ void append_text_quads(deferred_capable_renderer& gpu, const wish::context& s, a
         tmpl.g = tint.g;
         tmpl.b = tint.b;
         tmpl.a = tint.a;
-        append_perspective_quad(runs, geometry_batch_key{pipeline, {page}, bytes}, view, !text.flat_on_ground(),
+        append_perspective_quad(runs, geometry_batch_key{pipeline, {page}, bytes}, draw, !text.flat_on_ground(),
             false, world.apply(object_floor_offset(obj)), corners, uvs, tmpl);
         continue;
       }
-      const ImVec2 c1 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y0 + offset.y})));
-      const ImVec2 c2 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y0 + offset.y})));
-      const ImVec2 c3 = to_im(view.to_clip(world.apply({g.x1 + offset.x, g.y1 + offset.y})));
-      const ImVec2 c4 = to_im(view.to_clip(world.apply({g.x0 + offset.x, g.y1 + offset.y})));
+      const ImVec2 c1 = to_im(draw.to_clip(world.apply({g.x0 + offset.x, g.y0 + offset.y})));
+      const ImVec2 c2 = to_im(draw.to_clip(world.apply({g.x1 + offset.x, g.y0 + offset.y})));
+      const ImVec2 c3 = to_im(draw.to_clip(world.apply({g.x1 + offset.x, g.y1 + offset.y})));
+      const ImVec2 c4 = to_im(draw.to_clip(world.apply({g.x0 + offset.x, g.y1 + offset.y})));
       geometry_vertex verts[4] = {
           {c1.x, c1.y, g.u0, g.v0, emissive, tint.r, tint.g, tint.b, tint.a},
           {c2.x, c2.y, g.u1, g.v0, emissive, tint.r, tint.g, tint.b, tint.a},
@@ -4660,7 +5075,8 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
       });
 
   const rect camera_rect = view.visible_rect();
-  auto to_clip = [&](vec2 world) { return to_im(view.to_clip(world)); };
+  const view_2d draw = view.facing_north();
+  auto to_clip = [&](vec2 world) { return to_im(draw.to_clip(world)); };
   const float emissive = emitter.emissive();
   for (const auto& p : particles) {
     std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
@@ -4675,10 +5091,15 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
         world_rect.max.y < camera_rect.min.y || world_rect.min.y > camera_rect.max.y)
       continue;
 
+    // The quad in view space: a flat particle turns with the ground, an
+    // upright one only moves to its turned position.
+    vec2 corners[4] = {{world_rect.min.x, world_rect.min.y}, {world_rect.max.x, world_rect.min.y},
+        {world_rect.max.x, world_rect.max.y}, {world_rect.min.x, world_rect.max.y}};
+    const vec2 moved = view.turn(p.world_position) - p.world_position;
+    for (vec2& c : corners)
+      c = emitter.flat_on_ground() ? view.turn(c) : c + moved;
     if (view.perspective != 0.0f) {
       // Each particle lies in the ground or stands on it at its own position.
-      const vec2 corners[4] = {{world_rect.min.x, world_rect.min.y}, {world_rect.max.x, world_rect.min.y},
-          {world_rect.max.x, world_rect.max.y}, {world_rect.min.x, world_rect.max.y}};
       const vec2 uvs[4] = {{image->uv.min.x, image->uv.min.y}, {image->uv.max.x, image->uv.min.y},
           {image->uv.max.x, image->uv.max.y}, {image->uv.min.x, image->uv.max.y}};
       geometry_vertex tmpl{};
@@ -4687,15 +5108,17 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
       tmpl.g = p.tint.g;
       tmpl.b = p.tint.b;
       tmpl.a = p.tint.a;
+      if (emitter.flat_on_ground())
+        turn_normals(tmpl, view.heading);
       append_perspective_quad(runs,
-          geometry_batch_key{pipeline, {image->albedo, image->normal ? image->normal : flat_normal}, {}}, view,
-          !emitter.flat_on_ground(), false, p.world_position, corners, uvs, tmpl);
+          geometry_batch_key{pipeline, {image->albedo, image->normal ? image->normal : flat_normal}, {}}, draw,
+          !emitter.flat_on_ground(), false, view.turn(p.world_position), corners, uvs, tmpl);
       continue;
     }
-    ImVec2 c1 = to_clip({world_rect.min.x, world_rect.min.y});
-    ImVec2 c2 = to_clip({world_rect.max.x, world_rect.min.y});
-    ImVec2 c3 = to_clip({world_rect.max.x, world_rect.max.y});
-    ImVec2 c4 = to_clip({world_rect.min.x, world_rect.max.y});
+    ImVec2 c1 = to_clip(corners[0]);
+    ImVec2 c2 = to_clip(corners[1]);
+    ImVec2 c3 = to_clip(corners[2]);
+    ImVec2 c4 = to_clip(corners[3]);
     const color4& t = p.tint;
     geometry_vertex verts[4] = {
         {c1.x, c1.y, image->uv.min.x, image->uv.min.y, emissive, t.r, t.g, t.b, t.a},
@@ -4703,6 +5126,10 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
         {c3.x, c3.y, image->uv.max.x, image->uv.max.y, emissive, t.r, t.g, t.b, t.a},
         {c4.x, c4.y, image->uv.min.x, image->uv.max.y, emissive, t.r, t.g, t.b, t.a},
     };
+    if (emitter.flat_on_ground()) {
+      for (geometry_vertex& vert : verts)
+        turn_normals(vert, view.heading);
+    }
     ImTextureID normal = image->normal ? image->normal : flat_normal;
     append_geometry_quad(runs, geometry_batch_key{pipeline, {image->albedo, normal}, {}}, verts);
   }
@@ -4726,13 +5153,14 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     return;
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
-  const transform2d world = map.draw_transform();
+  const view_2d draw = view.facing_north();
+  const transform2d map_world = map.draw_transform();
   // A mirrored tile's normals are mirrored with it.
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
   const color4 t = map.color();
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
-  auto to_clip = [&](vec2 w) { return to_im(view.to_clip(w)); };
+  auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
   const bool upright = facing_scale > 0.0f && !map.flat_on_ground() && map.receives_shadows();
   const object* owner = map.owner();
   // The owner's Floor Pivot shifts where every upright tile stands: a tilemap
@@ -4751,6 +5179,11 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     if (!normal)
       normal = flat_normal;
     const rect& l = tile.local;
+    // In view space: the ground turns; a billboard moves to its turned feet.
+    const transform2d world = view.heading == view_heading::north ? map_world
+        : map.flat_on_ground()
+        ? view.view_transform(map_world, false)
+        : view.view_transform(map_world, true, tile_floor_point(map, tile.cell, view.heading) + floor_pivot);
     if (view.perspective != 0.0f) {
       // Flat tiles are ground; upright tiles stand on their cell's bottom
       // edge (spec/49 DESIGN 3.4).
@@ -4769,7 +5202,9 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       tmpl.a = t.a;
       tmpl.normal_x = normal_x;
       tmpl.normal_y = normal_y;
-      append_perspective_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, view,
+      if (map.flat_on_ground())
+        turn_normals(tmpl, view.heading);
+      append_perspective_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, draw,
           !map.flat_on_ground(), facing_scale > 0.0f && map.receives_shadows(),
           world.apply({(l.min.x + l.max.x) * 0.5f + floor_pivot.x, foot + floor_pivot.y}), corners, uvs, tmpl);
       if (shadow_rec) {
@@ -4793,10 +5228,12 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     for (geometry_vertex& vert : verts) {
       vert.normal_x = normal_x;
       vert.normal_y = normal_y;
+      if (map.flat_on_ground())
+        turn_normals(vert, view.heading);
     }
     if (upright) {
       const float foot = map.flip_y() ? l.min.y : l.max.y;
-      const float base_y = view.to_clip(world.apply({(l.min.x + l.max.x) * 0.5f, foot})).y;
+      const float base_y = draw.to_clip(world.apply({(l.min.x + l.max.x) * 0.5f, foot})).y;
       for (geometry_vertex& vert : verts) {
         vert.height = (base_y - vert.y) * facing_scale;
         vert.upright = 1.0f;
@@ -4808,6 +5245,91 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
           make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
       if (shadow_receiver_matters(rec))
         shadow_rec->cells.push_back(rec);
+    }
+  }
+}
+
+/// @brief Appends wall faces (spec/53_view_directions/DESIGN.md section 3.5):
+///        every vertex is a ground point and a height, projected on its own,
+///        so faces and floor tiles meet without cracks.
+void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<wall_draw>& walls,
+    const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,
+    std::vector<geometry_run>& runs, float facing_scale, shadow_layer* shadow_rec = nullptr,
+    const void* owner = nullptr) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts || walls.empty())
+    return;
+  const std::string& atlas_path = ts->definition().atlas;
+  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const view_2d draw = view.facing_north();
+  const color4 t = map.color();
+  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
+  for (const wall_draw& w : walls) {
+    auto entry = atlas->find_image(*w.image);
+    if (!entry)
+      continue;
+    const vec2 a = view.turn(w.left), b = view.turn(w.right);
+    // Seen edge on: only perspective gives it a width.
+    if (view.perspective == 0.0f && std::abs(a.y - b.y) > std::abs(a.x - b.x))
+      continue;
+    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    if (!albedo)
+      continue;
+    ImTextureID normal = has_normal
+        ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
+        : ImTextureID{};
+    if (!normal)
+      normal = flat_normal;
+    const float u0 = w.mirrored ? entry->uv.max.x : entry->uv.min.x;
+    const float u1 = w.mirrored ? entry->uv.min.x : entry->uv.max.x;
+    // Seen from behind, the image is mirrored once more.
+    const float normal_x = w.mirrored != (b.x < a.x) ? -1.0f : 1.0f;
+    const struct {
+      vec2 ground;
+      float height, u, v;
+    } corners[4] = {{a, w.top, u0, entry->uv.min.y}, {b, w.top, u1, entry->uv.min.y},
+        {b, w.bottom, u1, entry->uv.max.y}, {a, w.bottom, u0, entry->uv.max.y}};
+    geometry_vertex verts[4];
+    for (int i = 0; i < 4; ++i) {
+      const auto& c = corners[i];
+      const vec2 p = draw.to_clip_upright(c.ground, {c.ground.x, c.ground.y - c.height});
+      geometry_vertex& v = verts[i];
+      v = geometry_vertex{};
+      v.x = p.x;
+      v.y = p.y;
+      v.u = c.u;
+      v.v = c.v;
+      v.emissive = emissive;
+      v.r = t.r;
+      v.g = t.g;
+      v.b = t.b;
+      v.a = t.a;
+      v.normal_x = normal_x;
+      v.w = draw.depth(c.ground.y);
+      if (lit_upright) {
+        v.height = (draw.to_clip(c.ground).y - p.y) * facing_scale;
+        v.upright = 1.0f;
+      }
+    }
+    append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
+    // A face-on wall hides the floor shadows behind it and receives its own.
+    // Side walls (perspective only) are not shadow receivers.
+    if (shadow_rec && std::abs(a.y - b.y) < 1e-3f) {
+      shadow_receiver rec;
+      rec.owner = owner;
+      rec.part = tile_shadow_part(w.cell) ^ (static_cast<uint64_t>(w.at.face) << 34) ^
+          (static_cast<uint64_t>(static_cast<uint8_t>(w.at.level)) << 40);
+      rec.world.tx = (a.x + b.x) * 0.5f;
+      rec.world.ty = a.y;
+      const float half = std::abs(b.x - a.x) * 0.5f;
+      rec.local = rect{{-half, -w.top}, {half, -w.bottom}};
+      rec.uv_min = {b.x < a.x ? u1 : u0, entry->uv.min.y};
+      rec.uv_max = {b.x < a.x ? u0 : u1, entry->uv.max.y};
+      rec.albedo = albedo;
+      rec.receives = map.receives_shadows();
+      shadow_rec->cells.push_back(rec);
     }
   }
 }
@@ -5674,7 +6196,7 @@ static std::optional<rect> ui_cell_bounds(object& obj, const mesh_cell_ref& cell
     if (!text)
       return std::nullopt;
     local = text->local_rect();
-  } else if (cell.cell_index < kTilemapTileCell) {
+  } else if (cell.cell_index < kTilemapWallCell) {
     auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
     if (!mesh)
       return std::nullopt;
@@ -5869,7 +6391,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Only a Game view is tilted by its camera's perspective (spec/49 3.2).
   const float perspective = game_view && game_cam.found ? game_cam.perspective : 0.0f;
   const float lean = game_view && game_cam.found ? game_cam.lean : 1.0f;
-  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}, perspective, lean};
+  view_heading heading = game_view && game_cam.found ? game_cam.heading : view_heading::north;
+#ifndef GENIE_PLAYER_ONLY
+  // The Scene view looks where the editor was told to (spec/53_view_directions).
+  if (!game_view && !g_offscreen && gs.editor_manager)
+    heading = gs.editor_manager->view_direction();
+#endif
+  const view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}, perspective, lean, heading};
 
   // Performance monitor (spec/38_performance_panel): offscreen thumbnail
   // renders are not part of the scene's numbers.
@@ -5906,7 +6434,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   enter(perf::system_id::geometry_build);
   // The same view at the Viewport's on-screen size (overlays, picking).
   const view_2d display_view{
-      {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}, perspective, lean};
+      {camera_x, camera_y}, camera_zoom * float(height) / float(rh), {float(width), float(height)}, {}, perspective, lean,
+      heading};
 
   // World -> screen pixels (view_2d::to_screen()) -> clip space (NDC in [-1,1]), screen Y mapped straight
   // through: NDC y = -1 is the screen's top row. Each backend's vertex
@@ -6001,7 +6530,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // A Point light is placed by the floor point it stands on and its height
     // above it (spec/33 section 3.7).
     const light_placement place = light.placement(world);
-    const vec2 light_pos = light_layer.layer_to_view(place.floor, base_view.camera);
+    // The lighting pass works in view space (spec/53_view_directions 3.1):
+    // positions, directions and occluders are turned here.
+    const vec2 light_pos = base_view.turn(light_layer.layer_to_view(place.floor, base_view.camera));
     // The height is measured on screen, so it scales like its layer.
     const float light_height = place.height * light_layer.parallax_scale();
 
@@ -6014,7 +6545,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (directional) {
       // "elevation" tilts the light toward the viewer side (+depth), so it
       // also lights flat, normal-less surfaces: xy scaled by cos, z = sin.
-      dir = world.apply_vector({0.0f, -1.0f});
+      dir = base_view.turn_vector(world.apply_vector({0.0f, -1.0f}));
       float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
       if (len > 1e-6f)
         dir = {dir.x / len, dir.y / len};
@@ -6044,7 +6575,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // forward direction is the object's local up (spec/33 section 3.7).
       u._pad1 = light.inner_range() * light_layer.parallax_scale();
       if (light.is_spot()) {
-        vec2 forward = world.apply_vector({0.0f, -1.0f});
+        vec2 forward = base_view.turn_vector(world.apply_vector({0.0f, -1.0f}));
         const float len = std::sqrt(forward.x * forward.x + forward.y * forward.y);
         u.dir_x = len > 1e-6f ? forward.x / len : 0.0f;
         u.dir_y = len > 1e-6f ? forward.y / len : -1.0f;
@@ -6065,9 +6596,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (directional) {
         ol.travel = travel_dir;
         ol.max_distance = light.occlusion_max_distance();
-        ol.view = base_view.visible_rect();
-        const vec2 a = light_layer.view_to_layer(ol.view.min, camera);
-        const vec2 b = light_layer.view_to_layer(ol.view.max, camera);
+        const rect seen = base_view.visible_rect();
+        ol.view = base_view.turn_rect(seen);
+        const vec2 a = light_layer.view_to_layer(seen.min, camera);
+        const vec2 b = light_layer.view_to_layer(seen.max, camera);
         const float pad = ol.max_distance + 1.0f;
         bounds_layer = rect{{std::min(a.x, b.x) - pad, std::min(a.y, b.y) - pad},
             {std::max(a.x, b.x) + pad, std::max(a.y, b.y) + pad}};
@@ -6079,8 +6611,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       gather_occluder_edges(light_layer, bounds_layer, ol.edges);
       for (occlusion::edge& e : ol.edges) {
-        e.a = light_layer.layer_to_view(e.a, camera);
-        e.b = light_layer.layer_to_view(e.b, camera);
+        e.a = base_view.turn(light_layer.layer_to_view(e.a, camera));
+        e.b = base_view.turn(light_layer.layer_to_view(e.b, camera));
       }
       occlusion_candidates.push_back({uniforms.light_count, std::clamp(light.occlusion_strength(), 0.0f, 1.0f),
           std::max(light.occlusion_softness(), 0.0f) * light_layer.parallax_scale()});
@@ -6092,7 +6624,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       cand.directional = directional;
       cand.score = light.intensity() * (light_color.r * 0.2126f + light_color.g * 0.7152f + light_color.b * 0.0722f);
       cand.id = obj.id().id;
-      cand.world_pos = place.floor;
+      cand.world_pos = base_view.turn(place.floor);
       cand.height = place.height;
       cand.travel = travel_dir;
       cand.elevation = light.elevation_radians();
@@ -6348,7 +6880,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         casters_scope.emplace(perf::system_id::shadows);
       shadow_layers.emplace_back();
       shadow_rec = &shadow_layers.back();
-      shadow_rec->view = lv;
+      // Shadow records are in view space, drawn through the north view.
+      shadow_rec->view = lv.facing_north();
       // Casters just outside the viewport still throw shadows into it.
       rect reach = lv.visible_rect();
       reach.min = reach.min - vec2{shadow_reach, shadow_reach};
@@ -6372,13 +6905,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         const rect cuv = cell_uv_rect(*cm, c.cell_index, cv.image->uv);
         ImTextureID calbedo = cv.image->albedo;
         shadow_caster caster;
-        if (make_shadow_caster(*cm, c.cell_index, c.obj->draw_transform(), c.obj, cuv.min, cuv.max, calbedo, caster,
+        const transform2d cworld = lv.view_transform(c.obj->draw_transform(), true, object_floor_offset(*c.obj));
+        if (make_shadow_caster(*cm, c.cell_index, cworld, c.obj, cuv.min, cuv.max, calbedo, caster,
                 object_floor_offset(*c.obj)))
           shadow_rec->casters.push_back(caster);
       }
       for (auto& [obj, chunks] : caster_chunks) {
         auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
-        if (!map || !map->casts_shadows() || map->flat_on_ground() || !visible_in_tree(*obj) ||
+        // A volume map's floor is flat; only its wall faces cast.
+        if (!map || !map->casts_shadows() || (map->flat_on_ground() && !map->volume()) || !visible_in_tree(*obj) ||
             (game_view && sight_alpha(*obj) <= 0.0f))
           continue;
         auto* atlas = map->cached_atlas();
@@ -6387,7 +6922,32 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           continue;
         const std::string& atlas_path = ts->definition().atlas;
         const transform2d map_world = map->draw_transform();
+        const vec2 pivot = object_floor_offset(*obj);
+        if (map->volume()) {
+          // One card per face; a stack's cards join into one tall shadow.
+          for (const wall_draw& wall : visible_walls(*map, chunks, tile_time)) {
+            auto entry = atlas->find_image(*wall.image);
+            if (!entry)
+              continue;
+            ImTextureID calbedo =
+                resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+            if (!calbedo)
+              continue;
+            const uint64_t part = tile_shadow_part(wall.cell) ^ (static_cast<uint64_t>(wall.at.face) << 34) ^
+                (static_cast<uint64_t>(static_cast<uint8_t>(wall.at.level)) << 40);
+            shadow_caster caster;
+            if (make_wall_shadow_caster(lv.turn(wall.left), lv.turn(wall.right), wall.bottom, wall.top, obj, part,
+                    wall.mirrored ? entry->uv.max.x : entry->uv.min.x,
+                    wall.mirrored ? entry->uv.min.x : entry->uv.max.x, entry->uv.max.y, entry->uv.min.y, calbedo,
+                    caster))
+              shadow_rec->casters.push_back(caster);
+          }
+          continue;
+        }
         for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time)) {
+          const transform2d tile_world = lv.heading == view_heading::north
+              ? map_world
+              : lv.view_transform(map_world, true, tile_floor_point(*map, tile.cell, lv.heading) + pivot);
           auto entry = atlas->find_image(*tile.image);
           if (!entry)
             continue;
@@ -6397,12 +6957,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             continue;
           shadow_caster caster;
           if (make_tile_shadow_caster(
-                  *map, tile.cell, tile.local, map_world, obj, entry->uv.min, entry->uv.max, calbedo, caster))
+                  *map, tile.cell, tile.local, tile_world, obj, entry->uv.min, entry->uv.max, calbedo, caster))
             shadow_rec->casters.push_back(caster);
         }
       }
     }
-    auto to_clip = [&](vec2 world) { return to_im(lv.to_clip(world)); };
+    auto to_clip = [&](vec2 world) { return to_im(lv.facing_north().to_clip(world)); };
     if (g_aux) {
       aux.lv = lv;
       aux.lv_prev = layer_view(aux_base_prev, lyr);
@@ -6418,13 +6978,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     std::optional<perf::scope> cull_scope;
     if (!g_offscreen)
       cull_scope.emplace(perf::system_id::cull_sort);
-    std::vector<mesh_cell_ref> cells = lyr.query(lv.visible_rect());
+    // In a turned view billboards reach outside their culling cells in a
+    // world direction the cells do not cover: query with a margin.
+    rect view_rect = lv.visible_rect();
+    if (lv.heading != view_heading::north) {
+      view_rect.min = view_rect.min - vec2{kTurnedCullMargin, kTurnedCullMargin};
+      view_rect.max = view_rect.max + vec2{kTurnedCullMargin, kTurnedCullMargin};
+    }
+    std::vector<mesh_cell_ref> cells = lyr.query(view_rect);
     tilemap_visibility tile_vis;
-    expand_tilemap_cells(lyr, cells, lv.visible_rect(), tile_vis);
+    expand_tilemap_cells(lyr, cells, view_rect, tile_vis);
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
-    add_text_cells(lyr, lv.visible_rect(), cells);
-    sort_cells(lyr, cells);
+    add_text_cells(lyr, view_rect, cells);
+    sort_cells(lyr, cells, lv.heading, lv.camera);
     cull_scope.reset();
     if (measured) {
       std::unordered_set<const object*> seen;
@@ -6483,17 +7050,36 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           if (auto* f = owner->findField("post_mask"_key))
             aux.mask = static_cast<color3>(color3_field_view(const_cast<field&>(*f)));
         }
-        if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell)
+        if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell ||
+            cell.cell_index == kTilemapWallCell)
           aux.mask = color3{0.0f, 0.0f, 0.0f};
       }
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
           auto tiles = cell.cell_index == kTilemapCell
-              ? visible_tiles(*map, tile_vis[obj], lv.visible_rect(), tile_time)
+              ? visible_tiles(*map, tile_vis[obj], view_rect, tile_time, lv.heading)
               : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
               sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f);
+          // A map with one sort entry draws its walls over its floor.
+          if (cell.cell_index == kTilemapCell && map->volume()) {
+            std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], tile_time);
+            order_walls(*map, walls, lv.heading, lv.camera);
+            count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
+            append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
+                sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj);
+          }
+        }
+        continue;
+      }
+      if (cell.cell_index == kTilemapWallCell) {
+        if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
+          const std::vector<wall_draw> walls = wall_at(*map, {cell.tile_x, cell.tile_y},
+              {static_cast<tile_face>(cell.face), cell.level}, tile_time);
+          count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
+          append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
+              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj);
         }
         continue;
       }
@@ -6555,7 +7141,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // grid cell, or a sliced/tiled/filled piece, spec/44_game_ui 9.1),
       // its UVs lerped within the atlas image's own UV sub-rect.
       const mesh_piece piece = mesh->cell_piece(cell.cell_index);
-      transform2d world = obj->draw_transform();
+      const view_2d draw = lv.facing_north();
+      transform2d world =
+          lv.view_transform(obj->draw_transform(), !mesh->flat_on_ground(), object_floor_offset(*obj));
       ImVec2 c1 = to_clip(world.apply(piece.p[0]));
       ImVec2 c2 = to_clip(world.apply(piece.p[1]));
       ImVec2 c3 = to_clip(world.apply(piece.p[2]));
@@ -6574,7 +7162,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
       // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
       const float emissive = vis.emissive;
-      const std::optional<float> judged_x = own_occluder_center(*obj, *mesh);
+      const std::optional<float> judged_x = own_occluder_center(*obj, *mesh, lv);
 
       if (lv.perspective != 0.0f) {
         const vec2 corners[4] = {world.apply(piece.p[0]), world.apply(piece.p[1]), world.apply(piece.p[2]),
@@ -6586,7 +7174,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         tmpl.g = tint.g;
         tmpl.b = tint.b;
         tmpl.a = tint.a;
-        append_perspective_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, lv,
+        if (mesh->flat_on_ground())
+          turn_normals(tmpl, lv.heading);
+        append_perspective_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, draw,
             !mesh->flat_on_ground(), sprite_backlight && mesh->receives_shadows(),
             world.apply(object_floor_offset(*obj)), corners, uvs, tmpl, judged_x);
         if (shadow_rec)
@@ -6600,11 +7190,15 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           {c3.x, c3.y, t3.x, t3.y, emissive, tint.r, tint.g, tint.b, tint.a},
           {c4.x, c4.y, t4.x, t4.y, emissive, tint.r, tint.g, tint.b, tint.a},
       };
+      if (mesh->flat_on_ground()) {
+        for (geometry_vertex& vert : verts)
+          turn_normals(vert, lv.heading);
+      }
       // Upright sprites record where they stand, so the lighting pass can tell
       // whether a light is in front of or behind them (spec/33 section 3.6).
       if (sprite_backlight && mesh->receives_shadows() && !mesh->flat_on_ground()) {
-        const float base_y = lv.to_clip(world.apply(object_floor_offset(*obj))).y;
-        const float judged_clip_x = judged_x ? lv.to_clip({*judged_x, 0.0f}).x : 0.0f;
+        const float base_y = draw.to_clip(world.apply(object_floor_offset(*obj))).y;
+        const float judged_clip_x = judged_x ? draw.to_clip({*judged_x, 0.0f}).x : 0.0f;
         for (geometry_vertex& vert : verts) {
           vert.height = (base_y - vert.y) * 0.5f * float(rh) / camera_zoom;
           vert.upright =
@@ -6901,6 +7495,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     vs.center = screen_view.camera;
     vs.zoom = screen_view.zoom;
     vs.visible = screen_view.visible_rect();
+    vs.direction = screen_view.heading;
     const ImVec2 mouse = ImGui::GetMousePos();
     const ImVec2 item_min = ImGui::GetItemRectMin();
     const ImVec2 item_max = ImGui::GetItemRectMax();
@@ -6940,6 +7535,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     draw_and_handle_sketch_tool(node, s, screen_view);
     return;
   }
+  handle_view_direction_keys(gs);
+  draw_view_compass(screen_view);
+  if (debug_tools && gs.editor_manager->show_side_walls())
+    render_side_walls(*sc, screen_view);
   render_viewport_icons(r, s, screen_view, *sc);
   render_selection_outline(s, screen_view, *sc);
 

@@ -5,6 +5,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -12,6 +13,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <map>
+#include <numeric>
+#include <optional>
+#include <set>
+#include <tuple>
 
 namespace bdg::genie {
 
@@ -54,6 +60,15 @@ rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
   local.min.y -= oh[1];
   local.max.x += oh[2];
   local.max.y += oh[3];
+  if (map.volume()) {
+    // Walls rise above their cells, in whichever direction the view calls up.
+    int32_t levels = 0;
+    for (const face_ref& f : map.faces())
+      levels = std::max(levels, f.face == tile_face::floor ? 0 : f.level + 1);
+    const float rise = static_cast<float>(levels) * grid.cell_size().y;
+    local.min = local.min - vec2{rise, rise};
+    local.max = local.max + vec2{rise, rise};
+  }
   return map.draw_transform().transform_rect(local);
 }
 
@@ -119,6 +134,9 @@ void expand_tilemap_cells(
         continue;
       for (const tile_draw& t : visible_tiles(*map, chunks, visible_world, 0.0))
         out.push_back({obj, kTilemapTileCell, static_cast<int16_t>(t.cell.x), static_cast<int16_t>(t.cell.y)});
+      for (const wall_draw& w : visible_walls(*map, chunks, 0.0))
+        out.push_back({obj, kTilemapWallCell, static_cast<int16_t>(w.cell.x), static_cast<int16_t>(w.cell.y),
+            static_cast<uint8_t>(w.at.face), static_cast<int8_t>(w.at.level)});
     }
   }
   cells = std::move(out);
@@ -157,11 +175,11 @@ const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atl
 }
 
 std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::vector<tile_coord>& chunks,
-    const rect& visible_world, double time_seconds) {
+    const rect& visible_world, double time_seconds, view_heading heading) {
   std::vector<tile_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
-  if (!loaded(ts) || !loaded(atlas))
+  if (!loaded(ts) || !loaded(atlas) || (map.volume() && !volume_drawable(map)))
     return out;
   if (time_seconds > 0.0)
     map.set_drawn_time(time_seconds);
@@ -178,7 +196,22 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
         cells.push_back({{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize},
             ids[i]});
   });
-  std::sort(cells.begin(), cells.end(), [&](const auto& a, const auto& b) { return grid.render_before(a.first, b.first); });
+  if (heading == view_heading::north) {
+    std::sort(
+        cells.begin(), cells.end(), [&](const auto& a, const auto& b) { return grid.render_before(a.first, b.first); });
+  } else {
+    // Back to front, then left to right, as the turned view sees the cells.
+    view_2d view;
+    view.heading = heading;
+    auto viewed = [&](tile_coord c) {
+      const rect b = grid.cell_bounds(c);
+      return view.turn_vector(world.apply((b.min + b.max) * 0.5f));
+    };
+    std::sort(cells.begin(), cells.end(), [&](const auto& a, const auto& b) {
+      const vec2 p = viewed(a.first), q = viewed(b.first);
+      return p.y != q.y ? p.y < q.y : p.x < q.x;
+    });
+  }
   // Mirrored upside down, the rows nearer the viewer are the first ones.
   if (map.flip_y())
     std::reverse(cells.begin(), cells.end());
@@ -246,7 +279,23 @@ float tile_floor_y(const tilemap_component& map, tile_coord cell) {
   return map.flip_y() ? bounds.min.y : bounds.max.y;
 }
 
-vec2 tile_sort_point(const tilemap_component& map, tile_coord cell) {
+vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_heading heading) {
+  const tileset_asset* ts = map.cached_tileset();
+  const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
+  const rect bounds = grid.cell_bounds(cell);
+  float x = (bounds.min.x + bounds.max.x) * 0.5f;
+  if (heading != view_heading::north && loaded(ts)) {
+    const tile_def* t = ts->tile(map.get_tile(cell));
+    const tile_group* g = t ? ts->group(t->group) : nullptr;
+    if (g && g->kind == tile_group_kind::Stamp)
+      x += (static_cast<float>(g->size[0]) * 0.5f - 0.5f - static_cast<float>(t->stamp_cell[0])) * grid.cell_size().x;
+  }
+  return {x, tile_floor_y(map, cell)};
+}
+
+vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading heading) {
+  if (heading != view_heading::north && !map.flat_on_ground())
+    return map.world_transform().apply(tile_floor_point(map, cell, heading));
   const tileset_asset* ts = map.cached_tileset();
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
   const rect bounds = grid.cell_bounds(cell);
@@ -264,6 +313,184 @@ vec2 tile_sort_point(const tilemap_component& map, tile_coord cell) {
     }
   }
   return map.world_transform().apply(local);
+}
+
+// ── Wall faces ───────────────────────────────────────────────────────────────
+
+bool volume_drawable(const tilemap_component& map) {
+  const tileset_asset* ts = map.cached_tileset();
+  const transform2d w = map.draw_transform();
+  const bool ok = (!loaded(ts) || ts->definition().grid.orientation == tile_orientation::Orthogonal) &&
+      std::abs(w.m01) < 1e-5f && std::abs(w.m10) < 1e-5f && w.m00 > 0.0f && w.m11 > 0.0f;
+  if (!ok && map.warn_volume_once())
+    log_warning(kLogScene, "tilemap: a volume map needs an orthogonal grid and an unrotated, unmirrored object");
+  return ok;
+}
+
+namespace {
+
+std::optional<wall_draw> make_wall(const tilemap_component& map, const tileset_asset& ts, const atlas_asset& atlas,
+    tile_coord cell, face_ref at, int32_t value, double time) {
+  const tile_def* t = ts.tile(value & kTileIdMask);
+  if (!t)
+    return std::nullopt;
+  const std::string& image = tile_frame_image(*t, atlas, time, map.loop());
+  auto entry = atlas.find_image(image);
+  if (!entry)
+    return std::nullopt;
+  const tile_grid grid = map.grid(&ts);
+  const rect box = tile_image_rect(grid, ts.definition().grid.tile_size, cell, image_size_px(atlas, *entry));
+  const rect bounds = grid.cell_bounds(cell);
+  const transform2d world = map.draw_transform();
+  const float width = box.max.x - box.min.x;
+  wall_draw w;
+  w.cell = cell;
+  w.at = at;
+  w.tile_id = t->id;
+  w.mirrored = (value & kTileMirrored) != 0;
+  w.image = &image;
+  // An X wall lies on the cell's south edge, a Y wall on its west edge.
+  const vec2 from = at.face == tile_face::wall_x ? vec2{bounds.min.x, bounds.max.y} : bounds.min;
+  const vec2 along = at.face == tile_face::wall_x ? vec2{width, 0.0f} : vec2{0.0f, width};
+  w.left = world.apply(from);
+  w.right = world.apply(from + along);
+  w.bottom = static_cast<float>(at.level) * grid.cell_size().y * world.m11;
+  w.top = w.bottom + (box.max.y - box.min.y) * world.m11;
+  return w;
+}
+
+} // namespace
+
+std::vector<wall_draw> visible_walls(
+    const tilemap_component& map, const std::vector<tile_coord>& chunks, double time_seconds) {
+  std::vector<wall_draw> out;
+  const tileset_asset* ts = map.cached_tileset();
+  const atlas_asset* atlas = map.cached_atlas();
+  if (!map.volume() || !loaded(ts) || !loaded(atlas) || !volume_drawable(map))
+    return out;
+  const double time = map.playback_time().value_or(time_seconds);
+  for (const face_ref& at : map.faces()) {
+    if (at.face == tile_face::floor)
+      continue;
+    map.for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          if (std::find(chunks.begin(), chunks.end(), chunk) == chunks.end())
+            return;
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            if (!ids[i])
+              continue;
+            const tile_coord cell{
+                chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            if (auto w = make_wall(map, *ts, *atlas, cell, at, ids[i], time))
+              out.push_back(*w);
+          }
+        },
+        std::nullopt, at);
+  }
+  return out;
+}
+
+std::vector<wall_draw> wall_at(const tilemap_component& map, tile_coord cell, face_ref at, double time_seconds) {
+  const tileset_asset* ts = map.cached_tileset();
+  const atlas_asset* atlas = map.cached_atlas();
+  if (!map.volume() || !loaded(ts) || !loaded(atlas))
+    return {};
+  const int32_t value = map.get_tile(cell, std::nullopt, at);
+  auto w = make_wall(map, *ts, *atlas, cell, at, value, map.playback_time().value_or(time_seconds));
+  return w ? std::vector<wall_draw>{*w} : std::vector<wall_draw>{};
+}
+
+std::vector<wall_draw> wall_preview(const tilemap_component& map, tile_coord cell, face_ref at, int32_t value) {
+  const tileset_asset* ts = map.cached_tileset();
+  const atlas_asset* atlas = map.cached_atlas();
+  if (!loaded(ts) || !loaded(atlas))
+    return {};
+  auto w = make_wall(map, *ts, *atlas, cell, at, value, 0.0);
+  return w ? std::vector<wall_draw>{*w} : std::vector<wall_draw>{};
+}
+
+volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera) {
+  view_2d view;
+  view.heading = heading;
+  const transform2d world = map.world_transform();
+  const vec2 size = map.grid(map.cached_tileset()).cell_size();
+  return {view.turn_vector(world.apply({0.0f, 0.0f})).y, std::abs(view.turn_vector(world.apply_vector(size)).y),
+      view.turn_vector(camera).x};
+}
+
+void order_walls(
+    const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera) {
+  std::vector<volume_item> items;
+  items.reserve(walls.size());
+  for (const wall_draw& w : walls)
+    items.push_back(wall_volume_item(map, w.cell, w.at, heading));
+  std::vector<wall_draw> ordered;
+  ordered.reserve(walls.size());
+  for (size_t i : volume_draw_order(items, volume_rows_of(map, heading, camera)))
+    ordered.push_back(walls[i]);
+  walls = std::move(ordered);
+}
+
+volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading) {
+  const rect bounds = map.grid(map.cached_tileset()).cell_bounds(cell);
+  const vec2 from = at.face == tile_face::wall_x ? vec2{bounds.min.x, bounds.max.y} : bounds.min;
+  const vec2 to = at.face == tile_face::wall_x ? bounds.max : vec2{bounds.min.x, bounds.max.y};
+  view_2d view;
+  view.heading = heading;
+  const transform2d world = map.world_transform();
+  const vec2 a = view.turn_vector(world.apply(from)), b = view.turn_vector(world.apply(to));
+  return {true, std::abs(a.y - b.y) > std::abs(a.x - b.x), (a + b) * 0.5f, at.level};
+}
+
+std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, const volume_rows& rows) {
+  const float h = rows.height > 0.0f ? rows.height : 1.0f;
+  // Row of a side wall: the one it spans. Of anything else: the row it
+  // stands in, a point on a line belonging to the farther row.
+  auto row_of = [&](const volume_item& v) {
+    const float r = (v.point.y - rows.origin) / h;
+    return static_cast<int64_t>(v.wall && v.side ? std::floor(r) : std::ceil(r - 1e-3f) - 1.0f);
+  };
+  // The distinct side walls of each row and side of the camera column.
+  std::map<std::pair<int64_t, bool>, std::set<float>> sides;
+  auto side_key = [&](const volume_item& v) { return std::pair{row_of(v), v.point.x < rows.camera_x}; };
+  auto distance = [&](const volume_item& v) { return std::abs(v.point.x - rows.camera_x); };
+  for (const volume_item& v : items)
+    if (v.wall && v.side)
+      sides[side_key(v)].insert(distance(v));
+
+  struct key {
+    int64_t row;
+    int phase;
+    int64_t interval;
+    float near, x;
+  };
+  std::vector<key> keys;
+  keys.reserve(items.size());
+  for (const volume_item& v : items) {
+    key k{row_of(v), v.wall && !v.side ? 1 : 0, 0, 0.0f, 0.0f};
+    if (k.phase == 1) {
+      k.near = static_cast<float>(v.level);
+      k.x = -distance(v);
+    } else {
+      // Interval 0 is the camera's; the wall of rank n stands between the
+      // intervals n + 1 and n.
+      int64_t rank = 0;
+      if (const auto it = sides.find(side_key(v)); it != sides.end())
+        rank = std::distance(it->second.begin(), it->second.lower_bound(distance(v)));
+      k.interval = v.wall ? -(2 * rank + 1) : -2 * rank;
+      k.near = v.wall ? static_cast<float>(v.level) : v.point.y;
+      k.x = v.point.x;
+    }
+    keys.push_back(k);
+  }
+  std::vector<size_t> order(items.size());
+  std::iota(order.begin(), order.end(), size_t{0});
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    const key& p = keys[a];
+    const key& q = keys[b];
+    return std::tie(p.row, p.phase, p.interval, p.near, p.x) < std::tie(q.row, q.phase, q.interval, q.near, q.x);
+  });
+  return order;
 }
 
 } // namespace bdg::genie

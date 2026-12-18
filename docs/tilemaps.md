@@ -166,6 +166,33 @@ Shift while painting a terrain places its full tiles without transitions.
 `[` and `]` cycle a stamp's variant (default random). View > Tile Grid
 toggles the grid overlay. Each stroke is one undo step.
 
+## Volume tilemaps and walls
+
+A **volume** tilemap (orthogonal grids) has, besides the floor tiles of its
+cells, wall faces on the grid lines: an X wall (east-west) and a Y wall
+(north-south) slot per line segment, stacked in levels one cell tall. Create one
+with Create > 2D > Volume Tilemap, or turn a planar map into one with **Make
+Volume** in the Inspector (click twice; it can be undone). `Flat` maps become
+floor tiles; `Upright` maps become X walls, stamp columns on successive levels.
+
+**Painting.** In the Tiles panel choose **Floor** or **Wall** (`T`). A wall goes
+on the near (screen bottom) edge of the hovered cell, so turn the view
+(`,` `.`) to paint the other axis. Brush and rectangle draw runs of wall; a
+stamp's rows go up one level each; one stroke is one undo step. Side walls are
+edge on in the Scene view and are marked by lines (View > Side Walls).
+
+**In the game.** Walls are drawn standing, under [ground
+perspective](perspective.md) also those seen from the side. A wall tile whose
+`collision` is not `None` is a thin solid strip `"wall_thickness"` world units
+wide (default 4) that physics and navigation respect, so a doorway is just an
+empty edge. Walls cast shadows, and those with an `occluder` block light. Only
+level-0 walls collide, block paths and occlude light. Side walls do not receive
+shadows.
+
+Scripts and MCP paint walls with the `face` (`floor`, `wall_x`, `wall_y`) and
+`level` arguments of the tile methods and `paint_tiles`; `world_to_edge(x, y)`
+finds the nearest grid line segment.
+
 ## Pages: animated characters and objects
 
 A tilemap holds **pages**, each its own set of tiles; only the active page

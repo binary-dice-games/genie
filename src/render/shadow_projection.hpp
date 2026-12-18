@@ -67,10 +67,13 @@ inline vec2 light_facing_axis(const light_desc& light, vec2 base) {
   return d / len;
 }
 
-/// @brief Opacity of a shadow thrown along @p a. The card stays screen-aligned
-///        (its base edge is the sprite's), so a light shining along it (`a`
-///        horizontal) would flatten the shadow to a line; it fades out instead.
-inline float parallel_fade(vec2 a) { return smoothstep(0.05f, 0.4f, std::fabs(a.y)); }
+/// @brief Opacity of a shadow thrown along @p a. The card stays on its base
+///        line (@p axis, a unit ground direction: the sprite's base edge, or a
+///        wall's), so a light shining along it would flatten the shadow to a
+///        line; it fades out instead.
+inline float parallel_fade(vec2 a, vec2 axis = {1.0f, 0.0f}) {
+  return smoothstep(0.05f, 0.4f, std::fabs(a.y * axis.x - a.x * axis.y));
+}
 
 /// @brief Effective light height for a Point light (at least 1).
 inline float point_height(const light_desc& light) { return std::max(light.height, 1.0f); }
@@ -87,12 +90,13 @@ inline int strip_count(const light_desc& light, float card_height, bool to_groun
 
 /// @brief Projects the card texel `(u, z)` of a caster standing at @p base onto
 ///        the floor (z = 0). `valid` is false when the texel is above the
-///        point light's cut-off height.
-inline card_point project_to_ground(const light_desc& light, vec2 base, float u, float z) {
+///        point light's cut-off height. @p u is measured along @p axis.
+inline card_point project_to_ground(
+    const light_desc& light, vec2 base, float u, float z, vec2 axis = {1.0f, 0.0f}) {
   card_point out;
   vec2 a = light_facing_axis(light, base);
   // The card is not turned toward the light: its base is the sprite's base.
-  vec2 foot = base + vec2{u, 0.0f};
+  vec2 foot = base + axis * u;
   z = std::max(z, 0.0f);
   float max_len = std::max(light.max_length, 1e-3f);
   if (light.directional) {
@@ -101,7 +105,7 @@ inline card_point project_to_ground(const light_desc& light, vec2 base, float u,
     float travel = z * cot;
     float shown = soft_cap(travel, max_len);
     out.pos = foot + a * shown;
-    out.alpha = parallel_fade(a) * (1.0f - smoothstep(0.75f, 1.0f, shown / max_len));
+    out.alpha = parallel_fade(a, axis) * (1.0f - smoothstep(0.75f, 1.0f, shown / max_len));
     out.valid = true;
     return out;
   }
@@ -114,7 +118,7 @@ inline card_point project_to_ground(const light_desc& light, vec2 base, float u,
   float travel = z * dist / lz;
   float shown = soft_cap(travel, max_len);
   out.pos = foot + a * shown;
-  out.alpha = parallel_fade(a) * (1.0f - smoothstep(0.75f, 1.0f, shown / max_len));
+  out.alpha = parallel_fade(a, axis) * (1.0f - smoothstep(0.75f, 1.0f, shown / max_len));
   if (light.range > 0.0f)
     out.alpha *= 1.0f - smoothstep(0.8f, 1.0f, (out.pos - light.position).length() / light.range);
   out.valid = true;
@@ -128,7 +132,8 @@ inline card_point project_to_ground(const light_desc& light, vec2 base, float u,
 ///        that plane); the receiver draws it at screen `(x', plane_y - z')`.
 ///        `valid` is false when the plane is not ahead of the caster along the
 ///        shadow direction, or the light travels parallel to it.
-inline card_point project_to_card_plane(const light_desc& light, vec2 base, float u, float z, float plane_y) {
+inline card_point project_to_card_plane(
+    const light_desc& light, vec2 base, float u, float z, float plane_y, vec2 axis = {1.0f, 0.0f}) {
   card_point out;
   vec2 a = light_facing_axis(light, base);
   if (std::fabs(a.y) < 1e-3f)
@@ -141,12 +146,13 @@ inline card_point project_to_card_plane(const light_desc& light, vec2 base, floa
   } else {
     cot = (base - light.position).length() / point_height(light);
   }
-  float travel = (plane_y - base.y) / a.y;
+  const vec2 foot = base + axis * u;
+  float travel = (plane_y - foot.y) / a.y;
   if (travel <= 0.0f || cot < 1e-4f)
     return out;
   float t = travel / std::max(light.max_length, 1e-3f);
-  out.pos = {base.x + u + a.x * travel, z - travel / cot};
-  out.alpha = parallel_fade(a) * (1.0f - smoothstep(0.75f, 1.0f, t));
+  out.pos = {foot.x + a.x * travel, z - travel / cot};
+  out.alpha = parallel_fade(a, axis) * (1.0f - smoothstep(0.75f, 1.0f, t));
   out.valid = true;
   return out;
 }

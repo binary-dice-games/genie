@@ -1164,3 +1164,32 @@ TEST_F(GizmoTest, CtrlClickAddsAndRemovesObjectsAndAPlainClickKeepsTheGroup) {
   click(140.0f, true);
   EXPECT_EQ(ctx_->editor_manager->selected_objects().size(), 1u);
 }
+
+// -- Turned Scene view (spec/53_view_directions/DESIGN.md) -------------------
+
+TEST_F(GizmoTest, TurnedViewPicksAndMovesInWorldAxes) {
+  // Looking east, world +x is up on screen and world +y is to the right.
+  ctx_->editor_manager->set_view_direction(genie::view_heading::east);
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  const bison::key_t other = add_object_with_mesh("B", 40.0f, 0.0f);
+  EXPECT_FALSE(ctx_->editor_manager->can_undo()); // not undo tracked
+  frame(ImVec2(-1.0f, -1.0f));
+
+  // "B" at world (40, 0) is 40 px above the centre.
+  frame(local_to_screen(100.0f, 60.0f));
+  frame(local_to_screen(100.0f, 60.0f), true);
+  frame(local_to_screen(100.0f, 60.0f), false);
+  ASSERT_TRUE(ctx_->editor_manager->current_selection());
+  EXPECT_EQ(ctx_->editor_manager->current_selection()->object_id.id, other.id);
+
+  // Drag its centre handle 10 px up: world +x.
+  frame(local_to_screen(100.0f, 60.0f));
+  frame(local_to_screen(100.0f, 60.0f), true);
+  frame(local_to_screen(100.0f, 50.0f), true);
+  frame(local_to_screen(100.0f, 50.0f), false);
+  auto* obj = genie::resolve_object(*ctx_, genie::object_ref{"GizmoScene"_key, other});
+  ASSERT_NE(obj, nullptr);
+  const genie::vec2 at = obj->world_transform().apply({0.0f, 0.0f});
+  EXPECT_NEAR(at.x, 50.0f, 0.5f);
+  EXPECT_NEAR(at.y, 0.0f, 0.5f);
+}

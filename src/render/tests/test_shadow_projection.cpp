@@ -184,3 +184,18 @@ TEST(ShadowProjection, StripCountAndBounds) {
   EXPECT_FLOAT_EQ(b.max.y, 20.0f + 108.0f);
   EXPECT_FLOAT_EQ(b.min.y, 20.0f - 30.0f - 108.0f);
 }
+
+TEST(ShadowProjection, CardAlongTheYAxisCastsSideways) {
+  // A wall on the line x = 50, lit from the west: its shadow goes east.
+  auto l = sun({1.0f, 0.0f}, 0.7853982f);
+  const vec2 axis{0.0f, 1.0f};
+  auto foot = sh::project_to_ground(l, {50, 0}, -10.0f, 0.0f, axis);
+  EXPECT_NEAR(foot.pos.x, 50.0f, 1e-3f);
+  EXPECT_NEAR(foot.pos.y, -10.0f, 1e-3f);
+  auto top = sh::project_to_ground(l, {50, 0}, -10.0f, 20.0f, axis);
+  EXPECT_NEAR(top.pos.x, 70.0f, 1e-2f);
+  EXPECT_NEAR(top.pos.y, -10.0f, 1e-3f);
+  EXPECT_NEAR(top.alpha, 1.0f, 1e-3f); // across the card, not along it
+  // Along the card it fades out instead.
+  EXPECT_NEAR(sh::project_to_ground(sun({0.0f, 1.0f}, 0.7853982f), {50, 0}, 0.0f, 20.0f, axis).alpha, 0.0f, 1e-3f);
+}

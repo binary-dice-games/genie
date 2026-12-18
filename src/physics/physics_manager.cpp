@@ -503,6 +503,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     const vec2 cell = map.cell_size(ts);
     stamp = stamp_mix(stamp, stamp_float(cell.x));
     stamp = stamp_mix(stamp, stamp_float(cell.y));
+    stamp = stamp_mix(stamp, stamp_float(map.wall_thickness()));
 
     auto [it, inserted] = state.tilemaps.try_emplace(obj_id);
     tracked_tilemap& tm = it->second;
@@ -527,10 +528,10 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     shape_def.userData = pack_id(obj_id);
 
     std::set<std::pair<int32_t, int32_t>> present;
-    for (tile_coord chunk : map.chunk_coords()) {
+    for (tile_coord chunk : tilemap_collision_chunks(map)) {
       const std::pair<int32_t, int32_t> key{chunk.x, chunk.y};
       present.insert(key);
-      const uint64_t rev = map.chunk_revision(chunk);
+      const uint64_t rev = tilemap_collision_revision(map, chunk);
       auto rit = tm.chunk_revisions.find(key);
       if (rit != tm.chunk_revisions.end() && rit->second == rev)
         continue;
@@ -538,7 +539,10 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       tm.chunk_revisions[key] = rev;
       ++state.tilemap_chunk_builds;
       std::vector<b2ShapeId> shapes;
-      for (const collision_polygon& poly : tilemap_chunk_collision(map, *ts, chunk)) {
+      std::vector<collision_polygon> polygons = tilemap_chunk_collision(map, *ts, chunk);
+      for (collision_polygon& wall : tilemap_chunk_wall_collision(map, *ts, chunk))
+        polygons.push_back(std::move(wall));
+      for (const collision_polygon& poly : polygons) {
         if (poly.size() < 3 || poly.size() > B2_MAX_POLYGON_VERTICES)
           continue;
         b2Vec2 points[B2_MAX_POLYGON_VERTICES];

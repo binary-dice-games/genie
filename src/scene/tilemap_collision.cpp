@@ -7,6 +7,7 @@
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -197,6 +198,76 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
       lx = end + 1;
     }
   return out;
+}
+
+std::vector<collision_polygon> tilemap_chunk_wall_collision(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, float grow) {
+  std::vector<collision_polygon> out;
+  const tile_grid grid = map.grid(&ts);
+  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+    return out;
+  const vec2 size = grid.cell_size();
+  const transform2d world = map.world_transform(&ts);
+  // Local units per world unit, along each axis.
+  const float sx = std::hypot(world.m00, world.m10);
+  const float sy = std::hypot(world.m01, world.m11);
+  const vec2 unit{sx > 0.0f ? 1.0f / sx : 1.0f, sy > 0.0f ? 1.0f / sy : 1.0f};
+  const float half = std::max(0.0f, map.wall_thickness()) * 0.5f + grow;
+
+  for (tile_face face : {tile_face::wall_x, tile_face::wall_y}) {
+    const face_ref at{face, 0};
+    const bool along_x = face == tile_face::wall_x;
+    for (int32_t line = 0; line < kTileChunkSize; ++line) {
+      int32_t start = -1;
+      for (int32_t i = 0; i <= kTileChunkSize; ++i) {
+        bool solid = false;
+        if (i < kTileChunkSize) {
+          const tile_coord cell{chunk.x * kTileChunkSize + (along_x ? i : line),
+              chunk.y * kTileChunkSize + (along_x ? line : i)};
+          const int32_t id = map.get_tile(cell, std::nullopt, at) & kTileIdMask;
+          solid = id && ts.collision(id) != tile_collision::None;
+        }
+        if (solid && start < 0)
+          start = i;
+        if (solid || start < 0)
+          continue;
+        rect r;
+        if (along_x) {
+          // wall_x of a cell is its bottom edge.
+          const float y = static_cast<float>(chunk.y * kTileChunkSize + line + 1) * size.y;
+          r.min = {static_cast<float>(chunk.x * kTileChunkSize + start) * size.x - grow * unit.x, y - half * unit.y};
+          r.max = {static_cast<float>(chunk.x * kTileChunkSize + i) * size.x + grow * unit.x, y + half * unit.y};
+        } else {
+          // wall_y of a cell is its left edge.
+          const float x = static_cast<float>(chunk.x * kTileChunkSize + line) * size.x;
+          r.min = {x - half * unit.x, static_cast<float>(chunk.y * kTileChunkSize + start) * size.y - grow * unit.y};
+          r.max = {x + half * unit.x, static_cast<float>(chunk.y * kTileChunkSize + i) * size.y + grow * unit.y};
+        }
+        out.push_back({r.min, {r.max.x, r.min.y}, r.max, {r.min.x, r.max.y}});
+        start = -1;
+      }
+    }
+  }
+  return out;
+}
+
+std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
+  std::vector<tile_coord> out = map.chunk_coords();
+  if (!map.volume())
+    return out;
+  for (tile_face face : {tile_face::wall_x, tile_face::wall_y})
+    for (tile_coord chunk : map.chunk_coords(std::nullopt, {face, 0}))
+      if (std::none_of(out.begin(), out.end(), [&](tile_coord c) { return c.x == chunk.x && c.y == chunk.y; }))
+        out.push_back(chunk);
+  return out;
+}
+
+uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk) {
+  uint64_t rev = map.chunk_revision(chunk);
+  if (map.volume())
+    for (tile_face face : {tile_face::wall_x, tile_face::wall_y})
+      rev = rev * 1099511628211ull ^ map.chunk_revision(chunk, {face, 0});
+  return rev;
 }
 
 } // namespace bdg::genie

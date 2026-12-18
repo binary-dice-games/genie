@@ -374,3 +374,21 @@ TEST_F(TilemapDraw, SwitchingPageReindexesTheQuadTree) {
   EXPECT_TRUE(lyr->query(near_rect).empty());
   EXPECT_EQ(lyr->query({{1005, 5}, {1006, 6}}).size(), 1u);
 }
+
+// -- Volume draw order (spec/53_view_directions/DESIGN.md section 3.6) ------
+
+TEST(VolumeDrawOrder, SideWallsSplitARowTowardTheCameraColumn) {
+  using genie::volume_item;
+  const genie::volume_rows rows{0.0f, 10.0f, 0.0f};
+  const std::vector<volume_item> items{
+      {false, false, {-5.0f, 15.0f}, 0},   // 0: object in the camera's interval
+      {true, true, {-20.0f, 15.0f}, 0},    // 1: side wall, left
+      {false, false, {-30.0f, 18.0f}, 0},  // 2: object behind that wall
+      {false, false, {-10.0f, 12.0f}, 0},  // 3: object on the camera side of it
+      {true, false, {-25.0f, 20.0f}, 0},   // 4: face-on wall on the near line
+      {false, false, {0.0f, 25.0f}, 0},    // 5: object one row nearer
+      {false, false, {0.0f, 10.0f}, 0},    // 6: object on a line: the farther row
+      {true, false, {-25.0f, 20.0f}, 1},   // 7: the wall above 4
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{6, 2, 1, 3, 0, 4, 7, 5}));
+}

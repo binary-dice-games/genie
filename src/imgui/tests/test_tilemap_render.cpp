@@ -125,7 +125,7 @@ class TilemapRenderTest : public ::testing::Test {
       light_obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
       lyr->add_object("Light"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light_obj)});
     }
-    if (camera_perspective_ > 0.0f) {
+    if (uses_camera()) {
       // A Game view renders through the scene's camera (spec/49 DESIGN 3.2):
       // orthographic_size 100 on the 200 px viewport is zoom 1.
       auto cam_obj = genie::object::create("Camera");
@@ -136,6 +136,7 @@ class TilemapRenderTest : public ::testing::Test {
       (*cam)["orthographic_size"_key] = 100.0f;
       (*cam)["perspective"_key] = camera_perspective_;
       (*cam)["perspective_lean"_key] = 0.5f; // the tests below check the lean
+      (*cam)["view_direction"_key] = bison::key_t{camera_direction_};
       cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
       lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
     }
@@ -151,7 +152,7 @@ class TilemapRenderTest : public ::testing::Test {
     (*vp)["height"_key] = int32_t{200};
     (*vp)["scene"_key] = std::string{"TilemapScene"};
     (*vp)["camera_position"_key] = std::vector<float>{camera.x, camera.y};
-    if (camera_perspective_ > 0.0f)
+    if (uses_camera())
       (*vp)["game_view"_key] = true;
     renderer_ = std::make_unique<mock_deferred_renderer>();
     ImGui::NewFrame();
@@ -186,7 +187,11 @@ class TilemapRenderTest : public ::testing::Test {
   /// > 0 adds a camera with this `"perspective"` at @ref camera_at_ and
   /// renders a Game view through it.
   float camera_perspective_ = 0.0f;
+  /// Other than "North" also adds the camera.
+  std::string camera_direction_ = "North";
   genie::vec2 camera_at_{};
+
+  bool uses_camera() const { return camera_perspective_ > 0.0f || camera_direction_ != "North"; }
 
   ImGuiContext* ctx_ = nullptr;
   std::unique_ptr<test::session_host> host_;
@@ -539,4 +544,149 @@ TEST_F(TilemapRenderTest, PerspectiveKeepsShadowsAndUprightHeightsInWorldUnits) 
     EXPECT_FLOAT_EQ(q.v0.upright, 1.0f);
     EXPECT_NEAR(q.v0.height, 16.0f, 0.01f);
   }
+}
+
+// -- Turned views (spec/53_view_directions/DESIGN.md) -----------------------
+
+namespace {
+struct turned_case {
+  const char* name;
+  genie::view_heading heading;
+  float normal_x, normal_y; ///< Encoded signs of an unflipped flat tile.
+};
+constexpr turned_case kTurned[] = {{"North", genie::view_heading::north, 1.0f, 1.0f},
+    {"East", genie::view_heading::east, 2.0f, -2.0f}, {"South", genie::view_heading::south, -1.0f, -1.0f},
+    {"West", genie::view_heading::west, -2.0f, 2.0f}};
+} // namespace
+
+TEST_F(TilemapRenderTest, TurnedViewsDrawTheFloorRotated) {
+  write_assets();
+  camera_at_ = {24, 24};
+  for (const float strength : {0.0f, 0.4f}) {
+    for (const turned_case& c : kTurned) {
+      SCOPED_TRACE(c.name);
+      camera_perspective_ = strength;
+      camera_direction_ = c.name;
+      build_scene([](genie::tilemap_component& m) { m.set_tiles({{2, 0}}, {1}); });
+      auto quads = render({24, 24});
+      ASSERT_EQ(quads.size(), 1u);
+      const genie::view_2d v{{24.0f, 24.0f}, 1.0f, {200.0f, 200.0f}, {}, strength, 0.5f, c.heading};
+      expect_near(quads[0].p1, v.to_screen({32, 0}), "top-left");
+      expect_near(quads[0].p3, v.to_screen({48, 16}), "bottom-right");
+      EXPECT_FLOAT_EQ(quads[0].v0.normal_x, c.normal_x);
+      EXPECT_FLOAT_EQ(quads[0].v0.normal_y, c.normal_y);
+    }
+  }
+}
+
+TEST_F(TilemapRenderTest, TurnedViewsStandUprightTilesBackToFront) {
+  write_assets();
+  camera_at_ = {24, 24};
+  for (const turned_case& c : kTurned) {
+    SCOPED_TRACE(c.name);
+    camera_perspective_ = 0.4f;
+    camera_direction_ = c.name;
+    build_scene([](genie::tilemap_component& m) {
+      m["ground_orientation"_key] = bison::key_t{"Upright"};
+      m.set_tiles({{0, 0}, {2, 2}}, {1, 1});
+    });
+    auto quads = render({24, 24});
+    ASSERT_EQ(quads.size(), 2u);
+    for (const test::captured_quad& q : quads) {
+      EXPECT_NEAR(q.p3.y, q.p4.y, 0.02f); // the base stays horizontal
+      EXPECT_LT(q.p1.y, q.p4.y);          // and the tile stands on it
+      EXPECT_LT(q.p4.x, q.p3.x);          // unmirrored
+      EXPECT_FLOAT_EQ(q.v0.normal_x, 1.0f);
+    }
+    EXPECT_LT(quads[0].p4.y, quads[1].p4.y);
+  }
+}
+
+// -- Wall faces (spec/53_view_directions/DESIGN.md sections 3.5, 3.6) -------
+
+namespace {
+constexpr genie::face_ref kXWall{genie::tile_face::wall_x, 0};
+constexpr genie::face_ref kYWall{genie::tile_face::wall_y, 0};
+} // namespace
+
+TEST_F(TilemapRenderTest, FaceOnWallsStandOnTheFloorsEdgeAndShareCorners) {
+  write_assets();
+  camera_perspective_ = 0.4f;
+  camera_at_ = {24, 24};
+  build_scene([](genie::tilemap_component& m) {
+    m["volume"_key] = true;
+    m.set_tiles({{1, 1}}, {1});                                  // floor
+    m.set_tiles({{1, 0}, {2, 0}}, {2, 2}, std::nullopt, kXWall); // on the line y = 16
+    m.set_tiles({{1, 1}}, {1}, std::nullopt, kYWall);            // on the line x = 16
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 4u); // the floor, then far to near
+  const genie::view_2d v = perspective_view(0.4f);
+  // The two walls of the line: in screen order (they draw toward the camera column).
+  if (quads[1].p1.x > quads[2].p1.x)
+    std::swap(quads[1], quads[2]);
+  expect_near(quads[1].p4, v.to_screen({16, 16}), "left foot on the floor line");
+  expect_near(quads[1].p3, v.to_screen({32, 16}), "right foot on the floor line");
+  EXPECT_NEAR(quads[1].p2.x, quads[2].p1.x, 1e-3f); // neighbours share an edge
+  EXPECT_NEAR(quads[1].p3.y, quads[2].p4.y, 1e-3f);
+  // The Y wall runs from the X wall's left corner toward the viewer.
+  const test::captured_quad& side = quads[3];
+  expect_near(side.p4, v.to_screen({16, 16}), "the shared corner on the ground");
+  expect_near(side.p3, v.to_screen({16, 32}), "the near end");
+  EXPECT_NEAR(side.p1.x, quads[1].p1.x, 1e-3f); // and at its top
+  EXPECT_NEAR(side.p1.y, quads[1].p1.y, 1e-3f);
+}
+
+TEST_F(TilemapRenderTest, SideWallsOnlyShowUnderPerspectiveAndFromTheirViews) {
+  write_assets();
+  camera_at_ = {24, 24};
+  const auto paint = [](genie::tilemap_component& m) {
+    m["volume"_key] = true;
+    m.set_tiles({{0, 0}}, {1}, std::nullopt, kYWall);
+  };
+  build_scene(paint);
+  EXPECT_EQ(render({24, 24}).size(), 0u); // edge on in an ortho north view
+  camera_perspective_ = 0.4f;
+  build_scene(paint);
+  EXPECT_EQ(render({24, 24}).size(), 1u);
+  camera_perspective_ = 0.0f;
+  camera_direction_ = "East";
+  build_scene(paint);
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 1u); // face on
+  EXPECT_NEAR(quads[0].p3.y, quads[0].p4.y, 0.02f);
+  EXPECT_NEAR(quads[0].p3.x - quads[0].p4.x, 16.0f, 0.02f);
+  EXPECT_LT(quads[0].uv1.x, quads[0].uv3.x); // as painted
+}
+
+TEST_F(TilemapRenderTest, StackedWallsStandOnEachOtherAndMirrorByTheirBit) {
+  write_assets();
+  camera_at_ = {24, 24};
+  build_scene([](genie::tilemap_component& m) {
+    m["volume"_key] = true;
+    m.set_tiles({{1, 1}}, {1 | genie::kTileMirrored}, std::nullopt, kXWall);
+    m.set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::wall_x, 1});
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 2u);
+  EXPECT_NEAR(quads[0].p4.y - quads[1].p4.y, 16.0f, 0.02f); // level 1 above level 0
+  EXPECT_GT(quads[0].uv1.x, quads[0].uv3.x);
+  EXPECT_LT(quads[1].uv1.x, quads[1].uv3.x);
+}
+
+TEST_F(TilemapRenderTest, WallsOfAYSortedVolumeMapAreTheirOwnEntries) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_perspective_ = 0.4f;
+  build_scene(
+      [](genie::tilemap_component& m) {
+        m["volume"_key] = true;
+        m.set_tiles({{1, 1}}, {1});
+        m.set_tiles({{1, 2}}, {1}, std::nullopt, kXWall);
+        m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall);
+      },
+      "YSort");
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 3u);
+  EXPECT_LT(quads[1].p4.y, quads[2].p4.y); // far wall before near wall
 }

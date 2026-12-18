@@ -18,6 +18,17 @@ bool camera_component::clears() const {
   return get_as<key_t>("clear_flags"_key, "SolidColor"_key).id == "SolidColor"_key.id;
 }
 
+view_heading camera_component::heading() const {
+  const bison::key_t key = get_as<bison::key_t>(bison::key_t{"view_direction"}, bison::key_t{"North"});
+  if (key == bison::key_t{"East"})
+    return view_heading::east;
+  if (key == bison::key_t{"South"})
+    return view_heading::south;
+  if (key == bison::key_t{"West"})
+    return view_heading::west;
+  return view_heading::north;
+}
+
 color4 camera_component::background_color() const {
   auto* f = findField("background_color"_key);
   return f ? static_cast<color4>(color4_field_view(const_cast<field&>(*f))) : color4{0.1f, 0.1f, 0.12f, 1.0f};
@@ -321,6 +332,13 @@ void register_camera_component() {
                             "down (tops lean away from the middle of the screen), 0 keeps verticals parallel to "
                             "the screen's y axis (the most Don't Starve-like)."),
           attr<Range>(0.0, 1.0), attr<Category>("Camera"), attr<Order>(9)});
+  proto->addField(
+      "view_direction"_rkey,
+      field{"North"_key, attr<DisplayName>("View Direction"),
+          attr<Description>("Which way the Game view looks at the scene (spec/53_view_directions): \"North\" "
+                            "puts world -y up on screen, \"East\" +x, \"South\" +y and \"West\" -x."),
+          attr<Enum>(Enum::table{{"North", 0}, {"East", 1}, {"South", 2}, {"West", 3}}), attr<Category>("Ground"),
+          attr<Order>(9)});
   proto->addField(
       "gamma"_rkey,
       field{float{1.0f}, attr<DisplayName>("Gamma"), attr<Description>("Gamma post-process (1 = unchanged)."),

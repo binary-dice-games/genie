@@ -1,0 +1,234 @@
+# 54_tilemap_levels -- stacked floors and ramps
+
+Status: planned; needs [../53_view_directions](../53_view_directions/DESIGN.md)
+first. Implementation steps: [PLAN.md](PLAN.md).
+
+Builds on 53 (volume maps, faces, row ordering),
+[../49_fake_perspective/DESIGN.md](../49_fake_perspective/DESIGN.md),
+[../11_physics/DESIGN.md](../11_physics/DESIGN.md) and
+[../17_navigation/DESIGN.md](../17_navigation/DESIGN.md). Project-wide
+decisions: [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
+
+## 1. Purpose and scope
+
+A volume map (53) becomes a 3D grid: floor and wall faces on any **level**, so
+a house can have storeys. **Ramp** faces join a level to the next, characters
+walk up them, and navigation paths across levels.
+
+In scope: levels in storage, drawing and the editor; object elevation; ramps;
+collision, navigation and lighting per level.
+
+Not in scope: sideview navigation on levels, falling with gravity (a drop is
+instant), moving platforms and lifts, fog of war above level 0, physics
+between levels, levels for planar, isometric or hex maps.
+
+## 2. Model
+
+- Levels are integers `0..31`, shared by the whole scene. A level is one cell
+  tall: level `L` is at height `L * level_height` (`scene` field
+  `"level_height"`, world units, default 32). A volume map whose cell height
+  differs logs a warning, since stacked rows would not meet.
+- A floor or ramp face of level `L` lies at or starts at that height; a wall
+  face of level `L` stands on it. A wall stamp puts its bottom row on the
+  current level and each row above on the next one (53 section 3.3).
+- A **storey** starts at a floor and contains the wall levels up to the next
+  floor above, so a three-tile wall spans levels 0-2 and the floor above it is
+  painted on level 3. A wall face belongs to the storey of the highest level,
+  at or below its own, where a cell beside it has a floor (level 0 is ground).
+- Height is drawn as screen up, as for walls (53 section 3.5): a vertex at
+  height `z` projects from its ground point with `z - camera_z`, where
+  `camera_z` is the camera's own height. The camera's level is therefore
+  drawn at its natural position, lower levels shifted down.
+
+## 3. Key abstractions
+
+### 3.1 Faces
+
+`tile_face` gains `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`, named
+by the world direction the ramp **rises** toward. A cell has at most one of
+`floor` and the ramps on a level: writing one clears the others. The
+`level` word of the chunk header (53 section 3.4) is used, and methods take a
+trailing `level` (default 0) after `face`.
+
+A **ramp run** is the maximal line of contiguous ramp cells of one direction
+and level. It rises exactly one level over its length, linearly, so longer
+runs are gentler. The tile image's top points uphill.
+
+### 3.2 Object elevation
+
+`pose_component` gains `"elevation"` (`float`, levels, default 0, replicated,
+saved). An object's effective elevation is the sum along its parent chain, so
+a weapon or camera that is a child follows its owner. Its **level** is
+`floor(elevation + 0.5)`.
+
+`FloorAgentComponent` (new, `"genie"`, parent `Component`) moves its object
+between levels. After each physics step it reads the object's floor point:
+
+1. On a ramp run whose range holds the current elevation: set elevation to
+   the ramp height there.
+2. Else on a floor at the current level: set elevation to that integer.
+3. Else drop to the highest floor below (level 0 is always ground).
+
+It changes elevation only, fires `on_level_changed(level)` and needs no
+input, so AI, players and replicas use it alike. `elevation` is distinct from
+the jump `"height"` planned in 47: height is added on top of elevation.
+
+### 3.3 What is drawn
+
+`CameraComponent` gains `"level_cull"` (`Auto` default, `Below`, `All`). The
+camera's level comes from its effective elevation.
+
+| `level_cull` | Drawn |
+|---|---|
+| `Below` | The camera's storey and those below, walls at their full height. |
+| `All` | Every storey. |
+| `Auto` | Without perspective: `Below`. With perspective: `All`, but `Below` while the cell under the camera's focus has a floor on a higher level (indoors). |
+
+Hiding goes by storey, not by level, so the upper rows of the current floor's
+walls are not cut off. So a 2D game shows
+the floor the camera is in and those below it, and a
+perspective view shows a house's storeys from outside and cuts them away
+inside. Camera field `"lower_level_tint"` (`color4`, default
+`(0.75, 0.75, 0.8, 1)`) darkens levels below the camera's.
+
+**Stamps are never cut in half.** Every face of an intact stamp (30 section
+4.3) takes the storey of the stamp's bottom row, so a tree standing against a
+house stays whole although its upper rows are level with the upper floor.
+
+**Always visible tiles.** The built-in tile property `"level_visibility"`
+(`key`; 30 section 3.4) says which tiles level hiding applies to:
+
+| Value | Drawn |
+|---|---|
+| `Storey` (default) | When the camera is on the tile's storey or above, or `level_cull` shows every storey. |
+| `Always` | From any camera level. |
+
+It is set per tile or per group in the Tileset editor (51), usually on a whole
+stamp group: trees, towers, cliffs, the facade of a house that must show its
+upper storeys in 2D. It changes drawing and picking only. An `Always` tile is
+also drawn when the camera is indoors below it, so it does not suit roofs or
+upper floors that should open up on entering.
+
+**Draw order** extends 53 section 3.6. Level 0 floors are the ground, drawn
+first. Then row by row from far to near, and within a row level by level from
+the bottom: that level's floor and ramp faces (above level 0), then its side
+walls and objects, then its face-on walls. Ramps sort as floors of their
+lower level.
+
+Painter's order cannot half-hide things under a floor, so an object, or a wall
+with covered cells on both sides, that has a drawn floor above its storey over
+its cell is **not drawn**, `Always` or not. Outer walls have an uncovered side and stay.
+
+Culling rects grow downward by the highest drawn level's height.
+
+### 3.4 Collision
+
+Box2D shape filters give one collision plane per level (category and mask bit
+`level`). Bodies, triggers, ray casts and static colliders use their level;
+a `FloorAgentComponent` updates its body's filter when its level changes.
+`physics.ray_cast` takes a level, default 0.
+
+- Floor faces above level 0 collide like floors today, on their level.
+- Wall strips (53 section 3.7) are on their level.
+- **Ledge guards** (map field `"ledge_guards"`, default `true`): thin static
+  edges on levels above 0 wherever a floor meets no floor, so nobody walks
+  into the air.
+- **Ramps:** strips along both sides on levels `L` and `L + 1`; both ends
+  open; no ledge guard across the edge where the top end meets the floor of
+  `L + 1`. A floor on `L + 1` directly above a ramp cell is ignored with one
+  warning.
+
+### 3.5 Navigation
+
+Nav cells are keyed `(cx, cy, level)`. Level 0 is open within bounds as today;
+higher levels are walkable only where a floor or ramp face is. A ramp cell
+belongs to level `L`, is entered only through its ends (or from a parallel
+ramp cell at the same run position), and its top end neighbours level
+`L + 1`. No diagonal step starts or ends on a ramp.
+
+`find_path(scene, start, end, allow_flight, start_level = 0, end_level = 0)`
+keeps returning world points; `find_path_3d` returns `{x, y, level}`.
+String pulling never skips a waypoint that changes level. Dynamic obstacles
+and terrain components block or weight their own level. The nav overlay shows
+the editor's active level. Sideview mode ignores levels.
+
+### 3.6 Lights and other systems
+
+A light has a level (its object's) and affects pixels of its storey only
+(wall faces of any row in it included), with that level's occluders and shadow
+casters; `"all_levels"` (`bool`,
+default `true` for Directional lights, else `false`) lifts the limit. Raised
+floors are lit at their own ground position, so the lighting pass needs each
+pixel's storey and elevation: the G-buffer gains a target for them, written
+only while a frame draws levels above 0. The existing height encoding
+(`[-64, 448]`, no spare flag) cannot hold it.
+
+`screen_to_world` and pointer events return points on the camera's level
+plane. Picking follows the drawn faces and their order. `VisionComponent`
+viewers see their own level; vision maps and fog stay level 0.
+
+## 4. Editor
+
+- **Level control** beside the direction control: `Level N`, `PgUp`/`PgDn`.
+  The active level is the Scene view's "camera level": its grid lines up with
+  world cells, lower levels are tinted, higher ones hidden (View menu, "Show
+  Levels Above", drawn translucent).
+- All tools paint on the active level. A wall stamp's rows go up from it, as
+  in 53 section 4.
+- The Tileset editor gains the **Level Visibility** dropdown.
+- **Ramp** is a third face choice (53 section 4): set **Rise** (levels) and
+  drag; each level gets an equal share of the run, so successive ramps form a
+  staircase to the next storey. It rises away from the viewer (screen up) by
+  default, so it is visible as painted.
+- New objects, drags and drops take the active level as elevation; the
+  Inspector edits `"elevation"`. Objects on other levels are tinted or hidden
+  like tiles and are not click-selectable.
+
+## 5. Design decisions
+
+- **D1. Levels inside one component,** not one object per level: one house is
+  one object, and ramps need both levels. Separate maps still share level
+  numbers.
+- **D2. Ramp direction is the face kind,** so no per-cell data is added and
+  cells stay plain tile ids. Rejected: a tileset property, which would need
+  four copies of each ramp tile.
+- **D3. Run length sets the slope,** with no per-tile heights.
+- **D4. Elevation is logical, physics stays 2D** with one filter bit per
+  level (Box2D has 64). Rejected: a 3D physics engine or a world per level.
+- **D5. Cull what is under a drawn floor** rather than restore a depth buffer
+  (spec 28 removed it).
+- **D6. A component moves objects between levels,** so plain objects and
+  projectiles stay where authored.
+
+## 6. Limitations
+
+- A ramp of one cell per level seen from its high side has no screen height;
+  use two or more cells per level.
+- On levels above 0, the floor of the next row can clip pixels a sprite draws
+  below its floor pivot.
+- A lower-level object partly under an upper floor disappears whole.
+- At most 32 levels, no basements (start the ground floor higher if needed,
+  painting level 0 as the basement).
+
+## 7. Integration boundaries
+
+`src/scene` (tilemap, pose, camera, scene, new floor agent), `src/physics`,
+`src/navigation`, `src/imgui` and `src/render` (ordering, G-buffer target,
+lighting shaders of both backends), `src/net` (elevation replicated),
+`src/scripting`, `src/editor`, `src/mcp`, `docs/`. No bison or wish change
+expected.
+
+## 8. Testing
+
+- Component: levels, ramp exclusivity, run detection and height sampling.
+- Agent: climbs a ramp both ways, level and filter change once, drops with no
+  floor.
+- Physics: bodies on different levels pass through each other; ledge and ramp
+  side guards hold; the ramp's ends are open.
+- Navigation: path up and down a ramp, no path without one, no side entry.
+- Render: an `Always` tile and a stamp spanning an upper floor's level show
+  whole from level 0.
+- Render: level culling modes, row and level order, covered objects culled,
+  lower levels shifted and tinted; a light does not leak between levels.
+- Screenshots of a two-storey house with stairs, ortho and perspective, on
+  both backends.

@@ -869,3 +869,29 @@ TEST_F(PhysicsManagerTest, RigidbodyColliderReportsTheSpriteShapeAndItsOffset) {
   EXPECT_FLOAT_EQ(collider.half.y, 10.0f);
   EXPECT_FLOAT_EQ(collider.centre.x, 3.0f);
 }
+
+TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["volume"_key] = true;
+  (*map)["wall_thickness"_key] = 0.2f;
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 8; ++x)
+    cells.push_back({x, 0});
+  // X walls on the line y = 1, the only tiles of the map.
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::wall_x, 0});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  map->use_assets(physics_tileset(), nullptr);
+  auto box = make_object_with_pose("Box", 3.0f, -3.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 180; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 1u);
+  EXPECT_LT(position_y(*box), 1.0f); // resting on the strip
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 0), std::nullopt, {genie::tile_face::wall_x, 0});
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
+}

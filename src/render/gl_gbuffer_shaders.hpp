@@ -54,11 +54,13 @@ out float v_emissive;
 out vec4 v_color;
 out vec2 v_facing;
 out vec2 v_normal_sign;
+flat out float v_normal_swap;
 void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
-  v_normal_sign = in_normal_sign_w.xy;
+  v_normal_sign = sign(in_normal_sign_w.xy);
+  v_normal_swap = abs(in_normal_sign_w.x) > 1.5 ? 1.0 : 0.0;
   v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
   gl_Position = vec4(in_position * in_normal_sign_w.z, 0.0, in_normal_sign_w.z);
 }
@@ -74,6 +76,7 @@ in float v_emissive;
 in vec4 v_color;
 in vec2 v_facing;
 in vec2 v_normal_sign;
+flat in float v_normal_swap;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 layout(location = 0) out vec4 out_albedo;
@@ -85,7 +88,10 @@ void main() {
     discard;
   // uNormal is always bound -- render_viewport_deferred() substitutes a
   // shared flat-normal placeholder when an image has no normal page.
-  vec2 normal_xy = (texture(uNormal, v_uv).xy - 0.5) * v_normal_sign + 0.5;
+  vec2 normal_xy = texture(uNormal, v_uv).xy - 0.5;
+  if (v_normal_swap > 0.5)
+    normal_xy = normal_xy.yx;
+  normal_xy = normal_xy * v_normal_sign + 0.5;
   out_albedo = albedo;
   out_normal = vec4(normal_xy, v_emissive, albedo.a);
   // Height split over R (coarse) and B (remainder): see geometry.frag.glsl.

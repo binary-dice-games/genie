@@ -189,6 +189,10 @@ class nav_manager : public bison::dynamic {
   ///        geometry) -- distinguishes the two blocking sources for tests.
   bool debug_cell_dynamically_blocked(scene& sc, vec2 world_point) const;
 
+  /// @brief Calls @p fn with the world polygon of each tile wall baked into
+  ///        @p sc's grid (`nav_grid::add_wall()`), for the same overlay.
+  void for_each_wall(scene& sc, const std::function<void(const std::vector<vec2>&)>& fn) const;
+
   /// @brief Calls @p fn once per baked cell in @p sc whose rect overlaps
   ///        @p view_bounds -- for editor visualization only
   ///        (`NavMeshEditorWindow`'s overlay, drawn via

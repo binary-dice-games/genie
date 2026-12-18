@@ -574,7 +574,7 @@ json get_selection(tool_context& tc, const json&) {
   auto vs = tc.em.current_viewport_state();
   if (vs.valid) {
     viewport = {{"scene", key_name(vs.scene_name)}, {"center", vec_json(vs.center)}, {"zoom", vs.zoom},
-        {"visible_rect", rect_json(vs.visible)}, {"cursor_world", vs.has_cursor ? vec_json(vs.cursor_world) : json(nullptr)}};
+        {"direction", view_heading_name(vs.direction)}, {"visible_rect", rect_json(vs.visible)}, {"cursor_world", vs.has_cursor ? vec_json(vs.cursor_world) : json(nullptr)}};
   }
   return {{"selection_revision", tc.em.selection_revision()}, {"objects", objects}, {"sketch", sketch},
       {"active_sketch", active_sketch}, {"visible_sketches", visible_sketches}, {"active_layer", active_layer},

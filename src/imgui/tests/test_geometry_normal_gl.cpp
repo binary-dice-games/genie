@@ -3,7 +3,8 @@
 /// @brief Draws with the deferred geometry shaders on a real
 ///        `sdl3_gl_renderer` and reads the G-buffer's normal target back: a
 ///        mirrored tile's normal is mirrored with it
-///        (spec/45_animated_tilemap/DESIGN.md section 3.3). Skipped when no
+///        (spec/45_animated_tilemap/DESIGN.md section 3.3), and ground turned
+///        by the view turns its normal (spec/53_view_directions). Skipped when no
 ///        OpenGL context can be created.
 #include <gtest/gtest.h>
 
@@ -80,6 +81,9 @@ TEST(GeometryNormalGlTest, MirroredSignsMirrorTheNormal) {
   const auto plain = drawn_normal(*renderer, 1.0f, 1.0f);
   const auto mirrored_x = drawn_normal(*renderer, -1.0f, 1.0f);
   const auto mirrored_y = drawn_normal(*renderer, 1.0f, -1.0f);
+  // Magnitude 2 swaps x and y first: the east and west views.
+  const auto east = drawn_normal(*renderer, 2.0f, -2.0f);
+  const auto west = drawn_normal(*renderer, -2.0f, 2.0f);
   renderer->end_frame();
   renderer->teardown();
 
@@ -89,4 +93,8 @@ TEST(GeometryNormalGlTest, MirroredSignsMirrorTheNormal) {
   EXPECT_NEAR(mirrored_x[1], 60, 1);
   EXPECT_NEAR(mirrored_y[0], 200, 1);
   EXPECT_NEAR(mirrored_y[1], 195, 1);
+  EXPECT_NEAR(east[0], 60, 1);
+  EXPECT_NEAR(east[1], 55, 1);
+  EXPECT_NEAR(west[0], 195, 1);
+  EXPECT_NEAR(west[1], 200, 1);
 }

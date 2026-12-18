@@ -1885,6 +1885,34 @@ void register_ui_manager() {
           attr<DisplayName>("world_to_screen"), attr<Scriptable>(),
           attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("The Game-view screen position of a ground point: \"x\", \"y\".")});
+  // Directions under a turned camera (spec/53_view_directions).
+  proto->addMethod("view_direction"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               const auto& view = static_cast<ui_manager&>(self).game_view();
+               dynamic result;
+               result["value"_key] = std::string(view_heading_name(view ? view->heading : view_heading::north));
+               return result;
+             },
+          attr<DisplayName>("view_direction"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("Where the Game view looks: \"North\", \"East\", \"South\" or \"West\".")});
+  proto->addMethod("view_to_world"_rkey,
+      method{[point_result](dynamic& self, const dynamic& p) -> dynamic {
+               vec2 d{p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)};
+               const auto& view = static_cast<ui_manager&>(self).game_view();
+               return point_result(view ? view->unturn_vector(d) : d);
+             },
+          attr<DisplayName>("view_to_world"), attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<Description>("A screen direction of the Game view as a world direction: \"x\", \"y\".")});
+  proto->addMethod("world_to_view"_rkey,
+      method{[point_result](dynamic& self, const dynamic& p) -> dynamic {
+               vec2 d{p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)};
+               const auto& view = static_cast<ui_manager&>(self).game_view();
+               return point_result(view ? view->turn_vector(d) : d);
+             },
+          attr<DisplayName>("world_to_view"), attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<Description>("A world direction as a screen direction of the Game view: \"x\", \"y\".")});
   proto->addMethod("pointer_over_ui"_rkey,
       method{[](dynamic& self, const dynamic&) -> dynamic {
                dynamic result;

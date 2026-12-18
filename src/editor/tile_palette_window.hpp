@@ -85,6 +85,10 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr tiles_ptr_;
   wish::ui_element_ptr filter_ptr_;
   wish::ui_element_ptr variant_ptr_;
+  bison::key_t floor_id_{}; ///< Floor / Wall buttons of volume maps.
+  bison::key_t wall_id_{};
+  wish::ui_element_ptr floor_ptr_;
+  wish::ui_element_ptr wall_ptr_;
   wish::ui_element_ptr size_ptr_;
   wish::ui_element_ptr picker_ptr_;
   wish::ui_element_ptr tiles_label_ptr_;

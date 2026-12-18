@@ -28,6 +28,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -266,4 +269,51 @@ TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
   ASSERT_GT(lit, 20000L) << "the torch lights nothing without occlusion";
   EXPECT_GT(darker, lit / 20) << darker << " of " << lit << " lit pixels blocked";
   EXPECT_LT(brighter, darker / 50 + 50) << brighter << " pixels got brighter";
+}
+
+// spec/53_view_directions: the house drawn from all four sides. A copy of the
+// demo project gets one scene per direction; each shows the floor and both
+// axes of walls, and the four frames differ.
+TEST_P(DemoScreenshotTest, ViewDirectionsSceneShowsTheHouseFromEveryDirection) {
+  namespace fs = std::filesystem;
+  const fs::path source = GENIE_DEMO_PROJECT_DIR;
+  const fs::path project = fs::temp_directory_path() / ("genie_demo_views_" + std::string(GetParam()));
+  fs::remove_all(project);
+  fs::create_directories(project);
+  fs::copy(source / "genie.project", project / "genie.project");
+  fs::copy(source / "assets", project / "assets", fs::copy_options::recursive);
+  std::ifstream in(source / "assets/scenes/view_directions.scene", std::ios::binary);
+  const std::string scene{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  const std::string camera = "\"class\": \"CameraComponent\"";
+  const size_t at = scene.find("\"fields\": {", scene.find(camera));
+  ASSERT_NE(at, std::string::npos);
+
+  std::vector<demo_screenshot::image> frames;
+  for (const std::string direction : {"North", "East", "South", "West"}) {
+    const std::string name = "views_" + direction;
+    std::string variant = scene;
+    variant.insert(at + std::string("\"fields\": {").size(), "\"view_direction\": \"" + direction + "\",");
+    std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary) << variant;
+    std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
+        << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
+    auto r = render(GetParam(), name, "", "", project.string(), true);
+    if (!r.available)
+      GTEST_SKIP() << r.why;
+    // Grey stone (the walls) and brown dirt (the floor) are both on screen.
+    long stone = 0, dirt = 0;
+    for (int y = 0; y < r.img.h; ++y)
+      for (int x = 0; x < r.img.w; ++x) {
+        const uint8_t* p = r.img.px(x, y);
+        if (p[2] >= p[1] && p[1] >= p[0] && p[2] > 40 && p[2] - p[0] < 45)
+          ++stone;
+        if (p[0] > p[1] && p[1] > p[2] && p[0] > p[2] + 15)
+          ++dirt;
+      }
+    EXPECT_GT(stone, 15000) << direction;
+    EXPECT_GT(dirt, 80000) << direction;
+    frames.push_back(std::move(r.img));
+  }
+  for (size_t i = 1; i < frames.size(); ++i)
+    EXPECT_NE(frames[i].rgba, frames[0].rgba);
+  fs::remove_all(project);
 }

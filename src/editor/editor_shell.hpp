@@ -182,6 +182,8 @@ class editor_shell : public wish::form {
     toggle_show_sketch, ///< View > Show Sketch
     preview_language,      ///< `action_arg_` holds the language code
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
+    view_direction,        ///< `action_arg_` holds the `view_heading` number
+    toggle_side_walls,
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
     toggle_panel, ///< `action_arg_` holds the panel's short name
     reset_layout,

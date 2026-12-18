@@ -322,6 +322,11 @@ front):
 - `Depth` keeps today's semantics exactly, including Deferred's per-pixel
   depth test; it ignores `"sort_order"`, `"sort_offset"` and groups.
 
+Under a turned view the keys are taken in view space, and a volume tilemap's
+floor and wall faces are ordered among the layer's objects by rows of view
+depth rather than by these keys: `spec/53_view_directions/DESIGN.md` section
+3.6.
+
 ## 5. Data Flow
 
 Per frame, per scene (edit and play mode):

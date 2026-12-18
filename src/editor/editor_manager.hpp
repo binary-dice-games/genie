@@ -13,6 +13,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/server/scene_manager.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -75,6 +76,7 @@ struct viewport_state {
   rect visible{};
   bool has_cursor = false; ///< The pointer is over the Scene view.
   vec2 cursor_world{};
+  view_heading direction = view_heading::north;
 };
 
 /// @brief A change to the Scene view's camera asked for from outside the view
@@ -83,6 +85,7 @@ struct view_request {
   std::vector<object_ref> frame; ///< Objects to centre and fit.
   std::optional<vec2> center;    ///< World position to centre on.
   std::optional<float> zoom;     ///< Screen pixels per world unit.
+  std::optional<view_heading> direction; ///< Where to look (spec/53).
 };
 
 /// @brief What a tile tool paints with.
@@ -585,6 +588,16 @@ class editor_manager : public bison::dynamic {
   void set_tile_brush(tile_brush brush);
   tile_brush current_tile_brush() const;
 
+  /// @brief On a volume map, whether the tile tool paints walls rather than
+  ///        floors (spec/53_view_directions). Transient; floors initially.
+  void set_tile_wall_mode(bool walls) { tile_wall_mode_.store(walls, std::memory_order_relaxed); }
+  bool tile_wall_mode() const { return tile_wall_mode_.load(std::memory_order_relaxed); }
+
+  /// @brief Whether the Scene view marks edge-on walls (View menu "Side
+  ///        Walls"; on initially). Transient like `set_show_grid()`.
+  void set_show_side_walls(bool show) { show_side_walls_.store(show, std::memory_order_relaxed); }
+  bool show_side_walls() const { return show_side_walls_.load(std::memory_order_relaxed); }
+
   /// @brief Brush size, clamped to 1..9.
   void set_tile_brush_size(int32_t size);
   int32_t tile_brush_size() const;
@@ -610,6 +623,11 @@ class editor_manager : public bison::dynamic {
   /// @return `true` if the Viewport should draw its grid overlay (`false`
   ///         initially).
   bool show_grid() const;
+
+  /// @brief Which way the Scene view looks (spec/53_view_directions; north
+  ///        initially). Transient like `set_show_grid()`: no undo, no event.
+  void set_view_direction(view_heading heading) { view_direction_.store(heading, std::memory_order_relaxed); }
+  view_heading view_direction() const { return view_direction_.load(std::memory_order_relaxed); }
 
   /// @brief Run the active camera's post-processing chain in the Scene view
   ///        too (spec/34_post_processing/DESIGN.md section 5.6; off
@@ -773,6 +791,7 @@ class editor_manager : public bison::dynamic {
   /// transient-state member's initialization visible in one place rather
   /// than half implicit, half explicit.
   bison::synchronized<bool> show_grid_;
+  std::atomic<view_heading> view_direction_{view_heading::north};
   std::atomic<bool> post_preview_{false};
   std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};
@@ -798,6 +817,8 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<tile_brush> tile_brush_{};
   bison::synchronized<int32_t> tile_brush_size_{1};
   bison::synchronized<bool> show_tile_grid_{true};
+  std::atomic<bool> tile_wall_mode_{false};
+  std::atomic<bool> show_side_walls_{true};
 };
 
 /**

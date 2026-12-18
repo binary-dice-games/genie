@@ -12,6 +12,8 @@ class Mover(Behaviour):
     speed: float = 70.0
     run_speed: float = 130.0
     action: str = 'Move'
+    # Up on the stick moves up the screen even when the camera is turned.
+    view_relative: bool = False
 
     def on_start(self):
         self.facing = 'down'
@@ -30,6 +32,8 @@ class Mover(Behaviour):
             n = (x * x + y * y) ** 0.5
             speed = self.run_speed if running else self.speed
             x, y = x / n * speed, y / n * speed
+            if self.view_relative:
+                x, y = genie.camera.view_to_world(x, y)
         else:
             x, y = 0.0, 0.0
         body = self.object.get_component('RigidbodyComponent')

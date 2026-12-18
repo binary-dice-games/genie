@@ -58,6 +58,9 @@ struct render_result {
 /**
  * @brief Runs the genie app on @p scene with @p renderer and loads its
  *        screenshot.
+ *
+ * @p project and @p rebake run a copy of the demo project (a test that
+ * edits a scene) instead of the committed, already baked one.
  * @param renderer `sdl3_gpu` or `sdl3_gl`.
  * @param scene    Scene name under the demo's `scenes/` (no extension).
  * @param extra    Extra command-line flags (e.g. `--lang=ja --width=960`).
@@ -67,7 +70,8 @@ struct render_result {
  *         missing PNG also records a test failure.
  */
 inline render_result render(const std::string& renderer, const std::string& scene, const std::string& extra = {},
-                            const std::string& tag = {}) {
+                            const std::string& tag = {}, const std::string& project = GENIE_DEMO_PROJECT_DIR,
+                            bool rebake = false) {
   render_result r;
   // Parameterized test names contain '/': keep them out of the file name.
   std::string test_name = ::testing::UnitTest::GetInstance()->current_test_info()->name();
@@ -91,8 +95,8 @@ inline render_result render(const std::string& renderer, const std::string& scen
   const std::string null_dev = "/dev/null";
 #endif
   const std::string cmd = env_prefix + "\"" + std::string(GENIE_APP) + "\" --project=\"" +
-      GENIE_DEMO_PROJECT_DIR + "\" --mode=game --renderer=" + renderer + " --scene=scenes/" + scene +
-      ".scene --exit_after_frames=45 --rebake=false " + extra + " --screenshot=\"" + out.string() + "\" > " +
+      project + "\" --mode=game --renderer=" + renderer + " --scene=scenes/" + scene +
+      ".scene --exit_after_frames=45 " + (rebake ? "--rebake " : "--rebake=false ") + extra + " --screenshot=\"" + out.string() + "\" > " +
       null_dev + " 2>&1" + env_suffix;
   int status = std::system(cmd.c_str());
 #ifdef _WIN32

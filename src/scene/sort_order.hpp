@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/math/vec2.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/scene/layer.hpp"
 
 #include <compare>
@@ -62,6 +63,11 @@ inline constexpr uint16_t kTextCell = 0xFFFB;
 ///        (`expand_tilemap_cells()` in `src/scene/tilemap_draw.hpp`).
 inline constexpr uint16_t kTilemapChunkCell = 0xFFFC;
 
+/// @brief Cell index of one wall face of a volume map on `YSort`/`Axis`
+///        layers; `mesh_cell_ref` names its cell, face and level
+///        (spec/53_view_directions/DESIGN.md section 3.6).
+inline constexpr uint16_t kTilemapWallCell = 0xFFFA;
+
 /// @brief The top-level object of @p obj's layer whose subtree contains
 ///        @p obj (@p obj itself when it has no parent).
 object& group_root(object& obj);
@@ -75,7 +81,10 @@ vec2 sort_point(object& obj);
 /// @param hierarchy_index  @p root's position among the layer's top-level
 ///        objects (used by `Index` mode only).
 /// Not meaningful for `sort_mode::Depth`.
-sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
+/// @param heading  The view's direction: sort points are compared in view
+///        space (spec/53_view_directions/DESIGN.md section 3.2).
+sort_key group_key(
+    const layer& lyr, object& root, int32_t hierarchy_index, view_heading heading = view_heading::north);
 
 /**
  * @brief Drops the cells of hidden objects (`visible_in_tree()`), then
@@ -89,12 +98,18 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
  * by its tile's sort point (`tile_sort_point()`) with its tilemap root's
  * `"sort_order"`; at equal keys an object draws before a tile.
  *
+ * A `YSort`/`Axis` layer holding a volume map draws its floors first and
+ * orders walls and objects by `volume_draw_order()`; @p camera (the view's
+ * camera, in the layer's world coordinates) is the column side walls are
+ * ordered toward.
+ *
  * A `sort_mode::Depth` layer instead orders each object by its own pose
  * `"depth"`, larger (further back) first, ties by object id then cell
  * index. The result is independent of the input order, and it is the
  * only thing that decides overlap: the renderer draws in this order with
  * no depth test (spec/28_unified_deferred_rendering/DESIGN.md).
  */
-void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells);
+void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading = view_heading::north,
+    vec2 camera = {0.0f, 0.0f});
 
 } // namespace bdg::genie

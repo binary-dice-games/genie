@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "View directions: a house painted on a volume tilemap (walls along both grid axes, two levels on the north side), seen from all four sides under perspective. T turns the camera.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps",
+    "topic:perspective"
+  ],
+  "authored_by": "ai"
+}

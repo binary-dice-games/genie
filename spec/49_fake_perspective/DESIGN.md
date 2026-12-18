@@ -313,5 +313,8 @@ share their row's bottom line; adjacent tiles share vertices).
 - Picking in a tilted layer scans all visible objects of the layer (3.8).
 - **Scene view** stays orthographic; a "preview perspective" toggle is future
   work, and needs perspective-aware picking, gizmos and grid first.
-- Rotated cameras, per-layer opt-out and per-tile height are not supported.
+- Per-tile height is not supported. Cameras turn only in quarter turns:
+  view directions and walls along both grid axes are
+  `spec/53_view_directions/DESIGN.md`, which extends `view_2d` with a
+  heading.
 - Isometric upright tiles (3.4).

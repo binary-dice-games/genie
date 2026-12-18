@@ -291,3 +291,20 @@ TEST(NavGridTest, AllowFlightBypassesStandableRequirementInSideviewMode) {
       grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({1, 0}), 0.0f, 0.0f, /*allow_flight=*/true);
   EXPECT_TRUE(flying_path.has_value());
 }
+
+TEST(NavGridWalls, NoDiagonalStepPastAWallEnd) {
+  nav_grid grid(10.0f, nav_mode::topdown);
+  for (int y = -2; y <= 3; ++y)
+    for (int x = -2; x <= 3; ++x)
+      grid.mark_open({x, y});
+  // A wall on the line x = 10 that ends at y = 10, between cells (0, 0) and (1, 0).
+  grid.add_wall({{9.0f, -20.0f}, {11.0f, -20.0f}, {11.0f, 10.0f}, {9.0f, 10.0f}});
+  EXPECT_FALSE(grid.step_open({0, 0}, {1, 0}));
+  EXPECT_TRUE(grid.step_open({0, 1}, {1, 1}));
+  std::vector<nav_grid::nav_edge> out;
+  grid.topdown_neighbors({0, 1}, out);
+  for (const auto& e : out)
+    EXPECT_FALSE(e.to.cx == 1 && e.to.cy == 0);
+  EXPECT_FALSE(grid.segment_clear({5.0f, 5.0f}, {15.0f, 5.0f}));
+  EXPECT_TRUE(grid.segment_clear({5.0f, 15.0f}, {15.0f, 15.0f}));
+}

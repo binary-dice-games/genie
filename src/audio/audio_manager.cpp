@@ -23,6 +23,7 @@
 #include "src/math/vec2.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
+#include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -600,6 +601,19 @@ void audio_manager::tick(scene& sc) {
   if (listener_obj) {
     transform2d world = listener_obj->world_transform();
     vec2 fwd = audio_listener::forward(world);
+    // Panning follows the screen: a turned view (spec/53_view_directions)
+    // turns the listener with it, so left on screen stays left.
+    view_2d view;
+    bool found = false;
+    int32_t best = 0;
+    sc.for_each_component<camera_component>("CameraComponent"_key, [&](layer&, object&, camera_component& cam) {
+      if (!cam.enabled() || (found && cam.priority() <= best))
+        return;
+      found = true;
+      best = cam.priority();
+      view.heading = cam.heading();
+    });
+    fwd = view.unturn_vector(fwd);
     ma_engine_listener_set_position(&impl_->engine, 0, world.tx, world.ty, 0.0f);
     ma_engine_listener_set_direction(&impl_->engine, 0, fwd.x, fwd.y, 0.0f);
     ma_sound_group_set_volume(&impl_->spatial_group, listener_comp->master_volume());

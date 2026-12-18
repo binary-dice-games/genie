@@ -15,6 +15,7 @@
 #include "src/server/genie_context.hpp"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -61,6 +62,69 @@ std::vector<tile_coord> parse_cells(const json& a) {
   return cells;
 }
 
+/// @brief `paint_tiles` on a wall face: the exact 'tile', a terrain 'group''s
+///        full tile, a stamp 'group' rising from 'level', or 'erase'; one undo
+///        step.
+json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, tilemap_component& map,
+    const tileset_asset& ts, const std::vector<tile_coord>& cells, face_ref at, const std::string& page) {
+  const view_heading heading = at.face == tile_face::wall_x ? view_heading::north : view_heading::east;
+  const bool erase = a.value("erase", false);
+  const tile_group* group = !erase && a.contains("group") ? ts.group(a["group"].get<int32_t>()) : nullptr;
+  std::vector<wall_write> writes;
+  if (!erase && a.contains("tile")) {
+    const int32_t id = a["tile"];
+    if (!ts.tile(id))
+      throw tool_error("not_found", "the tileset has no tile " + std::to_string(id));
+    for (tile_coord c : cells)
+      writes.push_back({c, at, id});
+  } else if (group && group->kind == tile_group_kind::Terrain) {
+    const std::vector<int32_t> full(static_cast<size_t>(ts.grid().vertex_count()), group->id);
+    for (tile_coord c : cells)
+      writes.push_back({c, at, pick_weighted(ts.candidates(full), c, map.seed())});
+  } else if (group) {
+    for (tile_coord c : cells)
+      for (wall_write w : place_wall_stamp(ts, c, heading, group->id, a.value("variant", -1), map.seed())) {
+        w.at.level += at.level;
+        writes.push_back(w);
+      }
+  } else if (erase) {
+    for (tile_coord c : cells)
+      writes.push_back({c, at, 0});
+  } else {
+    throw tool_error("invalid_argument", "give 'group', 'tile' or 'erase'");
+  }
+
+  std::map<int32_t, std::pair<std::vector<tile_coord>, std::vector<int32_t>>> levels;
+  for (const wall_write& w : writes)
+    if (map.get_tile(w.cell, page, w.at) != w.value) {
+      levels[w.at.level].first.push_back(w.cell);
+      levels[w.at.level].second.push_back(w.value);
+    }
+  size_t changed = 0;
+  const bool grouped = levels.size() > 1 && tc.em.begin_group("Paint walls");
+  for (const auto& [level, change] : levels) {
+    std::vector<int32_t> old_ids;
+    for (tile_coord c : change.first)
+      old_ids.push_back(map.get_tile(c, page, {at.face, level}));
+    auto params = [&, &cells_of = change.first, lvl = level](const std::vector<int32_t>& ids) {
+      dynamic p;
+      p["cells"_key] = pack_cells(cells_of);
+      p["ids"_key] = ids;
+      p["page"_key] = page;
+      p["face"_key] = std::string{tile_face_name(at.face)};
+      p["level"_key] = lvl;
+      return p;
+    };
+    if (!tc.em.execute(tc.ctx, std::make_unique<call_method_command>(ref, "set_tiles"_key, params(change.second),
+                                   "set_tiles"_key, params(old_ids), "TilemapComponent"_key)))
+      throw tool_error("wrong_state", "the layer is locked; unlock it first");
+    changed += change.first.size();
+  }
+  if (grouped)
+    tc.em.end_group();
+  return {{"id", ref.object_id.id}, {"changed", changed}, {"unresolved", json::array()}};
+}
+
 json paint_tiles(tool_context& tc, const json& a) {
   auto sc = resolve_scene(tc, a);
   if (!a.contains("object"))
@@ -92,6 +156,15 @@ json paint_tiles(tool_context& tc, const json& a) {
     }
   } restore{*map, shown};
   map->set_page(page);
+  // Walls of a volume map (spec/53_view_directions): cells name their slots.
+  if (const std::string face_name = a.value("face", std::string{}); !face_name.empty() && face_name != "floor") {
+    const auto face = parse_tile_face(face_name);
+    if (!face)
+      throw tool_error("invalid_argument", "'face' must be floor, wall_x or wall_y");
+    if (!map->volume())
+      throw tool_error("wrong_state", "only a volume map has walls");
+    return paint_wall_tiles(tc, a, ref, *map, *ts, cells, {*face, a.value("level", 0)}, page);
+  }
   paint_result r;
   if (a.value("erase", false)) {
     r = erase_cells(*map, *ts, cells, !a.value("single_piece", false));
@@ -171,6 +244,9 @@ void register_tilemap_tools(tool_registry& reg) {
       {"tile", {{"type", "integer"}, {"description", "Exact tile id (no transitions)."}}},
       {"variant", {{"type", "integer"}, {"description", "Stamp variant; default random."}}},
       {"erase", {{"type", "boolean"}}},
+      {"face", {{"type", "string"}, {"enum", json::array({"floor", "wall_x", "wall_y"})},
+           {"description", "Volume maps: the surface; a wall cell names its south (wall_x) or west (wall_y) edge."}}},
+      {"level", {{"type", "integer"}, {"description", "Wall level, 0 = on the ground."}}},
       {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
       {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},

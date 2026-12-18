@@ -176,6 +176,36 @@ class TileToolTest : public test::GenieSessionTest {
     ctx_->editor_manager->set_tile_brush(brush);
   }
 
+  /// A tileset with one 1 x @p rows stamp (group 1).
+  static std::shared_ptr<genie::tileset_asset> map_tileset_rows(int rows) {
+    auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+    genie::tileset_definition def;
+    def.atlas = "a.atlas";
+    def.grid.tile_size = {16.0f, 16.0f};
+    genie::tile_group tower;
+    tower.id = 1;
+    tower.name = "tower";
+    tower.kind = genie::tile_group_kind::Stamp;
+    tower.size = {1, rows};
+    tower.anchor = {0, rows - 1};
+    std::vector<int32_t> layout;
+    for (int row = 0; row < rows; ++row) {
+      genie::tile_def t;
+      t.id = row + 1;
+      t.image = "x" + std::to_string(row);
+      t.group = 1;
+      t.stamp_cell = {0, row};
+      def.tiles.push_back(t);
+      layout.push_back(t.id);
+    }
+    tower.variants.push_back(layout);
+    def.groups.push_back(tower);
+    def.next_group_id = 2;
+    def.next_tile_id = rows + 1;
+    ts->set_definition(def);
+    return ts;
+  }
+
   int painted() {
     int n = 0;
     map().for_each_chunk([&](tile_coord, const int32_t* ids) {
@@ -359,4 +389,78 @@ TEST_F(TileToolTest, HexBrushPaintsHexRadius) {
   frame(centre, true);
   frame(centre, false);
   EXPECT_EQ(painted(), 7);
+}
+
+// -- Painting walls (spec/53_view_directions/DESIGN.md section 4) ------------
+
+TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  ctx_->editor_manager->set_tile_wall_mode(true);
+  use(genie::tile_tool::brush, kTile1);
+  constexpr genie::face_ref x{genie::tile_face::wall_x, 0}, y{genie::tile_face::wall_y, 0};
+  struct view_case {
+    genie::view_heading heading;
+    tile_coord slot;
+    genie::face_ref at;
+    int32_t value;
+  };
+  const view_case cases[] = {
+      {genie::view_heading::north, {2, 1}, x, 1},
+      {genie::view_heading::east, {2, 1}, y, 1},
+      {genie::view_heading::south, {2, 0}, x, 1 | genie::kTileMirrored},
+      {genie::view_heading::west, {3, 1}, y, 1 | genie::kTileMirrored},
+  };
+  for (const view_case& c : cases) {
+    SCOPED_TRACE(genie::view_heading_name(c.heading));
+    ctx_->editor_manager->set_view_direction(c.heading);
+    // Where cell (2, 1)'s centre is in this view (camera at the origin).
+    genie::view_2d view;
+    view.heading = c.heading;
+    const genie::vec2 p = view.turn_vector({2.5f * kCell, 1.5f * kCell});
+    const ImVec2 at(item_min_.x + 100.0f + p.x, item_min_.y + 100.0f + p.y);
+    frame(at);
+    frame(at, true);
+    frame(at);
+    EXPECT_EQ(map().get_tile(c.slot, std::nullopt, c.at), c.value);
+    ctx_->editor_manager->undo(*ctx_);
+    EXPECT_EQ(map().get_tile(c.slot, std::nullopt, c.at), 0);
+  }
+  EXPECT_EQ(painted(), 0); // no floor tile
+}
+
+TEST_F(TileToolTest, WallStampRisesLevelByLevelAsOneUndoStep) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  ctx_->editor_manager->set_tile_wall_mode(true);
+  use(genie::tile_tool::brush, kHouse);
+  stroke({{0, 2}});
+  const auto at = [&](int32_t cx, int32_t level) {
+    return map().get_tile({cx, 2}, std::nullopt, {genie::tile_face::wall_x, level});
+  };
+  EXPECT_EQ(at(0, 0), 12);
+  EXPECT_EQ(at(1, 0), 13);
+  EXPECT_EQ(at(0, 1), 10);
+  EXPECT_EQ(at(1, 1), 11);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_TRUE(map().faces().empty());
+  ctx_->editor_manager->redo(*ctx_);
+  EXPECT_EQ(at(1, 1), 11);
+
+  use(genie::tile_tool::erase, kTile1);
+  stroke({{0, 2}});
+  EXPECT_EQ(at(0, 0), 0);
+  EXPECT_EQ(at(0, 1), 0); // the whole column
+  EXPECT_EQ(at(1, 1), 11);
+}
+
+TEST_F(TileToolTest, ThreeRowStampWritesThreeLevels) {
+  write_tileset();
+  const auto ts = map_tileset_rows(3);
+  const auto writes = genie::place_wall_stamp(*ts, {0, 0}, genie::view_heading::north, 1, 0, 0);
+  ASSERT_EQ(writes.size(), 3u);
+  EXPECT_EQ(writes[0].at.level, 2);
+  EXPECT_EQ(writes[2].at.level, 0);
 }

@@ -105,13 +105,15 @@ sight_rows gather_sight_viewers(
 
     gpu_sight_viewer& u = out.viewers[i];
     u = gpu_sight_viewer{};
-    const vec2 at = f.lyr->layer_to_view(f.floor, base.camera);
+    // The shader works in view space (spec/53_view_directions 3.1).
+    const vec2 at = base.turn(f.lyr->layer_to_view(f.floor, base.camera));
+    const vec2 facing = base.turn_vector(len > 1e-6f ? vec2{forward.x / len, forward.y / len} : vec2{0.0f, -1.0f});
     u.pos_x = at.x;
     u.pos_y = at.y;
     u.range = range * scale;
     u.near_radius = v.near_radius() * scale;
-    u.facing_x = len > 1e-6f ? forward.x / len : 0.0f;
-    u.facing_y = len > 1e-6f ? forward.y / len : -1.0f;
+    u.facing_x = facing.x;
+    u.facing_y = facing.y;
     u.cos_half_fov = sight::cos_half_fov(v.fov());
     u.requires_light = v.requires_light() ? 1.0f : 0.0f;
     u.light_threshold = v.light_threshold();
@@ -138,8 +140,8 @@ sight_rows gather_sight_viewers(
     if (ol.edges.empty())
       continue;
     for (occlusion::edge& e : ol.edges) {
-      e.a = f.lyr->layer_to_view(e.a, base.camera);
-      e.b = f.lyr->layer_to_view(e.b, base.camera);
+      e.a = base.turn(f.lyr->layer_to_view(e.a, base.camera));
+      e.b = base.turn(f.lyr->layer_to_view(e.b, base.camera));
     }
     rows.light_index[i] = static_cast<int>(lights.size());
     lights.push_back(std::move(ol));
@@ -211,7 +213,7 @@ ImTextureID update_sight_window(
       1.0f);
 
   // The view's ground, with room for upright pixels standing below it.
-  rect view = base.visible_rect();
+  rect view = base.turn_rect(base.visible_rect());
   view.max.y += 128.0f;
   const float extent_x = view.max.x - view.min.x;
   const float extent_y = view.max.y - view.min.y;
@@ -258,6 +260,9 @@ ImTextureID update_sight_window(
         spacing,
         base.camera.x * (1.0f - map_layer->parallax_scale()),
         base.camera.y * (1.0f - map_layer->parallax_scale()),
+        static_cast<float>(base.heading),
+        base.heading == view_heading::north ? 0.0f : base.camera.x,
+        base.heading == view_heading::north ? 0.0f : base.camera.y,
         grid.to_world.tx,
         grid.to_world.ty})
     mix(static_cast<uint64_t>(std::llround(v * 16.0f)));
@@ -272,7 +277,7 @@ ImTextureID update_sight_window(
         const vec2 at{
             origin.x + (static_cast<float>(x) + 0.5f) * spacing,
             origin.y + (static_cast<float>(y) + 0.5f) * spacing};
-        const vec2 in_layer = map_layer->view_to_layer(at, base.camera);
+        const vec2 in_layer = map_layer->view_to_layer(base.unturn(at), base.camera);
         const vision_cell c =
             mem.get(grid.grid.local_to_cell(to_local.apply(in_layer)));
         uint8_t* px = pixels.data() +

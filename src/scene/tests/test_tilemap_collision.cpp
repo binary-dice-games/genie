@@ -164,3 +164,26 @@ TEST_F(TilemapCollision, SpriteCollisionUsesTheImagesCollider) {
 TEST(TileCollisionParse, SpriteIsAKind) {
   EXPECT_EQ(genie::parse_tile_collision("Sprite"), genie::tile_collision::Sprite);
 }
+
+// -- Wall strips (spec/53_view_directions/DESIGN.md section 3.7) -------------
+
+TEST_F(TilemapCollision, WallRunsMergeIntoThinStrips) {
+  auto ts = collision_set();
+  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+  (*map)["volume"_key] = true;
+  map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1 | genie::kTileMirrored, 1}, std::nullopt,
+      {genie::tile_face::wall_x, 0});
+  map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::wall_y, 0});
+  map->set_tiles({{5, 5}}, {1}, std::nullopt, {genie::tile_face::wall_x, 1}); // upper level
+  const auto strips = genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0});
+  ASSERT_EQ(strips.size(), 3u); // two X runs (a doorway at x = 2), one Y run
+  const float w = map->cell_size(ts.get()).x, h = map->cell_size(ts.get()).y;
+  EXPECT_FLOAT_EQ(strips[0][0].x, 0.0f);
+  EXPECT_FLOAT_EQ(strips[0][0].y, h - 2.0f);
+  EXPECT_FLOAT_EQ(strips[0][2].x, 2.0f * w);
+  EXPECT_FLOAT_EQ(strips[0][2].y, h + 2.0f);
+  EXPECT_FLOAT_EQ(strips[2][0].x, 2.0f * w - 2.0f);
+  EXPECT_FLOAT_EQ(strips[2][2].y, 2.0f * h);
+  (*map)["volume"_key] = false;
+  EXPECT_TRUE(genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0}).empty());
+}

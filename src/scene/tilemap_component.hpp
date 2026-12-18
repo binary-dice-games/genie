@@ -34,8 +34,43 @@ class object;
 /// @brief Tiles per chunk (`kTileChunkSize` squared).
 inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
 
+/// @brief A surface of a volume map's cell (spec/53_view_directions/
+///        DESIGN.md section 3.3): the floor, the X wall on its south edge or
+///        the Y wall on its west edge.
+enum class tile_face : uint8_t { floor, wall_x, wall_y };
+
+/// @brief Which surface of the cells a call acts on. A level is one cell
+///        tall; planar maps only have the default.
+struct face_ref {
+  tile_face face = tile_face::floor;
+  int32_t level = 0;
+  friend bool operator==(const face_ref&, const face_ref&) = default;
+  bool is_default() const { return *this == face_ref{}; }
+};
+
+/// @brief "floor", "wall_x" or "wall_y".
+const char* tile_face_name(tile_face face);
+/// @brief Inverse of `tile_face_name()`; nullopt for another string.
+std::optional<tile_face> parse_tile_face(const std::string& name);
+
+/// @brief Set in a wall tile's stored value when its image is mirrored along
+///        its edge (DESIGN 3.3). `kTileIdMask` removes it.
+inline constexpr int32_t kTileMirrored = int32_t{1} << 30;
+inline constexpr int32_t kTileIdMask = kTileMirrored - 1;
+
+/// @brief A grid line segment: the X or Y wall slot of a cell.
+struct tile_edge {
+  tile_coord cell;
+  tile_face face = tile_face::wall_x;
+};
+
 /**
  * @brief One tile layer of a tilemap (DESIGN 3.3).
+ *
+ * A `"volume"` map (spec/53_view_directions/DESIGN.md section 3.3) also holds
+ * wall faces: its chunk entries are `[cx, cy, face, level, ids...]`, and the
+ * `face_ref` argument of the tile calls picks the surface. Without it every
+ * call acts on the floor.
  *
  * A map holds named **pages** (spec/45_animated_tilemap), each its own set of
  * tiles; only the active one (`"page"`) is drawn, picked, collided, casting
@@ -77,28 +112,33 @@ class tilemap_component : public component {
   /// @brief A page argument: nullopt means the active page.
   using page_ref = std::optional<std::string>;
 
-  /// @brief Tile id at @p c, or 0.
-  int32_t get_tile(tile_coord c, const page_ref& page = std::nullopt) const;
+  /// @brief Tile value at @p c, or 0.
+  /// @throws std::runtime_error for a non-default @p at on a planar map.
+  int32_t get_tile(tile_coord c, const page_ref& page = std::nullopt, face_ref at = {}) const;
 
   /// @brief Writes @p ids at @p cells (same length; extra entries of the
   ///        longer one are ignored). Cells out of the `int16` range are
   ///        skipped.
   /// @return The previous id of each written cell (the undo payload).
+  /// @throws std::runtime_error for a non-default @p at on a planar map.
   std::vector<int32_t> set_tiles(const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids,
-      const page_ref& page = std::nullopt);
+      const page_ref& page = std::nullopt, face_ref at = {});
 
   /// @brief Visits every stored chunk: its chunk coordinate and its
   ///        `kTileChunkCells` ids (row-major).
   void for_each_chunk(const std::function<void(tile_coord chunk, const int32_t* ids)>& fn,
-      const page_ref& page = std::nullopt) const;
+      const page_ref& page = std::nullopt, face_ref at = {}) const;
 
   /// @brief Coordinates of every stored chunk, sorted.
-  std::vector<tile_coord> chunk_coords(const page_ref& page = std::nullopt) const;
+  std::vector<tile_coord> chunk_coords(const page_ref& page = std::nullopt, face_ref at = {}) const;
+
+  /// @brief Every surface the page holds tiles on, floor first.
+  std::vector<face_ref> faces(const page_ref& page = std::nullopt) const;
 
   /// @brief Changes whenever a tile of the active page's chunk @p chunk
   ///        does, and differs between pages; 0 for an absent chunk. Not
   ///        serialized.
-  uint64_t chunk_revision(tile_coord chunk) const;
+  uint64_t chunk_revision(tile_coord chunk, face_ref at = {}) const;
 
   /// @brief Increments on every tile change of the active page, on a page
   ///        switch and on `invalidate()`. Not serialized.
@@ -108,7 +148,37 @@ class tilemap_component : public component {
 
   /// @brief Inclusive bounds `{x0, y0, x1, y1}` of non-empty cells, or
   ///        `std::nullopt` for an empty page.
-  std::optional<std::array<int32_t, 4>> bounds(const page_ref& page = std::nullopt) const;
+  std::optional<std::array<int32_t, 4>> bounds(const page_ref& page = std::nullopt, face_ref at = {}) const;
+
+  // ── Volume maps (spec/53_view_directions) ──────────────────────────────
+
+  /// @brief `"volume"`: the map holds floor and wall faces.
+  bool volume() const {
+    return cached_field_or<bool>(*this, volume_field_, bison::key_t{"volume"}, false);
+  }
+  /// @brief `"wall_thickness"`: width of a wall's collision strip.
+  float wall_thickness() const {
+    return cached_field_or<float>(*this, wall_thickness_field_, bison::key_t{"wall_thickness"}, 4.0f);
+  }
+
+  /// @brief Turns a planar map into a volume one, on every page: the tiles of
+  ///        a `"Flat"` map become floor faces, those of an `"Upright"` map X
+  ///        walls, with the rows of an intact stamp (found through
+  ///        @p tileset) on successive levels of its base row. No-op for a
+  ///        volume map.
+  void make_volume(const tileset_asset* tileset);
+
+  /// @brief A copy of the tiles and the `"volume"` flag, for
+  ///        `restore_storage()` (the undo of `make_volume()`).
+  bison::dynamic storage_snapshot() const;
+  void restore_storage(const bison::dynamic& snapshot);
+
+  /// @brief True the first time only: the "cannot draw this volume map"
+  ///        warning is logged once.
+  bool warn_volume_once() const { return !std::exchange(warned_volume_, true); }
+
+  /// @brief The grid line segment nearest to world point @p world.
+  tile_edge world_to_edge(const tileset_asset* tileset, vec2 world) const;
 
   /// @brief Rebuilds the chunk index of the active page (repairing malformed
   ///        entries: wrong lengths padded/truncated, bad coordinates
@@ -328,7 +398,11 @@ class tilemap_component : public component {
   /// @brief Whether `"ground_orientation"` is `"Flat"` (the default: tiles are
   ///        part of the ground, never cast). `"Upright"` makes every tile a
   ///        standing wall (a billboard under perspective).
+  /// @note Always true for a volume map: its floor is ground and its walls
+  ///       are faces.
   bool flat_on_ground() const {
+    if (volume())
+      return true;
     return cached_field_or<bison::key_t>(
                *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Flat"})
         == bison::key_t{"Flat"};
@@ -361,7 +435,8 @@ class tilemap_component : public component {
     size_t index = 0;          ///< Position in the page's chunk array.
     uint64_t revision = 0;
   };
-  using chunk_key = std::pair<int32_t, int32_t>;
+  /// (cx, cy, face, level).
+  using chunk_key = std::array<int32_t, 4>;
   /// @brief The chunk index of one page. It owns the array it indexed, so a
   ///        replaced array is never mistaken for it.
   struct page_state {
@@ -373,6 +448,7 @@ class tilemap_component : public component {
     return page ? *page : this->page();
   }
   page_state* ensure_index(const std::string& page) const;
+  void check_face(face_ref at) const;
   void rebuild_index(const std::string& page, page_state& state, bison::dynamic_ptr array) const;
   bison::dynamic* page_record(const std::string& name) const;
   bison::dynamic* pages_array() const;
@@ -385,6 +461,8 @@ class tilemap_component : public component {
   mutable uint64_t next_chunk_revision_ = 0;
   mutable uint64_t revision_ = 0;
   mutable bool warned_page_ = false;
+  mutable bool warned_flip_ = false;
+  mutable bool warned_volume_ = false;
   std::optional<double> playback_time_;
   mutable double drawn_time_ = 0.0;
   uint32_t restart_count_ = 0;
@@ -415,6 +493,8 @@ class tilemap_component : public component {
   mutable bison::field* loop_field_ = nullptr;
   mutable bison::field* playing_field_ = nullptr;
   mutable bison::field* sort_per_tile_field_ = nullptr;
+  mutable bison::field* volume_field_ = nullptr;
+  mutable bison::field* wall_thickness_field_ = nullptr;
 };
 
 /// @brief Inverse of an affine `transform2d` (identity if singular).

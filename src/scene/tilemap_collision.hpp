@@ -11,6 +11,7 @@
 #include "src/math/tile_grid.hpp"
 #include "src/math/vec2.hpp"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -42,6 +43,27 @@ std::vector<collision_polygon> tilemap_chunk_collision(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk,
     const std::function<bool(int32_t tile_id)>& include = {});
 
+/**
+ * @brief The solid strips of chunk @p chunk's level-0 wall faces, in the
+ *        tilemap's local space (spec/53_view_directions/DESIGN.md section
+ *        3.7): each face whose tile's `collision` is not `None`, centred on
+ *        its grid line and `"wall_thickness"` world units wide, collinear
+ *        runs merged. Empty for a planar or non-orthogonal map.
+ * @param tileset  Must be loaded.
+ * @param grow     World units added on every side (a navigation agent's
+ *                 radius).
+ */
+std::vector<collision_polygon> tilemap_chunk_wall_collision(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, float grow = 0.0f);
+
+/// @brief The chunks of the active page holding tiles that can collide: the
+///        floor chunks and, for a volume map, the level-0 wall chunks.
+std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map);
+
+/// @brief Changes when any surface `tilemap_collision_chunks()` covers at
+///        @p chunk changes.
+uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk);
+
 /// @brief The occluders of one tilemap chunk, in the tilemap's local space.
 struct tile_occluder_outline {
   /// `Full` tiles merged into the outlines of their blobs: outer loops
@@ -50,6 +72,9 @@ struct tile_occluder_outline {
   std::vector<collision_polygon> loops;
   /// The collision polygons of `Collision` tiles; each its own convex shape.
   std::vector<collision_polygon> shapes;
+  /// Level-0 wall faces of a volume map whose tile's `occluder` is not
+  /// `None`, as open segments, collinear runs merged.
+  std::vector<std::array<vec2, 2>> walls;
 };
 
 /**

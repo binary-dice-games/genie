@@ -8,6 +8,7 @@
 
 #include "src/math/color.hpp"
 #include "src/math/vec2.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/render/post_chain.hpp"
 #include "src/scene/component.hpp"
 
@@ -41,6 +42,9 @@ namespace bdg::genie {
  *    perspective of the Game view (spec/49_fake_perspective/DESIGN.md): the
  *    ground is tilted so far objects shrink; `Flat` objects lie in it,
  *    `Upright` ones stand on it.
+ *  - `"view_direction"` (`North`/`East`/`South`/`West`, default `North`) --
+ *    which way the Game view looks at the scene
+ *    (spec/53_view_directions/DESIGN.md section 3.2).
  *  - Post-processing: `"gamma"` (brightness curve, the Viewport's own
  *    `"gamma"` semantics), `"exposure"` (linear brightness multiplier) and
  *    `"color_filter"` (`color3` multiply tint). They apply in both render
@@ -90,6 +94,10 @@ class camera_component : public component {
   ///        lean with height (`view_2d::lean`).
   float perspective_lean() const { return std::clamp(get_as<float>(bison::key_t{"perspective_lean"}, 0.0f), 0.0f, 1.0f); }
   float perspective() const { return std::clamp(get_as<float>(bison::key_t{"perspective"}, 0.0f), 0.0f, 0.9f); }
+
+  /// @brief `"view_direction"` as a `view_2d::heading`; an unknown key reads
+  ///        as north.
+  view_heading heading() const;
 
   // ── Post-processing (spec/34_post_processing/DESIGN.md section 5.1) ──────
 

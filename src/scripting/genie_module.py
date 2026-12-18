@@ -535,6 +535,22 @@ class _Camera:
         r = _genie.manager('ui').world_to_screen(x, y)
         return (r.x, r.y)
 
+    @property
+    def direction(self):
+        """Where the Game view looks: "North", "East", "South" or "West"."""
+        return str(_genie.manager('ui').view_direction())
+
+    def view_to_world(self, dx, dy):
+        """A screen direction as a world direction, so that "up" on a stick
+        or key moves up the screen in every view direction."""
+        r = _genie.manager('ui').view_to_world(dx, dy)
+        return (r.x, r.y)
+
+    def world_to_view(self, dx, dy):
+        """A world direction as a screen direction."""
+        r = _genie.manager('ui').world_to_view(dx, dy)
+        return (r.x, r.y)
+
     def pointer_world(self):
         """The ground point under the mouse (or touch), or None when it is
         not over the Game view."""

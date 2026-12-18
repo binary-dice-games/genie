@@ -31,6 +31,9 @@ struct mesh_cell_ref {
   /// `kTilemapChunkCell` in `sort_order.hpp`); 0 otherwise.
   std::int16_t tile_x = 0;
   std::int16_t tile_y = 0;
+  /// The surface of a `kTilemapWallCell` entry (`tile_face`, level).
+  std::uint8_t face = 0;
+  std::int8_t level = 0;
 };
 
 /**

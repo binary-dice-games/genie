@@ -10,7 +10,9 @@
 
 #include "src/math/rect.hpp"
 #include "src/math/tile_grid.hpp"
+#include "src/math/view_2d.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/tilemap_component.hpp"
 
 #include <array>
 #include <string>
@@ -76,12 +78,13 @@ struct tile_draw {
 
 /// @brief Non-empty tiles of @p chunks whose image rect, transformed to
 ///        world space, overlaps @p visible_world, in
-///        `tile_grid::render_order()`. Requires the map's tileset and
+///        `tile_grid::render_order()` (back to front as seen looking
+///        @p heading). Requires the map's tileset and
 ///        atlas to be loaded (returns nothing otherwise). Frames follow the
 ///        map's `playback_time()` when set, else @p time_seconds, the session
 ///        clock; reversed when the map is mirrored upside down.
 std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::vector<tile_coord>& chunks,
-    const rect& visible_world, double time_seconds);
+    const rect& visible_world, double time_seconds, view_heading heading = view_heading::north);
 
 /// @brief The tile drawn at @p cell (for per-tile sort entries), or
 ///        nothing if the cell is empty or its tileset/atlas is not loaded.
@@ -102,8 +105,81 @@ int tile_stack_rows(const tilemap_component& map, const tileset_asset* tileset, 
 ///        down by `tile_stack_rows()` cells.
 float tile_floor_y(const tilemap_component& map, tile_coord cell);
 
+/// @brief Local point the billboard of the upright tile at @p cell stands on:
+///        the middle of its cell on `tile_floor_y()`. In a turned view the
+///        pieces of a stamp share the middle of the stamp, so the stamp stays
+///        in one piece (spec/53_view_directions/DESIGN.md section 3.3).
+vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_heading heading = view_heading::north);
+
 /// @brief World sort point of the tile at @p cell: its cell's bounding-box
 ///        bottom-centre plus the tile's `sort_offset` property (DESIGN 4.4).
-vec2 tile_sort_point(const tilemap_component& map, tile_coord cell);
+/// In a turned view an upright tile sorts where its billboard stands
+/// (`tile_floor_point()`).
+vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading heading = view_heading::north);
+
+// ── Wall faces (spec/53_view_directions/DESIGN.md sections 3.5, 3.6) ─────────
+
+/// @brief One wall face to draw, in world units.
+struct wall_draw {
+  tile_coord cell;
+  face_ref at;
+  int32_t tile_id = 0;    ///< Without `kTileMirrored`.
+  bool mirrored = false;  ///< The image runs from `right` to `left`.
+  const std::string* image = nullptr;
+  vec2 left, right;       ///< Ground ends: west/north first.
+  float bottom = 0.0f;    ///< Height of the lower edge above the ground.
+  float top = 0.0f;       ///< Height of the upper edge.
+};
+
+/// @brief Whether volume map @p map can be drawn: an orthogonal grid on an
+///        unrotated, positively scaled object. Warns once otherwise.
+bool volume_drawable(const tilemap_component& map);
+
+/// @brief The wall faces of @p chunks of a volume map, in no particular
+///        order. Needs the tileset and atlas, like `visible_tiles()`.
+std::vector<wall_draw> visible_walls(
+    const tilemap_component& map, const std::vector<tile_coord>& chunks, double time_seconds);
+
+/// @brief The face that writing @p value to @p at of @p cell would draw (the
+///        editor's preview), or nothing.
+std::vector<wall_draw> wall_preview(
+    const tilemap_component& map, tile_coord cell, face_ref at, int32_t value);
+
+/// @brief The wall face on @p at of @p cell, or nothing.
+std::vector<wall_draw> wall_at(const tilemap_component& map, tile_coord cell, face_ref at, double time_seconds);
+
+/// @brief What `volume_draw_order()` needs to know of a wall or an object, in
+///        view space (`view_2d::turn_vector()` of world points).
+struct volume_item {
+  bool wall = false;
+  bool side = false; ///< A wall seen edge on in the north-south sense: it runs away from the viewer.
+  vec2 point;        ///< Sort point; a wall's middle.
+  int32_t level = 0;
+};
+
+/// @brief The rows of a volume map in view space.
+struct volume_rows {
+  float origin = 0.0f;   ///< View y of one of the grid's row lines.
+  float height = 32.0f;  ///< Depth of a row.
+  float camera_x = 0.0f; ///< The column side walls are ordered toward.
+};
+
+/// @brief The rows of @p map seen looking @p heading by a camera at @p camera
+///        (world coordinates).
+volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera);
+
+/// @brief Puts @p walls of @p map in `volume_draw_order()`.
+void order_walls(
+    const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera);
+
+/// @brief The item of the wall on @p at of @p cell.
+volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading);
+
+/// @brief Draw order (indices into @p items, back to front): row by row from
+///        far to near; within a row the side walls split it into column
+///        intervals drawn from the outer edges toward the camera column, each
+///        interval's objects before the wall on its camera side; then the
+///        face-on walls on the row's near line, lowest level first. Stable.
+std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, const volume_rows& rows);
 
 } // namespace bdg::genie

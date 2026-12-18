@@ -473,3 +473,16 @@ TEST_F(TileAutotile, HexStampOriginKeepsEvenRow) {
   EXPECT_EQ(genie::stamp_origin(*ts, *ts->group(2), {4, 4}), (tile_coord{4, 2}));  // 4 - 1 = 3 -> 2
   EXPECT_EQ(genie::stamp_origin(*ts, *ts->group(2), {4, 5}), (tile_coord{4, 4}));
 }
+
+TEST_F(TileAutotile, MakeVolumeStacksAStampsRowsOnSuccessiveLevels) {
+  use(stamp_set());
+  (*map)["ground_orientation"_key] = "Upright"_key;
+  genie::apply_paint(*map, genie::place_stamp(*map, *ts, {5, 5}, 2, 0, 0));
+  map->make_volume(ts.get());
+  const genie::face_ref low{genie::tile_face::wall_x, 0}, high{genie::tile_face::wall_x, 1};
+  EXPECT_EQ(map->get_tile({5, 5}, std::nullopt, low), 12);
+  EXPECT_EQ(map->get_tile({6, 5}, std::nullopt, low), 13);
+  EXPECT_EQ(map->get_tile({5, 5}, std::nullopt, high), 10);
+  EXPECT_EQ(map->get_tile({6, 5}, std::nullopt, high), 11);
+  EXPECT_EQ(map->get_tile({5, 4}, std::nullopt, low), 0);
+}

@@ -436,6 +436,37 @@ void inspector_window::build_tilemap_rows(context& gs, const std::string& base_p
   (*button)["tooltip"_key] = std::string{"Mirror around the centre of the painted tiles of all pages"};
   center_pivot_button_id_ = wish_id_of(button);
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{button};
+
+  // Volume maps (spec/53_view_directions): confirmed with a second click.
+  make_volume_button_id_ = key_t{0U};
+  make_volume_armed_ = false;
+  if (!map.volume()) {
+    auto volume = stamp_widget(gs, "Button"_key, base_path + ".make_volume");
+    (*volume)["label"_key] = std::string{"Make Volume"};
+    (*volume)["tooltip"_key] = std::string{
+        "Add wall faces: Flat tiles become floors, Upright ones X walls. Walls collide as thin strips, not whole "
+        "cells."};
+    make_volume_button_id_ = wish_id_of(volume);
+    make_volume_button_ = volume;
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{volume};
+  }
+}
+
+void inspector_window::on_make_volume_clicked(context& gs) {
+  auto selection = inspected_selection(gs);
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+  if (!map || map->volume())
+    return;
+  if (!make_volume_armed_) {
+    make_volume_armed_ = true;
+    (*make_volume_button_)["label"_key] = std::string{"Confirm Make Volume (walls collide as thin strips)"};
+    return;
+  }
+  if (gs.asset_manager)
+    map->resolved_tileset(*gs.asset_manager); // to find stamps
+  gs.editor_manager->execute(gs, std::make_unique<call_method_command>(*selection, "make_volume"_key, dynamic{},
+                                     "restore_storage"_key, map->storage_snapshot(), "TilemapComponent"_key));
 }
 
 void inspector_window::on_center_pivot_clicked(context& gs) {
@@ -1507,6 +1538,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   dynamic_widget_paths_.clear();
   animation_combo_widgets_.clear();
   center_pivot_button_id_ = {};
+  make_volume_button_id_ = {};
   external_open_id_ = key_t{0U};
   anchor_combo_id_ = key_t{0U};
   asset_ref_widgets_.clear();
@@ -2014,6 +2046,9 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
     } else if (event_name == "clicked"_key && center_pivot_button_id_.id != 0U
         && widget_id == center_pivot_button_id_) {
       on_center_pivot_clicked(gs);
+    } else if (event_name == "clicked"_key && make_volume_button_id_.id != 0U
+        && widget_id == make_volume_button_id_) {
+      on_make_volume_clicked(gs);
     } else if (event_name == "clicked"_key && external_open_id_.id != 0U && widget_id == external_open_id_) {
       const auto file = asset_source_location(gs, external_open_asset_, std::string{});
       std::error_code ec;

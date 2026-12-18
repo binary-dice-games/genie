@@ -584,3 +584,65 @@ TEST_F(NavManagerTest, PathAvoidsTileWall) {
   for (const auto& p : *path)
     EXPECT_FALSE(p.x > 0.0f && p.x < 20.0f && p.y > -40.0f && p.y < 60.0f) << p.x << "," << p.y;
 }
+
+// -- Tile walls (spec/53_view_directions/DESIGN.md section 3.7) --------------
+
+namespace {
+
+/// A volume map of 20-unit cells with an X wall on the line y = 20 from
+/// x = @p x0 to @p x1 cells, leaving @p door empty.
+std::shared_ptr<genie::tilemap_component> add_wall_map(genie::layer& lyr, int32_t x0, int32_t x1,
+    std::optional<int32_t> door = std::nullopt) {
+  auto map = add_tilemap(lyr, nav_tileset());
+  (*map)["volume"_key] = true;
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = x0; x <= x1; ++x)
+    if (x != door)
+      cells.push_back({x, 0});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::wall_x, 0});
+  return map;
+}
+
+genie::nav_bake_params wall_params() {
+  genie::nav_bake_params params;
+  params.cell_size = 5.0f;
+  params.agent_radius = 4.0f;
+  params.bounds_margin = 60.0f;
+  return params;
+}
+
+} // namespace
+
+TEST_F(NavManagerTest, ThinWallBlocksStepsNotWholeCells) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_wall_map(*lyr, -3, 3);
+  nav->bake(*sc, wall_params());
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {10.0f, 7.0f}));
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {10.0f, 33.0f}));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {10.0f, 19.0f}));
+  auto path = nav->find_path(*sc, {10.0f, 2.0f}, {10.0f, 40.0f});
+  ASSERT_TRUE(path.has_value());
+  bool round_the_end = false;
+  for (const auto& p : *path)
+    round_the_end = round_the_end || p.x < -60.0f || p.x > 80.0f;
+  EXPECT_TRUE(round_the_end);
+}
+
+TEST_F(NavManagerTest, PathPassesThroughADoorway) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_wall_map(*lyr, -8, 8, 0); // a 20-unit door at x in [0, 20]
+  nav->bake(*sc, wall_params());
+  auto path = nav->find_path(*sc, {50.0f, 2.0f}, {50.0f, 40.0f});
+  ASSERT_TRUE(path.has_value());
+  float max_x = 0.0f, min_x = 100.0f;
+  for (size_t i = 1; i < path->size(); ++i) {
+    const genie::vec2 a = (*path)[i - 1], b = (*path)[i];
+    if ((a.y - 20.0f) * (b.y - 20.0f) > 0.0f)
+      continue;
+    const float x = a.x + (b.x - a.x) * (20.0f - a.y) / (b.y - a.y);
+    min_x = std::min(min_x, x);
+    max_x = std::max(max_x, x);
+  }
+  EXPECT_GT(min_x, 0.0f);
+  EXPECT_LT(max_x, 20.0f);
+}

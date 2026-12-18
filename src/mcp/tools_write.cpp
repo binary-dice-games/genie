@@ -494,8 +494,17 @@ json set_scene_view(tool_context& tc, const json& a) {
       throw tool_error("out_of_range", "'zoom' must be between 0.05 and 20");
     request.zoom = zoom;
   }
-  if (request.frame.empty() == (!request.center && !request.zoom))
-    throw tool_error("invalid_argument", "give either 'frame' or 'center'/'zoom'");
+  if (a.contains("direction")) {
+    const std::string name = a["direction"].is_string() ? a["direction"].get<std::string>() : std::string{};
+    for (int i = 0; i < 4; ++i)
+      if (name == view_heading_name(static_cast<view_heading>(i)))
+        request.direction = static_cast<view_heading>(i);
+    if (!request.direction)
+      throw tool_error("invalid_argument", "'direction' must be North, East, South or West");
+  }
+  const bool moves = request.center || request.zoom;
+  if ((!request.frame.empty() && moves) || (request.frame.empty() && !moves && !request.direction))
+    throw tool_error("invalid_argument", "give either 'frame' or 'center'/'zoom', and/or 'direction'");
   tc.em.request_view(std::move(request));
   return {{"applied", true}};
 }
@@ -747,9 +756,10 @@ void register_write_tools(tool_registry& reg) {
       {{"panel", {{"type", "string"}, {"enum", kPanels}}}}, {"panel"}, S, "", show_panel);
   add("set_scene_view",
       "Move the Scene view's camera, to see something with get_screenshot (target \"scene\"): either \"frame\" "
-      "objects (centre and fit them) or \"center\" and/or \"zoom\" (pixels per world unit). It changes what the "
-      "user sees.",
-      {{"frame", {{"type", "array"}, {"items", kObjectAddr}}}, {"center", kVec2}, {"zoom", {{"type", "number"}}}},
+      "objects (centre and fit them) or \"center\" and/or \"zoom\" (pixels per world unit), and/or \"direction\" "
+      "to look north, east, south or west. It changes what the user sees.",
+      {{"frame", {{"type", "array"}, {"items", kObjectAddr}}}, {"center", kVec2}, {"zoom", {{"type", "number"}}},
+       {"direction", {{"type", "string"}, {"enum", json::array({"North", "East", "South", "West"})}}}},
       {}, S, "", set_scene_view);
   add("set_layer",
       "Rename, reorder or change a layer. \"index\" is the draw position among the layers, sketches not counted (0 = back). \"fields\": "

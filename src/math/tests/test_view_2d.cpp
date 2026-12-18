@@ -277,3 +277,105 @@ TEST(View2dPerspectiveTest, PickingAnUprightPointDiffersFromPickingTheGround) {
   EXPECT_NEAR(v.to_world_upright(base, head).y, 60.0f, 1e-3f);
   EXPECT_GT(std::fabs(v.to_world(head).y - 60.0f), 5.0f); // the ground under that pixel is elsewhere
 }
+
+// ── View direction (spec/53_view_directions/DESIGN.md) ───────────────────────
+
+namespace {
+using bdg::genie::view_heading;
+constexpr view_heading kHeadings[] = {
+    view_heading::north, view_heading::east, view_heading::south, view_heading::west};
+
+view_2d turned_view(view_heading heading, float strength = 0.0f) {
+  view_2d v = tilted_view(strength);
+  v.heading = heading;
+  return v;
+}
+} // namespace
+
+TEST(View2dHeadingTest, EachDirectionPutsItsWorldAxisUpOnScreen) {
+  const vec2 up[] = {{0.0f, -10.0f}, {10.0f, 0.0f}, {0.0f, 10.0f}, {-10.0f, 0.0f}};
+  for (int i = 0; i < 4; ++i) {
+    const view_2d v = turned_view(kHeadings[i]);
+    const vec2 centre = v.to_screen(v.camera);
+    const vec2 s = v.to_screen(v.camera + up[i]);
+    EXPECT_NEAR(s.x, centre.x, kEps) << i;
+    EXPECT_NEAR(s.y, centre.y - 10.0f * v.zoom, kEps) << i;
+  }
+}
+
+TEST(View2dHeadingTest, ToWorldInvertsToScreenInEveryDirection) {
+  for (float strength : {0.0f, 0.5f})
+    for (view_heading h : kHeadings) {
+      const view_2d v = turned_view(h, strength);
+      const vec2 p{-23.5f, 77.25f};
+      const vec2 back = v.to_world(v.to_screen(p));
+      EXPECT_NEAR(back.x, p.x, 1e-3f);
+      EXPECT_NEAR(back.y, p.y, 1e-3f);
+    }
+}
+
+TEST(View2dHeadingTest, BillboardOffsetsDoNotTurn) {
+  for (float strength : {0.0f, 0.4f})
+    for (view_heading h : kHeadings) {
+      const view_2d v = turned_view(h, strength);
+      const vec2 base{40.0f, 30.0f};
+      const vec2 foot = v.to_screen_upright(base, base);
+      const vec2 ground = v.to_screen(base);
+      EXPECT_NEAR(foot.x, ground.x, kEps);
+      EXPECT_NEAR(foot.y, ground.y, kEps);
+      const vec2 head = v.to_screen_upright(base, {base.x, base.y - 20.0f});
+      EXPECT_LT(head.y, foot.y) << "height is screen up in every direction";
+      const vec2 right = v.to_screen_upright(base, {base.x + 20.0f, base.y});
+      EXPECT_GT(right.x, foot.x) << "offsets are screen right";
+      const vec2 back = v.to_world_upright(base, v.to_screen_upright(base, {base.x + 7.0f, base.y - 9.0f}));
+      EXPECT_NEAR(back.x, base.x + 7.0f, 1e-3f);
+      EXPECT_NEAR(back.y, base.y - 9.0f, 1e-3f);
+    }
+}
+
+TEST(View2dHeadingTest, VisibleRectContainsTheScreenCorners) {
+  for (float strength : {0.0f, 0.6f})
+    for (view_heading h : kHeadings) {
+      const view_2d v = turned_view(h, strength);
+      const rect r = v.visible_rect();
+      for (vec2 s : {v.origin, vec2{v.origin.x + v.size.x, v.origin.y}, vec2{v.origin.x, v.origin.y + v.size.y},
+               v.origin + v.size}) {
+        const vec2 w = v.to_world(s);
+        EXPECT_GE(w.x, r.min.x - 1e-3f);
+        EXPECT_LE(w.x, r.max.x + 1e-3f);
+        EXPECT_GE(w.y, r.min.y - 1e-3f);
+        EXPECT_LE(w.y, r.max.y + 1e-3f);
+      }
+    }
+}
+
+TEST(View2dHeadingTest, ParallaxKeepsTheHeadingAndScreenSpaceDropsIt) {
+  const view_2d v = turned_view(view_heading::west);
+  EXPECT_EQ(v.for_scale(0.5f).heading, view_heading::west);
+  EXPECT_EQ(v.fixed_to_camera().heading, view_heading::north);
+  EXPECT_FALSE(v.is_identity());
+  EXPECT_TRUE(v.fixed_to_camera().is_identity());
+}
+
+TEST(View2dHeadingTest, ViewTransformDrawsThroughANorthViewExactlyAsTheTurnedView) {
+  const bdg::genie::transform2d world = bdg::genie::transform2d::from_trs({70.0f, 40.0f}, 0.3f, {2.0f, 1.0f});
+  const vec2 floor{3.0f, 8.0f};
+  for (float strength : {0.0f, 0.4f})
+    for (view_heading h : kHeadings) {
+      const view_2d v = turned_view(h, strength);
+      const view_2d north = v.facing_north();
+      const vec2 local{-5.0f, -11.0f};
+      // Flat: the point turns with the ground.
+      const vec2 flat = north.to_screen(v.view_transform(world, false).apply(local));
+      const vec2 flat_direct = v.to_screen(world.apply(local));
+      EXPECT_NEAR(flat.x, flat_direct.x, 1e-2f);
+      EXPECT_NEAR(flat.y, flat_direct.y, 1e-2f);
+      // Upright: only the floor point turns.
+      const bdg::genie::transform2d t = v.view_transform(world, true, floor);
+      const vec2 up = north.to_screen_upright(t.apply(floor), t.apply(local));
+      const vec2 offset = world.apply(local) - world.apply(floor);
+      const vec2 up_direct = v.to_screen_upright(world.apply(floor), world.apply(floor) + offset);
+      EXPECT_NEAR(up.x, up_direct.x, 1e-2f);
+      EXPECT_NEAR(up.y, up_direct.y, 1e-2f);
+    }
+}

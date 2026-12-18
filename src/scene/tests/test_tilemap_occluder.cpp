@@ -274,3 +274,17 @@ TEST_F(TilemapOccluder, LightInsideTheRingsHoleStillSeesTheRing) {
     nearest = std::min(nearest, t.enter);
   EXPECT_NEAR(nearest, 5.0f, 0.2f); // the hole's wall, 5 away
 }
+
+TEST_F(TilemapOccluder, WallFacesAddOpenSegments) {
+  auto ts = occluder_set();
+  (*map)["volume"_key] = true;
+  map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1, 2}, std::nullopt, {genie::tile_face::wall_x, 0});
+  map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::wall_y, 0});
+  auto o = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
+  EXPECT_TRUE(o.loops.empty());
+  ASSERT_EQ(o.walls.size(), 2u); // one X run (tile 2 does not occlude), one Y run
+  EXPECT_FLOAT_EQ(o.walls[0][1].x, 2.0f);
+  EXPECT_FLOAT_EQ(o.walls[0][1].y, 1.0f);
+  EXPECT_FLOAT_EQ(o.walls[1][0].x, 2.0f);
+  EXPECT_FLOAT_EQ(o.walls[1][1].y, 2.0f);
+}

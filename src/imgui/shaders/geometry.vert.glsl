@@ -16,19 +16,23 @@ layout(location = 0) in vec2 in_position; // clip-space (NDC) x, y
 layout(location = 1) in vec3 in_uv_emissive; // texture u, v, emissive
 layout(location = 2) in vec4 in_color; // tint: mesh colour or particle colour
 layout(location = 3) in vec2 in_facing; // height above the sprite base, upright flag
-layout(location = 4) in vec3 in_normal_sign_w; // -1 for a mirrored axis of the normal map; clip w
+// -1 for a mirrored axis of the normal map, +-2 to also swap its x and y
+// (a turned view, spec/53_view_directions); z: clip w.
+layout(location = 4) in vec3 in_normal_sign_w;
 
 layout(location = 0) out vec2 v_uv;
 layout(location = 1) out float v_emissive;
 layout(location = 2) out vec4 v_color;
 layout(location = 3) out vec2 v_facing;
 layout(location = 4) out vec2 v_normal_sign;
+layout(location = 5) flat out float v_normal_swap;
 
 void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
-  v_normal_sign = in_normal_sign_w.xy;
+  v_normal_sign = sign(in_normal_sign_w.xy);
+  v_normal_swap = abs(in_normal_sign_w.x) > 1.5 ? 1.0 : 0.0;
   // Stored as (h + 64) / 512, so an 8-bit channel covers -64..448.
   v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
   // to_clip() (genie_ui_renderer.cpp) emits NDC with -1 = the screen's top

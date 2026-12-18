@@ -58,10 +58,10 @@ int gather_tilemap_edges(
     cache.stamp = stamp;
   }
   std::set<std::pair<int32_t, int32_t>> present;
-  for (tile_coord chunk : map.chunk_coords()) {
+  for (tile_coord chunk : tilemap_collision_chunks(map)) {
     const std::pair<int32_t, int32_t> key{chunk.x, chunk.y};
     present.insert(key);
-    const uint64_t rev = map.chunk_revision(chunk);
+    const uint64_t rev = tilemap_collision_revision(map, chunk);
     auto it = cache.chunks.find(key);
     if (it == cache.chunks.end() || it->second.first != rev)
       it = cache.chunks.insert_or_assign(key, std::make_pair(rev, tilemap_chunk_occluders(map, *ts, chunk))).first;
@@ -73,6 +73,12 @@ int gather_tilemap_edges(
         for (size_t i = 0; i < loop.size(); ++i)
           out.push_back({world.apply(loop[i]), world.apply(loop[(i + 1) % loop.size()]), next, true,
               occlusion::cull_mode::disabled, mask});
+      if (keep_if_in_reach(out, first, bounds))
+        ++next;
+    }
+    for (const std::array<vec2, 2>& wall : outline.walls) {
+      const size_t first = out.size();
+      out.push_back({world.apply(wall[0]), world.apply(wall[1]), next, false, occlusion::cull_mode::disabled, mask});
       if (keep_if_in_reach(out, first, bounds))
         ++next;
     }

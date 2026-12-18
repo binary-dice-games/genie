@@ -19,6 +19,7 @@
 #include <optional>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace bdg::genie {
@@ -133,7 +134,12 @@ class nav_grid {
   // ── Baking API (used by nav_manager::bake()) ────────────────────────
 
   /// @brief Discards every cell, keeping `cell_size()`/`mode()`.
-  void clear() { cells_.clear(); }
+  void clear() {
+    cells_.clear();
+    walls_.clear();
+    blocked_x_.clear();
+    blocked_y_.clear();
+  }
 
   /// @brief Marks @p c walkable with a neutral (1.0) terrain cost. Bake
   ///        order: mark every in-bounds cell open first, then
@@ -151,6 +157,49 @@ class nav_grid {
     auto it = cells_.find(c);
     if (it != cells_.end() && it->second.walkable)
       it->second.terrain_cost = std::max(it->second.terrain_cost, multiplier);
+  }
+
+  /// @brief Adds a thin obstacle, a convex polygon in world space (a tile
+  ///        wall, spec/53_view_directions/DESIGN.md section 3.7): steps and
+  ///        segments crossing it are refused, and cells whose centre it
+  ///        covers are blocked. Call after the `mark_open()` pass.
+  void add_wall(std::vector<vec2> polygon) {
+    if (polygon.size() < 3)
+      return;
+    wall w;
+    w.bounds = {polygon[0], polygon[0]};
+    for (vec2 p : polygon) {
+      w.bounds.min = {std::min(w.bounds.min.x, p.x), std::min(w.bounds.min.y, p.y)};
+      w.bounds.max = {std::max(w.bounds.max.x, p.x), std::max(w.bounds.max.y, p.y)};
+    }
+    w.polygon = std::move(polygon);
+    const nav_cell_coord lo = world_to_cell(w.bounds.min);
+    const nav_cell_coord hi = world_to_cell(w.bounds.max);
+    for (std::int32_t cy = lo.cy - 1; cy <= hi.cy + 1; ++cy)
+      for (std::int32_t cx = lo.cx - 1; cx <= hi.cx + 1; ++cx) {
+        const vec2 centre = cell_to_world({cx, cy});
+        if (crosses(w, centre, cell_to_world({cx + 1, cy})))
+          blocked_x_.insert({cx, cy});
+        if (crosses(w, centre, cell_to_world({cx, cy + 1})))
+          blocked_y_.insert({cx, cy});
+        if (crosses(w, centre, centre))
+          mark_blocked({cx, cy});
+      }
+    walls_.push_back(std::move(w));
+  }
+
+  /// @brief Calls @p fn with each `add_wall()` polygon, for editor overlays.
+  void for_each_wall(const std::function<void(const std::vector<vec2>&)>& fn) const {
+    for (const wall& w : walls_)
+      fn(w.polygon);
+  }
+
+  /// @brief False iff a wall lies between the orthogonally adjacent cells
+  ///        @p a and @p b.
+  bool step_open(nav_cell_coord a, nav_cell_coord b) const {
+    if (a.cy == b.cy)
+      return blocked_x_.count({std::min(a.cx, b.cx), a.cy}) == 0;
+    return blocked_y_.count({a.cx, std::min(a.cy, b.cy)}) == 0;
   }
 
   /// @brief Recomputes every walkable cell's `standable` flag (Sideview
@@ -219,8 +268,13 @@ class nav_grid {
       if (!cell || !cell->walkable)
         continue;
       if (dx != 0 && dy != 0) {
-        if (!is_walkable({from.cx + dx, from.cy}) || !is_walkable({from.cx, from.cy + dy}))
+        const nav_cell_coord side_x{from.cx + dx, from.cy}, side_y{from.cx, from.cy + dy};
+        if (!is_walkable(side_x) || !is_walkable(side_y))
           continue; // corner-cutting prevention
+        if (!step_open(from, side_x) || !step_open(side_x, to) || !step_open(from, side_y) || !step_open(side_y, to))
+          continue; // no diagonal past a wall end
+      } else if (!step_open(from, to)) {
+        continue;
       }
       float dist = (dx != 0 && dy != 0) ? kSqrt2 : 1.0f;
       out.push_back({to, dist * cell->terrain_cost});
@@ -325,11 +379,14 @@ class nav_grid {
   }
 
   /// @brief True iff the straight segment from @p a to @p b crosses no
-  ///        blocked cell, checked via `rect::intersect_ray()` against every
+  ///        wall (`add_wall()`) and no blocked cell, checked via `rect::intersect_ray()` against every
   ///        blocked cell whose rect falls within the segment's own bounding
   ///        box (never a full-grid scan). Used for Sideview jump-edge
   ///        feasibility and world-space path string-pulling alike.
   bool segment_clear(vec2 a, vec2 b) const {
+    for (const wall& w : walls_)
+      if (crosses(w, a, b))
+        return false;
     nav_cell_coord ca = world_to_cell(a);
     nav_cell_coord cb = world_to_cell(b);
     std::int32_t min_cx = std::min(ca.cx, cb.cx) - 1, max_cx = std::max(ca.cx, cb.cx) + 1;
@@ -422,6 +479,40 @@ class nav_grid {
   }
 
  private:
+  struct wall {
+    std::vector<vec2> polygon;
+    rect bounds;
+  };
+
+  /// @brief True iff segment @p a @p b touches the convex polygon of @p w
+  ///        (either winding).
+  static bool crosses(const wall& w, vec2 a, vec2 b) {
+    if (std::max(a.x, b.x) < w.bounds.min.x || std::min(a.x, b.x) > w.bounds.max.x ||
+        std::max(a.y, b.y) < w.bounds.min.y || std::min(a.y, b.y) > w.bounds.max.y)
+      return false;
+    const std::size_t n = w.polygon.size();
+    float area = 0.0f;
+    for (std::size_t i = 0; i < n; ++i) {
+      const vec2 p = w.polygon[i], q = w.polygon[(i + 1) % n];
+      area += p.x * q.y - q.x * p.y;
+    }
+    const float sign = area >= 0.0f ? 1.0f : -1.0f;
+    float enter = 0.0f, exit = 1.0f;
+    for (std::size_t i = 0; i < n; ++i) {
+      const vec2 p = w.polygon[i], q = w.polygon[(i + 1) % n];
+      // Signed distance-like value, >= 0 inside this edge.
+      auto side = [&](vec2 v) { return sign * ((q.x - p.x) * (v.y - p.y) - (q.y - p.y) * (v.x - p.x)); };
+      const float sa = side(a), sb = side(b);
+      if (sa < 0.0f && sb < 0.0f)
+        return false;
+      if (sa < 0.0f)
+        enter = std::max(enter, sa / (sa - sb));
+      else if (sb < 0.0f)
+        exit = std::min(exit, sa / (sa - sb));
+    }
+    return enter <= exit;
+  }
+
   /// @brief Cell path found by `search_cells()`, paired with each cell's
   ///        cumulative A* cost from the start (`cost[0] == 0`) -- carried
   ///        alongside the coordinates so `string_pull()` can compare a
@@ -584,6 +675,9 @@ class nav_grid {
   float cell_size_;
   nav_mode mode_;
   std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> cells_;
+  std::vector<wall> walls_;
+  /// Cells whose step to +x / +y crosses a wall.
+  std::unordered_set<nav_cell_coord, nav_cell_coord_hash> blocked_x_, blocked_y_;
 };
 
 } // namespace bdg::genie

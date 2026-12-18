@@ -63,7 +63,9 @@ constexpr const char* kLayout = R"JSON({
           "rect": { "type": "Button", "label": "", "tooltip": "Rectangle (R)", "order": 1 },
           "fill": { "type": "Button", "label": "", "tooltip": "Bucket fill (G)", "order": 2 },
           "erase": { "type": "Button", "label": "", "tooltip": "Eraser (E); Shift erases one stamp piece", "order": 3 },
-          "pick": { "type": "Button", "label": "", "tooltip": "Picker (I, or Alt-click)", "order": 4 }
+          "pick": { "type": "Button", "label": "", "tooltip": "Picker (I, or Alt-click)", "order": 4 },
+          "floor": { "type": "Button", "label": "Floor", "tooltip": "Paint floor tiles (T)", "visible": false, "order": 5 },
+          "wall": { "type": "Button", "label": "Wall", "tooltip": "Paint the walls seen face on (T)", "visible": false, "order": 6 }
         } },
         "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 2 },
         "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 3 },
@@ -170,6 +172,14 @@ void tile_palette_window::on_init() {
       (*e)["icon"_key] = genie_icon(std::string{"tile_"} + name);
     });
   }
+  tree.with("vbox.body.tools.floor", [&](const auto& e) {
+    floor_id_ = wish_id_of(e);
+    floor_ptr_ = e;
+  });
+  tree.with("vbox.body.tools.wall", [&](const auto& e) {
+    wall_id_ = wish_id_of(e);
+    wall_ptr_ = e;
+  });
   tree.with("vbox.body.pages.page", [&](const auto& e) {
     page_id_ = wish_id_of(e);
     page_ptr_ = e;
@@ -376,6 +386,13 @@ void tile_palette_window::update_checked(context& gs) {
   std::string items = "Random";
   int32_t value = 0;
   auto [map, ts] = selected_map(gs);
+  // Floor / Wall, for volume maps (spec/53_view_directions).
+  const bool volume = map && map->volume();
+  const bool walls = gs.editor_manager->tile_wall_mode();
+  (*floor_ptr_)["visible"_key] = volume;
+  (*wall_ptr_)["visible"_key] = volume;
+  (*floor_ptr_)["checked"_key] = !walls;
+  (*wall_ptr_)["checked"_key] = walls;
   if (ts && brush.kind == tile_brush::kind_t::stamp)
     if (const tile_group* g = ts->group(brush.id)) {
       for (size_t i = 0; i < g->variants.size(); ++i)
@@ -471,7 +488,10 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
     on_page_event(gs, widget_id, payload);
     return;
   }
-  if (event_name == "clicked"_key) {
+  if (event_name == "clicked"_key && (widget_id == floor_id_ || widget_id == wall_id_)) {
+    em.set_tile_wall_mode(widget_id == wall_id_);
+    update_checked(gs);
+  } else if (event_name == "clicked"_key) {
     if (auto it = tool_buttons_.find(widget_id); it != tool_buttons_.end()) {
       em.set_tile_tool(em.current_tile_tool() == it->second ? tile_tool::none : it->second);
     } else if (auto bt = brush_buttons_.find(widget_id); bt != brush_buttons_.end()) {
