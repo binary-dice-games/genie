@@ -9,6 +9,9 @@ Builds on 53 (volume maps, faces, row ordering),
 [../17_navigation/DESIGN.md](../17_navigation/DESIGN.md). Project-wide
 decisions: [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
 
+[../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) builds on this with a
+side view and vertical-plane games, and widens the level range.
+
 ## 1. Purpose and scope
 
 A volume map (53) becomes a 3D grid: floor and wall faces on any **level**, so

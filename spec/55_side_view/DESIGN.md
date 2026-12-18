@@ -1,0 +1,247 @@
+# 55_side_view -- side view as a second view of the 3D grid
+
+Status: planned; needs [../54_tilemap_levels](../54_tilemap_levels/DESIGN.md)
+first. Implementation steps: [PLAN.md](PLAN.md).
+
+Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
+(blocks and faces, headings), 54 (levels, ramps, elevation),
+[../49_fake_perspective/DESIGN.md](../49_fake_perspective/DESIGN.md),
+[../11_physics/DESIGN.md](../11_physics/DESIGN.md) and
+[../17_navigation/DESIGN.md](../17_navigation/DESIGN.md). Project-wide
+decisions: [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
+
+## 1. Purpose and scope
+
+Projects 49, 53 and 54 built a 3D grid seen from above. This project makes a
+side view (platformers such as Mario) a second view of the **same** grid.
+Switching between the two views changes no data.
+
+In scope: a view pitch (`Top`/`Side`) for the camera and the editor; drawing
+and painting tilemaps in side view, with and without perspective; physics,
+collision and navigation in the vertical plane, with gravity and jumping along
+z; culling the faces a view cannot show, in both pitches; converting planar
+side-scrolling scenes.
+
+Not in scope: isometric and hex maps, free camera angles or an animated turn
+between views, a 3D physics engine, moving in depth (y) in side-scrolling
+games, directional character art.
+
+## 2. One space
+
+| Axis | Meaning | Top view, looking north | Side view, looking north |
+|---|---|---|---|
+| x | sideways | screen right | screen right |
+| y | depth on the floor (south is +y) | screen down | into the screen (-y is farther) |
+| z | height, in levels | screen up (oblique, 53 3.5) | screen up |
+
+`x` and `y` are an object's world position, as today. `z` is its `"elevation"`
+(54 section 3.2). A grid cell is a cube: cell width, cell depth and level
+height are equal.
+
+A **view** is a heading (53: `North`, `East`, `South`, `West`) and a **pitch**
+(`Top`, `Side`). With `q` the turned floor position, both orthographic views
+are one formula, `screen = (q.x, k * q.y - z)`: `k = 1` for `Top` (today's
+oblique view) and `k = 0` for `Side`.
+
+| Block face | Side view, ortho | Side view, perspective |
+|---|---|---|
+| Facing the viewer (`south` looking north) | visible | visible |
+| `floor`, `top` | edge on: not drawn | visible above and below the horizon |
+| Sides (`east`, `west`) | edge on: not drawn | visible off the screen centre |
+| Facing away | not drawn | not drawn |
+
+In side view a `floor` face is seen from either side under perspective: from
+above below the horizon (the top of the block under it) and from below above it.
+
+### 2.1 Volume scenes are opt-in
+
+Scene field `"space"` (`key`): `Planar` (default) or `Volume`.
+
+- `Planar` is exactly today's engine, including side-scrollers that use world y
+  as height, their Box2D gravity and `Sideview` navigation. Nothing changes.
+- `Volume` uses this document: z is height and either pitch may look at the
+  scene. Top-down scenes that use 53 and 54 switch to it with no change to
+  their data.
+
+### 2.2 The physics plane
+
+Scene field `"physics_plane"` (`key`, volume scenes) says which plane of the
+grid the game is played in. It is independent of the view's pitch.
+
+| Value | Simulated | Fixed | Gravity | Games |
+|---|---|---|---|---|
+| `Floor` (default) | x, y | level (54) | none; ramps and drops as 54 | top-down |
+| `Vertical` | x, z | depth row `y` | -z | side-scrolling |
+
+In a `Vertical` scene nothing moves in or out along y. Perspective shows the
+other depth rows, but they are scenery.
+
+## 3. Key abstractions
+
+### 3.1 `view_2d::pitch`
+
+`view_2d` gains `pitch` and the camera's height `camera_z`. Every projection
+takes a ground point and a height (`to_screen_upright()` already does);
+callers pass `z` instead of subtracting it from y. `depth()` and the sort key
+come from `q.y` in both pitches.
+
+**Perspective in side view** is a pinhole camera looking horizontally. For a
+point `d = camera.y - q.y` behind the camera's focus plane:
+
+```
+w      = 1 + s * d / h
+screen = ((q.x - camera.x), -(z - camera_z)) * zoom / w + centre
+```
+
+`s` is the camera's `"perspective"`, `h` half the view height (49 section 2).
+It is an exact projection, so every vertex carries `w` and textures do not
+bend. The focus plane is drawn at 1:1, as the orthographic view. Camera field
+`"horizon"` (levels, default 2) raises the eye above the camera's focus so
+floors are seen; `"perspective_lean"` applies to `Top` only.
+
+The camera gains `"view_pitch"` (`Top` default), beside `"view_direction"`.
+Scripts get `genie.camera.pitch`; `view_to_world()` keeps mapping screen
+directions to floor directions. Which input jumps and which moves in depth is
+the game's choice.
+
+### 3.2 Which faces are drawn
+
+A view draws only the face planes it can show. The others are dropped before
+any tile is visited, by skipping their chunk keys (53 section 3.4), in both
+pitches. Looking north:
+
+| View | Orthographic | Perspective |
+|---|---|---|
+| `Top` | `floor`, `south` | `floor`, `south`, `east`, `west` |
+| `Side` | `south` | `floor`, `south`, `east`, `west` |
+
+Other headings turn the face names with the view. Under perspective a chunk
+wholly left or right of the eye also skips the side faces that point away
+there. This applies to `Top` as built by 53, which today visits every face and
+rejects the hidden ones quad by quad. Picking and ordering use the same set.
+Editor overlays that mark hidden faces (53 "Side Walls") ask for them
+explicitly.
+
+In an orthographic view, slices also overlap with no sense of depth: in `Side`,
+objects and faces of different depth rows cover one another in draw order.
+That is accepted; a game that wants visible depth turns perspective on.
+
+### 3.3 Slices and draw order
+
+A **slice** is one layer of blocks across the view axis: a level in `Top`, a
+depth row in `Side`. The camera's slice is that of its focus.
+
+- **Culling** generalises 54 `"level_cull"`: `Below` hides what lies between
+  the viewer and the camera's slice (storeys above in `Top`, rows in front in
+  `Side`). `Auto` in `Side` is `Below`. `"level_visibility": Always` (54)
+  keeps a tile drawn, for foreground scenery.
+- **Order** in `Side`: depth rows far to near. Within a row, floor faces from
+  the farthest level from the eye inward, side faces from the outermost column
+  inward with the row's objects between them (53 section 3.6), then the facing
+  faces.
+- Objects, particles and texts stand at `(x, z)` with depth `y`; in
+  perspective they scale by `1 / w`. `Flat` ones lie on the floor.
+- Picking follows the drawn faces and order. Pointer and `screen_to_world`
+  points lie on the camera's slice: its depth row in `Side`.
+- A layer flagged `"backdrop"` (parallax backgrounds, spec 25) keeps planar
+  coordinates, screen right and up, in either pitch.
+
+### 3.4 Vertical-plane physics
+
+A `Vertical` scene runs Box2D in (x, z), the same simulation a planar
+side-scroller has today: body coordinates are `(x, -z)` in world units, gravity
+points down them, and rotation is about the depth axis. Tumbling, joints and
+`"gravity_scale"` work unchanged. A body's `y` picks its depth row; it is not
+simulated, and bodies and tiles of different rows do not touch (a script may
+move a body to another row). Levels become signed (-256..255), since a tall
+platformer map exceeds 54's 32.
+
+**Tile collision follows one rule in both planes.** A face lying along the
+physics plane fills its cell; a face across it is a thin edge.
+
+| Face | `Floor` plane (53, 54) | `Vertical` plane |
+|---|---|---|
+| `floor` | cell collision | platform along the line `z`; tile property `"one_way"` lets bodies jump up through |
+| `north`, `south` | thin strip | cell collision in (x, z): `Full`, ramps, `Sprite` |
+| `east`, `west` | thin strip | thin wall along the column line |
+
+So a platformer's painted front face is solid ground with no extra setting, and
+its `RampLeft`/`RampRight` tiles keep their slopes. A block is solid if either
+of its `north` or `south` faces collides.
+
+### 3.5 Navigation
+
+Navigation follows the physics plane, not the view; `"nav_mode"` is ignored in
+volume scenes. `Floor` is 54 section 3.5. `Vertical` is today's `Sideview`
+graph (17: walk, fall, jump) built from the collision of 3.4, one grid per
+depth row, with jumps rising along z. Paths do not change rows.
+
+### 3.6 Lights, audio and the rest
+
+- In a `Vertical` scene lights are computed in (x, z) of their depth row, with
+  that row's collision faces as occluders and shadow casters, as a planar
+  side-scroller looks today.
+- Audio panning uses screen x.
+- Particle gravity, wind and attractors act in the physics plane.
+
+## 4. Editor
+
+- **View control:** `Top | Side` beside `N E S W`. Transient, per Scene view.
+- **Slice control:** 53's Level control names the axis: `Level` in `Top`,
+  `Depth` in `Side` (`PgUp`/`PgDn`). The grid is drawn on the active slice;
+  farther slices are tinted, nearer ones hidden or translucent (View menu).
+- **Face buttons** (53 section 4) keep their meaning. `Wall` paints the facing
+  face, the main platformer tile: brush, rectangle, fill and stamps work in
+  the (x, z) plane, stamp rows going down the screen as drawn. `Floor` and
+  `Top` faces are edge on: the ghost is a line, and they are easier to check
+  with the Scene view's perspective preview (View menu, `Side` only).
+- **Terrain autotiling** applies to facing faces in `Side` view (neighbours in
+  x and z), and to floors in `Top` as today.
+- Gizmos in `Side` move x and elevation within the active slice; depth is
+  edited in the Inspector or with the slice keys.
+- **Make Volume Scene** (scene menu, confirmed, undoable) converts a planar
+  side-scroller: object `(x, y)` becomes `x`, elevation `-y / cell`, depth 0;
+  tile `(cx, cy)` becomes the facing face of block `(cx, 0, -cy - 1)`;
+  `"physics_plane"` becomes `Vertical`. Physics behaves as before.
+
+## 5. Design decisions
+
+- **D1. One grid; a view only projects.** Rejected: a side view with its own
+  axes, which would need two map formats.
+- **D2. A scene simulates one plane.** Side-scrollers need the vertical plane,
+  which Box2D handles as it does today. Rejected: moving in depth while
+  jumping, which needs height integrated outside Box2D or a 3D engine, and no
+  targeted game needs it.
+- **D3. Opt-in `"space"`** rather than reinterpreting existing scenes.
+- **D4. Collision is decided by face direction against the physics plane,** so
+  house walls stay thin and platformer blocks are solid with one rule.
+- **D5. Side perspective is a true pinhole,** unlike the top view's ground
+  homography, which keeps its own formula and lean.
+- **D6. Hidden face planes are culled by chunk key,** not per quad.
+
+## 6. Limitations
+
+- Orthographic views show no depth between slices.
+- Side-scrollers cannot move in depth.
+- Upright art is the same from every view.
+
+## 7. Integration boundaries
+
+`src/math/view_2d`, `src/scene` (scene, camera, pose, rigidbody, tilemap),
+`src/physics`, `src/navigation`, `src/imgui` and `src/render` (ordering,
+lighting of both backends), `src/editor`, `src/net`, `src/scripting`,
+`src/mcp`, `src/audio`, `docs/`. No bison or wish change expected.
+
+## 8. Testing
+
+- `view_2d`: round trip in every heading and pitch, with and without
+  perspective; `Top` unchanged.
+- The same scene simulated under both pitches gives identical positions.
+- `Vertical` physics: fall and land on a facing face, ramps, one-way floor,
+  side-face wall; rows do not collide.
+- Navigation: walk, fall and jump links per row; no jump through a block.
+- Render: the face sets of 3.2 (hidden planes are not visited), slice order
+  and culling.
+- Editor: painting and autotiling in `Side`, undo; Make Volume Scene and undo.
+- Planar scenes: existing tests unchanged; `Top` images unchanged by face
+  culling.
