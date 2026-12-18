@@ -41,17 +41,20 @@ Directions are named by where the viewer looks. `North` is today's view
 | `South` | +y | -x | X-aligned |
 | `West` | -x | -y | Y-aligned |
 
-A **wall face** is a vertical rectangle standing on one grid line segment. An
-**X wall** runs along x, a **Y wall** along y. A wall face has zero thickness
-and one tile, seen from both sides.
+A **wall face** is one side of a grid block: a vertical rectangle standing on
+one edge of a cell. North and south faces run along x (an **X wall**), east
+and west faces along y (a **Y wall**). A wall face has zero thickness, one
+tile and one side: it is seen only from outside its block.
 
 | Surface | Face-on views (ortho) | Side views (ortho) | Side views (perspective) |
 |---|---|---|---|
 | Floor tile | visible, rotated with the view | visible, rotated | visible |
-| Wall face | visible, upright | edge on: not drawn | visible as a trapezoid |
+| Wall face turned to the viewer | visible, upright | edge on: not drawn | visible as a trapezoid |
+| Wall face turned away | not drawn | not drawn | not drawn |
 
-So in a `North` view with perspective, Y walls appear, converging toward the
-vanishing point, and X walls look as they do today.
+So a `North` view shows south faces and, with perspective, the west faces of
+blocks right of the screen centre and the east faces of blocks left of it,
+converging toward the vanishing point.
 
 ## 3. Key abstractions
 
@@ -122,13 +125,19 @@ Gameplay stays in world space. Scripts get `genie.camera.direction`,
 
 Faces of cell `(x, y)`, which spans `[x, x+1] x [y, y+1]` in cell units:
 
-| `tile_face` | Surface | Canonical position |
+| `tile_face` | Surface | Position |
 |---|---|---|
-| `floor` | the cell | the cell |
-| `wall_x` | X wall | the cell's south edge, line `y + 1` |
-| `wall_y` | Y wall | the cell's west edge, line `x` |
+| `floor` (`bottom`) | the block's bottom | the cell |
+| `south` | X wall seen looking north | the cell's south edge, line `y + 1` |
+| `north` | X wall seen looking south | the cell's north edge, line `y` |
+| `west` | Y wall seen looking east | the cell's west edge, line `x` |
+| `east` | Y wall seen looking west | the cell's east edge, line `x + 1` |
 
-Each grid line segment has one slot per **level**. A level is one cell tall: a
+A face is addressed by `(x, y)`, level and face. The `top` of a block is not
+stored: it is the `floor` of the level above, and methods that take a face
+name accept `top` as that. Each block has its own side faces per **level**, so
+a grid line has two slots, one per side; a wall seen from both sides paints
+both. A level is one cell tall: a
 wall face of level `L` spans heights `L` to `L + 1` cells. Tall walls are
 stacks of faces, and a wall stamp is one: its bottom row is on the current
 level, the next row on level `+1`, and so on. In this project floors and
@@ -136,12 +145,10 @@ characters are on level 0 only, so only level-0 faces collide, block
 navigation and occlude; a column of stacked faces casts one shadow card of
 their total height. Project 54 adds floors on upper levels and ramps.
 
-A wall tile's stored value is the tile id, with bit 30 (`kTileMirrored`) set
-when the image must be mirrored along its edge in the canonical orientation
-(X wall seen from the north view, Y wall seen from the east view). Tile ids
-stay below 2^23 (30 section 5.6). Painting sets the bit so the wall looks as
-painted from the painting side; from the other side it is mirrored, like a
-real plane, which keeps a multi-tile facade continuous.
+A wall tile's stored value is the tile id. Earlier maps had one slot per line
+segment with a mirror bit (`kTileMirrored`, bit 30) for walls painted from
+behind; loading moves those faces to the block on the other side of the line
+(`north` of `(x, y + 1)`, `east` of `(x - 1, y)`).
 
 ### 3.4 Storage
 
@@ -152,13 +159,15 @@ keyed by `(cx, cy, face, level)`.
 
 `get_tile`, `set_tiles`, `erase`, `fill` and `bounds` take trailing optional
 `face` (key, default `floor`) and `level` (default 0) after `page`. `world_to_edge(x, y) ->
-[cx, cy, face]` returns the nearest grid line segment. Planar maps reject a
-face other than the default.
+[cx, cy, face]` returns the containing cell and its nearest side. Planar maps
+reject a face other than the default.
 
 ### 3.5 Drawing a wall face
 
-The face's image is anchored as an orthogonal tile (30 section 6.5): its left
-end at the edge's end that is screen left when seen face on, `cell width`
+A face whose screen quad is wound backwards is turned away and is neither
+drawn nor picked. The image is anchored as an orthogonal tile (30 section
+6.5): its left end at the edge's end that is screen left seen from outside the
+block (`tile_face_segment()`), `cell width`
 wide per tile width, its height the wall's height (a 32 x 64 image on 32
 cells is a two-cell wall).
 
@@ -195,7 +204,7 @@ layer. `sort_cells()` implements this and picking uses the same order.
 ### 3.7 Collision, navigation, shadows, light
 
 - **Physics.** A wall face whose tile's `collision` is not `None` is a solid
-  strip on its edge, `"wall_thickness"` wide (map field, default 4 world
+  strip on its edge (one strip per line segment, whichever side is painted), `"wall_thickness"` wide (map field, default 4 world
   units, centred on the line). `Sprite` and ramp values count as `Full` on
   walls. Collinear runs merge into one shape. Floor faces collide as cells,
   as today. A doorway is an empty edge or a `None` tile.
@@ -213,39 +222,58 @@ layer. `sort_cells()` implements this and picking uses the same order.
 
 - **Scene toolbar:** a `N E S W` direction control; `,` and `.` turn left and
   right. A compass in the view corner shows the direction of a turned view.
-- **Tiles panel:** for a volume map a face selector **Floor / Wall** (`T`
-  toggles). The wall axis follows the view: there is no second choice to make.
+- **Tiles panel:** for a volume map a face selector **Floor / Wall / Sides
+  / Top** (`T` cycles). Sides writes all four side faces of each block of a
+  square brush or rectangle, so thick walls need no view changes; a stamp
+  gives each face the column that falls on it along that face's run. Top paints the floor of the level above the active one (the
+  blocks' upper face), hovered where it is drawn. The wall axis follows the view: there is no second choice to make.
 - **Painting on a wall** targets the near (screen bottom) edge of the hovered
-  cell, so the preview stands where the tile will:
+  cell, the face of that block turned to the viewer:
 
   | View | Writes |
   |---|---|
-  | `North` | `wall_x` of `(x, y)` |
-  | `East` | `wall_y` of `(x, y)` |
-  | `South` | `wall_x` of `(x, y - 1)`, mirrored |
-  | `West` | `wall_y` of `(x + 1, y)`, mirrored |
+  | `North` | `south` of `(x, y)` |
+  | `East` | `west` of `(x, y)` |
+  | `South` | `north` of `(x, y)` |
+  | `West` | `east` of `(x, y)` |
 
   Brush and rectangle draw runs of wall along the screen's horizontal axis;
   stamps lay their columns along the run and their rows upward: the bottom
   row on the current level (0 until 54), each row above on the next level, as
   one undo step. Eraser and picker act on the selected face kind. Terrain autotiling
   applies to floor faces only.
-- **Side walls** are edge on in the Scene view, so an overlay marks them as
-  thin lines (View menu, "Side Walls", default on).
+- **Faces have no thickness:** walls seen edge on are not visible in the Scene
+  view. An overlay can mark them (View menu, "Side Walls", default off).
+- **Thickness is built by hand** (section 4.1): a block at least one cell
+  thick, its sides wall faces and its top a floor face one level up.
 - **Make Volume** (Inspector button, confirmed, undoable): `Flat` maps become
-  floor faces; `Upright` maps become `wall_x` faces, with the stacked pieces of
+  floor faces; `Upright` maps become `south` faces, with the stacked pieces of
   a stamp (49 section 3.4) on successive levels of one line. The dialog states that
   wall collision changes from whole cells to thin strips. Create > 2D > Tilemap
   keeps creating planar maps; a second entry creates a volume map.
+
+### 4.1 Top faces
+
+The grid is a stack of blocks and every tile is one face of a block. A
+**Level** control in the Tiles panel (`PgUp`/`PgDn`, 0..31) sets the level all
+tools paint on, floors and walls. The grid and the hovered cell are shown on
+that level's plane, one cell up the screen per level.
+
+A floor face above level 0 is drawn at height `level` cells, in the row order
+of 3.6 after the walls below it and before the walls standing on its level. It
+hides floor shadows but receives none, is lit as ground at its screen position,
+and does not collide, block navigation or occlude light: storeys that can be
+walked on, ramps and per-level lighting remain project 54.
 
 ## 5. Design decisions
 
 - **D1. Faces on grid lines, not a per-tile axis flag on cells.** A flag
   allows only one wall per cell, so a room corner could not be built, and the
   wall's position would change with the view.
-- **D2. One image per wall, mirrored behind.** The views that show an axis
-  show the same walls, as requested. Separate inside and outside images would
-  double the slots; it can be added later as two more faces.
+- **D2. One-sided faces per block.** A block has its own north, east, south
+  and west faces, so the two sides of a wall can differ and a thick wall is a
+  block with a top. Rejected: one two-sided slot per line segment, which showed
+  a wall from views that should not see it.
 - **D3. Rotation inside `view_2d`.** One projection, so picking, gizmos,
   overlays and culling follow without their own cases. Rejected: rotating
   scene objects, which would disturb physics and saved data.
@@ -276,11 +304,12 @@ bison or wish change expected.
 
 - `view_2d`: round trip in all four headings with and without perspective;
   `north` bit identical; billboard offsets not rotated; `visible_rect`.
-- Component: face storage round trip, planar saves unchanged, mirrored bit,
+- Component: face storage round trip, planar saves unchanged, conversion of
+  mirrored faces,
   pages, Make Volume and undo.
 - Render (mock renderer): face-on walls share the floor tile's line; a corner
   of two walls shares vertices; side walls absent in ortho and present with
-  perspective; order of an object on both sides of a side wall.
+  perspective; faces turned away not drawn; order of an object on both sides of a side wall.
 - Physics and navigation: thin wall blocks, doorway passes, no diagonal cut
   past a wall end.
 - Screenshots of one room in the four directions on `sdl3_gpu` and `sdl3_gl`.

@@ -67,7 +67,11 @@ std::vector<tile_coord> parse_cells(const json& a) {
 ///        step.
 json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, tilemap_component& map,
     const tileset_asset& ts, const std::vector<tile_coord>& cells, face_ref at, const std::string& page) {
-  const view_heading heading = at.face == tile_face::wall_x ? view_heading::north : view_heading::east;
+  // The view from which the face is seen.
+  const view_heading heading = at.face == tile_face::north ? view_heading::south
+      : at.face == tile_face::east                         ? view_heading::west
+      : at.face == tile_face::west                         ? view_heading::east
+                                                           : view_heading::north;
   const bool erase = a.value("erase", false);
   const tile_group* group = !erase && a.contains("group") ? ts.group(a["group"].get<int32_t>()) : nullptr;
   std::vector<wall_write> writes;
@@ -82,6 +86,8 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
     for (tile_coord c : cells)
       writes.push_back({c, at, pick_weighted(ts.candidates(full), c, map.seed())});
   } else if (group) {
+    if (at.face == tile_face::floor)
+      throw tool_error("invalid_argument", "stamps cannot be painted on a raised floor");
     for (tile_coord c : cells)
       for (wall_write w : place_wall_stamp(ts, c, heading, group->id, a.value("variant", -1), map.seed())) {
         w.at.level += at.level;
@@ -156,14 +162,15 @@ json paint_tiles(tool_context& tc, const json& a) {
     }
   } restore{*map, shown};
   map->set_page(page);
-  // Walls of a volume map (spec/53_view_directions): cells name their slots.
-  if (const std::string face_name = a.value("face", std::string{}); !face_name.empty() && face_name != "floor") {
-    const auto face = parse_tile_face(face_name);
-    if (!face)
-      throw tool_error("invalid_argument", "'face' must be floor, wall_x or wall_y");
+  // The other faces of a volume map's blocks (spec/53_view_directions).
+  const std::string face_name = a.value("face", std::string{"floor"});
+  const auto at = parse_face_ref(face_name.empty() ? "floor" : face_name, a.value("level", 0));
+  if (!at)
+    throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east or west");
+  if (!at->is_default()) {
     if (!map->volume())
-      throw tool_error("wrong_state", "only a volume map has walls");
-    return paint_wall_tiles(tc, a, ref, *map, *ts, cells, {*face, a.value("level", 0)}, page);
+      throw tool_error("wrong_state", "only a volume map has these faces");
+    return paint_wall_tiles(tc, a, ref, *map, *ts, cells, *at, page);
   }
   paint_result r;
   if (a.value("erase", false)) {
@@ -244,9 +251,9 @@ void register_tilemap_tools(tool_registry& reg) {
       {"tile", {{"type", "integer"}, {"description", "Exact tile id (no transitions)."}}},
       {"variant", {{"type", "integer"}, {"description", "Stamp variant; default random."}}},
       {"erase", {{"type", "boolean"}}},
-      {"face", {{"type", "string"}, {"enum", json::array({"floor", "wall_x", "wall_y"})},
-           {"description", "Volume maps: the surface; a wall cell names its south (wall_x) or west (wall_y) edge."}}},
-      {"level", {{"type", "integer"}, {"description", "Wall level, 0 = on the ground."}}},
+      {"face", {{"type", "string"}, {"enum", json::array({"floor", "bottom", "top", "north", "south", "east", "west"})},
+           {"description", "Volume maps: which face of the cell's block; 'top' is the floor one level up."}}},
+      {"level", {{"type", "integer"}, {"description", "Block level, 0 = on the ground."}}},
       {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
       {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},

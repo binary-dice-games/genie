@@ -880,7 +880,7 @@ TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
   for (int32_t x = 0; x < 8; ++x)
     cells.push_back({x, 0});
   // X walls on the line y = 1, the only tiles of the map.
-  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::wall_x, 0});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, 0});
   map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
   lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
   map->use_assets(physics_tileset(), nullptr);
@@ -891,7 +891,7 @@ TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
     physics->debug_step(*sc, kFixedDt);
   EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 1u);
   EXPECT_LT(position_y(*box), 1.0f); // resting on the strip
-  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 0), std::nullopt, {genie::tile_face::wall_x, 0});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 0), std::nullopt, {genie::tile_face::south, 0});
   physics->debug_step(*sc, kFixedDt);
   EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
 }

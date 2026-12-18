@@ -62,6 +62,12 @@ struct shadow_receiver {
   ImTextureID albedo{};
   bool receives = true;
   bool flat = false;           ///< Floor decal: receives floor stamps only, hides nothing.
+  /// With @p quad, the floor shadows this cell hides are erased over these
+  /// clip positions (TL, TR, BR, BL of the uv rect) with these clip w, for a
+  /// surface that is no billboard (a raised floor).
+  bool quad = false;
+  vec2 quad_clip[4]{};
+  float quad_w[4]{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
 /// @brief Everything recorded for one layer, in that layer's draw order.

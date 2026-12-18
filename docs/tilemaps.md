@@ -169,29 +169,48 @@ toggles the grid overlay. Each stroke is one undo step.
 ## Volume tilemaps and walls
 
 A **volume** tilemap (orthogonal grids) has, besides the floor tiles of its
-cells, wall faces on the grid lines: an X wall (east-west) and a Y wall
-(north-south) slot per line segment, stacked in levels one cell tall. Create one
+cells, the four side faces of the block on each cell, `north`, `east`,
+`south` and `west`, stacked in levels one cell tall. Create one
 with Create > 2D > Volume Tilemap, or turn a planar map into one with **Make
 Volume** in the Inspector (click twice; it can be undone). `Flat` maps become
-floor tiles; `Upright` maps become X walls, stamp columns on successive levels.
+floor tiles; `Upright` maps become `south` faces, stamp columns on successive
+levels.
 
-**Painting.** In the Tiles panel choose **Floor** or **Wall** (`T`). A wall goes
-on the near (screen bottom) edge of the hovered cell, so turn the view
-(`,` `.`) to paint the other axis. Brush and rectangle draw runs of wall; a
-stamp's rows go up one level each; one stroke is one undo step. Side walls are
-edge on in the Scene view and are marked by lines (View > Side Walls).
+**Faces.** A face is addressed by cell `(x, y)`, level and face name, and is
+seen only from outside its block: `south` looking north, `north` looking
+south, `west` looking east, `east` looking west. A wall seen from both sides
+needs both faces (`south` of one cell and `north` of the next share the line).
+The bottom of a block is its `floor`; its `top` is the floor one level up.
 
-**In the game.** Walls are drawn standing, under [ground
-perspective](perspective.md) also those seen from the side. A wall tile whose
+**Painting.** In the Tiles panel choose **Floor**, **Wall**, **Sides** or
+**Top** (`T` cycles): the dashed cube buttons, with the painted faces
+filled. A wall goes
+on the near (screen bottom) edge of the hovered cell, the face of that block
+turned to you, so turn the view (`,` `.`) to paint the other faces. Brush and rectangle draw runs of wall; a
+stamp's rows go up one level each; one stroke is one undo step. Faces have no
+thickness, so walls seen edge on do not show in the Scene view (View > Side
+Walls marks them if you want).
+
+**Thick walls and top faces.** Think of the grid as blocks, each tile one face
+of a block. A wall with thickness is at least one cell: choose **Sides** to
+paint all four side faces of the blocks under the brush or rectangle (a
+stamp gives each face one of its columns), then **Top** to paint over them. Top paints the upper face of the blocks
+on the active **Level** (Tiles panel, `PgUp`/`PgDn`), which is the floor of
+the level above; hover where the top face is drawn, one cell up the screen.
+For a wall two levels tall, set Level to 1. Raised floors are scenery
+for now: they do not collide and characters cannot walk on them.
+
+**In the game.** Walls are drawn standing when turned to the viewer; under
+[ground perspective](perspective.md) also those seen from the side. A wall tile whose
 `collision` is not `None` is a thin solid strip `"wall_thickness"` world units
 wide (default 4) that physics and navigation respect, so a doorway is just an
 empty edge. Walls cast shadows, and those with an `occluder` block light. Only
 level-0 walls collide, block paths and occlude light. Side walls do not receive
 shadows.
 
-Scripts and MCP paint walls with the `face` (`floor`, `wall_x`, `wall_y`) and
-`level` arguments of the tile methods and `paint_tiles`; `world_to_edge(x, y)`
-finds the nearest grid line segment.
+Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
+`south`, `east`, `west`) and `level` arguments of the tile methods and
+`paint_tiles`; `world_to_edge(x, y)` returns the cell and its nearest side.
 
 ## Pages: animated characters and objects
 

@@ -123,12 +123,17 @@ vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading
 struct wall_draw {
   tile_coord cell;
   face_ref at;
-  int32_t tile_id = 0;    ///< Without `kTileMirrored`.
-  bool mirrored = false;  ///< The image runs from `right` to `left`.
+  int32_t tile_id = 0;
   const std::string* image = nullptr;
-  vec2 left, right;       ///< Ground ends: west/north first.
+  vec2 left, right;       ///< Ground ends as seen from outside the block.
   float bottom = 0.0f;    ///< Height of the lower edge above the ground.
   float top = 0.0f;       ///< Height of the upper edge.
+  /// A floor face above level 0 (DESIGN 4.1): its ground corners in image
+  /// order (top left, top right, bottom right, bottom left), drawn at height
+  /// `top`. Unused by walls.
+  std::array<vec2, 4> ground{};
+
+  bool flat() const { return at.face == tile_face::floor; }
 };
 
 /// @brief Whether volume map @p map can be drawn: an orthogonal grid on an
@@ -155,6 +160,7 @@ struct volume_item {
   bool side = false; ///< A wall seen edge on in the north-south sense: it runs away from the viewer.
   vec2 point;        ///< Sort point; a wall's middle.
   int32_t level = 0;
+  bool top = false;  ///< A floor face above level 0; `wall` is set too.
 };
 
 /// @brief The rows of a volume map in view space.

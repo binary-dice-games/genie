@@ -44,7 +44,8 @@ between levels, levels for planar, isometric or hex maps.
 
 ### 3.1 Faces
 
-`tile_face` gains `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`, named
+`tile_face` (53 section 3.3: `floor` and the one-sided `north`, `east`,
+`south`, `west`) gains `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`, named
 by the world direction the ramp **rises** toward. A cell has at most one of
 `floor` and the ramps on a level: writing one clears the others. The
 `level` word of the chunk header (53 section 3.4) is used, and methods take a

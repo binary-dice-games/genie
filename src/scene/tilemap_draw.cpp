@@ -64,7 +64,7 @@ rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
     // Walls rise above their cells, in whichever direction the view calls up.
     int32_t levels = 0;
     for (const face_ref& f : map.faces())
-      levels = std::max(levels, f.face == tile_face::floor ? 0 : f.level + 1);
+      levels = std::max(levels, f.face == tile_face::floor ? f.level : f.level + 1);
     const float rise = static_cast<float>(levels) * grid.cell_size().y;
     local.min = local.min - vec2{rise, rise};
     local.max = local.max + vec2{rise, rise};
@@ -347,13 +347,20 @@ std::optional<wall_draw> make_wall(const tilemap_component& map, const tileset_a
   w.cell = cell;
   w.at = at;
   w.tile_id = t->id;
-  w.mirrored = (value & kTileMirrored) != 0;
   w.image = &image;
-  // An X wall lies on the cell's south edge, a Y wall on its west edge.
-  const vec2 from = at.face == tile_face::wall_x ? vec2{bounds.min.x, bounds.max.y} : bounds.min;
-  const vec2 along = at.face == tile_face::wall_x ? vec2{width, 0.0f} : vec2{0.0f, width};
+  if (w.flat()) {
+    w.ground = {world.apply(bounds.min), world.apply({bounds.max.x, bounds.min.y}), world.apply(bounds.max),
+        world.apply({bounds.min.x, bounds.max.y})};
+    w.left = w.ground[3];
+    w.right = w.ground[2];
+    w.bottom = w.top = static_cast<float>(at.level) * grid.cell_size().y * world.m11;
+    return w;
+  }
+  const auto [from, to] = tile_face_segment(bounds, at.face);
+  const vec2 span = to - from;
+  const float length = std::abs(span.x) + std::abs(span.y); // axis aligned
   w.left = world.apply(from);
-  w.right = world.apply(from + along);
+  w.right = world.apply(from + span * (length > 0.0f ? width / length : 0.0f));
   w.bottom = static_cast<float>(at.level) * grid.cell_size().y * world.m11;
   w.top = w.bottom + (box.max.y - box.min.y) * world.m11;
   return w;
@@ -370,7 +377,8 @@ std::vector<wall_draw> visible_walls(
     return out;
   const double time = map.playback_time().value_or(time_seconds);
   for (const face_ref& at : map.faces()) {
-    if (at.face == tile_face::floor)
+    // The ground floor is drawn with the tiles (`visible_tiles()`).
+    if (at.face == tile_face::floor && at.level == 0)
       continue;
     map.for_each_chunk(
         [&](tile_coord chunk, const int32_t* ids) {
@@ -433,11 +441,12 @@ void order_walls(
 
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading) {
   const rect bounds = map.grid(map.cached_tileset()).cell_bounds(cell);
-  const vec2 from = at.face == tile_face::wall_x ? vec2{bounds.min.x, bounds.max.y} : bounds.min;
-  const vec2 to = at.face == tile_face::wall_x ? bounds.max : vec2{bounds.min.x, bounds.max.y};
+  const auto [from, to] = tile_face_segment(bounds, at.face);
   view_2d view;
   view.heading = heading;
   const transform2d world = map.world_transform();
+  if (at.face == tile_face::floor)
+    return {true, false, view.turn_vector(world.apply((bounds.min + bounds.max) * 0.5f)), at.level, true};
   const vec2 a = view.turn_vector(world.apply(from)), b = view.turn_vector(world.apply(to));
   return {true, std::abs(a.y - b.y) > std::abs(a.x - b.x), (a + b) * 0.5f, at.level};
 }
@@ -469,7 +478,8 @@ std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, con
   for (const volume_item& v : items) {
     key k{row_of(v), v.wall && !v.side ? 1 : 0, 0, 0.0f, 0.0f};
     if (k.phase == 1) {
-      k.near = static_cast<float>(v.level);
+      // A top face covers the walls under it, not those standing on it.
+      k.near = static_cast<float>(v.level) - (v.top ? 0.5f : 0.0f);
       k.x = -distance(v);
     } else {
       // Interval 0 is the camera's; the wall of rank n stands between the

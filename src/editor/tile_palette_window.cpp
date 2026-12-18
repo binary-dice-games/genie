@@ -64,9 +64,12 @@ constexpr const char* kLayout = R"JSON({
           "fill": { "type": "Button", "label": "", "tooltip": "Bucket fill (G)", "order": 2 },
           "erase": { "type": "Button", "label": "", "tooltip": "Eraser (E); Shift erases one stamp piece", "order": 3 },
           "pick": { "type": "Button", "label": "", "tooltip": "Picker (I, or Alt-click)", "order": 4 },
-          "floor": { "type": "Button", "label": "Floor", "tooltip": "Paint floor tiles (T)", "visible": false, "order": 5 },
-          "wall": { "type": "Button", "label": "Wall", "tooltip": "Paint the walls seen face on (T)", "visible": false, "order": 6 }
+          "floor": { "type": "Button", "label": "", "tooltip": "Floor: paint floor tiles (T)", "visible": false, "order": 5 },
+          "wall": { "type": "Button", "label": "", "tooltip": "Wall: paint the walls seen face on (T)", "visible": false, "order": 6 },
+          "top": { "type": "Button", "label": "", "tooltip": "Top: paint the top of the blocks on this level (T)", "visible": false, "order": 8 },
+          "sides": { "type": "Button", "label": "", "tooltip": "Sides: paint all four sides of the blocks (T)", "visible": false, "order": 7 }
         } },
+        "level": { "type": "SliderInt", "label": "Level (PgUp/PgDn)", "value": 0, "min": 0, "max": 31, "visible": false, "order": 2 },
         "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 2 },
         "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 3 },
         "terrains_label": { "type": "Label", "text": "Terrains", "order": 4 },
@@ -172,6 +175,9 @@ void tile_palette_window::on_init() {
       (*e)["icon"_key] = genie_icon(std::string{"tile_"} + name);
     });
   }
+  for (const char* name : {"floor", "wall", "sides", "top"})
+    tree.with(std::string{"vbox.body.tools."} + name,
+        [&](const auto& e) { (*e)["icon"_key] = genie_icon(std::string{"tile_face_"} + name); });
   tree.with("vbox.body.tools.floor", [&](const auto& e) {
     floor_id_ = wish_id_of(e);
     floor_ptr_ = e;
@@ -179,6 +185,14 @@ void tile_palette_window::on_init() {
   tree.with("vbox.body.tools.wall", [&](const auto& e) {
     wall_id_ = wish_id_of(e);
     wall_ptr_ = e;
+  });
+  tree.with("vbox.body.tools.top", [&](const auto& e) {
+    top_id_ = wish_id_of(e);
+    top_ptr_ = e;
+  });
+  tree.with("vbox.body.tools.sides", [&](const auto& e) {
+    sides_id_ = wish_id_of(e);
+    sides_ptr_ = e;
   });
   tree.with("vbox.body.pages.page", [&](const auto& e) {
     page_id_ = wish_id_of(e);
@@ -193,6 +207,10 @@ void tile_palette_window::on_init() {
   tree.with("vbox.body.page_name", [&](const auto& e) {
     page_name_id_ = wish_id_of(e);
     page_name_ptr_ = e;
+  });
+  tree.with("vbox.body.level", [&](const auto& e) {
+    level_id_ = wish_id_of(e);
+    level_ptr_ = e;
   });
   tree.with("vbox.body.size", [&](const auto& e) {
     size_id_ = wish_id_of(e);
@@ -386,13 +404,19 @@ void tile_palette_window::update_checked(context& gs) {
   std::string items = "Random";
   int32_t value = 0;
   auto [map, ts] = selected_map(gs);
-  // Floor / Wall, for volume maps (spec/53_view_directions).
+  // Floor / Wall / Sides / Top, for volume maps (spec/53_view_directions).
   const bool volume = map && map->volume();
-  const bool walls = gs.editor_manager->tile_wall_mode();
+  const tile_surface surface = gs.editor_manager->current_tile_surface();
   (*floor_ptr_)["visible"_key] = volume;
   (*wall_ptr_)["visible"_key] = volume;
-  (*floor_ptr_)["checked"_key] = !walls;
-  (*wall_ptr_)["checked"_key] = walls;
+  (*sides_ptr_)["visible"_key] = volume;
+  (*top_ptr_)["visible"_key] = volume;
+  (*floor_ptr_)["checked"_key] = surface == tile_surface::floor;
+  (*wall_ptr_)["checked"_key] = surface == tile_surface::wall;
+  (*sides_ptr_)["checked"_key] = surface == tile_surface::sides;
+  (*top_ptr_)["checked"_key] = surface == tile_surface::top;
+  (*level_ptr_)["visible"_key] = volume;
+  (*level_ptr_)["value"_key] = gs.editor_manager->tile_level();
   if (ts && brush.kind == tile_brush::kind_t::stamp)
     if (const tile_group* g = ts->group(brush.id)) {
       for (size_t i = 0; i < g->variants.size(); ++i)
@@ -488,8 +512,12 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
     on_page_event(gs, widget_id, payload);
     return;
   }
-  if (event_name == "clicked"_key && (widget_id == floor_id_ || widget_id == wall_id_)) {
-    em.set_tile_wall_mode(widget_id == wall_id_);
+  if (event_name == "clicked"_key && (widget_id == floor_id_ || widget_id == wall_id_ || widget_id == sides_id_ ||
+                                          widget_id == top_id_)) {
+    em.set_tile_surface(widget_id == wall_id_ ? tile_surface::wall
+            : widget_id == sides_id_          ? tile_surface::sides
+            : widget_id == top_id_            ? tile_surface::top
+                                              : tile_surface::floor);
     update_checked(gs);
   } else if (event_name == "clicked"_key) {
     if (auto it = tool_buttons_.find(widget_id); it != tool_buttons_.end()) {
@@ -508,6 +536,8 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
       for (const auto& [id, b] : brush_buttons_)
         if (auto it = buttons_.find(id); it != buttons_.end())
           size_preview(*it->second, preview_size_);
+    } else if (widget_id == level_id_) {
+      em.set_tile_level(payload.get_as<int32_t>("value"_key, 0));
     } else if (widget_id == size_id_) {
       em.set_tile_brush_size(payload.get_as<int32_t>("value"_key, 1));
     } else if (widget_id == stamp_id_) {

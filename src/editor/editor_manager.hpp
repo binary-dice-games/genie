@@ -57,6 +57,11 @@ enum class transform_tool { none, move, rotate, scale, bone, rect };
 ///        6.1); `none` leaves clicks to the transform tools.
 enum class tile_tool { none, brush, rect, fill, erase, pick };
 
+/// @brief The block face the tile tool paints on a volume map: its bottom
+///        (the floor of the active level), the wall turned to the viewer,
+///        all four sides, or its top (the floor one level up).
+enum class tile_surface { floor, wall, sides, top };
+
 /// @brief The sketch elements currently selected (spec/32_sketch_layer DESIGN
 ///        6.4): ids within one sketch layer of one scene. Mutually exclusive
 ///        with the object selection.
@@ -588,13 +593,18 @@ class editor_manager : public bison::dynamic {
   void set_tile_brush(tile_brush brush);
   tile_brush current_tile_brush() const;
 
-  /// @brief On a volume map, whether the tile tool paints walls rather than
-  ///        floors (spec/53_view_directions). Transient; floors initially.
-  void set_tile_wall_mode(bool walls) { tile_wall_mode_.store(walls, std::memory_order_relaxed); }
-  bool tile_wall_mode() const { return tile_wall_mode_.load(std::memory_order_relaxed); }
+  /// @brief On a volume map, the face the tile tool paints
+  ///        (spec/53_view_directions). Transient; floors initially.
+  void set_tile_surface(tile_surface surface) { tile_surface_.store(surface, std::memory_order_relaxed); }
+  tile_surface current_tile_surface() const { return tile_surface_.load(std::memory_order_relaxed); }
+
+  /// @brief The level the tile tools paint on, clamped to 0..31
+  ///        (spec/53_view_directions DESIGN 4.1).
+  void set_tile_level(int32_t level) { tile_level_.store(std::clamp(level, 0, 31), std::memory_order_relaxed); }
+  int32_t tile_level() const { return tile_level_.load(std::memory_order_relaxed); }
 
   /// @brief Whether the Scene view marks edge-on walls (View menu "Side
-  ///        Walls"; on initially). Transient like `set_show_grid()`.
+  ///        Walls"; off initially). Transient like `set_show_grid()`.
   void set_show_side_walls(bool show) { show_side_walls_.store(show, std::memory_order_relaxed); }
   bool show_side_walls() const { return show_side_walls_.load(std::memory_order_relaxed); }
 
@@ -817,8 +827,9 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<tile_brush> tile_brush_{};
   bison::synchronized<int32_t> tile_brush_size_{1};
   bison::synchronized<bool> show_tile_grid_{true};
-  std::atomic<bool> tile_wall_mode_{false};
-  std::atomic<bool> show_side_walls_{true};
+  std::atomic<tile_surface> tile_surface_{tile_surface::floor};
+  std::atomic<bool> show_side_walls_{false};
+  std::atomic<int32_t> tile_level_{0};
 };
 
 /**

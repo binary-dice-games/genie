@@ -278,8 +278,8 @@ TEST_F(TilemapOccluder, LightInsideTheRingsHoleStillSeesTheRing) {
 TEST_F(TilemapOccluder, WallFacesAddOpenSegments) {
   auto ts = occluder_set();
   (*map)["volume"_key] = true;
-  map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1, 2}, std::nullopt, {genie::tile_face::wall_x, 0});
-  map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::wall_y, 0});
+  map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1, 2}, std::nullopt, {genie::tile_face::south, 0});
+  map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::west, 0});
   auto o = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
   EXPECT_TRUE(o.loops.empty());
   ASSERT_EQ(o.walls.size(), 2u); // one X run (tile 2 does not occlude), one Y run

@@ -116,6 +116,30 @@ line, a demo scene with a room seen from four directions; update the
 
 **Tests:** demo screenshot test in all four directions.
 
+## Step 10: top faces and zero thickness [done]
+
+**Goal:** walls have no thickness; thick walls are built from faces with a
+painted top (DESIGN 4.1).
+
+**Deliverables:** Side Walls overlay off by default; Level control; floor faces
+above level 0 painted, drawn, ordered and picked.
+
+**Tests:** draw order of a top face against its block's walls; render of an
+elevated floor; editor painting on a level with undo.
+
+## Step 11: one-sided faces per block [done]
+
+**Goal:** a face is one side of a block, addressed by cell, level and
+`north`/`east`/`south`/`west`/floor (DESIGN 3.3); replaces the `wall_x`,
+`wall_y` line slots of steps 2-8.
+
+**Deliverables:** face enum and names, conversion of mirrored faces on load,
+back faces culled and not picked, painting the face turned to the viewer,
+collision and occlusion merged per line, two-sided walls in the demo scene.
+
+**Tests:** face names, load conversion, render of faces turned to and away
+from the camera, editor painting in all four views.
+
 ## Completion criteria
 
 - A room with X and Y walls can be painted by switching the editor's view.

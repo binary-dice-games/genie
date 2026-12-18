@@ -379,15 +379,16 @@ std::vector<int32_t> apply_paint(tilemap_component& map, const paint_result& res
 // ── Painting walls ───────────────────────────────────────────────────────────
 
 tile_edge wall_slot(tile_coord hovered, view_heading heading) {
+  // Looking north one sees south faces, looking east west faces, and so on.
   switch (heading) {
   case view_heading::east:
-    return {hovered, tile_face::wall_y};
+    return {hovered, tile_face::west};
   case view_heading::south:
-    return {{hovered.x, hovered.y - 1}, tile_face::wall_x};
+    return {hovered, tile_face::north};
   case view_heading::west:
-    return {{hovered.x + 1, hovered.y}, tile_face::wall_y};
+    return {hovered, tile_face::east};
   default:
-    return {hovered, tile_face::wall_x};
+    return {hovered, tile_face::south};
   }
 }
 
@@ -404,14 +405,8 @@ tile_coord wall_run_step(view_heading heading) {
   }
 }
 
-int32_t wall_value(int32_t id, view_heading heading) {
-  // Stored as seen from the north (X walls) and east (Y walls).
-  const bool mirrored = heading == view_heading::south || heading == view_heading::west;
-  return id && mirrored ? id | kTileMirrored : id;
-}
-
 std::vector<wall_write> place_wall_stamp(const tileset_asset& ts, tile_coord hovered, view_heading heading,
-    int32_t group, int32_t variant, int32_t seed, const stamp_region& region) {
+    int32_t group, int32_t variant, int32_t seed, const stamp_region& region, int32_t level) {
   std::vector<wall_write> out;
   const tile_group* whole = ts.group(group);
   if (!whole || whole->kind != tile_group_kind::Stamp || whole->variants.empty())
@@ -434,17 +429,17 @@ std::vector<wall_write> place_wall_stamp(const tileset_asset& ts, tile_coord hov
     const int32_t row = static_cast<int32_t>(i) / g.size[0];
     const int32_t along = col - g.anchor[0];
     out.push_back({{slot.cell.x + along * step.x, slot.cell.y + along * step.y},
-        {slot.face, g.size[1] - 1 - row}, wall_value(layout[i], heading)});
+        {slot.face, level + g.size[1] - 1 - row}, layout[i]});
   }
   return out;
 }
 
 std::vector<wall_write> erase_wall(
-    const tilemap_component& map, tile_coord hovered, view_heading heading, bool bottom_only) {
+    const tilemap_component& map, tile_coord hovered, view_heading heading, bool bottom_only, int32_t level) {
   const tile_edge slot = wall_slot(hovered, heading);
   std::vector<wall_write> out;
   for (const face_ref& at : map.faces())
-    if (at.face == slot.face && (!bottom_only || at.level == 0) && map.get_tile(slot.cell, std::nullopt, at))
+    if (at.face == slot.face && (bottom_only ? at.level == level : at.level >= level) && map.get_tile(slot.cell, std::nullopt, at))
       out.push_back({slot.cell, at, 0});
   return out;
 }

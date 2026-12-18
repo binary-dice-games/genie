@@ -120,33 +120,16 @@ tile_occluder_outline tilemap_chunk_occluders(
   }
   if (map.volume() && grid.orientation() == tile_orientation::Orthogonal) {
     const vec2 size = grid.cell_size();
-    for (tile_face face : {tile_face::wall_x, tile_face::wall_y}) {
-      const face_ref at{face, 0};
-      const bool along_x = face == tile_face::wall_x;
-      for (int32_t line = 0; line < kTileChunkSize; ++line) {
-        int32_t start = -1;
-        for (int32_t i = 0; i <= kTileChunkSize; ++i) {
-          bool solid = false;
-          if (i < kTileChunkSize) {
-            const tile_coord cell{x0 + (along_x ? i : line), y0 + (along_x ? line : i)};
-            const int32_t id = map.get_tile(cell, std::nullopt, at) & kTileIdMask;
-            solid = id && ts.occluder(id) != tile_occluder::None;
-          }
-          if (solid && start < 0)
-            start = i;
-          if (solid || start < 0)
-            continue;
-          if (along_x) {
-            const float y = static_cast<float>(y0 + line + 1) * size.y; // the cell's bottom edge
-            out.walls.push_back({vec2{static_cast<float>(x0 + start) * size.x, y},
-                vec2{static_cast<float>(x0 + i) * size.x, y}});
-          } else {
-            const float x = static_cast<float>(x0 + line) * size.x; // the cell's left edge
-            out.walls.push_back({vec2{x, static_cast<float>(y0 + start) * size.y},
-                vec2{x, static_cast<float>(y0 + i) * size.y}});
-          }
-          start = -1;
-        }
+    const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
+    for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {
+      if (run.along_x) {
+        const float y = static_cast<float>(y0 + run.line) * size.y;
+        out.walls.push_back({vec2{static_cast<float>(x0 + run.start) * size.x, y},
+            vec2{static_cast<float>(x0 + run.end) * size.x, y}});
+      } else {
+        const float x = static_cast<float>(x0 + run.line) * size.x;
+        out.walls.push_back({vec2{x, static_cast<float>(y0 + run.start) * size.y},
+            vec2{x, static_cast<float>(y0 + run.end) * size.y}});
       }
     }
   }

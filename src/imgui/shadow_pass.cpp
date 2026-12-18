@@ -566,9 +566,9 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         const vec2 feet{cell.world.tx, cell.world.ty};
         for (int i = 0; i < 4; ++i) {
           const vec2 clip = cell.flat ? layer.view.to_clip(corners[i]) : layer.view.to_clip_upright(feet, corners[i]);
-          quad[i].x = clip.x;
-          quad[i].y = clip.y;
-          quad[i].w = cell.flat ? layer.view.depth(corners[i].y) : 1.0f;
+          quad[i].x = cell.quad ? cell.quad_clip[i].x : clip.x;
+          quad[i].y = cell.quad ? cell.quad_clip[i].y : clip.y;
+          quad[i].w = cell.quad ? cell.quad_w[i] : cell.flat ? layer.view.depth(corners[i].y) : 1.0f;
           quad[i].cu = uvs[i].x;
           quad[i].cv = uvs[i].y;
         }

@@ -214,36 +214,47 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(
   const vec2 unit{sx > 0.0f ? 1.0f / sx : 1.0f, sy > 0.0f ? 1.0f / sy : 1.0f};
   const float half = std::max(0.0f, map.wall_thickness()) * 0.5f + grow;
 
-  for (tile_face face : {tile_face::wall_x, tile_face::wall_y}) {
-    const face_ref at{face, 0};
-    const bool along_x = face == tile_face::wall_x;
-    for (int32_t line = 0; line < kTileChunkSize; ++line) {
+  const auto solid = [&](int32_t id) { return ts.collision(id) != tile_collision::None; };
+  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {
+    const int32_t x0 = chunk.x * kTileChunkSize, y0 = chunk.y * kTileChunkSize;
+    rect r;
+    if (run.along_x) {
+      const float y = static_cast<float>(y0 + run.line) * size.y;
+      r.min = {static_cast<float>(x0 + run.start) * size.x - grow * unit.x, y - half * unit.y};
+      r.max = {static_cast<float>(x0 + run.end) * size.x + grow * unit.x, y + half * unit.y};
+    } else {
+      const float x = static_cast<float>(x0 + run.line) * size.x;
+      r.min = {x - half * unit.x, static_cast<float>(y0 + run.start) * size.y - grow * unit.y};
+      r.max = {x + half * unit.x, static_cast<float>(y0 + run.end) * size.y + grow * unit.y};
+    }
+    out.push_back({r.min, {r.max.x, r.min.y}, r.max, {r.min.x, r.max.y}});
+  }
+  return out;
+}
+
+std::vector<wall_line_run> tilemap_wall_runs(
+    const tilemap_component& map, tile_coord chunk, const std::function<bool(int32_t tile_id)>& solid) {
+  std::vector<wall_line_run> out;
+  for (const bool along_x : {true, false}) {
+    // The face on a line's far side and the one on its near side.
+    const tile_face before = along_x ? tile_face::south : tile_face::east;
+    const tile_face after = along_x ? tile_face::north : tile_face::west;
+    for (int32_t line = 0; line <= kTileChunkSize; ++line) {
+      auto has = [&](int32_t i, int32_t across, tile_face face) {
+        const tile_coord cell{chunk.x * kTileChunkSize + (along_x ? i : across),
+            chunk.y * kTileChunkSize + (along_x ? across : i)};
+        const int32_t id = map.get_tile(cell, std::nullopt, {face, 0}) & kTileIdMask;
+        return id != 0 && solid(id);
+      };
       int32_t start = -1;
       for (int32_t i = 0; i <= kTileChunkSize; ++i) {
-        bool solid = false;
-        if (i < kTileChunkSize) {
-          const tile_coord cell{chunk.x * kTileChunkSize + (along_x ? i : line),
-              chunk.y * kTileChunkSize + (along_x ? line : i)};
-          const int32_t id = map.get_tile(cell, std::nullopt, at) & kTileIdMask;
-          solid = id && ts.collision(id) != tile_collision::None;
-        }
-        if (solid && start < 0)
+        const bool here = i < kTileChunkSize &&
+            ((line > 0 && has(i, line - 1, before)) || (line < kTileChunkSize && has(i, line, after)));
+        if (here && start < 0)
           start = i;
-        if (solid || start < 0)
+        if (here || start < 0)
           continue;
-        rect r;
-        if (along_x) {
-          // wall_x of a cell is its bottom edge.
-          const float y = static_cast<float>(chunk.y * kTileChunkSize + line + 1) * size.y;
-          r.min = {static_cast<float>(chunk.x * kTileChunkSize + start) * size.x - grow * unit.x, y - half * unit.y};
-          r.max = {static_cast<float>(chunk.x * kTileChunkSize + i) * size.x + grow * unit.x, y + half * unit.y};
-        } else {
-          // wall_y of a cell is its left edge.
-          const float x = static_cast<float>(chunk.x * kTileChunkSize + line) * size.x;
-          r.min = {x - half * unit.x, static_cast<float>(chunk.y * kTileChunkSize + start) * size.y - grow * unit.y};
-          r.max = {x + half * unit.x, static_cast<float>(chunk.y * kTileChunkSize + i) * size.y + grow * unit.y};
-        }
-        out.push_back({r.min, {r.max.x, r.min.y}, r.max, {r.min.x, r.max.y}});
+        out.push_back({along_x, line, start, i});
         start = -1;
       }
     }
@@ -255,7 +266,7 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
   std::vector<tile_coord> out = map.chunk_coords();
   if (!map.volume())
     return out;
-  for (tile_face face : {tile_face::wall_x, tile_face::wall_y})
+  for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
     for (tile_coord chunk : map.chunk_coords(std::nullopt, {face, 0}))
       if (std::none_of(out.begin(), out.end(), [&](tile_coord c) { return c.x == chunk.x && c.y == chunk.y; }))
         out.push_back(chunk);
@@ -265,7 +276,7 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
 uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk) {
   uint64_t rev = map.chunk_revision(chunk);
   if (map.volume())
-    for (tile_face face : {tile_face::wall_x, tile_face::wall_y})
+    for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
       rev = rev * 1099511628211ull ^ map.chunk_revision(chunk, {face, 0});
   return rev;
 }

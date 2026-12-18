@@ -605,8 +605,8 @@ TEST_F(TilemapRenderTest, TurnedViewsStandUprightTilesBackToFront) {
 // -- Wall faces (spec/53_view_directions/DESIGN.md sections 3.5, 3.6) -------
 
 namespace {
-constexpr genie::face_ref kXWall{genie::tile_face::wall_x, 0};
-constexpr genie::face_ref kYWall{genie::tile_face::wall_y, 0};
+constexpr genie::face_ref kXWall{genie::tile_face::south, 0};
+constexpr genie::face_ref kYWall{genie::tile_face::west, 0};
 } // namespace
 
 TEST_F(TilemapRenderTest, FaceOnWallsStandOnTheFloorsEdgeAndShareCorners) {
@@ -617,7 +617,8 @@ TEST_F(TilemapRenderTest, FaceOnWallsStandOnTheFloorsEdgeAndShareCorners) {
     m["volume"_key] = true;
     m.set_tiles({{1, 1}}, {1});                                  // floor
     m.set_tiles({{1, 0}, {2, 0}}, {2, 2}, std::nullopt, kXWall); // on the line y = 16
-    m.set_tiles({{1, 1}}, {1}, std::nullopt, kYWall);            // on the line x = 16
+    // On the line x = 16, the face the camera (to its right) sees.
+    m.set_tiles({{0, 1}}, {1}, std::nullopt, {genie::tile_face::east, 0});
   });
   auto quads = render({24, 24});
   ASSERT_EQ(quads.size(), 4u); // the floor, then far to near
@@ -629,12 +630,13 @@ TEST_F(TilemapRenderTest, FaceOnWallsStandOnTheFloorsEdgeAndShareCorners) {
   expect_near(quads[1].p3, v.to_screen({32, 16}), "right foot on the floor line");
   EXPECT_NEAR(quads[1].p2.x, quads[2].p1.x, 1e-3f); // neighbours share an edge
   EXPECT_NEAR(quads[1].p3.y, quads[2].p4.y, 1e-3f);
-  // The Y wall runs from the X wall's left corner toward the viewer.
+  // The side wall runs from the X wall's left corner toward the viewer; its
+  // image starts at the near end, as seen from outside its block.
   const test::captured_quad& side = quads[3];
-  expect_near(side.p4, v.to_screen({16, 16}), "the shared corner on the ground");
-  expect_near(side.p3, v.to_screen({16, 32}), "the near end");
-  EXPECT_NEAR(side.p1.x, quads[1].p1.x, 1e-3f); // and at its top
-  EXPECT_NEAR(side.p1.y, quads[1].p1.y, 1e-3f);
+  expect_near(side.p3, v.to_screen({16, 16}), "the shared corner on the ground");
+  expect_near(side.p4, v.to_screen({16, 32}), "the near end");
+  EXPECT_NEAR(side.p2.x, quads[1].p1.x, 1e-3f); // and at its top
+  EXPECT_NEAR(side.p2.y, quads[1].p1.y, 1e-3f);
 }
 
 TEST_F(TilemapRenderTest, SideWallsOnlyShowUnderPerspectiveAndFromTheirViews) {
@@ -642,7 +644,8 @@ TEST_F(TilemapRenderTest, SideWallsOnlyShowUnderPerspectiveAndFromTheirViews) {
   camera_at_ = {24, 24};
   const auto paint = [](genie::tilemap_component& m) {
     m["volume"_key] = true;
-    m.set_tiles({{0, 0}}, {1}, std::nullopt, kYWall);
+    // Left of the camera: its east face is the one turned to the camera.
+    m.set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::east, 0});
   };
   build_scene(paint);
   EXPECT_EQ(render({24, 24}).size(), 0u); // edge on in an ortho north view
@@ -650,7 +653,10 @@ TEST_F(TilemapRenderTest, SideWallsOnlyShowUnderPerspectiveAndFromTheirViews) {
   build_scene(paint);
   EXPECT_EQ(render({24, 24}).size(), 1u);
   camera_perspective_ = 0.0f;
-  camera_direction_ = "East";
+  camera_direction_ = "East"; // an east face points away from this view
+  build_scene(paint);
+  EXPECT_EQ(render({24, 24}).size(), 0u);
+  camera_direction_ = "West";
   build_scene(paint);
   auto quads = render({24, 24});
   ASSERT_EQ(quads.size(), 1u); // face on
@@ -659,18 +665,19 @@ TEST_F(TilemapRenderTest, SideWallsOnlyShowUnderPerspectiveAndFromTheirViews) {
   EXPECT_LT(quads[0].uv1.x, quads[0].uv3.x); // as painted
 }
 
-TEST_F(TilemapRenderTest, StackedWallsStandOnEachOtherAndMirrorByTheirBit) {
+TEST_F(TilemapRenderTest, StackedWallsStandOnEachOtherAndOtherSidesAreNotDrawn) {
   write_assets();
   camera_at_ = {24, 24};
   build_scene([](genie::tilemap_component& m) {
     m["volume"_key] = true;
-    m.set_tiles({{1, 1}}, {1 | genie::kTileMirrored}, std::nullopt, kXWall);
-    m.set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::wall_x, 1});
+    m.set_tiles({{1, 1}}, {1}, std::nullopt, kXWall);
+    m.set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::south, 1});
+    m.set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::north, 0}); // faces away
   });
   auto quads = render({24, 24});
   ASSERT_EQ(quads.size(), 2u);
   EXPECT_NEAR(quads[0].p4.y - quads[1].p4.y, 16.0f, 0.02f); // level 1 above level 0
-  EXPECT_GT(quads[0].uv1.x, quads[0].uv3.x);
+  EXPECT_LT(quads[0].uv1.x, quads[0].uv3.x);
   EXPECT_LT(quads[1].uv1.x, quads[1].uv3.x);
 }
 

@@ -599,7 +599,7 @@ std::shared_ptr<genie::tilemap_component> add_wall_map(genie::layer& lyr, int32_
   for (int32_t x = x0; x <= x1; ++x)
     if (x != door)
       cells.push_back({x, 0});
-  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::wall_x, 0});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, 0});
   return map;
 }
 

@@ -392,3 +392,16 @@ TEST(VolumeDrawOrder, SideWallsSplitARowTowardTheCameraColumn) {
   };
   EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{6, 2, 1, 3, 0, 4, 7, 5}));
 }
+
+// A top face covers the walls of its block and is covered by walls standing on
+// it (spec/53_view_directions DESIGN 4.1).
+TEST(VolumeDrawOrder, TopFaceLiesBetweenTheLevelsOfItsRow) {
+  const genie::volume_rows rows{0.0f, 32.0f, 0.0f};
+  const std::vector<genie::volume_item> items = {
+      {true, false, {16.0f, 16.0f}, 1, true},  // top of the block
+      {true, false, {16.0f, 32.0f}, 1, false}, // a wall standing on its near edge
+      {true, false, {16.0f, 32.0f}, 0, false}, // the block's face
+      {true, false, {16.0f, 64.0f}, 0, false}, // a wall of the nearer row
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{2, 0, 1, 3}));
+}

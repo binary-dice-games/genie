@@ -56,6 +56,19 @@ std::vector<collision_polygon> tilemap_chunk_collision(
 std::vector<collision_polygon> tilemap_chunk_wall_collision(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, float grow = 0.0f);
 
+/// @brief A run of side faces on one grid line of a chunk.
+struct wall_line_run {
+  bool along_x = true; ///< An east-west line (north and south faces).
+  int32_t line = 0;    ///< Grid line within the chunk, 0..16.
+  int32_t start = 0;   ///< First cell along it, within the chunk.
+  int32_t end = 0;     ///< One past the last.
+};
+
+/// @brief The runs of level-0 side faces of chunk @p chunk whose tile
+///        satisfies @p solid; back-to-back faces make one run.
+std::vector<wall_line_run> tilemap_wall_runs(
+    const tilemap_component& map, tile_coord chunk, const std::function<bool(int32_t tile_id)>& solid);
+
 /// @brief The chunks of the active page holding tiles that can collide: the
 ///        floor chunks and, for a volume map, the level-0 wall chunks.
 std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map);

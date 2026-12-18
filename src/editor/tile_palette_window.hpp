@@ -71,6 +71,7 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr page_name_ptr_;
   std::vector<std::string> page_names_;  ///< Page combo index -> page name.
   bison::key_t size_id_{};
+  bison::key_t level_id_{}; ///< Paint level slider of volume maps.
   bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};
   bison::key_t stamp_id_{};
@@ -85,11 +86,16 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr tiles_ptr_;
   wish::ui_element_ptr filter_ptr_;
   wish::ui_element_ptr variant_ptr_;
-  bison::key_t floor_id_{}; ///< Floor / Wall buttons of volume maps.
+  bison::key_t floor_id_{}; ///< Floor / Wall / Sides / Top buttons of volume maps.
   bison::key_t wall_id_{};
+  bison::key_t sides_id_{};
+  bison::key_t top_id_{};
   wish::ui_element_ptr floor_ptr_;
   wish::ui_element_ptr wall_ptr_;
+  wish::ui_element_ptr sides_ptr_;
+  wish::ui_element_ptr top_ptr_;
   wish::ui_element_ptr size_ptr_;
+  wish::ui_element_ptr level_ptr_;
   wish::ui_element_ptr picker_ptr_;
   wish::ui_element_ptr tiles_label_ptr_;
   std::vector<bison::key_t> stamped_ids_;

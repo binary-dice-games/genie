@@ -34,10 +34,13 @@ class object;
 /// @brief Tiles per chunk (`kTileChunkSize` squared).
 inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
 
-/// @brief A surface of a volume map's cell (spec/53_view_directions/
-///        DESIGN.md section 3.3): the floor, the X wall on its south edge or
-///        the Y wall on its west edge.
-enum class tile_face : uint8_t { floor, wall_x, wall_y };
+/**
+ * @brief A face of the block at a cell and level (spec/53_view_directions
+ *        DESIGN 3.3). `floor` is the block's bottom, which is also the top of
+ *        the block below; level 0's is the ground. The sides are one-sided:
+ *        each is seen only from outside its block. +y is south.
+ */
+enum class tile_face : uint8_t { floor, south, west, north, east };
 
 /// @brief Which surface of the cells a call acts on. A level is one cell
 ///        tall; planar maps only have the default.
@@ -48,20 +51,42 @@ struct face_ref {
   bool is_default() const { return *this == face_ref{}; }
 };
 
-/// @brief "floor", "wall_x" or "wall_y".
+/// @brief "floor", "south", "west", "north" or "east".
 const char* tile_face_name(tile_face face);
-/// @brief Inverse of `tile_face_name()`; nullopt for another string.
+/// @brief Inverse of `tile_face_name()`, also reading "bottom" as the floor;
+///        nullopt for another string.
 std::optional<tile_face> parse_tile_face(const std::string& name);
+/// @brief The surface a script or tool names by @p name at @p level: a
+///        `parse_tile_face()` name, or "top", the floor of the level above.
+std::optional<face_ref> parse_face_ref(const std::string& name, int32_t level);
 
-/// @brief Set in a wall tile's stored value when its image is mirrored along
-///        its edge (DESIGN 3.3). `kTileIdMask` removes it.
+/// @brief The ends of side face @p face of the cell covering @p cell, left
+///        then right as seen from outside the block.
+inline std::array<vec2, 2> tile_face_segment(const rect& cell, tile_face face) {
+  const vec2 top_left = cell.min, bottom_right = cell.max;
+  const vec2 top_right{cell.max.x, cell.min.y}, bottom_left{cell.min.x, cell.max.y};
+  switch (face) {
+  case tile_face::north:
+    return {top_right, top_left};
+  case tile_face::west:
+    return {top_left, bottom_left};
+  case tile_face::east:
+    return {bottom_right, top_right};
+  default:
+    return {bottom_left, bottom_right};
+  }
+}
+
+/// @brief Bit that project 53's first volume maps set on a wall painted from
+///        the south or west. Loading moves such a tile to the face it was
+///        painted on. `kTileIdMask` removes it.
 inline constexpr int32_t kTileMirrored = int32_t{1} << 30;
 inline constexpr int32_t kTileIdMask = kTileMirrored - 1;
 
-/// @brief A grid line segment: the X or Y wall slot of a cell.
+/// @brief One face of one cell's block.
 struct tile_edge {
   tile_coord cell;
-  tile_face face = tile_face::wall_x;
+  tile_face face = tile_face::south;
 };
 
 /**
@@ -449,6 +474,8 @@ class tilemap_component : public component {
   }
   page_state* ensure_index(const std::string& page) const;
   void check_face(face_ref at) const;
+  /// @brief Moves `kTileMirrored` walls of @p page to their own face.
+  void migrate_mirrored(const std::string& page);
   void rebuild_index(const std::string& page, page_state& state, bison::dynamic_ptr array) const;
   bison::dynamic* page_record(const std::string& name) const;
   bison::dynamic* pages_array() const;

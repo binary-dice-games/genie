@@ -107,8 +107,9 @@ with it; put HUDs on a screen-space layer, or convert their offsets with
 
 ## Walls on both axes
 
-A **volume tilemap** holds walls on the grid lines as well as floor tiles, so
-walls running east-west and north-south both stand and join at corners. See
+A **volume tilemap** holds the side faces of grid blocks as well as floor
+tiles, so walls running east-west and north-south both stand and join at
+corners. See
 [tilemaps.md](tilemaps.md#volume-tilemaps-and-walls) and
 `scenes/view_directions.scene` (T turns the view).
 

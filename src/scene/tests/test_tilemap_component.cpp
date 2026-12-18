@@ -428,7 +428,7 @@ TEST_F(TilemapComponentTest, PlanarMapsKeepTheirEntriesAndRejectFaces) {
   const auto& entry = (**chunks)[size_t{0}].as<std::vector<int32_t>>();
   ASSERT_EQ(entry.size(), 2u + 256u);
   EXPECT_EQ(entry[3], 5);
-  const genie::face_ref wall{genie::tile_face::wall_x, 0};
+  const genie::face_ref wall{genie::tile_face::south, 0};
   EXPECT_THROW(tm->set_tiles({{1, 0}}, {5}, std::nullopt, wall), std::runtime_error);
   EXPECT_THROW(tm->get_tile({1, 0}, std::nullopt, wall), std::runtime_error);
 }
@@ -437,8 +437,8 @@ TEST_F(TilemapComponentTest, VolumeMapsHoldFacesPerLevel) {
   auto tm = make();
   (*tm)["volume"_key] = true;
   const genie::face_ref floor{};
-  const genie::face_ref x0{genie::tile_face::wall_x, 0}, x1{genie::tile_face::wall_x, 1};
-  const genie::face_ref y0{genie::tile_face::wall_y, 0};
+  const genie::face_ref x0{genie::tile_face::south, 0}, x1{genie::tile_face::south, 1};
+  const genie::face_ref y0{genie::tile_face::west, 0};
   tm->set_tiles({{2, 3}}, {1});
   tm->set_tiles({{2, 3}}, {2 | genie::kTileMirrored}, std::nullopt, x0);
   tm->set_tiles({{2, 3}}, {3}, std::nullopt, x1);
@@ -489,7 +489,7 @@ TEST_F(TilemapComponentTest, MakeVolumeTurnsUprightTilesIntoXWalls) {
   tm->set_tiles({{4, 2}}, {7});
   tm->make_volume(nullptr);
   EXPECT_EQ(tm->get_tile({4, 2}), 0);
-  EXPECT_EQ(tm->get_tile({4, 2}, std::nullopt, {genie::tile_face::wall_x, 0}), 7);
+  EXPECT_EQ(tm->get_tile({4, 2}, std::nullopt, {genie::tile_face::south, 0}), 7);
 }
 
 TEST_F(TilemapComponentTest, WorldToEdgePicksTheNearestLine) {
@@ -500,8 +500,29 @@ TEST_F(TilemapComponentTest, WorldToEdgePicksTheNearestLine) {
     EXPECT_EQ(e.cell, cell) << p.x << "," << p.y;
     EXPECT_EQ(e.face, face) << p.x << "," << p.y;
   };
-  check({15, 19}, {1, 1}, genie::tile_face::wall_x); // near its south edge
-  check({15, 11}, {1, 0}, genie::tile_face::wall_x); // north: the cell above's
-  check({11, 15}, {1, 1}, genie::tile_face::wall_y); // its west edge
-  check({19, 15}, {2, 1}, genie::tile_face::wall_y); // east: the next cell's
+  check({15, 19}, {1, 1}, genie::tile_face::south);
+  check({15, 11}, {1, 1}, genie::tile_face::north);
+  check({11, 15}, {1, 1}, genie::tile_face::west);
+  check({19, 15}, {1, 1}, genie::tile_face::east);
+}
+
+// Each block owns its faces (spec/53_view_directions/DESIGN.md section 3.3).
+TEST(TileFaceNames, TopIsTheFloorOfTheLevelAbove) {
+  EXPECT_EQ(genie::parse_face_ref("top", 0), (genie::face_ref{genie::tile_face::floor, 1}));
+  EXPECT_EQ(genie::parse_face_ref("bottom", 1), (genie::face_ref{genie::tile_face::floor, 1}));
+  EXPECT_EQ(genie::parse_face_ref("east", 2), (genie::face_ref{genie::tile_face::east, 2}));
+  EXPECT_FALSE(genie::parse_face_ref("wall_x", 0));
+}
+
+TEST(TileFaceNames, FacesPaintedFromBehindMoveToTheirOwnSideOnLoad) {
+  genie::register_engine_classes();
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["volume"_key] = true;
+  map->set_tiles({{2, 3}}, {5 | genie::kTileMirrored}, std::nullopt, {genie::tile_face::south, 0});
+  map->set_tiles({{2, 3}}, {6 | genie::kTileMirrored}, std::nullopt, {genie::tile_face::west, 0});
+  map->restore_storage(map->storage_snapshot()); // a load
+  map->invalidate();
+  EXPECT_EQ(map->get_tile({2, 3}, std::nullopt, {genie::tile_face::south, 0}), 0);
+  EXPECT_EQ(map->get_tile({2, 4}, std::nullopt, {genie::tile_face::north, 0}), 5);
+  EXPECT_EQ(map->get_tile({1, 3}, std::nullopt, {genie::tile_face::east, 0}), 6);
 }

@@ -20,6 +20,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -397,9 +398,10 @@ TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
   write_tileset();
   build_scene();
   (map())["volume"_key] = true;
-  ctx_->editor_manager->set_tile_wall_mode(true);
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
   use(genie::tile_tool::brush, kTile1);
-  constexpr genie::face_ref x{genie::tile_face::wall_x, 0}, y{genie::tile_face::wall_y, 0};
+  constexpr genie::face_ref south{genie::tile_face::south, 0}, west{genie::tile_face::west, 0};
+  constexpr genie::face_ref north{genie::tile_face::north, 0}, east{genie::tile_face::east, 0};
   struct view_case {
     genie::view_heading heading;
     tile_coord slot;
@@ -407,10 +409,10 @@ TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
     int32_t value;
   };
   const view_case cases[] = {
-      {genie::view_heading::north, {2, 1}, x, 1},
-      {genie::view_heading::east, {2, 1}, y, 1},
-      {genie::view_heading::south, {2, 0}, x, 1 | genie::kTileMirrored},
-      {genie::view_heading::west, {3, 1}, y, 1 | genie::kTileMirrored},
+      {genie::view_heading::north, {2, 1}, south, 1},
+      {genie::view_heading::east, {2, 1}, west, 1},
+      {genie::view_heading::south, {2, 1}, north, 1},
+      {genie::view_heading::west, {2, 1}, east, 1},
   };
   for (const view_case& c : cases) {
     SCOPED_TRACE(genie::view_heading_name(c.heading));
@@ -434,11 +436,11 @@ TEST_F(TileToolTest, WallStampRisesLevelByLevelAsOneUndoStep) {
   write_tileset();
   build_scene();
   (map())["volume"_key] = true;
-  ctx_->editor_manager->set_tile_wall_mode(true);
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
   use(genie::tile_tool::brush, kHouse);
   stroke({{0, 2}});
   const auto at = [&](int32_t cx, int32_t level) {
-    return map().get_tile({cx, 2}, std::nullopt, {genie::tile_face::wall_x, level});
+    return map().get_tile({cx, 2}, std::nullopt, {genie::tile_face::south, level});
   };
   EXPECT_EQ(at(0, 0), 12);
   EXPECT_EQ(at(1, 0), 13);
@@ -463,4 +465,70 @@ TEST_F(TileToolTest, ThreeRowStampWritesThreeLevels) {
   ASSERT_EQ(writes.size(), 3u);
   EXPECT_EQ(writes[0].at.level, 2);
   EXPECT_EQ(writes[2].at.level, 0);
+}
+
+// -- Top faces (spec/53_view_directions/DESIGN.md section 4.1) ---------------
+
+TEST_F(TileToolTest, PaintsAFloorOneLevelUpAsOneUndoStep) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  ctx_->editor_manager->set_tile_level(1);
+  use(genie::tile_tool::brush, kTile1);
+  constexpr genie::face_ref top{genie::tile_face::floor, 1};
+  // Cell (2, 1) one level up is drawn one cell higher on screen.
+  const ImVec2 at = cell_screen({2, 0});
+  frame(at);
+  frame(at, true);
+  frame(at);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, top), 1);
+  EXPECT_EQ(painted(), 0); // nothing on the ground
+  const auto faces = genie::visible_walls(map(), map().chunk_coords(std::nullopt, top), 0.0);
+  ASSERT_EQ(faces.size(), 1u);
+  EXPECT_TRUE(faces[0].flat());
+  EXPECT_FLOAT_EQ(faces[0].top, kCell);
+  EXPECT_FLOAT_EQ(faces[0].ground[0].y, kCell);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, top), 0);
+}
+
+TEST_F(TileToolTest, TopPaintsTheFaceAboveWithoutChangingLevel) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::top);
+  use(genie::tile_tool::brush, kTile1);
+  // The top of block (2, 1) on level 0 is drawn one cell higher on screen.
+  const ImVec2 at = cell_screen({2, 0});
+  frame(at);
+  frame(at, true);
+  frame(at);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, {genie::tile_face::floor, 1}), 1);
+  EXPECT_EQ(painted(), 0);
+  EXPECT_EQ(ctx_->editor_manager->tile_level(), 0);
+}
+
+TEST_F(TileToolTest, SidesPaintsAllFourFacesOfABlockAsOneUndoStep) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::sides);
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{2, 1}});
+  const auto faces = {genie::tile_face::south, genie::tile_face::west, genie::tile_face::north,
+      genie::tile_face::east};
+  for (const genie::tile_face face : faces)
+    EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, {face, 0}), 1) << genie::tile_face_name(face);
+  EXPECT_EQ(painted(), 0);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_TRUE(map().faces().empty());
+
+  // A two-wide, two-row stamp: each face takes one column, rising by level.
+  use(genie::tile_tool::brush, kHouse);
+  stroke({{0, 2}});
+  for (const genie::tile_face face : faces) {
+    EXPECT_NE(map().get_tile({0, 2}, std::nullopt, {face, 0}), 0) << genie::tile_face_name(face);
+    EXPECT_NE(map().get_tile({0, 2}, std::nullopt, {face, 1}), 0) << genie::tile_face_name(face);
+    EXPECT_EQ(map().get_tile({1, 2}, std::nullopt, {face, 0}), 0);
+  }
 }

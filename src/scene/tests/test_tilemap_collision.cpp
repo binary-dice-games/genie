@@ -171,10 +171,10 @@ TEST_F(TilemapCollision, WallRunsMergeIntoThinStrips) {
   auto ts = collision_set();
   (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
   (*map)["volume"_key] = true;
-  map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1 | genie::kTileMirrored, 1}, std::nullopt,
-      {genie::tile_face::wall_x, 0});
-  map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::wall_y, 0});
-  map->set_tiles({{5, 5}}, {1}, std::nullopt, {genie::tile_face::wall_x, 1}); // upper level
+  map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1, 1}, std::nullopt,
+      {genie::tile_face::south, 0});
+  map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::west, 0});
+  map->set_tiles({{5, 5}}, {1}, std::nullopt, {genie::tile_face::south, 1}); // upper level
   const auto strips = genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0});
   ASSERT_EQ(strips.size(), 3u); // two X runs (a doorway at x = 2), one Y run
   const float w = map->cell_size(ts.get()).x, h = map->cell_size(ts.get()).y;

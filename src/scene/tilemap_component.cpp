@@ -58,19 +58,33 @@ size_t cell_offset(tile_coord c) {
 
 const char* tile_face_name(tile_face face) {
   switch (face) {
-  case tile_face::wall_x:
-    return "wall_x";
-  case tile_face::wall_y:
-    return "wall_y";
+  case tile_face::south:
+    return "south";
+  case tile_face::west:
+    return "west";
+  case tile_face::north:
+    return "north";
+  case tile_face::east:
+    return "east";
   default:
     return "floor";
   }
 }
 
 std::optional<tile_face> parse_tile_face(const std::string& name) {
-  for (tile_face f : {tile_face::floor, tile_face::wall_x, tile_face::wall_y})
+  if (name == "bottom")
+    return tile_face::floor;
+  for (tile_face f : {tile_face::floor, tile_face::south, tile_face::west, tile_face::north, tile_face::east})
     if (name == tile_face_name(f))
       return f;
+  return std::nullopt;
+}
+
+std::optional<face_ref> parse_face_ref(const std::string& name, int32_t level) {
+  if (name == "top")
+    return face_ref{tile_face::floor, level + 1};
+  if (const auto face = parse_tile_face(name))
+    return face_ref{*face, level};
   return std::nullopt;
 }
 
@@ -361,6 +375,38 @@ void tilemap_component::rebuild_index(const std::string& page, page_state& state
   }
   state.index = std::move(fresh);
   state.array = std::move(array);
+  // Indexed: the moves below are ordinary writes.
+  if (volume())
+    const_cast<tilemap_component*>(this)->migrate_mirrored(page);
+}
+
+void tilemap_component::migrate_mirrored(const std::string& page) {
+  struct move {
+    tile_coord cell;
+    face_ref from;
+    int32_t value;
+  };
+  std::vector<move> moves;
+  for (const face_ref& at : faces(page)) {
+    if (at.face != tile_face::south && at.face != tile_face::west)
+      continue;
+    for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i)
+            if (ids[i] & kTileMirrored)
+              moves.push_back({{chunk.x * kTileChunkSize + i % kTileChunkSize,
+                                   chunk.y * kTileChunkSize + i / kTileChunkSize},
+                  at, ids[i]});
+        },
+        page, at);
+  }
+  for (const move& m : moves) {
+    // Painted looking south or west: the neighbour's face toward the viewer.
+    const bool south = m.from.face == tile_face::south;
+    const tile_coord to = south ? tile_coord{m.cell.x, m.cell.y + 1} : tile_coord{m.cell.x - 1, m.cell.y};
+    set_tiles({m.cell}, {0}, page, m.from);
+    set_tiles({to}, {m.value & kTileIdMask}, page, {south ? tile_face::north : tile_face::east, m.from.level});
+  }
 }
 
 void tilemap_component::invalidate() {
@@ -552,7 +598,7 @@ void tilemap_component::make_volume(const tileset_asset* tileset) {
         placed p{{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize},
             ids[i], {}};
         if (upright) {
-          p.at.face = tile_face::wall_x;
+          p.at.face = tile_face::south;
           if (tileset) {
             if (const auto stamp = find_intact_stamp(*this, *tileset, p.cell)) {
               if (const tile_group* group = tileset->group(stamp->group)) {
@@ -624,12 +670,12 @@ tile_edge tilemap_component::world_to_edge(const tileset_asset* tileset, vec2 wo
   const float fx = x - std::floor(x), fy = y - std::floor(y);
   const float nearest = std::min({fx, 1.0f - fx, fy, 1.0f - fy});
   if (nearest == 1.0f - fy)
-    return {cell, tile_face::wall_x};
+    return {cell, tile_face::south};
   if (nearest == fy)
-    return {{cell.x, cell.y - 1}, tile_face::wall_x};
+    return {cell, tile_face::north};
   if (nearest == fx)
-    return {cell, tile_face::wall_y};
-  return {{cell.x + 1, cell.y}, tile_face::wall_y};
+    return {cell, tile_face::west};
+  return {cell, tile_face::east};
 }
 
 // ── Mirroring ────────────────────────────────────────────────────────────────
@@ -883,16 +929,15 @@ tilemap_component::page_ref page_param(const dynamic& p) {
 /// @brief The `"face"` / `"level"` arguments (default: the floor).
 /// @throws std::runtime_error for an unknown face.
 face_ref face_param(const dynamic& p) {
-  face_ref at;
-  at.level = p.get_as<int32_t>("level"_key, 0);
+  const int32_t level = p.get_as<int32_t>("level"_key, 0);
   const field* f = p.findField("face"_key);
   if (f && f->is<std::string>() && !f->as<std::string>().empty()) {
-    const auto face = parse_tile_face(f->as<std::string>());
-    if (!face)
+    const auto at = parse_face_ref(f->as<std::string>(), level);
+    if (!at)
       throw std::runtime_error("genie::tilemap_component: unknown face \"" + f->as<std::string>() + "\"");
-    at.face = *face;
+    return *at;
   }
-  return at;
+  return {tile_face::floor, level};
 }
 
 /// @brief Writes @p id to @p cells of a wall face and replies like painting.
@@ -918,7 +963,7 @@ std::vector<tile_coord> wall_run(const tilemap_component& tm, tile_coord at_cell
     const tilemap_component::page_ref& page, face_ref at) {
   constexpr int32_t kMaxRun = 4096;
   const int32_t value = tm.get_tile(at_cell, page, at);
-  const tile_coord step = at.face == tile_face::wall_y ? tile_coord{0, 1} : tile_coord{1, 0};
+  const tile_coord step = at.face == tile_face::west || at.face == tile_face::east ? tile_coord{0, 1} : tile_coord{1, 0};
   std::vector<tile_coord> run{at_cell};
   if (!value)
     return run; // an empty line has no ends
@@ -1239,7 +1284,7 @@ void register_tilemap_component() {
         return r;
       },
       "Tile id at {x, y} of {page} (default: the active one; 0 = empty). A volume map also takes {face} (floor, "
-      "wall_x, wall_y) and {level}. Returns \"tile\".");
+      "bottom, top, north, south, east, west) and {level}. Returns \"tile\".");
   method_of(
       "set_tiles",
       [](dynamic& self, const dynamic& p) -> dynamic {
