@@ -39,6 +39,7 @@ class file_system;
 class input_manager;
 class localization_manager;
 class nav_manager;
+class vision_manager;
 class net_driver;
 class network_manager;
 class package_manager;
@@ -69,6 +70,7 @@ using file_system_ptr = std::shared_ptr<file_system>;
 using input_manager_ptr = std::shared_ptr<input_manager>;
 using localization_manager_ptr = std::shared_ptr<localization_manager>;
 using nav_manager_ptr = std::shared_ptr<nav_manager>;
+using vision_manager_ptr = std::shared_ptr<vision_manager>;
 using network_manager_ptr = std::shared_ptr<network_manager>;
 using package_manager_ptr = std::shared_ptr<package_manager>;
 using particle_manager_ptr = std::shared_ptr<particle_manager>;
@@ -201,6 +203,10 @@ class context : public wish::context {
   /// with NavBlockingComponent dynamic obstacles every tick -- see
   /// spec/17_navigation/DESIGN.md.
   nav_manager_ptr nav_manager;
+
+  /// Session-scoped sight service: what viewers see, vision maps and tracked
+  /// objects -- see spec/52_visibility/DESIGN.md.
+  vision_manager_ptr vision_manager;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/

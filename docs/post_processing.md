@@ -63,11 +63,19 @@ Addressed as `postfx/<name>.postfx`.
 | Film | `film_grain`, `old_film` |
 | Stylize | `outline`, `halftone`, `toon_ink`, `night_vision`, `thermal`, `afterimage`, `ascii`, `kuwahara` |
 | Gameplay | `hit_flash`, `transition` (fade, wipe, iris, dissolve, pixel dissolve) |
+| Visibility | `fog_of_war`, and `desaturate` (under Color) for use with a region ([visibility.md](visibility.md)) |
 | Utility | `passthrough` |
 
 `outline` and `heat_haze` read the **post mask**: set **Post Mask** (a
 colour; each channel is one mask) on a Mesh or Particle Emitter component to
 mark objects -- e.g. red outlines the player.
+
+## Regions
+
+A slot's **Region** shows its effect only on part of the screen, from what the
+camera's viewers see ([visibility.md](visibility.md)): `All` (default),
+`Visible`, `Hidden`, `Remembered` or `Unexplored`. Each non-`All` slot costs
+one extra blend pass.
 
 ## From scripts
 
@@ -86,7 +94,7 @@ class Hurt(Behaviour):
 ```
 
 `add_effect`, `insert_effect`, `remove_effect`, `move_effect`,
-`find_effect`, `set_effect_enabled`, `set_effect_weight`,
+`find_effect`, `set_effect_enabled`, `set_effect_weight`, `set_effect_region`,
 `set_effect_param`, `clear_effect_param`, `set_effect_texture`,
 `clear_effect_texture`, `reset_history` (after a camera cut). The same
 methods are reachable over RMI and MCP; MCP also has
@@ -123,7 +131,8 @@ dot, explicit `float()` conversions): the toolchain validates both.
 
 **Inputs** (list them in a pass's `"inputs"`; the last pass always gets
 `source`): `source` (the previous slot), `scene`, `albedo`, `normal`,
-`light`, `motion`, `depth`, `mask`, `history0`..`history3` (needs
+`light`, `motion`, `depth`, `mask`, `sight` (R visible, G explored,
+B recency, A illuminated), `history0`..`history3` (needs
 `"history": n`), `feedback` (needs `"feedback": true`), `pass:<name>` (an
 earlier pass), and your declared `"textures"`. Optional inputs cost a pass
 only when an enabled effect uses them.

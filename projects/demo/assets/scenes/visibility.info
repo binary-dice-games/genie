@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Visibility: a viewer with a field of view in a walled courtyard, fog of war over a remembered floor, a door that opens and closes and a stalker drawn only while seen.",
+  "tags": [
+    "kind:scene",
+    "topic:visibility",
+    "topic:occlusion"
+  ],
+  "authored_by": "ai"
+}

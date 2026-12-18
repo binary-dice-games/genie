@@ -91,7 +91,11 @@ void main() {
   // Height split over R (coarse) and B (remainder): see geometry.frag.glsl.
   float height_scaled = clamp(v_facing.x, 0.0, 1.0) * 255.0;
   float height_coarse = floor(height_scaled);
-  out_facing = vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
+  // v_facing.y above 1.5: a card judged at its own occluder, carrying the
+  // column offset (+2) where the fine height goes (see the lighting shader).
+  out_facing = v_facing.y > 1.5
+      ? vec4(floor(height_scaled + 0.5) / 255.0, 254.0 / 255.0, v_facing.y - 2.0, albedo.a)
+      : vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
 }
 )GLSL";
 
@@ -124,6 +128,9 @@ inline constexpr std::string_view kLightingFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 layout(location = 1) out vec4 out_light;
+// The `sight` buffer (spec/52_visibility/DESIGN.md 3.6): visible, explored,
+// recency, illuminated. Discarded unless the pass binds a third target.
+layout(location = 2) out vec4 out_sight;
 
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
@@ -131,6 +138,15 @@ uniform sampler2D uShadow; // shadow mask, one channel per shadow light (spec/33
 uniform sampler2D uFacing; // encoded height above the sprite base, upright (spec/33)
 uniform sampler2D uOcclusion; // light occlusion map, one row per occluded light (spec/50)
 #define OCC_TEX uOcclusion
+// Ground window of the vision map: red explored, green recency.
+uniform sampler2D uSight;
+
+// Mirrors gpu_sight_viewer (sight_pass.hpp).
+struct sight_viewer {
+  vec4 pos;    // floor xy, range, near radius
+  vec4 facing; // unit xy, cos(half fov), requires light
+  vec4 occ;    // row + 1 (0 = none), softness, reach, light threshold
+};
 
 struct GpuLight {
   vec4 pos;             // xyz = world pos (z = height above the z = 0 plane), w = shadow channel (-1 none)
@@ -149,6 +165,9 @@ layout(std140) uniform LightingUniforms {
   vec4 viewport_size;  // width, height, debug view (1 = normals), occlusion bias
   ivec4 light_count;   // x = count, y = occlusion row length, z = occlusion taps
   GpuLight lights[MAX_LIGHTS];
+  ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
+  vec4 sight_window; // ground origin.xy, size.xy
+  sight_viewer viewers[4];
 };
 
 
@@ -248,7 +267,42 @@ float occ_visibility(vec4 a, vec4 fa, vec4 fb, bool directional, vec2 light_pos,
   return sum / float(taps);
 }
 
+// Bilinear sample of the ground window, independent of the sampler state.
+vec2 window_sample(vec2 uv) {
+  ivec2 size = textureSize(uSight, 0);
+  vec2 p = clamp(uv * vec2(size) - 0.5, vec2(0.0), vec2(size - 1));
+  ivec2 a = ivec2(floor(p));
+  ivec2 b = min(a + 1, size - 1);
+  vec2 f = p - vec2(a);
+  vec2 top = mix(texelFetch(uSight, a, 0).rg, texelFetch(uSight, ivec2(b.x, a.y), 0).rg, f.x);
+  vec2 bottom = mix(texelFetch(uSight, ivec2(a.x, b.y), 0).rg, texelFetch(uSight, b, 0).rg, f.x);
+  return mix(top, bottom, f.y);
+}
+
+vec4 sight_value(vec2 ground, float illumination) {
+  float seen = 0.0;
+  for (int i = 0; i < sight_info.y && i < 4; ++i) {
+    sight_viewer v = viewers[i];
+    vec2 d = ground - v.pos.xy;
+    float dist = length(d);
+    if (dist > v.pos.z)
+      continue;
+    if (v.facing.z > -1.0 && dist > max(v.pos.w, 0.0001) && dot(d, v.facing.xy) / dist < v.facing.z - 0.00001)
+      continue;
+    if (v.facing.w > 0.5 && illumination < v.occ.w)
+      continue;
+    float s = 1.0;
+    if (v.occ.x > 0.5 && light_count.y > 0)
+      s = occ_visibility(vec4(v.occ.x, 1.0, v.occ.y, v.occ.z), vec4(0.0), vec4(0.0), false, v.pos.xy, ground,
+          light_count.y, viewport_size.w, sight_info.w);
+    seen = max(seen, s);
+  }
+  vec2 memory = sight_info.z != 0 ? window_sample((ground - sight_window.xy) / sight_window.zw) : vec2(seen);
+  return vec4(seen, max(memory.x, seen), max(memory.y, seen), clamp(illumination, 0.0, 1.0));
+}
+
 void main() {
+  out_sight = vec4(0.0);
   // Both targets were blended "over" a cleared (0,0,0,0) target, so their
   // colour channels hold coverage-weighted values: divide by coverage
   // (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.4).
@@ -294,7 +348,11 @@ void main() {
   vec4 facing = texture(uFacing, v_uv);
   float inv_facing = facing.a > 0.0001 ? 1.0 / facing.a : 0.0;
   float upright = clamp(facing.g * inv_facing, 0.0, 1.0);
-  float height_enc = (facing.r + facing.b / 255.0) * inv_facing;
+  // g = 254/255: an upright card judged at its own occluder; b then holds the
+  // column's offset from that x, in 2 unit steps, instead of fine height.
+  bool offset_card = abs(facing.g * inv_facing * 255.0 - 254.0) < 0.5;
+  float column_offset = offset_card ? (facing.b * inv_facing * 255.0 - 128.0) * 2.0 : 0.0;
+  float height_enc = (facing.r + (offset_card ? 0.0 : facing.b / 255.0)) * inv_facing;
   float height = height_enc * 512.0 - 64.0;
   float base_y = world_xy.y + height;
   if (persp_k != 0.0 && upright > 0.5) {
@@ -308,12 +366,15 @@ void main() {
   vec3 frag_pos = vec3(world_xy, 0.0);
   vec3 lit = vec3(0.0);
   float occlusion_debug = 1.0;
+  float illumination = 0.0;
+  vec2 ground_point = upright > 0.5 ? vec2(world_xy.x - column_offset, base_y) : world_xy;
   int count = light_count.x;
   for (int i = 0; i < count && i < MAX_LIGHTS; ++i) {
     GpuLight light = lights[i];
 
     if (light.light_type == LIGHT_TYPE_AMBIENT) {
       lit += light.color_intensity.rgb * light.color_intensity.a;
+      illumination += dot(light.color_intensity.rgb, vec3(0.2126, 0.7152, 0.0722)) * light.color_intensity.a;
       continue;
     }
 
@@ -337,18 +398,35 @@ void main() {
     }
 
     float visibility = 1.0;
+    float reached = 1.0; // by the occluders
     if (light.pos.w > -0.5) {
       int ch = int(light.pos.w + 0.5);
       float m = ch == 0 ? shadow_mask.r : (ch == 1 ? shadow_mask.g : (ch == 2 ? shadow_mask.b : shadow_mask.a));
       visibility = 1.0 - clamp(light.dir.w, 0.0, 1.0) * m;
     }
     if (light.occ.x > 0.5 && light_count.y > 0) {
-      vec2 ground = upright > 0.5 ? vec2(world_xy.x, base_y) : world_xy;
+      vec2 ground = ground_point;
       float ov = occ_visibility(light.occ, light.occ_a, light.occ_b, light.light_type == LIGHT_TYPE_DIRECTIONAL,
           light.pos.xy, ground, light_count.y, viewport_size.w, light_count.z);
       visibility *= 1.0 - clamp(light.occ.y, 0.0, 1.0) * (1.0 - ov);
       occlusion_debug *= 1.0 - clamp(light.occ.y, 0.0, 1.0) * (1.0 - ov);
+      reached = 1.0 - clamp(light.occ.y, 0.0, 1.0) * (1.0 - ov);
     }
+    // Illumination level (spec/52 3.3): no normals, facing or height shadows.
+    float level = dot(light.color_intensity.rgb, vec3(0.2126, 0.7152, 0.0722)) * light.color_intensity.a * reached;
+    if (light.light_type != LIGHT_TYPE_DIRECTIONAL) {
+      vec2 away = ground_point - light.pos.xy;
+      float range = max(light.range, 0.0001);
+      float inner = clamp(light.dir.z, 0.0, range);
+      float dist = length(vec3(away, light.pos.z));
+      level *= 1.0 - clamp((dist - inner) / max(range - inner, 0.0001), 0.0, 1.0);
+      if (light.cone.x > 0.0001) {
+        float away_length = length(away);
+        float c = away_length > 0.0001 ? dot(away / away_length, light.dir.xy) + 1.0 : 2.0;
+        level *= clamp((c - light.cone.x) / max(light.cone.y - light.cone.x, 0.0001), 0.0, 1.0);
+      }
+    }
+    illumination += level;
     // Direction the light travels along the floor to reach the sprite's base;
     // positive y (down the screen) means it arrives from behind.
     vec2 travel = light.light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
@@ -359,6 +437,15 @@ void main() {
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }
 
+  if (sight_info.x != 0)
+    out_sight = sight_value(ground_point, illumination);
+  // viewport_size.z = 5: the "Sight" debug view (red visible, green explored,
+  // blue illuminated).
+  if (viewport_size.z > 4.5) {
+    out_color = vec4(out_sight.r, out_sight.g, out_sight.a, 1.0);
+    out_light = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
   // viewport_size.z = 4: the "Occlusion" debug view (1 = every light reaches, 0 = blocked).
   if (viewport_size.z > 3.5) {
     out_color = vec4(vec3(occlusion_debug), 1.0);

@@ -84,7 +84,7 @@ gpu_pipeline_desc fullscreen_desc() {
   return desc;
 }
 
-enum class builtin_pass { compose, resolve, present };
+enum class builtin_pass { compose, resolve, present, region };
 
 gpu_pipeline_desc builtin_desc(builtin_pass pass, gpu_target_format format, texture_filter filter) {
   gpu_pipeline_desc desc = fullscreen_desc();
@@ -109,6 +109,13 @@ gpu_pipeline_desc builtin_desc(builtin_pass pass, gpu_target_format format, text
 #endif
       desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kPresentFragSrc);
       desc.fragment_shader.glsl_sampler_names = {"source_tex", "overlay_tex"};
+      break;
+    case builtin_pass::region:
+#ifdef GENIE_SDL3_GPU_ENABLED
+      desc.fragment_shader.bytecode = post_region_frag_spv();
+#endif
+      desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kRegionFragSrc);
+      desc.fragment_shader.glsl_sampler_names = {"before_tex", "after_tex", "sight_tex"};
       break;
   }
   desc.fragment_shader.sampler_count = static_cast<uint32_t>(desc.fragment_shader.glsl_sampler_names.size());
@@ -219,6 +226,7 @@ uint64_t plan_signature(const post::post_plan& plan, const post_frame_inputs& in
   for (const post::planned_pass& p : plan.passes) {
     hash = mix(mix(mix(mix(hash, p.slot_index), p.chain_slot), p.width), p.height);
     hash = mix(mix(hash, p.format), static_cast<const void*>(p.definition.get()));
+    hash = mix(hash, static_cast<int>(p.region));
   }
   return hash;
 }
@@ -361,8 +369,25 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   std::vector<uint8_t> uniform_bytes;
 
   size_t i = 0;
+  ImTextureID before_slot = current; // the last slot's input, for its region
   while (i < plan.passes.size()) {
     const post::planned_pass& first = plan.passes[i];
+    if (first.region != post::effect_region::All) {
+      // The slot's output inside the region, its input elsewhere (spec/52).
+      builtin_uniforms u{};
+      u.u0[0] = static_cast<float>(first.region);
+      gpu_pipeline_id pipeline =
+          try_pipeline(gpu, builtin_desc(builtin_pass::region, first.format, texture_filter::Linear), "region");
+      if (pipeline) {
+        // Without a sight buffer everything counts as seen and explored.
+        current_group = run_pass(target_id(state, target_role::pass, i), first.width, first.height, first.format,
+            pipeline, {before_slot, current, in.sight ? in.sight : white}, &u, sizeof(u));
+        current = gpu.gpu_target_texture(current_group, 0);
+      }
+      ++i;
+      continue;
+    }
+    before_slot = current;
     if (!first.definition) {
       // The built-in resolve (DESIGN 3.4).
       builtin_uniforms u{};
@@ -435,6 +460,9 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
             break;
           case post::input_kind::mask:
             tex = in.aux_mask ? in.aux_mask : black;
+            break;
+          case post::input_kind::sight:
+            tex = in.sight ? in.sight : white;
             break;
           case post::input_kind::history:
             tex = history_texture(b.index);

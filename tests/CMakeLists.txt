@@ -130,6 +130,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/config/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/assets/tests" "${CMAKE_BINARY_DIR}/src/assets/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/audio/tests" "${CMAKE_BINARY_DIR}/src/audio/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/physics/tests" "${CMAKE_BINARY_DIR}/src/physics/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/vision/tests" "${CMAKE_BINARY_DIR}/src/vision/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/animation/tests" "${CMAKE_BINARY_DIR}/src/animation/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/particle/tests" "${CMAKE_BINARY_DIR}/src/particle/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/scripting/tests" "${CMAKE_BINARY_DIR}/src/scripting/tests")
@@ -261,6 +262,15 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_lighting genie)
   gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
+
+  add_executable(test_demo_visibility test_demo_visibility.cpp)
+  target_include_directories(test_demo_visibility PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
+  target_link_libraries(test_demo_visibility PRIVATE gtest gtest_main stb_image)
+  target_compile_definitions(test_demo_visibility PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
+      GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
+  add_dependencies(test_demo_visibility genie)
+  gtest_discover_tests(test_demo_visibility PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  set_target_properties(test_demo_visibility PROPERTIES FOLDER tests)
 
   add_executable(test_demo_ui test_demo_ui.cpp)
   target_include_directories(test_demo_ui PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)

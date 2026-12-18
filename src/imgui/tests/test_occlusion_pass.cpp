@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file test_occlusion_pass.cpp
-/// @brief build_occlusion_rows(): row assignment, caching, the 16-row limit
+/// @brief build_occlusion_rows(): row assignment, caching, the row limit
 ///        and directional frames (spec/50_light_occlusion/DESIGN.md 3.3).
 #include <gtest/gtest.h>
 
@@ -87,19 +87,19 @@ TEST(OcclusionPass, RowsEncodeTheWallDistanceNormalisedByTheReach) {
   EXPECT_EQ(r.rows[0].row, 0);
 }
 
-TEST(OcclusionPass, OnlySixteenLightsGetARow) {
+TEST(OcclusionPass, OnlyTheMapsRowsAreFilled) {
   mock_deferred_renderer gpu;
   std::vector<genie::occlusion_light> lights;
-  for (int i = 0; i < 20; ++i) {
+  for (int i = 0; i < 24; ++i) {
     std::vector<oc::edge> e;
     add_wall(e, 40.0f, static_cast<float>(i), 5);
     lights.push_back(point_light(0, static_cast<float>(i), 100, e));
   }
   const auto r = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
-  ASSERT_EQ(r.rows.size(), 20u);
-  for (int i = 0; i < 16; ++i)
+  ASSERT_EQ(r.rows.size(), 24u);
+  for (int i = 0; i < genie::kMaxOcclusionRows; ++i)
     EXPECT_EQ(r.rows[static_cast<size_t>(i)].row, i);
-  for (int i = 16; i < 20; ++i)
+  for (int i = genie::kMaxOcclusionRows; i < 24; ++i)
     EXPECT_EQ(r.rows[static_cast<size_t>(i)].row, -1);
 }
 

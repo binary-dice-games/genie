@@ -21,6 +21,7 @@
 #include "post_compose_frag_spv.h"
 #include "post_resolve_frag_spv.h"
 #include "post_present_frag_spv.h"
+#include "post_region_frag_spv.h"
 
 namespace bdg::genie {
 
@@ -81,6 +82,11 @@ const std::vector<uint8_t>& post_resolve_frag_spv() {
 
 const std::vector<uint8_t>& post_present_frag_spv() {
   static const std::vector<uint8_t> kBytes(post_present_frag_spv_bytes, post_present_frag_spv_bytes + post_present_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& post_region_frag_spv() {
+  static const std::vector<uint8_t> kBytes(post_region_frag_spv_bytes, post_region_frag_spv_bytes + post_region_frag_spv_bytes_size);
   return kBytes;
 }
 

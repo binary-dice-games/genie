@@ -112,12 +112,13 @@ TEST(PostPreludeTest, EveryDialectValidatesForEveryInput) {
   const auto dir = toolchains::test::make_temp_dir("postfx_prelude");
   post::pass_options options;
   options.inputs = {"source", "scene", "albedo", "normal", "light", "motion", "depth", "mask", "history0",
-      "history3", "feedback", "pass:glow", "lut"};
+      "history3", "feedback", "pass:glow", "lut", "sight"};
   options.params = {{"strength", 1}, {"tint", 3}, {"center", 2}};
   options.last_pass = true;
   const std::string body = R"(void main() {
   vec3 c = genie_albedo(v_uv) * genie_coverage(v_uv) + genie_normal(v_uv) * genie_emissive(v_uv);
   c += genie_light(v_uv) + vec3(genie_velocity(v_uv), genie_distance(v_uv)) + genie_mask(v_uv);
+  c *= genie_visible(v_uv) + genie_explored(v_uv) + genie_recency(v_uv) + genie_illumination(v_uv);
   c += texture(history3, v_uv).rgb + texture(feedback, v_uv).rgb + texture(pass_glow, v_uv).rgb;
   c += texture(lut, genie_world_to_uv(genie_uv_to_world(v_uv))).rgb * genie_noise(v_uv) * genie_hash(v_uv);
   c *= tint * strength + genie_luma(c) + center.x + pp_lights[1].x + pp_time.x;

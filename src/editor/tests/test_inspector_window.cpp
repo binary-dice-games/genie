@@ -30,6 +30,8 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/vision_map_component.hpp"
+#include "src/vision/vision_memory.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -1623,6 +1625,25 @@ TEST_F(InspectorWindowTest, AnchorPresetsKeepTheRectsEdgesInOneUndoStep) {
 
 
 // ── Tilemap pages (spec/45_animated_tilemap) ─────────────────────────────────
+
+TEST_F(InspectorWindowTest, VisionMapSectionResetsExploration) {
+  auto ref = create_object("Fog");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "VisionMapComponent"_key));
+  auto* map = dynamic_cast<genie::vision_map_component*>(
+      genie::resolve_object(*ctx_, ref)->find_component("VisionMapComponent"_key));
+  ASSERT_NE(map, nullptr);
+  auto memory = std::make_shared<genie::vision_memory>();
+  genie::vision_cell cell;
+  cell.explored = 255;
+  memory->set({1, 2}, cell);
+  map->attach_memory(memory);
+  ctx_->editor_manager->select(ref);
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+
+  fire("vbox.sections.c" + std::to_string(bison::key_t{"VisionMapComponent"}.id) + ".reset_exploration",
+      "clicked"_key);
+  EXPECT_FALSE(map->is_explored({1, 2}));
+}
 
 TEST_F(InspectorWindowTest, TilemapPageDropdownAndCenterFlipPivot) {
   auto ref = create_object("Map");

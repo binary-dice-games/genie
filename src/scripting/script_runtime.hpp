@@ -50,6 +50,7 @@ struct script_services {
   bison::dynamic_ptr input; ///< input_manager, exposed as genie.input
   bison::dynamic_ptr nav; ///< nav_manager, exposed as genie.nav
   bison::dynamic_ptr physics; ///< physics_manager, exposed as genie.physics
+  bison::dynamic_ptr vision; ///< vision_manager, exposed as genie.vision
   bison::dynamic_ptr
       animation; ///< animation_manager, exposed as genie.animation
   bison::dynamic_ptr packages; ///< package_manager, exposed as genie.packages

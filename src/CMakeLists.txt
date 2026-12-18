@@ -523,6 +523,14 @@ add_library(genie_core STATIC
   scene/occluder_component.cpp
   scene/occluder_index.hpp
   scene/occluder_index.cpp
+  scene/vision_component.hpp
+  scene/vision_component.cpp
+  scene/vision_map_component.hpp
+  scene/vision_map_component.cpp
+  vision/sight.hpp
+  vision/vision_memory.hpp
+  vision/vision_manager.hpp
+  vision/vision_manager.cpp
   scene/text_component.hpp
   scene/text_component.cpp
   scene/tilemap_component.hpp
@@ -593,6 +601,8 @@ add_library(genie_core STATIC
   imgui/occlusion_pass.cpp
   imgui/post_processing.hpp
   imgui/post_processing.cpp
+  imgui/sight_pass.hpp
+  imgui/sight_pass.cpp
   imgui/thumbnail_generator.hpp
   imgui/thumbnail_generator.cpp
   imgui/timeline_renderer.hpp
@@ -766,6 +776,9 @@ if(GENIE_ENABLE_SDL3_GPU)
   genie_compile_shader_to_header(
     ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_present.frag.glsl fragment
     post_present_frag_spv_bytes ${genie_shader_gen_dir}/post_present_frag_spv.h)
+  genie_compile_shader_to_header(
+    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_region.frag.glsl fragment
+    post_region_frag_spv_bytes ${genie_shader_gen_dir}/post_region_frag_spv.h)
 
   # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
   # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
@@ -802,6 +815,7 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/post_compose_frag_spv.h
     ${genie_shader_gen_dir}/post_resolve_frag_spv.h
     ${genie_shader_gen_dir}/post_present_frag_spv.h
+    ${genie_shader_gen_dir}/post_region_frag_spv.h
   )
   target_include_directories(genie_core PRIVATE ${genie_shader_gen_dir})
   target_compile_definitions(genie_core PUBLIC GENIE_SDL3_GPU_ENABLED)

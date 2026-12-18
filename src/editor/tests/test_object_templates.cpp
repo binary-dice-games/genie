@@ -29,7 +29,7 @@ TEST(ObjectTemplatesParse, BuiltInSetHasTheCommonObjects) {
   auto has = [&](const char* name) {
     return std::any_of(templates.begin(), templates.end(), [&](const auto& t) { return t.name == name; });
   };
-  for (const char* name : {"Empty", "Sprite", "Text", "Point Light", "Sound Emitter", "Camera"})
+  for (const char* name : {"Empty", "Sprite", "Text", "Point Light", "Viewer", "Sound Emitter", "Camera"})
     EXPECT_TRUE(has(name)) << name;
 }
 

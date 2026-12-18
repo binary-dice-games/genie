@@ -16,6 +16,7 @@
 #include "src/input/input_manager.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/vision/vision_manager.hpp"
 #include "src/net/network_manager.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/particle/particle_manager.hpp"
@@ -162,6 +163,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   physics_manager->set_asset_manager(asset_manager);
   nav_manager = nav_manager::instantiate(event_manager);
   nav_manager->set_asset_manager(asset_manager);
+  vision_manager = vision_manager::instantiate(event_manager);
+  vision_manager->set_asset_manager(asset_manager);
+  vision_manager->set_scene_manager(scene_manager);
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
   ui_manager->set_input_manager(input_manager);    // input prompts (spec/44_game_ui 6.12)
@@ -178,6 +182,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   coroutine_manager = coroutine_manager::instantiate();
   // One game time scale for every simulation clock (spec/44_game_ui 9.5).
   physics_manager->set_game_time(game_time);
+  vision_manager->set_game_time(game_time);
   animation_manager->set_game_time(game_time);
   property_animation_manager->set_game_time(game_time);
   particle_manager->set_game_time(game_time);
@@ -207,6 +212,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.audio = audio_manager;
   services.input = input_manager;
   services.nav = nav_manager;
+  services.vision = vision_manager;
   services.physics = physics_manager;
   services.animation = animation_manager;
   services.packages = package_manager;
@@ -313,6 +319,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
     hooks.may_save = [this] { return !network_manager || network_manager->is_host(); };
     save_manager->set_hooks(std::move(hooks));
   }
+  if (save_manager)
+    save_manager->add_participant(key_t{"vision"}, vision_manager);
   if (audio_manager) {
     music_participant = audio_manager::music_save_participant(audio_manager);
     save_manager->add_participant(key_t{"music"}, music_participant);
@@ -351,6 +359,8 @@ scene_ptr context::begin_scene_frame() {
       physics_manager->reset_worlds();
     if (nav_manager)
       nav_manager->release_scene_state();
+    if (vision_manager)
+      vision_manager->reset_clock();
     if (animation_manager)
       animation_manager->release_scene_state();
     if (property_animation_manager)
@@ -400,6 +410,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(physics_manager);
   if (klass == "__GenieNavManager"_key)
     return as_dynamic(nav_manager);
+  if (klass == "__GenieVisionManager"_key)
+    return as_dynamic(vision_manager);
   if (klass == "__GenieInputManager"_key)
     return as_dynamic(input_manager);
   if (klass == "__GenieAnimationManager"_key)

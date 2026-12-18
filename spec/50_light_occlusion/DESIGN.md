@@ -260,6 +260,14 @@ visibility map **at that ground point**, so:
   the near edge, inside the bias) and, when the light is behind, is already
   handled by spec 33 3.6's backlight test.
 
+**A card wider than its own occluder** (a tree over its trunk footprint) is
+judged at the occluder's centre x for every column: column by column, the
+canopy would fall in its own trunk's shadow in vertical bands. The geometry
+pass marks such cards (facing `g = 254/255`) and stores the column's offset
+from that x in `b`, in place of the fine height. A card no wider than its
+occluder, and every tilemap tile, is still judged per column. Sight (spec 52)
+samples the same point.
+
 Per light with a row (`occlusion_row >= 0`):
 
 ```

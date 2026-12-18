@@ -112,7 +112,7 @@ struct tile_brush {
  * composite one of the deferred G-buffer's two attachments directly,
  * skipping the lighting pass.
  */
-enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, lighting, shadow_buffer, occlusion_map };
+enum class viewport_debug_view { normal, wireframe, color_buffer, normal_buffer, lighting, shadow_buffer, occlusion_map, sight };
 
 /**
  * @brief Where the transform gizmo rotates and scales a multi-object

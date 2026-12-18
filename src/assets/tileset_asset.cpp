@@ -171,6 +171,20 @@ tile_occluder tileset_asset::occluder(int32_t tile_id) const {
                                                       : tile_occluder::None;
 }
 
+bool tileset_asset::has_occluders() const {
+  if (occluders_revision_ != revision_) {
+    occluders_revision_ = revision_;
+    has_occluders_ = false;
+    for (const auto& tile : definition().tiles) {
+      if (occluder(tile.id) != tile_occluder::None) {
+        has_occluders_ = true;
+        break;
+      }
+    }
+  }
+  return has_occluders_;
+}
+
 tile_collision tileset_asset::collision(int32_t tile_id) const {
   auto v = property(tile_id, "collision");
   return v && std::holds_alternative<std::string>(*v) ? parse_tile_collision(std::get<std::string>(*v))

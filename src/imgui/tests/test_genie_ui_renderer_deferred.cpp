@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/imgui/sight_pass.hpp"
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -36,6 +37,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/vision_component.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
@@ -91,6 +93,7 @@ struct captured_lighting_uniforms {
   int32_t light_count;
   int32_t occlusion_samples, occlusion_taps, _pad2b;
   captured_light lights[16];
+  genie::gpu_sight_uniforms sight;
 };
 
 class RenderViewportDeferredTest : public ::testing::Test {
@@ -397,7 +400,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthTh
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
     EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 3 : 1);
-    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 5u); // albedo, normal (+ mask, facing, occlusion)
+    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 6u); // albedo, normal (+ mask, facing, occlusion, sight)
   }
 
   sa.stop();
@@ -1960,7 +1963,7 @@ TEST_F(RenderViewportDeferredTest, NoShadowPassWithoutCasters) {
   EXPECT_EQ(renderer.pass_descs.size(), 2u);
   // The lighting pass still gets a (zero) mask so its third sampler is bound.
   const auto& lit = renderer.draws.back();
-  ASSERT_EQ(lit.textures.size(), 5u);
+  ASSERT_EQ(lit.textures.size(), 6u);
   EXPECT_EQ(lit.textures[2], renderer.create_solid_texture(0, 0, 0, 0));
   sa.stop();
 }
@@ -1998,7 +2001,7 @@ TEST_F(RenderViewportDeferredTest, ShadowLightAddsAHalfResolutionMaskPassBeforeL
   // carries channel 0 / strength 1 for the light.
   const auto& lit = renderer.draws.back();
   ASSERT_EQ(lit.pass_index, 2);
-  ASSERT_EQ(lit.textures.size(), 5u);
+  ASSERT_EQ(lit.textures.size(), 6u);
   EXPECT_EQ(lit.textures[2], ImTextureID{(uintptr_t{2} << 8) | 0u});
   captured_lighting_uniforms u = lighting_uniforms_of(renderer, 2);
   EXPECT_FLOAT_EQ(u.lights[0]._pad0, 0.0f);
@@ -2332,5 +2335,116 @@ TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface
   EXPECT_FLOAT_EQ(v.emissive, 0.6f);
   // The first frame's uv rect (left half of the 64 px page).
   EXPECT_LT(v.u, 0.51f);
+  sa.stop();
+}
+
+// spec/52_visibility 3.6: the lighting pass writes a third target only when
+// something reads the sight buffer.
+TEST_F(RenderViewportDeferredTest, WithoutSightUsersTheLightingPassWritesNoSightTarget) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+
+  ASSERT_EQ(renderer.pass_descs.size(), 2u);
+  EXPECT_EQ(renderer.pass_descs[1].color_count, 1);
+  for (const auto& draw : renderer.draws) {
+    if (draw.pass_index != 1)
+      continue;
+    captured_lighting_uniforms u;
+    ASSERT_EQ(draw.uniform_bytes.size(), sizeof(u));
+    std::memcpy(&u, draw.uniform_bytes.data(), sizeof(u));
+    EXPECT_EQ(u.sight.enabled, 0);
+    EXPECT_EQ(u.sight.viewer_count, 0);
+  }
+  sa.stop();
+}
+
+// spec/52_visibility 3.5: a hidden sight target is not drawn in the Game view
+// and a fading one is drawn translucent.
+TEST_F(RenderViewportDeferredTest, UnseenSightTargetsAreSkippedAndFadingOnesTranslucent) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  std::shared_ptr<genie::sight_target_component> target;
+  gs->scene_manager->active_scene()->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+    lyr.for_each_component<genie::sprite_component>("SpriteComponent"_key, [&](genie::object& obj, auto&) {
+      if (target)
+        return;
+      target = dynamic::instantiate<genie::sight_target_component>("genie"_key, "SightTargetComponent"_key);
+      (*target)["hide_when_unseen"_key] = true;
+      obj.set_component("SightTargetComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(target)});
+    });
+  });
+  ASSERT_TRUE(target);
+
+  auto vp = make_deferred_viewport();
+  (*vp)["game_view"_key] = true; // the Scene view draws everything
+  auto draw = [&] {
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    return geometry_vertices(renderer).size();
+  };
+  const size_t all = draw();
+  ASSERT_GE(all, 8u);
+
+  target->state().evaluated = true;
+  target->state().alpha = 0.0f;
+  EXPECT_EQ(draw(), all - 4);
+
+  target->state().alpha = 0.5f;
+  EXPECT_EQ(draw(), all);
+  sa.stop();
+}
+
+// spec/50_light_occlusion 3.4: a sprite wider than its own occluder (a tree
+// over its trunk) is judged at the occluder's x, not column by column.
+TEST_F(RenderViewportDeferredTest, ASpriteWiderThanItsOccluderIsJudgedAtTheOccludersX) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+
+  std::shared_ptr<genie::occluder_component> occ;
+  gs->scene_manager->active_scene()->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+    lyr.for_each_component<genie::sprite_component>("SpriteComponent"_key, [&](genie::object& obj, auto&) {
+      if (occ)
+        return;
+      occ = dynamic::instantiate<genie::occluder_component>("genie"_key, "OccluderComponent"_key);
+      (*occ)["source"_key] = "Footprint"_key;
+      (*occ)["footprint_width"_key] = 2.0f; // the quad is 10 wide
+      obj.set_component("OccluderComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(occ)});
+    });
+  });
+  ASSERT_TRUE(occ);
+
+  auto vp = make_deferred_viewport();
+  auto draw = [&] {
+    mock_deferred_renderer renderer;
+    in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    return geometry_vertices(renderer);
+  };
+  auto offsets = [](const std::vector<captured_geometry_vertex>& verts) {
+    std::vector<float> out; // column minus judged x, decoded as the shader does
+    for (const auto& v : verts)
+      if (v.upright > 1.5f)
+        out.push_back(((v.upright - 2.0f) * 255.0f - 128.0f) * 2.0f);
+    return out;
+  };
+  std::vector<float> dx = offsets(draw());
+  ASSERT_EQ(dx.size(), 4u);
+  std::sort(dx.begin(), dx.end());
+  EXPECT_NEAR(dx.front(), -5.0f, 1e-3f);
+  EXPECT_NEAR(dx.back(), 5.0f, 1e-3f);
+
+  // An occluder as wide as the art keeps per-column judging.
+  (*occ)["footprint_width"_key] = 10.0f;
+  EXPECT_TRUE(offsets(draw()).empty());
   sa.stop();
 }

@@ -32,6 +32,7 @@ const std::vector<uint8_t>& shadow_blur_frag_spv();
 const std::vector<uint8_t>& post_compose_frag_spv();
 const std::vector<uint8_t>& post_resolve_frag_spv();
 const std::vector<uint8_t>& post_present_frag_spv();
+const std::vector<uint8_t>& post_region_frag_spv();
 const std::vector<uint8_t>& aux_vert_spv();
 const std::vector<uint8_t>& aux_frag_spv();
 /// The font shader (spec/34_post_processing/DESIGN.md section 3.8).

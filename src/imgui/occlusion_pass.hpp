@@ -31,8 +31,9 @@ occlusion_quality parse_occlusion_quality(const std::string& text);
 /// @brief Taps of the soft-edge filter for @p q (1, 5 or 13).
 int occlusion_taps(occlusion_quality q);
 
-/// @brief Most rows of the map: one per light of the lighting pass.
-inline constexpr int kMaxOcclusionRows = 16;
+/// @brief Most rows of the map: one per light of the lighting pass, then one
+///        per viewer of the sight buffer (spec/52_visibility).
+inline constexpr int kMaxOcclusionRows = 20;
 
 /// @brief One light that wants occluders, in the reference-plane view space
 ///        the lighting pass works in (edges already mapped there).

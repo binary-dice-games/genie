@@ -116,6 +116,8 @@ input_binding bind_input(const std::string& name, const effect_definition& def, 
     b.kind = input_kind::depth;
   } else if (name == "mask") {
     b.kind = input_kind::mask;
+  } else if (name == "sight") {
+    b.kind = input_kind::sight;
   } else if (name == "feedback") {
     b.kind = input_kind::feedback;
   } else if (name.rfind("history", 0) == 0 && name.size() == 8) {
@@ -234,6 +236,9 @@ post_plan plan_post_chain(const std::vector<resolved_slot>& slots, const plan_se
             plan.needs_mask = true;
             plan.needs_aux = true;
             break;
+          case input_kind::sight:
+            plan.needs_sight = true;
+            break;
           case input_kind::history:
             plan.history_depth = std::max(plan.history_depth, b.index + 1);
             break;
@@ -247,6 +252,17 @@ post_plan plan_post_chain(const std::vector<resolved_slot>& slots, const plan_se
         out_h = pp.height;
       }
       plan.passes.push_back(std::move(pp));
+    }
+    if (slot.state.region != effect_region::All) {
+      planned_pass blend;
+      blend.slot_index = slot_index;
+      blend.chain_slot = chain_slot;
+      blend.region = slot.state.region;
+      blend.width = out_w;
+      blend.height = out_h;
+      blend.format = plan.passes.back().format;
+      plan.passes.push_back(std::move(blend));
+      plan.needs_sight = true;
     }
     plan.history_depth = std::max(plan.history_depth, def.history);
     if (def.feedback)

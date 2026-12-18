@@ -39,6 +39,33 @@ void main() {
 }
 )GLSL";
 
+inline constexpr std::string_view kRegionFragSrc = R"GLSL(#version 330 core
+in vec2 v_uv;
+layout(location = 0) out vec4 out_color;
+
+uniform sampler2D before_tex;
+uniform sampler2D after_tex;
+uniform sampler2D sight_tex;
+
+layout(std140) uniform BuiltinPostUniforms {
+  vec4 u0; // x: region (1 visible, 2 hidden, 3 remembered, 4 unexplored)
+  vec4 u1;
+  vec4 u2;
+};
+
+void main() {
+  vec4 sight = texture(sight_tex, v_uv);
+  float w = sight.r;
+  if (u0.x > 3.5)
+    w = 1.0 - sight.g;
+  else if (u0.x > 2.5)
+    w = sight.g * (1.0 - sight.r);
+  else if (u0.x > 1.5)
+    w = 1.0 - sight.r;
+  out_color = mix(texture(before_tex, v_uv), texture(after_tex, v_uv), clamp(w, 0.0, 1.0));
+}
+)GLSL";
+
 inline constexpr std::string_view kResolveFragSrc = R"GLSL(#version 330 core
 in vec2 v_uv;
 layout(location = 0) out vec4 out_color;

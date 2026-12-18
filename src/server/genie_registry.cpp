@@ -54,6 +54,9 @@
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/scene/vision_component.hpp"
+#include "src/scene/vision_map_component.hpp"
+#include "src/vision/vision_manager.hpp"
 #include "src/particle/particle_attractor_component.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/particle/curve_editor_element.hpp"
@@ -136,6 +139,8 @@ void register_engine_classes() {
   register_particle_force_field_component();
   register_light_component();
   register_occluder_component();
+  register_vision_components();
+  register_vision_map_component();
   register_camera_component();
   register_text_component();
   register_ui_components();
@@ -174,6 +179,7 @@ void register_engine_classes() {
   register_audio_manager();
   register_physics_manager();
   register_nav_manager();
+  register_vision_manager();
   register_animation_manager();
   register_particle_manager();
   register_video_manager();

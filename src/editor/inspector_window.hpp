@@ -390,6 +390,8 @@ class inspector_window : public wish::form {
   /// (component class, field).
   std::unordered_map<bison::key_t, std::pair<bison::key_t, bison::key_t>, bison::key_t, bison::key_t>
       clear_buttons_;
+  /// "Reset exploration" buttons of Vision Map Component sections.
+  std::unordered_set<bison::key_t, bison::key_t, bison::key_t> reset_exploration_buttons_;
   /// @brief Makes the hand-built rows that follow (asset and object slots,
   ///        combos) join @p oi's property table, so they share its column
   ///        separator.
@@ -468,6 +470,8 @@ class inspector_window : public wish::form {
   std::vector<asset_list> asset_lists_;
   std::unordered_map<bison::key_t, asset_list_binding, bison::key_t, bison::key_t> list_drop_widgets_;
   std::unordered_map<bison::key_t, asset_list_binding, bison::key_t, bison::key_t> list_button_widgets_;
+  /// The camera effect slots' "Region" combos (spec/52_visibility).
+  std::unordered_map<bison::key_t, asset_list_binding, bison::key_t, bison::key_t> effect_region_widgets_;
   /// @brief Entry @p index of list @p list: caption, drop target and the
   ///        open / enable / up / down / remove icon buttons on one line.
   void build_asset_list_row(context& gs, const std::string& field_path, const std::string& row_path, size_t list,

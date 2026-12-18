@@ -99,6 +99,29 @@ TEST_F(GenieServerClientTest, FindManagerResolvesToTheSessionInstance) {
           .has_value());
 }
 
+TEST_F(GenieServerClientTest, VisionQueriesRoundTripOverRmi) {
+  auto scenes = client_->find_manager("scene_manager").get();
+  dynamic create;
+  create["name"_key] = "Sight"_key;
+  scenes.call("create"_key, std::move(create)).get();
+  dynamic activate;
+  activate["name"_key] = "Sight"_key;
+  scenes.call("set_active"_key, std::move(activate)).get();
+
+  auto vision = client_->find_manager("vision_manager").get();
+  ASSERT_TRUE(vision.valid());
+  dynamic point;
+  point["x"_key] = 10.0f;
+  point["y"_key] = 0.0f;
+  dynamic seen = vision.call("can_see"_key, std::move(point)).get();
+  // No viewer in the scene: nothing is visible.
+  EXPECT_FALSE(seen.get_as<bool>("value"_key, true));
+  dynamic segment;
+  segment["x1"_key] = 100.0f;
+  dynamic clear = vision.call("line_of_sight"_key, std::move(segment)).get();
+  EXPECT_TRUE(clear.get_as<bool>("value"_key, false));
+}
+
 TEST_F(GenieServerClientTest, FindManagerRejectsUnknownName) {
   EXPECT_THROW(client_->find_manager("no_such_manager"), std::invalid_argument);
   EXPECT_EQ(

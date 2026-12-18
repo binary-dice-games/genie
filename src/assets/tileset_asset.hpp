@@ -130,6 +130,8 @@ class tileset_asset : public asset {
   /// @brief Resolved `occluder` of @p tile_id (`None` for a tileset baked
   ///        before the property existed).
   tile_occluder occluder(int32_t tile_id) const;
+  /// @brief Whether any tile of the set occludes; cached per `revision()`.
+  bool has_occluders() const;
 
   /// @brief Resolved `ramp_heights` of @p tile_id (`{0, 1}` if malformed).
   std::array<float, 2> ramp_heights(int32_t tile_id) const;
@@ -190,6 +192,8 @@ class tileset_asset : public asset {
 
   tileset_definition def_;
   int32_t revision_ = 0;
+  mutable int32_t occluders_revision_ = -1; ///< Revision `has_occluders_` is of.
+  mutable bool has_occluders_ = false;
   std::unordered_map<int32_t, size_t> tile_index_;
   std::unordered_map<int32_t, size_t> group_index_;
   std::map<std::vector<int32_t>, std::vector<tile_candidate>> candidates_;

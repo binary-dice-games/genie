@@ -3,6 +3,7 @@
 /// @brief tilemap_component storage, mapping and registration
 ///        (spec/30_tilemaps/DESIGN.md section 3.3).
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/vision_map_component.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/asset_ref.hpp"
@@ -1161,13 +1162,30 @@ void register_tilemap_component() {
         auto& tm = self_of(self);
         dynamic r;
         int32_t id = tm.get_tile(coord_param(p));
+        const std::string name = p.get_as<std::string>("name"_key, "");
+        // Runtime state of a sibling vision map (spec/52_visibility), known
+        // for empty cells too.
+        if (name == "visible" || name == "explored" || name == "illuminated") {
+          const object* owner = tm.owner();
+          const auto* vm = owner ? dynamic_cast<const vision_map_component*>(
+                                       owner->find_component("VisionMapComponent"_key))
+                                 : nullptr;
+          if (vm) {
+            const tile_coord c = coord_param(p);
+            r["value"_key] = name == "visible" ? vm->is_visible(c)
+                : name == "explored"           ? vm->is_explored(c)
+                                               : vm->is_illuminated(c);
+          }
+          return r;
+        }
         tileset_asset* ts = session_tileset(tm);
         if (id && ts && ts->state() == "loaded"_key)
-          if (auto v = ts->property(id, p.get_as<std::string>("name"_key, "")))
+          if (auto v = ts->property(id, name))
             r["value"_key] = property_field(*v);
         return r;
       },
-      "Resolved property {name} of the tile at {x, y}. Returns \"value\" (absent when empty).");
+      "Resolved property {name} of the tile at {x, y}. Returns \"value\" (absent when empty). On a tilemap with a "
+      "Vision Map, \"visible\", \"explored\" and \"illuminated\" are answered for any cell.");
   method_of(
       "bounds",
       [](dynamic& self, const dynamic&) -> dynamic {

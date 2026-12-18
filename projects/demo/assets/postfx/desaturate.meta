@@ -1,0 +1,32 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "desaturate.post.glsl"
+    }
+  ],
+  "display_name": "Desaturate",
+  "category": "Color",
+  "stage": "Final",
+  "description": "Grayscale by an amount; combine with a slot's Region to gray only what cannot be seen.",
+  "params": [
+    {
+      "name": "amount",
+      "component_count": 1,
+      "default_value": [
+        1.0
+      ],
+      "display_name": "Amount",
+      "description": "How gray.",
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main"
+    }
+  ]
+}

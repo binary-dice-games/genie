@@ -220,6 +220,12 @@ collision shapes) and lights with **Occlusion** on stop at the map; adjacent
 cells merge into one outline. See [occlusion.md](occlusion.md). The
 `occlusion` demo scene is the walled courtyard with a circling torch.
 
+## Seeing and remembering
+
+With a **Vision Map** on the map object, `tile_property(x, y, name)` also
+answers `visible`, `explored` and `illuminated` for any cell. See
+[visibility.md](visibility.md).
+
 ## Scripts and MCP
 
 A script reaches the component as `obj.tilemap`; cells are flat lists

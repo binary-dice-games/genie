@@ -29,6 +29,9 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/scene/vision_component.hpp"
+#include "src/scene/vision_map_component.hpp"
+#include "src/vision/vision_manager.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/server/genie_registry.hpp"
@@ -106,6 +109,9 @@ class ScriptManagerTest : public ::testing::Test {
     svc.assets = assets_;
     svc.coroutines = coroutines_;
     svc.physics = physics_;
+    vision_ = genie::vision_manager::instantiate(events_);
+    vision_->set_scene_manager(scenes_);
+    svc.vision = vision_;
     svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
     svc.localization = localization_;
@@ -233,6 +239,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::script_manager_ptr scripts_;
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
+  genie::vision_manager_ptr vision_;
   int quit_requests_ = 0; ///< genie.app.quit() calls (script_services::request_quit)
 };
 
@@ -259,6 +266,41 @@ class Anim(Behaviour):
   EXPECT_EQ(requests[0].name, "jump");
   EXPECT_FLOAT_EQ(requests[0].seconds, 0.25f);
   EXPECT_EQ(requests[0].loop, std::optional<bool>{false});
+}
+
+TEST_F(ScriptManagerTest, SightCallbacksAndQueries) {
+  write("assets/scripts/seen.py",
+      "import genie\n"
+      "class Seen(genie.Behaviour):\n"
+      "    def on_create(self):\n"
+      "        self.shown = 0\n"
+      "        self.near = False\n"
+      "        self.why = ''\n"
+      "    def on_became_visible(self):\n"
+      "        self.shown += 1\n"
+      "    def on_tick(self, dt):\n"
+      "        self.near = genie.vision.can_see(10.0, 0.0)\n"
+      "        self.why = genie.vision.why(500.0, 0.0)\n"
+      "        genie.vision.reveal(genie.scene.find('Fog'), [3, 4])\n");
+  scenes_->set_active("Main"_key);
+  auto viewer = add_object("Viewer", 0, 0);
+  auto eye = dynamic::instantiate<genie::vision_component>("genie"_key, "VisionComponent"_key);
+  viewer->set_component("VisionComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(eye)});
+  auto enemy = add_object("Enemy", 100, 0, {"assets/scripts/seen.py"});
+  auto target = dynamic::instantiate<genie::sight_target_component>("genie"_key, "SightTargetComponent"_key);
+  enemy->set_component("SightTargetComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(target)});
+
+  auto fog = add_object("Fog", 0, 0);
+  auto map = dynamic::instantiate<genie::vision_map_component>("genie"_key, "VisionMapComponent"_key);
+  fog->set_component("VisionMapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+
+  frames(1);
+  vision_->tick(*scene_, kDt);
+  frames(1);
+  EXPECT_TRUE(map->is_explored({3, 4})) << slot_error(*enemy);
+  EXPECT_EQ(var<int64_t>(*enemy, "shown"), 1) << slot_state(*enemy);
+  EXPECT_TRUE(var<bool>(*enemy, "near"));
+  EXPECT_EQ(var<std::string>(*enemy, "why"), "out_of_range");
 }
 
 TEST_F(ScriptManagerTest, AppQuitCallsTheQuitService) {

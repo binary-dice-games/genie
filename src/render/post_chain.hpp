@@ -107,11 +107,19 @@ effect_definition apply_preset(const effect_definition& base, const preset_value
 
 // ── Planning ───────────────────────────────────────────────────────────────
 
+/// @brief Where a slot's effect shows, from the `sight` buffer
+///        (spec/52_visibility/DESIGN.md section 3.7).
+enum class effect_region : int32_t { All = 0, Visible = 1, Hidden = 2, Remembered = 3, Unexplored = 4 };
+
+/// @brief The names of `effect_region`, in value order.
+inline constexpr const char* kRegionNames[] = {"All", "Visible", "Hidden", "Remembered", "Unexplored"};
+
 /// @brief A camera slot's state, read from `camera_component::"post_effects"`.
 struct slot_state {
   std::string effect;
   bool enabled = true;
   float weight = 1.0f;
+  effect_region region = effect_region::All;
   std::map<std::string, std::vector<float>> param_overrides;
   std::map<std::string, std::string> texture_overrides;
 };
@@ -147,6 +155,7 @@ enum class input_kind {
   motion,
   depth,    ///< The aux motion/depth target (same texture as motion).
   mask,
+  sight,    ///< The sight buffer (spec/52_visibility).
   history,  ///< `index`: frames back minus one (history0 = 0).
   feedback, ///< This slot's previous output.
   pass,     ///< `index`: an earlier pass of the same slot.
@@ -166,7 +175,10 @@ struct planned_pass {
   int slot_index = -1;  ///< Camera slot; -1 for the built-in resolve.
   int pass_index = 0;   ///< Index within the effect.
   int chain_slot = -1;  ///< Position of the slot among the planned slots (stable target ids).
-  std::shared_ptr<const effect_definition> definition; ///< Null for the resolve.
+  std::shared_ptr<const effect_definition> definition; ///< Null for the resolve and region blends.
+  /// Not `All`: the built-in pass after a slot that keeps the slot's output
+  /// only inside the region (its input elsewhere).
+  effect_region region = effect_region::All;
   int width = 0;
   int height = 0;
   gpu_target_format format = gpu_target_format::RGBA8;
@@ -191,6 +203,7 @@ struct post_plan {
   bool needs_motion = false;   ///< Velocity tracking (motion input).
   bool needs_aux = false;      ///< Aux pass (motion, depth or mask).
   bool needs_mask = false;
+  bool needs_sight = false; ///< A region or the `sight` input.
   int history_depth = 0;
   std::vector<int> feedback_slots; ///< Chain slots that keep a feedback target.
   std::vector<std::string> warnings; ///< Skipped slots and ignored overrides.

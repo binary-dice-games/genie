@@ -849,7 +849,7 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
   // fragment stage isn't compiled on this backend (no glsl_desktop_source
   // override exists for sprite shaders yet, so this backend always falls
   // back to the built-in geometry fragment shader).
-  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow", "uFacing", "uOcclusion"};
+  static const char* const kSamplerNames[] = {"uAlbedo", "uNormal", "uShadow", "uFacing", "uOcclusion", "uSight"};
   if (desc.fragment_shader.glsl_sampler_names.empty()) {
     for (const char* name : kSamplerNames) {
       GLint loc = gl_.GetUniformLocation(program, name);

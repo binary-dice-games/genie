@@ -32,6 +32,7 @@ struct post_frame_inputs {
   ImTextureID albedo{};       ///< G-buffer target 0.
   ImTextureID normal{};       ///< G-buffer target 1.
   ImTextureID light{};        ///< Illumination-only target, or null.
+  ImTextureID sight{};        ///< Sight buffer (spec/52_visibility), or null.
   ImTextureID aux_motion{};   ///< Aux target 0 (velocity, depth), or null.
   ImTextureID aux_mask{};     ///< Aux target 1 (mask), or null.
   ImTextureID overlay_lit{};  ///< Layers drawn after post-processing (section 3.9), or null.

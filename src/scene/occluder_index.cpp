@@ -108,6 +108,20 @@ int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion:
   return next;
 }
 
+bool layer_has_occluders(layer& lyr) {
+  bool found = false;
+  lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object&, occluder_component& comp) {
+    found = found || comp.enabled();
+  });
+  if (!found) {
+    lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
+      const tileset_asset* ts = map.cached_tileset();
+      found = found || (map.occludes() && ts && ts->state() == "loaded"_key && ts->has_occluders());
+    });
+  }
+  return found;
+}
+
 uint64_t hash_edges(const std::vector<occlusion::edge>& edges) {
   uint64_t h = 1469598103934665603ull;
   auto mix = [&h](const void* data, size_t n) {

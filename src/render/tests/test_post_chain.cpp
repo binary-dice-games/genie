@@ -448,3 +448,42 @@ TEST(CameraEffectSlotsTest, SettingsDefaults) {
   EXPECT_TRUE(cam->upscale_nearest());
   EXPECT_FLOAT_EQ(cam->distance_range().y, 4.0f);
 }
+
+// ── Effect regions and the sight input (spec/52_visibility 3.7, 3.8) ────────
+
+TEST(PostChainPlanTest, ARegionAddsOneBlendPassAndNeedsSight) {
+  auto fx = make_effect(post::effect_stage::Final, 2);
+  const auto plain = post::plan_post_chain({slot(fx)}, settings());
+  EXPECT_FALSE(plain.needs_sight);
+
+  auto hidden = slot(fx);
+  hidden.state.region = post::effect_region::Hidden;
+  const auto plan = post::plan_post_chain({hidden}, settings());
+  EXPECT_TRUE(plan.needs_sight);
+  ASSERT_EQ(plan.passes.size(), plain.passes.size() + 1);
+  const post::planned_pass& blend = plan.passes.back();
+  EXPECT_EQ(blend.region, post::effect_region::Hidden);
+  EXPECT_EQ(blend.definition, nullptr);
+  EXPECT_EQ(blend.width, plan.passes[plan.passes.size() - 2].width);
+}
+
+TEST(PostChainPlanTest, TheSightInputNeedsSight) {
+  auto fx = make_effect(post::effect_stage::Scene);
+  fx->passes[0].inputs = {"source", "sight"};
+  const auto plan = post::plan_post_chain({slot(fx)}, settings());
+  EXPECT_TRUE(plan.needs_sight);
+  EXPECT_EQ(plan.passes[0].inputs[1].kind, post::input_kind::sight);
+}
+
+TEST(CameraEffectRegionTest, IsStoredInTheSlotAndMaskDefaultsToOne) {
+  genie::register_engine_classes();
+  auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
+  EXPECT_EQ(cam->sight_mask(), 1u);
+  const int32_t i = cam->add_effect("postfx/x.postfx");
+  EXPECT_EQ(cam->effect_state(i, nullptr).region, post::effect_region::All);
+  dynamic p;
+  p["index"_key] = i;
+  p["region"_key] = std::string{"Unexplored"};
+  cam->call("set_effect_region"_key, p);
+  EXPECT_EQ(cam->effect_state(i, nullptr).region, post::effect_region::Unexplored);
+}

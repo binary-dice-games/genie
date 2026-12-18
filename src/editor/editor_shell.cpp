@@ -129,7 +129,7 @@ constexpr const char* kPivotLabels[] = {"Center", "Individual", "Active"};
 const std::vector<std::string>& debug_view_names() {
   static const std::vector<std::string> names{
       "Lit", "Wireframe", "Albedo (Color Buffer)", "Normals (Normal Buffer)",
-      "Lighting Only", "Shadow Buffer", "Occlusion"};
+      "Lighting Only", "Shadow Buffer", "Occlusion", "Sight"};
   return names;
 }
 

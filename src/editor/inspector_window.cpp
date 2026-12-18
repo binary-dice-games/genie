@@ -41,6 +41,8 @@
 #include "src/particle/particle_emitter_component.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/vision_map_component.hpp"
+#include "src/vision/vision_memory.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
@@ -877,6 +879,15 @@ wish::ui_element_ptr inspector_window::build_component_section(
 
   build_reference_slots(gs, base_path, component_class, comp, section_children, idx);
 
+  if (component_class.id == "VisionMapComponent"_key.id) {
+    // The cells are session state, not scene data: no undo entry.
+    auto reset = stamp_widget(gs, "Button"_key, base_path + ".reset_exploration");
+    (*reset)["label"_key] = std::string{"Reset exploration"};
+    (*reset)["tooltip"_key] = std::string{"Forget every cell this map has seen in this session."};
+    reset_exploration_buttons_.insert(wish_id_of(reset));
+    (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{reset};
+  }
+
   if (auto* mesh = dynamic_cast<sprite_component*>(&comp))
     build_mesh_shader_rows(gs, base_path, *mesh, section_children, idx);
   property_rows_.reset();
@@ -1501,11 +1512,13 @@ void inspector_window::refresh_from_selection(context& gs) {
   asset_ref_widgets_.clear();
   object_ref_widgets_.clear();
   clear_buttons_.clear();
+  reset_exploration_buttons_.clear();
   mesh_param_widgets_.clear();
   mesh_texture_widgets_.clear();
   asset_lists_.clear();
   list_drop_widgets_.clear();
   list_button_widgets_.clear();
+  effect_region_widgets_.clear();
   solo_widgets_.clear();
   effect_texture_widgets_.clear();
   asset_open_buttons_.clear();
@@ -2058,7 +2071,10 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
           break;
         }
       }
-      if (!handled && animation_combo_widgets_.count(widget_id))
+      if (!handled && effect_region_widgets_.count(widget_id))
+        edit_asset_list(gs, effect_region_widgets_.at(widget_id),
+            std::to_string(payload.get_as<int32_t>("value"_key, 0)));
+      else if (!handled && animation_combo_widgets_.count(widget_id))
         on_animation_combo_changed(gs, widget_id, payload);
       else if (!handled && anchor_combo_id_.id != 0U && widget_id == anchor_combo_id_)
         on_anchor_preset_changed(gs, payload);
@@ -2133,6 +2149,12 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       const auto target = asset_open_buttons_.at(widget_id);
       if (gs.editor_manager)
         gs.editor_manager->select_asset(target.first, target.second);
+    } else if (event_name == "clicked"_key && reset_exploration_buttons_.count(widget_id)) {
+      if (auto selection = inspected_selection(gs))
+        if (object* owner = resolve_object(gs, *selection))
+          if (auto* map = dynamic_cast<vision_map_component*>(owner->find_component("VisionMapComponent"_key)))
+            if (map->memory())
+              map->memory()->clear();
     } else if (event_name == "clicked"_key && clear_buttons_.count(widget_id)) {
       const auto [component_class, field_name] = clear_buttons_.at(widget_id);
       if (gs.editor_manager)
@@ -2467,6 +2489,10 @@ void inspector_window::build_post_effect_slots(context& gs, const std::string& b
     const post::slot_state state = cam.effect_state(i, nullptr);
     build_asset_list_row(gs, slot_path + ".asset", slot_path, list, i, count, "Effect " + std::to_string(i + 1),
                          state.effect, state.enabled, "Effect", section_children, idx);
+    // Where on screen the effect shows (spec/52_visibility 3.7).
+    auto region = build_combo_row(gs, slot_path + ".region", "Region", "All\nVisible\nHidden\nRemembered\nUnexplored",
+        static_cast<int32_t>(state.region), section_children, idx);
+    effect_region_widgets_[wish_id_of(region)] = asset_list_binding{list, i, "region"};
 
     auto solo = stamp_widget(gs, "MenuItem"_key, base_path + ".menu.effect" + std::to_string(i) + "_solo");
     (*solo)["label"_key] = "Solo Up To Effect " + std::to_string(i + 1);
@@ -2541,6 +2567,9 @@ void inspector_window::edit_asset_list(context& gs, const asset_list_binding& bi
     dynamic_ptr entry = at(i);
     (*entry)[list.path_key] = path;
     list.replaced(*entry);
+  } else if (binding.action == "region") {
+    dynamic_ptr entry = at(i);
+    (*entry)["region"_key] = std::clamp(std::atoi(path.c_str()), 0, 4);
   } else if (binding.action == "toggle") {
     dynamic_ptr entry = at(i);
     (*entry)["enabled"_key] = !entry->get_as<bool>("enabled"_key, true);

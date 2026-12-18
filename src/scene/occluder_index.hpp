@@ -30,6 +30,15 @@ class layer;
  */
 int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
 
+/**
+ * @brief Cheap test whether anything of @p lyr can occlude: an enabled
+ *        `OccluderComponent`, or a tilemap with occlusion on whose tileset
+ *        (already resolved) has occluder tiles. When false, edge gathering
+ *        and row building can be skipped
+ *        (spec/52_visibility/DESIGN.md section 3.9).
+ */
+bool layer_has_occluders(layer& lyr);
+
 /// @brief FNV-1a hash over the edge data, a cheap "did the occluders this
 ///        light sees change" key for the row cache.
 uint64_t hash_edges(const std::vector<occlusion::edge>& edges);

@@ -80,6 +80,9 @@ class camera_component : public component {
   float gamma() const { return get_as<float>(bison::key_t{"gamma"}, 1.0f); }
   float exposure() const { return get_as<float>(bison::key_t{"exposure"}, 1.0f); }
   color3 color_filter() const;
+  /// @brief `"sight_mask"`: the viewer channels that feed the `sight` buffer
+  ///        (spec/52_visibility).
+  uint32_t sight_mask() const { return static_cast<uint32_t>(get_as<int32_t>(bison::key_t{"sight_mask"}, 1)); }
   bool pixel_snap() const { return get_as<bool>(bison::key_t{"pixel_snap"}, false); }
   /// @brief `"perspective"` clamped to `[0, 0.9]`: the ground perspective
   ///        strength (`view_2d::perspective`, spec/49_fake_perspective).
@@ -122,6 +125,9 @@ class camera_component : public component {
   /// @brief First slot whose effect is @p path, or -1.
   int32_t find_effect(const std::string& path) const;
   void set_effect_enabled(int32_t index, bool enabled);
+  /// @brief Restricts slot @p index to a region of the `sight` buffer
+  ///        (spec/52_visibility); out-of-range values mean `All`.
+  void set_effect_region(int32_t index, post::effect_region region);
   /// @brief Sets slot @p index's blend weight, clamped to [0, 1].
   void set_effect_weight(int32_t index, float weight);
   /// @brief Overrides parameter @p name (1-4 floats) on slot @p index. The

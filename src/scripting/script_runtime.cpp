@@ -99,6 +99,8 @@ const event_route kRoutes[] = {
     {key_t{"ui_toggle"}, "on_toggle", event_route::args::value},
     {key_t{"ui_submit"}, "on_submit", event_route::args::text},
     {key_t{"ui_scrolled"}, "on_scrolled", event_route::args::value},
+    {key_t{"sight_visible"}, "on_became_visible", event_route::args::none},
+    {key_t{"sight_hidden"}, "on_became_hidden", event_route::args::none},
 };
 
 std::string key_name(key_t k) {
@@ -2950,6 +2952,7 @@ struct script_runtime::impl
           : n == "input"             ? rt->svc.input
           : n == "nav"               ? rt->svc.nav
           : n == "physics"           ? rt->svc.physics
+          : n == "vision"            ? rt->svc.vision
           : n == "animation"         ? rt->svc.animation
           : n == "packages"          ? rt->svc.packages
           : n == "localization"      ? rt->svc.localization

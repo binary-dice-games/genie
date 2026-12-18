@@ -60,7 +60,7 @@ class client : public wish::client {
    *              `"event_manager"`, `"editor_manager"`, `"audio_manager"`,
    *              `"physics_manager"`, `"nav_manager"`, `"input_manager"`,
    *              `"animation_manager"`, `"particle_manager"`,
-   *              `"video_manager"` or `"coroutine_manager"`.
+   *              `"video_manager"`, `"coroutine_manager"` or `"vision_manager"`.
    * @return Future resolved with the manager's proxy.
    * @throws std::invalid_argument if @p name is not a known manager.
    */

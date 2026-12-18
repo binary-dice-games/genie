@@ -361,6 +361,42 @@ nav = _genie.manager('nav')
 physics = _genie.manager('physics')
 assets = _genie.manager('assets')
 animation = _genie.manager('animation')
+class _Vision:
+    """What viewers see (spec/52_visibility): points are world (x, y) pairs
+    of the active scene, ``channel`` picks which viewers answer."""
+
+    def can_see(self, x, y, channel=1):
+        """True if a viewer of ``channel`` sees the point now."""
+        return bool(_genie.manager('vision').can_see(x, y, channel))
+
+    def why(self, x, y, channel=1):
+        """'visible', 'out_of_range', 'out_of_view', 'blocked' or 'dark'."""
+        return _genie.manager('vision').why(x, y, channel)
+
+    def visibility_of(self, obj, channel=1):
+        """Fraction (0..1) of ``obj`` (a Ref or object id) that is seen."""
+        return _genie.manager('vision').visibility_of(int(_Ui._oid(obj)), channel)
+
+    def line_of_sight(self, x0, y0, x1, y1, mask=1):
+        """True if no occluder of ``mask`` crosses the segment."""
+        return bool(_genie.manager('vision').line_of_sight(x0, y0, x1, y1, mask))
+
+    def light_level(self, x, y):
+        """The illumination level at the point."""
+        return _genie.manager('vision').light_level(x, y)
+
+    def reveal(self, map_obj, cells):
+        """Mark cells [x0, y0, ...] of a vision map (a Ref or object id) as
+        explored."""
+        _genie.manager('vision').reveal(int(_Ui._oid(map_obj)), [int(c) for c in cells])
+
+    def clear(self, map_obj=None):
+        """Forget the cells of a vision map, or of every map."""
+        _genie.manager('vision').clear(0 if map_obj is None else int(_Ui._oid(map_obj)))
+
+vision = _Vision()
+
+
 class _Packages:
     """Package mounting (spec/36_asset_packages), for content chosen at run
     time. Each mount() is one reference; unmount() drops one. In the editor
@@ -751,7 +787,8 @@ def _find_behaviour(module, class_name):
 
 _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', 'on_disable',
               'on_destroy', 'on_enter', 'on_exit', 'on_collide', 'on_collide_end',
-              'on_animation_start', 'on_animation_end', 'on_sprite_points', 'on_particles_done', 'on_click',
+              'on_animation_start', 'on_animation_end', 'on_became_visible',
+              'on_became_hidden', 'on_sprite_points', 'on_particles_done', 'on_click',
               'on_pointer_enter', 'on_pointer_exit', 'on_message',
               'on_load_started', 'on_load_progress', 'on_load_finished', 'on_net_changed',
               'on_save', 'on_restore', 'on_game_saved', 'on_game_loaded',

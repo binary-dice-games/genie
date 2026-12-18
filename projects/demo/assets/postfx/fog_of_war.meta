@@ -1,0 +1,81 @@
+{
+  "toolchain": "postfx",
+  "thumbnail": false,
+  "sources": [
+    {
+      "role": "main",
+      "path": "fog_of_war.post.glsl"
+    }
+  ],
+  "display_name": "Fog of War",
+  "category": "Visibility",
+  "stage": "Scene",
+  "description": "Hides never-seen ground, grays, blurs and dims remembered ground, leaves visible ground as it is (needs viewers, and a Vision Map for memory).",
+  "params": [
+    {
+      "name": "fog_color",
+      "component_count": 3,
+      "default_value": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "display_name": "Fog Color",
+      "description": "Colour of never-seen areas.",
+      "kind": "Color"
+    },
+    {
+      "name": "saturation",
+      "component_count": 1,
+      "default_value": [
+        0.2
+      ],
+      "display_name": "Saturation",
+      "description": "Colour kept in remembered areas.",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "blur",
+      "component_count": 1,
+      "default_value": [
+        3.0
+      ],
+      "display_name": "Blur",
+      "description": "Blur radius of remembered areas, in pixels.",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "name": "dim",
+      "component_count": 1,
+      "default_value": [
+        0.5
+      ],
+      "display_name": "Dim",
+      "description": "Brightness of remembered areas.",
+      "min": 0,
+      "max": 1
+    },
+    {
+      "name": "age_amount",
+      "component_count": 1,
+      "default_value": [
+        0.35
+      ],
+      "display_name": "Age Amount",
+      "description": "Further dimming of areas not seen for long.",
+      "min": 0,
+      "max": 1
+    }
+  ],
+  "passes": [
+    {
+      "name": "main",
+      "inputs": [
+        "source",
+        "sight"
+      ]
+    }
+  ]
+}

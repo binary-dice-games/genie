@@ -11,6 +11,9 @@
 #include "src/loading/scene_loader.hpp"
 #include "src/math/bone_ik.hpp"
 #include "src/navigation/nav_manager.hpp"
+#include "src/vision/vision_manager.hpp"
+#include "src/scene/vision_component.hpp"
+#include "src/scene/vision_map_component.hpp"
 #include "src/net/network_manager.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/perf/process_memory.hpp"
@@ -22,6 +25,7 @@
 #include "src/imgui/occlusion_pass.hpp"
 #include "src/imgui/shadow_pass.hpp"
 #include "src/imgui/post_processing.hpp"
+#include "src/imgui/sight_pass.hpp"
 #include "src/logging/genie_log.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/editor/object_templates.hpp"
@@ -1437,6 +1441,61 @@ void draw_sun_gizmo(ImDrawList* dl, const view_2d& view, const sun_shape& s, lig
   dl->AddText(ImVec2(elevation.x + 9.0f, elevation.y - 7.0f), kLightOuterColor, label);
 }
 
+/// @brief The selected viewer's gizmo (spec/52_visibility 5.4): its range and
+///        field of view, the near radius, and what it sees past the
+///        occluders of its layer.
+void draw_viewer_gizmo(ImDrawList* dl, const view_2d& view, layer& lyr, object& obj, const vision_component& viewer) {
+  constexpr ImU32 kRangeColor = IM_COL32(120, 200, 255, 255);
+  constexpr ImU32 kSeenColor = IM_COL32(120, 200, 255, 50);
+  constexpr int kSegments = 96;
+  vec2 offset{0.0f, 0.0f};
+  if (const auto* pose = dynamic_cast<const pose_component*>(obj.find_component("PoseComponent"_key)))
+    offset = pose->sort_offset();
+  const transform2d world = obj.world_transform();
+  const vec2 at = world.apply(offset);
+  const vec2 forward = safe_normalized(world.apply_vector({0.0f, -1.0f}), {0.0f, -1.0f});
+  const float range = std::max(viewer.range(), 1.0f);
+  const float fov = viewer.fov() * 0.017453292519943295f;
+  const float heading = std::atan2(forward.y, forward.x);
+
+  std::vector<occlusion::edge> edges;
+  gather_occluder_edges(lyr, rect{{at.x - range, at.y - range}, {at.x + range, at.y + range}}, edges);
+  std::vector<occlusion::texel> row;
+  if (!edges.empty())
+    row = occlusion::build_point_row(edges, at, viewer.occlusion_mask(), 1.0f, 1024);
+
+  std::vector<ImVec2> outline;
+  outline.reserve(kSegments + 1);
+  const ImVec2 centre = to_im(view.to_screen(at));
+  ImVec2 previous{};
+  for (int i = 0; i <= kSegments; ++i) {
+    const float a = heading - fov * 0.5f + fov * static_cast<float>(i) / kSegments;
+    const vec2 dir{std::cos(a), std::sin(a)};
+    outline.push_back(to_im(view.to_screen(at + dir * range)));
+    // How far the ray gets: the farthest point still in sight.
+    float low = 0.0f, high = range;
+    if (!row.empty()) {
+      for (int step = 0; step < 10; ++step) {
+        const float mid = (low + high) * 0.5f;
+        (occlusion::point_visibility(row, at, at + dir * mid, 1.0f) >= 0.5f ? low : high) = mid;
+      }
+    } else {
+      low = range;
+    }
+    const ImVec2 seen = to_im(view.to_screen(at + dir * low));
+    if (i > 0)
+      dl->AddTriangleFilled(centre, previous, seen, kSeenColor);
+    previous = seen;
+  }
+  dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), kRangeColor, ImDrawFlags_None, 1.5f);
+  if (viewer.fov() < 360.0f) {
+    dl->AddLine(centre, outline.front(), kRangeColor, 1.5f);
+    dl->AddLine(centre, outline.back(), kRangeColor, 1.5f);
+  }
+  if (viewer.near_radius() > 0.0f)
+    dl->AddCircle(centre, viewer.near_radius() * view.zoom, kRangeColor, 0, 1.0f);
+}
+
 /// @brief Starts a light gizmo drag when @p mouse is on a handle of the
 ///        selected light. Returns whether it did.
 bool try_begin_light_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse) {
@@ -1945,7 +2004,7 @@ void publish_pointer_events(const wish::ui_element& node, const wish::context& s
     const vec2 mouse = to_vec(ImGui::GetMousePos());
     world = base.to_world(mouse);
     if (object* obj = find_object_at_point(mut_gs, sc, base, mouse,
-                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id); }, &world))
+                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id) && sight_alpha(o) > 0.0f; }, &world))
       hovered = obj->id().id;
   }
   auto params = [&](int32_t button) {
@@ -2946,6 +3005,21 @@ void draw_and_handle_gizmo(
       else
         draw_spot_gizmo(dl, light_view, spot_shape_of(*obj, *light), active);
       dl->PopClipRect();
+    }
+  }
+  if (selection) {
+    if (object* obj = resolve_object(mut_gs, *selection)) {
+      auto* viewer = dynamic_cast<vision_component*>(obj->find_component("VisionComponent"_key));
+      if (viewer && viewer->enabled()) {
+        sc.for_each_component<vision_component>("VisionComponent"_key, [&](layer& lyr, object& o, vision_component&) {
+          if (&o != obj)
+            return;
+          ImDrawList* dl = ImGui::GetWindowDrawList();
+          dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
+          draw_viewer_gizmo(dl, object_view(base, *obj), lyr, *obj, *viewer);
+          dl->PopClipRect();
+        });
+      }
     }
   }
   std::vector<bone_joint> bones;
@@ -4026,6 +4100,9 @@ struct geometry_batch_key {
 /// @brief The clip-space scissor of the cell being drawn (UI masks), set
 ///        by the geometry pass around each cell; null outside it.
 const std::optional<rect>* g_clip = nullptr;
+/// Fade of the object being appended while sight tracking hides it
+/// (spec/52_visibility/DESIGN.md 3.4).
+float g_sight_alpha = 1.0f;
 
 /// @brief One draw_gpu() call's worth of consecutive same-key quads.
 struct geometry_run {
@@ -4165,7 +4242,12 @@ void draw_geometry_runs(deferred_capable_renderer& gpu, const std::vector<geomet
     gpu.set_gpu_scissor(std::nullopt);
 }
 
-void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&verts)[4]) {
+void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&source)[4]) {
+  geometry_vertex verts[4] = {source[0], source[1], source[2], source[3]};
+  if (g_sight_alpha < 1.0f) {
+    for (geometry_vertex& vert : verts)
+      vert.a *= g_sight_alpha;
+  }
   if (g_clip)
     key.scissor = *g_clip;
   if (g_stats) {
@@ -4355,8 +4437,38 @@ color4 color4_of(const field* f, color4 fallback) {
 ///        tiles never crack (DESIGN 3.4, 3.5). @p tmpl supplies emissive,
 ///        tint and normal signs; @p mark_upright records the height above
 ///        @p base for the lighting pass.
+/// @brief The world x an upright sprite is judged at by light occlusion and
+///        sight: the centre of its object's own occluder when that is narrower
+///        than the sprite (a tree's trunk under its canopy). Judged column by
+///        column, the canopy would fall in its own trunk's shadow. None: each
+///        column is judged at its own x (a wall as wide as its art).
+std::optional<float> own_occluder_center(object& obj, const sprite_component& mesh) {
+  const auto* occ = dynamic_cast<const occluder_component*>(obj.find_component("OccluderComponent"_key));
+  if (!occ || !occ->enabled())
+    return std::nullopt;
+  std::vector<occlusion::edge> edges;
+  if (!occ->append_edges(obj, 0, edges))
+    return std::nullopt;
+  float lo = edges.front().a.x, hi = lo;
+  for (const occlusion::edge& e : edges) {
+    lo = std::min({lo, e.a.x, e.b.x});
+    hi = std::max({hi, e.a.x, e.b.x});
+  }
+  if (hi - lo >= mesh.width() * std::abs(obj.draw_transform().apply_vector({1.0f, 0.0f}).x))
+    return std::nullopt;
+  return 0.5f * (lo + hi);
+}
+
+/// @brief `geometry_vertex::upright` of a column @p dx world units right of
+///        the x it is judged at: 2 + (128 + dx / 2) / 255, which the geometry
+///        shader tells apart from a plain upright pixel (1).
+float upright_offset_code(float dx) {
+  return 2.0f + (128.0f + std::clamp(dx * 0.5f, -127.0f, 127.0f)) / 255.0f;
+}
+
 void append_perspective_quad(std::vector<geometry_run>& runs, const geometry_batch_key& key, const view_2d& view,
-    bool upright, bool mark_upright, vec2 base, const vec2 (&p)[4], const vec2 (&uv)[4], const geometry_vertex& tmpl) {
+    bool upright, bool mark_upright, vec2 base, const vec2 (&p)[4], const vec2 (&uv)[4], const geometry_vertex& tmpl,
+    std::optional<float> judged_x = std::nullopt) {
   geometry_vertex verts[4];
   for (int i = 0; i < 4; ++i) {
     geometry_vertex v = tmpl;
@@ -4369,7 +4481,7 @@ void append_perspective_quad(std::vector<geometry_run>& runs, const geometry_bat
       v.w = view.depth(p[i].y);
     if (upright && mark_upright) {
       v.height = base.y - p[i].y;
-      v.upright = 1.0f;
+      v.upright = judged_x ? upright_offset_code(p[i].x - *judged_x) : 1.0f;
     }
     verts[i] = v;
   }
@@ -4736,6 +4848,7 @@ struct gpu_lighting_uniforms {
   int32_t occlusion_taps;    ///< Soft-edge filter taps (1, 5 or 13).
   int32_t _pad2b;
   gpu_light_uniform lights[kMaxLights];
+  gpu_sight_uniforms sight; ///< Spec 52: the third output.
 };
 
 // Populates whichever of gpu_shader_desc::bytecode (SPIR-V, sdl3_gpu_renderer)
@@ -4980,7 +5093,7 @@ gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_f
   desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
   desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingFragSrc);
 #endif
-  desc.fragment_shader.sampler_count = 5; // albedo, normal, shadow mask, facing, occlusion map
+  desc.fragment_shader.sampler_count = 6; // albedo, normal, shadow mask, facing, occlusion map, ground window
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);
   desc.vertex_layout = {
       {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
@@ -5147,6 +5260,9 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (gs.save_manager && gs.editor_manager && gs.editor_manager->ui_attached() && mgs.perf_was_stopped &&
       *mgs.perf_was_stopped != stopped_now)
     gs.save_manager->reset_globals_now();
+  // Likewise what was seen (spec/52_visibility).
+  if (gs.vision_manager && mgs.perf_was_stopped && *mgs.perf_was_stopped != stopped_now)
+    gs.vision_manager->reset();
 #endif // GENIE_PLAYER_ONLY
   mgs.perf_was_stopped = stopped_now;
   if (mgs.simulation_clock_reset.exchange(false, std::memory_order_acq_rel))
@@ -5176,6 +5292,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.particle_manager->reset_clock(preroll);
     if (gs.coroutine_manager)
       gs.coroutine_manager->reset_clock(preroll);
+    if (gs.vision_manager)
+      gs.vision_manager->reset_clock(preroll);
     if (gs.network_manager)
       gs.network_manager->reset_sim_clock(preroll);
     if (gs.script_manager)
@@ -5207,6 +5325,9 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
 #endif // GENIE_PLAYER_ONLY
     if (gs.property_animation_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.property_animation_manager->release_scene_state();
+    // Edit mode draws everything: tracked objects are not evaluated.
+    if (active && gs.vision_manager && gs.simulation_now() == context::simulation_state::stopped)
+      gs.vision_manager->reset_targets(*active);
     if (active && gs.audio_manager) {
       GENIE_PERF_SCOPE(audio);
       gs.audio_manager->tick(*active);
@@ -5360,6 +5481,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       GENIE_PERF_SCOPE(audio);
       gs.audio_manager->tick(sc);
     }
+
+    // Sight (spec/52_visibility/DESIGN.md section 3.2): after everything that
+    // moves objects, so late scripts read this frame's state.
+    if (gs.vision_manager)
+      gs.vision_manager->tick(sc);
   }
 
   // Scripts' late phase: on_late_tick, genie.send messages, script-published
@@ -5819,6 +5945,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
                         : debug_view == viewport_debug_view::lighting    ? 2.0f
                         : debug_view == viewport_debug_view::shadow_buffer ? 3.0f
                         : debug_view == viewport_debug_view::occlusion_map ? 4.0f
+                        : debug_view == viewport_debug_view::sight         ? 5.0f
                                                                          : 0.0f;
 
   const shadow_quality shadow_quality_setting =
@@ -6014,6 +6141,21 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           "more than 4 lights have \"Cast Shadows\" on; only the 4 brightest cast shadows");
     }
   }
+  // The sight buffer (spec/52_visibility 3.6): only when an effect or the
+  // debug view reads it. Its viewers' rows follow the lights' in the map.
+  const bool sight_wanted = (post_plan.runs && post_plan.needs_sight) || debug_view == viewport_debug_view::sight;
+  const uint32_t sight_mask = !game_view                ? 0xFFFFFFFFu
+                              : game_cam.component      ? game_cam.component->sight_mask()
+                                                        : 1u;
+  sight_rows viewer_rows;
+  if (sight_wanted) {
+    uniforms.sight.enabled = 1;
+    uniforms.sight.taps =
+        occlusion_quality_setting == occlusion_quality::Off ? 1 : occlusion_taps(occlusion_quality_setting);
+    viewer_rows =
+        gather_sight_viewers(*sc, gs.asset_manager.get(), base_view, sight_mask, occlusion_lights, uniforms.sight);
+  }
+
   // Build or reuse the occlusion rows and tell each light where its row is.
   ImTextureID occlusion_tex{};
   if (!occlusion_lights.empty()) {
@@ -6041,7 +6183,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         u.occ_s_max = row.frame.s_max;
       }
     }
+    apply_sight_rows(viewer_rows, occlusion_lights, occ, uniforms.sight);
   }
+  ImTextureID sight_window_tex{};
+  if (sight_wanted)
+    sight_window_tex = update_sight_window(
+        *gpu, post_state_key, *sc, gs.asset_manager.get(), base_view, sight_mask, uniforms.sight);
   const bool shadows_active = !shadow_lights.empty();
   count(perf::counter_id::shadow_lights, static_cast<double>(shadow_lights.size()));
   count(perf::counter_id::shadow_lights_dropped,
@@ -6216,7 +6363,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (c.cell_index >= kTilemapTileCell)
           continue;
         auto* cm = dynamic_cast<sprite_component*>(c.obj->find_component("SpriteComponent"_key));
-        if (!cm || !cm->casts_shadows() || cm->flat_on_ground() || !visible_in_tree(*c.obj))
+        if (!cm || !cm->casts_shadows() || cm->flat_on_ground() || !visible_in_tree(*c.obj) ||
+            (game_view && sight_alpha(*c.obj) <= 0.0f))
           continue;
         visual cv = resolve_surface(*c.obj, *cm);
         if (!cv.ok)
@@ -6230,7 +6378,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       for (auto& [obj, chunks] : caster_chunks) {
         auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
-        if (!map || !map->casts_shadows() || map->flat_on_ground() || !visible_in_tree(*obj))
+        if (!map || !map->casts_shadows() || map->flat_on_ground() || !visible_in_tree(*obj) ||
+            (game_view && sight_alpha(*obj) <= 0.0f))
           continue;
         auto* atlas = map->cached_atlas();
         auto* ts = map->cached_tileset();
@@ -6297,6 +6446,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     for (const mesh_cell_ref& cell : cells) {
       object* obj = cell.obj;
+      // Objects unseen by their viewers fade out in the game's own view.
+      const float seen_alpha = game_view ? sight_alpha(*obj) : 1.0f;
+      if (seen_alpha <= 0.0f)
+        continue;
+      struct sight_scope {
+        explicit sight_scope(float a) { g_sight_alpha = a; }
+        ~sight_scope() { g_sight_alpha = 1.0f; }
+      } sight_guard{seen_alpha};
       // UI masks (spec/44_game_ui section 9.3): a cell under a mask draws
       // with its clip as a scissor; one wholly outside it is culled.
       std::optional<rect> cell_clip;
@@ -6417,6 +6574,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
       // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
       const float emissive = vis.emissive;
+      const std::optional<float> judged_x = own_occluder_center(*obj, *mesh);
 
       if (lv.perspective != 0.0f) {
         const vec2 corners[4] = {world.apply(piece.p[0]), world.apply(piece.p[1]), world.apply(piece.p[2]),
@@ -6430,7 +6588,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         tmpl.a = tint.a;
         append_perspective_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, lv,
             !mesh->flat_on_ground(), sprite_backlight && mesh->receives_shadows(),
-            world.apply(object_floor_offset(*obj)), corners, uvs, tmpl);
+            world.apply(object_floor_offset(*obj)), corners, uvs, tmpl, judged_x);
         if (shadow_rec)
           shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
               vec2{u1, v1}, albedo_tex, object_floor_offset(*obj)));
@@ -6446,9 +6604,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // whether a light is in front of or behind them (spec/33 section 3.6).
       if (sprite_backlight && mesh->receives_shadows() && !mesh->flat_on_ground()) {
         const float base_y = lv.to_clip(world.apply(object_floor_offset(*obj))).y;
+        const float judged_clip_x = judged_x ? lv.to_clip({*judged_x, 0.0f}).x : 0.0f;
         for (geometry_vertex& vert : verts) {
           vert.height = (base_y - vert.y) * 0.5f * float(rh) / camera_zoom;
-          vert.upright = 1.0f;
+          vert.upright =
+              judged_x ? upright_offset_code((vert.x - judged_clip_x) * 0.5f * float(rw) / camera_zoom) : 1.0f;
         }
       }
       append_geometry_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
@@ -6534,7 +6694,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   enter(perf::system_id::lighting);
   count_pass(1);
   const gpu_target_format lit_format = post_plan.runs ? post_plan.scene_format : gpu_target_format::RGBA8;
-  const int lit_count = post_plan.runs && post_plan.needs_light ? 2 : 1;
+  // Targets: lit, illumination (`light` input), sight.
+  const int lit_count = sight_wanted ? 3 : post_plan.runs && post_plan.needs_light ? 2 : 1;
   gpu_pass_desc lit_desc{rw, rh, lit_count, lit_format};
   // With a chain the lit target is the state's own: a 2-target shape-keyed
   // group would be the G-buffer's.
@@ -6545,6 +6706,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   gpu_pipeline_id lit_pipeline = gpu->create_gpu_pipeline(lighting_pipeline_desc(lit_format, lit_count));
   // The occlusion map, or an all-"no hit" texel when no light is occluded.
   const ImTextureID occlusion_binding = occlusion_tex ? occlusion_tex : gpu->create_solid_texture(255, 255, 255, 255);
+  const ImTextureID window_binding = sight_window_tex ? sight_window_tex : gpu->create_solid_texture(0, 0, 0, 0);
   ImTextureID albedo_g = gpu->gpu_target_texture(gbuffer, 0);
   ImTextureID normal_g = gpu->gpu_target_texture(gbuffer, 1);
   ImTextureID facing_g = gpu->gpu_target_texture(gbuffer, 2);
@@ -6556,7 +6718,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       {-1.0f, 1.0f, 0.0f, 1.0f},
   };
   static constexpr uint16_t kFullscreenIndices[6] = {0, 1, 2, 0, 2, 3};
-  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g, shadow_mask_tex, facing_g, occlusion_binding},
+  gpu->draw_gpu(lit_pipeline, kFullscreenVerts, 4, kFullscreenIndices, 6, {albedo_g, normal_g, shadow_mask_tex, facing_g, occlusion_binding, window_binding},
       &uniforms,
       sizeof(uniforms));
 
@@ -6579,7 +6741,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     gpu_target_group overlay_lit_group = gpu->begin_gpu_pass(overlay_lit_desc);
     gpu->draw_gpu(gpu->create_gpu_pipeline(lighting_pipeline_desc()), kFullscreenVerts, 4, kFullscreenIndices, 6,
         {gpu->gpu_target_texture(overlay_gbuffer, 0), gpu->gpu_target_texture(overlay_gbuffer, 1),
-            gpu->create_solid_texture(0, 0, 0, 0), gpu->gpu_target_texture(overlay_gbuffer, 2), occlusion_binding},
+            gpu->create_solid_texture(0, 0, 0, 0), gpu->gpu_target_texture(overlay_gbuffer, 2), occlusion_binding,
+            window_binding},
         &uniforms, sizeof(uniforms));
     gpu->end_gpu_pass();
     count_pass(static_cast<double>(overlay_runs.size()));
@@ -6597,8 +6760,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     in.lit = gpu->gpu_target_texture(lit_targets, 0);
     in.albedo = gpu->gpu_target_texture(gbuffer, 0);
     in.normal = gpu->gpu_target_texture(gbuffer, 1);
-    if (lit_count == 2)
+    if (lit_count >= 2)
       in.light = gpu->gpu_target_texture(lit_targets, 1);
+    if (lit_count == 3)
+      in.sight = gpu->gpu_target_texture(lit_targets, 2);
     if (aux_targets) {
       in.aux_motion = gpu->gpu_target_texture(aux_targets, 0);
       in.aux_mask = gpu->gpu_target_texture(aux_targets, 1);

@@ -202,6 +202,11 @@ void camera_component::set_effect_enabled(int32_t index, bool enabled) {
     (*e)["enabled"_key] = enabled;
 }
 
+void camera_component::set_effect_region(int32_t index, post::effect_region region) {
+  if (auto e = effect_slot(index))
+    (*e)["region"_key] = static_cast<int32_t>(region);
+}
+
 void camera_component::set_effect_weight(int32_t index, float weight) {
   if (auto e = effect_slot(index))
     (*e)["weight"_key] = std::clamp(weight, 0.0f, 1.0f);
@@ -249,6 +254,9 @@ post::slot_state camera_component::effect_state(int32_t index, const post::effec
   out.effect = e->get_as<std::string>("effect"_key, "");
   out.enabled = e->get_as<bool>("enabled"_key, true);
   out.weight = e->get_as<float>("weight"_key, 1.0f);
+  const int32_t region = e->get_as<int32_t>("region"_key, 0);
+  if (region > 0 && region <= static_cast<int32_t>(post::effect_region::Unexplored))
+    out.region = static_cast<post::effect_region>(region);
   if (!def)
     return out;
   if (const auto* params = e->findField<dynamic_ptr>("params"_key); params && *params) {
@@ -333,6 +341,11 @@ void register_camera_component() {
           attr<Description>("Effect slots: \"<index>\" -> {effect, enabled, weight, params, textures}."),
           attr<Category>("Post-processing"), attr<Order>(13), attr<Hidden>()});
   proto->addField(
+      "sight_mask"_rkey,
+      field{int32_t{1}, attr<DisplayName>("Sight Mask"),
+          attr<Description>("Viewer channels that feed the sight buffer (regions and the sight input)."),
+          attr<Category>("Post-processing"), attr<Order>(15)});
+  proto->addField(
       "hdr"_rkey,
       field{false, attr<DisplayName>("HDR"),
           attr<Description>("Render the lit scene and Scene-stage effects in RGBA16F (values above 1)."),
@@ -405,6 +418,17 @@ void register_camera_component() {
       "Enable/disable a slot. Params: \"index\", \"enabled\".", [](dynamic& self, const dynamic& p) {
         static_cast<camera_component&>(self).set_effect_enabled(
             p.get_as<int32_t>("index"_key, -1), p.get_as<bool>("enabled"_key, true));
+        return dynamic{};
+      });
+  slot_method("set_effect_region", {"index:int", "region:str"},
+      "Show a slot's effect only in a region of the sight buffer: \"All\", \"Visible\", \"Hidden\", "
+      "\"Remembered\" or \"Unexplored\". Params: \"index\", \"region\".",
+      [](dynamic& self, const dynamic& p) {
+        const std::string name = p.get_as<std::string>("region"_key, "All");
+        for (int32_t r = 0; r < 5; ++r)
+          if (name == post::kRegionNames[r])
+            static_cast<camera_component&>(self).set_effect_region(
+                p.get_as<int32_t>("index"_key, -1), static_cast<post::effect_region>(r));
         return dynamic{};
       });
   slot_method("set_effect_weight", {"index:int", "weight"},

@@ -50,5 +50,9 @@ void main() {
   // the lighting pass shows the steps as horizontal bands near lights.
   float height_scaled = clamp(v_facing.x, 0.0, 1.0) * 255.0;
   float height_coarse = floor(height_scaled);
-  out_facing = vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
+  // v_facing.y above 1.5: a card judged at its own occluder, carrying the
+  // column offset (+2) where the fine height goes (see the lighting shader).
+  out_facing = v_facing.y > 1.5
+      ? vec4(floor(height_scaled + 0.5) / 255.0, 254.0 / 255.0, v_facing.y - 2.0, albedo.a)
+      : vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
 }

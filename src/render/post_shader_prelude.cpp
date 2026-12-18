@@ -13,8 +13,9 @@ namespace bdg::genie::post {
 
 namespace {
 
-constexpr std::array<const char*, 12> kBuiltinInputs = {
+constexpr std::array<const char*, 13> kBuiltinInputs = {
     "source", "scene", "albedo", "normal", "light", "motion", "depth", "mask",
+    "sight",
     "history0", "history1", "history2", "history3"};
 
 size_t std140_align(int32_t components) {
@@ -133,6 +134,12 @@ std::string prelude_text(dialect target, const pass_options& options) {
            "  vec4 m = texture(" << tex << ", uv);\n"
            "  return m.a > 0.0 ? m.b / m.a : 1.0;\n"
            "}\n";
+  }
+  if (has_input(in, "sight")) {
+    out << "float genie_visible(vec2 uv) { return texture(sight, uv).r; }\n"
+           "float genie_explored(vec2 uv) { return texture(sight, uv).g; }\n"
+           "float genie_recency(vec2 uv) { return texture(sight, uv).b; }\n"
+           "float genie_illumination(vec2 uv) { return texture(sight, uv).a; }\n";
   }
   if (has_input(in, "mask")) {
     out << "vec3 genie_mask(vec2 uv) {\n"
