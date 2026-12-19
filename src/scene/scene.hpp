@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/scene_grid.hpp"
 #include "src/scene/layer.hpp"
 
 #include <filesystem>
@@ -52,10 +53,38 @@ class scene : public bison::cloneable_dynamic<scene> {
     return volume_space() &&
         get_as<bison::key_t>(bison::key_t{"physics_plane"}, bison::key_t{"Floor"}) == bison::key_t{"Vertical"};
   }
-  /// @brief `"level_height"`, world units per level (32 when not positive).
-  float level_height() const {
-    const float h = get_as<float>(bison::key_t{"level_height"}, 32.0f);
+  /// @brief `"cell_size"`: the edge of the scene grid's cubic cell, in
+  ///        world units (32 when not positive). A level is one cell tall
+  ///        (spec/56_scene_grid/DESIGN.md 3.1).
+  float cell_size() const {
+    const float h = get_as<float>(bison::key_t{"cell_size"}, 32.0f);
     return h > 0.0f ? h : 32.0f;
+  }
+
+  /**
+   * @brief @p obj's depth coordinate (spec/56_scene_grid/DESIGN.md 3.3): the
+   *        world coordinate across the physics plane -- its height (`z`, from
+   *        its effective elevation) in the floor plane, its depth (`y`) in
+   *        the vertical plane. 0 in a planar scene, which has one slice.
+   *        Requires linked parents.
+   */
+  float depth_coordinate(const object& obj) const;
+
+  /**
+   * @brief The slice (level, or depth row in a vertical-plane scene) of
+   *        @p obj: `grid_index(depth_coordinate(obj), cell_size())`. The one
+   *        rule physics, navigation, culling, lighting and occluders use to
+   *        place an object (spec/56_scene_grid/DESIGN.md 3.3).
+   */
+  int32_t slice_of(const object& obj) const;
+
+  /// @brief The slice holding depth coordinate @p coord (world units).
+  int32_t slice_at(float coord) const { return grid_index(coord, cell_size()); }
+
+  /// @brief The grid cell holding world point (@p x, @p y, @p z).
+  grid_cell cell_of(float x, float y, float z) const {
+    const float c = cell_size();
+    return {grid_index(x, c), grid_index(y, c), grid_index(z, c)};
   }
 
   /// @brief Attach or replace a named layer.

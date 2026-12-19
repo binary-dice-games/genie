@@ -23,6 +23,23 @@ Maps made in Tiled itself can be [imported](importing.md).
 | **Stamp group** | A multi-tile object placed whole: a house sliced into 4 x 4 pieces, or a single-tile prop (rock, well). Variants are alternative layouts of the same size. |
 | **Property** | A typed value per tile, inherited from its group, then the tileset default. Built in: `collision`, `ramp_heights`, `nav_cost`. |
 
+## The scene grid
+
+Every scene has one cubic grid, the scene's **Cell Size** (default 32): a
+level is one cell tall, and physics and navigation keep one slice per level
+(or per depth row in a side-scroller). An orthogonal map's cells lie on that
+grid, so maps of a scene always agree on levels and rows. Design:
+[spec/56_scene_grid/DESIGN.md](../spec/56_scene_grid/DESIGN.md).
+
+- A map's position stays as authored, but its tiles snap to the nearest grid
+  point: drag a map and its tiles jump cell by cell. Rotation and scale of a
+  map's object are ignored (with a warning).
+- Smaller detail tiles subdivide the scene cell: **Cell Divisions** (1..8)
+  says how many map cells span one scene cell; 0 picks it from the map's
+  **Cell Size** or the tileset's tile size (16 px tiles on a 32 px grid use
+  2). Volume maps always use the scene cell.
+- Isometric and hex maps keep their own lattice.
+
 ## Making a tileset
 
 A tileset is a baked asset, like an atlas: the `tileset` toolchain generates
@@ -378,10 +395,10 @@ the same blocks the top view shows. Design:
 [spec/55_side_view/DESIGN.md](../spec/55_side_view/DESIGN.md).
 
 **Set-up.** On the scene set **Space** to `Volume`, **Physics Plane** to
-`Vertical` and **Level Height** to the cell height; on the camera set **View
+`Vertical` and **Cell Size** to the cell height; on the camera set **View
 Pitch** to `Side`. **Edit > Make Volume Scene** does all of this to a planar
 side-scroller (undoable): objects move from `(x, y)` to `x` with elevation
-`-y / level_height`, and tiles become the facing faces of depth row 0.
+`-y / cell_size`, and tiles become the facing faces of depth row 0.
 
 On a flat scene the Scene view's **Top/Side** button offers the same
 conversion (**Side-scroller**), or **Top-down**, which keeps everything on the

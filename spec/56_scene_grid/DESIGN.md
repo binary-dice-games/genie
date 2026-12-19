@@ -1,6 +1,7 @@
 # 56_scene_grid — one scene grid and (x, y, z) positions
 
-Status: design in progress.
+Status: in progress (steps 1-2 of [PLAN.md](PLAN.md) done: the scene grid,
+one slice rule, snapped and subdivided maps).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
@@ -125,9 +126,10 @@ either point works).
 ### 3.4 Snapping maps
 
 `TilemapComponent` is always on the scene grid. Its cell is the scene cell
-divided by `"cell_divisions"` (`int32_t`, 1..8, default 1, replacing its
-`"cell_size"`), the same on all three axes, so 16 px detail tiles sit on a
-32 px grid with `2`. A map is placed by its **grid origin**, its world
+divided by `"cell_divisions"` (`int32_t`, 1..8; default 0 picks it from the
+map's old `"cell_size"`, now only a hint, or the tileset's tile height), the
+same on all three axes, so 16 px detail tiles sit on a 32 px grid with `2`.
+Volume maps always use 1. A map is placed by its **grid origin**, its world
 position rounded to the nearest point of that finer lattice (ties away from
 zero). The float position is saved and edited as authored; drawing,
 collision, navigation, occlusion and picking use only the origin, so moving
@@ -140,10 +142,12 @@ the position smoothly moves the tiles one map cell at a time.
 | Isometric, hex | their own cell size in the XY plane; only the depth coordinate snaps (Floor: z to a level; Vertical: y to a row) |
 
 - Each map cell belongs to the scene cell that contains it, which gives its
-  slice (3.3), collision world and the nav cells it opens or blocks. With
-  `"cell_divisions"` above 1 a wall face is `1 / n` of a level tall and
-  stacks into one; ramp faces need `1` (others ignored with one warning),
-  since a ramp run rises exactly one level (54 3.1).
+  slice (3.3), collision world and the nav cells it opens or blocks. Only
+  flat maps subdivide: a volume map's faces and ramps are whole levels (54
+  3.1), so its divisions are always 1 and its level is its origin's.
+- A map reaches the scene through its layer (`layer::owning_scene()`, set
+  whenever the scene adds or iterates the layer); a detached map keeps its
+  authored cell and transform.
 - `"ground_orientation"` leaves `TilemapComponent`: a map is ground and
   walls; upright tile art that moves or stands as a prop is a
   `TileSpriteComponent` (3.5). Rotation and scale of a map's object are
@@ -232,7 +236,7 @@ Vertical`; `"nav_mode"` is removed.
 | `Layer."sort_mode"` | `Index`, `YSort`, `Axis`; `Depth` read on load as `Index` |
 | `Scene.cell_of(x, y, z)`, `Scene.slice_of(object)` | new bison methods |
 | `TilemapComponent.grid_origin()` | new bison method, returns `int3` (map cells) |
-| `TilemapComponent."cell_divisions"` | new, `int32_t` 1..8, default 1; replaces `"cell_size"` |
+| `TilemapComponent."cell_divisions"` | new, `int32_t` 0..8, default 0 (from `"cell_size"` or the tile size); `"cell_size"` stays as that hint |
 | `TilemapComponent."ground_orientation"` | removed: `Flat` maps are floors, `Upright` maps load as tile sprites |
 | `TileSpriteComponent` | new component: tile storage, tileset, pages and playback as `TilemapComponent`; collision on the object's body |
 | Scripts | `pose.position` is `(x, y, z)`; `genie.physics.ray_cast(..., level)` and `find_path(..., start_level, end_level)` keep levels; `find_path_3d` returns world `(x, y, z)` |
@@ -240,8 +244,8 @@ Vertical`; `"nav_mode"` is removed.
 | MCP | object tools read and write 3-component positions; 2-component input means `z = 0` |
 
 Failure behaviour: a map on a rotated or scaled object logs once and is
-snapped ignoring them; ramp faces on a map with `"cell_divisions"` above 1
-log once and are not drawn or collided; a position field of another length is a load
+snapped ignoring them; an authored cell that does not divide the scene cell
+logs once and takes the nearest division; a position field of another length is a load
 error naming the object.
 
 ## 6. Converting existing content
@@ -254,7 +258,7 @@ next save) and by `tools/demo_content`:
 | `"position": [x, y]`, `"elevation": e` | `[x, y, e * cell_size]` |
 | `"level_height": h` | `"cell_size": h` |
 | `Planar` scene, `"nav_mode": Sideview` or `"physics_plane"` implied vertical | 55's Make Volume Scene conversion, `"physics_plane": Vertical` |
-| Map `"cell_size": c` (orthogonal) | `"cell_divisions"` = scene cell / `c`, rounded to 1..8 (warning if not exact) |
+| Map `"cell_size": c` (orthogonal) | kept; with `"cell_divisions"` 0 it picks scene cell / `c`, rounded to 1..8 (warning if not exact) |
 | Planar map with `"ground_orientation": Upright` | the same object with a `TileSpriteComponent` holding its tiles and settings; `"collision"` on its tiles becomes a static body at its pose |
 | `"depth"` elsewhere, layer `Depth` | layer `Index`, `"sort_order"` = rank of `-depth` within each sibling group |
 | `"depth"` elsewhere, other modes | dropped (it did not affect them) |

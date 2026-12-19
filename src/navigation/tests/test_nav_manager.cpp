@@ -85,6 +85,8 @@ struct NavManagerTest : public ::testing::Test {
   static std::pair<genie::scene_ptr, std::shared_ptr<genie::layer>> make_scene() {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    // The scene grid matches the test tilesets' tile size (spec/56_scene_grid).
+    (*sc)["cell_size"_key] = 20.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     return {sc, lyr};
   }
@@ -654,7 +656,7 @@ TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
   auto [sc, lyr] = make_scene();
   (*sc)["space"_key] = "Volume"_key;
   (*sc)["physics_plane"_key] = "Vertical"_key;
-  (*sc)["level_height"_key] = 1.0f;
+  (*sc)["cell_size"_key] = 1.0f;
   // Ground in depth row 0 only: two platforms of static boxes with a gap.
   for (int x : {0, 1, 2, 5, 6, 7}) {
     auto ground = make_object_with_pose("G" + std::to_string(x), x + 0.5f, 0.5f);
@@ -722,7 +724,7 @@ TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
 TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {
   auto [sc, lyr] = make_scene();
   (*sc)["space"_key] = bison::key_t{"Volume"};
-  (*sc)["level_height"_key] = 20.0f;
+  (*sc)["cell_size"_key] = 20.0f;
   auto map = add_tilemap(*lyr, nav_tileset());
   (*map)["volume"_key] = true;
   fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells

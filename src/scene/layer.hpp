@@ -19,6 +19,8 @@
 
 namespace bdg::genie {
 
+class scene;
+
 /// @brief One mesh-cell entry in a `layer`'s quad-tree culling index: cell
 ///        @p cell_index (row-major, see `sprite_component::local_cell_rect()`)
 ///        of the `sprite_component` attached to @p obj. @p obj is a
@@ -97,6 +99,13 @@ struct mesh_cell_ref {
 class layer : public bison::cloneable_dynamic<layer> {
  public:
   explicit layer(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+
+  /// @brief The scene this layer was last added to or iterated by (never
+  ///        serialized; null until then). Tilemaps read the scene grid
+  ///        through it (spec/56_scene_grid/DESIGN.md 3.4).
+  const scene* owning_scene() const { return owning_scene_; }
+  /// @brief Set by `scene::add_layer()` and `scene::for_each_layer_ordered()`.
+  void set_owning_scene(const scene* sc) const { owning_scene_ = sc; }
 
   /// @brief Cached `get_as<bool>("visible"_key, true)`. Every render pass
   ///        (forward, deferred, picking, text/particle overlays) and
@@ -276,6 +285,8 @@ class layer : public bison::cloneable_dynamic<layer> {
   void invalidate_component_index();
 
  private:
+  mutable const scene* owning_scene_ = nullptr;
+
   void insert_object_cells(object& obj);
   void insert_subtree(object& obj);
   void mark_subtree_dirty(object& obj);

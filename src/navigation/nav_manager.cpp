@@ -176,16 +176,23 @@ void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const na
         grid.mark_blocked({c.cx + dx, c.cy + dy, c.level});
 }
 
-/// @brief The level @p obj stands on in a volume scene's floor plane
-///        (`floor(elevation + 0.5)`, spec/54_tilemap_levels DESIGN 3.2); 0
-///        in other scenes.
-std::int32_t level_of(const object& obj, bool volume) {
-  return volume ? static_cast<std::int32_t>(std::floor(elevation_of(obj) + 0.5f)) : 0;
+/// @brief The level @p obj is on in a volume scene's floor plane, by the
+///        slice rule of spec/56_scene_grid/DESIGN.md 3.3; 0 in other scenes.
+std::int32_t level_of(const object& obj, bool volume, float level_height) {
+  return volume ? grid_index(static_cast<double>(elevation_of(obj)) * level_height, level_height) : 0;
 }
 
-/// @brief The depth row a world y falls in (spec/55_side_view/DESIGN.md).
+/// @brief A map's own level on the scene grid (spec/56_scene_grid 3.4).
+std::int32_t map_level_of(const object& obj, bool volume) {
+  if (!volume)
+    return 0;
+  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  return map ? map->grid_level() : static_cast<std::int32_t>(std::floor(elevation_of(obj) + 0.5f));
+}
+
+/// @brief The depth row a world y falls in (spec/56_scene_grid 3.3).
 std::int64_t row_of(float depth, float level_height) {
-  return static_cast<std::int64_t>(std::floor(depth / level_height));
+  return grid_index(depth, level_height);
 }
 
 /// @brief @p obj in the vertical plane: (x, -height), world scale and rotation.
@@ -230,7 +237,7 @@ rect bounds_of(const std::vector<vec2>& polygon) {
 /// @brief The `Sideview` grid of each depth row of @p sc
 ///        (spec/55_side_view/DESIGN.md section 3.5).
 std::map<std::int64_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& params, asset_manager* assets) {
-  const float lh = sc.level_height();
+  const float lh = sc.cell_size();
   std::map<std::int64_t, row_geometry> geometry;
 
   for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool is_blocking) {
@@ -242,7 +249,7 @@ std::map<std::int64_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& 
     if (!map.volume())
       return;
     const transform2d world = map.world_transform(&ts);
-    const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -elevation_of(obj) * lh};
+    const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -map.grid_elevation(&ts) * lh};
     const float cell_depth = map.grid(&ts).cell_size().y;
     for (const slice_collision& slice : tilemap_slice_collision(map, ts)) {
       const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell_depth}).y;
@@ -427,7 +434,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   if (sc.vertical_physics()) {
     auto assets = assets_.lock();
     state.vertical = true;
-    state.level_height = sc.level_height();
+    state.level_height = sc.cell_size();
     state.rows = bake_vertical(sc, params, assets.get());
     state.jump_height = params.jump_height;
     state.jump_distance = params.jump_distance;
@@ -455,10 +462,10 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   const bool volume = sc.volume_space();
   state.volume = volume;
   std::int32_t top_level = 0;
-  const auto map_base = [&](object& obj) { return level_of(obj, volume); };
+  const auto map_base = [&](object& obj) { return map_level_of(obj, volume); };
   for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool) {
     expand_bounds(shape_world_aabb(obj.world_transform(), local_shape(obj, comp, assets.get())));
-    top_level = std::max(top_level, level_of(obj, volume));
+    top_level = std::max(top_level, level_of(obj, volume, sc.cell_size()));
   });
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset&) {
     for (tile_coord chunk : map.volume() ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map))
@@ -485,7 +492,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
       grid.mark_open({cx, cy});
   if (volume && params.mode == nav_mode::topdown)
     // One level of air above the highest, for flying over it.
-    grid.set_volume(min_c, max_c, top_level + 1, sc.level_height() / params.cell_size);
+    grid.set_volume(min_c, max_c, top_level + 1, sc.cell_size() / params.cell_size);
   // Levels (spec/54_tilemap_levels DESIGN 3.5): cells of other levels are
   // walkable where a floor or ramp is; ramp cells link a level to the next.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
@@ -498,7 +505,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool is_blocking) {
     if (!is_blocking)
       return;
-    const std::int32_t level = level_of(obj, volume);
+    const std::int32_t level = level_of(obj, volume, sc.cell_size());
     for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) {
       c.level = level;
       grid.mark_blocked(c);
@@ -566,7 +573,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     if (is_blocking)
       return;
     float multiplier = comp.get_as<float>("cost_multiplier"_key, 1.0f);
-    const std::int32_t level = level_of(obj, volume);
+    const std::int32_t level = level_of(obj, volume, sc.cell_size());
     for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) {
       c.level = level;
       grid.apply_terrain_cost(c, multiplier);
@@ -636,7 +643,7 @@ void nav_manager::tick(scene& sc) {
           return;
         const transform2d world =
             state->vertical ? vertical_transform(obj, state->level_height) : obj.world_transform();
-        const std::int32_t level = state->vertical ? 0 : level_of(obj, state->volume);
+        const std::int32_t level = state->vertical ? 0 : level_of(obj, state->volume, state->level_height);
         for_each_cell_in_shape(*it->second.grid, world, obj, nb, assets.get(), [&](nav_cell_coord c) {
           c.level = level;
           blocked[index].insert(c);

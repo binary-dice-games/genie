@@ -95,6 +95,8 @@ class GizmoTest : public test::GenieSessionTest {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    // The scene grid matches the test tilemap's 20 px cells (spec/56_scene_grid).
+    (*sc)["cell_size"_key] = 20.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("gizmo_scene.bin", ctx_->resource_dir);
     ASSERT_NE(ctx_->scene_manager->load("gizmo_scene.bin", "GizmoScene"_key), nullptr);
@@ -1055,22 +1057,22 @@ TEST_F(GizmoTest, WheelZoomKeepsActiveLayerPointUnderCursor) {
 // ── Tilemap picking (spec/30_tilemaps step 9) ────────────────────────────────
 
 TEST_F(GizmoTest, ClickOnTileSelectsTilemap) {
-  // The tile covers world [50, 70] x [50, 70]; its right half is opaque.
-  bison::key_t map_id = add_tilemap_object("M", 50.0f, 50.0f);
+  // The tile covers world [60, 80] x [60, 80]; its right half is opaque.
+  bison::key_t map_id = add_tilemap_object("M", 60.0f, 60.0f);
   frame(ImVec2(-1.0f, -1.0f));
-  frame(local_to_screen(kPivotX + 65.0f, kPivotY + 60.0f), false);
-  frame(local_to_screen(kPivotX + 65.0f, kPivotY + 60.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 75.0f, kPivotY + 70.0f), false);
+  frame(local_to_screen(kPivotX + 75.0f, kPivotY + 70.0f), /*left_down=*/true);
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, map_id.id);
 }
 
 TEST_F(GizmoTest, ClickOnTransparentTileTexelFallsThrough) {
-  add_tilemap_object("M", 50.0f, 50.0f);
+  add_tilemap_object("M", 60.0f, 60.0f);
   select_object();  // "A" selected beforehand
   frame(ImVec2(-1.0f, -1.0f));
-  frame(local_to_screen(kPivotX + 54.0f, kPivotY + 60.0f), false);
-  frame(local_to_screen(kPivotX + 54.0f, kPivotY + 60.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 64.0f, kPivotY + 70.0f), false);
+  frame(local_to_screen(kPivotX + 64.0f, kPivotY + 70.0f), /*left_down=*/true);
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, object_id_.id);  // unchanged

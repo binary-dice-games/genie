@@ -11,6 +11,7 @@
 #include "src/math/field_vector_view.hpp"
 
 #include "src/physics/physics_manager.hpp"
+#include "src/math/scene_grid.hpp"
 
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
@@ -208,7 +209,7 @@ struct world_state {
   /// The shapes of one-way platforms (`b2StoreShapeId`), read by the pre-solve
   /// callback; shared so its address survives moves of the state.
   std::shared_ptr<std::unordered_set<uint64_t>> one_way = std::make_shared<std::unordered_set<uint64_t>>();
-  float level_height = 32.0f; ///< World units per level of elevation.
+  float level_height = 32.0f; ///< The scene grid's cell size: world units per level.
   std::map<int32_t, slice_world> slices; ///< created on first use
   std::unordered_set<key_t, key_t, key_t> level_changed; ///< floor agents moved this step
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
@@ -250,14 +251,15 @@ int32_t clamp_slice(double slice) {
   return static_cast<int32_t>(std::clamp(slice, -1.0e9, 1.0e9));
 }
 
-/// @brief The world @p obj is simulated in: in a vertical scene the depth row
-///        it stands in, in a volume scene its level (`floor(elevation +
-///        0.5)`), else 0. Slices do not touch.
+/// @brief The world @p obj is simulated in: the slice of its depth
+///        coordinate (spec/56_scene_grid/DESIGN.md 3.3) -- its depth row in a
+///        vertical scene, its level in a volume scene -- else 0. Slices do
+///        not touch. Matches `scene::slice_of()`.
 int32_t slice_of(const world_state& state, const object& obj) {
   if (state.vertical)
-    return clamp_slice(std::floor(static_cast<double>(obj.world_transform().ty) / state.level_height));
+    return grid_index(obj.world_transform().ty, state.level_height);
   if (state.levels)
-    return clamp_slice(std::floor(static_cast<double>(elevation_of(obj)) + 0.5));
+    return grid_index(static_cast<double>(elevation_of(obj)) * state.level_height, state.level_height);
   return 0;
 }
 
@@ -626,12 +628,12 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     const bool slices = state.vertical && map.volume();
     const bool levels = state.levels && map.volume();
     // The map's own level offsets its tiles' levels (and a planar map's slice).
-    const int32_t base = state.levels ? clamp_slice(std::floor(static_cast<double>(elevation_of(obj)) + 0.5)) : 0;
+    const int32_t base = state.levels ? map.grid_level(ts) : 0;
     stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
     float height = 0.0f;
     if (slices) {
       // One rebuild of every row when anything changes.
-      height = elevation_of(obj) * state.level_height;
+      height = map.grid_elevation(ts) * state.level_height;
       stamp = stamp_mix(stamp, stamp_float(height));
       for (const face_ref& at : map.faces())
         for (tile_coord chunk : map.chunk_coords(std::nullopt, at)) {
@@ -965,7 +967,7 @@ void follow_floors(scene& sc, world_state& state) {
     if (cell.x <= 0.0f || cell.y <= 0.0f)
       return;
     maps.push_back({&map, inverse_transform(map.world_transform(ts)), cell,
-        std::floor(elevation_of(obj) + 0.5f)});
+        static_cast<float>(map.grid_level(ts))});
   });
   if (maps.empty())
     return;
@@ -991,7 +993,8 @@ void follow_floors(scene& sc, world_state& state) {
         if (std::abs(best_elevation - elevation) <= 1e-6f)
           return;
         pose->set_elevation(pose->elevation() + (best_elevation - elevation));
-        if (std::floor(best_elevation + 0.5f) != std::floor(elevation + 0.5f))
+        if (grid_index(static_cast<double>(best_elevation) * state.level_height, state.level_height) !=
+            grid_index(static_cast<double>(elevation) * state.level_height, state.level_height))
           state.level_changed.insert(obj.id());
       });
 }
@@ -1006,7 +1009,7 @@ void publish_level_events(scene& sc, world_state& state, event_manager* events) 
         "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
           if (!state.level_changed.count(obj.id()))
             return;
-          const auto level = static_cast<int32_t>(std::floor(elevation_of(obj) + 0.5f));
+          const int32_t level = sc.slice_of(obj);
           events->send("level_changed"_key, obj.id(), dynamic_ptr{key_t{0U}, {{"value"_key, field{level}}}});
         });
     events->dispatch({"level_changed"_key});
@@ -1134,7 +1137,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
   state.levels = sc.volume_space() && !state.vertical;
-  state.level_height = sc.level_height();
+  state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
   int steps = 0;
@@ -1203,7 +1206,7 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
   state.levels = sc.volume_space() && !state.vertical;
-  state.level_height = sc.level_height();
+  state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);
 }

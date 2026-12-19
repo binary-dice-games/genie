@@ -506,7 +506,7 @@ TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBa
   auto conversion = genie::volume_conversion::apply(*sc, nullptr);
   ASSERT_TRUE(conversion.has_value());
   EXPECT_TRUE(sc->vertical_physics());
-  EXPECT_FLOAT_EQ(sc->level_height(), 16.0f);
+  EXPECT_FLOAT_EQ(sc->cell_size(), 16.0f);
   EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
   EXPECT_FLOAT_EQ(pose->elevation(), 3.0f);
   // Cell (2, 1) is the block below the floor level one down, and so on.

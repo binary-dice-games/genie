@@ -106,6 +106,8 @@ struct PhysicsManagerTest : public ::testing::Test {
   static std::pair<genie::scene_ptr, std::shared_ptr<genie::layer>> make_scene() {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    // The scene grid matches the test tilesets' tile size (spec/56_scene_grid).
+    (*sc)["cell_size"_key] = 1.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     return {sc, lyr};
   }
@@ -589,6 +591,22 @@ TEST_F(PhysicsManagerTest, BoxRestsOnTileFloor) {
   EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 4u);
 }
 
+TEST_F(PhysicsManagerTest, OffGridTileFloorCollidesAtItsSnappedCells) {
+  // spec/56_scene_grid 3.4: a map 0.4 cells off the grid collides on it.
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  add_floor_map(*lyr, map_obj, physics_tileset());
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(0.3f, 0.4f);
+  map_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto box = make_object_with_pose("Box", 3.0f, -3.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 240; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(position_y(*box), 0.5f, 0.1f); // the floor row stays at y = 1
+}
+
 TEST_F(PhysicsManagerTest, CircleRollsDownRampWithoutStopping) {
   auto [sc, lyr] = make_scene();
   std::shared_ptr<genie::object> map_obj;
@@ -903,7 +921,7 @@ TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
   auto [sc, lyr] = make_scene();
   (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
-  (*sc)["level_height"_key] = 1.0f;
+  (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   (*map)["volume"_key] = true;
@@ -940,7 +958,7 @@ TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
   auto [sc, lyr] = make_scene();
   (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
-  (*sc)["level_height"_key] = 1.0f;
+  (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   (*map)["volume"_key] = true;
@@ -973,7 +991,7 @@ TEST_F(PhysicsManagerTest, VerticalSceneBodyJumpsAcrossAGap) {
   auto [sc, lyr] = make_scene();
   (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
-  (*sc)["level_height"_key] = 1.0f;
+  (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   (*map)["volume"_key] = true;
@@ -1027,7 +1045,7 @@ level_scene make_level_scene() {
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
   (*sc)["space"_key] = bison::key_t{"Volume"};
-  (*sc)["level_height"_key] = 1.0f;
+  (*sc)["cell_size"_key] = 1.0f;
   auto map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   (*map)["volume"_key] = true;
@@ -1159,7 +1177,7 @@ TEST_F(PhysicsManagerTest, VerticalRowsAreSeparateWorldsAndAScriptCanMoveABodyTo
   auto [sc, lyr] = make_scene();
   (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
-  (*sc)["level_height"_key] = 1.0f;
+  (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   (*map)["volume"_key] = true;

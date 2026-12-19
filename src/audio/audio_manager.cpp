@@ -602,7 +602,7 @@ void audio_manager::tick(scene& sc) {
 
   // In a vertical-plane scene panning and distance are measured there:
   // (x, -height), whatever the depth (spec/55_side_view 3.6).
-  impl_->vertical_level_height = sc.vertical_physics() ? sc.level_height() : 0.0f;
+  impl_->vertical_level_height = sc.vertical_physics() ? sc.cell_size() : 0.0f;
   const auto heard_at = [&](const object& obj) {
     transform2d at = obj.world_transform();
     if (impl_->vertical_level_height > 0.0f)

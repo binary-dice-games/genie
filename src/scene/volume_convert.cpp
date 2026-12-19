@@ -19,7 +19,7 @@ std::optional<volume_conversion> volume_conversion::apply(scene& sc, asset_manag
     return std::nullopt;
 
   // Check every tilemap before anything changes, and find the level height.
-  float height = sc.level_height();
+  float height = sc.cell_size();
   bool sized = false, supported = true;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object&, tilemap_component& map) {
     const tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();
@@ -42,7 +42,7 @@ std::optional<volume_conversion> volume_conversion::apply(scene& sc, asset_manag
   };
 
   set(sc, "space"_key, key_t{"Volume"}, key_t{"Planar"});
-  set(sc, "level_height"_key, height, sc.level_height());
+  set(sc, "cell_size"_key, height, sc.cell_size());
   if (top_down) {
     // A flat map's tiles are a volume map's ground floor.
     sc.for_each_component<tilemap_component>(

@@ -411,7 +411,7 @@ TEST_F(McpMetadataTest, SetLayerRenamesReordersAndSetsFieldsAsOneUndoStep) {
   with_context([](genie::context& gs) {
     using namespace bdg::bison;
     auto sc = gs.scene_manager->find("L"_key);
-    sc->for_each_layer_ordered([](key_t, genie::layer& l) { l["locked"_key] = true; });
+    sc->for_each_layer_ordered([](bdg::bison::key_t, genie::layer& l) { l["locked"_key] = true; });
   });
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"index", 0}})["code"], "protected");
 }

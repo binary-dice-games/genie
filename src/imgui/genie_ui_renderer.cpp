@@ -514,7 +514,7 @@ vec2 object_floor_offset(object& obj) {
 bool in_focus_row(const view_2d& view, vec2 floor, float level_height) {
   if (level_height <= 0.0f)
     return true;
-  return std::floor(view.turn(floor).y / level_height) == std::floor(view.turn(view.camera).y / level_height);
+  return grid_index(view.turn(floor).y, level_height) == grid_index(view.turn(view.camera).y, level_height);
 }
 
 /// @brief @p obj's transform on the vertical plane a side view's shadows are
@@ -533,7 +533,7 @@ view_2d object_view(const view_2d& base, object& obj) {
   layer* lyr = owning_layer_of(obj);
   view_2d view = lyr ? layer_view(base, *lyr) : base;
   if (view.level_height > 0.0f && (!lyr || !lyr->screen_space()))
-    view.lift += elevation_of(obj) * view.level_height;
+    view.lift += placed_elevation(obj) * view.level_height;
   return view;
 }
 
@@ -1961,7 +1961,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   std::unordered_map<const layer*, int> layer_ranks;
 
   // Objects of a volume scene are raised by their height (spec/55_side_view).
-  const float level_height = sc.volume_space() ? sc.level_height() : 0.0f;
+  const float level_height = sc.volume_space() ? sc.cell_size() : 0.0f;
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
@@ -2023,7 +2023,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           lview.in_front(obj->world_transform().apply(object_floor_offset(*obj))))
         continue;
       if (lview.level_height > 0.0f) {
-        lview.lift = layer_lift + elevation_of(*obj) * level_height;
+        lview.lift = layer_lift + placed_elevation(*obj) * level_height;
         north = lview.facing_north();
       }
       if (cell.cell_index == kTilemapWallCell) {
@@ -2110,7 +2110,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       return;
     view_2d lview = layer_view(base, lyr);
     if (lview.level_height > 0.0f)
-      lview.lift += elevation_of(obj) * sc.level_height();
+      lview.lift += elevation_of(obj) * sc.cell_size();
     const vec2 world_point = lview.to_world(screen_point);
     const transform2d turned = lview.view_transform(world, !text.flat_on_ground(), object_floor_offset(obj));
     vec2 local_point = turned.inverse().apply(lview.facing_north().to_world(screen_point));
@@ -4757,7 +4757,7 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   // The floor plane shows the editor's active level, raised to its height
   // (spec/54_tilemap_levels DESIGN 3.5).
   const int32_t shown_level = gs.editor_manager && !sc.vertical_physics() ? gs.editor_manager->tile_level() : 0;
-  const float lift = static_cast<float>(shown_level) * sc.level_height();
+  const float lift = static_cast<float>(shown_level) * sc.cell_size();
   gs.nav_manager->for_each_cell_in_view(sc, view.visible_rect(), [&](const nav_overlay_cell& cell) {
     if (!cell.depth && cell.level != shown_level)
       return;
@@ -4794,7 +4794,7 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
     std::vector<vec2> path = gs.editor_manager->nav_test_path();
     // The navmesh window queries the row at depth 0.
     const std::optional<float> depth =
-        sc.vertical_physics() ? std::optional<float>(sc.level_height() * 0.5f) : std::nullopt;
+        sc.vertical_physics() ? std::optional<float>(sc.cell_size() * 0.5f) : std::nullopt;
     for (std::size_t i = 1; i < path.size(); ++i)
       dl->AddLine(in_row(path[i - 1], depth), in_row(path[i], depth), kNavPathColor, 2.5f);
     for (const vec2& p : path)
@@ -4867,8 +4867,8 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.heading = cam.heading();
     if (sc.volume_space()) {
       out.pitch = cam.pitch();
-      out.horizon = cam.horizon() * sc.level_height();
-      out.height = elevation_of(obj) * sc.level_height();
+      out.horizon = cam.horizon() * sc.cell_size();
+      out.height = elevation_of(obj) * sc.cell_size();
       out.cull_nearer = cam.get_as<key_t>("level_cull"_key, "Auto"_key).id != "All"_key.id;
     }
     if (cam.clears()) {
@@ -5072,7 +5072,7 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
   auto target = selected_tilemap(gs);
   p.vertical = base.pitch == view_pitch::side;
   p.level = sc.volume_space() ? em.tile_level() : 0;
-  p.level_height = sc.volume_space() ? sc.level_height() : kGridSize;
+  p.level_height = sc.volume_space() ? sc.cell_size() : kGridSize;
   if (target) {
     p.view = object_view(base, *target->obj);
     const transform2d world = target->map->world_transform();
@@ -7266,14 +7266,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     perspective = tilted ? scene_cam.perspective : kScenePerspective;
     lean = tilted ? scene_cam.lean : 1.0f;
     if (sc->volume_space())
-      horizon = scene_cam.found ? scene_cam.horizon : 2.0f * sc->level_height();
+      horizon = scene_cam.found ? scene_cam.horizon : 2.0f * sc->cell_size();
   }
 #endif
   view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}, perspective, lean, heading};
   base_view.pitch = pitch;
   base_view.horizon = horizon;
   base_view.lift = -camera_height;
-  base_view.level_height = sc->volume_space() ? sc->level_height() : 0.0f;
+  base_view.level_height = sc->volume_space() ? sc->cell_size() : 0.0f;
   // From the side, depth rows in front of the focused one are hidden: the
   // game camera's row ("level_cull"), or in the Scene view, when asked, the
   // row being edited.
@@ -7288,7 +7288,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 #endif
   }
   // How far above its layer's floor an object of a volume scene is drawn.
-  const float level_height = sc->volume_space() ? sc->level_height() : 0.0f;
+  const float level_height = sc->volume_space() ? sc->cell_size() : 0.0f;
 
   // Performance monitor (spec/38_performance_panel): offscreen thumbnail
   // renders are not part of the scene's numbers.
@@ -7519,7 +7519,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
                                       : std::max(light.range(), 1.0f);
           const vec2 at = directional ? camera : light_pos;
           gather_slice_occluder_edges(light_layer,
-              static_cast<int64_t>(std::floor(obj.world_transform().ty / level_height)), level_height,
+              grid_index(obj.world_transform().ty, level_height), level_height,
               {0.0f, camera_y + camera_height}, rect{{at.x - r, at.y - r}, {at.x + r, at.y + r}}, ol.edges);
         }
       } else {
@@ -7832,7 +7832,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         ImTextureID calbedo = cv.image->albedo;
         shadow_caster caster;
         const transform2d cworld = lv.pitch == view_pitch::side
-            ? shadow_plane_transform(lv, *c.obj, lv.lift + elevation_of(*c.obj) * level_height)
+            ? shadow_plane_transform(lv, *c.obj, lv.lift + placed_elevation(*c.obj) * level_height)
             : lv.view_transform(c.obj->draw_transform(), true, object_floor_offset(*c.obj));
         if (make_shadow_caster(*cm, c.cell_index, cworld, c.obj, cuv.min, cuv.max, calbedo, caster,
                 object_floor_offset(*c.obj)))
@@ -7951,7 +7951,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // This object's view: raised by its height.
       view_2d lv = layer_lv;
       if (lv.level_height > 0.0f)
-        lv.lift += elevation_of(*obj) * level_height;
+        lv.lift += placed_elevation(*obj) * level_height;
       // Objects in a hidden row (tilemaps cull face by face).
       if (lv.near_row && !obj->find_component("TilemapComponent"_key) &&
           lv.in_front(obj->draw_transform().apply(object_floor_offset(*obj))))

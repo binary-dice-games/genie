@@ -578,6 +578,8 @@ add_library(genie_core STATIC
   scene/prefab_codec.cpp
   scene/scene_codec.hpp
   scene/scene_codec.cpp
+  scene/scene_migrate.hpp
+  scene/scene_migrate.cpp
   scene/object_ref.hpp
   scene/object_ref.cpp
   scene/prefab_instance_component.hpp

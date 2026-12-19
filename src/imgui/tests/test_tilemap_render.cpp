@@ -144,7 +144,7 @@ class TilemapRenderTest : public ::testing::Test {
     }
     if (camera_side_)
       (*sc)["space"_key] = bison::key_t{"Volume"};
-    (*sc)["level_height"_key] = 16.0f;
+    (*sc)["cell_size"_key] = 16.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("tilemap_scene.bin", gs_->resource_dir);
     ASSERT_NE(gs_->scene_manager->load("tilemap_scene.bin", "TilemapScene"_key), nullptr);

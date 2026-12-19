@@ -6,6 +6,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/prefab_codec.hpp"
+#include "src/scene/scene_migrate.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -111,8 +112,10 @@ std::string to_scene_text(const scene& sc) {
   return to_scene_json(sc).dump(2) + "\n";
 }
 
-scene_ptr from_scene_json(const json& doc) {
-  baked::validate_scene_document(doc);
+scene_ptr from_scene_json(const json& source) {
+  baked::validate_scene_document(source);
+  json doc = source;
+  migrate_scene_document(doc);
   auto sc = std::dynamic_pointer_cast<scene>(std::shared_ptr<dynamic>(
       dynamic::create_instance(kNs, "Scene"_key)));
   if (!sc)

@@ -101,6 +101,8 @@ void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   if (child_layer && child_layer->get_as<std::string>("name"_key, std::string{}).empty())
     if (auto readable = lookup_registered_key_name(name.id))
       (*child_layer)["name"_key] = *readable;
+  if (auto* l = dynamic_cast<layer*>(child_layer.get()))
+    l->set_owning_scene(this);
   set_collection_entry(*this, "layers"_key, name, std::move(child_layer));
   refresh_layers_order();
 }
@@ -145,13 +147,18 @@ void scene::for_each_layer_ordered(const std::function<void(key_t, layer&)>& fn)
       auto* layer_field = (*layers)->findField<dynamic_ptr>(child_key);
       if (!layer_field || !*layer_field)
         return;
-      if (auto* l = dynamic_cast<layer*>(layer_field->get()))
+      if (auto* l = dynamic_cast<layer*>(layer_field->get())) {
+        l->set_owning_scene(this);
         fn(child_key, *l);
+      }
     });
     return;
   }
 
-  (*layers)->forEachChild<layer>(fn);
+  (*layers)->forEachChild<layer>([&](key_t key, layer& l) {
+    l.set_owning_scene(this);
+    fn(key, l);
+  });
 }
 
 void scene::save(const std::string& path, const std::filesystem::path& resource_dir) const {
@@ -193,6 +200,18 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   loaded->set_source_path(path);
 
   return loaded;
+}
+
+float scene::depth_coordinate(const object& obj) const {
+  if (!volume_space())
+    return 0.0f;
+  if (vertical_physics())
+    return obj.world_transform().ty;
+  return elevation_of(obj) * cell_size();
+}
+
+int32_t scene::slice_of(const object& obj) const {
+  return volume_space() ? slice_at(depth_coordinate(obj)) : 0;
 }
 
 void scene::reindex_objects() {
@@ -289,9 +308,10 @@ void register_scene() {
                             "\"Vertical\" (x, z, gravity down) for side-scrollers."),
           attr<Enum>(Enum::table{{"Floor", 0}, {"Vertical", 1}}), attr<Category>("Space"), attr<Order>(11)});
   proto->addField(
-      "level_height"_rkey,
-      field{float{32.0f}, attr<DisplayName>("Level Height"),
-          attr<Description>("Volume scenes: world units per level of elevation; the cell size of volume maps."),
+      "cell_size"_rkey,
+      field{float{32.0f}, attr<DisplayName>("Cell Size"),
+          attr<Description>("The edge of the scene grid's cubic cell, in world units: a level is one cell tall "
+                            "and every tilemap's cells lie on this grid (spec/56_scene_grid)."),
           attr<Category>("Space"), attr<Order>(12)});
   proto->addField(
       "nav_grid_cell_size"_rkey,
@@ -385,6 +405,37 @@ void register_scene() {
           attr<Description>("O(1) lookup of a previously-reindex_objects()-indexed object by its stable "
                             "\"id\" field. Params: \"id\" (key_t). Returns \"object\" (object, a "
                             "non-owning reference -- do not retain past this call), absent if unknown.")});
+  proto->addMethod(
+      "cell_of"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            const grid_cell c = static_cast<scene&>(self).cell_of(
+                p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f), p.get_as<float>("z"_key, 0.0f));
+            dynamic result;
+            result["x"_key] = c.x;
+            result["y"_key] = c.y;
+            result["z"_key] = c.z;
+            return result;
+          },
+          attr<DisplayName>("cell_of"),
+          attr<Description>("The scene grid cell holding a world point (spec/56_scene_grid). Params: \"x\", "
+                            "\"y\", \"z\" (float, world units). Returns \"x\" (column), \"y\" (depth row), "
+                            "\"z\" (level) as int32.")});
+  proto->addMethod(
+      "slice_of"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            auto ref = resolve_ref_param(p, "object"_key);
+            if (auto* obj = dynamic_cast<object*>(ref.get()))
+              result["value"_key] = static_cast<scene&>(self).slice_of(*obj);
+            return result;
+          },
+          attr<DisplayName>("slice_of"),
+          attr<Description>("The slice an object is in: its level in the floor plane, its depth row in the "
+                            "vertical plane, 0 in a planar scene (spec/56_scene_grid 3.3). It picks the "
+                            "object's physics world and navigation slice. Params: \"object\" (object). Returns "
+                            "\"value\" (int32), absent for an unknown object.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("scene")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The top-level scene graph root."));
