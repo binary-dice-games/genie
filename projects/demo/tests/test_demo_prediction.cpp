@@ -6,11 +6,15 @@
 /// binary with GENIE_WRITE_DEMO_SCENE=1 to write it again.
 #include "demo_mover.hpp"
 
+#include "src/baked/baked_scene.hpp"
 #include "src/net/tests/net_test_harness.hpp"
+#include "src/scene/scene_codec.hpp"
 #include "src/scene/trigger_component.hpp"
 
 #include <cstdlib>
+#include <fstream>
 #include <map>
+#include <sstream>
 
 using namespace bdg::bison;
 using namespace bdg::genie;
@@ -50,9 +54,23 @@ std::vector<object*> roots_of(scene& sc) {
   return out;
 }
 
+/// A scene source (JSON text under assets/, not a baked file) linked as
+/// scene::load links a baked one.
+scene_ptr load_source(const char* path) {
+  std::ifstream in(kAssets / path, std::ios::binary);
+  if (!in)
+    throw std::runtime_error(std::string("cannot open scene source ") + path);
+  std::ostringstream text;
+  text << in.rdbuf();
+  auto sc = from_scene_json(baked::scene_document_from_text(text.str()));
+  sc->for_each_layer_ordered([](bison::key_t, layer& lyr) { lyr.link_objects(); });
+  sc->reindex_objects();
+  return sc;
+}
+
 /// The multiplayer room without its key and door, marked as the arena.
 void write_scene() {
-  auto sc = scene::load("scenes/multiplayer.scene", kAssets);
+  auto sc = load_source("scenes/multiplayer.scene");
   const std::map<std::string, std::string> texts{
       {"Title", "Prediction"}, {"Help", "WASD: move   Space: dash   H: help   Esc: hub"}, {"Status", ""}};
   sc->for_each_layer_ordered([&](bison::key_t, layer& lyr) {
@@ -95,7 +113,7 @@ void write_scene() {
     }
   });
   sc->reindex_objects();
-  sc->save(kScene, kAssets);
+  std::ofstream(kAssets / kScene, std::ios::binary) << to_scene_text(*sc);
 }
 
 } // namespace
@@ -159,7 +177,7 @@ TEST(DemoPrediction, TheArenaSceneHasAMarkerAndATextPanel) {
   register_classes_once();
   if (std::getenv("GENIE_WRITE_DEMO_SCENE"))
     write_scene();
-  auto sc = scene::load(kScene, kAssets);
+  auto sc = load_source(kScene);
   int arenas = 0;
   std::vector<std::string> names;
   for (object* o : roots_of(*sc)) {
