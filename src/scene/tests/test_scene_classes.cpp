@@ -721,7 +721,9 @@ TEST_F(SceneClassesTest, SceneNavFieldsHaveSensibleDefaults) {
   auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   ASSERT_NE(s, nullptr);
   EXPECT_FLOAT_EQ((*s)["nav_grid_cell_size"_key].as<float>(), 32.0f);
-  EXPECT_EQ((*s)["nav_mode"_key].as<bison::key_t>().id, "Topdown"_key.id);
+  // Navigation follows the physics plane (spec/56_scene_grid 3.6).
+  EXPECT_EQ(s->findField("nav_mode"_key), nullptr);
+  EXPECT_EQ(s->findField("space"_key), nullptr);
   EXPECT_FLOAT_EQ((*s)["nav_jump_height"_key].as<float>(), 0.0f);
   EXPECT_FLOAT_EQ((*s)["nav_jump_distance"_key].as<float>(), 0.0f);
   EXPECT_FLOAT_EQ((*s)["nav_agent_radius"_key].as<float>(), 0.0f);

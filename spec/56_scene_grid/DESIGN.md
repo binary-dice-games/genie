@@ -1,8 +1,8 @@
 # 56_scene_grid — one scene grid and (x, y, z) positions
 
-Status: in progress (steps 1-5 of [PLAN.md](PLAN.md) done: the scene grid,
+Status: in progress (steps 1-6 of [PLAN.md](PLAN.md) done: the scene grid,
 one slice rule, snapped and subdivided maps, (x, y, z) positions, no depth
-field or `Depth` sort mode, `TileSpriteComponent`).
+field or `Depth` sort mode, `TileSpriteComponent`, one space).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
@@ -210,10 +210,15 @@ vehicles built from tiles. It is never snapped; it moves smoothly with its
 ### 3.6 One space
 
 `"space"` (55 section 2.1) is removed: every scene is the 3D grid, seen in
-`Top` or `Side`. A former `Planar` scene is a volume scene whose content
-lies at `z = 0` (top-down) or was converted as 55's Make Volume Scene does
-(side-scroller, 6). `"nav_mode": Sideview` becomes `"physics_plane":
-Vertical`; `"nav_mode"` is removed.
+`Top` or `Side`. Navigation follows `"physics_plane"` (`Vertical`: the
+jump/fall graph; `Floor`: the level grid of 54 3.5), and `"nav_mode"` is
+removed. A former `Planar` scene loads in the floor plane with its content
+at `z = 0`; one saved with `"nav_mode": Sideview` is converted on load as
+55's Make Volume Scene did (`convert_side_scroller()`, section 6), with the
+tilesets read from the scene's resource directory for its cell height. A
+floor-plane scene keeps Box2D's gravity along +y, so a planar platformer
+that never set `Sideview` plays unchanged in the floor plane. The Make
+Volume Scene command is gone; the Scene view switches pitch on any scene.
 
 ### 3.7 Depth sorting and light height
 
@@ -288,7 +293,8 @@ next save) and by `tools/demo_content`:
 |---|---|
 | `"position": [x, y]`, `"elevation": e` | `[x, y, e * cell_size]` |
 | `"level_height": h` | `"cell_size": h` |
-| `Planar` scene, `"nav_mode": Sideview` or `"physics_plane"` implied vertical | 55's Make Volume Scene conversion, `"physics_plane": Vertical` |
+| `Planar` scene with `"nav_mode": Sideview` | converted on load (`convert_side_scroller()`, as 55's Make Volume Scene did), `"physics_plane": Vertical` |
+| Any other `Planar` scene | the floor plane, content at `z = 0`; `"space"` and `"nav_mode"` dropped |
 | Map `"cell_size": c` (orthogonal) | kept; with `"cell_divisions"` 0 it picks scene cell / `c`, rounded to 1..8 (warning if not exact) |
 | Planar map with `"ground_orientation": Upright` | the same component as a `TileSpriteComponent` with `"sort_per_tile"` on (scenes and prefabs); `"collision"` on its tiles becomes a static body at its pose |
 | `"depth"` elsewhere, layer `Depth` | layer `Index`, `"sort_order"` = rank of `-depth` within each sibling group |

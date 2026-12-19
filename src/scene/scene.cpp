@@ -16,6 +16,8 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/ref_param.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/assets/tileset_asset.hpp"
 
 #include <context/file_service.hpp>
 
@@ -178,10 +180,24 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   if (!bytes)
     throw std::runtime_error("genie::scene: failed to open file for reading: " + path);
 
+  // An old side-scroller converts on load and needs its maps' tile size
+  // (spec/56_scene_grid/DESIGN.md 3.6): tilesets load from the same root.
+  std::vector<std::shared_ptr<tileset_asset>> tilesets;
+  const tileset_lookup tileset_of = [&](const tilemap_component& map) -> const tileset_asset* {
+    const std::string ts_path = map.get_as<std::string>("tileset"_key, std::string{});
+    if (ts_path.empty())
+      return nullptr;
+    auto ts_file = wish::file_service::resolve_path(ts_path, resource_dir, /*allow_absolute=*/false);
+    auto ts = dynamic::instantiate<tileset_asset>("genie"_key, "TilesetAsset"_key);
+    if (ts_file.empty() || !ts->load_contents(ts_file))
+      return nullptr;
+    tilesets.push_back(ts);
+    return ts.get();
+  };
   scene_ptr loaded;
   try {
     loaded = from_scene_json(
-        baked::decode_scene(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()));
+        baked::decode_scene(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()), tileset_of);
   } catch (const std::exception& e) {
     throw std::runtime_error("genie::scene: failed to load scene file " + path + ": " + e.what());
   }
@@ -205,15 +221,13 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
 }
 
 float scene::depth_coordinate(const object& obj) const {
-  if (!volume_space())
-    return 0.0f;
   if (vertical_physics())
     return obj.world_transform().ty;
   return height_of(obj);
 }
 
 int32_t scene::slice_of(const object& obj) const {
-  return volume_space() ? slice_at(depth_coordinate(obj)) : 0;
+  return slice_at(depth_coordinate(obj));
 }
 
 void scene::reindex_objects() {
@@ -298,15 +312,9 @@ void register_scene() {
           attr<Hidden>(), // edited by the Inspector's package list, not as a raw field
           attr<Category>("Packages"), attr<Order>(3)});
   proto->addField(
-      "space"_rkey,
-      field{"Planar"_key, attr<DisplayName>("Space"),
-          attr<Description>("\"Planar\": a flat 2D scene. \"Volume\": objects and tiles live in a 3D grid -- x "
-                            "sideways, y depth, z height -- seen from the top or the side (spec/55_side_view)."),
-          attr<Enum>(Enum::table{{"Planar", 0}, {"Volume", 1}}), attr<Category>("Space"), attr<Order>(10)});
-  proto->addField(
       "physics_plane"_rkey,
       field{"Floor"_key, attr<DisplayName>("Physics Plane"),
-          attr<Description>("Volume scenes: the plane the game is played in. \"Floor\" (x, y) for top-down games, "
+          attr<Description>("The plane the game is played in. \"Floor\" (x, y) for top-down games, "
                             "\"Vertical\" (x, z, gravity down) for side-scrollers."),
           attr<Enum>(Enum::table{{"Floor", 0}, {"Vertical", 1}}), attr<Category>("Space"), attr<Order>(11)});
   proto->addField(
@@ -323,26 +331,18 @@ void register_scene() {
           attr<Description>("World-unit size of one navigation-mesh grid cell (nav_manager::bake())."),
           attr<Category>("Navigation"), attr<Order>(4)});
   proto->addField(
-      "nav_mode"_rkey,
-      field{
-          "Topdown"_key,
-          attr<DisplayName>("Nav Mode"),
-          attr<Description>("One of \"Topdown\" (omnidirectional) or \"Sideview\" (ground/jump/fall-aware)."),
-          attr<Enum>(Enum::table{{"Topdown", 0}, {"Sideview", 1}}),
-          attr<Category>("Navigation"), attr<Order>(5)});
-  proto->addField(
       "nav_jump_height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Height"),
-          attr<Description>("Sideview only: maximum vertical rise a jump edge may cover, world units."),
+          attr<Description>("Vertical plane only: maximum vertical rise a jump edge may cover, world units."),
           attr<Category>("Navigation"), attr<Order>(6)});
   proto->addField(
       "nav_jump_distance"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Distance"),
-          attr<Description>("Sideview only: maximum horizontal reach a jump edge may cover, world units."),
+          attr<Description>("Vertical plane only: maximum horizontal reach a jump edge may cover, world units."),
           attr<Category>("Navigation"), attr<Order>(7)});
   proto->addField(
       "nav_agent_radius"_rkey,

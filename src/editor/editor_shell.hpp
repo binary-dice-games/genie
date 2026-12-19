@@ -183,7 +183,6 @@ class editor_shell : public wish::form {
     preview_language,      ///< `action_arg_` holds the language code
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     view_direction,        ///< `action_arg_` holds the `view_heading` number
-    make_volume_scene,     ///< Edit > Make Volume Scene (spec/55).
     view_pitch_toggle,     ///< Scene view: top or side (spec/55).
     toggle_view_perspective, ///< Scene view: flat or in perspective (spec/55).
     toggle_nearer_slices,    ///< Side view: hide rows in front of the edited one.
@@ -199,9 +198,6 @@ class editor_shell : public wish::form {
     dialog_pick, ///< `action_arg_` holds the picked file path
     dialog_path_changed, ///< the path field was edited
     prompt_confirm, ///< a yes/no prompt's confirming button
-    make_volume_scene_confirmed,
-    side_view_side_scroller, ///< "Side" on a flat scene: it is a side-scroller.
-    side_view_top_down,      ///< "Side" on a flat scene: it is seen from above.
     prompt_save,    ///< unsaved-changes prompt
     prompt_discard,
     prompt_cancel,
@@ -246,10 +242,6 @@ class editor_shell : public wish::form {
   ///        when there are unsaved changes (Cancel drops it).
   void guard_unsaved(context& gs, std::function<void(context&)> next);
   void show_prompt();
-  /// @brief Asks before Edit > "Make Volume Scene" converts the scene.
-  /// @brief "Side" on a flat scene: asks how to make it a volume scene.
-  void show_side_view_prompt();
-  void show_volume_prompt();
   /// @brief Shows the modal Window @p json, binding its buttons to actions.
   void open_prompt(const std::string& json, const std::vector<std::pair<std::string, action>>& bindings);
   void close_prompt();

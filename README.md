@@ -37,9 +37,9 @@ and walls still connect. The view turns in quarter turns, and volume
 tilemaps stand walls along both grid axes. [Guide](docs/perspective.md),
 [design](spec/49_fake_perspective/DESIGN.md)
 
-**Side view.** Volume scenes can be seen from the side for platformers:
-physics and navigation run in the vertical plane and perspective shows the
-blocks. The editor's `2D / 3D` button shows the edited level or depth row in
+**Side view.** Every scene is one 3D grid and can be seen from the side;
+for platformers physics and navigation run in the vertical plane and
+perspective shows the blocks. The editor's `2D / 3D` button shows the edited level or depth row in
 perspective. [Guide](docs/tilemaps.md#side-view-platformers),
 [design](spec/55_side_view/DESIGN.md)
 

@@ -351,7 +351,6 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add(
           "clear_save_data",
           menu_item("Clear Sa&ve Data", {}, wish_icon("delete")))
-      .add("make_volume", menu_item("Make &Volume Scene"))
       .add("sep4", kSeparator)
       .add("pan", menu_item("&Pan Tool", "Q", genie_icon("pan")))
       .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
@@ -630,7 +629,6 @@ void editor_shell::on_init() {
   bind("menu.edit.pause", action::pause);
   bind("menu.edit.step", action::step);
   bind("menu.edit.clear_save_data", action::clear_save_data);
-  bind("menu.edit.make_volume", action::make_volume_scene);
   bind("toolbar.play", action::play);
   bind("toolbar.pause", action::pause);
   bind("toolbar.step", action::step);
@@ -896,10 +894,7 @@ void editor_shell::refresh_chrome(context& gs) {
   set("scene.bar.view3d", "label"_key, std::string(em->view_perspective() ? "3D" : "2D"));
   set("menu.view.view3d", "checked"_key, em->view_perspective());
   set("menu.view.hide_nearer", "checked"_key, em->hide_nearer_slices());
-  // A flat scene has one view, whatever the pitch was left at.
-  const auto shown = gs.scene_manager ? gs.scene_manager->find(em->active_scene()) : nullptr;
-  set("scene.bar.pitch", "label"_key,
-      std::string(view_pitch_name(shown && shown->volume_space() ? em->scene_view_pitch() : view_pitch::top)));
+  set("scene.bar.pitch", "label"_key, std::string(view_pitch_name(em->scene_view_pitch())));
   set("scene.bar.direction", "label"_key, std::string(view_heading_name(em->view_direction())));
   for (int i = 0; i < 4; ++i)
     set("scene.bar.direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction()));
@@ -1125,16 +1120,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::step:
     em->step(gs);
     break;
-  case action::make_volume_scene:
-    show_volume_prompt();
-    break;
   case action::prompt_confirm:
     after_close_ = std::exchange(pending_, {});
     request_close_at(prompt_root_);
-    break;
-  case action::make_volume_scene_confirmed:
-    if (em->active_scene().id)
-      em->execute(gs, std::make_unique<make_volume_scene_command>(em->active_scene()));
     break;
   case action::clear_save_data:
     // Play-mode saves of this project (spec/43_persistence section 8).
@@ -1178,9 +1166,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
     const auto sc = gs.scene_manager ? gs.scene_manager->find(em->active_scene()) : nullptr;
     if (!sc)
       break;
-    if (!sc->volume_space()) {
-      show_side_view_prompt();
-    } else if (em->scene_view_pitch() == view_pitch::side) {
+    if (em->scene_view_pitch() == view_pitch::side) {
       em->set_view_pitch(view_pitch::top);
     } else {
       em->set_view_pitch(view_pitch::side);
@@ -1189,20 +1175,6 @@ void editor_shell::run(context& gs, const bound_action& a) {
     }
     break;
   }
-  case action::side_view_side_scroller:
-  case action::side_view_top_down:
-    pending_ = {};
-    after_close_ = [this, top_down = a.act == action::side_view_top_down](context& g) {
-      const bison::key_t name = g.editor_manager->active_scene();
-      g.editor_manager->execute(g, std::make_unique<make_volume_scene_command>(name, top_down));
-      const auto sc = g.scene_manager->find(name);
-      if (sc && sc->volume_space())
-        run(g, {action::view_pitch_toggle, {}});
-      else
-        log_warning(kLogEditor, "Side view needs a volume scene: only orthogonal tilemaps convert");
-    };
-    request_close_at(prompt_root_);
-    break;
   case action::view_direction:
     em->set_view_direction(static_cast<view_heading>(std::stoi(a.arg)));
     break;
@@ -1683,51 +1655,6 @@ void editor_shell::guard_unsaved(context& gs, std::function<void(context&)> next
   }
   pending_ = std::move(next);
   show_prompt();
-}
-
-void editor_shell::show_side_view_prompt() {
-  if (!prompt_root_.empty())
-    return;
-  prompt_root_ = internal_root_key_ + "_sideview";
-  children_builder buttons;
-  buttons.add("side", "\"type\":\"Button\",\"label\":\"&Side-scroller\",\"width\":130")
-      .add("top", "\"type\":\"Button\",\"label\":\"&Top-down\",\"width\":130")
-      .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":110,\"shortcut\":\"Esc\"");
-  children_builder vbox;
-  vbox.add("text",
-          "\"type\":\"Label\",\"wrap\":true,\"text\":\"This scene is flat. A side view needs a volume scene. "
-          "What is it now? Side-scroller: up the screen becomes height. Top-down: it stays on the ground. "
-          "Undo takes either back.\"")
-      .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
-  children_builder root;
-  root.add("vbox", "\"type\":\"VerticalLayout\",\"spacing\":8.0," + vbox.str());
-  open_prompt("{\"type\":\"Window\",\"title\":\"Side View\",\"modal\":true,\"closable\":true,"
-              "\"width\":460,\"height\":160," + root.str() + "}",
-      {{"", action::prompt_cancel}, {"vbox.buttons.side", action::side_view_side_scroller},
-          {"vbox.buttons.top", action::side_view_top_down}, {"vbox.buttons.cancel", action::prompt_cancel}});
-}
-
-void editor_shell::show_volume_prompt() {
-  if (!prompt_root_.empty())
-    return;
-  pending_ = [this](context& g) {
-    run(g, {action::make_volume_scene_confirmed, {}});
-  };
-  prompt_root_ = internal_root_key_ + "_volume";
-  children_builder buttons;
-  buttons.add("ok", "\"type\":\"Button\",\"label\":\"&Convert\",\"width\":110,\"shortcut\":\"Enter\"")
-      .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":110,\"shortcut\":\"Esc\"");
-  children_builder vbox;
-  vbox.add("text",
-          "\"type\":\"Label\",\"wrap\":true,\"text\":\"Turn this side-scroller into a volume scene? Objects move "
-          "to elevations and tiles to facing faces. Undo takes it back.\"")
-      .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
-  children_builder root;
-  root.add("vbox", "\"type\":\"VerticalLayout\",\"spacing\":8.0," + vbox.str());
-  open_prompt("{\"type\":\"Window\",\"title\":\"Make Volume Scene\",\"modal\":true,\"closable\":true,"
-              "\"width\":440,\"height\":140," + root.str() + "}",
-      {{"", action::prompt_cancel}, {"vbox.buttons.ok", action::prompt_confirm},
-          {"vbox.buttons.cancel", action::prompt_cancel}});
 }
 
 void editor_shell::show_prompt() {

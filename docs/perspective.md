@@ -124,7 +124,7 @@ corners. See
 
 ## Side view
 
-On a volume scene a camera with **View Pitch** `Side` looks at the grid
+A camera with **View Pitch** `Side` looks at the scene grid
 horizontally. Perspective then shows block tops below the horizon (the
 camera's **Horizon**, in levels), bottoms above it and sides off the screen
 centre. See [tilemaps.md](tilemaps.md#side-view-platformers).

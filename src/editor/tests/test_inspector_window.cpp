@@ -1304,10 +1304,10 @@ TEST_F(InspectorWindowTest, DraggedNumbersCommitOnReleaseNotWhileDragging) {
   EXPECT_FALSE(speed->get_as<bool>("live"_key, true));
 }
 
-TEST_F(InspectorWindowTest, TheSceneNavModeIsADropdown) {
+TEST_F(InspectorWindowTest, TheScenePhysicsPlaneIsADropdown) {
   ctx_->editor_manager->select_scene("Demo"_key);
   pump();
-  auto mode = find_table_value_widget(find_element("vbox.sections.scene.fields"), "Nav Mode");
+  auto mode = find_table_value_widget(find_element("vbox.sections.scene.fields"), "Physics Plane");
   ASSERT_TRUE(mode);
   EXPECT_EQ(mode->as<bison::key_t>(dynamic::CLASS), "Combo"_key);
 }

@@ -142,7 +142,22 @@ removed from `TilemapComponent`.
 **Tests:** a tile sprite on a moving rigidbody keeps its collision with it;
 an old `Upright` map loads as a tile sprite and draws the same.
 
-## Step 6: one space
+## Step 6: one space [done: `"space"`, `"nav_mode"` and
+`scene::volume_space()` removed; physics keeps a world per level and
+navigation bakes levels in every floor-plane scene; navigation's graph
+follows `"physics_plane"`. `migrate_scene_document()` erases both fields and
+reports an old planar `Sideview` scene, which `from_scene_json()` converts
+with `convert_side_scroller()` (the former Make Volume Scene, one-way, no
+undo), resolving tilesets from the resource directory in `scene::load()`
+for the cell height. Every other planar scene loads in the floor plane at
+`z = 0`. The renderer always lifts by height and lets the Scene view pick
+`Top` or `Side` without a prompt; the tile palette offers faces on every
+flat orthogonal map (not on tile sprites). Make Volume Scene, its prompt and
+the flat-scene Side prompt are removed. Demo screenshots differ only by
+animation phase. Deviation: a planar platformer that used `Topdown` nav
+(the demo's `tilemap_platformer`) stays in the floor plane, where Box2D
+gravity still pulls along +y, so it plays as before; converting it would
+break its scripts' `position.y`]
 
 **Goal:** every scene is the 3D grid (DESIGN 3.6).
 

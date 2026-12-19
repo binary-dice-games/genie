@@ -1964,8 +1964,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   std::vector<candidate> candidates;
   std::unordered_map<const layer*, int> layer_ranks;
 
-  // Objects of a volume scene are raised by their height (spec/55_side_view).
-  const float level_height = sc.volume_space() ? sc.cell_size() : 0.0f;
+  // Objects are raised by their height (spec/55_side_view).
+  const float level_height = sc.cell_size();
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
@@ -4869,12 +4869,10 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     out.perspective = cam.perspective();
     out.lean = cam.perspective_lean();
     out.heading = cam.heading();
-    if (sc.volume_space()) {
-      out.pitch = cam.pitch();
-      out.horizon = cam.horizon() * sc.cell_size();
-      out.height = height_of(obj);
-      out.cull_nearer = cam.get_as<key_t>("level_cull"_key, "Auto"_key).id != "All"_key.id;
-    }
+    out.pitch = cam.pitch();
+    out.horizon = cam.horizon() * sc.cell_size();
+    out.height = height_of(obj);
+    out.cull_nearer = cam.get_as<key_t>("level_cull"_key, "Auto"_key).id != "All"_key.id;
     if (cam.clears()) {
       const color4 b = cam.background_color();
       out.background = ImVec4(b.r, b.g, b.b, b.a);
@@ -5075,8 +5073,8 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
   const editor_manager& em = *gs.editor_manager;
   auto target = selected_tilemap(gs);
   p.vertical = base.pitch == view_pitch::side;
-  p.level = sc.volume_space() ? em.tile_level() : 0;
-  p.level_height = sc.volume_space() ? sc.cell_size() : kGridSize;
+  p.level = em.tile_level();
+  p.level_height = sc.cell_size();
   if (target) {
     p.view = object_view(base, *target->obj);
     const transform2d world = target->map->world_transform();
@@ -5088,7 +5086,7 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
     p.level_height = cell.y * std::abs(world.m11);
   } else {
     p.view = grid_view(gs, scene_name, base);
-    p.cell = sc.volume_space() ? vec2{p.level_height, p.level_height} : vec2{kGridSize, kGridSize};
+    p.cell = {p.level_height, p.level_height};
   }
   if (p.vertical)
     p.row = facing_row(p.view, p.origin, p.cell, p.level);
@@ -7258,7 +7256,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     camera_height = game_cam.height;
   }
 #ifndef GENIE_PLAYER_ONLY
-  if (!game_view && !g_offscreen && gs.editor_manager && sc->volume_space()) {
+  if (!game_view && !g_offscreen && gs.editor_manager) {
     pitch = gs.editor_manager->scene_view_pitch();
     if (pitch == view_pitch::side)
       camera_height = node.get_as<float>("camera_height"_key, 0.0f);
@@ -7269,15 +7267,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const bool tilted = scene_cam.found && scene_cam.perspective > 0.0f;
     perspective = tilted ? scene_cam.perspective : kScenePerspective;
     lean = tilted ? scene_cam.lean : 1.0f;
-    if (sc->volume_space())
-      horizon = scene_cam.found ? scene_cam.horizon : 2.0f * sc->cell_size();
+    horizon = scene_cam.found ? scene_cam.horizon : 2.0f * sc->cell_size();
   }
 #endif
   view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}, perspective, lean, heading};
   base_view.pitch = pitch;
   base_view.horizon = horizon;
   base_view.lift = -camera_height;
-  base_view.level_height = sc->volume_space() ? sc->cell_size() : 0.0f;
+  base_view.level_height = sc->cell_size();
   // From the side, depth rows in front of the focused one are hidden: the
   // game camera's row ("level_cull"), or in the Scene view, when asked, the
   // row being edited.
@@ -7291,8 +7288,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           gs.editor_manager->tile_level());
 #endif
   }
-  // How far above its layer's floor an object of a volume scene is drawn.
-  const float level_height = sc->volume_space() ? sc->cell_size() : 0.0f;
+  // How far above its layer's floor an object is drawn, per level.
+  const float level_height = sc->cell_size();
 
   // Performance monitor (spec/38_performance_panel): offscreen thumbnail
   // renders are not part of the scene's numbers.

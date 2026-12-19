@@ -208,15 +208,14 @@ bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
 }
 
 /// @brief One Box2D world: a level (spec/54_tilemap_levels DESIGN 3.4), or a
-///        depth row of a vertical-plane scene (spec/55 DESIGN 3.4). Planar
-///        scenes have only slice 0.
+///        depth row of a vertical-plane scene (spec/55 DESIGN 3.4).
 struct slice_world {
   b2WorldId world{};
 };
 
 struct world_state {
   bool vertical = false;      ///< A vertical-plane scene (spec/55).
-  bool levels = false;        ///< A volume scene in the floor plane: a world per level.
+  bool levels = false;        ///< The floor plane: a world per level.
   /// The shapes of one-way platforms (`b2StoreShapeId`), read by the pre-solve
   /// callback; shared so its address survives moves of the state.
   std::shared_ptr<std::unordered_set<uint64_t>> one_way = std::make_shared<std::unordered_set<uint64_t>>();
@@ -265,7 +264,7 @@ int32_t clamp_slice(double slice) {
 
 /// @brief The world @p obj is simulated in: the slice of its depth
 ///        coordinate (spec/56_scene_grid/DESIGN.md 3.3) -- its depth row in a
-///        vertical scene, its level in a volume scene -- else 0. Slices do
+///        vertical scene, else its level. Slices do
 ///        not touch. Matches `scene::slice_of()`.
 int32_t slice_of(const world_state& state, const object& obj) {
   if (state.vertical)
@@ -1066,7 +1065,7 @@ void publish_sensor_events(world_state& state, event_manager* events) {
 }
 
 // Keeps every FloorAgentComponent's elevation on the surface under it
-// (spec/54_tilemap_levels DESIGN 3.2) after a step of a volume scene in the
+// (spec/54_tilemap_levels DESIGN 3.2) after a step of a scene in the
 // floor plane, over the scene's volume maps: a ramp beats a floor, a floor a
 // drop, and among drops the highest floor wins. A level change is recorded
 // in state.level_changed; the next step's sync_pre_step() moves the object's
@@ -1261,7 +1260,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
-  state.levels = sc.volume_space() && !state.vertical;
+  state.levels = !state.vertical;
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
@@ -1334,7 +1333,7 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
-  state.levels = sc.volume_space() && !state.vertical;
+  state.levels = !state.vertical;
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);

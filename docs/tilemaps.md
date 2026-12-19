@@ -416,14 +416,12 @@ A volume map can be looked at from the side: `z` is height and `y` is depth,
 the same blocks the top view shows. Design:
 [spec/55_side_view/DESIGN.md](../spec/55_side_view/DESIGN.md).
 
-**Set-up.** On the scene set **Space** to `Volume`, **Physics Plane** to
-`Vertical` and **Cell Size** to the cell height; on the camera set **View
-Pitch** to `Side`. **Edit > Make Volume Scene** does all of this to a planar
-side-scroller (undoable): objects move from `(x, y)` to `(x, 0, -y)`, and tiles become the facing faces of depth row 0.
-
-On a flat scene the Scene view's **Top/Side** button offers the same
-conversion (**Side-scroller**), or **Top-down**, which keeps everything on the
-ground and only turns the scene and its tilemaps into volumes.
+**Set-up.** Every scene is the 3D grid. On the scene set **Physics Plane**
+to `Vertical` and **Cell Size** to the cell height; on the camera set **View
+Pitch** to `Side`. A scene saved before this with **Nav Mode** `Sideview`
+loads converted: objects move from `(x, y)` to `(x, 0, -y)`, and tiles
+become the facing faces of depth row 0. Any other old flat scene loads in
+the `Floor` plane at `z = 0`, unchanged.
 
 **Painting.** Switch the Scene view's **Top/Side** button. The tools paint
 columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks

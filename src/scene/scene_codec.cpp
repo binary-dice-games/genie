@@ -112,10 +112,10 @@ std::string to_scene_text(const scene& sc) {
   return to_scene_json(sc).dump(2) + "\n";
 }
 
-scene_ptr from_scene_json(const json& source) {
+scene_ptr from_scene_json(const json& source, const tileset_lookup& tileset_of) {
   baked::validate_scene_document(source);
   json doc = source;
-  migrate_scene_document(doc);
+  const bool side_scroller = migrate_scene_document(doc);
   auto sc = std::dynamic_pointer_cast<scene>(std::shared_ptr<dynamic>(
       dynamic::create_instance(kNs, "Scene"_key)));
   if (!sc)
@@ -149,6 +149,8 @@ scene_ptr from_scene_json(const json& source) {
         : bison::key_t{lyr.get_as<std::string>("name"_key)};
     sc->add_layer(key, dynamic_ptr{std::shared_ptr<dynamic>(inst)});
   }
+  if (side_scroller && !convert_side_scroller(*sc, tileset_of))
+    log_warning(kLogScene, "scene: a planar side-scroller with a non-orthogonal tilemap stays in the floor plane");
   return sc;
 }
 

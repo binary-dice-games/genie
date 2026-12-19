@@ -678,31 +678,6 @@ set_field_command::set_field_command(object_ref target, key_t field_name, dynami
     : target_(target), field_name_(field_name), new_value_(std::move(new_value)), component_class_(component_class) {
 }
 
-make_volume_scene_command::make_volume_scene_command(key_t scene_name, bool top_down)
-    : scene_name_(scene_name), top_down_(top_down) {}
-
-void make_volume_scene_command::redo(context& ctx) {
-  auto sc = ctx.scene_manager ? ctx.scene_manager->find(scene_name_) : nullptr;
-  if (!sc)
-    return;
-  conversion_ = volume_conversion::apply(*sc, ctx.asset_manager.get(), top_down_);
-  if (conversion_)
-    sc->reindex_objects();
-}
-
-void make_volume_scene_command::undo(context& ctx) {
-  auto sc = ctx.scene_manager ? ctx.scene_manager->find(scene_name_) : nullptr;
-  if (!sc || !conversion_)
-    return;
-  conversion_->revert();
-  conversion_.reset();
-  sc->reindex_objects();
-}
-
-std::string make_volume_scene_command::description() const {
-  return "Make Volume Scene";
-}
-
 void set_field_command::redo(context& ctx) {
   auto* obj = resolve_object(ctx, target_);
   if (!obj)

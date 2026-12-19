@@ -2,6 +2,7 @@
 /// @file scene_migrate.cpp
 /// @brief Implementation of the spec/56_scene_grid scene document migration.
 #include "src/scene/scene_migrate.hpp"
+#include "src/scene/field_codec.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 
@@ -134,12 +135,22 @@ void drop_depths(json& list) {
 
 } // namespace
 
-void migrate_scene_document(json& doc) {
+bool migrate_scene_document(json& doc) {
   if (!doc.is_object())
-    return;
+    return false;
   auto fields = doc.find("fields");
   if (fields == doc.end() || !fields->is_object())
-    return;
+    return false;
+  // Every scene is the 3D grid (DESIGN 3.6): a planar scene's content lies
+  // at z = 0, except a side-scroller's, which the loader converts.
+  const auto key_field = [&](const char* name, const char* fallback) {
+    auto it = fields->find(name);
+    return it != fields->end() && it->is_string() ? codec_parse_key(it->get<std::string>()) : bdg::bison::key_t{fallback};
+  };
+  const bool side_scroller =
+      key_field("space", "Planar") != bdg::bison::key_t{"Volume"} && key_field("nav_mode", "Topdown") == bdg::bison::key_t{"Sideview"};
+  fields->erase("space");
+  fields->erase("nav_mode");
   // "level_height" was the volume cell edge; it is the scene grid's cell now.
   if (auto old = fields->find("level_height"); old != fields->end()) {
     if (!fields->contains("cell_size"))
@@ -151,7 +162,7 @@ void migrate_scene_document(json& doc) {
   // objects ordered among their siblings by their old depth.
   auto layers = doc.find("layers");
   if (layers == doc.end() || !layers->is_array())
-    return;
+    return side_scroller;
   for (json& lyr : *layers) {
     if (!lyr.is_object())
       continue;
@@ -170,6 +181,7 @@ void migrate_scene_document(json& doc) {
       convert_upright_maps(*objects);
     }
   }
+  return side_scroller;
 }
 
 void migrate_prefab_document(json& doc) {

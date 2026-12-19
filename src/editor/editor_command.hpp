@@ -9,7 +9,6 @@
  */
 #pragma once
 
-#include "src/scene/volume_convert.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
@@ -493,23 +492,6 @@ class remove_component_command : public editor_command {
   /// `bison::dynamic_ptr`'s default construction can't be relied on to be
   /// null.
   bison::dynamic_ptr removed_clone_{nullptr};
-};
-
-/// @brief "Make Volume Scene": converts the named planar scene into a volume
-///        scene played in the vertical plane (`volume_conversion`,
-///        spec/55_side_view/DESIGN.md section 4).
-class make_volume_scene_command : public editor_command {
- public:
-  explicit make_volume_scene_command(bison::key_t scene_name, bool top_down = false);
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override;
-
- private:
-  bison::key_t scene_name_;
-  bool top_down_ = false;
-  std::optional<volume_conversion> conversion_;
 };
 
 /**

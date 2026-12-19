@@ -275,14 +275,10 @@ TEST_F(TilePaletteWindowTest, PageBarAddsRenamesAndDeletesWithUndo) {
   });
 }
 
-TEST_F(TilePaletteWindowTest, AFlatMapInAVolumeSceneBecomesAVolumeMapByPickingAFace) {
+TEST_F(TilePaletteWindowTest, AFlatMapBecomesAVolumeMapByPickingAFace) {
   instantiate_window();
-  select(map_id_);
-  EXPECT_FALSE(widget("vbox.body.tools.wall")->get_as<bool>("visible"_key, true)); // planar scene
   genie::tilemap_component* map = nullptr;
   with_context([&](genie::context& gs) {
-    auto sc = gs.scene_manager->find("PaletteScene"_key);
-    (*sc)["space"_key] = "Volume"_key;
     gs.editor_manager->set_active_scene("PaletteScene"_key);
     map = dynamic_cast<genie::tilemap_component*>(
         genie::resolve_object(gs, {"PaletteScene"_key, map_id_})->find_component("TilemapComponent"_key));

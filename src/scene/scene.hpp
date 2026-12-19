@@ -29,10 +29,12 @@ using scene_ptr = std::shared_ptr<scene>;
  *  - `"layers"` (`dynamic_ptr`) -- named collection of `layer`s, same
  *    collection pattern as `object::"children"`.
  *  - `"name"` (`std::string`) -- for lookup/debugging.
- *  - `"nav_grid_cell_size"` (`float`, default `32.0`), `"nav_mode"`
- *    (`key_t`, default `"Topdown"_key` -- `"Topdown"_key`/`"Sideview"_key`),
+ *  - `"physics_plane"` (`key_t`, `"Floor"` or `"Vertical"`) and
+ *    `"cell_size"` (`float`, default `32.0`): every scene is the 3D scene
+ *    grid (spec/56_scene_grid/DESIGN.md 3.1, 3.6).
+ *  - `"nav_grid_cell_size"` (`float`, default `32.0`),
  *    `"nav_jump_height"`/`"nav_jump_distance"` (`float`, default `0.0`,
- *    Sideview only), `"nav_agent_radius"` (`float`, default `0.0`),
+ *    vertical plane only), `"nav_agent_radius"` (`float`, default `0.0`),
  *    `"nav_bounds_margin"` (`float`, default `64.0`) -- persisted
  *    `nav_manager::bake()` parameters (spec/17_navigation/DESIGN.md), so a
  *    saved scene remembers what grid config last baked it (e.g. for the navmesh
@@ -44,14 +46,10 @@ class scene : public bison::cloneable_dynamic<scene> {
  public:
   explicit scene(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
 
-  /// @brief `"space"` is `"Volume"` (spec/55_side_view/DESIGN.md 2.1).
-  bool volume_space() const {
-    return get_as<bison::key_t>(bison::key_t{"space"}, bison::key_t{"Planar"}) == bison::key_t{"Volume"};
-  }
-  /// @brief A volume scene played in the vertical (x, z) plane (2.2).
+  /// @brief A scene played in the vertical (x, z) plane
+  ///        (spec/55_side_view/DESIGN.md 2.2); else the floor (x, y) plane.
   bool vertical_physics() const {
-    return volume_space() &&
-        get_as<bison::key_t>(bison::key_t{"physics_plane"}, bison::key_t{"Floor"}) == bison::key_t{"Vertical"};
+    return get_as<bison::key_t>(bison::key_t{"physics_plane"}, bison::key_t{"Floor"}) == bison::key_t{"Vertical"};
   }
   /// @brief `"cell_size"`: the edge of the scene grid's cubic cell, in
   ///        world units (32 when not positive). A level is one cell tall
@@ -65,8 +63,7 @@ class scene : public bison::cloneable_dynamic<scene> {
    * @brief @p obj's depth coordinate (spec/56_scene_grid/DESIGN.md 3.3): the
    *        world coordinate across the physics plane -- its height
    *        (`height_of()`, the sum of `z` up its parents) in the floor plane, its depth (`y`) in
-   *        the vertical plane. 0 in a planar scene, which has one slice.
-   *        Requires linked parents.
+   *        the vertical plane. Requires linked parents.
    */
   float depth_coordinate(const object& obj) const;
 

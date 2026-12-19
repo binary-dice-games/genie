@@ -15,6 +15,7 @@
 #include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <functional>
@@ -31,7 +32,6 @@ struct SceneGrid : public ::testing::Test {
 
   std::shared_ptr<genie::scene> make_scene(const char* plane) {
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
-    (*sc)["space"_key] = "Volume"_key;
     (*sc)["physics_plane"_key] = bdg::bison::key_t{plane};
     (*sc)["cell_size"_key] = 16.0f;
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
@@ -111,10 +111,11 @@ TEST_F(SceneGrid, VerticalPlaneSliceIsTheDepthRow) {
   EXPECT_EQ(sc->slice_of(add(0.0f, -1.0f, 0.0f)), -1);
 }
 
-TEST_F(SceneGrid, PlanarSceneHasOneSlice) {
+TEST_F(SceneGrid, EverySceneHasSlices) {
+  // There is no planar space (spec/56_scene_grid/DESIGN.md 3.6).
   auto sc = make_scene("Floor");
-  (*sc)["space"_key] = "Planar"_key;
-  EXPECT_EQ(sc->slice_of(add(0.0f, 400.0f, 7.0f)), 0);
+  EXPECT_EQ(sc->slice_of(add(0.0f, 400.0f, 0.0f)), 0);
+  EXPECT_EQ(sc->slice_of(add(0.0f, 400.0f, 2.5f)), 2); // 2.5 levels up
 }
 
 TEST_F(SceneGrid, ChildSliceFollowsItsParent) {
@@ -473,4 +474,96 @@ TEST(UprightMigration, AnUprightPrefabLoadsAsATileSprite) {
   ASSERT_NE(map, nullptr);
   EXPECT_TRUE(map->tile_sprite());
   EXPECT_TRUE(map->sort_per_tile());
+}
+
+// ── One space (spec/56_scene_grid/DESIGN.md 3.6) ──
+
+namespace {
+
+/// A scene document as an old planar scene saved it: a hero at (40, -48)
+/// and a map with tiles at (2, 1) and (3, -1), with @p fields added.
+genie::json planar_document(const genie::json& fields) {
+  genie::register_engine_classes();
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto hero = genie::object::create("Hero");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(40.0f, -48.0f);
+  hero->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  map->set_tileset("tilesets/t.tileset");
+  map->set_tiles({{2, 1}, {3, -1}}, {5, 6});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(hero)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  genie::json doc = genie::to_scene_json(*sc);
+  for (const auto& [k, v] : fields.items())
+    doc["fields"][k] = v;
+  return doc;
+}
+
+genie::object* named(genie::scene& sc, const char* name) {
+  genie::object* found = nullptr;
+  sc.for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+    l.for_each_descendant([&](genie::object& o) {
+      if (o.get_as<std::string>("name"_key, "") == name)
+        found = &o;
+    });
+  });
+  return found;
+}
+
+} // namespace
+
+TEST(OneSpace, APlanarTopDownSceneLoadsUnchangedInTheFloorPlane) {
+  const genie::json doc = planar_document({{"space", "Planar"}, {"nav_mode", "Topdown"}});
+  auto sc = genie::from_scene_json(doc);
+  ASSERT_TRUE(sc);
+  EXPECT_FALSE(sc->vertical_physics());
+  EXPECT_EQ(sc->findField("space"_key), nullptr);
+  EXPECT_EQ(sc->findField("nav_mode"_key), nullptr);
+  auto* pose = dynamic_cast<genie::pose_component*>(named(*sc, "Hero")->find_component("PoseComponent"_key));
+  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
+  EXPECT_FLOAT_EQ(pose->z(), 0.0f);
+  const genie::json saved = genie::to_scene_json(*sc);
+  EXPECT_FALSE(saved["fields"].contains("space"));
+  EXPECT_FALSE(saved["fields"].contains("nav_mode"));
+}
+
+TEST(OneSpace, APlanarSideScrollerLoadsInTheVerticalPlane) {
+  const genie::json doc = planar_document({{"nav_mode", "Sideview"}});
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  std::string asked;
+  auto sc = genie::from_scene_json(doc, [&](const genie::tilemap_component& m) -> const genie::tileset_asset* {
+    asked = m.get_as<std::string>("tileset"_key, "");
+    return ts.get();
+  });
+  ASSERT_TRUE(sc);
+  EXPECT_EQ(asked, "tilesets/t.tileset");
+  EXPECT_TRUE(sc->vertical_physics());
+  EXPECT_FLOAT_EQ(sc->cell_size(), 16.0f) << "the tile height";
+  auto* pose = dynamic_cast<genie::pose_component*>(named(*sc, "Hero")->find_component("PoseComponent"_key));
+  EXPECT_FLOAT_EQ(pose->position().x, 40.0f);
+  EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
+  EXPECT_FLOAT_EQ(pose->z(), 48.0f);
+  auto* map = dynamic_cast<genie::tilemap_component*>(named(*sc, "Map")->find_component("TilemapComponent"_key));
+  ASSERT_TRUE(map->volume());
+  EXPECT_EQ(map->get_tile({2, 0}, std::nullopt, {genie::tile_face::south, -2}), 5);
+  EXPECT_EQ(map->get_tile({3, 0}, std::nullopt, {genie::tile_face::south, 0}), 6);
+}
+
+TEST(OneSpace, AVolumeSceneIsNotConvertedAgain) {
+  const genie::json doc = planar_document({{"space", "Volume"}, {"nav_mode", "Sideview"}});
+  auto sc = genie::from_scene_json(doc);
+  ASSERT_TRUE(sc);
+  EXPECT_FALSE(sc->vertical_physics());
+  auto* pose = dynamic_cast<genie::pose_component*>(named(*sc, "Hero")->find_component("PoseComponent"_key));
+  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
 }

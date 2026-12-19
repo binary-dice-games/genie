@@ -979,7 +979,6 @@ TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
 
 TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
   auto [sc, lyr] = make_scene();
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
@@ -1016,7 +1015,6 @@ TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
 
 TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
   auto [sc, lyr] = make_scene();
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
@@ -1049,7 +1047,6 @@ TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
 
 TEST_F(PhysicsManagerTest, VerticalSceneBodyJumpsAcrossAGap) {
   auto [sc, lyr] = make_scene();
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
@@ -1104,7 +1101,6 @@ level_scene make_level_scene() {
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["cell_size"_key] = 1.0f;
   auto map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
@@ -1235,7 +1231,6 @@ TEST_F(PhysicsManagerTest, RampSideGuardsStopABodyAndAFloorAgentDropsOffALedge) 
 
 TEST_F(PhysicsManagerTest, VerticalRowsAreSeparateWorldsAndAScriptCanMoveABodyToAnother) {
   auto [sc, lyr] = make_scene();
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");

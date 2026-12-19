@@ -484,9 +484,9 @@ TEST_F(TilemapDraw, ARampSlopesFromItsLowToItsHighEdgeWithTheImageTopUphill) {
   EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 16.0f, 0.0f}), (std::vector<size_t>{1, 0}));
 }
 
-// -- Make Volume Scene (spec/55_side_view/DESIGN.md section 4) ----------------
+// -- Old side-scrollers (spec/56_scene_grid/DESIGN.md 3.6) --------------------
 
-TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBack) {
+TEST(VolumeConversionTest, MovesHeightsIntoZAndTilesOntoFacingFaces) {
   namespace genie = bdg::genie;
   using namespace bdg::bison;
   genie::register_engine_classes();
@@ -505,8 +505,7 @@ TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBa
   lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
   sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
 
-  auto conversion = genie::volume_conversion::apply(*sc, nullptr);
-  ASSERT_TRUE(conversion.has_value());
+  ASSERT_TRUE(genie::convert_side_scroller(*sc));
   EXPECT_TRUE(sc->vertical_physics());
   EXPECT_FLOAT_EQ(sc->cell_size(), 16.0f);
   EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
@@ -515,12 +514,4 @@ TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBa
   EXPECT_EQ(map->get_tile({2, 0}, std::nullopt, {genie::tile_face::south, -2}), 5);
   EXPECT_EQ(map->get_tile({3, 0}, std::nullopt, {genie::tile_face::south, 0}), 6);
   EXPECT_EQ(map->get_tile({2, 1}), 0);
-  EXPECT_FALSE(genie::volume_conversion::apply(*sc, nullptr).has_value()) << "already a volume scene";
-
-  conversion->revert();
-  EXPECT_FALSE(sc->volume_space());
-  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
-  EXPECT_FLOAT_EQ(pose->z(), 0.0f);
-  EXPECT_EQ(map->get_tile({2, 1}), 5);
-  EXPECT_EQ(map->get_tile({3, -1}), 6);
 }

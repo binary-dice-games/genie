@@ -806,36 +806,13 @@ TEST_F(EditorShellTest, View3dButtonTogglesTheSceneViewsPerspective) {
   EXPECT_FALSE(ctx_->editor_manager->view_perspective());
 }
 
-TEST_F(EditorShellTest, SideOnAFlatSceneAsksThenShowsTheSideView) {
-  auto sc = ctx_->scene_manager->find(ctx_->editor_manager->active_scene());
-  ASSERT_NE(sc, nullptr);
-  const std::string prompt_key = root_ + "_sideview";
-  for (const char* choice : {"top", "side"}) {
-    fire("scene.bar.pitch");
-    ASSERT_GT(ctx_->top_level_objects.count(bison::key_t{prompt_key}), 0u);
-    EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
-    fire_at(prompt_key + ".vbox.buttons." + choice);
-    fire_at(prompt_key, "closed"_key);
-    EXPECT_TRUE(sc->volume_space());
-    EXPECT_EQ(sc->vertical_physics(), std::string{choice} == "side");
-    EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::side);
-    fire("scene.bar.pitch");
-    EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
-    ctx_->editor_manager->undo(*ctx_);
-    EXPECT_FALSE(sc->volume_space());
-  }
-}
-
-TEST_F(EditorShellTest, MakeVolumeSceneAsksFirst) {
-  auto sc = ctx_->scene_manager->find(ctx_->editor_manager->active_scene());
-  ASSERT_NE(sc, nullptr);
-  const std::string prompt_key = root_ + "_volume";
-  fire("menu.edit.make_volume");
-  EXPECT_FALSE(sc->volume_space());
-  ASSERT_GT(ctx_->top_level_objects.count(bison::key_t{prompt_key}), 0u);
-  fire_at(prompt_key + ".vbox.buttons.ok");
-  fire_at(prompt_key, "closed"_key);
-  EXPECT_TRUE(sc->volume_space());
-  ctx_->editor_manager->undo(*ctx_);
-  EXPECT_FALSE(sc->volume_space());
+TEST_F(EditorShellTest, PitchButtonTogglesTopAndSideWithoutAsking) {
+  // Every scene is the 3D grid (spec/56_scene_grid 3.6): no prompt.
+  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
+  fire("scene.bar.pitch");
+  EXPECT_EQ(ctx_->top_level_objects.count(bison::key_t{root_ + "_sideview"}), 0u);
+  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::side);
+  EXPECT_EQ(ctx_->editor_manager->current_tile_surface(), genie::tile_surface::wall);
+  fire("scene.bar.pitch");
+  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
 }

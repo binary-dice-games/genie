@@ -233,7 +233,7 @@ the next tick. The MCP server can attach a `ScriptComponent`
 (`add_component`) and shows script errors through `get_log`. Parameter names must be registered bison keys (`"name"_rkey`);
 positional arguments use the keys `"0"`, `"1"`, ...
 
-## Volume scenes
+## Scene grid and planes
 
 `genie.camera.direction` and `genie.camera.pitch` (`"Top"` or `"Side"`) say how
 the Game view looks. In a scene with a `Vertical` physics plane, velocities,
@@ -255,6 +255,6 @@ Game-view screen position to a ground point.
 `genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
 physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
 `normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the
-caster), `include_triggers` and `level` (volume scenes: the level, or a
-side-scroller's depth row, to cast in; every one by default). A shape the ray
+caster), `include_triggers` and `level` (the level, or a side-scroller's
+depth row, to cast in; every one by default). A shape the ray
 starts inside is not reported.

@@ -19,10 +19,14 @@ namespace bdg::genie {
  *        the rank of its pose `"depth"` (larger depth, smaller order; the
  *        most common depth is 0); every pose `"depth"` is erased; a planar
  *        tilemap with `"ground_orientation": "Upright"` becomes a
- *        `TileSpriteComponent` (spec/56_scene_grid/DESIGN.md 3.5).
- *        Idempotent; a current document is left unchanged.
+ *        `TileSpriteComponent` (spec/56_scene_grid/DESIGN.md 3.5);
+ *        `"space"` and `"nav_mode"` are erased: every scene is the 3D grid
+ *        (3.6). Idempotent; a current document is left unchanged.
+ * @return true when @p doc was a planar side-scroller (`"nav_mode":
+ *         "Sideview"` without `"space": "Volume"`): the loader then turns
+ *         the built scene with `convert_side_scroller()`.
  */
-void migrate_scene_document(nlohmann::json& doc);
+bool migrate_scene_document(nlohmann::json& doc);
 
 /**
  * @brief Rewrites an old prefab document in place, as

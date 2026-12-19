@@ -568,7 +568,6 @@ TEST_F(TileToolTest, SideViewPaintsFacingFacesByColumnAndHeight) {
   build_scene();
   (map())["volume"_key] = true;
   auto sc = ctx_->scene_manager->find("TileScene"_key);
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
@@ -619,7 +618,6 @@ TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
   build_scene();
   (map())["volume"_key] = true;
   auto sc = ctx_->scene_manager->find("TileScene"_key);
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_perspective(true);
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::floor);
@@ -653,7 +651,6 @@ TEST_F(TileToolTest, SideViewMoveGizmoChangesElevationNotDepth) {
   write_tileset();
   build_scene();
   auto sc = ctx_->scene_manager->find("TileScene"_key);
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
   ctx_->editor_manager->set_tool(genie::transform_tool::move);

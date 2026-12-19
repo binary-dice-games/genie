@@ -148,8 +148,6 @@ class TilemapRenderTest : public ::testing::Test {
       cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
       lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
     }
-    if (camera_side_)
-      (*sc)["space"_key] = bison::key_t{"Volume"};
     (*sc)["cell_size"_key] = 16.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("tilemap_scene.bin", gs_->resource_dir);

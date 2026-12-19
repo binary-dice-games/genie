@@ -387,7 +387,7 @@ TEST_F(NavManagerTest, AgentRadiusGrowsBlockedCellsOutward) {
 TEST_F(NavManagerTest, BakeParamsFromSceneReadsPersistedFields) {
   auto [sc, lyr] = make_scene();
   (*sc)["nav_grid_cell_size"_key] = 8.0f;
-  (*sc)["nav_mode"_key] = "Sideview"_key;
+  (*sc)["physics_plane"_key] = "Vertical"_key; // navigation follows the plane
   (*sc)["nav_jump_height"_key] = 3.0f;
   (*sc)["nav_jump_distance"_key] = 4.0f;
   (*sc)["nav_agent_radius"_key] = 1.5f;
@@ -402,17 +402,17 @@ TEST_F(NavManagerTest, BakeParamsFromSceneReadsPersistedFields) {
   EXPECT_FLOAT_EQ(params.bounds_margin, 20.0f);
 }
 
-TEST_F(NavManagerTest, BakeParamsFromSceneDefaultsToTopdownWhenFieldIsUnset) {
+TEST_F(NavManagerTest, BakeParamsFromSceneDefaultsToTopdownInTheFloorPlane) {
   auto [sc, lyr] = make_scene();
   genie::nav_bake_params params = genie::nav_bake_params_from_scene(*sc);
   EXPECT_EQ(params.mode, genie::nav_mode::topdown);
 }
 
-// ── end-to-end Sideview bake driven entirely by scene fields ─────────────
+// ── end-to-end vertical-plane bake driven entirely by scene fields ────────
 
 TEST_F(NavManagerTest, BakeUsingSceneFieldsProducesAJumpableSideviewGrid) {
   auto [sc, lyr] = make_scene();
-  (*sc)["nav_mode"_key] = "Sideview"_key;
+  (*sc)["physics_plane"_key] = "Vertical"_key;
   (*sc)["nav_grid_cell_size"_key] = 10.0f;
   (*sc)["nav_jump_height"_key] = 5.0f;
   (*sc)["nav_jump_distance"_key] = 30.0f;
@@ -432,8 +432,9 @@ TEST_F(NavManagerTest, BakeUsingSceneFieldsProducesAJumpableSideviewGrid) {
   ASSERT_TRUE(nav->debug_is_baked(*sc));
 
   // Standable ground is the cell row directly above each platform's top
-  // surface (platforms are centered at y=0 with half-height 5, so their top
-  // surface is y=-5; standable cells sit in the row just above that).
+  // surface (platforms are centered at height 0 with half-height 5, so their
+  // top surface is plane y = -5, the plane being (x, -height); standable
+  // cells sit in the row just above that).
   auto path = nav->find_path(*sc, {-30.0f, -10.0f}, {30.0f, -10.0f});
   ASSERT_TRUE(path.has_value());
   EXPECT_GE(path->size(), 2u);
@@ -654,7 +655,6 @@ TEST_F(NavManagerTest, PathPassesThroughADoorway) {
 
 TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
   auto [sc, lyr] = make_scene();
-  (*sc)["space"_key] = "Volume"_key;
   (*sc)["physics_plane"_key] = "Vertical"_key;
   (*sc)["cell_size"_key] = 1.0f;
   // Ground in depth row 0 only: two platforms of static boxes with a gap.
@@ -723,7 +723,6 @@ TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
 
 TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {
   auto [sc, lyr] = make_scene();
-  (*sc)["space"_key] = bison::key_t{"Volume"};
   (*sc)["cell_size"_key] = 20.0f;
   auto map = add_tilemap(*lyr, nav_tileset());
   (*map)["volume"_key] = true;
