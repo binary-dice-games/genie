@@ -742,13 +742,17 @@ class nav_grid {
   ///        for a `segment_clear()`-approved segment, but guarded anyway)
   ///        contributes a large sentinel cost rather than silently treating
   ///        unknown terrain as free.
+  ///
+  ///        The result is in cell units (lengths divided by `cell_size()`),
+  ///        like A*'s step costs (one orthogonal step = `terrain_cost`), so
+  ///        `string_pull()` can compare the two at any cell size.
   float estimate_segment_cost(vec2 a, vec2 b, std::int32_t level = 0) const {
     vec2 delta = b - a;
     float length = delta.length();
     if (length <= 1e-6f)
       return 0.0f;
     int samples = std::max(1, static_cast<int>(std::ceil(length / (cell_size_ * 0.5f))));
-    float step_length = length / static_cast<float>(samples);
+    float step_length = length / cell_size_ / static_cast<float>(samples); // in cells.
     float total = 0.0f;
     for (int s = 0; s < samples; ++s) {
       float t = (static_cast<float>(s) + 0.5f) / static_cast<float>(samples);

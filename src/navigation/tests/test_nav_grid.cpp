@@ -125,6 +125,37 @@ TEST(NavGridTest, StringPullCollapsesToTwoPointsOnOpenUniformCostCorridor) {
   EXPECT_EQ(path->size(), 2u) << "a straight, uniform-cost, unobstructed corridor needs no intermediate waypoint";
 }
 
+TEST(NavGridTest, StringPullCollapsesAStraightCorridorAtAnyCellSize) {
+  for (float cell_size : {0.25f, 2.0f, 32.0f}) {
+    nav_grid grid(cell_size, nav_mode::topdown);
+    for (int x = 0; x <= 9; ++x)
+      grid.mark_open({x, 0});
+
+    auto path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({9, 0}));
+    ASSERT_TRUE(path.has_value());
+    EXPECT_EQ(path->size(), 2u) << "cell size " << cell_size;
+  }
+}
+
+TEST(NavGridTest, StringPullKeepsACostlyDetourAtLargeCellSizes) {
+  nav_grid grid(32.0f, nav_mode::topdown);
+  for (int x = 0; x <= 4; ++x) {
+    grid.mark_open({x, 0});
+    grid.mark_open({x, 1});
+  }
+  grid.apply_terrain_cost({2, 0}, 20.0f);
+
+  auto path = grid.find_path(grid.cell_to_world({0, 0}), grid.cell_to_world({4, 0}));
+  ASSERT_TRUE(path.has_value());
+  auto rough = grid.cell_rect({2, 0});
+  rough.min = rough.min + vec2{1.0f, 1.0f}; // ignore legs grazing its corners.
+  rough.max = rough.max - vec2{1.0f, 1.0f};
+  bool crosses_rough_cell = false;
+  for (std::size_t i = 1; i < path->size(); ++i)
+    crosses_rough_cell |= rough.intersect_ray((*path)[i - 1], (*path)[i] - (*path)[i - 1]).hit;
+  EXPECT_FALSE(crosses_rough_cell) << "string pulling must not cut back through the expensive cell";
+}
+
 TEST(NavGridTest, StringPullKeepsWaypointsAroundABlockedCell) {
   nav_grid grid(1.0f, nav_mode::topdown);
   for (int x = 0; x <= 2; ++x)

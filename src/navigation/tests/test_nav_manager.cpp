@@ -695,6 +695,10 @@ TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
   genie::nav_bake_params params;
   params.cell_size = 10.0f;
   nav->bake(*sc, params);
+  // A straight walk on one level needs no waypoints in between.
+  const auto flat = nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{110.0f, 50.0f}, 0});
+  ASSERT_TRUE(flat.has_value());
+  EXPECT_EQ(flat->size(), 2u);
   // Without a ramp the platform is out of reach.
   EXPECT_FALSE(nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1}).has_value());
 

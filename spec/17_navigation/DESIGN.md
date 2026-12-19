@@ -71,7 +71,9 @@ one, so a *purely geometric* string-pull would collapse a cost-avoiding
 detour straight back through the expensive patch it was built to avoid —
 `string_pull()` only takes a shortcut when its sampled terrain cost
 (`estimate_segment_cost()`) isn't meaningfully worse than what the search
-itself already found for that span.
+itself already found for that span. Both costs are in cell units (a segment's
+length divided by the cell size, times terrain cost), so the comparison holds
+at any cell size.
 
 `bake()`/`find_path()` are each also exposed as bison methods
 (spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit), taking the target
