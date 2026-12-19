@@ -1,0 +1,268 @@
+# 56_scene_grid — one scene grid and (x, y, z) positions
+
+Status: design in progress.
+
+Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
+(volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
+(levels, ramps, one physics world per level),
+[../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) (one 3D grid, two
+pitches, physics plane), [../27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)
+and [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md). Project-wide
+decisions: [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
+
+## 1. Purpose and scope
+
+Physics (54 D4, 55 3.4) and navigation (54 3.5) are per scene: one Box2D
+world per **slice** (a level in the `Floor` plane, a depth row in the
+`Vertical` plane) and one navigation volume. Today nothing makes the maps of
+a scene agree on those slices:
+
+- each map has its own `"cell_size"` and a free float position, so two maps
+  can put their floors half a level apart, and only a warning fires when a
+  volume map's cell height differs from the scene's `"level_height"`;
+- a map's level is its object's rounded `"elevation"` (in levels), but its
+  depth rows come from `floor(world y / level_height)` of each row's centre:
+  two rules, and an offset map can land its rows in neighbouring worlds;
+- objects carry a 2D `"position"`, an `"elevation"` in levels and a
+  `"depth"` that is a sort key and a light height, so the same idea (where
+  along the third axis) has three fields and three units.
+
+This project makes the grid a scene property, snaps every map's cells onto
+it, and gives every object one `(x, y, z)` position in world units, the same
+in every view.
+
+In scope: the scene grid; snapping map cells; `(x, y, z)` poses replacing
+`"elevation"` and `"depth"`; the slice rule for objects, tiles and lights;
+removing `"space"` (every scene is a 3D grid) and the `Depth` sort mode;
+loading and converting existing scenes, prefabs and scripts.
+
+Not in scope: free rotation in 3D, moving maps (platforms, lifts), new view
+pitches, isometric or hex maps on the grid's levels beyond their slice.
+
+Owns or changes: `src/scene` (scene, pose, tilemap_*, sort_order, layer,
+scene_codec, prefab_codec, volume_convert, floor agent, camera, light),
+`src/math` (vec3 field view, `view_2d` inputs), `src/physics`,
+`src/navigation`, `src/imgui` and `src/render` (projection inputs, lighting),
+`src/audio`, `src/net`, `src/scripting`, `src/editor` (gizmo, Inspector,
+snapping), `src/mcp`, `src/toolchains/scene_toolchain`, demo content and
+`tools/demo_content`, `docs/`.
+
+## 2. Design goals
+
+1. **One grid per scene.** Every map's cells are cells of the scene grid, so
+   a cell, a level and a depth row mean the same thing for every map,
+   physics world and navigation cell.
+2. **One position.** An object is at `(x, y, z)` in world units. Top views
+   show the XY plane (z toward the viewer), side views the XZ plane (y toward
+   the viewer, -y farther). No other field says where an object is.
+3. **One slice rule** for objects, tiles and lights, used by physics,
+   navigation, culling, lighting and picking alike.
+4. **Authored values are kept.** Snapping decides which cells a map
+   occupies; the map's float position is stored as authored.
+5. **Existing scenes load and behave as before**, converted on load.
+
+## 3. Key abstractions
+
+### 3.1 The scene grid
+
+`Scene` field `"cell_size"` (`float`, world units, default 32): the edge of
+the grid's cubic cell. It replaces `"level_height"` (55 section 2 already
+requires cubes). The grid's origin is world `(0, 0, 0)`; cell `(i, j, k)`
+spans `[i, i+1] x [j, j+1] x [k, k+1]` cells. `k` is the level (54), `j` the
+depth row (55). Levels and rows are signed (-256..255, 55 section 3.4).
+
+`scene::cell_of(vec3)` returns `floor(p / cell_size)` per axis;
+`scene::cell_origin(int3)` its corner. `"nav_grid_cell_size"` stays an
+in-plane resolution and must divide `"cell_size"` (warning otherwise); nav
+levels and rows are grid slices.
+
+### 3.2 Positions
+
+`PoseComponent."position"` becomes a `vec3` (one vector field, 01 "Vector-
+valued fields"). `"elevation"` and `"depth"` are removed.
+
+- `x` sideways, `y` depth on the floor (south +y), `z` height: 55 section 2,
+  now in world units for every axis (an elevation of `e` levels is
+  `z = e * cell_size`).
+- **Rotation and scale act in the scene's physics plane** (55 section 2.2):
+  in `Floor` they turn and scale `(x, y)`, in `Vertical` they turn and scale
+  `(x, z)` (rotation about the depth axis, as Box2D bodies there and planar
+  side-scrollers today). The remaining axis only translates, so a child's
+  world position is the parent's plane transform applied to the child's
+  plane coordinates plus the sum of the off-plane coordinates.
+- `pose_component::position()` returns `vec3`; `set_position(x, y, z = 0)`.
+  `world_position()` (vec3) joins `world_transform()` (the plane transform).
+
+### 3.3 Slices
+
+A **slice** is one layer of cells across the physics plane: the level `k`
+in `Floor`, the depth row `j` in `Vertical`.
+
+| Thing | Its cell |
+|---|---|
+| Tile | its scene cell (3.4) |
+| Object | `cell_of(world_position + (0, 0, cell_size / 2))` |
+| Light | the cell of the surface it lights (3.6) |
+
+Objects stand on cell boundaries in z (a floor of level `k` is at height `k`),
+so their point is raised half a cell: an object belongs to level `k` for
+`z` in `[k - 0.5, k + 0.5)` cells, which keeps 54's ramp switch halfway up,
+and to the row its centre is in. Physics picks the Box2D world, navigation
+the nav slice, culling the storey and lighting the light's slice from this
+table only. `FloorAgentComponent` writes `z`.
+
+### 3.4 Snapping maps
+
+Every map is placed on the grid by its **grid origin** `o = round(world
+position / cell_size)` per axis (ties away from zero). The float position is
+saved and edited as authored; drawing, collision, navigation, occlusion and
+picking use only `o`.
+
+| Map | Cells | Tile `(i, j)` / face `(i, j, level)` occupies |
+|---|---|---|
+| Volume (53) | the scene cell size | `o + (i, j, level)` |
+| Planar orthogonal, `Flat` | the scene cell size | floor of `o + (i, j, 0)` |
+| Planar orthogonal, `Upright` | the scene cell size | facing face of `o + (i, 0, -j - 1)` (rows go down) |
+| Isometric, hex | their own cell size, in the XY plane | slice `o.z` (Floor) or `o.y` (Vertical); x, y not snapped |
+
+- An orthogonal map's own `"cell_size"` is ignored (one warning if it
+  differs), as are rotation and scale on any map snapped in x and y (one
+  warning; 53 already refused them on volume maps). `"flip_x"`/`"flip_y"`
+  mirror within the map's bounds, so cells stay on the grid.
+- A planar map's drawing is unchanged (an `Upright` map still draws as
+  billboards); the table says which cells it collides and navigates in.
+- `tilemap_component::grid_origin(const scene&)` returns `o`;
+  `cell_to_world()` and `world_to_cell()` take scene cells.
+- Two maps may write the same cell. Collision and navigation take the union;
+  drawing orders them by the layer order, then map order.
+
+### 3.5 One space
+
+`"space"` (55 section 2.1) is removed: every scene is the 3D grid, seen in
+`Top` or `Side`. A former `Planar` scene is a volume scene whose content
+lies at `z = 0` (top-down) or was converted as 55's Make Volume Scene does
+(side-scroller, 6). `"nav_mode": Sideview` becomes `"physics_plane":
+Vertical`; `"nav_mode"` is removed.
+
+### 3.6 Depth sorting and light height
+
+- `"sort_mode": Depth` (27) is removed. Draw order along the view axis comes
+  from the coordinates (54 section 3.3, 55 section 3.3); hand-authored order
+  within a slice uses `Index` with `"sort_order"`.
+- A light's height is its distance to the surface it lights, read from its
+  position: in `Floor`, `z` minus the height of the nearest floor plane at
+  or below it (level `k` of its cell); in `Vertical`, `y` minus the nearest
+  facing-face line at or behind it (the south edge of row `j`, line `j + 1`).
+  That surface's slice is the light's slice. `"all_levels"` (54 3.6) is
+  unchanged.
+- Audio uses the listener and source `(x, y, z)`; panning stays screen x.
+
+## 4. Data flow
+
+1. Load: `scene_codec`/`prefab_codec` read `"position"` of length 2 or 3 and
+   fold old `"elevation"`/`"depth"` in (section 6), once, before components
+   see the data. Baked scenes are rebaked with the new form.
+2. Each step `physics_manager` assigns every body, trigger and static
+   collider to the world of its slice (3.3), tiles by their snapped cell
+   (3.4). A slice change rebuilds the body in the new world (54 3.4).
+3. `nav_manager` bakes one navigation volume over the scene grid; tile
+   floors, walls and ramps open or block nav cells by their snapped cells.
+4. The renderer projects `world_position()` with `view_2d` (55 3.1: ground
+   point and height); culling and lighting use the same slices.
+
+## 5. Public API contract
+
+| Surface | Change |
+|---|---|
+| `Scene."cell_size"` | new, `float`, default 32; replaces `"level_height"` |
+| `Scene."space"`, `"nav_mode"`, `"level_height"` | removed (read on load) |
+| `PoseComponent."position"` | `vec3`; `set_position(x, y, z = 0)` (bison method, script setter) |
+| `PoseComponent."elevation"`, `"depth"`, `set_elevation` | removed (read on load) |
+| `Layer."sort_mode"` | `Index`, `YSort`, `Axis`; `Depth` read on load as `Index` |
+| `Scene.cell_of(x, y, z)`, `Scene.slice_of(object)` | new bison methods |
+| `TilemapComponent.grid_origin()` | new bison method, returns `int3` |
+| Scripts | `pose.position` is `(x, y, z)`; `genie.physics.ray_cast(..., level)` and `find_path(..., start_level, end_level)` keep levels; `find_path_3d` returns world `(x, y, z)` |
+| Network | `"position"` replicated and interpolated with z |
+| MCP | object tools read and write 3-component positions; 2-component input means `z = 0` |
+
+Failure behaviour: a map that cannot be snapped (rotated, scaled) logs once
+and is snapped ignoring them; a position field of another length is a load
+error naming the object.
+
+## 6. Converting existing content
+
+Applied by the loaders, by the editor on open (saved in the new form on the
+next save) and by `tools/demo_content`:
+
+| Old | New |
+|---|---|
+| `"position": [x, y]`, `"elevation": e` | `[x, y, e * cell_size]` |
+| `"level_height": h` | `"cell_size": h` |
+| `Planar` scene, `"nav_mode": Sideview` or `"physics_plane"` implied vertical | 55's Make Volume Scene conversion, `"physics_plane": Vertical` |
+| `"depth": d` on a light | `Floor`: `z += d`; `Vertical`: `y = front line of its row + d` |
+| `"depth"` elsewhere, layer `Depth` | layer `Index`, `"sort_order"` = rank of `-depth` within each sibling group |
+| `"depth"` elsewhere, other modes | dropped (it did not affect them) |
+
+## 7. Design decisions
+
+- **D1. The grid is the scene's,** not a map's. Physics and navigation are
+  per scene, so the cells that pick their worlds must be too. Rejected:
+  checking per-map cell sizes against `"level_height"` (today's warning),
+  which still lets offset maps disagree.
+- **D2. Snap the cells, keep the float.** A map's stored position is
+  authored data; snapping only decides its cells. Rejected: rewriting the
+  position on every move, which loses sub-cell edits and fights the
+  gizmo and animation.
+- **D3. World units on every axis.** `z` in levels (today's `"elevation"`)
+  made height the only axis in another unit. Cells are cubes (55 section 2),
+  so converting is a multiply.
+- **D4. Drop `"depth"`.** Its two meanings are both coordinates once
+  positions are 3D: sort order along the view axis is `z` (top) or `y`
+  (side), and a light's height is its distance to the surface it lights.
+  Converting old depths into coordinates would move objects on screen and
+  between physics worlds, so plain sort depths become `Index` order instead.
+- **D5. Rotation stays in the physics plane.** Box2D simulates one plane and
+  sprites are cards; a full 3D rotation has no consumer.
+- **D6. No planar space.** With one coordinate system a planar scene is just
+  a 3D scene at `z = 0`; keeping both doubles every system's code path.
+
+## 8. Constraints and invariants
+
+- A slice is computed only through 3.3; no system divides a coordinate by a
+  cell size on its own.
+- Snapping never writes the map's position field.
+- Top-down scenes at `z = 0` draw, collide and navigate exactly as before;
+  converted side-scrollers behave as after 55's Make Volume Scene.
+- Rendering changes land on `sdl3_gpu`, `sdl3_gl` and the GLES profile.
+- Linux, MSYS2, MSVC and `wasm` builds stay green.
+
+## 9. Open questions
+
+1. Should orthogonal maps be allowed a cell that divides the scene cell
+   (16 px detail tiles on a 32 px grid), with sub-cells assigned to the
+   containing scene cell?
+2. Should an `Upright` planar map keep drawing as billboards, or become
+   facing faces like a volume map's walls?
+3. Should the editor show a map's snapped origin when its float position is
+   off-grid (ghost outline), or snap the gizmo by default?
+
+## 10. Integration boundaries
+
+Depends on 53, 54 and 55 (whose `DESIGN.md` files lose `"space"`,
+`"level_height"` and `"elevation"` when this lands), 27 (sort modes), 11 and
+17 (worlds and nav volume), 39 and 46 (replicated pose), 23 (script pose
+API), 24 (prefab overrides of `"position"`), 43 (saved games: old slot files
+convert on load). No bison or wish change expected: a `vec3` field is a flat
+float array as `vec2` is (spec/02_math/DESIGN.md).
+
+## 11. Testing
+
+- Scene grid: `cell_of`, slice of objects at level boundaries and on ramps.
+- Two maps, one offset by a fraction of a cell: same cells, same physics
+  world, one nav volume.
+- A flat orthogonal map and a volume map on the same level collide in one
+  world; a map at another snapped level does not.
+- Pose: child world position under rotation in both physics planes.
+- Loading: old scenes, prefabs and save slots convert per section 6; demo
+  screenshots unchanged on both backends.
+- Lights: height from position in both planes matches the old `"depth"`.
