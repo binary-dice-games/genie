@@ -15,22 +15,22 @@
         }
       },
       {
-        "class": "SpriteComponent",
-        "fields": {
-          "emissive": 0.30000001192092896,
-          "height": 16.0,
-          "size_mode": "Manual",
-          "width": 16.0
-        }
-      },
-      {
         "class": "PoseComponent",
         "fields": {
-          "depth": 0.5,
           "position": [
+            0.0,
             0.0,
             0.0
           ]
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "emissive": 0.3,
+          "height": 16.0,
+          "size_mode": "Manual",
+          "width": 16.0
         }
       }
     ],

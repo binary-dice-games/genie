@@ -6,8 +6,7 @@
         "tilesets"
       ]
     },
-    "physics_plane": "Vertical",
-    "space": "Volume"
+    "physics_plane": "Vertical"
   },
   "genie_scene": 1,
   "layers": [
@@ -15,7 +14,8 @@
       "class": "Layer",
       "fields": {
         "name": "Ground",
-        "order": 0
+        "order": 0,
+        "sort_mode": "Index"
       },
       "key": "Ground",
       "objects": []
@@ -38,11 +38,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
-                    "elevation": 5.0625,
                     "position": [
                       0.0,
-                      0.0
+                      0.0,
+                      162.0
                     ]
                   }
                 },
@@ -77,11 +76,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
-                    "elevation": -5.03125,
                     "position": [
                       0.0,
-                      0.0
+                      0.0,
+                      -161.0
                     ]
                   }
                 },
@@ -116,8 +114,8 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.5,
                     "position": [
+                      0.0,
                       0.0,
                       0.0
                     ]
@@ -181,8 +179,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.0,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -245,8 +243,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ]
@@ -285,8 +283,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -308,8 +306,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ]
@@ -6155,11 +6153,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
-                "elevation": 0.125,
                 "position": [
                   -236.0,
-                  0.0
+                  0.0,
+                  4.0
                 ]
               }
             },
@@ -6203,11 +6200,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
-                "elevation": 1.375,
                 "position": [
                   -190.0,
-                  0.0
+                  0.0,
+                  44.0
                 ]
               }
             },
@@ -6251,11 +6247,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
-                "elevation": 0.75,
                 "position": [
                   250.0,
-                  0.0
+                  0.0,
+                  24.0
                 ]
               }
             },

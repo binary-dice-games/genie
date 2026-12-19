@@ -51,8 +51,6 @@ struct mesh_cell_ref {
  *  - `"sort_mode"` (key: `"Index"`, `"YSort"`, `"Axis"`, default
  *    `"Index"`) -- how objects within the layer are ordered, by sorting
  *    group (spec/27_sprite_sorting/DESIGN.md section 4, `sort_order.hpp`).
- *    The old `"Depth"` mode loads as `"Index"`
- *    (spec/56_scene_grid/DESIGN.md section 3.7).
  *  - `"sort_axis"` (`vec2`, default `{0, 1}`) -- the axis `"Axis"` mode
  *    sorts along; a larger projection is in front.
  *  - `"order"` (`int32_t`, default `0`) -- depth-sort key read by the

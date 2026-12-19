@@ -1,6 +1,7 @@
 {
   "fields": {
     "active_sketch": "",
+    "cell_size": 32.0,
     "description": "",
     "name": "",
     "nav_agent_radius": 0.0,
@@ -8,7 +9,6 @@
     "nav_grid_cell_size": 32.0,
     "nav_jump_distance": 0.0,
     "nav_jump_height": 0.0,
-    "nav_mode": "#b62dcd08",
     "notes": "",
     "packages": {
       "$list": [
@@ -27,7 +27,7 @@
         "name": "Ground",
         "order": 0,
         "screen_space": false,
-        "sort_mode": "Depth",
+        "sort_mode": "Index",
         "visible": true
       },
       "key": "Ground",
@@ -39,8 +39,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.93,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -2169,7 +2169,6 @@
                 "emissive": 0.0,
                 "receive_shadows": true,
                 "seed": 0,
-                "ground_orientation": "Flat",
                 "tileset": "tilesets/terrain.tileset"
               }
             }
@@ -2207,10 +2206,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      -162.0
+                      -162.0,
+                      0.0
                     ],
                     "rotation": 0.0,
                     "scale": [
@@ -2283,10 +2282,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      161.0
+                      161.0,
+                      0.0
                     ],
                     "rotation": 0.0,
                     "scale": [
@@ -2359,10 +2358,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      -143.0
+                      -143.0,
+                      0.0
                     ],
                     "sort_order": 0
                   }
@@ -2400,8 +2399,8 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.5,
                     "position": [
+                      0.0,
                       0.0,
                       0.0
                     ],
@@ -2483,8 +2482,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.0,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -2560,8 +2559,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -2578,7 +2577,7 @@
               }
             },
             {
-              "class": "TilemapComponent",
+              "class": "TileSpriteComponent",
               "fields": {
                 "cast_shadows": true,
                 "cell_size": [
@@ -3647,7 +3646,7 @@
                 "emissive": 0.0,
                 "receive_shadows": true,
                 "shadow_height": 0.0,
-                "ground_orientation": "Upright",
+                "sort_per_tile": true,
                 "tileset": "tilesets/walls.tileset"
               }
             }
@@ -3686,8 +3685,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -3737,8 +3736,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -3789,10 +3788,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   0.0,
-                  -20.0
+                  -20.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -3818,10 +3817,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -300.0,
-                  -90.0
+                  -90.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -3850,6 +3849,7 @@
                 "fill_method": "None",
                 "grid_cols": 1,
                 "grid_rows": 1,
+                "ground_orientation": "Upright",
                 "height": 128.0,
                 "image": "textures/environment.atlas#pine",
                 "pivot": [
@@ -3860,7 +3860,6 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 64.0
               }
@@ -3882,10 +3881,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -300.0,
-                  -94.0
+                  -94.0,
+                  0.0
                 ]
               }
             },
@@ -3915,10 +3914,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   330.0,
-                  200.0
+                  200.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -3947,6 +3946,7 @@
                 "fill_method": "None",
                 "grid_cols": 1,
                 "grid_rows": 1,
+                "ground_orientation": "Upright",
                 "height": 128.0,
                 "image": "textures/environment.atlas#oak",
                 "pivot": [
@@ -3957,7 +3957,6 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 96.0
               }
@@ -3979,10 +3978,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   330.0,
-                  196.0
+                  196.0,
+                  0.0
                 ]
               }
             },
@@ -4012,10 +4011,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -320.0,
-                  230.0
+                  230.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4044,6 +4043,7 @@
                 "fill_method": "None",
                 "grid_cols": 1,
                 "grid_rows": 1,
+                "ground_orientation": "Upright",
                 "height": 128.0,
                 "image": "textures/environment.atlas#oak-b",
                 "pivot": [
@@ -4054,7 +4054,6 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 96.0
               }
@@ -4076,10 +4075,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -320.0,
-                  226.0
+                  226.0,
+                  0.0
                 ]
               }
             },
@@ -4120,10 +4119,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -40.0,
-                  68.0
+                  68.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4187,6 +4186,7 @@
                 "fill_method": "None",
                 "grid_cols": 1,
                 "grid_rows": 1,
+                "ground_orientation": "Upright",
                 "height": 64.0,
                 "pivot": [
                   0.5,
@@ -4196,7 +4196,6 @@
                 "receive_shadows": true,
                 "shader_name": "",
                 "shadow_height": 0.0,
-                "ground_orientation": "Upright",
                 "size_mode": "Manual",
                 "width": 64.0
               }
@@ -4219,8 +4218,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ]

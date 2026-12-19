@@ -1,6 +1,7 @@
 {
   "fields": {
     "active_sketch": "",
+    "cell_size": 32.0,
     "description": "",
     "name": "",
     "nav_agent_radius": 0.0,
@@ -8,7 +9,6 @@
     "nav_grid_cell_size": 32.0,
     "nav_jump_distance": 0.0,
     "nav_jump_height": 0.0,
-    "nav_mode": "#b62dcd08",
     "notes": "",
     "packages": {
       "$list": [
@@ -27,7 +27,7 @@
         "name": "Ground",
         "order": 0,
         "screen_space": false,
-        "sort_mode": "Depth",
+        "sort_mode": "Index",
         "visible": true
       },
       "key": "Ground",
@@ -39,8 +39,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.93,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -2167,7 +2167,6 @@
                   1.0
                 ],
                 "emissive": 0.0,
-                "ground_orientation": "Flat",
                 "receive_shadows": true,
                 "seed": 0,
                 "tileset": "tilesets/terrain.tileset"
@@ -2207,10 +2206,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      -162.0
+                      -162.0,
+                      0.0
                     ],
                     "rotation": 0.0,
                     "scale": [
@@ -2283,10 +2282,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      161.0
+                      161.0,
+                      0.0
                     ],
                     "rotation": 0.0,
                     "scale": [
@@ -2359,10 +2358,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      -143.0
+                      -143.0,
+                      0.0
                     ],
                     "sort_order": 0
                   }
@@ -2400,8 +2399,8 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.5,
                     "position": [
+                      0.0,
                       0.0,
                       0.0
                     ],
@@ -2485,8 +2484,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.0,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -2562,8 +2561,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -2580,7 +2579,7 @@
               }
             },
             {
-              "class": "TilemapComponent",
+              "class": "TileSpriteComponent",
               "fields": {
                 "cast_shadows": true,
                 "cell_size": [
@@ -3647,9 +3646,9 @@
                   1.0
                 ],
                 "emissive": 0.0,
-                "ground_orientation": "Upright",
                 "receive_shadows": true,
                 "shadow_height": 0.0,
+                "sort_per_tile": true,
                 "tileset": "tilesets/walls.tileset"
               }
             }
@@ -3661,328 +3660,6 @@
           },
           "id": "#000e4a15",
           "key": "Wall Tiles",
-          "node": "#00000000"
-        },
-        {
-          "children": [],
-          "class": "Object",
-          "components": [
-            {
-              "class": "PoseComponent",
-              "fields": {
-                "depth": 0.5,
-                "position": [
-                  0.0,
-                  -32.0
-                ],
-                "rotation": 0.0,
-                "scale": [
-                  1.0,
-                  1.0
-                ],
-                "sort_offset": [
-                  0.0,
-                  32.0
-                ],
-                "sort_order": 0
-              }
-            },
-            {
-              "class": "TilemapComponent",
-              "fields": {
-                "cast_shadows": true,
-                "cell_size": [
-                  0.0,
-                  0.0
-                ],
-                "chunks": {
-                  "$list": [
-                    {
-                      "$ints": [
-                        -1,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        5669731,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0
-                      ]
-                    }
-                  ]
-                },
-                "collision": true,
-                "color": [
-                  1.0,
-                  1.0,
-                  1.0,
-                  1.0
-                ],
-                "emissive": 0.0,
-                "ground_orientation": "Upright",
-                "receive_shadows": true,
-                "shadow_height": 0.0,
-                "tileset": "tilesets/walls.tileset"
-              }
-            }
-          ],
-          "fields": {
-            "name": "Stack Upper",
-            "sibling_order": 106,
-            "visible": true
-          },
-          "id": "#5ac4e001",
-          "key": "Stack Upper",
           "node": "#00000000"
         },
         {
@@ -4010,8 +3687,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -4061,8 +3738,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -4113,10 +3790,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   0.0,
-                  -20.0
+                  -20.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4142,10 +3819,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -300.0,
-                  -90.0
+                  -90.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4206,10 +3883,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -300.0,
-                  -94.0
+                  -94.0,
+                  0.0
                 ]
               }
             },
@@ -4239,10 +3916,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   330.0,
-                  200.0
+                  200.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4303,10 +3980,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   330.0,
-                  196.0
+                  196.0,
+                  0.0
                 ]
               }
             },
@@ -4336,10 +4013,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -320.0,
-                  230.0
+                  230.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4400,10 +4077,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -320.0,
-                  226.0
+                  226.0,
+                  0.0
                 ]
               }
             },
@@ -4444,10 +4121,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
                   -40.0,
-                  68.0
+                  68.0,
+                  0.0
                 ],
                 "rotation": 0.0,
                 "scale": [
@@ -4543,8 +4220,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ]
@@ -4581,6 +4258,328 @@
           },
           "id": "#88da3b88",
           "key": "ShadowController",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  0.0,
+                  -32.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ],
+                "sort_offset": [
+                  0.0,
+                  32.0
+                ],
+                "sort_order": 0
+              }
+            },
+            {
+              "class": "TileSpriteComponent",
+              "fields": {
+                "cast_shadows": true,
+                "cell_size": [
+                  0.0,
+                  0.0
+                ],
+                "chunks": {
+                  "$list": [
+                    {
+                      "$ints": [
+                        -1,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        5669731,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0
+                      ]
+                    }
+                  ]
+                },
+                "collision": true,
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "emissive": 0.0,
+                "receive_shadows": true,
+                "shadow_height": 0.0,
+                "sort_per_tile": true,
+                "tileset": "tilesets/walls.tileset"
+              }
+            }
+          ],
+          "fields": {
+            "name": "Stack Upper",
+            "sibling_order": 106,
+            "visible": true
+          },
+          "id": "#5ac4e001",
+          "key": "Stack Upper",
           "node": "#00000000"
         }
       ]

@@ -320,9 +320,9 @@ front):
 - `YSort` is `Axis` with `{0, 1}`; it is a separate value because it is the
   common case and reads clearly in the Inspector.
 - The original `Depth` mode (per-cell pose `"depth"`, the old default) was
-  removed by spec/56_scene_grid (its DESIGN.md section 3.7): a `Depth`
-  layer loads as `Index`, each list of siblings ordered by `"sort_order"`
-  ranked from its old depths.
+  removed by spec/56_scene_grid (its DESIGN.md section 3.7): the demo's
+  `Depth` layers were resaved as `Index`, each list of siblings ordered by
+  `"sort_order"` ranked from its old depths.
 
 Under a turned view the keys are taken in view space, and a volume tilemap's
 floor and wall faces are ordered among the layer's objects by rows of view

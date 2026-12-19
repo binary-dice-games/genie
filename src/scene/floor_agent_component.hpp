@@ -17,7 +17,7 @@ namespace bdg::genie {
 class tilemap_component;
 
 /**
- * @brief Keeps its object's `"elevation"` on the walkable surface under it
+ * @brief Keeps its object's height (pose `z`) on the walkable surface under it
  * (spec/54_tilemap_levels/DESIGN.md section 3.2): up and down ramps, onto
  * the floor of its level, and down to the highest floor below when there is
  * none.

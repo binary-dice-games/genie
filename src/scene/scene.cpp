@@ -16,8 +16,6 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/ref_param.hpp"
-#include "src/scene/tilemap_component.hpp"
-#include "src/assets/tileset_asset.hpp"
 
 #include <context/file_service.hpp>
 
@@ -180,24 +178,10 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   if (!bytes)
     throw std::runtime_error("genie::scene: failed to open file for reading: " + path);
 
-  // An old side-scroller converts on load and needs its maps' tile size
-  // (spec/56_scene_grid/DESIGN.md 3.6): tilesets load from the same root.
-  std::vector<std::shared_ptr<tileset_asset>> tilesets;
-  const tileset_lookup tileset_of = [&](const tilemap_component& map) -> const tileset_asset* {
-    const std::string ts_path = map.get_as<std::string>("tileset"_key, std::string{});
-    if (ts_path.empty())
-      return nullptr;
-    auto ts_file = wish::file_service::resolve_path(ts_path, resource_dir, /*allow_absolute=*/false);
-    auto ts = dynamic::instantiate<tileset_asset>("genie"_key, "TilesetAsset"_key);
-    if (ts_file.empty() || !ts->load_contents(ts_file))
-      return nullptr;
-    tilesets.push_back(ts);
-    return ts.get();
-  };
   scene_ptr loaded;
   try {
     loaded = from_scene_json(
-        baked::decode_scene(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()), tileset_of);
+        baked::decode_scene(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()));
   } catch (const std::exception& e) {
     throw std::runtime_error("genie::scene: failed to load scene file " + path + ": " + e.what());
   }

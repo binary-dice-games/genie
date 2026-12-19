@@ -65,10 +65,8 @@ above below the horizon (the top of the block under it) and from below above it.
 
 This project first added an opt-in scene field `"space"` (`Planar`
 default, `Volume`); spec 56 removed it. Every scene uses this document: z
-is height and either pitch may look at it. A scene saved as a planar
-side-scroller (`"nav_mode": Sideview`) is converted on load as Make Volume
-Scene did (section 4); any other planar scene loads in the `Floor` plane at
-`z = 0`.
+is height and either pitch may look at it. Planar scenes were converted
+once by 56 (its section 6) and older files are no longer read.
 
 ### 2.2 The physics plane
 
@@ -218,8 +216,8 @@ depth row, with jumps rising along z. Paths do not change rows.
   x and z), and to floors in `Top` as today.
 - Gizmos in `Side` move x and height (z) within the active slice; depth is
   edited in the Inspector or with the slice keys.
-- **Side-scroller conversion** (`convert_side_scroller()`; this project's
-  Make Volume Scene command, removed by 56, which runs it on load): object
+- **Side-scroller conversion** (this project's Make Volume Scene command,
+  removed by 56): object
   `(x, y, z)` becomes `(x, 0, z - y)`; tile `(cx, cy)` becomes the facing
   face of block `(cx, 0, -cy - 1)`; `"physics_plane"` becomes `Vertical`.
   Physics behaves as before.
@@ -233,7 +231,7 @@ depth row, with jumps rising along z. Paths do not change rows.
   jumping, which needs height integrated outside Box2D or a 3D engine, and no
   targeted game needs it.
 - **D3. Opt-in `"space"`** rather than reinterpreting existing scenes.
-  Superseded by 56 D6: one space, with old scenes converted on load.
+  Superseded by 56 D6: one space, with the demo scenes converted once.
 - **D4. Collision is decided by face direction against the physics plane,** so
   house walls stay thin and platformer blocks are solid with one rule.
 - **D5. Side perspective is a true pinhole,** unlike the top view's ground

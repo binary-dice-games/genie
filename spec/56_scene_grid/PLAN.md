@@ -4,8 +4,9 @@ Implements [DESIGN.md](DESIGN.md). Follow the steps in order; update this
 plan before diverging and tag each step's result.
 
 **Ordering.** Every step keeps the native build and the existing tests green
-and lands rendering changes on `sdl3_gpu` and `sdl3_gl`. Each step converts
-old content on load, so saved scenes keep working between steps. Do not run
+and lands rendering changes on `sdl3_gpu` and `sdl3_gl`. Steps 1-7 convert
+old content on load, so saved scenes keep working between steps; step 8
+resaves the content and removes the converters. Do not run
 the full ctest (GUI abort dialogs); run the affected test binaries and keep
 build parallelism low.
 
@@ -185,10 +186,29 @@ what they first introduced. Beyond the list: short notes in 17
 54 and 55 lose `"space"`, `"level_height"`, `"elevation"` and `"depth"`;
 `spec/INDEX.md`.
 
+## Step 8: resave content, remove the converters [done: every demo scene
+and prefab under `projects/demo/assets` resaved through the step 1-6
+converters; `scene_migrate` and `volume_convert` deleted along with their
+calls in `from_scene_json`, `from_prefab_json`, `scene::load`,
+`layer::link_objects` and `object::add_child`, and their tests. A 2-float
+position field still reads `z = 0`; 2-component script, MCP and network
+writes still keep z (API features, not file compatibility)]
+
+**Goal:** no backward compatibility: sources hold only the new form and
+loaders read only it (DESIGN section 6).
+
+**Deliverables:** resaved `projects/demo/assets/scenes/*.scene` and
+`prefabs/*.prefab`; the converter sources and their tests removed; DESIGN
+3.2, 3.6, 3.7, 5, 6 and 10 and docs/tilemaps.md describe a one-time
+conversion.
+
+**Tests:** every unit suite and the demo test binaries (which rebake) pass;
+demo screenshots unchanged on both backends.
+
 ## Completion criteria
 
 - Every map of a scene agrees on cells, levels and rows; physics and
   navigation slices come from one rule.
 - Every object has one `(x, y, z)` position; no `"elevation"`, `"depth"`
   or `"space"` field remains.
-- Existing scenes load, draw, collide and navigate as before.
+- The resaved demo scenes draw, collide and navigate as before.

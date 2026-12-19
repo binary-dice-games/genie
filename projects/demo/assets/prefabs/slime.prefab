@@ -15,22 +15,22 @@
         }
       },
       {
+        "class": "PoseComponent",
+        "fields": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
         "class": "SpriteComponent",
         "fields": {
           "height": 48.0,
           "pivot_source": "Image",
           "size_mode": "Manual",
           "width": 48.0
-        }
-      },
-      {
-        "class": "PoseComponent",
-        "fields": {
-          "depth": 0.5,
-          "position": [
-            0.0,
-            0.0
-          ]
         }
       }
     ],

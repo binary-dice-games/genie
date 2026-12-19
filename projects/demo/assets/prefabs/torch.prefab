@@ -17,8 +17,8 @@
         "fields": {
           "color": [
             1.0,
-            0.699999988079071,
-            0.3499999940395355
+            0.7,
+            0.35
           ],
           "floor_pivot": [
             0.0,
@@ -30,22 +30,22 @@
         }
       },
       {
+        "class": "PoseComponent",
+        "fields": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
         "class": "SpriteComponent",
         "fields": {
           "emissive": 1.0,
           "height": 32.0,
           "size_mode": "Manual",
           "width": 16.0
-        }
-      },
-      {
-        "class": "PoseComponent",
-        "fields": {
-          "depth": 0.5,
-          "position": [
-            0.0,
-            0.0
-          ]
         }
       }
     ],

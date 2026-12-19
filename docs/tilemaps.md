@@ -331,8 +331,6 @@ object.
   middle of that edge. Use it for a character or a prop.
 - **Sort Per Tile** on: each tile stands on its own row's bottom edge and
   sorts on its own, for a long wall a character walks in front of and behind.
-  A scene saved with an old `Ground Orientation: Upright` tilemap loads as a
-  tile sprite with Sort Per Tile on.
 
 Collision tiles join the object's rigid body when it has one, so they move
 with it; otherwise they form a static body at the pose. Only a static tile
@@ -418,10 +416,8 @@ the same blocks the top view shows. Design:
 
 **Set-up.** Every scene is the 3D grid. On the scene set **Physics Plane**
 to `Vertical` and **Cell Size** to the cell height; on the camera set **View
-Pitch** to `Side`. A scene saved before this with **Nav Mode** `Sideview`
-loads converted: objects move from `(x, y)` to `(x, 0, -y)`, and tiles
-become the facing faces of depth row 0. Any other old flat scene loads in
-the `Floor` plane at `z = 0`, unchanged.
+Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
+`"nav_mode"`, `"elevation"` or `"depth"`) are not read.
 
 **Painting.** Switch the Scene view's **Top/Side** button. The tools paint
 columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks

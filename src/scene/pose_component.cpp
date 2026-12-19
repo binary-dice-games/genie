@@ -37,7 +37,8 @@ vec3 pose_component::position() const {
 
 namespace {
 
-/// The position field's floats, grown to three (older content had two).
+/// The position field's floats, grown to three (a raw field write may
+/// have stored only x and y).
 std::vector<float>& position_floats(field& f) {
   auto& v = f.as<std::vector<float>>(std::vector<float>(3, 0.0f));
   if (v.size() < 3)

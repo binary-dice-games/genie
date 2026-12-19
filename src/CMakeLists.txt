@@ -543,8 +543,6 @@ add_library(genie_core STATIC
   scene/tilemap_draw.cpp
   scene/tilemap_collision.hpp
   scene/tilemap_collision.cpp
-  scene/volume_convert.hpp
-  scene/volume_convert.cpp
   scene/tilemap_occluder.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp
@@ -580,8 +578,6 @@ add_library(genie_core STATIC
   scene/prefab_codec.cpp
   scene/scene_codec.hpp
   scene/scene_codec.cpp
-  scene/scene_migrate.hpp
-  scene/scene_migrate.cpp
   scene/object_ref.hpp
   scene/object_ref.cpp
   scene/prefab_instance_component.hpp

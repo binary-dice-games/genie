@@ -8,14 +8,10 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
-#include "src/scene/scene_codec.hpp"
-#include "src/scene/scene_migrate.hpp"
-#include "src/scene/prefab_codec.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
-#include "src/assets/tileset_asset.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <functional>
@@ -131,18 +127,6 @@ TEST_F(SceneGrid, ChildSliceFollowsItsParent) {
   EXPECT_EQ(sc->slice_of(*child), 3);
 }
 
-// ── Loading old scenes ──
-
-TEST_F(SceneGrid, LevelHeightLoadsAsCellSize) {
-  const genie::json doc = genie::json::parse(R"({"genie_scene": 1,
-      "fields": {"space": "Volume", "level_height": 24.0}, "layers": []})");
-  auto sc = genie::from_scene_json(doc);
-  ASSERT_TRUE(sc);
-  EXPECT_FLOAT_EQ(sc->cell_size(), 24.0f);
-  EXPECT_EQ(sc->findField("level_height"_key), nullptr);
-  EXPECT_FALSE(genie::to_scene_json(*sc)["fields"].contains("level_height"));
-}
-
 // ── Snapping maps (spec/56_scene_grid/DESIGN.md 3.4) ──
 
 TEST_F(SceneGrid, MapCellsSnapToTheNearestLatticePoint) {
@@ -243,7 +227,7 @@ TEST(PosePosition, TwoComponentSettersKeepTheHeight) {
   EXPECT_EQ(pose->get_as<std::vector<float>>("position"_key).size(), 3u);
 }
 
-TEST(PosePosition, AnOldTwoFloatPositionReadsZeroHeight) {
+TEST(PosePosition, ATwoFloatPositionFieldReadsZeroHeight) {
   genie::register_engine_classes();
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   (*pose)["position"_key] = std::vector<float>{7.0f, 8.0f};
@@ -262,96 +246,6 @@ TEST_F(SceneGrid, HeightIsTheSumOfPoseZ) {
   parent.add_child("Child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
   EXPECT_FLOAT_EQ(genie::height_of(parent), 16.0f);
   EXPECT_FLOAT_EQ(genie::height_of(*child), 21.0f);
-}
-
-TEST_F(SceneGrid, ElevationLoadsAsZInWorldUnits) {
-  const genie::json doc = genie::json::parse(R"({"genie_scene": 1,
-      "fields": {"space": "Volume", "level_height": 24.0},
-      "layers": [{"class": "Layer", "key": "L", "fields": {"name": "L"}, "objects": [
-        {"class": "Object", "key": "Hero", "fields": {"name": "Hero"}, "children": [],
-         "components": [{"class": "PoseComponent",
-           "fields": {"position": [1.0, 2.0], "elevation": 2.0}}]}]}]})");
-  auto sc = genie::from_scene_json(doc);
-  ASSERT_TRUE(sc);
-  genie::object* hero = nullptr;
-  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
-    if (auto* objects = l.findField<dynamic_ptr>("objects"_key); objects && *objects)
-      (*objects)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& o) { hero = &o; });
-  });
-  ASSERT_NE(hero, nullptr);
-  auto* pose = dynamic_cast<genie::pose_component*>(hero->find_component("PoseComponent"_key));
-  ASSERT_NE(pose, nullptr);
-  EXPECT_EQ(pose->position(), (genie::vec3{1.0f, 2.0f, 48.0f}));
-  EXPECT_EQ(pose->findField("elevation"_key), nullptr);
-  EXPECT_EQ(sc->slice_of(*hero), 2);
-}
-
-// ── The Depth sort mode (spec/56_scene_grid/DESIGN.md 3.7) ──
-
-namespace {
-
-/// A layer object with pose @p depth in a scene document.
-genie::json depth_object(const char* key, float depth, genie::json children = genie::json::array()) {
-  return {{"class", "Object"}, {"key", key}, {"fields", {{"name", key}}}, {"children", children},
-      {"components", {{{"class", "PoseComponent"}, {"fields", {{"position", {0.0, 0.0}}, {"depth", depth}}}}}}};
-}
-
-/// The pose sort order of object @p name in @p sc.
-int32_t sort_order_of(genie::scene& sc, const std::string& name) {
-  int32_t found = -999;
-  std::function<void(genie::object&)> visit = [&](genie::object& o) {
-    if (o.get_as<std::string>("name"_key, "") == name)
-      if (auto* pose = dynamic_cast<genie::pose_component*>(o.find_component("PoseComponent"_key)))
-        found = pose->sort_order();
-    if (auto* kids = o.findField<dynamic_ptr>("children"_key); kids && *kids)
-      (*kids)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& c) { visit(c); });
-  };
-  sc.for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
-    if (auto* objects = l.findField<dynamic_ptr>("objects"_key); objects && *objects)
-      (*objects)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& o) { visit(o); });
-  });
-  return found;
-}
-
-} // namespace
-
-TEST(DepthMigration, ADepthLayerLoadsAsIndexOrderedByItsDepths) {
-  genie::register_engine_classes();
-  // No "sort_mode": the old default, Depth.
-  genie::json doc = {{"genie_scene", 1}, {"fields", genie::json::object()},
-      {"layers", {{{"class", "Layer"}, {"key", "L"}, {"fields", {{"name", "L"}}},
-          {"objects", {depth_object("Back", 0.9f), depth_object("Mid", 0.5f, {depth_object("Kid", 0.1f)}),
-                          depth_object("Mid2", 0.5f), depth_object("Front", 0.1f)}}}}}};
-  auto sc = genie::from_scene_json(doc);
-  ASSERT_TRUE(sc);
-  genie::layer* lyr = nullptr;
-  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) { lyr = &l; });
-  ASSERT_NE(lyr, nullptr);
-  EXPECT_EQ(lyr->sort_mode_key(), "Index"_key);
-  // The most common depth (0.5) is order 0; larger depths draw first.
-  EXPECT_EQ(sort_order_of(*sc, "Back"), -1);
-  EXPECT_EQ(sort_order_of(*sc, "Mid"), 0);
-  EXPECT_EQ(sort_order_of(*sc, "Mid2"), 0);
-  EXPECT_EQ(sort_order_of(*sc, "Front"), 1);
-  EXPECT_EQ(sort_order_of(*sc, "Kid"), 0) << "an only child keeps order 0";
-
-  // "depth" is neither kept nor saved.
-  const genie::json saved = genie::to_scene_json(*sc);
-  EXPECT_EQ(saved.dump().find("\"depth\""), std::string::npos);
-  EXPECT_EQ(saved["layers"][0]["fields"]["sort_mode"], "Index");
-}
-
-TEST(DepthMigration, OtherModesOnlyLoseTheirDepth) {
-  genie::json doc = {{"genie_scene", 1}, {"fields", genie::json::object()},
-      {"layers", {{{"class", "Layer"}, {"key", "L"}, {"fields", {{"name", "L"}, {"sort_mode", "YSort"}}},
-          {"objects", {depth_object("A", 0.9f), depth_object("B", 0.1f)}}}}}};
-  genie::migrate_scene_document(doc);
-  const genie::json& objects = doc["layers"][0]["objects"];
-  EXPECT_EQ(doc["layers"][0]["fields"]["sort_mode"], "YSort");
-  for (const auto& o : objects) {
-    EXPECT_FALSE(o["components"][0]["fields"].contains("depth"));
-    EXPECT_FALSE(o["components"][0]["fields"].contains("sort_order"));
-  }
 }
 
 // ── Tile sprites (spec/56_scene_grid/DESIGN.md 3.5) ──
@@ -425,145 +319,4 @@ TEST_F(SceneGrid, OneCardTileSpriteStandsOnItsBottomEdge) {
   // Per tile, each tile keeps its own floor line.
   (*map)["sort_per_tile"_key] = true;
   EXPECT_FLOAT_EQ(genie::tile_floor_y(*map, {1, 0}), 16.0f);
-}
-
-namespace {
-
-genie::json upright_map_object(const char* key, bool volume) {
-  genie::json fields = {{"ground_orientation", "Upright"}, {"cell_size", {16.0, 16.0}}};
-  if (volume)
-    fields["volume"] = true;
-  return {{"class", "Object"}, {"key", key}, {"fields", {{"name", key}}}, {"children", genie::json::array()},
-      {"components", {{{"class", "TilemapComponent"}, {"fields", fields}}}}};
-}
-
-} // namespace
-
-TEST(UprightMigration, AnUprightMapLoadsAsATileSpriteSortedPerTile) {
-  genie::register_engine_classes();
-  genie::json doc = {{"genie_scene", 1}, {"fields", genie::json::object()},
-      {"layers", {{{"class", "Layer"}, {"key", "L"}, {"fields", {{"name", "L"}, {"sort_mode", "YSort"}}},
-          {"objects", {upright_map_object("Wall", false), upright_map_object("Box", true)}}}}}};
-  genie::migrate_scene_document(doc);
-  const genie::json& objects = doc["layers"][0]["objects"];
-  const genie::json& wall = objects[0]["components"][0];
-  EXPECT_EQ(wall["class"], "TileSpriteComponent");
-  EXPECT_EQ(wall["fields"]["sort_per_tile"], true) << "per-tile walls keep their look";
-  EXPECT_FALSE(wall["fields"].contains("ground_orientation"));
-  // A volume map was never upright: it stays a tilemap.
-  const genie::json& box = objects[1]["components"][0];
-  EXPECT_EQ(box["class"], "TilemapComponent");
-  EXPECT_FALSE(box["fields"].contains("ground_orientation"));
-
-  auto sc = genie::from_scene_json(doc);
-  ASSERT_TRUE(sc);
-  int sprites = 0;
-  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
-    l.for_each_component<genie::tilemap_component>("TilemapComponent"_key,
-        [&](genie::object&, genie::tilemap_component& m) { sprites += m.tile_sprite() ? 1 : 0; });
-  });
-  EXPECT_EQ(sprites, 1);
-}
-
-TEST(UprightMigration, AnUprightPrefabLoadsAsATileSprite) {
-  genie::register_engine_classes();
-  genie::json doc = {{"genie_prefab", 1}, {"root", upright_map_object("Wall", false)}};
-  auto obj = genie::from_prefab_json(doc);
-  ASSERT_TRUE(obj);
-  auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component("TilemapComponent"_key));
-  ASSERT_NE(map, nullptr);
-  EXPECT_TRUE(map->tile_sprite());
-  EXPECT_TRUE(map->sort_per_tile());
-}
-
-// ── One space (spec/56_scene_grid/DESIGN.md 3.6) ──
-
-namespace {
-
-/// A scene document as an old planar scene saved it: a hero at (40, -48)
-/// and a map with tiles at (2, 1) and (3, -1), with @p fields added.
-genie::json planar_document(const genie::json& fields) {
-  genie::register_engine_classes();
-  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
-  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  auto hero = genie::object::create("Hero");
-  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  pose->set_position(40.0f, -48.0f);
-  hero->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-  auto map_obj = genie::object::create("Map");
-  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  map->set_tileset("tilesets/t.tileset");
-  map->set_tiles({{2, 1}, {3, -1}}, {5, 6});
-  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
-  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(hero)});
-  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
-  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
-  genie::json doc = genie::to_scene_json(*sc);
-  for (const auto& [k, v] : fields.items())
-    doc["fields"][k] = v;
-  return doc;
-}
-
-genie::object* named(genie::scene& sc, const char* name) {
-  genie::object* found = nullptr;
-  sc.for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
-    l.for_each_descendant([&](genie::object& o) {
-      if (o.get_as<std::string>("name"_key, "") == name)
-        found = &o;
-    });
-  });
-  return found;
-}
-
-} // namespace
-
-TEST(OneSpace, APlanarTopDownSceneLoadsUnchangedInTheFloorPlane) {
-  const genie::json doc = planar_document({{"space", "Planar"}, {"nav_mode", "Topdown"}});
-  auto sc = genie::from_scene_json(doc);
-  ASSERT_TRUE(sc);
-  EXPECT_FALSE(sc->vertical_physics());
-  EXPECT_EQ(sc->findField("space"_key), nullptr);
-  EXPECT_EQ(sc->findField("nav_mode"_key), nullptr);
-  auto* pose = dynamic_cast<genie::pose_component*>(named(*sc, "Hero")->find_component("PoseComponent"_key));
-  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
-  EXPECT_FLOAT_EQ(pose->z(), 0.0f);
-  const genie::json saved = genie::to_scene_json(*sc);
-  EXPECT_FALSE(saved["fields"].contains("space"));
-  EXPECT_FALSE(saved["fields"].contains("nav_mode"));
-}
-
-TEST(OneSpace, APlanarSideScrollerLoadsInTheVerticalPlane) {
-  const genie::json doc = planar_document({{"nav_mode", "Sideview"}});
-  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
-  genie::tileset_definition def;
-  def.atlas = "a.atlas";
-  def.grid.tile_size = {16, 16};
-  ts->set_definition(def);
-  (*ts)["state"_key] = "loaded"_key;
-  std::string asked;
-  auto sc = genie::from_scene_json(doc, [&](const genie::tilemap_component& m) -> const genie::tileset_asset* {
-    asked = m.get_as<std::string>("tileset"_key, "");
-    return ts.get();
-  });
-  ASSERT_TRUE(sc);
-  EXPECT_EQ(asked, "tilesets/t.tileset");
-  EXPECT_TRUE(sc->vertical_physics());
-  EXPECT_FLOAT_EQ(sc->cell_size(), 16.0f) << "the tile height";
-  auto* pose = dynamic_cast<genie::pose_component*>(named(*sc, "Hero")->find_component("PoseComponent"_key));
-  EXPECT_FLOAT_EQ(pose->position().x, 40.0f);
-  EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
-  EXPECT_FLOAT_EQ(pose->z(), 48.0f);
-  auto* map = dynamic_cast<genie::tilemap_component*>(named(*sc, "Map")->find_component("TilemapComponent"_key));
-  ASSERT_TRUE(map->volume());
-  EXPECT_EQ(map->get_tile({2, 0}, std::nullopt, {genie::tile_face::south, -2}), 5);
-  EXPECT_EQ(map->get_tile({3, 0}, std::nullopt, {genie::tile_face::south, 0}), 6);
-}
-
-TEST(OneSpace, AVolumeSceneIsNotConvertedAgain) {
-  const genie::json doc = planar_document({{"space", "Volume"}, {"nav_mode", "Sideview"}});
-  auto sc = genie::from_scene_json(doc);
-  ASSERT_TRUE(sc);
-  EXPECT_FALSE(sc->vertical_physics());
-  auto* pose = dynamic_cast<genie::pose_component*>(named(*sc, "Hero")->find_component("PoseComponent"_key));
-  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
 }

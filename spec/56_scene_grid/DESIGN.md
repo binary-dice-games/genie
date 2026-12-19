@@ -38,13 +38,13 @@ In scope: the scene grid; snapping map cells; `(x, y, z)` poses replacing
 `"elevation"` and `"depth"`; the slice rule for objects, tiles and lights;
 subdivided map cells; `TileSpriteComponent` for upright tile art that moves
 freely; removing `"space"` (every scene is a 3D grid) and the `Depth` sort
-mode; loading and converting existing scenes, prefabs and scripts.
+mode; converting the existing demo scenes and prefabs once.
 
 Not in scope: free rotation in 3D, moving maps (platforms, lifts), new view
 pitches, isometric or hex maps on the grid's levels beyond their slice.
 
 Owns or changes: `src/scene` (scene, pose, tilemap_*, new
-`tile_sprite_component`, sort_order, layer, scene_codec, prefab_codec, volume_convert, floor agent, camera, light),
+`tile_sprite_component`, sort_order, layer, scene_codec, prefab_codec, floor agent, camera, light),
 `src/math` (vec3 field view, `view_2d` inputs), `src/physics`,
 `src/navigation`, `src/imgui` and `src/render` (projection inputs, lighting),
 `src/audio`, `src/net`, `src/scripting`, `src/editor` (gizmo, Inspector,
@@ -63,7 +63,7 @@ snapping), `src/mcp`, `src/toolchains/scene_toolchain`, demo content and
    navigation, culling, lighting and picking alike.
 4. **Authored values are kept.** Snapping decides which cells a map
    occupies; the map's float position is stored as authored.
-5. **Existing scenes load and behave as before**, converted on load.
+5. **Existing scenes behave as before**, converted once (section 6).
 
 ## 3. Key abstractions
 
@@ -106,11 +106,8 @@ valued fields"). `"elevation"` and `"depth"` are removed.
   `[x, y, z]`; replication sends all three; an animation key of `[x, y]`
   blends against a `[x, y, z]` rest value on the shared components only;
   `read_vec2_or()` reads the `(x, y)` of a longer vector.
-- **Loading** pads a 2-float position to 3 and folds an old `"elevation"`
-  into `z = e * cell_size` when the object is attached to a layer of a
-  scene (`migrate_legacy_poses()`, scene_migrate.hpp): the scene's cell is
-  known only then. Content files are converted in memory; they are rewritten
-  in the new form when next saved.
+- **Reading** a 2-float position field (a raw field write) gives `z = 0`.
+  Old-format files are not read (section 6).
 
 ### 3.3 Slices
 
@@ -212,11 +209,8 @@ vehicles built from tiles. It is never snapped; it moves smoothly with its
 `"space"` (55 section 2.1) is removed: every scene is the 3D grid, seen in
 `Top` or `Side`. Navigation follows `"physics_plane"` (`Vertical`: the
 jump/fall graph; `Floor`: the level grid of 54 3.5), and `"nav_mode"` is
-removed. A former `Planar` scene loads in the floor plane with its content
-at `z = 0`; one saved with `"nav_mode": Sideview` is converted on load as
-55's Make Volume Scene did (`convert_side_scroller()`, section 6), with the
-tilesets read from the scene's resource directory for its cell height. A
-floor-plane scene keeps Box2D's gravity along +y, so a planar platformer
+removed. A former `Planar` scene became a floor-plane scene with its
+content at `z = 0` (section 6). A floor-plane scene keeps Box2D's gravity along +y, so a planar platformer
 that never set `Sideview` plays unchanged in the floor plane. The Make
 Volume Scene command is gone; the Scene view switches pitch on any scene.
 
@@ -225,10 +219,9 @@ Volume Scene command is gone; the Scene view switches pitch on any scene.
 - `"sort_mode": Depth` (27) is removed. Draw order along the view axis comes
   from the coordinates (54 section 3.3, 55 section 3.3); hand-authored order
   within a slice uses `Index` (now the default) with `"sort_order"`. A
-  `Depth` layer loads as `Index`: each list of siblings gets `"sort_order"`
-  from the rank of its depths (larger depth, lower order; the most common
-  depth maps to 0), so a scene draws as before unless a child's depth put
-  it behind its parent or among another group's children.
+  former `Depth` layer became `Index`: each list of siblings got
+  `"sort_order"` from the rank of its depths (larger depth, lower order; the
+  most common depth mapped to 0).
 - A light takes its slice by the rule of 3.3, like any object. In `Floor`
   its height above the lit floor is its `z` above its storey's floor (54
   3.6) plus its floor pivot height (33, as today); in `Vertical` it lights
@@ -265,14 +258,14 @@ Volume Scene command is gone; the Scene view switches pitch on any scene.
 | Surface | Change |
 |---|---|
 | `Scene."cell_size"` | new, `float`, default 32; replaces `"level_height"` |
-| `Scene."space"`, `"nav_mode"`, `"level_height"` | removed (read on load) |
+| `Scene."space"`, `"nav_mode"`, `"level_height"` | removed |
 | `PoseComponent."position"` | `vec3`; `set_position(x, y, z = 0)` (bison method, script setter) |
-| `PoseComponent."elevation"`, `"depth"`, `set_elevation` | removed (read on load) |
-| `Layer."sort_mode"` | `Index`, `YSort`, `Axis`; `Depth` read on load as `Index` |
+| `PoseComponent."elevation"`, `"depth"`, `set_elevation` | removed |
+| `Layer."sort_mode"` | `Index` (default), `YSort`, `Axis`; an unknown value reads as `Index` |
 | `Scene.cell_of(x, y, z)`, `Scene.slice_of(object)` | new bison methods |
 | `TilemapComponent.grid_origin()` | new bison method, returns `int3` (map cells) |
 | `TilemapComponent."cell_divisions"` | new, `int32_t` 0..8, default 0 (from `"cell_size"` or the tile size); `"cell_size"` stays as that hint |
-| `TilemapComponent."ground_orientation"` | removed: `Flat` maps are floors, `Upright` maps load as tile sprites |
+| `TilemapComponent."ground_orientation"` | removed: maps are floors; upright art is a `TileSpriteComponent` |
 | `TileSpriteComponent` | new component, subclass of `TilemapComponent` (found by its key); `"sort_per_tile"` default off; collision on the object's body |
 | `component::alias_class()` | new virtual: the class key a component also answers to in lookups |
 | Scripts | `pose.position` is `(x, y, z)`; `genie.physics.ray_cast(..., level)` and `find_path(..., start_level, end_level)` keep levels; `find_path_3d` returns world `(x, y, z)` |
@@ -286,14 +279,17 @@ error naming the object.
 
 ## 6. Converting existing content
 
-Applied by the loaders, by the editor on open (saved in the new form on the
-next save) and by `tools/demo_content`:
+Content was converted once, when this project landed: the demo scenes and
+prefabs were loaded through temporary load-time converters and saved in the
+new form, then the converters (`scene_migrate`, `volume_convert`) were
+deleted. Loaders read only the new form; older scene, prefab and save-slot
+files are not supported. The conversion applied was:
 
 | Old | New |
 |---|---|
 | `"position": [x, y]`, `"elevation": e` | `[x, y, e * cell_size]` |
 | `"level_height": h` | `"cell_size": h` |
-| `Planar` scene with `"nav_mode": Sideview` | converted on load (`convert_side_scroller()`, as 55's Make Volume Scene did), `"physics_plane": Vertical` |
+| `Planar` scene with `"nav_mode": Sideview` | objects `(x, y)` to `(x, 0, -y)` as 55's Make Volume Scene did, `"physics_plane": Vertical` |
 | Any other `Planar` scene | the floor plane, content at `z = 0`; `"space"` and `"nav_mode"` dropped |
 | Map `"cell_size": c` (orthogonal) | kept; with `"cell_divisions"` 0 it picks scene cell / `c`, rounded to 1..8 (warning if not exact) |
 | Planar map with `"ground_orientation": Upright` | the same component as a `TileSpriteComponent` with `"sort_per_tile"` on (scenes and prefabs); `"collision"` on its tiles becomes a static body at its pose |
@@ -352,7 +348,7 @@ Depends on 53, 54 and 55 (whose `DESIGN.md` files lose `"space"`,
 `"level_height"` and `"elevation"` when this lands), 27 (sort modes), 11 and
 17 (worlds and nav volume), 39 and 46 (replicated pose), 23 (script pose
 API), 24 (prefab overrides of `"position"`), 43 (saved games: old slot files
-convert on load). No bison or wish change expected: a `vec3` field is a flat
+are not read). No bison or wish change expected: a `vec3` field is a flat
 float array as `vec2` is (spec/02_math/DESIGN.md).
 
 ## 10. Testing
@@ -363,12 +359,12 @@ float array as `vec2` is (spec/02_math/DESIGN.md).
 - A flat orthogonal map and a volume map on the same level collide in one
   world; a map at another snapped level does not.
 - Pose: child world position under rotation in both physics planes.
-- Loading: old scenes, prefabs and save slots convert per section 6; demo
-  screenshots unchanged on both backends.
+- The resaved demo scenes draw as before: demo screenshots unchanged on
+  both backends.
 - Slices: a sprite, body and trigger at the same depth coordinate share a
   physics world and nav slice; one exactly on a floor stays on its level.
 - Lights: lit slice and height from position in both planes.
 - Subdivided map: a 16 px map on a 32 px grid shares scene cells, world and
   nav cells with a 32 px map; moving its position snaps by 16 px steps.
 - Tile sprite: moves smoothly with its rigidbody, its tile collision moving
-  with it; an old `Upright` planar map loads as one and draws the same.
+  with it.

@@ -7,8 +7,8 @@
       {
         "class": "PoseComponent",
         "fields": {
-          "depth": 0.5,
           "position": [
+            0.0,
             0.0,
             0.0
           ]
@@ -18,7 +18,22 @@
         "class": "ScriptComponent",
         "fields": {
           "slots": {
-            "$bison": "BgEDnAbM9QIAAAAAtQyorwYBBoLzs54DAZwGzPUCAAAAAKA+b6oHHHNjcmlwdHMvZGVtb3MvcGVyc2lzdGVuY2UucHmhX2hTBgEBnAbM9QIAAAAAvo16jgIAAAAA4EfkYwcFUHVyc2W+jXqOAgAAAAA="
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Purse",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/demos/persistence.py"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

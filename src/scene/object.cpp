@@ -12,7 +12,6 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
-#include "src/scene/scene_migrate.hpp"
 
 #include "src/rmi/shared/ids.hpp"
 
@@ -112,11 +111,8 @@ void object::add_child(key_t name, dynamic_ptr child) {
   // have no other way to run link_parents(), and world_transform()/
   // scene::find_object() references depend on it.
   link_parents(*this);
-  if (auto* owning_layer = find_owning_layer(*this)) {
-    if (const scene* sc = owning_layer->owning_scene())
-      migrate_legacy_poses(*this, sc->cell_size());
+  if (auto* owning_layer = find_owning_layer(*this))
     owning_layer->invalidate_component_index();
-  }
 }
 
 transform2d object::world_transform() const {
