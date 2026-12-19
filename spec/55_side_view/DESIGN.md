@@ -5,8 +5,14 @@ the elevation field, level height and signed levels of
 [../54_tilemap_levels](../54_tilemap_levels/DESIGN.md) are taken; the rest of
 54 is not built.
 
+Positions, cells and slices were later unified by
+[../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md): `z` is in world
+units (no `"elevation"`), the cell is the scene's `"cell_size"` (no
+`"level_height"`), and there is no `"space"`: every scene is the 3D grid
+(56 section 3.6), which this document now describes.
+
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
-(blocks and faces, headings), 54 (levels, ramps, elevation),
+(blocks and faces, headings), 54 (levels, ramps, heights),
 [../49_fake_perspective/DESIGN.md](../49_fake_perspective/DESIGN.md),
 [../11_physics/DESIGN.md](../11_physics/DESIGN.md) and
 [../17_navigation/DESIGN.md](../17_navigation/DESIGN.md). Project-wide
@@ -34,11 +40,11 @@ games, directional character art.
 |---|---|---|---|
 | x | sideways | screen right | screen right |
 | y | depth on the floor (south is +y) | screen down | into the screen (-y is farther) |
-| z | height, in levels | screen up (oblique, 53 3.5) | screen up |
+| z | height, in world units | screen up (oblique, 53 3.5) | screen up |
 
-`x` and `y` are an object's world position, as today. `z` is its `"elevation"`
-(54 section 3.2). A grid cell is a cube: cell width, cell depth and level
-height are equal.
+`(x, y, z)` is an object's pose position (56 section 3.2). A grid cell is a
+cube of the scene's `"cell_size"`: cell width, cell depth and level height
+are equal.
 
 A **view** is a heading (53: `North`, `East`, `South`, `West`) and a **pitch**
 (`Top`, `Side`). With `q` the turned floor position, both orthographic views
@@ -55,19 +61,18 @@ oblique view) and `k = 0` for `Side`.
 In side view a `floor` face is seen from either side under perspective: from
 above below the horizon (the top of the block under it) and from below above it.
 
-### 2.1 Volume scenes are opt-in
+### 2.1 Every scene is the grid
 
-Scene field `"space"` (`key`): `Planar` (default) or `Volume`.
-
-- `Planar` is exactly today's engine, including side-scrollers that use world y
-  as height, their Box2D gravity and `Sideview` navigation. Nothing changes.
-- `Volume` uses this document: z is height and either pitch may look at the
-  scene. Top-down scenes that use 53 and 54 switch to it with no change to
-  their data.
+This project first added an opt-in scene field `"space"` (`Planar`
+default, `Volume`); spec 56 removed it. Every scene uses this document: z
+is height and either pitch may look at it. A scene saved as a planar
+side-scroller (`"nav_mode": Sideview`) is converted on load as Make Volume
+Scene did (section 4); any other planar scene loads in the `Floor` plane at
+`z = 0`.
 
 ### 2.2 The physics plane
 
-Scene field `"physics_plane"` (`key`, volume scenes) says which plane of the
+Scene field `"physics_plane"` (`key`) says which plane of the
 grid the game is played in. It is independent of the view's pitch.
 
 | Value | Simulated | Fixed | Gravity | Games |
@@ -176,8 +181,8 @@ of its `north` or `south` faces collides.
 
 ### 3.5 Navigation
 
-Navigation follows the physics plane, not the view; `"nav_mode"` is ignored in
-volume scenes. `Floor` is 54 section 3.5. `Vertical` is today's `Sideview`
+Navigation follows the physics plane, not the view (`"nav_mode"` was
+removed by 56). `Floor` is 54 section 3.5. `Vertical` is today's `Sideview`
 graph (17: walk, fall, jump) built from the collision of 3.4, one grid per
 depth row, with jumps rising along z. Paths do not change rows.
 
@@ -191,12 +196,10 @@ depth row, with jumps rising along z. Paths do not change rows.
 
 ## 4. Editor
 
-- **View control:** `Top | Side` beside `N E S W`. Transient, per Scene view.
-  On a flat scene it asks whether the scene is a side-scroller (converted as
-  by Make Volume Scene) or top-down (only `"space"` and the tilemaps'
-  `"volume"` change), then shows the side view. In a volume scene the palette
-  offers the faces for a flat orthogonal map too; picking one makes it a
-  volume map.
+- **View control:** `Top | Side` beside `N E S W`. Transient, per Scene view,
+  on every scene. The palette offers the faces for a flat orthogonal map
+  too; picking one makes it a volume map. (Before 56 a flat scene first
+  asked whether it was a side-scroller or top-down and converted it.)
 - **Slice control:** 53's Level control is the level in `Top`, the depth row in
   `Side` (`PgUp`/`PgDn`). View > "Hide Nearer Slices" hides the rows in front.
 - **2D / 3D:** transient, per Scene view. 3D applies ground perspective (the
@@ -213,12 +216,13 @@ depth row, with jumps rising along z. Paths do not change rows.
   in 3D.
 - **Terrain autotiling** applies to facing faces in `Side` view (neighbours in
   x and z), and to floors in `Top` as today.
-- Gizmos in `Side` move x and elevation within the active slice; depth is
+- Gizmos in `Side` move x and height (z) within the active slice; depth is
   edited in the Inspector or with the slice keys.
-- **Make Volume Scene** (scene menu, confirmed, undoable) converts a planar
-  side-scroller: object `(x, y)` becomes `x`, elevation `-y / cell`, depth 0;
-  tile `(cx, cy)` becomes the facing face of block `(cx, 0, -cy - 1)`;
-  `"physics_plane"` becomes `Vertical`. Physics behaves as before.
+- **Side-scroller conversion** (`convert_side_scroller()`; this project's
+  Make Volume Scene command, removed by 56, which runs it on load): object
+  `(x, y, z)` becomes `(x, 0, z - y)`; tile `(cx, cy)` becomes the facing
+  face of block `(cx, 0, -cy - 1)`; `"physics_plane"` becomes `Vertical`.
+  Physics behaves as before.
 
 ## 5. Design decisions
 
@@ -229,6 +233,7 @@ depth row, with jumps rising along z. Paths do not change rows.
   jumping, which needs height integrated outside Box2D or a 3D engine, and no
   targeted game needs it.
 - **D3. Opt-in `"space"`** rather than reinterpreting existing scenes.
+  Superseded by 56 D6: one space, with old scenes converted on load.
 - **D4. Collision is decided by face direction against the physics plane,** so
   house walls stay thin and platformer blocks are solid with one rule.
 - **D5. Side perspective is a true pinhole,** unlike the top view's ground

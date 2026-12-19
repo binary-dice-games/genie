@@ -169,7 +169,16 @@ removed; the Make Volume Scene command removed.
 **Tests:** existing planar top-down and side-scroller tests pass through the
 volume paths; demo screenshots unchanged on both backends.
 
-## Step 7: docs and other specs
+## Step 7: docs and other specs [done: docs/tilemaps.md (tile sprites,
+levels and set-up without `"space"`), docs/perspective.md, docs/shadows.md,
+docs/scripting.md and the README's sorting and side-view lines; the
+`DESIGN.md` of 04 (pose `(x, y, z)`), 27 (no `Depth` mode in the API,
+invariants or editor), 53 (upright maps are tile sprites), 54 (height `z`,
+`"cell_size"`, the slice rule) and 55 (one space, the load-time
+side-scroller conversion) describe the current fields, keeping notes on
+what they first introduced. Beyond the list: short notes in 17
+(`"nav_mode"`), 25 and 28 (pose `"depth"`), 30, 33 and 49
+(`"ground_orientation"` on tilemaps); `spec/INDEX.md`]
 
 **Deliverables:** `docs/tilemaps.md`, `docs/perspective.md`,
 `docs/scripting.md`, README feature lines; the `DESIGN.md` of 04, 27, 53,

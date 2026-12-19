@@ -189,7 +189,7 @@ toggles the grid overlay. Each stroke is one undo step.
 A **volume** tilemap (orthogonal grids) has, besides the floor tiles of its
 cells, the four side faces of the block on each cell, `north`, `east`,
 `south` and `west`, stacked in levels one cell tall. Create one
-with Create > 2D > Volume Tilemap, or turn a planar map into one with **Make
+with Create > 2D > Volume Tilemap, or turn a flat map into one with **Make
 Volume** in the Inspector (click twice; it can be undone): the tiles become
 floor tiles. A tile sprite (below) is never a volume map.
 
@@ -236,7 +236,7 @@ slope, from its low end on its own level or from the level above at its top
 end, so its sides are closed and no path cuts across it. `find_path` takes
 `start_level` and `end_level` and returns each point's `level`; the nav
 overlay shows the active Level, with a tick on ramp cells. A floor directly
-above a ramp is ignored. In a `Volume` scene, static bodies, terrain zones,
+above a ramp is ignored. Static bodies, terrain zones,
 dynamic obstacles, blocking floor tiles and walls act on their own level (an
 object's level is the scene cell holding its height, `position.z`). Two options widen a path:
 `allow_drops=True` lets a walker step off a floor's edge and fall to the
@@ -244,8 +244,8 @@ floor below (as a FloorAgentComponent does), and `allow_flight=True` flies
 through the air between levels: up and down where no floor is in the way, at
 most one level above the highest floor.
 
-**Levels in physics.** In a `Volume` scene each level is its own physics
-world: bodies, triggers, floors and walls of different levels never touch.
+**Levels in physics.** In the `Floor` physics plane each level is its own
+physics world: bodies, triggers, floors and walls of different levels never touch.
 A ramp belongs to both levels it joins: thin guards line its sides in both,
 and its ends stay open. Add a **FloorAgentComponent** to a character to walk
 it up and down ramps: after every physics step it sets the object's

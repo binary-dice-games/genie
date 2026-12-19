@@ -269,7 +269,7 @@ still considers all visible layers; restricting clicks to the active layer
 ### 6.5 Distance does not change draw order or depth
 
 Chosen: `"order"` still sorts layers (Forward compositing) and
-`pose_component::"depth"` still drives the Deferred depth test, exactly as
+`pose_component::"depth"` (since removed, spec/56_scene_grid) still drove the Deferred depth test, exactly as
 today (`spec/07_rendering/DESIGN.md`). Rejected: deriving depth or order
 from distance. Depth must stay in roughly `[0, 1]` with no normalization
 (the "no world-space near/far depth normalization" known limit), so adding a

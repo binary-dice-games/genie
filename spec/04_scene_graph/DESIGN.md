@@ -14,15 +14,14 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
   audio, animation, video, navigation — see each subsystem's own
   `DESIGN.md`) derives from this and lives in `src/scene/` alongside the
   core ones below, following the same field/registration pattern.
-  - **`pose_component`** — `vec2 position` (a single vector field, accessed
-    via `field_vector_view`/`vec2_field_view`, `spec/02_math/DESIGN.md`; *not*
-    `position_x`/`position_y` — per the root
+  - **`pose_component`** — `vec3 position` `(x, y, z)` in world units, `z`
+    the height (a single vector field, accessed via `field_vector_view`,
+    `spec/02_math/DESIGN.md`; *not* `position_x`/`position_y` — per the root
     [DESIGN.md](../01_core_architecture/DESIGN.md#architectural-decisions)'s vector-field
-    decision, a vector-shaped value is always one field), `rotation`
-    (`float`, radians), `vec2 scale` (default `{1, 1}`), `depth` (`float`,
-    default `0` — base depth for the deferred rendering pipeline's geometry
-    pass, see `spec/07_rendering/DESIGN.md`; has no dedicated setter since it
-    doesn't affect the XY culling AABB), `sort_order` (`int32_t`) and
+    decision, a vector-shaped value is always one field; see
+    [spec/56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) section 3.2),
+    `rotation` (`float`, radians), `vec2 scale` (default `{1, 1}`),
+    `sort_order` (`int32_t`) and
     `vec2 sort_offset` (draw-order key and sort point on a sorted layer,
     [spec/27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)
     section 3.2). For *array*-shaped fields (a list
@@ -30,7 +29,7 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     (`spec/02_math/DESIGN.md`) — that is a different adaptor from the
     single-vector one `position`/`scale` use.
     Position/rotation/scale are written through dedicated bison-method
-    setters (`set_position(x, y)`, `set_rotation(r)`, `set_scale(x, y)`,
+    setters (`set_position(x, y[, z])`, `set_rotation(r)`, `set_scale(x, y)`,
     each still taking separate numeric arguments over the bison method-call
     boundary even though the underlying field is a single vector) rather
     than plain field writes — the setters walk up to the owning `layer` via
@@ -41,7 +40,7 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
     safe because a freshly loaded/cloned `layer`'s quad-tree starts
     empty/dirty and rebuilds lazily on first query. Exposes a non-field C++
     helper `transform2d local_transform()` (not `const` -- `vec2_field_view`
-    needs a mutable `bison::field&`). `depth()` is a cached read accessor
+    needs a mutable `bison::field&`). `position()` is a cached read accessor
     (see "Hot field pointer cache" below).
   - **`sprite_component`** — `grid_cols`/`grid_rows` (`int32_t`, default `1`;
     `>1` produces a grid of quads rather than a single quad), `width`/
@@ -192,7 +191,7 @@ re-resolving it via `findField()`/`get_as()`/`operator[]` on every call.
 Covered so far: `object::"id"` and its `"components"` collection field (the
 latter cached inside `find_component()`, called at least once per ancestor
 per object per frame via `world_transform()`'s recursive walk);
-`layer::"visible"`; `pose_component::"position"/"rotation"/"scale"/"depth"`;
+`layer::"visible"`; `pose_component::"position"/"rotation"/"scale"`;
 `sprite_component::"grid_cols"/"grid_rows"/"width"/"height"`;
 `rigidbody_component`'s Box2D material/body fields plus `"velocity"`/
 `"pending_velocity"`/`"velocity_request_id"`/`"pending_impulse"`/

@@ -1,8 +1,8 @@
 # 56_scene_grid — one scene grid and (x, y, z) positions
 
-Status: in progress (steps 1-6 of [PLAN.md](PLAN.md) done: the scene grid,
-one slice rule, snapped and subdivided maps, (x, y, z) positions, no depth
-field or `Depth` sort mode, `TileSpriteComponent`, one space).
+Status: implemented (all steps of [PLAN.md](PLAN.md): the scene grid, one
+slice rule, snapped and subdivided maps, (x, y, z) positions, no depth
+field or `Depth` sort mode, `TileSpriteComponent`, one space, docs).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)

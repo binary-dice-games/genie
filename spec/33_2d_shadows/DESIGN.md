@@ -339,7 +339,7 @@ is a wall or every tile is floor. Walls and floor go on separate tilemaps.
 |---|---|---|---|
 | `"cast_shadows"` | bool | false | Every tile of an `Upright` map projects a shadow (its image's alpha silhouette, current animation frame). |
 | `"receive_shadows"` | bool | true | Shadows falling on the tiles darken them. |
-| `"ground_orientation"` | enum `Upright`/`Flat` | `Flat` | `Flat` = floor (the previous behaviour); `Upright` = every tile is a standing card. |
+| `"ground_orientation"` | enum `Upright`/`Flat` | `Flat` | `Flat` = floor (the previous behaviour); `Upright` = every tile is a standing card. Removed by spec/56_scene_grid 3.5: tilemaps are floor and `TileSpriteComponent` holds upright tiles. |
 | `"shadow_height"` | float | 0 | Card height of every tile in world units; 0 = the tile image's height. |
 
 **Tile cards.** A drawn tile of an `Upright` map is the card of 3.1 with its

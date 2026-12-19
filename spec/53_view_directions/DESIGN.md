@@ -117,8 +117,10 @@ Gameplay stays in world space. Scripts get `genie.camera.direction`,
 - **Planar** (`false`): exactly today's map. An `Upright` planar map is a set
   of billboards (props, trees) that face the viewer in every direction. In a
   turned view a stamp's pieces share the stamp's floor centre as billboard
-  base, so a stacked stamp does not split.
-- **Volume** (`true`): cells hold faces; `"ground_orientation"` is ignored.
+  base, so a stacked stamp does not split. (spec/56_scene_grid section 3.5
+  later moved upright tiles to `TileSpriteComponent`; a planar
+  `TilemapComponent` is now always floor.)
+- **Volume** (`true`): cells hold faces. A tile sprite is never a volume map.
   Orthogonal grids only, on an unrotated, positively scaled object; otherwise
   one warning and the map draws nothing. `"flip_x"`/`"flip_y"` are ignored
   with a warning.
@@ -246,9 +248,10 @@ layer. `sort_cells()` implements this and picking uses the same order.
   view. An overlay can mark them (View menu, "Side Walls", default off).
 - **Thickness is built by hand** (section 4.1): a block at least one cell
   thick, its sides wall faces and its top a floor face one level up.
-- **Make Volume** (Inspector button, confirmed, undoable): `Flat` maps become
-  floor faces; `Upright` maps become `south` faces, with the stacked pieces of
-  a stamp (49 section 3.4) on successive levels of one line. The dialog states that
+- **Make Volume** (Inspector button, confirmed, undoable): a flat map's
+  tiles become floor faces. (Upright maps became `south` faces, with the
+  stacked pieces of a stamp on successive levels, until spec/56_scene_grid
+  made them tile sprites, which have no volume form.) The dialog states that
   wall collision changes from whole cells to thin strips. Create > 2D > Tilemap
   keeps creating planar maps; a second entry creates a volume map.
 
