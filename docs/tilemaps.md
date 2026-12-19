@@ -190,9 +190,8 @@ A **volume** tilemap (orthogonal grids) has, besides the floor tiles of its
 cells, the four side faces of the block on each cell, `north`, `east`,
 `south` and `west`, stacked in levels one cell tall. Create one
 with Create > 2D > Volume Tilemap, or turn a planar map into one with **Make
-Volume** in the Inspector (click twice; it can be undone). `Flat` maps become
-floor tiles; `Upright` maps become `south` faces, stamp columns on successive
-levels.
+Volume** in the Inspector (click twice; it can be undone): the tiles become
+floor tiles. A tile sprite (below) is never a volume map.
 
 **Faces.** A face is addressed by cell `(x, y)`, level and face name, and is
 seen only from outside its block: `south` looking north, `north` looking
@@ -311,11 +310,34 @@ methods take an optional `page`. Design:
 
 ## Shadows
 
-A tilemap is floor by default: shadows lie on it and it casts none. Set its
-**Ground Orientation** to `Upright` and turn on **Cast Shadows** to make every
-tile a wall that throws shadows; see [shadows.md](shadows.md#tilemaps).
-The setting is per tilemap, so keep floor and walls on separate maps. The
-`tilemap_shadows` demo scene is a walled courtyard built this way.
+A tilemap is floor: shadows lie on it and it casts none. Upright tile art
+(walls, props, characters) is a **TileSpriteComponent**; turn on its **Cast
+Shadows** to make every tile throw shadows; see
+[shadows.md](shadows.md#tilemaps). Keep floor and walls on separate objects.
+The `tilemap_shadows` demo scene is a walled courtyard built this way.
+
+## Tile sprites
+
+A **TileSpriteComponent** (Inspector > Add Component > Tile Sprite Component) is tile art
+that stands upright and moves with its object like a sprite: it has every
+TilemapComponent field and is painted with the same tools, but it is never
+snapped to the scene grid (its cell is the tileset's tile size, and it
+follows its pose's position, rotation and scale smoothly) and is never a
+volume map. Its slice comes from its object's depth coordinate, like any
+object.
+
+- **Sort Per Tile** off (the default): the whole sprite is one card standing
+  on the bottom edge of its tiles, sorted and turned as one object about the
+  middle of that edge. Use it for a character or a prop.
+- **Sort Per Tile** on: each tile stands on its own row's bottom edge and
+  sorts on its own, for a long wall a character walks in front of and behind.
+  A scene saved with an old `Ground Orientation: Upright` tilemap loads as a
+  tile sprite with Sort Per Tile on.
+
+Collision tiles join the object's rigid body when it has one, so they move
+with it; otherwise they form a static body at the pose. Only a static tile
+sprite blocks navigation. Design:
+[spec/56_scene_grid/DESIGN.md](../spec/56_scene_grid/DESIGN.md) section 3.5.
 
 ## Blocking light
 

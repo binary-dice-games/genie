@@ -82,7 +82,14 @@ object& group_root(object& obj) {
 
 vec2 sort_point(object& obj) {
   auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-  const vec2 offset = pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
+  vec2 offset = pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
+  // A one-card tile sprite sorts by the middle of the floor line it stands
+  // on (spec/56_scene_grid/DESIGN.md 3.5), plus the pose's offset.
+  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TileSpriteComponent"_key));
+      map && !map->sort_per_tile()) {
+    if (const auto b = map->bounds())
+      offset = offset + tile_floor_point(*map, {(*b)[0], (*b)[1]});
+  }
   return obj.world_transform().apply(offset);
 }
 

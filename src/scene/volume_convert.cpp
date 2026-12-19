@@ -22,6 +22,8 @@ std::optional<volume_conversion> volume_conversion::apply(scene& sc, asset_manag
   float height = sc.cell_size();
   bool sized = false, supported = true;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object&, tilemap_component& map) {
+    if (map.tile_sprite())
+      return; // free upright art: not part of the grid
     const tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();
     const tile_grid grid = map.grid(ts);
     supported = supported && grid.orientation() == tile_orientation::Orthogonal;
@@ -46,7 +48,10 @@ std::optional<volume_conversion> volume_conversion::apply(scene& sc, asset_manag
   if (top_down) {
     // A flat map's tiles are a volume map's ground floor.
     sc.for_each_component<tilemap_component>(
-        "TilemapComponent"_key, [&](layer&, object&, tilemap_component& map) { set(map, "volume"_key, true, false); });
+        "TilemapComponent"_key, [&](layer&, object&, tilemap_component& map) {
+          if (!map.tile_sprite())
+            set(map, "volume"_key, true, false);
+        });
     return out;
   }
   set(sc, "physics_plane"_key, key_t{"Vertical"}, key_t{"Floor"});
@@ -64,8 +69,8 @@ std::optional<volume_conversion> volume_conversion::apply(scene& sc, asset_manag
         set(*cam, "view_pitch"_key, key_t{"Side"}, key_t{"Top"});
 
       auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
-      if (!map)
-        return;
+      if (!map || map->tile_sprite())
+        return; // a tile sprite moves with its pose like any object
       std::vector<tile_coord> cells;
       std::vector<int32_t> ids;
       map->for_each_chunk([&](tile_coord chunk, const int32_t* values) {

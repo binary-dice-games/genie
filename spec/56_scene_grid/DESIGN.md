@@ -1,8 +1,8 @@
 # 56_scene_grid — one scene grid and (x, y, z) positions
 
-Status: in progress (steps 1-4 of [PLAN.md](PLAN.md) done: the scene grid,
+Status: in progress (steps 1-5 of [PLAN.md](PLAN.md) done: the scene grid,
 one slice rule, snapped and subdivided maps, (x, y, z) positions, no depth
-field or `Depth` sort mode).
+field or `Depth` sort mode, `TileSpriteComponent`).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
@@ -178,24 +178,34 @@ the position smoothly moves the tiles one map cell at a time.
 
 ### 3.5 Tile sprites
 
-`TileSpriteComponent` (new, `"genie"`, parent `Component`) draws a small
-grid of tileset tiles as one upright card at its object's pose, like a
-`SpriteComponent`: trees, houses' facades as props, and characters or
+`TileSpriteComponent` (new, `"genie"`, parent `TilemapComponent`) draws a
+small grid of tileset tiles upright at its object's pose, like a
+`SpriteComponent`: trees, houses' facades as props, walls, and characters or
 vehicles built from tiles. It is never snapped; it moves smoothly with its
 `(x, y, z)` and takes its slice from its depth coordinate like any object
 (3.3).
 
-- It shares `TilemapComponent`'s tile storage, tileset, pages and playback
-  (45), color, emissive, mirroring and stamp rules, through a common base
-  `tile_grid` (C++ only; both components expose the same fields and
-  methods). Its tile cell is the tileset's tile size, scaled by the pose.
-- It draws and sorts as one unit by its floor pivot (27), a billboard in
-  every view direction as an `Upright` planar map does today (53 3.3), and
-  rotates and scales with its pose (3.2).
+- It is a subclass of `TilemapComponent` in bison and C++
+  (`tile_sprite_component`), so it has the same tile storage, tileset, pages
+  and playback (45), color, emissive, mirroring and stamp rules, fields,
+  methods and editor tools. Its `component::alias_class()` is
+  `"TilemapComponent"`: `object::find_component()` and
+  `layer::for_each_component()` return it for that key, so every consumer
+  of tilemaps sees it, and `tilemap_component::tile_sprite()` tells it
+  apart. Its tile cell is the tileset's tile size, transformed by the whole
+  pose (rotation and scale included). It is never a volume map.
+- `"sort_per_tile"` off (the default for a new one): it draws and sorts as
+  one unit, every tile standing on the bottom edge of its tiles' bounds and
+  billboarded about the middle of that edge, which is also its sort point
+  (27). On: each tile stands on its own row's bottom edge and sorts alone,
+  as an `Upright` planar map did (53 3.3); long walls use it.
 - Its tiles' collision shapes are added to the object's rigidbody when it
   has one (so they move with it), otherwise to a static body at its pose,
-  in the world of its slice. Its tiles open or block navigation only through
-  that body (17 static bodies), not as grid cells.
+  in the world of its slice. Its tiles block navigation only when that body
+  is static (a dynamic or kinematic one moves away from the bake).
+- Rejected: a `tile_grid` base shared by two sibling components. Every field
+  and tool would be duplicated or moved, and the name is taken by the grid
+  geometry struct; a subclass with an alias shares everything for free.
 
 ### 3.6 One space
 
@@ -258,7 +268,8 @@ Vertical`; `"nav_mode"` is removed.
 | `TilemapComponent.grid_origin()` | new bison method, returns `int3` (map cells) |
 | `TilemapComponent."cell_divisions"` | new, `int32_t` 0..8, default 0 (from `"cell_size"` or the tile size); `"cell_size"` stays as that hint |
 | `TilemapComponent."ground_orientation"` | removed: `Flat` maps are floors, `Upright` maps load as tile sprites |
-| `TileSpriteComponent` | new component: tile storage, tileset, pages and playback as `TilemapComponent`; collision on the object's body |
+| `TileSpriteComponent` | new component, subclass of `TilemapComponent` (found by its key); `"sort_per_tile"` default off; collision on the object's body |
+| `component::alias_class()` | new virtual: the class key a component also answers to in lookups |
 | Scripts | `pose.position` is `(x, y, z)`; `genie.physics.ray_cast(..., level)` and `find_path(..., start_level, end_level)` keep levels; `find_path_3d` returns world `(x, y, z)` |
 | Network | `"position"` replicated and interpolated with z |
 | MCP | object tools read and write 3-component positions; 2-component input means `z = 0` |
@@ -279,7 +290,7 @@ next save) and by `tools/demo_content`:
 | `"level_height": h` | `"cell_size": h` |
 | `Planar` scene, `"nav_mode": Sideview` or `"physics_plane"` implied vertical | 55's Make Volume Scene conversion, `"physics_plane": Vertical` |
 | Map `"cell_size": c` (orthogonal) | kept; with `"cell_divisions"` 0 it picks scene cell / `c`, rounded to 1..8 (warning if not exact) |
-| Planar map with `"ground_orientation": Upright` | the same object with a `TileSpriteComponent` holding its tiles and settings; `"collision"` on its tiles becomes a static body at its pose |
+| Planar map with `"ground_orientation": Upright` | the same component as a `TileSpriteComponent` with `"sort_per_tile"` on (scenes and prefabs); `"collision"` on its tiles becomes a static body at its pose |
 | `"depth"` elsewhere, layer `Depth` | layer `Index`, `"sort_order"` = rank of `-depth` within each sibling group |
 | `"depth"` elsewhere, other modes | dropped (it did not affect them) |
 

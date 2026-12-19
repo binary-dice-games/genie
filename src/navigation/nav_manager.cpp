@@ -139,6 +139,12 @@ void for_each_baked_tilemap(scene& sc, asset_manager* assets,
       auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
       if (!map)
         return;
+      // A tile sprite on a moving body does not bake into the nav grid
+      // (spec/56_scene_grid/DESIGN.md 3.5); a static one blocks as its tiles.
+      if (map->tile_sprite())
+        if (const auto* rb = obj.find_component("RigidbodyComponent"_key);
+            rb && rb->get_as<key_t>("body_type"_key, "Static"_key) != "Static"_key)
+          return;
       tileset_asset* ts = assets ? map->resolved_tileset(*assets) : map->cached_tileset();
       if (ts && ts->state() == "loaded"_key)
         fn(obj, *map, *ts);

@@ -177,6 +177,17 @@ struct tracked_tilemap {
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
 };
 
+/// @brief The collision of a `TileSpriteComponent` (spec/56_scene_grid
+///        DESIGN 3.5): its tiles' shapes on the object's rigidbody body, or
+///        on a static body of its own that follows the pose.
+struct tracked_tile_sprite {
+  b2BodyId body{};    ///< The body the shapes are on.
+  bool own = false;   ///< `body` is ours (the object has no rigidbody).
+  int32_t slice = 0;  ///< The world an own body is in.
+  uint64_t stamp = 0; ///< Tiles, tileset, scale and material the shapes were built from.
+  std::vector<b2ShapeId> shapes;
+};
+
 /// @brief Box2D pre-solve of a one-way platform (spec/55_side_view DESIGN
 ///        3.4): only a body coming down onto it, or resting on it, touches it.
 ///        World y is down. @p context is the set of platform shapes.
@@ -213,6 +224,7 @@ struct world_state {
   std::map<int32_t, slice_world> slices; ///< created on first use
   std::unordered_set<key_t, key_t, key_t> level_changed; ///< floor agents moved this step
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
+  std::unordered_map<key_t, tracked_tile_sprite, key_t, key_t> tile_sprites;
   std::size_t tilemap_chunk_builds = 0;
   float accumulator = 0.0f;
   int32_t last_steps = 0; ///< fixed steps the last step_scene() ran
@@ -481,6 +493,8 @@ void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidb
 // (spec/11_physics/DESIGN.md's "Trigger volumes" section) so
 // publish_sensor_events() can resolve a sensor/visitor shape's object id back
 // to a real object& later this same step.
+void sync_tile_sprites(scene& sc, world_state& state);
+
 void sync_pre_step(scene& sc, world_state& state) {
   state.current_objects.clear();
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component&) {
@@ -556,6 +570,8 @@ void sync_pre_step(scene& sc, world_state& state) {
       ++it;
     }
   }
+  // After the bodies: a tile sprite's shapes go on its object's body.
+  sync_tile_sprites(sc, state);
 }
 
 uint64_t stamp_mix(uint64_t h, uint64_t v) {
@@ -606,8 +622,8 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
   std::unordered_set<key_t, key_t, key_t> seen;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
     map.bind_owner(obj);
-    if (!map.collision_enabled())
-      return;
+    if (map.tile_sprite() || !map.collision_enabled())
+      return; // a tile sprite collides on its object's body: sync_tile_sprites()
     tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();
     if (!ts || ts->state() != "loaded"_key)
       return;
@@ -749,6 +765,114 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       for (auto& [slice, body] : it->second.bodies)
         b2DestroyBody(body);
       it = state.tilemaps.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
+/// @brief Destroys @p ts's shapes (when their body still exists) and its own
+///        body.
+void release_tile_sprite(tracked_tile_sprite& ts) {
+  if (b2Body_IsValid(ts.body)) {
+    for (b2ShapeId shape : ts.shapes)
+      if (b2Shape_IsValid(shape))
+        b2DestroyShape(shape, /*updateBodyMass=*/true);
+    if (ts.own)
+      b2DestroyBody(ts.body);
+  }
+  ts.shapes.clear();
+  ts.body = b2_nullBodyId;
+  ts.own = false;
+}
+
+// Gives every TileSpriteComponent with collision its tiles' shapes, on the
+// object's rigidbody body when it has one (so they move with it), else on a
+// static body of its own placed at the object's pose in its slice's world
+// (spec/56_scene_grid/DESIGN.md 3.5). Runs every step after the bodies are
+// synced, since a body can be rebuilt (a slice change) or the pose moved.
+void sync_tile_sprites(scene& sc, world_state& state) {
+  std::unordered_set<key_t, key_t, key_t> seen;
+  sc.for_each_component<tilemap_component>("TileSpriteComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
+    map.bind_owner(obj);
+    if (!map.collision_enabled())
+      return;
+    tileset_asset* ts = state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset();
+    if (!ts || ts->state() != "loaded"_key)
+      return;
+    const key_t obj_id = obj.id();
+    seen.insert(obj_id);
+    state.current_objects[obj_id] = &obj;
+    tracked_tile_sprite& tracked = state.tile_sprites[obj_id];
+
+    const transform2d world = plane_transform(state, obj);
+    b2BodyId body = b2_nullBodyId;
+    if (auto it = state.bodies.find(obj_id); it != state.bodies.end()) {
+      body = it->second.body;
+      if (tracked.own)
+        release_tile_sprite(tracked);
+    } else {
+      const int32_t slice = slice_of(state, obj);
+      if (!tracked.own || tracked.slice != slice || !b2Body_IsValid(tracked.body)) {
+        release_tile_sprite(tracked);
+        b2BodyDef body_def = b2DefaultBodyDef();
+        body_def.type = b2_staticBody;
+        body_def.userData = pack_id(obj_id);
+        tracked.body = b2CreateBody(world_of(state, slice), &body_def);
+        tracked.own = true;
+        tracked.slice = slice;
+      }
+      body = tracked.body;
+      const b2Transform xf = b2Body_GetTransform(body);
+      const float angle = extract_rotation_radians(world);
+      if (xf.p.x != world.tx || xf.p.y != world.ty || b2Rot_GetAngle(xf.q) != angle)
+        b2Body_SetTransform(body, {world.tx, world.ty}, b2MakeRot(angle));
+    }
+
+    const float friction = map.get_as<float>("friction"_key, 0.6f);
+    const float restitution = map.get_as<float>("restitution"_key, 0.0f);
+    const std::vector<tile_coord> chunks = tilemap_collision_chunks(map);
+    uint64_t stamp = 1;
+    stamp = stamp_mix(stamp, reinterpret_cast<std::uintptr_t>(ts));
+    stamp = stamp_mix(stamp, static_cast<uint64_t>(ts->revision()));
+    for (float f : {world.m00, world.m01, world.m10, world.m11, friction, restitution})
+      stamp = stamp_mix(stamp, stamp_float(f));
+    for (tile_coord chunk : chunks)
+      stamp = stamp_mix(stamp, tilemap_collision_revision(map, chunk));
+    const bool same_body = tracked.body.index1 == body.index1 && tracked.body.world0 == body.world0 &&
+        tracked.body.generation == body.generation;
+    if (same_body && tracked.stamp == stamp && !tracked.shapes.empty())
+      return;
+    if (b2Body_IsValid(tracked.body))
+      for (b2ShapeId shape : tracked.shapes)
+        if (b2Shape_IsValid(shape))
+          b2DestroyShape(shape, /*updateBodyMass=*/true);
+    tracked.shapes.clear();
+    tracked.body = body;
+    tracked.stamp = stamp;
+
+    // The tiles in the body's frame: the plane transform without the body's
+    // own position and rotation, i.e. the pose's scale.
+    const float angle = extract_rotation_radians(world);
+    const float c = std::cos(-angle), s = std::sin(-angle);
+    const transform2d unrotate{c, -s, s, c, 0.0f, 0.0f};
+    transform2d local = world;
+    local.tx = local.ty = 0.0f;
+    local = transform2d::compose(unrotate, local);
+
+    b2ShapeDef shape_def = b2DefaultShapeDef();
+    shape_def.material.friction = friction;
+    shape_def.material.restitution = restitution;
+    shape_def.enableContactEvents = true;
+    shape_def.enableSensorEvents = true;
+    shape_def.userData = pack_id(obj_id);
+    for (tile_coord chunk : chunks)
+      add_polygons(body, shape_def, local, tilemap_chunk_collision(map, *ts, chunk), tracked.shapes);
+  });
+  for (auto it = state.tile_sprites.begin(); it != state.tile_sprites.end();) {
+    if (!seen.count(it->first)) {
+      release_tile_sprite(it->second);
+      it = state.tile_sprites.erase(it);
     } else {
       ++it;
     }
@@ -1171,6 +1295,10 @@ void physics_manager::forget_objects(const std::vector<key_t>& ids) {
         for (auto& [slice, body] : it->second.bodies)
           b2DestroyBody(body);
         state.tilemaps.erase(it);
+      }
+      if (auto it = state.tile_sprites.find(id); it != state.tile_sprites.end()) {
+        release_tile_sprite(it->second);
+        state.tile_sprites.erase(it);
       }
       state.current_objects.erase(id);
     }

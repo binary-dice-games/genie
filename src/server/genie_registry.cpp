@@ -90,6 +90,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/trigger_component.hpp"
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/video_component.hpp"
@@ -147,6 +148,7 @@ void register_engine_classes() {
   register_ui_components();
   register_ui_widgets();
   register_tilemap_component();
+  register_tile_sprite_component();
   register_audio_source();
   register_audio_listener();
   register_video_component();

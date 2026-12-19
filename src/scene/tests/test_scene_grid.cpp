@@ -10,7 +10,11 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/scene_codec.hpp"
 #include "src/scene/scene_migrate.hpp"
+#include "src/scene/prefab_codec.hpp"
+#include "src/scene/sort_order.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <functional>
@@ -347,4 +351,126 @@ TEST(DepthMigration, OtherModesOnlyLoseTheirDepth) {
     EXPECT_FALSE(o["components"][0]["fields"].contains("depth"));
     EXPECT_FALSE(o["components"][0]["fields"].contains("sort_order"));
   }
+}
+
+// ── Tile sprites (spec/56_scene_grid/DESIGN.md 3.5) ──
+
+namespace {
+
+/// A 3x2 tile sprite with 16-unit cells on @p obj.
+std::shared_ptr<genie::tile_sprite_component> attach_sprite(genie::object& obj) {
+  auto map = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+  std::vector<genie::tile_coord> cells;
+  for (int32_t y = 0; y < 2; ++y)
+    for (int32_t x = 0; x < 3; ++x)
+      cells.push_back({x, y});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
+  obj.set_component("TileSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->bind_owner(obj);
+  return map;
+}
+
+} // namespace
+
+TEST_F(SceneGrid, TileSpriteIsFoundAsATilemap) {
+  auto sc = make_scene("Floor");
+  genie::object& obj = add(0.0f, 0.0f, 0.0f);
+  auto map = attach_sprite(obj);
+  EXPECT_EQ(obj.find_component("TilemapComponent"_key), map.get());
+  int found = 0;
+  layer_->for_each_component<genie::tilemap_component>("TilemapComponent"_key,
+      [&](genie::object&, genie::tilemap_component& m) { found += m.tile_sprite() ? 1 : 0; });
+  EXPECT_EQ(found, 1);
+  // A plain tilemap is not a tile sprite.
+  EXPECT_FALSE(add_map(0.0f, 0.0f, 16.0f)->tile_sprite());
+}
+
+TEST_F(SceneGrid, TileSpriteIsUprightAndNeverAVolume) {
+  auto sc = make_scene("Floor");
+  auto map = attach_sprite(add(0.0f, 0.0f, 0.0f));
+  (*map)["volume"_key] = true;
+  EXPECT_FALSE(map->volume());
+  EXPECT_FALSE(map->flat_on_ground());
+  EXPECT_FALSE(map->sort_per_tile()) << "a new tile sprite sorts as one card";
+}
+
+TEST_F(SceneGrid, TileSpriteKeepsItsPoseTransform) {
+  auto sc = make_scene("Floor");
+  genie::object& obj = add(21.0f, -7.0f, 0.0f);
+  auto map = attach_sprite(obj);
+  EXPECT_FALSE(map->on_scene_grid(nullptr));
+  auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
+  pose->set_rotation(0.5f);
+  const genie::transform2d world = map->world_transform();
+  EXPECT_FLOAT_EQ(world.tx, 21.0f);
+  EXPECT_FLOAT_EQ(world.ty, -7.0f);
+  EXPECT_NE(world.m01, 0.0f) << "rotation is kept";
+}
+
+TEST_F(SceneGrid, OneCardTileSpriteStandsOnItsBottomEdge) {
+  auto sc = make_scene("Floor");
+  genie::object& obj = add(100.0f, 50.0f, 0.0f);
+  auto map = attach_sprite(obj);
+  // Every tile stands on the bottom row's lower edge (y = 32), billboarded
+  // about the middle of the floor line (x = 24).
+  EXPECT_FLOAT_EQ(genie::tile_floor_y(*map, {1, 0}), 32.0f);
+  const genie::vec2 p = genie::tile_floor_point(*map, {2, 0});
+  EXPECT_FLOAT_EQ(p.x, 24.0f);
+  EXPECT_FLOAT_EQ(p.y, 32.0f);
+  const genie::vec2 sp = genie::sort_point(obj);
+  EXPECT_FLOAT_EQ(sp.x, 124.0f);
+  EXPECT_FLOAT_EQ(sp.y, 82.0f);
+  // Per tile, each tile keeps its own floor line.
+  (*map)["sort_per_tile"_key] = true;
+  EXPECT_FLOAT_EQ(genie::tile_floor_y(*map, {1, 0}), 16.0f);
+}
+
+namespace {
+
+genie::json upright_map_object(const char* key, bool volume) {
+  genie::json fields = {{"ground_orientation", "Upright"}, {"cell_size", {16.0, 16.0}}};
+  if (volume)
+    fields["volume"] = true;
+  return {{"class", "Object"}, {"key", key}, {"fields", {{"name", key}}}, {"children", genie::json::array()},
+      {"components", {{{"class", "TilemapComponent"}, {"fields", fields}}}}};
+}
+
+} // namespace
+
+TEST(UprightMigration, AnUprightMapLoadsAsATileSpriteSortedPerTile) {
+  genie::register_engine_classes();
+  genie::json doc = {{"genie_scene", 1}, {"fields", genie::json::object()},
+      {"layers", {{{"class", "Layer"}, {"key", "L"}, {"fields", {{"name", "L"}, {"sort_mode", "YSort"}}},
+          {"objects", {upright_map_object("Wall", false), upright_map_object("Box", true)}}}}}};
+  genie::migrate_scene_document(doc);
+  const genie::json& objects = doc["layers"][0]["objects"];
+  const genie::json& wall = objects[0]["components"][0];
+  EXPECT_EQ(wall["class"], "TileSpriteComponent");
+  EXPECT_EQ(wall["fields"]["sort_per_tile"], true) << "per-tile walls keep their look";
+  EXPECT_FALSE(wall["fields"].contains("ground_orientation"));
+  // A volume map was never upright: it stays a tilemap.
+  const genie::json& box = objects[1]["components"][0];
+  EXPECT_EQ(box["class"], "TilemapComponent");
+  EXPECT_FALSE(box["fields"].contains("ground_orientation"));
+
+  auto sc = genie::from_scene_json(doc);
+  ASSERT_TRUE(sc);
+  int sprites = 0;
+  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+    l.for_each_component<genie::tilemap_component>("TilemapComponent"_key,
+        [&](genie::object&, genie::tilemap_component& m) { sprites += m.tile_sprite() ? 1 : 0; });
+  });
+  EXPECT_EQ(sprites, 1);
+}
+
+TEST(UprightMigration, AnUprightPrefabLoadsAsATileSprite) {
+  genie::register_engine_classes();
+  genie::json doc = {{"genie_prefab", 1}, {"root", upright_map_object("Wall", false)}};
+  auto obj = genie::from_prefab_json(doc);
+  ASSERT_TRUE(obj);
+  auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component("TilemapComponent"_key));
+  ASSERT_NE(map, nullptr);
+  EXPECT_TRUE(map->tile_sprite());
+  EXPECT_TRUE(map->sort_per_tile());
 }

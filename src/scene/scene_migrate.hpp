@@ -17,10 +17,20 @@ namespace bdg::genie {
  *        a `Depth` layer (or one with no `"sort_mode"`, the old default)
  *        becomes `Index`, each list of siblings getting `"sort_order"` from
  *        the rank of its pose `"depth"` (larger depth, smaller order; the
- *        most common depth is 0); every pose `"depth"` is erased.
+ *        most common depth is 0); every pose `"depth"` is erased; a planar
+ *        tilemap with `"ground_orientation": "Upright"` becomes a
+ *        `TileSpriteComponent` (spec/56_scene_grid/DESIGN.md 3.5).
  *        Idempotent; a current document is left unchanged.
  */
 void migrate_scene_document(nlohmann::json& doc);
+
+/**
+ * @brief Rewrites an old prefab document in place, as
+ *        `migrate_scene_document()` does its objects: pose `"depth"` is
+ *        erased and an `Upright` planar tilemap becomes a
+ *        `TileSpriteComponent`. Idempotent.
+ */
+void migrate_prefab_document(nlohmann::json& doc);
 
 class object;
 class pose_component;

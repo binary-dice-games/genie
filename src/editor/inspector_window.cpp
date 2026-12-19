@@ -440,11 +440,11 @@ void inspector_window::build_tilemap_rows(context& gs, const std::string& base_p
   // Volume maps (spec/53_view_directions): confirmed with a second click.
   make_volume_button_id_ = key_t{0U};
   make_volume_armed_ = false;
-  if (!map.volume()) {
+  if (!map.volume() && !map.tile_sprite()) {
     auto volume = stamp_widget(gs, "Button"_key, base_path + ".make_volume");
     (*volume)["label"_key] = std::string{"Make Volume"};
     (*volume)["tooltip"_key] = std::string{
-        "Add wall faces: Flat tiles become floors, Upright ones X walls. Walls collide as thin strips, not whole "
+        "Add wall faces: the tiles become floors. Walls collide as thin strips, not whole "
         "cells."};
     make_volume_button_id_ = wish_id_of(volume);
     make_volume_button_ = volume;

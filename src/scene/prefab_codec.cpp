@@ -2,6 +2,7 @@
 /// @file prefab_codec.cpp
 /// @brief Implementation of the object subtree <-> prefab JSON codec.
 #include "src/scene/prefab_codec.hpp"
+#include "src/scene/scene_migrate.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/object_ref.hpp"
 
@@ -238,7 +239,9 @@ std::string to_prefab_text(const object& root) {
   return to_prefab_json(root).dump(2) + "\n";
 }
 
-std::shared_ptr<object> from_prefab_json(const json& doc) {
+std::shared_ptr<object> from_prefab_json(const json& source) {
+  json doc = source;
+  migrate_prefab_document(doc); // spec/56_scene_grid
   if (!doc.is_object() || !doc.contains("genie_prefab") ||
       !doc.contains("root"))
     throw std::runtime_error(

@@ -85,9 +85,18 @@ component* object::find_component(key_t class_key) const {
   if (!comps || !*comps)
     return nullptr;
   auto* comp_field = (*comps)->findField<dynamic_ptr>(class_key);
-  if (!comp_field || !*comp_field)
+  if (comp_field && *comp_field)
+    return dynamic_cast<component*>(comp_field->get());
+  // A subclass registered as also being @p class_key (component::alias_class()).
+  if (!has_component_alias(class_key))
     return nullptr;
-  return dynamic_cast<component*>(comp_field->get());
+  component* found = nullptr;
+  (*comps)->forEach([&](key_t, const field& f) {
+    if (!found && f.is<dynamic_ptr>())
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()); c && c->alias_class() == class_key)
+        found = c;
+  });
+  return found;
 }
 
 void object::remove_component(key_t class_key) {

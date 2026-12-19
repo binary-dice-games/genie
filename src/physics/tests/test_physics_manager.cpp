@@ -19,6 +19,7 @@
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sprite_component.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
 #include "src/assets/tileset_asset.hpp"
@@ -605,6 +606,65 @@ TEST_F(PhysicsManagerTest, OffGridTileFloorCollidesAtItsSnappedCells) {
   for (int i = 0; i < 240; ++i)
     physics->debug_step(*sc, kFixedDt);
   EXPECT_NEAR(position_y(*box), 0.5f, 0.1f); // the floor row stays at y = 1
+}
+
+// ── Tile sprites (spec/56_scene_grid step 5) ────────────────────────────────
+
+namespace {
+
+/// A TileSpriteComponent with the same floor row as add_floor_map(), on an
+/// object posed at (@p x, @p y).
+std::shared_ptr<genie::tile_sprite_component> add_floor_sprite(genie::layer& lyr, std::shared_ptr<genie::object>& obj,
+    float x, float y) {
+  obj = genie::object::create("Sprite");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(x, y);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto map = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  std::vector<genie::tile_coord> cells;
+  for (int32_t cx = -2; cx <= 40; ++cx)
+    cells.push_back({cx, 1});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
+  obj->set_component("TileSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr.add_object("Sprite"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->use_assets(physics_tileset(), nullptr);
+  return map;
+}
+
+} // namespace
+
+TEST_F(PhysicsManagerTest, TileSpriteCollidesAtItsUnsnappedPose) {
+  // Unlike a tilemap, a tile sprite does not snap: 0.4 off is 0.4 off.
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> sprite_obj;
+  add_floor_sprite(*lyr, sprite_obj, 0.3f, 0.4f);
+  auto box = make_object_with_pose("Box", 3.0f, -3.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 240; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(position_y(*box), 0.9f, 0.1f); // floor top at y = 1.4
+}
+
+TEST_F(PhysicsManagerTest, TileSpriteOnAMovingBodyCarriesItsCollision) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> sprite_obj;
+  add_floor_sprite(*lyr, sprite_obj, 0.0f, 0.0f);
+  auto rb = add_rigidbody(*sprite_obj, "Kinematic"_key);
+  (*rb)["width"_key] = 0.1f;
+  (*rb)["height"_key] = 0.1f;
+  auto box = make_object_with_pose("Box", 3.0f, -3.0f);
+  add_rigidbody(*box, "Dynamic"_key);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 120; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  ASSERT_NEAR(position_y(*box), 0.5f, 0.1f);
+  rb->set_linear_velocity(0.0f, 0.5f); // sink the floor along gravity
+  for (int i = 0; i < 120; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  const float floor_y = position_y(*sprite_obj);
+  EXPECT_GT(floor_y, 0.5f);
+  EXPECT_NEAR(position_y(*box), floor_y + 0.5f, 0.1f); // still on the floor
 }
 
 TEST_F(PhysicsManagerTest, CircleRollsDownRampWithoutStopping) {

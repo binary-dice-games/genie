@@ -101,7 +101,23 @@ class component_owner : public bison::userdata {
 class component : public bison::cloneable_dynamic<component> {
  public:
   explicit component(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+
+  /// @brief A base class key this component is also found under, or 0.
+  ///        A subclass that keeps its base's behaviour (`TileSpriteComponent`
+  ///        is a `TilemapComponent`) returns its base, so
+  ///        `object::find_component()` and `layer::for_each_component()` for
+  ///        the base find it too. Register the key with
+  ///        `register_component_alias()`.
+  virtual bison::key_t alias_class() const { return bison::key_t{0U}; }
 };
+
+/// @brief Marks @p base as a class some component reports as its
+///        `alias_class()`, so lookups of @p base also search subclasses.
+///        Call at class registration; thread-safe; idempotent.
+void register_component_alias(bison::key_t base);
+
+/// @brief Whether some component class aliases @p base.
+bool has_component_alias(bison::key_t base);
 
 /**
  * @brief Register `component` as `"Component"` in the `"genie"` bison

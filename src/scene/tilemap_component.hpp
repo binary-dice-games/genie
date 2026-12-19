@@ -251,18 +251,15 @@ class tilemap_component : public component {
 
   /// @brief `"volume"`: the map holds floor and wall faces.
   bool volume() const {
-    return cached_field_or<bool>(*this, volume_field_, bison::key_t{"volume"}, false);
+    return !tile_sprite_ && cached_field_or<bool>(*this, volume_field_, bison::key_t{"volume"}, false);
   }
   /// @brief `"wall_thickness"`: width of a wall's collision strip.
   float wall_thickness() const {
     return cached_field_or<float>(*this, wall_thickness_field_, bison::key_t{"wall_thickness"}, 4.0f);
   }
 
-  /// @brief Turns a planar map into a volume one, on every page: the tiles of
-  ///        a `"Flat"` map become floor faces, those of an `"Upright"` map X
-  ///        walls, with the rows of an intact stamp (found through
-  ///        @p tileset) on successive levels of its base row. No-op for a
-  ///        volume map.
+  /// @brief Turns a planar map into a volume one, on every page: its tiles
+  ///        become floor faces. No-op for a volume map or a tile sprite.
   void make_volume(const tileset_asset* tileset);
 
   /// @brief A copy of the tiles and the `"volume"` flag, for
@@ -558,7 +555,7 @@ class tilemap_component : public component {
   // One setting for the whole map: either every tile is a standing card or
   // every tile is floor.
 
-  /// @brief `"cast_shadows"`: every tile of an `Upright` map throws a shadow.
+  /// @brief `"cast_shadows"`: every tile of a tile sprite throws a shadow.
   bool casts_shadows() const {
     return cached_field_or<bool>(*this, cast_shadows_field_, bison::key_t{"cast_shadows"}, false);
   }
@@ -566,18 +563,16 @@ class tilemap_component : public component {
   bool receives_shadows() const {
     return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
   }
-  /// @brief Whether `"ground_orientation"` is `"Flat"` (the default: tiles are
-  ///        part of the ground, never cast). `"Upright"` makes every tile a
-  ///        standing wall (a billboard under perspective).
-  /// @note Always true for a volume map: its floor is ground and its walls
-  ///       are faces.
-  bool flat_on_ground() const {
-    if (volume())
-      return true;
-    return cached_field_or<bison::key_t>(
-               *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Flat"})
-        == bison::key_t{"Flat"};
-  }
+  /// @brief Whether the tiles are part of the ground (never cast). True for
+  ///        every `TilemapComponent`: a volume map's walls are faces. False
+  ///        for a `TileSpriteComponent`, whose tiles stand upright (a
+  ///        billboard under perspective; spec/56_scene_grid/DESIGN.md 3.5).
+  bool flat_on_ground() const { return !tile_sprite_; }
+
+  /// @brief Whether this is a `TileSpriteComponent`: upright tile art that
+  ///        moves freely with its pose, never snapped to the scene grid
+  ///        (spec/56_scene_grid/DESIGN.md section 3.5).
+  bool tile_sprite() const { return tile_sprite_; }
   /// @brief `"occlusion"`: the map's occluder tiles block light
   ///        (spec/50_light_occlusion/DESIGN.md section 3.2); default true.
   bool occludes() const { return cached_field_or<bool>(*this, occlusion_field_, bison::key_t{"occlusion"}, true); }
@@ -600,6 +595,10 @@ class tilemap_component : public component {
   float shadow_height_override() const {
     return cached_field_or<float>(*this, shadow_height_field_, bison::key_t{"shadow_height"}, 0.0f);
   }
+
+ protected:
+  /// Set by `tile_sprite_component`'s constructor.
+  bool tile_sprite_ = false;
 
  private:
   struct chunk_slot {
@@ -656,7 +655,6 @@ class tilemap_component : public component {
   mutable bison::field* seed_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;
   mutable bison::field* receive_shadows_field_ = nullptr;
-  mutable bison::field* ground_orientation_field_ = nullptr;
   mutable bison::field* shadow_height_field_ = nullptr;
   mutable bison::field* occlusion_field_ = nullptr;
   mutable bison::field* light_mask_field_ = nullptr;

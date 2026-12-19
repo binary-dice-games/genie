@@ -649,9 +649,9 @@ std::optional<std::array<int32_t, 4>> tilemap_component::bounds(const page_ref& 
 // ── Volume maps ──────────────────────────────────────────────────────────────
 
 void tilemap_component::make_volume(const tileset_asset* tileset) {
-  if (volume())
+  (void)tileset; // the tiles become floors: no stamp to look up
+  if (volume() || tile_sprite_)
     return;
-  const bool upright = !flat_on_ground();
   std::vector<std::string> pages = page_names();
   pages.insert(pages.begin(), std::string{});
   const std::string shown = page();
@@ -673,18 +673,6 @@ void tilemap_component::make_volume(const tileset_asset* tileset) {
           continue;
         placed p{{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize},
             ids[i], {}};
-        if (upright) {
-          p.at.face = tile_face::south;
-          if (tileset) {
-            if (const auto stamp = find_intact_stamp(*this, *tileset, p.cell)) {
-              if (const tile_group* group = tileset->group(stamp->group)) {
-                const int32_t base = stamp->origin.y + group->size[1] - 1;
-                p.at.level = base - p.cell.y;
-                p.cell.y = base;
-              }
-            }
-          }
-        }
         out.push_back(p);
       }
     });
@@ -890,6 +878,8 @@ const scene* tilemap_component::grid_scene() const {
 }
 
 bool tilemap_component::on_scene_grid(const tileset_asset* tileset) const {
+  if (tile_sprite_)
+    return false; // moves freely (spec/56_scene_grid/DESIGN.md 3.5)
   if (!tileset)
     tileset = cached_tileset();
   if (tileset && tileset->definition().grid.orientation != tile_orientation::Orthogonal)
@@ -1371,7 +1361,7 @@ void register_tilemap_component() {
           false,
           attr<DisplayName>("Cast Shadows"),
           attr<Description>("Every tile throws a shadow (its image's silhouette) from every light that has "
-                            "\"Cast Shadows\" on. Only for an \"Upright\" map."),
+                            "\"Cast Shadows\" on. Only for a TileSpriteComponent (upright tiles)."),
           attr<Category>("Shadows"),
           attr<Order>(14)});
   proto->addField(
@@ -1399,19 +1389,6 @@ void register_tilemap_component() {
           attr<Description>("Bit mask: the occluder tiles block only lights whose Occlusion Mask shares a bit."),
           attr<Category>("Occlusion"),
           attr<Order>(31)});
-  proto->addField(
-      "ground_orientation"_rkey,
-      field{
-          "Flat"_rkey,
-          attr<DisplayName>("Ground Orientation"),
-          attr<Description>("How the tiles sit in the world. \"Flat\": the tiles are floor: perspective "
-                            "foreshortens them and shadows lie on them. \"Upright\": every tile is a wall "
-                            "standing on its cell's bottom edge: perspective scales it as a billboard, shadows "
-                            "climb it and it hides floor shadows behind it."),
-          attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
-          attr<Category>("Ground"),
-          attr<Order>(16)});
-  (void)"Upright"_rkey;
   // Volume maps (spec/53_view_directions/DESIGN.md section 3.3).
   proto->addField(
       "volume"_rkey,

@@ -80,6 +80,44 @@ void rank_depths(json& list) {
         rank_depths(*kids);
 }
 
+/**
+ * @brief Converts the components of every object of @p list and its
+ *        descendants: a planar `TilemapComponent` with
+ *        `"ground_orientation": "Upright"` becomes a `TileSpriteComponent`
+ *        keeping its per-tile look (`"sort_per_tile"` as it was, default
+ *        on); every `"ground_orientation"` of a tilemap is erased
+ *        (spec/56_scene_grid/DESIGN.md 3.5).
+ */
+void convert_upright_maps(json& list) {
+  if (!list.is_array())
+    return;
+  for (json& obj : list) {
+    if (!obj.is_object())
+      continue;
+    if (auto comps = obj.find("components"); comps != obj.end() && comps->is_array()) {
+      for (json& c : *comps) {
+        if (!c.is_object() || c.value("class", std::string{}) != "TilemapComponent")
+          continue;
+        auto f = c.find("fields");
+        if (f == c.end() || !f->is_object())
+          continue;
+        auto orient = f->find("ground_orientation");
+        if (orient == f->end())
+          continue;
+        const bool upright = orient->is_string() && orient->get<std::string>() == "Upright";
+        f->erase(orient);
+        if (!upright || f->value("volume", false))
+          continue; // a volume map's walls are faces already
+        c["class"] = "TileSpriteComponent";
+        if (!f->contains("sort_per_tile"))
+          (*f)["sort_per_tile"] = true; // the old default: each tile stands on its row
+      }
+    }
+    if (auto kids = obj.find("children"); kids != obj.end())
+      convert_upright_maps(*kids);
+  }
+}
+
 /// @brief Erases `"depth"` from every pose of @p list and its descendants.
 void drop_depths(json& list) {
   if (!list.is_array())
@@ -127,9 +165,23 @@ void migrate_scene_document(json& doc) {
       if (has_objects)
         rank_depths(*objects);
     }
-    if (has_objects)
+    if (has_objects) {
       drop_depths(*objects);
+      convert_upright_maps(*objects);
+    }
   }
+}
+
+void migrate_prefab_document(json& doc) {
+  if (!doc.is_object())
+    return;
+  auto root = doc.find("root");
+  if (root == doc.end() || !root->is_object())
+    return;
+  json list = json::array({std::move(*root)});
+  drop_depths(list);
+  convert_upright_maps(list);
+  *root = std::move(list[0]);
 }
 
 bool migrate_legacy_pose(pose_component& pose, float cell_size) {

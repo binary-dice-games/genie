@@ -110,7 +110,25 @@ updated.
 **Tests:** a `Depth` layer's draw order is unchanged after loading;
 `"depth"` is not saved.
 
-## Step 5: `TileSpriteComponent`
+## Step 5: `TileSpriteComponent` [done: `tile_sprite_component` is a C++
+and bison subclass of `tilemap_component`/`TilemapComponent` (fields,
+methods and tools inherited), reported to `"TilemapComponent"` lookups
+through the new `component::alias_class()` (`object::find_component()`,
+`layer::for_each_component()`), so the renderer, tile tools, occluders and
+vision see it; `tilemap_component::tile_sprite()` tells them apart. It is
+never snapped or a volume map; `"ground_orientation"` is gone. Its
+`"sort_per_tile"` defaults to off: one card on the bottom edge of its tiles,
+sorted and billboarded about that edge's middle (`tile_floor_y()`,
+`tile_floor_point()`, `sort_point()`); on, each tile stands on its own row
+as an `Upright` map did. `migrate_scene_document()` and the new
+`migrate_prefab_document()` turn an `Upright` planar map into a tile sprite
+with `"sort_per_tile"` on, so converted demo scenes render the same.
+`physics_manager` adds its collision to the object's body, else to its own
+static body at the pose in its slice's world; navigation bakes only static
+ones. Deviations: no `tile_grid` base (the name is taken by the grid
+struct; subclassing shares everything without one); Make Volume no longer
+turns upright tiles into `south` faces (a tile sprite is never a volume, so
+the conversion has no input)]
 
 **Goal:** upright tile art that moves freely (DESIGN 3.5).
 

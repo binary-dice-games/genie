@@ -7,6 +7,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -258,10 +259,9 @@ TEST_F(TilemapComponentTest, ShadowFieldsDefaultToReceivingFloor) {
 }
 
 TEST_F(TilemapComponentTest, ShadowFieldsReadBackAndSurviveClone) {
-  auto tm = make();
+  auto tm = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
   (*tm)["cast_shadows"_key] = true;
   (*tm)["receive_shadows"_key] = false;
-  (*tm)["ground_orientation"_key] = bdg::bison::key_t{"Upright"};
   (*tm)["shadow_height"_key] = 24.0f;
   EXPECT_TRUE(tm->casts_shadows());
   EXPECT_FALSE(tm->receives_shadows());
@@ -577,13 +577,21 @@ TEST_F(TilemapComponentTest, MakeVolumeAndItsUndo) {
   EXPECT_EQ(tm->get_tile({1, 1}, std::string{"b"}), 3);
 }
 
-TEST_F(TilemapComponentTest, MakeVolumeTurnsUprightTilesIntoXWalls) {
-  auto tm = make();
-  (*tm)["ground_orientation"_key] = "Upright"_key;
+TEST_F(TilemapComponentTest, MakeVolumeKeepsATileSpriteUpright) {
+  // A tile sprite is never a volume map (spec/56_scene_grid/DESIGN.md 3.5).
+  auto tm = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
   tm->set_tiles({{4, 2}}, {7});
   tm->make_volume(nullptr);
-  EXPECT_EQ(tm->get_tile({4, 2}), 0);
-  EXPECT_EQ(tm->get_tile({4, 2}, std::nullopt, {genie::tile_face::south, 0}), 7);
+  EXPECT_FALSE(tm->volume());
+  EXPECT_EQ(tm->get_tile({4, 2}), 7);
+}
+
+TEST_F(TilemapComponentTest, MakeVolumeTurnsTilesIntoFloors) {
+  auto tm = make();
+  tm->set_tiles({{4, 2}}, {7});
+  tm->make_volume(nullptr);
+  EXPECT_TRUE(tm->volume());
+  EXPECT_EQ(tm->get_tile({4, 2}), 7);
 }
 
 TEST_F(TilemapComponentTest, WorldToEdgePicksTheNearestLine) {

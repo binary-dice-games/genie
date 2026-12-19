@@ -18,6 +18,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
@@ -108,10 +109,15 @@ class TilemapRenderTest : public ::testing::Test {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     (*lyr)["sort_mode"_key] = bison::key_t{sort_mode};
     auto obj = genie::object::create("Map");
-    auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+    const bison::key_t map_class{tile_sprite_ ? "TileSpriteComponent" : "TilemapComponent"};
+    std::shared_ptr<genie::tilemap_component> map;
+    if (tile_sprite_)
+      map = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, map_class);
+    else
+      map = dynamic::instantiate<genie::tilemap_component>("genie"_key, map_class);
     map->set_tileset("tilesets/t.tileset");
     paint(*map);
-    obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+    obj->set_component(map_class, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
     lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     if (shadow_light) {
       auto light_obj = genie::object::create("Light");
@@ -198,6 +204,7 @@ class TilemapRenderTest : public ::testing::Test {
 
   bool uses_camera() const { return camera_perspective_ > 0.0f || camera_direction_ != "North" || camera_side_; }
   bool camera_side_ = false; ///< A volume scene seen from the side.
+  bool tile_sprite_ = false; ///< build_scene() makes a TileSpriteComponent.
 
   ImGuiContext* ctx_ = nullptr;
   std::unique_ptr<test::session_host> host_;
@@ -341,10 +348,11 @@ TEST_F(TilemapRenderTest, FlatTilemapNeverCastsEvenWithCastShadowsOn) {
 
 TEST_F(TilemapRenderTest, UprightTilemapCastsHidesFloorAndShadowsItsOtherTiles) {
   write_assets();
+  tile_sprite_ = true; // upright tiles
   build_scene(
       [](genie::tilemap_component& m) {
         m["cast_shadows"_key] = true;
-        m["ground_orientation"_key] = bison::key_t{"Upright"};
+        m["sort_per_tile"_key] = true; // per-tile walls
         m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
       },
       "Depth", /*shadow_light=*/true);
@@ -365,10 +373,11 @@ TEST_F(TilemapRenderTest, UprightTilemapCastsHidesFloorAndShadowsItsOtherTiles) 
 
 TEST_F(TilemapRenderTest, OneUprightTileNeverShadowsItself) {
   write_assets();
+  tile_sprite_ = true; // upright tiles
   build_scene(
       [](genie::tilemap_component& m) {
         m["cast_shadows"_key] = true;
-        m["ground_orientation"_key] = bison::key_t{"Upright"};
+        m["sort_per_tile"_key] = true; // per-tile walls
         m.set_tiles({{0, 0}}, {1});
       },
       "Depth", /*shadow_light=*/true);
@@ -381,9 +390,10 @@ TEST_F(TilemapRenderTest, OneUprightTileNeverShadowsItself) {
 
 TEST_F(TilemapRenderTest, UprightTilemapThatDoesNotCastAddsNoShadowPass) {
   write_assets();
+  tile_sprite_ = true; // upright tiles
   build_scene(
       [](genie::tilemap_component& m) {
-        m["ground_orientation"_key] = bison::key_t{"Upright"};
+        m["sort_per_tile"_key] = true; // per-tile walls
         m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
       },
       "Depth", /*shadow_light=*/true);
@@ -482,8 +492,9 @@ TEST_F(TilemapRenderTest, PerspectiveWallTilesStandOnTheFloorsBottomEdgeAndConne
   write_assets();
   camera_perspective_ = 0.4f;
   camera_at_ = {24, 24};
+  tile_sprite_ = true; // upright tiles
   build_scene([](genie::tilemap_component& m) {
-    m["ground_orientation"_key] = bison::key_t{"Upright"};
+    m["sort_per_tile"_key] = true; // per-tile walls
     m.set_tiles({{0, 2}, {1, 2}, {2, 2}}, {1, 1, 1});
   });
   auto quads = render();
@@ -517,8 +528,9 @@ TEST_F(TilemapRenderTest, PerspectiveWallColumnsLeanOutwardFromTheCenter) {
   write_assets();
   camera_perspective_ = 0.4f;
   camera_at_ = {24, 24};
+  tile_sprite_ = true; // upright tiles
   build_scene([](genie::tilemap_component& m) {
-    m["ground_orientation"_key] = bison::key_t{"Upright"};
+    m["sort_per_tile"_key] = true; // per-tile walls
     m.set_tiles({{0, 0}, {0, 1}, {0, 2}}, {1, 1, 1}); // a wall left of the camera, running away
   });
   auto quads = render();
@@ -530,10 +542,11 @@ TEST_F(TilemapRenderTest, PerspectiveWallColumnsLeanOutwardFromTheCenter) {
 TEST_F(TilemapRenderTest, PerspectiveKeepsShadowsAndUprightHeightsInWorldUnits) {
   write_assets();
   camera_perspective_ = 0.3f;
+  tile_sprite_ = true; // upright tiles
   build_scene(
       [](genie::tilemap_component& m) {
         m["cast_shadows"_key] = true;
-        m["ground_orientation"_key] = bison::key_t{"Upright"};
+        m["sort_per_tile"_key] = true; // per-tile walls
         m.set_tiles({{0, 0}, {0, 1}}, {1, 1});
       },
       "Depth", /*shadow_light=*/true);
@@ -592,8 +605,9 @@ TEST_F(TilemapRenderTest, TurnedViewsStandUprightTilesBackToFront) {
     SCOPED_TRACE(c.name);
     camera_perspective_ = 0.4f;
     camera_direction_ = c.name;
+    tile_sprite_ = true; // upright tiles
     build_scene([](genie::tilemap_component& m) {
-      m["ground_orientation"_key] = bison::key_t{"Upright"};
+      m["sort_per_tile"_key] = true; // per-tile walls
       m.set_tiles({{0, 0}, {2, 2}}, {1, 1});
     });
     auto quads = render({24, 24});

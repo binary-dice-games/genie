@@ -65,14 +65,15 @@ shadow would be a flat line, so it fades out.
 
 ## Tilemaps
 
-A **TilemapComponent** has the same four fields, under "Shadows", and they
-apply to the whole map:
+A **TilemapComponent** is floor: shadows lie on its tiles and it never
+casts. Upright tiles are a **TileSpriteComponent** (see
+[tilemaps.md](tilemaps.md#tile-sprites)), whose fields under "Shadows" apply
+to every tile:
 
 | Field | Meaning |
 |---|---|
-| Cast Shadows | Every tile throws a shadow (default off; needs `Upright`). |
+| Cast Shadows | Every tile throws a shadow (default off). |
 | Receive Shadows | Shadows falling on the tiles darken them (default on). |
-| Ground Orientation | `Flat` (default): the tiles are floor, shadows lie on them and they never cast. `Upright`: every tile is a wall card standing on its cell's bottom edge. |
 | Shadow Height | Card height of every tile in world units; 0 = the tile image's height. |
 
 The demo scene `scenes/tilemap_shadows.scene` (Tab from the hex tilemap
@@ -80,8 +81,8 @@ demo) shows it: a courtyard of stone-wall tiles under a circling sun, with a
 torch on T. To run it headless:
 `build/app/genie --mode=game --scene=scenes/tilemap_shadows.scene --exit_after_frames=60 --screenshot=out.png`.
 
-For a room, paint the floor on one tilemap (`Flat`) and the walls on another
-(`Upright`, Cast Shadows on). Wall tiles then throw shadows across the floor,
+For a room, paint the floor on a tilemap and the walls on a tile sprite
+(Sort Per Tile and Cast Shadows on). Wall tiles then throw shadows across the floor,
 hide the floor shadows behind them, and shadows climb walls in front. Each
 tile is its own card, standing at the bottom centre of its image (the bottom
 vertex of an isometric or hex cell), so a wall running up the screen is a
@@ -98,7 +99,7 @@ in as the light moves behind. Ambient light is unaffected.
 It applies to mesh sprites with **Receive Shadows** on and **Ground Orientation**
 `Upright`. Turn either off for a sprite that should be lit from every side, for
 example a flame. (A torch light with a Floor Pivot at the torch's base lights
-its own torch.) `Upright` tilemaps behave the same way; `Flat` tilemaps,
+its own torch.) Tile sprites behave the same way; tilemaps,
 particles and sprites with a custom sprite shader are not affected.
 
 ## Limits
@@ -128,7 +129,7 @@ particles and sprites with a custom sprite shader are not affected.
 Shadows are the height-based silhouettes of sprites. **Light occlusion**
 ([occlusion.md](occlusion.md)) is separate: an occluder (a wall tile or a
 footprint) stops the light on the ground behind it, whatever the sprite
-heights. The two multiply, so a wall tile on an `Upright` map with both turned
+heights. The two multiply, so a wall tile on a tile sprite with both turned
 on throws a floor shadow and darkens everything behind it.
 
 ## Debug views
