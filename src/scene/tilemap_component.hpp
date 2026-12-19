@@ -40,7 +40,58 @@ inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
  *        the block below; level 0's is the ground. The sides are one-sided:
  *        each is seen only from outside its block. +y is south.
  */
-enum class tile_face : uint8_t { floor, south, west, north, east };
+enum class tile_face : uint8_t {
+  floor,
+  south,
+  west,
+  north,
+  east,
+  /// Ramps (spec/54_tilemap_levels DESIGN 3.1): a floor that rises one level
+  /// over its run, named by the world direction it rises toward. A cell holds
+  /// at most one of `floor` and the ramps on a level.
+  ramp_south,
+  ramp_west,
+  ramp_north,
+  ramp_east,
+};
+
+/// @brief Whether @p face is one of the four ramps.
+constexpr bool is_ramp(tile_face face) {
+  return face >= tile_face::ramp_south;
+}
+/// @brief Whether @p face lies on the floor plane of its level: `floor` or a
+///        ramp.
+constexpr bool is_floor_like(tile_face face) {
+  return face == tile_face::floor || is_ramp(face);
+}
+/// @brief The ramp rising toward side @p side (`south`, `west`, `north` or
+///        `east`); `floor` for any other face.
+constexpr tile_face ramp_toward(tile_face side) {
+  return side >= tile_face::south && side <= tile_face::east
+      ? static_cast<tile_face>(static_cast<int>(side) + 4)
+      : tile_face::floor;
+}
+/// @brief The side a ramp rises toward (`south` for `ramp_south`, ...);
+///        @p ramp itself for a face that is not a ramp.
+constexpr tile_face ramp_side(tile_face ramp) {
+  return is_ramp(ramp) ? static_cast<tile_face>(static_cast<int>(ramp) - 4) : ramp;
+}
+/// @brief The cell step uphill along ramp @p ramp (+y is south); {0, 0} for
+///        a face that is not a ramp.
+inline tile_coord ramp_rise_step(tile_face ramp) {
+  switch (ramp) {
+  case tile_face::ramp_south:
+    return {0, 1};
+  case tile_face::ramp_west:
+    return {-1, 0};
+  case tile_face::ramp_north:
+    return {0, -1};
+  case tile_face::ramp_east:
+    return {1, 0};
+  default:
+    return {0, 0};
+  }
+}
 
 /// @brief Which surface of the cells a call acts on. A level is one cell
 ///        tall; planar maps only have the default.
@@ -51,7 +102,8 @@ struct face_ref {
   bool is_default() const { return *this == face_ref{}; }
 };
 
-/// @brief "floor", "south", "west", "north" or "east".
+/// @brief "floor", "south", "west", "north", "east", "ramp_south",
+///        "ramp_west", "ramp_north" or "ramp_east".
 const char* tile_face_name(tile_face face);
 /// @brief Inverse of `tile_face_name()`, also reading "bottom" as the floor;
 ///        nullopt for another string.
@@ -82,6 +134,22 @@ inline std::array<vec2, 2> tile_face_segment(const rect& cell, tile_face face) {
 ///        painted on. `kTileIdMask` removes it.
 inline constexpr int32_t kTileMirrored = int32_t{1} << 30;
 inline constexpr int32_t kTileIdMask = kTileMirrored - 1;
+
+/// @brief The ramp run through one ramp cell (spec/54_tilemap_levels DESIGN
+///        3.1): the maximal line of contiguous cells holding the same ramp on
+///        the same level, along its rise. The run rises exactly one level
+///        over its `length` cells; the cell is the `index`-th from the low end.
+struct ramp_run {
+  tile_face face = tile_face::ramp_north;
+  int32_t level = 0;
+  int32_t index = 0;
+  int32_t length = 1;
+  /// @brief Height of the cell's low and high edges, in levels.
+  float low() const { return static_cast<float>(level) + static_cast<float>(index) / static_cast<float>(length); }
+  float high() const {
+    return static_cast<float>(level) + static_cast<float>(index + 1) / static_cast<float>(length);
+  }
+};
 
 /// @brief One face of one cell's block.
 struct tile_edge {
@@ -143,7 +211,8 @@ class tilemap_component : public component {
 
   /// @brief Writes @p ids at @p cells (same length; extra entries of the
   ///        longer one are ignored). Cells out of the `int16` range are
-  ///        skipped.
+  ///        skipped. On a volume map a non-zero id written to a floor or
+  ///        ramp face clears the cell's other floor and ramps on that level.
   /// @return The previous id of each written cell (the undo payload).
   /// @throws std::runtime_error for a non-default @p at on a planar map.
   std::vector<int32_t> set_tiles(const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids,
@@ -201,6 +270,20 @@ class tilemap_component : public component {
   /// @brief True the first time only: the "cannot draw this volume map"
   ///        warning is logged once.
   bool warn_volume_once() const { return !std::exchange(warned_volume_, true); }
+
+  /// @brief The ramp on level @p level of cell @p c, or `floor` if there is
+  ///        none. Planar maps have none.
+  tile_face ramp_at(tile_coord c, int32_t level, const page_ref& page = std::nullopt) const;
+
+  /// @brief The run of the ramp on level @p level of cell @p c, or nullopt
+  ///        if the cell holds no ramp there. Runs are at most 256 cells.
+  std::optional<ramp_run> ramp_run_at(tile_coord c, int32_t level, const page_ref& page = std::nullopt) const;
+
+  /// @brief Height in levels of the walkable surface at @p cell_point (a
+  ///        point in cell units, `x + 0.5` being the middle of column x) on
+  ///        level @p level: the ramp's height there, else @p level if the
+  ///        cell has a floor (level 0 always does), else nullopt.
+  std::optional<float> floor_height_at(vec2 cell_point, int32_t level, const page_ref& page = std::nullopt) const;
 
   /// @brief The grid line segment nearest to world point @p world.
   tile_edge world_to_edge(const tileset_asset* tileset, vec2 world) const;

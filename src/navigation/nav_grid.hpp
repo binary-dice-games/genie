@@ -24,14 +24,24 @@
 
 namespace bdg::genie {
 
-/// @brief Integer grid cell coordinate.
+/// @brief Integer grid cell coordinate. `level` is the storey of a volume
+///        scene's floor plane (spec/54_tilemap_levels DESIGN 3.5); 0 for
+///        every other grid.
 struct nav_cell_coord {
   std::int32_t cx = 0;
   std::int32_t cy = 0;
+  std::int32_t level = 0;
 
   friend bool operator==(const nav_cell_coord& a, const nav_cell_coord& b) {
-    return a.cx == b.cx && a.cy == b.cy;
+    return a.cx == b.cx && a.cy == b.cy && a.level == b.level;
   }
+};
+
+/// @brief A waypoint of `nav_grid::find_path_3d()`: a world point and the
+///        level it is on.
+struct nav_point {
+  vec2 point;
+  std::int32_t level = 0;
 };
 
 /// @brief Hash functor for `nav_cell_coord`, so it can key an
@@ -39,8 +49,9 @@ struct nav_cell_coord {
 ///        doc comment), not a dense 2D array.
 struct nav_cell_coord_hash {
   std::size_t operator()(const nav_cell_coord& c) const {
-    return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(c.cx)) << 32) |
-           static_cast<std::uint32_t>(static_cast<std::uint32_t>(c.cy));
+    return ((static_cast<std::uint64_t>(static_cast<std::uint32_t>(c.cx)) << 32) |
+               static_cast<std::uint32_t>(static_cast<std::uint32_t>(c.cy))) ^
+        (static_cast<std::uint64_t>(static_cast<std::uint32_t>(c.level)) * 0x9E3779B97F4A7C15ull);
   }
 };
 
@@ -57,6 +68,14 @@ struct nav_cell {
   /// directly below it is not (solid ground underfoot). Computed by
   /// `recompute_standable()`; always false in Topdown mode/before that call.
   bool standable = false;
+  /// A ramp cell (`set_ramp()`): the cell step uphill, {0, 0} for none.
+  std::int8_t ramp_dx = 0;
+  std::int8_t ramp_dy = 0;
+  /// A ramp cell's height at its low edge, in levels: cells side by side on
+  /// one ramp share it.
+  float ramp_low = 0.0f;
+
+  bool is_ramp() const { return ramp_dx != 0 || ramp_dy != 0; }
 };
 
 /// @brief Which connectivity rule a baked grid was built for -- see
@@ -117,9 +136,9 @@ class nav_grid {
 
   // ── Coordinate conversion ────────────────────────────────────────────
 
-  nav_cell_coord world_to_cell(vec2 world) const {
+  nav_cell_coord world_to_cell(vec2 world, std::int32_t level = 0) const {
     return {static_cast<std::int32_t>(std::floor(world.x / cell_size_)),
-            static_cast<std::int32_t>(std::floor(world.y / cell_size_))};
+            static_cast<std::int32_t>(std::floor(world.y / cell_size_)), level};
   }
 
   vec2 cell_to_world(nav_cell_coord c) const {
@@ -139,6 +158,55 @@ class nav_grid {
     walls_.clear();
     blocked_x_.clear();
     blocked_y_.clear();
+    floors_.clear();
+    air_blocked_.clear();
+  }
+
+  // ── Volume (spec/54_tilemap_levels DESIGN 3.5) ──────────────────────
+
+  /// @brief Makes this grid a navigation volume: levels 0 to @p top_level
+  ///        over the cells @p lo to @p hi (inclusive), each level
+  ///        @p level_cells cells tall. Level 0 is ground within the bounds
+  ///        (`mark_open()` it as before); a higher level is walkable only on
+  ///        its floors (`mark_floor()`) and is otherwise air, which a drop
+  ///        falls through and a flying query flies in.
+  void set_volume(nav_cell_coord lo, nav_cell_coord hi, std::int32_t top_level, float level_cells) {
+    volume_ = true;
+    volume_lo_ = lo;
+    volume_hi_ = hi;
+    top_level_ = top_level;
+    level_cells_ = std::max(level_cells, 1e-3f);
+  }
+
+  /// @brief Whether `set_volume()` was called.
+  bool is_volume() const { return volume_; }
+
+  /// @brief Opens @p c as a floor (or ramp) cell of a level above the
+  ///        ground: walkable, and a solid plane flying cannot cross.
+  void mark_floor(nav_cell_coord c) {
+    floors_.insert(c);
+    mark_open(c);
+  }
+
+  /// @brief Whether level @p c.level has a floor or ramp at @p c (blocked
+  ///        or not). Level 0 is ground: true within the volume.
+  bool has_floor(nav_cell_coord c) const {
+    if (c.level == 0)
+      return !volume_ || in_volume(c);
+    return floors_.count(c) != 0;
+  }
+
+  /// @brief Whether a flying query may occupy @p c: inside the volume, and an
+  ///        open floor or ground cell, or air no obstacle covers. Outside a
+  ///        volume, `is_walkable()`.
+  bool is_flyable(nav_cell_coord c) const {
+    if (!volume_)
+      return is_walkable(c);
+    if (!in_volume(c))
+      return false;
+    if (has_floor(c))
+      return is_walkable(c);
+    return air_blocked_.count(c) == 0;
   }
 
   /// @brief Marks @p c walkable with a neutral (1.0) terrain cost. Bake
@@ -147,8 +215,13 @@ class nav_grid {
   ///        `apply_terrain_cost()` the ones covered by a cost zone.
   void mark_open(nav_cell_coord c) { cells_[c].walkable = true; }
 
-  /// @brief Marks @p c blocked (removes it from the sparse map).
-  void mark_blocked(nav_cell_coord c) { cells_.erase(c); }
+  /// @brief Marks @p c blocked (removes it from the sparse map). In a
+  ///        volume, air above the ground is blocked for flying queries.
+  void mark_blocked(nav_cell_coord c) {
+    cells_.erase(c);
+    if (volume_ && c.level != 0 && !floors_.count(c))
+      air_blocked_.insert(c);
+  }
 
   /// @brief Multiplies @p c's terrain cost by `max(current, multiplier)`
   ///        (so overlapping cost zones don't stack multiplicatively). No-op
@@ -159,14 +232,31 @@ class nav_grid {
       it->second.terrain_cost = std::max(it->second.terrain_cost, multiplier);
   }
 
+  /// @brief Makes the walkable cell @p c part of a ramp rising one step
+  ///        @p rise_dx / @p rise_dy (one of them +-1, the other 0) per cell
+  ///        uphill, whose low edge is at height @p low levels
+  ///        (spec/54_tilemap_levels DESIGN 3.5). A ramp cell is entered and
+  ///        left only along its rise: from below on its own level, from the
+  ///        level above at its top end, or sideways from a cell of the same
+  ///        ramp at the same height. No-op if @p c is not walkable.
+  void set_ramp(nav_cell_coord c, int rise_dx, int rise_dy, float low) {
+    auto it = cells_.find(c);
+    if (it == cells_.end() || !it->second.walkable)
+      return;
+    it->second.ramp_dx = static_cast<std::int8_t>(rise_dx);
+    it->second.ramp_dy = static_cast<std::int8_t>(rise_dy);
+    it->second.ramp_low = low;
+  }
+
   /// @brief Adds a thin obstacle, a convex polygon in world space (a tile
   ///        wall, spec/53_view_directions/DESIGN.md section 3.7): steps and
   ///        segments crossing it are refused, and cells whose centre it
   ///        covers are blocked. Call after the `mark_open()` pass.
-  void add_wall(std::vector<vec2> polygon) {
+  void add_wall(std::vector<vec2> polygon, std::int32_t level = 0) {
     if (polygon.size() < 3)
       return;
     wall w;
+    w.level = level;
     w.bounds = {polygon[0], polygon[0]};
     for (vec2 p : polygon) {
       w.bounds.min = {std::min(w.bounds.min.x, p.x), std::min(w.bounds.min.y, p.y)};
@@ -179,11 +269,11 @@ class nav_grid {
       for (std::int32_t cx = lo.cx - 1; cx <= hi.cx + 1; ++cx) {
         const vec2 centre = cell_to_world({cx, cy});
         if (crosses(w, centre, cell_to_world({cx + 1, cy})))
-          blocked_x_.insert({cx, cy});
+          blocked_x_.insert({cx, cy, level});
         if (crosses(w, centre, cell_to_world({cx, cy + 1})))
-          blocked_y_.insert({cx, cy});
+          blocked_y_.insert({cx, cy, level});
         if (crosses(w, centre, centre))
-          mark_blocked({cx, cy});
+          mark_blocked({cx, cy, level});
       }
     walls_.push_back(std::move(w));
   }
@@ -195,11 +285,11 @@ class nav_grid {
   }
 
   /// @brief False iff a wall lies between the orthogonally adjacent cells
-  ///        @p a and @p b.
+  ///        @p a and @p b of one level.
   bool step_open(nav_cell_coord a, nav_cell_coord b) const {
     if (a.cy == b.cy)
-      return blocked_x_.count({std::min(a.cx, b.cx), a.cy}) == 0;
-    return blocked_y_.count({a.cx, std::min(a.cy, b.cy)}) == 0;
+      return blocked_x_.count({std::min(a.cx, b.cx), a.cy, a.level}) == 0;
+    return blocked_y_.count({a.cx, std::min(a.cy, b.cy), a.level}) == 0;
   }
 
   /// @brief Recomputes every walkable cell's `standable` flag (Sideview
@@ -256,29 +346,104 @@ class nav_grid {
   ///        diagonal are also walkable ("corner-cutting prevention") -- an
   ///        agent may not path through the corner of two blocked cells that
   ///        don't actually touch.
-  void topdown_neighbors(nav_cell_coord from, std::vector<nav_edge>& out) const {
+  ///
+  ///        With @p allow_drops, in a volume (`set_volume()`), an orthogonal
+  ///        step from a floor into the air beside it falls to the first
+  ///        floor below (`drop_from()`); the fall costs one per level.
+  void topdown_neighbors(nav_cell_coord from, std::vector<nav_edge>& out, bool allow_drops = false) const {
     out.clear();
     static constexpr int kOffsets[8][2] = {
         {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
     constexpr float kSqrt2 = 1.41421356f;
+    const nav_cell* here = find_cell(from);
     for (const auto& off : kOffsets) {
       int dx = off[0], dy = off[1];
-      nav_cell_coord to{from.cx + dx, from.cy + dy};
-      const nav_cell* cell = find_cell(to);
-      if (!cell || !cell->walkable)
-        continue;
-      if (dx != 0 && dy != 0) {
-        const nav_cell_coord side_x{from.cx + dx, from.cy}, side_y{from.cx, from.cy + dy};
-        if (!is_walkable(side_x) || !is_walkable(side_y))
-          continue; // corner-cutting prevention
-        if (!step_open(from, side_x) || !step_open(side_x, to) || !step_open(from, side_y) || !step_open(side_y, to))
-          continue; // no diagonal past a wall end
-      } else if (!step_open(from, to)) {
+      if (dx == 0 || dy == 0) {
+        if (const auto to = orthogonal_step(from, here, dx, dy))
+          out.push_back({*to, find_cell(*to)->terrain_cost});
+        else if (allow_drops && plain(here))
+          if (const auto landing = drop_from(from, dx, dy))
+            out.push_back({*landing,
+                find_cell(*landing)->terrain_cost + static_cast<float>(from.level - landing->level)});
         continue;
       }
-      float dist = (dx != 0 && dy != 0) ? kSqrt2 : 1.0f;
-      out.push_back({to, dist * cell->terrain_cost});
+      // No diagonal step starts or ends on a ramp (spec/54 DESIGN 3.5).
+      if (here && here->is_ramp())
+        continue;
+      nav_cell_coord to{from.cx + dx, from.cy + dy, from.level};
+      const nav_cell* cell = find_cell(to);
+      if (!plain(cell))
+        continue;
+      const nav_cell_coord side_x{from.cx + dx, from.cy, from.level}, side_y{from.cx, from.cy + dy, from.level};
+      if (!plain(find_cell(side_x)) || !plain(find_cell(side_y)))
+        continue; // corner-cutting prevention
+      if (!step_open(from, side_x) || !step_open(side_x, to) || !step_open(from, side_y) || !step_open(side_y, to))
+        continue; // no diagonal past a wall end
+      out.push_back({to, kSqrt2 * cell->terrain_cost});
     }
+  }
+
+  /// @brief Where an orthogonal step @p dx / @p dy off the floor at @p from
+  ///        into the air lands: the first floor below the cell stepped into,
+  ///        if it is walkable and not a ramp. Nullopt outside a volume, on
+  ///        the ground, when a wall or an obstacle in the air is in the way,
+  ///        or when the cell stepped into has a floor.
+  std::optional<nav_cell_coord> drop_from(nav_cell_coord from, int dx, int dy) const {
+    if (!volume_ || from.level <= 0)
+      return std::nullopt;
+    const nav_cell_coord edge{from.cx + dx, from.cy + dy, from.level};
+    if (has_floor(edge) || air_blocked_.count(edge) || !step_open(from, edge))
+      return std::nullopt;
+    for (std::int32_t level = from.level - 1; level >= 0; --level) {
+      const nav_cell_coord c{edge.cx, edge.cy, level};
+      if (has_floor(c))
+        return plain(find_cell(c)) ? std::optional{c} : std::nullopt;
+      if (air_blocked_.count(c))
+        return std::nullopt;
+    }
+    return std::nullopt;
+  }
+
+  /// @brief Neighbor expansion of a flying query in a volume
+  ///        (`set_volume()`): 8-way on its level through flyable cells
+  ///        (`is_flyable()`, walls and corners respected as on foot), and up
+  ///        or down one level where no floor is in the way: up into a cell
+  ///        with no floor, down out of one. A level step costs the level's
+  ///        height in cells.
+  void flight_neighbors(nav_cell_coord from, std::vector<nav_edge>& out) const {
+    out.clear();
+    static constexpr int kOffsets[8][2] = {
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}};
+    constexpr float kSqrt2 = 1.41421356f;
+    const auto cost_of = [&](nav_cell_coord c) {
+      const nav_cell* cell = find_cell(c);
+      return cell ? cell->terrain_cost : 1.0f;
+    };
+    for (const auto& off : kOffsets) {
+      const int dx = off[0], dy = off[1];
+      const nav_cell_coord to{from.cx + dx, from.cy + dy, from.level};
+      if (!is_flyable(to))
+        continue;
+      if (dx == 0 || dy == 0) {
+        if (step_open(from, to))
+          out.push_back({to, cost_of(to)});
+        continue;
+      }
+      const nav_cell_coord side_x{from.cx + dx, from.cy, from.level}, side_y{from.cx, from.cy + dy, from.level};
+      if (!is_flyable(side_x) || !is_flyable(side_y))
+        continue;
+      if (!step_open(from, side_x) || !step_open(side_x, to) || !step_open(from, side_y) || !step_open(side_y, to))
+        continue;
+      out.push_back({to, kSqrt2 * cost_of(to)});
+    }
+    if (!volume_)
+      return;
+    const nav_cell_coord up{from.cx, from.cy, from.level + 1};
+    if (up.level <= top_level_ && !has_floor(up) && is_flyable(up))
+      out.push_back({up, level_cells_});
+    const nav_cell_coord down{from.cx, from.cy, from.level - 1};
+    if (from.level > 0 && !has_floor(from) && is_flyable(down))
+      out.push_back({down, level_cells_});
   }
 
   /// @brief Ground/jump/fall-aware neighbor expansion (Sideview mode,
@@ -383,9 +548,13 @@ class nav_grid {
   ///        blocked cell whose rect falls within the segment's own bounding
   ///        box (never a full-grid scan). Used for Sideview jump-edge
   ///        feasibility and world-space path string-pulling alike.
-  bool segment_clear(vec2 a, vec2 b) const {
+  ///        A ramp cell obstructs like a blocked one: it is entered only
+  ///        along its rise. Only @p level's walls and cells are checked.
+  ///        A @p flying segment is blocked only by walls and by cells that
+  ///        are not `is_flyable()`.
+  bool segment_clear(vec2 a, vec2 b, std::int32_t level = 0, bool flying = false) const {
     for (const wall& w : walls_)
-      if (crosses(w, a, b))
+      if (w.level == level && crosses(w, a, b))
         return false;
     nav_cell_coord ca = world_to_cell(a);
     nav_cell_coord cb = world_to_cell(b);
@@ -394,9 +563,9 @@ class nav_grid {
     vec2 dir = b - a;
     for (std::int32_t cy = min_cy; cy <= max_cy; ++cy) {
       for (std::int32_t cx = min_cx; cx <= max_cx; ++cx) {
-        nav_cell_coord c{cx, cy};
-        if (is_walkable(c))
-          continue; // only blocked cells can obstruct.
+        nav_cell_coord c{cx, cy, level};
+        if (flying ? is_flyable(c) : plain(find_cell(c)))
+          continue; // only blocked (or ramp) cells can obstruct.
         if (cell_rect(c).intersect_ray(a, dir).hit)
           return false;
       }
@@ -408,17 +577,20 @@ class nav_grid {
   ///        expanding square rings (Chebyshev distance) up to
   ///        @p max_search_cells. Needed since an arbitrary world point
   ///        (e.g. flush against a wall) may itself land in a blocked cell.
-  std::optional<nav_cell_coord> nearest_walkable(vec2 world, int max_search_cells = 32) const {
-    nav_cell_coord center = world_to_cell(world);
-    if (is_walkable(center))
+  ///        A @p flying query takes `is_flyable()` cells.
+  std::optional<nav_cell_coord> nearest_walkable(
+      vec2 world, int max_search_cells = 32, std::int32_t level = 0, bool flying = false) const {
+    const auto open = [&](nav_cell_coord c) { return flying ? is_flyable(c) : is_walkable(c); };
+    nav_cell_coord center = world_to_cell(world, level);
+    if (open(center))
       return center;
     for (int r = 1; r <= max_search_cells; ++r) {
       for (int dx = -r; dx <= r; ++dx) {
         for (int dy = -r; dy <= r; ++dy) {
           if (std::max(std::abs(dx), std::abs(dy)) != r)
             continue; // only this ring's boundary, interior already checked at a smaller r.
-          nav_cell_coord c{center.cx + dx, center.cy + dy};
-          if (is_walkable(c))
+          nav_cell_coord c{center.cx + dx, center.cy + dy, level};
+          if (open(c))
             return c;
         }
       }
@@ -449,12 +621,39 @@ class nav_grid {
   std::optional<std::vector<vec2>> find_path(vec2 start, vec2 end, float jump_height = 0.0f,
                                               float jump_distance = 0.0f, bool allow_flight = false,
                                               int max_search_cells_for_snap = 32) const {
-    auto start_cell = nearest_walkable(start, max_search_cells_for_snap);
-    auto end_cell = nearest_walkable(end, max_search_cells_for_snap);
+    auto path = find_path_3d(
+        {start, 0}, {end, 0}, jump_height, jump_distance, allow_flight, max_search_cells_for_snap);
+    if (!path)
+      return std::nullopt;
+    std::vector<vec2> out;
+    out.reserve(path->size());
+    for (const nav_point& p : *path)
+      out.push_back(p.point);
+    return out;
+  }
+
+  /**
+   * @brief `find_path()` across levels (spec/54_tilemap_levels DESIGN 3.5):
+   *        @p start and @p end each name the level they are on, and the path
+   *        climbs and descends ramps between them. Each waypoint carries its
+   *        level. String pulling never skips a waypoint on a ramp or one
+   *        where the level changes.
+   *
+   *        In a volume (`set_volume()`), @p allow_flight flies through the
+   *        air between levels (`flight_neighbors()`), and @p allow_drops lets
+   *        a walker step off a floor's edge and fall to the floor below
+   *        (`drop_from()`).
+   */
+  std::optional<std::vector<nav_point>> find_path_3d(nav_point start, nav_point end, float jump_height = 0.0f,
+      float jump_distance = 0.0f, bool allow_flight = false, int max_search_cells_for_snap = 32,
+      bool allow_drops = false) const {
+    const bool flying = allow_flight && volume_;
+    auto start_cell = nearest_walkable(start.point, max_search_cells_for_snap, start.level, flying);
+    auto end_cell = nearest_walkable(end.point, max_search_cells_for_snap, end.level, flying);
     if (!start_cell || !end_cell)
       return std::nullopt;
 
-    auto cell_path = search_cells(*start_cell, *end_cell, allow_flight, jump_height, jump_distance);
+    auto cell_path = search_cells(*start_cell, *end_cell, allow_flight, jump_height, jump_distance, allow_drops);
     if (!cell_path)
       return std::nullopt;
 
@@ -462,27 +661,92 @@ class nav_grid {
     // needs the cost side too (not just geometry), see its own doc comment
     // on why a purely geometric string-pull would silently undo
     // cost-weighted routing.
-    std::vector<vec2> waypoints;
+    const std::vector<nav_cell_coord>& cells = cell_path->cells;
+    std::vector<nav_point> waypoints;
     std::vector<float> cumulative_cost;
-    waypoints.reserve(cell_path->cells.size() + 1);
-    cumulative_cost.reserve(cell_path->cells.size() + 1);
-    waypoints.push_back(start);
+    std::vector<bool> on_ramp;
+    waypoints.reserve(cells.size() + 1);
+    cumulative_cost.reserve(cells.size() + 1);
+    auto ramp_cell = [&](nav_cell_coord c) {
+      const nav_cell* cell = find_cell(c);
+      return cell && cell->is_ramp();
+    };
+    waypoints.push_back({start.point, cells.front().level});
     cumulative_cost.push_back(0.0f);
-    for (std::size_t i = 1; i + 1 < cell_path->cells.size(); ++i) {
-      waypoints.push_back(cell_to_world(cell_path->cells[i]));
+    on_ramp.push_back(ramp_cell(cells.front()));
+    for (std::size_t i = 1; i + 1 < cells.size(); ++i) {
+      waypoints.push_back({cell_to_world(cells[i]), cells[i].level});
       cumulative_cost.push_back(cell_path->cost[i]);
+      on_ramp.push_back(ramp_cell(cells[i]));
     }
-    waypoints.push_back(end);
+    waypoints.push_back({end.point, cells.back().level});
     cumulative_cost.push_back(cell_path->cost.back());
+    on_ramp.push_back(ramp_cell(cells.back()));
 
-    return string_pull(waypoints, cumulative_cost);
+    return string_pull(waypoints, cumulative_cost, on_ramp, flying);
   }
 
  private:
   struct wall {
     std::vector<vec2> polygon;
     rect bounds;
+    std::int32_t level = 0;
   };
+
+  /// @brief A walkable cell that is not a ramp.
+  static bool plain(const nav_cell* c) { return c && c->walkable && !c->is_ramp(); }
+
+  /// @brief A walkable cell of the ramp rising @p rx / @p ry.
+  static bool ramp_of(const nav_cell* c, int rx, int ry) {
+    return c && c->walkable && c->ramp_dx == rx && c->ramp_dy == ry;
+  }
+
+  /// @brief Where an orthogonal step @p dx / @p dy from @p from (whose cell is
+  ///        @p here) arrives, or nullopt if it is refused: blocked, across a
+  ///        wall, or into or out of a ramp other than along its rise
+  ///        (spec/54_tilemap_levels DESIGN 3.5). Ramps change the level: the
+  ///        step uphill off a ramp's top end climbs to the level above, and
+  ///        the step from there back onto it descends.
+  std::optional<nav_cell_coord> orthogonal_step(nav_cell_coord from, const nav_cell* here, int dx, int dy) const {
+    const nav_cell_coord same{from.cx + dx, from.cy + dy, from.level};
+    const nav_cell* there = find_cell(same);
+    const nav_cell_coord below{same.cx, same.cy, from.level - 1};
+    if (here && here->is_ramp()) {
+      const int rx = here->ramp_dx, ry = here->ramp_dy;
+      if (dx == rx && dy == ry) {
+        // Uphill: on along the ramp, or off its top end onto the level above.
+        if (ramp_of(there, rx, ry))
+          return step_open(from, same) ? std::optional{same} : std::nullopt;
+        const nav_cell_coord up{same.cx, same.cy, from.level + 1};
+        const nav_cell* above = find_cell(up);
+        if (plain(above) || ramp_of(above, rx, ry))
+          return up;
+        return std::nullopt;
+      }
+      if (dx == -rx && dy == -ry) {
+        // Downhill: off the low end, or onto the top of the ramp below.
+        if (plain(there) || ramp_of(there, rx, ry))
+          return step_open(from, same) ? std::optional{same} : std::nullopt;
+        if (ramp_of(find_cell(below), rx, ry))
+          return below;
+        return std::nullopt;
+      }
+      // Sideways only to the same ramp at the same height.
+      if (ramp_of(there, rx, ry) && std::abs(there->ramp_low - here->ramp_low) < 1e-4f && step_open(from, same))
+        return same;
+      return std::nullopt;
+    }
+    if (plain(there))
+      return step_open(from, same) ? std::optional{same} : std::nullopt;
+    // Onto a ramp at its low end, walking uphill.
+    if (ramp_of(there, dx, dy))
+      return step_open(from, same) ? std::optional{same} : std::nullopt;
+    // Down onto the top end of a ramp of the level below, walking downhill.
+    if (const nav_cell* down = find_cell(below); ramp_of(down, -dx, -dy) &&
+        !ramp_of(find_cell({from.cx, from.cy, from.level - 1}), -dx, -dy))
+      return below;
+    return std::nullopt;
+  }
 
   /// @brief True iff segment @p a @p b touches the convex polygon of @p w
   ///        (either winding).
@@ -528,8 +792,9 @@ class nav_grid {
   ///        (inclusive of @p start/@p goal) or `std::nullopt` if
   ///        unreachable.
   std::optional<cell_path_result> search_cells(nav_cell_coord start, nav_cell_coord goal, bool allow_flight,
-                                                float jump_height, float jump_distance) const {
-    if (!is_walkable(start) || !is_walkable(goal))
+      float jump_height, float jump_distance, bool allow_drops = false) const {
+    const bool flying = allow_flight && volume_;
+    if (flying ? !is_flyable(start) || !is_flyable(goal) : !is_walkable(start) || !is_walkable(goal))
       return std::nullopt;
     if (start == goal)
       return cell_path_result{{start}, {0.0f}};
@@ -587,8 +852,10 @@ class nav_grid {
 
       if (use_platformer)
         platformer_neighbors(current, jump_height, jump_distance, neighbors);
+      else if (flying)
+        flight_neighbors(current, neighbors);
       else
-        topdown_neighbors(current, neighbors);
+        topdown_neighbors(current, neighbors, allow_drops);
 
       float current_g = g_score[current];
       for (const nav_edge& edge : neighbors) {
@@ -614,20 +881,28 @@ class nav_grid {
   ///        for a `segment_clear()`-approved segment, but guarded anyway)
   ///        contributes a large sentinel cost rather than silently treating
   ///        unknown terrain as free.
-  float estimate_segment_cost(vec2 a, vec2 b) const {
+  ///
+  ///        The result is in cell units (lengths divided by `cell_size()`),
+  ///        like A*'s step costs (one orthogonal step = `terrain_cost`), so
+  ///        `string_pull()` can compare the two at any cell size.
+  float estimate_segment_cost(vec2 a, vec2 b, std::int32_t level = 0, bool flying = false) const {
     vec2 delta = b - a;
     float length = delta.length();
     if (length <= 1e-6f)
       return 0.0f;
     int samples = std::max(1, static_cast<int>(std::ceil(length / (cell_size_ * 0.5f))));
-    float step_length = length / static_cast<float>(samples);
+    float step_length = length / cell_size_ / static_cast<float>(samples); // in cells.
     float total = 0.0f;
     for (int s = 0; s < samples; ++s) {
       float t = (static_cast<float>(s) + 0.5f) / static_cast<float>(samples);
       vec2 sample_point = a + delta * t;
-      const nav_cell* cell = find_cell(world_to_cell(sample_point));
+      const nav_cell_coord c = world_to_cell(sample_point, level);
+      const nav_cell* cell = find_cell(c);
       constexpr float kUnknownCellCostSentinel = 1000.0f;
-      total += (cell && cell->walkable ? cell->terrain_cost : kUnknownCellCostSentinel) * step_length;
+      const float cost = cell && cell->walkable ? cell->terrain_cost
+          : flying && is_flyable(c)            ? 1.0f // open air
+                                               : kUnknownCellCostSentinel;
+      total += cost * step_length;
     }
     return total;
   }
@@ -649,20 +924,28 @@ class nav_grid {
   ///        avoid. Comparing against the search's own cumulative cost
   ///        preserves the routing decision while still collapsing the
   ///        genuinely redundant waypoints a uniform-cost stretch produces.
-  std::vector<vec2> string_pull(const std::vector<vec2>& points, const std::vector<float>& cumulative_cost) const {
+  ///
+  ///        Across levels, a shortcut stays on one level and never skips a
+  ///        point on a ramp (@p on_ramp): ramps are climbed cell by cell.
+  std::vector<nav_point> string_pull(const std::vector<nav_point>& points, const std::vector<float>& cumulative_cost,
+      const std::vector<bool>& on_ramp, bool flying = false) const {
     if (points.size() <= 2)
       return points;
     constexpr float kCostTolerance = 1.01f; // 1% slack for sampling/rounding noise.
-    std::vector<vec2> result;
+    std::vector<nav_point> result;
     result.push_back(points.front());
     std::size_t i = 0;
     while (i < points.size() - 1) {
       std::size_t farthest = i + 1;
-      for (std::size_t j = i + 2; j < points.size(); ++j) {
-        if (!segment_clear(points[i], points[j]))
+      for (std::size_t j = i + 2; j < points.size() && (flying || !on_ramp[i]); ++j) {
+        // Point j - 1 is skipped over: it must be a plain point of i's level.
+        if ((!flying && on_ramp[j - 1]) || points[j - 1].level != points[i].level ||
+            points[j].level != points[i].level)
+          break;
+        if (!segment_clear(points[i].point, points[j].point, points[i].level, flying))
           continue;
         float path_cost = cumulative_cost[j] - cumulative_cost[i];
-        float direct_cost = estimate_segment_cost(points[i], points[j]);
+        float direct_cost = estimate_segment_cost(points[i].point, points[j].point, points[i].level, flying);
         if (direct_cost <= path_cost * kCostTolerance + 1e-4f)
           farthest = j;
       }
@@ -678,6 +961,20 @@ class nav_grid {
   std::vector<wall> walls_;
   /// Cells whose step to +x / +y crosses a wall.
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> blocked_x_, blocked_y_;
+  // ── Volume (`set_volume()`) ──
+  bool volume_ = false;
+  nav_cell_coord volume_lo_{}, volume_hi_{};
+  std::int32_t top_level_ = 0;
+  float level_cells_ = 1.0f; ///< A level's height in cells (a level step's cost).
+  /// Cells above the ground with a floor or ramp, blocked or not.
+  std::unordered_set<nav_cell_coord, nav_cell_coord_hash> floors_;
+  /// Air cells above the ground an obstacle covers.
+  std::unordered_set<nav_cell_coord, nav_cell_coord_hash> air_blocked_;
+
+  bool in_volume(nav_cell_coord c) const {
+    return c.cx >= volume_lo_.cx && c.cx <= volume_hi_.cx && c.cy >= volume_lo_.cy && c.cy <= volume_hi_.cy &&
+        c.level >= 0 && c.level <= top_level_;
+  }
 };
 
 } // namespace bdg::genie

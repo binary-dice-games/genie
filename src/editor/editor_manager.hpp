@@ -59,8 +59,9 @@ enum class tile_tool { none, brush, rect, fill, erase, pick };
 
 /// @brief The block face the tile tool paints on a volume map: its bottom
 ///        (the floor of the active level), the wall turned to the viewer,
-///        all four sides, or its top (the floor one level up).
-enum class tile_surface { floor, wall, sides, top };
+///        all four sides, its top (the floor one level up), or a ramp on the
+///        active level rising toward `tile_ramp_rise()` (spec/54_tilemap_levels).
+enum class tile_surface { floor, wall, sides, top, ramp };
 
 /// @brief The sketch elements currently selected (spec/32_sketch_layer DESIGN
 ///        6.4): ids within one sketch layer of one scene. Mutually exclusive
@@ -598,6 +599,11 @@ class editor_manager : public bison::dynamic {
   void set_tile_surface(tile_surface surface) { tile_surface_.store(surface, std::memory_order_relaxed); }
   tile_surface current_tile_surface() const { return tile_surface_.load(std::memory_order_relaxed); }
 
+  /// @brief The world direction the ramps painted with `tile_surface::ramp`
+  ///        rise toward (north initially). Transient.
+  void set_tile_ramp_rise(view_heading rise) { tile_ramp_rise_.store(rise, std::memory_order_relaxed); }
+  view_heading tile_ramp_rise() const { return tile_ramp_rise_.load(std::memory_order_relaxed); }
+
   /// @brief The slice the tile tools paint on: the level in a top view
   ///        (spec/53 DESIGN 4.1), the depth row in a side view (spec/55).
   void set_tile_level(int32_t level) { tile_level_.store(std::clamp(level, -256, 255), std::memory_order_relaxed); }
@@ -846,6 +852,7 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<int32_t> tile_brush_size_{1};
   bison::synchronized<bool> show_tile_grid_{true};
   std::atomic<tile_surface> tile_surface_{tile_surface::floor};
+  std::atomic<view_heading> tile_ramp_rise_{view_heading::north};
   std::atomic<bool> show_side_walls_{false};
   std::atomic<int32_t> tile_level_{0};
 };

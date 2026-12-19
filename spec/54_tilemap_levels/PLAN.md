@@ -9,7 +9,10 @@ the `wasm` preset and existing tests green; rendering steps land on both
 53 throughout. Update this plan before diverging and tag each step's result.
 Do not run the full ctest (GUI abort dialogs) and keep build parallelism low.
 
-## Step 1: levels, ramps and elevation data
+## Step 1: levels, ramps and elevation data [partly done: ramp faces, run
+detection, `floor_height_at()` and the one-floor-or-ramp rule, with tests;
+`"level_height"` and `"elevation"` came with spec 55; effective elevation
+along the parent chain not done]
 
 **Goal:** the data model (DESIGN 2, 3.1, 3.2).
 
@@ -19,7 +22,9 @@ and `floor_height_at()` as pure functions, scene `"level_height"`, pose
 
 **Tests:** component tests of DESIGN 8, save and load round trip.
 
-## Step 2: drawing levels
+## Step 2: drawing levels [partly done: ramp geometry and order (level-0
+ramps as ground) on both backends through the shared wall quads; storeys,
+culling, tint and level visibility not done]
 
 **Goal:** storeys and ramps are visible and ordered (DESIGN 3.3).
 
@@ -31,7 +36,9 @@ particle and text elevation, culling rects, picking.
 **Tests:** render tests of DESIGN 8; screenshots, ortho and perspective, in
 two view directions.
 
-## Step 3: editing levels
+## Step 3: editing levels [partly done: Ramp face with a "Rises toward"
+side, one-step undo of a ramp replacing a floor, uphill arrows on ramps in a
+flat Scene view, `paint_tiles` ramp faces; the Rise setting not done]
 
 **Goal:** a two-storey house with stairs can be built (DESIGN 4).
 
@@ -41,18 +48,27 @@ ramp tool with rise, object placement and picking per level, `paint_tiles` level
 **Tests:** editor tests: paint, undo and redo per level; a staircase of several
 levels.
 
-## Step 4: collision and the floor agent
+## Step 4: collision and the floor agent [partly done, deviated: one Box2D
+world per level instead of filter bits (DESIGN D4), also a world per depth
+row of vertical-plane scenes; per-level floor and wall collision, ramp side
+guards in both levels' worlds, `ray_cast` level, `FloorAgentComponent` and
+`on_level_changed` done; ledge guards, replication checks and the camera as a
+child not done]
 
 **Goal:** the player walks between floors (DESIGN 3.2, 3.4).
 
-**Deliverables:** level filter bits, level-aware static colliders, ledge and
-ramp guards, `ray_cast` level, `FloorAgentComponent`, `on_level_changed`,
-replication of elevation, camera following as a child.
+**Deliverables:** one physics world per level, level-aware static colliders,
+ledge and ramp guards, `ray_cast` level, `FloorAgentComponent`,
+`on_level_changed`, replication of elevation, camera following as a child.
 
 **Tests:** agent and physics tests of DESIGN 8; a replica shows the same
 level as its owner.
 
-## Step 5: navigation
+## Step 5: navigation [done, deviated: one grid with a `level` per cell (a
+navigation volume) instead of separate grids, with drops (`allow_drops`) and
+flight between levels added; static bodies, terrain, dynamic obstacles,
+blocking floors and walls per level; the nav mesh window still queries level
+0; MCP has no pathfinding tool]
 
 **Goal:** paths cross floors (DESIGN 3.5).
 

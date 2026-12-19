@@ -198,8 +198,48 @@ paint all four side faces of the blocks under the brush or rectangle (a
 stamp gives each face one of its columns), then **Top** to paint over them. Top paints the upper face of the blocks
 on the active **Level** (Tiles panel, `PgUp`/`PgDn`), which is the floor of
 the level above; hover where the top face is drawn, one cell up the screen.
-For a wall two levels tall, set Level to 1. Raised floors are scenery
-for now: they do not collide and characters cannot walk on them.
+For a wall two levels tall, set Level to 1. Raised floors do not collide;
+navigation walks on them (below).
+
+**Ramps.** A ramp is a third kind of face beside floors and walls: a floor
+that rises from its level to the next. Choose **Ramp** in the Tiles panel and
+the side it rises toward in **Rises toward** (North, East, South, West, in
+world directions), then paint on the active Level like a floor. Contiguous
+ramp cells of one direction and level form a run that rises exactly one level
+over its length, so longer runs are gentler; the tile image's top points
+uphill. A cell holds one floor or one ramp per level: painting one replaces
+the other (one undo step). The Scene view draws an arrow pointing uphill on
+every ramp, since in a flat top view a ramp otherwise looks like a floor.
+Faces are named `ramp_north`, `ramp_east`, `ramp_south` and `ramp_west` by the
+side they rise toward.
+
+**Walking between levels.** Navigation bakes one grid holding every level, a
+navigation volume: level 0 is open within the bounds as before, other levels
+only where a floor or ramp is. A ramp is entered and left only along its
+slope, from its low end on its own level or from the level above at its top
+end, so its sides are closed and no path cuts across it. `find_path` takes
+`start_level` and `end_level` and returns each point's `level`; the nav
+overlay shows the active Level, with a tick on ramp cells. A floor directly
+above a ramp is ignored. In a `Volume` scene, static bodies, terrain zones,
+dynamic obstacles, blocking floor tiles and walls act on their own level (an
+object's level is its rounded `elevation`). Two options widen a path:
+`allow_drops=True` lets a walker step off a floor's edge and fall to the
+floor below (as a FloorAgentComponent does), and `allow_flight=True` flies
+through the air between levels: up and down where no floor is in the way, at
+most one level above the highest floor.
+
+**Levels in physics.** In a `Volume` scene each level is its own physics
+world: bodies, triggers, floors and walls of different levels never touch.
+A ramp belongs to both levels it joins: thin guards line its sides in both,
+and its ends stay open. Add a **FloorAgentComponent** to a character to walk
+it up and down ramps: after every physics step it sets the object's
+`elevation` to the ramp's height under it, or its level's floor, or drops it
+to the highest floor below. Halfway up a ramp its level changes, its
+rigidbody moves to the other level's world, and scripts get
+`on_level_changed(level)`. It works for bodies moved by velocity and objects
+moved by script alike. `genie.physics.ray_cast(..., level=1)` casts in one
+level. A side-scroller (`Vertical` physics plane) has a world per depth row;
+nothing moves bodies between rows yet.
 
 **In the game.** Walls are drawn standing when turned to the viewer; under
 [ground perspective](perspective.md) also those seen from the side. A wall tile whose
@@ -210,7 +250,7 @@ level-0 walls collide, block paths and occlude light. Side walls do not receive
 shadows.
 
 Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
-`south`, `east`, `west`) and `level` arguments of the tile methods and
+`south`, `east`, `west`, `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`) and `level` arguments of the tile methods and
 `paint_tiles`; `world_to_edge(x, y)` returns the cell and its nearest side.
 
 ## Pages: animated characters and objects

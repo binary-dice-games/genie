@@ -156,8 +156,9 @@ A `Vertical` scene runs Box2D in (x, z), the same simulation a planar
 side-scroller has today: body coordinates are `(x, -z)` in world units, gravity
 points down them, and rotation is about the depth axis. Tumbling, joints and
 `"gravity_scale"` work unchanged. A body's `y` picks its depth row; it is not
-simulated, and bodies and tiles of different rows do not touch (a script may
-move a body to another row). Levels become signed (-256..255), since a tall
+simulated, and bodies and tiles of different rows do not touch: each row is
+its own Box2D world (54 D4). Nothing moves a body between rows yet, but a
+script may set its `y`, and the next step rebuilds it in that row's world. Levels become signed (-256..255), since a tall
 platformer map exceeds 54's 32.
 
 **Tile collision follows one rule in both planes.** A face lying along the

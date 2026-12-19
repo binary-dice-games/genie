@@ -86,14 +86,18 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr tiles_ptr_;
   wish::ui_element_ptr filter_ptr_;
   wish::ui_element_ptr variant_ptr_;
-  bison::key_t floor_id_{}; ///< Floor / Wall / Sides / Top buttons of volume maps.
+  bison::key_t floor_id_{}; ///< Floor / Wall / Sides / Top / Ramp buttons of volume maps.
   bison::key_t wall_id_{};
   bison::key_t sides_id_{};
   bison::key_t top_id_{};
+  bison::key_t ramp_id_{};
+  bison::key_t ramp_rise_id_{}; ///< "Rises toward" combo of the ramp face.
   wish::ui_element_ptr floor_ptr_;
   wish::ui_element_ptr wall_ptr_;
   wish::ui_element_ptr sides_ptr_;
   wish::ui_element_ptr top_ptr_;
+  wish::ui_element_ptr ramp_ptr_;
+  wish::ui_element_ptr ramp_rise_ptr_;
   wish::ui_element_ptr size_ptr_;
   wish::ui_element_ptr level_ptr_;
   wish::ui_element_ptr picker_ptr_;

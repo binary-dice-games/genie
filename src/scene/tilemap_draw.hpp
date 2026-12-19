@@ -32,11 +32,13 @@ struct tile_def;
 using tilemap_visibility = std::unordered_map<object*, std::vector<tile_coord>>;
 
 /// @brief A set of `tile_face`s, bit `1 << face`.
-using face_set = uint8_t;
+using face_set = uint16_t;
 constexpr face_set face_bit(tile_face face) {
   return static_cast<face_set>(1u << static_cast<int>(face));
 }
-inline constexpr face_set kAllFaces = 0x1F;
+inline constexpr face_set kAllFaces = 0x1FF;
+/// @brief The four ramps (they show wherever the floor does).
+inline constexpr face_set kRampFaces = 0x1E0;
 
 /// @brief What a view can show of a volume map (spec/55_side_view/DESIGN.md
 ///        section 3.2). The default is everything.
@@ -152,12 +154,16 @@ struct wall_draw {
   vec2 left, right;       ///< Ground ends as seen from outside the block.
   float bottom = 0.0f;    ///< Height of the lower edge above the ground.
   float top = 0.0f;       ///< Height of the upper edge.
-  /// A floor face above level 0 (DESIGN 4.1): its ground corners in image
-  /// order (top left, top right, bottom right, bottom left), drawn at height
-  /// `top`. Unused by walls.
+  /// A floor face above level 0 (DESIGN 4.1) or a ramp: its ground corners
+  /// in image order (top left, top right, bottom right, bottom left), each
+  /// drawn at its height in `heights`. A ramp's image top is its uphill
+  /// edge. Unused by walls.
   std::array<vec2, 4> ground{};
+  std::array<float, 4> heights{};
 
-  bool flat() const { return at.face == tile_face::floor; }
+  /// A floor or ramp, lying on the level's floor plane.
+  bool flat() const { return is_floor_like(at.face); }
+  bool ramp() const { return is_ramp(at.face); }
 };
 
 /// @brief Whether volume map @p map can be drawn: an orthogonal grid on an

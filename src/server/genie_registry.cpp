@@ -91,6 +91,7 @@
 #include "src/scene/text_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/trigger_component.hpp"
+#include "src/scene/floor_agent_component.hpp"
 #include "src/scene/video_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
@@ -151,6 +152,7 @@ void register_engine_classes() {
   register_video_component();
   register_rigidbody_component();
   register_trigger_component();
+  register_floor_agent_component();
   register_script_component();
   register_nav_blocking_component();
   register_agent_info_component();

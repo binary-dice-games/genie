@@ -427,18 +427,59 @@ TEST(TilemapFaceViewTest, HiddenFacePlanesAreLeftOut) {
   genie::view_2d v;
   const genie::face_set floor = face_bit(tile_face::floor), south = face_bit(tile_face::south),
                         west = face_bit(tile_face::west), east = face_bit(tile_face::east);
-  EXPECT_EQ(genie::face_view_of(v).faces, floor | south);
+  EXPECT_EQ(genie::face_view_of(v).faces, floor | south | genie::kRampFaces);
   v.pitch = genie::view_pitch::side;
   EXPECT_EQ(genie::face_view_of(v).faces, south);
   EXPECT_FALSE(genie::face_view_of(v).cull_sides);
   v.perspective = 0.3f;
-  EXPECT_EQ(genie::face_view_of(v).faces, floor | south | east | west);
+  EXPECT_EQ(genie::face_view_of(v).faces, floor | south | east | west | genie::kRampFaces);
   EXPECT_TRUE(genie::face_view_of(v).cull_sides);
   v.perspective = 0.0f;
   v.heading = genie::view_heading::east;
   EXPECT_EQ(genie::face_view_of(v).faces, west);
   v.pitch = genie::view_pitch::top;
-  EXPECT_EQ(genie::face_view_of(v).faces, floor | west);
+  EXPECT_EQ(genie::face_view_of(v).faces, floor | west | genie::kRampFaces);
+}
+
+// -- Ramps (spec/54_tilemap_levels/DESIGN.md sections 3.1, 3.3) ---------------
+
+TEST_F(TilemapDraw, ARampSlopesFromItsLowToItsHighEdgeWithTheImageTopUphill) {
+  auto a = atlas();
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "a")};
+  def.next_tile_id = 2;
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  (*map)["volume"_key] = true;
+  map->use_assets(ts, a);
+  // Two cells rising east from level 1: each rises half a level (8 units).
+  map->set_tiles({{0, 0}, {1, 0}}, {1, 1}, std::nullopt, {genie::tile_face::ramp_east, 1});
+
+  const auto walls = genie::visible_walls(*map, {{0, 0}}, 0.0);
+  ASSERT_EQ(walls.size(), 2u);
+  const genie::wall_draw& second = walls[0].cell.x == 1 ? walls[0] : walls[1];
+  EXPECT_TRUE(second.flat());
+  EXPECT_TRUE(second.ramp());
+  EXPECT_FLOAT_EQ(second.bottom, 24.0f);
+  EXPECT_FLOAT_EQ(second.top, 32.0f);
+  // Image top (ground[0], ground[1]) is the east edge x = 32, at the top.
+  EXPECT_FLOAT_EQ(second.ground[0].x, 32.0f);
+  EXPECT_FLOAT_EQ(second.ground[1].x, 32.0f);
+  EXPECT_FLOAT_EQ(second.ground[2].x, 16.0f);
+  EXPECT_FLOAT_EQ(second.ground[3].x, 16.0f);
+  EXPECT_EQ(second.heights, (std::array<float, 4>{32.0f, 32.0f, 24.0f, 24.0f}));
+
+  // A ground-level ramp is ground: it comes before the row's objects.
+  const auto item = genie::wall_volume_item(*map, {0, 0}, {genie::tile_face::ramp_east, 0}, genie::view_heading::north);
+  EXPECT_TRUE(item.top);
+  const std::vector<genie::volume_item> items = {{false, false, {8.0f, 8.0f}, 0}, item};
+  EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 16.0f, 0.0f}), (std::vector<size_t>{1, 0}));
 }
 
 // -- Make Volume Scene (spec/55_side_view/DESIGN.md section 4) ----------------

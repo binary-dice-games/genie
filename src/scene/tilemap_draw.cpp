@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <optional>
@@ -359,11 +360,26 @@ std::optional<wall_draw> make_wall(const tilemap_component& map, const tileset_a
   w.tile_id = t->id;
   w.image = &image;
   if (w.flat()) {
-    w.ground = {world.apply(bounds.min), world.apply({bounds.max.x, bounds.min.y}), world.apply(bounds.max),
-        world.apply({bounds.min.x, bounds.max.y})};
+    const std::array<vec2, 4> corners{world.apply(bounds.min), world.apply({bounds.max.x, bounds.min.y}),
+        world.apply(bounds.max), world.apply({bounds.min.x, bounds.max.y})};
+    const float level_h = grid.cell_size().y * world.m11;
+    w.bottom = w.top = static_cast<float>(at.level) * level_h;
+    // A ramp turns its image so the top points uphill (north: unturned).
+    int turn = 0;
+    if (w.ramp()) {
+      const ramp_run run = map.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level});
+      turn = at.face == tile_face::ramp_east ? 1 : at.face == tile_face::ramp_south ? 2
+          : at.face == tile_face::ramp_west                                         ? 3
+                                                                                    : 0;
+      w.bottom = run.low() * level_h;
+      w.top = run.high() * level_h;
+    }
+    for (int i = 0; i < 4; ++i) {
+      w.ground[static_cast<size_t>(i)] = corners[static_cast<size_t>((i + turn) % 4)];
+      w.heights[static_cast<size_t>(i)] = i < 2 ? w.top : w.bottom;
+    }
     w.left = w.ground[3];
     w.right = w.ground[2];
-    w.bottom = w.top = static_cast<float>(at.level) * grid.cell_size().y * world.m11;
     return w;
   }
   const auto [from, to] = tile_face_segment(bounds, at.face);
@@ -390,7 +406,7 @@ face_view face_view_of(const view_2d& view) {
   out.near_row = view.near_row;
   out.faces = face_bit(kFront[h]);
   if (view.pitch == view_pitch::top || view.perspective != 0.0f)
-    out.faces |= face_bit(tile_face::floor);
+    out.faces |= face_bit(tile_face::floor) | kRampFaces;
   if (view.perspective != 0.0f) {
     out.faces |= face_bit(kLeft[h]) | face_bit(kLeft[(h + 2) % 4]);
     out.cull_sides = true;
@@ -503,7 +519,7 @@ volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face
   view_2d view;
   view.heading = heading;
   const transform2d world = map.world_transform();
-  if (at.face == tile_face::floor)
+  if (is_floor_like(at.face))
     return {true, false, view.turn_vector(world.apply((bounds.min + bounds.max) * 0.5f)), at.level, true};
   const vec2 a = view.turn_vector(world.apply(from)), b = view.turn_vector(world.apply(to));
   return {true, std::abs(a.y - b.y) > std::abs(a.x - b.x), (a + b) * 0.5f, at.level};
@@ -535,7 +551,11 @@ std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, con
   keys.reserve(items.size());
   for (const volume_item& v : items) {
     key k{row_of(v), v.wall && !v.side ? 1 : 0, 0, 0.0f, 0.0f};
-    if (v.top && rows.side_eye) {
+    if (v.top && v.level == 0 && !rows.side_eye) {
+      // A ramp on the ground (the only top face of level 0) is ground too:
+      // before everything standing on it.
+      k.row = std::numeric_limits<int64_t>::min();
+    } else if (v.top && rows.side_eye) {
       k.phase = -1;
       k.near = -std::abs(static_cast<float>(v.level) - *rows.side_eye);
       k.x = -distance(v);

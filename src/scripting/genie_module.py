@@ -86,7 +86,9 @@ class Behaviour:
 
     Callbacks (all optional): on_create, on_enable, on_start, on_tick(dt),
     on_late_tick(dt), on_disable, on_destroy, on_enter(other), on_exit(other),
-    on_collide(other), on_collide_end(other), on_animation_start(name),
+    on_collide(other), on_collide_end(other), on_level_changed(level) (a
+    FloorAgentComponent moved the object to another level),
+    on_animation_start(name),
     on_animation_end(name), on_sprite_points(event) (an animation frame with
     named pivots was shown: event["points"] maps each pivot name to its world
     position, event["image"]/["animation"], and event["cell"] on tilemaps),
@@ -816,7 +818,7 @@ _CALLBACKS = ['on_create', 'on_enable', 'on_start', 'on_tick', 'on_late_tick', '
               'on_language_changed', 'on_ui_click', 'on_ui_state_changed',
               'on_ui_focus_changed', 'on_ui_panel_opened', 'on_ui_panel_closed',
               'on_value_changed', 'on_value_committed', 'on_ui_submit',
-              'on_toggle', 'on_submit', 'on_scrolled']
+              'on_toggle', 'on_submit', 'on_scrolled', 'on_level_changed']
 
 def _callbacks(cls):
     return [c for c in _CALLBACKS if hasattr(cls, c)]

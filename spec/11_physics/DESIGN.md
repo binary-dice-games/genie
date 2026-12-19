@@ -73,7 +73,9 @@ events can be published as they're discovered.
 several independent scenes at once; unlike audio's single mixed output,
 there's no reason to co-simulate unrelated scenes in one Box2D world. Each
 scene gets its own world, created lazily on first `tick()`/`debug_step()` for
-that scene name. Every scene `scene_manager` currently has loaded is
+that scene name. A volume scene splits further: one world per level, or per
+depth row in the vertical plane, created as bodies need them
+(spec/54_tilemap_levels/DESIGN.md section 3.4, D4). Every scene `scene_manager` currently has loaded is
 simulated exactly once per frame — see `update_session()`'s doc comment
 (`src/imgui/genie_ui_renderer.cpp`) — regardless of whether zero, one, or
 several `Viewport`s currently display it.

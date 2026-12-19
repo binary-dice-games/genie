@@ -23,6 +23,7 @@
 
 #include <context/context.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 #include <memory>
@@ -678,4 +679,88 @@ TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
   ASSERT_TRUE(path.has_value());
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {1.5f, 0.5f}, 0.5f)); // ground
   EXPECT_FALSE(nav->find_path(*sc, {0.5f, -0.5f}, {7.5f, -0.5f}, false, 4.5f).has_value()) << "another row";
+}
+
+// -- Levels and ramps (spec/54_tilemap_levels/DESIGN.md section 3.5) ---------
+
+TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  (*map)["volume"_key] = true;
+  fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
+  std::vector<genie::tile_coord> platform;
+  for (int32_t y = 0; y <= 4; ++y)
+    for (int32_t x = 6; x <= 9; ++x)
+      platform.push_back({x, y});
+  map->set_tiles(platform, std::vector<int32_t>(platform.size(), 2), std::nullopt, {genie::tile_face::floor, 1});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  nav->bake(*sc, params);
+  // A straight walk on one level needs no waypoints in between.
+  const auto flat = nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{110.0f, 50.0f}, 0});
+  ASSERT_TRUE(flat.has_value());
+  EXPECT_EQ(flat->size(), 2u);
+  // Without a ramp the platform is out of reach.
+  EXPECT_FALSE(nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1}).has_value());
+
+  map->set_tiles({{3, 2}, {4, 2}, {5, 2}}, {2, 2, 2}, std::nullopt, {genie::tile_face::ramp_east, 0});
+  nav->bake(*sc, params);
+  const auto path = nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1});
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->front().level, 0);
+  EXPECT_EQ(path->back().level, 1);
+  for (std::size_t i = 1; i < path->size(); ++i) {
+    if ((*path)[i].level == (*path)[i - 1].level)
+      continue;
+    // The climb leaves the ramp's top end (x in [100, 120]) eastward.
+    EXPECT_GT((*path)[i - 1].point.x, 100.0f);
+    EXPECT_LT((*path)[i - 1].point.x, 120.0f);
+    EXPECT_GT((*path)[i].point.x, 120.0f);
+  }
+}
+
+TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["level_height"_key] = 20.0f;
+  auto map = add_tilemap(*lyr, nav_tileset());
+  (*map)["volume"_key] = true;
+  fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
+  std::vector<genie::tile_coord> platform;
+  for (int32_t y = 0; y <= 4; ++y)
+    for (int32_t x = 5; x <= 9; ++x)
+      platform.push_back({x, y});
+  map->set_tiles(platform, std::vector<int32_t>(platform.size(), 2), std::nullopt, {genie::tile_face::floor, 1});
+  // A wall across the platform on level 1, x = 7, with a gap at row 4.
+  map->set_tiles({{7, 0}, {7, 1}, {7, 2}, {7, 3}}, {1, 1, 1, 1}, std::nullopt, {genie::tile_face::west, 1});
+  // A crate on level 0 at cell (2, 2).
+  auto crate = genie::object::create("Crate");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(50.0f, 50.0f);
+  crate->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*rb)["width"_key] = 15.0f;
+  (*rb)["height"_key] = 15.0f;
+  crate->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  lyr->add_object("Crate"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(crate)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.agent_radius = 0.0f;
+  nav->bake(*sc, params);
+
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {50.0f, 50.0f})) << "the crate blocks level 0";
+  // The level-1 path from x = 6 to x = 8 goes round the wall through row 4.
+  const auto around = nav->find_path_3d(*sc, {{125.0f, 15.0f}, 1}, {{165.0f, 15.0f}, 1});
+  ASSERT_TRUE(around.has_value());
+  EXPECT_TRUE(std::any_of(around->begin(), around->end(), [](const genie::nav_point& p) { return p.point.y > 80.0f; }));
+  // On level 0 the wall is not there: straight under it.
+  const auto under = nav->find_path_3d(*sc, {{125.0f, 15.0f}, 0}, {{165.0f, 15.0f}, 0});
+  ASSERT_TRUE(under.has_value());
+  EXPECT_EQ(under->size(), 2u);
+  // Off the platform's edge only with drops; flying back up works.
+  EXPECT_FALSE(nav->find_path_3d(*sc, {{125.0f, 50.0f}, 1}, {{15.0f, 50.0f}, 0}).has_value());
+  EXPECT_TRUE(nav->find_path_3d(*sc, {{125.0f, 50.0f}, 1}, {{15.0f, 50.0f}, 0}, false, true).has_value());
+  const auto flight = nav->find_path_3d(*sc, {{15.0f, 50.0f}, 0}, {{125.0f, 50.0f}, 1}, true);
+  ASSERT_TRUE(flight.has_value());
+  EXPECT_EQ(flight->back().level, 1);
 }

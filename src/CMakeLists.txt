@@ -554,6 +554,8 @@ add_library(genie_core STATIC
   scene/rigidbody_component.cpp
   scene/trigger_component.hpp
   scene/trigger_component.cpp
+  scene/floor_agent_component.hpp
+  scene/floor_agent_component.cpp
   scene/script_component.hpp
   scene/script_component.cpp
   scene/sketch_element.hpp

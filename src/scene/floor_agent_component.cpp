@@ -1,0 +1,54 @@
+// MIT License © 2026 Binary Dice Games
+/// @file floor_agent_component.cpp
+/// @brief Registers the FloorAgentComponent prototype and its floor rule.
+#include "src/scene/floor_agent_component.hpp"
+
+#include "src/scene/tilemap_component.hpp"
+#include "src/scripting/script_attributes.hpp"
+
+#include <cmath>
+
+namespace bdg::genie {
+
+using namespace bdg::bison;
+
+floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, float elevation) {
+  const int32_t level = static_cast<int32_t>(std::floor(elevation + 0.5f));
+  const tile_coord c{static_cast<int32_t>(std::floor(cell_point.x)), static_cast<int32_t>(std::floor(cell_point.y))};
+  floor_contact out;
+  float best = kRampSnapLevels;
+  for (int32_t ramp_level : {level - 1, level}) {
+    if (map.ramp_at(c, ramp_level) == tile_face::floor)
+      continue;
+    if (const auto h = map.floor_height_at(cell_point, ramp_level); h && std::abs(*h - elevation) <= best) {
+      best = std::abs(*h - elevation);
+      out = {floor_contact::kind::ramp, *h};
+    }
+  }
+  if (out.on == floor_contact::kind::ramp)
+    return out;
+  const auto has_floor = [&](int32_t l) {
+    return l <= 0 || (map.volume() && map.get_tile(c, std::nullopt, {tile_face::floor, l}) != 0);
+  };
+  if (has_floor(level))
+    return {floor_contact::kind::floor, static_cast<float>(std::max(level, 0))};
+  int32_t below = level - 1;
+  while (!has_floor(below))
+    --below;
+  return {floor_contact::kind::drop, static_cast<float>(std::max(below, 0))};
+}
+
+void register_floor_agent_component() {
+  auto proto = dynamic_ptr{"FloorAgentComponent"_rkey, {}};
+  (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("floor_agent"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Floor Agent Component"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
+  (*proto)[dynamic::CLASS].addAttribute(
+      attr<Description>("Volume scenes: keeps the object's elevation on the floor under it, walking up and "
+                        "down ramps and dropping off ledges, so its rigidbody moves to the physics world of "
+                        "its new level. Sends level_changed (scripts: on_level_changed(level))."));
+  dynamic::addClass("genie"_key, std::move(proto), "Component"_key,
+      dynamic::make_factory<floor_agent_component>("genie"_key, "FloorAgentComponent"_key));
+}
+
+} // namespace bdg::genie

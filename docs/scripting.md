@@ -69,6 +69,7 @@ All callbacks are optional; define only the ones you need.
 | `on_destroy()` | Object destroyed, script removed, scene unloaded, or Stop. |
 | `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
+| `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
 | `on_animation_start(name)` / `on_animation_end(name)` | AnimatedSpriteComponent playback. |
 | `on_sprite_points(event)` | An animated sprite or tile shows a frame with named pivots: `event['points']` maps names to world `vec2`s ([sprite pivots](animation.md#sprite-pivots-and-colliders)). |
 | `on_particles_done()` | A particle burst finished. |
@@ -250,4 +251,6 @@ Game-view screen position to a ground point.
 `genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
 physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
 `normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the
-caster) and `include_triggers`. A shape the ray starts inside is not reported.
+caster), `include_triggers` and `level` (volume scenes: the level, or a
+side-scroller's depth row, to cast in; every one by default). A shape the ray
+starts inside is not reported.
