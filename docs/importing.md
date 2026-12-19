@@ -23,7 +23,6 @@ scene links.
 | Option | Meaning |
 |---|---|
 | `--name` | Asset name (default: the input file name). |
-| `--depth`, `--depth-step` | Pose depth of the bottom layer (0.9) and the decrease per layer above it (0.005), for `Depth`-sorted layers. |
 | `--force` | Overwrite assets this tool did not create. |
 
 Re-importing replaces the generated files, so edits to them (or tiles

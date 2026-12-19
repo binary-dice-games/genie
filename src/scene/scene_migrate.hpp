@@ -13,7 +13,11 @@ namespace bdg::genie {
 
 /**
  * @brief Rewrites an old scene document (the JSON `from_scene_json()` reads,
- *        source or baked) in place: `"level_height"` becomes `"cell_size"`.
+ *        source or baked) in place: `"level_height"` becomes `"cell_size"`;
+ *        a `Depth` layer (or one with no `"sort_mode"`, the old default)
+ *        becomes `Index`, each list of siblings getting `"sort_order"` from
+ *        the rank of its pose `"depth"` (larger depth, smaller order; the
+ *        most common depth is 0); every pose `"depth"` is erased.
  *        Idempotent; a current document is left unchanged.
  */
 void migrate_scene_document(nlohmann::json& doc);
@@ -24,7 +28,8 @@ class pose_component;
 /**
  * @brief Converts a pose written before spec/56_scene_grid step 3: a
  *        two-component `"position"` gains `z`, and an `"elevation"` (levels)
- *        is added to `z` as `elevation * cell_size` and erased. Idempotent.
+ *        is added to `z` as `elevation * cell_size` and erased; a
+ *        `"depth"` is erased. Idempotent.
  * @return Whether anything changed.
  */
 bool migrate_legacy_pose(pose_component& pose, float cell_size);

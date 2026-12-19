@@ -25,18 +25,8 @@ namespace bdg::genie {
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
- *  - `"depth"` (`float`, default `0`) -- the sort key of a layer whose
- *    `"sort_mode"` is `"Depth"`: larger is further back and drawn first
- *    (`sort_cells()`, spec/28_unified_deferred_rendering/DESIGN.md section
- *    3.5). On a light it is the light's height above the scene plane. There
- *    is no depth buffer: draw order alone decides overlap. Unlike
- *    position/rotation/scale, this has no dedicated setter:
- *    it doesn't affect the XY culling AABB `layer`'s quad-tree tracks, so
- *    there's nothing to mark dirty -- write it as a plain field, the same as
- *    `sprite_component`'s `width`/`height`; read it via the cached `depth()`
- *    accessor below.
- *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key in a
- *    layer whose `"sort_mode"` is not `"Depth"`: higher is drawn in front.
+ *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key of the
+ *    object's sorting group in its layer: higher is drawn in front.
  *    Among a group's children it orders them before hierarchy order
  *    (spec/27_sprite_sorting/DESIGN.md section 3.2).
  *  - `"sort_offset"` (`vec2`, default `{0, 0}`) -- local-space offset from
@@ -117,11 +107,6 @@ class pose_component : public component {
     mark_owner_dirty();
   }
 
-  /// @brief Cached `get_as<float>("depth"_key, 0.0f)`. Read for every object
-  ///        carrying a `PoseComponent` on (nearly) every render pass -- see
-  ///        `component.hpp`'s "Hot field pointer cache" section.
-  float depth() const { return cached_field_or<float>(*this, depth_field_, bison::key_t{"depth"}, 0.0f); }
-
   /// @brief Cached `"sort_order"` (default `0`).
   int32_t sort_order() const {
     return cached_field_or<int32_t>(*this, sort_order_field_, bison::key_t{"sort_order"}, 0);
@@ -139,13 +124,12 @@ class pose_component : public component {
 
   vec2 draw_offset_{0.0f, 0.0f};
 
-  // Hot field pointer cache (component.hpp) for local_transform()/depth()/
-  // the set_*() setters -- position/rotation/scale/depth are read or
+  // Hot field pointer cache (component.hpp) for local_transform() and
+  // the set_*() setters -- position/rotation/scale are read or
   // written on (nearly) every frame for every object in the scene.
   mutable bison::field* position_field_ = nullptr;
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;
-  mutable bison::field* depth_field_ = nullptr;
   mutable bison::field* sort_order_field_ = nullptr;
   mutable bison::field* sort_offset_field_ = nullptr;
 };

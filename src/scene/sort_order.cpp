@@ -42,11 +42,6 @@ vec2 as_viewed(vec2 p, view_heading heading) {
   return view.turn_vector(p);
 }
 
-float pose_depth(const object& obj) {
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-  return pose ? pose->depth() : 0.0f;
-}
-
 int32_t pose_sort_order(const object& obj) {
   auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
   return pose ? pose->sort_order() : 0;
@@ -68,13 +63,11 @@ void collect_group_order(object& obj, std::unordered_map<object*, int32_t>& out)
 
 sort_mode layer_sort_mode(const layer& lyr) {
   const auto id = lyr.sort_mode_key().id;
-  if (id == bison::key_t{"Index"}.id)
-    return sort_mode::Index;
   if (id == bison::key_t{"YSort"}.id)
     return sort_mode::YSort;
   if (id == bison::key_t{"Axis"}.id)
     return sort_mode::Axis;
-  return sort_mode::Depth;
+  return sort_mode::Index;
 }
 
 object& group_root(object& obj) {
@@ -114,8 +107,6 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index, view
       key.secondary = p.x;
       break;
     }
-    case sort_mode::Depth:
-      break;
   }
   return key;
 }
@@ -125,22 +116,6 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
   // Hidden objects neither draw nor pick (spec/37_animation_system 3.1).
   std::erase_if(cells, [](const mesh_cell_ref& c) { return !visible_in_tree(*c.obj); });
   const sort_mode mode = layer_sort_mode(lyr);
-  if (mode == sort_mode::Depth) {
-    // Each object by its own pose depth, larger (further back) first; ties
-    // by object id, then cell index (an emitter cell after its object's
-    // mesh cells). spec/28_unified_deferred_rendering/DESIGN.md section 3.5.
-    std::stable_sort(cells.begin(), cells.end(), [](const mesh_cell_ref& a, const mesh_cell_ref& b) {
-      if (a.obj != b.obj) {
-        const float da = pose_depth(*a.obj);
-        const float db = pose_depth(*b.obj);
-        if (da != db)
-          return da > db;
-        return a.obj->id().id < b.obj->id().id;
-      }
-      return a.cell_index < b.cell_index;
-    });
-    return;
-  }
   if (cells.empty())
     return;
 

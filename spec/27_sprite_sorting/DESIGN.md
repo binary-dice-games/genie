@@ -102,7 +102,7 @@ Source files owned or changed:
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `"sort_mode"` | key: `Index`, `Depth`, `YSort`, `Axis` | `Depth` | How the layer orders its groups (section 4). |
+| `"sort_mode"` | key: `Index`, `YSort`, `Axis` | `Index` | How the layer orders its groups (section 4). |
 | `"sort_axis"` | `vec2` | `{0, 1}` | Axis for `Axis` mode; a larger projection is nearer. Normalized on read; a zero vector falls back to `{0, 1}`. |
 
 `sort_mode_key()` and `sort_axis()` are cached accessors
@@ -113,7 +113,7 @@ in spec 25).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `"sort_order"` | `int32_t` | `0` | Primary key in `Index`/`YSort`/`Axis` layers; higher is in front. Within a group, orders the children (section 3.3). Ignored in `Depth` mode. |
+| `"sort_order"` | `int32_t` | `0` | Primary key in `Index`/`YSort`/`Axis` layers; higher is in front. Within a group, orders the children (section 3.3). |
 | `"sort_offset"` | `vec2` | `{0, 0}` | Local-space offset from the object origin to its sort point. |
 
 `sort_point(object&)` (`sort_order.hpp`) returns the world (layer-unit)
@@ -306,8 +306,7 @@ front):
 
 | Mode | Group key | Use |
 |---|---|---|
-| `Index` | `(sort_order, hierarchy index)` | Hand-layered scenes, UI, ground decals. Makes "unsorted" deterministic. |
-| `Depth` | today's: `(-depth, texture)` per cell | Default; existing scenes. |
+| `Index` | `(sort_order, hierarchy index)` | Default. Hand-layered scenes, UI, ground decals. Makes "unsorted" deterministic. |
 | `YSort` | `(sort_order, sort_point.y, sort_point.x, id)` | Top-down and 3/4 views. |
 | `Axis` | `(sort_order, dot(sort_point, sort_axis), sort_point.x, id)` | X-sort, isometric (`{1, 1}`), slanted views. |
 
@@ -319,8 +318,10 @@ front):
   uniformly, so sorting in layer units and in screen units agree.
 - `YSort` is `Axis` with `{0, 1}`; it is a separate value because it is the
   common case and reads clearly in the Inspector.
-- `Depth` keeps today's semantics exactly, including Deferred's per-pixel
-  depth test; it ignores `"sort_order"`, `"sort_offset"` and groups.
+- The original `Depth` mode (per-cell pose `"depth"`, the old default) was
+  removed by spec/56_scene_grid (its DESIGN.md section 3.7): a `Depth`
+  layer loads as `Index`, each list of siblings ordered by `"sort_order"`
+  ranked from its old depths.
 
 Under a turned view the keys are taken in view space, and a volume tilemap's
 floor and wall faces are ordered among the layer's objects by rows of view

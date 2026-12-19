@@ -1,7 +1,8 @@
 # 56_scene_grid — one scene grid and (x, y, z) positions
 
-Status: in progress (steps 1-3 of [PLAN.md](PLAN.md) done: the scene grid,
-one slice rule, snapped and subdivided maps, (x, y, z) positions).
+Status: in progress (steps 1-4 of [PLAN.md](PLAN.md) done: the scene grid,
+one slice rule, snapped and subdivided maps, (x, y, z) positions, no depth
+field or `Depth` sort mode).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
@@ -208,7 +209,11 @@ Vertical`; `"nav_mode"` is removed.
 
 - `"sort_mode": Depth` (27) is removed. Draw order along the view axis comes
   from the coordinates (54 section 3.3, 55 section 3.3); hand-authored order
-  within a slice uses `Index` with `"sort_order"`.
+  within a slice uses `Index` (now the default) with `"sort_order"`. A
+  `Depth` layer loads as `Index`: each list of siblings gets `"sort_order"`
+  from the rank of its depths (larger depth, lower order; the most common
+  depth maps to 0), so a scene draws as before unless a child's depth put
+  it behind its parent or among another group's children.
 - A light takes its slice by the rule of 3.3, like any object. In `Floor`
   its height above the lit floor is its `z` above its storey's floor (54
   3.6) plus its floor pivot height (33, as today); in `Vertical` it lights

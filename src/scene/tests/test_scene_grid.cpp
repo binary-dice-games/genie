@@ -9,8 +9,12 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/scene_codec.hpp"
+#include "src/scene/scene_migrate.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
+
+#include <functional>
+#include <string>
 
 using namespace bdg::bison;
 
@@ -275,4 +279,72 @@ TEST_F(SceneGrid, ElevationLoadsAsZInWorldUnits) {
   EXPECT_EQ(pose->position(), (genie::vec3{1.0f, 2.0f, 48.0f}));
   EXPECT_EQ(pose->findField("elevation"_key), nullptr);
   EXPECT_EQ(sc->slice_of(*hero), 2);
+}
+
+// ── The Depth sort mode (spec/56_scene_grid/DESIGN.md 3.7) ──
+
+namespace {
+
+/// A layer object with pose @p depth in a scene document.
+genie::json depth_object(const char* key, float depth, genie::json children = genie::json::array()) {
+  return {{"class", "Object"}, {"key", key}, {"fields", {{"name", key}}}, {"children", children},
+      {"components", {{{"class", "PoseComponent"}, {"fields", {{"position", {0.0, 0.0}}, {"depth", depth}}}}}}};
+}
+
+/// The pose sort order of object @p name in @p sc.
+int32_t sort_order_of(genie::scene& sc, const std::string& name) {
+  int32_t found = -999;
+  std::function<void(genie::object&)> visit = [&](genie::object& o) {
+    if (o.get_as<std::string>("name"_key, "") == name)
+      if (auto* pose = dynamic_cast<genie::pose_component*>(o.find_component("PoseComponent"_key)))
+        found = pose->sort_order();
+    if (auto* kids = o.findField<dynamic_ptr>("children"_key); kids && *kids)
+      (*kids)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& c) { visit(c); });
+  };
+  sc.for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+    if (auto* objects = l.findField<dynamic_ptr>("objects"_key); objects && *objects)
+      (*objects)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& o) { visit(o); });
+  });
+  return found;
+}
+
+} // namespace
+
+TEST(DepthMigration, ADepthLayerLoadsAsIndexOrderedByItsDepths) {
+  genie::register_engine_classes();
+  // No "sort_mode": the old default, Depth.
+  genie::json doc = {{"genie_scene", 1}, {"fields", genie::json::object()},
+      {"layers", {{{"class", "Layer"}, {"key", "L"}, {"fields", {{"name", "L"}}},
+          {"objects", {depth_object("Back", 0.9f), depth_object("Mid", 0.5f, {depth_object("Kid", 0.1f)}),
+                          depth_object("Mid2", 0.5f), depth_object("Front", 0.1f)}}}}}};
+  auto sc = genie::from_scene_json(doc);
+  ASSERT_TRUE(sc);
+  genie::layer* lyr = nullptr;
+  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) { lyr = &l; });
+  ASSERT_NE(lyr, nullptr);
+  EXPECT_EQ(lyr->sort_mode_key(), "Index"_key);
+  // The most common depth (0.5) is order 0; larger depths draw first.
+  EXPECT_EQ(sort_order_of(*sc, "Back"), -1);
+  EXPECT_EQ(sort_order_of(*sc, "Mid"), 0);
+  EXPECT_EQ(sort_order_of(*sc, "Mid2"), 0);
+  EXPECT_EQ(sort_order_of(*sc, "Front"), 1);
+  EXPECT_EQ(sort_order_of(*sc, "Kid"), 0) << "an only child keeps order 0";
+
+  // "depth" is neither kept nor saved.
+  const genie::json saved = genie::to_scene_json(*sc);
+  EXPECT_EQ(saved.dump().find("\"depth\""), std::string::npos);
+  EXPECT_EQ(saved["layers"][0]["fields"]["sort_mode"], "Index");
+}
+
+TEST(DepthMigration, OtherModesOnlyLoseTheirDepth) {
+  genie::json doc = {{"genie_scene", 1}, {"fields", genie::json::object()},
+      {"layers", {{{"class", "Layer"}, {"key", "L"}, {"fields", {{"name", "L"}, {"sort_mode", "YSort"}}},
+          {"objects", {depth_object("A", 0.9f), depth_object("B", 0.1f)}}}}}};
+  genie::migrate_scene_document(doc);
+  const genie::json& objects = doc["layers"][0]["objects"];
+  EXPECT_EQ(doc["layers"][0]["fields"]["sort_mode"], "YSort");
+  for (const auto& o : objects) {
+    EXPECT_FALSE(o["components"][0]["fields"].contains("depth"));
+    EXPECT_FALSE(o["components"][0]["fields"].contains("sort_order"));
+  }
 }

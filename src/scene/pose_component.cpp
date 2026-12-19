@@ -127,17 +127,6 @@ void register_pose_component() {
           attr<Order>(2),
           attr<ScriptSetter>("set_scale")});
   proto->addField(
-      "depth"_rkey,
-      field{
-          float{0.0f},
-          attr<Replicated>(),
-          attr<DisplayName>("Depth"),
-          attr<Description>("Depth within the layer: with Depth sorting, larger values draw "
-                            "first (further back); also the height of a light above the scene plane."),
-          attr<Category>("Transform"),
-          attr<Step>(0.1),
-          attr<Order>(3)});
-  proto->addField(
       "sort_order"_rkey,
       field{
           int32_t{0},

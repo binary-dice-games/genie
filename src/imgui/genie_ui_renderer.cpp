@@ -5222,7 +5222,7 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
     // its group root's sort point (spec/27_sprite_sorting/DESIGN.md
     // section 9), drawn even for objects without visible bounds.
     layer* lyr = owning_layer_of(*obj);
-    if (lyr && layer_sort_mode(*lyr) != sort_mode::Depth)
+    if (lyr)
       draw_sort_point_marker(*dl, to_im(view.to_screen(sort_point(group_root(*obj)))));
     auto bounds = object_local_bounds(*obj);
     if (!bounds)

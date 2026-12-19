@@ -5,11 +5,96 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <map>
 #include <vector>
 
 namespace bdg::genie {
 
 using nlohmann::json;
+
+namespace {
+
+/// @brief The `"fields"` of @p obj's `PoseComponent` in a scene document,
+///        or null.
+json* pose_fields(json& obj) {
+  auto comps = obj.find("components");
+  if (comps == obj.end() || !comps->is_array())
+    return nullptr;
+  for (json& c : *comps)
+    if (c.is_object() && c.value("class", std::string{}) == "PoseComponent") {
+      auto f = c.find("fields");
+      return f != c.end() && f->is_object() ? &*f : nullptr;
+    }
+  return nullptr;
+}
+
+float pose_depth(json& obj) {
+  const json* f = pose_fields(obj);
+  if (!f)
+    return 0.0f;
+  auto d = f->find("depth");
+  return d != f->end() && d->is_number() ? d->get<float>() : 0.0f;
+}
+
+/**
+ * @brief Turns the `"depth"` order of one list of siblings into
+ *        `"sort_order"`: a larger depth was drawn first, so it gets a
+ *        smaller sort order. Equal depths share a value; the most common
+ *        depth maps to 0, so a list that never set depth is unchanged.
+ *        Recurses into each sibling's `"children"`.
+ */
+void rank_depths(json& list) {
+  if (!list.is_array())
+    return;
+  std::map<float, int> count; // ascending depth
+  for (json& obj : list)
+    if (obj.is_object())
+      ++count[pose_depth(obj)];
+  if (count.size() > 1) {
+    // Most common depth, ties to the one nearest 0: sort order 0.
+    float base = count.begin()->first;
+    for (const auto& [d, n] : count)
+      if (n > count[base] || (n == count[base] && std::abs(d) < std::abs(base)))
+        base = d;
+    std::vector<float> descending;
+    for (auto it = count.rbegin(); it != count.rend(); ++it)
+      descending.push_back(it->first);
+    auto rank = [&](float d) {
+      return static_cast<int32_t>(std::find(descending.begin(), descending.end(), d) - descending.begin());
+    };
+    const int32_t base_rank = rank(base);
+    for (json& obj : list) {
+      json* f = obj.is_object() ? pose_fields(obj) : nullptr;
+      if (!f)
+        continue; // no pose: depth 0, and no sort order to give
+      const int32_t order = rank(pose_depth(obj)) - base_rank;
+      if (order != 0 || f->contains("sort_order"))
+        (*f)["sort_order"] = order;
+    }
+  }
+  for (json& obj : list)
+    if (obj.is_object())
+      if (auto kids = obj.find("children"); kids != obj.end())
+        rank_depths(*kids);
+}
+
+/// @brief Erases `"depth"` from every pose of @p list and its descendants.
+void drop_depths(json& list) {
+  if (!list.is_array())
+    return;
+  for (json& obj : list) {
+    if (!obj.is_object())
+      continue;
+    if (json* f = pose_fields(obj))
+      f->erase("depth");
+    if (auto kids = obj.find("children"); kids != obj.end())
+      drop_depths(*kids);
+  }
+}
+
+} // namespace
 
 void migrate_scene_document(json& doc) {
   if (!doc.is_object())
@@ -23,6 +108,28 @@ void migrate_scene_document(json& doc) {
       (*fields)["cell_size"] = *old;
     fields->erase(old);
   }
+  // The Depth sort mode is gone (DESIGN 3.7): a Depth layer (the old
+  // default, so also a layer with no "sort_mode") becomes Index, its
+  // objects ordered among their siblings by their old depth.
+  auto layers = doc.find("layers");
+  if (layers == doc.end() || !layers->is_array())
+    return;
+  for (json& lyr : *layers) {
+    if (!lyr.is_object())
+      continue;
+    json& lf = lyr["fields"];
+    if (!lf.is_object())
+      lf = json::object();
+    auto objects = lyr.find("objects");
+    const bool has_objects = objects != lyr.end() && objects->is_array();
+    if (lf.value("sort_mode", std::string{"Depth"}) == "Depth") {
+      lf["sort_mode"] = "Index";
+      if (has_objects)
+        rank_depths(*objects);
+    }
+    if (has_objects)
+      drop_depths(*objects);
+  }
 }
 
 bool migrate_legacy_pose(pose_component& pose, float cell_size) {
@@ -35,6 +142,11 @@ bool migrate_legacy_pose(pose_component& pose, float cell_size) {
     else if (e->is<int32_t>())
       elevation = static_cast<float>(e->as<int32_t>());
     pose.erase(bdg::bison::key_t{"elevation"});
+    changed = true;
+  }
+  // "depth" is gone (DESIGN 3.7); a prefab or save slot may still hold it.
+  if (pose.findField(bdg::bison::key_t{"depth"})) {
+    pose.erase(bdg::bison::key_t{"depth"});
     changed = true;
   }
   field* f = pose.findField(bdg::bison::key_t{"position"});

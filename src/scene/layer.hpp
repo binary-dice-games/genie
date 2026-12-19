@@ -48,11 +48,11 @@ struct mesh_cell_ref {
  *    depth-sorted via `"order"` at the `scene` level (see
  *    `scene::refresh_layers_order()`/`for_each_layer_ordered()`); objects
  *    within one layer are ordered by `"sort_mode"` below.
- *  - `"sort_mode"` (key: `"Index"`, `"Depth"`, `"YSort"`, `"Axis"`,
- *    default `"Depth"`) -- how objects within the layer are ordered, by
- *    sorting group (spec/27_sprite_sorting/DESIGN.md section 4,
- *    `sort_order.hpp`). `"Depth"` keeps the per-quad `pose_component`
- *    depth order (and Deferred's per-pixel depth test).
+ *  - `"sort_mode"` (key: `"Index"`, `"YSort"`, `"Axis"`, default
+ *    `"Index"`) -- how objects within the layer are ordered, by sorting
+ *    group (spec/27_sprite_sorting/DESIGN.md section 4, `sort_order.hpp`).
+ *    The old `"Depth"` mode loads as `"Index"`
+ *    (spec/56_scene_grid/DESIGN.md section 3.7).
  *  - `"sort_axis"` (`vec2`, default `{0, 1}`) -- the axis `"Axis"` mode
  *    sorts along; a larger projection is in front.
  *  - `"order"` (`int32_t`, default `0`) -- depth-sort key read by the
@@ -152,11 +152,11 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief `1 / camera_distance()`, or `1` for a screen-space layer.
   float parallax_scale() const { return screen_space() ? 1.0f : 1.0f / camera_distance(); }
 
-  /// @brief `"sort_mode"` as a key (`"Index"`, `"Depth"`, `"YSort"` or
-  ///        `"Axis"`; default `"Depth"`), cached. See `sort_order.hpp`'s
+  /// @brief `"sort_mode"` as a key (`"Index"`, `"YSort"` or `"Axis"`;
+  ///        default `"Index"`), cached. See `sort_order.hpp`'s
   ///        `layer_sort_mode()` for the parsed enum.
   bison::key_t sort_mode_key() const {
-    return cached_field_or<bison::key_t>(*this, sort_mode_field_, bison::key_t{"sort_mode"}, bison::key_t{"Depth"});
+    return cached_field_or<bison::key_t>(*this, sort_mode_field_, bison::key_t{"sort_mode"}, bison::key_t{"Index"});
   }
 
   /// @brief `"sort_axis"` normalized; a zero, non-finite or malformed value

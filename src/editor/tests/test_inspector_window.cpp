@@ -832,14 +832,14 @@ TEST_F(InspectorWindowTest, RotationDegreesConvertForAnInstantiatedComponent) {
 
 TEST_F(InspectorWindowTest, FloatFieldsAreDragWidgetsConfiguredByReflection) {
   auto ref = create_object("A");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "AnimationComponent"_key));
   ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
-  auto depth = find_component_field_widget("PoseComponent"_key, "Depth");
-  ASSERT_TRUE(depth);
-  EXPECT_EQ(depth->class_key(), "DragFloat"_key);
-  EXPECT_FLOAT_EQ(depth->get_as<float>("speed"_key, 0.0f), 0.1f); // Step(0.1)
+  auto speed = find_component_field_widget("AnimationComponent"_key, "Speed");
+  ASSERT_TRUE(speed);
+  EXPECT_EQ(speed->class_key(), "DragFloat"_key);
+  EXPECT_FLOAT_EQ(speed->get_as<float>("speed"_key, 0.0f), 0.1f); // Step(0.1)
   auto size = find_component_field_widget("TextComponent"_key, "Font Size");
   ASSERT_TRUE(size);
   EXPECT_EQ(size->class_key(), "DragFloat"_key);
@@ -1295,13 +1295,13 @@ TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWritten
 
 TEST_F(InspectorWindowTest, DraggedNumbersCommitOnReleaseNotWhileDragging) {
   auto ref = create_object("Dragged");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "AnimationComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
-  auto depth = find_component_field_widget("PoseComponent"_key, "Depth");
-  ASSERT_TRUE(depth);
-  EXPECT_EQ(depth->as<bison::key_t>(dynamic::CLASS), "DragFloat"_key);
-  EXPECT_FALSE(depth->get_as<bool>("live"_key, true));
+  auto speed = find_component_field_widget("AnimationComponent"_key, "Speed");
+  ASSERT_TRUE(speed);
+  EXPECT_EQ(speed->as<bison::key_t>(dynamic::CLASS), "DragFloat"_key);
+  EXPECT_FALSE(speed->get_as<bool>("live"_key, true));
 }
 
 TEST_F(InspectorWindowTest, TheSceneNavModeIsADropdown) {

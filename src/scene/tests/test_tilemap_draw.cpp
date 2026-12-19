@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "src/scene/scene.hpp"
 #include "src/scene/volume_convert.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -290,9 +292,9 @@ TEST_F(TilemapDraw, TileSortOffsetMovesSortPoint) {
   EXPECT_EQ(cells[2].obj, f.character.get());
 }
 
-TEST_F(TilemapDraw, DepthLayerTilemapIsOneEntry) {
+TEST_F(TilemapDraw, IndexLayerTilemapIsOneEntry) {
   auto f = make_ysort(atlas(), 40.0f);
-  (*f.lyr)["sort_mode"_key] = "Depth"_key;
+  (*f.lyr)["sort_mode"_key] = "Index"_key;
   auto cells = sorted_cells(f);
   ASSERT_EQ(cells.size(), 2u);
   EXPECT_TRUE(cells[0].cell_index == genie::kTilemapCell || cells[1].cell_index == genie::kTilemapCell);

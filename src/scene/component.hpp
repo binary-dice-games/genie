@@ -18,7 +18,7 @@ class object;
 // once or more per frame by the render passes, `physics_manager`,
 // `particle_manager`, etc., and read a handful of their own fields on
 // (nearly) every visit -- e.g. `pose_component::"position"/"rotation"/
-// "scale"/"depth"` via `local_transform()`/`depth()`, called for every
+// "scale"` via `local_transform()`, called for every
 // object every frame. Even though `bison::dynamic::findField()` is already
 // O(1) via its own pointer cache, a warm `unordered_map` lookup still costs
 // more than a plain member read at that call volume.

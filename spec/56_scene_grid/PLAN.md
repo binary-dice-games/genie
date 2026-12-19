@@ -88,7 +88,17 @@ animation tracks, prefab overrides, persistence) uses z; demo content and
 scenes, prefabs and save slots convert; replication and interpolation of z;
 script `pose.position` and `set_position` with and without z.
 
-## Step 4: dropping `"depth"` and the `Depth` sort mode
+## Step 4: dropping `"depth"` and the `Depth` sort mode [done: pose
+`"depth"` and `depth()` removed; `sort_mode` is `Index`, `YSort` or `Axis`,
+default `Index`; `migrate_scene_document()` turns a `Depth` layer (or one
+with no `"sort_mode"`, the old default) into `Index`, ranking each sibling
+list's depths into `"sort_order"` (the most common depth is 0, so content
+that never set depth is unchanged), and erases every pose depth; prefabs and
+save slots lose theirs on attach. The TMX and Aseprite importers write no
+depth (a prefab's Tiled layers keep their order by sibling order). The sort
+point marker shows in every mode. Deviation: an object whose depth put it
+behind its parent, or interleaved it with another group's children, now
+draws in its group's place: `Index` orders whole groups]
 
 **Goal:** no depth field (DESIGN 3.7).
 

@@ -156,8 +156,10 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(self.image(tiles[flipped_id]["image"] + "_color").getpixel((0, 0)), GREEN)
         self.assertEqual(second["key"], "Floor-2")
         self.assertFalse(second["fields"]["visible"])
-        self.assertEqual(second["components"][0]["fields"]["position"], [2.0, 3.0])
-        self.assertLess(second["components"][0]["fields"]["depth"], first["components"][0]["fields"]["depth"])
+        self.assertEqual(second["components"][0]["fields"]["position"], [2.0, 3.0, 0.0])
+        # Upper layers draw in front by sibling order (no pose depth).
+        self.assertGreater(second["fields"]["sibling_order"], first["fields"]["sibling_order"])
+        self.assertNotIn("depth", second["components"][0]["fields"])
         self.assertEqual(second["components"][1]["fields"]["color"][3], 0.5)
         self.assertEqual(chunk_ids(second), {(16, -16): 3})
 

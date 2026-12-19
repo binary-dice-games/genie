@@ -504,7 +504,7 @@ def encode_chunks(cells):
     return {"$bison": base64.b64encode(bytes(out)).decode("ascii")}
 
 
-def build_prefab(name, tileset_path, layers, builder, depth, depth_step):
+def build_prefab(name, tileset_path, layers, builder):
     children, used = [], set()
     for index, layer in enumerate(layers):
         cells = {}
@@ -525,8 +525,7 @@ def build_prefab(name, tileset_path, layers, builder, depth, depth_step):
             "fields": fields,
             "components": [
                 {"class": "PoseComponent",
-                 "fields": {"position": [float(v) for v in layer["offset"]],
-                            "depth": round(depth - index * depth_step, 6)}},
+                 "fields": {"position": [float(v) for v in layer["offset"]] + [0.0]}},
                 {"class": "TilemapComponent", "fields": tilemap},
             ],
             "children": [],
@@ -534,7 +533,7 @@ def build_prefab(name, tileset_path, layers, builder, depth, depth_step):
     return {"genie_prefab": 1, "root": {
         "class": "Object",
         "fields": {"name": name},
-        "components": [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0]}}],
+        "components": [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}}],
         "children": children,
     }}
 
@@ -563,7 +562,7 @@ def is_imported(assets, name):
         return False
 
 
-def import_file(source, assets, name=None, depth=0.9, depth_step=0.005, force=False):
+def import_file(source, assets, name=None, force=False):
     """Imports a ``.tmx`` or ``.tsx`` file into the @assets source tree.
     @return The paths written, relative to @assets.
     @raises ImportError_ on unsupported input or an existing asset of the
@@ -596,7 +595,7 @@ def import_file(source, assets, name=None, depth=0.9, depth_step=0.005, force=Fa
     builder = Builder(tilesets)
     tileset_path = f"tilesets/{name}.tileset"
     # Built before writing: it creates the flipped tile images the map needs.
-    prefab = None if layers is None else build_prefab(name, tileset_path, layers, builder, depth, depth_step)
+    prefab = None if layers is None else build_prefab(name, tileset_path, layers, builder)
     if not builder.images:
         raise ImportError_("no tile images to import")
 
@@ -640,12 +639,10 @@ def main(argv=None):
     parser.add_argument("input", help=".tmx or .tsx file")
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="asset name (default: the input file name)")
-    parser.add_argument("--depth", type=float, default=0.9, help="pose depth of the bottom layer")
-    parser.add_argument("--depth-step", type=float, default=0.005, help="depth decrease per layer above it")
     parser.add_argument("--force", action="store_true", help="overwrite assets this tool did not create")
     args = parser.parse_args(argv)
     try:
-        written = import_file(args.input, args.assets, args.name, args.depth, args.depth_step, args.force)
+        written = import_file(args.input, args.assets, args.name, args.force)
     except (ImportError_, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
