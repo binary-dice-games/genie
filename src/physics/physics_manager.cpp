@@ -12,6 +12,7 @@
 
 #include "src/physics/physics_manager.hpp"
 
+#include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/ref_param.hpp"
@@ -112,6 +113,9 @@ float ray_callback(b2ShapeId shape_id, b2Pos point, b2Vec2 normal, float fractio
   auto* query = static_cast<ray_query*>(context);
   const key_t id = unpack_id(b2Shape_GetUserData(shape_id));
   const bool ignored = query->options->ignore_object.id != 0U && id.id == query->options->ignore_object.id;
+  // A hit of another slice's world may already be closer.
+  if (query->hit && fraction >= query->fraction)
+    return query->fraction;
   // A zero fraction is initial overlap: the ray starts inside the shape.
   if (fraction == 0.0f || ignored || (b2Shape_IsSensor(shape_id) && !query->options->include_triggers))
     return -1.0f; // filter out and carry on
@@ -136,6 +140,7 @@ vec2 extract_scale(const transform2d& t) {
 }
 
 struct tracked_body {
+  int32_t slice = 0; ///< The world it is simulated in (`slice_of()`).
   b2BodyId body{};
   b2ShapeId shape{};
   b2BodyType type = b2_staticBody;
@@ -152,6 +157,7 @@ struct tracked_body {
 // expensive" -- when the owning object hasn't actually moved since the previous
 // sub-step.
 struct tracked_trigger {
+  int32_t slice = 0;
   b2BodyId body{};
   b2ShapeId shape{};
   vec2 last_position{};
@@ -164,7 +170,7 @@ struct tracked_trigger {
 // config_stamp covers what invalidates every chunk at once (tileset
 // identity/revision, the object's world transform, friction/restitution).
 struct tracked_tilemap {
-  b2BodyId body{};
+  std::map<int32_t, b2BodyId> bodies; ///< one static body per slice world
   uint64_t config_stamp = 0;
   std::map<std::pair<int32_t, int32_t>, std::vector<b2ShapeId>> chunk_shapes;
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
@@ -189,13 +195,22 @@ bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
   return b2Shape_GetAABB(other).upperBound.y <= box.lowerBound.y + slack;
 }
 
+/// @brief One Box2D world: a level (spec/54_tilemap_levels DESIGN 3.4), or a
+///        depth row of a vertical-plane scene (spec/55 DESIGN 3.4). Planar
+///        scenes have only slice 0.
+struct slice_world {
+  b2WorldId world{};
+};
+
 struct world_state {
   bool vertical = false;      ///< A vertical-plane scene (spec/55).
+  bool levels = false;        ///< A volume scene in the floor plane: a world per level.
   /// The shapes of one-way platforms (`b2StoreShapeId`), read by the pre-solve
   /// callback; shared so its address survives moves of the state.
   std::shared_ptr<std::unordered_set<uint64_t>> one_way = std::make_shared<std::unordered_set<uint64_t>>();
   float level_height = 32.0f; ///< World units per level of elevation.
-  b2WorldId world{};
+  std::map<int32_t, slice_world> slices; ///< created on first use
+  std::unordered_set<key_t, key_t, key_t> level_changed; ///< floor agents moved this step
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
   std::size_t tilemap_chunk_builds = 0;
   float accumulator = 0.0f;
@@ -230,13 +245,32 @@ transform2d plane_transform(const world_state& state, const object& obj) {
   return world;
 }
 
-/// @brief The filter bits of the depth row @p obj stands in: in a vertical
-///        scene, rows do not touch.
-uint64_t row_bits(const world_state& state, const object& obj) {
-  if (!state.vertical)
-    return B2_DEFAULT_CATEGORY_BITS;
-  const int64_t row = static_cast<int64_t>(std::floor(obj.world_transform().ty / state.level_height));
-  return uint64_t{1} << (static_cast<uint64_t>(row) & 63u);
+/// @brief Clamps a slice index to the range worlds are keyed by.
+int32_t clamp_slice(double slice) {
+  return static_cast<int32_t>(std::clamp(slice, -1.0e9, 1.0e9));
+}
+
+/// @brief The world @p obj is simulated in: in a vertical scene the depth row
+///        it stands in, in a volume scene its level (`floor(elevation +
+///        0.5)`), else 0. Slices do not touch.
+int32_t slice_of(const world_state& state, const object& obj) {
+  if (state.vertical)
+    return clamp_slice(std::floor(static_cast<double>(obj.world_transform().ty) / state.level_height));
+  if (state.levels)
+    return clamp_slice(std::floor(static_cast<double>(elevation_of(obj)) + 0.5));
+  return 0;
+}
+
+/// @brief The world of slice @p slice, created on first use.
+b2WorldId world_of(world_state& state, int32_t slice) {
+  auto [it, inserted] = state.slices.try_emplace(slice);
+  if (inserted) {
+    b2WorldDef def = b2DefaultWorldDef();
+    def.gravity = {0.0f, kDefaultGravityY};
+    it->second.world = b2CreateWorld(&def);
+    b2World_SetPreSolveCallback(it->second.world, one_way_pre_solve, state.one_way.get());
+  }
+  return it->second.world;
 }
 
 void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id) {
@@ -257,7 +291,8 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   body_def.motionLocks.angularZ = rb.fixed_rotation();
   body_def.userData = pack_id(obj_id);
 
-  b2BodyId body = b2CreateBody(state.world, &body_def);
+  const int32_t slice = slice_of(state, obj);
+  b2BodyId body = b2CreateBody(world_of(state, slice), &body_def);
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
   shape_def.density = rb.density();
@@ -273,10 +308,9 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   // have this flag set, not just the sensor side.
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
-  if (state.vertical)
-    shape_def.filter.categoryBits = shape_def.filter.maskBits = row_bits(state, obj);
 
   tracked_body tb;
+  tb.slice = slice;
   tb.body = body;
   tb.type = body_def.type;
   // Seed request-id tracking from the field's *current* value, not 0, so a
@@ -319,7 +353,8 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
   body_def.rotation = b2MakeRot(rotation);
   body_def.userData = pack_id(obj_id);
 
-  b2BodyId body = b2CreateBody(state.world, &body_def);
+  const int32_t slice = slice_of(state, obj);
+  b2BodyId body = b2CreateBody(world_of(state, slice), &body_def);
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
   // A sensor shape generates overlap events but never a collision response
@@ -330,10 +365,9 @@ void create_trigger_body(world_state& state, object& obj, trigger_component& tr,
   shape_def.isSensor = true;
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
-  if (state.vertical)
-    shape_def.filter.categoryBits = shape_def.filter.maskBits = row_bits(state, obj);
 
   tracked_trigger tt;
+  tt.slice = slice;
   tt.body = body;
   tt.last_position = position;
   tt.last_rotation = rotation;
@@ -460,6 +494,21 @@ void sync_pre_step(scene& sc, world_state& state) {
         seen_body_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.bodies.find(obj_id);
+        if (it != state.bodies.end() && it->second.slice != slice_of(state, obj)) {
+          // Moved to another level or row: rebuild the body in that world,
+          // keeping its motion.
+          const b2Vec2 velocity = b2Body_GetLinearVelocity(it->second.body);
+          const float spin = b2Body_GetAngularVelocity(it->second.body);
+          const b2BodyType type = it->second.type;
+          b2DestroyBody(it->second.body);
+          state.bodies.erase(it);
+          create_body(state, obj, rb, obj_id);
+          it = state.bodies.find(obj_id);
+          if (it != state.bodies.end() && type != b2_staticBody) {
+            b2Body_SetLinearVelocity(it->second.body, velocity);
+            b2Body_SetAngularVelocity(it->second.body, spin);
+          }
+        }
         if (it == state.bodies.end()) {
           create_body(state, obj, rb, obj_id);
           it = state.bodies.find(obj_id);
@@ -477,6 +526,11 @@ void sync_pre_step(scene& sc, world_state& state) {
         seen_trigger_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.triggers.find(obj_id);
+        if (it != state.triggers.end() && it->second.slice != slice_of(state, obj)) {
+          b2DestroyBody(it->second.body);
+          state.triggers.erase(it);
+          it = state.triggers.end();
+        }
         if (it == state.triggers.end())
           create_trigger_body(state, obj, tr, obj_id);
         else
@@ -570,6 +624,10 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     stamp = stamp_mix(stamp, stamp_float(cell.y));
     stamp = stamp_mix(stamp, stamp_float(map.wall_thickness()));
     const bool slices = state.vertical && map.volume();
+    const bool levels = state.levels && map.volume();
+    // The map's own level offsets its tiles' levels (and a planar map's slice).
+    const int32_t base = state.levels ? clamp_slice(std::floor(static_cast<double>(elevation_of(obj)) + 0.5)) : 0;
+    stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
     float height = 0.0f;
     if (slices) {
       // One rebuild of every row when anything changes.
@@ -583,14 +641,18 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
         }
     }
 
-    auto [it, inserted] = state.tilemaps.try_emplace(obj_id);
-    tracked_tilemap& tm = it->second;
-    if (inserted) {
-      b2BodyDef body_def = b2DefaultBodyDef();
-      body_def.type = b2_staticBody;
-      body_def.userData = pack_id(obj_id);
-      tm.body = b2CreateBody(state.world, &body_def);
-    }
+    tracked_tilemap& tm = state.tilemaps[obj_id];
+    // The map's static body in slice @p slice's world.
+    const auto body_in = [&](int32_t slice) {
+      auto [bit, inserted] = tm.bodies.try_emplace(slice);
+      if (inserted) {
+        b2BodyDef body_def = b2DefaultBodyDef();
+        body_def.type = b2_staticBody;
+        body_def.userData = pack_id(obj_id);
+        bit->second = b2CreateBody(world_of(state, slice), &body_def);
+      }
+      return bit->second;
+    };
     if (tm.config_stamp != stamp) {
       while (!tm.chunk_shapes.empty())
         destroy_chunk(tm, tm.chunk_shapes.begin()->first);
@@ -617,25 +679,23 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       for (const slice_collision& slice : tilemap_slice_collision(map, *ts)) {
         // The row's depth in the world, as bodies find theirs.
         const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell.y}).y;
-        const int64_t row = static_cast<int64_t>(std::floor(depth / state.level_height));
-        shape_def.filter.categoryBits = shape_def.filter.maskBits = uint64_t{1}
-            << (static_cast<uint64_t>(row) & 63u);
+        const b2BodyId body = body_in(clamp_slice(std::floor(static_cast<double>(depth) / state.level_height)));
         for (const auto* polygons : {&slice.polygons, &slice.platforms, &slice.walls})
-          add_polygons(tm.body, shape_def, plane, *polygons, shapes);
+          add_polygons(body, shape_def, plane, *polygons, shapes);
         // Jumped up through from below (see `one_way_pre_solve()`).
         const size_t first = shapes.size();
         shape_def.enablePreSolveEvents = true;
-        add_polygons(tm.body, shape_def, plane, slice.one_way, shapes);
+        add_polygons(body, shape_def, plane, slice.one_way, shapes);
         shape_def.enablePreSolveEvents = false;
         for (size_t i = first; i < shapes.size(); ++i)
           state.one_way->insert(b2StoreShapeId(shapes[i]));
       }
       return;
     }
-    for (tile_coord chunk : tilemap_collision_chunks(map)) {
+    for (tile_coord chunk : levels ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map)) {
       const std::pair<int32_t, int32_t> key{chunk.x, chunk.y};
       present.insert(key);
-      const uint64_t rev = tilemap_collision_revision(map, chunk);
+      const uint64_t rev = levels ? tilemap_level_collision_revision(map, chunk) : tilemap_collision_revision(map, chunk);
       auto rit = tm.chunk_revisions.find(key);
       if (rit != tm.chunk_revisions.end() && rit->second == rev)
         continue;
@@ -643,10 +703,34 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       tm.chunk_revisions[key] = rev;
       ++state.tilemap_chunk_builds;
       std::vector<b2ShapeId> shapes;
-      std::vector<collision_polygon> polygons = tilemap_chunk_collision(map, *ts, chunk);
-      for (collision_polygon& wall : tilemap_chunk_wall_collision(map, *ts, chunk))
-        polygons.push_back(std::move(wall));
-      add_polygons(tm.body, shape_def, world, polygons, shapes);
+      if (levels) {
+        // Each level's floors and walls in its own world; a ramp's side
+        // guards in its level's world and the one above, since a ramp
+        // belongs to both (spec/54_tilemap_levels DESIGN 3.4).
+        std::set<int32_t> wall_levels, ramp_levels;
+        for (const face_ref& at : map.faces()) {
+          if (at.face == tile_face::floor)
+            add_polygons(body_in(base + at.level), shape_def, world,
+                tilemap_chunk_collision(map, *ts, chunk, {}, at), shapes);
+          else if (is_ramp(at.face))
+            ramp_levels.insert(at.level);
+          else
+            wall_levels.insert(at.level);
+        }
+        for (int32_t level : wall_levels)
+          add_polygons(body_in(base + level), shape_def, world,
+              tilemap_chunk_wall_collision(map, *ts, chunk, 0.0f, level), shapes);
+        for (int32_t level : ramp_levels) {
+          const auto guards = tilemap_chunk_ramp_guards(map, *ts, chunk, level);
+          add_polygons(body_in(base + level), shape_def, world, guards, shapes);
+          add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
+        }
+      } else {
+        std::vector<collision_polygon> polygons = tilemap_chunk_collision(map, *ts, chunk);
+        for (collision_polygon& wall : tilemap_chunk_wall_collision(map, *ts, chunk))
+          polygons.push_back(std::move(wall));
+        add_polygons(body_in(base), shape_def, world, polygons, shapes);
+      }
       tm.chunk_shapes[key] = std::move(shapes);
     }
     std::vector<std::pair<int32_t, int32_t>> gone;
@@ -660,7 +744,8 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
   });
   for (auto it = state.tilemaps.begin(); it != state.tilemaps.end();) {
     if (!seen.count(it->first)) {
-      b2DestroyBody(it->second.body);
+      for (auto& [slice, body] : it->second.bodies)
+        b2DestroyBody(body);
       it = state.tilemaps.erase(it);
     } else {
       ++it;
@@ -743,14 +828,16 @@ void publish_contact_events(world_state& state, event_manager* events) {
     events->send(channel, id_b, dynamic_ptr{key_t{0U}, {{"other_id"_key, field{id_a}}}});
   };
 
-  b2ContactEvents contact_events = b2World_GetContactEvents(state.world);
-  for (int i = 0; i < contact_events.beginCount; ++i) {
-    const b2ContactBeginTouchEvent& evt = contact_events.beginEvents[i];
-    send_pair("collision_begin"_key, evt.shapeIdA, evt.shapeIdB);
-  }
-  for (int i = 0; i < contact_events.endCount; ++i) {
-    const b2ContactEndTouchEvent& evt = contact_events.endEvents[i];
-    send_pair("collision_end"_key, evt.shapeIdA, evt.shapeIdB);
+  for (const auto& [slice, sw] : state.slices) {
+    b2ContactEvents contact_events = b2World_GetContactEvents(sw.world);
+    for (int i = 0; i < contact_events.beginCount; ++i) {
+      const b2ContactBeginTouchEvent& evt = contact_events.beginEvents[i];
+      send_pair("collision_begin"_key, evt.shapeIdA, evt.shapeIdB);
+    }
+    for (int i = 0; i < contact_events.endCount; ++i) {
+      const b2ContactEndTouchEvent& evt = contact_events.endEvents[i];
+      send_pair("collision_end"_key, evt.shapeIdA, evt.shapeIdB);
+    }
   }
 
   events->dispatch({"collision_begin"_key, "collision_end"_key});
@@ -828,26 +915,103 @@ void publish_sensor_events(world_state& state, event_manager* events) {
   std::unordered_set<std::uint64_t> begin_seen;
   std::unordered_set<std::uint64_t> end_seen;
 
-  b2SensorEvents sensor_events = b2World_GetSensorEvents(state.world);
-  for (int i = 0; i < sensor_events.beginCount; ++i) {
-    const b2SensorBeginTouchEvent& evt = sensor_events.beginEvents[i];
-    key_t id_a = resolve_shape_owner(evt.sensorShapeId);
-    key_t id_b = resolve_shape_owner(evt.visitorShapeId);
-    if (id_a.id == 0U || id_b.id == 0U || !begin_seen.insert(unordered_pair_key(id_a, id_b)).second)
-      continue;
-    notify_trigger_overlap(state, events, "on_enter"_key, "trigger_enter"_key, id_a, id_b);
-  }
-  for (int i = 0; i < sensor_events.endCount; ++i) {
-    const b2SensorEndTouchEvent& evt = sensor_events.endEvents[i];
-    key_t id_a = resolve_shape_owner(evt.sensorShapeId);
-    key_t id_b = resolve_shape_owner(evt.visitorShapeId);
-    if (id_a.id == 0U || id_b.id == 0U || !end_seen.insert(unordered_pair_key(id_a, id_b)).second)
-      continue;
-    notify_trigger_overlap(state, events, "on_exit"_key, "trigger_exit"_key, id_a, id_b);
+  for (const auto& [slice, sw] : state.slices) {
+    b2SensorEvents sensor_events = b2World_GetSensorEvents(sw.world);
+    for (int i = 0; i < sensor_events.beginCount; ++i) {
+      const b2SensorBeginTouchEvent& evt = sensor_events.beginEvents[i];
+      key_t id_a = resolve_shape_owner(evt.sensorShapeId);
+      key_t id_b = resolve_shape_owner(evt.visitorShapeId);
+      if (id_a.id == 0U || id_b.id == 0U || !begin_seen.insert(unordered_pair_key(id_a, id_b)).second)
+        continue;
+      notify_trigger_overlap(state, events, "on_enter"_key, "trigger_enter"_key, id_a, id_b);
+    }
+    for (int i = 0; i < sensor_events.endCount; ++i) {
+      const b2SensorEndTouchEvent& evt = sensor_events.endEvents[i];
+      key_t id_a = resolve_shape_owner(evt.sensorShapeId);
+      key_t id_b = resolve_shape_owner(evt.visitorShapeId);
+      if (id_a.id == 0U || id_b.id == 0U || !end_seen.insert(unordered_pair_key(id_a, id_b)).second)
+        continue;
+      notify_trigger_overlap(state, events, "on_exit"_key, "trigger_exit"_key, id_a, id_b);
+    }
   }
 
   if (events)
     events->dispatch({"trigger_enter"_key, "trigger_exit"_key});
+}
+
+// Keeps every FloorAgentComponent's elevation on the surface under it
+// (spec/54_tilemap_levels DESIGN 3.2) after a step of a volume scene in the
+// floor plane, over the scene's volume maps: a ramp beats a floor, a floor a
+// drop, and among drops the highest floor wins. A level change is recorded
+// in state.level_changed; the next step's sync_pre_step() moves the object's
+// bodies to the new level's world.
+void follow_floors(scene& sc, world_state& state) {
+  if (!state.levels)
+    return;
+  struct volume_map {
+    const tilemap_component* map;
+    transform2d to_local;
+    vec2 cell;
+    float base; ///< the map's own level
+  };
+  std::vector<volume_map> maps;
+  sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
+    if (!map.volume())
+      return;
+    tileset_asset* ts = state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset();
+    if (!ts || ts->state() != "loaded"_key)
+      return;
+    const vec2 cell = map.grid(ts).cell_size();
+    if (cell.x <= 0.0f || cell.y <= 0.0f)
+      return;
+    maps.push_back({&map, inverse_transform(map.world_transform(ts)), cell,
+        std::floor(elevation_of(obj) + 0.5f)});
+  });
+  if (maps.empty())
+    return;
+  sc.for_each_component<floor_agent_component>(
+      "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
+        auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+        if (!pose)
+          return;
+        const transform2d world = obj.world_transform();
+        const float elevation = elevation_of(obj);
+        std::optional<floor_contact> best;
+        float best_elevation = elevation;
+        for (const volume_map& vm : maps) {
+          const vec2 local = vm.to_local.apply({world.tx, world.ty});
+          const floor_contact c =
+              floor_contact_at(*vm.map, {local.x / vm.cell.x, local.y / vm.cell.y}, elevation - vm.base);
+          const float at = c.elevation + vm.base;
+          if (!best || c.on > best->on || (c.on == best->on && c.on == floor_contact::kind::drop && at > best_elevation)) {
+            best = c;
+            best_elevation = at;
+          }
+        }
+        if (std::abs(best_elevation - elevation) <= 1e-6f)
+          return;
+        pose->set_elevation(pose->elevation() + (best_elevation - elevation));
+        if (std::floor(best_elevation + 0.5f) != std::floor(elevation + 0.5f))
+          state.level_changed.insert(obj.id());
+      });
+}
+
+// Sends "level_changed" (params "value": the new level) for each floor agent
+// follow_floors() moved to another level this step.
+void publish_level_events(scene& sc, world_state& state, event_manager* events) {
+  if (state.level_changed.empty())
+    return;
+  if (events) {
+    sc.for_each_component<floor_agent_component>(
+        "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
+          if (!state.level_changed.count(obj.id()))
+            return;
+          const auto level = static_cast<int32_t>(std::floor(elevation_of(obj) + 0.5f));
+          events->send("level_changed"_key, obj.id(), dynamic_ptr{key_t{0U}, {{"value"_key, field{level}}}});
+        });
+    events->dispatch({"level_changed"_key});
+  }
+  state.level_changed.clear();
 }
 
 // One fixed Box2D step: resync live bodies from scene state, dispatch the
@@ -858,10 +1022,13 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
   sync_pre_step(sc, state);
   if (events)
     events->dispatch({"before_physics"_key});
-  b2World_Step(state.world, dt, kSubStepCount);
+  for (const auto& [slice, sw] : state.slices)
+    b2World_Step(sw.world, dt, kSubStepCount);
   sync_post_step(sc, state);
+  follow_floors(sc, state);
   publish_contact_events(state, events);
   publish_sensor_events(state, events);
+  publish_level_events(sc, state, events);
 }
 
 } // namespace
@@ -924,7 +1091,8 @@ struct physics_manager::impl {
 
   void destroy_worlds() {
     for (auto& [name, state] : worlds)
-      b2DestroyWorld(state.world);
+      for (auto& [slice, sw] : state.slices)
+        b2DestroyWorld(sw.world);
     worlds.clear();
   }
 
@@ -937,13 +1105,9 @@ struct physics_manager::impl {
     auto it = worlds.find(scene_name);
     if (it != worlds.end())
       return it->second;
-    b2WorldDef def = b2DefaultWorldDef();
-    def.gravity = {0.0f, kDefaultGravityY};
-    world_state state;
-    state.world = b2CreateWorld(&def);
-    b2World_SetPreSolveCallback(state.world, one_way_pre_solve, state.one_way.get());
-    log_info(kLogPhysics, "created physics world for scene");
-    return worlds.emplace(scene_name, std::move(state)).first->second;
+    // Its Box2D worlds, one per slice, are created as bodies need them.
+    log_info(kLogPhysics, "created physics state for scene");
+    return worlds.emplace(scene_name, world_state{}).first->second;
   }
 
   ~impl() { destroy_worlds(); }
@@ -969,6 +1133,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
+  state.levels = sc.volume_space() && !state.vertical;
   state.level_height = sc.level_height();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
@@ -999,7 +1164,8 @@ void physics_manager::forget_objects(const std::vector<key_t>& ids) {
         state.triggers.erase(it);
       }
       if (auto it = state.tilemaps.find(id); it != state.tilemaps.end()) {
-        b2DestroyBody(it->second.body);
+        for (auto& [slice, body] : it->second.bodies)
+          b2DestroyBody(body);
         state.tilemaps.erase(it);
       }
       state.current_objects.erase(id);
@@ -1036,6 +1202,7 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
+  state.levels = sc.volume_space() && !state.vertical;
   state.level_height = sc.level_height();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);
@@ -1055,9 +1222,12 @@ std::size_t physics_manager::debug_live_trigger_count(scene& sc) const {
 
 std::size_t physics_manager::live_contact_count(scene& sc) const {
   auto it = impl_->worlds.find(scene_key(sc));
-  return it == impl_->worlds.end()
-      ? 0
-      : static_cast<std::size_t>(b2World_GetCounters(it->second.world).contactCount);
+  if (it == impl_->worlds.end())
+    return 0;
+  std::size_t n = 0;
+  for (const auto& [slice, sw] : it->second.slices)
+    n += static_cast<std::size_t>(b2World_GetCounters(sw.world).contactCount);
+  return n;
 }
 
 int32_t physics_manager::last_step_count(scene& sc) const {
@@ -1117,8 +1287,11 @@ std::optional<ray_cast_hit> physics_manager::ray_cast(
     return std::nullopt;
   ray_query query;
   query.options = &options;
-  b2World_CastRay(world_it->second.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, b2DefaultQueryFilter(),
-      ray_callback, &query);
+  // The closest hit over the requested slice, or every slice (ray_callback()
+  // keeps only hits closer than the best so far).
+  for (const auto& [slice, sw] : world_it->second.slices)
+    if (!options.slice || *options.slice == slice)
+      b2World_CastRay(sw.world, b2Pos{from.x, from.y}, b2Vec2{dx, dy}, b2DefaultQueryFilter(), ray_callback, &query);
   if (query.hit)
     query.hit->distance = query.fraction * length;
   return query.hit;
@@ -1133,8 +1306,11 @@ bool physics_manager::query_static_overlap(scene& sc, vec2 point, float radius, 
   overlap_query_result result;
   // b2Pos origin (large-world coordinate offsetting) -- unused elsewhere in
   // this codebase, so always {0, 0}.
-  b2World_OverlapAABB(world_it->second.world, b2Vec2{0.0f, 0.0f}, aabb, b2DefaultQueryFilter(), overlap_callback,
-      &result);
+  for (const auto& [slice, sw] : world_it->second.slices) {
+    b2World_OverlapAABB(sw.world, b2Vec2{0.0f, 0.0f}, aabb, b2DefaultQueryFilter(), overlap_callback, &result);
+    if (result.found)
+      break;
+  }
   if (!result.found)
     return false;
   b2Vec2 pos = b2Body_GetPosition(result.body);
@@ -1167,6 +1343,8 @@ void register_physics_manager() {
             if (auto* ignore = dynamic_cast<object*>(resolve_ref_param(p, "ignore"_key).get()))
               options.ignore_object = ignore->id();
             options.include_triggers = p.get_as<bool>("include_triggers"_key, false);
+            if (p.findField("level"_key))
+              options.slice = p.get_as<int32_t>("level"_key, 0);
             const vec2 from{p.as<float>("from_x"_key), p.as<float>("from_y"_key)};
             const vec2 to{p.as<float>("to_x"_key), p.as<float>("to_y"_key)};
             if (auto hit = static_cast<physics_manager&>(self).ray_cast(*sc, from, to, options)) {
@@ -1185,8 +1363,9 @@ void register_physics_manager() {
           attr<ScriptArgs>(std::vector<std::string>{
               "scene", "from_x:float", "from_y:float", "to_x:float", "to_y:float"}),
           attr<Description>("Closest physics shape on a segment. Params: \"scene\" (object), \"from_x\", "
-                            "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object) and "
-                            "\"include_triggers\" (bool). Result: \"hit\", \"object_id\", \"x\", \"y\", "
+                            "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object), "
+                            "\"include_triggers\" (bool) and \"level\" (int: a volume scene's level or "
+                            "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Physics Manager"));
   (*proto)[dynamic::CLASS].addAttribute(

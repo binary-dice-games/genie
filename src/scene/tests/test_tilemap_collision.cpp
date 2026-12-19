@@ -187,3 +187,40 @@ TEST_F(TilemapCollision, WallRunsMergeIntoThinStrips) {
   (*map)["volume"_key] = false;
   EXPECT_TRUE(genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0}).empty());
 }
+
+// -- Levels and ramp guards (spec/54_tilemap_levels/DESIGN.md section 3.4) ----
+
+TEST_F(TilemapCollision, WallsAndFloorsAreReadPerLevel) {
+  auto ts = collision_set();
+  (*map)["volume"_key] = true;
+  map->set_tiles({{5, 5}}, {1}, std::nullopt, {genie::tile_face::south, 1});
+  map->set_tiles({{2, 2}}, {1}, std::nullopt, {genie::tile_face::floor, 1});
+  EXPECT_TRUE(genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0}).empty());
+  EXPECT_EQ(genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0}, 0.0f, 1).size(), 1u);
+  EXPECT_TRUE(genie::tilemap_chunk_collision(*map, *ts, {0, 0}).empty());
+  const auto floors = genie::tilemap_chunk_collision(*map, *ts, {0, 0}, {}, genie::face_ref{genie::tile_face::floor, 1});
+  ASSERT_EQ(floors.size(), 1u);
+  EXPECT_FLOAT_EQ(floors[0][0].x, 2.0f);
+}
+
+TEST_F(TilemapCollision, RampGuardsLineItsSidesAndLeaveItsEndsOpen) {
+  auto ts = collision_set();
+  (*map)["volume"_key] = true;
+  // Two cells of a ramp rising east, and a second lane beside the first cell.
+  map->set_tiles({{3, 2}, {4, 2}, {3, 3}}, {2, 2, 2}, std::nullopt, {genie::tile_face::ramp_east, 0});
+  const auto guards = genie::tilemap_chunk_ramp_guards(*map, *ts, {0, 0}, 0);
+  // (3,2): north side only (its south continues into the lane); (4,2): both
+  // sides; (3,3): south side only. No guard across the rise (x lines).
+  ASSERT_EQ(guards.size(), 4u);
+  for (const auto& g : guards) {
+    EXPECT_FLOAT_EQ(g[2].x - g[0].x, 1.0f); // one cell long along x
+    const float line = 0.5f * (g[0].y + g[2].y);
+    EXPECT_TRUE(line == 2.0f || line == 3.0f || line == 4.0f) << line;
+  }
+  EXPECT_TRUE(genie::tilemap_chunk_ramp_guards(*map, *ts, {0, 0}, 1).empty());
+  const auto chunks = genie::tilemap_level_collision_chunks(*map);
+  ASSERT_EQ(chunks.size(), 1u);
+  const uint64_t before = genie::tilemap_level_collision_revision(*map, {0, 0});
+  map->set_tiles({{20, 3}}, {2}, std::nullopt, {genie::tile_face::ramp_east, 0}); // the chunk east
+  EXPECT_NE(genie::tilemap_level_collision_revision(*map, {0, 0}), before);
+}

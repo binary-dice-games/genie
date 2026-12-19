@@ -46,7 +46,7 @@ perspective. [Guide](docs/tilemaps.md#side-view-platformers),
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
 multi-tile stamps, per-tile collision and wall tiles that cast
 [shadows](docs/shadows.md#tilemaps); volume maps add raised floors and
-[ramps](docs/tilemaps.md#volume-tilemaps-and-walls) that navigation paths climb; paint a tileset's tile properties in the
+[ramps](docs/tilemaps.md#volume-tilemaps-and-walls) that navigation paths and floor agents climb, each level its own physics world; paint a tileset's tile properties in the
 Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps.md),
 [Tiled import](docs/importing.md)
 

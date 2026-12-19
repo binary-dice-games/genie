@@ -303,6 +303,26 @@ TEST_F(ScriptManagerTest, SightCallbacksAndQueries) {
   EXPECT_EQ(var<std::string>(*enemy, "why"), "out_of_range");
 }
 
+TEST_F(ScriptManagerTest, LevelChangedReachesOnLevelChanged) {
+  write("scripts/climber.py", R"(
+from genie import Behaviour
+class Climber(Behaviour):
+    def on_create(self):
+        self.level = -1
+    def on_level_changed(self, level):
+        self.level = level
+)");
+  auto obj = add_object("Climber", 0, 0, {"scripts/climber.py"});
+  frames(1);
+  auto params = std::make_shared<dynamic>();
+  (*params)["value"_rkey] = int32_t{2};
+  events_->send("level_changed"_key, obj->id(), dynamic_ptr{params});
+  events_->dispatch(); // physics_manager's dispatch, in the engine
+  frames(1);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<int64_t>(*obj, "level"), 2);
+}
+
 TEST_F(ScriptManagerTest, AppQuitCallsTheQuitService) {
   write("scripts/quit.py", R"(
 import genie

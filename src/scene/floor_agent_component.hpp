@@ -1,0 +1,74 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file floor_agent_component.hpp
+ * @brief genie::floor_agent_component -- moves its object between the levels
+ *        of volume tilemaps over ramps and ledges, registered as
+ *        "FloorAgentComponent" in the "genie" bison namespace.
+ */
+#pragma once
+
+#include "src/math/vec2.hpp"
+#include "src/scene/component.hpp"
+
+#include <cstdint>
+
+namespace bdg::genie {
+
+class tilemap_component;
+
+/**
+ * @brief Keeps its object's `"elevation"` on the walkable surface under it
+ * (spec/54_tilemap_levels/DESIGN.md section 3.2): up and down ramps, onto
+ * the floor of its level, and down to the highest floor below when there is
+ * none.
+ *
+ * Runs after each physics step of a volume scene whose physics plane is
+ * `Floor` (`physics_manager`), whether the object moves by its rigidbody or
+ * by script. Its level (`floor(elevation + 0.5)`) picks the physics world
+ * its rigidbody and triggers are simulated in, so crossing a ramp moves them
+ * from one level's world to the other's. A level change sends
+ * `"level_changed"` (params `"value"`: the new level) from the object;
+ * scripts receive it as `on_level_changed(level)`. No fields: it needs no
+ * input, so players, AI and replicas use it alike.
+ */
+class floor_agent_component : public component {
+ public:
+  explicit floor_agent_component(bison::dynamic&& base) : component(std::move(base)) {}
+
+  /// @brief Keeps clones of this class (see `component`'s doc comment).
+  bison::dynamic_ptr clone_ptr() const override {
+    bison::dynamic_ptr result{std::make_shared<floor_agent_component>(bison::dynamic{})};
+    clone_into(*result);
+    return result;
+  }
+};
+
+/// @brief What a floor agent stands on (`floor_contact_at()`).
+struct floor_contact {
+  enum class kind : uint8_t { drop, floor, ramp };
+  kind on = kind::drop;
+  float elevation = 0.0f; ///< In the map's levels.
+};
+
+/// @brief Ramp heights within this many levels of an agent's elevation
+///        carry it: it walked onto the ramp's end.
+inline constexpr float kRampSnapLevels = 0.25f;
+
+/**
+ * @brief The surface under an agent at @p cell_point (cell units of
+ *        @p map, `x + 0.5` being the middle of column x) and @p elevation
+ *        (levels, relative to the map), by the rule of
+ *        spec/54_tilemap_levels/DESIGN.md section 3.2:
+ *        1. a ramp of the agent's level, or of the level below, whose height
+ *           there is within `kRampSnapLevels` of @p elevation (`ramp`);
+ *        2. else the floor of its level, `floor(elevation + 0.5)`; level 0 is
+ *           always ground (`floor`);
+ *        3. else the highest floor below (`drop`).
+ */
+floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, float elevation);
+
+/// @brief Registers `floor_agent_component` as `"FloorAgentComponent"`
+///        (parent `"Component"`). Safe to call more than once.
+void register_floor_agent_component();
+
+} // namespace bdg::genie

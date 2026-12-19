@@ -1,6 +1,7 @@
 # 54_tilemap_levels -- stacked floors and ramps
 
-Status: in progress (ramps and level navigation built, see the last section); needs [../53_view_directions](../53_view_directions/DESIGN.md)
+Status: in progress (ramps, level navigation, per-level physics and the floor
+agent built, see the last section); needs [../53_view_directions](../53_view_directions/DESIGN.md)
 first. Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on 53 (volume maps, faces, row ordering),
@@ -22,8 +23,8 @@ In scope: levels in storage, drawing and the editor; object elevation; ramps;
 collision, navigation and lighting per level.
 
 Not in scope: sideview navigation on levels, falling with gravity (a drop is
-instant), moving platforms and lifts, fog of war above level 0, physics
-between levels, levels for planar, isometric or hex maps.
+instant), moving platforms and lifts, fog of war above level 0, bodies of
+different levels touching, levels for planar, isometric or hex maps.
 
 ## 2. Model
 
@@ -75,8 +76,10 @@ a weapon or camera that is a child follows its owner. Its **level** is
 `FloorAgentComponent` (new, `"genie"`, parent `Component`) moves its object
 between levels. After each physics step it reads the object's floor point:
 
-1. On a ramp run whose range holds the current elevation: set elevation to
-   the ramp height there.
+1. On a ramp of the current level or the one below whose height there is
+   within a quarter level of the current elevation (it walked onto the ramp's
+   end): set elevation to that height. A ramp's high end over the ground is
+   walked under, not climbed.
 2. Else on a floor at the current level: set elevation to that integer.
 3. Else drop to the highest floor below (level 0 is always ground).
 
@@ -136,10 +139,12 @@ Culling rects grow downward by the highest drawn level's height.
 
 ### 3.4 Collision
 
-Box2D shape filters give one collision plane per level (category and mask bit
-`level`). Bodies, triggers, ray casts and static colliders use their level;
-a `FloorAgentComponent` updates its body's filter when its level changes.
-`physics.ray_cast` takes a level, default 0.
+Each level is its own Box2D world (D4). Bodies, triggers and static colliders
+live in the world of their level; when a `FloorAgentComponent` changes its
+object's level, the next step rebuilds its bodies in the new level's world,
+keeping their velocity. A ramp belongs to both levels, so crossing it moves
+the object from one simulation to the other halfway up. `physics.ray_cast`
+takes a level; without one it casts in every level.
 
 - Floor faces above level 0 collide like floors today, on their level.
 - Wall strips (53 section 3.7) are on their level.
@@ -210,8 +215,12 @@ viewers see their own level; vision maps and fog stay level 0.
   cells stay plain tile ids. Rejected: a tileset property, which would need
   four copies of each ramp tile.
 - **D3. Run length sets the slope,** with no per-tile heights.
-- **D4. Elevation is logical, physics stays 2D** with one filter bit per
-  level (Box2D has 64). Rejected: a 3D physics engine or a world per level.
+- **D4. Elevation is logical, physics stays 2D,** one Box2D world per level
+  (and per depth row of a vertical-plane scene, spec 55). Worlds keep levels
+  apart with no limit on their number and no aliasing, and an object changes
+  level by moving its bodies to another world. Rejected: a 3D physics
+  engine; one filter bit per level (the first design), which limits levels
+  to 64 and aliased depth rows 64 apart.
 - **D5. Cull what is under a drawn floor** rather than restore a depth buffer
   (spec 28 removed it).
 - **D6. A component moves objects between levels,** so plain objects and
@@ -269,8 +278,28 @@ arrows (4) and navigation across levels (3.5) are implemented; see
   entered and left only along the rise, or sideways to a cell of the same
   ramp at the same height. Straight-line checks (`segment_clear()`) treat
   ramp cells as blocked, and string pulling keeps every ramp waypoint.
-- Walls, collision, terrain cost and dynamic obstacles still act on level 0
-  only (steps 4 and 5).
+- Walls, collision, terrain cost and dynamic obstacles of the nav grid still
+  act on level 0 only (step 5).
 - `nav_manager::find_path_3d()` and the script `find_path`'s
   `start_level`/`end_level` and per-point `level` expose it; vertical-plane
   scenes ignore levels.
+
+## Per-level physics and the floor agent, built ahead
+
+Collision (3.4) and `FloorAgentComponent` (3.2) are implemented, with
+`physics_manager` keeping one Box2D world per level, created on first use:
+
+- A volume scene in the `Floor` physics plane (spec 55 2.2) simulates each
+  level in its own world; planar scenes keep one world. A vertical-plane
+  scene has a world per depth row, so rows never touch; a body a script
+  moves to another row is rebuilt in that row's world.
+- A volume map's floor faces collide by their tiles in their level's world,
+  wall faces as strips in theirs; a ramp has no cell collision, only its side
+  guards, built in the worlds of its level and the one above. A map's own
+  level (its object's elevation) offsets its tiles'.
+- The floor agent runs after every step, rigidbody or not, over the scene's
+  volume maps (a ramp beats a floor, a floor a drop). A level change sends
+  `"level_changed"` (scripts: `on_level_changed(level)`); the next step
+  rebuilds the object's rigidbody and triggers in the new level's world.
+- Not built: ledge guards (an agent off a raised floor's edge drops to the
+  floor below), replication checks, the camera as a child.

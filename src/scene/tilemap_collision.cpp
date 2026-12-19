@@ -58,6 +58,11 @@ std::optional<collision_polygon> sprite_collision(
 
 std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& map, const tileset_asset& ts,
     tile_coord chunk, const std::function<bool(int32_t tile_id)>& include) {
+  return tilemap_chunk_collision(map, ts, chunk, include, face_ref{});
+}
+
+std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& map, const tileset_asset& ts,
+    tile_coord chunk, const std::function<bool(int32_t tile_id)>& include, const face_ref& at_face) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
   const tile_orientation orientation = grid.orientation();
@@ -69,7 +74,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
   bool any = false;
   for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
     for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
-      int32_t id = map.get_tile({x0 + lx, y0 + ly});
+      int32_t id = map.get_tile({x0 + lx, y0 + ly}, std::nullopt, at_face);
       if (!id || (include && !include(id)))
         continue;
       cell_info info;
@@ -202,7 +207,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
 }
 
 std::vector<collision_polygon> tilemap_chunk_wall_collision(
-    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, float grow) {
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, float grow, int32_t level) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
   if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
@@ -216,7 +221,7 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(
   const float half = std::max(0.0f, map.wall_thickness()) * 0.5f + grow;
 
   const auto solid = [&](int32_t id) { return ts.collision(id) != tile_collision::None; };
-  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {
+  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid, level)) {
     const int32_t x0 = chunk.x * kTileChunkSize, y0 = chunk.y * kTileChunkSize;
     rect r;
     if (run.along_x) {
@@ -233,8 +238,52 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(
   return out;
 }
 
-std::vector<wall_line_run> tilemap_wall_runs(
-    const tilemap_component& map, tile_coord chunk, const std::function<bool(int32_t tile_id)>& solid) {
+std::vector<collision_polygon> tilemap_chunk_ramp_guards(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, int32_t level) {
+  std::vector<collision_polygon> out;
+  const tile_grid grid = map.grid(&ts);
+  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+    return out;
+  const vec2 size = grid.cell_size();
+  const transform2d world = map.world_transform(&ts);
+  const float sx = std::hypot(world.m00, world.m10);
+  const float sy = std::hypot(world.m01, world.m11);
+  const vec2 unit{sx > 0.0f ? 1.0f / sx : 1.0f, sy > 0.0f ? 1.0f / sy : 1.0f};
+  const float half = std::max(0.0f, map.wall_thickness()) * 0.5f;
+  for (tile_face ramp : {tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north, tile_face::ramp_east}) {
+    const face_ref at{ramp, level};
+    const tile_coord rise = ramp_rise_step(ramp);
+    // The two sides are across the rise.
+    const tile_coord across{rise.y, rise.x};
+    const int32_t x0 = chunk.x * kTileChunkSize, y0 = chunk.y * kTileChunkSize;
+    for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
+      for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
+        const tile_coord c{x0 + lx, y0 + ly};
+        if (!(map.get_tile(c, std::nullopt, at) & kTileIdMask))
+          continue;
+        for (int32_t side : {-1, 1}) {
+          const tile_coord next{c.x + across.x * side, c.y + across.y * side};
+          if (map.get_tile(next, std::nullopt, at) & kTileIdMask)
+            continue; // a parallel ramp: walk across
+          rect r;
+          if (across.x != 0) { // a north-south ramp: guards on its east and west lines
+            const float x = static_cast<float>(side > 0 ? c.x + 1 : c.x) * size.x;
+            r.min = {x - half * unit.x, static_cast<float>(c.y) * size.y};
+            r.max = {x + half * unit.x, static_cast<float>(c.y + 1) * size.y};
+          } else {
+            const float y = static_cast<float>(side > 0 ? c.y + 1 : c.y) * size.y;
+            r.min = {static_cast<float>(c.x) * size.x, y - half * unit.y};
+            r.max = {static_cast<float>(c.x + 1) * size.x, y + half * unit.y};
+          }
+          out.push_back({r.min, {r.max.x, r.min.y}, r.max, {r.min.x, r.max.y}});
+        }
+      }
+  }
+  return out;
+}
+
+std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_coord chunk,
+    const std::function<bool(int32_t tile_id)>& solid, int32_t level) {
   std::vector<wall_line_run> out;
   for (const bool along_x : {true, false}) {
     // The face on a line's far side and the one on its near side.
@@ -244,7 +293,7 @@ std::vector<wall_line_run> tilemap_wall_runs(
       auto has = [&](int32_t i, int32_t across, tile_face face) {
         const tile_coord cell{chunk.x * kTileChunkSize + (along_x ? i : across),
             chunk.y * kTileChunkSize + (along_x ? across : i)};
-        const int32_t id = map.get_tile(cell, std::nullopt, {face, 0}) & kTileIdMask;
+        const int32_t id = map.get_tile(cell, std::nullopt, {face, level}) & kTileIdMask;
         return id != 0 && solid(id);
       };
       int32_t start = -1;
@@ -373,6 +422,28 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
       if (std::none_of(out.begin(), out.end(), [&](tile_coord c) { return c.x == chunk.x && c.y == chunk.y; }))
         out.push_back(chunk);
   return out;
+}
+
+std::vector<tile_coord> tilemap_level_collision_chunks(const tilemap_component& map) {
+  std::vector<tile_coord> out;
+  for (const face_ref& at : map.faces())
+    for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
+      if (std::none_of(out.begin(), out.end(), [&](tile_coord c) { return c.x == chunk.x && c.y == chunk.y; }))
+        out.push_back(chunk);
+  return out;
+}
+
+uint64_t tilemap_level_collision_revision(const tilemap_component& map, tile_coord chunk) {
+  uint64_t rev = 1469598103934665603ull;
+  auto mix = [&](uint64_t v) { rev = (rev ^ v) * 1099511628211ull; };
+  for (const face_ref& at : map.faces()) {
+    mix(static_cast<uint64_t>(static_cast<uint32_t>(at.level * 16 + static_cast<int32_t>(at.face))));
+    mix(map.chunk_revision(chunk, at));
+    if (is_ramp(at.face))
+      for (tile_coord d : {tile_coord{-1, 0}, tile_coord{1, 0}, tile_coord{0, -1}, tile_coord{0, 1}})
+        mix(map.chunk_revision({chunk.x + d.x, chunk.y + d.y}, at));
+  }
+  return rev;
 }
 
 uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk) {

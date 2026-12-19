@@ -219,9 +219,20 @@ ramp is entered and left only along its slope, from its low end on its own
 level or from the level above at its top end, so its sides are closed and no
 path cuts across it. `find_path` takes `start_level` and `end_level` and
 returns each point's `level`; the nav overlay shows the active Level, with a
-tick on ramp cells. A floor directly above a ramp is ignored. Characters do
-not yet change level on their own (spec/54 `FloorAgentComponent`): a game
-follows the path's levels itself.
+tick on ramp cells. A floor directly above a ramp is ignored.
+
+**Levels in physics.** In a `Volume` scene each level is its own physics
+world: bodies, triggers, floors and walls of different levels never touch.
+A ramp belongs to both levels it joins: thin guards line its sides in both,
+and its ends stay open. Add a **FloorAgentComponent** to a character to walk
+it up and down ramps: after every physics step it sets the object's
+`elevation` to the ramp's height under it, or its level's floor, or drops it
+to the highest floor below. Halfway up a ramp its level changes, its
+rigidbody moves to the other level's world, and scripts get
+`on_level_changed(level)`. It works for bodies moved by velocity and objects
+moved by script alike. `genie.physics.ray_cast(..., level=1)` casts in one
+level. A side-scroller (`Vertical` physics plane) has a world per depth row;
+nothing moves bodies between rows yet.
 
 **In the game.** Walls are drawn standing when turned to the viewer; under
 [ground perspective](perspective.md) also those seen from the side. A wall tile whose

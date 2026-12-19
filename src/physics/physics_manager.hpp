@@ -36,6 +36,10 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
 struct ray_cast_options {
   bison::key_t ignore_object{0U}; ///< Usually the caster itself.
   bool include_triggers = false;  ///< Also hit trigger sensors.
+  /// The one world to cast in: a volume scene's level, or a vertical-plane
+  /// scene's depth row (spec/54_tilemap_levels DESIGN 3.4). Every world when
+  /// unset.
+  std::optional<int32_t> slice;
 };
 
 /// @brief The closest hit of a ray.
@@ -66,10 +70,15 @@ struct ray_cast_hit {
  * the sole translation unit that includes `<box2d/box2d.h>`. Nothing
  * downstream of `genie_server` needs Box2D visible.
  *
- * **One `b2WorldId` per scene, not per session.** `scene_manager` can hold
- * several independent scenes at once; each gets its own Box2D world,
- * created lazily on first `tick()`/`debug_step()` for that scene, keyed by
- * scene name. Every scene `scene_manager` currently has loaded is simulated
+ * **One `b2WorldId` per scene slice, not per session.** `scene_manager` can
+ * hold several independent scenes at once; each gets its own Box2D worlds,
+ * keyed by scene name: one per level of a volume scene in the floor plane
+ * (spec/54_tilemap_levels/DESIGN.md section 3.4), one per depth row of a
+ * vertical-plane scene (spec/55_side_view section 3.4), else one. A world is
+ * created when a body first needs it. An object whose level (or row)
+ * changes has its bodies rebuilt in the new slice's world, keeping their
+ * velocity; after each step `FloorAgentComponent`s follow ramps, floors and
+ * drops to a new level. Every scene `scene_manager` currently has loaded is simulated
  * every frame -- see `update_session()`'s doc comment
  * (`src/imgui/genie_ui_renderer.cpp`) -- regardless of whether any
  * `Viewport` currently displays it.

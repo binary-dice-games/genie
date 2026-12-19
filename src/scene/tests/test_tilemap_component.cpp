@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/tileset_asset.hpp"
+#include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -509,6 +510,35 @@ TEST_F(TilemapComponentTest, ARampRunRisesOneLevelOverItsLength) {
   EXPECT_FLOAT_EQ(*tm->floor_height_at({0.5f, 0.5f}, 2), 2.0f);
   EXPECT_FLOAT_EQ(*tm->floor_height_at({9.5f, 9.5f}, 0), 0.0f);
   EXPECT_FALSE(tm->floor_height_at({9.5f, 9.5f}, 2).has_value());
+}
+
+TEST_F(TilemapComponentTest, AFloorAgentFollowsRampsFloorsAndDropsByTheLevelRule) {
+  auto tm = make();
+  (*tm)["volume"_key] = true;
+  // A ramp rising east over x 3..5 of row 2 up to a level-1 floor at x 6..7.
+  tm->set_tiles({{3, 2}, {4, 2}, {5, 2}}, {1, 1, 1}, std::nullopt, {genie::tile_face::ramp_east, 0});
+  tm->set_tiles({{6, 2}, {7, 2}}, {1, 1}, std::nullopt, {genie::tile_face::floor, 1});
+  using kind = genie::floor_contact::kind;
+  // Onto the ramp's low end, up it, and onto the floor above at its top end.
+  auto c = genie::floor_contact_at(*tm, {3.05f, 2.5f}, 0.0f);
+  EXPECT_EQ(c.on, kind::ramp);
+  EXPECT_NEAR(c.elevation, 0.05f / 3.0f, 1e-5f);
+  c = genie::floor_contact_at(*tm, {4.5f, 2.5f}, 0.49f);
+  EXPECT_EQ(c.on, kind::ramp);
+  EXPECT_FLOAT_EQ(c.elevation, 0.5f);
+  c = genie::floor_contact_at(*tm, {6.05f, 2.5f}, 0.99f);
+  EXPECT_EQ(c.on, kind::floor);
+  EXPECT_FLOAT_EQ(c.elevation, 1.0f);
+  // Down from the floor onto the ramp's top end.
+  EXPECT_EQ(genie::floor_contact_at(*tm, {5.95f, 2.5f}, 1.0f).on, kind::ramp);
+  // Walking on the ground under the ramp's high end does not climb it.
+  c = genie::floor_contact_at(*tm, {5.5f, 2.5f}, 0.0f);
+  EXPECT_EQ(c.on, kind::floor);
+  EXPECT_FLOAT_EQ(c.elevation, 0.0f);
+  // Off the floor's edge: down to the ground.
+  c = genie::floor_contact_at(*tm, {6.5f, 3.5f}, 1.0f);
+  EXPECT_EQ(c.on, kind::drop);
+  EXPECT_FLOAT_EQ(c.elevation, 0.0f);
 }
 
 TEST(TileFaceNames, RampsAreNamedByTheSideTheyRiseToward) {

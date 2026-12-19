@@ -48,13 +48,18 @@ ramp tool with rise, object placement and picking per level, `paint_tiles` level
 **Tests:** editor tests: paint, undo and redo per level; a staircase of several
 levels.
 
-## Step 4: collision and the floor agent
+## Step 4: collision and the floor agent [partly done, deviated: one Box2D
+world per level instead of filter bits (DESIGN D4), also a world per depth
+row of vertical-plane scenes; per-level floor and wall collision, ramp side
+guards in both levels' worlds, `ray_cast` level, `FloorAgentComponent` and
+`on_level_changed` done; ledge guards, replication checks and the camera as a
+child not done]
 
 **Goal:** the player walks between floors (DESIGN 3.2, 3.4).
 
-**Deliverables:** level filter bits, level-aware static colliders, ledge and
-ramp guards, `ray_cast` level, `FloorAgentComponent`, `on_level_changed`,
-replication of elevation, camera following as a child.
+**Deliverables:** one physics world per level, level-aware static colliders,
+ledge and ramp guards, `ray_cast` level, `FloorAgentComponent`,
+`on_level_changed`, replication of elevation, camera following as a child.
 
 **Tests:** agent and physics tests of DESIGN 8; a replica shows the same
 level as its owner.

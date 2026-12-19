@@ -19,6 +19,7 @@
 namespace bdg::genie {
 
 class tilemap_component;
+struct face_ref;
 class tileset_asset;
 
 /// @brief One convex polygon in the tilemap's local space, clockwise in
@@ -43,8 +44,15 @@ std::vector<collision_polygon> tilemap_chunk_collision(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk,
     const std::function<bool(int32_t tile_id)>& include = {});
 
+/// @brief `tilemap_chunk_collision()` of the tiles of face and level @p at
+///        (a volume map's upper floors and ramps, spec/54_tilemap_levels
+///        DESIGN 3.4).
+std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& map,
+    const tileset_asset& tileset, tile_coord chunk, const std::function<bool(int32_t tile_id)>& include,
+    const face_ref& at);
+
 /**
- * @brief The solid strips of chunk @p chunk's level-0 wall faces, in the
+ * @brief The solid strips of chunk @p chunk's wall faces on @p level, in the
  *        tilemap's local space (spec/53_view_directions/DESIGN.md section
  *        3.7): each face whose tile's `collision` is not `None`, centred on
  *        its grid line and `"wall_thickness"` world units wide, collinear
@@ -53,8 +61,20 @@ std::vector<collision_polygon> tilemap_chunk_collision(
  * @param grow     World units added on every side (a navigation agent's
  *                 radius).
  */
-std::vector<collision_polygon> tilemap_chunk_wall_collision(
-    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, float grow = 0.0f);
+std::vector<collision_polygon> tilemap_chunk_wall_collision(const tilemap_component& map,
+    const tileset_asset& tileset, tile_coord chunk, float grow = 0.0f, int32_t level = 0);
+
+/**
+ * @brief The side guards of chunk @p chunk's ramps on @p level
+ *        (spec/54_tilemap_levels/DESIGN.md section 3.4): a `"wall_thickness"`
+ *        strip along each side of a ramp cell that does not continue into a
+ *        cell of a ramp with the same direction and level. Both ends stay
+ *        open. They collide on @p level and the level above. Empty for a
+ *        planar or non-orthogonal map.
+ * @param tileset  Must be loaded.
+ */
+std::vector<collision_polygon> tilemap_chunk_ramp_guards(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level);
 
 /// @brief A run of side faces on one grid line of a chunk.
 struct wall_line_run {
@@ -64,10 +84,10 @@ struct wall_line_run {
   int32_t end = 0;     ///< One past the last.
 };
 
-/// @brief The runs of level-0 side faces of chunk @p chunk whose tile
+/// @brief The runs of side faces on @p level of chunk @p chunk whose tile
 ///        satisfies @p solid; back-to-back faces make one run.
-std::vector<wall_line_run> tilemap_wall_runs(
-    const tilemap_component& map, tile_coord chunk, const std::function<bool(int32_t tile_id)>& solid);
+std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_coord chunk,
+    const std::function<bool(int32_t tile_id)>& solid, int32_t level = 0);
 
 /// @brief The chunks of the active page holding tiles that can collide: the
 ///        floor chunks and, for a volume map, the level-0 wall chunks.
@@ -76,6 +96,14 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map);
 /// @brief Changes when any surface `tilemap_collision_chunks()` covers at
 ///        @p chunk changes.
 uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk);
+
+/// @brief The chunks of the active page holding tiles on any face and level
+///        (per-level physics, spec/54_tilemap_levels DESIGN 3.4).
+std::vector<tile_coord> tilemap_level_collision_chunks(const tilemap_component& map);
+
+/// @brief Changes when any face or level at @p chunk changes, or a ramp in a
+///        chunk beside it (its side guards look across the chunk edge).
+uint64_t tilemap_level_collision_revision(const tilemap_component& map, tile_coord chunk);
 
 /// @brief The collision of one depth row of a volume map in the vertical
 ///        plane, in the map's local x and height (y down: level L spans
