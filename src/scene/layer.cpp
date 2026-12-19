@@ -373,7 +373,7 @@ void register_layer() {
       field{
           false,
           attr<DisplayName>("Backdrop"),
-          attr<Description>("Volume scenes: a parallax background in planar coordinates (screen right and up) "
+          attr<Description>("A parallax background in planar coordinates (screen right and up) "
                             "in either view pitch, never tilted."),
           attr<Category>("Parallax"), attr<Order>(8)});
   proto->addField(

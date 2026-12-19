@@ -136,7 +136,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   }
 
   /// @brief `"backdrop"` (default `false`): planar coordinates in either view
-  ///        pitch of a volume scene (spec/55_side_view).
+  ///        pitch (spec/55_side_view).
   bool backdrop() const { return get_as<bool>(bison::key_t{"backdrop"}, false); }
 
   /// @brief Whether this layer is drawn after the camera's post-processing:

@@ -117,7 +117,7 @@ int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion:
   return next;
 }
 
-int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec2 offset, const rect& bounds,
+int gather_slice_occluder_edges(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,
     std::vector<occlusion::edge>& out, int first_polygon_id) {
   int next = first_polygon_id;
   // Occluder shapes stand on their object's floor point, drawn upward.
@@ -143,15 +143,13 @@ int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec
     const transform2d world = map.world_transform(ts);
     const transform2d plane{
         world.m00, 0.0f, 0.0f, world.m11, world.tx + offset.x, offset.y - map.grid_elevation(ts) * level_height};
-    const float cell_depth = map.grid(ts).cell_size().y;
     const uint32_t mask = map.occluder_light_mask();
     const auto close = [&](size_t first) {
       if (keep_if_in_reach(out, first, bounds))
         ++next;
     };
     for (const slice_occluders& slice : tilemap_slice_occluders(map, *ts)) {
-      const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell_depth}).y;
-      if (grid_index(depth, level_height) != row)
+      if (map.row_slice(ts, slice.row) != row)
         continue;
       for (const tile_occluder_outline& outline : slice.outlines) {
         const size_t loops = out.size();

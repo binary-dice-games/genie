@@ -22,11 +22,12 @@ class tilemap_component;
  * the floor of its level, and down to the highest floor below when there is
  * none.
  *
- * Runs after each physics step of a volume scene whose physics plane is
- * `Floor` (`physics_manager`), whether the object moves by its rigidbody or
- * by script. Its level (`floor(elevation + 0.5)`) picks the physics world
- * its rigidbody and triggers are simulated in, so crossing a ramp moves them
- * from one level's world to the other's. A level change sends
+ * Runs after each physics step of a scene whose physics plane is `Floor`
+ * (`physics_manager`), whether the object moves by its rigidbody or by
+ * script. Its slice (`scene::slice_of()`, spec/56_scene_grid/DESIGN.md 3.3)
+ * picks the physics world its rigidbody and triggers are simulated in, so
+ * reaching the top of a ramp moves them from one level's world to the
+ * other's. A level change sends
  * `"level_changed"` (params `"value"`: the new level) from the object;
  * scripts receive it as `on_level_changed(level)`. No fields: it needs no
  * input, so players, AI and replicas use it alike.

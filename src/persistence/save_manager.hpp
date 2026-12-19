@@ -263,7 +263,6 @@ class save_manager : public bison::dynamic {
   void finish(request& r, save_state state);
   void send(const request& r, bison::key_t channel, bison::dynamic_ptr params);
   void reseed();
-  scene_ptr ensure_stash_layer_scene();
   bison::dynamic_ptr make_info(const save_request& sr) const;
   /// @throws std::runtime_error when hooks say this peer may not save.
   void require_host() const;

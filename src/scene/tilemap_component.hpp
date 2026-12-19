@@ -506,6 +506,15 @@ class tilemap_component : public component {
   ///        height of a detached map.
   float level_unit() const;
 
+  /**
+   * @brief The depth row of the scene grid that the map's tile row @p row
+   *        lies in: `grid_index()` of the row centre's world y, in
+   *        `level_unit()` cells (spec/56_scene_grid/DESIGN.md 3.3 and 3.4).
+   *        The one rule physics, navigation and occluders use to place a
+   *        volume map's rows in a vertical-plane scene.
+   */
+  int32_t row_slice(const tileset_asset* tileset, int32_t row) const;
+
   /// @brief The grid in the owning object's local space: the tileset's
   ///        orientation (orthogonal without one), scaled to `cell_size()`.
   tile_grid grid(const tileset_asset* tileset) const;

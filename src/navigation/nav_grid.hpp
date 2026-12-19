@@ -178,9 +178,6 @@ class nav_grid {
     level_cells_ = std::max(level_cells, 1e-3f);
   }
 
-  /// @brief Whether `set_volume()` was called.
-  bool is_volume() const { return volume_; }
-
   /// @brief Opens @p c as a floor (or ramp) cell of a level above the
   ///        ground: walkable, and a solid plane flying cannot cross.
   void mark_floor(nav_cell_coord c) {

@@ -1294,7 +1294,7 @@ class Save(Behaviour):
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(var<int32_t>(*obj, "before"), 0);
   EXPECT_TRUE(var<bool>(*obj, "capped"));
-  EXPECT_TRUE(fs::exists(res_ / "genie" / "save" / "storage.json"));
+  EXPECT_TRUE(fs::exists(res_ / "genie" / "saves" / "storage.json"));
   // A new session (new VM) reads the saved value back.
   scripts_.reset();
   make_manager();

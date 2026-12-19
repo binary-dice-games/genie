@@ -77,8 +77,10 @@ struct view_2d {
   /// `side` with perspective: how far the eye is above the camera's focus, in
   /// world units, so that floors are seen.
   float horizon = 0.0f;
-  /// World units per level of a volume scene (spec/55), 0 otherwise. Not used
-  /// by the projection; it lets a view built for one object add its `lift`.
+  /// World units per level: the scene grid's `"cell_size"` (spec/56). 0 in
+  /// views that are not placed on the grid (screen-space and backdrop
+  /// layers, `fixed_to_camera()`). Not used by the projection; it lets a
+  /// view built for one object add its `lift`.
   float level_height = 0.0f;
   /// Set for one upright object's overlays: `to_screen()` and `to_world()`
   /// then map points of a billboard standing on this ground point.
@@ -191,9 +193,6 @@ struct view_2d {
     const float w = 1.0f - perspective * 2.0f * zoom / size.y * (view_y - camera.y);
     return w < kMinDepth ? kMinDepth : w;
   }
-
-  /// @brief `depth()` of the row through the world ground point @p world.
-  float depth_at(vec2 world) const { return depth(turn(world).y); }
 
   /// @brief Ground scale at view row @p view_y: pixels per world unit there,
   ///        as a multiple of `zoom` (`1 / depth()`).

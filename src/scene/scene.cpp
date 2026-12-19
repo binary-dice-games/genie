@@ -419,7 +419,7 @@ void register_scene() {
           },
           attr<DisplayName>("slice_of"),
           attr<Description>("The slice an object is in: its level in the floor plane, its depth row in the "
-                            "vertical plane, 0 in a planar scene (spec/56_scene_grid 3.3). It picks the "
+                            "vertical plane (spec/56_scene_grid 3.3). It picks the "
                             "object's physics world and navigation slice. Params: \"object\" (object). Returns "
                             "\"value\" (int32), absent for an unknown object.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene"));

@@ -1372,10 +1372,6 @@ struct script_runtime::impl
     return desired;
   }
 
-  bool any_script_component(const std::vector<desired_slot>& desired) {
-    return !desired.empty();
-  }
-
   void reconcile() {
     std::vector<desired_slot> desired = walk_scenes();
     if (desired.empty() && instances.empty())
@@ -2138,7 +2134,7 @@ struct script_runtime::impl
     // Next to the save slots (spec/43_persistence section 5.2).
     if (svc.saves)
       return svc.saves->directory() / "storage.json";
-    return svc.resource_dir / "genie" / "save" / "storage.json";
+    return svc.resource_dir / "genie" / "saves" / "storage.json";
   }
 
   void load_storage() {

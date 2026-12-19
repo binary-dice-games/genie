@@ -44,7 +44,7 @@ void register_floor_agent_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Floor Agent Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Volume scenes: keeps the object's elevation on the floor under it, walking up and "
+      attr<Description>("Floor-plane scenes: keeps the object's height (z) on the floor under it, walking up and "
                         "down ramps and dropping off ledges, so its rigidbody moves to the physics world of "
                         "its new level. Sends level_changed (scripts: on_level_changed(level))."));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key,

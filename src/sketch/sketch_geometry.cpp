@@ -34,11 +34,6 @@ vec2 to_local(const sketch_shape& s, vec2 world) {
   return rotate(world - s.origin, -s.angle);
 }
 
-bool is_box_kind(sketch_kind k) {
-  return k == sketch_kind::Rectangle || k == sketch_kind::Ellipse || k == sketch_kind::Text ||
-         k == sketch_kind::Symbol;
-}
-
 float seg_distance(vec2 p, vec2 a, vec2 b) {
   vec2 ab = b - a;
   float len2 = ab.dot(ab);

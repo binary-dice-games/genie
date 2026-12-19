@@ -951,6 +951,11 @@ float tilemap_component::level_unit() const {
   return h > 0.0f ? h : 32.0f;
 }
 
+int32_t tilemap_component::row_slice(const tileset_asset* tileset, int32_t row) const {
+  const float centre = (static_cast<float>(row) + 0.5f) * grid(tileset).cell_size().y;
+  return grid_index(world_transform(tileset).apply({0.0f, centre}).y, level_unit());
+}
+
 int32_t tilemap_component::grid_level(const tileset_asset* tileset) const {
   if (!tileset)
     tileset = cached_tileset();

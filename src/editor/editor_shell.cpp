@@ -481,8 +481,8 @@ std::string editor_shell::build_layout_json(context& gs) {
          "\"type\":\"Button\",\"label\":\"2D\",\"tooltip\":\"Show the Scene view flat (2D) or in perspective "
          "(3D)\"")
       .add("pitch",
-         "\"type\":\"Button\",\"label\":\"Top\",\"tooltip\":\"Volume scenes: look down on the floor or level "
-         "from the side\"")
+         "\"type\":\"Button\",\"label\":\"Top\",\"tooltip\":\"Look down on the floor or level from the "
+         "side\"")
       .add("direction",
          "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
          "(, and . turn it)\"," + directions.str())

@@ -45,7 +45,6 @@ class sketch_panel : public wish::form {
  private:
   void refresh(context& gs);
   void refresh_symbols(context& gs);
-  void refresh_selection(context& gs);
   wish::ui_element_ptr stamp(context& gs, const char* klass, const std::string& path);
   void clear_stamped(context& gs);
 

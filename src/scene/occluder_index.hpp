@@ -38,7 +38,7 @@ int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion:
  *        (spec/55_side_view/DESIGN.md section 3.6).
  * @return The next unused polygon id.
  */
-int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec2 offset, const rect& bounds,
+int gather_slice_occluder_edges(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,
     std::vector<occlusion::edge>& out, int first_polygon_id = 1);
 
 /**

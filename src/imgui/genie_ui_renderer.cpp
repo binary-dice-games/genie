@@ -2913,9 +2913,10 @@ int32_t painted_level(const editor_manager& em) {
   return em.tile_level() + (em.current_tile_surface() == tile_surface::top ? 1 : 0);
 }
 
-/// @brief World height of @p level of the volume map @p t.
+/// @brief World height of @p level of the volume map @p t: levels are scene
+///        cells (spec/56_scene_grid/DESIGN.md 3.4).
 float level_height(const tile_target& t, int32_t level) {
-  return static_cast<float>(level) * t.map->grid(t.ts).cell_size().y * t.map->world_transform().m11;
+  return static_cast<float>(level) * t.map->level_unit();
 }
 
 /// @brief The cell under @p screen on the plane of @p level.
@@ -4829,7 +4830,7 @@ struct game_camera {
   float perspective = 0.0f; ///< Ground perspective strength (spec/49), 0 = orthographic.
   float lean = 1.0f;        ///< Upright lean with height (`view_2d::lean`).
   view_heading heading = view_heading::north; ///< `"view_direction"` (spec/53).
-  view_pitch pitch = view_pitch::top;         ///< Volume scenes (spec/55).
+  view_pitch pitch = view_pitch::top;         ///< Top or side (spec/55).
   float horizon = 0.0f;                       ///< World units.
   bool cull_nearer = false;                   ///< Side view: hide rows in front.
   float height = 0.0f;                        ///< The camera's height, world units.
@@ -5083,7 +5084,11 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
     p.cell = {cell.x * std::abs(world.m00), cell.y * std::abs(world.m11)};
     if (!p.vertical && target->map->volume() && em.current_tile_tool() != tile_tool::none)
       p.level = painted_level(em);
-    p.level_height = cell.y * std::abs(world.m11);
+    // A map's levels are whole scene cells, subdivided or not
+    // (spec/56_scene_grid/DESIGN.md 3.4); a tile sprite is edited in its own
+    // local grid (3.5).
+    if (target->map->tile_sprite())
+      p.level_height = p.cell.y;
   } else {
     p.view = grid_view(gs, scene_name, base);
     p.cell = {p.level_height, p.level_height};

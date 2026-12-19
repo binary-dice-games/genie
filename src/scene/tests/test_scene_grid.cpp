@@ -193,6 +193,18 @@ TEST_F(SceneGrid, VolumeMapsUseTheSceneCell) {
   EXPECT_EQ(map->grid_level(), 2);
 }
 
+TEST_F(SceneGrid, VolumeMapRowsLieInTheDepthRowsOfTheSceneGrid) {
+  auto sc = make_scene("Vertical");
+  // Snapped to y = 32: the map's row r is the scene's depth row 2 + r.
+  auto map = add_map(0.0f, 29.0f, 16.0f);
+  (*map)["volume"_key] = true;
+  EXPECT_EQ(map->row_slice(nullptr, 0), 2);
+  EXPECT_EQ(map->row_slice(nullptr, 3), 5);
+  EXPECT_EQ(map->row_slice(nullptr, -3), -1);
+  // An object standing in the row has the same slice.
+  EXPECT_EQ(sc->slice_of(add(4.0f, 2.0f * 16.0f + 8.0f, 0.0f)), map->row_slice(nullptr, 0));
+}
+
 TEST_F(SceneGrid, SnappedMapsIgnoreRotationAndScale) {
   auto sc = make_scene("Floor");
   auto map = add_map(16.0f, 0.0f, 16.0f);
