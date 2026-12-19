@@ -24,7 +24,8 @@ a scene agree on those slices:
   depth rows come from `floor(world y / level_height)` of each row's centre:
   two rules, and an offset map can land its rows in neighbouring worlds;
 - objects carry a 2D `"position"`, an `"elevation"` in levels and a
-  `"depth"` that is a sort key and a light height, so the same idea (where
+  `"depth"` that is a sort key (documented, wrongly, as a light height
+  too), so the same idea (where
   along the third axis) has three fields and three units.
 
 This project makes the grid a scene property, snaps every map's cells onto
@@ -96,20 +97,29 @@ valued fields"). `"elevation"` and `"depth"` are removed.
 ### 3.3 Slices
 
 A **slice** is one layer of cells across the physics plane: the level `k`
-in `Floor`, the depth row `j` in `Vertical`.
+in `Floor`, the depth row `j` in `Vertical`. The coordinate across the plane
+is the **depth coordinate**: `z` in `Floor`, `y` in `Vertical`. A top-down
+game is seen in `Top` and a side-scroller in `Side`, so it is the axis toward
+the viewer; when a scene is looked at in the other pitch (55 allows it), the
+physics plane, not the view, still picks the axis.
 
-| Thing | Its cell |
+| Thing | Its slice |
 |---|---|
-| Tile | its scene cell (3.4) |
-| Object | `cell_of(world_position + (0, 0, cell_size / 2))` |
-| Light | the cell of the surface it lights (3.6) |
+| Tile | the depth index of its scene cell (3.4) |
+| Sprite, light, body, trigger, any object | `floor(depth coordinate / cell_size + 1e-4)` of its world position |
 
-Objects stand on cell boundaries in z (a floor of level `k` is at height `k`),
-so their point is raised half a cell: an object belongs to level `k` for
-`z` in `[k - 0.5, k + 0.5)` cells, which keeps 54's ramp switch halfway up,
-and to the row its centre is in. Physics picks the Box2D world, navigation
-the nav slice, culling the storey and lighting the light's slice from this
-table only. `FloorAgentComponent` writes `z`.
+An object on the floor of level `k` is at `z = k * cell_size` and so on
+level `k`; it stays there while it rises less than a cell above it. An object
+in depth row `j` has `y` in `[j, j + 1)` cells. The tolerance keeps an object
+standing exactly on a floor from dropping a slice through rounding. Its slice
+places everything the object has: its collision (Box2D world), its
+navigation slice, its storey for culling and the occluders it meets. No
+system reads a slice any other way. `FloorAgentComponent` writes `z`.
+
+On a ramp from level `k` to `k + 1` an object is on level `k` until it
+reaches the top end, where the agent sets `z` to the upper floor (54 said it
+changed worlds halfway up; the ramp's side guards are in both worlds, so
+either point works).
 
 ### 3.4 Snapping maps
 
@@ -149,12 +159,12 @@ Vertical`; `"nav_mode"` is removed.
 - `"sort_mode": Depth` (27) is removed. Draw order along the view axis comes
   from the coordinates (54 section 3.3, 55 section 3.3); hand-authored order
   within a slice uses `Index` with `"sort_order"`.
-- A light's height is its distance to the surface it lights, read from its
-  position: in `Floor`, `z` minus the height of the nearest floor plane at
-  or below it (level `k` of its cell); in `Vertical`, `y` minus the nearest
-  facing-face line at or behind it (the south edge of row `j`, line `j + 1`).
-  That surface's slice is the light's slice. `"all_levels"` (54 3.6) is
-  unchanged.
+- A light takes its slice by the rule of 3.3, like any object. In `Floor`
+  its height above the lit floor is its `z` above its storey's floor (54
+  3.6) plus its floor pivot height (33, as today); in `Vertical` it lights
+  its own depth row, as 55 section 3.6 built. `"depth"` never set a light's
+  height in code (only its stale doc comment says so); it is fixed with
+  this project.
 - Audio uses the listener and source `(x, y, z)`; panning stays screen x.
 
 ## 4. Data flow
@@ -199,7 +209,6 @@ next save) and by `tools/demo_content`:
 | `"position": [x, y]`, `"elevation": e` | `[x, y, e * cell_size]` |
 | `"level_height": h` | `"cell_size": h` |
 | `Planar` scene, `"nav_mode": Sideview` or `"physics_plane"` implied vertical | 55's Make Volume Scene conversion, `"physics_plane": Vertical` |
-| `"depth": d` on a light | `Floor`: `z += d`; `Vertical`: `y = front line of its row + d` |
 | `"depth"` elsewhere, layer `Depth` | layer `Index`, `"sort_order"` = rank of `-depth` within each sibling group |
 | `"depth"` elsewhere, other modes | dropped (it did not affect them) |
 
@@ -216,15 +225,18 @@ next save) and by `tools/demo_content`:
 - **D3. World units on every axis.** `z` in levels (today's `"elevation"`)
   made height the only axis in another unit. Cells are cubes (55 section 2),
   so converting is a multiply.
-- **D4. Drop `"depth"`.** Its two meanings are both coordinates once
-  positions are 3D: sort order along the view axis is `z` (top) or `y`
-  (side), and a light's height is its distance to the surface it lights.
-  Converting old depths into coordinates would move objects on screen and
+- **D4. Drop `"depth"`.** Its one use, the `Depth` sort key, is a
+  coordinate once positions are 3D: the depth coordinate (3.3) orders slices
+  along the view axis. Converting old depths into coordinates would move objects on screen and
   between physics worlds, so plain sort depths become `Index` order instead.
 - **D5. Rotation stays in the physics plane.** Box2D simulates one plane and
   sprites are cards; a full 3D rotation has no consumer.
 - **D6. No planar space.** With one coordinate system a planar scene is just
   a 3D scene at `z = 0`; keeping both doubles every system's code path.
+- **D7. The depth coordinate places everything an object has.** Its slice
+  (3.3) picks its collision world, navigation slice, storey and occluders,
+  with no per-component level or row field. Rejected: 54's rounding of
+  `elevation + 0.5`, which used a different rule for levels than for rows.
 
 ## 8. Constraints and invariants
 
@@ -265,4 +277,6 @@ float array as `vec2` is (spec/02_math/DESIGN.md).
 - Pose: child world position under rotation in both physics planes.
 - Loading: old scenes, prefabs and save slots convert per section 6; demo
   screenshots unchanged on both backends.
-- Lights: height from position in both planes matches the old `"depth"`.
+- Slices: a sprite, body and trigger at the same depth coordinate share a
+  physics world and nav slice; one exactly on a floor stays on its level.
+- Lights: lit slice and height from position in both planes.
