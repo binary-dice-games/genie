@@ -193,9 +193,9 @@ TEST_F(ObjectTemplatesTest, GameShellBuildsOnlyAGameViewport) {
 TEST(ObjectTemplatesParse, BuiltInSetHasATilemap) {
   // spec/30_tilemaps step 15: Create > 2D > Tilemap.
   auto templates = genie::parse_object_templates(genie::builtin_object_templates_json());
-  const auto volume =
-      std::find_if(templates.begin(), templates.end(), [](const auto& t) { return t.name == "Volume Tilemap"; });
-  ASSERT_NE(volume, templates.end()); // spec/53_view_directions
+  // One tilemap model (spec/57_one_tilemap_model): no separate volume map.
+  EXPECT_EQ(std::find_if(templates.begin(), templates.end(), [](const auto& t) { return t.name == "Volume Tilemap"; }),
+      templates.end());
   auto it = std::find_if(templates.begin(), templates.end(), [](const auto& t) { return t.name == "Tilemap"; });
   ASSERT_NE(it, templates.end());
   EXPECT_EQ(it->category, "2D");

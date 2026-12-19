@@ -40,7 +40,7 @@ inline constexpr face_set kAllFaces = 0x1FF;
 /// @brief The four ramps (they show wherever the floor does).
 inline constexpr face_set kRampFaces = 0x1E0;
 
-/// @brief What a view can show of a volume map (spec/55_side_view/DESIGN.md
+/// @brief What a view can show of a map with walls (spec/55_side_view/DESIGN.md
 ///        section 3.2). The default is everything.
 struct face_view {
   face_set faces = kAllFaces;
@@ -103,7 +103,7 @@ struct tile_draw {
 /// @brief Non-empty tiles of @p chunks whose image rect, transformed to
 ///        world space, overlaps @p visible_world, in
 ///        `tile_grid::render_order()` (back to front as seen looking
-///        @p heading). A volume map's cells in front of @p near_row
+///        @p heading). A map's cells (not a tile sprite's) in front of @p near_row
 ///        (`view_2d::near_row`) are left out. Requires the map's tileset and
 ///        atlas to be loaded (returns nothing otherwise). Frames follow the
 ///        map's `playback_time()` when set, else @p time_seconds, the session
@@ -170,14 +170,14 @@ struct wall_draw {
   bool ramp() const { return is_ramp(at.face); }
 };
 
-/// @brief Whether volume map @p map can be drawn: an orthogonal grid on an
+/// @brief Whether map with walls @p map can be drawn: an orthogonal grid on an
 ///        unrotated, positively scaled object. Warns once otherwise.
 bool volume_drawable(const tilemap_component& map);
 
 /// @brief The face planes @p view can show: nothing edge on or turned away.
 face_view face_view_of(const view_2d& view);
 
-/// @brief The wall faces of @p chunks of a volume map that @p view can show,
+/// @brief The wall faces of @p chunks of a map with walls that @p view can show,
 ///        in no particular order. Needs the tileset and atlas, like
 ///        `visible_tiles()`.
 std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::vector<tile_coord>& chunks,
@@ -201,7 +201,7 @@ struct volume_item {
   bool top = false;  ///< A floor face above level 0; `wall` is set too.
 };
 
-/// @brief The rows of a volume map in view space.
+/// @brief The rows of a map with walls in view space.
 struct volume_rows {
   float origin = 0.0f;   ///< View y of one of the grid's row lines.
   float height = 32.0f;  ///< Depth of a row.

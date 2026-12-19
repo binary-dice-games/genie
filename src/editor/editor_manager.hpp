@@ -57,7 +57,7 @@ enum class transform_tool { none, move, rotate, scale, bone, rect };
 ///        6.1); `none` leaves clicks to the transform tools.
 enum class tile_tool { none, brush, rect, fill, erase, pick };
 
-/// @brief The block face the tile tool paints on a volume map: its bottom
+/// @brief The block face the tile tool paints on a map with walls: its bottom
 ///        (the floor of the active level), the wall turned to the viewer,
 ///        all four sides, its top (the floor one level up), or a ramp on the
 ///        active level rising toward `tile_ramp_rise()` (spec/54_tilemap_levels).
@@ -594,7 +594,7 @@ class editor_manager : public bison::dynamic {
   void set_tile_brush(tile_brush brush);
   tile_brush current_tile_brush() const;
 
-  /// @brief On a volume map, the face the tile tool paints
+  /// @brief On a map that takes walls, the face the tile tool paints
   ///        (spec/53_view_directions). Transient; floors initially.
   void set_tile_surface(tile_surface surface) { tile_surface_.store(surface, std::memory_order_relaxed); }
   tile_surface current_tile_surface() const { return tile_surface_.load(std::memory_order_relaxed); }

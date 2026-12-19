@@ -540,9 +540,11 @@ Ramps are defined on orthogonal grids; on isometric and hex grids
   multiplies cell costs by `nav_cost`, like `NavTerrainComponent`. Tile
   data is baked, not live: repainting at runtime needs a re-bake.
 
-Volume tilemaps add wall faces on the grid lines, which collide as thin
-strips, block navigation steps, cast shadows and occlude light:
-`spec/53_view_directions/DESIGN.md` section 3.
+Orthogonal maps on the scene cell also hold wall faces on the grid lines,
+which collide as thin strips, block navigation steps, cast shadows and
+occlude light: `spec/53_view_directions/DESIGN.md` section 3. There is one
+tilemap model, with no `"volume"` flag:
+`spec/57_one_tilemap_model/DESIGN.md`.
 
 ### 5.4 Editor manager additions
 

@@ -953,7 +953,6 @@ TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
   auto [sc, lyr] = make_scene();
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   (*map)["wall_thickness"_key] = 0.2f;
   std::vector<genie::tile_coord> cells;
   for (int32_t x = 0; x < 8; ++x)
@@ -983,7 +982,6 @@ TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   std::vector<genie::tile_coord> cells;
   for (int32_t x = 0; x < 8; ++x)
     cells.push_back({x, 0}); // depth row 0
@@ -1013,13 +1011,49 @@ TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
   EXPECT_LT(off->z(), -3.0f);         // another row: nothing to land on
 }
 
+TEST_F(PhysicsManagerTest, VerticalSceneCollidesAFlatMapByDepthRow) {
+  // A map of floors only is the ground of its depth rows
+  // (spec/57_one_tilemap_model/DESIGN.md section 3.3).
+  auto [sc, lyr] = make_scene();
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["cell_size"_key] = 1.0f;
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 8; ++x)
+    cells.push_back({x, 0}); // depth row 0
+  (*map)["wall_thickness"_key] = 0.2f;
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
+  ASSERT_FALSE(map->has_structure());
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  map->use_assets(physics_tileset(), nullptr);
+
+  const auto make = [&](const char* name, float x, float depth) {
+    auto box = make_object_with_pose(name, x, depth);
+    add_rigidbody(*box, "Dynamic"_key);
+    auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+    pose->set_z(3.0f);
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+    return box;
+  };
+  auto on_row = make("OnRow", 3.0f, 0.5f);
+  auto off_row = make("OffRow", 5.0f, 2.5f);
+  for (int i = 0; i < 180; ++i)
+    physics->debug_step(*sc, kFixedDt);
+
+  const auto* on = dynamic_cast<genie::pose_component*>(on_row->find_component("PoseComponent"_key));
+  const auto* off = dynamic_cast<genie::pose_component*>(off_row->find_component("PoseComponent"_key));
+  EXPECT_NEAR(on->z(), 0.6f, 0.1f); // resting on its row's floor at height 0
+  EXPECT_LT(off->z(), -3.0f); // another row: nothing to land on
+}
+
 TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   (*map)["wall_thickness"_key] = 0.2f;
   std::vector<genie::tile_coord> cells;
   for (int32_t x = 0; x < 8; ++x)
@@ -1051,7 +1085,6 @@ TEST_F(PhysicsManagerTest, VerticalSceneBodyJumpsAcrossAGap) {
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   // Ground spanning heights -1 to 0, with a gap from x = 4 to x = 7.
   std::vector<genie::tile_coord> cells;
   for (int32_t x = 0; x < 14; ++x)
@@ -1104,7 +1137,6 @@ level_scene make_level_scene() {
   (*sc)["cell_size"_key] = 1.0f;
   auto map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   (*map)["wall_thickness"_key] = 0.2f;
   std::vector<genie::tile_coord> platform;
   for (int32_t y = 0; y <= 4; ++y)
@@ -1235,7 +1267,6 @@ TEST_F(PhysicsManagerTest, VerticalRowsAreSeparateWorldsAndAScriptCanMoveABodyTo
   (*sc)["cell_size"_key] = 1.0f;
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   std::vector<genie::tile_coord> cells;
   for (int32_t x = 0; x < 8; ++x)
     cells.push_back({x, 0}); // ground in depth row 0 only

@@ -138,7 +138,7 @@ int gather_slice_occluder_edges(layer& lyr, int32_t row, float level_height, vec
   });
   lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
     const tileset_asset* ts = map.cached_tileset();
-    if (!map.occludes() || !map.volume() || !ts || ts->state() != "loaded"_key || !ts->has_occluders())
+    if (!map.occludes() || !ts || ts->state() != "loaded"_key || !ts->has_occluders())
       return;
     const transform2d world = map.world_transform(ts);
     const transform2d plane{

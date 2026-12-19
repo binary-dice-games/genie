@@ -219,14 +219,15 @@ json paint_tiles(tool_context& tc, const json& a) {
     }
   } restore{*map, shown};
   map->set_page(page);
-  // The other faces of a volume map's blocks (spec/53_view_directions).
+  // The other faces of a map's blocks (spec/53_view_directions), on a map
+  // that takes them (spec/57_one_tilemap_model/DESIGN.md section 3.1).
   const std::string face_name = a.value("face", std::string{a.contains("depth") ? "south" : "floor"});
   const auto at = parse_face_ref(face_name.empty() ? "floor" : face_name, a.value("level", 0));
   if (!at)
     throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east, west or ramp_north, ramp_south, ramp_east, ramp_west");
   if (!at->is_default() || a.contains("depth")) {
-    if (!map->volume())
-      throw tool_error("wrong_state", "only a volume map has these faces");
+    if (!map->takes_structure(ts.get()))
+      throw tool_error("wrong_state", "this map takes floors of level 0 only (isometric, hex or subdivided)");
     return paint_wall_tiles(tc, a, ref, *map, *ts, cells, *at, page);
   }
   paint_result r;
@@ -309,10 +310,10 @@ void register_tilemap_tools(tool_registry& reg) {
       {"variant", {{"type", "integer"}, {"description", "Stamp variant; default random."}}},
       {"erase", {{"type", "boolean"}}},
       {"face", {{"type", "string"}, {"enum", json::array({"floor", "bottom", "top", "north", "south", "east", "west", "ramp_north", "ramp_south", "ramp_east", "ramp_west"})},
-           {"description", "Volume maps: which face of the cell's block; 'top' is the floor one level up; 'ramp_<dir>' a ramp rising toward <dir> (replaces the cell's floor on that level)."}}},
+           {"description", "Orthogonal maps with the scene cell: which face of the cell's block; 'top' is the floor one level up; 'ramp_<dir>' a ramp rising toward <dir> (replaces the cell's floor on that level)."}}},
       {"level", {{"type", "integer"}, {"description", "Block level, 0 = on the ground."}}},
       {"depth", {{"type", "integer"},
-           {"description", "Volume maps, side view: cells are [column, level] on the 'face' (default south) of this "
+           {"description", "Orthogonal maps, side view: cells are [column, level] on the 'face' (default south) of this "
                            "depth row; terrain gets transitions."}}},
       {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},

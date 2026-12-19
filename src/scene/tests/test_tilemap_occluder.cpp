@@ -277,7 +277,6 @@ TEST_F(TilemapOccluder, LightInsideTheRingsHoleStillSeesTheRing) {
 
 TEST_F(TilemapOccluder, WallFacesAddOpenSegments) {
   auto ts = occluder_set();
-  (*map)["volume"_key] = true;
   map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1, 2}, std::nullopt, {genie::tile_face::south, 0});
   map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::west, 0});
   auto o = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
@@ -293,7 +292,6 @@ TEST_F(TilemapOccluder, WallFacesAddOpenSegments) {
 
 TEST_F(TilemapOccluder, SideViewGathersOnlyTheFacingFacesOfOneDepthRow) {
   auto ts = occluder_set();
-  (*map)["volume"_key] = true;
   // Depth row 0: a south face one level up. Depth row 3: another, elsewhere.
   map->set_tiles({{2, 0}}, {1}, std::nullopt, {genie::tile_face::south, 1});
   map->set_tiles({{7, 3}}, {1}, std::nullopt, {genie::tile_face::south, 0});

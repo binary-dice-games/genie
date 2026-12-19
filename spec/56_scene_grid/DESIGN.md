@@ -389,7 +389,6 @@ Found after the project landed; each is a deviation from the sections named.
   and interpolated with `z`, but client-side prediction's correction
   smoothing (`pose_component::draw_offset`) and lag-compensated hit tests
   (`lag_history`) use `(x, y)`, so a mispredicted jump in `z` snaps.
-- **Two tilemap models remain.** 3.4 treats a flat orthogonal map as a
-  volume map with floors only, but the code keeps planar and volume storage,
-  collision and drawing apart; [../57_one_tilemap_model/DESIGN.md](../57_one_tilemap_model/DESIGN.md)
-  merges them.
+- ~~**Two tilemap models remain.**~~ Closed by
+  [../57_one_tilemap_model/DESIGN.md](../57_one_tilemap_model/DESIGN.md):
+  one storage, collision and drawing path for every map.

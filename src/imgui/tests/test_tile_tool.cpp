@@ -398,7 +398,6 @@ TEST_F(TileToolTest, HexBrushPaintsHexRadius) {
 TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
   use(genie::tile_tool::brush, kTile1);
   constexpr genie::face_ref south{genie::tile_face::south, 0}, west{genie::tile_face::west, 0};
@@ -436,7 +435,6 @@ TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
 TEST_F(TileToolTest, WallStampRisesLevelByLevelAsOneUndoStep) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
   use(genie::tile_tool::brush, kHouse);
   stroke({{0, 2}});
@@ -473,7 +471,6 @@ TEST_F(TileToolTest, ThreeRowStampWritesThreeLevels) {
 TEST_F(TileToolTest, PaintsAFloorOneLevelUpAsOneUndoStep) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   ctx_->editor_manager->set_tile_level(1);
   use(genie::tile_tool::brush, kTile1);
   constexpr genie::face_ref top{genie::tile_face::floor, 1};
@@ -496,7 +493,6 @@ TEST_F(TileToolTest, PaintsAFloorOneLevelUpAsOneUndoStep) {
 TEST_F(TileToolTest, TopPaintsTheFaceAboveWithoutChangingLevel) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::top);
   use(genie::tile_tool::brush, kTile1);
   // The top of block (2, 1) on level 0 is drawn one cell higher on screen.
@@ -514,7 +510,6 @@ TEST_F(TileToolTest, TopPaintsTheFaceAboveWithoutChangingLevel) {
 TEST_F(TileToolTest, RampReplacesTheFloorAndUndoBringsItBack) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   constexpr genie::face_ref floor1{genie::tile_face::floor, 1};
   constexpr genie::face_ref ramp1{genie::tile_face::ramp_east, 1};
   map().set_tiles({{2, 1}}, {1}, std::nullopt, floor1);
@@ -539,7 +534,6 @@ TEST_F(TileToolTest, RampReplacesTheFloorAndUndoBringsItBack) {
 TEST_F(TileToolTest, SidesPaintsAllFourFacesOfABlockAsOneUndoStep) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::sides);
   use(genie::tile_tool::brush, kTile1);
   stroke({{2, 1}});
@@ -566,7 +560,6 @@ TEST_F(TileToolTest, SidesPaintsAllFourFacesOfABlockAsOneUndoStep) {
 TEST_F(TileToolTest, SideViewPaintsFacingFacesByColumnAndHeight) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   auto sc = ctx_->scene_manager->find("TileScene"_key);
   (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
@@ -616,7 +609,6 @@ TEST_F(TileToolTest, PerspectiveViewPaintsTheCellUnderThePointer) {
 TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   auto sc = ctx_->scene_manager->find("TileScene"_key);
   (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_perspective(true);
@@ -679,7 +671,6 @@ TEST_F(TileToolTest, SideViewMoveGizmoChangesElevationNotDepth) {
 TEST_F(TileToolTest, SideViewCanHideTheDepthRowsInFront) {
   write_tileset();
   build_scene();
-  (map())["volume"_key] = true;
   map().resolved_tileset(*ctx_->asset_manager);
   map().resolved_atlas(*ctx_->asset_manager);
   map().set_tiles({{1, 0}}, {1}, std::nullopt, {genie::tile_face::south, 0});

@@ -170,7 +170,6 @@ TEST(TileCollisionParse, SpriteIsAKind) {
 TEST_F(TilemapCollision, WallRunsMergeIntoThinStrips) {
   auto ts = collision_set();
   (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
-  (*map)["volume"_key] = true;
   map->set_tiles({{0, 0}, {1, 0}, {3, 0}}, {1, 1, 1}, std::nullopt,
       {genie::tile_face::south, 0});
   map->set_tiles({{2, 0}, {2, 1}}, {1, 1}, std::nullopt, {genie::tile_face::west, 0});
@@ -184,15 +183,12 @@ TEST_F(TilemapCollision, WallRunsMergeIntoThinStrips) {
   EXPECT_FLOAT_EQ(strips[0][2].y, h + 2.0f);
   EXPECT_FLOAT_EQ(strips[2][0].x, 2.0f * w - 2.0f);
   EXPECT_FLOAT_EQ(strips[2][2].y, 2.0f * h);
-  (*map)["volume"_key] = false;
-  EXPECT_TRUE(genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0}).empty());
 }
 
 // -- Levels and ramp guards (spec/54_tilemap_levels/DESIGN.md section 3.4) ----
 
 TEST_F(TilemapCollision, WallsAndFloorsAreReadPerLevel) {
   auto ts = collision_set();
-  (*map)["volume"_key] = true;
   map->set_tiles({{5, 5}}, {1}, std::nullopt, {genie::tile_face::south, 1});
   map->set_tiles({{2, 2}}, {1}, std::nullopt, {genie::tile_face::floor, 1});
   EXPECT_TRUE(genie::tilemap_chunk_wall_collision(*map, *ts, {0, 0}).empty());
@@ -205,7 +201,6 @@ TEST_F(TilemapCollision, WallsAndFloorsAreReadPerLevel) {
 
 TEST_F(TilemapCollision, RampGuardsLineItsSidesAndLeaveItsEndsOpen) {
   auto ts = collision_set();
-  (*map)["volume"_key] = true;
   // Two cells of a ramp rising east, and a second lane beside the first cell.
   map->set_tiles({{3, 2}, {4, 2}, {3, 3}}, {2, 2, 2}, std::nullopt, {genie::tile_face::ramp_east, 0});
   const auto guards = genie::tilemap_chunk_ramp_guards(*map, *ts, {0, 0}, 0);

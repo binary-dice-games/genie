@@ -47,8 +47,8 @@ perspective. [Guide](docs/tilemaps.md#side-view-platformers),
 multi-tile stamps and per-tile collision, snapped to one scene grid (objects
 sit at `(x, y, z)`); [tile sprites](docs/tilemaps.md#tile-sprites) are
 upright tile art that moves freely and casts
-[shadows](docs/shadows.md#tilemaps); volume maps add raised floors and
-[ramps](docs/tilemaps.md#volume-tilemaps-and-walls) that navigation paths and floor agents climb, each level its own physics world; paint a tileset's tile properties in the
+[shadows](docs/shadows.md#tilemaps); orthogonal maps add walls, raised floors and
+[ramps](docs/tilemaps.md#walls-ramps-and-levels) that navigation paths and floor agents climb, each level its own physics world; paint a tileset's tile properties in the
 Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps.md),
 [Tiled import](docs/importing.md)
 

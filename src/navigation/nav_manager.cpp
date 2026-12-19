@@ -239,7 +239,8 @@ std::map<std::int32_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& 
     (is_blocking ? row.blocking : row.terrain).emplace_back(&obj, &comp);
   });
   for_each_baked_tilemap(sc, assets, [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
-    if (!map.volume())
+    // Every orthogonal map's rows (spec/57_one_tilemap_model DESIGN 3.3).
+    if (map.grid(&ts).orientation() != tile_orientation::Orthogonal)
       return;
     const transform2d world = map.world_transform(&ts);
     const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -map.grid_elevation(&ts) * lh};
@@ -318,7 +319,7 @@ std::map<std::int32_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& 
 ///        directly above a ramp is ignored, with one warning.
 void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_asset& ts, std::int32_t base) {
   const tile_grid tgrid = map.grid(&ts);
-  if (!map.volume() || tgrid.orientation() != tile_orientation::Orthogonal)
+  if (tgrid.orientation() != tile_orientation::Orthogonal)
     return;
   const transform2d world = map.world_transform(&ts);
   bool warned = false;
@@ -454,11 +455,10 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     top_level = std::max(top_level, sc.slice_of(obj));
   });
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset&) {
-    for (tile_coord chunk : map.volume() ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map))
+    for (tile_coord chunk : tilemap_level_collision_chunks(map))
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
-    if (map.volume())
-      for (const face_ref& at : map.faces())
-        top_level = std::max(top_level, map_base(obj) + at.level);
+    for (const face_ref& at : map.faces())
+      top_level = std::max(top_level, map_base(obj) + at.level);
   });
 
   if (!bounds)
@@ -499,15 +499,14 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     });
   });
   // Tile collision (spec/30_tilemaps/DESIGN.md section 5.3): every
-  // non-None shape blocks, ramps included (navigation is top-down). A volume
+  // non-None shape blocks, ramps included (navigation is top-down). Every
   // map's floors block on their own level.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
     const transform2d world = map.world_transform(&ts);
     std::vector<face_ref> floors{face_ref{}};
-    if (map.volume())
-      for (const face_ref& at : map.faces())
-        if (at.face == tile_face::floor && at.level != 0)
-          floors.push_back(at);
+    for (const face_ref& at : map.faces())
+      if (at.face == tile_face::floor && at.level != 0)
+        floors.push_back(at);
     for (const face_ref& at : floors) {
       const std::int32_t level = map_base(obj) + at.level;
       for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
@@ -535,11 +534,10 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
     const transform2d world = map.world_transform(&ts);
     std::set<std::int32_t> wall_levels{0};
-    if (map.volume())
-      for (const face_ref& at : map.faces())
-        if (!is_floor_like(at.face))
-          wall_levels.insert(at.level);
-    const auto chunks = map.volume() ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map);
+    for (const face_ref& at : map.faces())
+      if (!is_floor_like(at.face))
+        wall_levels.insert(at.level);
+    const auto chunks = tilemap_level_collision_chunks(map);
     for (std::int32_t level : wall_levels)
       for (tile_coord chunk : chunks)
         for (const collision_polygon& poly :
@@ -570,10 +568,9 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     const transform2d world = map.world_transform(&ts);
     const tile_grid tgrid = map.grid(&ts);
     std::vector<face_ref> floors{face_ref{}};
-    if (map.volume())
-      for (const face_ref& at : map.faces())
-        if (is_floor_like(at.face) && !at.is_default())
-          floors.push_back(at);
+    for (const face_ref& at : map.faces())
+      if (is_floor_like(at.face) && !at.is_default())
+        floors.push_back(at);
     for (const face_ref& at : floors) {
       const std::int32_t level = map_base(obj) + at.level;
       map.for_each_chunk([&](tile_coord chunk, const int32_t* ids) {

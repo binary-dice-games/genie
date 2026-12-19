@@ -37,7 +37,7 @@ grid, so maps of a scene always agree on levels and rows. Design:
 - Smaller detail tiles subdivide the scene cell: **Cell Divisions** (1..8)
   says how many map cells span one scene cell; 0 picks it from the map's
   **Cell Size** or the tileset's tile size (16 px tiles on a 32 px grid use
-  2). Volume maps always use the scene cell.
+  2). A map with walls, ramps or upper levels always uses the scene cell.
 - Isometric and hex maps keep their own lattice.
 
 ## Making a tileset
@@ -161,9 +161,11 @@ Where the edit goes depends on the tileset's source:
 Create > 2D > Tilemap makes an object with a `TilemapComponent`; drop a
 `.tileset` from Assets on its `tileset` slot in the Inspector. One
 tilemap holds one tile per cell, so put ground on one tilemap and stamps
-with transparent edges (houses, trees) on a second one above it. Put that
-second one on a `YSort` layer so characters sort against each house piece
-and tall tiles.
+with transparent edges (houses, trees) on a second one above it. A
+tilemap's floors are the ground on every layer: on a `YSort` or `Axis`
+layer they are drawn under everything of their sort order. For upright art
+characters walk in front of and behind (a house front, a tree), use a
+[tile sprite](#tile-sprites) with **Sort Per Tile** on, or walls.
 
 With the tilemap selected, the Tiles panel (Window > Tiles, or the "tiles"
 toolbar toggle) shows its terrains, stamps and tiles. Click a terrain or
@@ -184,14 +186,16 @@ Shift while painting a terrain places its full tiles without transitions.
 `[` and `]` cycle a stamp's variant (default random). View > Tile Grid
 toggles the grid overlay. Each stroke is one undo step.
 
-## Volume tilemaps and walls
+## Walls, ramps and levels
 
-A **volume** tilemap (orthogonal grids) has, besides the floor tiles of its
-cells, the four side faces of the block on each cell, `north`, `east`,
-`south` and `west`, stacked in levels one cell tall. Create one
-with Create > 2D > Volume Tilemap, or turn a flat map into one with **Make
-Volume** in the Inspector (click twice; it can be undone): the tiles become
-floor tiles. A tile sprite (below) is never a volume map.
+An orthogonal tilemap on the scene cell (Cell Divisions 1) has, besides the
+floor tiles of its cells, the four side faces of the block on each cell,
+`north`, `east`, `south` and `west`, stacked in levels one cell tall, plus
+ramps and floors on upper levels: just paint them. Isometric, hex and
+subdivided maps, and tile sprites, hold floors of level 0 only (the Tiles
+panel hides the face buttons, and painting a face is refused). A map with
+walls ignores `flip_x`/`flip_y`. Design:
+[spec/57_one_tilemap_model/DESIGN.md](../spec/57_one_tilemap_model/DESIGN.md).
 
 **Faces.** A face is addressed by cell `(x, y)`, level and face name, and is
 seen only from outside its block: `south` looking north, `north` looking
@@ -300,7 +304,6 @@ def on_animation_end(self, animation):  # the page name
 | `playing` | False pauses. |
 | `flip_x`, `flip_y` | Mirror the map (positions, images, normal maps, collision) around `flip_pivot`. |
 | `flip_pivot` | The mirrored-around point in cells. The Inspector's **Center Flip Pivot** (`center_flip_pivot()`) sets it to the middle of the painted tiles of all pages. |
-| `sort_per_tile` | Turn off for a character, so that `YSort` and `Axis` layers sort the whole map as one object. |
 
 A character usually also has **Collision** off (give its object a rigid
 body instead). Page methods: `add_page`, `duplicate_page`, `rename_page`,
@@ -322,8 +325,8 @@ A **TileSpriteComponent** (Inspector > Add Component > Tile Sprite Component) is
 that stands upright and moves with its object like a sprite: it has every
 TilemapComponent field and is painted with the same tools, but it is never
 snapped to the scene grid (its cell is the tileset's tile size, and it
-follows its pose's position, rotation and scale smoothly) and is never a
-volume map. Its slice comes from its object's depth coordinate, like any
+follows its pose's position, rotation and scale smoothly) and holds no
+walls, ramps or upper levels. Its slice comes from its object's depth coordinate, like any
 object.
 
 - **Sort Per Tile** off (the default): the whole sprite is one card standing
@@ -410,8 +413,10 @@ anchored at the bottom of its cell and overlaps the cells above.
 
 ## Side view (platformers)
 
-A volume map can be looked at from the side: `z` is height and `y` is depth,
-the same blocks the top view shows. Design:
+A tilemap can be looked at from the side: `z` is height and `y` is depth,
+the same blocks the top view shows. In a `Vertical` scene each depth row of
+an orthogonal map collides in its own physics world; a map of floors only
+is the ground of its rows. An isometric or hex map has no side view. Design:
 [spec/55_side_view/DESIGN.md](../spec/55_side_view/DESIGN.md).
 
 **Set-up.** Every scene is the 3D grid. On the scene set **Physics Plane**

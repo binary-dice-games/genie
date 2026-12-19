@@ -598,7 +598,6 @@ namespace {
 std::shared_ptr<genie::tilemap_component> add_wall_map(genie::layer& lyr, int32_t x0, int32_t x1,
     std::optional<int32_t> door = std::nullopt) {
   auto map = add_tilemap(lyr, nav_tileset());
-  (*map)["volume"_key] = true;
   std::vector<genie::tile_coord> cells;
   for (int32_t x = x0; x <= x1; ++x)
     if (x != door)
@@ -688,7 +687,6 @@ TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
 TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
   auto [sc, lyr] = make_scene();
   auto map = add_tilemap(*lyr, nav_tileset());
-  (*map)["volume"_key] = true;
   fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
   std::vector<genie::tile_coord> platform;
   for (int32_t y = 0; y <= 4; ++y)
@@ -725,7 +723,6 @@ TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {
   auto [sc, lyr] = make_scene();
   (*sc)["cell_size"_key] = 20.0f;
   auto map = add_tilemap(*lyr, nav_tileset());
-  (*map)["volume"_key] = true;
   fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
   std::vector<genie::tile_coord> platform;
   for (int32_t y = 0; y <= 4; ++y)

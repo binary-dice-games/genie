@@ -174,6 +174,7 @@ struct tracked_tilemap {
   uint64_t config_stamp = 0;
   std::map<std::pair<int32_t, int32_t>, std::vector<b2ShapeId>> chunk_shapes;
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
+  bool warned_plane = false; ///< An isometric or hex map in a vertical scene was reported.
 };
 
 /// @brief The collision of a `TileSpriteComponent` (spec/56_scene_grid
@@ -631,9 +632,14 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     stamp = stamp_mix(stamp, stamp_float(cell.x));
     stamp = stamp_mix(stamp, stamp_float(cell.y));
     stamp = stamp_mix(stamp, stamp_float(map.wall_thickness()));
-    const bool slices = state.vertical && map.volume();
-    const bool levels = !state.vertical && map.volume();
-    // The map's own level offsets its tiles' levels (and a planar map's slice).
+    // One path per plane for every map (spec/57_one_tilemap_model DESIGN
+    // 3.3): the floor plane collides each level in its own world; the
+    // vertical plane collides each depth row of an orthogonal map in its
+    // own. An isometric or hex map has no side view and keeps world 0.
+    const bool orthogonal = ts->definition().grid.orientation == tile_orientation::Orthogonal;
+    const bool slices = state.vertical && orthogonal;
+    const bool levels = !state.vertical;
+    // The map's own level offsets its tiles' levels.
     const int32_t base = state.vertical ? 0 : map.grid_level(ts);
     stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
     float height = 0.0f;
@@ -732,10 +738,14 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
           add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
         }
       } else {
-        std::vector<collision_polygon> polygons = tilemap_chunk_collision(map, *ts, chunk);
-        for (collision_polygon& wall : tilemap_chunk_wall_collision(map, *ts, chunk))
-          polygons.push_back(std::move(wall));
-        add_polygons(body_in(base), shape_def, world, polygons, shapes);
+        // An isometric or hex map in a vertical-plane scene: its floor plane
+        // in world 0, as before spec 57.
+        if (!tm.warned_plane) {
+          tm.warned_plane = true;
+          log_warning(kLogPhysics, "tilemap: an isometric or hex map has no side view; it collides in its own "
+                                   "plane in world 0 (spec/57_one_tilemap_model)");
+        }
+        add_polygons(body_in(base), shape_def, world, tilemap_chunk_collision(map, *ts, chunk), shapes);
       }
       tm.chunk_shapes[key] = std::move(shapes);
     }
@@ -1070,7 +1080,9 @@ void follow_floors(scene& sc, world_state& state) {
   };
   std::vector<volume_map> maps;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
-    if (!map.volume())
+    // Ramps and upper floors carry an agent; a flat map's level-0 floor is
+    // the ground the agent already stands on.
+    if (map.tile_sprite() || !map.has_structure())
       return;
     tileset_asset* ts = state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset();
     if (!ts || ts->state() != "loaded"_key)

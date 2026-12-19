@@ -2074,7 +2074,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           candidates.push_back(std::move(c));
         }
         // A map with one sort entry draws its walls over its floor.
-        if (cell.cell_index == kTilemapCell && map->volume()) {
+        if (cell.cell_index == kTilemapCell && map->has_structure()) {
           std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], 0.0, face_view_of(lview));
           order_walls(*map, walls, lview.heading, lview.camera);
           for (const wall_draw& w : walls)
@@ -2907,13 +2907,13 @@ tile_face painted_ramp(const editor_manager& em) {
   return ramp_toward(kSide[static_cast<size_t>(em.tile_ramp_rise()) % 4]);
 }
 
-/// @brief The level the tile tool writes on a volume map: the active one, or
+/// @brief The level the tile tool writes on a map: the active one, or
 ///        for block tops the floor above it.
 int32_t painted_level(const editor_manager& em) {
   return em.tile_level() + (em.current_tile_surface() == tile_surface::top ? 1 : 0);
 }
 
-/// @brief World height of @p level of the volume map @p t: levels are scene
+/// @brief World height of @p level of the map @p t: levels are scene
 ///        cells (spec/56_scene_grid/DESIGN.md 3.4).
 float level_height(const tile_target& t, int32_t level) {
   return static_cast<float>(level) * t.map->level_unit();
@@ -2935,7 +2935,7 @@ float facing_row(const view_2d& view, vec2 origin, vec2 cell, int32_t slice) {
   return std::max(view.turn(lo).y, view.turn(lo + cell).y);
 }
 
-/// @brief The tile tool on a volume map's faces (spec/53_view_directions
+/// @brief The tile tool on a map's faces (spec/53_view_directions
 ///        DESIGN section 4). Walls: the slot at the bottom of the hovered cell,
 ///        runs along the screen's horizontal axis, stamps rising level by
 ///        level. Floors above level 0 and block tops (4.1): the hovered cell
@@ -3438,7 +3438,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   }
   if (ImGui::IsItemHovered()) {
     handle_tile_tool_keys(gs, *target);
-    if (target->map->volume() && !state.tile_stroke) {
+    if (target->map->takes_structure(target->ts) && !state.tile_stroke) {
       if (ImGui::IsKeyPressed(ImGuiKey_T, false)) // Floor, Wall, Sides, Top, Ramp
         gs.editor_manager->set_tile_surface(static_cast<tile_surface>(
             (static_cast<int>(gs.editor_manager->current_tile_surface()) + 1) % 5));
@@ -3467,12 +3467,12 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
   if (view.pitch == view_pitch::side) {
-    // Only a volume map has faces a side view can show.
-    if (target->map->volume())
+    // Only a map that takes walls has faces a side view can show.
+    if (target->map->takes_structure(target->ts))
       handle_side_tool(r, s, state, gs, *target, view, tool);
     return;
   }
-  const int32_t level = target->map->volume() ? painted_level(*gs.editor_manager) : 0;
+  const int32_t level = target->map->takes_structure(target->ts) ? painted_level(*gs.editor_manager) : 0;
   // Under perspective the active plane's grid is already drawn.
   if (gs.editor_manager->show_tile_grid() && view.perspective == 0.0f) {
     // The grid of the active level lies that many cells up the screen.
@@ -3480,7 +3480,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     raised.lift += level_height(*target, level);
     draw_tile_grid(dl, raised, *target);
   }
-  if (target->map->volume() && (gs.editor_manager->current_tile_surface() != tile_surface::floor || level > 0)) {
+  if (target->map->takes_structure(target->ts) && (gs.editor_manager->current_tile_surface() != tile_surface::floor || level > 0)) {
     handle_wall_tool(r, s, state, gs, *target, view, tool);
     return;
   }
@@ -4931,7 +4931,7 @@ void draw_sort_point_marker(ImDrawList& dl, ImVec2 center) {
   dl.AddLine(ImVec2(center.x, center.y - k), ImVec2(center.x, center.y + k), col, 2.0f);
 }
 
-/// @brief Draws an arrow pointing uphill over every ramp of the volume maps
+/// @brief Draws an arrow pointing uphill over every ramp of the maps
 ///        (spec/54_tilemap_levels DESIGN 4), so a flat view tells ramps from
 ///        floors.
 void render_ramp_arrows(scene& sc, const view_2d& base) {
@@ -4944,7 +4944,7 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
     const view_2d north = view.facing_north();
     const rect seen = view.visible_rect();
     lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
-      if (!map.volume() || !visible_in_tree(obj))
+      if (!map.has_structure() || !visible_in_tree(obj))
         return;
       std::vector<tile_coord> chunks;
       for (const face_ref& at : map.faces())
@@ -4995,7 +4995,7 @@ void render_side_walls(scene& sc, const view_2d& base) {
       return;
     const view_2d view = layer_view(base, lyr);
     lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
-      if (!map.volume() || !visible_in_tree(obj))
+      if (!map.has_structure() || !visible_in_tree(obj))
         return;
       std::vector<tile_coord> chunks;
       for (const face_ref& at : map.faces())
@@ -5082,7 +5082,7 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
     const vec2 cell = target->map->grid(target->ts).cell_size();
     p.origin = {world.tx, world.ty};
     p.cell = {cell.x * std::abs(world.m00), cell.y * std::abs(world.m11)};
-    if (!p.vertical && target->map->volume() && em.current_tile_tool() != tile_tool::none)
+    if (!p.vertical && target->map->takes_structure(target->ts) && em.current_tile_tool() != tile_tool::none)
       p.level = painted_level(em);
     // A map's levels are whole scene cells, subdivided or not
     // (spec/56_scene_grid/DESIGN.md 3.4); a tile sprite is edited in its own
@@ -7846,9 +7846,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       for (auto& [obj, chunks] : caster_chunks) {
         auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
-        // A volume map's floor is flat; only its wall faces cast. From the
+        // A map's floor is flat; only its wall faces cast. From the
         // side its faces are the ground the game stands on, not casters.
-        if (lv.pitch == view_pitch::side || !map || !map->casts_shadows() || (map->flat_on_ground() && !map->volume()) || !visible_in_tree(*obj) ||
+        if (lv.pitch == view_pitch::side || !map || !map->casts_shadows() || (map->flat_on_ground() && !map->has_structure()) || !visible_in_tree(*obj) ||
             (game_view && sight_alpha(*obj) <= 0.0f))
           continue;
         auto* atlas = map->cached_atlas();
@@ -7858,7 +7858,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         const std::string& atlas_path = ts->definition().atlas;
         const transform2d map_world = map->draw_transform();
         const vec2 pivot = object_floor_offset(*obj);
-        if (map->volume()) {
+        if (map->has_structure()) {
           // One card per face; a stack's cards join into one tall shadow.
           for (const wall_draw& wall : visible_walls(*map, chunks, tile_time)) {
             if (wall.flat())
@@ -8013,7 +8013,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
               sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f);
           // A map with one sort entry draws its walls over its floor.
-          if (cell.cell_index == kTilemapCell && map->volume()) {
+          if (cell.cell_index == kTilemapCell && map->has_structure()) {
             std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], tile_time, face_view_of(lv));
             order_walls(*map, walls, lv.heading, lv.camera, side_eye);
             count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));

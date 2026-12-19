@@ -61,7 +61,7 @@ rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
   local.min.y -= oh[1];
   local.max.x += oh[2];
   local.max.y += oh[3];
-  if (map.volume()) {
+  if (map.has_structure()) {
     // Walls rise above their cells, in whichever direction the view calls up.
     int32_t levels = 0;
     for (const face_ref& f : map.faces())
@@ -181,7 +181,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   std::vector<tile_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
-  if (!loaded(ts) || !loaded(atlas) || (map.volume() && !volume_drawable(map)))
+  if (!loaded(ts) || !loaded(atlas) || (map.has_structure() && !volume_drawable(map)))
     return out;
   if (time_seconds > 0.0)
     map.set_drawn_time(time_seconds);
@@ -228,7 +228,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
     rect local = tile_image_rect(grid, tile_size, cell, image_size_px(*atlas, *entry));
     if (!world.transform_rect(local).intersects(visible_world))
       continue;
-    if (near_row && map.volume()) {
+    if (near_row && !map.tile_sprite()) {
       view_2d turned;
       turned.heading = heading;
       const rect b = grid.cell_bounds(cell);
@@ -349,8 +349,8 @@ bool volume_drawable(const tilemap_component& map) {
   const transform2d w = map.draw_transform();
   const bool ok = (!loaded(ts) || ts->definition().grid.orientation == tile_orientation::Orthogonal) &&
       std::abs(w.m01) < 1e-5f && std::abs(w.m10) < 1e-5f && w.m00 > 0.0f && w.m11 > 0.0f;
-  if (!ok && map.warn_volume_once())
-    log_warning(kLogScene, "tilemap: a volume map needs an orthogonal grid and an unrotated, unmirrored object");
+  if (!ok && map.warn_walls_once())
+    log_warning(kLogScene, "tilemap: a map with walls needs an orthogonal grid and an unrotated, unmirrored object");
   return ok;
 }
 
@@ -435,7 +435,7 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
   std::vector<wall_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
-  if (!map.volume() || !loaded(ts) || !loaded(atlas) || !volume_drawable(map))
+  if (!map.has_structure() || !loaded(ts) || !loaded(atlas) || !volume_drawable(map))
     return out;
   const double time = map.playback_time().value_or(time_seconds);
   constexpr tile_face kLeft[] = {tile_face::west, tile_face::north, tile_face::east, tile_face::south};
@@ -489,7 +489,7 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
 std::vector<wall_draw> wall_at(const tilemap_component& map, tile_coord cell, face_ref at, double time_seconds) {
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
-  if (!map.volume() || !loaded(ts) || !loaded(atlas))
+  if (!map.has_structure() || !loaded(ts) || !loaded(atlas))
     return {};
   const int32_t value = map.get_tile(cell, std::nullopt, at);
   auto w = make_wall(map, *ts, *atlas, cell, at, value, map.playback_time().value_or(time_seconds));

@@ -1,6 +1,6 @@
 # 57_one_tilemap_model — every tilemap is faces on the scene grid
 
-Status: proposed.
+Status: implemented. Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) (the
 scene grid, snapping, slices; its section 11 names this gap),
@@ -76,12 +76,16 @@ entry, written before this project, is read as the floor of level 0.
 writes the long form. The writer has one format; `kPlanarValues` is used
 only by the reader.
 
-`storage_snapshot()`/`restore_storage()` drop the `"volume"` member, and a
-snapshot that still has one ignores it.
+`storage_snapshot()`/`restore_storage()` served only Make Volume's undo and
+are removed with it. A malformed entry (a length that is neither form) is
+repaired to the short form: its header cannot be trusted, so it becomes a
+floor of level 0.
 
 ### 3.2 What a map may hold
 
-`tilemap_component::face_rules(tileset) -> face_rules` replaces `volume()`:
+`tilemap_component::takes_structure(tileset)` replaces `volume()`: true
+when the map may hold walls, ramps and upper levels, per this table (a map
+already holding them keeps taking them):
 
 | Map | Faces | Levels | Ramps |
 |---|---|---|---|
@@ -92,7 +96,8 @@ snapshot that still has one ignores it.
 
 - A write the rules reject (`set_tiles`, `fill`, the tile tool, MCP
   `paint_tiles`, scripts) fails as a write of a non-default face to a
-  planar map fails today: no change, an error, one log line.
+  planar map failed before: no change, an error. Reads of a face the map
+  cannot hold return 0.
 - `divisions()` still reads `"cell_divisions"` (spec 56 3.4). A map that
   holds a wall, ramp or upper level counts as `divisions()` 1 whatever its
   `"cell_divisions"` says, and warns once if that says otherwise. That is
@@ -114,8 +119,8 @@ The volume path becomes the only one:
   levels' worlds (54 3.4). A flat map has only level-0 floors, so this gives
   exactly today's single world and the same polygons (same
   `tilemap_chunk_collision()` merge). `tilemap_collision_chunks()` and
-  `tilemap_collision_revision()` are removed in favour of the level
-  variants.
+  `tilemap_collision_revision()` stay, without a flag, as the level-0
+  helpers of tile sprites and top-down occluders.
 - **Vertical plane.** Every orthogonal map uses `tilemap_slice_collision()`,
   each row in the world of `row_slice(row)` (56 3.4). Its level-0 floors are
   the ground of each depth row. **Behaviour change:** today a flat map in a
@@ -141,7 +146,7 @@ The volume path becomes the only one:
   `TileSpriteComponent`; for a floor it can draw a tile over the feet of a
   character standing on it.
 - **`"sort_per_tile"`** moves to `TileSpriteComponent`, its only meaningful
-  user. On a `TilemapComponent` it is ignored and dropped on save; spec 45's
+  user. On a `TilemapComponent` it is no longer a field and is ignored; spec 45's
   "sort a map as one unit" stays a tile sprite feature.
 - **Walls, ramps and upper floors** draw and order as 53 3.5–3.6 and 54 3.3
   describe, for any map that has them. `volume_drawable()` (orthogonal,
@@ -159,7 +164,7 @@ The volume path becomes the only one:
 - MCP `paint_tiles` accepts faces and levels on any map the rules allow. The
   `wrong_state` error "only a volume map has these faces" becomes "this map
   takes floors of level 0 only (isometric, hex or subdivided)". Tilemap
-  descriptions report `face_rules` in place of `volume`.
+  descriptions lose `volume`; the `face` argument says which maps take it.
 - Scripts lose the read-only `tilemap.volume` field (exposed by reflection,
   `ScriptReadOnly`); `docs/tilemaps.md` documents the rules.
 
@@ -170,7 +175,8 @@ The volume path becomes the only one:
 2. Physics and navigation iterate faces; slices come from `grid_level()`
    and `row_slice()` (56 3.3–3.4).
 3. Drawing sends floors first, then structure in 53's row order.
-4. Save writes `[cx, cy, face, level, ids]` entries and no `"volume"`.
+4. Writes create `[cx, cy, face, level, ids]` entries; a short entry read
+   from an old file is saved as read until the content is resaved (6).
 
 ## 5. Public API contract
 
@@ -179,8 +185,9 @@ The volume path becomes the only one:
 | `TilemapComponent."volume"` | removed (ignored on load) |
 | `TilemapComponent.make_volume()` | removed |
 | `TilemapComponent."sort_per_tile"` | moved to `TileSpriteComponent` |
-| `tilemap_component::volume()` | removed; `face_rules()` and `has_structure()` replace it |
-| `tilemap_collision_chunks()`, `tilemap_collision_revision()` | removed; the `level` variants serve every map |
+| `tilemap_component::volume()` | removed; `takes_structure()` and `has_structure()` replace it |
+| `storage_snapshot()`, `restore_storage()` | removed (Make Volume's undo) |
+| `tilemap_collision_chunks()`, `tilemap_collision_revision()` | kept as level-0 helpers (tile sprites, top-down occluders); no flag |
 | `get_tile`/`set_tiles`/`erase`/`fill`/`bounds` | unchanged signatures; faces and levels accepted per 3.2 |
 | MCP `paint_tiles`, tilemap descriptions | rules per 3.2 and 3.5 |
 | Scripts | read-only `tilemap.volume` removed |

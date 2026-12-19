@@ -163,10 +163,12 @@ struct tile_edge {
 /**
  * @brief One tile layer of a tilemap (DESIGN 3.3).
  *
- * A `"volume"` map (spec/53_view_directions/DESIGN.md section 3.3) also holds
- * wall faces: its chunk entries are `[cx, cy, face, level, ids...]`, and the
- * `face_ref` argument of the tile calls picks the surface. Without it every
- * call acts on the floor.
+ * Every map holds **faces** (spec/57_one_tilemap_model/DESIGN.md): floors,
+ * walls (spec/53_view_directions/DESIGN.md section 3.3) and ramps on levels
+ * (spec/54_tilemap_levels). The `face_ref` argument of the tile calls picks
+ * the surface; without it every call acts on the floor of level 0. A flat
+ * map is one whose faces are all level-0 floors. Which faces a map may hold
+ * follows from its grid and cell (`takes_structure()`).
  *
  * A map holds named **pages** (spec/45_animated_tilemap), each its own set of
  * tiles; only the active one (`"page"`) is drawn, picked, collided, casting
@@ -175,8 +177,9 @@ struct tile_edge {
  *
  * Tiles live in sparse 16 x 16 chunks: an
  * index-keyed array whose entries are `vector<int32_t>` of
- * `2 + 256` values, `[cx, cy, id(0,0), id(1,0), ...]` (row-major, 0 =
- * empty). Bison keys are hashes, so chunk coordinates are stored in the
+ * `4 + 256` values, `[cx, cy, face, level, id(0,0), id(1,0), ...]`
+ * (row-major, 0 = empty). An older `[cx, cy, ids...]` entry reads as the
+ * floor of level 0. Bison keys are hashes, so chunk coordinates are stored in the
  * value rather than as named keys. Empty chunks are dropped.
  *
  * All writes go through `set_tiles()`, which keeps the C++ chunk index and
@@ -208,16 +211,17 @@ class tilemap_component : public component {
   /// @brief A page argument: nullopt means the active page.
   using page_ref = std::optional<std::string>;
 
-  /// @brief Tile value at @p c, or 0.
-  /// @throws std::runtime_error for a non-default @p at on a planar map.
+  /// @brief Tile value at @p c, or 0 (always 0 for a face the map cannot
+  ///        hold).
   int32_t get_tile(tile_coord c, const page_ref& page = std::nullopt, face_ref at = {}) const;
 
   /// @brief Writes @p ids at @p cells (same length; extra entries of the
   ///        longer one are ignored). Cells out of the `int16` range are
-  ///        skipped. On a volume map a non-zero id written to a floor or
-  ///        ramp face clears the cell's other floor and ramps on that level.
+  ///        skipped. A non-zero id written to a floor or ramp face clears
+  ///        the cell's other floor and ramps on that level.
   /// @return The previous id of each written cell (the undo payload).
-  /// @throws std::runtime_error for a non-default @p at on a planar map.
+  /// @throws std::runtime_error for a non-default @p at that
+  ///         `takes_structure()` rejects.
   std::vector<int32_t> set_tiles(const std::vector<tile_coord>& cells, const std::vector<int32_t>& ids,
       const page_ref& page = std::nullopt, face_ref at = {});
 
@@ -247,32 +251,31 @@ class tilemap_component : public component {
   ///        `std::nullopt` for an empty page.
   std::optional<std::array<int32_t, 4>> bounds(const page_ref& page = std::nullopt, face_ref at = {}) const;
 
-  // ── Volume maps (spec/53_view_directions) ──────────────────────────────
+  // ── Faces (spec/57_one_tilemap_model DESIGN 3.2) ───────────────────────
 
-  /// @brief `"volume"`: the map holds floor and wall faces.
-  bool volume() const {
-    return !tile_sprite_ && cached_field_or<bool>(*this, volume_field_, bison::key_t{"volume"}, false);
-  }
+  /// @brief Whether any page holds a face other than the floor of level 0:
+  ///        a wall, a ramp or an upper floor.
+  bool has_structure() const;
+
+  /**
+   * @brief Whether the map may hold walls, ramps and upper levels: not a
+   *        tile sprite, an orthogonal grid (@p tileset, else the cached
+   *        one; unknown counts as orthogonal), and whole scene cells
+   *        (`"cell_divisions"` resolving to 1) unless it already holds
+   *        structure. Other maps take level-0 floors only.
+   */
+  bool takes_structure(const tileset_asset* tileset = nullptr) const;
   /// @brief `"wall_thickness"`: width of a wall's collision strip.
   float wall_thickness() const {
     return cached_field_or<float>(*this, wall_thickness_field_, bison::key_t{"wall_thickness"}, 4.0f);
   }
 
-  /// @brief Turns a planar map into a volume one, on every page: its tiles
-  ///        become floor faces. No-op for a volume map or a tile sprite.
-  void make_volume(const tileset_asset* tileset);
-
-  /// @brief A copy of the tiles and the `"volume"` flag, for
-  ///        `restore_storage()` (the undo of `make_volume()`).
-  bison::dynamic storage_snapshot() const;
-  void restore_storage(const bison::dynamic& snapshot);
-
-  /// @brief True the first time only: the "cannot draw this volume map"
+  /// @brief True the first time only: the "cannot draw this map's walls"
   ///        warning is logged once.
-  bool warn_volume_once() const { return !std::exchange(warned_volume_, true); }
+  bool warn_walls_once() const { return !std::exchange(warned_walls_, true); }
 
   /// @brief The ramp on level @p level of cell @p c, or `floor` if there is
-  ///        none. Planar maps have none.
+  ///        none. A flat map has none.
   tile_face ramp_at(tile_coord c, int32_t level, const page_ref& page = std::nullopt) const;
 
   /// @brief The run of the ramp on level @p level of cell @p c, or nullopt
@@ -363,9 +366,12 @@ class tilemap_component : public component {
   bool playing() const {
     return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true);
   }
-  /// @brief `"sort_per_tile"`: false sorts the map as one object.
+  /// @brief Whether each tile sorts on its own on `YSort`/`Axis` layers.
+  ///        Always true for a `TilemapComponent` (its floors are ground and
+  ///        its walls sort by rows); a tile sprite's `"sort_per_tile"`
+  ///        field (default false) decides for it.
   bool sort_per_tile() const {
-    return cached_field_or<bool>(*this, sort_per_tile_field_, bison::key_t{"sort_per_tile"}, true);
+    return !tile_sprite_ || cached_field_or<bool>(*this, sort_per_tile_field_, bison::key_t{"sort_per_tile"}, false);
   }
 
   /// @brief The map's own animation time, set by `animation_manager`; unset,
@@ -468,7 +474,8 @@ class tilemap_component : public component {
   /**
    * @brief Map cells per scene cell in use, 1..8: `"cell_divisions"` when
    *        set, else the scene cell over the authored cell height, rounded.
-   *        A volume map always uses 1 (its levels are scene levels). Only
+   *        A map with structure (`has_structure()`) always uses 1: its
+   *        walls and levels are scene cells (spec/57 DESIGN 3.2). Only
    *        meaningful on the scene grid.
    */
   int32_t divisions(const tileset_asset* tileset) const;
@@ -511,7 +518,7 @@ class tilemap_component : public component {
    *        lies in: `grid_index()` of the row centre's world y, in
    *        `level_unit()` cells (spec/56_scene_grid/DESIGN.md 3.3 and 3.4).
    *        The one rule physics, navigation and occluders use to place a
-   *        volume map's rows in a vertical-plane scene.
+   *        map's rows in a vertical-plane scene.
    */
   int32_t row_slice(const tileset_asset* tileset, int32_t row) const;
 
@@ -573,7 +580,7 @@ class tilemap_component : public component {
     return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
   }
   /// @brief Whether the tiles are part of the ground (never cast). True for
-  ///        every `TilemapComponent`: a volume map's walls are faces. False
+  ///        every `TilemapComponent`: its walls are faces. False
   ///        for a `TileSpriteComponent`, whose tiles stand upright (a
   ///        billboard under perspective; spec/56_scene_grid/DESIGN.md 3.5).
   bool flat_on_ground() const { return !tile_sprite_; }
@@ -621,6 +628,7 @@ class tilemap_component : public component {
   struct page_state {
     bison::dynamic_ptr array;
     std::map<chunk_key, chunk_slot> index;
+    size_t structure = 0; ///< Chunks of a face other than the level-0 floor.
   };
 
   std::string resolve(const page_ref& page) const {
@@ -643,7 +651,7 @@ class tilemap_component : public component {
   mutable uint64_t revision_ = 0;
   mutable bool warned_page_ = false;
   mutable bool warned_flip_ = false;
-  mutable bool warned_volume_ = false;
+  mutable bool warned_walls_ = false;
   std::optional<double> playback_time_;
   mutable double drawn_time_ = 0.0;
   uint32_t restart_count_ = 0;
@@ -676,7 +684,6 @@ class tilemap_component : public component {
   mutable bison::field* loop_field_ = nullptr;
   mutable bison::field* playing_field_ = nullptr;
   mutable bison::field* sort_per_tile_field_ = nullptr;
-  mutable bison::field* volume_field_ = nullptr;
   mutable bison::field* wall_thickness_field_ = nullptr;
 };
 

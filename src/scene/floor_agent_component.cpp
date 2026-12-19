@@ -28,7 +28,7 @@ floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, fl
   if (out.on == floor_contact::kind::ramp)
     return out;
   const auto has_floor = [&](int32_t l) {
-    return l <= 0 || (map.volume() && map.get_tile(c, std::nullopt, {tile_face::floor, l}) != 0);
+    return l <= 0 || map.get_tile(c, std::nullopt, {tile_face::floor, l}) != 0;
   };
   if (has_floor(level))
     return {floor_contact::kind::floor, static_cast<float>(std::max(level, 0))};

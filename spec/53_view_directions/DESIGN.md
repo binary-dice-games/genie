@@ -112,7 +112,8 @@ Gameplay stays in world space. Scripts get `genie.camera.direction`,
 
 ### 3.3 Planar and volume maps
 
-`TilemapComponent` gains `"volume"` (`bool`, default `false`).
+`TilemapComponent` gains `"volume"` (`bool`, default `false`). (Removed by
+spec/57_one_tilemap_model: what a map may hold follows from its grid.)
 
 - **Planar** (`false`): exactly today's map. An `Upright` planar map is a set
   of billboards (props, trees) that face the viewer in every direction. In a
@@ -254,6 +255,9 @@ layer. `sort_cells()` implements this and picking uses the same order.
   made them tile sprites, which have no volume form.) The dialog states that
   wall collision changes from whole cells to thin strips. Create > 2D > Tilemap
   keeps creating planar maps; a second entry creates a volume map.
+  *Superseded by spec/57_one_tilemap_model:* `"volume"`, Make Volume and the
+  Volume Tilemap entry are gone; any orthogonal map on the scene cell takes
+  faces when they are painted.
 
 ### 4.1 Top faces
 

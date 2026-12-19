@@ -208,31 +208,49 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
   for (size_t i = 0; i < items.size(); ++i)
     cells[i] = items[i].cell;
 
-  // A volume map (spec/53_view_directions 3.6): walls cannot be sorted by one
-  // y, so its rows and columns order the walls and the objects.
+  // Floors are the ground, under everything of their sort order
+  // (spec/57_one_tilemap_model/DESIGN.md section 3.4). A map with walls
+  // (spec/53_view_directions 3.6) cannot be sorted by one y either: its rows
+  // and columns order the walls and the objects.
+  auto ground_map = [](const item& it) -> tilemap_component* {
+    if (it.cell.cell_index != kTilemapWallCell && it.cell.cell_index != kTilemapTileCell)
+      return nullptr;
+    auto* map = dynamic_cast<tilemap_component*>(it.cell.obj->find_component("TilemapComponent"_key));
+    return map && !map->tile_sprite() ? map : nullptr;
+  };
+  bool any_ground = false;
   const tilemap_component* volume = nullptr;
-  for (const item& it : items)
-    if (!volume && (it.cell.cell_index == kTilemapWallCell || it.cell.cell_index == kTilemapTileCell))
-      if (auto* map = dynamic_cast<tilemap_component*>(it.cell.obj->find_component("TilemapComponent"_key)))
-        if (map->volume())
-          volume = map;
-  if (!volume)
+  for (const item& it : items) {
+    if (const tilemap_component* map = ground_map(it)) {
+      any_ground = true;
+      if (!volume && map->has_structure())
+        volume = map;
+    }
+  }
+  if (!any_ground)
     return;
-  volume_rows rows = volume_rows_of(*volume, heading, camera);
-  rows.side_eye = side_eye;
+  volume_rows rows;
+  if (volume) {
+    rows = volume_rows_of(*volume, heading, camera);
+    rows.side_eye = side_eye;
+  }
 
   std::map<int32_t, std::pair<std::vector<mesh_cell_ref>, std::vector<size_t>>> by_order;
   std::vector<volume_item> volume_items(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
     const item& it = items[i];
     const int32_t order = it.own_key ? it.key.order : groups[it.root].key.order;
-    auto* map = it.cell.cell_index == kTilemapWallCell || it.cell.cell_index == kTilemapTileCell
-        ? dynamic_cast<tilemap_component*>(it.cell.obj->find_component("TilemapComponent"_key))
-        : nullptr;
-    if (map && map->volume() && it.cell.cell_index == kTilemapTileCell) {
+    tilemap_component* ground = ground_map(it);
+    if (ground && it.cell.cell_index == kTilemapTileCell) {
       by_order[order].first.push_back(it.cell); // the ground, under everything
       continue;
     }
+    by_order[order].second.push_back(i);
+    if (!volume)
+      continue;
+    auto* map = it.cell.cell_index == kTilemapWallCell || it.cell.cell_index == kTilemapTileCell
+        ? dynamic_cast<tilemap_component*>(it.cell.obj->find_component("TilemapComponent"_key))
+        : nullptr;
     volume_item& v = volume_items[i];
     if (map && it.cell.cell_index == kTilemapWallCell) {
       v = wall_volume_item(*map, {it.cell.tile_x, it.cell.tile_y},
@@ -242,12 +260,16 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     } else {
       v.point = as_viewed(sort_point(*it.root), heading);
     }
-    by_order[order].second.push_back(i);
   }
   size_t next = 0;
   for (auto& [order, group] : by_order) {
     for (const mesh_cell_ref& floor : group.first)
       cells[next++] = floor;
+    if (!volume) {
+      for (size_t i : group.second)
+        cells[next++] = items[i].cell;
+      continue;
+    }
     std::vector<volume_item> chosen;
     for (size_t i : group.second)
       chosen.push_back(volume_items[i]);

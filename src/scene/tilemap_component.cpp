@@ -33,8 +33,9 @@ using namespace bdg::bison;
 
 namespace {
 
-// A chunk entry is a header and the ids: [cx, cy] for the floor of a planar
-// map, [cx, cy, face, level] in a volume map.
+// A chunk entry is a header and the ids: [cx, cy, face, level]. Entries
+// written before spec/57_one_tilemap_model have the short header [cx, cy]
+// and read as the floor of level 0; only the reader knows them.
 constexpr size_t kPlanarHeader = 2;
 constexpr size_t kVolumeHeader = 4;
 constexpr size_t kPlanarValues = kPlanarHeader + static_cast<size_t>(kTileChunkCells);
@@ -42,6 +43,13 @@ constexpr size_t kVolumeValues = kVolumeHeader + static_cast<size_t>(kTileChunkC
 
 size_t header_of(const std::vector<int32_t>& values) {
   return values.size() - static_cast<size_t>(kTileChunkCells);
+}
+
+/// @brief Whether chunk key @p key is of a face other than the floor of
+///        level 0 (a wall, ramp or upper floor).
+template <typename Key>
+bool is_structure_key(const Key& key) {
+  return key[2] != static_cast<int32_t>(tile_face::floor) || key[3] != 0;
 }
 
 bool in_range(tile_coord c) {
@@ -355,10 +363,10 @@ void tilemap_component::rebuild_index(const std::string& page, page_state& state
         continue;
       }
       std::vector<int32_t> values = f.as<std::vector<int32_t>>();
-      // Either entry format is read whatever "volume" says, so that a raw
-      // change of the flag loses nothing.
+      // Both entry formats are read; a malformed one is repaired to the
+      // short form, a floor of level 0 (its header cannot be trusted).
       if (values.size() != kPlanarValues && values.size() != kVolumeValues) {
-        values.resize(volume() ? kVolumeValues : kPlanarValues, 0);
+        values.resize(kPlanarValues, 0);
         changed = true;
       }
       chunk_key key{values[0], values[1], 0, 0};
@@ -385,8 +393,10 @@ void tilemap_component::rebuild_index(const std::string& page, page_state& state
   }
   state.index = std::move(fresh);
   state.array = std::move(array);
+  state.structure = static_cast<size_t>(
+      std::count_if(state.index.begin(), state.index.end(), [](const auto& e) { return is_structure_key(e.first); }));
   // Indexed: the moves below are ordinary writes.
-  if (volume())
+  if (state.structure > 0)
     const_cast<tilemap_component*>(this)->migrate_mirrored(page);
 }
 
@@ -427,13 +437,32 @@ void tilemap_component::invalidate() {
   mark_owner_dirty();
 }
 
+bool tilemap_component::has_structure() const {
+  if (const page_state* state = ensure_index(""); state && state->structure > 0)
+    return true;
+  for (const std::string& name : page_names())
+    if (const page_state* state = ensure_index(name); state && state->structure > 0)
+      return true;
+  return false;
+}
+
+bool tilemap_component::takes_structure(const tileset_asset* tileset) const {
+  if (tile_sprite_)
+    return false;
+  if (!tileset)
+    tileset = cached_tileset();
+  if (tileset && tileset->definition().grid.orientation != tile_orientation::Orthogonal)
+    return false;
+  return has_structure() || divisions(tileset) == 1;
+}
+
 void tilemap_component::check_face(face_ref at) const {
-  if (!at.is_default() && !volume())
-    throw std::runtime_error("genie::tilemap_component: a planar map has only floor tiles");
+  if (!at.is_default() && !takes_structure())
+    throw std::runtime_error("genie::tilemap_component: this map takes floors of level 0 only (isometric, hex, "
+                             "subdivided or a tile sprite)");
 }
 
 int32_t tilemap_component::get_tile(tile_coord c, const page_ref& page, face_ref at) const {
-  check_face(at);
   const page_state* state = ensure_index(resolve(page));
   if (!state)
     return 0;
@@ -475,16 +504,16 @@ std::vector<int32_t> tilemap_component::set_tiles(
         state->array = dynamic_ptr{key_t{0U}, {}};
         store_chunks(name, state->array);
       }
-      std::vector<int32_t> values(volume() ? kVolumeValues : kPlanarValues, 0);
+      std::vector<int32_t> values(kVolumeValues, 0);
       values[0] = chunk.x;
       values[1] = chunk.y;
-      if (volume()) {
-        values[2] = key[2];
-        values[3] = key[3];
-      }
+      values[2] = key[2];
+      values[3] = key[3];
       size_t index = state->array->size();
       (*state->array)[index] = std::move(values);
       it = state->index.emplace(key, chunk_slot{index, ++next_chunk_revision_}).first;
+      if (is_structure_key(key))
+        ++state->structure;
     }
     std::vector<int32_t>& values = *chunk_values(*state, it->second.index);
     int32_t& slot = values[header_of(values) + cell_offset(c)];
@@ -513,13 +542,16 @@ std::vector<int32_t> tilemap_component::set_tiles(
     store_chunks(name, rebuilt);
     state->array = rebuilt;
     state->index = std::move(fresh);
+    state->structure = static_cast<size_t>(std::count_if(
+        state->index.begin(), state->index.end(), [](const auto& e) { return is_structure_key(e.first); }));
   }
   if (changed && name == this->page()) {
     ++revision_;
     mark_owner_dirty();
   }
-  // A cell holds one floor or one ramp per level (spec/54 DESIGN 3.1).
-  if (volume() && is_floor_like(at.face)) {
+  // A cell holds one floor or one ramp per level (spec/54 DESIGN 3.1). A
+  // page with no structure has no ramp to clear.
+  if (is_floor_like(at.face) && (!at.is_default() || state->structure > 0)) {
     for (tile_face other : {tile_face::floor, tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north,
              tile_face::ramp_east}) {
       if (other == at.face)
@@ -537,7 +569,8 @@ std::vector<int32_t> tilemap_component::set_tiles(
 }
 
 tile_face tilemap_component::ramp_at(tile_coord c, int32_t level, const page_ref& page) const {
-  if (!volume())
+  const page_state* state = ensure_index(resolve(page));
+  if (!state || state->structure == 0)
     return tile_face::floor;
   for (tile_face f : {tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north, tile_face::ramp_east})
     if (get_tile(c, page, {f, level}) != 0)
@@ -582,7 +615,7 @@ std::optional<float> tilemap_component::floor_height_at(vec2 cell_point, int32_t
     }
     return run->low() + (run->high() - run->low()) * t;
   }
-  if (level == 0 || (volume() && get_tile(c, page, {tile_face::floor, level}) != 0))
+  if (level == 0 || get_tile(c, page, {tile_face::floor, level}) != 0)
     return static_cast<float>(level);
   return std::nullopt;
 }
@@ -627,7 +660,6 @@ uint64_t tilemap_component::chunk_revision(tile_coord chunk, face_ref at) const 
 }
 
 std::optional<std::array<int32_t, 4>> tilemap_component::bounds(const page_ref& page, face_ref at) const {
-  check_face(at);
   std::optional<std::array<int32_t, 4>> out;
   for_each_chunk(
       [&](tile_coord chunk, const int32_t* ids) {
@@ -644,85 +676,6 @@ std::optional<std::array<int32_t, 4>> tilemap_component::bounds(const page_ref& 
       },
       page, at);
   return out;
-}
-
-// ── Volume maps ──────────────────────────────────────────────────────────────
-
-void tilemap_component::make_volume(const tileset_asset* tileset) {
-  (void)tileset; // the tiles become floors: no stamp to look up
-  if (volume() || tile_sprite_)
-    return;
-  std::vector<std::string> pages = page_names();
-  pages.insert(pages.begin(), std::string{});
-  const std::string shown = page();
-
-  /// One tile's new place.
-  struct placed {
-    tile_coord cell;
-    int32_t id;
-    face_ref at;
-  };
-  std::map<std::string, std::vector<placed>> moved;
-  for (const std::string& name : pages) {
-    // Stamps are found on the active page.
-    set_page(name);
-    std::vector<placed>& out = moved[name];
-    for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
-      for (int32_t i = 0; i < kTileChunkCells; ++i) {
-        if (!ids[i])
-          continue;
-        placed p{{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize},
-            ids[i], {}};
-        out.push_back(p);
-      }
-    });
-  }
-  set_page(shown);
-
-  *ensured_field(*this, volume_field_, "volume"_key) = true;
-  for (const std::string& name : pages) {
-    store_chunks(name, dynamic_ptr{key_t{0U}, {}});
-    states_.erase(name);
-    for (const placed& p : moved[name])
-      set_tiles({p.cell}, {p.id}, name, p.at);
-  }
-  ++revision_;
-  mark_owner_dirty();
-}
-
-dynamic tilemap_component::storage_snapshot() const {
-  dynamic out;
-  out["volume"_key] = volume();
-  std::vector<std::string> pages = page_names();
-  pages.insert(pages.begin(), std::string{});
-  auto records = dynamic_ptr{key_t{0U}, {}};
-  for (size_t i = 0; i < pages.size(); ++i) {
-    auto record = dynamic_ptr{key_t{0U}, {}};
-    (*record)["name"_key] = pages[i];
-    (*record)["chunks"_key] = copy_chunk_array(page_chunks(pages[i]));
-    (*records)[i] = record;
-  }
-  out["storage"_key] = records;
-  return out;
-}
-
-void tilemap_component::restore_storage(const dynamic& snapshot) {
-  const field* storage = snapshot.findField("storage"_key);
-  if (!storage || !storage->is<dynamic_ptr>())
-    return;
-  *ensured_field(*this, volume_field_, "volume"_key) = snapshot.get_as<bool>("volume"_key, false);
-  for (const dynamic_ptr& record : page_records(storage->as<dynamic_ptr>().get())) {
-    const std::string name = record_name(*record);
-    if (!has_page(name))
-      continue;
-    const field* chunks = record->findField("chunks"_key);
-    // Copied, so that later edits leave the snapshot alone.
-    store_chunks(name,
-        copy_chunk_array(chunks && chunks->is<dynamic_ptr>() ? chunks->as<dynamic_ptr>() : dynamic_ptr{}));
-    states_.erase(name);
-  }
-  ++revision_;
-  mark_owner_dirty();
 }
 
 tile_edge tilemap_component::world_to_edge(const tileset_asset* tileset, vec2 world) const {
@@ -785,9 +738,9 @@ transform2d tilemap_component::mirror(const tileset_asset* tileset) const {
   const bool y = flip_y();
   if (!x && !y)
     return m;
-  if (volume()) {
+  if (has_structure()) {
     if (!warned_flip_)
-      log_warning(kLogScene, "tilemap: a volume map ignores flip_x and flip_y");
+      log_warning(kLogScene, "tilemap: a map with walls, ramps or upper levels ignores flip_x and flip_y");
     warned_flip_ = true;
     return m;
   }
@@ -899,7 +852,9 @@ int32_t tilemap_component::divisions(const tileset_asset* tileset) const {
     const float authored = authored_cell_size(tileset).y;
     n = authored > 0.0f ? std::clamp(static_cast<int32_t>(std::lround(sc->cell_size() / authored)), 1, 8) : 1;
   }
-  if (volume())
+  // Walls, ramps and levels are whole scene cells (spec/57 DESIGN 3.2).
+  const bool structure = has_structure();
+  if (structure)
     n = 1;
   if (sc && !warned_grid_cell_) {
     // The authored cell (legacy "cell_size" or the tile size) is only a hint
@@ -907,12 +862,12 @@ int32_t tilemap_component::divisions(const tileset_asset* tileset) const {
     const vec2 authored = authored_cell_size(tileset);
     const float cell = sc->cell_size() / static_cast<float>(n);
     if (std::abs(authored.x - cell) > 1e-3f || std::abs(authored.y - cell) > 1e-3f ||
-        (volume() && asked > 1)) {
+        (structure && asked > 1)) {
       warned_grid_cell_ = true;
       log_warning(kLogScene,
           "tilemap: cell " + std::to_string(authored.x) + "x" + std::to_string(authored.y) +
               " does not divide the scene cell " + std::to_string(sc->cell_size()) + "; using " +
-              std::to_string(cell) + (volume() ? " (a volume map's cell is the scene cell)" : "") +
+              std::to_string(cell) + (structure ? " (a map with walls uses the scene cell)" : "") +
               " (spec/56_scene_grid)");
     }
   }
@@ -1223,7 +1178,7 @@ void register_tilemap_component() {
       field{int32_t{0}, attr<DisplayName>("Cell Divisions"),
           attr<Description>("Map cells per scene cell along each axis (1..8), so detail tiles can be smaller "
                             "than the scene grid's cell; 0 picks it from the cell size or the tileset's tile "
-                            "size. Volume maps always use 1 (spec/56_scene_grid)."),
+                            "size. A map with walls, ramps or upper levels uses 1 (spec/57_one_tilemap_model)."),
           attr<Category>("Tiles"), attr<Order>(1)});
   proto->addField(
       "chunks"_rkey,
@@ -1299,15 +1254,6 @@ void register_tilemap_component() {
           attr<Description>("The point mirrored around, in cells from the map origin."),
           attr<Category>("Mirroring"), attr<Order>(11),
           attr<Replicated>()});
-  // Sorting (section 3.4).
-  proto->addField(
-      "sort_per_tile"_rkey,
-      field{
-          true,
-          attr<DisplayName>("Sort Per Tile"),
-          attr<Description>("On YSort and Axis layers, sort each tile on its own. Off: sort the map as one "
-                            "object, as a character needs."),
-          attr<Category>("Tiles"), attr<Order>(3)});
   proto->addField(
       "color"_rkey,
       field{
@@ -1394,23 +1340,13 @@ void register_tilemap_component() {
           attr<Description>("Bit mask: the occluder tiles block only lights whose Occlusion Mask shares a bit."),
           attr<Category>("Occlusion"),
           attr<Order>(31)});
-  // Volume maps (spec/53_view_directions/DESIGN.md section 3.3).
-  proto->addField(
-      "volume"_rkey,
-      field{
-          false,
-          attr<DisplayName>("Volume"),
-          attr<Description>("The map has floor and wall faces. Change it with make_volume."),
-          attr<Category>("Walls"),
-          attr<Order>(40),
-          attr<Hidden>(),
-          attr<ScriptReadOnly>()});
+  // Walls (spec/53_view_directions/DESIGN.md section 3.3).
   proto->addField(
       "wall_thickness"_rkey,
       field{
           float{4.0f},
           attr<DisplayName>("Wall Thickness"),
-          attr<Description>("Width of a wall's collision strip in world units (volume maps)."),
+          attr<Description>("Width of a wall's collision strip in world units."),
           attr<Range>(0.0, 1000.0),
           attr<Step>(0.5),
           attr<Category>("Walls"),
@@ -1433,7 +1369,6 @@ void register_tilemap_component() {
       {"get_tile", {"x:int", "y:int", "page:str", "face:str", "level:int"}},
       {"set_tiles", {"cells", "ids", "page:str", "face:str", "level:int"}},
       {"world_to_edge", {"x:float", "y:float"}},
-      {"make_volume", {}},
       {"set_page", {"name:str"}},
       {"add_page", {"name:str", "index:int"}},
       {"duplicate_page", {"source:str", "name:str"}},
@@ -1474,8 +1409,9 @@ void register_tilemap_component() {
         r["tile"_key] = self_of(self).get_tile(coord_param(p), page_param(p), face_param(p));
         return r;
       },
-      "Tile id at {x, y} of {page} (default: the active one; 0 = empty). A volume map also takes {face} (floor, "
-      "bottom, top, north, south, east, west, ramp_north, ramp_south, ramp_east, ramp_west) and {level}. Returns \"tile\".");
+      "Tile id at {x, y} of {page} (default: the active one; 0 = empty). Also takes {face} (floor, bottom, "
+      "top, north, south, east, west, ramp_north, ramp_south, ramp_east, ramp_west) and {level}; 0 for a face the "
+      "map cannot hold. Returns \"tile\".");
   method_of(
       "set_tiles",
       [](dynamic& self, const dynamic& p) -> dynamic {
@@ -1485,7 +1421,8 @@ void register_tilemap_component() {
         return r;
       },
       "Write exact tile {ids} at {cells} (flat [x0, y0, x1, y1, ...]) of {page} (default: the active one). Returns "
-      "\"previous\" ids. A volume map also takes {face} and {level}.");
+      "\"previous\" ids. Also takes {face} and {level} on an orthogonal map of whole scene cells (walls, ramps and "
+      "upper levels; isometric, hex and subdivided maps take level-0 floors only).");
   method_of(
       "set_page",
       [](dynamic& self, const dynamic& p) -> dynamic {
@@ -1699,21 +1636,6 @@ void register_tilemap_component() {
         return r;
       },
       "The wall slot nearest to world point {x, y}. Returns \"cell\" [x, y] and \"face\".");
-  method_of(
-      "make_volume",
-      [](dynamic& self, const dynamic&) -> dynamic {
-        auto& tm = self_of(self);
-        tm.make_volume(session_tileset(tm));
-        return {};
-      },
-      "Turn a planar map into a volume map with floor and wall faces.");
-  method_of(
-      "restore_storage",
-      [](dynamic& self, const dynamic& p) -> dynamic {
-        self_of(self).restore_storage(p);
-        return {};
-      },
-      "Undo of make_volume: put back a snapshot of the tiles.");
   method_of(
       "invalidate",
       [](dynamic& self, const dynamic&) -> dynamic {
