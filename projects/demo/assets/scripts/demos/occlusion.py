@@ -13,7 +13,7 @@ class Occlusion(Behaviour):
 
     def on_start(self):
         torch = genie.scene.find('Torch')
-        self.center = torch.pose.position if torch else vec2(0.0, 0.0)
+        self.center = torch.pose.position.xy if torch else vec2(0.0, 0.0)
         self.open = False
 
     def on_tick(self, dt):

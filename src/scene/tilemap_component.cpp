@@ -15,6 +15,7 @@
 #include "src/net/net_attributes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
 #include "src/scene/tile_autotile.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/server/genie_context.hpp"
@@ -648,9 +649,9 @@ std::optional<std::array<int32_t, 4>> tilemap_component::bounds(const page_ref& 
 // ── Volume maps ──────────────────────────────────────────────────────────────
 
 void tilemap_component::make_volume(const tileset_asset* tileset) {
-  if (volume())
+  (void)tileset; // the tiles become floors: no stamp to look up
+  if (volume() || tile_sprite_)
     return;
-  const bool upright = !flat_on_ground();
   std::vector<std::string> pages = page_names();
   pages.insert(pages.begin(), std::string{});
   const std::string shown = page();
@@ -672,18 +673,6 @@ void tilemap_component::make_volume(const tileset_asset* tileset) {
           continue;
         placed p{{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize},
             ids[i], {}};
-        if (upright) {
-          p.at.face = tile_face::south;
-          if (tileset) {
-            if (const auto stamp = find_intact_stamp(*this, *tileset, p.cell)) {
-              if (const tile_group* group = tileset->group(stamp->group)) {
-                const int32_t base = stamp->origin.y + group->size[1] - 1;
-                p.at.level = base - p.cell.y;
-                p.cell.y = base;
-              }
-            }
-          }
-        }
         out.push_back(p);
       }
     });
@@ -871,13 +860,107 @@ atlas_asset* tilemap_component::resolved_atlas(asset_manager& manager) {
   return atlas_.get();
 }
 
-vec2 tilemap_component::cell_size(const tileset_asset* tileset) const {
+vec2 tilemap_component::authored_cell_size(const tileset_asset* tileset) const {
   vec2 size{0.0f, 0.0f};
   if (field* f = cached_field(*this, cell_size_field_, "cell_size"_key))
     size = read_vec2_or(f, vec2{0.0f, 0.0f});
   if (size.x <= 0.0f || size.y <= 0.0f)
     size = tileset ? tileset->definition().grid.tile_size : vec2{32.0f, 32.0f};
   return size;
+}
+
+const scene* tilemap_component::grid_scene() const {
+  object* obj = owner();
+  if (!obj)
+    return nullptr;
+  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
+  return parent_ud && parent_ud->owning_layer ? parent_ud->owning_layer->owning_scene() : nullptr;
+}
+
+bool tilemap_component::on_scene_grid(const tileset_asset* tileset) const {
+  if (tile_sprite_)
+    return false; // moves freely (spec/56_scene_grid/DESIGN.md 3.5)
+  if (!tileset)
+    tileset = cached_tileset();
+  if (tileset && tileset->definition().grid.orientation != tile_orientation::Orthogonal)
+    return false;
+  return grid_scene() != nullptr;
+}
+
+int32_t tilemap_component::divisions(const tileset_asset* tileset) const {
+  if (!tileset)
+    tileset = cached_tileset();
+  const scene* sc = grid_scene();
+  const int32_t asked = cell_divisions();
+  int32_t n = 1;
+  if (asked > 0) {
+    n = std::clamp(asked, 1, 8);
+  } else if (sc) {
+    const float authored = authored_cell_size(tileset).y;
+    n = authored > 0.0f ? std::clamp(static_cast<int32_t>(std::lround(sc->cell_size() / authored)), 1, 8) : 1;
+  }
+  if (volume())
+    n = 1;
+  if (sc && !warned_grid_cell_) {
+    // The authored cell (legacy "cell_size" or the tile size) is only a hint
+    // on the scene grid; say so once when it does not fit.
+    const vec2 authored = authored_cell_size(tileset);
+    const float cell = sc->cell_size() / static_cast<float>(n);
+    if (std::abs(authored.x - cell) > 1e-3f || std::abs(authored.y - cell) > 1e-3f ||
+        (volume() && asked > 1)) {
+      warned_grid_cell_ = true;
+      log_warning(kLogScene,
+          "tilemap: cell " + std::to_string(authored.x) + "x" + std::to_string(authored.y) +
+              " does not divide the scene cell " + std::to_string(sc->cell_size()) + "; using " +
+              std::to_string(cell) + (volume() ? " (a volume map's cell is the scene cell)" : "") +
+              " (spec/56_scene_grid)");
+    }
+  }
+  return n;
+}
+
+vec2 tilemap_component::cell_size(const tileset_asset* tileset) const {
+  if (!tileset)
+    tileset = cached_tileset();
+  if (on_scene_grid(tileset)) {
+    const float cell = grid_scene()->cell_size() / static_cast<float>(divisions(tileset));
+    return {cell, cell};
+  }
+  return authored_cell_size(tileset);
+}
+
+grid_cell tilemap_component::grid_origin(const tileset_asset* tileset) const {
+  if (!tileset)
+    tileset = cached_tileset();
+  object* obj = owner();
+  if (!obj)
+    return {};
+  const transform2d world = obj->world_transform();
+  const vec2 cell = cell_size(tileset);
+  const auto snap = [](double v, float c) {
+    return static_cast<int32_t>(std::clamp(std::round(v / (c > 0.0f ? c : 1.0f)), -1.0e9, 1.0e9));
+  };
+  return {snap(world.tx, cell.x), snap(world.ty, cell.y),
+      snap(static_cast<double>(height_of(*obj)), cell.y)};
+}
+
+float tilemap_component::level_unit() const {
+  if (const scene* sc = grid_scene())
+    return sc->cell_size();
+  const float h = authored_cell_size(cached_tileset()).y;
+  return h > 0.0f ? h : 32.0f;
+}
+
+int32_t tilemap_component::grid_level(const tileset_asset* tileset) const {
+  if (!tileset)
+    tileset = cached_tileset();
+  if (!on_scene_grid(tileset)) {
+    object* obj = owner();
+    return obj ? static_cast<int32_t>(std::floor(height_of(*obj) / level_unit() + 0.5f)) : 0;
+  }
+  const int32_t n = divisions(tileset);
+  const int32_t z = grid_origin(tileset).z;
+  return z >= 0 ? z / n : -((-z + n - 1) / n);
 }
 
 tile_grid tilemap_component::grid(const tileset_asset* tileset) const {
@@ -904,15 +987,48 @@ void tilemap_component::bind_owner(object& obj) {
   setUserdata(std::move(ud));
 }
 
+float tilemap_component::grid_elevation(const tileset_asset* tileset) const {
+  if (!tileset)
+    tileset = cached_tileset();
+  if (!on_scene_grid(tileset)) {
+    object* obj = owner();
+    return obj ? height_of(*obj) / level_unit() : 0.0f;
+  }
+  return static_cast<float>(grid_origin(tileset).z) / static_cast<float>(divisions(tileset));
+}
+
+float placed_height(const object& obj) {
+  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
+    map->bind_owner(const_cast<object&>(obj));
+    return map->grid_elevation() * map->level_unit();
+  }
+  return height_of(obj);
+}
+
+transform2d tilemap_component::snapped(const transform2d& base, const tileset_asset* tileset) const {
+  if (!on_scene_grid(tileset))
+    return base;
+  if (!warned_grid_transform_ &&
+      (std::abs(base.m00 - 1.0f) > 1e-4f || std::abs(base.m11 - 1.0f) > 1e-4f || std::abs(base.m01) > 1e-4f ||
+          std::abs(base.m10) > 1e-4f)) {
+    warned_grid_transform_ = true;
+    log_warning(kLogScene, "tilemap: a map on the scene grid ignores its object's rotation and scale "
+                           "(spec/56_scene_grid)");
+  }
+  const vec2 cell = cell_size(tileset);
+  const auto snap = [](float v, float c) { return c > 0.0f ? static_cast<float>(std::round(v / c)) * c : v; };
+  return transform2d{1.0f, 0.0f, 0.0f, 1.0f, snap(base.tx, cell.x), snap(base.ty, cell.y)};
+}
+
 transform2d tilemap_component::world_transform(const tileset_asset* tileset) const {
   object* obj = owner();
-  const transform2d base = obj ? obj->world_transform() : transform2d{};
+  const transform2d base = snapped(obj ? obj->world_transform() : transform2d{}, tileset);
   return flip_x() || flip_y() ? transform2d::compose(base, mirror(tileset)) : base;
 }
 
 transform2d tilemap_component::draw_transform(const tileset_asset* tileset) const {
   object* obj = owner();
-  const transform2d base = obj ? obj->draw_transform() : transform2d{};
+  const transform2d base = snapped(obj ? obj->draw_transform() : transform2d{}, tileset);
   return flip_x() || flip_y() ? transform2d::compose(base, mirror(tileset)) : base;
 }
 
@@ -1094,7 +1210,15 @@ void register_tilemap_component() {
       field{
           std::vector<float>{0.0f, 0.0f},
           attr<DisplayName>("Cell Size"),
-          attr<Description>("World size of one cell's bounding box; [0, 0] uses the tileset's tile size."),
+          attr<Description>("World size of one cell's bounding box; [0, 0] uses the tileset's tile size. On the "
+                            "scene grid only a hint for Cell Divisions: orthogonal maps take the scene's cell."),
+          attr<Category>("Tiles"), attr<Order>(1)});
+  proto->addField(
+      "cell_divisions"_rkey,
+      field{int32_t{0}, attr<DisplayName>("Cell Divisions"),
+          attr<Description>("Map cells per scene cell along each axis (1..8), so detail tiles can be smaller "
+                            "than the scene grid's cell; 0 picks it from the cell size or the tileset's tile "
+                            "size. Volume maps always use 1 (spec/56_scene_grid)."),
           attr<Category>("Tiles"), attr<Order>(1)});
   proto->addField(
       "chunks"_rkey,
@@ -1237,7 +1361,7 @@ void register_tilemap_component() {
           false,
           attr<DisplayName>("Cast Shadows"),
           attr<Description>("Every tile throws a shadow (its image's silhouette) from every light that has "
-                            "\"Cast Shadows\" on. Only for an \"Upright\" map."),
+                            "\"Cast Shadows\" on. Only for a TileSpriteComponent (upright tiles)."),
           attr<Category>("Shadows"),
           attr<Order>(14)});
   proto->addField(
@@ -1265,19 +1389,6 @@ void register_tilemap_component() {
           attr<Description>("Bit mask: the occluder tiles block only lights whose Occlusion Mask shares a bit."),
           attr<Category>("Occlusion"),
           attr<Order>(31)});
-  proto->addField(
-      "ground_orientation"_rkey,
-      field{
-          "Flat"_rkey,
-          attr<DisplayName>("Ground Orientation"),
-          attr<Description>("How the tiles sit in the world. \"Flat\": the tiles are floor: perspective "
-                            "foreshortens them and shadows lie on them. \"Upright\": every tile is a wall "
-                            "standing on its cell's bottom edge: perspective scales it as a billboard, shadows "
-                            "climb it and it hides floor shadows behind it."),
-          attr<Enum>(Enum::table{{"Upright", 0}, {"Flat", 1}}),
-          attr<Category>("Ground"),
-          attr<Order>(16)});
-  (void)"Upright"_rkey;
   // Volume maps (spec/53_view_directions/DESIGN.md section 3.3).
   proto->addField(
       "volume"_rkey,

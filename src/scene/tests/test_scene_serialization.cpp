@@ -174,7 +174,6 @@ TEST_F(SceneSerializationTest, RoundTripPreservesFieldValues) {
 TEST_F(SceneSerializationTest, RoundTripPreservesNavConfigFields) {
   auto s = build_test_scene();
   (*s)["nav_grid_cell_size"_key] = 16.0f;
-  (*s)["nav_mode"_key] = "Sideview"_key;
   (*s)["nav_jump_height"_key] = 3.5f;
   (*s)["nav_jump_distance"_key] = 5.0f;
   (*s)["nav_agent_radius"_key] = 2.0f;
@@ -184,7 +183,6 @@ TEST_F(SceneSerializationTest, RoundTripPreservesNavConfigFields) {
   auto loaded = genie::scene::load("test.scene", resource_dir);
   ASSERT_NE(loaded, nullptr);
   EXPECT_FLOAT_EQ((*loaded)["nav_grid_cell_size"_key].as<float>(), 16.0f);
-  EXPECT_EQ((*loaded)["nav_mode"_key].as<bison::key_t>().id, "Sideview"_key.id);
   EXPECT_FLOAT_EQ((*loaded)["nav_jump_height"_key].as<float>(), 3.5f);
   EXPECT_FLOAT_EQ((*loaded)["nav_jump_distance"_key].as<float>(), 5.0f);
   EXPECT_FLOAT_EQ((*loaded)["nav_agent_radius"_key].as<float>(), 2.0f);
@@ -425,14 +423,15 @@ TEST_F(SceneSerializationTest, SortFieldsRoundTrip) {
   EXPECT_FLOAT_EQ(loaded_pose->sort_offset().y, 12.0f);
 }
 
-TEST_F(SceneSerializationTest, LegacyLayerLoadsInDepthMode) {
+TEST_F(SceneSerializationTest, LayerWithoutSortFieldsLoadsInIndexMode) {
   auto s = build_test_scene(); // sets no sort fields
   s->save("test.scene", resource_dir);
   auto loaded = genie::scene::load("test.scene", resource_dir);
   ASSERT_NE(loaded, nullptr);
   auto* loaded_layers = (*loaded)["layers"_key].as<dynamic_ptr>().get();
   auto* loaded_layer = dynamic_cast<genie::layer*>(loaded_layers->findField<dynamic_ptr>("game"_key)->get());
-  EXPECT_EQ(loaded_layer->sort_mode_key().id, "Depth"_key.id);
+  // Depth was the old default; it is gone (spec/56_scene_grid 3.7).
+  EXPECT_EQ(loaded_layer->sort_mode_key().id, "Index"_key.id);
   EXPECT_FLOAT_EQ(loaded_layer->sort_axis().y, 1.0f);
 }
 

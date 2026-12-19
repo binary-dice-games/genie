@@ -387,18 +387,22 @@ TEST_F(RenderViewportTest, DrawsExpectedQuadsAtWorldToScreenCorrectCoordinates) 
 
 namespace {
 
-/// @brief Two overlapping 10x10 sprites on one layer: "Low" at y = 4 with
-///        depth 5 (drawn first by depth) and "High" at y = -4 with depth -5.
+/// @brief Two overlapping 10x10 sprites on one layer: "Low" at y = 4 and
+///        "High" at y = -4. On an Index layer "Low" has the lower sort order
+///        (drawn first); on a YSort layer both have sort order 0.
 void build_sorting_test_scene(genie::context& gs, bison::key_t sort_mode) {
   write_test_atlas(gs, "textures/test.atlas", "chair");
   gs.asset_manager->load("textures/test.atlas", "AtlasAsset"_key);
   wait_for_atlas_loaded(gs, "textures/test.atlas");
 
-  auto make_object = [](const std::string& name, float y, float depth) {
+  const bool by_order = sort_mode == "Index"_key;
+  auto make_object = [by_order](const std::string& name, float y, float depth) {
     auto obj = genie::object::create(name); // named, with a stable id
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(0.0f, y);
-    (*pose)["depth"_key] = depth;
+    // Larger depth, further back: the sort order (pose depth is gone).
+    if (by_order)
+      (*pose)["sort_order"_key] = static_cast<int32_t>(std::lround(-depth * 1000.0f));
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 10.0f;
@@ -442,10 +446,10 @@ TEST_F(RenderViewportTest, YSortLayerDrawsLowerSpriteLast) {
   sa.stop();
 }
 
-TEST_F(RenderViewportTest, DepthLayerOrderUnchanged) {
+TEST_F(RenderViewportTest, IndexLayerOrdersBySortOrder) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
-  build_sorting_test_scene(*sa.ctx, "Depth"_key);
+  build_sorting_test_scene(*sa.ctx, "Index"_key);
   auto ys = drawn_center_ys(*sa.ctx, in_frame);
   ASSERT_EQ(ys.size(), 2u);
   EXPECT_GT(ys[0], ys[1]); // larger depth ("Low") drawn first, as before
@@ -481,7 +485,9 @@ int selection_overlay_vertices(
 
 } // namespace
 
-TEST_F(RenderViewportTest, SortPointMarkerDrawnForSelectionOnSortedLayer) {
+TEST_F(RenderViewportTest, SortPointMarkerDrawnForSelectionInEveryMode) {
+  // Every layer is sorted now (the Depth mode is gone, spec/56_scene_grid
+  // 3.7): YSort and Index both mark the selection's sort point.
   int with_marker = 0, without_marker = 0;
   {
     test::session_host sa{std::make_unique<wish::null_renderer>()};
@@ -493,13 +499,14 @@ TEST_F(RenderViewportTest, SortPointMarkerDrawnForSelectionOnSortedLayer) {
   {
     test::session_host sa{std::make_unique<wish::null_renderer>()};
     sa.start();
-    build_sorting_test_scene(*sa.ctx, "Depth"_key);
+    build_sorting_test_scene(*sa.ctx, "Index"_key);
     without_marker = selection_overlay_vertices(*sa.ctx, in_frame);
     sa.stop();
   }
-  // Two marker lines; a thick ImDrawList line is one 4-vertex quad.
-  EXPECT_EQ(with_marker - without_marker, 8);
-  EXPECT_GT(without_marker, 0);
+  EXPECT_EQ(with_marker, without_marker);
+  // Two marker lines (a thick ImDrawList line is one 4-vertex quad) and
+  // the selection outline.
+  EXPECT_GT(without_marker, 8);
 }
 
 // ── Grid + wireframe overlays (editor_manager::show_grid()/current_debug_view()) ──

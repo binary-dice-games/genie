@@ -10,7 +10,7 @@ class Orbit(Behaviour):
     speed: float = 1.2
 
     def on_start(self):
-        self.center = self.object.pose.position
+        self.center = self.object.pose.position.xy
 
     def on_tick(self, dt):
         a = genie.time.time * self.speed

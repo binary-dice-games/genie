@@ -72,15 +72,16 @@ aimed shot hits what the cursor visibly points at on the ground.
 
 ## Tilemaps
 
-Keep floor and walls on separate tilemaps (as for shadows): floor `Flat`,
-walls `Upright`. Each wall tile stands on the **bottom edge of its cell**, so
+Keep floor and walls on separate objects (as for shadows): floor on a
+tilemap, walls on a tile sprite with Sort Per Tile on
+([tilemaps.md](tilemaps.md#tile-sprites)). Each wall tile stands on the **bottom edge of its cell**, so
 a wall's feet land exactly on the floor tile's bottom line, a row of walls has
 no gaps, and floor beside or below a wall meets it. Isometric and hex maps work
 the same way; the whole ground plane is tilted. An upright isometric tile
 touches its diagonal neighbours only at corners, so under strong perspective a
 sub-pixel mismatch there is possible.
 
-**Stamps stack.** On an Upright map, a piece of a stamp (a house sliced into
+**Stamps stack.** On a tile sprite sorted per tile, a piece of a stamp (a house sliced into
 pieces) with another piece of the same stamp directly below it is stacked in
 height: the column stands on the stamp's bottom row, so the house is one rigid
 standing object. A piece with nothing under it, and any tile that is not part
@@ -123,7 +124,7 @@ corners. See
 
 ## Side view
 
-On a volume scene a camera with **View Pitch** `Side` looks at the grid
+A camera with **View Pitch** `Side` looks at the scene grid
 horizontally. Perspective then shows block tops below the horizon (the
 camera's **Horizon**, in levels), bottoms above it and sides off the screen
 centre. See [tilemaps.md](tilemaps.md#side-view-platformers).

@@ -83,22 +83,11 @@ TEST_F(SceneClassesTest, PoseComponentClonePreservesConcreteType) {
   EXPECT_FLOAT_EQ(static_cast<genie::vec2>(genie::vec2_field_view((*cloned_pose)["position"_key])).x, 3.0f);
 }
 
-TEST_F(SceneClassesTest, PoseComponentDepthDefaultsToZeroAndRoundTrips) {
+TEST_F(SceneClassesTest, PoseComponentHasNoDepthField) {
+  // Depth is a coordinate now (spec/56_scene_grid/DESIGN.md section 3.7).
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   ASSERT_NE(pose, nullptr);
-  EXPECT_FLOAT_EQ((*pose)["depth"_key].as<float>(), 0.0f);
-  EXPECT_FLOAT_EQ(pose->depth(), 0.0f);
-
-  // Plain field write, no dirty-tracking to assert here (unlike
-  // set_position()/set_rotation()/set_scale(): depth doesn't affect the XY
-  // culling AABB layer's quad-tree tracks, so there's no owner to mark
-  // dirty -- see pose_component.hpp's doc comment).
-  (*pose)["depth"_key] = 5.0f;
-  EXPECT_FLOAT_EQ((*pose)["depth"_key].as<float>(), 5.0f);
-  // depth()'s cached field* was already resolved by the call above; a plain
-  // field write must still be visible through it (component.hpp's "Hot
-  // field pointer cache" -- the pointer, not the value, is what's cached).
-  EXPECT_FLOAT_EQ(pose->depth(), 5.0f);
+  EXPECT_EQ(pose->findField("depth"_key), nullptr);
 }
 
 TEST_F(SceneClassesTest, PoseComponentPositionRotationScaleCachedAccessorsSurviveWrites) {
@@ -732,7 +721,9 @@ TEST_F(SceneClassesTest, SceneNavFieldsHaveSensibleDefaults) {
   auto s = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
   ASSERT_NE(s, nullptr);
   EXPECT_FLOAT_EQ((*s)["nav_grid_cell_size"_key].as<float>(), 32.0f);
-  EXPECT_EQ((*s)["nav_mode"_key].as<bison::key_t>().id, "Topdown"_key.id);
+  // Navigation follows the physics plane (spec/56_scene_grid 3.6).
+  EXPECT_EQ(s->findField("nav_mode"_key), nullptr);
+  EXPECT_EQ(s->findField("space"_key), nullptr);
   EXPECT_FLOAT_EQ((*s)["nav_jump_height"_key].as<float>(), 0.0f);
   EXPECT_FLOAT_EQ((*s)["nav_jump_distance"_key].as<float>(), 0.0f);
   EXPECT_FLOAT_EQ((*s)["nav_agent_radius"_key].as<float>(), 0.0f);

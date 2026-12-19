@@ -9,7 +9,6 @@
  */
 #pragma once
 
-#include "src/scene/volume_convert.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/editor/history_kind.hpp"
 #include "src/editor/scene_path.hpp"
@@ -416,12 +415,14 @@ class reparent_object_command : public editor_command {
   bison::key_t new_parent_layer_;
   std::optional<object_ref> new_parent_object_;
   bison::key_t new_key_;
-  /// Rewrites the moved object's pose so it stays where it was.
-  void keep_world_transform(context& ctx, object& obj, const transform2d& world);
+  /// Rewrites the moved object's pose so it stays where it was: at @p world
+  /// in the plane and at @p world_height (the sum of pose z) above it.
+  void keep_world_transform(context& ctx, object& obj, const transform2d& world, float world_height);
   /// The local pose before the move; unset when there was nothing to rewrite.
   struct local_pose {
     vec2 position, scale;
     float rotation = 0.0f;
+    float z = 0.0f;
   };
   std::optional<local_pose> old_pose_;
   std::vector<bison::key_t> recorded_pose_overrides_;
@@ -491,23 +492,6 @@ class remove_component_command : public editor_command {
   /// `bison::dynamic_ptr`'s default construction can't be relied on to be
   /// null.
   bison::dynamic_ptr removed_clone_{nullptr};
-};
-
-/// @brief "Make Volume Scene": converts the named planar scene into a volume
-///        scene played in the vertical plane (`volume_conversion`,
-///        spec/55_side_view/DESIGN.md section 4).
-class make_volume_scene_command : public editor_command {
- public:
-  explicit make_volume_scene_command(bison::key_t scene_name, bool top_down = false);
-
-  void redo(context& ctx) override;
-  void undo(context& ctx) override;
-  std::string description() const override;
-
- private:
-  bison::key_t scene_name_;
-  bool top_down_ = false;
-  std::optional<volume_conversion> conversion_;
 };
 
 /**

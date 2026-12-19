@@ -11,6 +11,7 @@
 
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
 
 #include "src/rmi/shared/ids.hpp"
 
@@ -83,9 +84,18 @@ component* object::find_component(key_t class_key) const {
   if (!comps || !*comps)
     return nullptr;
   auto* comp_field = (*comps)->findField<dynamic_ptr>(class_key);
-  if (!comp_field || !*comp_field)
+  if (comp_field && *comp_field)
+    return dynamic_cast<component*>(comp_field->get());
+  // A subclass registered as also being @p class_key (component::alias_class()).
+  if (!has_component_alias(class_key))
     return nullptr;
-  return dynamic_cast<component*>(comp_field->get());
+  component* found = nullptr;
+  (*comps)->forEach([&](key_t, const field& f) {
+    if (!found && f.is<dynamic_ptr>())
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()); c && c->alias_class() == class_key)
+        found = c;
+  });
+  return found;
 }
 
 void object::remove_component(key_t class_key) {
@@ -129,12 +139,12 @@ transform2d object::draw_transform() const {
   return local;
 }
 
-float elevation_of(const object& obj) {
+float height_of(const object& obj) {
   float out = 0.0f;
   object* cur = const_cast<object*>(&obj);
   while (cur) {
     if (auto* pose = dynamic_cast<pose_component*>(cur->find_component("PoseComponent"_key)))
-      out += pose->elevation();
+      out += pose->z();
     auto parent_ud = std::dynamic_pointer_cast<object_parent>(cur->getUserdata());
     cur = parent_ud ? parent_ud->parent : nullptr;
   }

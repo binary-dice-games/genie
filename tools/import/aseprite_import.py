@@ -453,7 +453,7 @@ def is_imported(assets, relative):
 
 def build_prefab(base, atlas, size, sequences, step):
     components = [
-        {"class": "PoseComponent", "fields": {"position": [0.0, 0.0], "depth": 0.5}},
+        {"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
         {"class": "SpriteComponent", "fields": {"width": float(size[0]), "height": float(size[1]),
                                               "pivot_source": "Image"}},
         {"class": "AnimatedSpriteComponent", "fields": {

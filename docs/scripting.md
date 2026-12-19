@@ -233,13 +233,17 @@ the next tick. The MCP server can attach a `ScriptComponent`
 (`add_component`) and shows script errors through `get_log`. Parameter names must be registered bison keys (`"name"_rkey`);
 positional arguments use the keys `"0"`, `"1"`, ...
 
-## Volume scenes
+## Scene grid and planes
 
 `genie.camera.direction` and `genie.camera.pitch` (`"Top"` or `"Side"`) say how
 the Game view looks. In a scene with a `Vertical` physics plane, velocities,
-impulses and `find_path` points are `(x, -height)`; the pose's `elevation` is
-the height in levels and `position.y` the depth row
+impulses and `find_path` points are `(x, -height)`; `position.z` is the
+height in world units and `position.y` the depth row
 ([tilemaps.md](tilemaps.md#side-view-platformers)).
+
+`pose.position` is a `vec3` `(x, y, z)`. Assigning a `vec2` or calling
+`set_position(x, y)` keeps z; `set_position(x, y, z)` or a `vec3` sets it. Use
+`position.xy` when you do 2D math with a `vec2`.
 
 ## Ray casting
 
@@ -251,6 +255,6 @@ Game-view screen position to a ground point.
 `genie.physics.ray_cast(scene, from_x, from_y, to_x, to_y)` returns the closest
 physics shape on the segment: `hit`, `object_id`, `x`, `y`, `normal_x`,
 `normal_y`, `distance`. Optional keywords: `ignore` (an object, usually the
-caster), `include_triggers` and `level` (volume scenes: the level, or a
-side-scroller's depth row, to cast in; every one by default). A shape the ray
+caster), `include_triggers` and `level` (the level, or a side-scroller's
+depth row, to cast in; every one by default). A shape the ray
 starts inside is not reported.

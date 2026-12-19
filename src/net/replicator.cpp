@@ -616,7 +616,11 @@ void replicator::write_value(object& obj, const replicated_field_ref& ref, const
   if (auto* pose = dynamic_cast<pose_component*>(h)) {
     if (ref.field == "position"_key && value.is<std::vector<float>>() && value.as<std::vector<float>>().size() >= 2) {
       const auto& v = value.as<std::vector<float>>();
-      pose->set_position(v[0], v[1]);
+      if (v.size() >= 3)
+        pose->set_position(v[0], v[1], v[2]);
+      else
+        pose->set_position(v[0], v[1]); // an older peer: keep z
+
       return;
     }
     if (ref.field == "scale"_key && value.is<std::vector<float>>() && value.as<std::vector<float>>().size() >= 2) {

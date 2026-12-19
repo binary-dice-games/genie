@@ -9,6 +9,7 @@
 #include "src/imgui/shadow_pass.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -429,10 +430,10 @@ namespace {
 
 std::shared_ptr<genie::tilemap_component> upright_map(bool casts, float shadow_height = 0.0f) {
   genie::register_engine_classes();
-  auto map = bdg::bison::dynamic::instantiate<genie::tilemap_component>(
-      bdg::bison::key_t{"genie"}, bdg::bison::key_t{"TilemapComponent"});
+  auto map = bdg::bison::dynamic::instantiate<genie::tile_sprite_component>(
+      bdg::bison::key_t{"genie"}, bdg::bison::key_t{"TileSpriteComponent"});
   (*map)[bdg::bison::key_t{"cast_shadows"}] = casts;
-  (*map)[bdg::bison::key_t{"ground_orientation"}] = bdg::bison::key_t{"Upright"};
+  (*map)[bdg::bison::key_t{"sort_per_tile"}] = true;
   (*map)[bdg::bison::key_t{"shadow_height"}] = shadow_height;
   return map;
 }
@@ -473,8 +474,10 @@ TEST(TileShadowCards, ShadowHeightStretchesEveryTileAndFlatOrOffDoesNotCast) {
   ASSERT_TRUE(genie::make_tile_shadow_caster(*upright_map(true, 40.0f), {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
   EXPECT_FLOAT_EQ(c.z_top, 40.0f);
   EXPECT_FALSE(genie::make_tile_shadow_caster(*upright_map(false), {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
-  auto flat = upright_map(true);
-  (*flat)[bdg::bison::key_t{"ground_orientation"}] = bdg::bison::key_t{"Flat"};
+  // A plain tilemap is flat floor.
+  auto flat = bdg::bison::dynamic::instantiate<genie::tilemap_component>(
+      bdg::bison::key_t{"genie"}, bdg::bison::key_t{"TilemapComponent"});
+  (*flat)[bdg::bison::key_t{"cast_shadows"}] = true;
   EXPECT_FALSE(genie::make_tile_shadow_caster(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {}, c));
   // A receiving floor tile needs no record; one that opts out does.
   genie::shadow_receiver r = genie::make_tile_shadow_receiver(*flat, {0, 0}, local, {}, &owner, {0, 0}, {1, 1}, {});

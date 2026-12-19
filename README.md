@@ -15,7 +15,7 @@ app runs both in one process over the in-memory transport. See
 
 **Scene and rendering.** Scenes hold layers of objects built from components.
 One deferred pipeline on `sdl3_gpu` and `sdl3_gl`: normal-mapped lights, soft
-2D shadows, y/depth/axis sprite sorting, camera parallax, draw-call batching,
+2D shadows, index/y/axis sprite sorting, camera parallax, draw-call batching,
 text, sprite shaders and video textures. Walls and props can block light
 ([occlusion](docs/occlusion.md)).
 [Rendering](spec/07_rendering/DESIGN.md),
@@ -37,14 +37,16 @@ and walls still connect. The view turns in quarter turns, and volume
 tilemaps stand walls along both grid axes. [Guide](docs/perspective.md),
 [design](spec/49_fake_perspective/DESIGN.md)
 
-**Side view.** Volume scenes can be seen from the side for platformers:
-physics and navigation run in the vertical plane and perspective shows the
-blocks. The editor's `2D / 3D` button shows the edited level or depth row in
+**Side view.** Every scene is one 3D grid and can be seen from the side;
+for platformers physics and navigation run in the vertical plane and
+perspective shows the blocks. The editor's `2D / 3D` button shows the edited level or depth row in
 perspective. [Guide](docs/tilemaps.md#side-view-platformers),
 [design](spec/55_side_view/DESIGN.md)
 
 **Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
-multi-tile stamps, per-tile collision and wall tiles that cast
+multi-tile stamps and per-tile collision, snapped to one scene grid (objects
+sit at `(x, y, z)`); [tile sprites](docs/tilemaps.md#tile-sprites) are
+upright tile art that moves freely and casts
 [shadows](docs/shadows.md#tilemaps); volume maps add raised floors and
 [ramps](docs/tilemaps.md#volume-tilemaps-and-walls) that navigation paths and floor agents climb, each level its own physics world; paint a tileset's tile properties in the
 Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps.md),

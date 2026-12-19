@@ -95,6 +95,8 @@ class GizmoTest : public test::GenieSessionTest {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    // The scene grid matches the test tilemap's 20 px cells (spec/56_scene_grid).
+    (*sc)["cell_size"_key] = 20.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("gizmo_scene.bin", ctx_->resource_dir);
     ASSERT_NE(ctx_->scene_manager->load("gizmo_scene.bin", "GizmoScene"_key), nullptr);
@@ -173,13 +175,15 @@ class GizmoTest : public test::GenieSessionTest {
   // depth tie-break, "a different object under the cursor"). Must be called
   // before the test's first frame() (i.e. before the layer's quad-tree is
   // ever built) so the new object is picked up by the first rebuild -- see
-  // layer::rebuild_quad_tree()'s "!built_ -> full scan" path.
+  // layer::rebuild_quad_tree()'s "!built_ -> full scan" path. @p depth is
+  // how far back it draws: its pose "sort_order" is -depth (pose depth is
+  // gone, spec/56_scene_grid 3.7).
   bison::key_t add_object_with_mesh(const std::string& name, float x, float y, float depth = 0.0f) {
     auto obj = genie::object::create(name);
     bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
-    (*pose)["depth"_key] = depth;
+    (*pose)["sort_order"_key] = static_cast<int32_t>(-depth);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
     (*mesh)["width"_key] = 20.0f;
@@ -276,7 +280,7 @@ class GizmoTest : public test::GenieSessionTest {
     bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
-    (*pose)["depth"_key] = -5.0f;
+    (*pose)["sort_order"_key] = int32_t{5};
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
     map->set_tileset("tilesets/half.tileset");
@@ -309,7 +313,7 @@ class GizmoTest : public test::GenieSessionTest {
     bison::key_t id = obj->get_as<bison::key_t>("id"_key, bison::key_t{});
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
-    (*pose)["depth"_key] = depth;
+    (*pose)["sort_order"_key] = static_cast<int32_t>(-depth);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
     auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
@@ -764,8 +768,8 @@ TEST_F(GizmoTest, ClickOnEmptySpaceDoesNotChangeSelection) {
   EXPECT_EQ(sel->object_id.id, object_id_.id);
 }
 
-TEST_F(GizmoTest, ClickPicksTopmostByDepthAmongOverlappingObjects) {
-  // Both new objects overlap "A" (world origin); "C"'s smaller depth wins.
+TEST_F(GizmoTest, ClickPicksTopmostBySortOrderAmongOverlappingObjects) {
+  // Both new objects overlap "A" (world origin); "C" draws in front.
   add_object_with_mesh("B", 0.0f, 0.0f, /*depth=*/5.0f);
   bison::key_t c_id = add_object_with_mesh("C", 0.0f, 0.0f, /*depth=*/-5.0f);
 
@@ -780,9 +784,9 @@ TEST_F(GizmoTest, ClickPicksTopmostByDepthAmongOverlappingObjects) {
 
 TEST_F(GizmoTest, ClickPicksFrontmostByYSortOnASortedLayer) {
   // spec/27_sprite_sorting: on a YSort layer the lowest sort point is in
-  // front, whatever the depths say ("C" has the smallest depth).
-  bison::key_t b_id = add_object_with_mesh("B", 0.0f, 8.0f, /*depth=*/5.0f);
-  add_object_with_mesh("C", 0.0f, -8.0f, /*depth=*/-10.0f);
+  // front, though "C" was added last.
+  bison::key_t b_id = add_object_with_mesh("B", 0.0f, 8.0f);
+  add_object_with_mesh("C", 0.0f, -8.0f);
   auto sc = ctx_->scene_manager->find("GizmoScene"_key);
   sc->for_each_layer_ordered([&](bison::key_t, genie::layer& l) { l["sort_mode"_key] = "YSort"_key; });
 
@@ -1055,22 +1059,22 @@ TEST_F(GizmoTest, WheelZoomKeepsActiveLayerPointUnderCursor) {
 // ── Tilemap picking (spec/30_tilemaps step 9) ────────────────────────────────
 
 TEST_F(GizmoTest, ClickOnTileSelectsTilemap) {
-  // The tile covers world [50, 70] x [50, 70]; its right half is opaque.
-  bison::key_t map_id = add_tilemap_object("M", 50.0f, 50.0f);
+  // The tile covers world [60, 80] x [60, 80]; its right half is opaque.
+  bison::key_t map_id = add_tilemap_object("M", 60.0f, 60.0f);
   frame(ImVec2(-1.0f, -1.0f));
-  frame(local_to_screen(kPivotX + 65.0f, kPivotY + 60.0f), false);
-  frame(local_to_screen(kPivotX + 65.0f, kPivotY + 60.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 75.0f, kPivotY + 70.0f), false);
+  frame(local_to_screen(kPivotX + 75.0f, kPivotY + 70.0f), /*left_down=*/true);
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, map_id.id);
 }
 
 TEST_F(GizmoTest, ClickOnTransparentTileTexelFallsThrough) {
-  add_tilemap_object("M", 50.0f, 50.0f);
+  add_tilemap_object("M", 60.0f, 60.0f);
   select_object();  // "A" selected beforehand
   frame(ImVec2(-1.0f, -1.0f));
-  frame(local_to_screen(kPivotX + 54.0f, kPivotY + 60.0f), false);
-  frame(local_to_screen(kPivotX + 54.0f, kPivotY + 60.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 64.0f, kPivotY + 70.0f), false);
+  frame(local_to_screen(kPivotX + 64.0f, kPivotY + 70.0f), /*left_down=*/true);
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel.has_value());
   EXPECT_EQ(sel->object_id.id, object_id_.id);  // unchanged

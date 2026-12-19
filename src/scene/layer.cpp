@@ -14,6 +14,7 @@
 #include "src/scene/sort_order.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
+#include "src/scene/scene.hpp"
 
 #include <set>
 #include <algorithm>
@@ -163,12 +164,14 @@ void layer::remove_subtree_components(object& obj) {
       auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get());
       if (!c)
         return;
-      auto it = component_index_.find(class_key);
-      if (it == component_index_.end())
-        return;
-      auto& vec = it->second;
-      vec.erase(std::remove_if(vec.begin(), vec.end(), [c](const component_entry& e) { return e.comp == c; }),
-          vec.end());
+      for (key_t k : {class_key, c->alias_class()}) {
+        auto it = component_index_.find(k);
+        if (it == component_index_.end())
+          continue;
+        auto& vec = it->second;
+        vec.erase(std::remove_if(vec.begin(), vec.end(), [c](const component_entry& e) { return e.comp == c; }),
+            vec.end());
+      }
     });
   }
 
@@ -195,8 +198,12 @@ void layer::rebuild_component_index() {
     (*comps)->forEach([this, &obj](key_t class_key, const field& f) {
       if (!f.is<dynamic_ptr>())
         return;
-      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()))
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get())) {
         component_index_[class_key].push_back(component_entry{&obj, c});
+        // Also under the base class it stands in for (component::alias_class()).
+        if (const key_t alias = c->alias_class(); alias.id != 0 && alias != class_key)
+          component_index_[alias].push_back(component_entry{&obj, c});
+      }
     });
   });
   component_index_built_ = true;
@@ -380,13 +387,13 @@ void register_layer() {
   proto->addField(
       "sort_mode"_rkey,
       field{
-          "Depth"_rkey,
+          "Index"_rkey,
           attr<DisplayName>("Sort Mode"),
-          attr<Description>("How objects in this layer are ordered: \"Depth\" (pose depth, the default), "
-                            "\"Index\" (hierarchy order), \"YSort\" (lower sort point in front) or \"Axis\" "
-                            "(along \"sort_axis\"). Objects sort with their children as one group; a pose's "
-                            "\"sort_order\" wins over position in every mode but Depth."),
-          attr<Enum>(Enum::table{{"Depth", 0}, {"Index", 1}, {"YSort", 2}, {"Axis", 3}}),
+          attr<Description>("How objects in this layer are ordered: \"Index\" (hierarchy order, the "
+                            "default), \"YSort\" (lower sort point in front) or \"Axis\" (along "
+                            "\"sort_axis\"). Objects sort with their children as one group; a pose's "
+                            "\"sort_order\" wins over position in every mode."),
+          attr<Enum>(Enum::table{{"Index", 1}, {"YSort", 2}, {"Axis", 3}}),
           attr<Category>("Sorting"), attr<Order>(8)});
   add_agent_text_fields(*proto); // description / tags / notes for AI agents (spec 31)
   proto->addField(

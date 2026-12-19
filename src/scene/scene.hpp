@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/scene_grid.hpp"
 #include "src/scene/layer.hpp"
 
 #include <filesystem>
@@ -28,10 +29,12 @@ using scene_ptr = std::shared_ptr<scene>;
  *  - `"layers"` (`dynamic_ptr`) -- named collection of `layer`s, same
  *    collection pattern as `object::"children"`.
  *  - `"name"` (`std::string`) -- for lookup/debugging.
- *  - `"nav_grid_cell_size"` (`float`, default `32.0`), `"nav_mode"`
- *    (`key_t`, default `"Topdown"_key` -- `"Topdown"_key`/`"Sideview"_key`),
+ *  - `"physics_plane"` (`key_t`, `"Floor"` or `"Vertical"`) and
+ *    `"cell_size"` (`float`, default `32.0`): every scene is the 3D scene
+ *    grid (spec/56_scene_grid/DESIGN.md 3.1, 3.6).
+ *  - `"nav_grid_cell_size"` (`float`, default `32.0`),
  *    `"nav_jump_height"`/`"nav_jump_distance"` (`float`, default `0.0`,
- *    Sideview only), `"nav_agent_radius"` (`float`, default `0.0`),
+ *    vertical plane only), `"nav_agent_radius"` (`float`, default `0.0`),
  *    `"nav_bounds_margin"` (`float`, default `64.0`) -- persisted
  *    `nav_manager::bake()` parameters (spec/17_navigation/DESIGN.md), so a
  *    saved scene remembers what grid config last baked it (e.g. for the navmesh
@@ -43,19 +46,42 @@ class scene : public bison::cloneable_dynamic<scene> {
  public:
   explicit scene(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
 
-  /// @brief `"space"` is `"Volume"` (spec/55_side_view/DESIGN.md 2.1).
-  bool volume_space() const {
-    return get_as<bison::key_t>(bison::key_t{"space"}, bison::key_t{"Planar"}) == bison::key_t{"Volume"};
-  }
-  /// @brief A volume scene played in the vertical (x, z) plane (2.2).
+  /// @brief A scene played in the vertical (x, z) plane
+  ///        (spec/55_side_view/DESIGN.md 2.2); else the floor (x, y) plane.
   bool vertical_physics() const {
-    return volume_space() &&
-        get_as<bison::key_t>(bison::key_t{"physics_plane"}, bison::key_t{"Floor"}) == bison::key_t{"Vertical"};
+    return get_as<bison::key_t>(bison::key_t{"physics_plane"}, bison::key_t{"Floor"}) == bison::key_t{"Vertical"};
   }
-  /// @brief `"level_height"`, world units per level (32 when not positive).
-  float level_height() const {
-    const float h = get_as<float>(bison::key_t{"level_height"}, 32.0f);
+  /// @brief `"cell_size"`: the edge of the scene grid's cubic cell, in
+  ///        world units (32 when not positive). A level is one cell tall
+  ///        (spec/56_scene_grid/DESIGN.md 3.1).
+  float cell_size() const {
+    const float h = get_as<float>(bison::key_t{"cell_size"}, 32.0f);
     return h > 0.0f ? h : 32.0f;
+  }
+
+  /**
+   * @brief @p obj's depth coordinate (spec/56_scene_grid/DESIGN.md 3.3): the
+   *        world coordinate across the physics plane -- its height
+   *        (`height_of()`, the sum of `z` up its parents) in the floor plane, its depth (`y`) in
+   *        the vertical plane. Requires linked parents.
+   */
+  float depth_coordinate(const object& obj) const;
+
+  /**
+   * @brief The slice (level, or depth row in a vertical-plane scene) of
+   *        @p obj: `grid_index(depth_coordinate(obj), cell_size())`. The one
+   *        rule physics, navigation, culling, lighting and occluders use to
+   *        place an object (spec/56_scene_grid/DESIGN.md 3.3).
+   */
+  int32_t slice_of(const object& obj) const;
+
+  /// @brief The slice holding depth coordinate @p coord (world units).
+  int32_t slice_at(float coord) const { return grid_index(coord, cell_size()); }
+
+  /// @brief The grid cell holding world point (@p x, @p y, @p z).
+  grid_cell cell_of(float x, float y, float z) const {
+    const float c = cell_size();
+    return {grid_index(x, c), grid_index(y, c), grid_index(z, c)};
   }
 
   /// @brief Attach or replace a named layer.

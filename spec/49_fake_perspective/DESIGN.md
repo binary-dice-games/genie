@@ -118,7 +118,9 @@ the object stand on the ground or lie in it? Spec 33 introduced it for shadows
 as `"shadow_surface"`; it was renamed because perspective reads the same fact,
 and a second property would have to be kept in step with it. C++ reads it with
 `flat_on_ground()`. Defaults: sprites, text and particles `Upright`, tilemaps
-`Flat`. Scenes saved with the old `"shadow_surface"` key must have it renamed (the demo's
+`Flat`. (spec/56_scene_grid section 3.5 later removed the field from
+`TilemapComponent`: a tilemap is always flat and upright tiles are a
+`TileSpriteComponent`.) Scenes saved with the old `"shadow_surface"` key must have it renamed (the demo's
 `tilemap_shadows` scene was).
 
 | Object | Under perspective |

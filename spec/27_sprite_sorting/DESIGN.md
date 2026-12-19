@@ -80,8 +80,9 @@ Source files owned or changed:
 ## 2. Design Goals
 
 1. **Defaults change nothing.** A scene that sets none of the new fields
-   renders, picks and lights exactly as before: `"sort_mode"` defaults to
-   `Depth` (today's behaviour), `"pivot"` to the centre, `"pivot_source"`
+   renders, picks and lights exactly as before: `"sort_mode"` defaulted to
+   `Depth` (the behaviour before this project; spec/56_scene_grid later
+   replaced it with `Index`, section 4), `"pivot"` to the centre, `"pivot_source"`
    to `Mesh`. Old `.atlas` manifests and scenes load unchanged.
 2. **One ordering, every consumer.** Forward draw order, Deferred depth, the
    transparent pass and picking all come from `sort_cells()`, so what is
@@ -102,7 +103,7 @@ Source files owned or changed:
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `"sort_mode"` | key: `Index`, `Depth`, `YSort`, `Axis` | `Depth` | How the layer orders its groups (section 4). |
+| `"sort_mode"` | key: `Index`, `YSort`, `Axis` | `Index` | How the layer orders its groups (section 4). |
 | `"sort_axis"` | `vec2` | `{0, 1}` | Axis for `Axis` mode; a larger projection is nearer. Normalized on read; a zero vector falls back to `{0, 1}`. |
 
 `sort_mode_key()` and `sort_axis()` are cached accessors
@@ -113,7 +114,7 @@ in spec 25).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `"sort_order"` | `int32_t` | `0` | Primary key in `Index`/`YSort`/`Axis` layers; higher is in front. Within a group, orders the children (section 3.3). Ignored in `Depth` mode. |
+| `"sort_order"` | `int32_t` | `0` | Primary key in `Index`/`YSort`/`Axis` layers; higher is in front. Within a group, orders the children (section 3.3). |
 | `"sort_offset"` | `vec2` | `{0, 0}` | Local-space offset from the object origin to its sort point. |
 
 `sort_point(object&)` (`sort_order.hpp`) returns the world (layer-unit)
@@ -306,8 +307,7 @@ front):
 
 | Mode | Group key | Use |
 |---|---|---|
-| `Index` | `(sort_order, hierarchy index)` | Hand-layered scenes, UI, ground decals. Makes "unsorted" deterministic. |
-| `Depth` | today's: `(-depth, texture)` per cell | Default; existing scenes. |
+| `Index` | `(sort_order, hierarchy index)` | Default. Hand-layered scenes, UI, ground decals. Makes "unsorted" deterministic. |
 | `YSort` | `(sort_order, sort_point.y, sort_point.x, id)` | Top-down and 3/4 views. |
 | `Axis` | `(sort_order, dot(sort_point, sort_axis), sort_point.x, id)` | X-sort, isometric (`{1, 1}`), slanted views. |
 
@@ -319,8 +319,10 @@ front):
   uniformly, so sorting in layer units and in screen units agree.
 - `YSort` is `Axis` with `{0, 1}`; it is a separate value because it is the
   common case and reads clearly in the Inspector.
-- `Depth` keeps today's semantics exactly, including Deferred's per-pixel
-  depth test; it ignores `"sort_order"`, `"sort_offset"` and groups.
+- The original `Depth` mode (per-cell pose `"depth"`, the old default) was
+  removed by spec/56_scene_grid (its DESIGN.md section 3.7): the demo's
+  `Depth` layers were resaved as `Index`, each list of siblings ordered by
+  `"sort_order"` ranked from its old depths.
 
 Under a turned view the keys are taken in view space, and a volume tilemap's
 floor and wall faces are ordered among the layer's objects by rows of view
@@ -338,12 +340,11 @@ Per frame, per scene (edit and play mode):
    shown image's pivot and, if it changed, store it and mark the object
    dirty for the quad-tree (section 6.5).
 3. Each Viewport renders its scene. Per layer:
-   `lyr.query(visible_rect)` returns the visible mesh cells; for a non-
-   `Depth` layer `sort_cells(lyr, cells)` orders them (section 7.1).
-4. Forward appends quads in that order. Deferred maps every depth into
-   the layer's depth slice, and gives a sorted layer's items rank depths in
-   that order (section 6.3); particles take their emitter's place in the
-   order (section 6.4).
+   `lyr.query(visible_rect)` returns the visible mesh cells;
+   `sort_cells(lyr, cells)` orders them (section 7.1).
+4. Every renderer draws in that order (the depth slices of section 6.3
+   are gone); particles take their emitter's place in the order (section
+   6.4).
 5. Click-to-select gathers the cells under the cursor and asks the same
    order for the frontmost one.
 
@@ -452,8 +453,7 @@ cell (index `kEmitterCell`) after its object's own mesh cells, so its
 particles take that place in the order: in Forward they are drawn there
 (existing per-particle back-to-front order kept inside); in Deferred their
 depth is that item's rank depth, mapped into the layer's slice, so they draw
-in front of their own emitter and behind the next item. On a `Depth` layer
-particles keep their emitter's pose depth, mapped into the slice. The
+in front of their own emitter and behind the next item. The
 particle fragment shader now writes this depth (`gl_FragDepth`): before,
 particles were drawn at clip z = 0 and their depth was used only for the CPU
 sort, so how far they were occluded depended on the backend. Video meshes and
@@ -514,8 +514,8 @@ offset is out of scope.
 ```cpp
 namespace bdg::genie {
 
-enum class sort_mode { Index, Depth, YSort, Axis };
-sort_mode layer_sort_mode(const layer& lyr);   // unknown key -> Depth
+enum class sort_mode { Index, YSort, Axis };
+sort_mode layer_sort_mode(const layer& lyr);   // missing or unknown key -> Index
 
 /// Total order of one sorting group, compared lexicographically.
 struct sort_key {
@@ -526,15 +526,11 @@ struct sort_key {
   auto operator<=>(const sort_key&) const = default;
 };
 
-/// A sorted cell's group rank among the visible groups, and its object's
-/// rank among the group's visible objects.
-struct sort_rank { int32_t group, group_count, item, item_count; };
-
 /// Cell index marking an emitter object's particles in sort_cells().
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
 /// Tilemap cells (spec/30_tilemaps section 4.4): a whole tilemap drawn at
-/// one place (Index/Depth), one tile (YSort/Axis), one chunk's quad-tree
-/// entry (expanded into the other two before sorting).
+/// one place (Index, or "sort_per_tile" off), one tile (YSort/Axis), one
+/// chunk's quad-tree entry (expanded into the other two before sorting).
 inline constexpr uint16_t kTilemapCell = 0xFFFE;
 inline constexpr uint16_t kTilemapTileCell = 0xFFFD;
 inline constexpr uint16_t kTilemapChunkCell = 0xFFFC;
@@ -543,19 +539,10 @@ object& group_root(object& obj);   // top-level object containing obj
 vec2 sort_point(object& obj);      // world_transform().apply(sort_offset)
 sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index);
 
-/// Draw order (back to front) for lyr's mode; no-op for Depth.
+/// Draw order (back to front) for lyr's mode.
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells,
-                std::vector<sort_rank>* rank_out = nullptr);
-
-/// Rank depth in [0, 1] (0 nearest), strictly monotonic in draw order.
-float rank_depth(const sort_rank& rank);
-
-/// One visible layer's share of the depth range (section 6.3).
-struct depth_slice {
-  float near_depth = 0, size = 1;
-  float map(float d) const;   // near_depth + clamp(d, 0, 1) * size
-};
-depth_slice layer_depth_slice(int32_t layer_index, int32_t layer_count);
+                view_heading heading = view_heading::north, vec2 camera = {},
+                std::optional<float> side_eye = {});
 
 } // namespace bdg::genie
 ```
@@ -592,15 +579,12 @@ prefab-overridable, editable in the Inspector, reachable from scripts
 
 ## 8. Constraints and Invariants
 
-- A layer in `Depth` mode with default pose/mesh fields produces the same
-  draw list, G-buffer and pick results as before this project.
+- A layer in `Index` mode with default pose/mesh fields draws its objects
+  in hierarchy order.
 - `sort_cells()` is deterministic for a given scene state and independent
   of the input cell order.
 - Forward draw order, Deferred rank order and picking order are the same
   sequence for a sorted layer.
-- Every depth a layer writes or tests with lies inside its own depth
-  slice, and slices are ordered like the layers: in Deferred, a front
-  layer's pixel always wins over a back layer's.
 - An image's pivot, the mesh's effective pivot and `local_cell_rect()`
   agree after `sync_image_pivots()` for that frame.
 - `.atlas` manifests of atlases with no pivots are byte-identical to
@@ -612,7 +596,7 @@ prefab-overridable, editable in the Inspector, reachable from scripts
   registration (enum dropdowns for `"sort_mode"`/`"pivot_source"`, vector
   editors for the vec2 fields), edited through the existing undoable
   commands (`set_layer_field_command`, component field commands).
-- Selected objects on a non-`Depth` layer show a small sort-point marker
+- Selected objects show a small sort-point marker
   (a cross at `sort_point(obj)`) in the Scene view, with the selection
   outline.
 - Move/rotate/scale gizmos stay at the object origin, which is now the
@@ -627,7 +611,8 @@ prefab-overridable, editable in the Inspector, reachable from scripts
 - `genie_scene.py`: scenes still give sprite centres; `image()`/`anim()`
   read the atlas pivot from the `.meta`, set `"pivot_source"` Image and move
   the origin to the pivot, so layouts stay where they were. `world_depth()`
-  is removed; World layers are `YSort`, `Ground` stays `Depth`.
+  is removed; World layers are `YSort`, `Ground` stayed `Depth` (now
+  `Index`, spec/56_scene_grid).
 - Overlays drawn over a prop (torch flames, fires, waterfall foam, particle
   emitters) pass `sort_y` = the prop's feet + 1, which sets their pose
   `"sort_offset"`. Flat images (flowers, plates) get `"sort_order"` -1; the

@@ -50,8 +50,8 @@ struct mesh {
 
   bool converged() {
     for (auto* app : {host, a, c})
-      if (position_of(app->find("Player")) != std::vector<float>{20, 40} ||
-          position_of(app->find("Box")) != std::vector<float>{-20, 0})
+      if (position_of(app->find("Player")) != std::vector<float>{20, 40, 0} ||
+          position_of(app->find("Box")) != std::vector<float>{-20, 0, 0})
         return false;
     return true;
   }

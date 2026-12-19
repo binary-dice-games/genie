@@ -218,7 +218,7 @@ roof's edges) on a layer above it, since a cell holds one tile.
 | `"collision"` | `bool` | Build physics bodies from collidable tiles (default `true`). |
 | `"friction"`, `"restitution"` | `float` | Box2D material of those bodies (Box2D defaults). |
 | `"seed"` | `int32` | Random seed for group painting (section 4.3). |
-| `"cast_shadows"`, `"receive_shadows"`, `"ground_orientation"`, `"shadow_height"` | | Shadows for the whole map (spec/33_2d_shadows/DESIGN.md section 5.3): `Flat` (default) = floor, `Upright` = every tile a standing wall card. |
+| `"cast_shadows"`, `"receive_shadows"`, `"shadow_height"` | | Shadows for the whole map (spec/33_2d_shadows/DESIGN.md section 5.3). A tilemap is floor; upright tiles are a `TileSpriteComponent` (spec/56_scene_grid/DESIGN.md 3.5), whose every tile is a standing wall card. The former `"ground_orientation"` field loads as that split. |
 
 Cell `(0, 0)`'s bounding box starts at the local origin; +y is down
 (spec 07 conventions). The owning object's world transform places, rotates

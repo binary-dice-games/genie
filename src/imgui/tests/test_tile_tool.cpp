@@ -126,6 +126,7 @@ class TileToolTest : public test::GenieSessionTest {
     lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
     lyr->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
     auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    (*sc)["cell_size"_key] = kCell; // the scene grid is the map's cell (spec/56_scene_grid)
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("tile_tool.scene", ctx_->resource_dir);
     ASSERT_NE(ctx_->scene_manager->load("tile_tool.scene", "TileScene"_key), nullptr);
@@ -567,8 +568,7 @@ TEST_F(TileToolTest, SideViewPaintsFacingFacesByColumnAndHeight) {
   build_scene();
   (map())["volume"_key] = true;
   auto sc = ctx_->scene_manager->find("TileScene"_key);
-  (*sc)["space"_key] = bison::key_t{"Volume"};
-  (*sc)["level_height"_key] = kCell;
+  (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
   ctx_->editor_manager->set_tile_level(3); // the depth row
@@ -618,8 +618,7 @@ TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
   build_scene();
   (map())["volume"_key] = true;
   auto sc = ctx_->scene_manager->find("TileScene"_key);
-  (*sc)["space"_key] = bison::key_t{"Volume"};
-  (*sc)["level_height"_key] = kCell;
+  (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_perspective(true);
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::floor);
   ctx_->editor_manager->set_tile_level(2);
@@ -652,8 +651,7 @@ TEST_F(TileToolTest, SideViewMoveGizmoChangesElevationNotDepth) {
   write_tileset();
   build_scene();
   auto sc = ctx_->scene_manager->find("TileScene"_key);
-  (*sc)["space"_key] = bison::key_t{"Volume"};
-  (*sc)["level_height"_key] = kCell;
+  (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
   ctx_->editor_manager->set_tool(genie::transform_tool::move);
   ctx_->editor_manager->select(genie::object_ref{"TileScene"_key, a_id_});
@@ -671,11 +669,11 @@ TEST_F(TileToolTest, SideViewMoveGizmoChangesElevationNotDepth) {
   frame(to);
   EXPECT_FLOAT_EQ(pose()->position().x, -20.0f);
   EXPECT_FLOAT_EQ(pose()->position().y, -50.0f);
-  EXPECT_FLOAT_EQ(pose()->elevation(), 2.0f);
+  EXPECT_FLOAT_EQ(pose()->z(), 2.0f * kCell);
   ctx_->editor_manager->undo(*ctx_);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_FLOAT_EQ(pose()->position().x, -50.0f);
-  EXPECT_FLOAT_EQ(pose()->elevation(), 0.0f);
+  EXPECT_FLOAT_EQ(pose()->z(), 0.0f);
 }
 
 TEST_F(TileToolTest, SideViewCanHideTheDepthRowsInFront) {

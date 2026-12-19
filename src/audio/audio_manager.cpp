@@ -602,11 +602,11 @@ void audio_manager::tick(scene& sc) {
 
   // In a vertical-plane scene panning and distance are measured there:
   // (x, -height), whatever the depth (spec/55_side_view 3.6).
-  impl_->vertical_level_height = sc.vertical_physics() ? sc.level_height() : 0.0f;
+  impl_->vertical_level_height = sc.vertical_physics() ? sc.cell_size() : 0.0f;
   const auto heard_at = [&](const object& obj) {
     transform2d at = obj.world_transform();
     if (impl_->vertical_level_height > 0.0f)
-      at.ty = -elevation_of(obj) * impl_->vertical_level_height;
+      at.ty = -height_of(obj);
     return at;
   };
 
@@ -702,7 +702,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
     ma_sound_set_looping(&live.sound, loop);
     transform2d world = obj.world_transform();
     if (impl_->vertical_level_height > 0.0f)
-      world.ty = -elevation_of(obj) * impl_->vertical_level_height;
+      world.ty = -height_of(obj);
     ma_sound_set_position(&live.sound, world.tx, world.ty, 0.0f);
     ma_sound_start(&live.sound);
 
@@ -747,7 +747,7 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
   ma_sound_set_max_distance(&live.sound, src.max_distance());
   transform2d world = obj.world_transform();
   if (impl_->vertical_level_height > 0.0f)
-    world.ty = -elevation_of(obj) * impl_->vertical_level_height;
+    world.ty = -height_of(obj);
   ma_sound_set_position(&live.sound, world.tx, world.ty, 0.0f);
 
   live.last_play_state = play_state;

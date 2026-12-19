@@ -397,13 +397,13 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   EXPECT_EQ(remove_item->get_as<std::string>("label"_key, ""), "Remove Component");
   EXPECT_EQ(remove_item->class_key(), "MenuItem"_key);
 
-  // "position" -- a vec2 field, rendered as X/Y drag fields (DragFloatN),
-  // initialized to the registered default ({0, 0}). Its name is in the
+  // "position" -- an (x, y, z) field, rendered as drag fields (DragFloatN),
+  // initialized to the registered default ({0, 0, 0}). Its name is in the
   // Table's own Name cell, not the widget's own "label".
   auto field = find_component_field_widget("PoseComponent"_key, "Position");
   ASSERT_TRUE(field);
   EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "DragFloatN"_key);
-  EXPECT_EQ(field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{0.0f, 0.0f}));
+  EXPECT_EQ(field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{0.0f, 0.0f, 0.0f}));
 }
 
 // ── ParticleCurve-tagged fields (milestone (g), spec/19_particles/DESIGN.md)
@@ -832,14 +832,14 @@ TEST_F(InspectorWindowTest, RotationDegreesConvertForAnInstantiatedComponent) {
 
 TEST_F(InspectorWindowTest, FloatFieldsAreDragWidgetsConfiguredByReflection) {
   auto ref = create_object("A");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "AnimationComponent"_key));
   ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TextComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
-  auto depth = find_component_field_widget("PoseComponent"_key, "Depth");
-  ASSERT_TRUE(depth);
-  EXPECT_EQ(depth->class_key(), "DragFloat"_key);
-  EXPECT_FLOAT_EQ(depth->get_as<float>("speed"_key, 0.0f), 0.1f); // Step(0.1)
+  auto speed = find_component_field_widget("AnimationComponent"_key, "Speed");
+  ASSERT_TRUE(speed);
+  EXPECT_EQ(speed->class_key(), "DragFloat"_key);
+  EXPECT_FLOAT_EQ(speed->get_as<float>("speed"_key, 0.0f), 0.1f); // Step(0.1)
   auto size = find_component_field_widget("TextComponent"_key, "Font Size");
   ASSERT_TRUE(size);
   EXPECT_EQ(size->class_key(), "DragFloat"_key);
@@ -1295,19 +1295,19 @@ TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWritten
 
 TEST_F(InspectorWindowTest, DraggedNumbersCommitOnReleaseNotWhileDragging) {
   auto ref = create_object("Dragged");
-  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "AnimationComponent"_key));
   ctx_->editor_manager->select(ref);
   pump();
-  auto depth = find_component_field_widget("PoseComponent"_key, "Depth");
-  ASSERT_TRUE(depth);
-  EXPECT_EQ(depth->as<bison::key_t>(dynamic::CLASS), "DragFloat"_key);
-  EXPECT_FALSE(depth->get_as<bool>("live"_key, true));
+  auto speed = find_component_field_widget("AnimationComponent"_key, "Speed");
+  ASSERT_TRUE(speed);
+  EXPECT_EQ(speed->as<bison::key_t>(dynamic::CLASS), "DragFloat"_key);
+  EXPECT_FALSE(speed->get_as<bool>("live"_key, true));
 }
 
-TEST_F(InspectorWindowTest, TheSceneNavModeIsADropdown) {
+TEST_F(InspectorWindowTest, TheScenePhysicsPlaneIsADropdown) {
   ctx_->editor_manager->select_scene("Demo"_key);
   pump();
-  auto mode = find_table_value_widget(find_element("vbox.sections.scene.fields"), "Nav Mode");
+  auto mode = find_table_value_widget(find_element("vbox.sections.scene.fields"), "Physics Plane");
   ASSERT_TRUE(mode);
   EXPECT_EQ(mode->as<bison::key_t>(dynamic::CLASS), "Combo"_key);
 }

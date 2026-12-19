@@ -535,14 +535,14 @@ add_library(genie_core STATIC
   scene/text_component.cpp
   scene/tilemap_component.hpp
   scene/tilemap_component.cpp
+  scene/tile_sprite_component.hpp
+  scene/tile_sprite_component.cpp
   scene/tile_autotile.hpp
   scene/tile_autotile.cpp
   scene/tilemap_draw.hpp
   scene/tilemap_draw.cpp
   scene/tilemap_collision.hpp
   scene/tilemap_collision.cpp
-  scene/volume_convert.hpp
-  scene/volume_convert.cpp
   scene/tilemap_occluder.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp

@@ -127,7 +127,7 @@ TEST_F(NetProtocolTest, ObjectMessagesRoundTrip) {
   EXPECT_EQ(back->get_as<std::string>("name"_key), "Bullet");
   auto* bpose = dynamic_cast<genie::pose_component*>(back->find_component("PoseComponent"_key));
   ASSERT_NE(bpose, nullptr);
-  EXPECT_EQ(bpose->as<std::vector<float>>("position"_key), (std::vector<float>{3.0f, 4.0f}));
+  EXPECT_EQ(bpose->as<std::vector<float>>("position"_key), (std::vector<float>{3.0f, 4.0f, 0.0f}));
 
   genie::msg_reparent rp;
   rp.id = {1, 2};

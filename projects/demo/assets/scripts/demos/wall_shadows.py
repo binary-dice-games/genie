@@ -18,7 +18,7 @@ class WallShadows(Behaviour):
         self.buttons = Buttons('Toggle')
         self.mode = 0
         torch = genie.scene.find('Torch')
-        self.center = torch.pose.position if torch else vec2(0.0, 0.0)
+        self.center = torch.pose.position.xy if torch else vec2(0.0, 0.0)
         self.apply()
 
     def apply(self):

@@ -128,13 +128,17 @@ int tile_stack_rows(const tilemap_component& map, const tileset_asset* tileset, 
 
 /// @brief Local y of the floor line the tile at @p cell stands on: the bottom
 ///        edge of its cell (the top one when mirrored upside down), moved
-///        down by `tile_stack_rows()` cells.
+///        down by `tile_stack_rows()` cells. A tile sprite with
+///        `"sort_per_tile"` off stands every tile on the bottom edge of
+///        all its tiles: one card (spec/56_scene_grid/DESIGN.md 3.5).
 float tile_floor_y(const tilemap_component& map, tile_coord cell);
 
 /// @brief Local point the billboard of the upright tile at @p cell stands on:
 ///        the middle of its cell on `tile_floor_y()`. In a turned view the
 ///        pieces of a stamp share the middle of the stamp, so the stamp stays
-///        in one piece (spec/53_view_directions/DESIGN.md section 3.3).
+///        in one piece (spec/53_view_directions/DESIGN.md section 3.3). Every
+///        tile of a one-card tile sprite stands on the middle of the card's
+///        floor line, in every view (spec/56_scene_grid/DESIGN.md 3.5).
 vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_heading heading = view_heading::north);
 
 /// @brief World sort point of the tile at @p cell: its cell's bounding-box

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/math/transform2d.hpp"
+#include "src/math/vec3.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -15,23 +16,17 @@ namespace bdg::genie {
  * @brief Local position, rotation, and scale of an `object`.
  *
  * Fields (registered by `register_pose_component()`):
- *  - `"position"` (`vec2`, a single vector field -- see
- *    `spec/02_math/DESIGN.md`, default `{0, 0}`) -- local position.
+ *  - `"position"` (`vec3`, a single vector field -- see
+ *    `spec/02_math/DESIGN.md`, default `{0, 0, 0}`) -- local position in
+ *    world units: `x` sideways, `y` depth on the floor, `z` height
+ *    (spec/56_scene_grid/DESIGN.md 3.2). Rotation and scale act on `(x, y)`;
+ *    `z` only adds along the parent chain. A two-component value (older
+ *    content) reads as `z = 0`.
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
- *  - `"depth"` (`float`, default `0`) -- the sort key of a layer whose
- *    `"sort_mode"` is `"Depth"`: larger is further back and drawn first
- *    (`sort_cells()`, spec/28_unified_deferred_rendering/DESIGN.md section
- *    3.5). On a light it is the light's height above the scene plane. There
- *    is no depth buffer: draw order alone decides overlap. Unlike
- *    position/rotation/scale, this has no dedicated setter:
- *    it doesn't affect the XY culling AABB `layer`'s quad-tree tracks, so
- *    there's nothing to mark dirty -- write it as a plain field, the same as
- *    `sprite_component`'s `width`/`height`; read it via the cached `depth()`
- *    accessor below.
- *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key in a
- *    layer whose `"sort_mode"` is not `"Depth"`: higher is drawn in front.
+ *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key of the
+ *    object's sorting group in its layer: higher is drawn in front.
  *    Among a group's children it orders them before hierarchy order
  *    (spec/27_sprite_sorting/DESIGN.md section 3.2).
  *  - `"sort_offset"` (`vec2`, default `{0, 0}`) -- local-space offset from
@@ -80,11 +75,16 @@ class pose_component : public component {
    */
   void set_position(float x, float y);
 
-  /// @brief Sets `"elevation"`, in levels. Height does not move the object in
-  ///        the culling index.
-  void set_elevation(float levels) {
-    (*this)[bison::key_t{"elevation"}] = levels;
-  }
+  /// @brief Sets all three coordinates, with `set_position()`'s dirty
+  ///        tracking.
+  void set_position(float x, float y, float z);
+
+  /// @brief Sets the height `z` (world units), keeping `x` and `y`. Height
+  ///        does not move the object in the culling index.
+  void set_z(float z);
+
+  /// @brief Local height `z` (world units, default 0).
+  float z() const { return position().z; }
 
   /// @brief Same dirty-tracking contract as `set_position()`, for rotation.
   void set_rotation(float radians);
@@ -92,8 +92,8 @@ class pose_component : public component {
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 
-  /// @brief `"position"` (default `{0, 0}`), read without writing.
-  vec2 position() const;
+  /// @brief `"position"` (default `{0, 0, 0}`), read without writing.
+  vec3 position() const;
 
   /// @brief Local translation added when drawing only, never serialized:
   ///        smooths predicted motion (spec/46_network_prediction section 4).
@@ -105,17 +105,6 @@ class pose_component : public component {
       return;
     draw_offset_ = offset;
     mark_owner_dirty();
-  }
-
-  /// @brief Cached `get_as<float>("depth"_key, 0.0f)`. Read for every object
-  ///        carrying a `PoseComponent` on (nearly) every render pass -- see
-  ///        `component.hpp`'s "Hot field pointer cache" section.
-  float depth() const { return cached_field_or<float>(*this, depth_field_, bison::key_t{"depth"}, 0.0f); }
-
-  /// @brief `"elevation"` (default 0): height above the floor in levels, the
-  ///        z of a volume scene (spec/55_side_view/DESIGN.md section 2).
-  float elevation() const {
-    return cached_field_or<float>(*this, elevation_field_, bison::key_t{"elevation"}, 0.0f);
   }
 
   /// @brief Cached `"sort_order"` (default `0`).
@@ -135,14 +124,12 @@ class pose_component : public component {
 
   vec2 draw_offset_{0.0f, 0.0f};
 
-  // Hot field pointer cache (component.hpp) for local_transform()/depth()/
-  // the set_*() setters -- position/rotation/scale/depth are read or
+  // Hot field pointer cache (component.hpp) for local_transform() and
+  // the set_*() setters -- position/rotation/scale are read or
   // written on (nearly) every frame for every object in the scene.
   mutable bison::field* position_field_ = nullptr;
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;
-  mutable bison::field* depth_field_ = nullptr;
-  mutable bison::field* elevation_field_ = nullptr;
   mutable bison::field* sort_order_field_ = nullptr;
   mutable bison::field* sort_offset_field_ = nullptr;
 };

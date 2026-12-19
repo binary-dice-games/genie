@@ -19,8 +19,8 @@
             "fields": {
               "color": [
                 1.0,
-                0.699999988079071,
-                0.3499999940395355
+                0.7,
+                0.35
               ],
               "floor_pivot": [
                 0.0,
@@ -32,21 +32,12 @@
             }
           },
           {
-            "class": "SpriteComponent",
-            "fields": {
-              "emissive": 1.0,
-              "height": 32.0,
-              "size_mode": "Manual",
-              "width": 16.0
-            }
-          },
-          {
             "class": "PoseComponent",
             "fields": {
-              "depth": 0.5,
               "position": [
                 -70.0,
-                -22.0
+                -22.0,
+                0.0
               ]
             }
           },
@@ -57,18 +48,37 @@
               "synced_nodes": "",
               "synced_revision": "ff19fc134434b46f"
             }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "emissive": 1.0,
+              "height": 32.0,
+              "size_mode": "Manual",
+              "width": 16.0
+            }
           }
         ],
         "fields": {
           "name": "Torch",
           "sibling_order": 12
         },
-        "key": "#d66a6fc1",
+        "key": "Torch",
         "node": "#f3d48e5b"
       }
     ],
     "class": "Object",
     "components": [
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
       {
         "class": "SpriteComponent",
         "fields": {
@@ -77,16 +87,6 @@
           "pivot_source": "Image",
           "size_mode": "Manual",
           "width": 192.0
-        }
-      },
-      {
-        "class": "PoseComponent",
-        "fields": {
-          "depth": 0.5,
-          "position": [
-            0.0,
-            0.0
-          ]
         }
       }
     ],

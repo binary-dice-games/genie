@@ -415,12 +415,10 @@ void tile_palette_window::update_checked(context& gs) {
   int32_t value = 0;
   auto [map, ts] = selected_map(gs);
   // Floor / Wall / Sides / Top, for volume maps (spec/53_view_directions).
-  // In a volume scene a flat orthogonal map offers the faces too: picking
-  // one makes it a volume map.
-  const auto sc = gs.scene_manager ? gs.scene_manager->find(gs.editor_manager->active_scene()) : nullptr;
+  // A flat orthogonal map offers the faces too: picking one makes it a
+  // volume map. A tile sprite is never one (spec/56_scene_grid 3.5).
   const bool volume = map && (map->volume() ||
-                                 (sc && sc->volume_space() &&
-                                     map->grid(ts).orientation() == tile_orientation::Orthogonal));
+      (!map->tile_sprite() && map->grid(ts).orientation() == tile_orientation::Orthogonal));
   const tile_surface surface = gs.editor_manager->current_tile_surface();
   (*floor_ptr_)["visible"_key] = volume;
   (*wall_ptr_)["visible"_key] = volume;

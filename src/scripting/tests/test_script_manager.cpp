@@ -530,6 +530,30 @@ class Bridge(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "readonly_denied"));
 }
 
+TEST_F(ScriptManagerTest, AVec2PositionKeepsTheHeightAndAVec3SetsIt) {
+  write("scripts/height.py", R"(
+from genie import Behaviour, vec2, vec3
+class Height(Behaviour):
+    def on_start(self):
+        pose = self.object.pose
+        pose.set_position(1, 2, 30)
+        pose.position = vec2(3, 4)
+        self.kept = pose.position.z
+        pose.set_position(5, 6)
+        self.kept_by_call = pose.position.z
+        pose.position = vec3(7, 8, 9)
+        self.xy = pose.position.xy.x
+)");
+  auto obj = add_object("Hero", 0.0f, 0.0f, {"scripts/height.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "kept"), 30.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "kept_by_call"), 30.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "xy"), 7.0f);
+  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  EXPECT_FLOAT_EQ(pose->z(), 9.0f);
+}
+
 TEST_F(ScriptManagerTest, MethodsTakePositionalAndKeywordArguments) {
   write("scripts/calls.py", R"(
 from genie import Behaviour
@@ -539,7 +563,7 @@ class Calls(Behaviour):
         self.object.pose.set_scale(x=2.0, y=3.0)
         self.tagged = self.object.has_tag('player')
         try:
-            self.object.pose.set_position(1, 2, 3)
+            self.object.pose.set_position(1, 2, 3, 4)
             self.too_many = False
         except TypeError:
             self.too_many = True

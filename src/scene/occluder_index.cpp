@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file occluder_index.cpp
 #include "src/scene/occluder_index.hpp"
+#include "src/math/scene_grid.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/occluder_component.hpp"
@@ -122,12 +123,12 @@ int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec
   // Occluder shapes stand on their object's floor point, drawn upward.
   lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object& obj, occluder_component& comp) {
     const transform2d world = obj.world_transform();
-    if (static_cast<int64_t>(std::floor(world.ty / level_height)) != row)
+    if (grid_index(world.ty, level_height) != row)
       return;
     const size_t first = out.size();
     if (!comp.append_edges(obj, next, out))
       return;
-    const float rise = offset.y - elevation_of(obj) * level_height - world.ty;
+    const float rise = offset.y - height_of(obj) - world.ty;
     for (size_t i = first; i < out.size(); ++i) {
       out[i].a = {out[i].a.x + offset.x, out[i].a.y + rise};
       out[i].b = {out[i].b.x + offset.x, out[i].b.y + rise};
@@ -141,7 +142,7 @@ int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec
       return;
     const transform2d world = map.world_transform(ts);
     const transform2d plane{
-        world.m00, 0.0f, 0.0f, world.m11, world.tx + offset.x, offset.y - elevation_of(obj) * level_height};
+        world.m00, 0.0f, 0.0f, world.m11, world.tx + offset.x, offset.y - map.grid_elevation(ts) * level_height};
     const float cell_depth = map.grid(ts).cell_size().y;
     const uint32_t mask = map.occluder_light_mask();
     const auto close = [&](size_t first) {
@@ -150,7 +151,7 @@ int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec
     };
     for (const slice_occluders& slice : tilemap_slice_occluders(map, *ts)) {
       const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell_depth}).y;
-      if (static_cast<int64_t>(std::floor(depth / level_height)) != row)
+      if (grid_index(depth, level_height) != row)
         continue;
       for (const tile_occluder_outline& outline : slice.outlines) {
         const size_t loops = out.size();

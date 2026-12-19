@@ -98,11 +98,11 @@ TEST_F(UndoHistoryTest, ComponentAndFieldLabels) {
   em().execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "PoseComponent"_key));
   EXPECT_EQ(em().undo_description(), "Add Pose to \"Lamp\"");
 
-  dynamic depth;
-  depth["depth"_key] = 2.0f;
-  em().execute(*ctx_, std::make_unique<genie::set_field_command>(ref, "depth"_key, std::move(depth),
+  dynamic order;
+  order["sort_order"_key] = int32_t{2};
+  em().execute(*ctx_, std::make_unique<genie::set_field_command>(ref, "sort_order"_key, std::move(order),
                                                                  "PoseComponent"_key));
-  EXPECT_EQ(em().undo_description(), "Set \"Lamp\" Pose.Depth = 2");
+  EXPECT_EQ(em().undo_description(), "Set \"Lamp\" Pose.Sort Order = 2");
 
   em().execute(*ctx_, std::make_unique<genie::remove_component_command>(ref, "PoseComponent"_key));
   EXPECT_EQ(em().undo_description(), "Remove Pose from \"Lamp\"");

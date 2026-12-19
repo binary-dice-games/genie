@@ -148,13 +148,13 @@ TEST_F(PrefabManagerTest, CreateFromObjectPutsThePrefabRootAtTheOrigin) {
   auto tree = asset->root_copy();
   auto* prefab_pose = pose_of(*tree);
   ASSERT_NE(prefab_pose, nullptr);
-  EXPECT_EQ(prefab_pose->get_as<std::vector<float>>("position"_key), (std::vector<float>{0.0f, 0.0f}))
+  EXPECT_EQ(prefab_pose->get_as<std::vector<float>>("position"_key), (std::vector<float>{0.0f, 0.0f, 0.0f}))
       << "the scene position does not carry over to the prefab";
 
-  EXPECT_EQ(pose_of(enemy)->get_as<std::vector<float>>("position"_key), (std::vector<float>{120.0f, -45.0f}))
+  EXPECT_EQ(pose_of(enemy)->get_as<std::vector<float>>("position"_key), (std::vector<float>{120.0f, -45.0f, 0.0f}))
       << "the source object stays where it was";
   auto copy = prefabs().instantiate_prefab("prefabs/enemy.prefab", "Demo"_key, "L"_key, nullptr, "", std::nullopt);
-  EXPECT_EQ(pose_of(*copy)->get_as<std::vector<float>>("position"_key), (std::vector<float>{0.0f, 0.0f}));
+  EXPECT_EQ(pose_of(*copy)->get_as<std::vector<float>>("position"_key), (std::vector<float>{0.0f, 0.0f, 0.0f}));
 }
 
 TEST_F(PrefabManagerTest, WritesBakedFileAndJsonSourceWithItsMeta) {
@@ -211,14 +211,14 @@ TEST_F(
       std::nullopt,
       nullptr,
       "A",
-      std::array<float, 2>{3, 4});
+      std::array<float, 3>{3, 4, 0});
   auto b = prefabs().instantiate_prefab(
       "enemy.prefab", "Demo"_key, std::nullopt, nullptr, "", std::nullopt);
   EXPECT_EQ(a->get_as<std::string>("name"_key), "A");
   EXPECT_EQ(b->get_as<std::string>("name"_key), "Enemy");
   EXPECT_EQ(
       pose_of(*a)->get_as<std::vector<float>>("position"_key),
-      (std::vector<float>{3, 4}));
+      (std::vector<float>{3, 4, 0}));
   EXPECT_NE(a->id().id, b->id().id);
   auto* wa = child_named(*a, "Weapon");
   auto* wb = child_named(*b, "Weapon");

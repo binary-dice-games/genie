@@ -10,6 +10,12 @@ Builds on 53 (volume maps, faces, row ordering),
 [../17_navigation/DESIGN.md](../17_navigation/DESIGN.md). Project-wide
 decisions: [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
 
+Positions, the cell and the level rule follow
+[../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md): an object's
+height is `position.z` in world units (no `"elevation"`), a level is one
+scene `"cell_size"` tall (no `"level_height"`), and an object's level is
+`floor(height / cell_size)` (its slice, 56 section 3.3).
+
 [../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) builds on this with a
 side view and vertical-plane games, and widens the level range.
 
@@ -19,7 +25,7 @@ A volume map (53) becomes a 3D grid: floor and wall faces on any **level**, so
 a house can have storeys. **Ramp** faces join a level to the next, characters
 walk up them, and navigation paths across levels.
 
-In scope: levels in storage, drawing and the editor; object elevation; ramps;
+In scope: levels in storage, drawing and the editor; object height; ramps;
 collision, navigation and lighting per level.
 
 Not in scope: sideview navigation on levels, falling with gravity (a drop is
@@ -29,9 +35,9 @@ different levels touching, levels for planar, isometric or hex maps.
 ## 2. Model
 
 - Levels are integers `0..31`, shared by the whole scene. A level is one cell
-  tall: level `L` is at height `L * level_height` (`scene` field
-  `"level_height"`, world units, default 32). A volume map whose cell height
-  differs logs a warning, since stacked rows would not meet.
+  tall: level `L` is at height `L * cell_size` (`scene` field
+  `"cell_size"`, world units, default 32; spec 56 3.1). Volume maps use the
+  scene cell, so stacked rows always meet.
 - A floor or ramp face of level `L` lies at or starts at that height; a wall
   face of level `L` stands on it. A wall stamp puts its bottom row on the
   current level and each row above on the next one (53 section 3.3).
@@ -66,31 +72,32 @@ plus 4). `tilemap_component::ramp_at()`, `ramp_run_at()` and
 rule, and editor and MCP writes clear the other face first as their own undo
 step so that undo restores it.
 
-### 3.2 Object elevation
+### 3.2 Object height
 
-`pose_component` gains `"elevation"` (`float`, levels, default 0, replicated,
-saved). An object's effective elevation is the sum along its parent chain, so
-a weapon or camera that is a child follows its owner. Its **level** is
-`floor(elevation + 0.5)`.
+An object's height is its pose's `z` (world units, replicated, saved; spec
+56 3.2). Its effective height (`height_of()`) is the sum along its parent
+chain, so a weapon or camera that is a child follows its owner. Its
+**level** is the scene cell holding that height (spec 56 3.3). (This
+project first added a pose `"elevation"` in levels, rounded with
+`floor(elevation + 0.5)`; 56 replaced both.)
 
 `FloorAgentComponent` (new, `"genie"`, parent `Component`) moves its object
 between levels. After each physics step it reads the object's floor point:
 
 1. On a ramp of the current level or the one below whose height there is
-   within a quarter level of the current elevation (it walked onto the ramp's
-   end): set elevation to that height. A ramp's high end over the ground is
+   within a quarter level of the current height (it walked onto the ramp's
+   end): set its height to that height. A ramp's high end over the ground is
    walked under, not climbed.
-2. Else on a floor at the current level: set elevation to that integer.
+2. Else on a floor at the current level: set its height to that floor's.
 3. Else drop to the highest floor below (level 0 is always ground).
 
-It changes elevation only, fires `on_level_changed(level)` and needs no
-input, so AI, players and replicas use it alike. `elevation` is distinct from
-the jump `"height"` planned in 47: height is added on top of elevation.
+It changes `z` only, fires `on_level_changed(level)` and needs no input, so
+AI, players and replicas use it alike. A jump (47) adds to `z` the same way.
 
 ### 3.3 What is drawn
 
 `CameraComponent` gains `"level_cull"` (`Auto` default, `Below`, `All`). The
-camera's level comes from its effective elevation.
+camera's level comes from its effective height.
 
 | `level_cull` | Drawn |
 |---|---|
@@ -178,7 +185,7 @@ A light has a level (its object's) and affects pixels of its storey only
 casters; `"all_levels"` (`bool`,
 default `true` for Directional lights, else `false`) lifts the limit. Raised
 floors are lit at their own ground position, so the lighting pass needs each
-pixel's storey and elevation: the G-buffer gains a target for them, written
+pixel's storey and height: the G-buffer gains a target for them, written
 only while a frame draws levels above 0. The existing height encoding
 (`[-64, 448]`, no spare flag) cannot hold it.
 
@@ -203,8 +210,8 @@ viewers see their own level; vision maps and fog stay level 0.
 - **Ramp arrows:** in a flat (2D) top Scene view every ramp shows a white
   arrow pointing uphill, so ramps and floors can be told apart. They are an
   editor overlay, never drawn in game.
-- New objects, drags and drops take the active level as elevation; the
-  Inspector edits `"elevation"`. Objects on other levels are tinted or hidden
+- New objects, drags and drops take the active level's height as `z`; the
+  Inspector edits the position's `z`. Objects on other levels are tinted or hidden
   like tiles and are not click-selectable.
 
 ## 5. Design decisions
@@ -241,7 +248,7 @@ viewers see their own level; vision maps and fog stay level 0.
 
 `src/scene` (tilemap, pose, camera, scene, new floor agent), `src/physics`,
 `src/navigation`, `src/imgui` and `src/render` (ordering, G-buffer target,
-lighting shaders of both backends), `src/net` (elevation replicated),
+lighting shaders of both backends), `src/net` (height replicated),
 `src/scripting`, `src/editor`, `src/mcp`, `docs/`. No bison or wish change
 expected.
 
@@ -262,8 +269,8 @@ expected.
 
 ## Built ahead by 55
 
-`"elevation"`, the scene's `"level_height"` and signed levels exist
-([../55_side_view/PLAN.md](../55_side_view/PLAN.md)).
+Signed levels exist ([../55_side_view/PLAN.md](../55_side_view/PLAN.md));
+55's `"elevation"` and `"level_height"` became `z` and `"cell_size"` in 56.
 
 ## Ramps and level navigation, built ahead
 
@@ -282,7 +289,7 @@ arrows (4) and navigation across levels (3.5) are implemented; see
 - The grid is a **navigation volume** (`set_volume()`): it knows each
   level's floors (blocked or not) and the air between them. Rejected: a grid
   per floor linked at ramps, which drops and flight would have to link
-  everywhere anyway. In a volume scene, static bodies, terrain zones,
+  everywhere anyway. Static bodies, terrain zones,
   dynamic obstacles, blocking floor tiles and walls act on their own level.
 - `allow_drops` (`find_path`, `find_path_3d`): a walker's orthogonal step off
   a floor into the air beside it falls to the first floor below, costing one
@@ -301,14 +308,14 @@ arrows (4) and navigation across levels (3.5) are implemented; see
 Collision (3.4) and `FloorAgentComponent` (3.2) are implemented, with
 `physics_manager` keeping one Box2D world per level, created on first use:
 
-- A volume scene in the `Floor` physics plane (spec 55 2.2) simulates each
-  level in its own world; planar scenes keep one world. A vertical-plane
+- A scene in the `Floor` physics plane (spec 55 2.2) simulates each
+  level in its own world. A vertical-plane
   scene has a world per depth row, so rows never touch; a body a script
   moves to another row is rebuilt in that row's world.
 - A volume map's floor faces collide by their tiles in their level's world,
   wall faces as strips in theirs; a ramp has no cell collision, only its side
   guards, built in the worlds of its level and the one above. A map's own
-  level (its object's elevation) offsets its tiles'.
+  level (its snapped height, spec 56 3.4) offsets its tiles'.
 - The floor agent runs after every step, rigidbody or not, over the scene's
   volume maps (a ramp beats a floor, a floor a drop). A level change sends
   `"level_changed"` (scripts: `on_level_changed(level)`); the next step

@@ -286,6 +286,14 @@ int tile_stack_rows(const tilemap_component& map, const tileset_asset* ts, tile_
 float tile_floor_y(const tilemap_component& map, tile_coord cell) {
   const tileset_asset* ts = map.cached_tileset();
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
+  // A one-card tile sprite stands on the bottom edge of all its tiles
+  // (spec/56_scene_grid/DESIGN.md 3.5).
+  if (map.tile_sprite() && !map.sort_per_tile()) {
+    if (const auto b = map.bounds()) {
+      const rect lower = grid.cell_bounds({(*b)[0], map.flip_y() ? (*b)[1] : (*b)[3]});
+      return map.flip_y() ? lower.min.y : lower.max.y;
+    }
+  }
   const rect bounds = grid.cell_bounds({cell.x, cell.y + tile_stack_rows(map, cell)});
   return map.flip_y() ? bounds.min.y : bounds.max.y;
 }
@@ -295,6 +303,14 @@ vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_headin
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
   const rect bounds = grid.cell_bounds(cell);
   float x = (bounds.min.x + bounds.max.x) * 0.5f;
+  // A one-card tile sprite turns as one billboard about the middle of its
+  // floor line (spec/56_scene_grid/DESIGN.md 3.5).
+  if (map.tile_sprite() && !map.sort_per_tile()) {
+    if (const auto b = map.bounds()) {
+      x = (grid.cell_bounds({(*b)[0], (*b)[1]}).min.x + grid.cell_bounds({(*b)[2], (*b)[3]}).max.x) * 0.5f;
+      return {x, tile_floor_y(map, cell)};
+    }
+  }
   if (heading != view_heading::north && loaded(ts)) {
     const tile_def* t = ts->tile(map.get_tile(cell));
     const tile_group* g = t ? ts->group(t->group) : nullptr;

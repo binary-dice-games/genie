@@ -159,9 +159,11 @@ re-query — no automatic replanning is implemented.
 
 Only *authoring* data is serialized, never the baked grid itself — the same
 principle `RigidbodyComponent` already establishes for Box2D bodies (zero
-live engine state, rebuilt each session). `scene` carries six plain fields
-(`"nav_grid_cell_size"`, `"nav_mode"`, `"nav_jump_height"`,
-`"nav_jump_distance"`, `"nav_agent_radius"`, `"nav_bounds_margin"`) that
+live engine state, rebuilt each session). `scene` carries five plain fields
+(`"nav_grid_cell_size"`, `"nav_jump_height"`,
+`"nav_jump_distance"`, `"nav_agent_radius"`, `"nav_bounds_margin"`; the
+`Topdown`/`Sideview` mode follows `"physics_plane"` since
+spec/56_scene_grid removed `"nav_mode"`) that
 ride along in `scene::save()`/`load()`'s existing binary serialization
 automatically; `nav_bake_params_from_scene()` converts them back into a
 `nav_bake_params` for `bake()`. `NavBlockingComponent`/`NavTerrainComponent`

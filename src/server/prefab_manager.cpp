@@ -684,7 +684,7 @@ std::shared_ptr<object> prefab_manager::instantiate_prefab(
     std::optional<bison::key_t> layer_key,
     object* parent,
     const std::string& name,
-    std::optional<std::array<float, 2>> position) {
+    std::optional<std::array<float, 3>> position) {
   auto sc = scenes_ ? scenes_->find(scene_name) : nullptr;
   if (!sc)
     throw std::runtime_error(
@@ -705,7 +705,7 @@ std::shared_ptr<object> prefab_manager::instantiate_prefab(
       pose = root->find_component("PoseComponent"_key);
     }
     (*pose)["position"_key] =
-        std::vector<float>{(*position)[0], (*position)[1]};
+        std::vector<float>{(*position)[0], (*position)[1], (*position)[2]};
   }
   link_parents(*root);
 
@@ -758,7 +758,7 @@ std::shared_ptr<prefab_asset> prefab_manager::create_from_object(
   // keeps its position, which is an implicit override of an instance root
   // (is_implicit_override()).
   if (auto* pose = copy->find_component("PoseComponent"_key))
-    (*pose)["position"_key] = std::vector<float>{0.0f, 0.0f};
+    (*pose)["position"_key] = std::vector<float>{0.0f, 0.0f, 0.0f};
   write_prefab(path, to_prefab_text(*copy));
   expanded e;
   try {
@@ -1207,10 +1207,10 @@ void register_prefab_manager() {
             std::optional<bison::key_t> layer_key;
             if (p.findField("layer"_key))
               layer_key = key_param(p, "layer"_key);
-            std::optional<std::array<float, 2>> pos;
+            std::optional<std::array<float, 3>> pos;
             if (auto* v = p.findField<std::vector<float>>("position"_key);
                 v && v->size() >= 2)
-              pos = std::array<float, 2>{(*v)[0], (*v)[1]};
+              pos = std::array<float, 3>{(*v)[0], (*v)[1], v->size() >= 3 ? (*v)[2] : 0.0f};
             const bison::key_t scene_name = key_param(p, "scene"_key);
             auto obj = mgr.instantiate_prefab(
                 p.get_as<std::string>("prefab"_key),
@@ -1231,7 +1231,7 @@ void register_prefab_manager() {
           attr<Description>(
               "Create a linked instance of a prefab in a loaded scene. Params: \"prefab\" (string "
               "path), \"scene\" (key_t), optional \"layer\" (key_t), \"parent\" (object), \"name\" "
-              "(string), \"position\" ([x, y]). Returns \"object\" (the new root) and \"id\".")});
+              "(string), \"position\" ([x, y] or [x, y, z]). Returns \"object\" (the new root) and \"id\".")});
   proto->addMethod(
       "create_from_object"_rkey,
       method{

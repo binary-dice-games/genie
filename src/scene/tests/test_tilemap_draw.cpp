@@ -3,8 +3,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 #include "src/scene/scene.hpp"
-#include "src/scene/volume_convert.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/layer.hpp"
@@ -290,9 +291,9 @@ TEST_F(TilemapDraw, TileSortOffsetMovesSortPoint) {
   EXPECT_EQ(cells[2].obj, f.character.get());
 }
 
-TEST_F(TilemapDraw, DepthLayerTilemapIsOneEntry) {
+TEST_F(TilemapDraw, IndexLayerTilemapIsOneEntry) {
   auto f = make_ysort(atlas(), 40.0f);
-  (*f.lyr)["sort_mode"_key] = "Depth"_key;
+  (*f.lyr)["sort_mode"_key] = "Index"_key;
   auto cells = sorted_cells(f);
   ASSERT_EQ(cells.size(), 2u);
   EXPECT_TRUE(cells[0].cell_index == genie::kTilemapCell || cells[1].cell_index == genie::kTilemapCell);
@@ -480,45 +481,4 @@ TEST_F(TilemapDraw, ARampSlopesFromItsLowToItsHighEdgeWithTheImageTopUphill) {
   EXPECT_TRUE(item.top);
   const std::vector<genie::volume_item> items = {{false, false, {8.0f, 8.0f}, 0}, item};
   EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 16.0f, 0.0f}), (std::vector<size_t>{1, 0}));
-}
-
-// -- Make Volume Scene (spec/55_side_view/DESIGN.md section 4) ----------------
-
-TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBack) {
-  namespace genie = bdg::genie;
-  using namespace bdg::bison;
-  genie::register_engine_classes();
-  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
-  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  std::shared_ptr<genie::object> obj = genie::object::create("Hero");
-  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  pose->set_position(40.0f, -48.0f);
-  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
-  map->set_tiles({{2, 1}, {3, -1}}, {5, 6});
-  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
-  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
-  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
-  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
-  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
-
-  auto conversion = genie::volume_conversion::apply(*sc, nullptr);
-  ASSERT_TRUE(conversion.has_value());
-  EXPECT_TRUE(sc->vertical_physics());
-  EXPECT_FLOAT_EQ(sc->level_height(), 16.0f);
-  EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
-  EXPECT_FLOAT_EQ(pose->elevation(), 3.0f);
-  // Cell (2, 1) is the block below the floor level one down, and so on.
-  EXPECT_EQ(map->get_tile({2, 0}, std::nullopt, {genie::tile_face::south, -2}), 5);
-  EXPECT_EQ(map->get_tile({3, 0}, std::nullopt, {genie::tile_face::south, 0}), 6);
-  EXPECT_EQ(map->get_tile({2, 1}), 0);
-  EXPECT_FALSE(genie::volume_conversion::apply(*sc, nullptr).has_value()) << "already a volume scene";
-
-  conversion->revert();
-  EXPECT_FALSE(sc->volume_space());
-  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
-  EXPECT_FLOAT_EQ(pose->elevation(), 0.0f);
-  EXPECT_EQ(map->get_tile({2, 1}), 5);
-  EXPECT_EQ(map->get_tile({3, -1}), 6);
 }

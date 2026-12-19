@@ -101,6 +101,10 @@ void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   if (child_layer && child_layer->get_as<std::string>("name"_key, std::string{}).empty())
     if (auto readable = lookup_registered_key_name(name.id))
       (*child_layer)["name"_key] = *readable;
+  if (auto* l = dynamic_cast<layer*>(child_layer.get())) {
+    l->set_owning_scene(this);
+    l->link_objects(); // converts older poses now that the cell is known
+  }
   set_collection_entry(*this, "layers"_key, name, std::move(child_layer));
   refresh_layers_order();
 }
@@ -145,13 +149,18 @@ void scene::for_each_layer_ordered(const std::function<void(key_t, layer&)>& fn)
       auto* layer_field = (*layers)->findField<dynamic_ptr>(child_key);
       if (!layer_field || !*layer_field)
         return;
-      if (auto* l = dynamic_cast<layer*>(layer_field->get()))
+      if (auto* l = dynamic_cast<layer*>(layer_field->get())) {
+        l->set_owning_scene(this);
         fn(child_key, *l);
+      }
     });
     return;
   }
 
-  (*layers)->forEachChild<layer>(fn);
+  (*layers)->forEachChild<layer>([&](key_t key, layer& l) {
+    l.set_owning_scene(this);
+    fn(key, l);
+  });
 }
 
 void scene::save(const std::string& path, const std::filesystem::path& resource_dir) const {
@@ -193,6 +202,16 @@ scene_ptr scene::load(const std::string& path, const std::filesystem::path& reso
   loaded->set_source_path(path);
 
   return loaded;
+}
+
+float scene::depth_coordinate(const object& obj) const {
+  if (vertical_physics())
+    return obj.world_transform().ty;
+  return height_of(obj);
+}
+
+int32_t scene::slice_of(const object& obj) const {
+  return slice_at(depth_coordinate(obj));
 }
 
 void scene::reindex_objects() {
@@ -277,21 +296,16 @@ void register_scene() {
           attr<Hidden>(), // edited by the Inspector's package list, not as a raw field
           attr<Category>("Packages"), attr<Order>(3)});
   proto->addField(
-      "space"_rkey,
-      field{"Planar"_key, attr<DisplayName>("Space"),
-          attr<Description>("\"Planar\": a flat 2D scene. \"Volume\": objects and tiles live in a 3D grid -- x "
-                            "sideways, y depth, z height -- seen from the top or the side (spec/55_side_view)."),
-          attr<Enum>(Enum::table{{"Planar", 0}, {"Volume", 1}}), attr<Category>("Space"), attr<Order>(10)});
-  proto->addField(
       "physics_plane"_rkey,
       field{"Floor"_key, attr<DisplayName>("Physics Plane"),
-          attr<Description>("Volume scenes: the plane the game is played in. \"Floor\" (x, y) for top-down games, "
+          attr<Description>("The plane the game is played in. \"Floor\" (x, y) for top-down games, "
                             "\"Vertical\" (x, z, gravity down) for side-scrollers."),
           attr<Enum>(Enum::table{{"Floor", 0}, {"Vertical", 1}}), attr<Category>("Space"), attr<Order>(11)});
   proto->addField(
-      "level_height"_rkey,
-      field{float{32.0f}, attr<DisplayName>("Level Height"),
-          attr<Description>("Volume scenes: world units per level of elevation; the cell size of volume maps."),
+      "cell_size"_rkey,
+      field{float{32.0f}, attr<DisplayName>("Cell Size"),
+          attr<Description>("The edge of the scene grid's cubic cell, in world units: a level is one cell tall "
+                            "and every tilemap's cells lie on this grid (spec/56_scene_grid)."),
           attr<Category>("Space"), attr<Order>(12)});
   proto->addField(
       "nav_grid_cell_size"_rkey,
@@ -301,26 +315,18 @@ void register_scene() {
           attr<Description>("World-unit size of one navigation-mesh grid cell (nav_manager::bake())."),
           attr<Category>("Navigation"), attr<Order>(4)});
   proto->addField(
-      "nav_mode"_rkey,
-      field{
-          "Topdown"_key,
-          attr<DisplayName>("Nav Mode"),
-          attr<Description>("One of \"Topdown\" (omnidirectional) or \"Sideview\" (ground/jump/fall-aware)."),
-          attr<Enum>(Enum::table{{"Topdown", 0}, {"Sideview", 1}}),
-          attr<Category>("Navigation"), attr<Order>(5)});
-  proto->addField(
       "nav_jump_height"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Height"),
-          attr<Description>("Sideview only: maximum vertical rise a jump edge may cover, world units."),
+          attr<Description>("Vertical plane only: maximum vertical rise a jump edge may cover, world units."),
           attr<Category>("Navigation"), attr<Order>(6)});
   proto->addField(
       "nav_jump_distance"_rkey,
       field{
           float{0.0f},
           attr<DisplayName>("Nav Jump Distance"),
-          attr<Description>("Sideview only: maximum horizontal reach a jump edge may cover, world units."),
+          attr<Description>("Vertical plane only: maximum horizontal reach a jump edge may cover, world units."),
           attr<Category>("Navigation"), attr<Order>(7)});
   proto->addField(
       "nav_agent_radius"_rkey,
@@ -385,6 +391,37 @@ void register_scene() {
           attr<Description>("O(1) lookup of a previously-reindex_objects()-indexed object by its stable "
                             "\"id\" field. Params: \"id\" (key_t). Returns \"object\" (object, a "
                             "non-owning reference -- do not retain past this call), absent if unknown.")});
+  proto->addMethod(
+      "cell_of"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            const grid_cell c = static_cast<scene&>(self).cell_of(
+                p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f), p.get_as<float>("z"_key, 0.0f));
+            dynamic result;
+            result["x"_key] = c.x;
+            result["y"_key] = c.y;
+            result["z"_key] = c.z;
+            return result;
+          },
+          attr<DisplayName>("cell_of"),
+          attr<Description>("The scene grid cell holding a world point (spec/56_scene_grid). Params: \"x\", "
+                            "\"y\", \"z\" (float, world units). Returns \"x\" (column), \"y\" (depth row), "
+                            "\"z\" (level) as int32.")});
+  proto->addMethod(
+      "slice_of"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            auto ref = resolve_ref_param(p, "object"_key);
+            if (auto* obj = dynamic_cast<object*>(ref.get()))
+              result["value"_key] = static_cast<scene&>(self).slice_of(*obj);
+            return result;
+          },
+          attr<DisplayName>("slice_of"),
+          attr<Description>("The slice an object is in: its level in the floor plane, its depth row in the "
+                            "vertical plane, 0 in a planar scene (spec/56_scene_grid 3.3). It picks the "
+                            "object's physics world and navigation slice. Params: \"object\" (object). Returns "
+                            "\"value\" (int32), absent for an unknown object.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Scene"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("scene")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The top-level scene graph root."));

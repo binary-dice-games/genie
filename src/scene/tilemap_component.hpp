@@ -10,6 +10,7 @@
 #include "src/assets/tileset_asset.hpp"
 #include "src/math/color.hpp"
 #include "src/math/rect.hpp"
+#include "src/math/scene_grid.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
@@ -26,6 +27,8 @@
 #include <vector>
 
 namespace bdg::genie {
+
+class scene;
 
 class asset_manager;
 class atlas_asset;
@@ -248,18 +251,15 @@ class tilemap_component : public component {
 
   /// @brief `"volume"`: the map holds floor and wall faces.
   bool volume() const {
-    return cached_field_or<bool>(*this, volume_field_, bison::key_t{"volume"}, false);
+    return !tile_sprite_ && cached_field_or<bool>(*this, volume_field_, bison::key_t{"volume"}, false);
   }
   /// @brief `"wall_thickness"`: width of a wall's collision strip.
   float wall_thickness() const {
     return cached_field_or<float>(*this, wall_thickness_field_, bison::key_t{"wall_thickness"}, 4.0f);
   }
 
-  /// @brief Turns a planar map into a volume one, on every page: the tiles of
-  ///        a `"Flat"` map become floor faces, those of an `"Upright"` map X
-  ///        walls, with the rows of an intact stamp (found through
-  ///        @p tileset) on successive levels of its base row. No-op for a
-  ///        volume map.
+  /// @brief Turns a planar map into a volume one, on every page: its tiles
+  ///        become floor faces. No-op for a volume map or a tile sprite.
   void make_volume(const tileset_asset* tileset);
 
   /// @brief A copy of the tiles and the `"volume"` flag, for
@@ -447,8 +447,64 @@ class tilemap_component : public component {
     return overhang_;
   }
 
-  /// @brief `"cell_size"`, or @p tileset's `tile_size` when it is zero.
+  /**
+   * @brief The map's cell. On the scene grid (`on_scene_grid()`) it is the
+   *        scene's `"cell_size"` divided by `divisions()`, square; off it,
+   *        `authored_cell_size()` (spec/56_scene_grid/DESIGN.md 3.4).
+   */
   vec2 cell_size(const tileset_asset* tileset) const;
+
+  /// @brief `"cell_size"`, or @p tileset's `tile_size` when it is zero: the
+  ///        cell of a map off the scene grid, and the hint that picks
+  ///        `divisions()` when `"cell_divisions"` is 0.
+  vec2 authored_cell_size(const tileset_asset* tileset) const;
+
+  /// @brief `"cell_divisions"` (0 = from the authored cell size): how many
+  ///        map cells span one scene cell along each axis.
+  int32_t cell_divisions() const {
+    return cached_field_or<int32_t>(*this, cell_divisions_field_, bison::key_t{"cell_divisions"}, 0);
+  }
+
+  /**
+   * @brief Map cells per scene cell in use, 1..8: `"cell_divisions"` when
+   *        set, else the scene cell over the authored cell height, rounded.
+   *        A volume map always uses 1 (its levels are scene levels). Only
+   *        meaningful on the scene grid.
+   */
+  int32_t divisions(const tileset_asset* tileset) const;
+
+  /// @brief The scene whose grid this map lies on: its owner's layer's
+  ///        scene, or null when detached.
+  const scene* grid_scene() const;
+
+  /// @brief Whether the map's cells are snapped to the scene grid: an
+  ///        orthogonal map whose owner is in a scene's layer
+  ///        (spec/56_scene_grid/DESIGN.md 3.4). Isometric and hex maps keep
+  ///        their own lattice.
+  bool on_scene_grid(const tileset_asset* tileset) const;
+
+  /**
+   * @brief The map's grid origin, in map cells (`cell_size()`): its owner's
+   *        world position (`z` from its effective elevation) rounded to the
+   *        nearest point of the map's lattice, ties away from zero. Drawing,
+   *        collision, navigation and picking place the map there; the
+   *        position field keeps its authored value.
+   */
+  grid_cell grid_origin(const tileset_asset* tileset = nullptr) const;
+
+  /// @brief The scene level the map's own level 0 is on: its grid origin's
+  ///        `z` in scene levels (`floor(z / divisions())`) on the scene grid,
+  ///        else its owner's elevation rounded.
+  int32_t grid_level(const tileset_asset* tileset = nullptr) const;
+
+  /// @brief The map's height in scene levels: its grid origin's `z` over
+  ///        `divisions()` on the scene grid (a whole number of map cells),
+  ///        else its owner's height over `level_unit()`.
+  float grid_elevation(const tileset_asset* tileset = nullptr) const;
+
+  /// @brief World units per level: the scene's cell, or the authored cell
+  ///        height of a detached map.
+  float level_unit() const;
 
   /// @brief The grid in the owning object's local space: the tileset's
   ///        orientation (orthogonal without one), scaled to `cell_size()`.
@@ -458,6 +514,10 @@ class tilemap_component : public component {
   ///        (identity when detached) after the mirror. @p tileset gives the
   ///        cell size; omitted, the cached one does.
   transform2d world_transform(const tileset_asset* tileset = nullptr) const;
+
+  /// @brief @p base snapped to the scene grid: translation only, rounded to
+  ///        the map's lattice (`on_scene_grid()`), else @p base unchanged.
+  transform2d snapped(const transform2d& base, const tileset_asset* tileset) const;
 
   /// @brief `world_transform()` at the owner's drawn position
   ///        (`object::draw_transform()`).
@@ -495,7 +555,7 @@ class tilemap_component : public component {
   // One setting for the whole map: either every tile is a standing card or
   // every tile is floor.
 
-  /// @brief `"cast_shadows"`: every tile of an `Upright` map throws a shadow.
+  /// @brief `"cast_shadows"`: every tile of a tile sprite throws a shadow.
   bool casts_shadows() const {
     return cached_field_or<bool>(*this, cast_shadows_field_, bison::key_t{"cast_shadows"}, false);
   }
@@ -503,18 +563,16 @@ class tilemap_component : public component {
   bool receives_shadows() const {
     return cached_field_or<bool>(*this, receive_shadows_field_, bison::key_t{"receive_shadows"}, true);
   }
-  /// @brief Whether `"ground_orientation"` is `"Flat"` (the default: tiles are
-  ///        part of the ground, never cast). `"Upright"` makes every tile a
-  ///        standing wall (a billboard under perspective).
-  /// @note Always true for a volume map: its floor is ground and its walls
-  ///       are faces.
-  bool flat_on_ground() const {
-    if (volume())
-      return true;
-    return cached_field_or<bison::key_t>(
-               *this, ground_orientation_field_, bison::key_t{"ground_orientation"}, bison::key_t{"Flat"})
-        == bison::key_t{"Flat"};
-  }
+  /// @brief Whether the tiles are part of the ground (never cast). True for
+  ///        every `TilemapComponent`: a volume map's walls are faces. False
+  ///        for a `TileSpriteComponent`, whose tiles stand upright (a
+  ///        billboard under perspective; spec/56_scene_grid/DESIGN.md 3.5).
+  bool flat_on_ground() const { return !tile_sprite_; }
+
+  /// @brief Whether this is a `TileSpriteComponent`: upright tile art that
+  ///        moves freely with its pose, never snapped to the scene grid
+  ///        (spec/56_scene_grid/DESIGN.md section 3.5).
+  bool tile_sprite() const { return tile_sprite_; }
   /// @brief `"occlusion"`: the map's occluder tiles block light
   ///        (spec/50_light_occlusion/DESIGN.md section 3.2); default true.
   bool occludes() const { return cached_field_or<bool>(*this, occlusion_field_, bison::key_t{"occlusion"}, true); }
@@ -537,6 +595,10 @@ class tilemap_component : public component {
   float shadow_height_override() const {
     return cached_field_or<float>(*this, shadow_height_field_, bison::key_t{"shadow_height"}, 0.0f);
   }
+
+ protected:
+  /// Set by `tile_sprite_component`'s constructor.
+  bool tile_sprite_ = false;
 
  private:
   struct chunk_slot {
@@ -584,13 +646,15 @@ class tilemap_component : public component {
   mutable bison::field* chunks_field_ = nullptr;
   mutable bison::field* tileset_field_ = nullptr;
   mutable bison::field* cell_size_field_ = nullptr;
+  mutable bison::field* cell_divisions_field_ = nullptr;
+  mutable bool warned_grid_transform_ = false;
+  mutable bool warned_grid_cell_ = false;
   mutable bison::field* color_field_ = nullptr;
   mutable bison::field* emissive_field_ = nullptr;
   mutable bison::field* collision_field_ = nullptr;
   mutable bison::field* seed_field_ = nullptr;
   mutable bison::field* cast_shadows_field_ = nullptr;
   mutable bison::field* receive_shadows_field_ = nullptr;
-  mutable bison::field* ground_orientation_field_ = nullptr;
   mutable bison::field* shadow_height_field_ = nullptr;
   mutable bison::field* occlusion_field_ = nullptr;
   mutable bison::field* light_mask_field_ = nullptr;
@@ -616,6 +680,13 @@ std::vector<int32_t> pack_cells(const std::vector<tile_coord>& cells);
 /// @brief Unpacks the flat method format (an odd trailing value is
 ///        ignored).
 std::vector<tile_coord> unpack_cells(const std::vector<int32_t>& flat);
+
+/**
+ * @brief The height, in world units, @p obj is drawn and simulated at: a
+ *        tilemap on the scene grid's snapped height (`grid_elevation()`
+ *        levels, spec/56_scene_grid/DESIGN.md 3.4), else `height_of(obj)`.
+ */
+float placed_height(const object& obj);
 
 /**
  * @brief Register `tilemap_component` as `"TilemapComponent"` (parent

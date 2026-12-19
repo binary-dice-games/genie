@@ -616,7 +616,7 @@ TEST_F(AnimationManagerTest, ImagePivotSourceUsesTheFramesGroundPivot) {
 TEST_F(AnimationManagerTest, AnimatedTilesSendTheirPivotsPerCell) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Map");
-  set_pose(*obj, 10.0f, 20.0f);
+  set_pose(*obj, 32.0f, 64.0f); // on the scene grid (spec/56_scene_grid)
   auto map = add_map(*obj, *assets);
   map->set_tiles({{1, 0}, {0, 2}}, {1, 1});
   (*map)["loop"_key] = false; // the map's own clock: deterministic frames
@@ -633,8 +633,8 @@ TEST_F(AnimationManagerTest, AnimatedTilesSendTheirPivotsPerCell) {
     fist_at[c.cell] = c.points.at("fist");
   }
   // 32 px tiles in 32-unit cells: (1.0, 0.5) of cell (1, 0) is (64, 16).
-  EXPECT_EQ(fist_at[(std::vector<int32_t>{1, 0})], (std::vector<float>{74.0f, 36.0f}));
-  EXPECT_EQ(fist_at[(std::vector<int32_t>{0, 2})], (std::vector<float>{42.0f, 100.0f}));
+  EXPECT_EQ(fist_at[(std::vector<int32_t>{1, 0})], (std::vector<float>{96.0f, 80.0f}));
+  EXPECT_EQ(fist_at[(std::vector<int32_t>{0, 2})], (std::vector<float>{64.0f, 144.0f}));
 
   anim_mgr->debug_step(*sc, 0.5f); // same frame
   EXPECT_EQ(calls.size(), 3u);

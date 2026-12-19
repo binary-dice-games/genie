@@ -17,7 +17,7 @@ namespace bdg::genie {
 class tilemap_component;
 
 /**
- * @brief Keeps its object's `"elevation"` on the walkable surface under it
+ * @brief Keeps its object's height (pose `z`) on the walkable surface under it
  * (spec/54_tilemap_levels/DESIGN.md section 3.2): up and down ramps, onto
  * the floor of its level, and down to the highest floor below when there is
  * none.
@@ -61,9 +61,12 @@ inline constexpr float kRampSnapLevels = 0.25f;
  *        spec/54_tilemap_levels/DESIGN.md section 3.2:
  *        1. a ramp of the agent's level, or of the level below, whose height
  *           there is within `kRampSnapLevels` of @p elevation (`ramp`);
- *        2. else the floor of its level, `floor(elevation + 0.5)`; level 0 is
- *           always ground (`floor`);
+ *        2. else the floor of the level it is nearest, `floor(elevation +
+ *           0.5)`; level 0 is always ground (`floor`);
  *        3. else the highest floor below (`drop`).
+ *        The nearest level is the agent's surface search only: the slice
+ *        that places its body is `scene::slice_of()` (spec/56_scene_grid
+ *        3.3), which changes once the agent stands on the upper floor.
  */
 floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, float elevation);
 

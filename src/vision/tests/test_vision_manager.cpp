@@ -48,12 +48,12 @@ class VisionManagerTest : public ::testing::Test {
         "PoseComponent"_key,
         dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     lyr->add_object(
-        key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+        bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
     return obj;
   }
 
   template <typename T>
-  std::shared_ptr<T> add(genie::object& obj, key_t klass) {
+  std::shared_ptr<T> add(genie::object& obj, bdg::bison::key_t klass) {
     auto c = dynamic::instantiate<T>("genie"_key, klass);
     obj.set_component(
         klass, dynamic_ptr{std::static_pointer_cast<dynamic>(c)});
@@ -105,7 +105,7 @@ TEST_F(VisionManagerTest, RevealAndClearWriteTheMemory) {
   auto map = add<genie::vision_map_component>(
       *map_object, "VisionMapComponent"_key);
   // Only a registered object has an id; this bare scene gives none.
-  (*map_object)["id"_key] = key_t{"map"};
+  (*map_object)["id"_key] = bdg::bison::key_t{"map"};
   vision->tick(*sc, 0.1f); // attaches the memory
   vision->reveal(*sc, map_object->id(), {4, 2, 7});
   EXPECT_TRUE(map->is_explored({4, 2}));

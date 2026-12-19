@@ -83,7 +83,7 @@ TEST_F(AnimatableTest, WriteGoesThroughTheSetterAndDirtiesCulling) {
 
   auto* pose = dynamic_cast<genie::component*>(obj->find_component("PoseComponent"_key));
   ASSERT_TRUE(genie::write_animated_field(*obj, pose, "position"_key, field{std::vector<float>{100.0f, 100.0f}}));
-  EXPECT_EQ(pose->get_as<std::vector<float>>("position"_key, {}), (std::vector<float>{100.0f, 100.0f}));
+  EXPECT_EQ(pose->get_as<std::vector<float>>("position"_key, {}), (std::vector<float>{100.0f, 100.0f, 0.0f}));
   EXPECT_EQ(lyr->query(far_away).size(), 1u);
 
   EXPECT_FALSE(genie::write_animated_field(*obj, nullptr, "name"_key, field{std::string{"x"}}));

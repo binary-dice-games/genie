@@ -80,12 +80,12 @@ json instantiate_prefab(tool_context& tc, const json& a) {
         require_not_sketch(l);
     });
   }
-  std::optional<std::array<float, 2>> pos;
+  std::optional<std::array<float, 3>> pos;
   if (a.contains("position")) {
-    if (!a["position"].is_array() || a["position"].size() != 2)
-      throw tool_error("invalid_argument", "'position' must be [x, y]");
-    pos = std::array<float, 2>{
-        a["position"][0].get<float>(), a["position"][1].get<float>()};
+    const json& v = a["position"];
+    if (!v.is_array() || v.size() < 2 || v.size() > 3)
+      throw tool_error("invalid_argument", "'position' must be [x, y] or [x, y, z]");
+    pos = std::array<float, 3>{v[0].get<float>(), v[1].get<float>(), v.size() == 3 ? v[2].get<float>() : 0.0f};
   }
   auto cmd = std::make_unique<instantiate_prefab_command>(
       path, sc.key, layer, parent, a.value("name", std::string{}), pos);

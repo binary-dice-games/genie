@@ -18,10 +18,11 @@ namespace bdg::genie {
 
 class object;
 
-/// @brief A layer's `"sort_mode"` (DESIGN section 4).
-enum class sort_mode { Index, Depth, YSort, Axis };
+/// @brief A layer's `"sort_mode"` (DESIGN section 4). The old `Depth` mode
+///        loads as `Index` (spec/56_scene_grid/DESIGN.md section 3.7).
+enum class sort_mode { Index, YSort, Axis };
 
-/// @brief @p lyr's `"sort_mode"`; an unknown key reads as `Depth`.
+/// @brief @p lyr's `"sort_mode"`; an unknown key reads as `Index`.
 sort_mode layer_sort_mode(const layer& lyr);
 
 /// @brief Total order of one sorting group within its layer, compared
@@ -41,8 +42,8 @@ struct sort_key {
 ///        place (spec/27_sprite_sorting/DESIGN.md section 6.4).
 inline constexpr uint16_t kEmitterCell = 0xFFFF;
 
-/// @brief Cell index of a whole tilemap's single sort entry on `Index`/
-///        `Depth` layers: the renderer draws all its visible tiles there
+/// @brief Cell index of a whole tilemap's single sort entry on `Index`
+///        layers: the renderer draws all its visible tiles there
 ///        (spec/30_tilemaps/DESIGN.md section 4.4).
 inline constexpr uint16_t kTilemapCell = 0xFFFE;
 
@@ -80,7 +81,6 @@ vec2 sort_point(object& obj);
 /// @brief Key of the group rooted at @p root under @p lyr's mode.
 /// @param hierarchy_index  @p root's position among the layer's top-level
 ///        objects (used by `Index` mode only).
-/// Not meaningful for `sort_mode::Depth`.
 /// @param heading  The view's direction: sort points are compared in view
 ///        space (spec/53_view_directions/DESIGN.md section 3.2).
 sort_key group_key(
@@ -103,11 +103,8 @@ sort_key group_key(
  * camera, in the layer's world coordinates) is the column side walls are
  * ordered toward.
  *
- * A `sort_mode::Depth` layer instead orders each object by its own pose
- * `"depth"`, larger (further back) first, ties by object id then cell
- * index. The result is independent of the input order, and it is the
- * only thing that decides overlap: the renderer draws in this order with
- * no depth test (spec/28_unified_deferred_rendering/DESIGN.md).
+ * The result is the only thing that decides overlap: the renderer draws in
+ * this order with no depth test (spec/28_unified_deferred_rendering/DESIGN.md).
  */
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading = view_heading::north,
     vec2 camera = {0.0f, 0.0f}, std::optional<float> side_eye = {});

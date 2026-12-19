@@ -128,7 +128,8 @@ plane (the demo authors 35–45). The composite is
 descending (larger is further back, drawn first), ties by object id
 (`sort_order` knows nothing about textures). `pose_component::"depth"`
 stays as the `Depth` mode's sort key; its doc comment loses the per-pixel
-depth-test meaning. `rank_depth()`, `depth_slice` and
+depth-test meaning. (spec/56_scene_grid later removed the `Depth` mode and
+the field: such layers load as `Index`.) `rank_depth()`, `depth_slice` and
 `layer_depth_slice()` are removed with the depth buffer.
 
 ### 3.6 Particles

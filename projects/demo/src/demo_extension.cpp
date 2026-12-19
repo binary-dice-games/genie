@@ -91,7 +91,7 @@ class demo_extension : public extension {
 
  private:
   void spawn(context& ctx, uint8_t peer) {
-    const std::array<float, 2> at{-100.0f + 80.0f * static_cast<float>(peer - 1), 40.0f};
+    const std::array<float, 3> at{-100.0f + 80.0f * static_cast<float>(peer - 1), 40.0f, 0.0f};
     auto obj = ctx.prefab_manager->instantiate_prefab("prefabs/avatar.prefab", ctx.scene_manager->active(),
         "World"_key, nullptr, "Mover" + std::to_string(peer), at);
     if (!obj)

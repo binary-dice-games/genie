@@ -11,6 +11,7 @@
 #include "src/math/field_vector_view.hpp"
 
 #include "src/physics/physics_manager.hpp"
+#include "src/math/scene_grid.hpp"
 
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
@@ -176,6 +177,17 @@ struct tracked_tilemap {
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
 };
 
+/// @brief The collision of a `TileSpriteComponent` (spec/56_scene_grid
+///        DESIGN 3.5): its tiles' shapes on the object's rigidbody body, or
+///        on a static body of its own that follows the pose.
+struct tracked_tile_sprite {
+  b2BodyId body{};    ///< The body the shapes are on.
+  bool own = false;   ///< `body` is ours (the object has no rigidbody).
+  int32_t slice = 0;  ///< The world an own body is in.
+  uint64_t stamp = 0; ///< Tiles, tileset, scale and material the shapes were built from.
+  std::vector<b2ShapeId> shapes;
+};
+
 /// @brief Box2D pre-solve of a one-way platform (spec/55_side_view DESIGN
 ///        3.4): only a body coming down onto it, or resting on it, touches it.
 ///        World y is down. @p context is the set of platform shapes.
@@ -196,22 +208,22 @@ bool one_way_pre_solve(b2ShapeId a, b2ShapeId b, b2Pos, b2Vec2, void* context) {
 }
 
 /// @brief One Box2D world: a level (spec/54_tilemap_levels DESIGN 3.4), or a
-///        depth row of a vertical-plane scene (spec/55 DESIGN 3.4). Planar
-///        scenes have only slice 0.
+///        depth row of a vertical-plane scene (spec/55 DESIGN 3.4).
 struct slice_world {
   b2WorldId world{};
 };
 
 struct world_state {
   bool vertical = false;      ///< A vertical-plane scene (spec/55).
-  bool levels = false;        ///< A volume scene in the floor plane: a world per level.
+  bool levels = false;        ///< The floor plane: a world per level.
   /// The shapes of one-way platforms (`b2StoreShapeId`), read by the pre-solve
   /// callback; shared so its address survives moves of the state.
   std::shared_ptr<std::unordered_set<uint64_t>> one_way = std::make_shared<std::unordered_set<uint64_t>>();
-  float level_height = 32.0f; ///< World units per level of elevation.
+  float level_height = 32.0f; ///< The scene grid's cell size: world units per level.
   std::map<int32_t, slice_world> slices; ///< created on first use
   std::unordered_set<key_t, key_t, key_t> level_changed; ///< floor agents moved this step
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
+  std::unordered_map<key_t, tracked_tile_sprite, key_t, key_t> tile_sprites;
   std::size_t tilemap_chunk_builds = 0;
   float accumulator = 0.0f;
   int32_t last_steps = 0; ///< fixed steps the last step_scene() ran
@@ -241,7 +253,7 @@ struct world_state {
 transform2d plane_transform(const world_state& state, const object& obj) {
   transform2d world = obj.world_transform();
   if (state.vertical)
-    world.ty = -elevation_of(obj) * state.level_height;
+    world.ty = -height_of(obj);
   return world;
 }
 
@@ -250,14 +262,15 @@ int32_t clamp_slice(double slice) {
   return static_cast<int32_t>(std::clamp(slice, -1.0e9, 1.0e9));
 }
 
-/// @brief The world @p obj is simulated in: in a vertical scene the depth row
-///        it stands in, in a volume scene its level (`floor(elevation +
-///        0.5)`), else 0. Slices do not touch.
+/// @brief The world @p obj is simulated in: the slice of its depth
+///        coordinate (spec/56_scene_grid/DESIGN.md 3.3) -- its depth row in a
+///        vertical scene, else its level. Slices do
+///        not touch. Matches `scene::slice_of()`.
 int32_t slice_of(const world_state& state, const object& obj) {
   if (state.vertical)
-    return clamp_slice(std::floor(static_cast<double>(obj.world_transform().ty) / state.level_height));
+    return grid_index(obj.world_transform().ty, state.level_height);
   if (state.levels)
-    return clamp_slice(std::floor(static_cast<double>(elevation_of(obj)) + 0.5));
+    return grid_index(height_of(obj), state.level_height);
   return 0;
 }
 
@@ -479,6 +492,8 @@ void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidb
 // (spec/11_physics/DESIGN.md's "Trigger volumes" section) so
 // publish_sensor_events() can resolve a sensor/visitor shape's object id back
 // to a real object& later this same step.
+void sync_tile_sprites(scene& sc, world_state& state);
+
 void sync_pre_step(scene& sc, world_state& state) {
   state.current_objects.clear();
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component&) {
@@ -554,6 +569,8 @@ void sync_pre_step(scene& sc, world_state& state) {
       ++it;
     }
   }
+  // After the bodies: a tile sprite's shapes go on its object's body.
+  sync_tile_sprites(sc, state);
 }
 
 uint64_t stamp_mix(uint64_t h, uint64_t v) {
@@ -604,8 +621,8 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
   std::unordered_set<key_t, key_t, key_t> seen;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
     map.bind_owner(obj);
-    if (!map.collision_enabled())
-      return;
+    if (map.tile_sprite() || !map.collision_enabled())
+      return; // a tile sprite collides on its object's body: sync_tile_sprites()
     tileset_asset* ts = assets ? map.resolved_tileset(*assets) : map.cached_tileset();
     if (!ts || ts->state() != "loaded"_key)
       return;
@@ -626,12 +643,12 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     const bool slices = state.vertical && map.volume();
     const bool levels = state.levels && map.volume();
     // The map's own level offsets its tiles' levels (and a planar map's slice).
-    const int32_t base = state.levels ? clamp_slice(std::floor(static_cast<double>(elevation_of(obj)) + 0.5)) : 0;
+    const int32_t base = state.levels ? map.grid_level(ts) : 0;
     stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
     float height = 0.0f;
     if (slices) {
       // One rebuild of every row when anything changes.
-      height = elevation_of(obj) * state.level_height;
+      height = map.grid_elevation(ts) * state.level_height;
       stamp = stamp_mix(stamp, stamp_float(height));
       for (const face_ref& at : map.faces())
         for (tile_coord chunk : map.chunk_coords(std::nullopt, at)) {
@@ -753,6 +770,114 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
   }
 }
 
+/// @brief Destroys @p ts's shapes (when their body still exists) and its own
+///        body.
+void release_tile_sprite(tracked_tile_sprite& ts) {
+  if (b2Body_IsValid(ts.body)) {
+    for (b2ShapeId shape : ts.shapes)
+      if (b2Shape_IsValid(shape))
+        b2DestroyShape(shape, /*updateBodyMass=*/true);
+    if (ts.own)
+      b2DestroyBody(ts.body);
+  }
+  ts.shapes.clear();
+  ts.body = b2_nullBodyId;
+  ts.own = false;
+}
+
+// Gives every TileSpriteComponent with collision its tiles' shapes, on the
+// object's rigidbody body when it has one (so they move with it), else on a
+// static body of its own placed at the object's pose in its slice's world
+// (spec/56_scene_grid/DESIGN.md 3.5). Runs every step after the bodies are
+// synced, since a body can be rebuilt (a slice change) or the pose moved.
+void sync_tile_sprites(scene& sc, world_state& state) {
+  std::unordered_set<key_t, key_t, key_t> seen;
+  sc.for_each_component<tilemap_component>("TileSpriteComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
+    map.bind_owner(obj);
+    if (!map.collision_enabled())
+      return;
+    tileset_asset* ts = state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset();
+    if (!ts || ts->state() != "loaded"_key)
+      return;
+    const key_t obj_id = obj.id();
+    seen.insert(obj_id);
+    state.current_objects[obj_id] = &obj;
+    tracked_tile_sprite& tracked = state.tile_sprites[obj_id];
+
+    const transform2d world = plane_transform(state, obj);
+    b2BodyId body = b2_nullBodyId;
+    if (auto it = state.bodies.find(obj_id); it != state.bodies.end()) {
+      body = it->second.body;
+      if (tracked.own)
+        release_tile_sprite(tracked);
+    } else {
+      const int32_t slice = slice_of(state, obj);
+      if (!tracked.own || tracked.slice != slice || !b2Body_IsValid(tracked.body)) {
+        release_tile_sprite(tracked);
+        b2BodyDef body_def = b2DefaultBodyDef();
+        body_def.type = b2_staticBody;
+        body_def.userData = pack_id(obj_id);
+        tracked.body = b2CreateBody(world_of(state, slice), &body_def);
+        tracked.own = true;
+        tracked.slice = slice;
+      }
+      body = tracked.body;
+      const b2Transform xf = b2Body_GetTransform(body);
+      const float angle = extract_rotation_radians(world);
+      if (xf.p.x != world.tx || xf.p.y != world.ty || b2Rot_GetAngle(xf.q) != angle)
+        b2Body_SetTransform(body, {world.tx, world.ty}, b2MakeRot(angle));
+    }
+
+    const float friction = map.get_as<float>("friction"_key, 0.6f);
+    const float restitution = map.get_as<float>("restitution"_key, 0.0f);
+    const std::vector<tile_coord> chunks = tilemap_collision_chunks(map);
+    uint64_t stamp = 1;
+    stamp = stamp_mix(stamp, reinterpret_cast<std::uintptr_t>(ts));
+    stamp = stamp_mix(stamp, static_cast<uint64_t>(ts->revision()));
+    for (float f : {world.m00, world.m01, world.m10, world.m11, friction, restitution})
+      stamp = stamp_mix(stamp, stamp_float(f));
+    for (tile_coord chunk : chunks)
+      stamp = stamp_mix(stamp, tilemap_collision_revision(map, chunk));
+    const bool same_body = tracked.body.index1 == body.index1 && tracked.body.world0 == body.world0 &&
+        tracked.body.generation == body.generation;
+    if (same_body && tracked.stamp == stamp && !tracked.shapes.empty())
+      return;
+    if (b2Body_IsValid(tracked.body))
+      for (b2ShapeId shape : tracked.shapes)
+        if (b2Shape_IsValid(shape))
+          b2DestroyShape(shape, /*updateBodyMass=*/true);
+    tracked.shapes.clear();
+    tracked.body = body;
+    tracked.stamp = stamp;
+
+    // The tiles in the body's frame: the plane transform without the body's
+    // own position and rotation, i.e. the pose's scale.
+    const float angle = extract_rotation_radians(world);
+    const float c = std::cos(-angle), s = std::sin(-angle);
+    const transform2d unrotate{c, -s, s, c, 0.0f, 0.0f};
+    transform2d local = world;
+    local.tx = local.ty = 0.0f;
+    local = transform2d::compose(unrotate, local);
+
+    b2ShapeDef shape_def = b2DefaultShapeDef();
+    shape_def.material.friction = friction;
+    shape_def.material.restitution = restitution;
+    shape_def.enableContactEvents = true;
+    shape_def.enableSensorEvents = true;
+    shape_def.userData = pack_id(obj_id);
+    for (tile_coord chunk : chunks)
+      add_polygons(body, shape_def, local, tilemap_chunk_collision(map, *ts, chunk), tracked.shapes);
+  });
+  for (auto it = state.tile_sprites.begin(); it != state.tile_sprites.end();) {
+    if (!seen.count(it->first)) {
+      release_tile_sprite(it->second);
+      it = state.tile_sprites.erase(it);
+    } else {
+      ++it;
+    }
+  }
+}
+
 // Writes each Dynamic/Kinematic body's post-step position/rotation back
 // into its owning object's pose_component (via the same dirty-tracking
 // setters the editor/gizmo use, so quad-tree culling stays correct) and
@@ -793,8 +918,8 @@ void sync_post_step(scene& sc, world_state& state) {
           if (state.vertical) {
             // The plane's y is height; the object keeps its depth.
             pose->set_position(position.x, pose->position().y);
-            const float parents = elevation_of(obj) - pose->elevation();
-            pose->set_elevation(-position.y / state.level_height - parents);
+            const float parents = height_of(obj) - pose->z();
+            pose->set_z(-position.y - parents);
           } else {
             pose->set_position(position.x, position.y);
           }
@@ -940,7 +1065,7 @@ void publish_sensor_events(world_state& state, event_manager* events) {
 }
 
 // Keeps every FloorAgentComponent's elevation on the surface under it
-// (spec/54_tilemap_levels DESIGN 3.2) after a step of a volume scene in the
+// (spec/54_tilemap_levels DESIGN 3.2) after a step of a scene in the
 // floor plane, over the scene's volume maps: a ramp beats a floor, a floor a
 // drop, and among drops the highest floor wins. A level change is recorded
 // in state.level_changed; the next step's sync_pre_step() moves the object's
@@ -965,7 +1090,7 @@ void follow_floors(scene& sc, world_state& state) {
     if (cell.x <= 0.0f || cell.y <= 0.0f)
       return;
     maps.push_back({&map, inverse_transform(map.world_transform(ts)), cell,
-        std::floor(elevation_of(obj) + 0.5f)});
+        static_cast<float>(map.grid_level(ts))});
   });
   if (maps.empty())
     return;
@@ -975,7 +1100,8 @@ void follow_floors(scene& sc, world_state& state) {
         if (!pose)
           return;
         const transform2d world = obj.world_transform();
-        const float elevation = elevation_of(obj);
+        // In levels: floor_contact_at() and ramp heights work in levels.
+        const float elevation = height_of(obj) / state.level_height;
         std::optional<floor_contact> best;
         float best_elevation = elevation;
         for (const volume_map& vm : maps) {
@@ -990,8 +1116,9 @@ void follow_floors(scene& sc, world_state& state) {
         }
         if (std::abs(best_elevation - elevation) <= 1e-6f)
           return;
-        pose->set_elevation(pose->elevation() + (best_elevation - elevation));
-        if (std::floor(best_elevation + 0.5f) != std::floor(elevation + 0.5f))
+        pose->set_z(pose->z() + (best_elevation - elevation) * state.level_height);
+        if (grid_index(static_cast<double>(best_elevation) * state.level_height, state.level_height) !=
+            grid_index(static_cast<double>(elevation) * state.level_height, state.level_height))
           state.level_changed.insert(obj.id());
       });
 }
@@ -1006,7 +1133,7 @@ void publish_level_events(scene& sc, world_state& state, event_manager* events) 
         "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
           if (!state.level_changed.count(obj.id()))
             return;
-          const auto level = static_cast<int32_t>(std::floor(elevation_of(obj) + 0.5f));
+          const int32_t level = sc.slice_of(obj);
           events->send("level_changed"_key, obj.id(), dynamic_ptr{key_t{0U}, {{"value"_key, field{level}}}});
         });
     events->dispatch({"level_changed"_key});
@@ -1133,8 +1260,8 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
-  state.levels = sc.volume_space() && !state.vertical;
-  state.level_height = sc.level_height();
+  state.levels = !state.vertical;
+  state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
   int steps = 0;
@@ -1167,6 +1294,10 @@ void physics_manager::forget_objects(const std::vector<key_t>& ids) {
         for (auto& [slice, body] : it->second.bodies)
           b2DestroyBody(body);
         state.tilemaps.erase(it);
+      }
+      if (auto it = state.tile_sprites.find(id); it != state.tile_sprites.end()) {
+        release_tile_sprite(it->second);
+        state.tile_sprites.erase(it);
       }
       state.current_objects.erase(id);
     }
@@ -1202,8 +1333,8 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
-  state.levels = sc.volume_space() && !state.vertical;
-  state.level_height = sc.level_height();
+  state.levels = !state.vertical;
+  state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);
 }

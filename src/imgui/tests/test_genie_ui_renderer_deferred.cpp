@@ -177,7 +177,8 @@ void build_test_scene(genie::context& gs, const std::string& atlas_filter = "lin
     auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
 
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["depth"_key] = depth;
+    // Larger depth, further back: the sort order (pose depth is gone).
+    (*pose)["sort_order"_key] = static_cast<int32_t>(std::lround(-depth * 1000.0f));
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
 
     auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
@@ -636,7 +637,8 @@ TEST_F(RenderViewportDeferredTest, UiMaskScissorsAndCullsItsChildren) {
   auto node = [&](const char* name, float depth) {
     auto obj = genie::object::create(name);
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-    (*pose)["depth"_key] = depth;
+    // Larger depth, further back: the sort order (pose depth is gone).
+    (*pose)["sort_order"_key] = static_cast<int32_t>(std::lround(-depth * 1000.0f));
     obj->set_component("PoseComponent"_key, as_ptr(pose));
     return obj;
   };
@@ -1676,7 +1678,8 @@ std::shared_ptr<genie::object> make_sorting_quad(float y, float depth) {
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   pose->set_position(0.0f, y);
-  (*pose)["depth"_key] = depth;
+  // Larger depth, further back: the sort order (pose depth is gone).
+  (*pose)["sort_order"_key] = static_cast<int32_t>(std::lround(-depth * 1000.0f));
   obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
   auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
   (*mesh)["width"_key] = 10.0f;

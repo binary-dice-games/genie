@@ -1,12 +1,15 @@
 {
-  "fields": {},
+  "fields": {
+    "cell_size": 32.0
+  },
   "genie_scene": 1,
   "layers": [
     {
       "class": "Layer",
       "fields": {
         "name": "Ground",
-        "order": 0
+        "order": 0,
+        "sort_mode": "Index"
       },
       "key": "Ground",
       "objects": []
@@ -29,10 +32,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      -162.0
+                      -162.0,
+                      0.0
                     ]
                   }
                 },
@@ -67,10 +70,10 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.01,
                     "position": [
                       0.0,
-                      161.0
+                      161.0,
+                      0.0
                     ]
                   }
                 },
@@ -118,8 +121,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.0,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -182,8 +185,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ]
@@ -222,8 +225,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.5,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ],
@@ -245,10 +248,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   -250.0,
-                  -90.0
+                  -90.0,
+                  0.0
                 ]
               }
             },
@@ -278,10 +281,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   -120.0,
-                  -90.0
+                  -90.0,
+                  0.0
                 ]
               }
             },
@@ -311,10 +314,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   40.0,
-                  -70.0
+                  -70.0,
+                  0.0
                 ]
               }
             },
@@ -344,10 +347,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   170.0,
-                  -90.0
+                  -90.0,
+                  0.0
                 ]
               }
             },
@@ -378,10 +381,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   -170.0,
-                  40.0
+                  40.0,
+                  0.0
                 ]
               }
             },
@@ -413,10 +416,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   40.0,
-                  70.0
+                  70.0,
+                  0.0
                 ]
               }
             },
@@ -448,10 +451,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   140.0,
-                  110.0
+                  110.0,
+                  0.0
                 ]
               }
             },
@@ -484,10 +487,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   180.0,
-                  110.0
+                  110.0,
+                  0.0
                 ]
               }
             },
@@ -520,10 +523,10 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.3,
                 "position": [
                   220.0,
-                  110.0
+                  110.0,
+                  0.0
                 ]
               }
             },
@@ -574,8 +577,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -616,8 +619,8 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "depth": 0.05,
                         "position": [
+                          0.0,
                           0.0,
                           0.0
                         ]
@@ -678,8 +681,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -720,8 +723,8 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "depth": 0.05,
                         "position": [
+                          0.0,
                           0.0,
                           0.0
                         ]
@@ -779,8 +782,8 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.05,
                     "position": [
+                      0.0,
                       0.0,
                       0.0
                     ]
@@ -858,8 +861,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -902,8 +905,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -946,8 +949,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -990,8 +993,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -1034,8 +1037,8 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
-                            "depth": 0.05,
                             "position": [
+                              0.0,
                               0.0,
                               0.0
                             ]
@@ -1077,8 +1080,8 @@
                     {
                       "class": "PoseComponent",
                       "fields": {
-                        "depth": 0.05,
                         "position": [
+                          0.0,
                           0.0,
                           0.0
                         ]
@@ -1135,8 +1138,8 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "depth": 0.05,
                     "position": [
+                      0.0,
                       0.0,
                       0.0
                     ]
@@ -1197,8 +1200,8 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "depth": 0.05,
                 "position": [
+                  0.0,
                   0.0,
                   0.0
                 ]

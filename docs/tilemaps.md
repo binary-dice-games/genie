@@ -23,6 +23,23 @@ Maps made in Tiled itself can be [imported](importing.md).
 | **Stamp group** | A multi-tile object placed whole: a house sliced into 4 x 4 pieces, or a single-tile prop (rock, well). Variants are alternative layouts of the same size. |
 | **Property** | A typed value per tile, inherited from its group, then the tileset default. Built in: `collision`, `ramp_heights`, `nav_cost`. |
 
+## The scene grid
+
+Every scene has one cubic grid, the scene's **Cell Size** (default 32): a
+level is one cell tall, and physics and navigation keep one slice per level
+(or per depth row in a side-scroller). An orthogonal map's cells lie on that
+grid, so maps of a scene always agree on levels and rows. Design:
+[spec/56_scene_grid/DESIGN.md](../spec/56_scene_grid/DESIGN.md).
+
+- A map's position stays as authored, but its tiles snap to the nearest grid
+  point: drag a map and its tiles jump cell by cell. Rotation and scale of a
+  map's object are ignored (with a warning).
+- Smaller detail tiles subdivide the scene cell: **Cell Divisions** (1..8)
+  says how many map cells span one scene cell; 0 picks it from the map's
+  **Cell Size** or the tileset's tile size (16 px tiles on a 32 px grid use
+  2). Volume maps always use the scene cell.
+- Isometric and hex maps keep their own lattice.
+
 ## Making a tileset
 
 A tileset is a baked asset, like an atlas: the `tileset` toolchain generates
@@ -172,10 +189,9 @@ toggles the grid overlay. Each stroke is one undo step.
 A **volume** tilemap (orthogonal grids) has, besides the floor tiles of its
 cells, the four side faces of the block on each cell, `north`, `east`,
 `south` and `west`, stacked in levels one cell tall. Create one
-with Create > 2D > Volume Tilemap, or turn a planar map into one with **Make
-Volume** in the Inspector (click twice; it can be undone). `Flat` maps become
-floor tiles; `Upright` maps become `south` faces, stamp columns on successive
-levels.
+with Create > 2D > Volume Tilemap, or turn a flat map into one with **Make
+Volume** in the Inspector (click twice; it can be undone): the tiles become
+floor tiles. A tile sprite (below) is never a volume map.
 
 **Faces.** A face is addressed by cell `(x, y)`, level and face name, and is
 seen only from outside its block: `south` looking north, `north` looking
@@ -220,20 +236,20 @@ slope, from its low end on its own level or from the level above at its top
 end, so its sides are closed and no path cuts across it. `find_path` takes
 `start_level` and `end_level` and returns each point's `level`; the nav
 overlay shows the active Level, with a tick on ramp cells. A floor directly
-above a ramp is ignored. In a `Volume` scene, static bodies, terrain zones,
+above a ramp is ignored. Static bodies, terrain zones,
 dynamic obstacles, blocking floor tiles and walls act on their own level (an
-object's level is its rounded `elevation`). Two options widen a path:
+object's level is the scene cell holding its height, `position.z`). Two options widen a path:
 `allow_drops=True` lets a walker step off a floor's edge and fall to the
 floor below (as a FloorAgentComponent does), and `allow_flight=True` flies
 through the air between levels: up and down where no floor is in the way, at
 most one level above the highest floor.
 
-**Levels in physics.** In a `Volume` scene each level is its own physics
-world: bodies, triggers, floors and walls of different levels never touch.
+**Levels in physics.** In the `Floor` physics plane each level is its own
+physics world: bodies, triggers, floors and walls of different levels never touch.
 A ramp belongs to both levels it joins: thin guards line its sides in both,
 and its ends stay open. Add a **FloorAgentComponent** to a character to walk
 it up and down ramps: after every physics step it sets the object's
-`elevation` to the ramp's height under it, or its level's floor, or drops it
+height (`position.z`) to the ramp's height under it, or its level's floor, or drops it
 to the highest floor below. Halfway up a ramp its level changes, its
 rigidbody moves to the other level's world, and scripts get
 `on_level_changed(level)`. It works for bodies moved by velocity and objects
@@ -294,11 +310,32 @@ methods take an optional `page`. Design:
 
 ## Shadows
 
-A tilemap is floor by default: shadows lie on it and it casts none. Set its
-**Ground Orientation** to `Upright` and turn on **Cast Shadows** to make every
-tile a wall that throws shadows; see [shadows.md](shadows.md#tilemaps).
-The setting is per tilemap, so keep floor and walls on separate maps. The
-`tilemap_shadows` demo scene is a walled courtyard built this way.
+A tilemap is floor: shadows lie on it and it casts none. Upright tile art
+(walls, props, characters) is a **TileSpriteComponent**; turn on its **Cast
+Shadows** to make every tile throw shadows; see
+[shadows.md](shadows.md#tilemaps). Keep floor and walls on separate objects.
+The `tilemap_shadows` demo scene is a walled courtyard built this way.
+
+## Tile sprites
+
+A **TileSpriteComponent** (Inspector > Add Component > Tile Sprite Component) is tile art
+that stands upright and moves with its object like a sprite: it has every
+TilemapComponent field and is painted with the same tools, but it is never
+snapped to the scene grid (its cell is the tileset's tile size, and it
+follows its pose's position, rotation and scale smoothly) and is never a
+volume map. Its slice comes from its object's depth coordinate, like any
+object.
+
+- **Sort Per Tile** off (the default): the whole sprite is one card standing
+  on the bottom edge of its tiles, sorted and turned as one object about the
+  middle of that edge. Use it for a character or a prop.
+- **Sort Per Tile** on: each tile stands on its own row's bottom edge and
+  sorts on its own, for a long wall a character walks in front of and behind.
+
+Collision tiles join the object's rigid body when it has one, so they move
+with it; otherwise they form a static body at the pose. Only a static tile
+sprite blocks navigation. Design:
+[spec/56_scene_grid/DESIGN.md](../spec/56_scene_grid/DESIGN.md) section 3.5.
 
 ## Blocking light
 
@@ -377,21 +414,16 @@ A volume map can be looked at from the side: `z` is height and `y` is depth,
 the same blocks the top view shows. Design:
 [spec/55_side_view/DESIGN.md](../spec/55_side_view/DESIGN.md).
 
-**Set-up.** On the scene set **Space** to `Volume`, **Physics Plane** to
-`Vertical` and **Level Height** to the cell height; on the camera set **View
-Pitch** to `Side`. **Edit > Make Volume Scene** does all of this to a planar
-side-scroller (undoable): objects move from `(x, y)` to `x` with elevation
-`-y / level_height`, and tiles become the facing faces of depth row 0.
-
-On a flat scene the Scene view's **Top/Side** button offers the same
-conversion (**Side-scroller**), or **Top-down**, which keeps everything on the
-ground and only turns the scene and its tilemaps into volumes.
+**Set-up.** Every scene is the 3D grid. On the scene set **Physics Plane**
+to `Vertical` and **Cell Size** to the cell height; on the camera set **View
+Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
+`"nav_mode"`, `"elevation"` or `"depth"`) are not read.
 
 **Painting.** Switch the Scene view's **Top/Side** button. The tools paint
 columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks
 it); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
-that row, and move gizmos change x and elevation. **View > Hide Nearer Slices**
+that row, and move gizmos change x and height (z). **View > Hide Nearer Slices**
 hides the rows in front of it.
 
 **3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene
