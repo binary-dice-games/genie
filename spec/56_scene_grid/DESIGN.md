@@ -34,14 +34,15 @@ in every view.
 
 In scope: the scene grid; snapping map cells; `(x, y, z)` poses replacing
 `"elevation"` and `"depth"`; the slice rule for objects, tiles and lights;
-removing `"space"` (every scene is a 3D grid) and the `Depth` sort mode;
-loading and converting existing scenes, prefabs and scripts.
+subdivided map cells; `TileSpriteComponent` for upright tile art that moves
+freely; removing `"space"` (every scene is a 3D grid) and the `Depth` sort
+mode; loading and converting existing scenes, prefabs and scripts.
 
 Not in scope: free rotation in 3D, moving maps (platforms, lifts), new view
 pitches, isometric or hex maps on the grid's levels beyond their slice.
 
-Owns or changes: `src/scene` (scene, pose, tilemap_*, sort_order, layer,
-scene_codec, prefab_codec, volume_convert, floor agent, camera, light),
+Owns or changes: `src/scene` (scene, pose, tilemap_*, new
+`tile_sprite_component`, sort_order, layer, scene_codec, prefab_codec, volume_convert, floor agent, camera, light),
 `src/math` (vec3 field view, `view_2d` inputs), `src/physics`,
 `src/navigation`, `src/imgui` and `src/render` (projection inputs, lighting),
 `src/audio`, `src/net`, `src/scripting`, `src/editor` (gizmo, Inspector,
@@ -123,30 +124,60 @@ either point works).
 
 ### 3.4 Snapping maps
 
-Every map is placed on the grid by its **grid origin** `o = round(world
-position / cell_size)` per axis (ties away from zero). The float position is
-saved and edited as authored; drawing, collision, navigation, occlusion and
-picking use only `o`.
+`TilemapComponent` is always on the scene grid. Its cell is the scene cell
+divided by `"cell_divisions"` (`int32_t`, 1..8, default 1, replacing its
+`"cell_size"`), the same on all three axes, so 16 px detail tiles sit on a
+32 px grid with `2`. A map is placed by its **grid origin**, its world
+position rounded to the nearest point of that finer lattice (ties away from
+zero). The float position is saved and edited as authored; drawing,
+collision, navigation, occlusion and picking use only the origin, so moving
+the position smoothly moves the tiles one map cell at a time.
 
-| Map | Cells | Tile `(i, j)` / face `(i, j, level)` occupies |
-|---|---|---|
-| Volume (53) | the scene cell size | `o + (i, j, level)` |
-| Planar orthogonal, `Flat` | the scene cell size | floor of `o + (i, j, 0)` |
-| Planar orthogonal, `Upright` | the scene cell size | facing face of `o + (i, 0, -j - 1)` (rows go down) |
-| Isometric, hex | their own cell size, in the XY plane | slice `o.z` (Floor) or `o.y` (Vertical); x, y not snapped |
+| Map | Map cell `(i, j)` / face `(i, j, level)` |
+|---|---|
+| Volume (53) | origin `+ (i, j, level)` map cells |
+| Orthogonal, not volume | the floor face of origin `+ (i, j, 0)`: a volume map with floors only |
+| Isometric, hex | their own cell size in the XY plane; only the depth coordinate snaps (Floor: z to a level; Vertical: y to a row) |
 
-- An orthogonal map's own `"cell_size"` is ignored (one warning if it
-  differs), as are rotation and scale on any map snapped in x and y (one
-  warning; 53 already refused them on volume maps). `"flip_x"`/`"flip_y"`
-  mirror within the map's bounds, so cells stay on the grid.
-- A planar map's drawing is unchanged (an `Upright` map still draws as
-  billboards); the table says which cells it collides and navigates in.
-- `tilemap_component::grid_origin(const scene&)` returns `o`;
-  `cell_to_world()` and `world_to_cell()` take scene cells.
-- Two maps may write the same cell. Collision and navigation take the union;
-  drawing orders them by the layer order, then map order.
+- Each map cell belongs to the scene cell that contains it, which gives its
+  slice (3.3), collision world and the nav cells it opens or blocks. With
+  `"cell_divisions"` above 1 a wall face is `1 / n` of a level tall and
+  stacks into one; ramp faces need `1` (others ignored with one warning),
+  since a ramp run rises exactly one level (54 3.1).
+- `"ground_orientation"` leaves `TilemapComponent`: a map is ground and
+  walls; upright tile art that moves or stands as a prop is a
+  `TileSpriteComponent` (3.5). Rotation and scale of a map's object are
+  ignored with one warning (53 already refused them on volume maps).
+  `"flip_x"`/`"flip_y"` mirror within the map's bounds, so cells stay on the
+  grid.
+- `tilemap_component::grid_origin(const scene&)` returns the origin in map
+  cells; `cell_to_world()` and `world_to_cell()` work in map cells on the
+  scene lattice.
+- Two maps may fill the same scene cell. Collision and navigation take the
+  union; drawing orders them by layer order, then map order.
 
-### 3.5 One space
+### 3.5 Tile sprites
+
+`TileSpriteComponent` (new, `"genie"`, parent `Component`) draws a small
+grid of tileset tiles as one upright card at its object's pose, like a
+`SpriteComponent`: trees, houses' facades as props, and characters or
+vehicles built from tiles. It is never snapped; it moves smoothly with its
+`(x, y, z)` and takes its slice from its depth coordinate like any object
+(3.3).
+
+- It shares `TilemapComponent`'s tile storage, tileset, pages and playback
+  (45), color, emissive, mirroring and stamp rules, through a common base
+  `tile_grid` (C++ only; both components expose the same fields and
+  methods). Its tile cell is the tileset's tile size, scaled by the pose.
+- It draws and sorts as one unit by its floor pivot (27), a billboard in
+  every view direction as an `Upright` planar map does today (53 3.3), and
+  rotates and scales with its pose (3.2).
+- Its tiles' collision shapes are added to the object's rigidbody when it
+  has one (so they move with it), otherwise to a static body at its pose,
+  in the world of its slice. Its tiles open or block navigation only through
+  that body (17 static bodies), not as grid cells.
+
+### 3.6 One space
 
 `"space"` (55 section 2.1) is removed: every scene is the 3D grid, seen in
 `Top` or `Side`. A former `Planar` scene is a volume scene whose content
@@ -154,7 +185,7 @@ lies at `z = 0` (top-down) or was converted as 55's Make Volume Scene does
 (side-scroller, 6). `"nav_mode": Sideview` becomes `"physics_plane":
 Vertical`; `"nav_mode"` is removed.
 
-### 3.6 Depth sorting and light height
+### 3.7 Depth sorting and light height
 
 - `"sort_mode": Depth` (27) is removed. Draw order along the view axis comes
   from the coordinates (54 section 3.3, 55 section 3.3); hand-authored order
@@ -166,6 +197,16 @@ Vertical`; `"nav_mode"` is removed.
   height in code (only its stale doc comment says so); it is fixed with
   this project.
 - Audio uses the listener and source `(x, y, z)`; panning stays screen x.
+
+### 3.8 Editor
+
+- Dragging a map moves its float position smoothly; its tiles jump to the
+  nearest lattice point as it goes. No ghost or extra outline is drawn.
+- Painting addresses map cells on the scene lattice of the active slice;
+  the grid overlay draws scene cells, and map cells when the edited map has
+  `"cell_divisions"` above 1.
+- The Inspector shows `"position"` as three floats. A tile sprite is edited
+  with the tile tools like a map, in its own local grid.
 
 ## 4. Data flow
 
@@ -190,13 +231,17 @@ Vertical`; `"nav_mode"` is removed.
 | `PoseComponent."elevation"`, `"depth"`, `set_elevation` | removed (read on load) |
 | `Layer."sort_mode"` | `Index`, `YSort`, `Axis`; `Depth` read on load as `Index` |
 | `Scene.cell_of(x, y, z)`, `Scene.slice_of(object)` | new bison methods |
-| `TilemapComponent.grid_origin()` | new bison method, returns `int3` |
+| `TilemapComponent.grid_origin()` | new bison method, returns `int3` (map cells) |
+| `TilemapComponent."cell_divisions"` | new, `int32_t` 1..8, default 1; replaces `"cell_size"` |
+| `TilemapComponent."ground_orientation"` | removed: `Flat` maps are floors, `Upright` maps load as tile sprites |
+| `TileSpriteComponent` | new component: tile storage, tileset, pages and playback as `TilemapComponent`; collision on the object's body |
 | Scripts | `pose.position` is `(x, y, z)`; `genie.physics.ray_cast(..., level)` and `find_path(..., start_level, end_level)` keep levels; `find_path_3d` returns world `(x, y, z)` |
 | Network | `"position"` replicated and interpolated with z |
 | MCP | object tools read and write 3-component positions; 2-component input means `z = 0` |
 
-Failure behaviour: a map that cannot be snapped (rotated, scaled) logs once
-and is snapped ignoring them; a position field of another length is a load
+Failure behaviour: a map on a rotated or scaled object logs once and is
+snapped ignoring them; ramp faces on a map with `"cell_divisions"` above 1
+log once and are not drawn or collided; a position field of another length is a load
 error naming the object.
 
 ## 6. Converting existing content
@@ -209,6 +254,8 @@ next save) and by `tools/demo_content`:
 | `"position": [x, y]`, `"elevation": e` | `[x, y, e * cell_size]` |
 | `"level_height": h` | `"cell_size": h` |
 | `Planar` scene, `"nav_mode": Sideview` or `"physics_plane"` implied vertical | 55's Make Volume Scene conversion, `"physics_plane": Vertical` |
+| Map `"cell_size": c` (orthogonal) | `"cell_divisions"` = scene cell / `c`, rounded to 1..8 (warning if not exact) |
+| Planar map with `"ground_orientation": Upright` | the same object with a `TileSpriteComponent` holding its tiles and settings; `"collision"` on its tiles becomes a static body at its pose |
 | `"depth"` elsewhere, layer `Depth` | layer `Index`, `"sort_order"` = rank of `-depth` within each sibling group |
 | `"depth"` elsewhere, other modes | dropped (it did not affect them) |
 
@@ -227,8 +274,8 @@ next save) and by `tools/demo_content`:
   so converting is a multiply.
 - **D4. Drop `"depth"`.** Its one use, the `Depth` sort key, is a
   coordinate once positions are 3D: the depth coordinate (3.3) orders slices
-  along the view axis. Converting old depths into coordinates would move objects on screen and
-  between physics worlds, so plain sort depths become `Index` order instead.
+  along the view axis. Converting old depths into coordinates would move
+  objects on screen and between physics worlds, so plain sort depths become `Index` order instead.
 - **D5. Rotation stays in the physics plane.** Box2D simulates one plane and
   sprites are cards; a full 3D rotation has no consumer.
 - **D6. No planar space.** With one coordinate system a planar scene is just
@@ -237,28 +284,28 @@ next save) and by `tools/demo_content`:
   (3.3) picks its collision world, navigation slice, storey and occluders,
   with no per-component level or row field. Rejected: 54's rounding of
   `elevation + 0.5`, which used a different rule for levels than for rows.
+- **D8. Tile sprites are their own component,** not a flag on the map.
+  A map is placed on the grid, a tile sprite moves freely like a sprite;
+  one component with an orientation flag hid that two objects behave
+  differently and would need snapping turned off per map.
+- **D9. Subdivided maps keep one lattice.** A map's cell divides the scene
+  cell and its origin snaps to that finer lattice, so every map cell lies in
+  exactly one scene cell. Rejected: free map cell sizes, which reintroduce
+  maps that disagree on levels.
 
 ## 8. Constraints and invariants
 
 - A slice is computed only through 3.3; no system divides a coordinate by a
   cell size on its own.
 - Snapping never writes the map's position field.
+- Only `TilemapComponent` snaps; sprites, tile sprites and every other
+  object keep their float position for everything.
 - Top-down scenes at `z = 0` draw, collide and navigate exactly as before;
   converted side-scrollers behave as after 55's Make Volume Scene.
 - Rendering changes land on `sdl3_gpu`, `sdl3_gl` and the GLES profile.
 - Linux, MSYS2, MSVC and `wasm` builds stay green.
 
-## 9. Open questions
-
-1. Should orthogonal maps be allowed a cell that divides the scene cell
-   (16 px detail tiles on a 32 px grid), with sub-cells assigned to the
-   containing scene cell?
-2. Should an `Upright` planar map keep drawing as billboards, or become
-   facing faces like a volume map's walls?
-3. Should the editor show a map's snapped origin when its float position is
-   off-grid (ghost outline), or snap the gizmo by default?
-
-## 10. Integration boundaries
+## 9. Integration boundaries
 
 Depends on 53, 54 and 55 (whose `DESIGN.md` files lose `"space"`,
 `"level_height"` and `"elevation"` when this lands), 27 (sort modes), 11 and
@@ -267,7 +314,7 @@ API), 24 (prefab overrides of `"position"`), 43 (saved games: old slot files
 convert on load). No bison or wish change expected: a `vec3` field is a flat
 float array as `vec2` is (spec/02_math/DESIGN.md).
 
-## 11. Testing
+## 10. Testing
 
 - Scene grid: `cell_of`, slice of objects at level boundaries and on ramps.
 - Two maps, one offset by a fraction of a cell: same cells, same physics
@@ -280,3 +327,7 @@ float array as `vec2` is (spec/02_math/DESIGN.md).
 - Slices: a sprite, body and trigger at the same depth coordinate share a
   physics world and nav slice; one exactly on a floor stays on its level.
 - Lights: lit slice and height from position in both planes.
+- Subdivided map: a 16 px map on a 32 px grid shares scene cells, world and
+  nav cells with a 32 px map; moving its position snaps by 16 px steps.
+- Tile sprite: moves smoothly with its rigidbody, its tile collision moving
+  with it; an old `Upright` planar map loads as one and draws the same.
