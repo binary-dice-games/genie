@@ -277,6 +277,23 @@ void register_scene() {
           attr<Hidden>(), // edited by the Inspector's package list, not as a raw field
           attr<Category>("Packages"), attr<Order>(3)});
   proto->addField(
+      "space"_rkey,
+      field{"Planar"_key, attr<DisplayName>("Space"),
+          attr<Description>("\"Planar\": a flat 2D scene. \"Volume\": objects and tiles live in a 3D grid -- x "
+                            "sideways, y depth, z height -- seen from the top or the side (spec/55_side_view)."),
+          attr<Enum>(Enum::table{{"Planar", 0}, {"Volume", 1}}), attr<Category>("Space"), attr<Order>(10)});
+  proto->addField(
+      "physics_plane"_rkey,
+      field{"Floor"_key, attr<DisplayName>("Physics Plane"),
+          attr<Description>("Volume scenes: the plane the game is played in. \"Floor\" (x, y) for top-down games, "
+                            "\"Vertical\" (x, z, gravity down) for side-scrollers."),
+          attr<Enum>(Enum::table{{"Floor", 0}, {"Vertical", 1}}), attr<Category>("Space"), attr<Order>(11)});
+  proto->addField(
+      "level_height"_rkey,
+      field{float{32.0f}, attr<DisplayName>("Level Height"),
+          attr<Description>("Volume scenes: world units per level of elevation; the cell size of volume maps."),
+          attr<Category>("Space"), attr<Order>(12)});
+  proto->addField(
       "nav_grid_cell_size"_rkey,
       field{
           float{32.0f},

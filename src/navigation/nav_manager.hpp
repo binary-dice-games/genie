@@ -76,6 +76,9 @@ struct nav_overlay_cell {
   /// to static geometry -- lets the overlay tint the two differently.
   bool dynamically_blocked = false;
   float terrain_cost = 1.0f;
+  /// Set in a vertical-plane scene: the world y of the cell's depth row.
+  /// `world_rect` is then in (x, -height).
+  std::optional<float> depth;
 };
 
 /**
@@ -169,9 +172,14 @@ class nav_manager : public bison::dynamic {
 
   /// @brief Finds a cost-weighted path between two arbitrary world points
   ///        in @p sc's already-baked grid (`nav_grid::find_path()`).
+  ///
+  /// A vertical-plane scene (spec/55_side_view/DESIGN.md section 3.5) has one
+  /// grid per depth row: points are (x, -height) and @p depth is the world y
+  /// of the row, which paths do not leave. Ignored elsewhere.
   /// @return `std::nullopt` if @p sc has never been `bake()`-d, or if no
   ///         path exists between @p start and @p end.
-  std::optional<std::vector<vec2>> find_path(scene& sc, vec2 start, vec2 end, bool allow_flight = false) const;
+  std::optional<std::vector<vec2>> find_path(
+      scene& sc, vec2 start, vec2 end, bool allow_flight = false, float depth = 0.0f) const;
 
   /// @brief True iff `bake()` has been called for @p sc at least once.
   bool debug_is_baked(scene& sc) const;
@@ -182,16 +190,17 @@ class nav_manager : public bison::dynamic {
   /// @brief Whether the cell containing @p world_point is currently
   ///        walkable (static geometry and dynamic obstacles both
   ///        considered). False if @p sc has never been baked.
-  bool debug_cell_walkable(scene& sc, vec2 world_point) const;
+  bool debug_cell_walkable(scene& sc, vec2 world_point, float depth = 0.0f) const;
 
   /// @brief Whether the cell containing @p world_point is *currently*
   ///        blocked by a `nav_blocking_component` (as opposed to static
   ///        geometry) -- distinguishes the two blocking sources for tests.
-  bool debug_cell_dynamically_blocked(scene& sc, vec2 world_point) const;
+  bool debug_cell_dynamically_blocked(scene& sc, vec2 world_point, float depth = 0.0f) const;
 
   /// @brief Calls @p fn with the world polygon of each tile wall baked into
   ///        @p sc's grid (`nav_grid::add_wall()`), for the same overlay.
-  void for_each_wall(scene& sc, const std::function<void(const std::vector<vec2>&)>& fn) const;
+  void for_each_wall(
+      scene& sc, const std::function<void(const std::vector<vec2>&, std::optional<float> depth)>& fn) const;
 
   /// @brief Calls @p fn once per baked cell in @p sc whose rect overlaps
   ///        @p view_bounds -- for editor visualization only

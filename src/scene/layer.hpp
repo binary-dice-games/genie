@@ -33,7 +33,7 @@ struct mesh_cell_ref {
   std::int16_t tile_y = 0;
   /// The surface of a `kTilemapWallCell` entry (`tile_face`, level).
   std::uint8_t face = 0;
-  std::int8_t level = 0;
+  std::int16_t level = 0;
 };
 
 /**
@@ -127,6 +127,10 @@ class layer : public bison::cloneable_dynamic<layer> {
   bool screen_space() const {
     return cached_field_or<bool>(*this, screen_space_field_, bison::key_t{"screen_space"}, false);
   }
+
+  /// @brief `"backdrop"` (default `false`): planar coordinates in either view
+  ///        pitch of a volume scene (spec/55_side_view).
+  bool backdrop() const { return get_as<bool>(bison::key_t{"backdrop"}, false); }
 
   /// @brief Whether this layer is drawn after the camera's post-processing:
   ///        `"after_post_processing"` on a screen-space layer

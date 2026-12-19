@@ -394,3 +394,9 @@ trigger's shape (baked in at creation).
   dirty-tracking setters used to sync simulated positions back to the scene.
 - [../08_events/DESIGN.md](../08_events/DESIGN.md) — the `event_manager` pub/sub
   mechanism used to publish collision and trigger events.
+
+## Vertical-plane scenes
+
+A volume scene with `"physics_plane"` `Vertical` simulates (x, -height) with
+one filter bit per depth row:
+[../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) section 3.4.

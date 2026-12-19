@@ -347,6 +347,33 @@ TEST_F(McpTest, PaintTilesIsOneUndoStep) {
   EXPECT_EQ(tile, 0);
 }
 
+TEST_F(McpTest, PaintTilesWithDepthPaintsFacingFacesByColumnAndLevel) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"},
+                          {"fields", {{"tileset", "tilesets/m.tileset"}, {"volume", true}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  auto face = [&](bdg::genie::tile_coord c, int32_t level) {
+    int32_t tile = 0;
+    with_context([&](genie::context& gs) {
+      auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+      auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component(bdg::bison::key_t{"TilemapComponent"}));
+      tile = map->get_tile(c, std::nullopt, {genie::tile_face::south, level});
+    });
+    return tile;
+  };
+  const size_t depth = undo_depth();
+  json r = ok("paint_tiles", {{"object", id}, {"tile", 2}, {"depth", 3}, {"rect", {0, 0, 1, 1}}});
+  EXPECT_EQ(r["changed"], 4);
+  EXPECT_EQ(undo_depth(), depth + 1);
+  EXPECT_EQ(face({1, 3}, 1), 2);
+  ok("undo");
+  EXPECT_EQ(face({1, 3}, 1), 0);
+}
+
 TEST_F(McpTest, PaintTilesRejectsUnknownGroup) {
   with_context([](genie::context& gs) { write_mcp_tileset(gs); });
   ok("create_scene", {{"name", "S"}});

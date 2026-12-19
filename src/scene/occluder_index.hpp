@@ -31,6 +31,17 @@ class layer;
 int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
 
 /**
+ * @brief The side-view counterpart of `gather_occluder_edges()`: the edges,
+ *        in the vertical plane (x, -height) moved by @p offset, of the
+ *        occluding faces that volume tilemaps of @p lyr have in the depth row
+ *        @p row (rows @p level_height deep). Other rows never occlude
+ *        (spec/55_side_view/DESIGN.md section 3.6).
+ * @return The next unused polygon id.
+ */
+int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec2 offset, const rect& bounds,
+    std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+/**
  * @brief Cheap test whether anything of @p lyr can occlude: an enabled
  *        `OccluderComponent`, or a tilemap with occlusion on whose tileset
  *        (already resolved) has occluder tiles. When false, edge gathering

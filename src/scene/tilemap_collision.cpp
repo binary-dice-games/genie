@@ -8,6 +8,7 @@
 #include "src/scene/tilemap_draw.hpp"
 
 #include <algorithm>
+#include <map>
 #include <array>
 #include <cmath>
 #include <optional>
@@ -258,6 +259,105 @@ std::vector<wall_line_run> tilemap_wall_runs(
         start = -1;
       }
     }
+  }
+  return out;
+}
+
+std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& map, const tileset_asset& ts) {
+  std::vector<slice_occluders> out;
+  const tile_grid grid = map.grid(&ts);
+  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+    return out;
+  const vec2 size = grid.cell_size();
+  std::map<int32_t, std::shared_ptr<tilemap_component>> planes;
+  for (const face_ref& at : map.faces()) {
+    if (at.face != tile_face::north && at.face != tile_face::south)
+      continue;
+    map.for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            if (!(ids[i] & kTileIdMask))
+              continue;
+            const tile_coord cell{
+                chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            std::shared_ptr<tilemap_component>& plane = planes[cell.y];
+            if (!plane) {
+              plane = bison::dynamic::instantiate<tilemap_component>(
+                  bison::key_t{"genie"}, bison::key_t{"TilemapComponent"});
+              (*plane)[bison::key_t{"cell_size"}] = std::vector<float>{size.x, size.y};
+            }
+            plane->set_tiles({{cell.x, -at.level - 1}}, {ids[i]});
+          }
+        },
+        std::nullopt, at);
+  }
+  for (auto& [row, plane] : planes) {
+    slice_occluders slice{row, {}};
+    for (tile_coord chunk : plane->chunk_coords())
+      slice.outlines.push_back(tilemap_chunk_occluders(*plane, ts, chunk));
+    out.push_back(std::move(slice));
+  }
+  return out;
+}
+
+std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& map, const tileset_asset& ts) {
+  std::vector<slice_collision> out;
+  const tile_grid grid = map.grid(&ts);
+  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+    return out;
+  const vec2 size = grid.cell_size();
+  const transform2d world = map.world_transform(&ts);
+  const float sy = std::hypot(world.m01, world.m11);
+  const float half = std::max(0.0f, map.wall_thickness()) * 0.5f / (sy > 0.0f ? sy : 1.0f);
+
+  // The facing faces of a row are the cells of a planar map in (x, height),
+  // so its collision is that of one.
+  std::map<int32_t, std::shared_ptr<tilemap_component>> planes;
+  std::map<int32_t, slice_collision> rows;
+  for (const face_ref& at : map.faces()) {
+    map.for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            const int32_t id = ids[i] & kTileIdMask;
+            if (!id || ts.collision(id) == tile_collision::None)
+              continue;
+            const tile_coord cell{
+                chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            const float left = static_cast<float>(cell.x) * size.x, right = left + size.x;
+            const float bottom = static_cast<float>(-at.level) * size.y, top = bottom - size.y;
+            if (at.face == tile_face::north || at.face == tile_face::south) {
+              std::shared_ptr<tilemap_component>& plane = planes[cell.y];
+              if (!plane) {
+                plane = bison::dynamic::instantiate<tilemap_component>(
+                    bison::key_t{"genie"}, bison::key_t{"TilemapComponent"});
+                (*plane)[bison::key_t{"cell_size"}] = std::vector<float>{size.x, size.y};
+              }
+              plane->set_tiles({{cell.x, -at.level - 1}}, {id});
+            } else if (at.face == tile_face::floor) {
+              // A platform along the top of the floor's height.
+              const auto value = ts.property(id, "one_way");
+              const bool* one_way = value ? std::get_if<bool>(&*value) : nullptr;
+              (one_way && *one_way ? rows[cell.y].one_way : rows[cell.y].platforms)
+                  .push_back({{left, bottom - half}, {right, bottom - half}, {right, bottom + half},
+                      {left, bottom + half}});
+            } else {
+              const float x = at.face == tile_face::west ? left : right;
+              rows[cell.y].walls.push_back(
+                  {{x - half, top}, {x + half, top}, {x + half, bottom}, {x - half, bottom}});
+            }
+          }
+        },
+        std::nullopt, at);
+  }
+  for (auto& [row, plane] : planes) {
+    tilemap_component& slice = *plane;
+    for (tile_coord chunk : slice.chunk_coords())
+      for (collision_polygon& poly : tilemap_chunk_collision(slice, ts, chunk))
+        rows[row].polygons.push_back(std::move(poly));
+  }
+  for (auto& [row, slice] : rows) {
+    slice.row = row;
+    out.push_back(std::move(slice));
   }
   return out;
 }

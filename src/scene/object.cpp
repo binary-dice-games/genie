@@ -129,6 +129,18 @@ transform2d object::draw_transform() const {
   return local;
 }
 
+float elevation_of(const object& obj) {
+  float out = 0.0f;
+  object* cur = const_cast<object*>(&obj);
+  while (cur) {
+    if (auto* pose = dynamic_cast<pose_component*>(cur->find_component("PoseComponent"_key)))
+      out += pose->elevation();
+    auto parent_ud = std::dynamic_pointer_cast<object_parent>(cur->getUserdata());
+    cur = parent_ud ? parent_ud->parent : nullptr;
+  }
+  return out;
+}
+
 bool visible_in_tree(const object& obj) {
   const object* cur = &obj;
   while (cur) {

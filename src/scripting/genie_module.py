@@ -540,6 +540,11 @@ class _Camera:
         """Where the Game view looks: "North", "East", "South" or "West"."""
         return str(_genie.manager('ui').view_direction())
 
+    @property
+    def pitch(self):
+        """How the Game view looks at a volume scene: "Top" or "Side"."""
+        return str(_genie.manager('ui').view_pitch())
+
     def view_to_world(self, dx, dy):
         """A screen direction as a world direction, so that "up" on a stick
         or key moves up the screen in every view direction."""

@@ -31,6 +31,27 @@ struct tile_def;
 ///        by `expand_tilemap_cells()`.
 using tilemap_visibility = std::unordered_map<object*, std::vector<tile_coord>>;
 
+/// @brief A set of `tile_face`s, bit `1 << face`.
+using face_set = uint8_t;
+constexpr face_set face_bit(tile_face face) {
+  return static_cast<face_set>(1u << static_cast<int>(face));
+}
+inline constexpr face_set kAllFaces = 0x1F;
+
+/// @brief What a view can show of a volume map (spec/55_side_view/DESIGN.md
+///        section 3.2). The default is everything.
+struct face_view {
+  face_set faces = kAllFaces;
+  /// Under perspective: the side faces pointing away from the eye's column
+  /// are skipped chunk by chunk.
+  bool cull_sides = false;
+  view_heading heading = view_heading::north;
+  vec2 eye{}; ///< The camera, in world units.
+  /// Side view: faces reaching nearer than this turned depth are hidden
+  /// (`view_2d::near_row`).
+  std::optional<float> near_row{};
+};
+
 /// @brief World AABB of chunk @p chunk of @p map, grown by the map's
 ///        recorded overhang: what the layer's quad tree indexes.
 rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk);
@@ -54,7 +75,8 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager);
  *        go to @p visibility.
  */
 void expand_tilemap_cells(
-    layer& lyr, std::vector<mesh_cell_ref>& cells, const rect& visible_world, tilemap_visibility& visibility);
+    layer& lyr, std::vector<mesh_cell_ref>& cells, const rect& visible_world, tilemap_visibility& visibility,
+    const face_view& faces = {});
 
 /// @brief Local-space rectangle tile image @p image_px (atlas pixels)
 ///        covers at cell @p c (DESIGN 6.5): scaled by
@@ -79,12 +101,14 @@ struct tile_draw {
 /// @brief Non-empty tiles of @p chunks whose image rect, transformed to
 ///        world space, overlaps @p visible_world, in
 ///        `tile_grid::render_order()` (back to front as seen looking
-///        @p heading). Requires the map's tileset and
+///        @p heading). A volume map's cells in front of @p near_row
+///        (`view_2d::near_row`) are left out. Requires the map's tileset and
 ///        atlas to be loaded (returns nothing otherwise). Frames follow the
 ///        map's `playback_time()` when set, else @p time_seconds, the session
 ///        clock; reversed when the map is mirrored upside down.
 std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::vector<tile_coord>& chunks,
-    const rect& visible_world, double time_seconds, view_heading heading = view_heading::north);
+    const rect& visible_world, double time_seconds, view_heading heading = view_heading::north,
+    std::optional<float> near_row = {});
 
 /// @brief The tile drawn at @p cell (for per-tile sort entries), or
 ///        nothing if the cell is empty or its tileset/atlas is not loaded.
@@ -140,10 +164,14 @@ struct wall_draw {
 ///        unrotated, positively scaled object. Warns once otherwise.
 bool volume_drawable(const tilemap_component& map);
 
-/// @brief The wall faces of @p chunks of a volume map, in no particular
-///        order. Needs the tileset and atlas, like `visible_tiles()`.
-std::vector<wall_draw> visible_walls(
-    const tilemap_component& map, const std::vector<tile_coord>& chunks, double time_seconds);
+/// @brief The face planes @p view can show: nothing edge on or turned away.
+face_view face_view_of(const view_2d& view);
+
+/// @brief The wall faces of @p chunks of a volume map that @p view can show,
+///        in no particular order. Needs the tileset and atlas, like
+///        `visible_tiles()`.
+std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::vector<tile_coord>& chunks,
+    double time_seconds, const face_view& view = {});
 
 /// @brief The face that writing @p value to @p at of @p cell would draw (the
 ///        editor's preview), or nothing.
@@ -168,6 +196,9 @@ struct volume_rows {
   float origin = 0.0f;   ///< View y of one of the grid's row lines.
   float height = 32.0f;  ///< Depth of a row.
   float camera_x = 0.0f; ///< The column side walls are ordered toward.
+  /// A side view: the eye's height in levels. Floor faces are then drawn
+  /// first in their row, the farthest from it first.
+  std::optional<float> side_eye;
 };
 
 /// @brief The rows of @p map seen looking @p heading by a camera at @p camera
@@ -176,7 +207,7 @@ volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, v
 
 /// @brief Puts @p walls of @p map in `volume_draw_order()`.
 void order_walls(
-    const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera);
+    const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera, std::optional<float> side_eye = {});
 
 /// @brief The item of the wall on @p at of @p cell.
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading);

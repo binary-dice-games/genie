@@ -646,3 +646,36 @@ TEST_F(NavManagerTest, PathPassesThroughADoorway) {
   EXPECT_GT(min_x, 0.0f);
   EXPECT_LT(max_x, 20.0f);
 }
+
+// -- Vertical-plane navigation (spec/55_side_view/DESIGN.md section 3.5) -----
+
+TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["space"_key] = "Volume"_key;
+  (*sc)["physics_plane"_key] = "Vertical"_key;
+  (*sc)["level_height"_key] = 1.0f;
+  // Ground in depth row 0 only: two platforms of static boxes with a gap.
+  for (int x : {0, 1, 2, 5, 6, 7}) {
+    auto ground = make_object_with_pose("G" + std::to_string(x), x + 0.5f, 0.5f);
+    add_static_box(*ground, 1.0f, 1.0f);
+    auto* pose = dynamic_cast<genie::pose_component*>(ground->find_component("PoseComponent"_key));
+    pose->set_elevation(-0.5f); // its top is at height 0
+    lyr->add_object(bison::key_t{"G" + std::to_string(x)},
+        dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  }
+
+  genie::nav_bake_params params = genie::nav_bake_params_from_scene(*sc);
+  EXPECT_EQ(params.mode, genie::nav_mode::sideview);
+  params.cell_size = 1.0f;
+  params.jump_height = 2.0f;
+  params.jump_distance = 3.0f;
+  params.agent_radius = 0.0f;
+  params.bounds_margin = 3.0f;
+  nav->bake(*sc, params);
+
+  // Standing just above the ground is (x, -height).
+  const auto path = nav->find_path(*sc, {0.5f, -0.5f}, {7.5f, -0.5f}, false, 0.5f);
+  ASSERT_TRUE(path.has_value());
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {1.5f, 0.5f}, 0.5f)); // ground
+  EXPECT_FALSE(nav->find_path(*sc, {0.5f, -0.5f}, {7.5f, -0.5f}, false, 4.5f).has_value()) << "another row";
+}

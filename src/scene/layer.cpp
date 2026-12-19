@@ -256,6 +256,15 @@ view_2d layer_view(const view_2d& base, const layer& lyr) {
   view_2d view = base.for_scale(lyr.parallax_scale());
   if (!lyr.perspective_enabled())
     view.perspective = 0.0f;
+  if (lyr.backdrop()) {
+    // Planar coordinates, screen right and up, in either pitch (spec/55).
+    if (base.pitch == view_pitch::side)
+      view.camera = {base.turn_vector(base.camera).x, base.lift};
+    view.pitch = view_pitch::top;
+    view.heading = view_heading::north;
+    view.perspective = view.lift = view.horizon = view.level_height = 0.0f;
+    view.near_row.reset();
+  }
   return view;
 }
 
@@ -352,6 +361,14 @@ void register_layer() {
                             "must stay flat on screen, such as a HUD or backdrop (screen-space layers are "
                             "never tilted)."),
           attr<Category>("Parallax"), attr<Order>(7)});
+  proto->addField(
+      "backdrop"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Backdrop"),
+          attr<Description>("Volume scenes: a parallax background in planar coordinates (screen right and up) "
+                            "in either view pitch, never tilted."),
+          attr<Category>("Parallax"), attr<Order>(8)});
   proto->addField(
       "after_post_processing"_rkey,
       field{

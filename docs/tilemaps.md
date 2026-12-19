@@ -5,9 +5,10 @@ texture atlas, generated at build time) onto **tilemaps** (a `TilemapComponent` 
 the spirit of [Tiled](https://www.mapeditor.org/). Grids can be orthogonal,
 isometric or hexagonal. Design: [spec/30_tilemaps/DESIGN.md](../spec/30_tilemaps/DESIGN.md).
 
-The demo project has five tilemap scenes (hub entry "Tilemaps", Tab cycles
+The demo project has seven tilemap scenes (hub entry "Tilemaps", Tab cycles
 them): `tilemap` (terrain painting and a village of house stamps),
-`tilemap_platformer` (ramps), `tilemap_iso`, `tilemap_hex` and
+`tilemap_platformer` (ramps), `tilemap_volume` and `tilemap_volume_perspective`
+(the same level [from the side](#side-view-platformers)), `tilemap_iso`, `tilemap_hex` and
 `tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)).
 
 Maps made in Tiled itself can be [imported](importing.md).
@@ -329,3 +330,55 @@ to `assets/<dir>/<name>.tileset.json` and switches the `.meta` to
 back to generation, restore `"generated_from"` as the `.meta` and delete the
 JSON. A large image (a 32 x 64 tree) is drawn
 anchored at the bottom of its cell and overlaps the cells above.
+
+## Side view (platformers)
+
+A volume map can be looked at from the side: `z` is height and `y` is depth,
+the same blocks the top view shows. Design:
+[spec/55_side_view/DESIGN.md](../spec/55_side_view/DESIGN.md).
+
+**Set-up.** On the scene set **Space** to `Volume`, **Physics Plane** to
+`Vertical` and **Level Height** to the cell height; on the camera set **View
+Pitch** to `Side`. **Edit > Make Volume Scene** does all of this to a planar
+side-scroller (undoable): objects move from `(x, y)` to `x` with elevation
+`-y / level_height`, and tiles become the facing faces of depth row 0.
+
+On a flat scene the Scene view's **Top/Side** button offers the same
+conversion (**Side-scroller**), or **Top-down**, which keeps everything on the
+ground and only turns the scene and its tilemaps into volumes.
+
+**Painting.** Switch the Scene view's **Top/Side** button. The tools paint
+columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks
+it); `Wall` paints the face turned to you, with terrain transitions between
+neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
+that row, and move gizmos change x and elevation. **View > Hide Nearer Slices**
+hides the rows in front of it.
+
+**3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene
+view in perspective, in either pitch, using the scene camera's **Perspective**
+when it has one. The grid is drawn on the plane being edited (the level in
+`Top`, the depth row in `Side`), and the cursor marks the cell and point under
+the mouse, with a line down to the floor and its coordinates. Painting,
+selection and gizmos work as in 2D.
+
+**Playing.** Physics and navigation run in (x, height), one depth row at a
+time: rows never touch, and nothing moves in depth. Facing faces fill their
+cell (ramps included), `floor` faces are platforms (tile property `one_way`:
+bodies jump up through them; paths still treat them as solid) and
+`east`/`west` faces thin walls. Lights and shadows stay within a depth row. Script velocities and `find_path` points are `(x, -height)`;
+`find_path` takes the row's world y as `depth`.
+
+**Perspective.** A camera with **Perspective** above 0 also shows block tops,
+bottoms and sides; **Horizon** sets the eye height in levels.
+
+**Depth and backgrounds.** A side camera hides the depth rows in front of its
+own (**Level Cull** `All` draws them). A layer with **Backdrop** on keeps
+planar coordinates (x right, -y up) in either pitch, for parallax skies.
+
+**Over MCP.** `paint_tiles` with `depth` takes `[column, level]` cells on that
+row's `south` faces (or the given `face`).
+
+Demo: `tilemap_volume` and `tilemap_volume_perspective`.
+
+Not yet: side shadows cast by tiles (only sprites cast), shadows and
+occlusion across depth rows, and one-way platforms in path finding.

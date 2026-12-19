@@ -232,6 +232,14 @@ the next tick. The MCP server can attach a `ScriptComponent`
 (`add_component`) and shows script errors through `get_log`. Parameter names must be registered bison keys (`"name"_rkey`);
 positional arguments use the keys `"0"`, `"1"`, ...
 
+## Volume scenes
+
+`genie.camera.direction` and `genie.camera.pitch` (`"Top"` or `"Side"`) say how
+the Game view looks. In a scene with a `Vertical` physics plane, velocities,
+impulses and `find_path` points are `(x, -height)`; the pose's `elevation` is
+the height in levels and `position.y` the depth row
+([tilemaps.md](tilemaps.md#side-view-platformers)).
+
 ## Ray casting
 
 From the mouse: `genie.camera.pointer_cast(scene, from_x, from_y, ignore=obj)`

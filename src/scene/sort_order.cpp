@@ -120,7 +120,8 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index, view
   return key;
 }
 
-void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading, vec2 camera) {
+void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading, vec2 camera,
+    std::optional<float> side_eye) {
   // Hidden objects neither draw nor pick (spec/37_animation_system 3.1).
   std::erase_if(cells, [](const mesh_cell_ref& c) { return !visible_in_tree(*c.obj); });
   const sort_mode mode = layer_sort_mode(lyr);
@@ -235,7 +236,8 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
           volume = map;
   if (!volume)
     return;
-  const volume_rows rows = volume_rows_of(*volume, heading, camera);
+  volume_rows rows = volume_rows_of(*volume, heading, camera);
+  rows.side_eye = side_eye;
 
   std::map<int32_t, std::pair<std::vector<mesh_cell_ref>, std::vector<size_t>>> by_order;
   std::vector<volume_item> volume_items(items.size());

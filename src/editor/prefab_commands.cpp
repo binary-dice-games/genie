@@ -7,6 +7,8 @@
 #include "src/editor/package_commands.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
@@ -488,7 +490,15 @@ std::optional<key_t> drop_prefab_at(
       return std::nullopt;
     lyr = resolve_layer(ctx, scene_name, *layer_key);
   }
-  vec2 position = (lyr ? layer_view(base, *lyr) : base).to_world(screen_point);
+  const view_2d view = lyr ? layer_view(base, *lyr) : base;
+  vec2 position = view.to_world(screen_point);
+  // From the side the pointer also gives a height, on the camera's depth row.
+  float elevation = 0.0f;
+  if (view.pitch == view_pitch::side && view.level_height > 0.0f) {
+    const vec2 on_row = view.point_on_row(screen_point, view.turn(view.camera).y);
+    position = view.unturn({on_row.x, view.turn(view.camera).y});
+    elevation = on_row.y / view.level_height - (parent ? elevation_of(*parent) : 0.0f);
+  }
   if (parent)
     position = parent->world_transform().inverse().apply(position);
 
@@ -496,9 +506,27 @@ std::optional<key_t> drop_prefab_at(
   auto cmd = std::make_unique<instantiate_prefab_command>(
       path, scene_name, layer_key, parent_ref, std::string{}, std::array<float, 2>{position.x, position.y});
   auto* raw = cmd.get();
-  if (!ctx.editor_manager->execute(ctx, std::move(cmd)) || raw->created_id().id == 0U)
+  const bool grouped = elevation != 0.0f && ctx.editor_manager->begin_group("Drop prefab");
+  if (!ctx.editor_manager->execute(ctx, std::move(cmd)) || raw->created_id().id == 0U) {
+    if (grouped)
+      ctx.editor_manager->end_group();
     return std::nullopt;
-  return raw->created_id();
+  }
+  const key_t created = raw->created_id();
+  if (elevation != 0.0f) {
+    object* obj = resolve_object(ctx, object_ref{scene_name, created});
+    auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
+    if (pose) {
+      dynamic now, before;
+      now["levels"_key] = pose->elevation() + elevation;
+      before["levels"_key] = pose->elevation();
+      ctx.editor_manager->execute(ctx, std::make_unique<call_method_command>(object_ref{scene_name, created},
+          "set_elevation"_key, std::move(now), "set_elevation"_key, std::move(before), "PoseComponent"_key));
+    }
+  }
+  if (grouped)
+    ctx.editor_manager->end_group();
+  return created;
 }
 
 } // namespace bdg::genie

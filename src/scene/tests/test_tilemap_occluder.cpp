@@ -288,3 +288,43 @@ TEST_F(TilemapOccluder, WallFacesAddOpenSegments) {
   EXPECT_FLOAT_EQ(o.walls[1][0].x, 2.0f);
   EXPECT_FLOAT_EQ(o.walls[1][1].y, 2.0f);
 }
+
+// -- Side view (spec/55_side_view/DESIGN.md section 3.6) ---------------------
+
+TEST_F(TilemapOccluder, SideViewGathersOnlyTheFacingFacesOfOneDepthRow) {
+  auto ts = occluder_set();
+  (*map)["volume"_key] = true;
+  // Depth row 0: a south face one level up. Depth row 3: another, elsewhere.
+  map->set_tiles({{2, 0}}, {1}, std::nullopt, {genie::tile_face::south, 1});
+  map->set_tiles({{7, 3}}, {1}, std::nullopt, {genie::tile_face::south, 0});
+  auto g = layer_with(map, ts);
+  std::vector<oc::edge> edges;
+  genie::gather_slice_occluder_edges(*g.lyr, 0, 1.0f, {0, 10}, kAll, edges);
+  ASSERT_EQ(edges.size(), 4u);
+  for (const oc::edge& e : edges) {
+    EXPECT_GE(e.a.x, 2.0f);
+    EXPECT_LE(e.a.x, 3.0f);
+    // Level 1 spans heights 1 to 2, drawn upward from the offset.
+    EXPECT_GE(e.a.y, 8.0f);
+    EXPECT_LE(e.a.y, 9.0f);
+  }
+  edges.clear();
+  genie::gather_slice_occluder_edges(*g.lyr, 3, 1.0f, {0, 10}, kAll, edges);
+  ASSERT_EQ(edges.size(), 4u);
+  EXPECT_GE(edges[0].a.x, 7.0f);
+}
+
+TEST(SliceOccluderTest, BackdropLayersKeepPlanarCoordinatesFromTheSide) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  genie::view_2d base{{100.0f, 40.0f}, 1.0f, {200.0f, 200.0f}, {}, 0.3f};
+  base.pitch = genie::view_pitch::side;
+  base.lift = -64.0f; // the camera is 64 up
+  base.level_height = 32.0f;
+  EXPECT_EQ(genie::layer_view(base, *lyr).pitch, genie::view_pitch::side);
+  (*lyr)["backdrop"_key] = true;
+  const genie::view_2d back = genie::layer_view(base, *lyr);
+  // Planar (100, -64) is the middle of the screen: screen up is negative y.
+  EXPECT_FLOAT_EQ(back.to_screen({100.0f, -64.0f}).x, 100.0f);
+  EXPECT_FLOAT_EQ(back.to_screen({100.0f, -64.0f}).y, 100.0f);
+  EXPECT_FLOAT_EQ(back.to_screen({100.0f, -96.0f}).y, 68.0f);
+}

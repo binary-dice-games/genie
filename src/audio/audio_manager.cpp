@@ -267,6 +267,8 @@ struct audio_manager::engine_impl {
   /// One-shot UI sounds (play_ui_sound()); reaped by tick() when done.
   std::vector<std::unique_ptr<music_slot>> ui_sounds;
   std::unique_ptr<music_slot> music_fading_out;
+  /// Above 0 in a vertical-plane scene: sounds are placed at (x, -height).
+  float vertical_level_height = 0.0f;
   std::chrono::steady_clock::time_point fading_out_deadline;
 
   ~engine_impl() {
@@ -598,8 +600,18 @@ void audio_manager::tick(scene& sc) {
   // "`audio_listener`" section.
   (void)listener_count;
 
+  // In a vertical-plane scene panning and distance are measured there:
+  // (x, -height), whatever the depth (spec/55_side_view 3.6).
+  impl_->vertical_level_height = sc.vertical_physics() ? sc.level_height() : 0.0f;
+  const auto heard_at = [&](const object& obj) {
+    transform2d at = obj.world_transform();
+    if (impl_->vertical_level_height > 0.0f)
+      at.ty = -elevation_of(obj) * impl_->vertical_level_height;
+    return at;
+  };
+
   if (listener_obj) {
-    transform2d world = listener_obj->world_transform();
+    transform2d world = heard_at(*listener_obj);
     vec2 fwd = audio_listener::forward(world);
     // Panning follows the screen: a turned view (spec/53_view_directions)
     // turns the listener with it, so left on screen stays left.
@@ -689,6 +701,8 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
     ma_sound_set_volume(&live.sound, volume);
     ma_sound_set_looping(&live.sound, loop);
     transform2d world = obj.world_transform();
+    if (impl_->vertical_level_height > 0.0f)
+      world.ty = -elevation_of(obj) * impl_->vertical_level_height;
     ma_sound_set_position(&live.sound, world.tx, world.ty, 0.0f);
     ma_sound_start(&live.sound);
 
@@ -732,6 +746,8 @@ void audio_manager::start_or_update_source(key_t id, object& obj, audio_source& 
   ma_sound_set_min_distance(&live.sound, src.min_distance());
   ma_sound_set_max_distance(&live.sound, src.max_distance());
   transform2d world = obj.world_transform();
+  if (impl_->vertical_level_height > 0.0f)
+    world.ty = -elevation_of(obj) * impl_->vertical_level_height;
   ma_sound_set_position(&live.sound, world.tx, world.ty, 0.0f);
 
   live.last_play_state = play_state;

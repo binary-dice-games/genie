@@ -532,3 +532,138 @@ TEST_F(TileToolTest, SidesPaintsAllFourFacesOfABlockAsOneUndoStep) {
     EXPECT_EQ(map().get_tile({1, 2}, std::nullopt, {face, 0}), 0);
   }
 }
+
+// -- Side view (spec/55_side_view/DESIGN.md section 4) -----------------------
+
+TEST_F(TileToolTest, SideViewPaintsFacingFacesByColumnAndHeight) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  auto sc = ctx_->scene_manager->find("TileScene"_key);
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["level_height"_key] = kCell;
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
+  ctx_->editor_manager->set_tile_level(3); // the depth row
+  use(genie::tile_tool::brush, kTile1);
+  // Column 2, level 1: one and a half cells above the screen's middle row.
+  const ImVec2 at(item_min_.x + 100.0f + 2.5f * kCell, item_min_.y + 100.0f - 1.5f * kCell);
+  frame(at);
+  frame(at, true);
+  frame(at);
+  constexpr genie::face_ref south{genie::tile_face::south, 1};
+  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, south), 1);
+  EXPECT_EQ(painted(), 0);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, south), 0);
+}
+
+namespace {
+
+/// The Scene view's view in 3D mode for the fixture's scene.
+genie::view_2d scene_view_3d(ImVec2 item_min, genie::view_pitch pitch) {
+  genie::view_2d v{{0.0f, 0.0f}, 1.0f, {200.0f, 200.0f}, {item_min.x, item_min.y}, 0.35f};
+  v.pitch = pitch;
+  v.horizon = 2.0f * kCell;
+  return v;
+}
+
+} // namespace
+
+TEST_F(TileToolTest, PerspectiveViewPaintsTheCellUnderThePointer) {
+  write_tileset();
+  build_scene();
+  ctx_->editor_manager->set_view_perspective(true);
+  use(genie::tile_tool::brush, kTile1);
+  frame(ImVec2(-1.0f, -1.0f));
+  const genie::view_2d v = scene_view_3d(item_min_, genie::view_pitch::top);
+  const genie::vec2 screen = v.to_screen({3.5f * kCell, 4.5f * kCell});
+  const ImVec2 at(screen.x, screen.y);
+  frame(at);
+  frame(at, true);
+  frame(at);
+  EXPECT_EQ(map().get_tile({3, 4}), 1);
+  EXPECT_EQ(painted(), 1);
+}
+
+TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  auto sc = ctx_->scene_manager->find("TileScene"_key);
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["level_height"_key] = kCell;
+  ctx_->editor_manager->set_view_perspective(true);
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::floor);
+  ctx_->editor_manager->set_tile_level(2);
+  use(genie::tile_tool::brush, kTile1);
+  frame(ImVec2(-1.0f, -1.0f));
+  genie::view_2d v = scene_view_3d(item_min_, genie::view_pitch::top);
+  const genie::vec2 ground{3.5f * kCell, 4.5f * kCell};
+  genie::vec2 screen = v.to_screen_upright(ground, {ground.x, ground.y - 2.0f * kCell});
+  auto click = [&] {
+    const ImVec2 at(screen.x, screen.y);
+    frame(at);
+    frame(at, true);
+    frame(at);
+  };
+  click();
+  EXPECT_EQ(map().get_tile({3, 4}, std::nullopt, {genie::tile_face::floor, 2}), 1);
+
+  // From the side, level 2 names the depth row; its facing side is at y = 30.
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
+  frame(ImVec2(-1.0f, -1.0f));
+  v = scene_view_3d(item_min_, genie::view_pitch::side);
+  const genie::vec2 base{2.5f * kCell, 3.0f * kCell};
+  screen = v.to_screen_upright(base, {base.x, base.y - 1.5f * kCell});
+  click();
+  EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {genie::tile_face::south, 1}), 1);
+}
+
+TEST_F(TileToolTest, SideViewMoveGizmoChangesElevationNotDepth) {
+  write_tileset();
+  build_scene();
+  auto sc = ctx_->scene_manager->find("TileScene"_key);
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["level_height"_key] = kCell;
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  ctx_->editor_manager->select(genie::object_ref{"TileScene"_key, a_id_});
+  frame(ImVec2(-1.0f, -1.0f));
+  auto pose = [&] {
+    auto* obj = genie::resolve_object(*ctx_, genie::object_ref{"TileScene"_key, a_id_});
+    return dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  };
+  // "A" stands at x = -50 on the floor: left of the centre, mid screen.
+  const ImVec2 pivot(item_min_.x + 50.0f, item_min_.y + 100.0f);
+  const ImVec2 to(pivot.x + 30.0f, pivot.y - 20.0f);
+  frame(pivot);
+  frame(pivot, true);
+  frame(to, true);
+  frame(to);
+  EXPECT_FLOAT_EQ(pose()->position().x, -20.0f);
+  EXPECT_FLOAT_EQ(pose()->position().y, -50.0f);
+  EXPECT_FLOAT_EQ(pose()->elevation(), 2.0f);
+  ctx_->editor_manager->undo(*ctx_);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_FLOAT_EQ(pose()->position().x, -50.0f);
+  EXPECT_FLOAT_EQ(pose()->elevation(), 0.0f);
+}
+
+TEST_F(TileToolTest, SideViewCanHideTheDepthRowsInFront) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  map().resolved_tileset(*ctx_->asset_manager);
+  map().resolved_atlas(*ctx_->asset_manager);
+  map().set_tiles({{1, 0}}, {1}, std::nullopt, {genie::tile_face::south, 0});
+  map().set_tiles({{1, 3}}, {1}, std::nullopt, {genie::tile_face::south, 0});
+  const auto chunks = map().chunk_coords(std::nullopt, {genie::tile_face::south, 0});
+  genie::face_view faces;
+  EXPECT_EQ(genie::visible_walls(map(), chunks, 0.0, faces).size(), 2u);
+  faces.near_row = kCell; // the far side of depth row 0
+  const auto seen = genie::visible_walls(map(), chunks, 0.0, faces);
+  ASSERT_EQ(seen.size(), 1u);
+  EXPECT_EQ(seen.front().cell.y, 0);
+}

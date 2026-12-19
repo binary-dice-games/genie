@@ -236,3 +236,9 @@ expected.
   lower levels shifted and tinted; a light does not leak between levels.
 - Screenshots of a two-storey house with stairs, ortho and perspective, on
   both backends.
+
+## Built ahead by 55
+
+`"elevation"`, the scene's `"level_height"` and signed levels exist
+([../55_side_view/PLAN.md](../55_side_view/PLAN.md)); the rest of this design
+is not implemented.

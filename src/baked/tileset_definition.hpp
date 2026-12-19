@@ -118,7 +118,7 @@ enum class tile_occluder { None, Full, Collision };
 tile_occluder parse_tile_occluder(const std::string& value);
 
 /// @brief The built-in schema entries (`collision`, `ramp_heights`,
-///        `nav_cost`, `occluder`), always present in every tileset.
+///        `nav_cost`, `occluder`, `one_way`), always present in every tileset.
 const std::vector<tile_property_def>& builtin_tile_properties();
 
 /// @brief Parses tileset definition JSON text (a `.tileset.json` source) into @p out (DESIGN 5.2) and

@@ -351,6 +351,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add(
           "clear_save_data",
           menu_item("Clear Sa&ve Data", {}, wish_icon("delete")))
+      .add("make_volume", menu_item("Make &Volume Scene"))
       .add("sep4", kSeparator)
       .add("pan", menu_item("&Pan Tool", "Q", genie_icon("pan")))
       .add("move", menu_item("&Move Tool", "W", genie_icon("move")))
@@ -387,6 +388,8 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("physics", menu_item("Show &Colliders && Occluders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
       .add("side_walls", menu_item("Side &Walls", {}, genie_icon("tilemap")))
+      .add("view3d", menu_item("&3D View", {}, genie_icon("camera")))
+      .add("hide_nearer", menu_item("Hide Nearer Slices", {}, genie_icon("tilemap")))
       .add("sketch_mode", menu_item("S&ketch Mode", "K", wish_icon("edit")))
       .add("show_sketch", menu_item("Show S&ketches", {}, wish_icon("edit")))
       .add("sep", kSeparator)
@@ -475,7 +478,13 @@ std::string editor_shell::build_layout_json(context& gs) {
   for (int i = 0; i < 4; ++i)
     directions.add("d" + std::to_string(i), menu_item(view_heading_name(static_cast<view_heading>(i))));
   children_builder bar;
-  bar.add("direction",
+  bar.add("view3d",
+         "\"type\":\"Button\",\"label\":\"2D\",\"tooltip\":\"Show the Scene view flat (2D) or in perspective "
+         "(3D)\"")
+      .add("pitch",
+         "\"type\":\"Button\",\"label\":\"Top\",\"tooltip\":\"Volume scenes: look down on the floor or level "
+         "from the side\"")
+      .add("direction",
          "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
          "(, and . turn it)\"," + directions.str())
       .add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
@@ -621,6 +630,7 @@ void editor_shell::on_init() {
   bind("menu.edit.pause", action::pause);
   bind("menu.edit.step", action::step);
   bind("menu.edit.clear_save_data", action::clear_save_data);
+  bind("menu.edit.make_volume", action::make_volume_scene);
   bind("toolbar.play", action::play);
   bind("toolbar.pause", action::pause);
   bind("toolbar.step", action::step);
@@ -636,6 +646,8 @@ void editor_shell::on_init() {
   bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
   bind("menu.view.side_walls", action::toggle_side_walls);
+  bind("menu.view.view3d", action::toggle_view_perspective);
+  bind("menu.view.hide_nearer", action::toggle_nearer_slices);
   bind("menu.view.sketch_mode", action::toggle_sketch_mode);
   bind("menu.view.show_sketch", action::toggle_show_sketch);
   bind("toolbar.tiles", action::toggle_tile_tool);
@@ -683,6 +695,8 @@ void editor_shell::on_init() {
   bind("toolbar.nav", action::toggle_nav_overlay);
   bind("toolbar.physics", action::toggle_physics_overlay);
   bind("scene.bar.frame", action::frame_selected);
+  bind("scene.bar.pitch", action::view_pitch_toggle);
+  bind("scene.bar.view3d", action::toggle_view_perspective);
   bind("scene.bar.reset", action::reset_camera);
   for (int i = 0; i < 4; ++i)
     bind("scene.bar.direction.d" + std::to_string(i), action::view_direction, std::to_string(i));
@@ -879,6 +893,13 @@ void editor_shell::refresh_chrome(context& gs) {
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
+  set("scene.bar.view3d", "label"_key, std::string(em->view_perspective() ? "3D" : "2D"));
+  set("menu.view.view3d", "checked"_key, em->view_perspective());
+  set("menu.view.hide_nearer", "checked"_key, em->hide_nearer_slices());
+  // A flat scene has one view, whatever the pitch was left at.
+  const auto shown = gs.scene_manager ? gs.scene_manager->find(em->active_scene()) : nullptr;
+  set("scene.bar.pitch", "label"_key,
+      std::string(view_pitch_name(shown && shown->volume_space() ? em->scene_view_pitch() : view_pitch::top)));
   set("scene.bar.direction", "label"_key, std::string(view_heading_name(em->view_direction())));
   for (int i = 0; i < 4; ++i)
     set("scene.bar.direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction()));
@@ -1104,6 +1125,17 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::step:
     em->step(gs);
     break;
+  case action::make_volume_scene:
+    show_volume_prompt();
+    break;
+  case action::prompt_confirm:
+    after_close_ = std::exchange(pending_, {});
+    request_close_at(prompt_root_);
+    break;
+  case action::make_volume_scene_confirmed:
+    if (em->active_scene().id)
+      em->execute(gs, std::make_unique<make_volume_scene_command>(em->active_scene()));
+    break;
   case action::clear_save_data:
     // Play-mode saves of this project (spec/43_persistence section 8).
     if (gs.save_manager) {
@@ -1135,6 +1167,41 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_gizmo_space:
     em->set_gizmo_space(em->current_gizmo_space() == gizmo_space::local ? gizmo_space::world : gizmo_space::local);
+    break;
+  case action::toggle_nearer_slices:
+    em->set_hide_nearer_slices(!em->hide_nearer_slices());
+    break;
+  case action::toggle_view_perspective:
+    em->set_view_perspective(!em->view_perspective());
+    break;
+  case action::view_pitch_toggle: {
+    const auto sc = gs.scene_manager ? gs.scene_manager->find(em->active_scene()) : nullptr;
+    if (!sc)
+      break;
+    if (!sc->volume_space()) {
+      show_side_view_prompt();
+    } else if (em->scene_view_pitch() == view_pitch::side) {
+      em->set_view_pitch(view_pitch::top);
+    } else {
+      em->set_view_pitch(view_pitch::side);
+      // A side view is painted on the faces turned to the viewer.
+      em->set_tile_surface(tile_surface::wall);
+    }
+    break;
+  }
+  case action::side_view_side_scroller:
+  case action::side_view_top_down:
+    pending_ = {};
+    after_close_ = [this, top_down = a.act == action::side_view_top_down](context& g) {
+      const bison::key_t name = g.editor_manager->active_scene();
+      g.editor_manager->execute(g, std::make_unique<make_volume_scene_command>(name, top_down));
+      const auto sc = g.scene_manager->find(name);
+      if (sc && sc->volume_space())
+        run(g, {action::view_pitch_toggle, {}});
+      else
+        log_warning(kLogEditor, "Side view needs a volume scene: only orthogonal tilemaps convert");
+    };
+    request_close_at(prompt_root_);
     break;
   case action::view_direction:
     em->set_view_direction(static_cast<view_heading>(std::stoi(a.arg)));
@@ -1618,6 +1685,51 @@ void editor_shell::guard_unsaved(context& gs, std::function<void(context&)> next
   show_prompt();
 }
 
+void editor_shell::show_side_view_prompt() {
+  if (!prompt_root_.empty())
+    return;
+  prompt_root_ = internal_root_key_ + "_sideview";
+  children_builder buttons;
+  buttons.add("side", "\"type\":\"Button\",\"label\":\"&Side-scroller\",\"width\":130")
+      .add("top", "\"type\":\"Button\",\"label\":\"&Top-down\",\"width\":130")
+      .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":110,\"shortcut\":\"Esc\"");
+  children_builder vbox;
+  vbox.add("text",
+          "\"type\":\"Label\",\"wrap\":true,\"text\":\"This scene is flat. A side view needs a volume scene. "
+          "What is it now? Side-scroller: up the screen becomes height. Top-down: it stays on the ground. "
+          "Undo takes either back.\"")
+      .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
+  children_builder root;
+  root.add("vbox", "\"type\":\"VerticalLayout\",\"spacing\":8.0," + vbox.str());
+  open_prompt("{\"type\":\"Window\",\"title\":\"Side View\",\"modal\":true,\"closable\":true,"
+              "\"width\":460,\"height\":160," + root.str() + "}",
+      {{"", action::prompt_cancel}, {"vbox.buttons.side", action::side_view_side_scroller},
+          {"vbox.buttons.top", action::side_view_top_down}, {"vbox.buttons.cancel", action::prompt_cancel}});
+}
+
+void editor_shell::show_volume_prompt() {
+  if (!prompt_root_.empty())
+    return;
+  pending_ = [this](context& g) {
+    run(g, {action::make_volume_scene_confirmed, {}});
+  };
+  prompt_root_ = internal_root_key_ + "_volume";
+  children_builder buttons;
+  buttons.add("ok", "\"type\":\"Button\",\"label\":\"&Convert\",\"width\":110,\"shortcut\":\"Enter\"")
+      .add("cancel", "\"type\":\"Button\",\"label\":\"&Cancel\",\"width\":110,\"shortcut\":\"Esc\"");
+  children_builder vbox;
+  vbox.add("text",
+          "\"type\":\"Label\",\"wrap\":true,\"text\":\"Turn this side-scroller into a volume scene? Objects move "
+          "to elevations and tiles to facing faces. Undo takes it back.\"")
+      .add("buttons", "\"type\":\"HorizontalLayout\",\"spacing\":8.0," + buttons.str());
+  children_builder root;
+  root.add("vbox", "\"type\":\"VerticalLayout\",\"spacing\":8.0," + vbox.str());
+  open_prompt("{\"type\":\"Window\",\"title\":\"Make Volume Scene\",\"modal\":true,\"closable\":true,"
+              "\"width\":440,\"height\":140," + root.str() + "}",
+      {{"", action::prompt_cancel}, {"vbox.buttons.ok", action::prompt_confirm},
+          {"vbox.buttons.cancel", action::prompt_cancel}});
+}
+
 void editor_shell::show_prompt() {
   prompt_root_ = internal_root_key_ + "_unsaved";
   children_builder buttons;
@@ -1632,14 +1744,18 @@ void editor_shell::show_prompt() {
   const std::string json = "{\"type\":\"Window\",\"title\":\"Unsaved Changes\",\"modal\":true,\"closable\":true,"
                            "\"width\":400,\"height\":120," + root.str() + "}";
 
+  open_prompt(json,
+      {{"", action::prompt_cancel}, {"vbox.buttons.save", action::prompt_save},
+          {"vbox.buttons.discard", action::prompt_discard}, {"vbox.buttons.cancel", action::prompt_cancel}});
+}
+
+void editor_shell::open_prompt(const std::string& json, const std::vector<std::pair<std::string, action>>& bindings) {
   auto tree = wish::import_json(json);
   auto ids = stamp_ids(ctx(), tree);
   for (auto& [path, id] : ids)
     prompt_ids_.push_back(id);
-  actions_[ids[""]] = bound_action{action::prompt_cancel, {}};
-  actions_[ids["vbox.buttons.save"]] = bound_action{action::prompt_save, {}};
-  actions_[ids["vbox.buttons.discard"]] = bound_action{action::prompt_discard, {}};
-  actions_[ids["vbox.buttons.cancel"]] = bound_action{action::prompt_cancel, {}};
+  for (const auto& [path, act] : bindings)
+    actions_[ids[path]] = bound_action{act, {}};
 
   auto root_elem = tree[""];
   sess().ui_objects.merge(std::move(tree), prompt_root_);

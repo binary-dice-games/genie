@@ -17,7 +17,9 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -74,6 +76,17 @@ int32_t pick_weighted(const std::vector<tile_candidate>& candidates, tile_coord 
  */
 paint_result paint_terrain(const tilemap_component& map, const tileset_asset& tileset,
     const std::vector<tile_coord>& cells, int32_t group, int32_t seed);
+
+/**
+ * @brief `paint_terrain()` on a vertical plane of a volume map (spec/55_side_view
+ *        DESIGN section 4): transitions between neighbouring faces in x and z.
+ * @param cells    Plane cells to paint: x is the column, y the level (up).
+ * @param face_of  The block cell and face holding the plane cell it is given.
+ * @return The plane cells to change (x: column, y: level) and their ids.
+ */
+paint_result paint_plane_terrain(const tilemap_component& map, const tileset_asset& tileset,
+    const std::vector<tile_coord>& cells, int32_t group, int32_t seed,
+    const std::function<std::pair<tile_coord, face_ref>(tile_coord)>& face_of);
 
 /**
  * @brief Clears @p cells. With @p whole_stamps, a cell of an intact stamp

@@ -43,6 +43,21 @@ class scene : public bison::cloneable_dynamic<scene> {
  public:
   explicit scene(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
 
+  /// @brief `"space"` is `"Volume"` (spec/55_side_view/DESIGN.md 2.1).
+  bool volume_space() const {
+    return get_as<bison::key_t>(bison::key_t{"space"}, bison::key_t{"Planar"}) == bison::key_t{"Volume"};
+  }
+  /// @brief A volume scene played in the vertical (x, z) plane (2.2).
+  bool vertical_physics() const {
+    return volume_space() &&
+        get_as<bison::key_t>(bison::key_t{"physics_plane"}, bison::key_t{"Floor"}) == bison::key_t{"Vertical"};
+  }
+  /// @brief `"level_height"`, world units per level (32 when not positive).
+  float level_height() const {
+    const float h = get_as<float>(bison::key_t{"level_height"}, 32.0f);
+    return h > 0.0f ? h : 32.0f;
+  }
+
   /// @brief Attach or replace a named layer.
   void add_layer(bison::key_t name, bison::dynamic_ptr child_layer);
 

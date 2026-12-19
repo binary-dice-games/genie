@@ -80,6 +80,12 @@ class pose_component : public component {
    */
   void set_position(float x, float y);
 
+  /// @brief Sets `"elevation"`, in levels. Height does not move the object in
+  ///        the culling index.
+  void set_elevation(float levels) {
+    (*this)[bison::key_t{"elevation"}] = levels;
+  }
+
   /// @brief Same dirty-tracking contract as `set_position()`, for rotation.
   void set_rotation(float radians);
 
@@ -106,6 +112,12 @@ class pose_component : public component {
   ///        `component.hpp`'s "Hot field pointer cache" section.
   float depth() const { return cached_field_or<float>(*this, depth_field_, bison::key_t{"depth"}, 0.0f); }
 
+  /// @brief `"elevation"` (default 0): height above the floor in levels, the
+  ///        z of a volume scene (spec/55_side_view/DESIGN.md section 2).
+  float elevation() const {
+    return cached_field_or<float>(*this, elevation_field_, bison::key_t{"elevation"}, 0.0f);
+  }
+
   /// @brief Cached `"sort_order"` (default `0`).
   int32_t sort_order() const {
     return cached_field_or<int32_t>(*this, sort_order_field_, bison::key_t{"sort_order"}, 0);
@@ -130,6 +142,7 @@ class pose_component : public component {
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;
   mutable bison::field* depth_field_ = nullptr;
+  mutable bison::field* elevation_field_ = nullptr;
   mutable bison::field* sort_order_field_ = nullptr;
   mutable bison::field* sort_offset_field_ = nullptr;
 };

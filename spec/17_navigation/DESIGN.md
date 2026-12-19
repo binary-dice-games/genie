@@ -310,3 +310,8 @@ state.
   geometry, baked into the grid by `nav_manager::bake()`.
 - [../09_editor/DESIGN.md](../09_editor/DESIGN.md) — editor UI patterns/
   conventions `NavMeshEditorWindow` follows.
+
+## Vertical-plane scenes
+
+A volume scene played in the vertical plane bakes one `Sideview` grid per depth
+row: [../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) section 3.5.

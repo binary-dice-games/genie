@@ -333,6 +333,23 @@ void register_camera_component() {
                             "the screen's y axis (the most Don't Starve-like)."),
           attr<Range>(0.0, 1.0), attr<Category>("Camera"), attr<Order>(9)});
   proto->addField(
+      "view_pitch"_rkey,
+      field{"Top"_key, attr<DisplayName>("View Pitch"),
+          attr<Description>("Volume scenes: \"Top\" looks down on the floor, \"Side\" level along the depth axis "
+                            "(spec/55_side_view)."),
+          attr<Enum>(Enum::table{{"Top", 0}, {"Side", 1}}), attr<Category>("Ground"), attr<Order>(10)});
+  proto->addField(
+      "horizon"_rkey,
+      field{float{2.0f}, attr<DisplayName>("Horizon"),
+          attr<Description>("Side view with Perspective: levels the eye is above the camera, so floors show."),
+          attr<Category>("Ground"), attr<Order>(11)});
+  proto->addField(
+      "level_cull"_rkey,
+      field{"Auto"_key, attr<DisplayName>("Level Cull"),
+          attr<Description>("Side view: \"Auto\" and \"Below\" hide the depth rows in front of the camera's; "
+                            "\"All\" draws every row."),
+          attr<Enum>(Enum::table{{"Auto", 0}, {"Below", 1}, {"All", 2}}), attr<Category>("Ground"), attr<Order>(12)});
+  proto->addField(
       "view_direction"_rkey,
       field{"North"_key, attr<DisplayName>("View Direction"),
           attr<Description>("Which way the Game view looks at the scene (spec/53_view_directions): \"North\" "

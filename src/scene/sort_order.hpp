@@ -110,6 +110,6 @@ sort_key group_key(
  * no depth test (spec/28_unified_deferred_rendering/DESIGN.md).
  */
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading = view_heading::north,
-    vec2 camera = {0.0f, 0.0f});
+    vec2 camera = {0.0f, 0.0f}, std::optional<float> side_eye = {});
 
 } // namespace bdg::genie

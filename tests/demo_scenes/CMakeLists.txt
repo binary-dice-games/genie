@@ -3,7 +3,8 @@
 # mode with its scripts, and must log no error. Exit code 4 (no renderer in
 # this environment) skips.
 set(GENIE_DEMO_SCENES hub sprites lighting particles animation physics triggers audio input navigation
-    scripting prefabs camera text_ui video tilemap tilemap_platformer tilemap_iso tilemap_hex tilemap_perspective view_directions
+    scripting prefabs camera text_ui video tilemap tilemap_platformer tilemap_volume
+    tilemap_volume_perspective tilemap_iso tilemap_hex tilemap_perspective view_directions
     persistence)
 foreach(scene IN LISTS GENIE_DEMO_SCENES)
   add_test(NAME demo_scene_${scene}

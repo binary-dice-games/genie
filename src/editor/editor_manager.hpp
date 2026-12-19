@@ -598,9 +598,9 @@ class editor_manager : public bison::dynamic {
   void set_tile_surface(tile_surface surface) { tile_surface_.store(surface, std::memory_order_relaxed); }
   tile_surface current_tile_surface() const { return tile_surface_.load(std::memory_order_relaxed); }
 
-  /// @brief The level the tile tools paint on, clamped to 0..31
-  ///        (spec/53_view_directions DESIGN 4.1).
-  void set_tile_level(int32_t level) { tile_level_.store(std::clamp(level, 0, 31), std::memory_order_relaxed); }
+  /// @brief The slice the tile tools paint on: the level in a top view
+  ///        (spec/53 DESIGN 4.1), the depth row in a side view (spec/55).
+  void set_tile_level(int32_t level) { tile_level_.store(std::clamp(level, -256, 255), std::memory_order_relaxed); }
   int32_t tile_level() const { return tile_level_.load(std::memory_order_relaxed); }
 
   /// @brief Whether the Scene view marks edge-on walls (View menu "Side
@@ -638,6 +638,21 @@ class editor_manager : public bison::dynamic {
   ///        initially). Transient like `set_show_grid()`: no undo, no event.
   void set_view_direction(view_heading heading) { view_direction_.store(heading, std::memory_order_relaxed); }
   view_heading view_direction() const { return view_direction_.load(std::memory_order_relaxed); }
+
+  /// @brief Whether the Scene view looks from the top or the side, in volume
+  ///        scenes (spec/55_side_view). Transient.
+  void set_view_pitch(view_pitch pitch) { view_pitch_.store(pitch, std::memory_order_relaxed); }
+  view_pitch scene_view_pitch() const { return view_pitch_.load(std::memory_order_relaxed); }
+
+  /// @brief Whether the Scene view shows the scene in 3D (ground perspective)
+  ///        rather than flat (spec/55_side_view). Transient.
+  void set_view_perspective(bool on) { view_perspective_.store(on, std::memory_order_relaxed); }
+  bool view_perspective() const { return view_perspective_.load(std::memory_order_relaxed); }
+
+  /// @brief Whether a side view of the Scene view hides the depth rows in
+  ///        front of the one being edited (spec/55_side_view). Transient.
+  void set_hide_nearer_slices(bool on) { hide_nearer_slices_.store(on, std::memory_order_relaxed); }
+  bool hide_nearer_slices() const { return hide_nearer_slices_.load(std::memory_order_relaxed); }
 
   /// @brief Run the active camera's post-processing chain in the Scene view
   ///        too (spec/34_post_processing/DESIGN.md section 5.6; off
@@ -802,6 +817,9 @@ class editor_manager : public bison::dynamic {
   /// than half implicit, half explicit.
   bison::synchronized<bool> show_grid_;
   std::atomic<view_heading> view_direction_{view_heading::north};
+  std::atomic<view_pitch> view_pitch_{view_pitch::top};
+  std::atomic<bool> view_perspective_{false};
+  std::atomic<bool> hide_nearer_slices_{false};
   std::atomic<bool> post_preview_{false};
   std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};

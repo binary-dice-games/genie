@@ -1,7 +1,9 @@
 # 55_side_view -- side view as a second view of the 3D grid
 
-Status: planned; needs [../54_tilemap_levels](../54_tilemap_levels/DESIGN.md)
-first. Implementation steps: [PLAN.md](PLAN.md).
+Status: implemented (remaining limits per step in [PLAN.md](PLAN.md)). Only
+the elevation field, level height and signed levels of
+[../54_tilemap_levels](../54_tilemap_levels/DESIGN.md) are taken; the rest of
+54 is not built.
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (blocks and faces, headings), 54 (levels, ramps, elevation),
@@ -140,7 +142,9 @@ depth row in `Side`. The camera's slice is that of its focus.
   inward with the row's objects between them (53 section 3.6), then the facing
   faces.
 - Objects, particles and texts stand at `(x, z)` with depth `y`; in
-  perspective they scale by `1 / w`. `Flat` ones lie on the floor.
+  perspective they scale by `1 / w`. `Upright` ones (the sprite default) are
+  aligned with z and show in both pitches; `Flat` ones lie on the floor, so
+  like floor faces they show in `Side` only under perspective.
 - Picking follows the drawn faces and order. Pointer and `screen_to_world`
   points lie on the camera's slice: its depth row in `Side`.
 - A layer flagged `"backdrop"` (parallax backgrounds, spec 25) keeps planar
@@ -187,14 +191,25 @@ depth row, with jumps rising along z. Paths do not change rows.
 ## 4. Editor
 
 - **View control:** `Top | Side` beside `N E S W`. Transient, per Scene view.
-- **Slice control:** 53's Level control names the axis: `Level` in `Top`,
-  `Depth` in `Side` (`PgUp`/`PgDn`). The grid is drawn on the active slice;
-  farther slices are tinted, nearer ones hidden or translucent (View menu).
+  On a flat scene it asks whether the scene is a side-scroller (converted as
+  by Make Volume Scene) or top-down (only `"space"` and the tilemaps'
+  `"volume"` change), then shows the side view. In a volume scene the palette
+  offers the faces for a flat orthogonal map too; picking one makes it a
+  volume map.
+- **Slice control:** 53's Level control is the level in `Top`, the depth row in
+  `Side` (`PgUp`/`PgDn`). View > "Hide Nearer Slices" hides the rows in front.
+- **2D / 3D:** transient, per Scene view. 3D applies ground perspective (the
+  scene camera's strength, else 0.35) in either pitch. The grid lies on the
+  edited plane (level or depth row), and a cursor marks the cell and point the
+  pointer meets on it, with a drop line to the floor and its coordinates.
+  `view_2d::point_on_floor()` and `point_on_row()` are the inverse projections
+  that painting, the marker and the gizmos share. A side view draws the grid
+  and marker in 2D as well.
 - **Face buttons** (53 section 4) keep their meaning. `Wall` paints the facing
   face, the main platformer tile: brush, rectangle, fill and stamps work in
   the (x, z) plane, stamp rows going down the screen as drawn. `Floor` and
   `Top` faces are edge on: the ghost is a line, and they are easier to check
-  with the Scene view's perspective preview (View menu, `Side` only).
+  in 3D.
 - **Terrain autotiling** applies to facing faces in `Side` view (neighbours in
   x and z), and to floors in `Top` as today.
 - Gizmos in `Side` move x and elevation within the active slice; depth is

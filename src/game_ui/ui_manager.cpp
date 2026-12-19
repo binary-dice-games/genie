@@ -1895,6 +1895,15 @@ void register_ui_manager() {
              },
           attr<DisplayName>("view_direction"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
           attr<Description>("Where the Game view looks: \"North\", \"East\", \"South\" or \"West\".")});
+  proto->addMethod("view_pitch"_rkey,
+      method{[](dynamic& self, const dynamic&) -> dynamic {
+               const auto& view = static_cast<ui_manager&>(self).game_view();
+               dynamic result;
+               result["value"_key] = std::string(view_pitch_name(view ? view->pitch : view_pitch::top));
+               return result;
+             },
+          attr<DisplayName>("view_pitch"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
+          attr<Description>("How the Game view looks at a volume scene: \"Top\" or \"Side\".")});
   proto->addMethod("view_to_world"_rkey,
       method{[point_result](dynamic& self, const dynamic& p) -> dynamic {
                vec2 d{p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)};

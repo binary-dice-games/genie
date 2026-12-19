@@ -213,6 +213,10 @@ void link_parents(object& root);
 ///        linked parents, like `object::world_transform()`.
 bool visible_in_tree(const object& obj);
 
+/// @brief The height of @p obj in levels: its own `"elevation"` plus its
+///        ancestors' (spec/55_side_view). Requires linked parents.
+float elevation_of(const object& obj);
+
 /**
  * @brief Insert @p entry under @p entry_key into @p owner's named-collection
  * field @p field_name (e.g. `object::"children"`, `object::"components"`,

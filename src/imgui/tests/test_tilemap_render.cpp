@@ -137,9 +137,14 @@ class TilemapRenderTest : public ::testing::Test {
       (*cam)["perspective"_key] = camera_perspective_;
       (*cam)["perspective_lean"_key] = 0.5f; // the tests below check the lean
       (*cam)["view_direction"_key] = bison::key_t{camera_direction_};
+      if (camera_side_)
+        (*cam)["view_pitch"_key] = bison::key_t{"Side"};
       cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
       lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
     }
+    if (camera_side_)
+      (*sc)["space"_key] = bison::key_t{"Volume"};
+    (*sc)["level_height"_key] = 16.0f;
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     sc->save("tilemap_scene.bin", gs_->resource_dir);
     ASSERT_NE(gs_->scene_manager->load("tilemap_scene.bin", "TilemapScene"_key), nullptr);
@@ -191,7 +196,8 @@ class TilemapRenderTest : public ::testing::Test {
   std::string camera_direction_ = "North";
   genie::vec2 camera_at_{};
 
-  bool uses_camera() const { return camera_perspective_ > 0.0f || camera_direction_ != "North"; }
+  bool uses_camera() const { return camera_perspective_ > 0.0f || camera_direction_ != "North" || camera_side_; }
+  bool camera_side_ = false; ///< A volume scene seen from the side.
 
   ImGuiContext* ctx_ = nullptr;
   std::unique_ptr<test::session_host> host_;
@@ -696,4 +702,56 @@ TEST_F(TilemapRenderTest, WallsOfAYSortedVolumeMapAreTheirOwnEntries) {
   auto quads = render({24, 24});
   ASSERT_EQ(quads.size(), 3u);
   EXPECT_LT(quads[1].p4.y, quads[2].p4.y); // far wall before near wall
+}
+
+// -- Side view (spec/55_side_view/DESIGN.md) ---------------------------------
+
+TEST_F(TilemapRenderTest, SideViewShowsFacingFacesByHeightWhateverTheirDepth) {
+  write_assets();
+  camera_at_ = {24, 56}; // the front row: nothing is in front of it
+  camera_side_ = true;
+  build_scene([](genie::tilemap_component& m) {
+    m["volume"_key] = true;
+    m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall);
+    m.set_tiles({{1, 3}}, {1}, std::nullopt, {genie::tile_face::south, 2});
+    m.set_tiles({{2, 1}}, {1}, std::nullopt, {genie::tile_face::east, 0}); // edge on
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 2u);
+  // Zoom 1, camera height 0 mid screen: level 0 spans 84..100, level 2 52..68.
+  EXPECT_NEAR(quads[0].p4.y, 100.0f, 0.05f);
+  EXPECT_NEAR(quads[0].p1.y, 84.0f, 0.05f);
+  EXPECT_NEAR(quads[1].p4.y, 68.0f, 0.05f);
+  EXPECT_NEAR(quads[0].p4.x, 92.0f, 0.05f);
+  EXPECT_NEAR(quads[0].p3.x, 108.0f, 0.05f);
+}
+
+TEST_F(TilemapRenderTest, SideViewHidesTheDepthRowsInFrontOfTheCamera) {
+  write_assets();
+  camera_at_ = {24, 24}; // depth row 1
+  camera_side_ = true;
+  build_scene([](genie::tilemap_component& m) {
+    m["volume"_key] = true;
+    m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall);
+    m.set_tiles({{1, 3}}, {1}, std::nullopt, {genie::tile_face::south, 2});
+  });
+  const auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 1u);
+  EXPECT_NEAR(quads[0].p4.y, 100.0f, 0.05f);
+}
+
+TEST_F(TilemapRenderTest, SideViewPerspectiveShowsSideFacesAndShrinksFarRows) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_side_ = true;
+  camera_perspective_ = 0.3f;
+  build_scene([](genie::tilemap_component& m) {
+    m["volume"_key] = true;
+    m.set_tiles({{1, -3}}, {1}, std::nullopt, kXWall);
+    m.set_tiles({{3, 1}}, {1}, std::nullopt, {genie::tile_face::west, 0});
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 2u);
+  EXPECT_LT(quads[0].p3.x - quads[0].p4.x, 16.0f); // the far face is smaller
+  EXPECT_GT(std::abs(quads[1].p3.x - quads[1].p4.x), 0.5f); // the side face has width
 }

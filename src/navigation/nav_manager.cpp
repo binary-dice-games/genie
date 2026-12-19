@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -73,10 +74,9 @@ bool point_in_shape_local(vec2 local, const body_collider& shape) {
 ///        comment). Candidate cells are narrowed first to @p comp's world
 ///        AABB (`shape_world_aabb()`), so this never scans more of the grid
 ///        than the shape could possibly cover.
-void for_each_cell_in_shape(const nav_grid& grid, object& obj, const dynamic& comp, asset_manager* assets,
-                             const std::function<void(nav_cell_coord)>& fn) {
+void for_each_cell_in_shape(const nav_grid& grid, const transform2d& world, object& obj, const dynamic& comp,
+                             asset_manager* assets, const std::function<void(nav_cell_coord)>& fn) {
   const body_collider shape = local_shape(obj, comp, assets);
-  transform2d world = obj.world_transform();
   rect world_aabb = shape_world_aabb(world, shape);
   transform2d inv = world.inverse();
 
@@ -143,16 +143,183 @@ void for_each_baked_tilemap(scene& sc, asset_manager* assets,
   });
 }
 
+/// @brief Calls @p fn for each visible `Static` body (blocking) and
+///        `nav_terrain_component` of @p sc.
+void for_each_static_and_terrain(
+    scene& sc, const std::function<void(object&, dynamic&, bool /*is_blocking*/)>& fn) {
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.visible())
+      return;
+    lyr.for_each_descendant([&](object& obj) {
+      if (auto* rb = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key))) {
+        if (rb->get_as<key_t>("body_type"_key, "Static"_key).id == "Static"_key.id)
+          fn(obj, *rb, /*is_blocking=*/true);
+      }
+      if (auto* nt = dynamic_cast<nav_terrain_component*>(obj.find_component("NavTerrainComponent"_key)))
+        fn(obj, *nt, /*is_blocking=*/false);
+    });
+  });
+}
+
+/// @brief Grows every cell of @p blocked outward by the agent's radius.
+void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const nav_bake_params& params) {
+  if (params.agent_radius <= 0.0f)
+    return;
+  const auto radius = static_cast<std::int32_t>(std::ceil(params.agent_radius / params.cell_size));
+  for (const nav_cell_coord& c : blocked)
+    for (std::int32_t dy = -radius; dy <= radius; ++dy)
+      for (std::int32_t dx = -radius; dx <= radius; ++dx)
+        grid.mark_blocked({c.cx + dx, c.cy + dy});
+}
+
+/// @brief The depth row a world y falls in (spec/55_side_view/DESIGN.md).
+std::int64_t row_of(float depth, float level_height) {
+  return static_cast<std::int64_t>(std::floor(depth / level_height));
+}
+
+/// @brief @p obj in the vertical plane: (x, -height), world scale and rotation.
+transform2d vertical_transform(const object& obj, float level_height) {
+  transform2d out = obj.world_transform();
+  out.ty = -elevation_of(obj) * level_height;
+  return out;
+}
+
+/// @brief One baked grid and its dynamic overlay.
+struct nav_row {
+  std::optional<nav_grid> grid;
+  std::unordered_set<nav_cell_coord, nav_cell_coord_hash> dynamic_blocked_cells;
+  std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> dynamic_saved_cells;
+};
+
+/// @brief What a vertical-plane bake finds in one depth row.
+struct row_geometry {
+  std::optional<rect> bounds;
+  std::vector<std::vector<vec2>> filled, platforms, walls;
+  std::vector<std::pair<object*, dynamic*>> blocking, terrain;
+
+  void expand(const rect& r) {
+    if (!bounds) {
+      bounds = r;
+      return;
+    }
+    bounds->min = {std::min(bounds->min.x, r.min.x), std::min(bounds->min.y, r.min.y)};
+    bounds->max = {std::max(bounds->max.x, r.max.x), std::max(bounds->max.y, r.max.y)};
+  }
+};
+
+rect bounds_of(const std::vector<vec2>& polygon) {
+  rect box{polygon[0], polygon[0]};
+  for (vec2 p : polygon) {
+    box.min = {std::min(box.min.x, p.x), std::min(box.min.y, p.y)};
+    box.max = {std::max(box.max.x, p.x), std::max(box.max.y, p.y)};
+  }
+  return box;
+}
+
+/// @brief The `Sideview` grid of each depth row of @p sc
+///        (spec/55_side_view/DESIGN.md section 3.5).
+std::map<std::int64_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& params, asset_manager* assets) {
+  const float lh = sc.level_height();
+  std::map<std::int64_t, row_geometry> geometry;
+
+  for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool is_blocking) {
+    row_geometry& row = geometry[row_of(obj.world_transform().ty, lh)];
+    row.expand(shape_world_aabb(vertical_transform(obj, lh), local_shape(obj, comp, assets)));
+    (is_blocking ? row.blocking : row.terrain).emplace_back(&obj, &comp);
+  });
+  for_each_baked_tilemap(sc, assets, [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
+    if (!map.volume())
+      return;
+    const transform2d world = map.world_transform(&ts);
+    const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -elevation_of(obj) * lh};
+    const float cell_depth = map.grid(&ts).cell_size().y;
+    for (const slice_collision& slice : tilemap_slice_collision(map, ts)) {
+      const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell_depth}).y;
+      row_geometry& row = geometry[row_of(depth, lh)];
+      const auto add = [&](const std::vector<collision_polygon>& from, std::vector<std::vector<vec2>>& to) {
+        for (const collision_polygon& poly : from) {
+          std::vector<vec2> points;
+          for (vec2 p : poly)
+            points.push_back(plane.apply(p));
+          if (points.size() < 3)
+            continue;
+          row.expand(bounds_of(points));
+          to.push_back(std::move(points));
+        }
+      };
+      add(slice.polygons, row.filled);
+      add(slice.platforms, row.platforms);
+      add(slice.one_way, row.platforms);
+      add(slice.walls, row.walls);
+    }
+  });
+
+  std::map<std::int64_t, nav_row> out;
+  const vec2 margin{params.bounds_margin, params.bounds_margin};
+  for (auto& [index, row] : geometry) {
+    if (!row.bounds)
+      continue;
+    nav_grid grid(params.cell_size, nav_mode::sideview);
+    const nav_cell_coord lo = grid.world_to_cell(row.bounds->min - margin);
+    const nav_cell_coord hi = grid.world_to_cell(row.bounds->max + margin);
+    for (std::int32_t cy = lo.cy; cy <= hi.cy; ++cy)
+      for (std::int32_t cx = lo.cx; cx <= hi.cx; ++cx)
+        grid.mark_open({cx, cy});
+
+    std::vector<nav_cell_coord> blocked;
+    const auto block = [&](nav_cell_coord c) {
+      grid.mark_blocked(c);
+      blocked.push_back(c);
+    };
+    for (auto& [obj, comp] : row.blocking)
+      for_each_cell_in_shape(grid, vertical_transform(*obj, lh), *obj, *comp, assets, block);
+    for (const auto& poly : row.filled)
+      for_each_cell_in_polygon(grid, poly, block);
+    // A platform is as thick as one nav cell below its line, so that the
+    // cells on it can be stood on.
+    for (const auto& poly : row.platforms) {
+      const rect box = bounds_of(poly);
+      const float line = (box.min.y + box.max.y) * 0.5f;
+      for_each_cell_in_polygon(grid,
+          {{box.min.x, line}, {box.max.x, line}, {box.max.x, line + params.cell_size},
+              {box.min.x, line + params.cell_size}},
+          block);
+    }
+    dilate(grid, blocked, params);
+    for (const auto& poly : row.walls) {
+      const rect box = bounds_of(poly);
+      const float r = std::max(0.0f, params.agent_radius);
+      grid.add_wall({{box.min.x - r, box.min.y}, {box.max.x + r, box.min.y}, {box.max.x + r, box.max.y},
+          {box.min.x - r, box.max.y}});
+    }
+    for (auto& [obj, comp] : row.terrain) {
+      const float multiplier = comp->get_as<float>("cost_multiplier"_key, 1.0f);
+      for_each_cell_in_shape(grid, vertical_transform(*obj, lh), *obj, *comp, assets,
+          [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
+    }
+    grid.recompute_standable();
+    out[index].grid = std::move(grid);
+  }
+  return out;
+}
+
 /// @brief Per-scene baked state. `dynamic_saved_cells` holds exactly the
 ///        cells `tick()` itself has overridden to blocked because of a
 ///        `nav_blocking_component` -- see `nav_manager.hpp`'s "Static bake,
 ///        mutable dynamic overlay" doc comment.
+/// A vertical-plane scene has a row per depth; others have one, row 0.
 struct scene_nav_state {
-  std::optional<nav_grid> grid;
+  std::map<std::int64_t, nav_row> rows;
+  bool vertical = false;
+  float level_height = 32.0f;
   float jump_height = 0.0f;
   float jump_distance = 0.0f;
-  std::unordered_set<nav_cell_coord, nav_cell_coord_hash> dynamic_blocked_cells;
-  std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> dynamic_saved_cells;
+
+  /// @brief The row at world y @p depth, or null if nothing was baked there.
+  nav_row* row(float depth) {
+    auto it = rows.find(vertical ? row_of(depth, level_height) : 0);
+    return it == rows.end() ? nullptr : &it->second;
+  }
 };
 
 } // namespace
@@ -169,8 +336,11 @@ struct nav_manager::impl {
 nav_bake_params nav_bake_params_from_scene(const scene& sc) {
   nav_bake_params params;
   params.cell_size = sc.get_as<float>("nav_grid_cell_size"_key, params.cell_size);
-  params.mode =
-      sc.get_as<key_t>("nav_mode"_key, "Topdown"_key).id == "Sideview"_key.id ? nav_mode::sideview : nav_mode::topdown;
+  // A volume scene's physics plane decides, not `"nav_mode"` (spec/55 3.5).
+  const bool sideview = sc.volume_space()
+      ? sc.vertical_physics()
+      : sc.get_as<key_t>("nav_mode"_key, "Topdown"_key).id == "Sideview"_key.id;
+  params.mode = sideview ? nav_mode::sideview : nav_mode::topdown;
   params.jump_height = sc.get_as<float>("nav_jump_height"_key, params.jump_height);
   params.jump_distance = sc.get_as<float>("nav_jump_distance"_key, params.jump_distance);
   params.agent_radius = sc.get_as<float>("nav_agent_radius"_key, params.agent_radius);
@@ -195,6 +365,15 @@ nav_manager::~nav_manager() = default;
 void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   scene_nav_state& state = impl_->scenes[scene_key(sc)];
   state = scene_nav_state{}; // discard any previous bake and dynamic overlay.
+  if (sc.vertical_physics()) {
+    auto assets = assets_.lock();
+    state.vertical = true;
+    state.level_height = sc.level_height();
+    state.rows = bake_vertical(sc, params, assets.get());
+    state.jump_height = params.jump_height;
+    state.jump_distance = params.jump_distance;
+    return;
+  }
 
   // Pass 0: auto-derive bounds as the union of every candidate blocking/
   // terrain shape's world AABB, expanded by bounds_margin -- genie's own
@@ -211,23 +390,8 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     bounds->max = {std::max(bounds->max.x, r.max.x), std::max(bounds->max.y, r.max.y)};
   };
 
-  auto for_each_static_and_terrain = [&](const std::function<void(object&, dynamic&, bool /*is_blocking*/)>& fn) {
-    sc.for_each_layer_ordered([&](key_t, layer& lyr) {
-      if (!lyr.visible())
-        return;
-      lyr.for_each_descendant([&](object& obj) {
-        if (auto* rb = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key))) {
-          if (rb->get_as<key_t>("body_type"_key, "Static"_key).id == "Static"_key.id)
-            fn(obj, *rb, /*is_blocking=*/true);
-        }
-        if (auto* nt = dynamic_cast<nav_terrain_component*>(obj.find_component("NavTerrainComponent"_key)))
-          fn(obj, *nt, /*is_blocking=*/false);
-      });
-    });
-  };
-
   auto assets = assets_.lock();
-  for_each_static_and_terrain([&](object& obj, dynamic& comp, bool) {
+  for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool) {
     expand_bounds(shape_world_aabb(obj.world_transform(), local_shape(obj, comp, assets.get())));
   });
   for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset&) {
@@ -252,10 +416,10 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 
   // Pass 2: block cells covered by Static rigidbody_component shapes.
   std::vector<nav_cell_coord> newly_blocked;
-  for_each_static_and_terrain([&](object& obj, dynamic& comp, bool is_blocking) {
+  for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool is_blocking) {
     if (!is_blocking)
       return;
-    for_each_cell_in_shape(grid, obj, comp, assets.get(), [&](nav_cell_coord c) {
+    for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) {
       grid.mark_blocked(c);
       newly_blocked.push_back(c);
     });
@@ -278,17 +442,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 
   // Pass 3: grow every blocked cell outward by agent_radius (Minkowski-sum
   // padding), so a point-based A* still respects agent size.
-  if (params.agent_radius > 0.0f && !newly_blocked.empty()) {
-    std::int32_t radius_cells = static_cast<std::int32_t>(std::ceil(params.agent_radius / params.cell_size));
-    std::vector<nav_cell_coord> dilated;
-    for (const nav_cell_coord& c : newly_blocked) {
-      for (std::int32_t dy = -radius_cells; dy <= radius_cells; ++dy)
-        for (std::int32_t dx = -radius_cells; dx <= radius_cells; ++dx)
-          dilated.push_back({c.cx + dx, c.cy + dy});
-    }
-    for (const nav_cell_coord& c : dilated)
-      grid.mark_blocked(c);
-  }
+  dilate(grid, newly_blocked, params);
 
   // Tile walls block the steps across them, not whole cells
   // (spec/53_view_directions/DESIGN.md section 3.7). Grown here by the exact
@@ -309,11 +463,11 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   // blocking, so a cost zone overlapping an obstacle never re-opens it
   // (apply_terrain_cost() is itself already a no-op on a blocked cell, but
   // running this pass last keeps the ordering intent explicit).
-  for_each_static_and_terrain([&](object& obj, dynamic& comp, bool is_blocking) {
+  for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool is_blocking) {
     if (is_blocking)
       return;
     float multiplier = comp.get_as<float>("cost_multiplier"_key, 1.0f);
-    for_each_cell_in_shape(grid, obj, comp, assets.get(), [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
+    for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
   });
   // Tile "nav_cost" multipliers.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
@@ -340,7 +494,7 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   if (params.mode == nav_mode::sideview)
     grid.recompute_standable();
 
-  state.grid = std::move(grid);
+  state.rows[0].grid = std::move(grid);
   state.jump_height = params.jump_height;
   state.jump_distance = params.jump_distance;
 }
@@ -353,40 +507,50 @@ void nav_manager::release_scene_state() {
 
 void nav_manager::tick(scene& sc) {
   scene_nav_state* state = impl_->find(scene_key(sc));
-  if (!state || !state->grid)
+  if (!state || state->rows.empty())
     return;
 
-  std::unordered_set<nav_cell_coord, nav_cell_coord_hash> new_blocked;
+  std::map<std::int64_t, std::unordered_set<nav_cell_coord, nav_cell_coord_hash>> blocked;
   auto assets = assets_.lock();
   sc.for_each_component<nav_blocking_component>(
       "NavBlockingComponent"_key, [&](layer&, object& obj, nav_blocking_component& nb) {
         if (!nb.blocking())
           return;
-        for_each_cell_in_shape(*state->grid, obj, nb, assets.get(), [&](nav_cell_coord c) { new_blocked.insert(c); });
+        const std::int64_t index = state->vertical ? row_of(obj.world_transform().ty, state->level_height) : 0;
+        auto it = state->rows.find(index);
+        if (it == state->rows.end())
+          return;
+        const transform2d world =
+            state->vertical ? vertical_transform(obj, state->level_height) : obj.world_transform();
+        for_each_cell_in_shape(*it->second.grid, world, obj, nb, assets.get(),
+            [&](nav_cell_coord c) { blocked[index].insert(c); });
       });
 
   bool changed = false;
-  for (const nav_cell_coord& c : new_blocked) {
-    if (state->dynamic_blocked_cells.count(c))
-      continue; // already blocked as of last tick -- no transition.
-    auto saved = state->grid->find_cell(c);
-    if (saved && saved->walkable) {
-      state->dynamic_saved_cells[c] = *saved;
-      state->grid->mark_blocked(c);
+  for (auto& [index, row] : state->rows) {
+    auto& new_blocked = blocked[index];
+    for (const nav_cell_coord& c : new_blocked) {
+      if (row.dynamic_blocked_cells.count(c))
+        continue; // already blocked as of last tick -- no transition.
+      auto saved = row.grid->find_cell(c);
+      if (saved && saved->walkable) {
+        row.dynamic_saved_cells[c] = *saved;
+        row.grid->mark_blocked(c);
+      }
+      changed = true;
     }
-    changed = true;
-  }
-  for (const nav_cell_coord& c : state->dynamic_blocked_cells) {
-    if (new_blocked.count(c))
-      continue; // still blocked -- no transition.
-    auto it = state->dynamic_saved_cells.find(c);
-    if (it != state->dynamic_saved_cells.end()) {
-      state->grid->set_cell_state(c, it->second);
-      state->dynamic_saved_cells.erase(it);
+    for (const nav_cell_coord& c : row.dynamic_blocked_cells) {
+      if (new_blocked.count(c))
+        continue; // still blocked -- no transition.
+      auto it = row.dynamic_saved_cells.find(c);
+      if (it != row.dynamic_saved_cells.end()) {
+        row.grid->set_cell_state(c, it->second);
+        row.dynamic_saved_cells.erase(it);
+      }
+      changed = true;
     }
-    changed = true;
+    row.dynamic_blocked_cells = std::move(new_blocked);
   }
-  state->dynamic_blocked_cells = std::move(new_blocked);
 
   if (changed && events_) {
     events_->send("nav_grid_changed"_key, key_t{}, nullptr);
@@ -401,58 +565,79 @@ void nav_manager::tick(scene& sc) {
 
 // ── find_path() / introspection ────────────────────────────────────────
 
-std::optional<std::vector<vec2>> nav_manager::find_path(scene& sc, vec2 start, vec2 end, bool allow_flight) const {
+std::optional<std::vector<vec2>> nav_manager::find_path(
+    scene& sc, vec2 start, vec2 end, bool allow_flight, float depth) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
-  if (!state || !state->grid)
+  nav_row* row = state ? state->row(depth) : nullptr;
+  if (!row)
     return std::nullopt;
-  return state->grid->find_path(start, end, state->jump_height, state->jump_distance, allow_flight);
+  return row->grid->find_path(start, end, state->jump_height, state->jump_distance, allow_flight);
 }
 
-void nav_manager::for_each_wall(scene& sc, const std::function<void(const std::vector<vec2>&)>& fn) const {
-  if (const scene_nav_state* state = impl_->find(scene_key(sc)); state && state->grid)
-    state->grid->for_each_wall(fn);
+void nav_manager::for_each_wall(
+    scene& sc, const std::function<void(const std::vector<vec2>&, std::optional<float>)>& fn) const {
+  const scene_nav_state* state = impl_->find(scene_key(sc));
+  if (!state)
+    return;
+  for (const auto& [index, row] : state->rows) {
+    const std::optional<float> depth = state->vertical
+        ? std::optional<float>((static_cast<float>(index) + 0.5f) * state->level_height)
+        : std::nullopt;
+    row.grid->for_each_wall([&](const std::vector<vec2>& polygon) { fn(polygon, depth); });
+  }
 }
 
 bool nav_manager::debug_is_baked(scene& sc) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
-  return state && state->grid.has_value();
+  return state && !state->rows.empty();
 }
 
 std::size_t nav_manager::debug_cell_count(scene& sc) const {
-  scene_nav_state* state = impl_->find(scene_key(sc));
-  return state && state->grid ? state->grid->cell_count() : 0;
+  std::size_t count = 0;
+  if (const scene_nav_state* state = impl_->find(scene_key(sc)))
+    for (const auto& [index, row] : state->rows)
+      count += row.grid->cell_count();
+  return count;
 }
 
-bool nav_manager::debug_cell_walkable(scene& sc, vec2 world_point) const {
+bool nav_manager::debug_cell_walkable(scene& sc, vec2 world_point, float depth) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
-  if (!state || !state->grid)
-    return false;
-  return state->grid->is_walkable(state->grid->world_to_cell(world_point));
+  nav_row* row = state ? state->row(depth) : nullptr;
+  return row && row->grid->is_walkable(row->grid->world_to_cell(world_point));
 }
 
-bool nav_manager::debug_cell_dynamically_blocked(scene& sc, vec2 world_point) const {
+bool nav_manager::debug_cell_dynamically_blocked(scene& sc, vec2 world_point, float depth) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
-  if (!state || !state->grid)
-    return false;
-  return state->dynamic_blocked_cells.count(state->grid->world_to_cell(world_point)) > 0;
+  nav_row* row = state ? state->row(depth) : nullptr;
+  return row && row->dynamic_blocked_cells.count(row->grid->world_to_cell(world_point)) > 0;
 }
 
 void nav_manager::for_each_cell_in_view(scene& sc, const rect& view_bounds,
                                          const std::function<void(const nav_overlay_cell&)>& fn) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
-  if (!state || !state->grid)
+  if (!state)
     return;
-  state->grid->for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
-    rect cell_rect = state->grid->cell_rect(c);
-    if (!cell_rect.intersects(view_bounds))
-      return;
-    nav_overlay_cell info;
-    info.world_rect = cell_rect;
-    info.walkable = cell.walkable;
-    info.dynamically_blocked = state->dynamic_blocked_cells.count(c) > 0;
-    info.terrain_cost = cell.terrain_cost;
-    fn(info);
-  });
+  for (const auto& [index, row] : state->rows) {
+    std::optional<float> depth;
+    if (state->vertical)
+      depth = (static_cast<float>(index) + 0.5f) * state->level_height;
+    row.grid->for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+      const rect cell_rect = row.grid->cell_rect(c);
+      // Heights are not the view's ground plane: only x bounds a row's cells.
+      const bool seen = depth
+          ? cell_rect.max.x >= view_bounds.min.x && cell_rect.min.x <= view_bounds.max.x
+          : cell_rect.intersects(view_bounds);
+      if (!seen)
+        return;
+      nav_overlay_cell info;
+      info.world_rect = cell_rect;
+      info.walkable = cell.walkable;
+      info.dynamically_blocked = row.dynamic_blocked_cells.count(c) > 0;
+      info.terrain_cost = cell.terrain_cost;
+      info.depth = depth;
+      fn(info);
+    });
+  }
 }
 
 // ── registration ────────────────────────────────────────────────────────
@@ -494,7 +679,8 @@ void register_nav_manager() {
             vec2 start{p.as<float>("start_x"_key), p.as<float>("start_y"_key)};
             vec2 end{p.as<float>("end_x"_key), p.as<float>("end_y"_key)};
             bool allow_flight = p.get_as<bool>("allow_flight"_key, false);
-            auto path = static_cast<nav_manager&>(self).find_path(*sc, start, end, allow_flight);
+            auto path = static_cast<nav_manager&>(self).find_path(
+                *sc, start, end, allow_flight, p.get_as<float>("depth"_key, 0.0f));
             result["found"_key] = path.has_value();
             if (path) {
               dynamic points{key_t{0U}};
@@ -514,7 +700,8 @@ void register_nav_manager() {
           attr<Description>("Finds a cost-weighted path between two arbitrary world points in a "
                             "scene's already-baked grid. Params: \"scene\" (object), \"start_x\"/"
                             "\"start_y\" (float), \"end_x\"/\"end_y\" (float), \"allow_flight\" (bool, "
-                            "optional, default false). Returns \"found\" (bool) and, if found, "
+                            "optional, default false), \"depth\" (float, optional: the row in a "
+                            "vertical-plane scene, whose points are (x, -height)). Returns \"found\" (bool) and, if found, "
                             "\"points\" (array of {\"x\", \"y\"}).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Manager"));
   (*proto)[dynamic::CLASS].addAttribute(

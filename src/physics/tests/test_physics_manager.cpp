@@ -895,3 +895,115 @@ TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
   physics->debug_step(*sc, kFixedDt);
   EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 0u);
 }
+
+// -- Vertical-plane physics (spec/55_side_view/DESIGN.md section 3.4) --------
+
+TEST_F(PhysicsManagerTest, VerticalSceneDropsBodiesOntoAFacingFaceOfTheirRow) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["level_height"_key] = 1.0f;
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["volume"_key] = true;
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 8; ++x)
+    cells.push_back({x, 0}); // depth row 0
+  // Ground one level below the floor: it spans heights -1 to 0.
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, -1});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  map->use_assets(physics_tileset(), nullptr);
+
+  const auto make = [&](const char* name, float x, float depth) {
+    auto box = make_object_with_pose(name, x, depth);
+    add_rigidbody(*box, "Dynamic"_key);
+    auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+    pose->set_elevation(3.0f);
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+    return box;
+  };
+  auto on_row = make("OnRow", 3.0f, 0.5f);
+  auto off_row = make("OffRow", 5.0f, 2.5f);
+  for (int i = 0; i < 180; ++i)
+    physics->debug_step(*sc, kFixedDt);
+
+  const auto* on = dynamic_cast<genie::pose_component*>(on_row->find_component("PoseComponent"_key));
+  const auto* off = dynamic_cast<genie::pose_component*>(off_row->find_component("PoseComponent"_key));
+  EXPECT_NEAR(on->elevation(), 0.5f, 0.1f); // half the box above the ground's top
+  EXPECT_NEAR(on->position().y, 0.5f, 1e-4f); // it did not move in depth
+  EXPECT_LT(off->elevation(), -3.0f);         // another row: nothing to land on
+}
+
+TEST_F(PhysicsManagerTest, OneWayPlatformLetsABodyJumpUpAndLandOnIt) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["level_height"_key] = 1.0f;
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["volume"_key] = true;
+  (*map)["wall_thickness"_key] = 0.2f;
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 8; ++x)
+    cells.push_back({x, 0});
+  // A platform at height 3, and the ground below the floor to start from.
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::floor, 3});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, -1});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  auto tileset = physics_tileset();
+  tileset->set_property(false, 1, "one_way", genie::tile_property_value{true});
+  map->use_assets(tileset, nullptr);
+
+  auto box = make_object_with_pose("Box", 3.0f, 0.5f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_elevation(0.6f);
+  lyr->add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  physics->debug_step(*sc, kFixedDt);
+  rb->set_linear_velocity(0.0f, -10.0f); // up
+  for (int i = 0; i < 300; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_NEAR(pose->elevation(), 3.6f, 0.2f); // resting on the platform
+}
+
+TEST_F(PhysicsManagerTest, VerticalSceneBodyJumpsAcrossAGap) {
+  auto [sc, lyr] = make_scene();
+  (*sc)["space"_key] = bison::key_t{"Volume"};
+  (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};
+  (*sc)["level_height"_key] = 1.0f;
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["volume"_key] = true;
+  // Ground spanning heights -1 to 0, with a gap from x = 4 to x = 7.
+  std::vector<genie::tile_coord> cells;
+  for (int32_t x = 0; x < 14; ++x)
+    if (x < 4 || x >= 7)
+      cells.push_back({x, 0});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, -1});
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  map->use_assets(physics_tileset(), nullptr);
+
+  auto box = make_object_with_pose("Runner", 1.0f, 0.5f);
+  auto rb = add_rigidbody(*box, "Dynamic"_key);
+  (*rb)["width"_key] = 0.8f;
+  (*rb)["height"_key] = 0.8f;
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_elevation(0.45f);
+  lyr->add_object("Runner"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  for (int i = 0; i < 30; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  // About 1.4 s in the air under gravity 10: 7 units across at 5 per second.
+  rb->set_linear_velocity(5.0f, -7.0f);
+  float highest = 0.0f;
+  for (int i = 0; i < 84; ++i) {
+    physics->debug_step(*sc, kFixedDt);
+    highest = std::max(highest, pose->elevation());
+  }
+  EXPECT_GT(highest, 2.0f);              // it rose along the height axis
+  EXPECT_GT(pose->position().x, 7.0f);   // past the gap
+  EXPECT_NEAR(pose->elevation(), 0.4f, 0.1f); // standing on the far ground
+  EXPECT_NEAR(pose->position().y, 0.5f, 1e-4f); // never in depth
+}

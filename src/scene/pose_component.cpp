@@ -92,6 +92,12 @@ void register_pose_component() {
           attr<Order>(2),
           attr<ScriptSetter>("set_scale")});
   proto->addField(
+      "elevation"_rkey,
+      field{float{0.0f}, attr<Replicated>(), attr<Interpolated>(), attr<DisplayName>("Elevation"),
+          attr<Description>("Height above the floor in levels, in a volume scene (spec/55_side_view). Children add "
+                            "to their parent's."),
+          attr<Category>("Transform"), attr<Step>(0.1)});
+  proto->addField(
       "depth"_rkey,
       field{
           float{0.0f},
@@ -136,6 +142,16 @@ void register_pose_component() {
           attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
           attr<Description>("Set local position and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\" (float), \"y\" (float).")});
+  proto->addMethod(
+      "set_elevation"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<pose_component&>(self).set_elevation(p.as<float>("levels"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("set_elevation"),
+          attr<ScriptArgs>(std::vector<std::string>{"levels:float"}),
+          attr<Description>("Set the height above the floor in levels. Params: \"levels\" (float).")});
   proto->addMethod(
       "set_rotation"_rkey,
       method{

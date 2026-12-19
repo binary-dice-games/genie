@@ -2,11 +2,13 @@
 /// @file occluder_index.cpp
 #include "src/scene/occluder_index.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
 #include "src/scene/occluder_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <set>
@@ -110,6 +112,63 @@ int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion:
   });
   lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
     next = gather_tilemap_edges(map, obj, bounds, out, next);
+  });
+  return next;
+}
+
+int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec2 offset, const rect& bounds,
+    std::vector<occlusion::edge>& out, int first_polygon_id) {
+  int next = first_polygon_id;
+  // Occluder shapes stand on their object's floor point, drawn upward.
+  lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object& obj, occluder_component& comp) {
+    const transform2d world = obj.world_transform();
+    if (static_cast<int64_t>(std::floor(world.ty / level_height)) != row)
+      return;
+    const size_t first = out.size();
+    if (!comp.append_edges(obj, next, out))
+      return;
+    const float rise = offset.y - elevation_of(obj) * level_height - world.ty;
+    for (size_t i = first; i < out.size(); ++i) {
+      out[i].a = {out[i].a.x + offset.x, out[i].a.y + rise};
+      out[i].b = {out[i].b.x + offset.x, out[i].b.y + rise};
+    }
+    if (keep_if_in_reach(out, first, bounds))
+      ++next;
+  });
+  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
+    const tileset_asset* ts = map.cached_tileset();
+    if (!map.occludes() || !map.volume() || !ts || ts->state() != "loaded"_key || !ts->has_occluders())
+      return;
+    const transform2d world = map.world_transform(ts);
+    const transform2d plane{
+        world.m00, 0.0f, 0.0f, world.m11, world.tx + offset.x, offset.y - elevation_of(obj) * level_height};
+    const float cell_depth = map.grid(ts).cell_size().y;
+    const uint32_t mask = map.occluder_light_mask();
+    const auto close = [&](size_t first) {
+      if (keep_if_in_reach(out, first, bounds))
+        ++next;
+    };
+    for (const slice_occluders& slice : tilemap_slice_occluders(map, *ts)) {
+      const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell_depth}).y;
+      if (static_cast<int64_t>(std::floor(depth / level_height)) != row)
+        continue;
+      for (const tile_occluder_outline& outline : slice.outlines) {
+        const size_t loops = out.size();
+        for (const collision_polygon& loop : outline.loops)
+          for (size_t i = 0; i < loop.size(); ++i)
+            out.push_back({plane.apply(loop[i]), plane.apply(loop[(i + 1) % loop.size()]), next, true,
+                occlusion::cull_mode::disabled, mask});
+        close(loops);
+        for (const collision_polygon& shape : outline.shapes) {
+          std::vector<vec2> pts;
+          for (const vec2& p : shape)
+            pts.push_back(plane.apply(p));
+          const size_t first = out.size();
+          occlusion::append_closed(out, std::move(pts), next, mask);
+          close(first);
+        }
+      }
+    }
   });
   return next;
 }

@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include "src/scene/scene.hpp"
+#include "src/scene/volume_convert.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/layer.hpp"
@@ -258,6 +260,17 @@ std::vector<genie::mesh_cell_ref> sorted_cells(ysort_fixture& f) {
 
 } // namespace
 
+TEST_F(TilemapDraw, AVolumeMapsFloorRowsInFrontOfTheSliceAreLeftOut) {
+  auto f = make_ysort(atlas(), 40.0f); // tiles in rows 0 and 3
+  (*f.map)["volume"_key] = true;
+  const genie::rect everything{{-100, -100}, {100, 100}};
+  const auto chunks = f.map->chunk_coords();
+  EXPECT_EQ(genie::visible_tiles(*f.map, chunks, everything, 0.0).size(), 2u);
+  const auto sliced = genie::visible_tiles(*f.map, chunks, everything, 0.0, genie::view_heading::north, 32.0f);
+  ASSERT_EQ(sliced.size(), 1u);
+  EXPECT_EQ(sliced[0].cell.y, 0);
+}
+
 TEST_F(TilemapDraw, TileEntriesInterleaveWithCharacter) {
   // Row 0's sort point is y = 16, row 3's y = 64; the hero stands at 40.
   auto f = make_ysort(atlas(), 40.0f);
@@ -404,4 +417,67 @@ TEST(VolumeDrawOrder, TopFaceLiesBetweenTheLevelsOfItsRow) {
       {true, false, {16.0f, 64.0f}, 0, false}, // a wall of the nearer row
   };
   EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{2, 0, 1, 3}));
+}
+
+// -- Faces a view can show (spec/55_side_view/DESIGN.md section 3.2) ---------
+
+TEST(TilemapFaceViewTest, HiddenFacePlanesAreLeftOut) {
+  using genie::face_bit;
+  using genie::tile_face;
+  genie::view_2d v;
+  const genie::face_set floor = face_bit(tile_face::floor), south = face_bit(tile_face::south),
+                        west = face_bit(tile_face::west), east = face_bit(tile_face::east);
+  EXPECT_EQ(genie::face_view_of(v).faces, floor | south);
+  v.pitch = genie::view_pitch::side;
+  EXPECT_EQ(genie::face_view_of(v).faces, south);
+  EXPECT_FALSE(genie::face_view_of(v).cull_sides);
+  v.perspective = 0.3f;
+  EXPECT_EQ(genie::face_view_of(v).faces, floor | south | east | west);
+  EXPECT_TRUE(genie::face_view_of(v).cull_sides);
+  v.perspective = 0.0f;
+  v.heading = genie::view_heading::east;
+  EXPECT_EQ(genie::face_view_of(v).faces, west);
+  v.pitch = genie::view_pitch::top;
+  EXPECT_EQ(genie::face_view_of(v).faces, floor | west);
+}
+
+// -- Make Volume Scene (spec/55_side_view/DESIGN.md section 4) ----------------
+
+TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBack) {
+  namespace genie = bdg::genie;
+  using namespace bdg::bison;
+  genie::register_engine_classes();
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  std::shared_ptr<genie::object> obj = genie::object::create("Hero");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(40.0f, -48.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
+  map->set_tiles({{2, 1}, {3, -1}}, {5, 6});
+  std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
+  map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map_obj)});
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+
+  auto conversion = genie::volume_conversion::apply(*sc, nullptr);
+  ASSERT_TRUE(conversion.has_value());
+  EXPECT_TRUE(sc->vertical_physics());
+  EXPECT_FLOAT_EQ(sc->level_height(), 16.0f);
+  EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
+  EXPECT_FLOAT_EQ(pose->elevation(), 3.0f);
+  // Cell (2, 1) is the block below the floor level one down, and so on.
+  EXPECT_EQ(map->get_tile({2, 0}, std::nullopt, {genie::tile_face::south, -2}), 5);
+  EXPECT_EQ(map->get_tile({3, 0}, std::nullopt, {genie::tile_face::south, 0}), 6);
+  EXPECT_EQ(map->get_tile({2, 1}), 0);
+  EXPECT_FALSE(genie::volume_conversion::apply(*sc, nullptr).has_value()) << "already a volume scene";
+
+  conversion->revert();
+  EXPECT_FALSE(sc->volume_space());
+  EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
+  EXPECT_FLOAT_EQ(pose->elevation(), 0.0f);
+  EXPECT_EQ(map->get_tile({2, 1}), 5);
+  EXPECT_EQ(map->get_tile({3, -1}), 6);
 }

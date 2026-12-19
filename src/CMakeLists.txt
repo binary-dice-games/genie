@@ -541,6 +541,8 @@ add_library(genie_core STATIC
   scene/tilemap_draw.cpp
   scene/tilemap_collision.hpp
   scene/tilemap_collision.cpp
+  scene/volume_convert.hpp
+  scene/volume_convert.cpp
   scene/tilemap_occluder.cpp
   scene/audio_source.hpp
   scene/audio_source.cpp

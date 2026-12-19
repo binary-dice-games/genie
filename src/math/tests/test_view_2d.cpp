@@ -379,3 +379,114 @@ TEST(View2dHeadingTest, ViewTransformDrawsThroughANorthViewExactlyAsTheTurnedVie
       EXPECT_NEAR(up.y, up_direct.y, 1e-2f);
     }
 }
+
+// -- Side pitch and lift (spec/55_side_view/DESIGN.md section 3.1) ----------
+
+namespace genie = bdg::genie;
+
+namespace {
+genie::view_2d side_view(float perspective) {
+  genie::view_2d v;
+  v.camera = {100.0f, 50.0f};
+  v.zoom = 2.0f;
+  v.size = {640.0f, 480.0f};
+  v.pitch = genie::view_pitch::side;
+  v.perspective = perspective;
+  v.horizon = 64.0f;
+  return v;
+}
+} // namespace
+
+TEST(View2dSideTest, HeightIsScreenUpAndDepthDoesNotShowWithoutPerspective) {
+  const genie::view_2d v = side_view(0.0f);
+  for (const float depth : {20.0f, 50.0f, 90.0f}) {
+    const genie::vec2 base{110.0f, depth};
+    const genie::vec2 foot = v.to_screen(base);
+    EXPECT_FLOAT_EQ(foot.x, 340.0f);
+    EXPECT_FLOAT_EQ(foot.y, 240.0f); // the camera's height is mid screen
+    EXPECT_FLOAT_EQ(v.to_screen_upright(base, {110.0f, depth - 16.0f}).y, 240.0f - 32.0f);
+  }
+}
+
+TEST(View2dSideTest, PerspectiveShrinksFarRowsAndShowsTheFloorBelowTheHorizon) {
+  const genie::view_2d v = side_view(0.3f);
+  // The camera's own depth row is drawn as without perspective.
+  EXPECT_FLOAT_EQ(v.to_screen({110.0f, 50.0f}).x, 340.0f);
+  EXPECT_FLOAT_EQ(v.to_screen({110.0f, 50.0f}).y, 240.0f);
+  const genie::vec2 far_point = v.to_screen({110.0f, 10.0f}), near_point = v.to_screen({110.0f, 90.0f});
+  EXPECT_LT(far_point.x, 340.0f);
+  EXPECT_GT(near_point.x, 340.0f);
+  EXPECT_LT(far_point.y, near_point.y); // the floor runs up toward the horizon
+}
+
+TEST(View2dSideTest, UprightPointsRoundTripInEveryHeading) {
+  for (const float perspective : {0.0f, 0.4f}) {
+    for (const auto heading : {genie::view_heading::north, genie::view_heading::east, genie::view_heading::south,
+             genie::view_heading::west}) {
+      genie::view_2d v = side_view(perspective);
+      v.heading = heading;
+      v.lift = 12.0f;
+      const genie::vec2 base{130.0f, 40.0f};
+      // `to_screen_upright` takes points offset from the base in view axes.
+      const genie::vec2 point{137.0f, 16.0f};
+      const genie::vec2 back = v.to_world_upright(base, v.to_screen_upright(base, point));
+      EXPECT_NEAR(back.x, point.x, 1e-3f);
+      EXPECT_NEAR(back.y, point.y, 1e-3f);
+    }
+  }
+}
+
+TEST(View2dSideTest, LiftRaisesATopView) {
+  genie::view_2d v = side_view(0.0f);
+  v.pitch = genie::view_pitch::top;
+  const genie::vec2 ground = v.to_screen({110.0f, 60.0f});
+  v.lift = 16.0f;
+  EXPECT_FLOAT_EQ(v.to_screen({110.0f, 60.0f}).y, ground.y - 32.0f);
+  EXPECT_FALSE(v.is_identity());
+  EXPECT_TRUE(v.fixed_to_camera().is_identity());
+}
+
+TEST(View2dPlaneTest, PointOnAFloorLevelInvertsTheProjectionInEveryHeading) {
+  for (const float perspective : {0.0f, 0.35f}) {
+    for (const auto heading : {genie::view_heading::north, genie::view_heading::east, genie::view_heading::south,
+             genie::view_heading::west}) {
+      genie::view_2d v{{100.0f, 50.0f}, 2.0f, {640.0f, 480.0f}, {7.0f, 3.0f}, perspective, 1.0f, heading};
+      v.lift = 5.0f;
+      for (const float z : {0.0f, 48.0f}) {
+        const genie::vec2 ground{130.0f, 80.0f};
+        const genie::vec2 screen = v.to_screen_upright(ground, {ground.x, ground.y - z});
+        const auto back = v.point_on_floor(screen, z);
+        ASSERT_TRUE(back.has_value());
+        EXPECT_NEAR(back->x, ground.x, 1e-2f);
+        EXPECT_NEAR(back->y, ground.y, 1e-2f);
+      }
+    }
+  }
+}
+
+TEST(View2dPlaneTest, PointOnARowInvertsTheSideProjection) {
+  for (const float perspective : {0.0f, 0.35f}) {
+    for (const auto heading : {genie::view_heading::north, genie::view_heading::east}) {
+      genie::view_2d v{{100.0f, 50.0f}, 2.0f, {640.0f, 480.0f}, {}, perspective, 1.0f, heading};
+      v.pitch = genie::view_pitch::side;
+      v.horizon = 64.0f;
+      v.lift = -10.0f;
+      const genie::vec2 ground{130.0f, 20.0f};
+      const float z = 40.0f, row = v.turn(ground).y;
+      const genie::vec2 on = v.point_on_row(v.to_screen_upright(ground, {ground.x, ground.y - z}), row);
+      EXPECT_NEAR(on.x, v.turn(ground).x, 1e-2f);
+      EXPECT_NEAR(on.y, z, 1e-2f);
+    }
+  }
+}
+
+TEST(View2dPlaneTest, AStandingViewMapsPointsOfABillboard) {
+  genie::view_2d v{{0.0f, 0.0f}, 1.0f, {200.0f, 200.0f}};
+  v.pitch = genie::view_pitch::side;
+  v.stand = genie::vec2{10.0f, 40.0f};
+  // The base's depth row does not show; 8 units above it is 8 pixels up.
+  EXPECT_FLOAT_EQ(v.to_screen({10.0f, 32.0f}).y, 100.0f - 8.0f);
+  const genie::vec2 back = v.to_world(v.to_screen({14.0f, 32.0f}));
+  EXPECT_NEAR(back.x, 14.0f, 1e-3f);
+  EXPECT_NEAR(back.y, 32.0f, 1e-3f);
+}

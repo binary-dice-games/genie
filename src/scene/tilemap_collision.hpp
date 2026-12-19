@@ -77,6 +77,27 @@ std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map);
 ///        @p chunk changes.
 uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk);
 
+/// @brief The collision of one depth row of a volume map in the vertical
+///        plane, in the map's local x and height (y down: level L spans
+///        `[-(L+1), -L]` cells).
+struct slice_collision {
+  int32_t row = 0; ///< The cell row (depth).
+  std::vector<collision_polygon> polygons;  ///< Filled cells (and ramps).
+  std::vector<collision_polygon> platforms; ///< `floor` faces.
+  std::vector<collision_polygon> one_way;   ///< `floor` faces of `"one_way"` tiles.
+  std::vector<collision_polygon> walls;     ///< `east` and `west` faces.
+};
+
+/**
+ * @brief The collision of a volume map played in the vertical plane
+ *        (spec/55_side_view/DESIGN.md section 3.4), row by row: a `north` or
+ *        `south` face fills its cell in (x, z), by its tile's `collision`
+ *        (ramps included); a `floor` face is a platform and an `east` or
+ *        `west` face a wall, each `"wall_thickness"` wide.
+ * @param tileset  Must be loaded.
+ */
+std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& map, const tileset_asset& tileset);
+
 /// @brief The occluders of one tilemap chunk, in the tilemap's local space.
 struct tile_occluder_outline {
   /// `Full` tiles merged into the outlines of their blobs: outer loops
@@ -98,5 +119,20 @@ struct tile_occluder_outline {
  */
 tile_occluder_outline tilemap_chunk_occluders(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk);
+
+/// @brief The light occluders of one depth row of a volume map in the
+///        vertical plane, in the coordinates of `tilemap_slice_collision()`.
+struct slice_occluders {
+  int32_t row = 0; ///< The cell row (depth).
+  std::vector<tile_occluder_outline> outlines;
+};
+
+/**
+ * @brief The occluding `north` and `south` faces of a volume map, row by row,
+ *        as `tilemap_chunk_occluders()` outlines a planar map of them
+ *        (spec/55_side_view/DESIGN.md section 3.6).
+ * @param tileset  Must be loaded.
+ */
+std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& map, const tileset_asset& tileset);
 
 } // namespace bdg::genie

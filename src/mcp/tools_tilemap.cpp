@@ -75,7 +75,45 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
   const bool erase = a.value("erase", false);
   const tile_group* group = !erase && a.contains("group") ? ts.group(a["group"].get<int32_t>()) : nullptr;
   std::vector<wall_write> writes;
-  if (!erase && a.contains("tile")) {
+  // With "depth", the cells are [column, level] on the faces of that row or
+  // column of blocks, as a side view shows them (spec/55_side_view).
+  const bool side = a.contains("depth");
+  if (side && (at.face == tile_face::floor))
+    throw tool_error("invalid_argument", "with 'depth', 'face' must be north, south, east or west");
+  const bool sideways = heading == view_heading::east || heading == view_heading::west;
+  const tile_coord step = wall_run_step(heading);
+  auto block_of = [&](int32_t column) {
+    tile_coord c{column * step.x, column * step.y};
+    (sideways ? c.x : c.y) = a["depth"].get<int32_t>();
+    return c;
+  };
+  if (side) {
+    auto face_of = [&](tile_coord p) {
+      return std::pair<tile_coord, face_ref>{block_of(p.x), {at.face, p.y}};
+    };
+    auto add = [&](tile_coord p, int32_t id) { writes.push_back({block_of(p.x), {at.face, p.y}, id}); };
+    if (erase) {
+      for (tile_coord p : cells)
+        add(p, 0);
+    } else if (a.contains("tile")) {
+      const int32_t id = a["tile"];
+      if (!ts.tile(id))
+        throw tool_error("not_found", "the tileset has no tile " + std::to_string(id));
+      for (tile_coord p : cells)
+        add(p, id);
+    } else if (group && group->kind == tile_group_kind::Terrain) {
+      const paint_result painted = paint_plane_terrain(map, ts, cells, group->id, map.seed(), face_of);
+      for (size_t i = 0; i < painted.cells.size(); ++i)
+        add(painted.cells[i], painted.ids[i]);
+    } else if (group) {
+      for (tile_coord p : cells)
+        for (const wall_write& w :
+            place_wall_stamp(ts, block_of(p.x), heading, group->id, a.value("variant", -1), map.seed(), {}, p.y))
+          writes.push_back(w);
+    } else {
+      throw tool_error("invalid_argument", "give 'group', 'tile' or 'erase'");
+    }
+  } else if (!erase && a.contains("tile")) {
     const int32_t id = a["tile"];
     if (!ts.tile(id))
       throw tool_error("not_found", "the tileset has no tile " + std::to_string(id));
@@ -163,11 +201,11 @@ json paint_tiles(tool_context& tc, const json& a) {
   } restore{*map, shown};
   map->set_page(page);
   // The other faces of a volume map's blocks (spec/53_view_directions).
-  const std::string face_name = a.value("face", std::string{"floor"});
+  const std::string face_name = a.value("face", std::string{a.contains("depth") ? "south" : "floor"});
   const auto at = parse_face_ref(face_name.empty() ? "floor" : face_name, a.value("level", 0));
   if (!at)
     throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east or west");
-  if (!at->is_default()) {
+  if (!at->is_default() || a.contains("depth")) {
     if (!map->volume())
       throw tool_error("wrong_state", "only a volume map has these faces");
     return paint_wall_tiles(tc, a, ref, *map, *ts, cells, *at, page);
@@ -254,6 +292,9 @@ void register_tilemap_tools(tool_registry& reg) {
       {"face", {{"type", "string"}, {"enum", json::array({"floor", "bottom", "top", "north", "south", "east", "west"})},
            {"description", "Volume maps: which face of the cell's block; 'top' is the floor one level up."}}},
       {"level", {{"type", "integer"}, {"description", "Block level, 0 = on the ground."}}},
+      {"depth", {{"type", "integer"},
+           {"description", "Volume maps, side view: cells are [column, level] on the 'face' (default south) of this "
+                           "depth row; terrain gets transitions."}}},
       {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
       {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},

@@ -274,3 +274,26 @@ TEST_F(TilePaletteWindowTest, PageBarAddsRenamesAndDeletesWithUndo) {
     EXPECT_TRUE(map(gs)->page_names().empty());
   });
 }
+
+TEST_F(TilePaletteWindowTest, AFlatMapInAVolumeSceneBecomesAVolumeMapByPickingAFace) {
+  instantiate_window();
+  select(map_id_);
+  EXPECT_FALSE(widget("vbox.body.tools.wall")->get_as<bool>("visible"_key, true)); // planar scene
+  genie::tilemap_component* map = nullptr;
+  with_context([&](genie::context& gs) {
+    auto sc = gs.scene_manager->find("PaletteScene"_key);
+    (*sc)["space"_key] = "Volume"_key;
+    gs.editor_manager->set_active_scene("PaletteScene"_key);
+    map = dynamic_cast<genie::tilemap_component*>(
+        genie::resolve_object(gs, {"PaletteScene"_key, map_id_})->find_component("TilemapComponent"_key));
+  });
+  select(plain_id_);
+  select(map_id_);
+  ASSERT_TRUE(widget("vbox.body.tools.wall")->get_as<bool>("visible"_key, false));
+  EXPECT_FALSE(map->volume());
+  fire("vbox.body.tools.wall", "clicked"_key);
+  EXPECT_TRUE(map->volume());
+  EXPECT_EQ(ctx_->editor_manager->current_tile_surface(), genie::tile_surface::wall);
+  with_context([&](genie::context& gs) { gs.editor_manager->undo(gs); });
+  EXPECT_FALSE(map->volume());
+}

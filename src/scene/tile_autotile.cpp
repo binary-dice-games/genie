@@ -211,6 +211,45 @@ paint_result paint_terrain(const tilemap_component& map, const tileset_asset& ts
   return result;
 }
 
+paint_result paint_plane_terrain(const tilemap_component& map, const tileset_asset& ts,
+    const std::vector<tile_coord>& cells, int32_t group, int32_t seed,
+    const std::function<std::pair<tile_coord, face_ref>(tile_coord)>& face_of) {
+  if (cells.empty())
+    return {};
+  // The plane as a flat map, rows running down the screen (-level), with
+  // room around the painted cells for transitions to spread.
+  constexpr int32_t kMargin = kMaxTransitionRings + 2;
+  tile_coord lo = cells.front(), hi = cells.front();
+  for (tile_coord c : cells) {
+    lo = {std::min(lo.x, c.x), std::min(lo.y, c.y)};
+    hi = {std::max(hi.x, c.x), std::max(hi.y, c.y)};
+  }
+  std::shared_ptr<tilemap_component> plane =
+      bison::dynamic::instantiate<tilemap_component>(bison::key_t{"genie"}, bison::key_t{"TilemapComponent"});
+  plane->set_tileset(map.tileset_path());
+  const vec2 size = map.grid(&ts).cell_size();
+  (*plane)[bison::key_t{"cell_size"}] = std::vector<float>{size.x, size.y};
+  std::vector<tile_coord> known, flipped;
+  std::vector<int32_t> ids;
+  for (int32_t level = lo.y - kMargin; level <= hi.y + kMargin; ++level)
+    for (int32_t column = lo.x - kMargin; column <= hi.x + kMargin; ++column) {
+      const auto [c, ref] = face_of({column, level});
+      if (const int32_t id = map.get_tile(c, std::nullopt, ref)) {
+        known.push_back({column, -level});
+        ids.push_back(id);
+      }
+    }
+  plane->set_tiles(known, ids);
+  for (tile_coord c : cells)
+    flipped.push_back({c.x, -c.y});
+  paint_result out = paint_terrain(*plane, ts, flipped, group, seed);
+  for (tile_coord& c : out.cells)
+    c.y = -c.y;
+  for (tile_coord& c : out.unresolved)
+    c.y = -c.y;
+  return out;
+}
+
 // ── Erase and fill ───────────────────────────────────────────────────────────
 
 paint_result erase_cells(const tilemap_component& map, const tileset_asset& ts,

@@ -11,6 +11,7 @@
 #include "src/math/vec2.hpp"
 
 #include <algorithm>
+#include <optional>
 
 namespace bdg::genie {
 
@@ -29,6 +30,17 @@ constexpr const char* view_heading_name(view_heading h) {
 ///        to the left).
 constexpr view_heading turned_heading(view_heading h, int quarters) {
   return static_cast<view_heading>(((static_cast<int>(h) + quarters) % 4 + 4) % 4);
+}
+
+/// @brief What a view looks along (spec/55_side_view/DESIGN.md section 2):
+///        `top` down onto the floor, keeping heights (the oblique view of
+///        53), `side` horizontally, so height is screen up and depth does not
+///        show without perspective.
+enum class view_pitch : unsigned char { top, side };
+
+/// @brief "Top" or "Side".
+constexpr const char* view_pitch_name(view_pitch p) {
+  return p == view_pitch::side ? "Side" : "Top";
 }
 
 /**
@@ -58,10 +70,35 @@ struct view_2d {
   /// with `perspective`.
   float lean = 1.0f;
   view_heading heading = view_heading::north;
+  view_pitch pitch = view_pitch::top;
+  /// World units of height added to everything drawn: the drawn object's
+  /// elevation minus the camera's.
+  float lift = 0.0f;
+  /// `side` with perspective: how far the eye is above the camera's focus, in
+  /// world units, so that floors are seen.
+  float horizon = 0.0f;
+  /// World units per level of a volume scene (spec/55), 0 otherwise. Not used
+  /// by the projection; it lets a view built for one object add its `lift`.
+  float level_height = 0.0f;
+  /// Set for one upright object's overlays: `to_screen()` and `to_world()`
+  /// then map points of a billboard standing on this ground point.
+  std::optional<vec2> stand{};
+  /// Side view: depth rows nearer than this turned coordinate
+  /// (`turn_vector(world).y`) are not drawn (spec/55 DESIGN 3.3).
+  std::optional<float> near_row{};
 
-  /// @brief Whether the view neither turns nor tilts, so a world rectangle is
-  ///        a screen rectangle of the same orientation.
-  bool is_identity() const { return perspective == 0.0f && heading == view_heading::north; }
+  /// @brief Whether the ground point @p world is cut off by `near_row`.
+  bool in_front(vec2 world) const { return near_row && turn_vector(world).y > *near_row + 0.5f; }
+
+  /// @brief Whether the view neither turns, tilts nor lifts, so a world
+  ///        rectangle is a screen rectangle of the same orientation.
+  bool is_identity() const {
+    return !needs_upright() && heading == view_heading::north;
+  }
+
+  /// @brief Whether a ground point alone does not give a screen position by
+  ///        the flat mapping: heights and depth have to be projected.
+  bool needs_upright() const { return perspective != 0.0f || pitch == view_pitch::side || lift != 0.0f; }
 
   /// @brief A world direction (or offset) as a view-space one.
   vec2 turn_vector(vec2 d) const {
@@ -164,17 +201,41 @@ struct view_2d {
 
   /// @brief Screen position (pixels) of the ground point @p world.
   vec2 to_screen(vec2 world) const {
+    if (stand)
+      return to_screen_upright(*stand, world);
+    if (lift != 0.0f)
+      return to_screen_upright(world, world);
+    return ground_screen(world);
+  }
+
+  /// @brief `to_screen()` of a ground point at height 0, ignoring `lift`.
+  vec2 ground_screen(vec2 world) const {
     const vec2 q = turn(world);
+    if (pitch == view_pitch::side)
+      return {(q.x - camera.x) * zoom * scale_at(q.y) + size.x * 0.5f + origin.x, side_screen_y(q.y, 0.0f)};
     const float k = scale_at(q.y);
     return {(q.x - camera.x) * zoom * k + size.x * 0.5f + origin.x,
             (q.y - camera.y) * zoom * k + size.y * 0.5f + origin.y};
   }
 
+  /// @brief Screen y in a `side` view of height @p z at view row @p view_y.
+  float side_screen_y(float view_y, float z) const {
+    // Without perspective there is no eye height: z is just screen up.
+    const float eye = perspective == 0.0f ? 0.0f : horizon;
+    return -((z - eye) * scale_at(view_y) + eye) * zoom + size.y * 0.5f + origin.y;
+  }
+
   /// @brief Inverse of `to_screen()`. Precondition: `zoom != 0`. A screen
-  ///        point at or above the horizon maps to the far clamp.
+  ///        point at or above the horizon maps to the far clamp. A `side` view
+  ///        gives the point of the camera's own depth row under @p screen (use
+  ///        `to_world_upright()` for its height).
   vec2 to_world(vec2 screen) const {
+    if (stand)
+      return to_world_upright(*stand, screen);
     const float sx = (screen.x - origin.x - size.x * 0.5f) / zoom;
     const float sy = (screen.y - origin.y - size.y * 0.5f) / zoom;
+    if (pitch == view_pitch::side)
+      return unturn({sx + camera.x, camera.y});
     float w = 1.0f;
     if (perspective != 0.0f && size.y > 0.0f) {
       const float d = 1.0f + perspective * 2.0f / size.y * zoom * sy;
@@ -183,16 +244,43 @@ struct view_2d {
     return unturn({sx * w + camera.x, sy * w + camera.y});
   }
 
+  /// @brief The ground point whose point @p z world units up (before `lift`)
+  ///        is drawn at @p screen: where the pointer meets a level of the grid
+  ///        (`top` pitch). Empty at or above the horizon.
+  std::optional<vec2> point_on_floor(vec2 screen, float z) const {
+    const float height = z + lift;
+    const float sx = screen.x - origin.x - size.x * 0.5f;
+    const float sy = screen.y - origin.y - size.y * 0.5f;
+    const float a = perspective == 0.0f || size.y <= 0.0f ? 0.0f : perspective * 2.0f * zoom / size.y;
+    // Solves sy = zoom * (u - height) / (1 - a * u) for u = view y - camera y.
+    const float den = zoom + a * sy;
+    if (den <= 0.0f)
+      return std::nullopt;
+    const float u = (sy + zoom * height) / den;
+    if (1.0f - a * u < kMinDepth)
+      return std::nullopt;
+    const float w = depth_after_rise(camera.y + u, height);
+    return unturn({camera.x + sx * w / zoom, camera.y + u});
+  }
+
+  /// @brief Where the pointer at @p screen meets the vertical plane at view row
+  ///        @p view_y (`side` pitch): x is the view-space x there, y the
+  ///        height above the view's base (`lift` removed).
+  vec2 point_on_row(vec2 screen, float view_y) const {
+    const float sx = screen.x - origin.x - size.x * 0.5f;
+    const float sy = screen.y - origin.y - size.y * 0.5f;
+    const float eye = perspective == 0.0f ? 0.0f : horizon;
+    const float d = depth(view_y);
+    return {camera.x + sx * d / zoom, eye + (-sy / zoom - eye) * d - lift};
+  }
+
   /// @brief Clip-space (NDC) position of the ground point @p world, ignoring
   ///        `origin`: the viewport's top-left maps to `(-1, -1)`, its
   ///        bottom-right to `(1, 1)` (spec/07_rendering/DESIGN.md,
   ///        "Clip-space orientation"). Precondition: non-zero `size`.
   vec2 to_clip(vec2 world) const {
-    const vec2 q = turn(world);
-    const float k = scale_at(q.y);
-    float sx = (q.x - camera.x) * zoom * k + size.x * 0.5f;
-    float sy = (q.y - camera.y) * zoom * k + size.y * 0.5f;
-    return {sx / size.x * 2.0f - 1.0f, sy / size.y * 2.0f - 1.0f};
+    const vec2 s = to_screen(world) - origin;
+    return {s.x / size.x * 2.0f - 1.0f, s.y / size.y * 2.0f - 1.0f};
   }
 
   /// @brief Screen position of @p point on an upright object standing at the
@@ -202,11 +290,13 @@ struct view_2d {
   ///        height), so billboards keep facing the viewer. Equals
   ///        `to_screen(point)` when `is_identity()`.
   vec2 to_screen_upright(vec2 base, vec2 point) const {
-    const vec2 b = to_screen(base);
-    const float z = base.y - point.y; // height above the floor
+    const vec2 b = ground_screen(base);
+    const float z = base.y - point.y + lift; // height above the floor
     const vec2 q = turn(base);
     const float x = heading == view_heading::north ? point.x : q.x + (point.x - base.x);
     const float k = zoom * scale_at(q.y);
+    if (pitch == view_pitch::side)
+      return {size.x * 0.5f + origin.x + (x - camera.x) * k, side_screen_y(q.y, z)};
     // Height brings a point nearer the camera, so it is drawn larger about
     // the screen's centre column: tops lean away from the middle (verticals
     // converge below the view, like a camera looking down). x uses the depth
@@ -219,19 +309,22 @@ struct view_2d {
   ///        standing at the ground point @p base that is drawn at @p screen.
   ///        Used for exact picking of billboards.
   vec2 to_world_upright(vec2 base, vec2 screen) const {
-    const vec2 b = to_screen(base);
+    const vec2 b = ground_screen(base);
     const vec2 q = turn(base);
     const float k = zoom * scale_at(q.y);
+    // In a side view `b.y` is the screen height of the base's floor.
     const float z = (b.y - screen.y) / k;
     const float w = depth_after_rise(q.y, z);
     const float x = camera.x + (screen.x - size.x * 0.5f - origin.x) * w / zoom;
-    return {heading == view_heading::north ? x : base.x + (x - q.x), base.y - z};
+    return {heading == view_heading::north ? x : base.x + (x - q.x), base.y - (z - lift)};
   }
 
   /// @brief Depth factor of a point @p z world units above the view-space
   ///        ground row @p base_y: rising is as good as moving that many units toward
   ///        the camera (a 45-degree look; spec/49 section 2).
   float depth_after_rise(float base_y, float z) const {
+    if (pitch == view_pitch::side)
+      return depth(base_y); // a pinhole looking level: height changes no depth
     if (perspective == 0.0f || size.y <= 0.0f)
       return 1.0f;
     const float w = depth(base_y) - lean * perspective * 2.0f * zoom / size.y * z;
@@ -253,6 +346,14 @@ struct view_2d {
   rect visible_rect() const {
     float half_w = (size.x * 0.5f) / zoom;
     float half_h = (size.y * 0.5f) / zoom;
+    if (pitch == view_pitch::side) {
+      // Every depth row may show: what a row lies behind hides, not culls.
+      constexpr float kRows = 1.0e5f;
+      const float x = half_w / (1.0f - perspective) * (1.0f + perspective);
+      const vec2 a = unturn_vector({-x, -kRows}), b = unturn_vector({x, kRows});
+      return rect{{camera.x + std::min(a.x, b.x), camera.y + std::min(a.y, b.y)},
+          {camera.x + std::max(a.x, b.x), camera.y + std::max(a.y, b.y)}};
+    }
     if (perspective == 0.0f) {
       const bool sideways = heading == view_heading::east || heading == view_heading::west;
       const float x = sideways ? half_h : half_w, y = sideways ? half_w : half_h;
@@ -284,6 +385,12 @@ struct view_2d {
     v.camera = vec2{};
     v.perspective = 0.0f;
     v.heading = view_heading::north;
+    v.pitch = view_pitch::top;
+    v.lift = 0.0f;
+    v.horizon = 0.0f;
+    v.level_height = 0.0f;
+    v.stand.reset();
+    v.near_row.reset();
     return v;
   }
 };

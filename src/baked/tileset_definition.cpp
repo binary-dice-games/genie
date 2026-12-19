@@ -475,6 +475,7 @@ const std::vector<tile_property_def>& builtin_tile_properties() {
       {"ramp_heights", tile_property_type::FloatList, std::vector<float>{0.0f, 1.0f}},
       {"nav_cost", tile_property_type::Float, 1.0f},
       {"occluder", tile_property_type::Key, std::string{"None"}},
+      {"one_way", tile_property_type::Bool, false},
   };
   return kBuiltins;
 }

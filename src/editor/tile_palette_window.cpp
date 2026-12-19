@@ -405,7 +405,12 @@ void tile_palette_window::update_checked(context& gs) {
   int32_t value = 0;
   auto [map, ts] = selected_map(gs);
   // Floor / Wall / Sides / Top, for volume maps (spec/53_view_directions).
-  const bool volume = map && map->volume();
+  // In a volume scene a flat orthogonal map offers the faces too: picking
+  // one makes it a volume map.
+  const auto sc = gs.scene_manager ? gs.scene_manager->find(gs.editor_manager->active_scene()) : nullptr;
+  const bool volume = map && (map->volume() ||
+                                 (sc && sc->volume_space() &&
+                                     map->grid(ts).orientation() == tile_orientation::Orthogonal));
   const tile_surface surface = gs.editor_manager->current_tile_surface();
   (*floor_ptr_)["visible"_key] = volume;
   (*wall_ptr_)["visible"_key] = volume;
@@ -518,6 +523,15 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
             : widget_id == sides_id_          ? tile_surface::sides
             : widget_id == top_id_            ? tile_surface::top
                                               : tile_surface::floor);
+    auto [map, ts] = selected_map(gs);
+    if (const auto selection = em.current_selection(); selection && map && !map->volume()) {
+      dynamic value;
+      value["volume"_key] = true;
+      em.execute(gs, std::make_unique<set_field_command>(
+                         *selection, "volume"_key, std::move(value), key_t{"TilemapComponent"}));
+      refresh(gs);
+      return;
+    }
     update_checked(gs);
   } else if (event_name == "clicked"_key) {
     if (auto it = tool_buttons_.find(widget_id); it != tool_buttons_.end()) {

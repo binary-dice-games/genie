@@ -92,6 +92,16 @@ class camera_component : public component {
   ///        strength (`view_2d::perspective`, spec/49_fake_perspective).
   /// @brief `"perspective_lean"` clamped to `[0, 1]`: how much upright objects
   ///        lean with height (`view_2d::lean`).
+  /// @brief `"view_pitch"`: `side` looks along the depth axis (spec/55).
+  view_pitch pitch() const {
+    return get_as<bison::key_t>(bison::key_t{"view_pitch"}, bison::key_t{"Top"}) == bison::key_t{"Side"}
+        ? view_pitch::side
+        : view_pitch::top;
+  }
+  /// @brief `"horizon"`: levels the eye of a side view under perspective is
+  ///        above the camera's focus.
+  float horizon() const { return get_as<float>(bison::key_t{"horizon"}, 2.0f); }
+
   float perspective_lean() const { return std::clamp(get_as<float>(bison::key_t{"perspective_lean"}, 0.0f), 0.0f, 1.0f); }
   float perspective() const { return std::clamp(get_as<float>(bison::key_t{"perspective"}, 0.0f), 0.0f, 0.9f); }
 

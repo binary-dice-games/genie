@@ -313,3 +313,8 @@ bison or wish change expected.
 - Physics and navigation: thin wall blocks, doorway passes, no diagonal cut
   past a wall end.
 - Screenshots of one room in the four directions on `sdl3_gpu` and `sdl3_gl`.
+
+## Side pitch
+
+The same views with a horizontal camera, and the culling of hidden face planes,
+are [../55_side_view/DESIGN.md](../55_side_view/DESIGN.md).
