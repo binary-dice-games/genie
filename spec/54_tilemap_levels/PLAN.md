@@ -64,10 +64,11 @@ ledge and ramp guards, `ray_cast` level, `FloorAgentComponent`,
 **Tests:** agent and physics tests of DESIGN 8; a replica shows the same
 level as its owner.
 
-## Step 5: navigation [done ahead of step 4, deviated: one grid with a
-`level` per cell instead of separate grids; walls, collision and dynamic
-obstacles stay level 0 until step 4; the nav mesh window still queries level
-0; MCP has no level arguments yet]
+## Step 5: navigation [done, deviated: one grid with a `level` per cell (a
+navigation volume) instead of separate grids, with drops (`allow_drops`) and
+flight between levels added; static bodies, terrain, dynamic obstacles,
+blocking floors and walls per level; the nav mesh window still queries level
+0; MCP has no pathfinding tool]
 
 **Goal:** paths cross floors (DESIGN 3.5).
 

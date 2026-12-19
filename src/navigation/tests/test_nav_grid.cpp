@@ -425,3 +425,65 @@ TEST(NavGridLevelsTest, StraightPathsDoNotCutAcrossARamp) {
   EXPECT_GT(path_length(*path), 4.5f);
   EXPECT_FALSE(grid.segment_clear({4.5f, 0.5f}, {4.5f, 4.5f}));
 }
+
+// ── Navigation volume: drops and flight (spec/54_tilemap_levels DESIGN 3.5) ──
+
+namespace {
+
+/// A volume over x in [0, 9], y in [0, 4], levels 0..2: the ground, and a
+/// level-1 platform floor over x in [5, 9]. No ramp.
+nav_grid volume_grid() {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (std::int32_t y = 0; y <= 4; ++y)
+    for (std::int32_t x = 0; x <= 9; ++x)
+      grid.mark_open({x, y});
+  grid.set_volume({0, 0}, {9, 4}, 2, 1.0f);
+  for (std::int32_t y = 0; y <= 4; ++y)
+    for (std::int32_t x = 5; x <= 9; ++x)
+      grid.mark_floor({x, y, 1});
+  return grid;
+}
+
+} // namespace
+
+TEST(NavGridVolumeTest, AWalkerDropsOffAFloorsEdgeOnlyWhenAllowed) {
+  const nav_grid grid = volume_grid();
+  EXPECT_FALSE(grid.find_path_3d({{8.5f, 2.5f}, 1}, {{1.5f, 2.5f}, 0}).has_value()) << "no ramp, no drops";
+  const auto path = grid.find_path_3d({{8.5f, 2.5f}, 1}, {{1.5f, 2.5f}, 0}, 0.0f, 0.0f, false, 32, true);
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->front().level, 1);
+  EXPECT_EQ(path->back().level, 0);
+  // The fall is a step off the edge at x = 5 into the cell beside it, x = 4.
+  int falls = 0;
+  for (std::size_t i = 1; i < path->size(); ++i)
+    if ((*path)[i].level != (*path)[i - 1].level) {
+      ++falls;
+      EXPECT_NEAR((*path)[i - 1].point.x, 5.5f, 1e-4f);
+      EXPECT_NEAR((*path)[i].point.x, 4.5f, 1e-4f);
+    }
+  EXPECT_EQ(falls, 1);
+  // Nothing climbs back up without a ramp.
+  EXPECT_FALSE(grid.find_path_3d({{1.5f, 2.5f}, 0}, {{8.5f, 2.5f}, 1}, 0.0f, 0.0f, false, 32, true).has_value());
+}
+
+TEST(NavGridVolumeTest, AFlyerRisesThroughTheAirButNotThroughAFloor) {
+  nav_grid grid = volume_grid();
+  // From under the platform to its top: out from under it, up, and back.
+  const auto path = grid.find_path_3d({{7.5f, 2.5f}, 0}, {{7.5f, 2.5f}, 1}, 0.0f, 0.0f, /*allow_flight=*/true);
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->back().level, 1);
+  for (std::size_t i = 1; i < path->size(); ++i)
+    if ((*path)[i].level > (*path)[i - 1].level)
+      EXPECT_LT((*path)[i].point.x, 5.0f) << "rose under the platform's floor";
+  // An obstacle in the air on level 1 is flown around; walls apply per level.
+  std::vector<nav_grid::nav_edge> out;
+  grid.mark_blocked({3, 2, 1});
+  grid.flight_neighbors({2, 2, 1}, out);
+  for (const auto& e : out)
+    EXPECT_FALSE(e.to == (nav_cell_coord{3, 2, 1}));
+  EXPECT_TRUE(grid.is_flyable({3, 2, 0}));
+  // Walkers never enter the air.
+  EXPECT_FALSE(grid.find_path_3d({{1.5f, 2.5f}, 0}, {{1.5f, 2.5f}, 1}).has_value());
+  // Outside the volume's levels there is nothing to fly in.
+  EXPECT_FALSE(grid.is_flyable({1, 1, 3}));
+}

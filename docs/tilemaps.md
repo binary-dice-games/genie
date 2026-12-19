@@ -213,13 +213,20 @@ every ramp, since in a flat top view a ramp otherwise looks like a floor.
 Faces are named `ramp_north`, `ramp_east`, `ramp_south` and `ramp_west` by the
 side they rise toward.
 
-**Walking between levels.** Navigation bakes a grid per level: level 0 is open
-within the bounds as before, other levels only where a floor or ramp is. A
-ramp is entered and left only along its slope, from its low end on its own
-level or from the level above at its top end, so its sides are closed and no
-path cuts across it. `find_path` takes `start_level` and `end_level` and
-returns each point's `level`; the nav overlay shows the active Level, with a
-tick on ramp cells. A floor directly above a ramp is ignored.
+**Walking between levels.** Navigation bakes one grid holding every level, a
+navigation volume: level 0 is open within the bounds as before, other levels
+only where a floor or ramp is. A ramp is entered and left only along its
+slope, from its low end on its own level or from the level above at its top
+end, so its sides are closed and no path cuts across it. `find_path` takes
+`start_level` and `end_level` and returns each point's `level`; the nav
+overlay shows the active Level, with a tick on ramp cells. A floor directly
+above a ramp is ignored. In a `Volume` scene, static bodies, terrain zones,
+dynamic obstacles, blocking floor tiles and walls act on their own level (an
+object's level is its rounded `elevation`). Two options widen a path:
+`allow_drops=True` lets a walker step off a floor's edge and fall to the
+floor below (as a FloorAgentComponent does), and `allow_flight=True` flies
+through the air between levels: up and down where no floor is in the way, at
+most one level above the highest floor.
 
 **Levels in physics.** In a `Volume` scene each level is its own physics
 world: bodies, triggers, floors and walls of different levels never touch.

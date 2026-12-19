@@ -322,4 +322,7 @@ row: [../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) section 3.5.
 
 Volume scenes played on the floor plane path across levels joined by ramps:
 [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md) section 3.5
-and its "Ramps and level navigation, built ahead" section.
+and its "Ramps and level navigation, built ahead" section. The grid is one
+navigation volume (`nav_grid::set_volume()`), not a grid per floor linked at
+ramps: drops and flight cross levels anywhere, not only at ramps, and one A*
+search covers them all.

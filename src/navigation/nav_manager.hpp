@@ -188,11 +188,15 @@ class nav_manager : public bison::dynamic {
   /// @brief `find_path()` across the levels of a volume scene's floor plane
   ///        (spec/54_tilemap_levels DESIGN 3.5, `nav_grid::find_path_3d()`):
   ///        @p start and @p end name their levels, and the path climbs and
-  ///        descends ramps. Each waypoint carries its level.
+  ///        descends ramps. Each waypoint carries its level. Static bodies,
+  ///        terrain, dynamic obstacles and walls act on their own level.
+  ///        @p allow_flight flies through the air between levels (a volume
+  ///        scene's grid is a navigation volume); @p allow_drops lets a
+  ///        walker step off a floor's edge and fall to the floor below.
   /// @return `std::nullopt` if @p sc was never baked, is played in the
   ///         vertical plane, or no path connects the points.
   std::optional<std::vector<nav_point>> find_path_3d(
-      scene& sc, nav_point start, nav_point end, bool allow_flight = false) const;
+      scene& sc, nav_point start, nav_point end, bool allow_flight = false, bool allow_drops = false) const;
 
   /// @brief True iff `bake()` has been called for @p sc at least once.
   bool debug_is_baked(scene& sc) const;

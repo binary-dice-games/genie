@@ -23,6 +23,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -163,7 +164,8 @@ void for_each_static_and_terrain(
   });
 }
 
-/// @brief Grows every cell of @p blocked outward by the agent's radius.
+/// @brief Grows every cell of @p blocked outward by the agent's radius, on
+///        its own level.
 void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const nav_bake_params& params) {
   if (params.agent_radius <= 0.0f)
     return;
@@ -171,7 +173,14 @@ void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const na
   for (const nav_cell_coord& c : blocked)
     for (std::int32_t dy = -radius; dy <= radius; ++dy)
       for (std::int32_t dx = -radius; dx <= radius; ++dx)
-        grid.mark_blocked({c.cx + dx, c.cy + dy});
+        grid.mark_blocked({c.cx + dx, c.cy + dy, c.level});
+}
+
+/// @brief The level @p obj stands on in a volume scene's floor plane
+///        (`floor(elevation + 0.5)`, spec/54_tilemap_levels DESIGN 3.2); 0
+///        in other scenes.
+std::int32_t level_of(const object& obj, bool volume) {
+  return volume ? static_cast<std::int32_t>(std::floor(elevation_of(obj) + 0.5f)) : 0;
 }
 
 /// @brief The depth row a world y falls in (spec/55_side_view/DESIGN.md).
@@ -309,14 +318,16 @@ std::map<std::int64_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& 
 ///        0 and marks its ramps (spec/54_tilemap_levels DESIGN 3.5). A nav
 ///        cell belongs to the tile whose cell holds its centre. A floor
 ///        directly above a ramp is ignored, with one warning.
-void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_asset& ts) {
+void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_asset& ts, std::int32_t base) {
   const tile_grid tgrid = map.grid(&ts);
   if (!map.volume() || tgrid.orientation() != tile_orientation::Orthogonal)
     return;
   const transform2d world = map.world_transform(&ts);
   bool warned = false;
   for (const face_ref& at : map.faces()) {
-    if (!is_floor_like(at.face) || at.is_default())
+    const std::int32_t level = base + at.level;
+    // Level 0's floors are the ground, open within the bounds already.
+    if (!is_floor_like(at.face) || (at.face == tile_face::floor && level == 0))
       continue;
     const tile_coord rise = ramp_rise_step(at.face);
     map.for_each_chunk(
@@ -337,12 +348,12 @@ void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_ass
             for (int k = 0; k < poly.count; ++k)
               world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
             for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) {
-              c.level = at.level;
-              // Level 0 is open within the bounds already (or blocked).
-              if (at.level != 0)
-                grid.mark_open(c);
+              c.level = level;
+              // Level 0 is open within the bounds already.
+              if (level != 0)
+                grid.mark_floor(c);
               if (run)
-                grid.set_ramp(c, rise.x, rise.y, run->low());
+                grid.set_ramp(c, rise.x, rise.y, run->low() + static_cast<float>(base));
             });
           }
         },
@@ -358,6 +369,7 @@ void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_ass
 struct scene_nav_state {
   std::map<std::int64_t, nav_row> rows;
   bool vertical = false;
+  bool volume = false; ///< A volume scene's floor plane: cells carry levels.
   float level_height = 32.0f;
   float jump_height = 0.0f;
   float jump_distance = 0.0f;
@@ -438,18 +450,22 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   };
 
   auto assets = assets_.lock();
+  // A volume scene's floor plane: every level in one grid
+  // (spec/54_tilemap_levels DESIGN 3.5).
+  const bool volume = sc.volume_space();
+  state.volume = volume;
+  std::int32_t top_level = 0;
+  const auto map_base = [&](object& obj) { return level_of(obj, volume); };
   for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool) {
     expand_bounds(shape_world_aabb(obj.world_transform(), local_shape(obj, comp, assets.get())));
+    top_level = std::max(top_level, level_of(obj, volume));
   });
-  for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset&) {
-    for (tile_coord chunk : tilemap_collision_chunks(map))
+  for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset&) {
+    for (tile_coord chunk : map.volume() ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map))
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
-    // Floors of other levels and ramps (spec/54_tilemap_levels).
     if (map.volume())
       for (const face_ref& at : map.faces())
-        if (is_floor_like(at.face) && !at.is_default())
-          for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
-            expand_bounds(tilemap_chunk_world_rect(map, chunk));
+        top_level = std::max(top_level, map_base(obj) + at.level);
   });
 
   if (!bounds)
@@ -460,37 +476,59 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 
   nav_grid grid(params.cell_size, params.mode);
 
-  // Pass 1: mark every cell within bounds open.
+  // Pass 1: mark every ground cell within bounds open; in a volume, the
+  // floors and ramps of the other levels too, before anything blocks them.
   nav_cell_coord min_c = grid.world_to_cell(bounds->min);
   nav_cell_coord max_c = grid.world_to_cell(bounds->max);
   for (std::int32_t cy = min_c.cy; cy <= max_c.cy; ++cy)
     for (std::int32_t cx = min_c.cx; cx <= max_c.cx; ++cx)
       grid.mark_open({cx, cy});
+  if (volume && params.mode == nav_mode::topdown)
+    // One level of air above the highest, for flying over it.
+    grid.set_volume(min_c, max_c, top_level + 1, sc.level_height() / params.cell_size);
+  // Levels (spec/54_tilemap_levels DESIGN 3.5): cells of other levels are
+  // walkable where a floor or ramp is; ramp cells link a level to the next.
+  for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
+    bake_levels(grid, map, ts, map_base(obj));
+  });
 
-  // Pass 2: block cells covered by Static rigidbody_component shapes.
+  // Pass 2: block cells covered by Static rigidbody_component shapes, on
+  // their object's level.
   std::vector<nav_cell_coord> newly_blocked;
   for_each_static_and_terrain(sc, [&](object& obj, dynamic& comp, bool is_blocking) {
     if (!is_blocking)
       return;
+    const std::int32_t level = level_of(obj, volume);
     for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) {
+      c.level = level;
       grid.mark_blocked(c);
       newly_blocked.push_back(c);
     });
   });
   // Tile collision (spec/30_tilemaps/DESIGN.md section 5.3): every
-  // non-None shape blocks, ramps included (navigation is top-down).
+  // non-None shape blocks, ramps included (navigation is top-down). A volume
+  // map's floors block on their own level.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
     const transform2d world = map.world_transform(&ts);
-    for (tile_coord chunk : map.chunk_coords())
-      for (const collision_polygon& poly : tilemap_chunk_collision(map, ts, chunk)) {
-        std::vector<vec2> world_poly;
-        for (vec2 p : poly)
-          world_poly.push_back(world.apply(p));
-        for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) {
-          grid.mark_blocked(c);
-          newly_blocked.push_back(c);
-        });
-      }
+    std::vector<face_ref> floors{face_ref{}};
+    if (map.volume() && volume)
+      for (const face_ref& at : map.faces())
+        if (at.face == tile_face::floor && at.level != 0)
+          floors.push_back(at);
+    for (const face_ref& at : floors) {
+      const std::int32_t level = map_base(obj) + at.level;
+      for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
+        for (const collision_polygon& poly : tilemap_chunk_collision(map, ts, chunk, {}, at)) {
+          std::vector<vec2> world_poly;
+          for (vec2 p : poly)
+            world_poly.push_back(world.apply(p));
+          for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) {
+            c.level = level;
+            grid.mark_blocked(c);
+            newly_blocked.push_back(c);
+          });
+        }
+    }
   });
 
   // Pass 3: grow every blocked cell outward by agent_radius (Minkowski-sum
@@ -498,24 +536,26 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   dilate(grid, newly_blocked, params);
 
   // Tile walls block the steps across them, not whole cells
-  // (spec/53_view_directions/DESIGN.md section 3.7). Grown here by the exact
-  // agent radius, so a doorway is not closed by the dilation above.
-  for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset& ts) {
+  // (spec/53_view_directions/DESIGN.md section 3.7), on their level. Grown
+  // here by the exact agent radius, so a doorway is not closed by the
+  // dilation above.
+  for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
     const transform2d world = map.world_transform(&ts);
-    for (tile_coord chunk : tilemap_collision_chunks(map))
-      for (const collision_polygon& poly :
-          tilemap_chunk_wall_collision(map, ts, chunk, std::max(0.0f, params.agent_radius))) {
-        std::vector<vec2> world_poly;
-        for (vec2 p : poly)
-          world_poly.push_back(world.apply(p));
-        grid.add_wall(std::move(world_poly));
-      }
-  });
-
-  // Levels (spec/54_tilemap_levels DESIGN 3.5): cells of other levels are
-  // walkable where a floor or ramp is; ramp cells link a level to the next.
-  for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset& ts) {
-    bake_levels(grid, map, ts);
+    std::set<std::int32_t> wall_levels{0};
+    if (map.volume() && volume)
+      for (const face_ref& at : map.faces())
+        if (!is_floor_like(at.face))
+          wall_levels.insert(at.level);
+    const auto chunks = map.volume() ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map);
+    for (std::int32_t level : wall_levels)
+      for (tile_coord chunk : chunks)
+        for (const collision_polygon& poly :
+            tilemap_chunk_wall_collision(map, ts, chunk, std::max(0.0f, params.agent_radius), level)) {
+          std::vector<vec2> world_poly;
+          for (vec2 p : poly)
+            world_poly.push_back(world.apply(p));
+          grid.add_wall(std::move(world_poly), map_base(obj) + level);
+        }
   });
 
   // Pass 4: apply terrain cost for nav_terrain_component shapes -- after
@@ -526,28 +566,43 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
     if (is_blocking)
       return;
     float multiplier = comp.get_as<float>("cost_multiplier"_key, 1.0f);
-    for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
+    const std::int32_t level = level_of(obj, volume);
+    for_each_cell_in_shape(grid, obj.world_transform(), obj, comp, assets.get(), [&](nav_cell_coord c) {
+      c.level = level;
+      grid.apply_terrain_cost(c, multiplier);
+    });
   });
-  // Tile "nav_cost" multipliers.
+  // Tile "nav_cost" multipliers, of every level's floors and ramps.
   for_each_baked_tilemap(sc, assets.get(), [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
     const transform2d world = map.world_transform(&ts);
     const tile_grid tgrid = map.grid(&ts);
-    map.for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
-      for (int32_t i = 0; i < kTileChunkCells; ++i) {
-        if (!ids[i])
-          continue;
-        auto cost = ts.property(ids[i], "nav_cost");
-        if (!cost || !std::holds_alternative<float>(*cost) || std::get<float>(*cost) == 1.0f)
-          continue;
-        auto poly = tgrid.cell_polygon(
-            {chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize});
-        std::vector<vec2> world_poly;
-        for (int k = 0; k < poly.count; ++k)
-          world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
-        const float multiplier = std::get<float>(*cost);
-        for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
-      }
-    });
+    std::vector<face_ref> floors{face_ref{}};
+    if (map.volume() && volume)
+      for (const face_ref& at : map.faces())
+        if (is_floor_like(at.face) && !at.is_default())
+          floors.push_back(at);
+    for (const face_ref& at : floors) {
+      const std::int32_t level = map_base(obj) + at.level;
+      map.for_each_chunk([&](tile_coord chunk, const int32_t* ids) {
+        for (int32_t i = 0; i < kTileChunkCells; ++i) {
+          if (!ids[i])
+            continue;
+          auto cost = ts.property(ids[i], "nav_cost");
+          if (!cost || !std::holds_alternative<float>(*cost) || std::get<float>(*cost) == 1.0f)
+            continue;
+          auto poly = tgrid.cell_polygon(
+              {chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize});
+          std::vector<vec2> world_poly;
+          for (int k = 0; k < poly.count; ++k)
+            world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
+          const float multiplier = std::get<float>(*cost);
+          for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) {
+            c.level = level;
+            grid.apply_terrain_cost(c, multiplier);
+          });
+        }
+      }, std::nullopt, at);
+    }
   });
 
   if (params.mode == nav_mode::sideview)
@@ -581,8 +636,11 @@ void nav_manager::tick(scene& sc) {
           return;
         const transform2d world =
             state->vertical ? vertical_transform(obj, state->level_height) : obj.world_transform();
-        for_each_cell_in_shape(*it->second.grid, world, obj, nb, assets.get(),
-            [&](nav_cell_coord c) { blocked[index].insert(c); });
+        const std::int32_t level = state->vertical ? 0 : level_of(obj, state->volume);
+        for_each_cell_in_shape(*it->second.grid, world, obj, nb, assets.get(), [&](nav_cell_coord c) {
+          c.level = level;
+          blocked[index].insert(c);
+        });
       });
 
   bool changed = false;
@@ -634,14 +692,15 @@ std::optional<std::vector<vec2>> nav_manager::find_path(
 }
 
 std::optional<std::vector<nav_point>> nav_manager::find_path_3d(
-    scene& sc, nav_point start, nav_point end, bool allow_flight) const {
+    scene& sc, nav_point start, nav_point end, bool allow_flight, bool allow_drops) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
   if (!state || state->vertical)
     return std::nullopt;
   nav_row* row = state->row(0.0f);
   if (!row)
     return std::nullopt;
-  return row->grid->find_path_3d(start, end, state->jump_height, state->jump_distance, allow_flight);
+  return row->grid->find_path_3d(
+      start, end, state->jump_height, state->jump_distance, allow_flight, 32, allow_drops);
 }
 
 void nav_manager::for_each_wall(
@@ -762,7 +821,8 @@ void register_nav_manager() {
               }
             } else {
               path = nm.find_path_3d(*sc, {start, p.get_as<int32_t>("start_level"_key, 0)},
-                  {end, p.get_as<int32_t>("end_level"_key, 0)}, allow_flight);
+                  {end, p.get_as<int32_t>("end_level"_key, 0)}, allow_flight,
+                  p.get_as<bool>("allow_drops"_key, false));
             }
             result["found"_key] = path.has_value();
             if (path) {
@@ -786,7 +846,9 @@ void register_nav_manager() {
                             "\"start_y\" (float), \"end_x\"/\"end_y\" (float), \"allow_flight\" (bool, "
                             "optional, default false), \"depth\" (float, optional: the row in a "
                             "vertical-plane scene, whose points are (x, -height)), \"start_level\"/\"end_level\" "
-                            "(int, optional, default 0: the levels of a volume scene's floor plane, joined by ramps). "
+                            "(int, optional, default 0: the levels of a volume scene's floor plane, joined by ramps; "
+                            "with \"allow_flight\" the path flies between levels), \"allow_drops\" (bool, optional, "
+                            "default false: a volume scene's walkers may step off a floor's edge to the floor below). "
                             "Returns \"found\" (bool) and, if found, "
                             "\"points\" (array of {\"x\", \"y\", \"level\"}).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Manager"));

@@ -158,7 +158,8 @@ takes a level; without one it casts in every level.
 
 ### 3.5 Navigation
 
-Nav cells are keyed `(cx, cy, level)`. Level 0 is open within bounds as today;
+Nav cells are keyed `(cx, cy, level)`, one grid for all levels (a navigation
+volume; see the last section for drops and flight). Level 0 is open within bounds as today;
 higher levels are walkable only where a floor or ramp face is. A ramp cell
 belongs to level `L`, is entered only through its ends (or from a parallel
 ramp cell at the same run position), and its top end neighbours level
@@ -278,11 +279,22 @@ arrows (4) and navigation across levels (3.5) are implemented; see
   entered and left only along the rise, or sideways to a cell of the same
   ramp at the same height. Straight-line checks (`segment_clear()`) treat
   ramp cells as blocked, and string pulling keeps every ramp waypoint.
-- Walls, collision, terrain cost and dynamic obstacles of the nav grid still
-  act on level 0 only (step 5).
+- The grid is a **navigation volume** (`set_volume()`): it knows each
+  level's floors (blocked or not) and the air between them. Rejected: a grid
+  per floor linked at ramps, which drops and flight would have to link
+  everywhere anyway. In a volume scene, static bodies, terrain zones,
+  dynamic obstacles, blocking floor tiles and walls act on their own level.
+- `allow_drops` (`find_path`, `find_path_3d`): a walker's orthogonal step off
+  a floor into the air beside it falls to the first floor below, costing one
+  per level; nothing climbs back without a ramp.
+- `allow_flight` in a volume: 8-way moves on a level through open floors and
+  air no obstacle covers, and level steps up into air or down out of it, so a
+  flyer never passes through a floor; one level of air above the highest
+  floor. Each level step costs the level's height in cells. Dynamic
+  obstacles do not block air cells.
 - `nav_manager::find_path_3d()` and the script `find_path`'s
-  `start_level`/`end_level` and per-point `level` expose it; vertical-plane
-  scenes ignore levels.
+  `start_level`/`end_level`, `allow_drops` and per-point `level` expose it;
+  vertical-plane scenes ignore levels.
 
 ## Per-level physics and the floor agent, built ahead
 
