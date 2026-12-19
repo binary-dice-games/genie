@@ -27,11 +27,6 @@ namespace bdg::genie {
 /// @brief `"direction"` of a slider or scrollbar: where the value grows.
 enum class ui_fill_direction { left_to_right, right_to_left, bottom_to_top, top_to_bottom };
 
-/// @brief Whether @p d runs along x.
-inline bool is_horizontal(ui_fill_direction d) {
-  return d == ui_fill_direction::left_to_right || d == ui_fill_direction::right_to_left;
-}
-
 /**
  * @brief A checkbox or switch (DESIGN 6.3): `"is_on"`, `"checkmark"`
  *        (object path shown when on), `"on_image"`/`"off_image"` (target

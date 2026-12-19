@@ -28,7 +28,7 @@ floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, fl
   if (out.on == floor_contact::kind::ramp)
     return out;
   const auto has_floor = [&](int32_t l) {
-    return l <= 0 || (map.volume() && map.get_tile(c, std::nullopt, {tile_face::floor, l}) != 0);
+    return l <= 0 || map.get_tile(c, std::nullopt, {tile_face::floor, l}) != 0;
   };
   if (has_floor(level))
     return {floor_contact::kind::floor, static_cast<float>(std::max(level, 0))};
@@ -44,7 +44,7 @@ void register_floor_agent_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Floor Agent Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Physics"));
   (*proto)[dynamic::CLASS].addAttribute(
-      attr<Description>("Volume scenes: keeps the object's elevation on the floor under it, walking up and "
+      attr<Description>("Floor-plane scenes: keeps the object's height (z) on the floor under it, walking up and "
                         "down ramps and dropping off ledges, so its rigidbody moves to the physics world of "
                         "its new level. Sends level_changed (scripts: on_level_changed(level))."));
   dynamic::addClass("genie"_key, std::move(proto), "Component"_key,

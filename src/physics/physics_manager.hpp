@@ -36,7 +36,7 @@ using physics_manager_ptr = std::shared_ptr<physics_manager>;
 struct ray_cast_options {
   bison::key_t ignore_object{0U}; ///< Usually the caster itself.
   bool include_triggers = false;  ///< Also hit trigger sensors.
-  /// The one world to cast in: a volume scene's level, or a vertical-plane
+  /// The one world to cast in: a floor-plane scene's level, or a vertical-plane
   /// scene's depth row (spec/54_tilemap_levels DESIGN 3.4). Every world when
   /// unset.
   std::optional<int32_t> slice;
@@ -72,7 +72,7 @@ struct ray_cast_hit {
  *
  * **One `b2WorldId` per scene slice, not per session.** `scene_manager` can
  * hold several independent scenes at once; each gets its own Box2D worlds,
- * keyed by scene name: one per level of a volume scene in the floor plane
+ * keyed by scene name: one per level of a floor-plane scene
  * (spec/54_tilemap_levels/DESIGN.md section 3.4), one per depth row of a
  * vertical-plane scene (spec/55_side_view section 3.4), else one. A world is
  * created when a body first needs it. An object whose level (or row)

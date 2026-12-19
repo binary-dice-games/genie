@@ -335,7 +335,7 @@ void register_camera_component() {
   proto->addField(
       "view_pitch"_rkey,
       field{"Top"_key, attr<DisplayName>("View Pitch"),
-          attr<Description>("Volume scenes: \"Top\" looks down on the floor, \"Side\" level along the depth axis "
+          attr<Description>("\"Top\" looks down on the floor, \"Side\" level along the depth axis "
                             "(spec/55_side_view)."),
           attr<Enum>(Enum::table{{"Top", 0}, {"Side", 1}}), attr<Category>("Ground"), attr<Order>(10)});
   proto->addField(

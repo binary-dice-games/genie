@@ -419,24 +419,76 @@ TEST_F(TilemapComponentTest, PagesAndMirrorSurviveSaveAndLoad) {
   std::filesystem::remove_all(dir);
 }
 
-// -- Volume maps (spec/53_view_directions/DESIGN.md) -------------------------
+// -- Faces (spec/57_one_tilemap_model/DESIGN.md section 3) ------------------
 
-TEST_F(TilemapComponentTest, PlanarMapsKeepTheirEntriesAndRejectFaces) {
+TEST_F(TilemapComponentTest, EntriesAreLongAndShortOnesReadAsFloorsOfLevelZero) {
   auto tm = make();
   tm->set_tiles({{1, 0}}, {5});
   const auto* chunks = tm->findField<dynamic_ptr>("chunks"_key);
   ASSERT_TRUE(chunks && *chunks);
   const auto& entry = (**chunks)[size_t{0}].as<std::vector<int32_t>>();
-  ASSERT_EQ(entry.size(), 2u + 256u);
-  EXPECT_EQ(entry[3], 5);
+  ASSERT_EQ(entry.size(), 4u + 256u);
+  EXPECT_EQ(entry[2], 0); // floor
+  EXPECT_EQ(entry[3], 0); // level 0
+  EXPECT_EQ(entry[5], 5);
+  EXPECT_FALSE(tm->has_structure());
+
+  // An entry of an older file: [cx, cy, 256 ids].
+  auto old = make();
+  auto list = dynamic_ptr{bdg::bison::key_t{0U}, {}};
+  std::vector<int32_t> legacy(2u + 256u, 0);
+  legacy[0] = 1;
+  legacy[2 + 3] = 7;
+  (*list)[0] = legacy;
+  (*old)["chunks"_key] = list;
+  old->invalidate();
+  EXPECT_EQ(old->get_tile({16 + 3, 0}), 7);
+  EXPECT_FALSE(old->has_structure());
+}
+
+TEST_F(TilemapComponentTest, WallsRampsAndLevelsNeedAnOrthogonalMapOfTheSceneCell) {
+  auto tm = make();
   const genie::face_ref wall{genie::tile_face::south, 0};
+  EXPECT_TRUE(tm->takes_structure());
+  EXPECT_FALSE(tm->takes_structure(tileset(genie::tile_orientation::Isometric, {64, 32}).get()));
+  EXPECT_FALSE(tm->takes_structure(tileset(genie::tile_orientation::Hexagonal, {32, 28}, 14).get()));
+
+  // A subdivided map holds floors of level 0 only.
+  (*tm)["cell_divisions"_key] = 2;
+  EXPECT_FALSE(tm->takes_structure());
   EXPECT_THROW(tm->set_tiles({{1, 0}}, {5}, std::nullopt, wall), std::runtime_error);
-  EXPECT_THROW(tm->get_tile({1, 0}, std::nullopt, wall), std::runtime_error);
+  EXPECT_THROW(tm->set_tiles({{1, 0}}, {5}, std::nullopt, {genie::tile_face::floor, 1}), std::runtime_error);
+  EXPECT_EQ(tm->get_tile({1, 0}, std::nullopt, wall), 0); // reads are fine
+  tm->set_tiles({{1, 0}}, {5});
+  EXPECT_EQ(tm->get_tile({1, 0}), 5);
+
+  // A tile sprite never takes them (spec/56_scene_grid/DESIGN.md 3.5).
+  auto sprite = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  EXPECT_FALSE(sprite->takes_structure());
+  EXPECT_THROW(sprite->set_tiles({{0, 0}}, {1}, std::nullopt, wall), std::runtime_error);
+}
+
+TEST_F(TilemapComponentTest, AWallMakesTheMapUseTheSceneCellAndIgnoreMirroring) {
+  auto tm = make();
+  (*tm)["flip_x"_key] = true;
+  (*tm)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  tm->set_tiles({{3, 0}}, {5});
+  EXPECT_FLOAT_EQ(tm->mirror(nullptr).m00, -1.0f);
+  tm->set_tiles({{1, 0}}, {5}, std::nullopt, {genie::tile_face::south, 0});
+  EXPECT_TRUE(tm->has_structure());
+  EXPECT_TRUE(tm->takes_structure());
+  EXPECT_FLOAT_EQ(tm->mirror(nullptr).m00, 1.0f);
+  (*tm)["cell_divisions"_key] = 2;
+  EXPECT_EQ(tm->divisions(nullptr), 1);
+  EXPECT_TRUE(tm->takes_structure());
+
+  // Erasing the last wall makes it flat again.
+  tm->set_tiles({{1, 0}}, {0}, std::nullopt, {genie::tile_face::south, 0});
+  EXPECT_FALSE(tm->has_structure());
 }
 
 TEST_F(TilemapComponentTest, VolumeMapsHoldFacesPerLevel) {
   auto tm = make();
-  (*tm)["volume"_key] = true;
   const genie::face_ref floor{};
   const genie::face_ref x0{genie::tile_face::south, 0}, x1{genie::tile_face::south, 1};
   const genie::face_ref y0{genie::tile_face::west, 0};
@@ -467,7 +519,6 @@ TEST_F(TilemapComponentTest, VolumeMapsHoldFacesPerLevel) {
 
 TEST_F(TilemapComponentTest, ARampReplacesTheFloorOfItsCellAndLevel) {
   auto tm = make();
-  (*tm)["volume"_key] = true;
   const genie::face_ref floor1{genie::tile_face::floor, 1};
   const genie::face_ref north1{genie::tile_face::ramp_north, 1}, east1{genie::tile_face::ramp_east, 1};
   tm->set_tiles({{0, 0}, {1, 0}}, {5, 5}, std::nullopt, floor1);
@@ -487,7 +538,6 @@ TEST_F(TilemapComponentTest, ARampReplacesTheFloorOfItsCellAndLevel) {
 
 TEST_F(TilemapComponentTest, ARampRunRisesOneLevelOverItsLength) {
   auto tm = make();
-  (*tm)["volume"_key] = true;
   // Three cells rising south (+y) on level 2, next to one rising east.
   const genie::face_ref south2{genie::tile_face::ramp_south, 2};
   tm->set_tiles({{4, 1}, {4, 2}, {4, 3}}, {1, 1, 1}, std::nullopt, south2);
@@ -514,7 +564,6 @@ TEST_F(TilemapComponentTest, ARampRunRisesOneLevelOverItsLength) {
 
 TEST_F(TilemapComponentTest, AFloorAgentFollowsRampsFloorsAndDropsByTheLevelRule) {
   auto tm = make();
-  (*tm)["volume"_key] = true;
   // A ramp rising east over x 3..5 of row 2 up to a level-1 floor at x 6..7.
   tm->set_tiles({{3, 2}, {4, 2}, {5, 2}}, {1, 1, 1}, std::nullopt, {genie::tile_face::ramp_east, 0});
   tm->set_tiles({{6, 2}, {7, 2}}, {1, 1}, std::nullopt, {genie::tile_face::floor, 1});
@@ -556,44 +605,6 @@ TEST(TileFaceNames, RampsAreNamedByTheSideTheyRiseToward) {
   EXPECT_FALSE(genie::is_floor_like(tile_face::south));
 }
 
-TEST_F(TilemapComponentTest, MakeVolumeAndItsUndo) {
-  auto tm = make();
-  tm->set_tiles({{0, 0}, {20, 1}}, {1, 2});
-  tm->add_page("b");
-  tm->set_tiles({{1, 1}}, {3}, std::string{"b"});
-  const dynamic before = tm->storage_snapshot();
-
-  tm->make_volume(nullptr);
-  EXPECT_TRUE(tm->volume());
-  EXPECT_EQ(tm->page(), "");
-  EXPECT_EQ(tm->get_tile({0, 0}), 1);
-  EXPECT_EQ(tm->get_tile({20, 1}), 2);
-  EXPECT_EQ(tm->get_tile({1, 1}, std::string{"b"}), 3);
-
-  tm->restore_storage(before);
-  EXPECT_FALSE(tm->volume());
-  EXPECT_EQ(chunk_count(*tm), 2u);
-  EXPECT_EQ(tm->get_tile({20, 1}), 2);
-  EXPECT_EQ(tm->get_tile({1, 1}, std::string{"b"}), 3);
-}
-
-TEST_F(TilemapComponentTest, MakeVolumeKeepsATileSpriteUpright) {
-  // A tile sprite is never a volume map (spec/56_scene_grid/DESIGN.md 3.5).
-  auto tm = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
-  tm->set_tiles({{4, 2}}, {7});
-  tm->make_volume(nullptr);
-  EXPECT_FALSE(tm->volume());
-  EXPECT_EQ(tm->get_tile({4, 2}), 7);
-}
-
-TEST_F(TilemapComponentTest, MakeVolumeTurnsTilesIntoFloors) {
-  auto tm = make();
-  tm->set_tiles({{4, 2}}, {7});
-  tm->make_volume(nullptr);
-  EXPECT_TRUE(tm->volume());
-  EXPECT_EQ(tm->get_tile({4, 2}), 7);
-}
-
 TEST_F(TilemapComponentTest, WorldToEdgePicksTheNearestLine) {
   auto tm = make();
   (*tm)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
@@ -619,11 +630,9 @@ TEST(TileFaceNames, TopIsTheFloorOfTheLevelAbove) {
 TEST(TileFaceNames, FacesPaintedFromBehindMoveToTheirOwnSideOnLoad) {
   genie::register_engine_classes();
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["volume"_key] = true;
   map->set_tiles({{2, 3}}, {5 | genie::kTileMirrored}, std::nullopt, {genie::tile_face::south, 0});
   map->set_tiles({{2, 3}}, {6 | genie::kTileMirrored}, std::nullopt, {genie::tile_face::west, 0});
-  map->restore_storage(map->storage_snapshot()); // a load
-  map->invalidate();
+  map->invalidate(); // a load
   EXPECT_EQ(map->get_tile({2, 3}, std::nullopt, {genie::tile_face::south, 0}), 0);
   EXPECT_EQ(map->get_tile({2, 4}, std::nullopt, {genie::tile_face::north, 0}), 5);
   EXPECT_EQ(map->get_tile({1, 3}, std::nullopt, {genie::tile_face::east, 0}), 6);

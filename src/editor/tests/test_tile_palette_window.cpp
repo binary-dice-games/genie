@@ -275,7 +275,7 @@ TEST_F(TilePaletteWindowTest, PageBarAddsRenamesAndDeletesWithUndo) {
   });
 }
 
-TEST_F(TilePaletteWindowTest, AFlatMapBecomesAVolumeMapByPickingAFace) {
+TEST_F(TilePaletteWindowTest, AFlatOrthogonalMapOffersTheFacesUnlessSubdivided) {
   instantiate_window();
   genie::tilemap_component* map = nullptr;
   with_context([&](genie::context& gs) {
@@ -286,10 +286,13 @@ TEST_F(TilePaletteWindowTest, AFlatMapBecomesAVolumeMapByPickingAFace) {
   select(plain_id_);
   select(map_id_);
   ASSERT_TRUE(widget("vbox.body.tools.wall")->get_as<bool>("visible"_key, false));
-  EXPECT_FALSE(map->volume());
   fire("vbox.body.tools.wall", "clicked"_key);
-  EXPECT_TRUE(map->volume());
   EXPECT_EQ(ctx_->editor_manager->current_tile_surface(), genie::tile_surface::wall);
-  with_context([&](genie::context& gs) { gs.editor_manager->undo(gs); });
-  EXPECT_FALSE(map->volume());
+  EXPECT_FALSE(map->has_structure()) << "picking a face writes nothing";
+
+  // A subdivided map takes floors of level 0 only (spec/57 DESIGN 3.1).
+  (*map)["cell_divisions"_key] = 2;
+  select(plain_id_);
+  select(map_id_);
+  EXPECT_FALSE(widget("vbox.body.tools.wall")->get_as<bool>("visible"_key, true));
 }

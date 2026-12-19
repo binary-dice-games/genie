@@ -189,7 +189,9 @@ depth row, with jumps rising along z. Paths do not change rows.
 - In a `Vertical` scene lights are computed in (x, z) of their depth row, with
   that row's collision faces as occluders and shadow casters, as a planar
   side-scroller looks today.
-- Audio panning uses screen x.
+- Audio panning uses screen x. In a `Vertical` scene sources and the
+  listener are heard at `(x, -height)`; their depth `y` is ignored
+  (spec/56_scene_grid 3.7 asks for full `(x, y, z)`; see its section 11).
 - Particle gravity, wind and attractors act in the physics plane.
 
 ## 4. Editor
@@ -243,6 +245,15 @@ depth row, with jumps rising along z. Paths do not change rows.
 - Orthographic views show no depth between slices.
 - Side-scrollers cannot move in depth.
 - Upright art is the same from every view.
+- Light occluders in `Side` are gathered only while the view looks `North`
+  (`genie_ui_renderer`'s lighting setup); in the other directions side-view
+  lights are not blocked. Not yet fixed.
+- The **view's** depth rows are counted along the turned view axis
+  (`view_2d::turn()`: world `y` looking north or south, world `x` looking
+  east or west), so the focused row, culling and side-view shadows of a
+  turned view use world `x` columns. The **physics** depth rows of a
+  `Vertical` scene are always world `y` (spec/56_scene_grid 3.3), so looking
+  east or west at a side-scroller shows rows that are not its physics slices.
 
 ## 7. Integration boundaries
 

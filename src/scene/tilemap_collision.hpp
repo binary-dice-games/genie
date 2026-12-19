@@ -45,7 +45,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(
     const std::function<bool(int32_t tile_id)>& include = {});
 
 /// @brief `tilemap_chunk_collision()` of the tiles of face and level @p at
-///        (a volume map's upper floors and ramps, spec/54_tilemap_levels
+///        (upper floors and ramps, spec/54_tilemap_levels
 ///        DESIGN 3.4).
 std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& map,
     const tileset_asset& tileset, tile_coord chunk, const std::function<bool(int32_t tile_id)>& include,
@@ -56,7 +56,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
  *        tilemap's local space (spec/53_view_directions/DESIGN.md section
  *        3.7): each face whose tile's `collision` is not `None`, centred on
  *        its grid line and `"wall_thickness"` world units wide, collinear
- *        runs merged. Empty for a planar or non-orthogonal map.
+ *        runs merged. Empty for a map without walls or a non-orthogonal one.
  * @param tileset  Must be loaded.
  * @param grow     World units added on every side (a navigation agent's
  *                 radius).
@@ -70,7 +70,7 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(const tilemap_compon
  *        strip along each side of a ramp cell that does not continue into a
  *        cell of a ramp with the same direction and level. Both ends stay
  *        open. They collide on @p level and the level above. Empty for a
- *        planar or non-orthogonal map.
+ *        map without ramps or a non-orthogonal one.
  * @param tileset  Must be loaded.
  */
 std::vector<collision_polygon> tilemap_chunk_ramp_guards(
@@ -90,7 +90,7 @@ std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_
     const std::function<bool(int32_t tile_id)>& solid, int32_t level = 0);
 
 /// @brief The chunks of the active page holding tiles that can collide: the
-///        floor chunks and, for a volume map, the level-0 wall chunks.
+///        level-0 floor and wall chunks (top-down occluders, tile sprites).
 std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map);
 
 /// @brief Changes when any surface `tilemap_collision_chunks()` covers at
@@ -105,7 +105,7 @@ std::vector<tile_coord> tilemap_level_collision_chunks(const tilemap_component& 
 ///        chunk beside it (its side guards look across the chunk edge).
 uint64_t tilemap_level_collision_revision(const tilemap_component& map, tile_coord chunk);
 
-/// @brief The collision of one depth row of a volume map in the vertical
+/// @brief The collision of one depth row of an orthogonal map in the vertical
 ///        plane, in the map's local x and height (y down: level L spans
 ///        `[-(L+1), -L]` cells).
 struct slice_collision {
@@ -117,7 +117,7 @@ struct slice_collision {
 };
 
 /**
- * @brief The collision of a volume map played in the vertical plane
+ * @brief The collision of an orthogonal map played in the vertical plane
  *        (spec/55_side_view/DESIGN.md section 3.4), row by row: a `north` or
  *        `south` face fills its cell in (x, z), by its tile's `collision`
  *        (ramps included); a `floor` face is a platform and an `east` or
@@ -134,7 +134,7 @@ struct tile_occluder_outline {
   std::vector<collision_polygon> loops;
   /// The collision polygons of `Collision` tiles; each its own convex shape.
   std::vector<collision_polygon> shapes;
-  /// Level-0 wall faces of a volume map whose tile's `occluder` is not
+  /// Level-0 wall faces of a map whose tile's `occluder` is not
   /// `None`, as open segments, collinear runs merged.
   std::vector<std::array<vec2, 2>> walls;
 };
@@ -148,7 +148,7 @@ struct tile_occluder_outline {
 tile_occluder_outline tilemap_chunk_occluders(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk);
 
-/// @brief The light occluders of one depth row of a volume map in the
+/// @brief The light occluders of one depth row of an orthogonal map in the
 ///        vertical plane, in the coordinates of `tilemap_slice_collision()`.
 struct slice_occluders {
   int32_t row = 0; ///< The cell row (depth).
@@ -156,8 +156,8 @@ struct slice_occluders {
 };
 
 /**
- * @brief The occluding `north` and `south` faces of a volume map, row by row,
- *        as `tilemap_chunk_occluders()` outlines a planar map of them
+ * @brief The occluding `north` and `south` faces of an orthogonal map, row by
+ *        row, as `tilemap_chunk_occluders()` outlines a floor of them
  *        (spec/55_side_view/DESIGN.md section 3.6).
  * @param tileset  Must be loaded.
  */

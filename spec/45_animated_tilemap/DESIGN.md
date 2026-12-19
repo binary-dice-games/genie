@@ -107,6 +107,10 @@ could be drawn between a character's head and feet. `"sort_per_tile"`
 (`bool`, default `true`) set to `false` makes the map one sort entry at the
 object's sort point, as a sprite is.
 
+Since spec/57_one_tilemap_model (DESIGN 3.4) `"sort_per_tile"` is a
+`TileSpriteComponent` field (default `false`): a `TilemapComponent`'s
+floors are the ground of their layer, and characters are tile sprites.
+
 ## 4. Editor
 
 The Tiles panel gets a page bar: a page dropdown with add, duplicate, rename
@@ -123,7 +127,8 @@ already keeps tile animations, and each sheet becomes a stamp laid out like
 its image. Which tiles make up which character is not recorded in Tiled, so
 the user builds characters: add a page, drag over one frame's block in the
 Tiles panel, place it, and repeat for each animation. Then turn
-`"sort_per_tile"` and `"collision"` off for a character, and save it as a
+`"sort_per_tile"` and `"collision"` off for a character (a tile sprite
+since spec/57), and save it as a
 prefab to reuse it.
 
 For the CraftPix `Characters.tmx`, each character's stamp is 2 x 30 tiles:

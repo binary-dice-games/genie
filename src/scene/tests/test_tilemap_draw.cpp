@@ -12,6 +12,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/sort_order.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/server/genie_registry.hpp"
@@ -220,7 +221,9 @@ struct ysort_fixture {
   std::shared_ptr<genie::tilemap_component> map;
 };
 
-ysort_fixture make_ysort(std::shared_ptr<genie::atlas_asset> a, float char_y, const char* sort_offset = nullptr) {
+/// With @p sprite the tiles are a `TileSpriteComponent` sorted per tile.
+ysort_fixture make_ysort(
+    std::shared_ptr<genie::atlas_asset> a, float char_y, const char* sort_offset = nullptr, bool sprite = false) {
   ysort_fixture f;
   auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
   genie::tileset_definition def;
@@ -237,9 +240,15 @@ ysort_fixture make_ysort(std::shared_ptr<genie::atlas_asset> a, float char_y, co
   f.lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*f.lyr)["sort_mode"_key] = "YSort"_key;
   f.map_obj = genie::object::create("Map");
-  f.map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  const bdg::bison::key_t component = sprite ? "TileSpriteComponent"_key : "TilemapComponent"_key;
+  if (sprite)
+    f.map = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, component);
+  else
+    f.map = dynamic::instantiate<genie::tilemap_component>("genie"_key, component);
+  if (sprite)
+    (*f.map)["sort_per_tile"_key] = true;
   f.map->set_tiles({{0, 0}, {0, 3}}, {1, 1});
-  f.map_obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(f.map)});
+  f.map_obj->set_component(component, dynamic_ptr{std::static_pointer_cast<dynamic>(f.map)});
   f.character = genie::object::create("Hero");
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
   pose->set_position(8.0f, char_y);
@@ -261,9 +270,8 @@ std::vector<genie::mesh_cell_ref> sorted_cells(ysort_fixture& f) {
 
 } // namespace
 
-TEST_F(TilemapDraw, AVolumeMapsFloorRowsInFrontOfTheSliceAreLeftOut) {
+TEST_F(TilemapDraw, AMapsFloorRowsInFrontOfTheSliceAreLeftOut) {
   auto f = make_ysort(atlas(), 40.0f); // tiles in rows 0 and 3
-  (*f.map)["volume"_key] = true;
   const genie::rect everything{{-100, -100}, {100, 100}};
   const auto chunks = f.map->chunk_coords();
   EXPECT_EQ(genie::visible_tiles(*f.map, chunks, everything, 0.0).size(), 2u);
@@ -272,9 +280,20 @@ TEST_F(TilemapDraw, AVolumeMapsFloorRowsInFrontOfTheSliceAreLeftOut) {
   EXPECT_EQ(sliced[0].cell.y, 0);
 }
 
-TEST_F(TilemapDraw, TileEntriesInterleaveWithCharacter) {
-  // Row 0's sort point is y = 16, row 3's y = 64; the hero stands at 40.
+TEST_F(TilemapDraw, FloorsAreTheGroundUnderTheCharacter) {
+  // Row 3's sort point (y = 64) is below the hero's (40); it is ground all
+  // the same (spec/57_one_tilemap_model/DESIGN.md section 3.4).
   auto f = make_ysort(atlas(), 40.0f);
+  auto cells = sorted_cells(f);
+  ASSERT_EQ(cells.size(), 3u);
+  EXPECT_EQ(cells[0].tile_y, 0);
+  EXPECT_EQ(cells[1].tile_y, 3);
+  EXPECT_EQ(cells[2].obj, f.character.get());
+}
+
+TEST_F(TilemapDraw, TileSpriteEntriesInterleaveWithCharacter) {
+  // Row 0's sort point is y = 16, row 3's y = 64; the hero stands at 40.
+  auto f = make_ysort(atlas(), 40.0f, nullptr, true);
   auto cells = sorted_cells(f);
   ASSERT_EQ(cells.size(), 3u);
   EXPECT_EQ(cells[0].cell_index, genie::kTilemapTileCell);
@@ -285,7 +304,7 @@ TEST_F(TilemapDraw, TileEntriesInterleaveWithCharacter) {
 
 TEST_F(TilemapDraw, TileSortOffsetMovesSortPoint) {
   // A sort offset of -40 lifts row 3's sort point to y = 24, above the hero.
-  auto f = make_ysort(atlas(), 40.0f, "-40");
+  auto f = make_ysort(atlas(), 40.0f, "-40", true);
   auto cells = sorted_cells(f);
   ASSERT_EQ(cells.size(), 3u);
   EXPECT_EQ(cells[2].obj, f.character.get());
@@ -353,22 +372,36 @@ TEST_F(TilemapDraw, AnimationWithoutLoopHoldsTheLastFrame) {
   EXPECT_EQ(genie::tile_frame_image(t, *a, 9.0, false), "w_flow_03");
 }
 
-TEST_F(TilemapDraw, SortPerTileOffKeepsOneEntryOnYSortLayers) {
+TEST_F(TilemapDraw, ATileSpriteKeepsOneEntryOnYSortLayersAndAMapOnePerTile) {
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   (*lyr)["sort_mode"_key] = "YSort"_key;
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
-  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
-  (*map)["sort_per_tile"_key] = false;
-  map->set_tiles({{0, 0}, {20, 0}}, {1, 1});
-  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
-  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  auto sprite = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  (*sprite)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  sprite->set_tiles({{0, 0}, {20, 0}}, {1, 1});
+  obj->set_component("TileSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  lyr->add_object("sprite"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
   auto cells = lyr->query({{-1000, -1000}, {1000, 1000}});
   genie::tilemap_visibility vis;
   genie::expand_tilemap_cells(*lyr, cells, {{-1000, -1000}, {1000, 1000}}, vis);
   ASSERT_EQ(cells.size(), 1u);
   EXPECT_EQ(cells[0].cell_index, genie::kTilemapCell);
+
+  // A tilemap's floors are cells of their own: the ground (spec/57 DESIGN 3.4).
+  auto ground = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  map->set_tiles({{0, 0}, {20, 0}}, {1, 1});
+  ground->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  auto lyr2 = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*lyr2)["sort_mode"_key] = "YSort"_key;
+  lyr2->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  cells = lyr2->query({{-1000, -1000}, {1000, 1000}});
+  genie::tilemap_visibility vis2;
+  genie::expand_tilemap_cells(*lyr2, cells, {{-1000, -1000}, {1000, 1000}}, vis2);
+  for (const auto& c : cells)
+    EXPECT_NE(c.cell_index, genie::kTilemapCell);
 }
 
 TEST_F(TilemapDraw, SwitchingPageReindexesTheQuadTree) {
@@ -457,7 +490,6 @@ TEST_F(TilemapDraw, ARampSlopesFromItsLowToItsHighEdgeWithTheImageTopUphill) {
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
-  (*map)["volume"_key] = true;
   map->use_assets(ts, a);
   // Two cells rising east from level 1: each rises half a level (8 units).
   map->set_tiles({{0, 0}, {1, 0}}, {1, 1}, std::nullopt, {genie::tile_face::ramp_east, 1});

@@ -1903,7 +1903,7 @@ void register_ui_manager() {
                return result;
              },
           attr<DisplayName>("view_pitch"), attr<Scriptable>(), attr<ScriptArgs>(std::vector<std::string>{}),
-          attr<Description>("How the Game view looks at a volume scene: \"Top\" or \"Side\".")});
+          attr<Description>("How the Game view looks at the scene: \"Top\" or \"Side\".")});
   proto->addMethod("view_to_world"_rkey,
       method{[point_result](dynamic& self, const dynamic& p) -> dynamic {
                vec2 d{p.get_as<float>("x"_key, 0.0f), p.get_as<float>("y"_key, 0.0f)};

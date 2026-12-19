@@ -184,13 +184,26 @@ TEST_F(SceneGrid, SubdividedMapLevelIsItsSceneLevel) {
   EXPECT_EQ(map->grid_level(), 1);
 }
 
-TEST_F(SceneGrid, VolumeMapsUseTheSceneCell) {
+TEST_F(SceneGrid, MapsWithWallsUseTheSceneCell) {
   auto sc = make_scene("Floor");
-  auto map = add_map(0.0f, 0.0f, 8.0f, 2.4f);
-  (*map)["volume"_key] = true;
+  auto map = add_map(0.0f, 0.0f, 16.0f, 2.4f);
+  map->set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::south, 0});
+  // An authored cell of half the scene cell would subdivide a flat map.
+  (*map)["cell_size"_key] = std::vector<float>{8.0f, 8.0f};
   EXPECT_EQ(map->divisions(nullptr), 1);
   EXPECT_FLOAT_EQ(map->cell_size(nullptr).x, 16.0f);
   EXPECT_EQ(map->grid_level(), 2);
+}
+
+TEST_F(SceneGrid, VolumeMapRowsLieInTheDepthRowsOfTheSceneGrid) {
+  auto sc = make_scene("Vertical");
+  // Snapped to y = 32: the map's row r is the scene's depth row 2 + r.
+  auto map = add_map(0.0f, 29.0f, 16.0f);
+  EXPECT_EQ(map->row_slice(nullptr, 0), 2);
+  EXPECT_EQ(map->row_slice(nullptr, 3), 5);
+  EXPECT_EQ(map->row_slice(nullptr, -3), -1);
+  // An object standing in the row has the same slice.
+  EXPECT_EQ(sc->slice_of(add(4.0f, 2.0f * 16.0f + 8.0f, 0.0f)), map->row_slice(nullptr, 0));
 }
 
 TEST_F(SceneGrid, SnappedMapsIgnoreRotationAndScale) {
@@ -281,11 +294,10 @@ TEST_F(SceneGrid, TileSpriteIsFoundAsATilemap) {
   EXPECT_FALSE(add_map(0.0f, 0.0f, 16.0f)->tile_sprite());
 }
 
-TEST_F(SceneGrid, TileSpriteIsUprightAndNeverAVolume) {
+TEST_F(SceneGrid, TileSpriteIsUprightAndTakesNoWalls) {
   auto sc = make_scene("Floor");
   auto map = attach_sprite(add(0.0f, 0.0f, 0.0f));
-  (*map)["volume"_key] = true;
-  EXPECT_FALSE(map->volume());
+  EXPECT_FALSE(map->takes_structure());
   EXPECT_FALSE(map->flat_on_ground());
   EXPECT_FALSE(map->sort_per_tile()) << "a new tile sprite sorts as one card";
 }

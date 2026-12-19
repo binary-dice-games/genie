@@ -6134,8 +6134,7 @@
                 },
                 "collision": true,
                 "seed": 0,
-                "tileset": "tilesets/ramps.tileset",
-                "volume": true
+                "tileset": "tilesets/ramps.tileset"
               }
             }
           ],

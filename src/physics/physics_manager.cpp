@@ -11,7 +11,6 @@
 #include "src/math/field_vector_view.hpp"
 
 #include "src/physics/physics_manager.hpp"
-#include "src/math/scene_grid.hpp"
 
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
@@ -175,6 +174,7 @@ struct tracked_tilemap {
   uint64_t config_stamp = 0;
   std::map<std::pair<int32_t, int32_t>, std::vector<b2ShapeId>> chunk_shapes;
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
+  bool warned_plane = false; ///< An isometric or hex map in a vertical scene was reported.
 };
 
 /// @brief The collision of a `TileSpriteComponent` (spec/56_scene_grid
@@ -214,8 +214,10 @@ struct slice_world {
 };
 
 struct world_state {
-  bool vertical = false;      ///< A vertical-plane scene (spec/55).
-  bool levels = false;        ///< The floor plane: a world per level.
+  bool vertical = false;      ///< A vertical-plane scene (spec/55); else a world per level.
+  /// The scene being stepped, whose grid places objects in slices (set for
+  /// the step; may be null outside one).
+  const scene* grid = nullptr;
   /// The shapes of one-way platforms (`b2StoreShapeId`), read by the pre-solve
   /// callback; shared so its address survives moves of the state.
   std::shared_ptr<std::unordered_set<uint64_t>> one_way = std::make_shared<std::unordered_set<uint64_t>>();
@@ -257,21 +259,11 @@ transform2d plane_transform(const world_state& state, const object& obj) {
   return world;
 }
 
-/// @brief Clamps a slice index to the range worlds are keyed by.
-int32_t clamp_slice(double slice) {
-  return static_cast<int32_t>(std::clamp(slice, -1.0e9, 1.0e9));
-}
-
-/// @brief The world @p obj is simulated in: the slice of its depth
-///        coordinate (spec/56_scene_grid/DESIGN.md 3.3) -- its depth row in a
-///        vertical scene, else its level. Slices do
-///        not touch. Matches `scene::slice_of()`.
+/// @brief The world @p obj is simulated in: its slice by the scene grid's
+///        one rule, `scene::slice_of()` (spec/56_scene_grid/DESIGN.md 3.3) --
+///        its depth row in a vertical scene, else its level.
 int32_t slice_of(const world_state& state, const object& obj) {
-  if (state.vertical)
-    return grid_index(obj.world_transform().ty, state.level_height);
-  if (state.levels)
-    return grid_index(height_of(obj), state.level_height);
-  return 0;
+  return state.grid ? state.grid->slice_of(obj) : 0;
 }
 
 /// @brief The world of slice @p slice, created on first use.
@@ -640,10 +632,15 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     stamp = stamp_mix(stamp, stamp_float(cell.x));
     stamp = stamp_mix(stamp, stamp_float(cell.y));
     stamp = stamp_mix(stamp, stamp_float(map.wall_thickness()));
-    const bool slices = state.vertical && map.volume();
-    const bool levels = state.levels && map.volume();
-    // The map's own level offsets its tiles' levels (and a planar map's slice).
-    const int32_t base = state.levels ? map.grid_level(ts) : 0;
+    // One path per plane for every map (spec/57_one_tilemap_model DESIGN
+    // 3.3): the floor plane collides each level in its own world; the
+    // vertical plane collides each depth row of an orthogonal map in its
+    // own. An isometric or hex map has no side view and keeps world 0.
+    const bool orthogonal = ts->definition().grid.orientation == tile_orientation::Orthogonal;
+    const bool slices = state.vertical && orthogonal;
+    const bool levels = !state.vertical;
+    // The map's own level offsets its tiles' levels.
+    const int32_t base = state.vertical ? 0 : map.grid_level(ts);
     stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
     float height = 0.0f;
     if (slices) {
@@ -694,9 +691,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       std::vector<b2ShapeId>& shapes = tm.chunk_shapes[key];
       const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -height};
       for (const slice_collision& slice : tilemap_slice_collision(map, *ts)) {
-        // The row's depth in the world, as bodies find theirs.
-        const float depth = world.apply({0.0f, (static_cast<float>(slice.row) + 0.5f) * cell.y}).y;
-        const b2BodyId body = body_in(clamp_slice(std::floor(static_cast<double>(depth) / state.level_height)));
+        const b2BodyId body = body_in(map.row_slice(ts, slice.row));
         for (const auto* polygons : {&slice.polygons, &slice.platforms, &slice.walls})
           add_polygons(body, shape_def, plane, *polygons, shapes);
         // Jumped up through from below (see `one_way_pre_solve()`).
@@ -743,10 +738,14 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
           add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
         }
       } else {
-        std::vector<collision_polygon> polygons = tilemap_chunk_collision(map, *ts, chunk);
-        for (collision_polygon& wall : tilemap_chunk_wall_collision(map, *ts, chunk))
-          polygons.push_back(std::move(wall));
-        add_polygons(body_in(base), shape_def, world, polygons, shapes);
+        // An isometric or hex map in a vertical-plane scene: its floor plane
+        // in world 0, as before spec 57.
+        if (!tm.warned_plane) {
+          tm.warned_plane = true;
+          log_warning(kLogPhysics, "tilemap: an isometric or hex map has no side view; it collides in its own "
+                                   "plane in world 0 (spec/57_one_tilemap_model)");
+        }
+        add_polygons(body_in(base), shape_def, world, tilemap_chunk_collision(map, *ts, chunk), shapes);
       }
       tm.chunk_shapes[key] = std::move(shapes);
     }
@@ -1071,7 +1070,7 @@ void publish_sensor_events(world_state& state, event_manager* events) {
 // in state.level_changed; the next step's sync_pre_step() moves the object's
 // bodies to the new level's world.
 void follow_floors(scene& sc, world_state& state) {
-  if (!state.levels)
+  if (state.vertical)
     return;
   struct volume_map {
     const tilemap_component* map;
@@ -1081,7 +1080,9 @@ void follow_floors(scene& sc, world_state& state) {
   };
   std::vector<volume_map> maps;
   sc.for_each_component<tilemap_component>("TilemapComponent"_key, [&](layer&, object& obj, tilemap_component& map) {
-    if (!map.volume())
+    // Ramps and upper floors carry an agent; a flat map's level-0 floor is
+    // the ground the agent already stands on.
+    if (map.tile_sprite() || !map.has_structure())
       return;
     tileset_asset* ts = state.assets ? map.resolved_tileset(*state.assets) : map.cached_tileset();
     if (!ts || ts->state() != "loaded"_key)
@@ -1117,8 +1118,7 @@ void follow_floors(scene& sc, world_state& state) {
         if (std::abs(best_elevation - elevation) <= 1e-6f)
           return;
         pose->set_z(pose->z() + (best_elevation - elevation) * state.level_height);
-        if (grid_index(static_cast<double>(best_elevation) * state.level_height, state.level_height) !=
-            grid_index(static_cast<double>(elevation) * state.level_height, state.level_height))
+        if (sc.slice_at(best_elevation * state.level_height) != sc.slice_at(elevation * state.level_height))
           state.level_changed.insert(obj.id());
       });
 }
@@ -1260,7 +1260,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
-  state.levels = !state.vertical;
+  state.grid = &sc;
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   state.accumulator += total_dt;
@@ -1333,7 +1333,7 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   auto assets = assets_.lock();
   state.assets = assets.get();
   state.vertical = sc.vertical_physics();
-  state.levels = !state.vertical;
+  state.grid = &sc;
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
   run_one_step(state, events_.get(), sc, dt_seconds);
@@ -1495,7 +1495,7 @@ void register_physics_manager() {
               "scene", "from_x:float", "from_y:float", "to_x:float", "to_y:float"}),
           attr<Description>("Closest physics shape on a segment. Params: \"scene\" (object), \"from_x\", "
                             "\"from_y\", \"to_x\", \"to_y\" (float), optional \"ignore\" (object), "
-                            "\"include_triggers\" (bool) and \"level\" (int: a volume scene's level or "
+                            "\"include_triggers\" (bool) and \"level\" (int: a floor-plane scene's level or "
                             "depth row; default every one). Result: \"hit\", \"object_id\", \"x\", \"y\", "
                             "\"normal_x\", \"normal_y\", \"distance\".")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Physics Manager"));

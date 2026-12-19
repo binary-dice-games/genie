@@ -34,7 +34,7 @@ render_viewport()       -> render_viewport_deferred()
 
 Overlap is decided **only by draw order**: layers back to front by
 `"order"`, and inside a layer by `sort_cells()` (spec/27_sprite_sorting,
-section 4; `Depth` layers by pose depth). There is no depth buffer or depth
+section 4). There is no depth buffer or depth
 test anywhere; later quads blend over earlier ones.
 
 ### `deferred_capable_renderer` — a genie-owned interface
@@ -94,8 +94,10 @@ reference plane on the CPU (position `camera + (p - camera) * s`, range
 camera. See [../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
 
 - **`light_component`** (`spec/04_scene_graph/DESIGN.md`) — position and
-  direction come from the owning object's pose; the light's pose `"depth"`
-  is its height above the scene plane. Collected every frame via
+  direction come from the owning object's pose; a Point light's height
+  above the floor it lights is its `"floor_pivot"` (spec/33_2d_shadows
+  section 3.7; spec/56_scene_grid section 3.7 places it in its slice).
+  Collected every frame via
   `scene::for_each_component()` (lights have no mesh cell), capped at 16.
 - **`sprite_component::"image"`** (`spec/04_scene_graph/DESIGN.md`,
   [../42_sprite_surface/DESIGN.md](../42_sprite_surface/DESIGN.md)) — an
@@ -104,7 +106,7 @@ camera. See [../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
   gets the shared flat-normal placeholder
   (`create_solid_texture(128, 128, 255, 255)`), so shaders never branch.
   The mesh's `"color"` is the quad's tint and `"emissive"` its emissive.
-- **`layer::"sort_mode"`**, pose `"sort_order"`/`"sort_offset"`/`"depth"` —
+- **`layer::"sort_mode"`**, pose `"sort_order"`/`"sort_offset"` —
   the draw order ([../27_sprite_sorting/DESIGN.md](../27_sprite_sorting/DESIGN.md)).
 - **`particle_emitter_component`** — joins `sort_cells()` as a
   `kEmitterCell` entry right after its object's own cells; its live
@@ -155,7 +157,8 @@ viewport size (so the shader reconstructs each pixel's world XY from its
 UV), and a full-screen quad samples both G-buffer targets. Per pixel:
 `albedo = albedo.rgb / coverage`, `normal.xy = normal.rg / coverage * 2 - 1`,
 `normal.z = sqrt(1 - x² - y²)`, `emissive = normal.b / coverage`. The scene
-is the plane z = 0 and a point light sits at its pose depth above it, so
+is the plane z = 0 and a point light sits at its height (its floor pivot,
+spec/33 section 3.7) above it, so
 `light_dir = normalize(light.pos - (world_xy, 0))`, attenuated linearly from
 full brightness at its inner radius (`dir.z`) to 0 at its range (outer
 radius). A spot cone (`outer_angle` < 360, Unity 2D point light model)

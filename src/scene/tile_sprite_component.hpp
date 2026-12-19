@@ -12,8 +12,8 @@
  * - Never snapped to the scene grid: its cell is the tileset's tile size,
  *   and it moves, rotates and scales smoothly with its pose. It takes its
  *   slice from its object's depth coordinate like any object (3.3).
- * - Its tiles stand upright (`flat_on_ground()` is false) and it is never a
- *   volume map. With `"sort_per_tile"` off (the default for a new one) it
+ * - Its tiles stand upright (`flat_on_ground()` is false) and it holds no
+ *   walls, ramps or upper levels. With `"sort_per_tile"` off (the default for a new one) it
  *   is one card standing on the bottom edge of its tiles, sorted as one
  *   object; on, each tile stands on its own row, as an upright map did
  *   before (an old `"ground_orientation": "Upright"` map loads as one).

@@ -75,11 +75,6 @@ class prefab_snapshot_command : public editor_command {
   /// @brief Perform the manager call (first redo only). May throw.
   virtual void perform(context& ctx, prefab_manager& prefabs, object& root) = 0;
 
-  /// @brief The file to snapshot, if only known at perform() time.
-  void set_file(std::string file) {
-    file_ = std::move(file);
-  }
-
   /// @brief The instance (or object) the call changes.
   const object_ref& root_ref() const {
     return root_;

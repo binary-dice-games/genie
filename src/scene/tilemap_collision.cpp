@@ -210,7 +210,7 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(
     const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, float grow, int32_t level) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
-  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+  if (grid.orientation() != tile_orientation::Orthogonal)
     return out;
   const vec2 size = grid.cell_size();
   const transform2d world = map.world_transform(&ts);
@@ -242,7 +242,7 @@ std::vector<collision_polygon> tilemap_chunk_ramp_guards(
     const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, int32_t level) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
-  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+  if (grid.orientation() != tile_orientation::Orthogonal)
     return out;
   const vec2 size = grid.cell_size();
   const transform2d world = map.world_transform(&ts);
@@ -315,7 +315,7 @@ std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_
 std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& map, const tileset_asset& ts) {
   std::vector<slice_occluders> out;
   const tile_grid grid = map.grid(&ts);
-  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+  if (grid.orientation() != tile_orientation::Orthogonal)
     return out;
   const vec2 size = grid.cell_size();
   std::map<int32_t, std::shared_ptr<tilemap_component>> planes;
@@ -352,7 +352,7 @@ std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& ma
 std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& map, const tileset_asset& ts) {
   std::vector<slice_collision> out;
   const tile_grid grid = map.grid(&ts);
-  if (!map.volume() || grid.orientation() != tile_orientation::Orthogonal)
+  if (grid.orientation() != tile_orientation::Orthogonal)
     return out;
   const vec2 size = grid.cell_size();
   const transform2d world = map.world_transform(&ts);
@@ -415,7 +415,7 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
 
 std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
   std::vector<tile_coord> out = map.chunk_coords();
-  if (!map.volume())
+  if (!map.has_structure())
     return out;
   for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
     for (tile_coord chunk : map.chunk_coords(std::nullopt, {face, 0}))
@@ -448,7 +448,7 @@ uint64_t tilemap_level_collision_revision(const tilemap_component& map, tile_coo
 
 uint64_t tilemap_collision_revision(const tilemap_component& map, tile_coord chunk) {
   uint64_t rev = map.chunk_revision(chunk);
-  if (map.volume())
+  if (map.has_structure())
     for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
       rev = rev * 1099511628211ull ^ map.chunk_revision(chunk, {face, 0});
   return rev;

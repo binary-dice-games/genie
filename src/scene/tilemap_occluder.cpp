@@ -118,7 +118,7 @@ tile_occluder_outline tilemap_chunk_occluders(
         map, ts, chunk, [&](int32_t id) { return ts.occluder(id) == tile_occluder::Collision; });
     out.shapes = std::move(collision);
   }
-  if (map.volume() && grid.orientation() == tile_orientation::Orthogonal) {
+  if (grid.orientation() == tile_orientation::Orthogonal) {
     const vec2 size = grid.cell_size();
     const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
     for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {

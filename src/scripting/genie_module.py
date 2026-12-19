@@ -544,7 +544,7 @@ class _Camera:
 
     @property
     def pitch(self):
-        """How the Game view looks at a volume scene: "Top" or "Side"."""
+        """How the Game view looks at the scene: "Top" or "Side"."""
         return str(_genie.manager('ui').view_pitch())
 
     def view_to_world(self, dx, dy):

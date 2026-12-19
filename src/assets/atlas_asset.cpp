@@ -30,10 +30,6 @@ const char* channel_suffix(atlas_channel c) {
   return "albedo";
 }
 
-key_t channel_field_key(atlas_channel c) {
-  return key_t{std::string(channel_suffix(c))};
-}
-
 /// @brief Combines (channel, page) into one lookup key for
 ///        `page_texture_cache_` -- page indices never approach 2^32, so
 ///        packing them into the high bits alongside the channel leaves no

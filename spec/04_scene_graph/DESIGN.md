@@ -93,8 +93,10 @@ All classes below are `bison::cloneable_dynamic<T>` (required so
 
 ### Draw order within a layer
 
-Layers render in `"order"`. Within a layer, `"sort_mode"` (`Depth` by
-default, `Index`, `YSort`, `Axis`) orders the objects, a top-level object
+Layers render in `"order"`. Within a layer, `"sort_mode"` (`Index` by
+default, `YSort`, `Axis`; the former `Depth` mode and pose `"depth"` were
+removed by [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) section
+3.7) orders the objects, a top-level object
 and its subtree sorting as one group; `sprite_component`'s `"pivot"`/
 `"pivot_source"` place a quad around a pivot, usually its atlas image's
 feet. One shared implementation (`src/scene/sort_order.hpp`) serves drawing

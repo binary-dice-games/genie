@@ -353,7 +353,7 @@ TEST_F(McpTest, PaintTilesWithDepthPaintsFacingFacesByColumnAndLevel) {
   auto id = ok("create_object",
       {{"name", "Map"},
        {"components", json::array({json{{"class", "TilemapComponent"},
-                          {"fields", {{"tileset", "tilesets/m.tileset"}, {"volume", true}}}}})}})
+                          {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
                 ["id"]
                     .get<uint32_t>();
   auto face = [&](bdg::genie::tile_coord c, int32_t level) {
@@ -372,6 +372,21 @@ TEST_F(McpTest, PaintTilesWithDepthPaintsFacingFacesByColumnAndLevel) {
   EXPECT_EQ(face({1, 3}, 1), 2);
   ok("undo");
   EXPECT_EQ(face({1, 3}, 1), 0);
+}
+
+TEST_F(McpTest, PaintTilesRejectsWallsOnASubdividedMap) {
+  // Walls need the scene cell (spec/57_one_tilemap_model/DESIGN.md 3.1).
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"},
+                          {"fields", {{"tileset", "tilesets/m.tileset"}, {"cell_divisions", 2}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  const json err = fail("paint_tiles", {{"object", id}, {"tile", 2}, {"face", "south"}, {"rect", {0, 0, 1, 1}}});
+  EXPECT_EQ(err["code"], "wrong_state");
+  ok("paint_tiles", {{"object", id}, {"tile", 2}, {"rect", {0, 0, 1, 1}}}); // floors are fine
 }
 
 TEST_F(McpTest, PaintTilesRejectsUnknownGroup) {

@@ -19,8 +19,9 @@ same light. This project lets lights **cast shadows** and sprites **cast** and
   (`sprite_component`).
 - **Shadow length follows the light's height**: a low light throws long
   shadows, a high one short ones; a light straight overhead throws almost
-  none. Point lights use their pose `"depth"` (their height above the scene
-  plane, spec 28 section 3.4); directional lights use `"elevation"`.
+  none. Point lights use their floor pivot height (section 3.7, which
+  replaced the pose `"depth"` first used here; spec/56_scene_grid removed
+  `"depth"`); directional lights use `"elevation"`.
 - **Shadows fall on other objects, not just the floor**, and follow the
   receiver's shape: a tree's shadow climbs a wall and bends where it meets the
   floor instead of lying flat across the wall's face (section 3.3).
@@ -105,8 +106,8 @@ is multiplied by `smoothstep(0.05, 0.4, |a.y|)` and it fades out there.
 A caster texel `(u, z)` is the 3D point `Q = (B + (u, 0), z)`. Its shadow is
 `Q` carried along the sheared rays below onto a surface.
 
-**Ground (z = 0), Point light `L = (Lx, Ly, Lz)`**, `Lz` = pose depth
-(clamped to at least 1). The exact perspective map `s = Lz / (Lz - z)` was
+**Ground (z = 0), Point light `L = (Lx, Ly, Lz)`**, `Lz` = the light's
+height (its floor pivot, section 3.7; clamped to at least 1). The exact perspective map `s = Lz / (Lz - z)` was
 tried first and rejected: for a sprite as tall as, or taller than, a low light
 near it, the rows blow up, hit the length cap together and collapse onto one
 line, so the shadow no longer resembles the sprite. Instead the card is
@@ -189,7 +190,10 @@ at the wall's own height; floor behind the wall gets none.
 Cells that do not erase: floor-class cells (`"Flat"` sprites and tilemaps),
 particles, text. A `Flat` tilemap receives floor stamps (its tiles are the
 floor) and casts nothing. Every tile of an `Upright` tilemap is an upright
-cell of its own (5.3), recorded in the tilemap's draw order.
+cell of its own (5.3), recorded in the tilemap's draw order. (Since
+spec/56_scene_grid section 3.5 a tilemap is always floor; upright tiles are a
+`TileSpriteComponent`, which casts and receives as described here for
+`Upright` maps.)
 
 ### 3.4 The shadow mask and the lighting pass
 
@@ -306,7 +310,8 @@ render_viewport_deferred()
 | `"shadow_softness"` | float | 0 | Penumbra width in world units; 0 = hard. |
 
 Height comes from existing data, not a new field: pose `"depth"` for Point
-lights, `"elevation"` for Directional ones. Accessors follow the cached-field
+lights (replaced by the floor pivot in section 3.7; `"depth"` was removed by
+spec/56_scene_grid), `"elevation"` for Directional ones. Accessors follow the cached-field
 pattern of `light_component.hpp`: `casts_shadows()`, `shadow_range()`,
 `shadow_max_length()`, `shadow_strength()`, `shadow_softness()`. Ambient lights
 ignore all five.
@@ -331,6 +336,10 @@ current animation frame, video frame, or atlas image. A sprite
 shader does not alter it.
 
 ### 5.3 `tilemap_component` (`"TilemapComponent"`, category "Shadows")
+
+(Since spec/56_scene_grid section 3.5 `"ground_orientation"` is gone from
+tilemaps: a `TilemapComponent` is floor, and what this section says of
+`Upright` maps applies to `TileSpriteComponent`.)
 
 The same four fields as 5.2, set once for the whole map: either every tile
 is a wall or every tile is floor. Walls and floor go on separate tilemaps.

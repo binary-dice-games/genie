@@ -632,7 +632,6 @@ TEST_F(TilemapRenderTest, FaceOnWallsStandOnTheFloorsEdgeAndShareCorners) {
   camera_perspective_ = 0.4f;
   camera_at_ = {24, 24};
   build_scene([](genie::tilemap_component& m) {
-    m["volume"_key] = true;
     m.set_tiles({{1, 1}}, {1});                                  // floor
     m.set_tiles({{1, 0}, {2, 0}}, {2, 2}, std::nullopt, kXWall); // on the line y = 16
     // On the line x = 16, the face the camera (to its right) sees.
@@ -661,7 +660,6 @@ TEST_F(TilemapRenderTest, SideWallsOnlyShowUnderPerspectiveAndFromTheirViews) {
   write_assets();
   camera_at_ = {24, 24};
   const auto paint = [](genie::tilemap_component& m) {
-    m["volume"_key] = true;
     // Left of the camera: its east face is the one turned to the camera.
     m.set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::east, 0});
   };
@@ -687,7 +685,6 @@ TEST_F(TilemapRenderTest, StackedWallsStandOnEachOtherAndOtherSidesAreNotDrawn) 
   write_assets();
   camera_at_ = {24, 24};
   build_scene([](genie::tilemap_component& m) {
-    m["volume"_key] = true;
     m.set_tiles({{1, 1}}, {1}, std::nullopt, kXWall);
     m.set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::south, 1});
     m.set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::north, 0}); // faces away
@@ -705,7 +702,6 @@ TEST_F(TilemapRenderTest, WallsOfAYSortedVolumeMapAreTheirOwnEntries) {
   camera_perspective_ = 0.4f;
   build_scene(
       [](genie::tilemap_component& m) {
-        m["volume"_key] = true;
         m.set_tiles({{1, 1}}, {1});
         m.set_tiles({{1, 2}}, {1}, std::nullopt, kXWall);
         m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall);
@@ -723,7 +719,6 @@ TEST_F(TilemapRenderTest, SideViewShowsFacingFacesByHeightWhateverTheirDepth) {
   camera_at_ = {24, 56}; // the front row: nothing is in front of it
   camera_side_ = true;
   build_scene([](genie::tilemap_component& m) {
-    m["volume"_key] = true;
     m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall);
     m.set_tiles({{1, 3}}, {1}, std::nullopt, {genie::tile_face::south, 2});
     m.set_tiles({{2, 1}}, {1}, std::nullopt, {genie::tile_face::east, 0}); // edge on
@@ -743,7 +738,6 @@ TEST_F(TilemapRenderTest, SideViewHidesTheDepthRowsInFrontOfTheCamera) {
   camera_at_ = {24, 24}; // depth row 1
   camera_side_ = true;
   build_scene([](genie::tilemap_component& m) {
-    m["volume"_key] = true;
     m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall);
     m.set_tiles({{1, 3}}, {1}, std::nullopt, {genie::tile_face::south, 2});
   });
@@ -758,7 +752,6 @@ TEST_F(TilemapRenderTest, SideViewPerspectiveShowsSideFacesAndShrinksFarRows) {
   camera_side_ = true;
   camera_perspective_ = 0.3f;
   build_scene([](genie::tilemap_component& m) {
-    m["volume"_key] = true;
     m.set_tiles({{1, -3}}, {1}, std::nullopt, kXWall);
     m.set_tiles({{3, 1}}, {1}, std::nullopt, {genie::tile_face::west, 0});
   });

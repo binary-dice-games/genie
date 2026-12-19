@@ -195,7 +195,6 @@ class inspector_window : public wish::form {
   void build_tilemap_rows(context& gs, const std::string& base_path, int32_t& field_idx,
       bison::key_t component_class, tilemap_component& map, bison::dynamic_ptr& section_children, int32_t& idx);
   void on_center_pivot_clicked(context& gs);
-  void on_make_volume_clicked(context& gs);
   void build_animation_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
                                   bison::key_t component_class, animated_sprite_component& comp,
                                   bison::dynamic_ptr& section_children, int32_t& idx);
@@ -369,9 +368,6 @@ class inspector_window : public wish::form {
   };
   std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
   bison::key_t center_pivot_button_id_{};
-  bison::key_t make_volume_button_id_{};
-  wish::ui_element_ptr make_volume_button_;
-  bool make_volume_armed_ = false; ///< The first click asked to confirm.
   /// One component `AssetRef` drop slot: what it assigns and how.
   struct asset_ref_binding {
     bison::key_t component_class;

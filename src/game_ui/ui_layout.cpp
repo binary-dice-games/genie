@@ -26,12 +26,6 @@ float margin_lo(const edges4& m, int axis) {
 float margin_hi(const edges4& m, int axis) {
   return axis == 0 ? m[2] : m[3];
 }
-float pad_lo(const edges4& p, int axis) {
-  return axis == 0 ? p[0] : p[1];
-}
-float pad_hi(const edges4& p, int axis) {
-  return axis == 0 ? p[2] : p[3];
-}
 
 bool controls(const layout_spec& s, int axis) {
   return axis == 0 ? s.control_width : s.control_height;
