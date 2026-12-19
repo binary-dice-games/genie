@@ -24,8 +24,8 @@ movement model can be added later.
 In scope: character base, player controller, enemy controllers, abilities,
 stats, damage, projectiles, jumping over gaps, single player and multiplayer.
 
-Not in scope: elevation levels (walking on ledges above the floor), side-view
-platformer movement, turn-based or grid-step movement, user-editable state
+Not in scope: side-view platformer movement (levels and ramps exist since
+spec 54; a character walks them with `FloorAgentComponent`), turn-based or grid-step movement, user-editable state
 graphs, behaviour trees.
 
 Owns `src/gameplay/` (components, `gameplay_manager`, combat, AI, tests),
@@ -115,7 +115,7 @@ One state at a time, in the read-only `"state"` field, with `"state_time"`.
 | `Idle` | no movement intent | any |
 | `Walk`, `Run` | movement; run action or speed above walk | any |
 | `Jump`, `Fall` | jump ability; past the apex | `Land` |
-| `Land` | height reaches 0 | `Idle`, `Walk` |
+| `Land` | it is back on its floor (section 6.1) | `Idle`, `Walk` |
 | `Dash` | dash ability | `Idle`, `Walk` |
 | `Charge` | holding a chargeable ability | `Attack` |
 | `Attack` | ability windup, active, recovery | `Idle`, next combo step |
@@ -178,17 +178,29 @@ and other bodies see it.
 
 ### 6.1 Height, jumping and gaps
 
-`pose_component` gains `"height"` (float, default 0, replicated and
-interpolated): everything the object draws is shifted screen-up by it, its
-shadow stays on the floor and is cast from the raised card (spec 33), and
-collision, sorting and picking stay at the ground position.
+(Revised after [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md):
+positions are `(x, y, z)` and `z` is already the height, so no `"height"`
+field is added.) A character's **air height** is its `z` above the floor
+under it (the floor its `FloorAgentComponent` found, else its level's floor).
+`z` is replicated and interpolated; the renderer already lifts what it draws
+and casts its shadow from the raised card (spec 33); collision, sorting and
+picking stay at the ground position of its slice.
 
-A jump (section 7) follows `jump_height` over `jump_duration`, carrying
+- **A jump never changes the slice.** The slice rule (spec 56 section 3.3)
+  keeps an object on its level while it is less than one cell above the
+  floor, so `jump_height` is clamped below the scene's `"cell_size"` (one
+  warning). A jump that must reach a higher level goes up a ramp or is a
+  scripted move.
+- **The floor agent pauses while airborne.** The character base tells its
+  `FloorAgentComponent` it is airborne, so `follow_floors()` does not pull it
+  down; on landing it resumes and picks the floor under it.
+
+A jump (section 7) raises `z` by up to `jump_height` over `jump_duration`, carrying
 `jump_distance` when started moving, with `air_control` (0 to 1).
 
 The floor under a character has a **surface**:
 
-| Surface | Effect while `height` is 0 |
+| Surface | Effect while on its floor (air height 0) |
 |---|---|
 | `Ground` | Normal. |
 | `Gap` | `PitFall`. |
@@ -284,7 +296,7 @@ Damage is resolved by `gameplay_manager` in one place: faction, invulnerability,
 block, `defense`, health, knockback, poise, death. One ability use hits a
 target once. Hit shapes are tested by the manager against hurtboxes, not by
 Box2D sensors, so hits are ordered, deterministic and lag compensated.
-`height` matters: a ground attack misses a target above its `hit_height`.
+Air height matters: a ground attack misses a target above its `hit_height`.
 
 `ProjectileComponent`: `speed`, `lifetime`, `damage`, `knockback`, `pierce`,
 `bounces`, `homing`, `arc_height` (lobbed, lands as `Area`), `radius`,
@@ -394,7 +406,7 @@ An invalid ability id or missing projectile prefab logs once and does nothing.
 - Predicted: movement, jumps, dashes, ability timing and animation, costs and
   cooldowns. Host only: damage, death, stats, AI, loot, spawns.
 - Replicated by default: `state`, `state_time`, `facing`, `ability`, pose and
-  `height`; every `StatsComponent` value.
+  `z`; every `StatsComponent` value.
 - Non-authority apps derive animation from those fields and never run AI or
   damage.
 - Editor templates add the `NetworkComponent` with the right authority.
@@ -419,8 +431,10 @@ metadata and MCP work by reflection.
 - **D4. Built-in state machine**, not an editable graph: transitions carry
   gameplay rules that must match between client and host.
 - **D5. Kinematic mover, not dynamic bodies** (section 6).
-- **D6. Height is a visual and rules value, not a physics axis.** Enough for
-  one floor level; elevation levels would be a later project.
+- **D6. Air height is pose `z` above the floor, within one slice.** A jump
+  stays in its level's physics world (spec 56 section 3.3); moving between
+  levels is the floor agent's job on ramps (spec 54). Rejected: a separate
+  `"height"` field (spec 56 D3/D4: one position, no second height).
 - **D7. Own hit tests**, not triggers (section 8).
 
 ## 15. Constraints and invariants
@@ -435,7 +449,7 @@ metadata and MCP work by reflection.
 
 | Area | Change |
 |---|---|
-| `pose_component`, renderer, shadows, picking | `height` (section 6.1). |
+| `floor_agent_component`, `physics_manager` | Airborne pause of floor following; `jump_height` below the scene cell (section 6.1). |
 | `sprite_component` | `flip_x` (tilemaps have it). |
 | `physics_manager`, `rigidbody_component` | Mover queries, `Character` body type, `obstacle_height`. |
 | `tileset` / `tilemap`, `nav_manager` | `surface` and `obstacle_height` tile properties; gap-aware baking. |

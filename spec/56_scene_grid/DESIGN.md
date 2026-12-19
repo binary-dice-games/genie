@@ -169,7 +169,10 @@ the position smoothly moves the tiles one map cell at a time.
   grid.
 - `tilemap_component::grid_origin(const scene&)` returns the origin in map
   cells; `cell_to_world()` and `world_to_cell()` work in map cells on the
-  scene lattice.
+  scene lattice. `row_slice(row)` gives the depth row of a map row (the
+  scene cell holding its centre); physics, navigation and occluders place a
+  volume map's rows in a `Vertical` scene with it, and objects with
+  `scene::slice_of()`.
 - Two maps may fill the same scene cell. Collision and navigation take the
   union; drawing orders them by layer order, then map order.
 
@@ -345,7 +348,9 @@ files are not supported. The conversion applied was:
 ## 9. Integration boundaries
 
 Depends on 53, 54 and 55 (whose `DESIGN.md` files lose `"space"`,
-`"level_height"` and `"elevation"` when this lands), 27 (sort modes), 11 and
+`"level_height"` and `"elevation"` when this lands; 04, 07, 26, 28 and 33,
+which described pose `"depth"`, the `Depth` mode or `Upright` tilemaps, and
+47, planned on a pose `"height"`, were updated after it), 27 (sort modes), 11 and
 17 (worlds and nav volume), 39 and 46 (replicated pose), 23 (script pose
 API), 24 (prefab overrides of `"position"`), 43 (saved games: old slot files
 are not read). No bison or wish change expected: a `vec3` field is a flat
@@ -368,3 +373,23 @@ float array as `vec2` is (spec/02_math/DESIGN.md).
   nav cells with a 32 px map; moving its position snaps by 16 px steps.
 - Tile sprite: moves smoothly with its rigidbody, its tile collision moving
   with it.
+
+## 11. Open items
+
+Found after the project landed; each is a deviation from the sections named.
+
+- **Audio is still planar** (3.7). `audio_manager` hears sources and the
+  listener at `(x, y)` in the floor plane (height ignored) and at
+  `(x, -height)` in the vertical plane (depth ignored), not at `(x, y, z)`.
+- **A light's `z` does not set its height** (3.7). In `Floor` a Point
+  light's height is its floor pivot alone; its `z` above its storey's floor
+  is not added. Planned with lighting per level
+  ([../54_tilemap_levels/PLAN.md](../54_tilemap_levels/PLAN.md) step 6).
+- **Prediction is planar** (section 5, Network). `"position"` is replicated
+  and interpolated with `z`, but client-side prediction's correction
+  smoothing (`pose_component::draw_offset`) and lag-compensated hit tests
+  (`lag_history`) use `(x, y)`, so a mispredicted jump in `z` snaps.
+- **Two tilemap models remain.** 3.4 treats a flat orthogonal map as a
+  volume map with floors only, but the code keeps planar and volume storage,
+  collision and drawing apart; [../57_one_tilemap_model/DESIGN.md](../57_one_tilemap_model/DESIGN.md)
+  merges them.

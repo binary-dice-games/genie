@@ -288,9 +288,11 @@ lighting demo compares lights and debug views, not render modes.
 
 > **Superseded in part** by [../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md):
 > there is no depth buffer and no depth map any more. Overlap comes from
-> layer order and each layer's `sort_mode` (spec 27); pose depth only orders
-> `Depth`-mode layers and gives lights their height. The demo pack ships
-> colour and normal maps only.
+> layer order and each layer's `sort_mode` (spec 27). Pose depth and the
+> `Depth` mode were later removed
+> ([../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) section 3.7); a
+> point light's height is its floor pivot (spec 33 section 3.7). The demo pack
+> ships colour and normal maps only.
 
 
 Each sprite is authored as a palette-indexed pixel grid plus a **height map**
@@ -338,9 +340,11 @@ Flat UI art ships with flat normal and zero depth maps and `emissive` 1.
 
 > **Superseded in part** by [../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md):
 > there is no depth buffer and no depth map any more. Overlap comes from
-> layer order and each layer's `sort_mode` (spec 27); pose depth only orders
-> `Depth`-mode layers and gives lights their height. The demo pack ships
-> colour and normal maps only.
+> layer order and each layer's `sort_mode` (spec 27). Pose depth and the
+> `Depth` mode were later removed
+> ([../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) section 3.7); a
+> point light's height is its floor pivot (spec 33 section 3.7). The demo pack
+> ships colour and normal maps only.
 
 
 All base depths stay inside `[0, 1]` (the geometry pass's known limit).

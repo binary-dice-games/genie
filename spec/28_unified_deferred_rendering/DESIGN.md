@@ -119,11 +119,14 @@ The fragment shader still `discard`s texels with alpha below 0.001.
 Unchanged except for its inputs: it samples the two targets, decodes the
 normal (section 3.2), and uses `frag_pos = (world_xy, 0)` — the scene is a
 plane at z = 0. Lights keep their pose depth as their height above the
-plane (the demo authors 35–45). The composite is
+plane (the demo authors 35–45). (Spec 33 section 3.7 later replaced it by
+the light's `floor_pivot`; spec/56_scene_grid removed pose `"depth"`.) The composite is
 `vec4(mix(albedo.rgb * lit, albedo.rgb, emissive), coverage)`.
 
 ### 3.5 Sort modes
 
+(Superseded: spec/56_scene_grid section 3.7 removed the `Depth` mode and
+pose `"depth"`; former `Depth` layers became `Index` with `"sort_order"`.)
 `sort_cells()` now orders `Depth` layers too: by pose `"depth"`
 descending (larger is further back, drawn first), ties by object id
 (`sort_order` knows nothing about textures). `pose_component::"depth"`
