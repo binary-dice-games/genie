@@ -508,7 +508,7 @@ TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBa
   EXPECT_TRUE(sc->vertical_physics());
   EXPECT_FLOAT_EQ(sc->cell_size(), 16.0f);
   EXPECT_FLOAT_EQ(pose->position().y, 0.0f);
-  EXPECT_FLOAT_EQ(pose->elevation(), 3.0f);
+  EXPECT_FLOAT_EQ(pose->z(), 48.0f);
   // Cell (2, 1) is the block below the floor level one down, and so on.
   EXPECT_EQ(map->get_tile({2, 0}, std::nullopt, {genie::tile_face::south, -2}), 5);
   EXPECT_EQ(map->get_tile({3, 0}, std::nullopt, {genie::tile_face::south, 0}), 6);
@@ -518,7 +518,7 @@ TEST(VolumeConversionTest, MovesHeightsIntoElevationAndTilesOntoFacingFacesAndBa
   conversion->revert();
   EXPECT_FALSE(sc->volume_space());
   EXPECT_FLOAT_EQ(pose->position().y, -48.0f);
-  EXPECT_FLOAT_EQ(pose->elevation(), 0.0f);
+  EXPECT_FLOAT_EQ(pose->z(), 0.0f);
   EXPECT_EQ(map->get_tile({2, 1}), 5);
   EXPECT_EQ(map->get_tile({3, -1}), 6);
 }

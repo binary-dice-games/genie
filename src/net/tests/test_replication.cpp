@@ -53,6 +53,10 @@ TEST(NetReplication, FieldWriteReferenceWriteAndSetterAllArrive) {
   // The pose setter.
   pose_of(hb)->set_position(-3.0f, 9.0f);
   ASSERT_TRUE(w.step_until([&] { return near(position_of(jb), -3, 9); }));
+  // The height (z) replicates with the position (spec/56_scene_grid).
+  pose_of(hb)->set_z(12.0f);
+  ASSERT_TRUE(w.step_until([&] { return std::abs(pose_of(jb)->z() - 12.0f) < 1e-4f; }));
+  EXPECT_TRUE(near(position_of(jb), -3, 9));
   pose_of(hb)->set_rotation(1.25f);
   ASSERT_TRUE(w.step_until([&] { return std::abs(pose_of(jb)->get_as<float>("rotation"_key, 0) - 1.25f) < 1e-5f; }));
 }

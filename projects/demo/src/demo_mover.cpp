@@ -105,7 +105,7 @@ void demo_mover_simulation::step(object& obj, std::span<const std::byte> command
   }
 
   float cooldown = std::max(0.0f, mover->get_as<float>("cooldown"_key, 0.0f) - s.dt);
-  vec2 at = pose->position();
+  vec2 at = pose->position().xy();
   const float speed = mover->get_as<float>("speed"_key, 140.0f);
   at.x += x * speed * s.dt;
   at.y += y * speed * s.dt;

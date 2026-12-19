@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/math/transform2d.hpp"
+#include "src/math/vec3.hpp"
 #include "src/scene/component.hpp"
 
 namespace bdg::genie {
@@ -15,8 +16,12 @@ namespace bdg::genie {
  * @brief Local position, rotation, and scale of an `object`.
  *
  * Fields (registered by `register_pose_component()`):
- *  - `"position"` (`vec2`, a single vector field -- see
- *    `spec/02_math/DESIGN.md`, default `{0, 0}`) -- local position.
+ *  - `"position"` (`vec3`, a single vector field -- see
+ *    `spec/02_math/DESIGN.md`, default `{0, 0, 0}`) -- local position in
+ *    world units: `x` sideways, `y` depth on the floor, `z` height
+ *    (spec/56_scene_grid/DESIGN.md 3.2). Rotation and scale act on `(x, y)`;
+ *    `z` only adds along the parent chain. A two-component value (older
+ *    content) reads as `z = 0`.
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
@@ -80,11 +85,16 @@ class pose_component : public component {
    */
   void set_position(float x, float y);
 
-  /// @brief Sets `"elevation"`, in levels. Height does not move the object in
-  ///        the culling index.
-  void set_elevation(float levels) {
-    (*this)[bison::key_t{"elevation"}] = levels;
-  }
+  /// @brief Sets all three coordinates, with `set_position()`'s dirty
+  ///        tracking.
+  void set_position(float x, float y, float z);
+
+  /// @brief Sets the height `z` (world units), keeping `x` and `y`. Height
+  ///        does not move the object in the culling index.
+  void set_z(float z);
+
+  /// @brief Local height `z` (world units, default 0).
+  float z() const { return position().z; }
 
   /// @brief Same dirty-tracking contract as `set_position()`, for rotation.
   void set_rotation(float radians);
@@ -92,8 +102,8 @@ class pose_component : public component {
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 
-  /// @brief `"position"` (default `{0, 0}`), read without writing.
-  vec2 position() const;
+  /// @brief `"position"` (default `{0, 0, 0}`), read without writing.
+  vec3 position() const;
 
   /// @brief Local translation added when drawing only, never serialized:
   ///        smooths predicted motion (spec/46_network_prediction section 4).
@@ -111,12 +121,6 @@ class pose_component : public component {
   ///        carrying a `PoseComponent` on (nearly) every render pass -- see
   ///        `component.hpp`'s "Hot field pointer cache" section.
   float depth() const { return cached_field_or<float>(*this, depth_field_, bison::key_t{"depth"}, 0.0f); }
-
-  /// @brief `"elevation"` (default 0): height above the floor in levels, the
-  ///        z of a volume scene (spec/55_side_view/DESIGN.md section 2).
-  float elevation() const {
-    return cached_field_or<float>(*this, elevation_field_, bison::key_t{"elevation"}, 0.0f);
-  }
 
   /// @brief Cached `"sort_order"` (default `0`).
   int32_t sort_order() const {
@@ -142,7 +146,6 @@ class pose_component : public component {
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;
   mutable bison::field* depth_field_ = nullptr;
-  mutable bison::field* elevation_field_ = nullptr;
   mutable bison::field* sort_order_field_ = nullptr;
   mutable bison::field* sort_offset_field_ = nullptr;
 };

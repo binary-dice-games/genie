@@ -502,8 +502,12 @@ class tilemap_component : public component {
 
   /// @brief The map's height in scene levels: its grid origin's `z` over
   ///        `divisions()` on the scene grid (a whole number of map cells),
-  ///        else its owner's effective elevation.
+  ///        else its owner's height over `level_unit()`.
   float grid_elevation(const tileset_asset* tileset = nullptr) const;
+
+  /// @brief World units per level: the scene's cell, or the authored cell
+  ///        height of a detached map.
+  float level_unit() const;
 
   /// @brief The grid in the owning object's local space: the tileset's
   ///        orientation (orthogonal without one), scaled to `cell_size()`.
@@ -680,11 +684,11 @@ std::vector<int32_t> pack_cells(const std::vector<tile_coord>& cells);
 std::vector<tile_coord> unpack_cells(const std::vector<int32_t>& flat);
 
 /**
- * @brief The height, in scene levels, @p obj is drawn and simulated at: a
- *        tilemap on the scene grid's `grid_elevation()` (snapped,
- *        spec/56_scene_grid/DESIGN.md 3.4), else `elevation_of(obj)`.
+ * @brief The height, in world units, @p obj is drawn and simulated at: a
+ *        tilemap on the scene grid's snapped height (`grid_elevation()`
+ *        levels, spec/56_scene_grid/DESIGN.md 3.4), else `height_of(obj)`.
  */
-float placed_elevation(const object& obj);
+float placed_height(const object& obj);
 
 /**
  * @brief Register `tilemap_component` as `"TilemapComponent"` (parent

@@ -24,17 +24,50 @@ transform2d pose_component::local_transform() {
   return transform2d::from_trs(position, rotation, scale);
 }
 
-vec2 pose_component::position() const {
-  return read_vec2_or(cached_field(*this, position_field_, "position"_key), {0.0f, 0.0f});
+vec3 pose_component::position() const {
+  const field* f = cached_field(*this, position_field_, "position"_key);
+  if (f && f->is<std::vector<float>>()) {
+    const auto& v = f->as<std::vector<float>>();
+    if (v.size() >= 2)
+      return {v[0], v[1], v.size() >= 3 ? v[2] : 0.0f};
+  }
+  const vec2 xy = read_vec2_or(f, {0.0f, 0.0f});
+  return {xy.x, xy.y, 0.0f};
 }
+
+namespace {
+
+/// The position field's floats, grown to three (older content had two).
+std::vector<float>& position_floats(field& f) {
+  auto& v = f.as<std::vector<float>>(std::vector<float>(3, 0.0f));
+  if (v.size() < 3)
+    v.resize(3, 0.0f);
+  return v;
+}
+
+} // namespace
 
 vec2 pose_component::sort_offset() const {
   return read_vec2_or(cached_field(*this, sort_offset_field_, "sort_offset"_key), {0.0f, 0.0f});
 }
 
 void pose_component::set_position(float x, float y) {
-  vec2_field_view(*ensured_field(*this, position_field_, "position"_key)) = vec2{x, y};
+  auto& v = position_floats(*ensured_field(*this, position_field_, "position"_key));
+  v[0] = x;
+  v[1] = y;
   mark_owner_dirty();
+}
+
+void pose_component::set_position(float x, float y, float z) {
+  auto& v = position_floats(*ensured_field(*this, position_field_, "position"_key));
+  v[0] = x;
+  v[1] = y;
+  v[2] = z;
+  mark_owner_dirty();
+}
+
+void pose_component::set_z(float z) {
+  position_floats(*ensured_field(*this, position_field_, "position"_key))[2] = z;
 }
 
 void pose_component::set_rotation(float radians) {
@@ -63,10 +96,12 @@ void register_pose_component() {
   proto->addField(
       "position"_rkey,
       field{
-          std::vector<float>{0.0f, 0.0f},
+          std::vector<float>{0.0f, 0.0f, 0.0f},
           attr<Interpolated>(),
           attr<DisplayName>("Position"),
-          attr<Description>("Local position."),
+          attr<Description>("Local position (x, y, z) in world units: x sideways, y depth on the floor, z "
+                            "height. Top views show the (x, y) plane, side views (x, z); the coordinate across "
+                            "the physics plane gives the object's level or depth row (spec/56_scene_grid)."),
           attr<Category>("Transform"),
           attr<Order>(0),
           attr<ScriptSetter>("set_position")});
@@ -91,12 +126,6 @@ void register_pose_component() {
           attr<Category>("Transform"),
           attr<Order>(2),
           attr<ScriptSetter>("set_scale")});
-  proto->addField(
-      "elevation"_rkey,
-      field{float{0.0f}, attr<Replicated>(), attr<Interpolated>(), attr<DisplayName>("Elevation"),
-          attr<Description>("Height above the floor in levels, in a volume scene (spec/55_side_view). Children add "
-                            "to their parent's."),
-          attr<Category>("Transform"), attr<Step>(0.1)});
   proto->addField(
       "depth"_rkey,
       field{
@@ -135,23 +164,18 @@ void register_pose_component() {
       "set_position"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<pose_component&>(self).set_position(p.as<float>("x"_key), p.as<float>("y"_key));
+            auto& pose = static_cast<pose_component&>(self);
+            if (p.findField("z"_key))
+              pose.set_position(p.as<float>("x"_key), p.as<float>("y"_key), p.as<float>("z"_key));
+            else
+              pose.set_position(p.as<float>("x"_key), p.as<float>("y"_key));
             return dynamic{};
           },
           attr<DisplayName>("set_position"),
-          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float", "z:float"}),
           attr<Description>("Set local position and mark the owning layer's affected mesh cells dirty. "
-                            "Params: \"x\" (float), \"y\" (float).")});
-  proto->addMethod(
-      "set_elevation"_rkey,
-      method{
-          [](dynamic& self, const dynamic& p) -> dynamic {
-            static_cast<pose_component&>(self).set_elevation(p.as<float>("levels"_key));
-            return dynamic{};
-          },
-          attr<DisplayName>("set_elevation"),
-          attr<ScriptArgs>(std::vector<std::string>{"levels:float"}),
-          attr<Description>("Set the height above the floor in levels. Params: \"levels\" (float).")});
+                            "Params: \"x\", \"y\" (float), optional \"z\" (float, height in world units; "
+                            "kept when absent, so a vec2 moves the object on its floor).")});
   proto->addMethod(
       "set_rotation"_rkey,
       method{

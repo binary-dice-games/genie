@@ -307,7 +307,7 @@ TEST_F(PrefabCommandsTest, DropWithoutSelectionAddsATopLevelInstanceUnderTheCurs
   auto* dropped = demo().find_object(*id);
   ASSERT_NE(dropped, nullptr);
   EXPECT_NE(genie::find_prefab_instance(*dropped), nullptr);
-  EXPECT_EQ(position_of(*dropped), (std::vector<float>{35.0f, 30.0f}));
+  EXPECT_EQ(position_of(*dropped), (std::vector<float>{35.0f, 30.0f, 0.0f}));
   EXPECT_FALSE(ctx_->editor_manager->current_selection()) << "the drop selects nothing";
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_EQ(demo().find_object(*id), nullptr) << "one undo step";
@@ -326,10 +326,10 @@ TEST_F(PrefabCommandsTest, DropAddsChildrenOfTheSelectionAndKeepsItSelected) {
   auto* child = demo().find_object(*first);
   ASSERT_NE(child, nullptr);
   EXPECT_NE(child_named(*a_, child->get_as<std::string>("name"_key)), nullptr);
-  EXPECT_EQ(position_of(*child), (std::vector<float>{30.0f, 20.0f})) << "local to the parent";
+  EXPECT_EQ(position_of(*child), (std::vector<float>{30.0f, 20.0f, 0.0f})) << "local to the parent";
   auto* other = demo().find_object(*second);
   ASSERT_NE(other, nullptr);
-  EXPECT_EQ(position_of(*other), (std::vector<float>{10.0f, 10.0f}));
+  EXPECT_EQ(position_of(*other), (std::vector<float>{10.0f, 10.0f, 0.0f}));
 }
 
 TEST_F(PrefabCommandsTest, ApplyUndoRestoresFileBytesAndOtherInstances) {

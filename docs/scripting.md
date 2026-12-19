@@ -237,9 +237,13 @@ positional arguments use the keys `"0"`, `"1"`, ...
 
 `genie.camera.direction` and `genie.camera.pitch` (`"Top"` or `"Side"`) say how
 the Game view looks. In a scene with a `Vertical` physics plane, velocities,
-impulses and `find_path` points are `(x, -height)`; the pose's `elevation` is
-the height in levels and `position.y` the depth row
+impulses and `find_path` points are `(x, -height)`; `position.z` is the
+height in world units and `position.y` the depth row
 ([tilemaps.md](tilemaps.md#side-view-platformers)).
+
+`pose.position` is a `vec3` `(x, y, z)`. Assigning a `vec2` or calling
+`set_position(x, y)` keeps z; `set_position(x, y, z)` or a `vec3` sets it. Use
+`position.xy` when you do 2D math with a `vec2`.
 
 ## Ray casting
 

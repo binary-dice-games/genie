@@ -59,7 +59,18 @@ physics world and nav cells; a 16 px map on a 32 px grid collides in the
 same world as a 32 px map; moving a map's position by less than half a map
 cell does not move its tiles.
 
-## Step 3: (x, y, z) positions
+## Step 3: (x, y, z) positions [done: `vec3` (src/math/vec3.hpp);
+`pose_component::position()` as `vec3`, `set_position(x, y[, z])`, `set_z()`,
+`z()`; `height_of()` (the sum of z) replaces `elevation_of()` in physics,
+the floor agent, navigation, occluders, renderer, audio, editor gizmo and
+prefab drop; loading folds `"elevation"` into z on attach; the replicator,
+MCP tools, prefab instantiation (`std::array<float, 3>`), reparenting,
+animation blending, the script bridge and `read_vec2_or()` carry or tolerate
+z; demo scripts that mixed `vec3` with `vec2` use `.xy`. Deviations:
+rotation and scale stay in `(x, y)` in both planes and there is no
+`world_position()` (DESIGN 3.2); demo content is converted on load, not
+rewritten, so `tools/demo_content` is unchanged; save slots convert through
+the same attach path and have no test of their own]
 
 **Goal:** `"position"` is a `vec3` in world units; `"elevation"` is gone
 (DESIGN 3.2).

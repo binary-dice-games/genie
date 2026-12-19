@@ -533,7 +533,7 @@ view_2d object_view(const view_2d& base, object& obj) {
   layer* lyr = owning_layer_of(obj);
   view_2d view = lyr ? layer_view(base, *lyr) : base;
   if (view.level_height > 0.0f && (!lyr || !lyr->screen_space()))
-    view.lift += placed_elevation(obj) * view.level_height;
+    view.lift += placed_height(obj);
   return view;
 }
 
@@ -584,7 +584,7 @@ struct gizmo_target {
   vec2 start_position{}; ///< Local "position".
   vec2 start_scale{1.0f, 1.0f};
   float start_rotation = 0.0f;
-  float start_elevation = 0.0f; ///< Local `"elevation"`, in levels.
+  float start_z = 0.0f; ///< Local height `z`, in world units.
   /// World space: the object's local y lies closer to the world x axis, so a
   /// scale along world x applies to its local y (scale cannot shear).
   bool swap_scale_axes = false;
@@ -607,7 +607,7 @@ class gizmo_drag_state : public bison::userdata {
   std::vector<gizmo_target> targets;
   /// Whether rotate/scale also move the objects around `pivot_world`.
   bool orbit = false;
-  /// The primary object's `elevation_of()` when the drag began: a side view
+  /// The primary object's `height_of()` when the drag began: a side view
   /// keeps projecting the drag from there (spec/55_side_view).
   float start_height = 0.0f;
   /// The joint a bone drag moves (bone tool).
@@ -810,7 +810,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
     t.start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
     t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
     t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
-    t.start_elevation = pose->elevation();
+    t.start_z = pose->z();
     if (world_axes) {
       const vec2 own_x = obj->world_transform().apply_vector({1.0f, 0.0f});
       t.swap_scale_axes = std::abs(own_x.x) < std::abs(own_x.y);
@@ -825,7 +825,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
 
   state.handle = picked;
   state.target = state.targets.front().ref;
-  state.start_height = elevation_of(*targets.front().second);
+  state.start_height = height_of(*targets.front().second);
   // Turning a group about a point would move objects in depth from the side.
   state.orbit = orbit && view.pitch != view_pitch::side;
   state.pivot_world = pivot_world;
@@ -1055,7 +1055,7 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
   // From the side the drag moves along the screen's x and in elevation.
   const bool side = view.pitch == view_pitch::side;
   if (side) {
-    view.lift += (state.start_height - elevation_of(*obj)) * view.level_height;
+    view.lift += state.start_height - height_of(*obj);
     view.stand = state.pivot_world;
   }
   vec2 mouse_world = view.to_world(to_vec(ImGui::GetMousePos()));
@@ -1085,10 +1085,10 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
           state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
       if (side && view.level_height > 0.0f) {
         // Screen up is height, screen x a floor direction; depth stays.
-        float rise = -delta.y / view.level_height;
+        float rise = -delta.y;
         vec2 across = view.unturn_vector({delta.x, 0.0f});
         if (snap) {
-          rise = snap_to_step(primary.start_elevation + rise, 1.0f) - primary.start_elevation;
+          rise = snap_to_step(primary.start_z + rise, view.level_height) - primary.start_z;
           const vec2 to = primary.start_world + across;
           if (across.x != 0.0f)
             across.x = snap_to_step(to.x, kGridSize) - primary.start_world.x;
@@ -1098,7 +1098,7 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
         for (const gizmo_target& t : state.targets)
           if (pose_component* pose = pose_of(t)) {
             move_to(*pose, t, t.start_world + across);
-            pose->set_elevation(t.start_elevation + rise);
+            pose->set_z(t.start_z + rise);
           }
         break;
       }
@@ -1233,11 +1233,15 @@ void commit_gizmo_drag(gizmo_drag_state& state, context& gs) {
         handle == gizmo_handle::scale_free) {
       add_pair("set_scale"_key, static_cast<vec2>(vec2_field_view((*pose)["scale"_key])), t.start_scale);
     }
-    if (const float now = pose->elevation(); changed(now, t.start_elevation)) {
+    if (const vec3 now = pose->position(); changed(now.z, t.start_z)) {
       dynamic new_p, old_p;
-      new_p["levels"_key] = now;
-      old_p["levels"_key] = t.start_elevation;
-      add("set_elevation"_key, std::move(new_p), std::move(old_p));
+      new_p["x"_key] = now.x;
+      new_p["y"_key] = now.y;
+      new_p["z"_key] = now.z;
+      old_p["x"_key] = t.start_position.x;
+      old_p["y"_key] = t.start_position.y;
+      old_p["z"_key] = t.start_z;
+      add("set_position"_key, std::move(new_p), std::move(old_p));
     }
     // Moves, and the orbit of a group rotate/scale.
     add_pair("set_position"_key, static_cast<vec2>(vec2_field_view((*pose)["position"_key])), t.start_position);
@@ -2023,7 +2027,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
           lview.in_front(obj->world_transform().apply(object_floor_offset(*obj))))
         continue;
       if (lview.level_height > 0.0f) {
-        lview.lift = layer_lift + placed_elevation(*obj) * level_height;
+        lview.lift = layer_lift + placed_height(*obj);
         north = lview.facing_north();
       }
       if (cell.cell_index == kTilemapWallCell) {
@@ -2110,7 +2114,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       return;
     view_2d lview = layer_view(base, lyr);
     if (lview.level_height > 0.0f)
-      lview.lift += elevation_of(obj) * sc.cell_size();
+      lview.lift += height_of(obj);
     const vec2 world_point = lview.to_world(screen_point);
     const transform2d turned = lview.view_transform(world, !text.flat_on_ground(), object_floor_offset(obj));
     vec2 local_point = turned.inverse().apply(lview.facing_north().to_world(screen_point));
@@ -4868,7 +4872,7 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
     if (sc.volume_space()) {
       out.pitch = cam.pitch();
       out.horizon = cam.horizon() * sc.cell_size();
-      out.height = elevation_of(obj) * sc.cell_size();
+      out.height = height_of(obj);
       out.cull_nearer = cam.get_as<key_t>("level_cull"_key, "Auto"_key).id != "All"_key.id;
     }
     if (cam.clears()) {
@@ -7434,7 +7438,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // A side view lights the view plane: screen up is height, so the light
     // stands where its height puts it (spec/55_side_view 3.6).
     if (pitch == view_pitch::side) {
-      light_pos.y = camera_y - (elevation_of(obj) * level_height + light_height - camera_height);
+      light_pos.y = camera_y - (height_of(obj) + light_height - camera_height);
       light_height = level_height;
     }
 
@@ -7543,7 +7547,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       cand.score = light.intensity() * (light_color.r * 0.2126f + light_color.g * 0.7152f + light_color.b * 0.0722f);
       cand.id = obj.id().id;
       cand.world_pos = pitch == view_pitch::side
-          ? vec2{light_pos.x, camera_y - (elevation_of(obj) * level_height - camera_height)}
+          ? vec2{light_pos.x, camera_y - (height_of(obj) - camera_height)}
           : base_view.turn(place.floor);
       cand.height = place.height;
       cand.travel = travel_dir;
@@ -7832,7 +7836,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         ImTextureID calbedo = cv.image->albedo;
         shadow_caster caster;
         const transform2d cworld = lv.pitch == view_pitch::side
-            ? shadow_plane_transform(lv, *c.obj, lv.lift + placed_elevation(*c.obj) * level_height)
+            ? shadow_plane_transform(lv, *c.obj, lv.lift + placed_height(*c.obj))
             : lv.view_transform(c.obj->draw_transform(), true, object_floor_offset(*c.obj));
         if (make_shadow_caster(*cm, c.cell_index, cworld, c.obj, cuv.min, cuv.max, calbedo, caster,
                 object_floor_offset(*c.obj)))
@@ -7951,7 +7955,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // This object's view: raised by its height.
       view_2d lv = layer_lv;
       if (lv.level_height > 0.0f)
-        lv.lift += placed_elevation(*obj) * level_height;
+        lv.lift += placed_height(*obj);
       // Objects in a hidden row (tilemaps cull face by face).
       if (lv.near_row && !obj->find_component("TilemapComponent"_key) &&
           lv.in_front(obj->draw_transform().apply(object_floor_offset(*obj))))

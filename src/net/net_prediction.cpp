@@ -39,7 +39,7 @@ pose_component* pose_of(const object& obj) {
 
 vec2 position_of(const object& obj) {
   auto* pose = pose_of(obj);
-  return pose ? pose->position() : vec2{0.0f, 0.0f};
+  return pose ? pose->position().xy() : vec2{0.0f, 0.0f};
 }
 
 bool longer_than(vec2 v, float limit) {
@@ -288,7 +288,7 @@ void network_manager::hand_over_spawn(object& replica, vec2 from) {
   pose_component* pose = pose_of(replica);
   if (!pose)
     return;
-  const vec2 to = pose->position();
+  const vec2 to = pose->position().xy();
   smooth_correction(replica, {from.x - to.x, from.y - to.y});
   draw_state& d = draw_[replica.id().id];
   d.handover = true;

@@ -303,9 +303,13 @@ std::optional<anim_value> mix(const anim_value& a, const anim_value& b, float w,
       return anim_value{static_cast<int32_t>(std::lround(*ia + (static_cast<double>(*ib) - *ia) * w))};
   } else if (const auto* va = std::get_if<std::vector<float>>(&a)) {
     const auto* vb = std::get_if<std::vector<float>>(&b);
-    if (vb && vb->size() == va->size()) {
-      std::vector<float> out(va->size());
-      for (size_t i = 0; i < out.size(); ++i)
+    if (vb) {
+      // A shorter vector (an [x, y] key against an [x, y, z] position,
+      // spec/56_scene_grid) blends what both have; the rest comes from the
+      // longer side unchanged.
+      const size_t both = std::min(va->size(), vb->size());
+      std::vector<float> out = va->size() >= vb->size() ? *va : *vb;
+      for (size_t i = 0; i < both; ++i)
         out[i] = (*va)[i] + ((*vb)[i] - (*va)[i]) * w;
       return anim_value{std::move(out)};
     }

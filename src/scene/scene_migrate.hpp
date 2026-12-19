@@ -18,4 +18,21 @@ namespace bdg::genie {
  */
 void migrate_scene_document(nlohmann::json& doc);
 
+class object;
+class pose_component;
+
+/**
+ * @brief Converts a pose written before spec/56_scene_grid step 3: a
+ *        two-component `"position"` gains `z`, and an `"elevation"` (levels)
+ *        is added to `z` as `elevation * cell_size` and erased. Idempotent.
+ * @return Whether anything changed.
+ */
+bool migrate_legacy_pose(pose_component& pose, float cell_size);
+
+/// @brief `migrate_legacy_pose()` on @p root and every descendant. Run when
+///        an object subtree joins a layer of a scene, the first point where
+///        the scene's cell size is known (scene files, prefabs, save slots
+///        and network spawns all attach there).
+void migrate_legacy_poses(object& root, float cell_size);
+
 } // namespace bdg::genie

@@ -428,6 +428,7 @@ void reparent_object_command::redo(context& ctx) {
     return;
   target_old_order_ = obj->get_as<int32_t>("sibling_order"_key, 0);
   const transform2d world = obj->world_transform();
+  const float world_height = height_of(*obj);
 
   evict_from_quad_tree(*old_lyr, *obj);
 
@@ -461,7 +462,7 @@ void reparent_object_command::redo(context& ctx) {
     if (sc)
       attach_object(*sc, *new_lyr, *obj);
   }
-  keep_world_transform(ctx, *obj, world);
+  keep_world_transform(ctx, *obj, world, world_height);
 
   saved_orders_.clear();
   if (!new_order_.empty()) {
@@ -478,7 +479,8 @@ void reparent_object_command::redo(context& ctx) {
   }
 }
 
-void reparent_object_command::keep_world_transform(context& ctx, object& obj, const transform2d& world) {
+void reparent_object_command::keep_world_transform(
+    context& ctx, object& obj, const transform2d& world, float world_height) {
   old_pose_.reset();
   recorded_pose_overrides_.clear();
   auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
@@ -488,7 +490,9 @@ void reparent_object_command::keep_world_transform(context& ctx, object& obj, co
   if (!pose || std::abs(parent_det) < 1e-8f)
     return; // nothing to move, or a flattened parent that cannot be inverted
   const local_pose before{static_cast<vec2>(vec2_field_view((*pose)["position"_key])),
-      static_cast<vec2>(vec2_field_view((*pose)["scale"_key])), pose->get_as<float>("rotation"_key, 0.0f)};
+      static_cast<vec2>(vec2_field_view((*pose)["scale"_key])), pose->get_as<float>("rotation"_key, 0.0f),
+      pose->z()};
+  const float z = world_height - (parent ? height_of(*parent) : 0.0f);
 
   // Split the new local matrix into position, rotation and scale. Shear (a
   // rotated child of an unevenly scaled parent) has no field and is dropped.
@@ -511,8 +515,8 @@ void reparent_object_command::keep_world_transform(context& ctx, object& obj, co
     if (tracking_overrides(ctx) && record_field_override(obj, "PoseComponent"_key, field_key))
       recorded_pose_overrides_.push_back(field_key);
   };
-  if (moved(local.tx, before.position.x) || moved(local.ty, before.position.y)) {
-    pose->set_position(local.tx, local.ty);
+  if (moved(local.tx, before.position.x) || moved(local.ty, before.position.y) || moved(z, before.z)) {
+    pose->set_position(local.tx, local.ty, z);
     record("position"_key);
   }
   if (moved(rotation, before.rotation)) {
@@ -539,7 +543,7 @@ void reparent_object_command::undo(context& ctx) {
         (**f)["sibling_order"_key] = order;
   (*obj)["sibling_order"_key] = target_old_order_;
   if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)); pose && old_pose_) {
-    pose->set_position(old_pose_->position.x, old_pose_->position.y);
+    pose->set_position(old_pose_->position.x, old_pose_->position.y, old_pose_->z);
     pose->set_rotation(old_pose_->rotation);
     pose->set_scale(old_pose_->scale.x, old_pose_->scale.y);
     for (key_t field_key : recorded_pose_overrides_)

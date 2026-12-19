@@ -14,6 +14,8 @@
 #include "src/scene/sort_order.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/scene_migrate.hpp"
 
 #include <set>
 #include <algorithm>
@@ -42,6 +44,9 @@ void layer::link_objects() {
     ud->owning_layer = this;
     root_obj.setUserdata(std::move(ud));
     link_parents(root_obj);
+    // Older poses convert once the scene's cell is known (spec/56_scene_grid).
+    if (owning_scene_)
+      migrate_legacy_poses(root_obj, owning_scene_->cell_size());
   });
   // Every structural attach (new top-level object, scene::load()
   // deserializing straight into "objects", an editor reparent-in) funnels

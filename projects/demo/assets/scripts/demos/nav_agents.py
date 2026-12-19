@@ -64,7 +64,7 @@ class Agent(Behaviour):
     def on_tick(self, dt):
         if not self.path:
             return
-        p = self.object.pose.position
+        p = self.object.pose.position.xy
         goal = self.path[0]
         d = goal - p
         dist = (d.x * d.x + d.y * d.y) ** 0.5

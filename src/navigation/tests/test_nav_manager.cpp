@@ -662,7 +662,7 @@ TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
     auto ground = make_object_with_pose("G" + std::to_string(x), x + 0.5f, 0.5f);
     add_static_box(*ground, 1.0f, 1.0f);
     auto* pose = dynamic_cast<genie::pose_component*>(ground->find_component("PoseComponent"_key));
-    pose->set_elevation(-0.5f); // its top is at height 0
+    pose->set_z(-0.5f); // its top is at height 0
     lyr->add_object(bison::key_t{"G" + std::to_string(x)},
         dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
   }

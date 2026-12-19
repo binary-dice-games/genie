@@ -192,7 +192,7 @@ class instantiate_prefab_command : public editor_command {
       std::optional<bison::key_t> layer_key,
       std::optional<object_ref> parent,
       std::string name,
-      std::optional<std::array<float, 2>> position);
+      std::optional<std::array<float, 3>> position);
 
   void redo(context& ctx) override;
   void undo(context& ctx) override;
@@ -217,7 +217,7 @@ class instantiate_prefab_command : public editor_command {
   std::optional<bison::key_t> layer_key_;
   std::optional<object_ref> parent_;
   std::string name_;
-  std::optional<std::array<float, 2>> position_;
+  std::optional<std::array<float, 3>> position_;
   bison::dynamic_ptr created_{nullptr};
   bison::key_t created_id_{};
   std::optional<object_location> location_;

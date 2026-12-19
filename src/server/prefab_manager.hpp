@@ -98,7 +98,8 @@ class prefab_manager : public bison::dynamic {
    *                    @p parent is set. Unset: the scene's first layer.
    * @param parent      Object to add it under, or null.
    * @param name        Root name; empty keeps the prefab root's name.
-   * @param position    Root position (a PoseComponent is added if needed).
+   * @param position    Root position (x, y, z; z is the height in world
+   *                    units). A PoseComponent is added if needed.
    * @return The new root object (owned by the scene).
    * @throws std::runtime_error on a load/expand failure or a missing
    *         scene/layer.
@@ -109,7 +110,7 @@ class prefab_manager : public bison::dynamic {
       std::optional<bison::key_t> layer_key,
       object* parent,
       const std::string& name,
-      std::optional<std::array<float, 2>> position);
+      std::optional<std::array<float, 3>> position);
 
   /**
    * @brief Save @p obj's subtree as prefab @p path and link @p obj to it.

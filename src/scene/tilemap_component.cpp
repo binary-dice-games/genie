@@ -947,13 +947,18 @@ grid_cell tilemap_component::grid_origin(const tileset_asset* tileset) const {
     return {};
   const transform2d world = obj->world_transform();
   const vec2 cell = cell_size(tileset);
-  const scene* sc = grid_scene();
-  const float level = sc ? sc->cell_size() : cell.y;
   const auto snap = [](double v, float c) {
     return static_cast<int32_t>(std::clamp(std::round(v / (c > 0.0f ? c : 1.0f)), -1.0e9, 1.0e9));
   };
   return {snap(world.tx, cell.x), snap(world.ty, cell.y),
-      snap(static_cast<double>(elevation_of(*obj)) * level, cell.y)};
+      snap(static_cast<double>(height_of(*obj)), cell.y)};
+}
+
+float tilemap_component::level_unit() const {
+  if (const scene* sc = grid_scene())
+    return sc->cell_size();
+  const float h = authored_cell_size(cached_tileset()).y;
+  return h > 0.0f ? h : 32.0f;
 }
 
 int32_t tilemap_component::grid_level(const tileset_asset* tileset) const {
@@ -961,7 +966,7 @@ int32_t tilemap_component::grid_level(const tileset_asset* tileset) const {
     tileset = cached_tileset();
   if (!on_scene_grid(tileset)) {
     object* obj = owner();
-    return obj ? static_cast<int32_t>(std::floor(elevation_of(*obj) + 0.5f)) : 0;
+    return obj ? static_cast<int32_t>(std::floor(height_of(*obj) / level_unit() + 0.5f)) : 0;
   }
   const int32_t n = divisions(tileset);
   const int32_t z = grid_origin(tileset).z;
@@ -997,17 +1002,17 @@ float tilemap_component::grid_elevation(const tileset_asset* tileset) const {
     tileset = cached_tileset();
   if (!on_scene_grid(tileset)) {
     object* obj = owner();
-    return obj ? elevation_of(*obj) : 0.0f;
+    return obj ? height_of(*obj) / level_unit() : 0.0f;
   }
   return static_cast<float>(grid_origin(tileset).z) / static_cast<float>(divisions(tileset));
 }
 
-float placed_elevation(const object& obj) {
+float placed_height(const object& obj) {
   if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
     map->bind_owner(const_cast<object&>(obj));
-    return map->grid_elevation();
+    return map->grid_elevation() * map->level_unit();
   }
-  return elevation_of(obj);
+  return height_of(obj);
 }
 
 transform2d tilemap_component::snapped(const transform2d& base, const tileset_asset* tileset) const {

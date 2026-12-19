@@ -941,9 +941,16 @@ bool from_python(
             } else {
               return false;
             }
+            // An (x, y) into an (x, y, z) field keeps its z, and an
+            // (x, y, z) widens an older (x, y) one: a pose position
+            // (spec/56_scene_grid).
+            if (current.size() == 3 && v.size() == 2) {
+              v.push_back(current[2]);
+            }
             if (!current.empty() &&
                 (current.size() == 2 || current.size() == 3) &&
-                v.size() != current.size()) {
+                v.size() != current.size() &&
+                !(current.size() == 2 && v.size() == 3)) {
               return false;
             }
             out = field{std::move(v)};

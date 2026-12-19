@@ -115,7 +115,7 @@ TEST(UdpDriver, TwoAppsReplicateOverLocalhost) {
   ASSERT_TRUE(wait_for(step, [&] { return joiner.net->state() == net_state::connected; }));
 
   pose_of(host.find("Box"))->set_position(7, 8);
-  ASSERT_TRUE(wait_for(step, [&] { return position_of(joiner.find("Box")) == std::vector<float>{7, 8}; }));
+  ASSERT_TRUE(wait_for(step, [&] { return position_of(joiner.find("Box")) == std::vector<float>{7, 8, 0}; }));
   EXPECT_GT(joiner.net->clock().best_rtt(), -1);
 
   joiner.net->disconnect();

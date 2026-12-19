@@ -56,14 +56,9 @@ std::optional<volume_conversion> volume_conversion::apply(scene& sc, asset_manag
       // Positions are local and elevations add up over parents, so each
       // object converts on its own.
       if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key))) {
-        const vec2 at = pose->position();
-        const float elevation = pose->elevation();
-        pose->set_position(at.x, 0.0f);
-        pose->set_elevation(elevation - at.y / height);
-        out.undo_.push_back([pose, at, elevation] {
-          pose->set_position(at.x, at.y);
-          pose->set_elevation(elevation);
-        });
+        const vec3 at = pose->position();
+        pose->set_position(at.x, 0.0f, at.z - at.y);
+        out.undo_.push_back([pose, at] { pose->set_position(at.x, at.y, at.z); });
       }
       if (auto* cam = dynamic_cast<camera_component*>(obj.find_component("CameraComponent"_key)))
         set(*cam, "view_pitch"_key, key_t{"Side"}, key_t{"Top"});

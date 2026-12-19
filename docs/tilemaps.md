@@ -239,7 +239,7 @@ end, so its sides are closed and no path cuts across it. `find_path` takes
 overlay shows the active Level, with a tick on ramp cells. A floor directly
 above a ramp is ignored. In a `Volume` scene, static bodies, terrain zones,
 dynamic obstacles, blocking floor tiles and walls act on their own level (an
-object's level is its rounded `elevation`). Two options widen a path:
+object's level is the scene cell holding its height, `position.z`). Two options widen a path:
 `allow_drops=True` lets a walker step off a floor's edge and fall to the
 floor below (as a FloorAgentComponent does), and `allow_flight=True` flies
 through the air between levels: up and down where no floor is in the way, at
@@ -250,7 +250,7 @@ world: bodies, triggers, floors and walls of different levels never touch.
 A ramp belongs to both levels it joins: thin guards line its sides in both,
 and its ends stay open. Add a **FloorAgentComponent** to a character to walk
 it up and down ramps: after every physics step it sets the object's
-`elevation` to the ramp's height under it, or its level's floor, or drops it
+height (`position.z`) to the ramp's height under it, or its level's floor, or drops it
 to the highest floor below. Halfway up a ramp its level changes, its
 rigidbody moves to the other level's world, and scripts get
 `on_level_changed(level)`. It works for bodies moved by velocity and objects
@@ -397,8 +397,7 @@ the same blocks the top view shows. Design:
 **Set-up.** On the scene set **Space** to `Volume`, **Physics Plane** to
 `Vertical` and **Cell Size** to the cell height; on the camera set **View
 Pitch** to `Side`. **Edit > Make Volume Scene** does all of this to a planar
-side-scroller (undoable): objects move from `(x, y)` to `x` with elevation
-`-y / cell_size`, and tiles become the facing faces of depth row 0.
+side-scroller (undoable): objects move from `(x, y)` to `(x, 0, -y)`, and tiles become the facing faces of depth row 0.
 
 On a flat scene the Scene view's **Top/Side** button offers the same
 conversion (**Side-scroller**), or **Top-down**, which keeps everything on the
@@ -408,7 +407,7 @@ ground and only turns the scene and its tilemaps into volumes.
 columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks
 it); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
-that row, and move gizmos change x and elevation. **View > Hide Nearer Slices**
+that row, and move gizmos change x and height (z). **View > Hide Nearer Slices**
 hides the rows in front of it.
 
 **3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene

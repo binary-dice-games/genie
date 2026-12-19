@@ -122,7 +122,7 @@ TEST(NetSpawn, PrefabInstanceSpawnArrives) {
       host.events);
   ASSERT_TRUE(start_session(w));
   auto coin = prefabs->instantiate_prefab("prefabs/coin.prefab", host.scenes->active(), std::nullopt, nullptr, "Gold",
-      std::array<float, 2>{5, 6});
+      std::array<float, 3>{5, 6, 0});
   ASSERT_TRUE(w.step_until([&] { return joiner.find("Gem") != nullptr; }));
   object* jc = joiner.find("Gold");
   ASSERT_NE(jc, nullptr);

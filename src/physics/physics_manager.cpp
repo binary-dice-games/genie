@@ -242,7 +242,7 @@ struct world_state {
 transform2d plane_transform(const world_state& state, const object& obj) {
   transform2d world = obj.world_transform();
   if (state.vertical)
-    world.ty = -elevation_of(obj) * state.level_height;
+    world.ty = -height_of(obj);
   return world;
 }
 
@@ -259,7 +259,7 @@ int32_t slice_of(const world_state& state, const object& obj) {
   if (state.vertical)
     return grid_index(obj.world_transform().ty, state.level_height);
   if (state.levels)
-    return grid_index(static_cast<double>(elevation_of(obj)) * state.level_height, state.level_height);
+    return grid_index(height_of(obj), state.level_height);
   return 0;
 }
 
@@ -795,8 +795,8 @@ void sync_post_step(scene& sc, world_state& state) {
           if (state.vertical) {
             // The plane's y is height; the object keeps its depth.
             pose->set_position(position.x, pose->position().y);
-            const float parents = elevation_of(obj) - pose->elevation();
-            pose->set_elevation(-position.y / state.level_height - parents);
+            const float parents = height_of(obj) - pose->z();
+            pose->set_z(-position.y - parents);
           } else {
             pose->set_position(position.x, position.y);
           }
@@ -977,7 +977,8 @@ void follow_floors(scene& sc, world_state& state) {
         if (!pose)
           return;
         const transform2d world = obj.world_transform();
-        const float elevation = elevation_of(obj);
+        // In levels: floor_contact_at() and ramp heights work in levels.
+        const float elevation = height_of(obj) / state.level_height;
         std::optional<floor_contact> best;
         float best_elevation = elevation;
         for (const volume_map& vm : maps) {
@@ -992,7 +993,7 @@ void follow_floors(scene& sc, world_state& state) {
         }
         if (std::abs(best_elevation - elevation) <= 1e-6f)
           return;
-        pose->set_elevation(pose->elevation() + (best_elevation - elevation));
+        pose->set_z(pose->z() + (best_elevation - elevation) * state.level_height);
         if (grid_index(static_cast<double>(best_elevation) * state.level_height, state.level_height) !=
             grid_index(static_cast<double>(elevation) * state.level_height, state.level_height))
           state.level_changed.insert(obj.id());

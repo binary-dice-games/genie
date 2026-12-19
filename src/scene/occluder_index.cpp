@@ -128,7 +128,7 @@ int gather_slice_occluder_edges(layer& lyr, int64_t row, float level_height, vec
     const size_t first = out.size();
     if (!comp.append_edges(obj, next, out))
       return;
-    const float rise = offset.y - elevation_of(obj) * level_height - world.ty;
+    const float rise = offset.y - height_of(obj) - world.ty;
     for (size_t i = first; i < out.size(); ++i) {
       out[i].a = {out[i].a.x + offset.x, out[i].a.y + rise};
       out[i].b = {out[i].b.x + offset.x, out[i].b.y + rise};

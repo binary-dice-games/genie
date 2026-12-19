@@ -29,6 +29,7 @@ struct SceneGrid : public ::testing::Test {
     auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
     sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
     layer_ = lyr.get();
+    scene_ = sc.get();
     return sc;
   }
 
@@ -37,7 +38,7 @@ struct SceneGrid : public ::testing::Test {
     auto obj = genie::object::create("O" + std::to_string(count_));
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, y);
-    pose->set_elevation(elevation);
+    pose->set_z(elevation * scene_->cell_size());
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
     const bdg::bison::key_t key{("O" + std::to_string(count_++)).c_str()};
     layer_->add_object(key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -55,6 +56,7 @@ struct SceneGrid : public ::testing::Test {
   }
 
   genie::layer* layer_ = nullptr;
+  genie::scene* scene_ = nullptr;
   int count_ = 0;
 };
 
@@ -112,11 +114,11 @@ TEST_F(SceneGrid, ChildSliceFollowsItsParent) {
   genie::object& parent = add(0.0f, 0.0f, 2.0f);
   auto child = genie::object::create("Child");
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
-  pose->set_elevation(0.5f);
+  pose->set_z(8.0f);
   child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
   parent.add_child("Child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
   EXPECT_EQ(sc->slice_of(*child), 2);
-  pose->set_elevation(1.0f);
+  pose->set_z(16.0f);
   EXPECT_EQ(sc->slice_of(*child), 3);
 }
 
@@ -217,4 +219,60 @@ TEST_F(SceneGrid, DetachedMapKeepsItsOwnCell) {
   EXPECT_FALSE(map->on_scene_grid(nullptr));
   EXPECT_FLOAT_EQ(map->cell_size(nullptr).x, 20.0f);
   EXPECT_FLOAT_EQ(map->cell_size(nullptr).y, 10.0f);
+}
+
+// ── (x, y, z) positions (spec/56_scene_grid/DESIGN.md 3.2) ──
+
+TEST(PosePosition, TwoComponentSettersKeepTheHeight) {
+  genie::register_engine_classes();
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(1.0f, 2.0f, 3.0f);
+  pose->set_position(4.0f, 5.0f);
+  EXPECT_EQ(pose->position(), (genie::vec3{4.0f, 5.0f, 3.0f}));
+  pose->set_z(-6.0f);
+  EXPECT_FLOAT_EQ(pose->z(), -6.0f);
+  EXPECT_EQ(pose->get_as<std::vector<float>>("position"_key).size(), 3u);
+}
+
+TEST(PosePosition, AnOldTwoFloatPositionReadsZeroHeight) {
+  genie::register_engine_classes();
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*pose)["position"_key] = std::vector<float>{7.0f, 8.0f};
+  EXPECT_EQ(pose->position(), (genie::vec3{7.0f, 8.0f, 0.0f}));
+  pose->set_z(2.0f);
+  EXPECT_EQ(pose->position(), (genie::vec3{7.0f, 8.0f, 2.0f}));
+}
+
+TEST_F(SceneGrid, HeightIsTheSumOfPoseZ) {
+  auto sc = make_scene("Floor");
+  genie::object& parent = add(0.0f, 0.0f, 1.0f);
+  auto child = genie::object::create("Child");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(0.0f, 0.0f, 5.0f);
+  child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  parent.add_child("Child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  EXPECT_FLOAT_EQ(genie::height_of(parent), 16.0f);
+  EXPECT_FLOAT_EQ(genie::height_of(*child), 21.0f);
+}
+
+TEST_F(SceneGrid, ElevationLoadsAsZInWorldUnits) {
+  const genie::json doc = genie::json::parse(R"({"genie_scene": 1,
+      "fields": {"space": "Volume", "level_height": 24.0},
+      "layers": [{"class": "Layer", "key": "L", "fields": {"name": "L"}, "objects": [
+        {"class": "Object", "key": "Hero", "fields": {"name": "Hero"}, "children": [],
+         "components": [{"class": "PoseComponent",
+           "fields": {"position": [1.0, 2.0], "elevation": 2.0}}]}]}]})");
+  auto sc = genie::from_scene_json(doc);
+  ASSERT_TRUE(sc);
+  genie::object* hero = nullptr;
+  sc->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+    if (auto* objects = l.findField<dynamic_ptr>("objects"_key); objects && *objects)
+      (*objects)->forEachChild<genie::object>([&](bdg::bison::key_t, genie::object& o) { hero = &o; });
+  });
+  ASSERT_NE(hero, nullptr);
+  auto* pose = dynamic_cast<genie::pose_component*>(hero->find_component("PoseComponent"_key));
+  ASSERT_NE(pose, nullptr);
+  EXPECT_EQ(pose->position(), (genie::vec3{1.0f, 2.0f, 48.0f}));
+  EXPECT_EQ(pose->findField("elevation"_key), nullptr);
+  EXPECT_EQ(sc->slice_of(*hero), 2);
 }

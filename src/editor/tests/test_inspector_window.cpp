@@ -397,13 +397,13 @@ TEST_F(InspectorWindowTest, SelectingAnObjectWithAComponentShowsItsSection) {
   EXPECT_EQ(remove_item->get_as<std::string>("label"_key, ""), "Remove Component");
   EXPECT_EQ(remove_item->class_key(), "MenuItem"_key);
 
-  // "position" -- a vec2 field, rendered as X/Y drag fields (DragFloatN),
-  // initialized to the registered default ({0, 0}). Its name is in the
+  // "position" -- an (x, y, z) field, rendered as drag fields (DragFloatN),
+  // initialized to the registered default ({0, 0, 0}). Its name is in the
   // Table's own Name cell, not the widget's own "label".
   auto field = find_component_field_widget("PoseComponent"_key, "Position");
   ASSERT_TRUE(field);
   EXPECT_EQ(field->as<bison::key_t>(dynamic::CLASS), "DragFloatN"_key);
-  EXPECT_EQ(field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{0.0f, 0.0f}));
+  EXPECT_EQ(field->get_as<std::vector<float>>("value"_key, {}), (std::vector<float>{0.0f, 0.0f, 0.0f}));
 }
 
 // ── ParticleCurve-tagged fields (milestone (g), spec/19_particles/DESIGN.md)

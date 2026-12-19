@@ -346,7 +346,7 @@ instantiate_prefab_command::instantiate_prefab_command(
     std::optional<key_t> layer_key,
     std::optional<object_ref> parent,
     std::string name,
-    std::optional<std::array<float, 2>> position)
+    std::optional<std::array<float, 3>> position)
     : path_(std::move(path)),
       scene_name_(scene_name),
       layer_key_(layer_key),
@@ -497,35 +497,18 @@ std::optional<key_t> drop_prefab_at(
   if (view.pitch == view_pitch::side && view.level_height > 0.0f) {
     const vec2 on_row = view.point_on_row(screen_point, view.turn(view.camera).y);
     position = view.unturn({on_row.x, view.turn(view.camera).y});
-    elevation = on_row.y / view.level_height - (parent ? elevation_of(*parent) : 0.0f);
+    elevation = on_row.y - (parent ? height_of(*parent) : 0.0f);
   }
   if (parent)
     position = parent->world_transform().inverse().apply(position);
 
   drop_link_scope link_scope(ctx, scene_name, path); // spec/36 section 6.6
-  auto cmd = std::make_unique<instantiate_prefab_command>(
-      path, scene_name, layer_key, parent_ref, std::string{}, std::array<float, 2>{position.x, position.y});
+  auto cmd = std::make_unique<instantiate_prefab_command>(path, scene_name, layer_key, parent_ref, std::string{},
+      std::array<float, 3>{position.x, position.y, elevation});
   auto* raw = cmd.get();
-  const bool grouped = elevation != 0.0f && ctx.editor_manager->begin_group("Drop prefab");
-  if (!ctx.editor_manager->execute(ctx, std::move(cmd)) || raw->created_id().id == 0U) {
-    if (grouped)
-      ctx.editor_manager->end_group();
+  if (!ctx.editor_manager->execute(ctx, std::move(cmd)) || raw->created_id().id == 0U)
     return std::nullopt;
-  }
   const key_t created = raw->created_id();
-  if (elevation != 0.0f) {
-    object* obj = resolve_object(ctx, object_ref{scene_name, created});
-    auto* pose = obj ? dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)) : nullptr;
-    if (pose) {
-      dynamic now, before;
-      now["levels"_key] = pose->elevation() + elevation;
-      before["levels"_key] = pose->elevation();
-      ctx.editor_manager->execute(ctx, std::make_unique<call_method_command>(object_ref{scene_name, created},
-          "set_elevation"_key, std::move(now), "set_elevation"_key, std::move(before), "PoseComponent"_key));
-    }
-  }
-  if (grouped)
-    ctx.editor_manager->end_group();
   return created;
 }
 

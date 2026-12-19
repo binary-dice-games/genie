@@ -1,7 +1,7 @@
 # 56_scene_grid — one scene grid and (x, y, z) positions
 
-Status: in progress (steps 1-2 of [PLAN.md](PLAN.md) done: the scene grid,
-one slice rule, snapped and subdivided maps).
+Status: in progress (steps 1-3 of [PLAN.md](PLAN.md) done: the scene grid,
+one slice rule, snapped and subdivided maps, (x, y, z) positions).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (volume maps, faces), [../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md)
@@ -87,14 +87,29 @@ valued fields"). `"elevation"` and `"depth"` are removed.
 - `x` sideways, `y` depth on the floor (south +y), `z` height: 55 section 2,
   now in world units for every axis (an elevation of `e` levels is
   `z = e * cell_size`).
-- **Rotation and scale act in the scene's physics plane** (55 section 2.2):
-  in `Floor` they turn and scale `(x, y)`, in `Vertical` they turn and scale
-  `(x, z)` (rotation about the depth axis, as Box2D bodies there and planar
-  side-scrollers today). The remaining axis only translates, so a child's
-  world position is the parent's plane transform applied to the child's
-  plane coordinates plus the sum of the off-plane coordinates.
-- `pose_component::position()` returns `vec3`; `set_position(x, y, z = 0)`.
-  `world_position()` (vec3) joins `world_transform()` (the plane transform).
+- **Rotation and scale act in `(x, y)`** in both physics planes, as before
+  this project: `world_transform()` stays the 2D transform of `(x, y)`, and
+  z only translates. A child's height is the sum of `z` along its parent
+  chain, `height_of(obj)` (object.hpp). Turning `(x, z)` in the `Vertical`
+  plane was planned but dropped: Box2D in that plane already maps height to
+  its own axis (physics_manager's `plane_transform()`), and no content
+  rotates a parent there.
+- `pose_component::position()` returns `vec3` (an older 2-float field reads
+  `z = 0`); `set_position(x, y)` keeps z and `set_position(x, y, z)` sets it;
+  `set_z()` and `z()` reach the height alone. The bison method takes an
+  optional `"z"`, so scripts, MCP and undo records may give two or three
+  components.
+- **Two-component writes keep z.** A script assigning a `vec2` to the
+  3-float position keeps z (the setter, or the bridge's conversion for a
+  loaded field); MCP `set_transform`/`create_object` take `[x, y]` or
+  `[x, y, z]`; replication sends all three; an animation key of `[x, y]`
+  blends against a `[x, y, z]` rest value on the shared components only;
+  `read_vec2_or()` reads the `(x, y)` of a longer vector.
+- **Loading** pads a 2-float position to 3 and folds an old `"elevation"`
+  into `z = e * cell_size` when the object is attached to a layer of a
+  scene (`migrate_legacy_poses()`, scene_migrate.hpp): the scene's cell is
+  known only then. Content files are converted in memory; they are rewritten
+  in the new form when next saved.
 
 ### 3.3 Slices
 

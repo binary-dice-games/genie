@@ -18,6 +18,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/prefab_links.hpp"
 #include "src/server/genie_context.hpp"
 
@@ -51,6 +52,8 @@ const json kSceneProp = {{"type", "string"}, {"description", "Scene name; defaul
 const json kFieldsProp = {{"type", "object"},
                           {"description", "Map of field name to value. Use describe_class for names, types, ranges."}};
 const json kVec2 = {{"type", "array"}, {"items", {{"type", "number"}}}, {"minItems", 2}, {"maxItems", 2}};
+/// A position: [x, y] keeps the height (z), [x, y, z] sets it.
+const json kPosition = {{"type", "array"}, {"items", {{"type", "number"}}}, {"minItems", 2}, {"maxItems", 3}};
 
 key_t new_key() {
   return rmi::shared::generate_id();
@@ -110,14 +113,14 @@ void apply_transform(tool_context& tc, const object_ref& ref, const json& t) {
     throw tool_error("internal", "object has no pose component");
   auto vec2_of = [&](const char* field, const json& v, float dx, float dy) {
     if (!v.is_array() || v.size() != 2 || !v[0].is_number() || !v[1].is_number())
-      throw tool_error("invalid_argument", std::string("'") + field + "' must be [x, y]");
+      throw tool_error("invalid_argument", std::string("'") + field + (std::string(field) == "position" ? "' must be [x, y] or [x, y, z]" : "' must be [x, y]"));
     (void)dx;
     (void)dy;
     return std::pair<float, float>{v[0].get<float>(), v[1].get<float>()};
   };
   auto old_vec = [&](const char* name) {
     const auto* f = pose->findField<std::vector<float>>(key_t{name});
-    return (f && f->size() == 2) ? std::pair<float, float>{(*f)[0], (*f)[1]} : std::pair<float, float>{0.0f, 0.0f};
+    return (f && f->size() >= 2) ? std::pair<float, float>{(*f)[0], (*f)[1]} : std::pair<float, float>{0.0f, 0.0f};
   };
   auto xy = [](std::pair<float, float> p) {
     dynamic d;
@@ -126,8 +129,18 @@ void apply_transform(tool_context& tc, const object_ref& ref, const json& t) {
     return d;
   };
   if (t.contains("position")) {
-    auto n = vec2_of("position", t["position"], 0, 0);
-    run(tc, std::make_unique<call_method_command>(ref, "set_position"_key, xy(n), "set_position"_key, xy(old_vec("position")), kPose));
+    // [x, y] keeps the height; [x, y, z] sets it too.
+    const json& v = t["position"];
+    const bool with_z = v.is_array() && v.size() == 3 && v[2].is_number();
+    auto n = vec2_of("position", with_z ? json::array({v[0], v[1]}) : v, 0, 0);
+    auto* pc = dynamic_cast<genie::pose_component*>(pose);
+    const float old_z = pc ? pc->z() : 0.0f;
+    dynamic now = xy(n), before = xy(old_vec("position"));
+    if (with_z) {
+      now["z"_key] = v[2].get<float>();
+      before["z"_key] = old_z;
+    }
+    run(tc, std::make_unique<call_method_command>(ref, "set_position"_key, std::move(now), "set_position"_key, std::move(before), kPose));
   }
   if (t.contains("scale")) {
     auto n = vec2_of("scale", t["scale"], 1, 1);
@@ -312,7 +325,7 @@ json duplicate_object(tool_context& tc, const json& a) {
       throw tool_error("invalid_argument", "'offset' must be [dx, dy]");
     off = {a["offset"][0].get<float>(), a["offset"][1].get<float>()};
     if (auto* pose = require_object(tc, ref).find_component(kPose))
-      if (const auto* p = pose->findField<std::vector<float>>("position"_key); p && p->size() == 2)
+      if (const auto* p = pose->findField<std::vector<float>>("position"_key); p && p->size() >= 2)
         base = {(*p)[0], (*p)[1]};
   }
   const std::string pattern = a.value("name_pattern", std::string{});
@@ -790,8 +803,8 @@ void register_write_tools(tool_registry& reg) {
        {"info", {{"type", "object"}, {"description", "{description, tags, role, notes}: what the object is for, for later conversations. Always give it."}}},
        {"transform",
         {{"type", "object"},
-         {"description", "{position: [x,y], rotation_degrees: n, scale: [x,y]} (local space)."},
-         {"properties", {{"position", kVec2}, {"scale", kVec2}, {"rotation_degrees", {{"type", "number"}}}}}}},
+         {"description", "{position: [x,y] or [x,y,z], rotation_degrees: n, scale: [x,y]} (local space; z is the height in world units)."},
+         {"properties", {{"position", kPosition}, {"scale", kVec2}, {"rotation_degrees", {{"type", "number"}}}}}}},
        {"select", {{"type", "boolean"}}}},
       {"name"}, E, "Create object", create_object);
   add("set_fields", "Set fields on an object, or on one of its components. Values are validated against the class.",
@@ -800,7 +813,7 @@ void register_write_tools(tool_registry& reg) {
   add("set_transform", "Move, rotate and/or scale an object (local space). Rotation is in degrees.",
       {{"scene", kSceneProp},
        {"object", kObjectAddr},
-       {"position", kVec2},
+       {"position", kPosition},
        {"scale", kVec2},
        {"rotation_degrees", {{"type", "number"}}},
        {"space", {{"type", "string"}, {"enum", json::array({"local"})}}}},

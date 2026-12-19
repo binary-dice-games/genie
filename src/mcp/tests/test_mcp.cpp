@@ -160,7 +160,7 @@ TEST_F(McpTest, CreateObjectIsOneUndoStepAndRedoKeepsTheId) {
   EXPECT_EQ(o["path"], "Actors/Pirate");
 
   json obj = ok("get_object", {{"object", id}});
-  EXPECT_EQ(obj["components"]["PoseComponent"]["position"], json::array({10.0, 20.0}));
+  EXPECT_EQ(obj["components"]["PoseComponent"]["position"], json::array({10.0, 20.0, 0.0}));
   EXPECT_NEAR(obj["components"]["PoseComponent"]["rotation"].get<float>(), 1.5707964f, 1e-4);
   EXPECT_EQ(obj["components"]["SpriteComponent"]["width"], 32.0);
 
@@ -189,7 +189,7 @@ TEST_F(McpTest, DuplicateWithOffsetAndBatchAreOneUndoStep) {
   EXPECT_EQ(found["objects"].size(), 10u);
   json last = ok("get_object", {{"object", r["results"][2]["ids"][8]}});
   EXPECT_EQ(last["name"], "Enemy 9");
-  EXPECT_EQ(last["components"]["PoseComponent"]["position"], json::array({550.0, 0.0}));
+  EXPECT_EQ(last["components"]["PoseComponent"]["position"], json::array({550.0, 0.0, 0.0}));
 
   ok("undo");
   EXPECT_EQ(ok("get_editor_state")["scenes"].size(), 0u) << "the scene itself is part of the batch";

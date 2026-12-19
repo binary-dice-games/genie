@@ -63,8 +63,8 @@ class scene : public bison::cloneable_dynamic<scene> {
 
   /**
    * @brief @p obj's depth coordinate (spec/56_scene_grid/DESIGN.md 3.3): the
-   *        world coordinate across the physics plane -- its height (`z`, from
-   *        its effective elevation) in the floor plane, its depth (`y`) in
+   *        world coordinate across the physics plane -- its height
+   *        (`height_of()`, the sum of `z` up its parents) in the floor plane, its depth (`y`) in
    *        the vertical plane. 0 in a planar scene, which has one slice.
    *        Requires linked parents.
    */

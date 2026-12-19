@@ -11,6 +11,8 @@
 
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/scene_migrate.hpp"
 
 #include "src/rmi/shared/ids.hpp"
 
@@ -101,8 +103,11 @@ void object::add_child(key_t name, dynamic_ptr child) {
   // have no other way to run link_parents(), and world_transform()/
   // scene::find_object() references depend on it.
   link_parents(*this);
-  if (auto* owning_layer = find_owning_layer(*this))
+  if (auto* owning_layer = find_owning_layer(*this)) {
+    if (const scene* sc = owning_layer->owning_scene())
+      migrate_legacy_poses(*this, sc->cell_size());
     owning_layer->invalidate_component_index();
+  }
 }
 
 transform2d object::world_transform() const {
@@ -129,12 +134,12 @@ transform2d object::draw_transform() const {
   return local;
 }
 
-float elevation_of(const object& obj) {
+float height_of(const object& obj) {
   float out = 0.0f;
   object* cur = const_cast<object*>(&obj);
   while (cur) {
     if (auto* pose = dynamic_cast<pose_component*>(cur->find_component("PoseComponent"_key)))
-      out += pose->elevation();
+      out += pose->z();
     auto parent_ud = std::dynamic_pointer_cast<object_parent>(cur->getUserdata());
     cur = parent_ud ? parent_ud->parent : nullptr;
   }

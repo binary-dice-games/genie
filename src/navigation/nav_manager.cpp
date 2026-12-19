@@ -179,7 +179,7 @@ void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const na
 /// @brief The level @p obj is on in a volume scene's floor plane, by the
 ///        slice rule of spec/56_scene_grid/DESIGN.md 3.3; 0 in other scenes.
 std::int32_t level_of(const object& obj, bool volume, float level_height) {
-  return volume ? grid_index(static_cast<double>(elevation_of(obj)) * level_height, level_height) : 0;
+  return volume ? grid_index(height_of(obj), level_height) : 0;
 }
 
 /// @brief A map's own level on the scene grid (spec/56_scene_grid 3.4).
@@ -187,7 +187,7 @@ std::int32_t map_level_of(const object& obj, bool volume) {
   if (!volume)
     return 0;
   auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
-  return map ? map->grid_level() : static_cast<std::int32_t>(std::floor(elevation_of(obj) + 0.5f));
+  return map ? map->grid_level() : 0;
 }
 
 /// @brief The depth row a world y falls in (spec/56_scene_grid 3.3).
@@ -198,7 +198,7 @@ std::int64_t row_of(float depth, float level_height) {
 /// @brief @p obj in the vertical plane: (x, -height), world scale and rotation.
 transform2d vertical_transform(const object& obj, float level_height) {
   transform2d out = obj.world_transform();
-  out.ty = -elevation_of(obj) * level_height;
+  out.ty = -height_of(obj);
   return out;
 }
 

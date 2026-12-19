@@ -10,7 +10,7 @@ class Patrol(Behaviour):
     speed: float = 40.0
 
     def on_start(self):
-        p = self.object.pose.position
+        p = self.object.pose.position.xy
         self.points = [p, p + vec2(140, 0), p + vec2(140, 90), p + vec2(0, 90)]
         self.start(self.walk())
 
@@ -25,7 +25,7 @@ class Patrol(Behaviour):
 
     def move_to(self, target):
         while True:
-            p = self.object.pose.position
+            p = self.object.pose.position.xy
             d = target - p
             dist = (d.x * d.x + d.y * d.y) ** 0.5
             if dist < 1.0:

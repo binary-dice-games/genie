@@ -672,11 +672,11 @@ TEST_F(TileToolTest, SideViewMoveGizmoChangesElevationNotDepth) {
   frame(to);
   EXPECT_FLOAT_EQ(pose()->position().x, -20.0f);
   EXPECT_FLOAT_EQ(pose()->position().y, -50.0f);
-  EXPECT_FLOAT_EQ(pose()->elevation(), 2.0f);
+  EXPECT_FLOAT_EQ(pose()->z(), 2.0f * kCell);
   ctx_->editor_manager->undo(*ctx_);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_FLOAT_EQ(pose()->position().x, -50.0f);
-  EXPECT_FLOAT_EQ(pose()->elevation(), 0.0f);
+  EXPECT_FLOAT_EQ(pose()->z(), 0.0f);
 }
 
 TEST_F(TileToolTest, SideViewCanHideTheDepthRowsInFront) {

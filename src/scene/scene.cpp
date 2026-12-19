@@ -101,8 +101,10 @@ void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   if (child_layer && child_layer->get_as<std::string>("name"_key, std::string{}).empty())
     if (auto readable = lookup_registered_key_name(name.id))
       (*child_layer)["name"_key] = *readable;
-  if (auto* l = dynamic_cast<layer*>(child_layer.get()))
+  if (auto* l = dynamic_cast<layer*>(child_layer.get())) {
     l->set_owning_scene(this);
+    l->link_objects(); // converts older poses now that the cell is known
+  }
   set_collection_entry(*this, "layers"_key, name, std::move(child_layer));
   refresh_layers_order();
 }
@@ -207,7 +209,7 @@ float scene::depth_coordinate(const object& obj) const {
     return 0.0f;
   if (vertical_physics())
     return obj.world_transform().ty;
-  return elevation_of(obj) * cell_size();
+  return height_of(obj);
 }
 
 int32_t scene::slice_of(const object& obj) const {
