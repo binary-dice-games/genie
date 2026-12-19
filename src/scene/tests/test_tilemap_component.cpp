@@ -506,6 +506,7 @@ TEST_F(TilemapComponentTest, VolumeMapsHoldFacesPerLevel) {
   tm->set_tiles({{2, 3}}, {0}, std::nullopt, y0);
   EXPECT_EQ(tm->chunk_revision({0, 0}), rev); // another surface
   EXPECT_EQ(tm->chunk_revision({0, 0}, y0), 0u);
+  EXPECT_EQ(tm->faces(), (std::vector<genie::face_ref>{floor, x0, x1})); // the dropped surface is gone
   EXPECT_TRUE(tm->flat_on_ground());
 
   // A page holds its own faces.
@@ -636,4 +637,23 @@ TEST(TileFaceNames, FacesPaintedFromBehindMoveToTheirOwnSideOnLoad) {
   EXPECT_EQ(map->get_tile({2, 3}, std::nullopt, {genie::tile_face::south, 0}), 0);
   EXPECT_EQ(map->get_tile({2, 4}, std::nullopt, {genie::tile_face::north, 0}), 5);
   EXPECT_EQ(map->get_tile({1, 3}, std::nullopt, {genie::tile_face::east, 0}), 6);
+}
+
+TEST_F(TilemapComponentTest, ChunkTilesLooksUpOneChunkOfOneSurface) {
+  auto tm = make();
+  const genie::face_ref wall{genie::tile_face::south, 1};
+  tm->set_tiles({{2, 3}, {17, 0}}, {5, 6});
+  tm->set_tiles({{2, 3}}, {7}, std::nullopt, wall);
+  const int32_t* floor = tm->chunk_tiles({0, 0});
+  ASSERT_NE(floor, nullptr);
+  EXPECT_EQ(floor[3 * genie::kTileChunkSize + 2], 5);
+  ASSERT_NE(tm->chunk_tiles({1, 0}), nullptr);
+  EXPECT_EQ(tm->chunk_tiles({1, 0})[1], 6);
+  ASSERT_NE(tm->chunk_tiles({0, 0}, wall), nullptr);
+  EXPECT_EQ(tm->chunk_tiles({0, 0}, wall)[3 * genie::kTileChunkSize + 2], 7);
+  EXPECT_EQ(tm->chunk_tiles({1, 0}, wall), nullptr);
+  EXPECT_EQ(tm->chunk_tiles({5, 5}), nullptr);
+  // An emptied chunk is dropped.
+  tm->set_tiles({{17, 0}}, {0});
+  EXPECT_EQ(tm->chunk_tiles({1, 0}), nullptr);
 }

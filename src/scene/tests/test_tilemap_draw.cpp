@@ -514,3 +514,118 @@ TEST_F(TilemapDraw, ARampSlopesFromItsLowToItsHighEdgeWithTheImageTopUphill) {
   const std::vector<genie::volume_item> items = {{false, false, {8.0f, 8.0f}, 0}, item};
   EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 16.0f, 0.0f}), (std::vector<size_t>{1, 0}));
 }
+
+// -- Hidden planes are not visited (spec/55_side_view/DESIGN.md section 3.2) --
+
+namespace {
+
+/// A tileset of one 16 px tile "a".
+std::shared_ptr<genie::tileset_asset> one_tile_set() {
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "a")};
+  def.next_tile_id = 2;
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  return ts;
+}
+
+} // namespace
+
+TEST_F(TilemapDraw, ASideViewSeesAMapsFloorEdgeOnAndATileSpritesTiles) {
+  auto a = atlas();
+  auto ts = one_tile_set();
+  const genie::rect everything{{-1000, -1000}, {1000, 1000}};
+  genie::view_2d side;
+  side.pitch = genie::view_pitch::side;
+  const genie::face_view seen = genie::face_view_of(side);
+
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->use_assets(ts, a);
+  map->set_tiles({{0, 0}, {1, 0}}, {1, 1});
+  EXPECT_EQ(genie::visible_tiles(*map, {{0, 0}}, everything, 0.0, genie::face_view{}).size(), 2u);
+  EXPECT_TRUE(genie::visible_tiles(*map, {{0, 0}}, everything, 0.0, seen).empty());
+  side.perspective = 0.3f; // floors are seen from above the focus
+  EXPECT_EQ(genie::visible_tiles(*map, {{0, 0}}, everything, 0.0, genie::face_view_of(side)).size(), 2u);
+
+  auto sprite_obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto sprite = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  sprite_obj->set_component("TileSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  sprite->use_assets(ts, a);
+  sprite->set_tiles({{0, 0}}, {1});
+  EXPECT_EQ(genie::visible_tiles(*sprite, {{0, 0}}, everything, 0.0, seen).size(), 1u);
+}
+
+TEST_F(TilemapDraw, OnlyTheFacesAViewShowsAreBuilt) {
+  auto a = atlas();
+  auto ts = one_tile_set();
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->use_assets(ts, a);
+  map->set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::south, 0});
+  map->set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::north, 0});
+  map->set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::floor, 1});
+  // Looking north from above: the south face and the upper floor.
+  auto walls = genie::visible_walls(*map, {{0, 0}}, 0.0, genie::face_view_of(genie::view_2d{}));
+  ASSERT_EQ(walls.size(), 2u);
+  for (const genie::wall_draw& w : walls)
+    EXPECT_NE(w.at.face, genie::tile_face::north);
+  // From the side: the south face only.
+  genie::view_2d side;
+  side.pitch = genie::view_pitch::side;
+  walls = genie::visible_walls(*map, {{0, 0}}, 0.0, genie::face_view_of(side));
+  ASSERT_EQ(walls.size(), 1u);
+  EXPECT_EQ(walls[0].at.face, genie::tile_face::south);
+  // A chunk listed twice is visited once.
+  EXPECT_EQ(genie::visible_walls(*map, {{0, 0}, {0, 0}}, 0.0, genie::face_view_of(side)).size(), 1u);
+}
+
+TEST_F(TilemapDraw, SideFacesTurnedAwayFromTheEyeAreSkippedCellByCell) {
+  auto a = atlas();
+  auto ts = one_tile_set();
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->use_assets(ts, a);
+  // West faces at x = 0, 16, 32 and 48, all in chunk (0, 0).
+  map->set_tiles({{0, 0}, {1, 0}, {2, 0}, {3, 0}}, {1, 1, 1, 1}, std::nullopt, {genie::tile_face::west, 0});
+  genie::view_2d view;
+  view.perspective = 0.3f;
+  view.camera = {24.0f, 0.0f};
+  const auto walls = genie::visible_walls(*map, {{0, 0}}, 0.0, genie::face_view_of(view));
+  // Only the faces right of the eye point toward it.
+  ASSERT_EQ(walls.size(), 2u);
+  EXPECT_EQ(walls[0].cell.x, 2);
+  EXPECT_EQ(walls[1].cell.x, 3);
+}
+
+TEST_F(TilemapDraw, AChunkWhollyInFrontOfTheSliceIsSkipped) {
+  auto f = make_ysort(atlas(), 40.0f); // tiles in rows 0 and 3
+  f.map->set_tiles({{0, 20}}, {1});    // chunk (0, 1), rows 16-31
+  const genie::rect everything{{-1000, -1000}, {1000, 1000}};
+  const auto chunks = f.map->chunk_coords();
+  ASSERT_EQ(chunks.size(), 2u);
+  genie::face_view view;
+  view.near_row = 100.0f; // y = 100: the second chunk (y >= 256) is in front
+  const auto tiles = genie::visible_tiles(*f.map, chunks, everything, 0.0, view);
+  ASSERT_EQ(tiles.size(), 2u);
+  for (const genie::tile_draw& t : tiles)
+    EXPECT_LT(t.cell.y, 16);
+}
+
+TEST_F(TilemapDraw, PlacesPutEveryTileOnItsBottomEdgePlusItsOffset) {
+  auto f = make_ysort(atlas(), 40.0f, "4"); // 16 px cells, id 1 sorts 4 lower
+  const genie::tilemap_places places(*f.map, genie::view_heading::north);
+  const genie::vec2 first = places.sort_point({0, 0}), second = places.sort_point({0, 3});
+  EXPECT_FLOAT_EQ(first.x, 8.0f);
+  EXPECT_FLOAT_EQ(first.y, 20.0f);
+  EXPECT_FLOAT_EQ(second.y, 68.0f); // the same id, from the cache
+  const genie::vec2 empty = places.sort_point({5, 5});
+  EXPECT_FLOAT_EQ(empty.x, 88.0f);
+  EXPECT_FLOAT_EQ(empty.y, 96.0f);
+}

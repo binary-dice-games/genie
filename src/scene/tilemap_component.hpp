@@ -230,10 +230,18 @@ class tilemap_component : public component {
   void for_each_chunk(const std::function<void(tile_coord chunk, const int32_t* ids)>& fn,
       const page_ref& page = std::nullopt, face_ref at = {}) const;
 
+  /// @brief The `kTileChunkCells` ids (row-major) of chunk @p chunk on
+  ///        surface @p at, or null when that chunk is not stored. One index
+  ///        lookup: visit a few chunks with this rather than scanning them
+  ///        all with `for_each_chunk()`. The pointer is valid until the next
+  ///        write to the page.
+  const int32_t* chunk_tiles(tile_coord chunk, face_ref at = {}, const page_ref& page = std::nullopt) const;
+
   /// @brief Coordinates of every stored chunk, sorted.
   std::vector<tile_coord> chunk_coords(const page_ref& page = std::nullopt, face_ref at = {}) const;
 
-  /// @brief Every surface the page holds tiles on, floor first.
+  /// @brief Every surface the page holds tiles on, floor first. Cached per
+  ///        page until a chunk is added or dropped.
   std::vector<face_ref> faces(const page_ref& page = std::nullopt) const;
 
   /// @brief Changes whenever a tile of the active page's chunk @p chunk
@@ -629,6 +637,10 @@ class tilemap_component : public component {
     bison::dynamic_ptr array;
     std::map<chunk_key, chunk_slot> index;
     size_t structure = 0; ///< Chunks of a face other than the level-0 floor.
+    /// `faces()`, rebuilt when `faces_valid` is cleared (a chunk added or
+    /// dropped).
+    std::vector<face_ref> faces;
+    bool faces_valid = false;
   };
 
   std::string resolve(const page_ref& page) const {

@@ -112,6 +112,14 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
     const rect& visible_world, double time_seconds, view_heading heading = view_heading::north,
     std::optional<float> near_row = {});
 
+/// @overload Looking `view.heading`, cut at `view.near_row`. A map's cells
+///        (not a tile sprite's) are the floor of level 0: when @p view
+///        cannot show floors (a side view without perspective sees them edge
+///        on) nothing is returned and no chunk is visited
+///        (spec/55_side_view/DESIGN.md section 3.2).
+std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::vector<tile_coord>& chunks,
+    const rect& visible_world, double time_seconds, const face_view& view);
+
 /// @brief The tile drawn at @p cell (for per-tile sort entries), or
 ///        nothing if the cell is empty or its tileset/atlas is not loaded.
 std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, double time_seconds);
@@ -221,6 +229,31 @@ void order_walls(
 
 /// @brief The item of the wall on @p at of @p cell.
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading);
+
+/**
+ * @brief Places many tiles and walls of one map: `tile_sort_point()` and
+ *        `wall_volume_item()` with the map's grid, world transform and
+ *        tileset resolved once instead of per cell (the per-tile sort of a
+ *        large map visits thousands). Holds pointers into @p map: use it
+ *        within one pass, before the map changes.
+ */
+class tilemap_places {
+ public:
+  tilemap_places(const tilemap_component& map, view_heading heading);
+  /// @brief `tile_sort_point(map, cell, heading)`.
+  vec2 sort_point(tile_coord cell) const;
+  /// @brief `wall_volume_item(map, cell, at, heading)`.
+  volume_item wall_item(tile_coord cell, face_ref at) const;
+
+ private:
+  const tilemap_component& map_;
+  view_heading heading_;
+  const tileset_asset* tileset_ = nullptr; ///< Loaded, or null.
+  tile_grid grid_;
+  transform2d world_;
+  bool offsets_ = false; ///< The tileset declares `sort_offset`.
+  mutable std::unordered_map<int32_t, vec2> offset_by_id_;
+};
 
 /// @brief Draw order (indices into @p items, back to front): row by row from
 ///        far to near; within a row the side walls split it into column

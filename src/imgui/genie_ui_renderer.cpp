@@ -2049,7 +2049,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         // A flat map is ground: its tiles are found at the ground point.
         const rect tile_rect_query = tilted && map->flat_on_ground() ? rect{world_point, world_point} : point_rect;
         auto tiles = cell.cell_index == kTilemapCell
-            ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0, lview.heading, lview.near_row)
+            ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0, face_view_of(lview))
             : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
         // Tiles later in draw order are in front: each is a candidate at
         // its own position, the frontmost tried first below.
@@ -7952,7 +7952,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           {layer_label(layer_name), static_cast<int32_t>(total), static_cast<int32_t>(seen.size())});
     }
     const view_2d layer_lv = lv;
-    for (const mesh_cell_ref& cell : cells) {
+    for (size_t ci = 0; ci < cells.size(); ++ci) {
+      const mesh_cell_ref& cell = cells[ci];
       object* obj = cell.obj;
       // This object's view: raised by its height.
       view_2d lv = layer_lv;
@@ -8007,8 +8008,18 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
           auto tiles = cell.cell_index == kTilemapCell
-              ? visible_tiles(*map, tile_vis[obj], view_rect, tile_time, lv.heading, lv.near_row)
+              ? visible_tiles(*map, tile_vis[obj], view_rect, tile_time, face_view_of(lv))
               : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
+          // The tiles of one map sorted next to each other draw in one
+          // call: a floor of a YSort layer is a run of thousands.
+          if (cell.cell_index == kTilemapTileCell) {
+            while (ci + 1 < cells.size() && cells[ci + 1].obj == obj &&
+                cells[ci + 1].cell_index == kTilemapTileCell) {
+              ++ci;
+              for (tile_draw& t : tile_at(*map, {cells[ci].tile_x, cells[ci].tile_y}, tile_time))
+                tiles.push_back(t);
+            }
+          }
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
               sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f);
@@ -8025,8 +8036,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       if (cell.cell_index == kTilemapWallCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
-          const std::vector<wall_draw> walls = wall_at(*map, {cell.tile_x, cell.tile_y},
+          std::vector<wall_draw> walls = wall_at(*map, {cell.tile_x, cell.tile_y},
               {static_cast<tile_face>(cell.face), cell.level}, tile_time);
+          // As tiles: a run of the map's faces draws in one call.
+          while (ci + 1 < cells.size() && cells[ci + 1].obj == obj && cells[ci + 1].cell_index == kTilemapWallCell) {
+            ++ci;
+            const mesh_cell_ref& next = cells[ci];
+            for (wall_draw& w :
+                wall_at(*map, {next.tile_x, next.tile_y}, {static_cast<tile_face>(next.face), next.level}, tile_time))
+              walls.push_back(w);
+          }
           count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
           append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
               sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj);

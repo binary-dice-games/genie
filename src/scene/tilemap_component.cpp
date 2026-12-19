@@ -329,8 +329,10 @@ void tilemap_component::remove_page(const std::string& name) {
 std::vector<int32_t>* tilemap_component::chunk_values(const page_state& state, size_t index) {
   if (!state.array || index >= state.array->size())
     return nullptr;
-  field& f = (*state.array)[index];
-  return f.is<std::vector<int32_t>>() ? &f.as<std::vector<int32_t>>() : nullptr;
+  // The field cache answers in one hash lookup; `operator[]` walks the
+  // field map and writes the cache on every read.
+  field* f = state.array->findField(key_t{static_cast<hash_t>(index)});
+  return f && f->is<std::vector<int32_t>>() ? &f->as<std::vector<int32_t>>() : nullptr;
 }
 
 tilemap_component::page_state* tilemap_component::ensure_index(const std::string& page) const {
@@ -354,35 +356,39 @@ void tilemap_component::rebuild_index(const std::string& page, page_state& state
   std::map<chunk_key, chunk_slot> fresh;
   if (array) {
     // Repair: keep valid entries only, compacted, padded/truncated to size.
-    std::vector<std::vector<int32_t>> kept;
+    // Entries are copied only when something needs repairing.
+    std::vector<const std::vector<int32_t>*> kept;
     bool changed = false;
-    for (size_t i = 0; i < array->size(); ++i) {
+    const size_t count = array->size();
+    for (size_t i = 0; i < count; ++i) {
       field& f = (*array)[i];
       if (!f.is<std::vector<int32_t>>() || f.as<std::vector<int32_t>>().size() < 2) {
         changed = true;
         continue;
       }
-      std::vector<int32_t> values = f.as<std::vector<int32_t>>();
+      const std::vector<int32_t>& values = f.as<std::vector<int32_t>>();
       // Both entry formats are read; a malformed one is repaired to the
       // short form, a floor of level 0 (its header cannot be trusted).
-      if (values.size() != kPlanarValues && values.size() != kVolumeValues) {
-        values.resize(kPlanarValues, 0);
-        changed = true;
-      }
       chunk_key key{values[0], values[1], 0, 0};
       if (values.size() == kVolumeValues)
         key = {values[0], values[1], values[2], values[3]};
+      else if (values.size() != kPlanarValues)
+        changed = true;
       if (fresh.count(key)) {
         changed = true;
         continue;
       }
       fresh[key] = {kept.size(), 0};
-      kept.push_back(std::move(values));
+      kept.push_back(&values);
     }
     if (changed) {
       auto rebuilt = dynamic_ptr{key_t{0U}, {}};
-      for (size_t i = 0; i < kept.size(); ++i)
-        (*rebuilt)[i] = std::move(kept[i]);
+      for (size_t i = 0; i < kept.size(); ++i) {
+        std::vector<int32_t> values = *kept[i];
+        if (values.size() != kPlanarValues && values.size() != kVolumeValues)
+          values.resize(kPlanarValues, 0);
+        (*rebuilt)[i] = std::move(values);
+      }
       store_chunks(page, rebuilt);
       array = rebuilt;
     }
@@ -393,6 +399,7 @@ void tilemap_component::rebuild_index(const std::string& page, page_state& state
   }
   state.index = std::move(fresh);
   state.array = std::move(array);
+  state.faces_valid = false;
   state.structure = static_cast<size_t>(
       std::count_if(state.index.begin(), state.index.end(), [](const auto& e) { return is_structure_key(e.first); }));
   // Indexed: the moves below are ordinary writes.
@@ -512,6 +519,7 @@ std::vector<int32_t> tilemap_component::set_tiles(
       size_t index = state->array->size();
       (*state->array)[index] = std::move(values);
       it = state->index.emplace(key, chunk_slot{index, ++next_chunk_revision_}).first;
+      state->faces_valid = false;
       if (is_structure_key(key))
         ++state->structure;
     }
@@ -542,6 +550,7 @@ std::vector<int32_t> tilemap_component::set_tiles(
     store_chunks(name, rebuilt);
     state->array = rebuilt;
     state->index = std::move(fresh);
+    state->faces_valid = false;
     state->structure = static_cast<size_t>(std::count_if(
         state->index.begin(), state->index.end(), [](const auto& e) { return is_structure_key(e.first); }));
   }
@@ -640,15 +649,32 @@ std::vector<tile_coord> tilemap_component::chunk_coords(const page_ref& page, fa
   return out;
 }
 
+const int32_t* tilemap_component::chunk_tiles(tile_coord chunk, face_ref at, const page_ref& page) const {
+  const page_state* state = ensure_index(resolve(page));
+  if (!state)
+    return nullptr;
+  auto it = state->index.find({chunk.x, chunk.y, static_cast<int32_t>(at.face), at.level});
+  if (it == state->index.end())
+    return nullptr;
+  const std::vector<int32_t>* values = chunk_values(*state, it->second.index);
+  return values ? values->data() + header_of(*values) : nullptr;
+}
+
 std::vector<face_ref> tilemap_component::faces(const page_ref& page) const {
-  std::set<std::pair<int32_t, int32_t>> found;
-  if (const page_state* state = ensure_index(resolve(page)))
+  page_state* state = ensure_index(resolve(page));
+  if (!state)
+    return {};
+  if (!state->faces_valid) {
+    // The index is ordered by chunk first: collect its distinct surfaces.
+    std::set<std::pair<int32_t, int32_t>> found;
     for (const auto& [key, slot] : state->index)
       found.insert({key[2], key[3]});
-  std::vector<face_ref> out;
-  for (const auto& [face, level] : found)
-    out.push_back({static_cast<tile_face>(face), level});
-  return out;
+    state->faces.clear();
+    for (const auto& [face, level] : found)
+      state->faces.push_back({static_cast<tile_face>(face), level});
+    state->faces_valid = true;
+  }
+  return state->faces;
 }
 
 uint64_t tilemap_component::chunk_revision(tile_coord chunk, face_ref at) const {

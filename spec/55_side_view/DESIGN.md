@@ -122,8 +122,12 @@ pitches. Looking north:
 
 Other headings turn the face names with the view. Under perspective a chunk
 wholly left or right of the eye also skips the side faces that point away
-there. This applies to `Top` as built by 53, which today visits every face and
-rejects the hidden ones quad by quad. Picking and ordering use the same set.
+there, and within a chunk the eye splits, each side face is judged before it
+is built. The level-0 floor (`visible_tiles()`) follows the same set: from the
+side without perspective a map's floor is edge on and none of its chunks is
+read; a tile sprite's upright tiles still draw. A chunk wholly in front of
+`near_row` is skipped before its cells. Picking and ordering use the same
+set.
 Editor overlays that mark hidden faces (53 "Side Walls") ask for them
 explicitly.
 
