@@ -462,6 +462,70 @@ TEST_F(TilemapComponentTest, VolumeMapsHoldFacesPerLevel) {
   EXPECT_EQ(tm->get_tile({2, 3}, std::nullopt, x1), 3);
 }
 
+// -- Ramps (spec/54_tilemap_levels/DESIGN.md section 3.1) --------------------
+
+TEST_F(TilemapComponentTest, ARampReplacesTheFloorOfItsCellAndLevel) {
+  auto tm = make();
+  (*tm)["volume"_key] = true;
+  const genie::face_ref floor1{genie::tile_face::floor, 1};
+  const genie::face_ref north1{genie::tile_face::ramp_north, 1}, east1{genie::tile_face::ramp_east, 1};
+  tm->set_tiles({{0, 0}, {1, 0}}, {5, 5}, std::nullopt, floor1);
+  tm->set_tiles({{0, 0}}, {7});                                        // level 0 stays
+  EXPECT_EQ(tm->set_tiles({{0, 0}}, {6}, std::nullopt, north1), std::vector<int32_t>{0});
+  EXPECT_EQ(tm->get_tile({0, 0}, std::nullopt, floor1), 0);
+  EXPECT_EQ(tm->get_tile({1, 0}, std::nullopt, floor1), 5);
+  EXPECT_EQ(tm->get_tile({0, 0}), 7);
+  EXPECT_EQ(tm->ramp_at({0, 0}, 1), genie::tile_face::ramp_north);
+  tm->set_tiles({{0, 0}}, {8}, std::nullopt, east1); // another direction replaces it
+  EXPECT_EQ(tm->get_tile({0, 0}, std::nullopt, north1), 0);
+  EXPECT_EQ(tm->ramp_at({0, 0}, 1), genie::tile_face::ramp_east);
+  tm->set_tiles({{0, 0}}, {0}, std::nullopt, floor1); // erasing a floor keeps the ramp
+  EXPECT_EQ(tm->ramp_at({0, 0}, 1), genie::tile_face::ramp_east);
+  EXPECT_EQ(tm->ramp_at({0, 0}, 0), genie::tile_face::floor);
+}
+
+TEST_F(TilemapComponentTest, ARampRunRisesOneLevelOverItsLength) {
+  auto tm = make();
+  (*tm)["volume"_key] = true;
+  // Three cells rising south (+y) on level 2, next to one rising east.
+  const genie::face_ref south2{genie::tile_face::ramp_south, 2};
+  tm->set_tiles({{4, 1}, {4, 2}, {4, 3}}, {1, 1, 1}, std::nullopt, south2);
+  tm->set_tiles({{5, 2}}, {1}, std::nullopt, {genie::tile_face::ramp_east, 2});
+  const auto run = tm->ramp_run_at({4, 2}, 2);
+  ASSERT_TRUE(run.has_value());
+  EXPECT_EQ(run->face, genie::tile_face::ramp_south);
+  EXPECT_EQ(run->index, 1);
+  EXPECT_EQ(run->length, 3);
+  EXPECT_FLOAT_EQ(run->low(), 2.0f + 1.0f / 3.0f);
+  EXPECT_FLOAT_EQ(run->high(), 2.0f + 2.0f / 3.0f);
+  EXPECT_EQ(tm->ramp_run_at({5, 2}, 2)->length, 1);
+  EXPECT_FALSE(tm->ramp_run_at({4, 2}, 1).has_value());
+
+  // Heights: along the ramp, on a floor, on the ground, and in the air.
+  EXPECT_FLOAT_EQ(*tm->floor_height_at({4.5f, 1.0f}, 2), 2.0f);
+  EXPECT_FLOAT_EQ(*tm->floor_height_at({4.5f, 2.5f}, 2), 2.5f);
+  EXPECT_NEAR(*tm->floor_height_at({4.5f, 3.999f}, 2), 3.0f, 1e-3f);
+  tm->set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::floor, 2});
+  EXPECT_FLOAT_EQ(*tm->floor_height_at({0.5f, 0.5f}, 2), 2.0f);
+  EXPECT_FLOAT_EQ(*tm->floor_height_at({9.5f, 9.5f}, 0), 0.0f);
+  EXPECT_FALSE(tm->floor_height_at({9.5f, 9.5f}, 2).has_value());
+}
+
+TEST(TileFaceNames, RampsAreNamedByTheSideTheyRiseToward) {
+  using genie::tile_face;
+  for (tile_face side : {tile_face::north, tile_face::east, tile_face::south, tile_face::west}) {
+    const tile_face ramp = genie::ramp_toward(side);
+    EXPECT_TRUE(genie::is_ramp(ramp));
+    EXPECT_TRUE(genie::is_floor_like(ramp));
+    EXPECT_EQ(genie::ramp_side(ramp), side);
+    EXPECT_EQ(genie::parse_tile_face(genie::tile_face_name(ramp)), ramp);
+  }
+  EXPECT_EQ(std::string{genie::tile_face_name(tile_face::ramp_west)}, "ramp_west");
+  EXPECT_EQ(genie::ramp_rise_step(tile_face::ramp_north), (genie::tile_coord{0, -1}));
+  EXPECT_EQ(genie::ramp_rise_step(tile_face::ramp_east), (genie::tile_coord{1, 0}));
+  EXPECT_FALSE(genie::is_floor_like(tile_face::south));
+}
+
 TEST_F(TilemapComponentTest, MakeVolumeAndItsUndo) {
   auto tm = make();
   tm->set_tiles({{0, 0}, {20, 1}}, {1, 2});

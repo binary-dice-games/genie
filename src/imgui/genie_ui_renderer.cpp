@@ -1988,7 +1988,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       vec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
       if (w.flat())
         for (int i = 0; i < 4; ++i)
-          quad[i] = at(lview.turn(w.ground[i]), w.top);
+          quad[i] = at(lview.turn(w.ground[i]), w.heights[i]);
       int left = 0, right = 0;
       for (int i = 0; i < 4; ++i) {
         const vec2 edge = quad[(i + 1) % 4] - quad[i], to = screen_point - quad[i];
@@ -2626,6 +2626,12 @@ void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std:
   for (const wall_write& w : writes) {
     state.wall_old.try_emplace({w.at.level, static_cast<int32_t>(w.at.face), w.cell.x, w.cell.y},
         t.map->get_tile(w.cell, std::nullopt, w.at));
+    // A floor or ramp clears the cell's others on its level: keep them for undo.
+    if (w.value && is_floor_like(w.at.face))
+      for (tile_face other : {tile_face::floor, tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north,
+               tile_face::ramp_east})
+        state.wall_old.try_emplace({w.at.level, static_cast<int32_t>(other), w.cell.x, w.cell.y},
+            t.map->get_tile(w.cell, std::nullopt, {other, w.at.level}));
     t.map->set_tiles({w.cell}, {w.value}, std::nullopt, w.at);
   }
 }
@@ -2858,7 +2864,7 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
       const vec2 g = view.turn(world.apply(local));
       return to_im(north.to_screen_upright(g, {g.x, g.y - z}));
     };
-    if (write.at.face == tile_face::floor) {
+    if (is_floor_like(write.at.face)) {
       const ImVec2 outline[4] = {slot(cell.min), slot({cell.max.x, cell.min.y}), slot(cell.max),
           slot({cell.min.x, cell.max.y})};
       dl->AddPolyline(outline, 4, color, ImDrawFlags_Closed, 2.0f);
@@ -2882,12 +2888,19 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
       ImVec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
       if (w.flat())
         for (int i = 0; i < 4; ++i)
-          quad[i] = at(view.turn(w.ground[i]), w.top);
+          quad[i] = at(view.turn(w.ground[i]), w.heights[i]);
       dl->AddImageQuad(tex, quad[0], quad[1], quad[2], quad[3], ImVec2(u0, entry->uv.min.y),
           ImVec2(u1, entry->uv.min.y), ImVec2(u1, entry->uv.max.y), ImVec2(u0, entry->uv.max.y),
           IM_COL32(255, 255, 255, 160));
     }
   }
+}
+
+/// @brief The ramp face the tile tool paints: rising toward the editor's
+///        chosen side (spec/54_tilemap_levels).
+tile_face painted_ramp(const editor_manager& em) {
+  constexpr tile_face kSide[] = {tile_face::north, tile_face::east, tile_face::south, tile_face::west};
+  return ramp_toward(kSide[static_cast<size_t>(em.tile_ramp_rise()) % 4]);
 }
 
 /// @brief The level the tile tool writes on a volume map: the active one, or
@@ -2933,7 +2946,8 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const view_heading heading = view.heading;
   const tile_coord step = wall_run_step(heading);
   const tile_surface surface = gs.editor_manager->current_tile_surface();
-  const bool floors = surface == tile_surface::floor || surface == tile_surface::top;
+  const bool floors =
+      surface == tile_surface::floor || surface == tile_surface::top || surface == tile_surface::ramp;
   const bool sides = surface == tile_surface::sides;
   // Walls paint runs; floors and blocks paint areas.
   const bool area = floors || sides;
@@ -2943,7 +2957,9 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   ImDrawList* dl = ImGui::GetWindowDrawList();
   auto along = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * step.x, from.y + n * step.y}; };
   auto below = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * down.x, from.y + n * down.y}; };
-  const face_ref floor_at{tile_face::floor, level};
+  // Ramps are floors that rise toward the chosen side (spec/54).
+  const face_ref floor_at{
+      surface == tile_surface::ramp ? painted_ramp(*gs.editor_manager) : tile_face::floor, level};
   // A stamp placed whole; on block sides it is split into columns instead.
   const bool stamped = brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase && !sides;
 
@@ -2997,9 +3013,13 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   };
   auto writes_at = [&](tile_coord c, tile_tool how) {
     if (floors) {
-      if (how == tile_tool::erase)
-        return t.map->get_tile(c, std::nullopt, floor_at) ? std::vector<wall_write>{{c, floor_at, 0}}
-                                                          : std::vector<wall_write>{};
+      if (how == tile_tool::erase) {
+        // The ramp tool erases a ramp of any direction.
+        const face_ref gone{surface == tile_surface::ramp ? t.map->ramp_at(c, level) : tile_face::floor, level};
+        return is_floor_like(gone.face) && t.map->get_tile(c, std::nullopt, gone)
+            ? std::vector<wall_write>{{c, gone, 0}}
+            : std::vector<wall_write>{};
+      }
       if (brush.kind == tile_brush::kind_t::stamp)
         return floor_stamp(c);
       const int32_t id = id_at(c);
@@ -3102,7 +3122,10 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   state.tile_target = t.ref;
   state.wall_old.clear();
   state.tile_last_stamp.clear();
-  const tile_edge slot = floors ? tile_edge{cell, tile_face::floor} : wall_slot(cell, heading);
+  // The picker and fill read a ramp of any direction under the pointer.
+  const tile_face hovered_ramp = surface == tile_surface::ramp ? t.map->ramp_at(cell, level) : tile_face::floor;
+  const tile_edge slot = floors ? tile_edge{cell, is_ramp(hovered_ramp) ? hovered_ramp : floor_at.face}
+                                : wall_slot(cell, heading);
   switch (tool) {
   case tile_tool::pick: {
     const tile_def* def = t.ts->tile(t.map->get_tile(slot.cell, std::nullopt, {slot.face, level}) & kTileIdMask);
@@ -3219,7 +3242,9 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   auto face_refs = [&](tile_coord at) {
     std::vector<std::pair<tile_coord, face_ref>> out;
     const tile_coord c = ground_cell(at.x);
-    if (surface == tile_surface::floor || surface == tile_surface::top) {
+    if (surface == tile_surface::ramp) {
+      out.push_back({c, {painted_ramp(*gs.editor_manager), at.y}});
+    } else if (surface == tile_surface::floor || surface == tile_surface::top) {
       out.push_back({c, {tile_face::floor, at.y + (surface == tile_surface::top ? 1 : 0)}});
     } else {
       for (const view_heading h : sides) {
@@ -3232,7 +3257,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   auto writes_at = [&](tile_coord at, tile_tool how) {
     std::vector<wall_write> out;
     if (how != tile_tool::erase && brush.kind == tile_brush::kind_t::stamp) {
-      if (surface != tile_surface::floor && surface != tile_surface::top)
+      if (surface != tile_surface::floor && surface != tile_surface::top && surface != tile_surface::ramp)
         for (const view_heading h : sides) {
           const auto one = place_wall_stamp(
               *t.ts, ground_cell(at.x), h, brush.id, brush.variant, t.map->seed(), brush.region, at.y);
@@ -3264,7 +3289,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   // Facing faces take terrain with its transitions (Shift: full tiles only).
   auto autotiles = [&](tile_tool how) {
     return how != tile_tool::erase && brush.kind == tile_brush::kind_t::terrain && !io.KeyShift &&
-        surface != tile_surface::floor && surface != tile_surface::top;
+        surface != tile_surface::floor && surface != tile_surface::top && surface != tile_surface::ramp;
   };
   auto terrain_writes = [&](const std::vector<tile_coord>& cells) {
     const paint_result painted = paint_plane_terrain(*t.map, *t.ts, cells, brush.id, t.map->seed(), [&](tile_coord p) {
@@ -3409,9 +3434,9 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   if (ImGui::IsItemHovered()) {
     handle_tile_tool_keys(gs, *target);
     if (target->map->volume() && !state.tile_stroke) {
-      if (ImGui::IsKeyPressed(ImGuiKey_T, false)) // Floor, Wall, Sides, Top
+      if (ImGui::IsKeyPressed(ImGuiKey_T, false)) // Floor, Wall, Sides, Top, Ramp
         gs.editor_manager->set_tile_surface(static_cast<tile_surface>(
-            (static_cast<int>(gs.editor_manager->current_tile_surface()) + 1) % 4));
+            (static_cast<int>(gs.editor_manager->current_tile_surface()) + 1) % 5));
       const int rise = (ImGui::IsKeyPressed(ImGuiKey_PageUp, false) ? 1 : 0) -
           (ImGui::IsKeyPressed(ImGuiKey_PageDown, false) ? 1 : 0);
       if (rise)
@@ -4729,7 +4754,16 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   };
 
   dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
+  // The floor plane shows the editor's active level, raised to its height
+  // (spec/54_tilemap_levels DESIGN 3.5).
+  const int32_t shown_level = gs.editor_manager && !sc.vertical_physics() ? gs.editor_manager->tile_level() : 0;
+  const float lift = static_cast<float>(shown_level) * sc.level_height();
   gs.nav_manager->for_each_cell_in_view(sc, view.visible_rect(), [&](const nav_overlay_cell& cell) {
+    if (!cell.depth && cell.level != shown_level)
+      return;
+    auto at = [&](vec2 p) {
+      return cell.depth || lift == 0.0f ? in_row(p, cell.depth) : to_im(view.to_screen_upright(p, {p.x, p.y - lift}));
+    };
     ImU32 color;
     if (cell.dynamically_blocked)
       color = kNavDynamicBlockedColor;
@@ -4740,8 +4774,14 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
     else
       color = kNavWalkableColor;
     const rect& r = cell.world_rect;
-    dl->AddQuadFilled(in_row(r.min, cell.depth), in_row({r.max.x, r.min.y}, cell.depth), in_row(r.max, cell.depth),
-        in_row({r.min.x, r.max.y}, cell.depth), color);
+    dl->AddQuadFilled(at(r.min), at({r.max.x, r.min.y}), at(r.max), at({r.min.x, r.max.y}), color);
+    if (cell.ramp_dx || cell.ramp_dy) {
+      // A ramp cell: a tick from its centre uphill.
+      const vec2 c = (r.min + r.max) * 0.5f;
+      const vec2 up{static_cast<float>(cell.ramp_dx), static_cast<float>(cell.ramp_dy)};
+      dl->AddLine(at(c - up * ((r.max.x - r.min.x) * 0.3f)), at(c + up * ((r.max.x - r.min.x) * 0.3f)),
+          kNavPathColor, 2.0f);
+    }
   });
   gs.nav_manager->for_each_wall(sc, [&](const std::vector<vec2>& polygon, std::optional<float> depth) {
     std::vector<ImVec2> points;
@@ -4886,6 +4926,61 @@ void draw_sort_point_marker(ImDrawList& dl, ImVec2 center) {
   const float k = kSortPointMarkerArm;
   dl.AddLine(ImVec2(center.x - k, center.y), ImVec2(center.x + k, center.y), col, 2.0f);
   dl.AddLine(ImVec2(center.x, center.y - k), ImVec2(center.x, center.y + k), col, 2.0f);
+}
+
+/// @brief Draws an arrow pointing uphill over every ramp of the volume maps
+///        (spec/54_tilemap_levels DESIGN 4), so a flat view tells ramps from
+///        floors.
+void render_ramp_arrows(scene& sc, const view_2d& base) {
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    if (!lyr.visible())
+      return;
+    const view_2d view = layer_view(base, lyr);
+    const view_2d north = view.facing_north();
+    const rect seen = view.visible_rect();
+    lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
+      if (!map.volume() || !visible_in_tree(obj))
+        return;
+      std::vector<tile_coord> chunks;
+      for (const face_ref& at : map.faces())
+        if (is_ramp(at.face))
+          for (tile_coord c : map.chunk_coords(std::nullopt, at))
+            if (std::find(chunks.begin(), chunks.end(), c) == chunks.end() &&
+                tilemap_chunk_world_rect(map, c).intersects(seen))
+              chunks.push_back(c);
+      if (chunks.empty())
+        return;
+      face_view ramps;
+      ramps.faces = kRampFaces;
+      for (const wall_draw& w : visible_walls(map, chunks, 0.0, ramps)) {
+        vec2 corner[4];
+        for (int i = 0; i < 4; ++i) {
+          const vec2 g = view.turn(w.ground[i]);
+          corner[i] = north.to_screen_upright(g, {g.x, g.y - w.heights[i]});
+        }
+        // ground[0..1] is the uphill edge, ground[2..3] the downhill one.
+        const vec2 high = (corner[0] + corner[1]) * 0.5f, low = (corner[2] + corner[3]) * 0.5f;
+        const vec2 centre = (high + low) * 0.5f, span = high - low;
+        const float length = span.length();
+        const float width = (corner[1] - corner[0]).length();
+        if (length < 6.0f || width < 6.0f)
+          continue;
+        const vec2 dir = span * (1.0f / length), side{-dir.y, dir.x};
+        const float reach = std::min(length, width) * 0.35f;
+        const vec2 tip = centre + dir * reach, tail = centre - dir * reach;
+        const vec2 head = tip - dir * (reach * 0.8f);
+        const ImVec2 arrow[3] = {to_im(tip), to_im(head + side * (reach * 0.6f)), to_im(head - side * (reach * 0.6f))};
+        const float thick = std::clamp(reach * 0.18f, 1.5f, 4.0f);
+        dl->AddLine(to_im(tail), to_im(head), IM_COL32(20, 20, 30, 200), thick + 2.0f);
+        dl->AddLine(to_im(tail), to_im(head), IM_COL32(255, 255, 255, 230), thick);
+        dl->AddTriangleFilled(arrow[0], arrow[1], arrow[2], IM_COL32(255, 255, 255, 230));
+        dl->AddPolyline(arrow, 3, IM_COL32(20, 20, 30, 200), ImDrawFlags_Closed, 1.5f);
+      }
+    });
+  });
+  dl->PopClipRect();
 }
 
 /// @brief Marks the walls seen edge on, which a flat view cannot draw.
@@ -6018,7 +6113,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       const float u[4] = {u0, u1, u1, u0};
       const float v[4] = {entry->uv.min.y, entry->uv.min.y, entry->uv.max.y, entry->uv.max.y};
       for (int i = 0; i < 4; ++i)
-        corners[i] = {view.turn(w.ground[i]), w.top, u[i], v[i]};
+        corners[i] = {view.turn(w.ground[i]), w.heights[i], u[i], v[i]};
     }
     geometry_vertex verts[4];
     for (int i = 0; i < 4; ++i) {
@@ -8411,6 +8506,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   draw_view_compass(screen_view);
   if (debug_tools && gs.editor_manager->show_side_walls())
     render_side_walls(*sc, screen_view);
+  // Ramps look like floors in a flat top view: mark their slope.
+  if (!gs.editor_manager->view_perspective() && screen_view.pitch == view_pitch::top)
+    render_ramp_arrows(*sc, screen_view);
   render_viewport_icons(r, s, screen_view, *sc);
   render_selection_outline(s, screen_view, *sc);
 

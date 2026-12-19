@@ -67,8 +67,10 @@ constexpr const char* kLayout = R"JSON({
           "floor": { "type": "Button", "label": "", "tooltip": "Floor: paint floor tiles (T)", "visible": false, "order": 5 },
           "wall": { "type": "Button", "label": "", "tooltip": "Wall: paint the walls seen face on (T)", "visible": false, "order": 6 },
           "top": { "type": "Button", "label": "", "tooltip": "Top: paint the top of the blocks on this level (T)", "visible": false, "order": 8 },
-          "sides": { "type": "Button", "label": "", "tooltip": "Sides: paint all four sides of the blocks (T)", "visible": false, "order": 7 }
+          "sides": { "type": "Button", "label": "", "tooltip": "Sides: paint all four sides of the blocks (T)", "visible": false, "order": 7 },
+          "ramp": { "type": "Button", "label": "", "tooltip": "Ramp: paint ramps from this level to the next, rising toward the chosen side (T)", "visible": false, "order": 9 }
         } },
+        "ramp_rise": { "type": "Combo", "label": "Rises toward", "items": "North\nEast\nSouth\nWest", "value": 0, "visible": false, "order": 2 },
         "level": { "type": "SliderInt", "label": "Level (PgUp/PgDn)", "value": 0, "min": 0, "max": 31, "visible": false, "order": 2 },
         "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 2 },
         "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 3 },
@@ -175,7 +177,7 @@ void tile_palette_window::on_init() {
       (*e)["icon"_key] = genie_icon(std::string{"tile_"} + name);
     });
   }
-  for (const char* name : {"floor", "wall", "sides", "top"})
+  for (const char* name : {"floor", "wall", "sides", "top", "ramp"})
     tree.with(std::string{"vbox.body.tools."} + name,
         [&](const auto& e) { (*e)["icon"_key] = genie_icon(std::string{"tile_face_"} + name); });
   tree.with("vbox.body.tools.floor", [&](const auto& e) {
@@ -189,6 +191,14 @@ void tile_palette_window::on_init() {
   tree.with("vbox.body.tools.top", [&](const auto& e) {
     top_id_ = wish_id_of(e);
     top_ptr_ = e;
+  });
+  tree.with("vbox.body.tools.ramp", [&](const auto& e) {
+    ramp_id_ = wish_id_of(e);
+    ramp_ptr_ = e;
+  });
+  tree.with("vbox.body.ramp_rise", [&](const auto& e) {
+    ramp_rise_id_ = wish_id_of(e);
+    ramp_rise_ptr_ = e;
   });
   tree.with("vbox.body.tools.sides", [&](const auto& e) {
     sides_id_ = wish_id_of(e);
@@ -416,6 +426,10 @@ void tile_palette_window::update_checked(context& gs) {
   (*wall_ptr_)["visible"_key] = volume;
   (*sides_ptr_)["visible"_key] = volume;
   (*top_ptr_)["visible"_key] = volume;
+  (*ramp_ptr_)["visible"_key] = volume;
+  (*ramp_ptr_)["checked"_key] = surface == tile_surface::ramp;
+  (*ramp_rise_ptr_)["visible"_key] = volume && surface == tile_surface::ramp;
+  (*ramp_rise_ptr_)["value"_key] = static_cast<int32_t>(gs.editor_manager->tile_ramp_rise());
   (*floor_ptr_)["checked"_key] = surface == tile_surface::floor;
   (*wall_ptr_)["checked"_key] = surface == tile_surface::wall;
   (*sides_ptr_)["checked"_key] = surface == tile_surface::sides;
@@ -518,10 +532,11 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
     return;
   }
   if (event_name == "clicked"_key && (widget_id == floor_id_ || widget_id == wall_id_ || widget_id == sides_id_ ||
-                                          widget_id == top_id_)) {
+                                          widget_id == top_id_ || widget_id == ramp_id_)) {
     em.set_tile_surface(widget_id == wall_id_ ? tile_surface::wall
             : widget_id == sides_id_          ? tile_surface::sides
             : widget_id == top_id_            ? tile_surface::top
+            : widget_id == ramp_id_           ? tile_surface::ramp
                                               : tile_surface::floor);
     auto [map, ts] = selected_map(gs);
     if (const auto selection = em.current_selection(); selection && map && !map->volume()) {
@@ -552,6 +567,8 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
           size_preview(*it->second, preview_size_);
     } else if (widget_id == level_id_) {
       em.set_tile_level(payload.get_as<int32_t>("value"_key, 0));
+    } else if (widget_id == ramp_rise_id_) {
+      em.set_tile_ramp_rise(static_cast<view_heading>(std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 3)));
     } else if (widget_id == size_id_) {
       em.set_tile_brush_size(payload.get_as<int32_t>("value"_key, 1));
     } else if (widget_id == stamp_id_) {

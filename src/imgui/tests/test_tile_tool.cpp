@@ -508,6 +508,33 @@ TEST_F(TileToolTest, TopPaintsTheFaceAboveWithoutChangingLevel) {
   EXPECT_EQ(ctx_->editor_manager->tile_level(), 0);
 }
 
+// Ramps (spec/54_tilemap_levels DESIGN 4): painted like floors, rising toward
+// the chosen side, replacing the cell's floor in one undo step.
+TEST_F(TileToolTest, RampReplacesTheFloorAndUndoBringsItBack) {
+  write_tileset();
+  build_scene();
+  (map())["volume"_key] = true;
+  constexpr genie::face_ref floor1{genie::tile_face::floor, 1};
+  constexpr genie::face_ref ramp1{genie::tile_face::ramp_east, 1};
+  map().set_tiles({{2, 1}}, {1}, std::nullopt, floor1);
+  ctx_->editor_manager->set_tile_level(1);
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::ramp);
+  ctx_->editor_manager->set_tile_ramp_rise(genie::view_heading::east);
+  use(genie::tile_tool::brush, kTile1);
+  const ImVec2 at = cell_screen({2, 0});
+  frame(at);
+  frame(at, true);
+  frame(at);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, ramp1), 1);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, floor1), 0);
+  ctx_->editor_manager->undo(*ctx_);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, ramp1), 0);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, floor1), 1);
+  ctx_->editor_manager->redo(*ctx_);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, ramp1), 1);
+  EXPECT_EQ(map().get_tile({2, 1}, std::nullopt, floor1), 0);
+}
+
 TEST_F(TileToolTest, SidesPaintsAllFourFacesOfABlockAsOneUndoStep) {
   write_tileset();
   build_scene();

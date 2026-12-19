@@ -3,6 +3,7 @@
 
 #include "src/navigation/nav_grid.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 using bdg::genie::nav_cell_coord;
@@ -307,4 +308,89 @@ TEST(NavGridWalls, NoDiagonalStepPastAWallEnd) {
     EXPECT_FALSE(e.to.cx == 1 && e.to.cy == 0);
   EXPECT_FALSE(grid.segment_clear({5.0f, 5.0f}, {15.0f, 5.0f}));
   EXPECT_TRUE(grid.segment_clear({5.0f, 15.0f}, {15.0f, 15.0f}));
+}
+
+// ── Levels and ramps (spec/54_tilemap_levels/DESIGN.md section 3.5) ─────────
+
+namespace {
+
+/// Level 0 open over x in [0, 9], y in [0, 4]; a level-1 platform over
+/// x in [6, 9]; a ramp on row y = 2, x in [3, 5], rising east from level 0
+/// to the platform.
+nav_grid ramp_grid(bool with_ramp = true) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (std::int32_t y = 0; y <= 4; ++y)
+    for (std::int32_t x = 0; x <= 9; ++x) {
+      grid.mark_open({x, y});
+      if (x >= 6)
+        grid.mark_open({x, y, 1});
+    }
+  if (with_ramp)
+    for (std::int32_t x = 3; x <= 5; ++x)
+      grid.set_ramp({x, 2}, 1, 0, static_cast<float>(x - 3) / 3.0f);
+  return grid;
+}
+
+} // namespace
+
+TEST(NavGridLevelsTest, APathClimbsARampToTheLevelAboveAndBack) {
+  using bdg::genie::nav_point;
+  const nav_grid grid = ramp_grid();
+  const auto up = grid.find_path_3d({{0.5f, 2.5f}, 0}, {{8.5f, 0.5f}, 1});
+  ASSERT_TRUE(up.has_value());
+  EXPECT_EQ(up->front().level, 0);
+  EXPECT_EQ(up->back().level, 1);
+  // Every ramp cell is a waypoint, and the climb is off the top end.
+  for (float x : {3.5f, 4.5f, 5.5f})
+    EXPECT_TRUE(std::any_of(up->begin(), up->end(), [&](const nav_point& p) {
+      return p.level == 0 && std::abs(p.point.x - x) < 1e-4f && std::abs(p.point.y - 2.5f) < 1e-4f;
+    })) << x;
+  for (std::size_t i = 1; i < up->size(); ++i)
+    if ((*up)[i].level != (*up)[i - 1].level)
+      EXPECT_NEAR((*up)[i - 1].point.x, 5.5f, 1e-4f);
+
+  const auto down = grid.find_path_3d({{8.5f, 4.5f}, 1}, {{0.5f, 0.5f}, 0});
+  ASSERT_TRUE(down.has_value());
+  EXPECT_EQ(down->back().level, 0);
+}
+
+TEST(NavGridLevelsTest, NoPathBetweenLevelsWithoutARamp) {
+  const nav_grid grid = ramp_grid(false);
+  EXPECT_FALSE(grid.find_path_3d({{0.5f, 2.5f}, 0}, {{8.5f, 2.5f}, 1}).has_value());
+  // Level 1 is walkable only where its floor is.
+  EXPECT_FALSE(grid.find_path_3d({{8.5f, 2.5f}, 1}, {{2.5f, 2.5f}, 1}, 0.0f, 0.0f, false, 0).has_value());
+}
+
+TEST(NavGridLevelsTest, ARampIsEnteredOnlyAlongItsRise) {
+  const nav_grid grid = ramp_grid();
+  std::vector<nav_grid::nav_edge> out;
+  // Beside the ramp: no step onto it sideways.
+  grid.topdown_neighbors({4, 1}, out);
+  for (const auto& e : out)
+    EXPECT_FALSE(e.to == (nav_cell_coord{4, 2})) << "side entry";
+  // On it: up, down, and nothing sideways or diagonal.
+  grid.topdown_neighbors({4, 2}, out);
+  ASSERT_EQ(out.size(), 2u);
+  EXPECT_TRUE(out[0].to == (nav_cell_coord{5, 2}));
+  EXPECT_TRUE(out[1].to == (nav_cell_coord{3, 2}));
+  // Its top end climbs; level 0 beyond it is not reached from there.
+  grid.topdown_neighbors({5, 2}, out);
+  ASSERT_EQ(out.size(), 2u);
+  EXPECT_TRUE(out[0].to == (nav_cell_coord{6, 2, 1}));
+  // From the platform, the step west descends onto the top end.
+  grid.topdown_neighbors({6, 2, 1}, out);
+  EXPECT_TRUE(std::any_of(out.begin(), out.end(), [](const auto& e) { return e.to == nav_cell_coord{5, 2, 0}; }));
+  // Its low end is not entered walking downhill from level 0.
+  grid.topdown_neighbors({6, 2}, out);
+  for (const auto& e : out)
+    EXPECT_FALSE(e.to == (nav_cell_coord{5, 2})) << "entered from the top on level 0";
+}
+
+TEST(NavGridLevelsTest, StraightPathsDoNotCutAcrossARamp) {
+  const nav_grid grid = ramp_grid();
+  // (4, 0) to (4, 4) on level 0: the ramp row is in the way at x 3..5.
+  const auto path = grid.find_path({4.5f, 0.5f}, {4.5f, 4.5f});
+  ASSERT_TRUE(path.has_value());
+  EXPECT_GT(path_length(*path), 4.5f);
+  EXPECT_FALSE(grid.segment_clear({4.5f, 0.5f}, {4.5f, 4.5f}));
 }

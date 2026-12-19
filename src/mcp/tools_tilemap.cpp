@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <map>
+#include <tuple>
 #include <memory>
 #include <string>
 #include <vector>
@@ -78,7 +79,7 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
   // With "depth", the cells are [column, level] on the faces of that row or
   // column of blocks, as a side view shows them (spec/55_side_view).
   const bool side = a.contains("depth");
-  if (side && (at.face == tile_face::floor))
+  if (side && is_floor_like(at.face))
     throw tool_error("invalid_argument", "with 'depth', 'face' must be north, south, east or west");
   const bool sideways = heading == view_heading::east || heading == view_heading::west;
   const tile_coord step = wall_run_step(heading);
@@ -124,8 +125,8 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
     for (tile_coord c : cells)
       writes.push_back({c, at, pick_weighted(ts.candidates(full), c, map.seed())});
   } else if (group) {
-    if (at.face == tile_face::floor)
-      throw tool_error("invalid_argument", "stamps cannot be painted on a raised floor");
+    if (is_floor_like(at.face))
+      throw tool_error("invalid_argument", "stamps cannot be painted on a raised floor or a ramp");
     for (tile_coord c : cells)
       for (wall_write w : place_wall_stamp(ts, c, heading, group->id, a.value("variant", -1), map.seed())) {
         w.at.level += at.level;
@@ -138,31 +139,49 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
     throw tool_error("invalid_argument", "give 'group', 'tile' or 'erase'");
   }
 
-  std::map<int32_t, std::pair<std::vector<tile_coord>, std::vector<int32_t>>> levels;
+  // A floor or ramp replaces the cell's other floor and ramps on its level
+  // (spec/54_tilemap_levels DESIGN 3.1): clear them first, as undoable steps.
+  std::vector<wall_write> clears;
   for (const wall_write& w : writes)
-    if (map.get_tile(w.cell, page, w.at) != w.value) {
-      levels[w.at.level].first.push_back(w.cell);
-      levels[w.at.level].second.push_back(w.value);
+    if (w.value && is_floor_like(w.at.face))
+      for (tile_face other : {tile_face::floor, tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north,
+               tile_face::ramp_east})
+        if (other != w.at.face && map.get_tile(w.cell, page, {other, w.at.level}))
+          clears.push_back({w.cell, {other, w.at.level}, 0});
+  struct change {
+    std::vector<tile_coord> cells;
+    std::vector<int32_t> ids, old_ids;
+  };
+  // Keyed (clear first, face, level); old ids are read before any write.
+  std::map<std::tuple<int, int32_t, int32_t>, change> changes;
+  for (const auto* list : {&clears, &writes})
+    for (const wall_write& w : *list) {
+      const int32_t old_id = map.get_tile(w.cell, page, w.at);
+      if (old_id == w.value)
+        continue;
+      change& c = changes[{list == &clears ? 0 : 1, static_cast<int32_t>(w.at.face), w.at.level}];
+      c.cells.push_back(w.cell);
+      c.ids.push_back(w.value);
+      c.old_ids.push_back(old_id);
     }
   size_t changed = 0;
-  const bool grouped = levels.size() > 1 && tc.em.begin_group("Paint walls");
-  for (const auto& [level, change] : levels) {
-    std::vector<int32_t> old_ids;
-    for (tile_coord c : change.first)
-      old_ids.push_back(map.get_tile(c, page, {at.face, level}));
-    auto params = [&, &cells_of = change.first, lvl = level](const std::vector<int32_t>& ids) {
+  const bool grouped = changes.size() > 1 && tc.em.begin_group("Paint walls");
+  for (const auto& [key, change] : changes) {
+    const auto [phase, face, level] = key;
+    auto params = [&, &cells_of = change.cells, f = face, lvl = level](const std::vector<int32_t>& ids) {
       dynamic p;
       p["cells"_key] = pack_cells(cells_of);
       p["ids"_key] = ids;
       p["page"_key] = page;
-      p["face"_key] = std::string{tile_face_name(at.face)};
+      p["face"_key] = std::string{tile_face_name(static_cast<tile_face>(f))};
       p["level"_key] = lvl;
       return p;
     };
-    if (!tc.em.execute(tc.ctx, std::make_unique<call_method_command>(ref, "set_tiles"_key, params(change.second),
-                                   "set_tiles"_key, params(old_ids), "TilemapComponent"_key)))
+    if (!tc.em.execute(tc.ctx, std::make_unique<call_method_command>(ref, "set_tiles"_key, params(change.ids),
+                                   "set_tiles"_key, params(change.old_ids), "TilemapComponent"_key)))
       throw tool_error("wrong_state", "the layer is locked; unlock it first");
-    changed += change.first.size();
+    if (phase == 1)
+      changed += change.cells.size();
   }
   if (grouped)
     tc.em.end_group();
@@ -204,7 +223,7 @@ json paint_tiles(tool_context& tc, const json& a) {
   const std::string face_name = a.value("face", std::string{a.contains("depth") ? "south" : "floor"});
   const auto at = parse_face_ref(face_name.empty() ? "floor" : face_name, a.value("level", 0));
   if (!at)
-    throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east or west");
+    throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east, west or ramp_north, ramp_south, ramp_east, ramp_west");
   if (!at->is_default() || a.contains("depth")) {
     if (!map->volume())
       throw tool_error("wrong_state", "only a volume map has these faces");
@@ -289,8 +308,8 @@ void register_tilemap_tools(tool_registry& reg) {
       {"tile", {{"type", "integer"}, {"description", "Exact tile id (no transitions)."}}},
       {"variant", {{"type", "integer"}, {"description", "Stamp variant; default random."}}},
       {"erase", {{"type", "boolean"}}},
-      {"face", {{"type", "string"}, {"enum", json::array({"floor", "bottom", "top", "north", "south", "east", "west"})},
-           {"description", "Volume maps: which face of the cell's block; 'top' is the floor one level up."}}},
+      {"face", {{"type", "string"}, {"enum", json::array({"floor", "bottom", "top", "north", "south", "east", "west", "ramp_north", "ramp_south", "ramp_east", "ramp_west"})},
+           {"description", "Volume maps: which face of the cell's block; 'top' is the floor one level up; 'ramp_<dir>' a ramp rising toward <dir> (replaces the cell's floor on that level)."}}},
       {"level", {{"type", "integer"}, {"description", "Block level, 0 = on the ground."}}},
       {"depth", {{"type", "integer"},
            {"description", "Volume maps, side view: cells are [column, level] on the 'face' (default south) of this "

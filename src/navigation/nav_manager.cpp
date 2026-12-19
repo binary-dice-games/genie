@@ -4,6 +4,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -25,6 +26,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace bdg::genie {
 
@@ -303,6 +305,51 @@ std::map<std::int64_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& 
   return out;
 }
 
+/// @brief Opens @p grid's cells of the floors of @p map above or below level
+///        0 and marks its ramps (spec/54_tilemap_levels DESIGN 3.5). A nav
+///        cell belongs to the tile whose cell holds its centre. A floor
+///        directly above a ramp is ignored, with one warning.
+void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_asset& ts) {
+  const tile_grid tgrid = map.grid(&ts);
+  if (!map.volume() || tgrid.orientation() != tile_orientation::Orthogonal)
+    return;
+  const transform2d world = map.world_transform(&ts);
+  bool warned = false;
+  for (const face_ref& at : map.faces()) {
+    if (!is_floor_like(at.face) || at.is_default())
+      continue;
+    const tile_coord rise = ramp_rise_step(at.face);
+    map.for_each_chunk(
+        [&](tile_coord chunk, const int32_t* ids) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i) {
+            if (!ids[i])
+              continue;
+            const tile_coord cell{
+                chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+            if (at.face == tile_face::floor && is_ramp(map.ramp_at(cell, at.level - 1))) {
+              if (!std::exchange(warned, true))
+                log_warning(kLogScene, "navigation: a floor directly above a ramp is ignored");
+              continue;
+            }
+            const std::optional<ramp_run> run = map.ramp_run_at(cell, at.level);
+            const auto poly = tgrid.cell_polygon(cell);
+            std::vector<vec2> world_poly;
+            for (int k = 0; k < poly.count; ++k)
+              world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
+            for_each_cell_in_polygon(grid, world_poly, [&](nav_cell_coord c) {
+              c.level = at.level;
+              // Level 0 is open within the bounds already (or blocked).
+              if (at.level != 0)
+                grid.mark_open(c);
+              if (run)
+                grid.set_ramp(c, rise.x, rise.y, run->low());
+            });
+          }
+        },
+        std::nullopt, at);
+  }
+}
+
 /// @brief Per-scene baked state. `dynamic_saved_cells` holds exactly the
 ///        cells `tick()` itself has overridden to blocked because of a
 ///        `nav_blocking_component` -- see `nav_manager.hpp`'s "Static bake,
@@ -397,6 +444,12 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
   for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset&) {
     for (tile_coord chunk : tilemap_collision_chunks(map))
       expand_bounds(tilemap_chunk_world_rect(map, chunk));
+    // Floors of other levels and ramps (spec/54_tilemap_levels).
+    if (map.volume())
+      for (const face_ref& at : map.faces())
+        if (is_floor_like(at.face) && !at.is_default())
+          for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
+            expand_bounds(tilemap_chunk_world_rect(map, chunk));
   });
 
   if (!bounds)
@@ -457,6 +510,12 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
           world_poly.push_back(world.apply(p));
         grid.add_wall(std::move(world_poly));
       }
+  });
+
+  // Levels (spec/54_tilemap_levels DESIGN 3.5): cells of other levels are
+  // walkable where a floor or ramp is; ramp cells link a level to the next.
+  for_each_baked_tilemap(sc, assets.get(), [&](object&, tilemap_component& map, const tileset_asset& ts) {
+    bake_levels(grid, map, ts);
   });
 
   // Pass 4: apply terrain cost for nav_terrain_component shapes -- after
@@ -574,6 +633,17 @@ std::optional<std::vector<vec2>> nav_manager::find_path(
   return row->grid->find_path(start, end, state->jump_height, state->jump_distance, allow_flight);
 }
 
+std::optional<std::vector<nav_point>> nav_manager::find_path_3d(
+    scene& sc, nav_point start, nav_point end, bool allow_flight) const {
+  scene_nav_state* state = impl_->find(scene_key(sc));
+  if (!state || state->vertical)
+    return std::nullopt;
+  nav_row* row = state->row(0.0f);
+  if (!row)
+    return std::nullopt;
+  return row->grid->find_path_3d(start, end, state->jump_height, state->jump_distance, allow_flight);
+}
+
 void nav_manager::for_each_wall(
     scene& sc, const std::function<void(const std::vector<vec2>&, std::optional<float>)>& fn) const {
   const scene_nav_state* state = impl_->find(scene_key(sc));
@@ -635,6 +705,9 @@ void nav_manager::for_each_cell_in_view(scene& sc, const rect& view_bounds,
       info.dynamically_blocked = row.dynamic_blocked_cells.count(c) > 0;
       info.terrain_cost = cell.terrain_cost;
       info.depth = depth;
+      info.level = c.level;
+      info.ramp_dx = cell.ramp_dx;
+      info.ramp_dy = cell.ramp_dy;
       fn(info);
     });
   }
@@ -679,15 +752,26 @@ void register_nav_manager() {
             vec2 start{p.as<float>("start_x"_key), p.as<float>("start_y"_key)};
             vec2 end{p.as<float>("end_x"_key), p.as<float>("end_y"_key)};
             bool allow_flight = p.get_as<bool>("allow_flight"_key, false);
-            auto path = static_cast<nav_manager&>(self).find_path(
-                *sc, start, end, allow_flight, p.get_as<float>("depth"_key, 0.0f));
+            auto& nm = static_cast<nav_manager&>(self);
+            std::optional<std::vector<nav_point>> path;
+            if (sc->vertical_physics()) {
+              if (auto flat = nm.find_path(*sc, start, end, allow_flight, p.get_as<float>("depth"_key, 0.0f))) {
+                path.emplace();
+                for (vec2 v : *flat)
+                  path->push_back({v, 0});
+              }
+            } else {
+              path = nm.find_path_3d(*sc, {start, p.get_as<int32_t>("start_level"_key, 0)},
+                  {end, p.get_as<int32_t>("end_level"_key, 0)}, allow_flight);
+            }
             result["found"_key] = path.has_value();
             if (path) {
               dynamic points{key_t{0U}};
               for (std::size_t i = 0; i < path->size(); ++i) {
                 dynamic pt;
-                pt["x"_key] = (*path)[i].x;
-                pt["y"_key] = (*path)[i].y;
+                pt["x"_key] = (*path)[i].point.x;
+                pt["y"_key] = (*path)[i].point.y;
+                pt["level"_key] = (*path)[i].level;
                 points[i] = std::make_shared<dynamic>(std::move(pt));
               }
               result["points"_key] = std::make_shared<dynamic>(std::move(points));
@@ -701,8 +785,10 @@ void register_nav_manager() {
                             "scene's already-baked grid. Params: \"scene\" (object), \"start_x\"/"
                             "\"start_y\" (float), \"end_x\"/\"end_y\" (float), \"allow_flight\" (bool, "
                             "optional, default false), \"depth\" (float, optional: the row in a "
-                            "vertical-plane scene, whose points are (x, -height)). Returns \"found\" (bool) and, if found, "
-                            "\"points\" (array of {\"x\", \"y\"}).")});
+                            "vertical-plane scene, whose points are (x, -height)), \"start_level\"/\"end_level\" "
+                            "(int, optional, default 0: the levels of a volume scene's floor plane, joined by ramps). "
+                            "Returns \"found\" (bool) and, if found, "
+                            "\"points\" (array of {\"x\", \"y\", \"level\"}).")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session navigation-mesh driver: bakes a cost-weighted grid per scene from "

@@ -66,6 +66,14 @@ const char* tile_face_name(tile_face face) {
     return "north";
   case tile_face::east:
     return "east";
+  case tile_face::ramp_south:
+    return "ramp_south";
+  case tile_face::ramp_west:
+    return "ramp_west";
+  case tile_face::ramp_north:
+    return "ramp_north";
+  case tile_face::ramp_east:
+    return "ramp_east";
   default:
     return "floor";
   }
@@ -74,7 +82,8 @@ const char* tile_face_name(tile_face face) {
 std::optional<tile_face> parse_tile_face(const std::string& name) {
   if (name == "bottom")
     return tile_face::floor;
-  for (tile_face f : {tile_face::floor, tile_face::south, tile_face::west, tile_face::north, tile_face::east})
+  for (tile_face f : {tile_face::floor, tile_face::south, tile_face::west, tile_face::north, tile_face::east,
+           tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north, tile_face::ramp_east})
     if (name == tile_face_name(f))
       return f;
   return std::nullopt;
@@ -508,7 +517,73 @@ std::vector<int32_t> tilemap_component::set_tiles(
     ++revision_;
     mark_owner_dirty();
   }
+  // A cell holds one floor or one ramp per level (spec/54 DESIGN 3.1).
+  if (volume() && is_floor_like(at.face)) {
+    for (tile_face other : {tile_face::floor, tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north,
+             tile_face::ramp_east}) {
+      if (other == at.face)
+        continue;
+      const face_ref there{other, at.level};
+      std::vector<tile_coord> cleared;
+      for (size_t i = 0; i < n; ++i)
+        if (ids[i] != 0 && in_range(cells[i]) && get_tile(cells[i], name, there) != 0)
+          cleared.push_back(cells[i]);
+      if (!cleared.empty())
+        set_tiles(cleared, std::vector<int32_t>(cleared.size(), 0), name, there);
+    }
+  }
   return previous;
+}
+
+tile_face tilemap_component::ramp_at(tile_coord c, int32_t level, const page_ref& page) const {
+  if (!volume())
+    return tile_face::floor;
+  for (tile_face f : {tile_face::ramp_south, tile_face::ramp_west, tile_face::ramp_north, tile_face::ramp_east})
+    if (get_tile(c, page, {f, level}) != 0)
+      return f;
+  return tile_face::floor;
+}
+
+std::optional<ramp_run> tilemap_component::ramp_run_at(tile_coord c, int32_t level, const page_ref& page) const {
+  const tile_face face = ramp_at(c, level, page);
+  if (!is_ramp(face))
+    return std::nullopt;
+  constexpr int32_t kMaxRun = 256;
+  const tile_coord up = ramp_rise_step(face);
+  auto holds = [&](int32_t k) { return get_tile({c.x + k * up.x, c.y + k * up.y}, page, {face, level}) != 0; };
+  int32_t below = 0, above = 0;
+  while (below + above + 1 < kMaxRun && holds(-(below + 1)))
+    ++below;
+  while (below + above + 1 < kMaxRun && holds(above + 1))
+    ++above;
+  return ramp_run{face, level, below, below + above + 1};
+}
+
+std::optional<float> tilemap_component::floor_height_at(vec2 cell_point, int32_t level, const page_ref& page) const {
+  const tile_coord c{static_cast<int32_t>(std::floor(cell_point.x)), static_cast<int32_t>(std::floor(cell_point.y))};
+  if (const auto run = ramp_run_at(c, level, page)) {
+    // How far up the cell the point is, 0 at its low edge.
+    const vec2 f{cell_point.x - static_cast<float>(c.x), cell_point.y - static_cast<float>(c.y)};
+    float t = 0.0f;
+    switch (run->face) {
+    case tile_face::ramp_south:
+      t = f.y;
+      break;
+    case tile_face::ramp_north:
+      t = 1.0f - f.y;
+      break;
+    case tile_face::ramp_east:
+      t = f.x;
+      break;
+    default:
+      t = 1.0f - f.x;
+      break;
+    }
+    return run->low() + (run->high() - run->low()) * t;
+  }
+  if (level == 0 || (volume() && get_tile(c, page, {tile_face::floor, level}) != 0))
+    return static_cast<float>(level);
+  return std::nullopt;
 }
 
 void tilemap_component::for_each_chunk(
@@ -1284,7 +1359,7 @@ void register_tilemap_component() {
         return r;
       },
       "Tile id at {x, y} of {page} (default: the active one; 0 = empty). A volume map also takes {face} (floor, "
-      "bottom, top, north, south, east, west) and {level}. Returns \"tile\".");
+      "bottom, top, north, south, east, west, ramp_north, ramp_south, ramp_east, ramp_west) and {level}. Returns \"tile\".");
   method_of(
       "set_tiles",
       [](dynamic& self, const dynamic& p) -> dynamic {

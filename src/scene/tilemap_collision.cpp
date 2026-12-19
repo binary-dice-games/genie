@@ -315,6 +315,8 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
   std::map<int32_t, std::shared_ptr<tilemap_component>> planes;
   std::map<int32_t, slice_collision> rows;
   for (const face_ref& at : map.faces()) {
+    if (is_ramp(at.face))
+      continue; // ramps are floors of the top-down plane (spec/54)
     map.for_each_chunk(
         [&](tile_coord chunk, const int32_t* ids) {
           for (int32_t i = 0; i < kTileChunkCells; ++i) {

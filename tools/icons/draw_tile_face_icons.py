@@ -51,6 +51,9 @@ ICONS = {
     # so the corner between them shows.
     "tile_face_sides": [(RIGHT, 140), (FRONT, 255)],
     "tile_face_top": [(TOP, 255)],
+    # A slope from the near bottom edge to the far top edge.
+    "tile_face_ramp": [([corner(0, 0, 0), corner(1, 0, 0), corner(1, 1, 1),
+                         corner(0, 1, 1)], 255)],
 }
 
 

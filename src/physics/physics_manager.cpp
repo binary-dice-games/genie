@@ -578,7 +578,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       for (const face_ref& at : map.faces())
         for (tile_coord chunk : map.chunk_coords(std::nullopt, at)) {
           stamp = stamp_mix(stamp, static_cast<uint64_t>(map.chunk_revision(chunk, at)));
-          stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(at.level * 8 +
+          stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(at.level * 16 +
               static_cast<int32_t>(at.face))));
         }
     }

@@ -1,6 +1,6 @@
 # 54_tilemap_levels -- stacked floors and ramps
 
-Status: planned; needs [../53_view_directions](../53_view_directions/DESIGN.md)
+Status: in progress (ramps and level navigation built, see the last section); needs [../53_view_directions](../53_view_directions/DESIGN.md)
 first. Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on 53 (volume maps, faces, row ordering),
@@ -57,6 +57,13 @@ trailing `level` (default 0) after `face`.
 A **ramp run** is the maximal line of contiguous ramp cells of one direction
 and level. It rises exactly one level over its length, linearly, so longer
 runs are gentler. The tile image's top points uphill.
+
+The four ramp faces are stored as chunk header face values 5-8
+(`ramp_south`, `ramp_west`, `ramp_north`, `ramp_east`: each side face value
+plus 4). `tilemap_component::ramp_at()`, `ramp_run_at()` and
+`floor_height_at()` read them; `set_tiles()` enforces the one-floor-or-ramp
+rule, and editor and MCP writes clear the other face first as their own undo
+step so that undo restores it.
 
 ### 3.2 Object elevation
 
@@ -117,7 +124,9 @@ upper floors that should open up on entering.
 first. Then row by row from far to near, and within a row level by level from
 the bottom: that level's floor and ramp faces (above level 0), then its side
 walls and objects, then its face-on walls. Ramps sort as floors of their
-lower level.
+lower level; level-0 ramps are ground, drawn after the floor and before
+everything standing on it. A ramp is drawn as one quad whose corners take the
+run's heights at its low and high edges.
 
 Painter's order cannot half-hide things under a floor, so an object, or a wall
 with covered cells on both sides, that has a drawn floor above its storey over
@@ -180,10 +189,14 @@ viewers see their own level; vision maps and fog stay level 0.
 - All tools paint on the active level. A wall stamp's rows go up from it, as
   in 53 section 4.
 - The Tileset editor gains the **Level Visibility** dropdown.
-- **Ramp** is a third face choice (53 section 4): set **Rise** (levels) and
-  drag; each level gets an equal share of the run, so successive ramps form a
-  staircase to the next storey. It rises away from the viewer (screen up) by
-  default, so it is visible as painted.
+- **Ramp** is a face choice beside Floor, Wall, Sides and Top (53 section
+  4): a **Rises toward** combo picks the world side (North default) and the
+  brush, rectangle and fill paint ramp cells on the active level, like
+  floors. Planned: a **Rise** (levels) setting that splits one drag into a
+  staircase over several levels.
+- **Ramp arrows:** in a flat (2D) top Scene view every ramp shows a white
+  arrow pointing uphill, so ramps and floors can be told apart. They are an
+  editor overlay, never drawn in game.
 - New objects, drags and drops take the active level as elevation; the
   Inspector edits `"elevation"`. Objects on other levels are tinted or hidden
   like tiles and are not click-selectable.
@@ -240,5 +253,24 @@ expected.
 ## Built ahead by 55
 
 `"elevation"`, the scene's `"level_height"` and signed levels exist
-([../55_side_view/PLAN.md](../55_side_view/PLAN.md)); the rest of this design
-is not implemented.
+([../55_side_view/PLAN.md](../55_side_view/PLAN.md)).
+
+## Ramps and level navigation, built ahead
+
+Ramp faces (3.1), their drawing and order (3.3), the editor's Ramp face and
+arrows (4) and navigation across levels (3.5) are implemented; see
+[PLAN.md](PLAN.md) for what remains of each step. Navigation details as built:
+
+- One `nav_grid` holds every level: `nav_cell_coord` gains `level`. Floors
+  and ramps of a volume map open nav cells whose centre lies in the tile's
+  cell; a ramp cell records its rise step and the height of its low edge.
+- A step uphill off a ramp's top end climbs to the level above; a step
+  downhill off a floor onto a lower ramp's top end descends. Ramp cells are
+  entered and left only along the rise, or sideways to a cell of the same
+  ramp at the same height. Straight-line checks (`segment_clear()`) treat
+  ramp cells as blocked, and string pulling keeps every ramp waypoint.
+- Walls, collision, terrain cost and dynamic obstacles still act on level 0
+  only (steps 4 and 5).
+- `nav_manager::find_path_3d()` and the script `find_path`'s
+  `start_level`/`end_level` and per-point `level` expose it; vertical-plane
+  scenes ignore levels.

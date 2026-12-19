@@ -198,8 +198,30 @@ paint all four side faces of the blocks under the brush or rectangle (a
 stamp gives each face one of its columns), then **Top** to paint over them. Top paints the upper face of the blocks
 on the active **Level** (Tiles panel, `PgUp`/`PgDn`), which is the floor of
 the level above; hover where the top face is drawn, one cell up the screen.
-For a wall two levels tall, set Level to 1. Raised floors are scenery
-for now: they do not collide and characters cannot walk on them.
+For a wall two levels tall, set Level to 1. Raised floors do not collide;
+navigation walks on them (below).
+
+**Ramps.** A ramp is a third kind of face beside floors and walls: a floor
+that rises from its level to the next. Choose **Ramp** in the Tiles panel and
+the side it rises toward in **Rises toward** (North, East, South, West, in
+world directions), then paint on the active Level like a floor. Contiguous
+ramp cells of one direction and level form a run that rises exactly one level
+over its length, so longer runs are gentler; the tile image's top points
+uphill. A cell holds one floor or one ramp per level: painting one replaces
+the other (one undo step). The Scene view draws an arrow pointing uphill on
+every ramp, since in a flat top view a ramp otherwise looks like a floor.
+Faces are named `ramp_north`, `ramp_east`, `ramp_south` and `ramp_west` by the
+side they rise toward.
+
+**Walking between levels.** Navigation bakes a grid per level: level 0 is open
+within the bounds as before, other levels only where a floor or ramp is. A
+ramp is entered and left only along its slope, from its low end on its own
+level or from the level above at its top end, so its sides are closed and no
+path cuts across it. `find_path` takes `start_level` and `end_level` and
+returns each point's `level`; the nav overlay shows the active Level, with a
+tick on ramp cells. A floor directly above a ramp is ignored. Characters do
+not yet change level on their own (spec/54 `FloorAgentComponent`): a game
+follows the path's levels itself.
 
 **In the game.** Walls are drawn standing when turned to the viewer; under
 [ground perspective](perspective.md) also those seen from the side. A wall tile whose
@@ -210,7 +232,7 @@ level-0 walls collide, block paths and occlude light. Side walls do not receive
 shadows.
 
 Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
-`south`, `east`, `west`) and `level` arguments of the tile methods and
+`south`, `east`, `west`, `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`) and `level` arguments of the tile methods and
 `paint_tiles`; `world_to_edge(x, y)` returns the cell and its nearest side.
 
 ## Pages: animated characters and objects

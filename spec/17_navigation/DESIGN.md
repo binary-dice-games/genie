@@ -315,3 +315,9 @@ state.
 
 A volume scene played in the vertical plane bakes one `Sideview` grid per depth
 row: [../55_side_view/DESIGN.md](../55_side_view/DESIGN.md) section 3.5.
+
+## Levels and ramps
+
+Volume scenes played on the floor plane path across levels joined by ramps:
+[../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md) section 3.5
+and its "Ramps and level navigation, built ahead" section.

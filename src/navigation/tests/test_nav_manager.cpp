@@ -679,3 +679,37 @@ TEST_F(NavManagerTest, VerticalSceneBakesAJumpableGridForEachDepthRow) {
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {1.5f, 0.5f}, 0.5f)); // ground
   EXPECT_FALSE(nav->find_path(*sc, {0.5f, -0.5f}, {7.5f, -0.5f}, false, 4.5f).has_value()) << "another row";
 }
+
+// -- Levels and ramps (spec/54_tilemap_levels/DESIGN.md section 3.5) ---------
+
+TEST_F(NavManagerTest, PathsClimbPaintedRampsToRaisedFloors) {
+  auto [sc, lyr] = make_scene();
+  auto map = add_tilemap(*lyr, nav_tileset());
+  (*map)["volume"_key] = true;
+  fill(*map, 0, 0, 9, 4, 2); // the ground, 20-unit cells
+  std::vector<genie::tile_coord> platform;
+  for (int32_t y = 0; y <= 4; ++y)
+    for (int32_t x = 6; x <= 9; ++x)
+      platform.push_back({x, y});
+  map->set_tiles(platform, std::vector<int32_t>(platform.size(), 2), std::nullopt, {genie::tile_face::floor, 1});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  nav->bake(*sc, params);
+  // Without a ramp the platform is out of reach.
+  EXPECT_FALSE(nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1}).has_value());
+
+  map->set_tiles({{3, 2}, {4, 2}, {5, 2}}, {2, 2, 2}, std::nullopt, {genie::tile_face::ramp_east, 0});
+  nav->bake(*sc, params);
+  const auto path = nav->find_path_3d(*sc, {{10.0f, 50.0f}, 0}, {{170.0f, 50.0f}, 1});
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->front().level, 0);
+  EXPECT_EQ(path->back().level, 1);
+  for (std::size_t i = 1; i < path->size(); ++i) {
+    if ((*path)[i].level == (*path)[i - 1].level)
+      continue;
+    // The climb leaves the ramp's top end (x in [100, 120]) eastward.
+    EXPECT_GT((*path)[i - 1].point.x, 100.0f);
+    EXPECT_LT((*path)[i - 1].point.x, 120.0f);
+    EXPECT_GT((*path)[i].point.x, 120.0f);
+  }
+}
