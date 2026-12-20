@@ -44,6 +44,11 @@
 #endif
 
 #include "src/rmi/transport/memory_transport.hpp"
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+#include "src/script_debug/script_debug_service.hpp"
+
+#include <SDL3/SDL_events.h>
+#endif // GENIE_ENABLE_SCRIPT_DEBUGGER
 
 #include <gflags/gflags.h>
 
@@ -228,6 +233,39 @@ void start_mcp(genie::server& server, const app::app_options& o) {
   }
 }
 #endif // GENIE_PLAYER_ONLY
+
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+/**
+ * @brief `--script_debug_port`: serve the script debugger (spec/58).
+ *
+ * While a script is paused the render thread waits in the debugger, so the
+ * idle hook keeps the window responsive: it drops input (scripts must not
+ * see keys pressed while paused) and, when the app is asked to quit, drops
+ * the client so the scripts resume and the normal quit path runs.
+ */
+void start_script_debugger(const app::app_options& o, genie::deferred_capable_renderer* gpu) {
+  if (o.script_debug_port == 0)
+    return;
+  auto& service = genie::script_debug_service::instance();
+  service.set_idle_hook([&service] {
+    SDL_PumpEvents();
+    // Presses, motion and text go; releases stay, so nothing sticks down.
+    for (SDL_EventType type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_TEXT_INPUT, SDL_EVENT_MOUSE_MOTION,
+             SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_WHEEL, SDL_EVENT_GAMEPAD_BUTTON_DOWN,
+             SDL_EVENT_GAMEPAD_AXIS_MOTION, SDL_EVENT_JOYSTICK_BUTTON_DOWN, SDL_EVENT_JOYSTICK_AXIS_MOTION,
+             SDL_EVENT_FINGER_DOWN, SDL_EVENT_FINGER_MOTION})
+      SDL_FlushEvent(type);
+    if (SDL_HasEvent(SDL_EVENT_QUIT) || SDL_HasEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED))
+      service.disconnect_client(); // the events stay queued for the renderer
+  });
+  service.set_quit_hook([gpu] { gpu->request_close(); });
+  service.set_wait_for_client(o.script_debug_wait);
+  if (service.listen(o.script_debug_bind, o.script_debug_port))
+    std::cout << "[genie] script debugger (DAP) at " << o.script_debug_bind << ':' << service.port() << std::endl;
+  else
+    std::cerr << "[genie] script debugger not started (see the log)\n";
+}
+#endif // GENIE_ENABLE_SCRIPT_DEBUGGER
 
 /// Everything up to (not including) starting the renderer: options,
 /// project, config layers, early-exit commands, rebake.
@@ -564,6 +602,9 @@ int run(int argc, char** argv) {
 #ifndef GENIE_PLAYER_ONLY
   start_mcp(server, o);
 #endif // GENIE_PLAYER_ONLY
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  start_script_debugger(o, gpu);
+#endif // GENIE_ENABLE_SCRIPT_DEBUGGER
 
   // --exit_after_frames counts frames the backend finished; an idle editor
   // only draws on demand, so keep asking for frames while counting. The

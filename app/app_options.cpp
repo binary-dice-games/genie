@@ -54,6 +54,12 @@ DEFINE_int32(mcp_port, 0, "Port of the MCP server (http://<mcp_bind>:<port>/mcp)
 DEFINE_string(mcp_bind, "127.0.0.1", "Bind address of the MCP server (localhost-only by default)");
 DEFINE_string(mcp_token, "", "If set, MCP clients must send 'Authorization: Bearer <token>' (config mcp.token)");
 #endif // GENIE_PLAYER_ONLY
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+// Builds without the script debugger reject these as unknown.
+DEFINE_int32(script_debug_port, 0, "Port of the script debugger (DAP, spec/58); 0 = off (config script_debug.port)");
+DEFINE_string(script_debug_bind, "127.0.0.1", "Bind address of the script debugger (localhost-only by default; config script_debug.bind)");
+DEFINE_bool(script_debug_wait, false, "With --script_debug_port: hold the first script until a debugger client is configured");
+#endif // GENIE_ENABLE_SCRIPT_DEBUGGER
 DEFINE_string(net_host, "", "Host a multiplayer session on this UDP port (bare --net_host: config net.port); implies --mode=game");
 DEFINE_string(net_connect, "", "Join the multiplayer session at address[:port] (default port: config net.port); implies --mode=game");
 DEFINE_string(net_mode, "client_server", "With --net_host: client_server (the host relays) or p2p (direct links)");
@@ -69,7 +75,8 @@ namespace bison = bdg::bison;
 
 constexpr const char* kFlagNames[] = {"project", "mode", "game", "scene", "renderer", "width", "height",
     "packages_url", "fullscreen", "vsync", "max_fps", "title", "log_level", "mute", "rebake", "exit_after_frames", "screenshot", "perf",
-    "list_scenes", "build", "clean_build", "new_project", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang"};
+    "list_scenes", "build", "clean_build", "new_project", "font_size", "config", "mcp_port", "mcp_bind", "mcp_token", "net_host", "net_connect", "net_mode", "net_name", "lang",
+    "script_debug_port", "script_debug_bind", "script_debug_wait"};
 
 /// Config-backed flags: flag name -> dotted genie::config key.
 struct config_key {
@@ -78,7 +85,8 @@ struct config_key {
 };
 constexpr config_key kConfigKeys[] = {{"width", "video.width"}, {"height", "video.height"},
     {"fullscreen", "video.fullscreen"}, {"vsync", "video.vsync"}, {"max_fps", "render.fps"}, {"mute", "audio.mute"},
-    {"mcp_port", "mcp.port"}, {"mcp_token", "mcp.token"}};
+    {"mcp_port", "mcp.port"}, {"mcp_token", "mcp.token"}, {"script_debug_port", "script_debug.port"},
+    {"script_debug_bind", "script_debug.bind"}};
 
 [[noreturn]] void bad(const std::string& flag, const std::string& value, const std::string& why) {
   throw app_error(kExitBadOption, "--" + flag + "=" + value + ": " + why);
@@ -134,6 +142,10 @@ void validate(const app_options& o) {
     bad("font_size", std::to_string(o.font_size), "must be positive");
   if (o.mcp_port < 0 || o.mcp_port > 65535)
     bad("mcp_port", std::to_string(o.mcp_port), "must be a TCP port or 0");
+  if (o.script_debug_port < 0 || o.script_debug_port > 65535)
+    bad("script_debug_port", std::to_string(o.script_debug_port), "must be a TCP port or 0");
+  if (o.script_debug_wait && o.script_debug_port == 0)
+    bad("script_debug_wait", "true", "needs --script_debug_port");
   if (o.renderer != "sdl3_gpu" && o.renderer != "sdl3_gl")
     bad("renderer", o.renderer, "expected sdl3_gpu or sdl3_gl");
   if (o.net_port < 0 || o.net_port > 65535)
@@ -313,6 +325,9 @@ app_options parse_app_options(const flag_map& flags) {
   o.mcp_port = integer(flags, "mcp_port", o.mcp_port);
   o.mcp_bind = str(flags, "mcp_bind", o.mcp_bind);
   o.mcp_token = str(flags, "mcp_token", "");
+  o.script_debug_port = integer(flags, "script_debug_port", o.script_debug_port);
+  o.script_debug_bind = str(flags, "script_debug_bind", o.script_debug_bind);
+  o.script_debug_wait = boolean(flags, "script_debug_wait", false);
   validate(o);
   return o;
 }
@@ -340,6 +355,10 @@ bison::dynamic_ptr command_line_config_layer(const flag_map& flags) {
       set_path(*layer, k.path, parsed.mcp_port);
     else if (flag == "mcp_token")
       set_path(*layer, k.path, parsed.mcp_token);
+    else if (flag == "script_debug_port")
+      set_path(*layer, k.path, parsed.script_debug_port);
+    else if (flag == "script_debug_bind")
+      set_path(*layer, k.path, parsed.script_debug_bind);
   }
   return layer;
 }
@@ -362,6 +381,8 @@ void resolve_from_config(app_options& o) {
   o.mute = config::get_as<bool>("audio.mute", o.mute);
   o.mcp_port = config::get_as<int32_t>("mcp.port", o.mcp_port);
   o.mcp_token = config::get_as<std::string>("mcp.token", o.mcp_token);
+  o.script_debug_port = config::get_as<int32_t>("script_debug.port", o.script_debug_port);
+  o.script_debug_bind = config::get_as<std::string>("script_debug.bind", o.script_debug_bind);
   validate(o);
 }
 

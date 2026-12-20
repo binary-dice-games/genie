@@ -70,6 +70,19 @@ class script_manager : public bison::dynamic {
   ///        frame deltas are multiplied by it. Null = real time.
   void set_game_time(game_time_ptr time) { game_time_ = std::move(time); }
 
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  /// @brief True once after the script debugger held the VM paused during
+  ///        a tick (spec/58_script_debugger section 4.2): the caller restarts
+  ///        the other managers' clocks so the pause is not simulated.
+  bool take_debugger_pause();
+#endif
+  /// @brief Wall-clock dt of the last tick() before time scaling.
+  float last_unscaled_dt() const {
+    return last_unscaled_dt_;
+  }
+
+  ~script_manager() override;
+
   /// @brief The live runtime (never null after configure()).
   script_runtime* runtime() {
     return runtime_.get();
@@ -82,6 +95,12 @@ class script_manager : public bison::dynamic {
   bool clock_started_ = false;
   float preroll_ = -1.0f;
   float last_dt_ = 0.0f;
+  float last_unscaled_dt_ = 0.0f;
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  void note_debugger_pause();
+  int debug_thread_id_ = 0; ///< script_debug_service session
+  bool debugger_paused_ = false;
+#endif
 };
 
 /// @brief Register `script_manager` as `"__GenieScriptManager"`.

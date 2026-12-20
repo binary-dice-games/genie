@@ -298,6 +298,11 @@ struct script_runtime::impl
   py_GlobalRef api = nullptr; ///< the `genie` module
   key_t current_scene{0U}; ///< scene of the running script
   std::uint32_t current_instance = 0; ///< key of the running script
+  /// Callback invoke() is running (script debugger frame label).
+  const char* current_callback = nullptr;
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  script_runtime::debug_hooks dbg_hooks; ///< spec/58_script_debugger
+#endif
   int pointer_listeners = 0; ///< instances with pointer callbacks
   int32_t rpc_sender = 0; ///< peer of the remote call running, or 0
   /// NetVars by object id, rebuilt by reconcile().
@@ -945,8 +950,13 @@ struct script_runtime::impl
           std::string{"scripting disabled for this session: "} + e.what());
       return false;
     }
-    vm->set_print_sink(
-        [](std::string_view line) { log_info(kLogComponent, line); });
+    vm->set_print_sink([this](std::string_view line) {
+      log_info(kLogComponent, line);
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+      if (dbg_hooks.output)
+        dbg_hooks.output("stdout", std::string{line} + "\n");
+#endif
+    });
     registry()[vm->index()] = this;
     script_vm::entry e(*vm);
     internal = py_newmodule("_genie");
@@ -1222,10 +1232,13 @@ struct script_runtime::impl
       return;
     inst.state = inst_state::faulted;
     inst.error = error;
-    log_error(
-        kLogComponent,
-        "script '" + inst.script + "' on object '" + inst.object_name +
-            "' (slot " + std::to_string(inst.slot) + ") stopped:\n" + error);
+    std::string message = "script '" + inst.script + "' on object '" + inst.object_name +
+        "' (slot " + std::to_string(inst.slot) + ") stopped:\n" + error;
+    log_error(kLogComponent, message);
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+    if (dbg_hooks.output)
+      dbg_hooks.output("stderr", message + "\n");
+#endif
   }
 
   bool budget_ok() {
@@ -1274,6 +1287,13 @@ struct script_runtime::impl
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, inst);
+    const char* previous_callback = current_callback;
+    current_callback = name;
+    struct restore_callback {
+      const char*& slot;
+      const char* value;
+      ~restore_callback() { slot = value; }
+    } restore{current_callback, previous_callback};
     py_Ref self = py_pushtmp();
     if (!fetch(inst.handle, self))
       return false;
@@ -1378,6 +1398,12 @@ struct script_runtime::impl
       return;
     if (!ensure_vm())
       return;
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+    // Outside any VM entry: the debugger binds, serves queued requests and
+    // may wait for its client here (spec/58_script_debugger section 4.1).
+    if (dbg_hooks.vm_ready)
+      dbg_hooks.vm_ready(vm);
+#endif
     collect_netvars(desired);
     for (auto& [k, inst] : instances)
       inst->seen = false;
@@ -1902,6 +1928,13 @@ struct script_runtime::impl
     script_vm::entry e(*vm);
     stack_mark mark;
     caller_scope caller(*this, inst);
+    const char* previous_callback = current_callback;
+    current_callback = name.c_str();
+    struct restore_callback {
+      const char*& slot;
+      const char* value;
+      ~restore_callback() { slot = value; }
+    } restore{current_callback, previous_callback};
     py_Ref self = py_pushtmp();
     if (!fetch(inst.handle, self) || !py_pushmethod(py_name(name.c_str())))
       return;
@@ -3766,6 +3799,31 @@ dynamic_ptr script_runtime::script_state(
   }
   return dynamic_ptr{nullptr};
 }
+
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+void script_runtime::set_debug_hooks(debug_hooks hooks) {
+  std::lock_guard lock(impl_->mutex);
+  impl_->dbg_hooks = std::move(hooks);
+}
+
+std::string script_runtime::debug_entry_label() {
+  std::lock_guard lock(impl_->mutex);
+  const impl::instance_rec* running = nullptr;
+  for (const auto& [k, inst] : impl_->instances) {
+    if (inst->key == impl_->current_instance) {
+      running = inst.get();
+      break;
+    }
+  }
+  if (running == nullptr)
+    return {};
+  std::string label = impl_->current_callback != nullptr ? impl_->current_callback : "script";
+  if (!running->class_name.empty())
+    label += " - " + running->class_name;
+  return label + " on '" + running->object_name +
+      "' (slot " + std::to_string(running->slot) + ")";
+}
+#endif
 
 dynamic_ptr script_runtime::param_schema(
     const std::string& script,

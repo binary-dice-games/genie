@@ -1,0 +1,161 @@
+{
+  "name": "vscode-genie-debug",
+  "displayName": "genie Script Debugger",
+  "description": "Debug genie's Python scripts: breakpoints, watches, call stacks and stepping over the engine's built-in Debug Adapter Protocol server.",
+  "version": "0.1.0",
+  "publisher": "binary-dice-games",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Debuggers"
+  ],
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onDebugResolve:genie",
+    "onCommand:genie.attachScriptDebugger"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "genie.attachScriptDebugger",
+        "title": "genie: Attach to Script Debugger"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "python"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "genie",
+        "label": "genie Scripts",
+        "languages": [
+          "python"
+        ],
+        "configurationAttributes": {
+          "attach": {
+            "properties": {
+              "host": {
+                "type": "string",
+                "description": "Address genie's script debugger listens on.",
+                "default": "127.0.0.1"
+              },
+              "port": {
+                "type": "number",
+                "description": "Port given to genie with --script_debug_port.",
+                "default": 6110
+              },
+              "projectRoot": {
+                "type": "string",
+                "description": "Local genie project folder, for mapping script paths.",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause at the first script line executed.",
+                "default": false
+              }
+            }
+          },
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The genie executable."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "genie's arguments; --script_debug_port and --script_debug_wait are appended.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory of genie.",
+                "default": "${workspaceFolder}"
+              },
+              "host": {
+                "type": "string",
+                "description": "Address to connect to.",
+                "default": "127.0.0.1"
+              },
+              "port": {
+                "type": "number",
+                "description": "Port for --script_debug_port.",
+                "default": 6110
+              },
+              "projectRoot": {
+                "type": "string",
+                "description": "Local genie project folder, for mapping script paths.",
+                "default": "${workspaceFolder}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause at the first script line executed.",
+                "default": false
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "genie",
+            "request": "attach",
+            "name": "Attach to genie scripts",
+            "port": 6110,
+            "projectRoot": "${workspaceFolder}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "genie: Attach to scripts",
+            "description": "Attach to a running genie started with --script_debug_port.",
+            "body": {
+              "type": "genie",
+              "request": "attach",
+              "name": "Attach to genie scripts",
+              "port": 6110,
+              "projectRoot": "^\"\\${workspaceFolder}\""
+            }
+          },
+          {
+            "label": "genie: Launch and debug scripts",
+            "description": "Start genie and debug its scripts from the first line.",
+            "body": {
+              "type": "genie",
+              "request": "launch",
+              "name": "Launch genie",
+              "program": "genie",
+              "args": [
+                "--project=^\"\\${workspaceFolder}\"",
+                "--mode=game"
+              ],
+              "port": 6110,
+              "projectRoot": "^\"\\${workspaceFolder}\""
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "npm run compile && vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.80.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.4.0"
+  }
+}

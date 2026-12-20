@@ -18,6 +18,10 @@
 #include <string_view>
 #include <vector>
 
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+struct py_Frame; // PocketPy's opaque frame type (pocketpy.h)
+#endif
+
 namespace bdg::genie {
 
 /// @brief Resource limits for one VM (DESIGN 5.5). Read from
@@ -151,6 +155,48 @@ class script_vm {
   /// @brief Module allowlist (DESIGN 5.2).
   static const std::vector<std::string>& allowed_modules();
 
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  /**
+   * @brief Receives PocketPy trace events while a script debugger is
+   *        attached (spec/58_script_debugger/DESIGN.md section 3.4).
+   *        Called on the thread running the VM, inside an entry.
+   */
+  class debug_hook {
+   public:
+    virtual ~debug_hook() = default;
+    /// @param event 0 = new line, 1 = frame pushed, 2 = frame popped
+    ///        (PocketPy's `py_TraceEvent`).
+    virtual void on_trace(py_Frame* frame, int event) = 0;
+  };
+
+  /// @brief Install (or, with nullptr, remove) the debug hook. Call outside
+  ///        any VM entry.
+  void set_debug_hook(debug_hook* hook);
+  debug_hook* get_debug_hook() const {
+    return debug_hook_;
+  }
+
+  /**
+   * @brief Suspend the watchdog and CPU budgets while the debugger holds the
+   *        VM paused (DESIGN 4.2). Call inside an entry; pair with
+   *        resume_limits(), which re-arms the remaining callback budget and
+   *        excludes the paused time from the frame budget.
+   */
+  void suspend_limits();
+  /// @brief See suspend_limits().
+  void resume_limits();
+  /**
+   * @brief Arm a fresh watchdog of @p ms for code the debugger runs while
+   *        paused (watches, `repr`). Pair with end_debug_budget().
+   */
+  void begin_debug_budget(int ms);
+  /// @brief Disarm the debug budget; true if it ran out.
+  bool end_debug_budget();
+  /// @brief Nanoseconds spent paused since the last call (frame `dt`
+  ///        excludes them).
+  std::int64_t take_paused_ns();
+#endif
+
   /**
    * @brief RAII VM entry: process-wide lock, VM switch, and (for the
    *        outermost entry) the watchdog deadline -- the smaller of the
@@ -193,6 +239,12 @@ class script_vm {
   double frame_used_ms_ = 0.0;
   int depth_ = 0;
   std::int64_t entry_start_ns_ = 0;
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  debug_hook* debug_hook_ = nullptr;
+  std::int64_t paused_at_ns_ = 0;
+  std::int64_t paused_remaining_ns_ = 0;
+  std::int64_t paused_total_ns_ = 0;
+#endif
 
   friend struct script_vm_hooks;
 };

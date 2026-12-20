@@ -223,6 +223,12 @@ Most everyday Python works; a few differences matter in scripts:
 - Built-in types such as `str` cannot be subclassed.
 - There is no full standard library (see the import list above).
 
+## Debugging
+
+Breakpoints, watches, call stacks and stepping from VS Code (or any DAP
+client): start genie with `--script_debug_port`; see
+[script_debugging.md](script_debugging.md).
+
 ## Driving scripts from outside
 
 `script_manager` (`find_manager("script_manager")` over RMI) exposes `status()` (per-slot state and errors),

@@ -7,6 +7,9 @@
 #include "src/logging/genie_log.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/server/genie_context.hpp"
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+#include "src/script_debug/script_debug_service.hpp"
+#endif
 
 #include <algorithm>
 
@@ -102,6 +105,13 @@ json mcp_service::call_tool(const json& params) {
   wish::sync_context_ptr sync = provider_ ? provider_() : nullptr;
   if (!sync)
     throw tool_error("wrong_state", "no editor session is connected yet");
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  // The render thread holds the session while a script is paused at a
+  // breakpoint: fail now instead of blocking the agent
+  // (spec/58_script_debugger/DESIGN.md section 4.7).
+  if (script_debug_service::instance().any_paused())
+    throw tool_error("wrong_state", "the session is paused in the script debugger; resume it first");
+#endif
   json result;
   std::function<json()> after_unlock;
   {

@@ -84,6 +84,12 @@ struct app_options {
   int32_t mcp_port = 0;           ///< `--mcp_port` / `mcp.port`.
   std::string mcp_bind = "127.0.0.1"; ///< `--mcp_bind`.
   std::string mcp_token;          ///< `--mcp_token` / `mcp.token`.
+  /// `--script_debug_port` / `script_debug.port`: DAP port, 0 = off
+  /// (spec/58_script_debugger). Only builds with
+  /// GENIE_ENABLE_SCRIPT_DEBUGGER accept the flags.
+  int32_t script_debug_port = 0;
+  std::string script_debug_bind = "127.0.0.1"; ///< `--script_debug_bind` / `script_debug.bind`.
+  bool script_debug_wait = false; ///< `--script_debug_wait`: hold scripts until configured.
   /// @name Multiplayer (spec/39_networking/DESIGN.md section 13.3)
   /// Any of them implies game mode; `--mode=editor` conflicts.
   /// @{
