@@ -195,6 +195,7 @@ void layer::remove_subtree_cells(object& obj) {
 }
 
 void layer::remove_subtree(object& obj) {
+  ++component_generation_;
   remove_subtree_cells(obj);
   remove_subtree_components(obj);
 }
@@ -235,6 +236,7 @@ void layer::remove_subtree_components(object& obj) {
 
 void layer::invalidate_component_index() {
   component_index_built_ = false;
+  ++component_generation_;
 }
 
 void layer::rebuild_component_index() {
@@ -262,10 +264,15 @@ void layer::rebuild_component_index() {
 }
 
 std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {
-  rebuild_quad_tree();
   std::vector<mesh_cell_ref> out;
-  quad_tree_.query(world_rect, out);
+  query(world_rect, out);
   return out;
+}
+
+void layer::query(const rect& world_rect, std::vector<mesh_cell_ref>& out) {
+  rebuild_quad_tree();
+  out.clear();
+  quad_tree_.query(world_rect, out);
 }
 
 void layer::for_each_descendant(const std::function<void(object&)>& fn) const {

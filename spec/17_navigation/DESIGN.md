@@ -75,6 +75,12 @@ itself already found for that span. Both costs are in cell units (a segment's
 length divided by the cell size, times terrain cost), so the comparison holds
 at any cell size.
 
+`segment_clear()` tests the cells a segment passes through and their
+neighbours (O(length), the same answer as scanning the segment's bounding
+box), and only the walls registered in the 8 × 8-cell buckets along it.
+`string_pull()` stops looking ahead from a waypoint after 16 consecutive
+failed candidates (spec/59_main_loop_performance/DESIGN.md section 5.2, D2).
+
 `bake()`/`find_path()` are each also exposed as bison methods
 (spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit), taking the target
 `scene` as a `dynamic_ptr` param (`nav_manager` has no `scene_manager`

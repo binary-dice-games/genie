@@ -214,6 +214,17 @@ int32_t scene::slice_of(const object& obj) const {
   return slice_at(depth_coordinate(obj));
 }
 
+std::uint64_t scene::component_generation() const {
+  std::uint64_t h = 1469598103934665603ull;
+  const auto mix = [&h](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  for_each_layer_ordered([&](key_t, layer& lyr) {
+    mix(reinterpret_cast<std::uintptr_t>(&lyr));
+    mix(lyr.component_generation());
+    mix(lyr.visible() ? 1u : 0u);
+  });
+  return h;
+}
+
 void scene::reindex_objects() {
   object_index_.clear();
   for_each_layer_ordered([this](key_t, layer& lyr) {

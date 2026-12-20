@@ -124,8 +124,12 @@ struct nav_overlay_cell {
  * notified or re-routed when a cell along its remaining path becomes
  * blocked. `tick()` publishes `"nav_grid_changed"_key` (source id unset --
  * a scene-wide event, not tied to one object) whenever the dynamic overlay
- * actually changes, so calling code that wants to react can subscribe and
- * decide to re-query -- no automatic replanning is implemented.
+ * actually changes, with the changed cells' world bounds as params
+ * (`"min_x"`, `"min_y"`, `"max_x"`, `"max_y"`), so calling code that wants
+ * to react can subscribe and re-query only when its path crosses them -- no
+ * automatic replanning is implemented. An obstacle is re-rasterized only
+ * when its transform, shape or row changed (spec/59_main_loop_performance/
+ * DESIGN.md section 5.4).
  */
 class nav_manager : public bison::dynamic {
  public:
@@ -213,6 +217,13 @@ class nav_manager : public bison::dynamic {
   ///        blocked by a `nav_blocking_component` (as opposed to static
   ///        geometry) -- distinguishes the two blocking sources for tests.
   bool debug_cell_dynamically_blocked(scene& sc, vec2 world_point, float depth = 0.0f) const;
+
+  /// @brief How many times `tick()` rasterized a `nav_blocking_component`
+  ///        into @p sc's grid since the last bake: once per obstacle, and
+  ///        again only when its transform, shape or row changed
+  ///        (spec/59_main_loop_performance/DESIGN.md section 5.4; test
+  ///        introspection).
+  std::size_t debug_obstacles_rasterized(scene& sc) const;
 
   /// @brief Calls @p fn with the world polygon of each tile wall baked into
   ///        @p sc's grid (`nav_grid::add_wall()`), for the same overlay.

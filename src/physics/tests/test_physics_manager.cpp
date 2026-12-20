@@ -698,6 +698,44 @@ TEST_F(PhysicsManagerTest, RepaintRebuildsOnlyDirtyChunk) {
   EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 5u);
 }
 
+// ── Sync memo (spec/59_main_loop_performance step 2) ───────────────────────
+
+TEST_F(PhysicsManagerTest, UnchangedTilemapIsSkipped) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  add_floor_map(*lyr, map_obj, physics_tileset());
+  physics->debug_step(*sc, kFixedDt);
+  const size_t builds = physics->debug_tilemap_chunk_builds(*sc);
+  const size_t skips = physics->debug_tilemap_skips(*sc);
+  for (int i = 0; i < 5; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_skips(*sc), skips + 5);
+  EXPECT_EQ(physics->debug_tilemap_chunk_builds(*sc), builds);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 4u);
+}
+
+TEST_F(PhysicsManagerTest, TileEditAndMoveDefeatTheSyncMemo) {
+  auto [sc, lyr] = make_scene();
+  std::shared_ptr<genie::object> map_obj;
+  auto map = add_floor_map(*lyr, map_obj, physics_tileset());
+  physics->debug_step(*sc, kFixedDt);
+  const size_t skips = physics->debug_tilemap_skips(*sc);
+
+  map->set_tiles({{5, 3}}, {1}); // a tile edit
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_skips(*sc), skips);
+  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, map_obj->id()), 5u);
+
+  // A moved map: every chunk is rebuilt at its new place.
+  const size_t builds = physics->debug_tilemap_chunk_builds(*sc);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(8.0f, 0.0f);
+  map_obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_tilemap_skips(*sc), skips);
+  EXPECT_GT(physics->debug_tilemap_chunk_builds(*sc), builds);
+}
+
 TEST_F(PhysicsManagerTest, TilesetEditRebuildsTilemap) {
   auto [sc, lyr] = make_scene();
   std::shared_ptr<genie::object> map_obj;
@@ -1290,4 +1328,105 @@ TEST_F(PhysicsManagerTest, VerticalRowsAreSeparateWorldsAndAScriptCanMoveABodyTo
   for (int i = 0; i < 120; ++i)
     physics->debug_step(*sc, kFixedDt);
   EXPECT_NEAR(pose_of(*far_row).z(), 0.5f, 0.1f);
+}
+
+// ── Sync once per tick, move-event write-back (spec/59 step 3) ──────────────
+
+namespace {
+
+/// A box resting (eventually asleep) on wide static ground, in @p lyr.
+std::shared_ptr<genie::object> add_box_on_ground(genie::layer& lyr, float box_y) {
+  auto ground = genie::object::create("Ground");
+  auto ground_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  ground_pose->set_position(0.0f, 10.0f);
+  ground->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground_pose)});
+  auto ground_rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*ground_rb)["body_type"_key] = "Static"_key;
+  (*ground_rb)["width"_key] = 100.0f;
+  (*ground_rb)["height"_key] = 20.0f;
+  ground->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground_rb)});
+  lyr.add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+
+  auto box = genie::object::create("Box");
+  auto box_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  box_pose->set_position(0.0f, box_y);
+  box->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box_pose)});
+  auto box_rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*box_rb)["body_type"_key] = "Dynamic"_key;
+  box->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box_rb)});
+  lyr.add_object("Box"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(box)});
+  return box;
+}
+
+} // namespace
+
+TEST_F(PhysicsManagerTest, SleepingBodyIsNoLongerWrittenBack) {
+  auto [sc, lyr] = make_scene();
+  auto box = add_box_on_ground(*lyr, -0.5f);
+  for (int i = 0; i < 600; ++i) // Box2D's sleep time is 0.5 s at rest
+    physics->debug_step(*sc, kFixedDt);
+  const size_t written = physics->debug_bodies_written(*sc);
+  ASSERT_GT(written, 0u);
+  for (int i = 0; i < 60; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  EXPECT_EQ(physics->debug_bodies_written(*sc), written) << "a sleeping body was written back";
+  EXPECT_NEAR(position_y(*box), -0.5f, 0.05f);
+}
+
+TEST_F(PhysicsManagerTest, SleepingBodyPoseMovedByAScriptIsSnappedBack) {
+  auto [sc, lyr] = make_scene();
+  auto box = add_box_on_ground(*lyr, -0.5f);
+  for (int i = 0; i < 600; ++i)
+    physics->debug_step(*sc, kFixedDt);
+  const float rest_y = position_y(*box);
+  auto* pose = dynamic_cast<genie::pose_component*>(box->find_component("PoseComponent"_key));
+  pose->set_position(5.0f, -20.0f); // a teleport that never reaches the body
+  physics->debug_step(*sc, kFixedDt);
+  EXPECT_FLOAT_EQ(position_y(*box), rest_y);
+  EXPECT_NEAR(pose->position().x, 0.0f, 0.05f);
+}
+
+TEST_F(PhysicsManagerTest, MultiStepTickMatchesSingleSteps) {
+  // The same falling box, stepped 5 times in one tick() and by 5 debug_step()s.
+  auto [sc_tick, lyr_tick] = make_scene();
+  auto box_tick = add_box_on_ground(*lyr_tick, -4.0f);
+  physics->reset_clock(1.0f); // a long frame: tick() runs kMaxStepsPerTick (5) steps
+  physics->tick(*sc_tick);
+  ASSERT_EQ(physics->last_step_count(*sc_tick), 5);
+
+  auto other_events = genie::event_manager::instantiate();
+  auto other = genie::physics_manager::instantiate(other_events);
+  auto [sc_steps, lyr_steps] = make_scene();
+  auto box_steps = add_box_on_ground(*lyr_steps, -4.0f);
+  for (int i = 0; i < 5; ++i)
+    other->debug_step(*sc_steps, kFixedDt);
+
+  EXPECT_FLOAT_EQ(position_y(*box_tick), position_y(*box_steps));
+  EXPECT_GT(position_y(*box_tick), -4.0f);
+}
+
+TEST_F(PhysicsManagerTest, TriggerCallbackRemovingAnObjectMidTickIsSafe) {
+  auto [sc, lyr] = make_scene();
+  auto zone = make_object_with_pose("Zone", 0.0f, 0.0f);
+  add_trigger(*zone);
+  lyr->add_object("Zone"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(zone)});
+  auto visitor = make_object_with_pose("Visitor", 0.0f, 0.0f);
+  add_rigidbody(*visitor, "Dynamic"_key);
+  lyr->add_object("Visitor"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(visitor)});
+  genie::layer* layer_ptr = lyr.get();
+  genie::object* visitor_ptr = visitor.get();
+  bool removed = false;
+  zone->addMethod("on_enter"_rkey, method{[&](dynamic&, const dynamic&) -> dynamic {
+    if (!removed) {
+      removed = true;
+      layer_ptr->remove_subtree(*visitor_ptr);
+      genie::remove_collection_entry(*layer_ptr, "objects"_key, "Visitor"_key);
+    }
+    return dynamic{};
+  }});
+  physics->reset_clock(1.0f);
+  EXPECT_NO_THROW(physics->tick(*sc));
+  EXPECT_TRUE(removed);
+  EXPECT_EQ(physics->debug_live_body_count(*sc), 0u);
+  EXPECT_NO_THROW(physics->tick(*sc));
 }

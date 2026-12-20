@@ -364,6 +364,67 @@ TEST_F(NavManagerTest, NavGridChangedFiresOnlyWhenTheDynamicOverlayActuallyChang
   EXPECT_EQ(fire_count, 1);
 }
 
+// ── Incremental obstacles (spec/59_main_loop_performance step 7) ──────────
+
+TEST_F(NavManagerTest, StillObstacleIsRasterizedOnceAndMovingItUpdatesOnlyItsCells) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+
+  auto door = make_object_with_pose("Door", 0.0f, 50.0f);
+  add_nav_blocking(*door, 20.0f, 20.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  for (int i = 0; i < 5; ++i)
+    nav->tick(*sc);
+  EXPECT_EQ(nav->debug_obstacles_rasterized(*sc), 1u);
+  ASSERT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 50.0f}));
+
+  auto* pose = dynamic_cast<genie::pose_component*>(door->find_component("PoseComponent"_key));
+  pose->set_position(-60.0f, 50.0f);
+  nav->tick(*sc);
+  EXPECT_EQ(nav->debug_obstacles_rasterized(*sc), 2u);
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {0.0f, 50.0f}));
+  EXPECT_FALSE(nav->debug_cell_dynamically_blocked(*sc, {0.0f, 50.0f}));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {-60.0f, 50.0f}));
+}
+
+TEST_F(NavManagerTest, NavGridChangedCarriesTheChangedBounds) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+
+  genie::rect changed{};
+  int fire_count = 0;
+  events->subscribe("nav_grid_changed"_key, [&](const genie::event& e) {
+    ++fire_count;
+    ASSERT_TRUE(e.params);
+    changed = {{e.params->get_as<float>("min_x"_key, 0.0f), e.params->get_as<float>("min_y"_key, 0.0f)},
+        {e.params->get_as<float>("max_x"_key, 0.0f), e.params->get_as<float>("max_y"_key, 0.0f)}};
+  });
+  auto door = make_object_with_pose("Door", 0.0f, 50.0f);
+  add_nav_blocking(*door, 20.0f, 20.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  nav->tick(*sc);
+  ASSERT_EQ(fire_count, 1);
+  // The door covers x and y within 10 of (0, 50): cells -10..10 and 40..60.
+  EXPECT_LE(changed.min.x, -10.0f);
+  EXPECT_GE(changed.max.x, 10.0f);
+  EXPECT_LE(changed.min.y, 40.0f);
+  EXPECT_GE(changed.max.y, 60.0f);
+  EXPECT_GE(changed.min.x, -20.0f);
+  EXPECT_LE(changed.max.x, 20.0f);
+}
+
 // ── agent_radius dilation ─────────────────────────────────────────────────
 
 TEST_F(NavManagerTest, AgentRadiusGrowsBlockedCellsOutward) {

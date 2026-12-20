@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 
+using bdg::genie::nav_cell;
 using bdg::genie::nav_cell_coord;
 using bdg::genie::nav_grid;
 using bdg::genie::nav_mode;
@@ -486,4 +488,139 @@ TEST(NavGridVolumeTest, AFlyerRisesThroughTheAirButNotThroughAFloor) {
   EXPECT_FALSE(grid.find_path_3d({{1.5f, 2.5f}, 0}, {{1.5f, 2.5f}, 1}).has_value());
   // Outside the volume's levels there is nothing to fly in.
   EXPECT_FALSE(grid.is_flyable({1, 1, 3}));
+}
+
+// ── Line of sight in O(length) (spec/59_main_loop_performance step 5) ────────
+
+namespace {
+
+/// @brief The bounding-box scan `segment_clear()` used before spec 59, over
+///        cells only (no walls): the reference the walk along the segment
+///        must agree with.
+bool reference_cells_clear(const nav_grid& grid, vec2 a, vec2 b) {
+  const nav_cell_coord ca = grid.world_to_cell(a), cb = grid.world_to_cell(b);
+  const vec2 dir = b - a;
+  for (int32_t cy = std::min(ca.cy, cb.cy) - 1; cy <= std::max(ca.cy, cb.cy) + 1; ++cy)
+    for (int32_t cx = std::min(ca.cx, cb.cx) - 1; cx <= std::max(ca.cx, cb.cx) + 1; ++cx) {
+      const auto* cell = grid.find_cell({cx, cy});
+      if (cell && cell->walkable && !cell->is_ramp())
+        continue;
+      if (grid.cell_rect({cx, cy}).intersect_ray(a, dir).hit)
+        return false;
+    }
+  return true;
+}
+
+} // namespace
+
+TEST(NavGridLineOfSight, SegmentClearMatchesTheBoundingBoxScan) {
+  std::mt19937 rng(3);
+  int blocked = 0;
+  for (int trial = 0; trial < 8; ++trial) {
+    nav_grid grid(trial % 2 ? 32.0f : 1.0f, nav_mode::topdown);
+    const float cs = grid.cell_size();
+    for (int y = 0; y < 48; ++y)
+      for (int x = 0; x < 48; ++x)
+        grid.mark_open({x, y});
+    for (int y = 0; y < 48; ++y)
+      for (int x = 0; x < 48; ++x)
+        if (static_cast<int>(rng() % 100) < 5 + trial * 3)
+          grid.mark_blocked({x, y});
+    std::uniform_real_distribution<float> coord(-2.0f * cs, 50.0f * cs);
+    for (int q = 0; q < 1000; ++q) {
+      vec2 a{coord(rng), coord(rng)}, b{coord(rng), coord(rng)};
+      if (q % 5 == 0) { // cell centres, the string-pull case
+        a = {(static_cast<float>(rng() % 48) + 0.5f) * cs, (static_cast<float>(rng() % 48) + 0.5f) * cs};
+        b = {(static_cast<float>(rng() % 48) + 0.5f) * cs, (static_cast<float>(rng() % 48) + 0.5f) * cs};
+      }
+      if (q % 7 == 0)
+        b.x = a.x; // vertical
+      if (q % 11 == 0)
+        b.y = a.y; // horizontal
+      if (q % 13 == 0)
+        b = a; // a point
+      const bool expected = reference_cells_clear(grid, a, b);
+      blocked += expected ? 0 : 1;
+      ASSERT_EQ(grid.segment_clear(a, b), expected)
+          << "trial " << trial << " a (" << a.x << ", " << a.y << ") b (" << b.x << ", " << b.y << ")";
+    }
+  }
+  EXPECT_GT(blocked, 0);
+}
+
+TEST(NavGridLineOfSight, WallsAreFoundAcrossBuckets) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x)
+      grid.mark_open({x, y});
+  // A thin wall at y = 30.05 spanning many 8-cell buckets.
+  grid.add_wall({{2.0f, 30.0f}, {60.0f, 30.0f}, {60.0f, 30.1f}, {2.0f, 30.1f}});
+  EXPECT_FALSE(grid.segment_clear({40.5f, 20.5f}, {41.5f, 40.5f}));
+  EXPECT_FALSE(grid.segment_clear({3.5f, 0.5f}, {58.5f, 63.5f}));
+  EXPECT_TRUE(grid.segment_clear({0.5f, 10.5f}, {63.5f, 20.5f}));
+  EXPECT_TRUE(grid.segment_clear({61.5f, 10.5f}, {61.5f, 50.5f})); // past its end
+}
+
+TEST(NavGridLineOfSight, LongOpenCorridorStillPullsToTwoPoints) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int x = 0; x < 200; ++x)
+    grid.mark_open({x, 0});
+  const auto path = grid.find_path({0.5f, 0.5f}, {199.5f, 0.5f});
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->size(), 2u);
+}
+
+// ── Region labels (spec/59_main_loop_performance step 6) ─────────────────────
+
+namespace {
+
+/// @brief An open 32 x 32 top-down grid whose corner cell (30, 30) is walled
+///        in by a blocked L, labelled.
+nav_grid walled_corner_grid() {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 32; ++x)
+      grid.mark_open({x, y});
+  for (int i = 29; i < 32; ++i) {
+    grid.mark_blocked({i, 29});
+    grid.mark_blocked({29, i});
+  }
+  grid.label_regions();
+  return grid;
+}
+
+} // namespace
+
+TEST(NavGridRegions, UnreachableGoalIsRejectedWithoutSearching) {
+  const nav_grid grid = walled_corner_grid();
+  ASSERT_TRUE(grid.region_of({0, 0}).has_value());
+  EXPECT_NE(grid.region_of({0, 0}), grid.region_of({30, 30}));
+  EXPECT_FALSE(grid.find_path({0.5f, 0.5f}, {30.5f, 30.5f}).has_value());
+  EXPECT_EQ(grid.last_search_expansions(), 0u);
+  // A reachable goal still searches and is found.
+  EXPECT_TRUE(grid.find_path({0.5f, 0.5f}, {20.5f, 5.5f}).has_value());
+  EXPECT_GT(grid.last_search_expansions(), 0u);
+}
+
+TEST(NavGridRegions, BlockingKeepsLabelsAndOpeningDiscardsThem) {
+  nav_grid grid = walled_corner_grid();
+  // A dynamic obstacle only removes connectivity: labels stay.
+  const nav_cell_coord door{10, 10};
+  const nav_cell saved = *grid.find_cell(door);
+  grid.mark_blocked(door);
+  EXPECT_TRUE(grid.region_of({0, 0}).has_value());
+  grid.set_cell_state(door, saved); // restoring a labelled cell keeps them too
+  EXPECT_TRUE(grid.region_of({0, 0}).has_value());
+  // Opening the wall joins the regions: labels are dropped, the path found.
+  grid.mark_open({29, 30});
+  EXPECT_FALSE(grid.region_of({0, 0}).has_value());
+  EXPECT_TRUE(grid.find_path({0.5f, 0.5f}, {30.5f, 30.5f}).has_value());
+}
+
+TEST(NavGridRegions, SideviewGridsAreNotLabelled) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  for (int x = 0; x < 8; ++x)
+    grid.mark_open({x, 0});
+  grid.label_regions();
+  EXPECT_FALSE(grid.region_of({0, 0}).has_value());
 }

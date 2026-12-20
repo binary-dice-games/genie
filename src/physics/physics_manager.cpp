@@ -147,6 +147,19 @@ struct tracked_body {
   bool remote = false; ///< kinematic replica of another app's body (spec/39_networking)
   std::int32_t last_velocity_request_id = 0;
   std::int32_t last_impulse_request_id = 0;
+  /// The object and component the body was last synced from by
+  /// `sync_pre_step()`; valid while the scene's component generation is
+  /// the one recorded in `world_state::synced_generation`.
+  object* obj = nullptr;
+  rigidbody_component* rb = nullptr;
+  /// The plane position (x, and y or, in a vertical scene, the pose's z) and
+  /// rotation `write_back()` last wrote to the pose, so `sync_pre_step()` can
+  /// tell a sleeping body's pose was moved by someone else
+  /// (spec/59_main_loop_performance/DESIGN.md section 4.1).
+  bool has_written = false;
+  float written_x = 0.0f;
+  float written_y = 0.0f;
+  float written_rotation = 0.0f;
 };
 
 // A trigger's dedicated Box2D body is always static -- its position is
@@ -158,6 +171,7 @@ struct tracked_body {
 // sub-step.
 struct tracked_trigger {
   int32_t slice = 0;
+  object* obj = nullptr; ///< As `tracked_body::obj`.
   b2BodyId body{};
   b2ShapeId shape{};
   vec2 last_position{};
@@ -175,6 +189,12 @@ struct tracked_tilemap {
   std::map<std::pair<int32_t, int32_t>, std::vector<b2ShapeId>> chunk_shapes;
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
   bool warned_plane = false; ///< An isometric or hex map in a vertical scene was reported.
+  /// Memo of everything the map's collision was last synced from: the config
+  /// inputs, its height and `tilemap_component::revision()`. Equal on the next
+  /// tick means nothing changed and the map is skipped in O(1)
+  /// (spec/59_main_loop_performance/DESIGN.md section 4.2).
+  uint64_t sync_memo = 0;
+  bool has_sync_memo = false;
 };
 
 /// @brief The collision of a `TileSpriteComponent` (spec/56_scene_grid
@@ -227,6 +247,17 @@ struct world_state {
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
   std::unordered_map<key_t, tracked_tile_sprite, key_t, key_t> tile_sprites;
   std::size_t tilemap_chunk_builds = 0;
+  std::size_t tilemap_skips = 0; ///< Maps `sync_tilemaps()` skipped by their memo.
+  std::size_t bodies_written = 0; ///< Poses `write_back()` wrote (test introspection).
+  /// `scene::component_generation()` when `sync_pre_step()` last ran: while
+  /// it is unchanged, the tracked objects and components are still attached
+  /// and `sync_step()` may use them (spec/59_main_loop_performance/DESIGN.md
+  /// section 4.1).
+  uint64_t synced_generation = 0;
+  bool synced = false;
+  /// A floor agent changed level this tick: its bodies must move worlds, so
+  /// the next step runs the full sync.
+  bool resync_slices = false;
   float accumulator = 0.0f;
   int32_t last_steps = 0; ///< fixed steps the last step_scene() ran
   std::chrono::steady_clock::time_point last_tick;
@@ -447,6 +478,50 @@ void resync_body(tracked_body& tb, rigidbody_component& rb) {
   }
 }
 
+// Writes a simulated body's velocity and pose back into its object
+// (rigidbody "velocity", the pose's position and rotation), and records what
+// it wrote so a later sync can tell the pose was moved by someone else.
+void write_back(world_state& state, tracked_body& tb) {
+  object& obj = *tb.obj;
+  b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
+  tb.rb->observe_velocity(velocity.x, velocity.y);
+
+  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  if (!pose)
+    return;
+  b2Vec2 position = b2Body_GetPosition(tb.body);
+  b2Rot rotation = b2Body_GetRotation(tb.body);
+  if (state.vertical) {
+    // The plane's y is height; the object keeps its depth.
+    pose->set_position(position.x, pose->position().y);
+    const float parents = height_of(obj) - pose->z();
+    pose->set_z(-position.y - parents);
+    tb.written_y = pose->z();
+  } else {
+    pose->set_position(position.x, position.y);
+    tb.written_y = position.y;
+  }
+  tb.written_x = position.x;
+  tb.written_rotation = b2Rot_GetAngle(rotation);
+  pose->set_rotation(tb.written_rotation);
+  tb.has_written = true;
+  ++state.bodies_written;
+}
+
+// Whether the pose of @p tb's object still holds what write_back() last put
+// there (false before the first write).
+bool pose_as_written(const world_state& state, const tracked_body& tb) {
+  if (!tb.has_written)
+    return false;
+  auto* pose = dynamic_cast<pose_component*>(tb.obj->find_component("PoseComponent"_key));
+  if (!pose)
+    return true; // nothing to snap back
+  const vec3 p = pose->position();
+  const float plane_y = state.vertical ? p.z : p.y;
+  return p.x == tb.written_x && plane_y == tb.written_y &&
+      pose->get_as<float>("rotation"_key, 0.0f) == tb.written_rotation;
+}
+
 // A network replica's non-Static body (spec/39_networking/DESIGN.md
 // section 10.2) is kinematic, placed at the displayed (replicated) pose and
 // moving with the replicated velocity, so local contacts with it stay
@@ -524,7 +599,16 @@ void sync_pre_step(scene& sc, world_state& state) {
         } else if (!it->second.remote) {
           resync_body(it->second, rb);
         }
-        drive_remote_body(state, it->second, obj, rb);
+        tracked_body& tb = it->second;
+        tb.obj = &obj;
+        tb.rb = &rb;
+        drive_remote_body(state, tb, obj, rb);
+        // Only moving bodies are written back after a step
+        // (sync_post_step()); a sleeping body whose pose someone moved is
+        // snapped back to its body, as every step used to do.
+        if (tb.type != b2_staticBody && !tb.remote && tb.has_written && !b2Body_IsAwake(tb.body) &&
+            !pose_as_written(state, tb))
+          write_back(state, tb);
       });
 
   sc.for_each_component<trigger_component>(
@@ -538,10 +622,14 @@ void sync_pre_step(scene& sc, world_state& state) {
           state.triggers.erase(it);
           it = state.triggers.end();
         }
-        if (it == state.triggers.end())
+        if (it == state.triggers.end()) {
           create_trigger_body(state, obj, tr, obj_id);
-        else
+          it = state.triggers.find(obj_id);
+        } else {
           resync_trigger_body(state, it->second, obj);
+        }
+        if (it != state.triggers.end())
+          it->second.obj = &obj;
       });
 
   for (auto it = state.bodies.begin(); it != state.bodies.end();) {
@@ -563,6 +651,30 @@ void sync_pre_step(scene& sc, world_state& state) {
   }
   // After the bodies: a tile sprite's shapes go on its object's body.
   sync_tile_sprites(sc, state);
+  state.synced_generation = sc.component_generation();
+  state.synced = true;
+  state.resync_slices = false;
+}
+
+// The per-step sync between the full ones (spec/59_main_loop_performance/
+// DESIGN.md section 4.1): the tracked objects are known to be attached (the
+// component generation is unchanged) and nothing moved them between
+// worlds, so only what a step can change is applied -- new velocity and
+// impulse requests (and the material fields resync_body() always
+// reapplies), remote bodies' replicated motion, and triggers following
+// objects that moved last step. A slice change made by an event handler
+// between steps applies at the next tick's full sync.
+void sync_step(world_state& state) {
+  for (auto& [id, tb] : state.bodies) {
+    if (!tb.obj || !tb.rb)
+      continue;
+    if (!tb.remote)
+      resync_body(tb, *tb.rb);
+    drive_remote_body(state, tb, *tb.obj, *tb.rb);
+  }
+  for (auto& [id, tt] : state.triggers)
+    if (tt.obj)
+      resync_trigger_body(state, tt, *tt.obj);
 }
 
 uint64_t stamp_mix(uint64_t h, uint64_t v) {
@@ -642,10 +754,24 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     // The map's own level offsets its tiles' levels.
     const int32_t base = state.vertical ? 0 : map.grid_level(ts);
     stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
-    float height = 0.0f;
+    const float height = slices ? map.grid_elevation(ts) * state.level_height : 0.0f;
+
+    // O(1) memo: the config inputs, the height and the map's own revision
+    // (which bumps on every tile change and page switch) -- equal means no
+    // chunk can have changed since the last sync.
+    uint64_t memo = stamp_mix(stamp, stamp_float(height));
+    memo = stamp_mix(memo, map.revision());
+    memo = stamp_mix(memo, (slices ? 2u : 0u) | (levels ? 1u : 0u));
+    if (auto memo_it = state.tilemaps.find(obj_id);
+        memo_it != state.tilemaps.end() && memo_it->second.has_sync_memo && memo_it->second.sync_memo == memo) {
+      ++state.tilemap_skips;
+      return;
+    }
+    state.tilemaps[obj_id].sync_memo = memo;
+    state.tilemaps[obj_id].has_sync_memo = true;
+
     if (slices) {
       // One rebuild of every row when anything changes.
-      height = map.grid_elevation(ts) * state.level_height;
       stamp = stamp_mix(stamp, stamp_float(height));
       for (const face_ref& at : map.faces())
         for (tile_coord chunk : map.chunk_coords(std::nullopt, at)) {
@@ -886,45 +1012,31 @@ void sync_tile_sprites(scene& sc, world_state& state) {
 // overwritten by physics_manager (see spec/11_physics/DESIGN.md's "Known
 // limitations" section).
 //
-// Visits every RigidbodyComponent via scene::for_each_component() (the
-// same per-layer component index sync_pre_step() queries -- mirrors
-// audio_manager::tick() doing two scene-wide passes per tick, one for
-// listener discovery and one for sources) rather than resolving
-// state.bodies' object ids via scene::find_object(), since that index is
-// only populated by an explicit reindex_objects() call a hand-built (not
-// scene::load()-deserialized) scene may never have made -- the component
-// index has no such caveat (spec/04_scene_graph/DESIGN.md's "Component index"
-// section), but this function still queries fresh rather than reusing
-// sync_pre_step()'s state.current_objects, to keep pre/post-step traversal
-// independent and symmetric.
-void sync_post_step(scene& sc, world_state& state) {
-  sc.for_each_component<rigidbody_component>(
-      "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
-        key_t obj_id = obj.id();
-        auto it = state.bodies.find(obj_id);
-        if (it == state.bodies.end())
-          return;
-        tracked_body& tb = it->second;
-        if (tb.type == b2_staticBody || tb.remote)
-          return; // a replica's pose and velocity come from the network
-
-        b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
-        rb.observe_velocity(velocity.x, velocity.y);
-
-        if (auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key))) {
-          b2Vec2 position = b2Body_GetPosition(tb.body);
-          b2Rot rotation = b2Body_GetRotation(tb.body);
-          if (state.vertical) {
-            // The plane's y is height; the object keeps its depth.
-            pose->set_position(position.x, pose->position().y);
-            const float parents = height_of(obj) - pose->z();
-            pose->set_z(-position.y - parents);
-          } else {
-            pose->set_position(position.x, position.y);
-          }
-          pose->set_rotation(b2Rot_GetAngle(rotation));
-        }
-      });
+// Writes back the bodies Box2D moved this step (spec/59_main_loop_performance/
+// DESIGN.md section 4.1): b2World_GetBodyEvents() lists every awake body,
+// plus a body once more in the step it falls asleep, so awake bodies are
+// written exactly as a walk over every body would and sleeping ones cost
+// nothing -- no pose write and no culling re-index. Static bodies never move;
+// a replica's pose and velocity come from the network. The tracked object
+// pointers are valid: sync_pre_step()/sync_step() ran for this step with an
+// unchanged component generation, and no event handler has run since.
+void sync_post_step(world_state& state) {
+  for (const auto& [slice, sw] : state.slices) {
+    const b2BodyEvents events = b2World_GetBodyEvents(sw.world);
+    for (int i = 0; i < events.moveCount; ++i) {
+      const b2BodyMoveEvent& move = events.moveEvents[i];
+      auto it = state.bodies.find(unpack_id(move.userData));
+      if (it == state.bodies.end())
+        continue;
+      tracked_body& tb = it->second;
+      // A tile sprite's own body shares its object's id.
+      if (!B2_ID_EQUALS(tb.body, move.bodyId) || !tb.obj || !tb.rb)
+        continue;
+      if (tb.type == b2_staticBody || tb.remote)
+        continue;
+      write_back(state, tb);
+    }
+  }
 }
 
 // Drains this step's begin/end-touch contact events
@@ -1118,8 +1230,10 @@ void follow_floors(scene& sc, world_state& state) {
         if (std::abs(best_elevation - elevation) <= 1e-6f)
           return;
         pose->set_z(pose->z() + (best_elevation - elevation) * state.level_height);
-        if (sc.slice_at(best_elevation * state.level_height) != sc.slice_at(elevation * state.level_height))
+        if (sc.slice_at(best_elevation * state.level_height) != sc.slice_at(elevation * state.level_height)) {
           state.level_changed.insert(obj.id());
+          state.resync_slices = true;
+        }
       });
 }
 
@@ -1145,13 +1259,21 @@ void publish_level_events(scene& sc, world_state& state, event_manager* events) 
 // "before_physics" drain point (an already-anticipated channel in
 // spec/08_events/DESIGN.md) immediately before stepping, step, then sync
 // results back and publish collision/trigger events.
-void run_one_step(world_state& state, event_manager* events, scene& sc, float dt) {
-  sync_pre_step(sc, state);
+//
+// @p first_of_tick runs the full scene sync (sync_pre_step()); later steps
+// of the same tick run the light sync_step() unless objects were added or
+// removed, or a floor agent changed level, since the last full one
+// (spec/59_main_loop_performance/DESIGN.md section 4.1).
+void run_one_step(world_state& state, event_manager* events, scene& sc, float dt, bool first_of_tick) {
+  if (first_of_tick || !state.synced || state.resync_slices || sc.component_generation() != state.synced_generation)
+    sync_pre_step(sc, state);
+  else
+    sync_step(state);
   if (events)
     events->dispatch({"before_physics"_key});
   for (const auto& [slice, sw] : state.slices)
     b2World_Step(sw.world, dt, kSubStepCount);
-  sync_post_step(sc, state);
+  sync_post_step(state);
   follow_floors(sc, state);
   publish_contact_events(state, events);
   publish_sensor_events(state, events);
@@ -1266,7 +1388,7 @@ void physics_manager::step_scene(scene& sc, float total_dt) {
   state.accumulator += total_dt;
   int steps = 0;
   while (state.accumulator >= kFixedTimeStep && steps < kMaxStepsPerTick) {
-    run_one_step(state, events_.get(), sc, kFixedTimeStep);
+    run_one_step(state, events_.get(), sc, kFixedTimeStep, /*first_of_tick=*/steps == 0);
     state.accumulator -= kFixedTimeStep;
     ++steps;
   }
@@ -1336,7 +1458,7 @@ void physics_manager::debug_step(scene& sc, float dt_seconds) {
   state.grid = &sc;
   state.level_height = sc.cell_size();
   sync_tilemaps(sc, state, assets.get());
-  run_one_step(state, events_.get(), sc, dt_seconds);
+  run_one_step(state, events_.get(), sc, dt_seconds, /*first_of_tick=*/true);
 }
 
 // ── introspection ─────────────────────────────────────────────────────────────
@@ -1382,6 +1504,16 @@ std::size_t physics_manager::debug_tilemap_shape_count(scene& sc, key_t object_i
 std::size_t physics_manager::debug_tilemap_chunk_builds(scene& sc) const {
   auto world_it = impl_->worlds.find(scene_key(sc));
   return world_it == impl_->worlds.end() ? 0 : world_it->second.tilemap_chunk_builds;
+}
+
+std::size_t physics_manager::debug_bodies_written(scene& sc) const {
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  return world_it == impl_->worlds.end() ? 0 : world_it->second.bodies_written;
+}
+
+std::size_t physics_manager::debug_tilemap_skips(scene& sc) const {
+  auto world_it = impl_->worlds.find(scene_key(sc));
+  return world_it == impl_->worlds.end() ? 0 : world_it->second.tilemap_skips;
 }
 
 vec2 physics_manager::debug_body_position(scene& sc, key_t object_id) const {

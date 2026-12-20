@@ -387,3 +387,11 @@ already run in O(matches) via the spatial index; a `SpriteComponent`,
 already-culled candidate object is a single `find_component()` map lookup,
 not a tree walk, so routing it through `component_index_` too would add a
 second index with no matching win.
+
+**Change counter.** `layer::component_generation()` increments on every
+`invalidate_component_index()` and `remove_subtree()`;
+`scene::component_generation()` mixes every ordered layer's identity,
+generation and visibility. Equal values mean a list a consumer built from
+`for_each_component()` is still current, so per-frame managers can keep
+theirs instead of rebuilding it (spec/59_main_loop_performance/DESIGN.md
+section 3.1).

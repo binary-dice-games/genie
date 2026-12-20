@@ -10,7 +10,7 @@ skips (counters) or the results it must keep (comparison with the old
 algorithm). Update this plan before diverging and tag each step's result.
 Do not run the full ctest (GUI abort dialogs); run the affected suites.
 
-## Step 1: benchmark and change counters
+## Step 1: benchmark and change counters [done]
 
 **Goal:** a reproducible baseline and the counters later steps key on
 (DESIGN 1, 3.1, 6).
@@ -20,13 +20,14 @@ Do not run the full ctest (GUI abort dialogs); run the affected suites.
   and `nav_grid` (the DESIGN 1 table), built only with
   `-DGENIE_BUILD_BENCHMARKS=ON`, not run by ctest.
 - `layer::component_generation()`; `scene::component_generation()`.
-- `pose_component::set_z()` marks its owner dirty.
+- `scene::for_each_component()` reads the cached `layer::visible()`.
 
-**Tests:** the generation changes on a component add, remove, attach and
-subtree removal, and not on a query; `set_z()` re-indexes the object's
-cells.
+**Tests:** the generation changes on a component add, remove, attach,
+subtree removal and a layer visibility toggle, and not on a query.
 
-## Step 2: physics tilemap memo and linear chunk helpers
+
+**Result:** `tests/bench/bench_spatial_nav.cpp` (`genie_bench_spatial_nav`); `test_component_index.cpp` (ComponentGenerationChangesOnStructureNotOnQueries, SceneComponentGenerationFollowsLayersAndVisibility). The planned `set_z()` change was dropped: height is not part of `transform2d` or the culling AABB, so not marking dirty is correct (DESIGN 3.1).
+## Step 2: physics tilemap memo and linear chunk helpers [done]
 
 **Goal:** an unchanged tilemap costs O(1) per tick (DESIGN 4.2).
 
@@ -40,7 +41,9 @@ cells.
 **Tests:** ticking an unchanged map skips it; a tile edit, a moved map and
 a tileset reload rebuild; the chunk helpers return the same list as before.
 
-## Step 3: physics sync once per tick, move-event write-back
+
+**Result:** `test_physics_manager.cpp` (UnchangedTilemapIsSkipped, TileEditAndMoveDefeatTheSyncMemo); the existing tilemap collision tests cover the helpers' output.
+## Step 3: physics sync once per tick, move-event write-back [done]
 
 **Goal:** sleeping bodies cost nothing; multi-step ticks walk the scene once
 (DESIGN 4.1, D1).
@@ -58,12 +61,14 @@ no longer re-indexed; a falling body's pose matches the old per-step result;
 a script moving a sleeping body's pose is snapped back; a trigger callback
 that destroys an object mid-tick is safe.
 
-## Step 4: loose quad tree
+
+**Result:** `test_physics_manager.cpp` (SleepingBodyIsNoLongerWrittenBack, SleepingBodyPoseMovedByAScriptIsSnappedBack, MultiStepTickMatchesSingleSteps, TriggerCallbackRemovingAnObjectMidTickIsSafe). A slice change made by an event handler between steps applies at the next tick (spec/11_physics "Body lifecycle").
+## Step 4: loose quad tree [done]
 
 **Goal:** culling queries scale with what is visible (DESIGN 3.2).
 
 **Deliverables:**
-- `quad_tree`: loose bounds, centre-based descent, `max_depth` 16, a
+- `quad_tree`: loose bounds, centre-based descent, `max_depth` 13, a
   `query(rect, std::vector<T>&)` that appends; `layer::query()` reuses it.
 - `quad_tree::debug_root_entries()` for tests.
 
@@ -71,7 +76,9 @@ that destroys an object mid-tick is safe.
 (including entries across the split lines and larger than a leaf); removal
 after many inserts; entries crossing x = 0 are not stored at the root.
 
-## Step 5: line of sight and string pulling
+
+**Result:** `test_quad_tree.cpp` (LooseQuadTreeTest.*, QueryIntoReusesAndClearsTheOutputVector). Depth 13 chosen by measurement (DESIGN 3.2). Benchmark: 1000 screen queries 38.7 ms -> 3.9 ms.
+## Step 5: line of sight and string pulling [done]
 
 **Goal:** `string_pull()` is no longer the dominant cost (DESIGN 5.2, D2).
 
@@ -83,7 +90,9 @@ after many inserts; entries crossing x = 0 are not stored at the root.
 segments over random grids with walls (the old scan kept in the test as the
 reference); existing path tests stay green.
 
-## Step 6: unreachable goals
+
+**Result:** `test_nav_grid.cpp` (NavGridLineOfSight.*): no difference from the old scan over 8000 random segments in the suite (120000 in a one-off check). Benchmark: 512² path 302 ms -> 140 ms.
+## Step 6: unreachable goals [done]
 
 **Goal:** a query between disconnected regions returns at once (DESIGN 5.3).
 
@@ -95,7 +104,9 @@ different labels for plain walking queries.
 search counter); labels are ignored for flying, drop and side-view queries;
 dynamic obstacles never make a reachable goal unreachable by label.
 
-## Step 7: incremental dynamic obstacles
+
+**Result:** `test_nav_grid.cpp` (NavGridRegions.*). Labels use union-find over `topdown_neighbors()` with drops, edges taken as undirected, so they stay sound even where steps are one-way. Benchmark: unreachable 512² goal 360 ms -> under 0.01 ms.
+## Step 7: incremental dynamic obstacles [done]
 
 **Goal:** stationary obstacles cost nothing per frame (DESIGN 5.4, D4).
 
@@ -106,6 +117,8 @@ dynamic obstacles never make a reachable goal unreachable by label.
 cells; two overlapping obstacles keep a cell blocked until both leave; the
 event carries the changed bounds.
 
+
+**Result:** `test_nav_manager.cpp` (StillObstacleIsRasterizedOnceAndMovingItUpdatesOnlyItsCells, NavGridChangedCarriesTheChangedBounds); the existing overlap and toggle tests pass unchanged.
 ## Step 8: transform memos
 
 **Goal:** cheaper `world_transform()`/`draw_transform()` (DESIGN 3.3).

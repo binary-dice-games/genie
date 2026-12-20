@@ -228,6 +228,11 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        rebuilds the index first (see `rebuild_quad_tree()`).
   std::vector<mesh_cell_ref> query(const rect& world_rect);
 
+  /// @brief `query()` into @p out (cleared first), so a per-frame caller can
+  ///        reuse its storage. Results come in index order, not hierarchy
+  ///        order: callers sort them (`sort_order.hpp`).
+  void query(const rect& world_rect, std::vector<mesh_cell_ref>& out);
+
   /// @brief Number of objects in this layer's subtree, maintained with the
   ///        component index (no walk while the structure is unchanged).
   std::size_t object_count() {
@@ -292,6 +297,14 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        `remove_subtree()` is.
   void invalidate_component_index();
 
+  /// @brief Increments whenever the set of components `for_each_component()`
+  ///        visits may have changed: on every `invalidate_component_index()`
+  ///        and on every `remove_subtree()` (spec/59_main_loop_performance/
+  ///        DESIGN.md section 3.1). A consumer that keeps a list built from
+  ///        `for_each_component()` rebuilds it only when this changed. Never
+  ///        serialized; starts at 1 on a fresh or cloned layer.
+  std::uint64_t component_generation() const { return component_generation_; }
+
  private:
   mutable const scene* owning_scene_ = nullptr;
 
@@ -351,6 +364,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
   size_t object_count_ = 0;
   bool component_index_built_ = false;
+  std::uint64_t component_generation_ = 1;
 };
 
 /**

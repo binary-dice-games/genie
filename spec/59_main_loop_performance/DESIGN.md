@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress. Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-7 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -66,8 +66,10 @@ built from `for_each_component()` stores the generations of the layers it
 read (`scene::component_generation()` sums them with the layer count and
 the layer-order cache) and rebuilds only when it differs.
 
-`pose_component::set_z()` marks its owner dirty like the other setters: z is
-part of the draw transform (height offset) and of an object's level.
+`pose_component::set_z()` deliberately does not mark its owner dirty:
+`transform2d` and the culling AABB are planar, and height never moves either.
+A memo of anything derived from height (an object's level, section 4.1)
+validates against the value itself.
 
 ### 3.2 Spatial index
 
@@ -77,9 +79,10 @@ part of the draw transform (height offset) and of an object's level.
   (looseness 2). An entry descends into the child that holds its **centre**
   while the entry fits that child's loose bounds (its size is at most half
   the child's), so nothing straddling a split line is stuck at the root.
-- `max_depth` defaults to 16, so the layer's ±1,000,000 root reaches about
-  30-unit leaves; nodes are created on demand, so depth costs nothing where
-  there is no content.
+- `max_depth` defaults to 13, so the layer's ±1,000,000 root reaches about
+  244-unit leaves; nodes are created on demand. Measured on the DESIGN 1
+  benchmark: depth 11: 10.1 ms, 12: 4.9 ms, 13: 5.1 ms, 14: 5.4 ms,
+  16: 16.8 ms per 1000 queries -- deeper trees walk near-empty nodes.
 - `query()` tests loose bounds; `query()` gains an overload that appends to a
   caller-owned vector, so per-frame queries reuse their storage.
 

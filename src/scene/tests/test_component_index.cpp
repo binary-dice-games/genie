@@ -210,3 +210,54 @@ TEST_F(ComponentIndexTest, SceneForEachComponentSkipsInvisibleLayers) {
       "PoseComponent"_key, [&](genie::layer&, genie::object&, genie::pose_component&) { ++count; });
   EXPECT_EQ(count, 1);
 }
+
+// ── Change counters (spec/59_main_loop_performance/DESIGN.md 3.1) ───────────
+
+TEST_F(ComponentIndexTest, ComponentGenerationChangesOnStructureNotOnQueries) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+
+  auto visit = [&] {
+    game_layer->for_each_component<genie::pose_component>("PoseComponent"_key,
+        [](genie::object&, genie::pose_component&) {});
+  };
+  visit();
+  const std::uint64_t built = game_layer->component_generation();
+  visit();
+  EXPECT_EQ(game_layer->component_generation(), built) << "a query must not change the generation";
+
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  const std::uint64_t added = game_layer->component_generation();
+  EXPECT_NE(added, built);
+
+  obj->remove_component("SpriteComponent"_key);
+  const std::uint64_t removed = game_layer->component_generation();
+  EXPECT_NE(removed, added);
+
+  visit();
+  game_layer->remove_subtree(*obj);
+  EXPECT_NE(game_layer->component_generation(), removed);
+}
+
+TEST_F(ComponentIndexTest, SceneComponentGenerationFollowsLayersAndVisibility) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("game"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+  const std::uint64_t one_layer = sc->component_generation();
+  EXPECT_EQ(sc->component_generation(), one_layer);
+
+  game_layer->add_object("obj"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_object_with_pose())});
+  const std::uint64_t with_object = sc->component_generation();
+  EXPECT_NE(with_object, one_layer);
+
+  (*game_layer)["visible"_key] = false;
+  EXPECT_NE(sc->component_generation(), with_object);
+  (*game_layer)["visible"_key] = true;
+  EXPECT_EQ(sc->component_generation(), with_object);
+
+  auto other = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("other"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(other)});
+  EXPECT_NE(sc->component_generation(), with_object);
+}

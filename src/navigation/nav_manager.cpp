@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <set>
@@ -200,6 +201,18 @@ struct nav_row {
   std::optional<nav_grid> grid;
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> dynamic_blocked_cells;
   std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> dynamic_saved_cells;
+  /// How many obstacles cover each cell of `dynamic_blocked_cells`.
+  std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> dynamic_refs;
+};
+
+/// @brief What one `NavBlockingComponent` blocked when last rasterized, and
+///        the inputs it was rasterized from (spec/59_main_loop_performance/
+///        DESIGN.md section 5.4): equal inputs next tick mean the same cells.
+struct obstacle_memo {
+  std::uint64_t inputs = 0;
+  std::int32_t row = 0;
+  std::vector<nav_cell_coord> cells;
+  bool seen = false; ///< visited by the current tick
 };
 
 /// @brief What a vertical-plane bake finds in one depth row.
@@ -308,6 +321,7 @@ std::map<std::int32_t, nav_row> bake_vertical(scene& sc, const nav_bake_params& 
           [&](nav_cell_coord c) { grid.apply_terrain_cost(c, multiplier); });
     }
     grid.recompute_standable();
+    grid.label_regions();
     out[index].grid = std::move(grid);
   }
   return out;
@@ -367,6 +381,9 @@ void bake_levels(nav_grid& grid, const tilemap_component& map, const tileset_ass
 /// A vertical-plane scene has a row per depth; others have one, row 0.
 struct scene_nav_state {
   std::map<std::int32_t, nav_row> rows;
+  /// Dynamic obstacles by object (`nav_manager::tick()`).
+  std::unordered_map<const object*, obstacle_memo> obstacles;
+  std::size_t obstacles_rasterized = 0; ///< test introspection
   bool vertical = false;
   float level_height = 32.0f;
   float jump_height = 0.0f;
@@ -597,6 +614,8 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 
   if (params.mode == nav_mode::sideview)
     grid.recompute_standable();
+  // Unreachable goals answer at once (spec/59_main_loop_performance 5.3).
+  grid.label_regions();
 
   state.rows[0].grid = std::move(grid);
   state.jump_height = params.jump_height;
@@ -609,12 +628,73 @@ void nav_manager::release_scene_state() {
   impl_->scenes.clear();
 }
 
+namespace {
+
+std::uint64_t memo_mix(std::uint64_t h, std::uint64_t v) {
+  return (h ^ v) * 1099511628211ull;
+}
+
+std::uint64_t memo_float(float f) {
+  std::uint32_t bits = 0;
+  std::memcpy(&bits, &f, sizeof bits);
+  return bits;
+}
+
+/// @brief Changed-cell bounds, in world units, for `"nav_grid_changed"`.
+struct changed_bounds {
+  bool any = false;
+  rect area{};
+  void add(const rect& r) {
+    if (!any) {
+      area = r;
+      any = true;
+      return;
+    }
+    area.min = {std::min(area.min.x, r.min.x), std::min(area.min.y, r.min.y)};
+    area.max = {std::max(area.max.x, r.max.x), std::max(area.max.y, r.max.y)};
+  }
+};
+
+/// @brief One more obstacle covers @p c: the first blocks it, saving the
+///        baked state to restore.
+void add_obstacle_ref(nav_row& row, nav_cell_coord c, changed_bounds& changed) {
+  if (row.dynamic_refs[c]++ > 0)
+    return;
+  row.dynamic_blocked_cells.insert(c);
+  if (const nav_cell* saved = row.grid->find_cell(c); saved && saved->walkable) {
+    row.dynamic_saved_cells[c] = *saved;
+    row.grid->mark_blocked(c);
+  }
+  changed.add(row.grid->cell_rect(c));
+}
+
+/// @brief One obstacle fewer covers @p c: the last restores it.
+void release_obstacle_ref(nav_row& row, nav_cell_coord c, changed_bounds& changed) {
+  auto ref = row.dynamic_refs.find(c);
+  if (ref == row.dynamic_refs.end() || --ref->second > 0)
+    return;
+  row.dynamic_refs.erase(ref);
+  row.dynamic_blocked_cells.erase(c);
+  if (auto it = row.dynamic_saved_cells.find(c); it != row.dynamic_saved_cells.end()) {
+    row.grid->set_cell_state(c, it->second);
+    row.dynamic_saved_cells.erase(it);
+  }
+  changed.add(row.grid->cell_rect(c));
+}
+
+} // namespace
+
 void nav_manager::tick(scene& sc) {
   scene_nav_state* state = impl_->find(scene_key(sc));
   if (!state || state->rows.empty())
     return;
 
-  std::map<std::int32_t, std::unordered_set<nav_cell_coord, nav_cell_coord_hash>> blocked;
+  // Each obstacle is re-rasterized only when its inputs changed
+  // (spec/59_main_loop_performance/DESIGN.md section 5.4); cells carry a
+  // count of the obstacles covering them.
+  for (auto& [obj, memo] : state->obstacles)
+    memo.seen = false;
+  std::map<std::int32_t, changed_bounds> changed;
   auto assets = assets_.lock();
   sc.for_each_component<nav_blocking_component>(
       "NavBlockingComponent"_key, [&](layer&, object& obj, nav_blocking_component& nb) {
@@ -627,40 +707,58 @@ void nav_manager::tick(scene& sc) {
         const transform2d world =
             state->vertical ? vertical_transform(obj) : obj.world_transform();
         const std::int32_t level = state->vertical ? 0 : sc.slice_of(obj);
+        std::uint64_t inputs = 1469598103934665603ull;
+        inputs = memo_mix(inputs, static_cast<std::uint32_t>(index));
+        inputs = memo_mix(inputs, static_cast<std::uint32_t>(level));
+        for (float f : {world.m00, world.m01, world.m10, world.m11, world.tx, world.ty,
+                 nb.get_as<float>("radius"_key, 0.5f), nb.get_as<float>("width"_key, 1.0f),
+                 nb.get_as<float>("height"_key, 1.0f)})
+          inputs = memo_mix(inputs, memo_float(f));
+        inputs = memo_mix(inputs, nb.get_as<key_t>("shape"_key, "Box"_key).id);
+
+        obstacle_memo& memo = state->obstacles[&obj];
+        memo.seen = true;
+        if (!memo.cells.empty() || memo.inputs != 0) {
+          if (memo.inputs == inputs && memo.row == index)
+            return; // unchanged: same cells
+          if (auto old_row = state->rows.find(memo.row); old_row != state->rows.end())
+            for (const nav_cell_coord& c : memo.cells)
+              release_obstacle_ref(old_row->second, c, changed[memo.row]);
+        }
+        memo.inputs = inputs;
+        memo.row = index;
+        memo.cells.clear();
         for_each_cell_in_shape(*it->second.grid, world, obj, nb, assets.get(), [&](nav_cell_coord c) {
           c.level = level;
-          blocked[index].insert(c);
+          memo.cells.push_back(c);
         });
+        for (const nav_cell_coord& c : memo.cells)
+          add_obstacle_ref(it->second, c, changed[index]);
+        ++state->obstacles_rasterized;
       });
 
-  bool changed = false;
-  for (auto& [index, row] : state->rows) {
-    auto& new_blocked = blocked[index];
-    for (const nav_cell_coord& c : new_blocked) {
-      if (row.dynamic_blocked_cells.count(c))
-        continue; // already blocked as of last tick -- no transition.
-      auto saved = row.grid->find_cell(c);
-      if (saved && saved->walkable) {
-        row.dynamic_saved_cells[c] = *saved;
-        row.grid->mark_blocked(c);
-      }
-      changed = true;
+  // Obstacles gone, hidden or no longer blocking free their cells.
+  for (auto it = state->obstacles.begin(); it != state->obstacles.end();) {
+    if (it->second.seen) {
+      ++it;
+      continue;
     }
-    for (const nav_cell_coord& c : row.dynamic_blocked_cells) {
-      if (new_blocked.count(c))
-        continue; // still blocked -- no transition.
-      auto it = row.dynamic_saved_cells.find(c);
-      if (it != row.dynamic_saved_cells.end()) {
-        row.grid->set_cell_state(c, it->second);
-        row.dynamic_saved_cells.erase(it);
-      }
-      changed = true;
-    }
-    row.dynamic_blocked_cells = std::move(new_blocked);
+    if (auto row = state->rows.find(it->second.row); row != state->rows.end())
+      for (const nav_cell_coord& c : it->second.cells)
+        release_obstacle_ref(row->second, c, changed[it->second.row]);
+    it = state->obstacles.erase(it);
   }
 
-  if (changed && events_) {
-    events_->send("nav_grid_changed"_key, key_t{}, nullptr);
+  changed_bounds all;
+  for (const auto& [index, bounds] : changed)
+    if (bounds.any)
+      all.add(bounds.area);
+  if (all.any && events_) {
+    // The changed cells' bounds (D4), so an agent whose path avoids them
+    // can keep it.
+    events_->send("nav_grid_changed"_key, key_t{},
+        dynamic_ptr{key_t{0U}, {{"min_x"_key, field{all.area.min.x}}, {"min_y"_key, field{all.area.min.y}},
+                                   {"max_x"_key, field{all.area.max.x}}, {"max_y"_key, field{all.area.max.y}}}});
     // Dispatched right here, same reasoning as physics_manager's own
     // publish_contact_events()/notify_trigger_overlap(): dispatch() is
     // caller-driven and never invoked implicitly by send(), and no other
@@ -668,6 +766,11 @@ void nav_manager::tick(scene& sc) {
     // "nav_grid_changed" event would never actually reach a subscriber.
     events_->dispatch({"nav_grid_changed"_key});
   }
+}
+
+std::size_t nav_manager::debug_obstacles_rasterized(scene& sc) const {
+  scene_nav_state* state = impl_->find(scene_key(sc));
+  return state ? state->obstacles_rasterized : 0;
 }
 
 // ── find_path() / introspection ────────────────────────────────────────

@@ -155,7 +155,9 @@ class nav_grid {
   /// @brief Discards every cell, keeping `cell_size()`/`mode()`.
   void clear() {
     cells_.clear();
+    invalidate_regions();
     walls_.clear();
+    wall_buckets_.clear();
     blocked_x_.clear();
     blocked_y_.clear();
     floors_.clear();
@@ -171,6 +173,7 @@ class nav_grid {
   ///        its floors (`mark_floor()`) and is otherwise air, which a drop
   ///        falls through and a flying query flies in.
   void set_volume(nav_cell_coord lo, nav_cell_coord hi, std::int32_t top_level, float level_cells) {
+    invalidate_regions();
     volume_ = true;
     volume_lo_ = lo;
     volume_hi_ = hi;
@@ -210,7 +213,12 @@ class nav_grid {
   ///        order: mark every in-bounds cell open first, then
   ///        `mark_blocked()` the ones covered by blocking geometry, then
   ///        `apply_terrain_cost()` the ones covered by a cost zone.
-  void mark_open(nav_cell_coord c) { cells_[c].walkable = true; }
+  void mark_open(nav_cell_coord c) {
+    nav_cell& cell = cells_[c];
+    if (!cell.walkable)
+      invalidate_regions(); // may join regions
+    cell.walkable = true;
+  }
 
   /// @brief Marks @p c blocked (removes it from the sparse map). In a
   ///        volume, air above the ground is blocked for flying queries.
@@ -237,6 +245,7 @@ class nav_grid {
   ///        level above at its top end, or sideways from a cell of the same
   ///        ramp at the same height. No-op if @p c is not walkable.
   void set_ramp(nav_cell_coord c, int rise_dx, int rise_dy, float low) {
+    invalidate_regions();
     auto it = cells_.find(c);
     if (it == cells_.end() || !it->second.walkable)
       return;
@@ -252,6 +261,7 @@ class nav_grid {
   void add_wall(std::vector<vec2> polygon, std::int32_t level = 0) {
     if (polygon.size() < 3)
       return;
+    invalidate_regions();
     wall w;
     w.level = level;
     w.bounds = {polygon[0], polygon[0]};
@@ -272,6 +282,13 @@ class nav_grid {
         if (crosses(w, centre, centre))
           mark_blocked({cx, cy, level});
       }
+    // Bucket by the wall's bounds (closed), so segment_clear() tests only
+    // the walls of the buckets along a segment.
+    const auto index = static_cast<std::uint32_t>(walls_.size());
+    const float bucket = cell_size_ * static_cast<float>(kWallBucketCells);
+    for (std::int32_t by = bucket_index(w.bounds.min.y, bucket); by <= bucket_index(w.bounds.max.y, bucket); ++by)
+      for (std::int32_t bx = bucket_index(w.bounds.min.x, bucket); bx <= bucket_index(w.bounds.max.x, bucket); ++bx)
+        wall_buckets_[{bx, by, level}].push_back(index);
     walls_.push_back(std::move(w));
   }
 
@@ -327,7 +344,81 @@ class nav_grid {
   ///        `recompute_standable()` pass. Used by `nav_manager`'s dynamic-
   ///        obstacle overlay to restore a cell to exactly what `find_cell()`
   ///        previously returned, once every obstacle covering it clears.
-  void set_cell_state(nav_cell_coord c, const nav_cell& state) { cells_[c] = state; }
+  void set_cell_state(nav_cell_coord c, const nav_cell& state) {
+    // Restoring a cell labelled by label_regions() keeps the labels sound;
+    // opening any other cell may join regions.
+    if (state.walkable && regions_valid_ && !regions_.count(c))
+      invalidate_regions();
+    cells_[c] = state;
+  }
+
+  // ── Regions (spec/59_main_loop_performance DESIGN 5.3) ──────────────
+
+  /// @brief Labels the connected regions of a top-down grid: two walkable
+  ///        cells share a label iff `topdown_neighbors()` (with drops) links
+  ///        them, in either direction. Call after baking. Afterwards,
+  ///        blocking cells (`mark_blocked()`, a dynamic obstacle) and
+  ///        restoring labelled ones (`set_cell_state()`) keep the labels
+  ///        sound -- they only remove connectivity -- so a walking query
+  ///        between different labels has no path and returns at once.
+  ///        Opening a new cell, a wall, a ramp or a volume change discards
+  ///        the labels until the next call. No-op on a Sideview grid, whose
+  ///        jump edges the labels do not model.
+  void label_regions() {
+    regions_.clear();
+    regions_valid_ = false;
+    if (mode_ == nav_mode::sideview)
+      return;
+    // Union-find over walkable cells, edges taken as undirected.
+    std::vector<nav_cell_coord> coords;
+    std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> index;
+    coords.reserve(cells_.size());
+    index.reserve(cells_.size());
+    for (const auto& [c, cell] : cells_)
+      if (cell.walkable) {
+        index.emplace(c, static_cast<std::uint32_t>(coords.size()));
+        coords.push_back(c);
+      }
+    std::vector<std::uint32_t> parent(coords.size());
+    for (std::uint32_t i = 0; i < parent.size(); ++i)
+      parent[i] = i;
+    const auto find = [&parent](std::uint32_t i) {
+      while (parent[i] != i) {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+      }
+      return i;
+    };
+    std::vector<nav_edge> edges;
+    for (std::uint32_t i = 0; i < coords.size(); ++i) {
+      topdown_neighbors(coords[i], edges, /*allow_drops=*/true);
+      for (const nav_edge& e : edges)
+        if (auto it = index.find(e.to); it != index.end()) {
+          const std::uint32_t a = find(i), b = find(it->second);
+          if (a != b)
+            parent[std::max(a, b)] = std::min(a, b);
+        }
+    }
+    regions_.reserve(coords.size());
+    for (std::uint32_t i = 0; i < coords.size(); ++i)
+      regions_.emplace(coords[i], find(i));
+    regions_valid_ = true;
+  }
+
+  /// @brief The region label of @p c (`label_regions()`), or nullopt when
+  ///        the labels are not valid or @p c was not walkable then.
+  std::optional<std::uint32_t> region_of(nav_cell_coord c) const {
+    if (!regions_valid_)
+      return std::nullopt;
+    auto it = regions_.find(c);
+    if (it == regions_.end())
+      return std::nullopt;
+    return it->second;
+  }
+
+  /// @brief Cells the last search expanded (test introspection: 0 when a
+  ///        query was answered without searching).
+  std::size_t last_search_expansions() const { return last_search_expansions_; }
 
   /// @brief One neighbor-expansion result: the cell reached and the cost of
   ///        entering it from the cell `topdown_neighbors()`/
@@ -541,33 +632,52 @@ class nav_grid {
   }
 
   /// @brief True iff the straight segment from @p a to @p b crosses no
-  ///        wall (`add_wall()`) and no blocked cell, checked via `rect::intersect_ray()` against every
-  ///        blocked cell whose rect falls within the segment's own bounding
-  ///        box (never a full-grid scan). Used for Sideview jump-edge
+  ///        wall (`add_wall()`) and no blocked cell, checked via
+  ///        `rect::intersect_ray()` against every blocked cell along the
+  ///        segment (the cells it passes through and their neighbours,
+  ///        O(length), see `for_each_cell_near_segment()`). Used for Sideview jump-edge
   ///        feasibility and world-space path string-pulling alike.
   ///        A ramp cell obstructs like a blocked one: it is entered only
   ///        along its rise. Only @p level's walls and cells are checked.
   ///        A @p flying segment is blocked only by walls and by cells that
   ///        are not `is_flyable()`.
   bool segment_clear(vec2 a, vec2 b, std::int32_t level = 0, bool flying = false) const {
-    for (const wall& w : walls_)
-      if (w.level == level && crosses(w, a, b))
+    // Walls of the buckets along the segment (spec/59_main_loop_performance
+    // DESIGN 5.2). A wall may be tested more than once; crosses() is exact.
+    if (!walls_.empty()) {
+      const float bucket = cell_size_ * static_cast<float>(kWallBucketCells);
+      bool crossed = false;
+      for_each_cell_near_segment(a / bucket, b / bucket, [&](std::int32_t bx, std::int32_t by) {
+        auto it = wall_buckets_.find({bx, by, level});
+        if (it == wall_buckets_.end())
+          return true;
+        for (std::uint32_t index : it->second)
+          if (crosses(walls_[index], a, b)) {
+            crossed = true;
+            return false;
+          }
+        return true;
+      });
+      if (crossed)
         return false;
-    nav_cell_coord ca = world_to_cell(a);
-    nav_cell_coord cb = world_to_cell(b);
-    std::int32_t min_cx = std::min(ca.cx, cb.cx) - 1, max_cx = std::max(ca.cx, cb.cx) + 1;
-    std::int32_t min_cy = std::min(ca.cy, cb.cy) - 1, max_cy = std::max(ca.cy, cb.cy) + 1;
-    vec2 dir = b - a;
-    for (std::int32_t cy = min_cy; cy <= max_cy; ++cy) {
-      for (std::int32_t cx = min_cx; cx <= max_cx; ++cx) {
-        nav_cell_coord c{cx, cy, level};
-        if (flying ? is_flyable(c) : plain(find_cell(c)))
-          continue; // only blocked (or ramp) cells can obstruct.
-        if (cell_rect(c).intersect_ray(a, dir).hit)
-          return false;
-      }
     }
-    return true;
+    // Only blocked (or ramp) cells can obstruct. The cells tested are those
+    // the segment passes through plus their neighbours -- every cell the
+    // segment touches, and only cells inside the segment's bounding box
+    // grown by one -- with the same exact ray test as ever.
+    const vec2 dir = b - a;
+    bool clear = true;
+    for_each_cell_near_segment(a / cell_size_, b / cell_size_, [&](std::int32_t cx, std::int32_t cy) {
+      const nav_cell_coord c{cx, cy, level};
+      if (flying ? is_flyable(c) : plain(find_cell(c)))
+        return true;
+      if (cell_rect(c).intersect_ray(a, dir).hit) {
+        clear = false;
+        return false;
+      }
+      return true;
+    });
+    return clear;
   }
 
   /// @brief Nearest walkable cell to @p world, searching outward in
@@ -649,6 +759,14 @@ class nav_grid {
     auto end_cell = nearest_walkable(end.point, max_search_cells_for_snap, end.level, flying);
     if (!start_cell || !end_cell)
       return std::nullopt;
+    last_search_expansions_ = 0;
+    // Different regions: no path for certain (label_regions()). Not for
+    // flight in a volume or Sideview jumps, which the labels do not model.
+    if (!flying && !(mode_ == nav_mode::sideview && !allow_flight)) {
+      const auto from = region_of(*start_cell), to = region_of(*end_cell);
+      if (from && to && *from != *to)
+        return std::nullopt;
+    }
 
     auto cell_path = search_cells(*start_cell, *end_cell, allow_flight, jump_height, jump_distance, allow_drops);
     if (!cell_path)
@@ -689,6 +807,56 @@ class nav_grid {
     rect bounds;
     std::int32_t level = 0;
   };
+
+  /// @brief Wall bucket edge, in cells (`wall_buckets_`).
+  static constexpr std::int32_t kWallBucketCells = 8;
+
+  static std::int32_t bucket_index(float coord, float bucket) {
+    return static_cast<std::int32_t>(std::floor(coord / bucket));
+  }
+
+  /**
+   * @brief Calls @p fn(cx, cy) once for each unit cell that the segment
+   *        @p a - @p b (in cell units) passes through or that neighbours one
+   *        it passes through (8-neighbourhood), stopping when @p fn returns
+   *        false. O(segment length): walks the segment's major axis one
+   *        line of cells at a time, each line covering the minor-axis span
+   *        of the segment over that line and its two neighbours, plus one.
+   *        Every cell the closed segment touches is visited, so callers can
+   *        apply an exact test to exactly the cells that may matter.
+   */
+  template <typename Fn>
+  static void for_each_cell_near_segment(vec2 a, vec2 b, Fn&& fn) {
+    const bool x_major = std::abs(b.x - a.x) >= std::abs(b.y - a.y);
+    // Work in (major, minor) coordinates.
+    const float a0 = x_major ? a.x : a.y, a1 = x_major ? a.y : a.x;
+    const float b0 = x_major ? b.x : b.y, b1 = x_major ? b.y : b.x;
+    const float lo0 = std::min(a0, b0), hi0 = std::max(a0, b0);
+    const float span = b0 - a0;
+    const auto minor_at = [&](float major) {
+      if (span == 0.0f)
+        return a1;
+      return a1 + (b1 - a1) * ((major - a0) / span);
+    };
+    const auto first = static_cast<std::int32_t>(std::floor(lo0)) - 1;
+    const auto last = static_cast<std::int32_t>(std::floor(hi0)) + 1;
+    for (std::int32_t line = first; line <= last; ++line) {
+      // The segment over lines [line - 1, line + 2), clipped to its extent.
+      const float from = std::max(lo0, static_cast<float>(line - 1));
+      const float to = std::min(hi0, static_cast<float>(line + 2));
+      if (from > to)
+        continue;
+      float m0 = span == 0.0f ? std::min(a1, b1) : minor_at(from);
+      float m1 = span == 0.0f ? std::max(a1, b1) : minor_at(to);
+      if (m0 > m1)
+        std::swap(m0, m1);
+      const auto row_first = static_cast<std::int32_t>(std::floor(m0)) - 1;
+      const auto row_last = static_cast<std::int32_t>(std::floor(m1)) + 1;
+      for (std::int32_t row = row_first; row <= row_last; ++row)
+        if (!(x_major ? fn(line, row) : fn(row, line)))
+          return;
+    }
+  }
 
   /// @brief A walkable cell that is not a ramp.
   static bool plain(const nav_cell* c) { return c && c->walkable && !c->is_ramp(); }
@@ -828,6 +996,7 @@ class nav_grid {
       if (closed[current])
         continue; // stale entry (a cheaper path to `current` was already found).
       closed[current] = true;
+      ++last_search_expansions_;
 
       if (current == goal) {
         std::vector<nav_cell_coord> path{goal};
@@ -904,6 +1073,10 @@ class nav_grid {
     return total;
   }
 
+  /// @brief `string_pull()` stops looking ahead from a point after this
+  ///        many consecutive candidates fail (not in sight, or costlier).
+  static constexpr std::size_t kMaxLookaheadMisses = 16;
+
   /// @brief Cost-aware string-pulling: walk @p points (paired with each
   ///        one's cumulative A* cost from the start in @p cumulative_cost,
   ///        same length), at each step keeping the farthest later point
@@ -924,6 +1097,8 @@ class nav_grid {
   ///
   ///        Across levels, a shortcut stays on one level and never skips a
   ///        point on a ramp (@p on_ramp): ramps are climbed cell by cell.
+  ///        Lookahead from a point stops after `kMaxLookaheadMisses`
+  ///        consecutive failed candidates (spec/59_main_loop_performance D2).
   std::vector<nav_point> string_pull(const std::vector<nav_point>& points, const std::vector<float>& cumulative_cost,
       const std::vector<bool>& on_ramp, bool flying = false) const {
     if (points.size() <= 2)
@@ -934,17 +1109,28 @@ class nav_grid {
     std::size_t i = 0;
     while (i < points.size() - 1) {
       std::size_t farthest = i + 1;
+      std::size_t misses = 0;
       for (std::size_t j = i + 2; j < points.size() && (flying || !on_ramp[i]); ++j) {
         // Point j - 1 is skipped over: it must be a plain point of i's level.
         if ((!flying && on_ramp[j - 1]) || points[j - 1].level != points[i].level ||
             points[j].level != points[i].level)
           break;
-        if (!segment_clear(points[i].point, points[j].point, points[i].level, flying))
+        // Bounded lookahead (spec/59_main_loop_performance D2): a long run
+        // of failed candidates means the path has turned away for good.
+        if (misses >= kMaxLookaheadMisses)
+          break;
+        if (!segment_clear(points[i].point, points[j].point, points[i].level, flying)) {
+          ++misses;
           continue;
+        }
         float path_cost = cumulative_cost[j] - cumulative_cost[i];
         float direct_cost = estimate_segment_cost(points[i].point, points[j].point, points[i].level, flying);
-        if (direct_cost <= path_cost * kCostTolerance + 1e-4f)
+        if (direct_cost <= path_cost * kCostTolerance + 1e-4f) {
           farthest = j;
+          misses = 0;
+        } else {
+          ++misses;
+        }
       }
       result.push_back(points[farthest]);
       i = farthest;
@@ -956,6 +1142,20 @@ class nav_grid {
   nav_mode mode_;
   std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> cells_;
   std::vector<wall> walls_;
+  /// Region labels (`label_regions()`), valid while `regions_valid_`.
+  std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> regions_;
+  bool regions_valid_ = false;
+  void invalidate_regions() {
+    if (regions_valid_) {
+      regions_valid_ = false;
+      regions_.clear();
+    }
+  }
+  /// Cells the last search expanded; mutable test introspection only.
+  mutable std::size_t last_search_expansions_ = 0;
+  /// `walls_` indices by bucket of `kWallBucketCells` cells (`cx`, `cy`
+  /// hold the bucket, `level` the wall's level).
+  std::unordered_map<nav_cell_coord, std::vector<std::uint32_t>, nav_cell_coord_hash> wall_buckets_;
   /// Cells whose step to +x / +y crosses a wall.
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> blocked_x_, blocked_y_;
   // ── Volume (`set_volume()`) ──

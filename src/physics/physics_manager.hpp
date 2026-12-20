@@ -205,6 +205,18 @@ class physics_manager : public bison::dynamic {
   ///        @p sc since its world was created (test introspection).
   std::size_t debug_tilemap_chunk_builds(scene& sc) const;
 
+  /// @brief Number of times a tilemap was skipped by its sync memo (nothing
+  ///        changed since the last tick, spec/59_main_loop_performance/
+  ///        DESIGN.md section 4.2) in @p sc since its world was created
+  ///        (test introspection).
+  std::size_t debug_tilemap_skips(scene& sc) const;
+
+  /// @brief Number of body poses written back from the simulation in @p sc
+  ///        since its world was created: awake bodies each step, sleeping
+  ///        ones never (spec/59_main_loop_performance/DESIGN.md section 4.1;
+  ///        test introspection).
+  std::size_t debug_bodies_written(scene& sc) const;
+
   /// @brief Sets the asset manager tilemaps resolve their tilesets through
   ///        (held weakly; without one, only tilesets another system already
   ///        resolved are used).
