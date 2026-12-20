@@ -28,6 +28,27 @@ option(GENIE_PLAYER_ONLY "Build genie as a game player only" ${genie_player_defa
 # by `cmake --install` and the CPack archive (cmake/Release.cmake).
 option(GENIE_RELOCATABLE "Build a relocatable release: files are found beside the executable" OFF)
 
+# ── Script debugger (spec/58_script_debugger/DESIGN.md section 7) ───────────
+# The DAP server VS Code attaches to. Compiled out of release player builds
+# (a shipped game carries no code-execution socket); enable it by hand to
+# debug one. The browser build cannot pause its main thread, so never there.
+string(TOUPPER "${CMAKE_BUILD_TYPE}" genie_build_type_upper)
+if(GENIE_PLAYER_ONLY AND (GENIE_RELOCATABLE OR genie_build_type_upper STREQUAL "RELEASE"
+                          OR genie_build_type_upper STREQUAL "MINSIZEREL"))
+  set(genie_script_debugger_default OFF)
+else()
+  set(genie_script_debugger_default ON)
+endif()
+option(GENIE_ENABLE_SCRIPT_DEBUGGER "Build the script debugger (DAP server for VS Code)"
+       ${genie_script_debugger_default})
+if(EMSCRIPTEN AND GENIE_ENABLE_SCRIPT_DEBUGGER)
+  message(STATUS "GENIE_ENABLE_SCRIPT_DEBUGGER is not supported in the browser build: turned off")
+  set(GENIE_ENABLE_SCRIPT_DEBUGGER OFF CACHE BOOL "Build the script debugger (DAP server for VS Code)" FORCE)
+endif()
+if(GENIE_ENABLE_SCRIPT_DEBUGGER)
+  add_compile_definitions(GENIE_ENABLE_SCRIPT_DEBUGGER=1)
+endif()
+
 # ── Build speed (docs/building.md "Build speed") ────────────────────────────
 # All of this must precede every add_subdirectory() so it applies to targets
 # created below, vendored ones included.
@@ -180,10 +201,17 @@ enable_language(C)
 if(TRUE)
   file(GLOB_RECURSE genie_pocketpy_sources CONFIGURE_DEPENDS
       ${CMAKE_SOURCE_DIR}/extern/pocketpy/src/*.c)
-  add_library(genie_pocketpy STATIC
-      ${genie_pocketpy_sources}
+  set(genie_pocketpy_genie_sources
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
+  if(GENIE_ENABLE_SCRIPT_DEBUGGER)
+    # spec/58_script_debugger: frame and exception internals for the debugger.
+    list(APPEND genie_pocketpy_genie_sources
+        ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_debug.c)
+  endif()
+  add_library(genie_pocketpy STATIC
+      ${genie_pocketpy_sources}
+      ${genie_pocketpy_genie_sources})
   set_target_properties(genie_pocketpy PROPERTIES
       FOLDER extern C_STANDARD 11 C_STANDARD_REQUIRED ON)
   target_include_directories(genie_pocketpy PUBLIC
@@ -208,9 +236,7 @@ if(TRUE)
   set(genie_pocketpy_ndebug_sources ${genie_pocketpy_sources})
   list(FILTER genie_pocketpy_ndebug_sources
       EXCLUDE REGEX "${genie_pocketpy_extern_inline_regex}")
-  list(APPEND genie_pocketpy_ndebug_sources
-      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
-      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
+  list(APPEND genie_pocketpy_ndebug_sources ${genie_pocketpy_genie_sources})
   set_source_files_properties(${genie_pocketpy_ndebug_sources}
       PROPERTIES COMPILE_DEFINITIONS NDEBUG)
   if(MSVC)

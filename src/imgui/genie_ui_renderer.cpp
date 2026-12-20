@@ -6656,26 +6656,37 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     preroll = kStepSeconds;
   }
   perf::monitor::instance().set_running(simulate);
-  if (preroll >= 0.0f) {
+  // Restart the frame clocks of the managers that tick after scripts (and,
+  // with include_scripts, the script manager's): their next dt is preroll.
+  auto reset_clocks = [&](float seconds, bool include_scripts) {
     if (gs.physics_manager)
-      gs.physics_manager->reset_clock(preroll);
+      gs.physics_manager->reset_clock(seconds);
     if (gs.animation_manager)
-      gs.animation_manager->reset_clock(preroll);
+      gs.animation_manager->reset_clock(seconds);
     if (gs.property_animation_manager)
-      gs.property_animation_manager->reset_clock(preroll);
+      gs.property_animation_manager->reset_clock(seconds);
     if (gs.particle_manager)
-      gs.particle_manager->reset_clock(preroll);
+      gs.particle_manager->reset_clock(seconds);
     if (gs.coroutine_manager)
-      gs.coroutine_manager->reset_clock(preroll);
+      gs.coroutine_manager->reset_clock(seconds);
     if (gs.vision_manager)
-      gs.vision_manager->reset_clock(preroll);
+      gs.vision_manager->reset_clock(seconds);
     if (gs.network_manager)
-      gs.network_manager->reset_sim_clock(preroll);
-    if (gs.script_manager)
-      gs.script_manager->reset_clock(preroll);
+      gs.network_manager->reset_sim_clock(seconds);
+    if (gs.script_manager && include_scripts)
+      gs.script_manager->reset_clock(seconds);
     if (mgs.extensions)
-      mgs.extensions->reset_clock(preroll);
-  }
+      mgs.extensions->reset_clock(seconds);
+  };
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  // Time spent paused in the script debugger is not simulated
+  // (spec/58_script_debugger/DESIGN.md section 4.2): a pause during the last
+  // frame's late tick or coroutines restarts every clock with a zero step.
+  if (preroll < 0.0f && gs.script_manager && gs.script_manager->take_debugger_pause())
+    preroll = 0.0f;
+#endif
+  if (preroll >= 0.0f)
+    reset_clocks(preroll, /*include_scripts=*/true);
   if (!simulate) {
     // Predicted simulations do not catch up on time spent paused.
     if (gs.network_manager)
@@ -6767,6 +6778,12 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (gs.script_manager) {
     GENIE_PERF_SCOPE(scripts);
     gs.script_manager->tick();
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+    // Paused at a breakpoint inside on_tick: the managers below simulate a
+    // normal step, not the paused time (spec/58_script_debugger 4.2).
+    if (gs.script_manager->take_debugger_pause())
+      reset_clocks(gs.script_manager->last_unscaled_dt(), /*include_scripts=*/false);
+#endif
   }
 
   if (gs.coroutine_manager) {

@@ -24,6 +24,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace bdg::genie {
@@ -177,6 +178,20 @@ class script_runtime {
 
   /// @brief The session VM, or null before scripts first ran.
   std::shared_ptr<script_vm> vm();
+
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  /// @brief Script debugger hooks (spec/58_script_debugger section 4.1).
+  struct debug_hooks {
+    /// The VM exists and no entry is active (each tick, VM thread).
+    std::function<void(const std::shared_ptr<script_vm>&)> vm_ready;
+    /// Script output: category `stdout` (print) or `stderr` (faults).
+    std::function<void(std::string_view category, std::string_view text)> output;
+  };
+  void set_debug_hooks(debug_hooks hooks);
+  /// @brief Which engine call is running a script, e.g. `on_tick — Player
+  ///        on 'hero' (slot 0)`; empty when none (VM thread).
+  std::string debug_entry_label();
+#endif
 
   struct impl;
 

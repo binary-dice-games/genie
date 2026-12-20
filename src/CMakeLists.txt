@@ -108,6 +108,29 @@ add_library(genie_script_vm STATIC
 target_include_directories(genie_script_vm PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_script_vm PUBLIC genie_pocketpy)
 
+# Script debugger engine (spec/58_script_debugger/DESIGN.md section 3.3):
+# breakpoints, stepping and inspection over one script_vm, speaking DAP
+# messages as JSON. No engine dependency, so its tests need no genie_core.
+if(GENIE_ENABLE_SCRIPT_DEBUGGER)
+  add_library(genie_script_debugger STATIC
+    scripting/script_debugger.hpp
+    scripting/script_debugger.cpp
+    script_debug/dap_transport.hpp
+    script_debug/dap_transport.cpp
+    script_debug/script_paths.hpp
+    script_debug/script_paths.cpp
+  )
+  target_include_directories(genie_script_debugger PUBLIC
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
+  target_link_libraries(genie_script_debugger PUBLIC genie_script_vm)
+  if(WIN32)
+    target_link_libraries(genie_script_debugger PUBLIC ws2_32)
+  endif()
+  find_package(Threads REQUIRED)
+  target_link_libraries(genie_script_debugger PUBLIC Threads::Threads)
+endif()
+
 # Localization helpers shared by the strings toolchain and the engine
 # (spec/44_game_ui/DESIGN.md section 7): wish's translation_map and .lang
 # parsing (wish_client, no server dependency) plus genie's plural rules,
@@ -641,6 +664,15 @@ add_subdirectory(net)
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
 target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
+# Script debugger endpoint (spec/58_script_debugger): the per-process
+# service script_manager registers every scripted session with.
+if(GENIE_ENABLE_SCRIPT_DEBUGGER)
+  target_sources(genie_core PRIVATE
+    script_debug/script_debug_service.hpp
+    script_debug/script_debug_service.cpp
+  )
+  target_link_libraries(genie_core PUBLIC genie_script_debugger)
+endif()
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 # stb_image is used privately by texture_asset.cpp's load_contents()
 # (validating a loaded image the same way web_renderer::get_or_load_texture

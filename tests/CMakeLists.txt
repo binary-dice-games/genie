@@ -123,6 +123,11 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/sketch/tests" "${CMAKE_BINARY_DIR}/src
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/metadata/tests" "${CMAKE_BINARY_DIR}/src/metadata/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/baked/tests" "${CMAKE_BINARY_DIR}/src/baked/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/i18n/tests" "${CMAKE_BINARY_DIR}/src/i18n/tests")
+# The script debugger (spec/58_script_debugger) needs only the script VM:
+# wired in directly too.
+if(GENIE_ENABLE_SCRIPT_DEBUGGER)
+  add_subdirectory("${CMAKE_SOURCE_DIR}/src/script_debug/tests" "${CMAKE_BINARY_DIR}/src/script_debug/tests")
+endif()
 
 # Colocated with their source, like src/math/tests -- but these do need
 # genie_engine (bison classes), so they use genie_add_test (defined above).

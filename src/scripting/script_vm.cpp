@@ -5,6 +5,9 @@
 #include "src/scripting/script_vm.hpp"
 #include "src/scripting/pocketpy_hooks.h"
 #include "src/scripting/pocketpy_sandbox.h"
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+#include "src/scripting/pocketpy_debug.h"
+#endif
 
 // The public py_TValue definition (needed by py_assign); never defined in
 // PocketPy's own C sources, which use the internal one.
@@ -262,21 +265,30 @@ struct script_vm_hooks {
   /// Re-arms the watchdog on every new source line once the deadline (or
   /// heap cap) has passed, so catching `TimeoutError` cannot keep a script
   /// running (DESIGN 5.5).
-  static void trace(py_Frame* /*frame*/, enum py_TraceEvent event) {
-    if (event != TRACE_EVENT_LINE) {
-      return;
-    }
+  ///
+  /// With a script debugger attached, every event then goes to its hook
+  /// (spec/58_script_debugger/DESIGN.md section 3.4).
+  static void trace(py_Frame* frame, enum py_TraceEvent event) {
     int index = py_currentvm();
     if (index <= 0 || index >= kMaxVms) {
       return;
     }
-    std::int64_t deadline =
-        g_deadline_ns[index].load(std::memory_order_relaxed);
-    bool expired = deadline != 0 && steady_ns() > deadline;
-    if (expired || genie_pk_alloc_cap_hit(index)) {
-      g_timed_out[index].store(true, std::memory_order_relaxed);
-      genie_pk_force_timeout();
+    if (event == TRACE_EVENT_LINE) {
+      std::int64_t deadline =
+          g_deadline_ns[index].load(std::memory_order_relaxed);
+      bool expired = deadline != 0 && steady_ns() > deadline;
+      if (expired || genie_pk_alloc_cap_hit(index)) {
+        g_timed_out[index].store(true, std::memory_order_relaxed);
+        genie_pk_force_timeout();
+      }
     }
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+    if (script_vm* vm = g_vms[index]; vm != nullptr && vm->debug_hook_) {
+      vm->debug_hook_->on_trace(frame, static_cast<int>(event));
+    }
+#else
+    (void)frame;
+#endif
   }
 };
 
@@ -332,6 +344,16 @@ void script_vm::initialize() {
   cb->displayhook = nullptr;
   py_setvmctx(this);
 
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  // The debugger evaluates watches with the built-in eval/exec, which the
+  // scrub removes from scripts' reach; registers are invisible to Python.
+  if (py_ItemRef eval_fn = py_getbuiltin(py_name("eval"))) {
+    py_assign(py_getreg(GENIE_PK_REG_DEBUG_EVAL), eval_fn);
+  }
+  if (py_ItemRef exec_fn = py_getbuiltin(py_name("exec"))) {
+    py_assign(py_getreg(GENIE_PK_REG_DEBUG_EXEC), exec_fn);
+  }
+#endif
   genie_pk_scrub(
       kAllowedModules,
       static_cast<int>(std::size(kAllowedModules)),
@@ -501,6 +523,59 @@ std::vector<std::string> script_vm::module_names() {
   std::sort(out.begin(), out.end());
   return out;
 }
+
+// ── Debugger support (spec/58_script_debugger) ──────────────────────────────
+
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+
+void script_vm::set_debug_hook(debug_hook* hook) {
+  std::lock_guard lock(vm_mutex());
+  debug_hook_ = hook;
+}
+
+void script_vm::suspend_limits() {
+  std::int64_t now = steady_ns();
+  std::int64_t deadline = g_deadline_ns[index_].load();
+  paused_remaining_ns_ = deadline != 0 ? std::max<std::int64_t>(0, deadline - now) : 0;
+  paused_at_ns_ = now;
+  g_deadline_ns[index_] = 0;
+  py_watchdog_end();
+}
+
+void script_vm::resume_limits() {
+  std::int64_t now = steady_ns();
+  std::int64_t paused = now - paused_at_ns_;
+  paused_total_ns_ += paused;
+  entry_start_ns_ += paused; // the frame budget ignores the pause
+  g_timed_out[index_] = false;
+  if (depth_ > 0 && paused_remaining_ns_ > 0) {
+    g_deadline_ns[index_] = now + paused_remaining_ns_;
+    genie_pk_clock_reset();
+    py_watchdog_begin(std::max<py_i64>(
+        1, static_cast<py_i64>(std::ceil(paused_remaining_ns_ / 1e6))));
+  }
+}
+
+void script_vm::begin_debug_budget(int ms) {
+  g_timed_out[index_] = false;
+  g_deadline_ns[index_] = steady_ns() + static_cast<std::int64_t>(ms) * 1000000;
+  genie_pk_clock_reset();
+  py_watchdog_begin(std::max(1, ms));
+}
+
+bool script_vm::end_debug_budget() {
+  py_watchdog_end();
+  g_deadline_ns[index_] = 0;
+  return g_timed_out[index_].exchange(false);
+}
+
+std::int64_t script_vm::take_paused_ns() {
+  std::int64_t total = paused_total_ns_;
+  paused_total_ns_ = 0;
+  return total;
+}
+
+#endif
 
 // ── entry ────────────────────────────────────────────────────────────────────
 

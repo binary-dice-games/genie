@@ -63,6 +63,7 @@ cmake -S . -B build
 | `GENIE_SDL3_GL_ES` | `OFF` | Run `sdl3_gl_renderer` on an OpenGL ES 3.0 context instead of GL 3.3 core -- the profile the browser build always uses (see "WebAssembly" below). For testing that profile natively. |
 | `GENIE_RELOCATABLE` | `OFF` | Build a release: compile in no build-tree path, so the app finds the demo, the asset baker and its resources beside its executable, as `cmake --install` and `cpack` lay them out ([releases.md](releases.md)). |
 | `GENIE_ENABLE_NET` | `ON` (`OFF` for wasm) | Build the UDP network driver over ENet (`extern/enet`, pinned to v1.3.18) for multiplayer sessions ([networking.md](networking.md)). Replication and the in-process loopback driver always build; without this option hosting or joining reports that networking is unavailable. No system packages needed. |
+| `GENIE_ENABLE_SCRIPT_DEBUGGER` | `ON` (`OFF` for a release player: `GENIE_PLAYER_ONLY` with a `Release`/`MinSizeRel` or `GENIE_RELOCATABLE` build; always `OFF` for wasm) | Build the script debugger: a Debug Adapter Protocol server VS Code attaches to with `--script_debug_port` ([script_debugging.md](script_debugging.md)). Off, the flags are unknown and the script VM carries no debugger hooks. Turn it on by hand to debug a release player. |
 
 wish's own CMake options (`WISH_ENABLE_SDL3`, `WISH_ENABLE_WEB`, etc.) are
 still available and forwarded through `add_subdirectory(extern/wish)` -- see

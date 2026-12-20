@@ -1,6 +1,7 @@
 # 58_script_debugger — script debugger connector (DAP) for VS Code
 
-**Status:** design in progress. Builds on
+**Status:** implemented except the editor's Debug menu, the `Engine`
+scope, `loadedSources` and the paused window title (section 10). Builds on
 [spec/23_scripting/DESIGN.md](../23_scripting/DESIGN.md) (the PocketPy VM,
 sandbox, `script_manager`, threading) and
 [spec/01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
@@ -35,11 +36,13 @@ section 4.5).
 | `src/scripting/script_debugger.hpp/.cpp` (new) | Per-session debug engine: breakpoints, stepping, pause loop, frames, variables, evaluate. Render-thread only. |
 | `src/scripting/pocketpy_debug.c/.h` (new) | Thin C helpers over PocketPy internals the public API lacks (frame walk, pending exception), like `pocketpy_sandbox.c`. |
 | `src/scripting/script_vm.hpp/.cpp` | One trace function that serves the watchdog and, when attached, the debugger; a private `eval` kept before the scrub; watchdog suspend/resume. |
-| `src/scripting/script_manager.hpp/.cpp`, `script_runtime.cpp` | Owns the session's `script_debugger`; publishes the current entry context (object, slot, callback); routes uncaught errors and `print()` to it. |
-| `src/script_debug/` (new) | `dap_transport` (socket + framing thread) and `script_debug_service` (process-level listener, session routing, path mapping). No PocketPy. |
+| `src/scripting/script_manager.hpp/.cpp`, `script_runtime.cpp` | Registers the session with the service; hands it the VM before each tick; publishes the current entry context (object, slot, callback); forwards `print()` and script faults; reports paused time so the frame clock skips it. |
+| `src/imgui/genie_ui_renderer.cpp` | After a tick that paused, resets the session's frame clocks (section 4.2). |
+| `src/script_debug/` (new) | `dap_transport` (socket + framing thread), `script_paths` (path mapping) and `script_debug_service` (process-level listener, session routing). No PocketPy. |
 | `src/mcp/mcp_service.cpp` | Fail fast while a session is paused (section 4.6). |
+| `CMakeLists.txt`, `src/CMakeLists.txt` | `GENIE_ENABLE_SCRIPT_DEBUGGER` option (section 7 item 6). |
 | `app/` (`app_options`, `main.cpp`) | `--script_debug_port`, `--script_debug_bind`, `--script_debug_wait`; idle hook while paused. |
-| `src/editor` (editor_shell) | Debug menu entry to start/stop listening; paused banner. |
+| `src/editor` (editor_shell) | Debug menu entry to start/stop listening; paused banner (not yet implemented). |
 | `tools/vscode-genie-debug/` (new) | Minimal VS Code extension: debug type `genie`, attach and launch. |
 | `docs/script_debugging.md` (new) | User guide; row in README's "Further Documentation". |
 
@@ -68,10 +71,10 @@ section 4.5).
 ### 3.1 `dap_transport` (`src/script_debug/dap_transport.hpp/.cpp`)
 
 A TCP listener plus one client connection, on its own thread. It reads
-DAP messages (`Content-Length` header + JSON body, nlohmann_json), pushes
-each request into an inbox (`bison::synchronized` queue + condition
-variable) and writes responses/events posted from any thread through an
-outbox. It knows nothing about scripts.
+DAP messages (`Content-Length` header + JSON body, nlohmann_json) and hands
+each one to the service's message handler on that thread; `send()` writes
+from any thread under a mutex and numbers `seq`. It knows nothing about
+scripts.
 
 - One client at a time; a second connection is refused (closed with a
   log line) while one is attached.
@@ -80,9 +83,9 @@ outbox. It knows nothing about scripts.
   in the sandbox).
 - Plain BSD sockets / Winsock behind a small wrapper; no new dependency
   (civetweb is HTTP-only, ENet is UDP).
-- Invariant: never touches a session or the VM. Disconnect (or a broken
-  socket) enqueues a synthetic `disconnect` request so the engine side
-  always resumes.
+- Invariant: never touches a session or the VM. A disconnect (or a broken
+  socket) calls the service's connection handler, which detaches every
+  debugger, so the engine side always resumes.
 
 ### 3.2 `script_debug_service` (`src/script_debug/script_debug_service.hpp/.cpp`)
 
@@ -94,20 +97,30 @@ per session with a script VM, named after the session/project) and
 forwards every other request to that session's `script_debugger` inbox.
 It also owns **path mapping** (section 4.4).
 
-Bison-visible surface (spec/01 "every public capability is a bison field
-or method"), on a `"__GenieScriptDebugService"` object reachable from the
-editor and over RMI/MCP:
+C++ surface (`app/main.cpp` and `script_manager` use it). It becomes a
+bison object (`"__GenieScriptDebugService"`, spec/01 "every public
+capability is a bison field or method") with the editor's Debug menu:
 
 | Method | Returns | Notes |
 |---|---|---|
-| `listen(port: int, bind: string)` | `bool` | Starts the transport; false (and logged) if the port is taken. `port = 0` picks a free one. |
+| `listen(bind, port)` | `bool` | Starts the transport; false (and logged) if the port is taken. `port = 0` picks a free one. |
 | `stop()` | — | Disconnects any client (resuming paused sessions) and closes the socket. |
-| `status()` | dynamic | `{listening, port, attached, client_name, sessions: [{session_id, paused, file, line, reason}]}`. |
+| `disconnect_client()` | — | Resumes every session and drops the client but keeps listening (the idle hook's quit path). |
+| `status()` | JSON | `{listening, port, attached, sessions: [{thread_id, name, paused, file, line, reason}]}`. |
+| `any_paused()` | `bool` | For the MCP fail-fast check (section 4.7). |
+| `register_session(info)` / `unregister_session(id)` / `on_vm_ready(id, vm)` | | Called by `script_manager`; `on_vm_ready` binds the session's debugger on the render thread and runs the `--script_debug_wait` loop. |
+| `set_idle_hook`, `set_quit_hook`, `set_wait_for_client` | | Installed by `app/main.cpp`. |
+
+The service keeps the client's breakpoints and exception filters and
+replays them (with negative `seq`, whose responses it drops) into each
+new session's debugger.
 
 ### 3.3 `script_debugger` (`src/scripting/script_debugger.hpp/.cpp`)
 
-One per session, owned by `script_manager`, created when a client
-attaches and destroyed on disconnect (goal 3). Runs only on the render
+One per session, owned by the service, created when a client attaches
+and dropped on disconnect (goal 3). It has no engine dependency: the
+`genie_script_debugger` library (it, `dap_transport` and `script_paths`)
+is tested over a bare `script_vm`. Runs only on the render
 thread, inside VM entries. Holds:
 
 - **Breakpoint table:** asset path → sorted lines, each with optional
@@ -118,12 +131,13 @@ thread, inside VM entries. Holds:
   depth at which the step started.
 - **Stop state** (only while paused): the frame list, and the
   **variable-reference table** — DAP integer ids → Python values kept
-  alive in a debugger-private list held in a VM register (`py_sysr0`, free
-  because PocketPy's own debugger is compiled out), never reachable from
-  scripts. Cleared on every resume, as DAP allows.
-- **A private `eval`**: the built-in `eval` captured before the sandbox
-  scrub removes it (spec/23 section 5.2) and stored next to the reference
-  list. Scripts still have no `eval`.
+  alive in a debugger-private list held in a VM user register, never
+  reachable from scripts. Cleared on every resume, as DAP allows.
+- **A private `eval` and `exec`**: the built-ins captured before the
+  sandbox scrub removes them (spec/23 section 5.2), in registers next to
+  the reference list, the `_genie_debug` helper module (value formatting
+  and expansion) and a saved pending exception. Scripts still have no
+  `eval`. `pocketpy_debug.h` names the registers (9-13).
 
 Invariant: the debugger never stops while it is itself evaluating
 (re-entrancy guard): a breakpoint inside code a watch calls is ignored.
@@ -135,10 +149,12 @@ the watchdog re-arm (spec/23 section 5.5); it becomes:
 
 ```
 trace(frame, event):
-  watchdog_check(event)                 // unchanged
-  if (debugger_ && !debugger_->evaluating())
-    debugger_->on_trace(frame, event)   // LINE, PUSH, POP
+  if (event == LINE) watchdog_check()   // unchanged
+  if (debug_hook_) debug_hook_->on_trace(frame, event)  // LINE, PUSH, POP
 ```
+
+The debugger itself ignores events while it evaluates (the re-entrancy
+guard).
 
 `on_trace` tracks depth with PUSH/POP, checks the step state, and on LINE
 looks up breakpoints by the frame's filename (the asset path genie passes
@@ -149,8 +165,12 @@ pointer compare.
 ### 3.5 VS Code extension (`tools/vscode-genie-debug/`)
 
 TypeScript, ~200 lines, no debug logic. Contributes debug type `genie`
-with two requests and a `DebugAdapterDescriptorFactory` that returns
-`new DebugAdapterServer(port, host)`:
+with two requests and a `DebugAdapterDescriptorFactory`. The factory
+connects the socket itself (retrying while a launched genie starts) and
+returns a `DebugAdapterInlineImplementation` that relays `Content-Length`
+frames over that socket. `DebugAdapterServer` was rejected: it connects
+once, so `launch` would need a probe connection first, and the probe
+would race genie's one-client rule.
 
 | `launch.json` key | Request | Meaning |
 |---|---|---|
@@ -206,16 +226,18 @@ complete, pause requested, exception filter matched):
    session queue with a ~16 ms timeout; serve `stackTrace`, `scopes`,
    `variables`, `evaluate`, `source`, `exceptionInfo`, `setBreakpoints`;
    between waits call the app's **idle hook**, which pumps platform
-   events so the OS does not flag the window as hung, discards input
-   events (no clicks land in the game after resume), appends
-   "[paused in script debugger]" to the window title, and turns a window
-   close request into disconnect-then-quit.
+   events so the OS does not flag the window as hung, discards press,
+   motion and text events (no clicks land in the game after resume;
+   releases stay so no key sticks), and on a quit or window-close event
+   drops the client, so the scripts resume and the queued event quits as
+   usual. (A "[paused in script debugger]" window title is future work.)
 4. Resume (`continue`, `next`, `stepIn`, `stepOut`, `disconnect`): set the
    step state, clear the variable table, **resume limits** — re-arm the
-   watchdog with the callback's remaining budget, reset `genie_pk_clock`,
-   and add the paused duration to the session's excluded time so the frame
-   budget and the next frame's `dt` ignore it — and return from the trace
-   function.
+   watchdog with the callback's remaining budget, shift the entry's start
+   time and add the paused duration to `script_vm::take_paused_ns()` —
+   and return from the trace function. `script_manager` moves its tick
+   clock by that amount, and `update_session` resets the session's frame
+   clocks after a tick that paused, so the next `dt` ignores the pause.
 
 The whole render thread waits while paused, so every session, the editor
 UI and rendering freeze (as Unity's editor does on a managed breakpoint).
@@ -228,17 +250,18 @@ cannot be suspended mid-line and resumed later (section 7.1).
   report each Python frame: function name, asset path, line. Below the
   outermost Python frame the debugger adds one synthetic, non-selectable
   frame (`presentationHint: "label"`) naming the engine entry, from
-  `script_manager`'s current-entry context: e.g. `on_tick — Player (object
-  "hero", slot 0)`, `coroutine — Door.open`, `event "door_opened"`.
+  `script_runtime::debug_entry_label()`: e.g. `on_tick - Player on 'hero'
+  (slot 0)` (the class is omitted when the slot names none).
 - **Scopes per frame:** `Locals` (`py_Frame_newlocals`), `Globals` (the
-  module dict, dunder names and imported modules filtered out), and
-  `Engine` for the outermost frame of a behaviour: `self.object`,
-  `self.scene`, the slot's params.
+  module dict, dunder names, callables and imported modules filtered
+  out); module-level frames show `Globals` only. An `Engine` scope
+  (`self.object`, `self.scene`, the slot's params) is future work;
+  expanding `self` reaches the same values.
 - **Variables:** containers (list, tuple, dict, instance `__dict__`) expand
-  lazily through the reference table. Engine proxies (bison bridge,
-  spec/23 section 7) expand to their scriptable fields, read through the
-  bridge exactly as a script would read them; a dead reference shows as
-  `<dead ref>`.
+  lazily through the reference table. Other objects, engine proxies
+  (bison bridge, spec/23 section 7) included, expand to their `dir()`
+  attributes, methods hidden, read with `getattr` exactly as a script
+  would; a read that raises shows as `<error: ...>`.
 - **Values** are `repr()` truncated to `script_debug.max_value_chars`
   (default 256). Calling `repr` can run user code, so every value read,
   expansion and evaluation runs under its own watchdog
@@ -251,15 +274,16 @@ cannot be suspended mid-line and resumed later (section 7.1).
 Frames carry the **asset path** the script was compiled under
 (`scripts/enemies/common.py`). The service maps both ways:
 
-- **To the client:** asset path → `<projectRoot>/assets/<asset path>` using
-  the `projectRoot` the client sent (default: the engine's own project
-  directory). If the asset came from a mounted package with no source on
-  disk (spec/36_asset_packages), the `Source` gets a `sourceReference`
-  instead and the `source` request returns `script_asset::source()`.
+- **To the client:** asset path → the first file that exists of
+  `<projectRoot>/assets/<asset path>` (the `projectRoot` the client sent),
+  the engine's project source, and the session's baked resource. If none
+  exists (a mounted package, spec/36_asset_packages), the `Source` gets a
+  `sourceReference` and the `source` request returns the script's text
+  read through the VFS.
 - **From the client:** an absolute path under `<projectRoot>/assets/` →
-  asset path (case-insensitive on Windows, `\` normalized). A breakpoint
-  in a file outside the assets folder is answered `verified: false` with
-  a message.
+  asset path (case-insensitive on Windows, `\` normalized); paths under
+  the engine's source or resource folders map too. A breakpoint in any
+  other file is answered `verified: false` with a message.
 
 Line verification: PocketPy exposes no line table, so a breakpoint on a
 blank or comment line is accepted as-is and simply never hits; a later
@@ -315,9 +339,10 @@ The render thread holds the session lock and the process-wide VM mutex
 (`script_vm` entry) while paused:
 
 - **RMI** calls that need the session lock wait until resume.
-- **MCP** tool calls check `script_debug_service::is_paused(session)`
-  first and fail at once with "session is paused in the script debugger"
-  rather than blocking an agent (spec/22 section 3 "Threading").
+- **MCP** tool calls check `script_debug_service::any_paused()` first and
+  fail at once (`wrong_state`, "the session is paused in the script
+  debugger") rather than blocking an agent (spec/22 section 3
+  "Threading").
 - **Networking** (spec/39): peers see no packets and may time out on a
   long pause; documented, not handled.
 - **Audio** keeps playing on its own thread (miniaudio); music continuing
@@ -331,28 +356,28 @@ The render thread holds the session lock and the process-wide VM mutex
 `supportsConditionalBreakpoints`, `supportsHitConditionalBreakpoints`,
 `supportsLogPoints`, `supportsEvaluateForHovers`,
 `supportsExceptionInfoRequest`, `supportsTerminateRequest` (disconnects
-and, for `launch`, quits genie), `supportsLoadedSourcesRequest` (compiled
-script modules), and `exceptionBreakpointFilters` = `uncaught`
+and, for `launch`, quits genie), and `exceptionBreakpointFilters` =
+`uncaught`
 (default) and `raised`. `setVariable`, `restartFrame`, `stepBack`,
-`gotoTargets` and data breakpoints are not supported.
+`gotoTargets`, `loadedSources` and data breakpoints are not supported.
 
 ### 5.2 Requests
 
 | Request | Behavior |
 |---|---|
 | `initialize`, `attach`, `launch`, `configurationDone`, `disconnect`, `terminate` | Service. `launch` is the same as `attach` on the engine side (the extension started genie). |
-| `threads` | One thread per scripted session: `{id, name: "<project> (session N)"}`. |
+| `threads` | One thread per scripted session: `{id, name}`, the name `script_manager` gives or `scripts (session N)`. |
 | `setBreakpoints`, `setExceptionBreakpoints` | Per file / per session; answered at once, applied at the next drain. |
 | `continue`, `next`, `stepIn`, `stepOut`, `pause` | Section 4.5. `continue` resumes every session (`allThreadsContinued`). |
 | `stackTrace`, `scopes`, `variables` | Section 4.3; only while stopped, else an error response. |
 | `evaluate` | `watch`/`hover`: expression only (`eval` in the frame's globals and locals). `repl`: a statement is also accepted (`exec`); its side effects stand. Without a `frameId` (or while running) evaluates in the `genie` module after the next drain. |
-| `source`, `loadedSources`, `exceptionInfo` | Sections 4.4 and 4.6. |
+| `source`, `exceptionInfo` | Sections 4.4 and 4.6. |
 
 ### 5.3 Events
 
-`initialized`, `stopped`, `continued`, `output` (stdout/stderr/console),
-`thread` (session started/exited), `loadedSource` (module compiled or
-reloaded), `terminated` (genie quitting or `stop()`).
+`initialized`, `stopped`, `output` (stdout/stderr/console), `thread`
+(session registered/unregistered), `terminated` (genie quitting or
+`stop()`).
 
 ### 5.4 Command line and configuration
 
@@ -364,9 +389,9 @@ reloaded), `terminated` (genie quitting or `stop()`).
 | — | `script_debug.eval_ms` | 100 | Watchdog for each value read / evaluation. |
 | — | `script_debug.max_value_chars` | 256 | `repr` truncation. |
 
-The editor's Debug menu has "Listen for Script Debugger" (default port
-6110, port shown in the status bar) and a "Paused in script debugger"
-banner when the editor next repaints.
+Planned: the editor's Debug menu gets "Listen for Script Debugger"
+(default port 6110, port shown in the status bar) and a "Paused in script
+debugger" banner when the editor next repaints.
 
 ## 6. Design decisions
 
@@ -380,7 +405,7 @@ banner when the editor next repaints.
 | Watch evaluation | Debugger-private `eval` in the scrubbed VM | Unrestricted evaluation | Keeps goal 2: the debugger grants no capability a script lacks. |
 | Exception stops | On POP with the exception pending | After `script_manager` catches it | After the catch the frames are gone; on POP the stack is still inspectable. |
 | Threads | One DAP thread per session | Coroutines as threads | Coroutines are generators resumed one at a time on the render thread; they appear naturally as frames under a synthetic "coroutine" frame. |
-| Player (`GENIE_PLAYER_ONLY`) builds | Compiled in, off unless the flag is given | Compiled out | Debugging a packaged build is useful; localhost bind and an explicit flag keep the exposure the same as `--mcp_port`. Revisit if shipped games need it gone (a CMake option is one line). |
+| Release player builds | Compiled out by `GENIE_ENABLE_SCRIPT_DEBUGGER` (section 7 item 6), which defaults OFF for a release player and ON otherwise; enabled by hand when a packaged build must be debugged | Always compiled in, off unless a flag is given | A shipped game should carry no code-execution socket at all, not just one that is off by default. Development builds (editor, debug player) keep it so it is always there when needed. |
 
 ## 7. Constraints and invariants
 
@@ -398,29 +423,45 @@ banner when the editor next repaints.
    and is future work.
 5. **Platforms:** Linux, MSYS2 and MSVC; the socket wrapper handles
    Winsock init and `SIGPIPE` (`MSG_NOSIGNAL` / `SO_NOSIGPIPE`).
-6. **Errors:** malformed DAP input gets an error response and is logged
+6. **Build option.** `GENIE_ENABLE_SCRIPT_DEBUGGER` compiles the whole
+   feature: `src/script_debug`, `script_debugger.cpp`, `pocketpy_debug.c`,
+   the flags and the editor menu entry; it defines
+   `GENIE_ENABLE_SCRIPT_DEBUGGER=1` for code that hooks into it. Default:
+   OFF when `GENIE_PLAYER_ONLY` is ON and the build is a release
+   (`CMAKE_BUILD_TYPE` `Release`/`MinSizeRel`, or `GENIE_RELOCATABLE`);
+   ON otherwise; forced OFF for Emscripten (item 4). Multi-config
+   generators (Visual Studio) have no `CMAKE_BUILD_TYPE`, so there only
+   `GENIE_RELOCATABLE` (set by every release build) turns it off. Without it the trace
+   function is today's watchdog check only, `--script_debug_*` flags are
+   rejected as unknown, and the MCP fail-fast check compiles away.
+7. **Errors:** malformed DAP input gets an error response and is logged
    (component `"script_debug"`); it never throws into the engine. A failed
    `listen` is a logged `false`, never a crash.
 
 ## 8. Testing
 
-- **Transport** (`src/script_debug/tests`): framing (split and coalesced
-  packets, bad headers), one-client rule, disconnect on socket close.
-- **Debugger** (`src/scripting/tests/test_script_debugger.cpp`), driven
-  in-process through the session queue with `script_manager::debug_step`,
-  no socket: a breakpoint stops at the right path/line with the right
+All in `genie_script_debugger_tests` (`src/script_debug/tests`), built
+with the option and without the engine:
+
+- **Transport:** framing (split and coalesced packets, bad headers),
+  one-client rule, disconnect on socket close.
+- **Paths:** client checkout, engine source and baked copies in that
+  order; mapping back; packaged scripts as `sourceReference`s.
+- **Debugger** (`test_script_debugger.cpp`), driven through `post()` over
+  a bare `script_vm` running scripts on another thread, no socket: a breakpoint stops at the right path/line with the right
   frames; step in/over/out across nested calls and off the end of
   `on_tick` into the next entry; conditions, hit counts, logpoints;
-  `raised`/`uncaught` stops with live locals; locals/globals/engine
-  scopes and proxy expansion; a watch with an infinite loop or a raising
-  `__repr__` returns an error and the script continues; evaluation cannot
-  reach `os`, `eval` or `__subclasses__` (sandbox suite extended); a long
-  pause leaves the callback's watchdog budget and the next `dt` unchanged;
-  breakpoints survive hot reload; MCP fails fast while paused.
-- **End to end:** a test DAP client (C++ over the real socket) runs the
+  `raised`/`uncaught` stops with live locals; locals/globals and object
+  expansion; a watch with an infinite loop returns an error and the
+  script continues; evaluation cannot reach `os`, `eval` or `open`; a
+  long pause does not time the callback out; the REPL changes globals;
+  stop on entry and the engine label; detach resumes; stopped-only
+  requests fail while running.
+- **End to end** (checked by hand so far): a DAP client attaches to the
   demo project in `--mode=game --script_debug_wait`, sets a breakpoint in
-  a demo script, checks `stopped`, `stackTrace` and a watch value, steps,
-  continues and disconnects.
+  `scripts/common/mover.py`, checks `stopped`, `stackTrace`, locals and a
+  watch, steps, continues and disconnects. An automated version (C++
+  client over the real socket) is future work.
 - The VS Code extension gets no automated tests beyond `tsc`; it holds no
   logic.
 
@@ -440,7 +481,12 @@ banner when the editor next repaints.
 - **Depended on by:** nothing yet. A future editor Script panel
   (spec/23 section 11) could show breakpoints from `status()`.
 
-## 10. Open questions
+## 10. Open questions and future work
+
+Not yet implemented: the editor's Debug menu and the bison/RMI surface of
+the service (section 3.2), the `Engine` scope (section 4.3),
+`loadedSources`, the paused window title (section 4.2), and an automated
+end-to-end test (section 8).
 
 1. **Line verification / breakpoint relocation:** move a breakpoint on a
    non-code line to the next code line by reading the compiled code

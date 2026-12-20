@@ -3,10 +3,16 @@
 /// @brief Registers and implements the per-session script driver.
 #include "src/scripting/script_manager.hpp"
 
+#include "src/assets/asset_manager.hpp"
 #include "src/config/config.hpp"
 #include "src/scene/ref_param.hpp"
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+#include "src/packaging/vfs.hpp"
+#include "src/script_debug/script_debug_service.hpp"
+#endif
 
 #include <algorithm>
+#include <utility>
 
 namespace bdg::genie {
 
@@ -65,8 +71,67 @@ script_manager_ptr script_manager::instantiate(
 script_manager::script_manager(dynamic&& base) : dynamic(std::move(base)) {}
 
 void script_manager::configure(script_services services, script_limits limits) {
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  if (debug_thread_id_ != 0) {
+    script_debug_service::instance().unregister_session(debug_thread_id_);
+    debug_thread_id_ = 0;
+  }
+  std::shared_ptr<asset_manager> assets = services.assets;
+  std::filesystem::path resource_dir = services.resource_dir;
+#endif
   runtime_ = std::make_unique<script_runtime>(std::move(services), limits);
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  // Every scripted session is a thread of the script debugger
+  // (spec/58_script_debugger section 3.2).
+  std::weak_ptr<asset_manager> weak_assets = assets;
+  auto paths = std::make_shared<project_script_paths>(
+      assets ? assets->source_dir() : std::filesystem::path{},
+      resource_dir,
+      [weak_assets](const std::string& asset) -> std::optional<std::string> {
+        auto a = weak_assets.lock();
+        return a ? vfs::read_all(a->file_path(asset)) : std::nullopt;
+      });
+  script_runtime* runtime = runtime_.get();
+  auto& service = script_debug_service::instance();
+  debug_thread_id_ = service.register_session(
+      {std::string{}, paths, [runtime] { return runtime->debug_entry_label(); }});
+  int id = debug_thread_id_;
+  runtime_->set_debug_hooks(
+      {[id](const std::shared_ptr<script_vm>& vm) {
+         script_debug_service::instance().on_vm_ready(id, vm);
+       },
+       [id](std::string_view category, std::string_view text) {
+         script_debug_service::instance().output(id, category, text);
+       }});
+#endif
 }
+
+script_manager::~script_manager() {
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  if (debug_thread_id_ != 0)
+    script_debug_service::instance().unregister_session(debug_thread_id_);
+#endif
+}
+
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+void script_manager::note_debugger_pause() {
+  std::shared_ptr<script_vm> vm = runtime_ ? runtime_->vm() : nullptr;
+  if (!vm)
+    return;
+  std::int64_t paused_ns = vm->take_paused_ns();
+  if (paused_ns <= 0)
+    return;
+  // The next tick's dt excludes the pause.
+  last_tick_ += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+      std::chrono::nanoseconds(paused_ns));
+  debugger_paused_ = true;
+}
+
+bool script_manager::take_debugger_pause() {
+  note_debugger_pause(); // pauses in coroutine steps or late ticks too
+  return std::exchange(debugger_paused_, false);
+}
+#endif
 
 void script_manager::tick() {
   auto now = std::chrono::steady_clock::now();
@@ -82,6 +147,7 @@ void script_manager::tick() {
   clock_started_ = true;
   last_tick_ = now;
   dt = std::min(dt, kMaxDtSeconds);
+  last_unscaled_dt_ = dt;
   if (runtime_)
     runtime_->set_unscaled_dt(dt);
   tick(scaled_dt(game_time_, dt));
@@ -95,6 +161,9 @@ void script_manager::tick(float dt_seconds) {
   last_dt_ = dt_seconds;
   if (runtime_)
     runtime_->tick(dt_seconds);
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+  note_debugger_pause();
+#endif
 }
 
 void script_manager::late_tick(float dt_seconds) {
