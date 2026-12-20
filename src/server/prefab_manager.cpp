@@ -722,7 +722,7 @@ std::shared_ptr<object> prefab_manager::instantiate_prefab(
       key = bison::key_t{base + " (" + std::to_string(i) + ")"};
     lyr->add_object(key, ptr);
   }
-  sc->reindex_objects();
+  sc->index_subtree(*root);
   return root;
 }
 

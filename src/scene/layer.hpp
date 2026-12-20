@@ -172,10 +172,30 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// @brief Inverse of `layer_to_view()`.
   vec2 view_to_layer(vec2 point, vec2 camera) const;
 
-  /// @brief Attach or replace a named child object, then re-run
-  ///        `link_objects()` so the new subtree knows this layer as its
-  ///        owner.
+  /// @brief Attach or replace a named top-level object. Links only the new
+  ///        subtree (parents and this layer as its owner) and adds it to a
+  ///        built component index (`attach_subtree()`); a replaced object
+  ///        is forgotten first (`remove_subtree()`). O(subtree), not
+  ///        O(layer) (spec/59_main_loop_performance/DESIGN.md section 3.4).
+  ///        A subtree that was linked to a layer before (a move, a re-add)
+  ///        invalidates the component index instead, as every attach did.
+  ///        Does not relink other objects or mark the new object's cells
+  ///        dirty: callers do.
   void add_object(bison::key_t name, bison::dynamic_ptr obj);
+
+  /// @brief Records @p root's subtree, already linked under this layer, as
+  ///        attached: its components join a built component index. The
+  ///        subtree must not be in the index already (a fresh object);
+  ///        (appended, so they come after the existing entries until the
+  ///        next full rebuild) and the component generation moves. The
+  ///        attach counterpart of `remove_subtree()`. Called by
+  ///        `add_object()` and `object::add_child()`.
+  void attach_subtree(object& root);
+
+  /// @brief Whether the component index is built (false until the first
+  ///        `for_each_component()` and after every invalidation). For
+  ///        tests of the incremental attach and detach paths.
+  bool component_index_built() const { return component_index_built_; }
 
   /// @brief False for a layer that holds no objects (`sketch_layer`);
   ///        `add_object()` then throws `std::logic_error`.
@@ -185,9 +205,9 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        `link_parents()`, its full descendant subtree) so each object
   ///        knows this layer as its owning layer -- required before
   ///        `pose_component`'s setters can find this layer to mark cells
-  ///        dirty. Called automatically by `add_object()`; safe and cheap
-  ///        to call again (e.g. after `scene::load()` deserializes objects
-  ///        directly into the `"objects"` field).
+  ///        dirty. O(layer): for bulk loads and raw collection writes
+  ///        (e.g. after `scene::load()` deserializes objects directly into
+  ///        the `"objects"` field); `add_object()` links only its subtree.
   void link_objects();
 
   /// @brief Marks @p obj's own mesh cells, plus every descendant's in its
@@ -314,6 +334,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   void remove_subtree_cells(object& obj);
   void rebuild_component_index();
   void remove_subtree_components(object& obj);
+  void append_subtree_components(object& obj);
 
   using entry_id = quad_tree<mesh_cell_ref>::id_t;
 

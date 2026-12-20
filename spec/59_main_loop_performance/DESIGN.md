@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-7 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-9 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -97,13 +97,24 @@ call, each level doing a component hash lookup, a `dynamic_cast`, a
 `dynamic_pointer_cast` of the parent userdata (atomic refcount) and the
 sin/cos of `transform2d::from_trs()`.
 
-- **Local memo (validated).** `pose_component` memoizes `local_transform()`
-  keyed by the raw field values (position, rotation, scale): a 6-float
-  compare replaces sin/cos. Correct for every write path.
-- **Pose and parent pointers.** `object` caches its `pose_component*`
-  (cleared by `set_component()`/`remove_component()`, which already
-  invalidate the component index) and reads the parent through the raw
-  userdata pointer instead of a `shared_ptr` copy.
+- **Local memo (validated).** `pose_component::local_transform()` keeps
+  the linear part of its last `from_trs()` with the rotation and scale it
+  came from; sin/cos run only when one of them differs. Position goes
+  straight into the translation. A vec2 field already holding floats is
+  read in place: `vec2_field_view`'s coercion built a default vector, one
+  heap allocation per level.
+- **Pose and parent lookups (validated).** `object::pose()` looks up the
+  `"PoseComponent"` entry and compares its pointer with the one last
+  resolved; `object::linked_parent()` does the same with the userdata.
+  Each memo *holds* the entry or userdata it cached, so a matching address
+  can never belong to a different object that reused the memory. This
+  catches every write (setters, raw writes into `"components"`, a new
+  collection, relinking) with no signal, and replaces the two
+  `dynamic_cast`s and the `dynamic_pointer_cast` per level, which were
+  half the cost. A cast of the raw userdata without a copy would need a
+  bison accessor: not worth the change once the cast is memoized.
+  `bench_transforms` (10,000 objects in chains of four, world and draw
+  transform each): 7.3 ms to 2.5 ms per frame, identical results.
 - **World cache (signalled).** Deferred to a later step and behind a
   verification pass: every pose write must reach `mark_dirty()` first.
 
@@ -114,17 +125,25 @@ Spawning or destroying one object currently costs O(scene): the layer's
 object is re-linked with fresh userdata, the component index is rebuilt and
 `scene::reindex_objects()` walks every layer.
 
-- `set_collection_entry()` copies a collection only while it is still the
-  shared prototype default. A collection it created is tagged (a
-  `collection_owned` userdata marker) and is inserted into in place
-  afterwards: the pitfall is about aliasing the prototype's default, which a
-  collection this helper created never is.
-- `layer::attach_subtree(object&)` links one new subtree and appends its
-  components to a built index (no invalidation); `link_objects()` stays for
-  bulk loads.
-- `scene::index_subtree()`/`unindex_subtree()` add and remove one subtree's
-  ids; script spawn/destroy and network placement call them instead of
-  `reindex_objects()`.
+- `set_collection_entry()` copies a collection only while it is not its
+  own. A collection it creates carries a `collection_owner` userdata naming
+  the owner, and that owner inserts into it in place afterwards. The
+  pitfall is aliasing the prototype's default, which never carries the
+  mark; a clone shares the mark (userdata is copied shallowly) but not the
+  collection, and the mark names the original, so the clone copies once.
+- `layer::add_object()` and `object::add_child()` link only the new
+  subtree. A subtree never linked to a layer goes through
+  `layer::attach_subtree()`, which appends its components to a built index
+  and moves the component generation. A subtree that was linked before (a
+  move, a re-add, a clone of a live object) still invalidates the index:
+  some editor paths move an object without `remove_subtree()`, and
+  appending would index it twice. A replaced entry is `remove_subtree()`d
+  first. `link_objects()` stays the O(layer) relink for bulk loads.
+- `scene::index_subtree()`/`unindex_subtree()` add and remove one
+  subtree's ids (removal only while the id still names that object).
+  Script spawn/destroy, prefab instantiation and network placement/removal
+  call them instead of `reindex_objects()`; the editor keeps the full
+  reindex.
 
 ## 4. Physics
 

@@ -119,26 +119,43 @@ event carries the changed bounds.
 
 
 **Result:** `test_nav_manager.cpp` (StillObstacleIsRasterizedOnceAndMovingItUpdatesOnlyItsCells, NavGridChangedCarriesTheChangedBounds); the existing overlap and toggle tests pass unchanged.
-## Step 8: transform memos
+## Step 8: transform memos [done]
 
 **Goal:** cheaper `world_transform()`/`draw_transform()` (DESIGN 3.3).
 
-**Deliverables:** validated local-transform memo on `pose_component`; cached
-pose pointer and raw parent read on `object`.
+**Deliverables:** validated local-transform memo on `pose_component`;
+validated `object::pose()` and `object::linked_parent()` memos that hold
+what they cached (instead of a pointer cleared by the setters, which raw
+writes into `"components"` would miss); `tests/bench/bench_transforms.cpp`.
 
 **Tests:** every pose write path (setters, field writes, bison `set`)
 changes the transform at once; adding and removing a pose component.
 
-## Step 9: incremental structural changes
+**Result:** `test_scene_classes.cpp` (EveryPoseWritePathChangesTheLocalTransformAtOnce,
+PoseLookupSeesEveryChangeToTheComponents, ParentLookupSeesRelinksAndUnlinks).
+Bison has no `set` on a plain `dynamic`; RMI writes fields with `operator[]`,
+which the raw-write cases cover. Bench: 7.3 to 2.5 ms per frame.
+
+## Step 9: incremental structural changes [done]
 
 **Goal:** spawn and destroy cost O(subtree) (DESIGN 3.4).
 
-**Deliverables:** owned-collection in-place insert, `layer::attach_subtree()`,
-`scene::index_subtree()`/`unindex_subtree()`; script spawn/destroy and
-network placement use them.
+**Deliverables:** owned-collection in-place insert, `layer::attach_subtree()`
+(precise only for a never-linked subtree; a move or re-add still
+invalidates), `scene::index_subtree()`/`unindex_subtree()`; script
+spawn/destroy, prefab instantiation and network placement/removal use them.
 
 **Tests:** two fresh objects never share a collection; spawning keeps the
 component index built and `find_object()` current; destroy removes ids.
+
+**Result:** `test_component_index.cpp` (SpawningAFreshObjectKeepsTheIndexBuilt,
+ReplacingAnEntryForgetsTheOldObject,
+MovingALinkedObjectWithoutRemoveSubtreeNeverDuplicatesIt,
+OwnedCollectionsAreInsertedInPlaceAndNeverShared,
+IndexAndUnindexSubtreeKeepFindObjectCurrent); the scripting, net, server,
+persistence, UI, editor and physics suites pass unchanged. Bench: a spawn
+plus a component query in a 10,000-object layer, 9.6 ms with the old full
+relink, 0.004 ms now.
 
 ## Step 10: nav grid chunk storage and search state
 

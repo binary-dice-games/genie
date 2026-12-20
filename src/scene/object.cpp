@@ -37,9 +37,31 @@ layer* find_owning_layer(const dynamic& obj) {
 
 } // namespace
 
+namespace {
+
+// Marks a collection set_collection_entry() created for one owner. Only
+// that owner may insert into it in place: a prototype default never
+// carries the mark, and a clone (which shares the userdata pointer but
+// not the collection) names the original owner, so it copies once.
+class collection_owner : public userdata {
+ public:
+  explicit collection_owner(const dynamic* o) : owner(o) {}
+  const dynamic* owner;
+};
+
+} // namespace
+
 void set_collection_entry(dynamic& owner, key_t field_name, key_t entry_key, dynamic_ptr entry) {
   auto* existing = owner.findField<dynamic_ptr>(field_name);
+  if (existing && *existing) {
+    const auto ud = (*existing)->getUserdata();
+    if (const auto* mark = dynamic_cast<const collection_owner*>(ud.get()); mark && mark->owner == &owner) {
+      (**existing)[entry_key] = std::move(entry);
+      return;
+    }
+  }
   dynamic_ptr fresh{key_t{0U}, {}};
+  fresh->setUserdata(std::make_shared<collection_owner>(&owner));
   if (existing && *existing) {
     (*existing)->forEach([&](key_t k, const field& f) {
       if (f.is<dynamic_ptr>())
@@ -105,37 +127,89 @@ void object::remove_component(key_t class_key) {
 }
 
 void object::add_child(key_t name, dynamic_ptr child) {
+  layer* owning_layer = find_owning_layer(*this);
+  // A replaced child leaves the layer's indexes first.
+  if (auto* children = findField<dynamic_ptr>("children"_key); owning_layer && children && *children) {
+    if (auto* old = (*children)->findField<dynamic_ptr>(name); old && *old && old->get() != child.get())
+      if (auto* old_obj = dynamic_cast<object*>(old->get()))
+        owning_layer->remove_subtree(*old_obj);
+  }
+  auto* new_child = dynamic_cast<object*>(child.get());
   set_collection_entry(*this, "children"_key, name, std::move(child));
+  if (!new_child)
+    return;
+  const bool fresh = !subtree_linked_to_a_layer(*new_child);
   // Link the new subtree's parent/owning-layer back-pointers right away, as
   // layer::add_object() does: callers reaching this over RMI (or MCP)
   // have no other way to run link_parents(), and world_transform()/
-  // scene::find_object() references depend on it.
-  link_parents(*this);
-  if (auto* owning_layer = find_owning_layer(*this))
+  // scene::find_object() references depend on it. Only the new subtree:
+  // O(subtree), not O(this object's subtree).
+  auto ud = std::make_shared<object_parent>();
+  ud->parent = this;
+  ud->owning_layer = owning_layer;
+  new_child->setUserdata(std::move(ud));
+  link_parents(*new_child);
+  if (!owning_layer)
+    return;
+  // A subtree that was in a layer may still be indexed where it was:
+  // rebuild the index as before (spec/59_main_loop_performance section 3.4).
+  if (fresh)
+    owning_layer->attach_subtree(*new_child);
+  else
     owning_layer->invalidate_component_index();
+}
+
+pose_component* object::pose() const {
+  field* comps_field = cached_field(*this, components_field_, "components"_key);
+  if (comps_field && comps_field->is<dynamic_ptr>()) {
+    const auto& comps = comps_field->as<dynamic_ptr>();
+    if (comps) {
+      if (auto* entry = comps->findField<dynamic_ptr>("PoseComponent"_key); entry && *entry) {
+        if (entry->get() != pose_held_.get()) {
+          pose_held_ = *entry;
+          pose_ = dynamic_cast<pose_component*>(entry->get());
+        }
+        return pose_;
+      }
+    }
+  }
+  pose_held_.reset();
+  pose_ = nullptr;
+  // No direct entry: a subclass registered as also being a pose
+  // (component::alias_class()), resolved the slow way.
+  return dynamic_cast<pose_component*>(find_component("PoseComponent"_key));
+}
+
+object* object::linked_parent() const {
+  auto ud = getUserdata();
+  if (ud.get() != parent_ud_held_.get()) {
+    parent_ud_ = dynamic_cast<const object_parent*>(ud.get());
+    parent_ud_held_ = std::move(ud);
+  }
+  return parent_ud_ ? parent_ud_->parent : nullptr;
 }
 
 transform2d object::world_transform() const {
   transform2d local;
-  if (auto* pose = dynamic_cast<pose_component*>(find_component("PoseComponent"_key)))
-    local = pose->local_transform();
+  if (auto* p = pose())
+    local = p->local_transform();
 
-  if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(getUserdata()); parent_ud && parent_ud->parent)
-    return transform2d::compose(parent_ud->parent->world_transform(), local);
+  if (object* parent = linked_parent())
+    return transform2d::compose(parent->world_transform(), local);
   return local;
 }
 
 transform2d object::draw_transform() const {
   transform2d local;
-  if (auto* pose = dynamic_cast<pose_component*>(find_component("PoseComponent"_key))) {
-    local = pose->local_transform();
-    const vec2 offset = pose->draw_offset();
+  if (auto* p = pose()) {
+    local = p->local_transform();
+    const vec2 offset = p->draw_offset();
     local.tx += offset.x;
     local.ty += offset.y;
   }
 
-  if (auto parent_ud = std::dynamic_pointer_cast<object_parent>(getUserdata()); parent_ud && parent_ud->parent)
-    return transform2d::compose(parent_ud->parent->draw_transform(), local);
+  if (object* parent = linked_parent())
+    return transform2d::compose(parent->draw_transform(), local);
   return local;
 }
 
@@ -143,12 +217,25 @@ float height_of(const object& obj) {
   float out = 0.0f;
   object* cur = const_cast<object*>(&obj);
   while (cur) {
-    if (auto* pose = dynamic_cast<pose_component*>(cur->find_component("PoseComponent"_key)))
-      out += pose->z();
-    auto parent_ud = std::dynamic_pointer_cast<object_parent>(cur->getUserdata());
-    cur = parent_ud ? parent_ud->parent : nullptr;
+    if (auto* p = cur->pose())
+      out += p->z();
+    cur = cur->linked_parent();
   }
   return out;
+}
+
+bool subtree_linked_to_a_layer(const object& root) {
+  const auto ud = root.getUserdata();
+  if (const auto* parent_ud = dynamic_cast<const object_parent*>(ud.get()); parent_ud && parent_ud->owning_layer)
+    return true;
+  auto* children = root.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return false;
+  bool linked = false;
+  (*children)->forEachChild<object>([&linked](key_t, object& child) {
+    linked = linked || subtree_linked_to_a_layer(child);
+  });
+  return linked;
 }
 
 bool visible_in_tree(const object& obj) {
@@ -156,8 +243,7 @@ bool visible_in_tree(const object& obj) {
   while (cur) {
     if (!cur->visible())
       return false;
-    auto ud = std::dynamic_pointer_cast<object_parent>(cur->getUserdata());
-    cur = ud ? ud->parent : nullptr;
+    cur = cur->linked_parent();
   }
   return true;
 }

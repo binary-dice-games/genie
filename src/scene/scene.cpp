@@ -236,6 +236,32 @@ void scene::reindex_objects() {
   });
 }
 
+namespace {
+
+void for_each_in_subtree(object& root, const std::function<void(object&)>& fn) {
+  fn(root);
+  auto* children = root.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([&fn](key_t, object& child) { for_each_in_subtree(child, fn); });
+}
+
+} // namespace
+
+void scene::index_subtree(object& root) {
+  for_each_in_subtree(root, [this](object& obj) {
+    if (const auto id = obj.id(); id.id != 0U)
+      object_index_[id] = &obj;
+  });
+}
+
+void scene::unindex_subtree(object& root) {
+  for_each_in_subtree(root, [this](object& obj) {
+    if (auto it = object_index_.find(obj.id()); it != object_index_.end() && it->second == &obj)
+      object_index_.erase(it);
+  });
+}
+
 object* scene::find_object(key_t id) const {
   auto it = object_index_.find(id);
   return it != object_index_.end() ? it->second : nullptr;

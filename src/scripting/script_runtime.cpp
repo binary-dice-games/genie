@@ -2120,7 +2120,7 @@ struct script_runtime::impl
     if (auto it = objects.find(obj.id().id);
         it != objects.end() && svc.scenes) {
       if (auto sc = svc.scenes->find(it->second.scene))
-        sc->reindex_objects();
+        sc->unindex_subtree(obj);
     }
   }
 
@@ -3364,12 +3364,11 @@ struct script_runtime::impl
         std::to_string(obj->id().id)};
     dynamic_ptr as_dyn{std::static_pointer_cast<dynamic>(obj)};
     if (parent != nullptr) {
+      // add_child() links and indexes the new subtree alone.
       parent->add_child(entry, as_dyn);
       auto ud = std::dynamic_pointer_cast<object_parent>(parent->getUserdata());
-      if (ud && ud->owning_layer) {
-        ud->owning_layer->link_objects();
+      if (ud && ud->owning_layer)
         ud->owning_layer->mark_dirty(*obj);
-      }
     } else {
       lyr->add_object(entry, as_dyn);
       lyr->mark_dirty(*obj);
@@ -3378,7 +3377,7 @@ struct script_runtime::impl
     walk_object(as_dyn, scene_name, ignored);
     if (svc.scenes)
       if (auto sc = svc.scenes->find(scene_name))
-        sc->reindex_objects();
+        sc->index_subtree(*obj);
   }
 
   bool spawn(int argc, py_StackRef argv) {

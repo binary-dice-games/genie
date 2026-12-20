@@ -65,6 +65,39 @@ int main() {
     const double ms = std::chrono::duration<double, std::milli>(t1 - t0).count() / kFrames;
     std::printf("world+draw transform, %zu objects (chains of %d): %.3f ms/frame\n", all.size(), kDepth, ms);
   }
-  std::printf("(sink %f)\n", sink);
+
+  // Spawns into the populated layer, each followed by a component query as
+  // a frame would make (section 3.4): O(subtree) each, not O(layer). The
+  // queried class has no instances, so only an index rebuild costs.
+  int visited = 0;
+  auto query = [&] {
+    lyr->for_each_component<genie::pose_component>("LightComponent"_key,
+        [&visited](genie::object&, genie::pose_component&) { ++visited; });
+  };
+  query();
+  constexpr int kSpawns = 1000;
+  const auto s0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < kSpawns; ++i) {
+    auto obj = make_posed("s", static_cast<float>(i));
+    lyr->add_object(bdg::bison::key_t{("s" + std::to_string(i)).c_str()}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    query();
+  }
+  const auto s1 = std::chrono::steady_clock::now();
+  std::printf("spawn + component query into %zu objects: %.4f ms per spawn\n", all.size(),
+              std::chrono::duration<double, std::milli>(s1 - s0).count() / kSpawns);
+
+  // The old add_object() relinked the whole layer and rebuilt the index.
+  constexpr int kRelinks = 50;
+  const auto r0 = std::chrono::steady_clock::now();
+  for (int i = 0; i < kRelinks; ++i) {
+    auto obj = make_posed("o", static_cast<float>(i));
+    lyr->add_object(bdg::bison::key_t{("o" + std::to_string(i)).c_str()}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    lyr->link_objects();
+    query();
+  }
+  const auto r1 = std::chrono::steady_clock::now();
+  std::printf("same with a full relink (the old add_object): %.4f ms per spawn\n",
+              std::chrono::duration<double, std::milli>(r1 - r0).count() / kRelinks);
+  std::printf("(sink %f, visited %d)\n", sink, visited);
   return 0;
 }

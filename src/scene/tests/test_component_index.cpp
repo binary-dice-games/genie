@@ -8,7 +8,9 @@
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
 
+#include <algorithm>
 #include <memory>
+#include <vector>
 
 using namespace bdg::bison;
 
@@ -260,4 +262,129 @@ TEST_F(ComponentIndexTest, SceneComponentGenerationFollowsLayersAndVisibility) {
   auto other = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   sc->add_layer("other"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(other)});
   EXPECT_NE(sc->component_generation(), with_object);
+}
+
+// ── Incremental structural changes (spec/59_main_loop_performance 3.4) ─────
+
+namespace {
+
+dynamic_ptr as_ptr(const std::shared_ptr<genie::object>& obj) {
+  return dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
+}
+
+std::vector<genie::object*> pose_owners(genie::layer& lyr) {
+  std::vector<genie::object*> out;
+  lyr.for_each_component<genie::pose_component>("PoseComponent"_key,
+      [&out](genie::object& o, genie::pose_component&) { out.push_back(&o); });
+  return out;
+}
+
+} // namespace
+
+TEST_F(ComponentIndexTest, SpawningAFreshObjectKeepsTheIndexBuilt) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto first = make_object_with_pose();
+  game_layer->add_object("first"_key, as_ptr(first));
+  ASSERT_EQ(pose_owners(*game_layer).size(), 1u);
+  const auto before = game_layer->component_generation();
+
+  auto root = make_object_with_pose();
+  auto child = make_object_with_pose();
+  root->add_child("child"_key, as_ptr(child));
+  game_layer->add_object("root"_key, as_ptr(root));
+  EXPECT_TRUE(game_layer->component_index_built());
+  EXPECT_NE(game_layer->component_generation(), before);
+  EXPECT_EQ(game_layer->object_count(), 3u);
+
+  auto grandchild = make_object_with_pose();
+  child->add_child("grandchild"_key, as_ptr(grandchild));
+  EXPECT_TRUE(game_layer->component_index_built());
+  EXPECT_EQ(grandchild->linked_parent(), child.get());
+  EXPECT_EQ(game_layer->object_count(), 4u);
+
+  const auto owners = pose_owners(*game_layer);
+  ASSERT_EQ(owners.size(), 4u);
+  for (auto* o : {first.get(), root.get(), child.get(), grandchild.get()})
+    EXPECT_EQ(std::count(owners.begin(), owners.end(), o), 1) << "every object is indexed once";
+}
+
+TEST_F(ComponentIndexTest, ReplacingAnEntryForgetsTheOldObject) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto old_obj = make_object_with_pose();
+  game_layer->add_object("slot"_key, as_ptr(old_obj));
+  ASSERT_EQ(pose_owners(*game_layer).size(), 1u);
+
+  auto new_obj = make_object_with_pose();
+  game_layer->add_object("slot"_key, as_ptr(new_obj));
+  EXPECT_EQ(pose_owners(*game_layer), std::vector<genie::object*>{new_obj.get()});
+
+  auto parent = make_object_with_pose();
+  game_layer->add_object("parent"_key, as_ptr(parent));
+  auto old_child = make_object_with_pose();
+  parent->add_child("c"_key, as_ptr(old_child));
+  auto new_child = make_object_with_pose();
+  parent->add_child("c"_key, as_ptr(new_child));
+  const auto owners = pose_owners(*game_layer);
+  EXPECT_EQ(std::count(owners.begin(), owners.end(), old_child.get()), 0);
+  EXPECT_EQ(std::count(owners.begin(), owners.end(), new_child.get()), 1);
+}
+
+TEST_F(ComponentIndexTest, MovingALinkedObjectWithoutRemoveSubtreeNeverDuplicatesIt) {
+  // A move written straight into the collections (as some editor paths
+  // do) re-adds an object that is still indexed where it was.
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto mover = make_object_with_pose();
+  auto target = make_object_with_pose();
+  game_layer->add_object("mover"_key, as_ptr(mover));
+  game_layer->add_object("target"_key, as_ptr(target));
+  ASSERT_EQ(pose_owners(*game_layer).size(), 2u);
+
+  dynamic_ptr moved = genie::remove_collection_entry(*game_layer, "objects"_key, "mover"_key);
+  target->add_child("mover"_key, moved);
+  const auto owners = pose_owners(*game_layer);
+  EXPECT_EQ(owners.size(), 2u);
+  EXPECT_EQ(std::count(owners.begin(), owners.end(), mover.get()), 1);
+  EXPECT_EQ(mover->linked_parent(), target.get());
+}
+
+TEST_F(ComponentIndexTest, OwnedCollectionsAreInsertedInPlaceAndNeverShared) {
+  auto a = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto b = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  a->add_child("x"_key, as_ptr(make_object_with_pose()));
+  const dynamic* collection = (*a)["children"_key].as<dynamic_ptr>().get();
+  a->add_child("y"_key, as_ptr(make_object_with_pose()));
+  EXPECT_EQ((*a)["children"_key].as<dynamic_ptr>().get(), collection) << "inserted in place";
+
+  // Two fresh objects never share a collection (the prototype default).
+  auto* b_children = b->findField<dynamic_ptr>("children"_key);
+  EXPECT_TRUE(!b_children || !*b_children || (*b_children)->findField<dynamic_ptr>("x"_key) == nullptr);
+
+  // A clone copies its collection once, leaving the original alone.
+  auto clone = std::static_pointer_cast<genie::object>(std::shared_ptr<dynamic>(a->clone_ptr()));
+  clone->add_child("z"_key, as_ptr(make_object_with_pose()));
+  EXPECT_EQ((*a)["children"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("z"_key), nullptr);
+  EXPECT_NE((*clone)["children"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("z"_key), nullptr);
+  EXPECT_NE((*clone)["children"_key].as<dynamic_ptr>()->findField<dynamic_ptr>("y"_key), nullptr);
+}
+
+TEST_F(ComponentIndexTest, IndexAndUnindexSubtreeKeepFindObjectCurrent) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("game"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(game_layer)});
+  auto root = genie::object::create("root");
+  auto child = genie::object::create("child");
+  root->add_child("child"_key, as_ptr(child));
+  game_layer->add_object("root"_key, as_ptr(root));
+
+  sc->index_subtree(*root);
+  EXPECT_EQ(sc->find_object(root->id()), root.get());
+  EXPECT_EQ(sc->find_object(child->id()), child.get());
+
+  // An id that now names another object is left alone.
+  auto impostor = genie::object::create("impostor");
+  (*impostor)["id"_key] = child->id();
+  sc->index_subtree(*impostor);
+  sc->unindex_subtree(*root);
+  EXPECT_EQ(sc->find_object(root->id()), nullptr);
+  EXPECT_EQ(sc->find_object(child->id()), impostor.get());
 }
