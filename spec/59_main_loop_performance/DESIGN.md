@@ -1,0 +1,279 @@
+# 59_main_loop_performance — scene, physics and navigation at scale
+
+Status: in progress. Implementation steps: [PLAN.md](PLAN.md).
+
+Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
+(component index, hot field pointer cache, the named-collection pitfall),
+[../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) ("Quad-tree culling"),
+[../11_physics/DESIGN.md](../11_physics/DESIGN.md),
+[../17_navigation/DESIGN.md](../17_navigation/DESIGN.md),
+[../54_tilemap_levels/DESIGN.md](../54_tilemap_levels/DESIGN.md) (levels,
+ramps, a physics world per level) and
+[../38_performance_panel/DESIGN.md](../38_performance_panel/DESIGN.md)
+(`GENIE_PERF_SCOPE`). Project-wide decisions:
+[../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
+
+## 1. Purpose and scope
+
+Tile rendering now scales to large maps. The rest of the frame does not:
+scenes with thousands of objects and tiles spend their time in the scene
+graph, physics sync and pathfinding, mostly recomputing state that did not
+change since the last frame. This project removes that work in the frame's
+critical path:
+
+- **Scene graph** (`src/scene`, `src/spatial`): spatial index, transforms,
+  structural changes (spawn/destroy).
+- **Physics** (`src/physics`): the scene/Box2D sync around each step,
+  tilemap collision bookkeeping, Box2D threading.
+- **Navigation** (`src/navigation`): A*, string pulling, unreachable goals,
+  dynamic obstacles, a hierarchical (LOD) search, path reuse.
+
+Out of scope: rendering (tile rendering was done separately), vision,
+audio, scripting.
+
+### Baseline (standalone benchmark, -O2)
+
+| Case | Time |
+|---|---|
+| `quad_tree` with layer bounds, 20k 32-unit sprites in 8000², one screen query | 39 µs |
+| same, tree bounds fitted to the content | 8 µs |
+| `nav_grid::find_path` corner to corner, 256², 15% blocked | 41–68 ms, ~2/3 in `string_pull()` |
+| same, 512² | 320–490 ms, ~330 ms in `string_pull()` |
+| unreachable goal, 512² | 400–520 ms (floods the grid) |
+
+## 2. Principles
+
+1. **Validated memos before trusted caches.** A memo that checks its own
+   inputs (a few floats, a revision number) is correct whatever write path
+   changed the data. A cache invalidated by a signal (`mark_dirty()`) is only
+   as correct as the weakest write path. Prefer the first; use the second only
+   where every writer is known (section 3.3).
+2. **Change counters as the common currency.** Generations and revisions
+   (`layer::component_generation()`, `tilemap_component::revision()`,
+   `nav_grid::version()`) let any consumer memoize "the set of X" or "the
+   result for Y" and know in O(1) whether it is still valid.
+3. **Same results.** Every step keeps observable behaviour unless section 7
+   lists the change. Tests compare against the old algorithm where they can.
+
+## 3. Scene graph
+
+### 3.1 Change counters
+
+`layer::component_generation()` (`uint64_t`) increments whenever the
+component index changes: `invalidate_component_index()` and every
+`remove_subtree()` that touched a built index. A consumer that keeps a list
+built from `for_each_component()` stores the generations of the layers it
+read (`scene::component_generation()` sums them with the layer count and
+the layer-order cache) and rebuilds only when it differs.
+
+`pose_component::set_z()` marks its owner dirty like the other setters: z is
+part of the draw transform (height offset) and of an object's level.
+
+### 3.2 Spatial index
+
+`quad_tree` keeps its API. It becomes a true **loose** quadtree:
+
+- A node's *loose bounds* are its bounds grown by half its size on each side
+  (looseness 2). An entry descends into the child that holds its **centre**
+  while the entry fits that child's loose bounds (its size is at most half
+  the child's), so nothing straddling a split line is stuck at the root.
+- `max_depth` defaults to 16, so the layer's ±1,000,000 root reaches about
+  30-unit leaves; nodes are created on demand, so depth costs nothing where
+  there is no content.
+- `query()` tests loose bounds; `query()` gains an overload that appends to a
+  caller-owned vector, so per-frame queries reuse their storage.
+
+A uniform spatial hash was considered: it is faster for uniform sprite
+sizes, but tilemap chunk entries are hundreds of cells wide and objects span
+any scale; the loose tree handles both with one structure.
+
+### 3.3 Transforms
+
+`object::world_transform()`/`draw_transform()` walk to the root on every
+call, each level doing a component hash lookup, a `dynamic_cast`, a
+`dynamic_pointer_cast` of the parent userdata (atomic refcount) and the
+sin/cos of `transform2d::from_trs()`.
+
+- **Local memo (validated).** `pose_component` memoizes `local_transform()`
+  keyed by the raw field values (position, rotation, scale): a 6-float
+  compare replaces sin/cos. Correct for every write path.
+- **Pose and parent pointers.** `object` caches its `pose_component*`
+  (cleared by `set_component()`/`remove_component()`, which already
+  invalidate the component index) and reads the parent through the raw
+  userdata pointer instead of a `shared_ptr` copy.
+- **World cache (signalled).** Deferred to a later step and behind a
+  verification pass: every pose write must reach `mark_dirty()` first.
+
+### 3.4 Structural changes
+
+Spawning or destroying one object currently costs O(scene): the layer's
+`"objects"` collection is copied (the named-collection pitfall), every root
+object is re-linked with fresh userdata, the component index is rebuilt and
+`scene::reindex_objects()` walks every layer.
+
+- `set_collection_entry()` copies a collection only while it is still the
+  shared prototype default. A collection it created is tagged (a
+  `collection_owned` userdata marker) and is inserted into in place
+  afterwards: the pitfall is about aliasing the prototype's default, which a
+  collection this helper created never is.
+- `layer::attach_subtree(object&)` links one new subtree and appends its
+  components to a built index (no invalidation); `link_objects()` stays for
+  bulk loads.
+- `scene::index_subtree()`/`unindex_subtree()` add and remove one subtree's
+  ids; script spawn/destroy and network placement call them instead of
+  `reindex_objects()`.
+
+## 4. Physics
+
+### 4.1 Sync once per tick, write back what moved
+
+`run_one_step()` runs up to `kMaxStepsPerTick` (5) times per frame, and each
+run walks every rigidbody and trigger, rebuilds `current_objects` and the
+seen-sets, recomputes each body's slice and resyncs its material. Scripts and
+animation do not run between fixed steps.
+
+- **Full sync once per tick** (`sync_bodies()`): create, evict, slice
+  changes, materials, remote drive. Its result, a list of
+  `{object*, component*, tracked_*}` entries, is kept with the scene's
+  component generation.
+- **Per step** (`sync_step()`): consume new velocity/impulse requests, resync
+  triggers (their memo is already cheap), move bodies whose level changed
+  (`follow_floors()` records them), and if the component generation changed
+  (a trigger callback spawned or destroyed objects) run the full sync again.
+- **Write-back from move events.** `sync_post_step()` iterates
+  `b2World_GetBodyEvents()` instead of every body. Box2D reports every awake
+  body each step and a body once more when it falls asleep, so awake bodies
+  are written exactly as before and sleeping ones cost nothing: no pose
+  write, no `mark_dirty()`, no quad-tree reinsert. To keep the old rule that
+  a body's pose always follows its body, the full sync compares each
+  sleeping body's pose with the value last written and rewrites it if a
+  script moved it.
+
+### 4.2 Tilemap collision bookkeeping
+
+`sync_tilemaps()` rehashes every map's transform and walks every collision
+chunk each tick; `tilemap_level_collision_chunks()` and
+`tilemap_collision_chunks()` deduplicate with a linear search (O(C²)).
+
+- Each `tracked_tilemap` keeps a **memo**: the map's `revision()`, the
+  tileset pointer and revision, and the inputs of the config stamp. If all
+  match, the map is skipped in O(1).
+- The chunk helpers deduplicate with a hash set: O(C).
+
+### 4.3 Box2D workers
+
+Worlds are created with `workerCount` and an `enqueueTask`/`finishTask`
+pair backed by a small genie task pool (`src/physics/physics_tasks.hpp`).
+`"physics.workers"` (config, default `min(hardware threads - 1, 4)`, 0 on
+WebAssembly without threads) sets the count; 1 keeps today's serial path.
+Box2D v3 results do not depend on the worker count.
+
+## 5. Navigation
+
+### 5.1 Grid storage and search state
+
+`nav_grid` keeps its public API; storage changes from hash maps of cells
+and wall edges to **chunks** of 32×32 cells per level
+(`std::unordered_map<chunk key, chunk>`, a chunk holding `nav_cell[1024]`
+plus packed bits for "wall on +x/+y edge"). A neighbour lookup inside the
+current chunk is an array index. A* keeps `g`, `came_from` and `closed` in a
+reusable, chunk-indexed `search_state` whose entries carry a search stamp,
+so nothing is cleared between searches. `version()` increments on every
+cell or wall change.
+
+### 5.2 Line of sight and string pulling
+
+- `segment_clear()` visits the cells the segment crosses (a DDA walk) plus
+  their 8 neighbours, applying the same exact `intersect_ray` test to each
+  non-plain one: the same answer as the bounding-box scan in O(length)
+  instead of O(length²). Every cell the segment touches is a neighbour of a
+  cell it passes through, so the set tested is a superset of the one that
+  matters and a subset of the old scan.
+- Walls are bucketed by 8×8-cell blocks per level; a segment tests only the
+  walls of the blocks along it, each once (a stamp per wall).
+- `string_pull()` stops looking ahead from a waypoint after
+  `kMaxLookaheadMisses` (16) consecutive candidates fail. See D2.
+
+### 5.3 Unreachable goals
+
+The bake labels **connected regions** of the static grid for plain
+top-down walking (`topdown_neighbors()` without drops, which is symmetric).
+Dynamic obstacles only remove cells, so different labels mean "no path" for
+certain; a query with different labels returns `std::nullopt` without
+searching. Flying, drops and side-view jumps are not symmetric and skip the
+check. Labels are rebuilt by `bake()` only.
+
+### 5.4 Dynamic obstacles
+
+`nav_manager::tick()` re-rasterizes every `NavBlockingComponent` every
+frame. Instead each obstacle keeps a memo (world transform, shape inputs,
+the cells it blocked); only obstacles whose inputs changed are rasterized,
+and blocked cells carry a reference count. `"nav_grid_changed"` (sent, as
+today, when a cell changes state) carries the changed bounds as params
+(`"min_x"`, `"min_y"`, `"max_x"`, `"max_y"`), so agents can keep a path that
+does not cross them.
+
+### 5.5 Path reuse
+
+- **Path cache.** `find_path_3d()` results are kept in a small LRU keyed by
+  start cell, goal cell, level and query flags, stamped with
+  `nav_grid::version()`. The returned waypoints start and end at the exact
+  requested points, so a hit rewrites the two endpoints.
+- **Shared goal.** When several requests in one frame share a goal cell, a
+  reverse search from the goal can serve them all (a goal-rooted Dijkstra
+  tree / flow field). Later step; the LRU covers the common case first.
+
+### 5.6 Hierarchical search (HPA*)
+
+For long paths the grid is too fine. HPA* adds an abstract graph:
+
+- **Clusters** of 16×16 cells per level. **Entrances**: maximal runs of
+  walkable cell pairs across a shared cluster border; a run gets one
+  transition node per side (two, at its ends, when longer than 6 cells).
+  Ramps and drops crossing levels become inter-level transition edges.
+- **Intra-cluster edges** between a cluster's transitions carry the true
+  terrain-weighted cost of an A* restricted to the cluster, computed at bake
+  and when a cluster's `version` changes (dynamic obstacles touch only the
+  clusters they cover).
+- **Query.** Start and goal are linked to the transitions of their clusters
+  (two restricted searches), A* runs on the abstract graph, then each
+  abstract edge is refined by a cluster-restricted A* and the result is
+  string-pulled as before. Short queries (start and goal in the same or
+  adjacent clusters) run the plain search.
+- **Lazy refinement.** `find_path_3d()` refines the whole path; a later
+  `find_path_lazy()` returns the refined head and the abstract remainder for
+  agents that repath often.
+- Side-view jump edges cross cluster borders and are not covered: side-view
+  grids keep the plain search (D3).
+
+### 5.7 Asynchronous requests
+
+`nav_manager::request_path()` returns a ticket answered during
+`nav_manager::tick()` within a per-frame time budget
+(`"nav.path_budget_ms"`). The synchronous `find_path()` stays. Later step.
+
+## 6. Instrumentation
+
+Each manager exposes test-only counters for the work it skipped, like the
+existing `debug_tilemap_chunk_builds()`: tilemaps skipped by the memo,
+bodies written back, obstacles re-rasterized, path cache hits. Tests assert
+on them rather than on time. A standalone benchmark
+(`tests/bench/bench_spatial_nav.cpp`, not part of ctest) reproduces the
+baseline table.
+
+## 7. Decisions and behaviour changes
+
+- **D1 — Sleeping bodies are not written back.** Their pose already equals
+  their body; a script that moves one still has it snapped back at the next
+  tick (section 4.1), as before. Write-back of awake bodies is unchanged.
+- **D2 — String pulling looks ahead a bounded number of misses.** After 16
+  consecutive waypoints that are not in line of sight (or cost more), the
+  pull from that waypoint stops. On paths that wind back into view after
+  long detours this may keep an extra waypoint; it never makes a path
+  invalid.
+- **D3 — HPA* is top-down only.** Side-view grids (jump edges) use the plain
+  search.
+- **D4 — `"nav_grid_changed"` carries bounds** of the cells that changed
+  state; it was sent without params.
+- **D5 — Path results are cached.** Repeated identical queries return the
+  same waypoints until the grid changes.

@@ -1,0 +1,171 @@
+# 59_main_loop_performance -- implementation plan
+
+Implements [DESIGN.md](DESIGN.md). Steps are ordered by payoff and risk:
+validated memos and pure algorithmic fixes first, signalled caches and new
+structures later.
+
+**Ordering.** Follow the steps in order. Each step keeps the native build
+and the affected test suites green, and adds tests that pin the work it
+skips (counters) or the results it must keep (comparison with the old
+algorithm). Update this plan before diverging and tag each step's result.
+Do not run the full ctest (GUI abort dialogs); run the affected suites.
+
+## Step 1: benchmark and change counters
+
+**Goal:** a reproducible baseline and the counters later steps key on
+(DESIGN 1, 3.1, 6).
+
+**Deliverables:**
+- `tests/bench/bench_spatial_nav.cpp`: standalone benchmark of `quad_tree`
+  and `nav_grid` (the DESIGN 1 table), built only with
+  `-DGENIE_BUILD_BENCHMARKS=ON`, not run by ctest.
+- `layer::component_generation()`; `scene::component_generation()`.
+- `pose_component::set_z()` marks its owner dirty.
+
+**Tests:** the generation changes on a component add, remove, attach and
+subtree removal, and not on a query; `set_z()` re-indexes the object's
+cells.
+
+## Step 2: physics tilemap memo and linear chunk helpers
+
+**Goal:** an unchanged tilemap costs O(1) per tick (DESIGN 4.2).
+
+**Deliverables:**
+- `tracked_tilemap` memo (map revision, tileset pointer and revision,
+  config inputs); skip the map when unchanged.
+- `tilemap_collision_chunks()`/`tilemap_level_collision_chunks()`
+  deduplicate with a hash set, keeping first-seen order.
+- `physics_manager::debug_tilemap_skips()`.
+
+**Tests:** ticking an unchanged map skips it; a tile edit, a moved map and
+a tileset reload rebuild; the chunk helpers return the same list as before.
+
+## Step 3: physics sync once per tick, move-event write-back
+
+**Goal:** sleeping bodies cost nothing; multi-step ticks walk the scene once
+(DESIGN 4.1, D1).
+
+**Deliverables:**
+- `sync_bodies()` (full, once per tick and when the component generation
+  changes) and `sync_step()` (per step: requests, triggers, level moves).
+- `sync_post_step()` writes back from `b2World_GetBodyEvents()`;
+  `tracked_body` remembers the pose it last wrote; the full sync re-snaps a
+  sleeping body's pose a script changed.
+- `physics_manager::debug_bodies_written()`.
+
+**Tests:** a resting body stops being written once asleep and its object is
+no longer re-indexed; a falling body's pose matches the old per-step result;
+a script moving a sleeping body's pose is snapped back; a trigger callback
+that destroys an object mid-tick is safe.
+
+## Step 4: loose quad tree
+
+**Goal:** culling queries scale with what is visible (DESIGN 3.2).
+
+**Deliverables:**
+- `quad_tree`: loose bounds, centre-based descent, `max_depth` 16, a
+  `query(rect, std::vector<T>&)` that appends; `layer::query()` reuses it.
+- `quad_tree::debug_root_entries()` for tests.
+
+**Tests:** results equal a brute-force overlap test on random data
+(including entries across the split lines and larger than a leaf); removal
+after many inserts; entries crossing x = 0 are not stored at the root.
+
+## Step 5: line of sight and string pulling
+
+**Goal:** `string_pull()` is no longer the dominant cost (DESIGN 5.2, D2).
+
+**Deliverables:**
+- `segment_clear()` by DDA walk plus neighbours; wall buckets.
+- `string_pull()` bounded lookahead (`kMaxLookaheadMisses`).
+
+**Tests:** `segment_clear()` equals the old bounding-box scan on random
+segments over random grids with walls (the old scan kept in the test as the
+reference); existing path tests stay green.
+
+## Step 6: unreachable goals
+
+**Goal:** a query between disconnected regions returns at once (DESIGN 5.3).
+
+**Deliverables:** region labels computed by `nav_manager::bake()` (and
+`nav_grid::label_regions()` for direct users); `find_path_3d()` rejects on
+different labels for plain walking queries.
+
+**Tests:** a walled-in goal returns `nullopt` without expanding cells (a
+search counter); labels are ignored for flying, drop and side-view queries;
+dynamic obstacles never make a reachable goal unreachable by label.
+
+## Step 7: incremental dynamic obstacles
+
+**Goal:** stationary obstacles cost nothing per frame (DESIGN 5.4, D4).
+
+**Deliverables:** per-obstacle memo, reference-counted blocked cells,
+`"nav_grid_changed"` with bounds; `nav_manager::debug_obstacles_rasterized()`.
+
+**Tests:** a still obstacle is rasterized once; moving it updates only its
+cells; two overlapping obstacles keep a cell blocked until both leave; the
+event carries the changed bounds.
+
+## Step 8: transform memos
+
+**Goal:** cheaper `world_transform()`/`draw_transform()` (DESIGN 3.3).
+
+**Deliverables:** validated local-transform memo on `pose_component`; cached
+pose pointer and raw parent read on `object`.
+
+**Tests:** every pose write path (setters, field writes, bison `set`)
+changes the transform at once; adding and removing a pose component.
+
+## Step 9: incremental structural changes
+
+**Goal:** spawn and destroy cost O(subtree) (DESIGN 3.4).
+
+**Deliverables:** owned-collection in-place insert, `layer::attach_subtree()`,
+`scene::index_subtree()`/`unindex_subtree()`; script spawn/destroy and
+network placement use them.
+
+**Tests:** two fresh objects never share a collection; spawning keeps the
+component index built and `find_object()` current; destroy removes ids.
+
+## Step 10: nav grid chunk storage and search state
+
+**Goal:** A* without hash maps on the hot path (DESIGN 5.1).
+
+**Deliverables:** chunked `nav_grid` storage, `version()`, stamped search
+state.
+
+**Tests:** existing `test_nav_grid` suite unchanged; paths equal the
+previous implementation's on random grids.
+
+## Step 11: path cache
+
+**Goal:** repeated queries are free until the grid changes (DESIGN 5.5, D5).
+
+**Tests:** a repeated query hits; a grid change misses; endpoints are the
+requested points.
+
+## Step 12: Box2D workers
+
+**Goal:** large worlds solve in parallel (DESIGN 4.3).
+
+**Tests:** a scene stepped with 1 and 4 workers gives identical poses.
+
+## Step 13: HPA*
+
+**Goal:** long top-down paths search a small abstract graph (DESIGN 5.6, D3).
+
+**Tests:** paths found by HPA* exist exactly when the plain search finds
+one, cost within 10% of it on random grids; a dynamic obstacle rebuilds only
+its clusters.
+
+## Step 14: asynchronous path requests
+
+**Goal:** path searches stay within a frame budget (DESIGN 5.7).
+
+## Completion Criteria
+
+- Every step tagged with its result.
+- The DESIGN 1 benchmark re-run and its table updated with the new times.
+- `spec/11_physics`, `spec/17_navigation`, `spec/04_scene_graph` and
+  `spec/07_rendering` designs updated where their documented behaviour
+  changed; `docs/performance.md` mentions the new counters.
