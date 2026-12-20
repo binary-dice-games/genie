@@ -113,7 +113,20 @@ bool wholly_in_front(const rect& r, view_heading heading, std::optional<float> n
 
 } // namespace
 
+int32_t tilemap_rise_levels(const tilemap_component& map) {
+  if (!map.has_structure())
+    return 0;
+  int32_t levels = 0;
+  for (const face_ref& f : map.faces())
+    levels = std::max(levels, f.face == tile_face::floor ? std::abs(f.level) : std::abs(f.level) + 1);
+  return levels;
+}
+
 rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
+  return tilemap_chunk_world_rect(map, chunk, tilemap_rise_levels(map));
+}
+
+rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk, int32_t levels) {
   const tile_grid grid = map.grid(map.cached_tileset());
   rect local = grid.chunk_bounds(chunk);
   const auto oh = map.overhang();
@@ -121,11 +134,8 @@ rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk) {
   local.min.y -= oh[1];
   local.max.x += oh[2];
   local.max.y += oh[3];
-  if (map.has_structure()) {
+  if (levels > 0) {
     // Walls rise above their cells, in whichever direction the view calls up.
-    int32_t levels = 0;
-    for (const face_ref& f : map.faces())
-      levels = std::max(levels, f.face == tile_face::floor ? std::abs(f.level) : std::abs(f.level) + 1);
     const float rise = static_cast<float>(levels) * grid.cell_size().y;
     local.min = local.min - vec2{rise, rise};
     local.max = local.max + vec2{rise, rise};
@@ -328,22 +338,27 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
 }
 
 std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, double time_seconds) {
+  return tiles_at(map, {cell}, time_seconds);
+}
+
+std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<tile_coord>& cells, double time_seconds) {
+  std::vector<tile_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
   if (!loaded(ts) || !loaded(atlas))
-    return {};
-  const tile_def* t = ts->tile(map.get_tile(cell));
-  if (!t)
-    return {};
+    return out;
   if (time_seconds > 0.0)
     map.set_drawn_time(time_seconds);
-  const std::string& image = tile_frame_image(*t, *atlas, map.playback_time().value_or(time_seconds), map.loop());
-  auto entry = atlas->find_image(image);
-  if (!entry)
-    return {};
+  tile_images images(*ts, *atlas, map.playback_time().value_or(time_seconds), map.loop());
   const tile_grid grid = map.grid(ts);
-  return {{cell, t->id, &image, tile_image_rect(grid, ts->definition().grid.tile_size, cell,
-                                    image_size_px(*atlas, *entry))}};
+  const vec2 tile_size = ts->definition().grid.tile_size;
+  out.reserve(cells.size());
+  for (tile_coord cell : cells) {
+    const tile_images::entry& e = images(map.get_tile(cell));
+    if (e.image)
+      out.push_back({cell, e.tile->id, e.image, tile_image_rect(grid, tile_size, cell, e.size_px)});
+  }
+  return out;
 }
 
 int tile_stack_rows(const tilemap_component& map, tile_coord cell) {
@@ -525,6 +540,34 @@ std::optional<wall_draw> make_wall(const tilemap_component& map, const tileset_a
   return make_wall(map, wall_frame_of(map, ts), images(value & kTileIdMask), cell, at);
 }
 
+/// @brief The view's side faces: on the eye's left, then its right.
+std::pair<tile_face, tile_face> side_faces(view_heading heading) {
+  constexpr tile_face kLeft[] = {tile_face::west, tile_face::north, tile_face::east, tile_face::south};
+  return {kLeft[static_cast<size_t>(heading)], kLeft[(static_cast<size_t>(heading) + 2) % 4]};
+}
+
+/// @brief Whether built face @p w is turned away from the eye (a side face
+///        under perspective) or reaches in front of `near_row`.
+bool face_hidden(const wall_draw& w, const face_view& view, const view_2d& turned, float eye_x) {
+  if (view.cull_sides) {
+    const auto [left, right] = side_faces(view.heading);
+    if (w.at.face == left || w.at.face == right) {
+      const float x = turned.turn_vector(w.left).x;
+      if (w.at.face == left ? x <= eye_x : x >= eye_x)
+        return true;
+    }
+  }
+  if (view.near_row) {
+    const float near_edge = w.flat()
+        ? std::max({turned.turn_vector(w.ground[0]).y, turned.turn_vector(w.ground[1]).y,
+              turned.turn_vector(w.ground[2]).y, turned.turn_vector(w.ground[3]).y})
+        : std::max(turned.turn_vector(w.left).y, turned.turn_vector(w.right).y);
+    if (near_edge > *view.near_row + 0.5f)
+      return true;
+  }
+  return false;
+}
+
 } // namespace
 
 face_view face_view_of(const view_2d& view) {
@@ -566,9 +609,7 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
   const double time = map.playback_time().value_or(time_seconds);
   const wall_frame frame = wall_frame_of(map, *ts);
   tile_images images(*ts, *atlas, time, map.loop());
-  constexpr tile_face kLeft[] = {tile_face::west, tile_face::north, tile_face::east, tile_face::south};
-  const tile_face left = kLeft[static_cast<size_t>(view.heading)];
-  const tile_face right = kLeft[(static_cast<size_t>(view.heading) + 2) % 4];
+  const auto [left, right] = side_faces(view.heading);
   view_2d turned;
   turned.heading = view.heading;
   const float eye_x = turned.turn_vector(view.eye).x;
@@ -609,31 +650,49 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
             continue;
         }
         auto w = make_wall(map, frame, images(ids[i] & kTileIdMask), cell, at);
-        if (!w)
-          continue;
-        if (view.near_row) {
-          const float near_edge = w->flat()
-              ? std::max({turned.turn_vector(w->ground[0]).y, turned.turn_vector(w->ground[1]).y,
-                    turned.turn_vector(w->ground[2]).y, turned.turn_vector(w->ground[3]).y})
-              : std::max(turned.turn_vector(w->left).y, turned.turn_vector(w->right).y);
-          if (near_edge > *view.near_row + 0.5f)
-            continue;
-        }
-        out.push_back(*w);
+        if (w && !face_hidden(*w, view, turned, eye_x))
+          out.push_back(*w);
       }
     }
   }
   return out;
 }
 
+std::vector<wall_draw> filter_walls(const std::vector<wall_draw>& all, const std::vector<tile_coord>& chunks,
+    const face_view& view) {
+  const std::vector<tile_coord> wanted = distinct_chunks(chunks);
+  auto in_chunks = [&](tile_coord cell) {
+    const tile_coord c = tile_grid::chunk_of(cell);
+    return std::binary_search(wanted.begin(), wanted.end(), c,
+        [](tile_coord a, tile_coord b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+  };
+  view_2d turned;
+  turned.heading = view.heading;
+  const float eye_x = turned.turn_vector(view.eye).x;
+  std::vector<wall_draw> out;
+  for (const wall_draw& w : all)
+    if ((view.faces & face_bit(w.at.face)) && in_chunks(w.cell) && !face_hidden(w, view, turned, eye_x))
+      out.push_back(w);
+  return out;
+}
+
 std::vector<wall_draw> wall_at(const tilemap_component& map, tile_coord cell, face_ref at, double time_seconds) {
+  return walls_at(map, {{cell, at}}, time_seconds);
+}
+
+std::vector<wall_draw> walls_at(const tilemap_component& map, const std::vector<wall_ref>& faces, double time_seconds) {
+  std::vector<wall_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
   if (!map.has_structure() || !loaded(ts) || !loaded(atlas))
-    return {};
-  const int32_t value = map.get_tile(cell, std::nullopt, at);
-  auto w = make_wall(map, *ts, *atlas, cell, at, value, map.playback_time().value_or(time_seconds));
-  return w ? std::vector<wall_draw>{*w} : std::vector<wall_draw>{};
+    return out;
+  tile_images images(*ts, *atlas, map.playback_time().value_or(time_seconds), map.loop());
+  const wall_frame frame = wall_frame_of(map, *ts);
+  out.reserve(faces.size());
+  for (const wall_ref& f : faces)
+    if (auto w = make_wall(map, frame, images(map.get_tile(f.cell, std::nullopt, f.at) & kTileIdMask), f.cell, f.at))
+      out.push_back(*w);
+  return out;
 }
 
 std::vector<wall_draw> wall_preview(const tilemap_component& map, tile_coord cell, face_ref at, int32_t value) {

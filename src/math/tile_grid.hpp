@@ -115,6 +115,11 @@ class tile_grid {
 
   /// @brief Axis-aligned bounding box of @p c.
   rect cell_bounds(tile_coord c) const {
+    // The common case, without building the polygon (same arithmetic as
+    // `lattice_to_local()`, so the same floats).
+    if (orientation_ == tile_orientation::Orthogonal)
+      return {{static_cast<float>(c.x) * size_.x, static_cast<float>(c.y) * size_.y},
+          {static_cast<float>(c.x + 1) * size_.x, static_cast<float>(c.y + 1) * size_.y}};
     tile_polygon p = cell_polygon(c);
     rect r{p.points[0], p.points[0]};
     for (int i = 1; i < p.count; ++i) {

@@ -57,6 +57,13 @@ struct face_view {
 /// @brief World AABB of chunk @p chunk of @p map, grown by the map's
 ///        recorded overhang: what the layer's quad tree indexes.
 rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk);
+/// @overload With the map's `tilemap_rise_levels()` already known (indexing
+///        every chunk of a map computes it once).
+rect tilemap_chunk_world_rect(const tilemap_component& map, tile_coord chunk, int32_t rise_levels);
+
+/// @brief How many levels the map's structure rises above its cells (0 for a
+///        map without structure): chunk entries are grown by this much.
+int32_t tilemap_rise_levels(const tilemap_component& map);
 
 /**
  * @brief Resolves every tilemap's tileset and atlas on @p lyr through
@@ -123,6 +130,11 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
 /// @brief The tile drawn at @p cell (for per-tile sort entries), or
 ///        nothing if the cell is empty or its tileset/atlas is not loaded.
 std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, double time_seconds);
+
+/// @brief `tile_at()` for each of @p cells, in order: the tileset, grid
+///        and tile images are resolved once for the run (a YSort layer
+///        sends thousands of tile entries of one map in a row).
+std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<tile_coord>& cells, double time_seconds);
 
 /// @brief How many cells below @p cell the floor of the tile standing there
 ///        is, under fake perspective (spec/49 DESIGN 3.4): within one stamp,
@@ -191,6 +203,13 @@ face_view face_view_of(const view_2d& view);
 std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::vector<tile_coord>& chunks,
     double time_seconds, const face_view& view = {});
 
+/// @brief The walls of @p all (as `visible_walls()` returned them for every
+///        face, over chunks including @p chunks) that `visible_walls(map,
+///        chunks, time, view)` returns, in the same order: lets a frame that
+///        built every face for shadows draw from the same list.
+std::vector<wall_draw> filter_walls(const std::vector<wall_draw>& all, const std::vector<tile_coord>& chunks,
+    const face_view& view);
+
 /// @brief The face that writing @p value to @p at of @p cell would draw (the
 ///        editor's preview), or nothing.
 std::vector<wall_draw> wall_preview(
@@ -198,6 +217,16 @@ std::vector<wall_draw> wall_preview(
 
 /// @brief The wall face on @p at of @p cell, or nothing.
 std::vector<wall_draw> wall_at(const tilemap_component& map, tile_coord cell, face_ref at, double time_seconds);
+
+/// @brief A face of a cell: what a `kTilemapWallCell` entry names.
+struct wall_ref {
+  tile_coord cell;
+  face_ref at;
+};
+
+/// @brief `wall_at()` for each of @p faces, in order, resolving the map's
+///        geometry and tile images once.
+std::vector<wall_draw> walls_at(const tilemap_component& map, const std::vector<wall_ref>& faces, double time_seconds);
 
 /// @brief What `volume_draw_order()` needs to know of a wall or an object, in
 ///        view space (`view_2d::turn_vector()` of world points).

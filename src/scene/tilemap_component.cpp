@@ -493,6 +493,7 @@ std::vector<int32_t> tilemap_component::set_tiles(
   previous.reserve(n);
   bool any_emptied = false;
   bool changed = false;
+  std::vector<tile_coord> changed_chunks;
   for (size_t i = 0; i < n; ++i) {
     tile_coord c = cells[i];
     if (!in_range(c)) {
@@ -530,6 +531,8 @@ std::vector<int32_t> tilemap_component::set_tiles(
       slot = ids[i];
       it->second.revision = ++next_chunk_revision_;
       changed = true;
+      if (changed_chunks.empty() || changed_chunks.back().x != chunk.x || changed_chunks.back().y != chunk.y)
+        changed_chunks.push_back(chunk);
       if (ids[i] == 0)
         any_emptied = true;
     }
@@ -556,7 +559,7 @@ std::vector<int32_t> tilemap_component::set_tiles(
   }
   if (changed && name == this->page()) {
     ++revision_;
-    mark_owner_dirty();
+    mark_owner_chunks_dirty(changed_chunks);
   }
   // A cell holds one floor or one ramp per level (spec/54 DESIGN 3.1). A
   // page with no structure has no ramp to clear.
@@ -638,6 +641,16 @@ void tilemap_component::for_each_chunk(
     if (key[2] == static_cast<int32_t>(at.face) && key[3] == at.level)
       if (const std::vector<int32_t>* values = chunk_values(*state, slot.index))
         fn({key[0], key[1]}, values->data() + header_of(*values));
+}
+
+bool tilemap_component::has_chunk(tile_coord chunk, const page_ref& page) const {
+  const page_state* state = ensure_index(resolve(page));
+  if (!state)
+    return false;
+  // The index is ordered by chunk first: its surfaces follow this key.
+  auto it = state->index.lower_bound(
+      {chunk.x, chunk.y, std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::min()});
+  return it != state->index.end() && it->first[0] == chunk.x && it->first[1] == chunk.y;
 }
 
 std::vector<tile_coord> tilemap_component::chunk_coords(const page_ref& page, face_ref at) const {
@@ -1038,6 +1051,15 @@ void tilemap_component::mark_owner_dirty() const {
   auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
   if (parent_ud && parent_ud->owning_layer)
     parent_ud->owning_layer->mark_dirty(*obj);
+}
+
+void tilemap_component::mark_owner_chunks_dirty(const std::vector<tile_coord>& chunks) const {
+  object* obj = owner();
+  if (!obj)
+    return;
+  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
+  if (parent_ud && parent_ud->owning_layer)
+    parent_ud->owning_layer->mark_tilemap_chunks_dirty(*obj, chunks);
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────

@@ -7798,6 +7798,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // query the layer.
     sync_tilemap_geometry(lyr, *am);
     const double tile_time = current_time_seconds();
+    // Every wall face of a map the shadow pass built, and the chunks it
+    // covered: the draw below filters it rather than building it again.
+    struct built_walls {
+      std::vector<tile_coord> chunks; // sorted by (x, y)
+      std::vector<wall_draw> walls;
+    };
+    std::unordered_map<const tilemap_component*, built_walls> shadow_walls;
     shadow_layer* shadow_rec = nullptr;
     // Layers drawn after post-processing are outside the shadow mask.
     if (shadows_active && !overlay_layer) {
@@ -7860,7 +7867,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         const vec2 pivot = object_floor_offset(*obj);
         if (map->has_structure()) {
           // One card per face; a stack's cards join into one tall shadow.
-          for (const wall_draw& wall : visible_walls(*map, chunks, tile_time)) {
+          built_walls& built = shadow_walls[map];
+          built.chunks = chunks;
+          std::sort(built.chunks.begin(), built.chunks.end(),
+              [](tile_coord a, tile_coord b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+          built.walls = visible_walls(*map, chunks, tile_time);
+          for (const wall_draw& wall : built.walls) {
             if (wall.flat())
               continue;
             auto entry = atlas->find_image(*wall.image);
@@ -8007,25 +8019,33 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
-          auto tiles = cell.cell_index == kTilemapCell
-              ? visible_tiles(*map, tile_vis[obj], view_rect, tile_time, face_view_of(lv))
-              : tile_at(*map, {cell.tile_x, cell.tile_y}, tile_time);
-          // The tiles of one map sorted next to each other draw in one
-          // call: a floor of a YSort layer is a run of thousands.
-          if (cell.cell_index == kTilemapTileCell) {
-            while (ci + 1 < cells.size() && cells[ci + 1].obj == obj &&
-                cells[ci + 1].cell_index == kTilemapTileCell) {
+          std::vector<tile_draw> tiles;
+          if (cell.cell_index == kTilemapCell) {
+            tiles = visible_tiles(*map, tile_vis[obj], view_rect, tile_time, face_view_of(lv));
+          } else {
+            // The tiles of one map sorted next to each other draw in one
+            // call: a floor of a YSort layer is a run of thousands.
+            std::vector<tile_coord> run{{cell.tile_x, cell.tile_y}};
+            while (ci + 1 < cells.size() && cells[ci + 1].obj == obj && cells[ci + 1].cell_index == kTilemapTileCell) {
               ++ci;
-              for (tile_draw& t : tile_at(*map, {cells[ci].tile_x, cells[ci].tile_y}, tile_time))
-                tiles.push_back(t);
+              run.push_back({cells[ci].tile_x, cells[ci].tile_y});
             }
+            tiles = tiles_at(*map, run, tile_time);
           }
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
               sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f);
           // A map with one sort entry draws its walls over its floor.
           if (cell.cell_index == kTilemapCell && map->has_structure()) {
-            std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], tile_time, face_view_of(lv));
+            const std::vector<tile_coord>& seen = tile_vis[obj];
+            const auto built = shadow_walls.find(map);
+            const auto by_xy = [](tile_coord a, tile_coord b) { return a.x != b.x ? a.x < b.x : a.y < b.y; };
+            const bool covered = built != shadow_walls.end() &&
+                std::all_of(seen.begin(), seen.end(), [&](tile_coord c) {
+                  return std::binary_search(built->second.chunks.begin(), built->second.chunks.end(), c, by_xy);
+                });
+            std::vector<wall_draw> walls = covered ? filter_walls(built->second.walls, seen, face_view_of(lv))
+                                                   : visible_walls(*map, seen, tile_time, face_view_of(lv));
             order_walls(*map, walls, lv.heading, lv.camera, side_eye);
             count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
             append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
@@ -8036,16 +8056,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       if (cell.cell_index == kTilemapWallCell) {
         if (auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key))) {
-          std::vector<wall_draw> walls = wall_at(*map, {cell.tile_x, cell.tile_y},
-              {static_cast<tile_face>(cell.face), cell.level}, tile_time);
           // As tiles: a run of the map's faces draws in one call.
+          std::vector<wall_ref> run{{{cell.tile_x, cell.tile_y}, {static_cast<tile_face>(cell.face), cell.level}}};
           while (ci + 1 < cells.size() && cells[ci + 1].obj == obj && cells[ci + 1].cell_index == kTilemapWallCell) {
             ++ci;
             const mesh_cell_ref& next = cells[ci];
-            for (wall_draw& w :
-                wall_at(*map, {next.tile_x, next.tile_y}, {static_cast<tile_face>(next.face), next.level}, tile_time))
-              walls.push_back(w);
+            run.push_back({{next.tile_x, next.tile_y}, {static_cast<tile_face>(next.face), next.level}});
           }
+          const std::vector<wall_draw> walls = walls_at(*map, run, tile_time);
           count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
           append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
               sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj);

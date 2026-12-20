@@ -63,10 +63,15 @@ void layer::insert_object_cells(object& obj) {
     for (const face_ref& at : map->faces())
       for (tile_coord chunk : map->chunk_coords(std::nullopt, at))
         chunks.insert({chunk.x, chunk.y});
-    for (const auto& [cx, cy] : chunks)
-      ids.push_back(quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}),
-          mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx),
-              static_cast<std::int16_t>(cy)}));
+    tilemap_entries& entries = tilemap_entries_[&obj];
+    entries.rise_levels = tilemap_rise_levels(*map);
+    entries.chunks.clear();
+    for (const auto& [cx, cy] : chunks) {
+      const entry_id id = quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}, entries.rise_levels),
+          mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});
+      ids.push_back(id);
+      entries.chunks.emplace(std::pair{cx, cy}, id);
+    }
   }
   auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
   if (!mesh)
@@ -103,10 +108,61 @@ void layer::mark_dirty(object& obj) {
   mark_subtree_dirty(obj);
 }
 
+void layer::mark_tilemap_chunks_dirty(object& obj, const std::vector<tile_coord>& chunks) {
+  // Before the first build, and for an object re-inserted anyway, there is
+  // nothing to patch.
+  if (!built_ || dirty_objects_.count(&obj))
+    return;
+  if (!tilemap_entries_.count(&obj)) {
+    dirty_objects_.insert(&obj);
+    return;
+  }
+  auto& dirty = dirty_chunks_[&obj];
+  for (tile_coord c : chunks)
+    dirty.insert({c.x, c.y});
+}
+
+void layer::forget_object_entries(object& obj) {
+  if (auto it = object_entries_.find(&obj); it != object_entries_.end()) {
+    for (entry_id id : it->second)
+      quad_tree_.remove(id);
+    object_entries_.erase(it);
+  }
+  tilemap_entries_.erase(&obj);
+  dirty_chunks_.erase(&obj);
+}
+
+void layer::update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t, int32_t>>& chunks) {
+  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  auto entries = tilemap_entries_.find(&obj);
+  if (!map || entries == tilemap_entries_.end() || tilemap_rise_levels(*map) != entries->second.rise_levels) {
+    // Every chunk's entry changes: re-insert the map.
+    forget_object_entries(obj);
+    insert_object_cells(obj);
+    return;
+  }
+  auto& ids = object_entries_[&obj];
+  for (const auto& [cx, cy] : chunks) {
+    if (auto it = entries->second.chunks.find({cx, cy}); it != entries->second.chunks.end()) {
+      quad_tree_.remove(it->second);
+      ids.erase(std::find(ids.begin(), ids.end(), it->second));
+      entries->second.chunks.erase(it);
+    }
+    if (!map->has_chunk({cx, cy}))
+      continue;
+    const entry_id id = quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}, entries->second.rise_levels),
+        mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});
+    ids.push_back(id);
+    entries->second.chunks.emplace(std::pair{cx, cy}, id);
+  }
+}
+
 void layer::rebuild_quad_tree() {
   if (!built_) {
     quad_tree_.clear();
     object_entries_.clear();
+    tilemap_entries_.clear();
+    dirty_chunks_.clear();
     dirty_objects_.clear();
     auto* objects = findField<dynamic_ptr>("objects"_key);
     if (objects && *objects)
@@ -115,26 +171,22 @@ void layer::rebuild_quad_tree() {
     return;
   }
 
-  if (dirty_objects_.empty())
+  if (dirty_objects_.empty() && dirty_chunks_.empty())
     return;
 
   for (object* obj : dirty_objects_) {
-    if (auto it = object_entries_.find(obj); it != object_entries_.end()) {
-      for (entry_id id : it->second)
-        quad_tree_.remove(id);
-      object_entries_.erase(it);
-    }
+    forget_object_entries(*obj);
     insert_object_cells(*obj);
   }
   dirty_objects_.clear();
+  auto dirty_chunks = std::move(dirty_chunks_);
+  dirty_chunks_.clear();
+  for (auto& [obj, chunks] : dirty_chunks)
+    update_tilemap_chunks(*obj, chunks);
 }
 
 void layer::remove_subtree_cells(object& obj) {
-  if (auto it = object_entries_.find(&obj); it != object_entries_.end()) {
-    for (entry_id id : it->second)
-      quad_tree_.remove(id);
-    object_entries_.erase(it);
-  }
+  forget_object_entries(obj);
   dirty_objects_.erase(&obj);
   auto* children = obj.findField<dynamic_ptr>("children"_key);
   if (!children || !*children)

@@ -183,8 +183,8 @@ struct tile_edge {
  * value rather than as named keys. Empty chunks are dropped.
  *
  * All writes go through `set_tiles()`, which keeps the C++ chunk index and
- * per-chunk revisions in step and marks the owning object dirty in its
- * layer's quad tree. After a raw write to `"chunks"` (deserialization,
+ * per-chunk revisions in step and marks the chunks it changed dirty in the
+ * owning layer's quad tree. After a raw write to `"chunks"` (deserialization,
  * prefab revert) call `invalidate()`; the index is also rebuilt lazily when
  * a page's array object changes identity. Chunk revisions are unique across
  * pages, so switching page reads as every chunk changing.
@@ -236,6 +236,9 @@ class tilemap_component : public component {
   ///        all with `for_each_chunk()`. The pointer is valid until the next
   ///        write to the page.
   const int32_t* chunk_tiles(tile_coord chunk, face_ref at = {}, const page_ref& page = std::nullopt) const;
+
+  /// @brief Whether any surface of the page stores chunk @p chunk.
+  bool has_chunk(tile_coord chunk, const page_ref& page = std::nullopt) const;
 
   /// @brief Coordinates of every stored chunk, sorted.
   std::vector<tile_coord> chunk_coords(const page_ref& page = std::nullopt, face_ref at = {}) const;
@@ -657,6 +660,8 @@ class tilemap_component : public component {
   void store_chunks(const std::string& page, const bison::dynamic_ptr& chunks) const;
   static std::vector<int32_t>* chunk_values(const page_state& state, size_t index);
   void mark_owner_dirty() const;
+  /// @brief Re-indexes only chunks @p chunks of the owner in its layer.
+  void mark_owner_chunks_dirty(const std::vector<tile_coord>& chunks) const;
 
   mutable std::map<std::string, page_state> states_;
   mutable uint64_t next_chunk_revision_ = 0;

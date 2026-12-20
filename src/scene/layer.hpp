@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/tile_grid.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
@@ -13,6 +14,8 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -196,6 +199,13 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        plain field writes.
   void mark_dirty(object& obj);
 
+  /// @brief Marks only chunks @p chunks of tilemap object @p obj dirty: the
+  ///        next `rebuild_quad_tree()` swaps their entries alone instead of
+  ///        re-inserting every chunk of the map (a tile edit on a large map).
+  ///        Falls back to re-inserting the whole map when its structure's
+  ///        height changed, which grows every chunk's entry.
+  void mark_tilemap_chunks_dirty(object& obj, const std::vector<tile_coord>& chunks);
+
   /// @brief Incrementally reinserts every dirty mesh cell (accumulated via
   ///        `mark_dirty()`) at its current world AABB, or -- on the very
   ///        first call for this `layer` -- walks the whole object subtree
@@ -303,6 +313,16 @@ class layer : public bison::cloneable_dynamic<layer> {
   quad_tree<mesh_cell_ref> quad_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
   std::unordered_map<object*, std::vector<entry_id>> object_entries_;
   std::unordered_set<object*> dirty_objects_;
+  /// A tilemap object's chunk entries, by chunk, and the rise they were
+  /// grown by (`tilemap_rise_levels()`).
+  struct tilemap_entries {
+    int32_t rise_levels = 0;
+    std::map<std::pair<int32_t, int32_t>, entry_id> chunks;
+  };
+  std::unordered_map<object*, tilemap_entries> tilemap_entries_;
+  std::unordered_map<object*, std::set<std::pair<int32_t, int32_t>>> dirty_chunks_;
+  void forget_object_entries(object& obj);
+  void update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t, int32_t>>& chunks);
   bool built_ = false;
 
   mutable bison::field* visible_field_ = nullptr;

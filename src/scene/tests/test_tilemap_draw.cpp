@@ -629,3 +629,101 @@ TEST_F(TilemapDraw, PlacesPutEveryTileOnItsBottomEdgePlusItsOffset) {
   EXPECT_FLOAT_EQ(empty.x, 88.0f);
   EXPECT_FLOAT_EQ(empty.y, 96.0f);
 }
+
+TEST_F(TilemapDraw, FilteringEveryFaceGivesWhatTheViewBuilds) {
+  auto a = atlas();
+  auto ts = one_tile_set();
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->use_assets(ts, a);
+  std::vector<tile_coord> cells;
+  for (int y = 0; y < 40; y += 3)
+    for (int x = 0; x < 40; x += 2)
+      cells.push_back({x, y});
+  for (auto f : {genie::tile_face::south, genie::tile_face::north, genie::tile_face::west, genie::tile_face::east})
+    for (int level = 0; level < 2; ++level)
+      map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {f, level});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::floor, 1});
+  const auto every = map->chunk_coords(std::nullopt, {genie::tile_face::south, 0});
+  const auto all = genie::visible_walls(*map, every, 0.0);
+  const std::vector<tile_coord> some{{1, 0}, {0, 1}};
+
+  genie::view_2d persp;
+  persp.perspective = 0.3f;
+  persp.camera = {300.0f, 200.0f};
+  genie::view_2d side;
+  side.pitch = genie::view_pitch::side;
+  side.near_row = 300.0f;
+  genie::view_2d east;
+  east.heading = genie::view_heading::east;
+  for (const genie::view_2d& v : {persp, side, east}) {
+    const genie::face_view fv = genie::face_view_of(v);
+    const auto built = genie::visible_walls(*map, some, 0.0, fv);
+    const auto filtered = genie::filter_walls(all, some, fv);
+    ASSERT_EQ(filtered.size(), built.size());
+    ASSERT_FALSE(built.empty());
+    for (size_t i = 0; i < built.size(); ++i) {
+      EXPECT_EQ(filtered[i].cell.x, built[i].cell.x);
+      EXPECT_EQ(filtered[i].cell.y, built[i].cell.y);
+      EXPECT_EQ(filtered[i].at, built[i].at);
+    }
+  }
+}
+
+TEST_F(TilemapDraw, RunsOfCellsResolveAsOneCellAtATime) {
+  auto f = make_ysort(atlas(), 40.0f); // tiles at (0, 0) and (0, 3)
+  const std::vector<tile_coord> run{{0, 3}, {4, 4}, {0, 0}};
+  const auto tiles = genie::tiles_at(*f.map, run, 0.0);
+  ASSERT_EQ(tiles.size(), 2u); // the empty cell is skipped, the order kept
+  EXPECT_EQ(tiles[0].cell.y, 3);
+  EXPECT_EQ(tiles[1].cell.y, 0);
+  const auto one = genie::tile_at(*f.map, {0, 3}, 0.0);
+  ASSERT_EQ(one.size(), 1u);
+  EXPECT_EQ(*one[0].image, *tiles[0].image);
+  EXPECT_FLOAT_EQ(one[0].local.min.y, tiles[0].local.min.y);
+
+  auto ts = one_tile_set();
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  map->use_assets(ts, atlas());
+  const genie::face_ref south{genie::tile_face::south, 0}, west{genie::tile_face::west, 1};
+  map->set_tiles({{2, 2}}, {1}, std::nullopt, south);
+  map->set_tiles({{3, 2}}, {1}, std::nullopt, west);
+  const auto walls = genie::walls_at(*map, {{{3, 2}, west}, {{2, 2}, west}, {{2, 2}, south}}, 0.0);
+  ASSERT_EQ(walls.size(), 2u);
+  EXPECT_EQ(walls[0].at, west);
+  EXPECT_EQ(walls[1].at, south);
+  const auto single = genie::wall_at(*map, {3, 2}, west, 0.0);
+  ASSERT_EQ(single.size(), 1u);
+  EXPECT_FLOAT_EQ(single[0].top, walls[0].top);
+}
+
+TEST_F(TilemapDraw, ATileEditReindexesOnlyItsChunk) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  (*map)["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  lyr->add_object("map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  map->set_tiles({{0, 0}, {20, 0}}, {1, 1}); // chunks (0, 0), (1, 0)
+  const genie::rect everything{{-10000, -10000}, {10000, 10000}};
+  ASSERT_EQ(lyr->query(everything).size(), 2u);
+
+  map->set_tiles({{40, 0}}, {1}); // a new chunk (2, 0)
+  EXPECT_EQ(lyr->query(everything).size(), 3u);
+  EXPECT_EQ(lyr->query({{405, 5}, {406, 6}}).size(), 1u);
+  map->set_tiles({{20, 0}}, {0}); // chunk (1, 0) empties
+  auto left = lyr->query(everything);
+  ASSERT_EQ(left.size(), 2u);
+  for (const auto& c : left)
+    EXPECT_NE(c.tile_x, 1);
+  EXPECT_TRUE(lyr->query({{205, 5}, {206, 6}}).empty());
+  // A wall chunk joins the floor's entry; a wall two levels up grows every
+  // entry by two cells, so chunk (0, 0) is found 15 units above itself.
+  map->set_tiles({{1, 1}}, {1}, std::nullopt, {genie::tile_face::south, 1});
+  EXPECT_EQ(lyr->query(everything).size(), 2u);
+  EXPECT_EQ(lyr->query({{405, -15}, {406, -14}}).size(), 1u);
+  EXPECT_EQ(lyr->query({{5, -15}, {6, -14}}).size(), 1u);
+}

@@ -352,6 +352,16 @@ id resolves its image once per pass. An animated tile picks its frame from the s
 (`frame = floor(t * frame_rate) mod n`), so every copy animates in step and
 no per-cell state exists.
 
+A tile edit re-indexes only the chunks it touched
+(`tilemap_component::set_tiles` -> `layer::mark_tilemap_chunks_dirty`):
+the layer keeps each map's chunk entries and swaps just those, falling back
+to a full re-insert only when the wall rise changes. A run of consecutive
+per-tile cells of one map on a sorted layer resolves in one batch
+(`tiles_at`, `walls_at`), one index lookup per chunk rather than per cell.
+The walls built for a layer's shadow pass are filtered to the view's
+visible faces (`filter_walls`) for its draw pass instead of being built
+again.
+
 ### 4.3 Terrain painting, transitions and stamps (`tile_autotile`)
 
 **Terrain.** The model is Tiled's **corner Wang set**, on `tile_grid`
