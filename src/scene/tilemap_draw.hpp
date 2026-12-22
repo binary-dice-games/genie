@@ -235,11 +235,14 @@ struct volume_item {
   bool side = false; ///< A wall seen edge on in the north-south sense: it runs away from the viewer.
   vec2 point;        ///< Sort point; a wall's middle.
   int32_t level = 0;
-  bool top = false;  ///< A floor face above level 0; `wall` is set too.
-  /// Isometric views only: the height of the wall's lower edge or of the
-  /// object's floor, and half the object's width (world units).
+  bool top = false;  ///< A floor face above level 0 or a ramp; `wall` is set too.
+  /// Height of the wall's lower edge or of the object's floor (world units).
   float z = 0.0f;
+  /// Half the object's width (world units).
   float half_width = 0.0f;
+  /// A ramp (`top` is set too): how far its high edge is above `z`, which is
+  /// the height of its level.
+  float rise = 0.0f;
 };
 
 /// @brief The cells of a map seen along their diagonals
@@ -261,6 +264,7 @@ struct volume_rows {
   /// Set in an isometric view, where nothing lines up in rows: the other
   /// fields are then unused.
   std::optional<volume_lattice> lattice;
+  float level_height = 32.0f; ///< World units per level.
 };
 
 /// @brief The rows of @p map seen looking @p heading by a camera at @p camera
@@ -302,8 +306,12 @@ class tilemap_places {
 /// @brief Draw order (indices into @p items, back to front): row by row from
 ///        far to near; within a row the side walls split it into column
 ///        intervals drawn from the outer edges toward the camera column, each
-///        interval's objects before the wall on its camera side; then the
-///        face-on walls on the row's near line, lowest level first. Stable.
+///        interval's floors, ramps and objects before the wall on its camera
+///        side; then the face-on walls on the row's near line, lowest level
+///        first. In an interval a floor or ramp comes after the objects below
+///        it and before those standing on it. Objects are held back past the
+///        next row's faces that cannot hide them, so that its floor does not
+///        cut the feet of an object standing on the line. Stable.
 ///        With `volume_rows::lattice`: the cells' faces from the far cells to
 ///        the near ones, each object after every face it stands in front of
 ///        or on, and before every face it stands behind

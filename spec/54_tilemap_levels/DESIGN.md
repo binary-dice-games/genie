@@ -131,12 +131,23 @@ also drawn when the camera is indoors below it, so it does not suit roofs or
 upper floors that should open up on entering.
 
 **Draw order** extends 53 section 3.6. Level 0 floors are the ground, drawn
-first. Then row by row from far to near, and within a row level by level from
-the bottom: that level's floor and ramp faces (above level 0), then its side
-walls and objects, then its face-on walls. Ramps sort as floors of their
-lower level; level-0 ramps are ground, drawn after the floor and before
-everything standing on it. A ramp is drawn as one quad whose corners take the
-run's heights at its low and high edges.
+first. Then row by row from far to near. The floors above level 0 and the ramps
+of a row join the objects of their column interval, from the lowest level up:
+each comes after the objects below it and before those standing on it (an
+object stands on the highest floor or ramp of its interval that is not above
+it). The interval's side wall follows, and the face-on walls end the row. A ramp
+is drawn as one quad whose corners take the run's heights at its low and high
+edges.
+
+Ramps sort as floors of their lower level, on level 0 too. They are not part of
+the ground: a ramp rises, so it hides the foot of the walls behind and beside
+it. The order is exact for blocks and ramps, because each fills one cell. A
+depth buffer is not needed for it, and would not suit blended sprites
+([../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md)
+section 6.1). An object is drawn over the floor and ramp in front of it that cannot hide it
+(no higher than what it stands on), so they do not cut its feet at a cell's
+edge; in the row order such objects are held back past them. *Limit:* an object on the ground beside a ramp, in the ramp's row
+and with no wall between them, is drawn over the ramp's raised side.
 
 Painter's order cannot half-hide things under a floor, so an object, or a wall
 with covered cells on both sides, that has a drawn floor above its storey over

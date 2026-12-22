@@ -148,8 +148,8 @@ depth row in `Side`. The camera's slice is that of its focus.
   keeps a tile drawn, for foreground scenery.
 - **Order** in `Side`: depth rows far to near. Within a row, floor faces from
   the farthest level from the eye inward, side faces from the outermost column
-  inward with the row's objects between them (53 section 3.6), then the facing
-  faces.
+  inward with the row's ramps and objects between them (53 section 3.6), then
+  the facing faces.
 - Objects, particles and texts stand at `(x, z)` with depth `y`; in
   perspective they scale by `1 / w`. `Upright` ones (the sprite default) are
   aligned with z and show in both pitches; `Flat` ones lie on the floor, so

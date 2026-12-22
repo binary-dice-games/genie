@@ -422,12 +422,178 @@ TEST(VolumeDrawOrder, SideWallsSplitARowTowardTheCameraColumn) {
 TEST(VolumeDrawOrder, TopFaceLiesBetweenTheLevelsOfItsRow) {
   const genie::volume_rows rows{0.0f, 32.0f, 0.0f};
   const std::vector<genie::volume_item> items = {
-      {true, false, {16.0f, 16.0f}, 1, true},  // top of the block
-      {true, false, {16.0f, 32.0f}, 1, false}, // a wall standing on its near edge
-      {true, false, {16.0f, 32.0f}, 0, false}, // the block's face
-      {true, false, {16.0f, 64.0f}, 0, false}, // a wall of the nearer row
+      {true, false, {16.0f, 16.0f}, 1, true, 32.0f},  // top of the block
+      {true, false, {16.0f, 32.0f}, 1, false, 32.0f}, // a wall standing on its near edge
+      {true, false, {16.0f, 32.0f}, 0, false, 0.0f},  // the block's face
+      {true, false, {16.0f, 64.0f}, 0, false, 0.0f},  // a wall of the nearer row
+      {false, false, {16.0f, 20.0f}, 0, false, 32.0f}, // an object on the block
+      {false, false, {40.0f, 24.0f}, 0, false, 0.0f},  // one on the ground beside it
   };
-  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{2, 0, 1, 3}));
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{5, 0, 2, 4, 1, 3}));
+}
+
+// A ramp on the ground is not the ground: it hides what is behind it and its
+// slope covers the foot of the walls beside it (spec/54_tilemap_levels DESIGN
+// 3.3).
+TEST(VolumeDrawOrder, ARampOnTheGroundCoversTheWallsBehindAndBesideIt) {
+  const std::vector<genie::volume_item> items = {
+      {true, false, {16.0f, 48.0f}, 0, true, 0.0f, 0.0f, 32.0f}, // the ramp, in the second row
+      {true, false, {16.0f, 32.0f}, 0, false, 0.0f},             // the wall behind it
+      {true, true, {32.0f, 48.0f}, 0, false, 0.0f},              // the wall on its outer side
+      {false, false, {16.0f, 48.0f}, 0, false, 16.0f},           // an object on the ramp
+      {false, false, {16.0f, 20.0f}, 0, false, 0.0f},            // an object behind the ramp and the wall
+      {true, false, {16.0f, 64.0f}, 0, false, 0.0f},             // a wall in front of it
+  };
+  const std::vector<size_t> expected{4, 1, 2, 0, 3, 5};
+  EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 32.0f, 0.0f}), expected);
+  // So it is from the side, under perspective.
+  EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 32.0f, 0.0f, 1.5f}), expected);
+}
+
+// The next row's floor does not cut the feet of an object standing on the line
+// between them, unless something there hides the object.
+TEST(VolumeDrawOrder, TheFloorInFrontOfAnObjectIsDrawnBeforeIt) {
+  const genie::volume_rows rows{0.0f, 32.0f, 0.0f};
+  std::vector<genie::volume_item> items = {
+      {false, false, {16.0f, 31.0f}, 0, false, 32.0f},
+      {true, false, {16.0f, 16.0f}, 1, true, 32.0f},
+      {true, false, {16.0f, 48.0f}, 1, true, 32.0f},
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{1, 2, 0}));
+  // A ramp continuing the one the object is on.
+  items = {
+      {false, false, {16.0f, 31.0f}, 0, false, 16.0f},
+      {true, false, {16.0f, 16.0f}, 0, true, 0.0f, 0.0f, 32.0f},
+      {true, false, {16.0f, 48.0f}, 0, true, 0.0f, 0.0f, 16.0f},
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{1, 2, 0}));
+  // The raised back of a ramp in front of an object on the ground.
+  items = {
+      {false, false, {16.0f, 31.0f}, 0, false, 0.0f},
+      {true, false, {16.0f, 48.0f}, 0, true, 0.0f, 0.0f, 32.0f},
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{0, 1}));
+  // A parapet between the object and the floor in front of it.
+  items = {
+      {false, false, {16.0f, 31.0f}, 0, false, 32.0f},
+      {true, false, {16.0f, 16.0f}, 1, true, 32.0f},
+      {true, false, {16.0f, 48.0f}, 1, true, 32.0f},
+      {true, false, {16.0f, 32.0f}, 1, false, 32.0f},
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{1, 0, 3, 2}));
+}
+
+// Characters on one floor sort by depth although one is jumping.
+TEST(VolumeDrawOrder, AJumpDoesNotReorderObjectsOfOneFloor) {
+  const std::vector<genie::volume_item> items = {
+      {false, false, {0.0f, 20.0f}, 0, false, 0.0f},
+      {false, false, {4.0f, 10.0f}, 0, false, 40.0f},
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 32.0f, 0.0f}), (std::vector<size_t>{1, 0}));
+}
+
+namespace {
+
+/// Where the line of sight from @p eye through ground point (@p x, @p y)
+/// meets @p item: the distance along it, or nothing. Cells and levels are 10
+/// units; a ramp rises along @p uphill.
+std::optional<float> distance_on_sight(
+    const genie::volume_item& item, genie::vec2 uphill, std::array<float, 3> eye, float x, float y) {
+  const float dx = x - eye[0], dy = y - eye[1], dz = -eye[2];
+  const genie::vec2 c = item.point;
+  float t;
+  if (item.top) {
+    // z = low + slope * (distance uphill from the cell's middle + 5)
+    const float s = item.rise / 10.0f;
+    const float at_eye =
+        item.z + item.rise * 0.5f + s * ((eye[0] - c.x) * uphill.x + (eye[1] - c.y) * uphill.y) - eye[2];
+    t = at_eye / (dz - s * (dx * uphill.x + dy * uphill.y));
+  } else {
+    t = item.side ? (c.x - eye[0]) / dx : (c.y - eye[1]) / dy;
+  }
+  const genie::vec2 p{eye[0] + dx * t, eye[1] + dy * t};
+  const float z = eye[2] + dz * t;
+  bool on;
+  if (item.top)
+    on = std::abs(p.x - c.x) < 5.0f && std::abs(p.y - c.y) < 5.0f;
+  else if (!item.wall)
+    on = std::abs(p.x - c.x) < 3.0f && z > item.z && z < item.z + 20.0f;
+  else
+    on = std::abs(item.side ? p.y - c.y : p.x - c.x) < 5.0f && z > item.z && z < item.z + 10.0f;
+  return on && t > 0.0f ? std::optional<float>{t} : std::nullopt;
+}
+
+} // namespace
+
+// Random blocks with ramps between them, painted in the computed order and
+// compared with the nearest surface on every line of sight of a raised eye.
+TEST(VolumeDrawOrder, RandomBlocksAndRampsPaintLikeALineOfSight) {
+  std::mt19937 rng(62);
+  int ramps = 0;
+  for (int round = 0; round < 40; ++round) {
+    constexpr int kSide = 6;
+    // Columns are centred on the eye's; index 0 and kSide + 1 stay empty.
+    int height[kSide + 2][kSide + 2] = {};
+    genie::vec2 rises[kSide + 2][kSide + 2] = {};
+    bool ramp[kSide + 2][kSide + 2] = {};
+    for (int r = 1; r <= kSide; ++r)
+      for (int c = 1; c <= kSide; ++c)
+        height[r][c] = static_cast<int>(rng() % 3);
+    constexpr int kSteps[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (int r = 1; r <= kSide; ++r)
+      for (int c = 1; c <= kSide; ++c) {
+        const auto& step = kSteps[rng() % 4];
+        if (height[r + step[0]][c + step[1]] == height[r][c] + 1 && !ramp[r + step[0]][c + step[1]]) {
+          ramp[r][c] = true;
+          rises[r][c] = {static_cast<float>(step[1]), static_cast<float>(step[0])};
+          ++ramps;
+        }
+      }
+    std::vector<std::pair<genie::volume_item, genie::vec2>> built;
+    for (int r = 1; r <= kSide; ++r)
+      for (int c = 1; c <= kSide; ++c) {
+        const float x0 = static_cast<float>(c - 1 - kSide / 2) * 10.0f, y0 = static_cast<float>(r - 1) * 10.0f;
+        const float z = static_cast<float>(height[r][c]) * 10.0f;
+        if (ramp[r][c] || height[r][c] > 0)
+          built.push_back({{true, false, {x0 + 5.0f, y0 + 5.0f}, height[r][c], true, z, 0.0f, ramp[r][c] ? 10.0f : 0.0f},
+              rises[r][c]});
+        for (int l = height[r + 1][c]; l < height[r][c]; ++l)
+          built.push_back({{true, false, {x0 + 5.0f, y0 + 10.0f}, l, false, static_cast<float>(l) * 10.0f}, {}});
+        // Only the sides turned to the eye's column are drawn.
+        const bool left = x0 < 0.0f;
+        for (int l = height[r][left ? c + 1 : c - 1]; l < height[r][c]; ++l)
+          if (x0 != (left ? -10.0f : 0.0f))
+            built.push_back(
+                {{true, true, {left ? x0 + 10.0f : x0, y0 + 5.0f}, l, false, static_cast<float>(l) * 10.0f}, {}});
+        // An object standing beside a ramp, on its outer side, is a limit of
+        // the order; one on a ramp that rises toward the eye or across it
+        // sinks into it.
+        const bool beside = ramp[r][left ? c + 1 : c - 1];
+        if (rng() % 3 == 0 && !beside && (!ramp[r][c] || rises[r][c].y < 0.0f))
+          built.push_back({{false, false, {x0 + 5.0f, y0 + 5.0f}, 0, false, z + (ramp[r][c] ? 5.0f : 0.0f)}, {}});
+      }
+    std::shuffle(built.begin(), built.end(), rng);
+    std::vector<genie::volume_item> items;
+    for (const auto& b : built)
+      items.push_back(b.first);
+    genie::volume_rows rows{0.0f, 10.0f, 0.0f};
+    rows.level_height = 10.0f;
+    const auto order = genie::volume_draw_order(items, rows);
+    ASSERT_EQ(std::set<size_t>(order.begin(), order.end()).size(), items.size());
+    int wrong = 0;
+    for (float y = -60.0f; y < 60.0f; y += 1.37f)
+      for (float x = -50.0f; x < 50.0f; x += 1.13f) {
+        float nearest = 1e9f, painted = 1e9f;
+        for (const size_t i : order)
+          if (const auto t = distance_on_sight(items[i], built[i].second, {0.0f, 150.0f, 160.0f}, x, y)) {
+            painted = *t;
+            nearest = std::min(nearest, *t);
+          }
+        wrong += painted > nearest + 1e-4f;
+      }
+    EXPECT_EQ(wrong, 0) << "round " << round;
+  }
+  EXPECT_GT(ramps, 100);
 }
 
 // -- Isometric draw order (spec/61_isometric_view/DESIGN.md section 3.4) ----
@@ -477,8 +643,8 @@ genie::volume_item lattice_object(float u, float v, int level, float half_width)
 
 /// What is drawn at screen (x, y) of @p item: the height of the point of it
 /// there, or nothing. Of the points on one line of sight the highest is the
-/// nearest.
-std::optional<float> height_on_screen(const genie::volume_item& item, float x, float y) {
+/// nearest. A ramp rises along @p uphill, a lattice direction.
+std::optional<float> height_on_screen(const genie::volume_item& item, float x, float y, genie::vec2 uphill = {}) {
   constexpr float k = genie::view_2d::kDiagonal * kCell;
   if (!item.wall) {
     const float z = item.point.y * 0.5f - y;
@@ -487,10 +653,15 @@ std::optional<float> height_on_screen(const genie::volume_item& item, float x, f
   }
   const genie::vec2 at{(item.point.x + item.point.y) / (2.0f * k), (item.point.y - item.point.x) / (2.0f * k)};
   if (item.top) {
-    const float depth = 2.0f * (y + item.z);
+    // z = low + rise * (cells uphill from the cell's middle + 1/2), where
+    // u = (x + depth) / 2k, v = (depth - x) / 2k and depth = 2 (y + z).
+    const float across = uphill.x * (x + 2.0f * y) + uphill.y * (2.0f * y - x);
+    const float low = item.z + item.rise * (0.5f - uphill.x * at.x - uphill.y * at.y);
+    const float z = (low + item.rise * across / (2.0f * k)) / (1.0f - item.rise * (uphill.x + uphill.y) / k);
+    const float depth = 2.0f * (y + z);
     const float u = (x + depth) / (2.0f * k), v = (depth - x) / (2.0f * k);
     const bool on = std::abs(u - at.x) < 0.5f && std::abs(v - at.y) < 0.5f;
-    return on ? std::optional<float>{item.z} : std::nullopt;
+    return on ? std::optional<float>{z} : std::nullopt;
   }
   // On the wall's plane one coordinate is fixed; x gives the other.
   const float u = item.side ? at.x : at.y + x / k, v = item.side ? at.x - x / k : at.y;
@@ -501,13 +672,14 @@ std::optional<float> height_on_screen(const genie::volume_item& item, float x, f
 
 /// The number of sample points where painting @p items in @p order does not
 /// end with the nearest one.
-int wrong_samples(const std::vector<genie::volume_item>& items, const std::vector<size_t>& order, float extent) {
+int wrong_samples(const std::vector<genie::volume_item>& items, const std::vector<size_t>& order, float extent,
+    const std::vector<genie::vec2>& uphill = {}) {
   int wrong = 0;
   for (float y = -4.0f * kCell; y < extent; y += 1.37f)
     for (float x = -extent; x < extent; x += 1.13f) {
       float nearest = -1e9f, painted = -1e9f;
       for (const size_t i : order)
-        if (const auto z = height_on_screen(items[i], x, y)) {
+        if (const auto z = height_on_screen(items[i], x, y, uphill.empty() ? genie::vec2{} : uphill[i])) {
           painted = *z;
           nearest = std::max(nearest, *z);
         }
@@ -562,13 +734,26 @@ TEST(IsometricDrawOrder, AnObjectOnAnUpperFloorIsHiddenOnlyByWhatStandsBeforeIt)
   EXPECT_EQ(order, (std::vector<size_t>{1, 2, 0, 3}));
 }
 
-TEST(IsometricDrawOrder, RampsOnTheGroundAreDrawnFirst) {
+TEST(IsometricDrawOrder, ARampOnTheGroundCoversWhatIsBehindItButNotWhatStandsOnIt) {
+  genie::volume_item ramp = lattice_face(part::top, 1, 1, 0);
+  ramp.rise = kCell;
+  genie::volume_item climber = lattice_object(1.5f, 1.5f, 0, 3.0f);
+  climber.z = 0.5f * kCell;
   const std::vector<genie::volume_item> items{
-      lattice_face(part::left, 0, 0, 0),
-      lattice_object(3.5f, 3.5f, 0, 3.0f),
-      lattice_face(part::top, 3, 3, 0),
+      climber,
+      ramp,
+      lattice_face(part::left, 1, 0, 0),  // the walls behind the ramp
+      lattice_face(part::right, 0, 1, 0),
+      lattice_face(part::left, 1, 1, 0),  // one on its near side
+      lattice_object(0.8f, 1.5f, 0, 3.0f), // behind the ramp, on the ground
   };
-  EXPECT_EQ(genie::volume_draw_order(items, lattice_rows()).front(), 2u);
+  const auto order = genie::volume_draw_order(items, lattice_rows());
+  auto place = [&](size_t item) { return std::find(order.begin(), order.end(), item) - order.begin(); };
+  EXPECT_LT(place(2), place(1));
+  EXPECT_LT(place(3), place(1));
+  EXPECT_LT(place(5), place(1));
+  EXPECT_LT(place(1), place(0));
+  EXPECT_LT(place(0), place(4));
 }
 
 TEST(IsometricDrawOrder, RandomBlocksAndObjectsPaintLikeALineOfSight) {
@@ -597,6 +782,56 @@ TEST(IsometricDrawOrder, RandomBlocksAndObjectsPaintLikeALineOfSight) {
     EXPECT_EQ(std::set<size_t>(order.begin(), order.end()).size(), items.size());
     EXPECT_EQ(wrong_samples(items, order, 90.0f), 0) << "round " << round;
   }
+}
+
+TEST(IsometricDrawOrder, RandomBlocksAndRampsPaintLikeALineOfSight) {
+  std::mt19937 rng(62);
+  int ramps = 0;
+  for (int round = 0; round < 40; ++round) {
+    constexpr int kSide = 6;
+    // Index 0 and kSide + 1 stay empty.
+    int height[kSide + 2][kSide + 2] = {};
+    bool ramp[kSide + 2][kSide + 2] = {};
+    for (int u = 1; u <= kSide; ++u)
+      for (int v = 1; v <= kSide; ++v)
+        height[u][v] = static_cast<int>(rng() % 3);
+    std::vector<std::pair<genie::volume_item, genie::vec2>> built;
+    constexpr int kSteps[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (int u = 1; u <= kSide; ++u)
+      for (int v = 1; v <= kSide; ++v) {
+        const auto& step = kSteps[rng() % 4];
+        ramp[u][v] = height[u + step[0]][v + step[1]] == height[u][v] + 1 && !ramp[u + step[0]][v + step[1]];
+        ramps += ramp[u][v];
+        const genie::vec2 uphill{static_cast<float>(step[0]), static_cast<float>(step[1])};
+        genie::volume_item top = lattice_face(part::top, u, v, height[u][v]);
+        top.rise = ramp[u][v] ? kCell : 0.0f;
+        if (ramp[u][v] || height[u][v] > 0)
+          built.push_back({top, ramp[u][v] ? uphill : genie::vec2{}});
+        for (int level = height[u + 1][v]; level < height[u][v]; ++level)
+          built.push_back({lattice_face(part::right, u, v, level), {}});
+        for (int level = height[u][v + 1]; level < height[u][v]; ++level)
+          built.push_back({lattice_face(part::left, u, v, level), {}});
+        // An object on a ramp that rises toward the viewer sinks into it, and
+        // so does the corner of a wide card on any ramp.
+        if (rng() % 3 == 0 && (!ramp[u][v] || uphill.x + uphill.y < 0.0f)) {
+          genie::volume_item object = lattice_object(static_cast<float>(u) + 0.5f, static_cast<float>(v) + 0.5f,
+              height[u][v], ramp[u][v] ? 0.25f : 3.0f);
+          object.z += ramp[u][v] ? 0.5f * kCell : 0.0f;
+          built.push_back({object, {}});
+        }
+      }
+    std::shuffle(built.begin(), built.end(), rng);
+    std::vector<genie::volume_item> items;
+    std::vector<genie::vec2> uphill;
+    for (const auto& b : built) {
+      items.push_back(b.first);
+      uphill.push_back(b.second);
+    }
+    const auto order = genie::volume_draw_order(items, lattice_rows());
+    ASSERT_EQ(std::set<size_t>(order.begin(), order.end()).size(), items.size());
+    EXPECT_EQ(wrong_samples(items, order, 100.0f, uphill), 0) << "round " << round;
+  }
+  EXPECT_GT(ramps, 100);
 }
 
 TEST(IsometricDrawOrder, AnUnresolvableCardStillGivesEveryItemOnce) {
@@ -688,11 +923,14 @@ TEST_F(TilemapDraw, ARampSlopesFromItsLowToItsHighEdgeWithTheImageTopUphill) {
   EXPECT_FLOAT_EQ(second.ground[3].x, 16.0f);
   EXPECT_EQ(second.heights, (std::array<float, 4>{32.0f, 32.0f, 24.0f, 24.0f}));
 
-  // A ground-level ramp is ground: it comes before the row's objects.
-  const auto item = genie::wall_volume_item(*map, {0, 0}, {genie::tile_face::ramp_east, 0}, genie::view_heading::north);
+  // A ramp comes before the objects standing on it.
+  const auto item = genie::wall_volume_item(*map, {0, 0}, {genie::tile_face::ramp_east, 1}, genie::view_heading::north);
   EXPECT_TRUE(item.top);
-  const std::vector<genie::volume_item> items = {{false, false, {8.0f, 8.0f}, 0}, item};
-  EXPECT_EQ(genie::volume_draw_order(items, {0.0f, 16.0f, 0.0f}), (std::vector<size_t>{1, 0}));
+  EXPECT_FLOAT_EQ(item.z, 16.0f);
+  EXPECT_FLOAT_EQ(item.rise, 8.0f); // the lower half of the run
+  const std::vector<genie::volume_item> items = {{false, false, {8.0f, 8.0f}, 0, false, 20.0f}, item};
+  EXPECT_EQ(genie::volume_draw_order(items, genie::volume_rows_of(*map, genie::view_heading::north, {})),
+      (std::vector<size_t>{1, 0}));
 }
 
 // -- Hidden planes are not visited (spec/55_side_view/DESIGN.md section 3.2) --

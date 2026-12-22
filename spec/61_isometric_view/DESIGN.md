@@ -101,15 +101,18 @@ many depths, so no single depth value per item sorts a character next to it.
 2. Each **object** is tied into the chains of the columns its card covers:
    after the last face it stands in front of or on, before the first face after
    that which stands in front of it. The test uses the face's own side (past
-   its line in u or v; standing at or above its floor), never its depth.
+   its line in u or v; standing at or above its floor), never its depth. A
+   ramp is a floor whose high edge also hides the lower objects behind it.
 3. A **topological sort** (Kahn) with a depth-ordered queue emits everything;
-   items with no tie between them go far to near.
+   items with no tie between them go far to near, faces before objects, so the
+   floor in front of an object does not cut its feet.
 4. A card much wider than a cell in the corner of two walls can be in front of
    one and behind the other, a cycle. Then the farthest waiting item is drawn:
    every item is always drawn exactly once.
 
 The cost is O(n log n) in visible faces plus the columns an object covers.
-Ground floors and ramps of level 0 are drawn first, as in the other views.
+Ground floors are drawn first, as in the other views; ramps, on level 0 too,
+are faces of their cells.
 
 *Alternatives.* Sorting by `x + y` (the usual isometric order) is wrong as soon
 as walls are longer than a cell, levels exist, or an object stands beside a
@@ -147,7 +150,7 @@ cells.
 - `src/math/tests/test_view_2d.cpp`: diamonds, heights, the four directions,
   inverse projections with and without perspective, visible and turned bounds.
 - `src/scene/tests/test_tilemap_draw.cpp`, `IsometricDrawOrder.*`: random blocks
-  of up to three levels with objects on them, painted in the computed order and
+  of up to three levels, with ramps between them and objects on them, painted in the computed order and
   compared pixel by pixel with the nearest surface on the line of sight; long
   walls, parapets, ramps, cycles.
 - `src/imgui/tests`: walls, picking, the wall brush and shadows on angled walls.

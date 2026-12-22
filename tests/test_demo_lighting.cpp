@@ -228,6 +228,15 @@ TEST_P(DemoScreenshotTest, AmbientOcclusionSceneDarkensCreasesOnly) {
       EXPECT_GT(light(off.img, 330, 141, 400, 146), 0.9 * light(off.img, 330, 210, 400, 215));
       EXPECT_NEAR(light(on.img, 330, 210, 400, 215), light(off.img, 330, 210, 400, 215), 1.0);
     }
+    if (direction == "East") {
+      // The ramp's planks cover the foot of the brick wall behind them
+      // (spec/54_tilemap_levels section 3.3). Bricks have as much blue as green.
+      int planks = 0;
+      for (int y = 46; y < 56; ++y)
+        for (int x = 580; x < 604; ++x)
+          planks += off.img.px(x, y)[1] > 1.45 * off.img.px(x, y)[2];
+      EXPECT_GT(planks, 24 * 10 * 9 / 10);
+    }
   }
   fs::remove_all(project);
 }
