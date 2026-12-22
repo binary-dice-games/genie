@@ -106,6 +106,18 @@ struct viewport_state {
   view_heading direction = view_heading::north;
 };
 
+/// @brief What the Scene views tell each other while a tile tool is active
+///        (spec/21_editor_ux/DESIGN.md section 4.1). Frames are ImGui frame
+///        numbers: a view closed or tabbed away stops counting by itself.
+struct tile_guides {
+  std::array<int32_t, kMaxSceneViews> shown_frame{-10, -10, -10, -10}; ///< Last frame each view was drawn.
+  int32_t cursor_frame = -10; ///< Last frame the pointer was over a view.
+  int32_t cursor_view = 0;    ///< That view.
+  object_ref map{};           ///< The map `cell` is a cell of.
+  tile_coord cell{};          ///< The block under the pointer.
+  int32_t level = 0;          ///< Its level.
+};
+
 /// @brief A change to the Scene view's camera asked for from outside the view
 ///        (MCP set_scene_view). `frame` wins over `center`/`zoom`.
 struct view_request {
@@ -819,6 +831,11 @@ class editor_manager : public bison::dynamic {
   void set_viewport_state(const viewport_state& state);
   viewport_state current_viewport_state() const;
 
+  /// @brief The tile cursor and visible views the Scene views share, written
+  ///        by each as it is drawn. Transient.
+  void set_tile_guides(const tile_guides& guides) { *tile_guides_.wlock() = guides; }
+  tile_guides current_tile_guides() const { return *tile_guides_.rlock(); }
+
   /// @brief Sets the world-space waypoints of `NavMeshEditorWindow`'s last
   ///        test-path query, drawn as a polyline by `render_nav_overlay()`
   ///        (`src/imgui/genie_ui_renderer.cpp`) whenever `show_nav_overlay()`
@@ -924,6 +941,7 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<sketch_selection_state> sketch_selection_;
   std::atomic<uint64_t> selection_revision_{0};
   bison::synchronized<viewport_state> viewport_state_;
+  bison::synchronized<tile_guides> tile_guides_;
   /// `ViewportIcon` categories the user hid (empty: all shown).
   bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit

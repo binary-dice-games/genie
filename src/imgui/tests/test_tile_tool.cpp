@@ -154,6 +154,8 @@ class TileToolTest : public test::GenieSessionTest {
     ImGui::Begin("W", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
     genie::render_viewport(renderer_, *vp_, *ctx_);
     item_min_ = ImGui::GetItemRectMin();
+    const auto& drawn = ImGui::GetWindowDrawList()->VtxBuffer;
+    vertices_.assign(drawn.begin(), drawn.end());
     ImGui::End();
     ImGui::EndFrame();
   }
@@ -220,6 +222,23 @@ class TileToolTest : public test::GenieSessionTest {
   ImGuiContext* imgui_ctx_ = nullptr;
   test::mock_deferred_renderer renderer_;
   std::shared_ptr<wish::ui_element> vp_;
+  /// The bounds, relative to the view's centre, of what the last frame drew
+  /// over the view in the colour @p rgb (0xBBGGRR), if anything.
+  std::optional<genie::rect> drawn_in(ImU32 rgb) const {
+    std::optional<genie::rect> out;
+    for (const ImDrawVert& v : vertices_) {
+      if ((v.col & 0xFFFFFFu) != rgb || (v.col >> 24) == 0)
+        continue;
+      const genie::vec2 p{v.pos.x - item_min_.x - 100.0f, v.pos.y - item_min_.y - 100.0f};
+      if (!out)
+        out = genie::rect{p, p};
+      out->min = {std::min(out->min.x, p.x), std::min(out->min.y, p.y)};
+      out->max = {std::max(out->max.x, p.x), std::max(out->max.y, p.y)};
+    }
+    return out;
+  }
+
+  std::vector<ImDrawVert> vertices_; ///< What the last frame drew over the view.
   ImVec2 item_min_{};
   bison::key_t map_id_{};
   bison::key_t a_id_{};
@@ -873,4 +892,107 @@ TEST_F(TileToolTest, HighlightFadesTheTilesOutsideTheSlice) {
   em.set_tile_level(-1);
   EXPECT_LT(alpha_at(0), 0.5f);
   EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
+}
+
+// ── What the views show of each other (spec/21_editor_ux 4.1) ───────────────
+
+namespace {
+
+constexpr ImU32 kCursorRgb = 0x3CDCFF; // yellow
+constexpr ImU32 kLevelRgb = 0xFF965A;  // blue
+constexpr ImU32 kRowRgb = 0x64DC6E;    // green
+constexpr ImU32 kColumnRgb = 0x5A64FF; // red
+
+} // namespace
+
+TEST_F(TileToolTest, ViewsShowTheCursorOfTheHoveredOne) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_tile_slice(genie::tile_axis::row, 3);
+  use(genie::tile_tool::brush, kTile1);
+  auto show = [&](int32_t view, ImVec2 mouse) {
+    (*vp_)["view"_key] = view;
+    frame(mouse);
+  };
+  const ImVec2 away(-1.0f, -1.0f);
+  // Top view: cell (2, 1) on level 0.
+  show(0, away); // ImGui has sized the window from here on
+  show(0, cell_screen({2, 1}));
+  show(1, away); // front: column 2, level 0
+  auto box = drawn_in(kCursorRgb);
+  ASSERT_TRUE(box);
+  EXPECT_NEAR(box->min.x, 20.0f, 4.5f);
+  EXPECT_NEAR(box->max.x, 30.0f, 4.5f);
+  EXPECT_NEAR(box->min.y, -10.0f, 4.5f);
+  EXPECT_NEAR(box->max.y, 0.0f, 4.5f);
+  // The pointer left every view.
+  show(1, away);
+  show(1, away);
+  EXPECT_FALSE(drawn_in(kCursorRgb));
+
+  // Front view: column -4, level 2 of row 3; the side view looking east shows
+  // rows from left to right.
+  show(1, ImVec2(item_min_.x + 100.0f - 3.5f * kCell, item_min_.y + 100.0f - 2.5f * kCell));
+  EXPECT_EQ(em.current_tile_guides().cell, (tile_coord{-4, 3}));
+  EXPECT_EQ(em.current_tile_guides().level, 2);
+  show(2, away);
+  box = drawn_in(kCursorRgb);
+  ASSERT_TRUE(box);
+  EXPECT_NEAR(box->min.x, 30.0f, 4.5f);
+  EXPECT_NEAR(box->max.x, 40.0f, 4.5f);
+  EXPECT_NEAR(box->min.y, -30.0f, 4.5f);
+  EXPECT_NEAR(box->max.y, -20.0f, 4.5f);
+}
+
+TEST_F(TileToolTest, ViewsShowTheSlicesTheOthersPaintOn) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_tile_slice(genie::tile_axis::level, 2);
+  em.set_tile_slice(genie::tile_axis::row, -3);
+  em.set_tile_slice(genie::tile_axis::column, 4);
+  use(genie::tile_tool::brush, kTile1);
+  const ImVec2 away(-1.0f, -1.0f);
+  auto show = [&](int32_t view) {
+    (*vp_)["view"_key] = view;
+    frame(away);
+  };
+  // A single view has nothing to show.
+  show(0);
+  for (const ImU32 rgb : {kLevelRgb, kRowRgb, kColumnRgb})
+    EXPECT_FALSE(drawn_in(rgb));
+
+  show(1); // the front view: the top view's level 2
+  auto strip = drawn_in(kLevelRgb);
+  ASSERT_TRUE(strip);
+  EXPECT_NEAR(strip->min.y, -30.0f, 3.0f);
+  EXPECT_NEAR(strip->max.y, -20.0f, 3.0f);
+  EXPECT_FALSE(drawn_in(kRowRgb)) << "its own slice";
+  EXPECT_FALSE(drawn_in(kColumnRgb)) << "no view paints on it";
+
+  show(0); // the top view: row -3, on level 2's plane
+  strip = drawn_in(kRowRgb);
+  ASSERT_TRUE(strip);
+  EXPECT_NEAR(strip->min.y, -50.0f, 3.0f);
+  EXPECT_NEAR(strip->max.y, -40.0f, 3.0f);
+  EXPECT_FALSE(drawn_in(kLevelRgb));
+
+  show(2);
+  show(1); // looking north, column 4 runs up the screen
+  strip = drawn_in(kColumnRgb);
+  ASSERT_TRUE(strip);
+  EXPECT_NEAR(strip->min.x, 40.0f, 3.0f);
+  EXPECT_NEAR(strip->max.x, 50.0f, 3.0f);
+
+  // They go with the tile grid, and with the tool.
+  em.set_show_tile_grid(false);
+  show(2);
+  show(1);
+  EXPECT_FALSE(drawn_in(kColumnRgb));
+  em.set_show_tile_grid(true);
+  em.set_tile_tool(genie::tile_tool::none);
+  show(2);
+  show(1);
+  EXPECT_FALSE(drawn_in(kColumnRgb));
 }

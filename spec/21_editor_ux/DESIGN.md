@@ -275,6 +275,12 @@ takes no room.
   Menus, shortcuts, Frame Selected, drops and MCP's `scene` target act on it, and
   every accessor's `view` defaults to it. When it is closed an open one takes
   over. Selection, tool, brush and tile slices are shared.
+- **Guides.** While a tile tool is active each view draws the block hovered in
+  another view and, as strips across its own plane, the slices the other
+  visible views paint on (`share_tile_guides()`). The views exchange them through
+  `editor_manager`'s `tile_guides`, stamped with ImGui frame numbers so that a
+  closed or tabbed-away view drops out without any notice. They show with the
+  tile grid. Maps that take only floors of level 0 have none.
 - **`kViewChannel`** announces changes made with keys in a viewport, so the
   shell's bars and the Tiles panel follow.
 - **Render targets** are shared by pass shape (28), so each view uses its own

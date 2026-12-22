@@ -5258,6 +5258,98 @@ void draw_plane_cursor(ImDrawList* dl, const edit_plane& p) {
   dl->AddText(at, IM_COL32_WHITE, label);
 }
 
+/// @brief While a tile tool is active, shows in this view what the other
+///        Scene views are doing (spec/21_editor_ux/DESIGN.md section 4.1): the
+///        slices they paint on, as strips where those cross this view's plane
+///        @p p, and the block under the pointer in one of them. Tells the
+///        others the same about this view, which the pointer is over when
+///        @p hovered.
+void share_tile_guides(ImDrawList* dl, context& gs, const edit_plane& p, int32_t view, bool hovered) {
+  editor_manager& em = *gs.editor_manager;
+  const auto target = selected_tilemap(gs);
+  if (em.current_tile_tool() == tile_tool::none || !target || !target->map->takes_structure(target->ts) ||
+      p.cell.x <= 0.0f || p.cell.y <= 0.0f || p.level_height <= 0.0f)
+    return;
+  const int32_t frame = ImGui::GetFrameCount();
+  const tile_axis own = slice_axis(p.view.pitch, p.view.heading);
+  tile_guides guides = em.current_tile_guides();
+  guides.shown_frame[static_cast<size_t>(view)] = frame;
+  if (hovered)
+    if (const auto point = p.point(to_vec(ImGui::GetIO().MousePos))) {
+      const vec2 ground = p.vertical ? p.view.unturn({point->x, p.row}) : *point;
+      const vec2 at = ground - p.origin;
+      guides.cell = {static_cast<int32_t>(std::floor(at.x / p.cell.x)), static_cast<int32_t>(std::floor(at.y / p.cell.y))};
+      guides.level = p.vertical ? static_cast<int32_t>(std::floor(point->y / p.level_height)) : em.tile_level();
+      // A side view's plane is a face of its blocks, on the edge of two rows.
+      if (own == tile_axis::row)
+        guides.cell.y = p.level;
+      else if (own == tile_axis::column)
+        guides.cell.x = p.level;
+      guides.map = target->ref;
+      guides.cursor_view = view;
+      guides.cursor_frame = frame;
+    }
+  em.set_tile_guides(guides);
+  if (!em.show_tile_grid())
+    return;
+
+  // A view drawn later in the frame than this one was last seen in the previous.
+  auto recent = [&](int32_t then) { return frame - then <= 1; };
+  const auto bounds = plane_bounds(p);
+  std::array<bool, 3> cut{}; // the axes the other views cut
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    if (v != view && recent(guides.shown_frame[static_cast<size_t>(v)]))
+      cut[static_cast<size_t>(slice_axis(em.scene_view_pitch(v), em.view_direction(v)))] = true;
+  cut[static_cast<size_t>(own)] = false;
+  const std::pair<tile_axis, ImU32> axes[] = {{tile_axis::level, IM_COL32(90, 150, 255, 0)},
+      {tile_axis::row, IM_COL32(110, 220, 100, 0)}, {tile_axis::column, IM_COL32(255, 100, 90, 0)}};
+  for (const auto& [axis, color] : axes) {
+    if (!bounds || !cut[static_cast<size_t>(axis)])
+      continue;
+    const float slice = static_cast<float>(em.tile_slice(axis));
+    bool across = axis != tile_axis::column; // the strip runs along u
+    float from = 0.0f, to = 0.0f;
+    if (axis == tile_axis::level) {
+      from = slice * p.level_height;
+      to = from + p.level_height;
+    } else {
+      const vec2 lo = p.origin + vec2{slice * p.cell.x, slice * p.cell.y}, hi = lo + p.cell;
+      if (p.vertical) {
+        across = false;
+        from = p.view.turn(lo).x;
+        to = p.view.turn(hi).x;
+      } else {
+        from = across ? lo.y : lo.x;
+        to = across ? hi.y : hi.x;
+      }
+    }
+    auto at = [&](float side, bool end) {
+      return across ? p.at(end ? bounds->max.x : bounds->min.x, side) : p.at(side, end ? bounds->max.y : bounds->min.y);
+    };
+    dl->AddQuadFilled(at(from, false), at(from, true), at(to, true), at(to, false), color | IM_COL32(0, 0, 0, 28));
+    for (const float side : {from, to})
+      dl->AddLine(at(side, false), at(side, true), color | IM_COL32(0, 0, 0, 150), 1.0f);
+  }
+
+  if (guides.cursor_view == view || !recent(guides.cursor_frame) || guides.map.object_id != target->ref.object_id ||
+      guides.map.scene_name != target->ref.scene_name)
+    return;
+  const vec2 lo = p.origin + vec2{static_cast<float>(guides.cell.x) * p.cell.x, static_cast<float>(guides.cell.y) * p.cell.y};
+  const float z = static_cast<float>(guides.level) * p.level_height;
+  // Corners of the block's bottom (0-3) and top (4-7).
+  ImVec2 corners[8];
+  for (int i = 0; i < 8; ++i) {
+    const vec2 g{lo.x + (i % 4 == 1 || i % 4 == 2 ? p.cell.x : 0.0f), lo.y + (i % 4 >= 2 ? p.cell.y : 0.0f)};
+    corners[i] = to_im(p.view.to_screen_upright(g, {g.x, g.y - z - (i >= 4 ? p.level_height : 0.0f)}));
+  }
+  constexpr ImU32 kCursor = IM_COL32(255, 220, 60, 230);
+  dl->AddConvexPolyFilled(corners, 4, IM_COL32(255, 220, 60, 60));
+  dl->AddPolyline(corners, 4, kCursor, ImDrawFlags_Closed, 2.0f);
+  dl->AddPolyline(corners + 4, 4, kCursor, ImDrawFlags_Closed, 1.0f);
+  for (int i = 0; i < 4; ++i)
+    dl->AddLine(corners[i], corners[i + 4], kCursor, 1.0f);
+}
+
 /// @brief A compass in a turned view's top-right corner: the needle points to
 ///        the world's north.
 void draw_view_compass(const view_2d& view) {
@@ -8902,6 +8994,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Its grid and ghosts reach past the view: keep them off the toolbar.
   ImGui::PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
   draw_and_handle_tile_tool(r, node, s, screen_view);
+  if (gs.editor_manager) {
+    auto& mut_gs = const_cast<context&>(gs);
+    share_tile_guides(ImGui::GetWindowDrawList(), mut_gs, make_edit_plane(mut_gs, *sc, scene_key, screen_view), scene_view,
+        ImGui::IsItemHovered());
+  }
   ImGui::PopClipRect();
   draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
   handle_prefab_drop(s, screen_view, scene_key);

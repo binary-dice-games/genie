@@ -243,6 +243,11 @@ direction, render mode and camera, so you can paint the floor in one and the
 walls in another. Every tool works in all of them; menus and shortcuts act
 on the view you clicked last.
 
+While a tile tool is active, each view also shows what the others do: the block
+under the mouse as a yellow box, and the slices the other open views paint on as
+strips (floor blue, front slice green, side slice red). Turning off the tile grid
+(View menu) hides them.
+
 **Ramps.** A ramp is a third kind of face beside floors and walls: a floor
 that rises from its level to the next. Choose **Ramp** in the Tiles panel and
 paint on the active floor like a floor tile. The ramp rises the way the view
