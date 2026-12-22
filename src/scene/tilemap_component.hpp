@@ -16,6 +16,7 @@
 #include "src/scene/component.hpp"
 #include "src/scene/tilemap_collision.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -33,6 +34,7 @@ class scene;
 class asset_manager;
 class atlas_asset;
 class object;
+class tilemap_ao_cache;
 
 /// @brief Tiles per chunk (`kTileChunkSize` squared).
 inline constexpr int32_t kTileChunkCells = kTileChunkSize * kTileChunkSize;
@@ -617,6 +619,27 @@ class tilemap_component : public component {
   };
   occluder_cache& occluders() const { return occluder_cache_; }
 
+  // ── Ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md) ─────
+
+  /// @brief `"ambient_occlusion"`: darken the edges and corners where the
+  ///        map's faces meet. A tile sprite ignores it.
+  bool ambient_occlusion() const {
+    return cached_field_or<bool>(*this, ambient_occlusion_field_, bison::key_t{"ambient_occlusion"}, false);
+  }
+  /// @brief `"ao_strength"`: how much of its colour an edge loses, 0-1.
+  float ao_strength() const {
+    return std::clamp(cached_field_or<float>(*this, ao_strength_field_, bison::key_t{"ao_strength"}, 0.5f), 0.0f, 1.0f);
+  }
+  /// @brief `"ao_radius"`: width of the darkening in cells, 0.05-0.5.
+  float ao_radius() const {
+    return std::clamp(cached_field_or<float>(*this, ao_radius_field_, bison::key_t{"ao_radius"}, 0.35f), 0.05f, 0.5f);
+  }
+  /// @brief The masks `prepare_tilemap_ao()` keeps while the map draws
+  ///        ambient occlusion; null otherwise.
+  std::shared_ptr<tilemap_ao_cache>& ao_cache() const { return ao_cache_; }
+  /// @brief True the first time only: the hexagonal map warning is logged once.
+  bool warn_ao_once() const { return !std::exchange(warned_ao_, true); }
+
   /// @brief `"shadow_height"`: card height of every tile in world units,
   ///        before the object's scale; 0 = each tile image's own height.
   float shadow_height_override() const {
@@ -693,6 +716,11 @@ class tilemap_component : public component {
   mutable bison::field* occlusion_field_ = nullptr;
   mutable bison::field* light_mask_field_ = nullptr;
   mutable occluder_cache occluder_cache_;
+  mutable bison::field* ambient_occlusion_field_ = nullptr;
+  mutable bison::field* ao_strength_field_ = nullptr;
+  mutable bison::field* ao_radius_field_ = nullptr;
+  mutable std::shared_ptr<tilemap_ao_cache> ao_cache_;
+  mutable bool warned_ao_ = false;
   mutable bison::field* pages_field_ = nullptr;
   mutable bison::field* page_field_ = nullptr;
   mutable bison::field* flip_x_field_ = nullptr;

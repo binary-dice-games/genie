@@ -133,6 +133,13 @@ class tileset_asset : public asset {
   /// @brief Whether any tile of the set occludes; cached per `revision()`.
   bool has_occluders() const;
 
+  /// @brief Resolved `ambient_occluder` of @p tile_id
+  ///        (spec/60_tilemap_ambient_occlusion/DESIGN.md section 3.2).
+  tile_ambient_occluder ambient_occluder(int32_t tile_id) const;
+  /// @brief Whether @p tile_id on a floor stands up as a block for ambient
+  ///        occlusion: `Full`, or `Auto` with a `Full` `occluder`.
+  bool ambient_raised(int32_t tile_id) const;
+
   /// @brief Resolved `ramp_heights` of @p tile_id (`{0, 1}` if malformed).
   std::array<float, 2> ramp_heights(int32_t tile_id) const;
 

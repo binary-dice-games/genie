@@ -469,6 +469,14 @@ tile_occluder parse_tile_occluder(const std::string& value) {
   return tile_occluder::None;
 }
 
+tile_ambient_occluder parse_tile_ambient_occluder(const std::string& value) {
+  if (value == "None")
+    return tile_ambient_occluder::None;
+  if (value == "Full")
+    return tile_ambient_occluder::Full;
+  return tile_ambient_occluder::Auto;
+}
+
 const std::vector<tile_property_def>& builtin_tile_properties() {
   static const std::vector<tile_property_def> kBuiltins{
       {"collision", tile_property_type::Key, std::string{"None"}},
@@ -476,6 +484,7 @@ const std::vector<tile_property_def>& builtin_tile_properties() {
       {"nav_cost", tile_property_type::Float, 1.0f},
       {"occluder", tile_property_type::Key, std::string{"None"}},
       {"one_way", tile_property_type::Bool, false},
+      {"ambient_occluder", tile_property_type::Key, std::string{"Auto"}},
   };
   return kBuiltins;
 }

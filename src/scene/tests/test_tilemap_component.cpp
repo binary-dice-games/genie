@@ -127,6 +127,8 @@ TEST_F(TilemapComponentTest, SaveLoadRoundTrip) {
   auto tm = make();
   tm->set_tileset("tilesets/terrain.tileset");
   tm->set_tiles({{0, 0}, {-5, 3}, {31, 31}}, {1, 2, 3});
+  (*tm)["ambient_occlusion"_key] = true;
+  (*tm)["ao_strength"_key] = 0.75f;
   obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(tm)});
   lyr->add_object("ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   s->add_layer("world"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
@@ -147,6 +149,8 @@ TEST_F(TilemapComponentTest, SaveLoadRoundTrip) {
   EXPECT_EQ(loaded_tm->get_tile({0, 0}), 1);
   EXPECT_EQ(loaded_tm->get_tile({-5, 3}), 2);
   EXPECT_EQ(loaded_tm->get_tile({31, 31}), 3);
+  EXPECT_TRUE(loaded_tm->ambient_occlusion());
+  EXPECT_FLOAT_EQ(loaded_tm->ao_strength(), 0.75f);
 }
 
 TEST_F(TilemapComponentTest, MalformedChunkIsRepaired) {
@@ -275,6 +279,21 @@ TEST_F(TilemapComponentTest, ShadowFieldsReadBackAndSurviveClone) {
 }
 
 // ── Pages (spec/45_animated_tilemap) ─────────────────────────────────────────
+
+TEST_F(TilemapComponentTest, AmbientOcclusionIsOffByDefaultAndItsSettingsAreClamped) {
+  auto tm = make();
+  EXPECT_FALSE(tm->ambient_occlusion());
+  EXPECT_FLOAT_EQ(tm->ao_strength(), 0.5f);
+  EXPECT_FLOAT_EQ(tm->ao_radius(), 0.35f);
+  (*tm)["ao_strength"_key] = 3.0f;
+  (*tm)["ao_radius"_key] = 3.0f;
+  EXPECT_FLOAT_EQ(tm->ao_strength(), 1.0f);
+  EXPECT_FLOAT_EQ(tm->ao_radius(), 0.5f);
+  (*tm)["ao_strength"_key] = -1.0f;
+  (*tm)["ao_radius"_key] = 0.0f;
+  EXPECT_FLOAT_EQ(tm->ao_strength(), 0.0f);
+  EXPECT_FLOAT_EQ(tm->ao_radius(), 0.05f);
+}
 
 TEST_F(TilemapComponentTest, PagesHoldSeparateTiles) {
   auto tm = make();
