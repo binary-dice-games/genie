@@ -24,6 +24,7 @@
 #include <queue>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -556,7 +557,8 @@ class nav_grid {
     std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> index;
     coords.reserve(cells_.size());
     index.reserve(cells_.size());
-    cells_.for_each([&](nav_cell_coord c, const nav_cell& cell) {
+    // Read through const: the writable walk would unshare every chunk.
+    std::as_const(cells_).for_each([&](nav_cell_coord c, const nav_cell& cell) {
       if (cell.walkable) {
         index.emplace(c, static_cast<std::uint32_t>(coords.size()));
         coords.push_back(c);

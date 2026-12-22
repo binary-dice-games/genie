@@ -350,3 +350,28 @@ baseline table.
   state; it was sent without params.
 - **D5 — Path results are cached.** Repeated identical queries return the
   same waypoints until the grid changes.
+
+## 8. Infrequent operations that spike a frame
+
+Survey of work that is rare but long enough to drop frames when it lands
+on the main thread (budget: 16 ms per frame). Timings are from
+`genie_bench_spatial_nav` (-O2, this container). The scene graph itself is
+single-threaded (spec/01_core_architecture), so async work must run on a
+snapshot or on data gathered on the main thread.
+
+| Operation | Today | Cost | Recommendation |
+|---|---|---|---|
+| `nav_manager::bake()` (scene start, `genie.nav.bake`) | main thread: gather shapes, rasterize, `label_regions()` | 128²: 5 ms, 256²: 35 ms, 512²: 122 ms, 1024²: 628 ms; `label_regions()` is ~80% of it | **Async** (step 15): gather on the main thread, rasterize and label on the navigation worker, swap the grid in on a later `tick()`. Until then, path requests answer as on an unbaked scene. |
+| `label_regions()` allocations | about 3 node-based hash entries per cell, freed at once | the next larger allocation after it can stall for tens of ms while glibc consolidates the freed chunks (92 ms seen at 2048²), on whichever code runs next | Label into per-chunk dense arrays (step 15). This also makes labelling cheaper. |
+| Long path searches | fixed: worker thread (section 5.7) | 512²: 29 ms, 1024²: 134 ms | done |
+| Asset and texture decode | already async (`asset_manager`, `std::async`) | n/a | none |
+| Background scene load (`load_async`) | already threaded (`scene_loader`) | n/a | prefer it to `genie.scene.load`, which parses on the main thread |
+| Save files | capture on the main thread, file I/O on `save_manager`'s worker | capture is O(saved objects) | keep: capture must read the live scene; `save_now` is for tests and tools |
+| Audio loads | `MA_SOUND_FLAG_ASYNC` and streaming | n/a | none |
+| Tile edits and physics | one chunk's collision rebuilt (section 4.2) | O(chunk) | none |
+| Spawning a prefab or subtree | O(subtree) since step 9 (section 3.4) | spawn into 20k objects: 0.004 ms | none |
+| Dynamic obstacle moves | re-rasterize only the moved obstacle (section 5.4); labels kept | O(obstacle) | none |
+| Vision maps | periodic (`vision.map_update_hz`, 30 Hz), not rare | steady cost | out of scope: a per-frame cost, not a spike |
+
+Only the navigation bake needs new async work. The other rare operations
+are already off the main thread or are proportional to what changed.

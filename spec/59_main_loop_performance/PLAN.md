@@ -226,6 +226,21 @@ reports nothing. Paths stay identical (the A/B run of step 10).
 one, cost within 10% of it on random grids; a dynamic obstacle rebuilds only
 its clusters.
 
+## Step 15: asynchronous nav bake
+
+Added after the spike survey (DESIGN section 8).
+
+**Goal:** baking a large grid never stalls a frame.
+
+**Deliverables:** `bake()` gathers shapes on the main thread and hands the
+rasterize + label job to the navigation worker. `tick()` swaps the finished
+grid in and sends `"nav_baked"`. A synchronous variant stays for tools and
+tests. `label_regions()` labels into per-chunk dense arrays.
+
+**Tests:** async and synchronous bakes give identical grids and paths;
+requests before the swap answer as unbaked; a second bake supersedes a
+running one; region labels match the hash-map version on random grids.
+
 ## Completion Criteria
 
 - Every step tagged with its result.

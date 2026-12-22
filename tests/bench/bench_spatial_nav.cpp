@@ -97,8 +97,12 @@ nav_grid scattered_grid(int n) {
 }
 
 void bench_nav_grid() {
-  for (int n : {128, 256, 512}) {
+  for (int n : {128, 256, 512, 1024}) {
+    // What bake() does after gathering shapes: rasterize and label regions,
+    // all on the main thread today (DESIGN section 8).
+    const auto t0 = std::chrono::steady_clock::now();
     const nav_grid grid = scattered_grid(n);
+    const double bake = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const vec2 start{16.0f, 16.0f};
     const vec2 goal{(static_cast<float>(n) - 0.5f) * 32.0f, (static_cast<float>(n) - 0.5f) * 32.0f};
     std::size_t waypoints = 0;
@@ -118,8 +122,8 @@ void bench_nav_grid() {
     }
     walled.label_regions();
     const double unreachable = median_ms(3, [&] { (void)walled.find_path(start, goal); });
-    std::printf("nav_grid %dx%d: path %.2f ms (%zu waypoints); unreachable %.2f ms\n", n, n, path, waypoints,
-        unreachable);
+    std::printf("nav_grid %dx%d: bake %.0f ms; path %.2f ms (%zu waypoints); unreachable %.2f ms\n", n, n, bake,
+        path, waypoints, unreachable);
   }
 }
 
