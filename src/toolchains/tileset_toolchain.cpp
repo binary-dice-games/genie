@@ -5,6 +5,7 @@
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
+#include "src/baked/tileset_json.hpp"
 
 #include <nlohmann/json.hpp>
 #include <stb_image.h>
@@ -105,7 +106,8 @@ class builder {
 
   json build() {
     const json grid = meta_.value("grid", json::object());
-    vertex_count_ = grid.value("orientation", std::string{"Orthogonal"}) == "Hexagonal" ? 6 : 4;
+    if (std::string error; !tileset_json::check_orientation(grid, error))
+      throw std::runtime_error(error);
     const std::string atlas = meta_.value("atlas", std::string{});
     if (atlas.empty())
       throw std::runtime_error("\"atlas\" (the baked .atlas path) is required");
@@ -202,7 +204,7 @@ class builder {
   /// Every `{a}`/`{b}`/`{bits}` image name between two terrains. Bit i marks
   /// vertex i as `b`; all zeros / all ones are full tiles of `a` / `b`.
   void add_transitions() {
-    const int full = (1 << vertex_count_) - 1;
+    const int full = (1 << kTileVertices) - 1;
     std::set<std::string> taken;
     for (const auto& entry : meta_.value("transitions", json::array())) {
       const std::string pattern = entry.get<std::string>();
@@ -225,7 +227,7 @@ class builder {
               fields["group"] = bits == 0 ? a : b;
             } else {
               json corners = json::array();
-              for (int i = 0; i < vertex_count_; ++i)
+              for (int i = 0; i < kTileVertices; ++i)
                 corners.push_back((bits >> i) & 1 ? b : a);
               fields["corners"] = std::move(corners);
             }
@@ -363,7 +365,6 @@ class builder {
   const json& meta_;
   const json& atlas_meta_;
   image_map images_;
-  int vertex_count_ = 4;
   json groups_ = json::array();
   json tiles_ = json::array();
   std::vector<std::pair<int, std::string>> terrains_;

@@ -183,7 +183,7 @@ class editor_shell : public wish::form {
     preview_language,      ///< `action_arg_` holds the language code
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     view_direction,        ///< `action_arg_` holds the `view_heading` number
-    view_pitch_toggle,     ///< Scene view: top or side (spec/55).
+    view_pitch_toggle,     ///< Scene view: top, side (spec/55), isometric (spec/61).
     toggle_view_perspective, ///< Scene view: flat or in perspective (spec/55).
     toggle_nearer_slices,    ///< Side view: hide rows in front of the edited one.
     toggle_side_walls,

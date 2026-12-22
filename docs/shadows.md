@@ -76,7 +76,7 @@ to every tile:
 | Receive Shadows | Shadows falling on the tiles darken them (default on). |
 | Shadow Height | Card height of every tile in world units; 0 = the tile image's height. |
 
-The demo scene `scenes/tilemap_shadows.scene` (Tab from the hex tilemap
+The demo scene `scenes/tilemap_shadows.scene` (Tab from the isometric
 demo) shows it: a courtyard of stone-wall tiles under a circling sun, with a
 torch on T. To run it headless:
 `build/app/genie --mode=game --scene=scenes/tilemap_shadows.scene --exit_after_frames=60 --screenshot=out.png`.
@@ -84,8 +84,7 @@ torch on T. To run it headless:
 For a room, paint the floor on a tilemap and the walls on a tile sprite
 (Sort Per Tile and Cast Shadows on). Wall tiles then throw shadows across the floor,
 hide the floor shadows behind them, and shadows climb walls in front. Each
-tile is its own card, standing at the bottom centre of its image (the bottom
-vertex of an isometric or hex cell), so a wall running up the screen is a
+tile is its own card, standing at the bottom centre of its image, so a wall running up the screen is a
 stack of cards that shade each other. Use Shadow Height when the tile art is
 taller or shorter than the wall it shows.
 

@@ -66,7 +66,6 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
     tile_coord chunk, const std::function<bool(int32_t tile_id)>& include, const face_ref& at_face) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
-  const tile_orientation orientation = grid.orientation();
   const int32_t x0 = chunk.x * kTileChunkSize;
   const int32_t y0 = chunk.y * kTileChunkSize;
 
@@ -89,13 +88,9 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
         info.kind = tile_collision::Full;
       }
       if (info.kind == tile_collision::RampLeft || info.kind == tile_collision::RampRight) {
-        if (orientation != tile_orientation::Orthogonal) {
-          info.kind = tile_collision::Full;
-        } else {
-          auto h = ts.ramp_heights(id);
-          info.left = info.kind == tile_collision::RampRight ? h[0] : h[1];
-          info.right = info.kind == tile_collision::RampRight ? h[1] : h[0];
-        }
+        auto h = ts.ramp_heights(id);
+        info.left = info.kind == tile_collision::RampRight ? h[0] : h[1];
+        info.right = info.kind == tile_collision::RampRight ? h[1] : h[0];
       }
       any = any || info.kind != tile_collision::None;
       cells[static_cast<size_t>(ly * kTileChunkSize + lx)] = info;
@@ -106,35 +101,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
     return cells[static_cast<size_t>(ly * kTileChunkSize + lx)];
   };
 
-  if (orientation == tile_orientation::Hexagonal) {
-    for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
-      for (int32_t lx = 0; lx < kTileChunkSize; ++lx)
-        if (at(lx, ly).kind == tile_collision::Full) {
-          auto poly = grid.cell_polygon({x0 + lx, y0 + ly});
-          out.emplace_back(poly.points.begin(), poly.points.begin() + poly.count);
-        }
-    return out;
-  }
-
-  if (orientation == tile_orientation::Isometric) {
-    for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
-      for (int32_t lx = 0; lx < kTileChunkSize;) {
-        if (at(lx, ly).kind != tile_collision::Full) {
-          ++lx;
-          continue;
-        }
-        int32_t end = lx;
-        while (end + 1 < kTileChunkSize && at(end + 1, ly).kind == tile_collision::Full)
-          ++end;
-        auto first = grid.cell_polygon({x0 + lx, y0 + ly});
-        auto last = grid.cell_polygon({x0 + end, y0 + ly});
-        out.push_back({first.points[0], last.points[1], last.points[2], first.points[3]});
-        lx = end + 1;
-      }
-    return out;
-  }
-
-  // Orthogonal Full: row runs, merged downward while the span repeats.
+  // Full: row runs, merged downward while the span repeats.
   const vec2 size = grid.cell_size();
   std::array<bool, static_cast<size_t>(kTileChunkCells)> used{};
   auto is_full = [&](int32_t lx, int32_t ly) {
@@ -172,7 +139,7 @@ std::vector<collision_polygon> tilemap_chunk_collision(const tilemap_component& 
       lx = end;
     }
 
-  // Orthogonal ramps: one trapezoid per continuous run in a row.
+  // Ramps: one trapezoid per continuous run in a row.
   for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
     for (int32_t lx = 0; lx < kTileChunkSize;) {
       const cell_info& start = at(lx, ly);
@@ -211,8 +178,6 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(
     const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, float grow, int32_t level) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
-  if (grid.orientation() != tile_orientation::Orthogonal)
-    return out;
   const vec2 size = grid.cell_size();
   const transform2d world = map.world_transform(&ts);
   // Local units per world unit, along each axis.
@@ -243,8 +208,6 @@ std::vector<collision_polygon> tilemap_chunk_ramp_guards(
     const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, int32_t level) {
   std::vector<collision_polygon> out;
   const tile_grid grid = map.grid(&ts);
-  if (grid.orientation() != tile_orientation::Orthogonal)
-    return out;
   const vec2 size = grid.cell_size();
   const transform2d world = map.world_transform(&ts);
   const float sx = std::hypot(world.m00, world.m10);
@@ -316,8 +279,6 @@ std::vector<wall_line_run> tilemap_wall_runs(const tilemap_component& map, tile_
 std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& map, const tileset_asset& ts) {
   std::vector<slice_occluders> out;
   const tile_grid grid = map.grid(&ts);
-  if (grid.orientation() != tile_orientation::Orthogonal)
-    return out;
   const vec2 size = grid.cell_size();
   std::map<int32_t, std::shared_ptr<tilemap_component>> planes;
   for (const face_ref& at : map.faces()) {
@@ -353,8 +314,6 @@ std::vector<slice_occluders> tilemap_slice_occluders(const tilemap_component& ma
 std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& map, const tileset_asset& ts) {
   std::vector<slice_collision> out;
   const tile_grid grid = map.grid(&ts);
-  if (grid.orientation() != tile_orientation::Orthogonal)
-    return out;
   const vec2 size = grid.cell_size();
   const transform2d world = map.world_transform(&ts);
   const float sy = std::hypot(world.m01, world.m11);

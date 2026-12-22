@@ -34,7 +34,7 @@ vision_grid vision_map_grid(const vision_map_component& comp, const object& owne
       map->bind_owner(const_cast<object&>(owner));
     return {map->grid(ts), map->world_transform(ts), map};
   }
-  return {tile_grid{tile_orientation::Orthogonal, comp.cell_size()}, owner.world_transform(), nullptr};
+  return {tile_grid{comp.cell_size()}, owner.world_transform(), nullptr};
 }
 
 namespace {

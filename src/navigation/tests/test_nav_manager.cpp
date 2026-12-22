@@ -571,10 +571,9 @@ TEST_F(NavManagerTest, BakeAndFindPathReachableViaGenericBisonDispatch) {
 namespace {
 
 /// Tiles: 1 Full, 2 None, 3 RampRight, 4 None with nav_cost 25.
-std::shared_ptr<genie::tileset_asset> nav_tileset(genie::tile_orientation o = genie::tile_orientation::Orthogonal) {
+std::shared_ptr<genie::tileset_asset> nav_tileset() {
   genie::tileset_definition def;
   def.atlas = "a.atlas";
-  def.grid.orientation = o;
   def.grid.tile_size = {20, 20};
   auto add = [&](int32_t id, const char* collision, float cost = 1.0f) {
     genie::tile_def t;
@@ -657,19 +656,6 @@ TEST_F(NavManagerTest, BakeAppliesTileNavCost) {
   for (const auto& p : *path)
     detoured = detoured || std::abs(p.y) > 55.0f;
   EXPECT_TRUE(detoured) << "crossing the 25x strip costs more than going around it";
-}
-
-TEST_F(NavManagerTest, BakeHandlesIsometricTilemap) {
-  auto [sc, lyr] = make_scene();
-  auto map = add_tilemap(*lyr, nav_tileset(genie::tile_orientation::Isometric));
-  fill(*map, -2, -2, 2, 2, 2);
-  map->set_tiles({{0, 0}}, {1});  // diamond centred at (0, 10)
-  genie::nav_bake_params params;
-  params.cell_size = 2.0f;
-  nav->bake(*sc, params);
-  ASSERT_TRUE(nav->debug_is_baked(*sc));
-  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 10.0f}));
-  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {0.0f, 30.0f}));
 }
 
 TEST_F(NavManagerTest, PathAvoidsTileWall) {

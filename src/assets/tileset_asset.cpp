@@ -72,7 +72,7 @@ void tileset_asset::apply(tileset_definition def) {
 }
 
 tile_grid tileset_asset::grid() const {
-  return tile_grid{def_.grid.orientation, def_.grid.tile_size, def_.grid.hex_side, def_.grid.axis};
+  return tile_grid{def_.grid.tile_size};
 }
 
 const tile_def* tileset_asset::tile(int32_t id) const {
@@ -206,7 +206,6 @@ std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
   if (!atlas || atlas->page_size().x <= 0)
     return out;
   const vec2 page = atlas->page_size();
-  const bool ortho = def_.grid.orientation == tile_orientation::Orthogonal;
   for (const auto& t : def_.tiles) {
     auto entry = atlas->find_image(t.image);
     if (!entry)
@@ -215,12 +214,7 @@ std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
     float h = (entry->uv.max.y - entry->uv.min.y) * page.y;
     float extra_w = std::max(0.0f, w - def_.grid.tile_size.x);
     out[1] = std::max(out[1], std::max(0.0f, h - def_.grid.tile_size.y));  // up
-    if (ortho) {
-      out[2] = std::max(out[2], extra_w);  // right (anchored bottom-left)
-    } else {
-      out[0] = std::max(out[0], extra_w * 0.5f);
-      out[2] = std::max(out[2], extra_w * 0.5f);
-    }
+    out[2] = std::max(out[2], extra_w);  // right (anchored bottom-left)
   }
   return out;
 }
@@ -274,7 +268,7 @@ int32_t tileset_asset::add_tile(tile_def value) {
   value.id = def.next_tile_id++;
   if (value.corners.empty())
     if (const tile_group* g = group(value.group); g && g->kind == tile_group_kind::Terrain)
-      value.corners.assign(grid().vertex_count(), g->id);
+      value.corners.assign(kTileVertices, g->id);
   int32_t id = value.id;
   def.tiles.push_back(std::move(value));
   apply(std::move(def));
@@ -433,7 +427,7 @@ int32_t tileset_asset::fill_transitions_from_pattern(
   const tile_group* gb = group(b);
   if (!ga || !gb || ga->kind != tile_group_kind::Terrain || gb->kind != tile_group_kind::Terrain || a == b)
     throw std::runtime_error("genie::tileset_asset: transitions need two different terrain groups");
-  const int n = grid().vertex_count();
+  const int n = kTileVertices;
   std::set<std::string> available(images.begin(), images.end());
   auto replace_all = [](std::string s, const std::string& from, const std::string& to) {
     for (size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size()))
@@ -519,10 +513,7 @@ dynamic_ptr properties_dynamic(const tile_property_map& props) {
 void tileset_asset::sync_fields() {
   (*this)["atlas"_key] = def_.atlas;
   dynamic_ptr grid_d{key_t{0U}, {}};
-  (*grid_d)["orientation"_key] = key_t{orientation_name(def_.grid.orientation)};
   (*grid_d)["tile_size"_key] = std::vector<float>{def_.grid.tile_size.x, def_.grid.tile_size.y};
-  (*grid_d)["hex_side"_key] = def_.grid.hex_side;
-  (*grid_d)["stagger_axis"_key] = key_t{def_.grid.axis == stagger_axis::X ? "X" : "Y"};
   (*this)["grid"_key] = grid_d;
   (*this)["next_tile_id"_key] = def_.next_tile_id;
 
@@ -692,7 +683,7 @@ void register_tileset_asset() {
                                       attr<Description>("Sandbox-relative .atlas path every tile image comes from."),
                                       attr<Category>("Content"), attr<ScriptReadOnly>()});
   proto->addField("grid"_rkey, field{dynamic_ptr{}, attr<DisplayName>("Grid"),
-                                     attr<Description>("{orientation, tile_size, hex_side, stagger_axis}."),
+                                     attr<Description>("{tile_size}: a cell in atlas pixels."),
                                      attr<Category>("Content"), attr<ScriptReadOnly>()});
   proto->addField("next_tile_id"_rkey, field{int32_t{1}, attr<DisplayName>("Next Tile Id"), attr<Category>("Content"),
                                              attr<ScriptReadOnly>()});

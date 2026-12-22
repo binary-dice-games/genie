@@ -5,7 +5,7 @@
     {"role": "atlas", "path": "../textures/terrain.meta"}
   ],
   "atlas": "textures/terrain.atlas",
-  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "grid": {"tile_size": [32, 32]},
   "frame_rate": 6,
   "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
   "terrains": [

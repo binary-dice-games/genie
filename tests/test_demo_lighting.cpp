@@ -9,8 +9,8 @@
  *
  *  - Lighting scene (night): ground in a torch's light is much brighter than
  *    an unlit corner, and the emissive crystals keep their bright albedo.
- *  - Hex tilemap scene: the map is drawn at its object's position, lakes
- *    painted by terrain group.
+ *  - Isometric tilemap scene: an ordinary map drawn as diamonds that fill the
+ *    screen, its house's two near sides with different light.
  *  - Persistence scene: gems drawn, the global Purse script's HUD line.
  *  - UI draw-modes scene: nine-slice panels keep native borders, a frame's centre
  *    is empty, radial and horizontal fills cover their share.
@@ -112,28 +112,34 @@ TEST_P(DemoScreenshotTest, ParticlesSceneShowsTheCampfireFlames) {
   EXPECT_GT(orange, 300) << orange << " deep orange pixels above the campfire";
 }
 
-TEST_P(DemoScreenshotTest, HexTilemapSceneDrawsAtItsObjectWithLakes) {
-  // spec/30_tilemaps: the hex map's object sits at (-312, -150); a map
-  // drawn at the origin instead (its component_owner unset after loading)
-  // would leave the top-left quarter empty. Grass there, water in the big
-  // lake around (130, 50).
-  auto r = render(GetParam(), "tilemap_hex");
+// spec/61_isometric_view: the house of the view-directions demo, an ordinary
+// tilemap, seen along its cells' diagonals. The ground is a diamond (two of the
+// screen's corners stay empty), the dirt floor is inside, and both near sides of
+// the blocks show as stone.
+TEST_P(DemoScreenshotTest, IsometricTilemapSceneShowsDiamondsAndBothWallSides) {
+  auto r = render(GetParam(), "tilemap_isometric");
   if (!r.available)
     GTEST_SKIP() << r.why;
   ASSERT_EQ(r.img.w, 1280);
   ASSERT_EQ(r.img.h, 720);
-  auto count = [&](float x0, float y0, float x1, float y1, auto pred) {
+  // The share of a box's pixels that match.
+  auto share = [&](int x0, int y0, int x1, int y1, auto pred) {
     int n = 0;
-    for (int y = sy(y0); y < sy(y1); ++y)
-      for (int x = sx(x0); x < sx(x1); ++x)
+    for (int y = y0; y < y1; ++y)
+      for (int x = x0; x < x1; ++x)
         n += pred(r.img.px(x, y));
-    return n;
+    return static_cast<double>(n) / ((x1 - x0) * (y1 - y0));
   };
-  const int area = (sx(-150) - sx(-250)) * (sy(-60) - sy(-120));
-  int green = count(-250, -120, -150, -60, [](const uint8_t* p) { return p[1] > p[0] + 20 && p[1] > p[2] + 20; });
-  EXPECT_GT(green, area / 2) << green << " grass pixels in the top-left quarter";
-  int blue = count(110, 30, 150, 70, [](const uint8_t* p) { return p[2] > p[0] + 60 && p[2] > p[1]; });
-  EXPECT_GT(blue, (sx(150) - sx(110)) * (sy(70) - sy(30)) / 2) << blue << " water pixels in the lake";
+  auto grass = [](const uint8_t* p) { return p[1] > p[0] + 20 && p[1] > p[2] + 20; };
+  auto dirt = [](const uint8_t* p) { return p[0] > p[1] && p[1] > p[2] && p[0] > p[2] + 15; };
+  auto stone = [](const uint8_t* p) { return p[2] >= p[1] && p[1] >= p[0] && p[2] < p[0] + 45 && p[2] > 35; };
+  EXPECT_LT(share(1262, 3, 1277, 15, grass), 0.05);
+  EXPECT_LT(share(5, 600, 150, 715, grass), 0.05);
+  EXPECT_GT(share(20, 380, 160, 470, grass), 0.9);
+  EXPECT_GT(share(1120, 520, 1260, 640, grass), 0.9);
+  EXPECT_GT(share(710, 250, 850, 330, dirt), 0.9);
+  EXPECT_GT(share(753, 460, 803, 490, stone), 0.8) << "the side facing down-left";
+  EXPECT_GT(share(1133, 421, 1183, 450, stone), 0.8) << "the side facing down-right";
 }
 
 // spec/33_2d_shadows section 5.3: the wall-shadows demo's Upright wall

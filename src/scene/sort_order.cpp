@@ -4,6 +4,7 @@
 
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 
@@ -266,6 +267,11 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
                            : as_viewed(places_of(*map).sort_point({it.cell.tile_x, it.cell.tile_y}), heading);
     } else {
       v.point = as_viewed(sort_point(*it.root), heading);
+    }
+    if (rows.lattice && !v.wall) {
+      v.z = placed_height(*it.root);
+      if (const auto* sprite = dynamic_cast<sprite_component*>(it.root->find_component("SpriteComponent"_key)))
+        v.half_width = 0.5f * sprite->width() * it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();
     }
   }
   size_t next = 0;

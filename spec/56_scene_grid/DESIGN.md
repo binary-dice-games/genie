@@ -41,7 +41,7 @@ freely; removing `"space"` (every scene is a 3D grid) and the `Depth` sort
 mode; converting the existing demo scenes and prefabs once.
 
 Not in scope: free rotation in 3D, moving maps (platforms, lifts), new view
-pitches, isometric or hex maps on the grid's levels beyond their slice.
+pitches (the isometric one is [61](../61_isometric_view/DESIGN.md)).
 
 Owns or changes: `src/scene` (scene, pose, tilemap_*, new
 `tile_sprite_component`, sort_order, layer, scene_codec, prefab_codec, floor agent, camera, light),
@@ -151,8 +151,7 @@ the position smoothly moves the tiles one map cell at a time.
 | Map | Map cell `(i, j)` / face `(i, j, level)` |
 |---|---|
 | Volume (53) | origin `+ (i, j, level)` map cells |
-| Orthogonal, not volume | the floor face of origin `+ (i, j, 0)`: a volume map with floors only |
-| Isometric, hex | their own cell size in the XY plane; only the depth coordinate snaps (Floor: z to a level; Vertical: y to a row) |
+| Not volume | the floor face of origin `+ (i, j, 0)`: a volume map with floors only |
 
 - Each map cell belongs to the scene cell that contains it, which gives its
   slice (3.3), collision world and the nav cells it opens or blocks. Only

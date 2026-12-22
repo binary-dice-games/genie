@@ -83,6 +83,7 @@ layout(set = 3, binding = 0) uniform LightingUniforms {
   vec4 camera; // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size; // width, height, debug view (1 = normals), occlusion bias
   ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps
+  vec4 ground;       // x = screen height of a unit of ground depth (spec/61; 1 = none)
   gpu_light lights[MAX_LIGHTS];
   ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
   vec4 sight_window; // ground origin.xy, size.xy
@@ -254,7 +255,9 @@ void main() {
   vec2 sp = (screen_px - u.viewport_size.xy * 0.5) / u.camera.z;
   float persp_k = u.camera.w * 2.0 / u.viewport_size.y * u.camera.z;
   float ground_w = 1.0 / max(1.0 + persp_k * sp.y, 0.02);
-  vec2 world_xy = u.camera.xy + sp * ground_w;
+  // An isometric view foreshortens the ground's depth (spec/61_isometric_view).
+  float squash = max(u.ground.x, 0.01);
+  vec2 world_xy = u.camera.xy + vec2(sp.x, sp.y / squash) * ground_w;
 
   vec4 shadow_mask = texture(shadow_tex, v_uv);
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
@@ -275,13 +278,18 @@ void main() {
   float column_offset = offset_card ? (facing.b * inv_facing * 255.0 - 128.0) * 2.0 : 0.0;
   float height_enc = (facing.r + (offset_card ? 0.0 : facing.b / 255.0)) * inv_facing;
   float height = height_enc * 512.0 - 64.0;
+  // g = 253/255 or 252/255: a wall of an isometric view facing down-right or
+  // down-left; every other upright surface faces down the screen.
+  float facing_code = facing.g * inv_facing * 255.0;
+  vec2 front = abs(facing_code - 253.0) < 0.5 ? vec2(0.70710678, 0.70710678)
+      : abs(facing_code - 252.0) < 0.5 ? vec2(-0.70710678, 0.70710678) : vec2(0.0, 1.0);
   float base_y = world_xy.y + height;
-  if (persp_k != 0.0 && upright > 0.5) {
+  if ((persp_k != 0.0 || squash < 1.0) && upright > 0.5) {
     // An upright pixel stands on a ground base point; its screen offset above
     // the base is height scaled by the ground scale there. Solve for the base.
     float base_sy = (sp.y + height) / max(1.0 - persp_k * height, 0.02);
     float base_w = 1.0 / max(1.0 + persp_k * base_sy, 0.02);
-    base_y = u.camera.y + base_sy * base_w;
+    base_y = u.camera.y + base_sy * base_w / squash;
     world_xy = vec2(u.camera.x + sp.x * base_w, base_y - height);
   }
   vec3 frag_pos = vec3(world_xy, 0.0);
@@ -354,11 +362,11 @@ void main() {
     }
     illumination += level;
     // Direction the light travels along the floor to reach the sprite's base;
-    // positive y (down the screen) means it arrives from behind.
+    // along its front (down the screen) means it arrives from behind.
     vec2 travel = light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
     float travel_length = length(travel);
     if (travel_length > 0.0001)
-      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, travel.y / travel_length);
+      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, dot(travel, front) / travel_length);
     float ndotl = max(dot(normal, light_dir), 0.0);
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }

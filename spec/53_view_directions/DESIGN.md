@@ -25,7 +25,7 @@ sorting, picking, collision, navigation, shadows and occlusion, editor tools,
 converting existing maps.
 
 Not in scope: arbitrary camera angles, a perspective Scene view (49 section 7),
-isometric and hex wall faces (their edges are not screen aligned), two
+two
 different images on the two sides of a wall, wall autotiling, hiding walls
 that cover the player.
 
@@ -122,7 +122,7 @@ spec/57_one_tilemap_model: what a map may hold follows from its grid.)
   later moved upright tiles to `TileSpriteComponent`; a planar
   `TilemapComponent` is now always floor.)
 - **Volume** (`true`): cells hold faces. A tile sprite is never a volume map.
-  Orthogonal grids only, on an unrotated, positively scaled object; otherwise
+  Only on an unrotated, positively scaled object; otherwise
   one warning and the map draws nothing. `"flip_x"`/`"flip_y"` are ignored
   with a warning.
 

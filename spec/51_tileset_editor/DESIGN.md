@@ -84,8 +84,6 @@ listed below with their source and a clear button.
 
 - A tileset is read-only only when the project has no source folder (a
   player build) or its `.meta` is of another toolchain.
-- Hex and isometric cells draw their own outline in overlays
-  (`tile_grid::cell_polygon`).
 - `weight` has no group form; group painting ignores it.
 
 ## 5. Testing

@@ -74,10 +74,7 @@ tile_occluder_outline tilemap_chunk_occluders(
         any_collision_tile = true;
       if (kind != tile_occluder::Full)
         continue;
-      const tile_polygon cell = grid.cell_polygon({x0 + lx, y0 + ly});
-      std::vector<vec2> pts(cell.points.begin(), cell.points.begin() + cell.count);
-      if (occlusion::shoelace(pts) < 0.0f)
-        std::reverse(pts.begin(), pts.end());
+      const tile_polygon pts = grid.cell_polygon({x0 + lx, y0 + ly});
       for (size_t i = 0; i < pts.size(); ++i) {
         const vec2 a = pts[i];
         const vec2 b = pts[(i + 1) % pts.size()];
@@ -118,19 +115,17 @@ tile_occluder_outline tilemap_chunk_occluders(
         map, ts, chunk, [&](int32_t id) { return ts.occluder(id) == tile_occluder::Collision; });
     out.shapes = std::move(collision);
   }
-  if (grid.orientation() == tile_orientation::Orthogonal) {
-    const vec2 size = grid.cell_size();
-    const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
-    for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {
-      if (run.along_x) {
-        const float y = static_cast<float>(y0 + run.line) * size.y;
-        out.walls.push_back({vec2{static_cast<float>(x0 + run.start) * size.x, y},
-            vec2{static_cast<float>(x0 + run.end) * size.x, y}});
-      } else {
-        const float x = static_cast<float>(x0 + run.line) * size.x;
-        out.walls.push_back({vec2{x, static_cast<float>(y0 + run.start) * size.y},
-            vec2{x, static_cast<float>(y0 + run.end) * size.y}});
-      }
+  const vec2 size = grid.cell_size();
+  const auto solid = [&](int32_t id) { return ts.occluder(id) != tile_occluder::None; };
+  for (const wall_line_run& run : tilemap_wall_runs(map, chunk, solid)) {
+    if (run.along_x) {
+      const float y = static_cast<float>(y0 + run.line) * size.y;
+      out.walls.push_back({vec2{static_cast<float>(x0 + run.start) * size.x, y},
+          vec2{static_cast<float>(x0 + run.end) * size.x, y}});
+    } else {
+      const float x = static_cast<float>(x0 + run.line) * size.x;
+      out.walls.push_back({vec2{x, static_cast<float>(y0 + run.start) * size.y},
+          vec2{x, static_cast<float>(y0 + run.end) * size.y}});
     }
   }
   return out;

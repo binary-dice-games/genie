@@ -30,7 +30,7 @@ collision, navigation and lighting per level.
 
 Not in scope: sideview navigation on levels, falling with gravity (a drop is
 instant), moving platforms and lifts, fog of war above level 0, bodies of
-different levels touching, levels for planar, isometric or hex maps.
+different levels touching, levels for planar maps.
 
 ## 2. Model
 

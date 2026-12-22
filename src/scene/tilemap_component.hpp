@@ -495,11 +495,10 @@ class tilemap_component : public component {
   ///        scene, or null when detached.
   const scene* grid_scene() const;
 
-  /// @brief Whether the map's cells are snapped to the scene grid: an
-  ///        orthogonal map whose owner is in a scene's layer
-  ///        (spec/56_scene_grid/DESIGN.md 3.4). Isometric and hex maps keep
-  ///        their own lattice.
-  bool on_scene_grid(const tileset_asset* tileset) const;
+  /// @brief Whether the map's cells are snapped to the scene grid: its owner
+  ///        is in a scene's layer, and it is not a tile sprite
+  ///        (spec/56_scene_grid/DESIGN.md 3.4).
+  bool on_scene_grid() const;
 
   /**
    * @brief The map's grid origin, in map cells (`cell_size()`): its owner's
@@ -533,8 +532,8 @@ class tilemap_component : public component {
    */
   int32_t row_slice(const tileset_asset* tileset, int32_t row) const;
 
-  /// @brief The grid in the owning object's local space: the tileset's
-  ///        orientation (orthogonal without one), scaled to `cell_size()`.
+  /// @brief The grid of `cell_size()` cells in the owning object's local
+  ///        space.
   tile_grid grid(const tileset_asset* tileset) const;
 
   /// @brief Local tile space to world: the owning object's world transform

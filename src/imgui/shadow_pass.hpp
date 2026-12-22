@@ -68,6 +68,10 @@ struct shadow_receiver {
   bool quad = false;
   vec2 quad_clip[4]{};
   float quad_w[4]{1.0f, 1.0f, 1.0f, 1.0f};
+  /// Ground direction of the card's base line, left to right as seen from its
+  /// front (view space). Anything but (1, 0) is a wall of an isometric view:
+  /// @p world and @p local are then in the wall's own plane, x along the axis.
+  vec2 axis{1.0f, 0.0f};
 };
 
 /// @brief Everything recorded for one layer, in that layer's draw order.

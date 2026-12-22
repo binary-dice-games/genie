@@ -623,7 +623,7 @@ void audio_manager::tick(scene& sc) {
         return;
       found = true;
       best = cam.priority();
-      view.heading = cam.heading();
+      view.heading = heading_for(cam.heading(), cam.pitch());
     });
     fwd = view.unturn_vector(fwd);
     ma_engine_listener_set_position(&impl_->engine, 0, world.tx, world.ty, 0.0f);

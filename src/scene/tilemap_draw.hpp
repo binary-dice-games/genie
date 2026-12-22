@@ -89,8 +89,8 @@ void expand_tilemap_cells(
 
 /// @brief Local-space rectangle tile image @p image_px (atlas pixels)
 ///        covers at cell @p c (DESIGN 6.5): scaled by
-///        `cell_size / tile_size`, anchored at the cell bounding box's
-///        bottom-left (orthogonal) or bottom-centre (isometric, hex).
+///        `cell_size / tile_size`, anchored at the cell's
+///        bottom-left.
 rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 image_px);
 
 /// @brief The atlas image to draw for @p tile at @p time_seconds: a frame
@@ -236,6 +236,18 @@ struct volume_item {
   vec2 point;        ///< Sort point; a wall's middle.
   int32_t level = 0;
   bool top = false;  ///< A floor face above level 0; `wall` is set too.
+  /// Isometric views only: the height of the wall's lower edge or of the
+  /// object's floor, and half the object's width (world units).
+  float z = 0.0f;
+  float half_width = 0.0f;
+};
+
+/// @brief The cells of a map seen along their diagonals
+///        (spec/61_isometric_view/DESIGN.md section 3.4).
+struct volume_lattice {
+  vec2 origin;                ///< View-space position of a grid corner.
+  vec2 cell{32.0f, 32.0f};    ///< Cell size along the lattice axes (`view_2d::quarter_turn()`).
+  float level_height = 32.0f; ///< World units per level.
 };
 
 /// @brief The rows of a map with walls in view space.
@@ -246,6 +258,9 @@ struct volume_rows {
   /// A side view: the eye's height in levels. Floor faces are then drawn
   /// first in their row, the farthest from it first.
   std::optional<float> side_eye;
+  /// Set in an isometric view, where nothing lines up in rows: the other
+  /// fields are then unused.
+  std::optional<volume_lattice> lattice;
 };
 
 /// @brief The rows of @p map seen looking @p heading by a camera at @p camera
@@ -289,6 +304,10 @@ class tilemap_places {
 ///        intervals drawn from the outer edges toward the camera column, each
 ///        interval's objects before the wall on its camera side; then the
 ///        face-on walls on the row's near line, lowest level first. Stable.
+///        With `volume_rows::lattice`: the cells' faces from the far cells to
+///        the near ones, each object after every face it stands in front of
+///        or on, and before every face it stands behind
+///        (spec/61_isometric_view/DESIGN.md section 3.4).
 std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, const volume_rows& rows);
 
 } // namespace bdg::genie

@@ -22,7 +22,7 @@ namespace {
 const char* kDesignExample = R"({
   "format": 1,
   "atlas": "textures/terrain.atlas",
-  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "grid": {"tile_size": [32, 32]},
   "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
   "groups": [
     {"id": 1, "name": "grass", "kind": "Terrain", "color": [0.3, 0.7, 0.3, 1]},
@@ -103,7 +103,6 @@ genie::tile_property_value str(const char* s) {
 TEST_F(TilesetAssetTest, LoadsMinimalFile) {
   auto ts = load(R"({"atlas": "a.atlas"})");
   EXPECT_EQ(ts->definition().atlas, "a.atlas");
-  EXPECT_EQ(ts->definition().grid.orientation, genie::tile_orientation::Orthogonal);
   EXPECT_TRUE(ts->definition().tiles.empty());
   EXPECT_GT(ts->revision(), 0);
 }
@@ -135,20 +134,14 @@ TEST_F(TilesetAssetTest, SaveLoadRoundTrip) {
   EXPECT_EQ(def, again);
 }
 
-TEST_F(TilesetAssetTest, HexGridRoundTrips) {
-  const char* hex = R"({"atlas": "h.atlas",
-    "grid": {"orientation": "Hexagonal", "tile_size": [32, 28], "hex_side": 16, "stagger_axis": "X"},
-    "groups": [{"id": 1, "name": "g", "kind": "Terrain"}],
-    "tiles": [{"id": 1, "image": "g", "group": 1, "corners": [1, 1, 1, 1, 1, 1]}]})";
-  genie::tileset_definition def;
-  std::string error;
-  ASSERT_TRUE(genie::parse_tileset(hex, def, error)) << error;
-  EXPECT_EQ(def.grid.orientation, genie::tile_orientation::Hexagonal);
-  EXPECT_EQ(def.grid.axis, genie::stagger_axis::X);
-  EXPECT_FLOAT_EQ(def.grid.hex_side, 16.0f);
-  genie::tileset_definition again;
-  ASSERT_TRUE(genie::parse_tileset(genie::serialize_tileset(def), again, error)) << error;
-  EXPECT_EQ(def, again);
+TEST_F(TilesetAssetTest, OnlyOrthogonalGridsAreAccepted) {
+  EXPECT_TRUE(parses(R"({"atlas": "a", "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]}})"));
+  for (const char* orientation : {"Isometric", "Hexagonal", "Staggered"}) {
+    std::string error;
+    EXPECT_FALSE(parses(std::string{R"({"atlas": "a", "grid": {"orientation": ")"} + orientation +
+            R"(", "tile_size": [64, 32]}})", &error)) << orientation;
+    EXPECT_NE(error.find("View Pitch"), std::string::npos) << error;
+  }
 }
 
 TEST_F(TilesetAssetTest, BakedRoundTripKeepsEveryField) {
@@ -207,13 +200,10 @@ TEST_F(TilesetAssetTest, DuplicateIdFails) {
   EXPECT_FALSE(parses(R"({"atlas": "a", "tiles": [{"id": 3, "image": "x"}, {"id": 3, "image": "y"}]})"));
 }
 
-TEST_F(TilesetAssetTest, CornerCountMustMatchGrid) {
+TEST_F(TilesetAssetTest, CornerCountMustBeFour) {
   const char* square_with_six = R"({"atlas": "a", "groups": [{"id": 1, "name": "g"}],
     "tiles": [{"id": 1, "image": "x", "corners": [1, 1, 1, 1, 1, 1]}]})";
-  const char* hex_with_four = R"({"atlas": "a", "grid": {"orientation": "Hexagonal", "tile_size": [32, 28], "hex_side": 14},
-    "groups": [{"id": 1, "name": "g"}], "tiles": [{"id": 1, "image": "x", "corners": [1, 1, 1, 1]}]})";
   EXPECT_FALSE(parses(square_with_six));
-  EXPECT_FALSE(parses(hex_with_four));
 }
 
 TEST_F(TilesetAssetTest, CornersMustNameTerrainGroups) {

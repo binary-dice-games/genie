@@ -202,9 +202,8 @@ ImTextureID update_sight_window(
   const vision_grid grid = vision_map_grid(*comp, *map_object);
   const tile_polygon poly = grid.grid.cell_polygon({0, 0});
   vec2 lo{1e30f, 1e30f}, hi{-1e30f, -1e30f};
-  for (int i = 0; i < poly.count; ++i) {
-    const vec2 p =
-        grid.to_world.apply_vector(poly.points[static_cast<size_t>(i)]);
+  for (const vec2& corner : poly) {
+    const vec2 p = grid.to_world.apply_vector(corner);
     lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
     hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
   }
@@ -214,7 +213,7 @@ ImTextureID update_sight_window(
 
   // The view's ground, with room for upright pixels standing below it.
   rect view = base.turn_rect(base.visible_rect());
-  view.max.y += 128.0f;
+  view.max.y += 128.0f / base.ground_squash();
   const float extent_x = view.max.x - view.min.x;
   const float extent_y = view.max.y - view.min.y;
   spacing = std::max(

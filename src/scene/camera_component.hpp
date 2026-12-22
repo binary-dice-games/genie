@@ -92,11 +92,13 @@ class camera_component : public component {
   ///        strength (`view_2d::perspective`, spec/49_fake_perspective).
   /// @brief `"perspective_lean"` clamped to `[0, 1]`: how much upright objects
   ///        lean with height (`view_2d::lean`).
-  /// @brief `"view_pitch"`: `side` looks along the depth axis (spec/55).
+  /// @brief `"view_pitch"`: `side` looks along the depth axis (spec/55),
+  ///        `isometric` along the cells' diagonals (spec/61).
   view_pitch pitch() const {
-    return get_as<bison::key_t>(bison::key_t{"view_pitch"}, bison::key_t{"Top"}) == bison::key_t{"Side"}
-        ? view_pitch::side
-        : view_pitch::top;
+    const auto name = get_as<bison::key_t>(bison::key_t{"view_pitch"}, bison::key_t{"Top"});
+    return name == bison::key_t{"Side"} ? view_pitch::side
+        : name == bison::key_t{"Isometric"} ? view_pitch::isometric
+                                            : view_pitch::top;
   }
   /// @brief `"horizon"`: levels the eye of a side view under perspective is
   ///        above the camera's focus.

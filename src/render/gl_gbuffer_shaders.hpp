@@ -54,13 +54,13 @@ out float v_emissive;
 out vec4 v_color;
 out vec2 v_facing;
 out vec2 v_normal_sign;
-flat out float v_normal_swap;
+flat out float v_normal_turn;
 void main() {
   v_uv = in_uv_emissive.xy;
   v_emissive = in_uv_emissive.z;
   v_color = in_color;
   v_normal_sign = sign(in_normal_sign_w.xy);
-  v_normal_swap = abs(in_normal_sign_w.x) > 1.5 ? 1.0 : 0.0;
+  v_normal_turn = abs(in_normal_sign_w.x) - 1.0;
   v_facing = vec2((in_facing.x + 64.0) / 512.0, in_facing.y);
   gl_Position = vec4(in_position * in_normal_sign_w.z, 0.0, in_normal_sign_w.z);
 }
@@ -76,7 +76,7 @@ in float v_emissive;
 in vec4 v_color;
 in vec2 v_facing;
 in vec2 v_normal_sign;
-flat in float v_normal_swap;
+flat in float v_normal_turn;
 uniform sampler2D uAlbedo;
 uniform sampler2D uNormal;
 layout(location = 0) out vec4 out_albedo;
@@ -89,9 +89,13 @@ void main() {
   // uNormal is always bound -- render_viewport_deferred() substitutes a
   // shared flat-normal placeholder when an image has no normal page.
   vec2 normal_xy = texture(uNormal, v_uv).xy - 0.5;
-  if (v_normal_swap > 0.5)
+  int normal_turn = int(v_normal_turn + 0.5); // bit 0: swap, bit 1: eighth of a turn
+  if (normal_turn == 1 || normal_turn == 3)
     normal_xy = normal_xy.yx;
-  normal_xy = normal_xy * v_normal_sign + 0.5;
+  normal_xy *= v_normal_sign;
+  if (normal_turn >= 2)
+    normal_xy = vec2(normal_xy.x - normal_xy.y, normal_xy.x + normal_xy.y) * 0.70710678;
+  normal_xy += 0.5;
   out_albedo = albedo;
   out_normal = vec4(normal_xy, v_emissive, albedo.a);
   // Height split over R (coarse) and B (remainder): see geometry.frag.glsl.
@@ -170,6 +174,7 @@ layout(std140) uniform LightingUniforms {
   vec4 camera;         // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size;  // width, height, debug view (1 = normals), occlusion bias
   ivec4 light_count;   // x = count, y = occlusion row length, z = occlusion taps
+  vec4 ground;         // x = screen height of a unit of ground depth (spec/61; 1 = none)
   GpuLight lights[MAX_LIGHTS];
   ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
   vec4 sight_window; // ground origin.xy, size.xy
@@ -340,7 +345,9 @@ void main() {
   vec2 sp = (screen_px - viewport_size.xy * 0.5) / camera.z;
   float persp_k = camera.w * 2.0 / viewport_size.y * camera.z;
   float ground_w = 1.0 / max(1.0 + persp_k * sp.y, 0.02);
-  vec2 world_xy = camera.xy + sp * ground_w;
+  // An isometric view foreshortens the ground's depth (spec/61_isometric_view).
+  float squash = max(ground.x, 0.01);
+  vec2 world_xy = camera.xy + vec2(sp.x, sp.y / squash) * ground_w;
 
   vec4 shadow_mask = texture(uShadow, v_uv);
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
@@ -360,13 +367,18 @@ void main() {
   float column_offset = offset_card ? (facing.b * inv_facing * 255.0 - 128.0) * 2.0 : 0.0;
   float height_enc = (facing.r + (offset_card ? 0.0 : facing.b / 255.0)) * inv_facing;
   float height = height_enc * 512.0 - 64.0;
+  // g = 253/255 or 252/255: a wall of an isometric view facing down-right or
+  // down-left; every other upright surface faces down the screen.
+  float facing_code = facing.g * inv_facing * 255.0;
+  vec2 front = abs(facing_code - 253.0) < 0.5 ? vec2(0.70710678, 0.70710678)
+      : abs(facing_code - 252.0) < 0.5 ? vec2(-0.70710678, 0.70710678) : vec2(0.0, 1.0);
   float base_y = world_xy.y + height;
-  if (persp_k != 0.0 && upright > 0.5) {
+  if ((persp_k != 0.0 || squash < 1.0) && upright > 0.5) {
     // An upright pixel stands on a ground base point; its screen offset above
     // the base is height scaled by the ground scale there. Solve for the base.
     float base_sy = (sp.y + height) / max(1.0 - persp_k * height, 0.02);
     float base_w = 1.0 / max(1.0 + persp_k * base_sy, 0.02);
-    base_y = camera.y + base_sy * base_w;
+    base_y = camera.y + base_sy * base_w / squash;
     world_xy = vec2(camera.x + sp.x * base_w, base_y - height);
   }
   vec3 frag_pos = vec3(world_xy, 0.0);
@@ -434,11 +446,11 @@ void main() {
     }
     illumination += level;
     // Direction the light travels along the floor to reach the sprite's base;
-    // positive y (down the screen) means it arrives from behind.
+    // along its front (down the screen) means it arrives from behind.
     vec2 travel = light.light_type == LIGHT_TYPE_DIRECTIONAL ? light.dir.xy : vec2(world_xy.x, base_y) - light.pos.xy;
     float travel_length = length(travel);
     if (travel_length > 0.0001)
-      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, travel.y / travel_length);
+      visibility *= 1.0 - upright * smoothstep(0.0, 0.4, dot(travel, front) / travel_length);
     float ndotl = max(dot(normal, light_dir), 0.0);
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }

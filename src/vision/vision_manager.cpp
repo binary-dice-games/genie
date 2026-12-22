@@ -153,9 +153,8 @@ std::vector<vec2> cell_points(const vision_grid& grid, tile_coord c) {
   const tile_polygon poly = grid.grid.cell_polygon(c);
   const vec2 centre = grid.grid.cell_centre(c);
   std::vector<vec2> out{grid.to_world.apply(centre)};
-  for (int i = 0; i < poly.count; ++i)
-    out.push_back(grid.to_world.apply(
-        centre + (poly.points[static_cast<size_t>(i)] - centre) * 0.6f));
+  for (const vec2& p : poly)
+    out.push_back(grid.to_world.apply(centre + (p - centre) * 0.6f));
   return out;
 }
 

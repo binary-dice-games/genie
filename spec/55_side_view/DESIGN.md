@@ -10,6 +10,8 @@ Positions, cells and slices were later unified by
 units (no `"elevation"`), the cell is the scene's `"cell_size"` (no
 `"level_height"`), and there is no `"space"`: every scene is the 3D grid
 (56 section 3.6), which this document now describes.
+[../61_isometric_view/DESIGN.md](../61_isometric_view/DESIGN.md) adds the third
+pitch, `Isometric`.
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (blocks and faces, headings), 54 (levels, ramps, heights),
@@ -30,7 +32,7 @@ collision and navigation in the vertical plane, with gravity and jumping along
 z; culling the faces a view cannot show, in both pitches; converting planar
 side-scrolling scenes.
 
-Not in scope: isometric and hex maps, free camera angles or an animated turn
+Not in scope: free camera angles or an animated turn
 between views, a 3D physics engine, moving in depth (y) in side-scrolling
 games, directional character art.
 

@@ -84,6 +84,9 @@ TEST(GeometryNormalGlTest, MirroredSignsMirrorTheNormal) {
   // Magnitude 2 swaps x and y first: the east and west views.
   const auto east = drawn_normal(*renderer, 2.0f, -2.0f);
   const auto west = drawn_normal(*renderer, -2.0f, 2.0f);
+  // Two more turn the result an eighth: the isometric views (spec/61).
+  const auto isometric = drawn_normal(*renderer, 3.0f, 3.0f);
+  const auto isometric_east = drawn_normal(*renderer, 4.0f, -4.0f);
   renderer->end_frame();
   renderer->teardown();
 
@@ -97,4 +100,10 @@ TEST(GeometryNormalGlTest, MirroredSignsMirrorTheNormal) {
   EXPECT_NEAR(east[1], 55, 1);
   EXPECT_NEAR(west[0], 195, 1);
   EXPECT_NEAR(west[1], 200, 1);
+  // (0.284, -0.265) about the middle, turned 45 degrees: right becomes down-right.
+  EXPECT_NEAR(isometric[0], 226, 1);
+  EXPECT_NEAR(isometric[1], 131, 1);
+  // The east view's (-0.265, -0.284), turned.
+  EXPECT_NEAR(isometric_east[0], 131, 1);
+  EXPECT_NEAR(isometric_east[1], 28, 1);
 }

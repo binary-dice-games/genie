@@ -14,6 +14,10 @@ tile properties, chunked storage) and
 mirroring, `"sort_per_tile"`). Project-wide decisions:
 [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
 
+Isometric and hexagonal maps, the last ones with rules of their own here, were
+removed by [../61_isometric_view/DESIGN.md](../61_isometric_view/DESIGN.md);
+the text below describes what is left.
+
 ## 1. Purpose and scope
 
 Spec 56 section 3.4 says a flat orthogonal map is "a volume map with floors
@@ -23,7 +27,6 @@ only". The code still has two models, chosen by `TilemapComponent."volume"`:
 |---|---|---|
 | Chunk entry | `[cx, cy, 256 ids]` | `[cx, cy, face, level, 256 ids]` |
 | Faces, levels, ramps | floor of level 0 only | all |
-| Grids | orthogonal, isometric, hex | orthogonal only |
 | `"cell_divisions"` | 1..8 | always 1 |
 | `"flip_x"`/`"flip_y"` | mirror | ignored with a warning |
 | Order on `YSort`/`Axis` layers | each floor tile sorts at its own sort point, among the objects | floors drawn first ("the ground, under everything"), walls by rows |
@@ -44,7 +47,7 @@ In scope: one storage format; capability rules in place of the flag; one
 collision, navigation, occluder and draw-order path; editor and MCP
 surfaces; converting the demo content.
 
-Not in scope: walls or levels on isometric and hex grids; walls on
+Not in scope: walls on
 subdivided maps; `TileSpriteComponent` (it keeps its own rules, spec 56
 3.5, but takes over `"sort_per_tile"`); the other open items of spec 56
 section 11 (audio, light height, prediction).
@@ -89,9 +92,8 @@ already holding them keeps taking them):
 
 | Map | Faces | Levels | Ramps |
 |---|---|---|---|
-| Orthogonal, `divisions()` 1 | all (floor, north, east, south, west, top) | any | yes |
-| Orthogonal, `divisions()` above 1 (a detail map) | floor | 0 | no |
-| Isometric, hex | floor | 0 | no |
+| `divisions()` 1 | all (floor, north, east, south, west, top) | any | yes |
+| `divisions()` above 1 (a detail map) | floor | 0 | no |
 | `TileSpriteComponent` | floor | 0 | no |
 
 - A write the rules reject (`set_tiles`, `fill`, the tile tool, MCP
@@ -121,20 +123,18 @@ The volume path becomes the only one:
   `tilemap_chunk_collision()` merge). `tilemap_collision_chunks()` and
   `tilemap_collision_revision()` stay, without a flag, as the level-0
   helpers of tile sprites and top-down occluders.
-- **Vertical plane.** Every orthogonal map uses `tilemap_slice_collision()`,
+- **Vertical plane.** Every map uses `tilemap_slice_collision()`,
   each row in the world of `row_slice(row)` (56 3.4). Its level-0 floors are
   the ground of each depth row. **Behaviour change:** today a flat map in a
   `Vertical` scene collides through the flat path in world 0, in its (x, y)
   plane. That is the old planar side-scroller meaning, which spec 56 section
   6 converted away, and none of the demo's vertical scenes has a flat map
-  (both hold volume maps). Isometric and hex maps in a `Vertical` scene keep
-  today's behaviour (world 0, floor-plane polygons) and warn once; they have
-  no side view (56 "Not in scope").
+  (both hold volume maps).
 - **Navigation** follows the same split: one `for_each_baked_tilemap()` body
   over faces, the vertical bake through `tilemap_slice_collision()`.
 - **Occluders**: floor tiles' `occluder` property as today; wall runs for
   any map with walls (`tilemap_occluder.cpp`'s volume branch becomes
-  unconditional on orthogonal maps).
+  unconditional).
 
 ### 3.4 Drawing and order
 
@@ -149,9 +149,8 @@ The volume path becomes the only one:
   user. On a `TilemapComponent` it is no longer a field and is ignored; spec 45's
   "sort a map as one unit" stays a tile sprite feature.
 - **Walls, ramps and upper floors** draw and order as 53 3.5–3.6 and 54 3.3
-  describe, for any map that has them. `volume_drawable()` (orthogonal,
-  unrotated, positive scale) becomes a check on maps with structure only. A
-  flat map keeps drawing on every grid.
+  describe, for any map that has them. `volume_drawable()` (unrotated,
+  positive scale) becomes a check on maps with structure only.
 
 ### 3.5 Editor, MCP and scripts
 
@@ -163,7 +162,7 @@ The volume path becomes the only one:
   the plain "Tilemap" template takes walls.
 - MCP `paint_tiles` accepts faces and levels on any map the rules allow. The
   `wrong_state` error "only a volume map has these faces" becomes "this map
-  takes floors of level 0 only (isometric, hex or subdivided)". Tilemap
+  takes floors of level 0 only (subdivided, or a tile sprite)". Tilemap
   descriptions lose `volume`; the `face` argument says which maps take it.
 - Scripts lose the read-only `tilemap.volume` field (exposed by reflection,
   `ScriptReadOnly`); `docs/tilemaps.md` documents the rules.
@@ -212,9 +211,8 @@ Review its screenshots.
   tiles already say, and `set_field_command` could flip it without
   converting the storage (the palette does today, relying on the reader's
   tolerance).
-- **D2. Rules from the grid and the cell.** Isometric/hex walls and
-  subdivided walls have no design (53 and 56 only define orthogonal,
-  whole-cell faces), so those maps are floor-only by construction rather
+- **D2. Rules from the grid and the cell.** Subdivided walls
+  have no design (53 and 56 only define whole-cell faces), so those maps are floor-only by construction rather
   than by a user setting.
 - **D3. Floors are ground.** Spec 56 made upright tile art a separate
   component; what is left in a map is ground and walls, and ground draws
@@ -235,7 +233,6 @@ Review its screenshots.
 - A flat orthogonal map in a floor-plane scene produces the same collision
   polygons, navigation cells, occluders and floor drawing as before (only
   its order relative to objects on sorted layers changes, 3.4).
-- Isometric and hex maps behave as before in every system.
 - Rendering changes land on `sdl3_gpu`, `sdl3_gl` and the GLES profile.
 - Linux, MSYS2, MSVC and `wasm` builds stay green.
 
@@ -253,8 +250,8 @@ expected.
 
 - Storage: a short entry reads as level-0 floor; saving writes the long
   form; round trip of a map with floors, walls, ramps and pages.
-- Rules: isometric, hex, subdivided and tile-sprite maps reject walls,
-  levels and ramps; an orthogonal map at divisions 1 accepts them; a map
+- Rules: subdivided and tile-sprite maps reject walls,
+  levels and ramps; a map at divisions 1 accepts them; a map
   with walls ignores `"cell_divisions"` 2 and a mirror, warning once.
 - Collision parity: a flat orthogonal map's floor-plane polygons and world
   are identical before and after (golden polygons from today's
@@ -267,4 +264,4 @@ expected.
   except for that case.
 - Editor: painting a wall on a flat orthogonal map works with no
   conversion step, and undo restores the map; MCP `paint_tiles` faces on
-  flat and on hex maps (error).
+  subdivided maps (error).

@@ -177,8 +177,7 @@ shapes built in world space per 16 × 16 chunk from the tiles' `collision`
 property (`None`, `Full`, `RampLeft`, `RampRight`, with `ramp_heights`;
 `Sprite`, the tile image's atlas collider) by
 the pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`):
-`Full` runs merge into rectangles (isometric: row parallelograms, hex: one
-hexagon per cell) and continuing ramps into one polygon, so bodies roll
+`Full` runs merge into rectangles and continuing ramps into one polygon, so bodies roll
 along without catching on tile seams. Once per tick, before the step, a
 chunk whose revision (or the tileset's) changed is rebuilt; repainting at
 run time takes effect on the next step. A map whose config inputs, height

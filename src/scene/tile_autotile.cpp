@@ -117,8 +117,8 @@ paint_result paint_terrain(const tilemap_component& map, const tileset_asset& ts
   std::unordered_map<int64_t, int32_t> fixed;
   for (const auto& k : painted) {
     auto v = grid.vertex_ids(coord_of(k));
-    for (int i = 0; i < v.count; ++i)
-      fixed[v.ids[i]] = group;
+    for (int i = 0; i < kTileVertices; ++i)
+      fixed[v[static_cast<size_t>(i)]] = group;
   }
 
   // 3. Propagate intermediate groups ring by ring.
@@ -138,20 +138,20 @@ paint_result paint_terrain(const tilemap_component& map, const tileset_asset& ts
       if (!own)
         continue;  // empty cell or stamp piece: does not constrain or change
       auto v = grid.vertex_ids(c);
-      if (static_cast<size_t>(v.count) != own->size())
+      if (own->size() != v.size())
         continue;
-      for (int i = 0; i < v.count; ++i) {
-        if (fixed.count(v.ids[i]))
+      for (int i = 0; i < kTileVertices; ++i) {
+        if (fixed.count(v[static_cast<size_t>(i)]))
           continue;
         const int32_t current = (*own)[static_cast<size_t>(i)];
-        for (int j = 0; j < v.count; ++j) {
-          auto f = fixed.find(v.ids[j]);
+        for (int j = 0; j < kTileVertices; ++j) {
+          auto f = fixed.find(v[static_cast<size_t>(j)]);
           if (f == fixed.end() || ts.has_transition(f->second, current))
             continue;
           auto path = ts.transition_path(f->second, current);
           if (path.size() < 2)
             continue;  // no chain of transitions: leave it (reported unresolved)
-          fixed[v.ids[i]] = path[1];
+          fixed[v[static_cast<size_t>(i)]] = path[1];
           ring_changed.insert(k);
           break;
         }
@@ -180,17 +180,17 @@ paint_result paint_terrain(const tilemap_component& map, const tileset_asset& ts
     tile_coord c = coord_of(k);
     const int32_t current_id = map.get_tile(c);
     auto v = grid.vertex_ids(c);
-    std::vector<int32_t> corners(static_cast<size_t>(v.count), 0);
+    std::vector<int32_t> corners(v.size(), 0);
     if (painted.count(k)) {
-      for (int i = 0; i < v.count; ++i)
-        corners[static_cast<size_t>(i)] = fixed.at(v.ids[i]);
+      for (int i = 0; i < kTileVertices; ++i)
+        corners[static_cast<size_t>(i)] = fixed.at(v[static_cast<size_t>(i)]);
     } else {
       const std::vector<int32_t>* own = tile_corners(map, ts, c);
       if (!own || own->size() != corners.size())
         continue;
       bool differs = false;
-      for (int i = 0; i < v.count; ++i) {
-        auto f = fixed.find(v.ids[i]);
+      for (int i = 0; i < kTileVertices; ++i) {
+        auto f = fixed.find(v[static_cast<size_t>(i)]);
         corners[static_cast<size_t>(i)] = f != fixed.end() ? f->second : (*own)[static_cast<size_t>(i)];
         differs = differs || corners[static_cast<size_t>(i)] != (*own)[static_cast<size_t>(i)];
       }
@@ -324,16 +324,8 @@ std::vector<tile_coord> fill_region(const tilemap_component& map, const tileset_
 
 // ── Stamps ───────────────────────────────────────────────────────────────────
 
-tile_coord stamp_origin(const tileset_asset& ts, const tile_group& group, tile_coord cell) {
-  tile_coord origin{cell.x - group.anchor[0], cell.y - group.anchor[1]};
-  const tileset_grid& g = ts.definition().grid;
-  if (g.orientation == tile_orientation::Hexagonal) {
-    if (g.axis == stagger_axis::Y && (origin.y & 1))
-      origin.y -= 1;
-    if (g.axis == stagger_axis::X && (origin.x & 1))
-      origin.x -= 1;
-  }
-  return origin;
+tile_coord stamp_origin(const tile_group& group, tile_coord cell) {
+  return {cell.x - group.anchor[0], cell.y - group.anchor[1]};
 }
 
 tile_group crop_stamp(const tile_group& group, const stamp_region& region) {
@@ -372,7 +364,7 @@ paint_result place_stamp(const tilemap_component& map, const tileset_asset& ts, 
     int32_t picked = pick_weighted(choices, cell, seed ^ 0x5A17);
     variant = picked ? picked - 1 : 0;
   }
-  const tile_coord origin = stamp_origin(ts, *g, cell);
+  const tile_coord origin = stamp_origin(*g, cell);
   const auto& layout = g->variants[static_cast<size_t>(variant)];
   for (size_t i = 0; i < layout.size(); ++i) {
     if (!layout[i])

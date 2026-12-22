@@ -22,7 +22,7 @@ genie::tileset_definition sample() {
   std::string error;
   const bool ok = genie::parse_tileset(R"({
     "format": 1, "atlas": "textures/t.atlas",
-    "grid": {"orientation": "Orthogonal", "tile_size": [16, 16]},
+    "grid": {"tile_size": [16, 16]},
     "properties": [{"name": "footstep", "type": "string", "default": "dirt"}],
     "groups": [
       {"id": 1, "name": "grass", "kind": "Terrain"},

@@ -476,9 +476,16 @@ view_region window_region(const view_2d& view) {
   const float h = std::max(main->Size.y, 1.0f);
   const vec2 a = view.to_world(to_vec(lo));
   const vec2 b = view.to_world(to_vec(hi));
-  // A turned view (spec/53_view_directions) swaps the corners around.
-  const vec2 world_lo{std::min(a.x, b.x), std::min(a.y, b.y)};
-  const vec2 world_hi{std::max(a.x, b.x), std::max(a.y, b.y)};
+  // A turned view (spec/53_view_directions) swaps the corners around; along
+  // the diagonal (spec/61_isometric_view) the other two reach farther.
+  vec2 world_lo{std::min(a.x, b.x), std::min(a.y, b.y)};
+  vec2 world_hi{std::max(a.x, b.x), std::max(a.y, b.y)};
+  if (is_diagonal(view.heading)) {
+    for (const vec2 corner : {view.to_world({hi.x, lo.y}), view.to_world({lo.x, hi.y})}) {
+      world_lo = {std::min(world_lo.x, corner.x), std::min(world_lo.y, corner.y)};
+      world_hi = {std::max(world_hi.x, corner.x), std::max(world_hi.y, corner.y)};
+    }
+  }
   return view_region{
       {(lo.x - main->Pos.x) / w, (lo.y - main->Pos.y) / h, (hi.x - main->Pos.x) / w, (hi.y - main->Pos.y) / h},
       {world_lo.x, world_lo.y, world_hi.x, world_hi.y}};
@@ -623,6 +630,7 @@ class gizmo_drag_state : public bison::userdata {
   std::string tile_page; ///< The page `tile_old` belongs to.
   tile_coord tile_last{};
   tile_coord tile_rect_start{};
+  view_heading tile_heading = view_heading::north; ///< The side walls are painted from.
   std::vector<tile_coord> tile_last_stamp;
   std::vector<tile_coord> tile_unresolved;
   // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
@@ -2009,6 +2017,11 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       candidates.push_back(std::move(c));
     };
     rect point_rect = tilted ? lview.visible_rect() : rect{world_point, world_point};
+    if (is_diagonal(lview.heading)) {
+      // Cards standing below the screen reach up into it, as when drawing.
+      const float margin = kTurnedCullMargin / lview.ground_squash();
+      point_rect = {point_rect.min - vec2{margin, margin}, point_rect.max + vec2{margin, margin}};
+    }
     if (gs.asset_manager)
       sync_tilemap_geometry(lyr, *gs.asset_manager);
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
@@ -2588,7 +2601,7 @@ paint_result tile_brush_result(const tile_target& t, tile_tool tool, const tile_
     if (!exact)
       return paint_terrain(*t.map, *t.ts, cells, brush.id, seed);
     {
-      std::vector<int32_t> full(static_cast<size_t>(t.ts->grid().vertex_count()), brush.id);
+      std::vector<int32_t> full(kTileVertices, brush.id);
       const auto& cands = t.ts->candidates(full);
       write_each([&](tile_coord c) { return pick_weighted(cands, c, seed); });
     }
@@ -2739,10 +2752,10 @@ void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
 /// @brief Draws @p poly (local tilemap space) as a closed outline.
 void draw_tile_outline(ImDrawList* dl, const view_2d& view, const transform2d& world, const tile_polygon& poly,
     ImU32 color, float thickness) {
-  ImVec2 pts[6];
-  for (int i = 0; i < poly.count; ++i)
-    pts[i] = to_im(view.to_screen(world.apply(poly.points[i])));
-  dl->AddPolyline(pts, poly.count, color, ImDrawFlags_Closed, thickness);
+  ImVec2 pts[kTileVertices];
+  for (size_t i = 0; i < poly.size(); ++i)
+    pts[i] = to_im(view.to_screen(world.apply(poly[i])));
+  dl->AddPolyline(pts, kTileVertices, color, ImDrawFlags_Closed, thickness);
 }
 
 /// @brief Draws translucent images of the tiles @p r would write.
@@ -2788,7 +2801,7 @@ void draw_tile_grid(ImDrawList* dl, const view_2d& view, const tile_target& t) {
   const tile_grid grid = t.map->grid(t.ts);
   // A raised grid shows ground that far down the screen.
   rect vis = view.visible_rect();
-  const vec2 rise = view.unturn_vector({0.0f, view.lift});
+  const vec2 rise = view.ground_vector({0.0f, view.lift});
   vis = {{vis.min.x + std::min(rise.x, 0.0f), vis.min.y + std::min(rise.y, 0.0f)},
       {vis.max.x + std::max(rise.x, 0.0f), vis.max.y + std::max(rise.y, 0.0f)}};
   int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
@@ -2925,6 +2938,20 @@ tile_coord level_cell(const tile_target& t, const view_2d& view, vec2 screen, in
   return t.map->world_to_cell(t.ts, point ? *point : view.to_world(screen));
 }
 
+/// @brief The view a wall under the pointer is painted from: the view's own
+///        direction, or in an isometric view, which shows two sides of every
+///        block, the one of the near side on the hovered half of @p cell.
+view_heading wall_heading(const tile_target& t, const view_2d& view, vec2 screen, int32_t level, tile_coord cell) {
+  const view_heading quarter = quarter_heading(view.heading);
+  if (!is_diagonal(view.heading))
+    return quarter;
+  const auto point = view.point_on_floor(screen, level_height(t, level));
+  const transform2d world = t.map->world_transform();
+  const vec2 centre = world.apply(t.map->grid(t.ts).cell_centre(cell));
+  const vec2 off = view.turn_vector((point ? *point : view.to_world(screen)) - centre);
+  return off.x > 0.0f ? turned_heading(quarter, -1) : quarter;
+}
+
 /// @brief The view row of the plane a side view paints on: the face of depth
 ///        row @p slice (cells of size @p cell from @p origin) turned to the
 ///        viewer.
@@ -2948,8 +2975,6 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const bool exact = io.KeyShift;
   const tile_brush brush = gs.editor_manager->current_tile_brush();
   const int32_t size = gs.editor_manager->tile_brush_size();
-  const view_heading heading = view.heading;
-  const tile_coord step = wall_run_step(heading);
   const tile_surface surface = gs.editor_manager->current_tile_surface();
   const bool floors =
       surface == tile_surface::floor || surface == tile_surface::top || surface == tile_surface::ramp;
@@ -2957,8 +2982,13 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   // Walls paint runs; floors and blocks paint areas.
   const bool area = floors || sides;
   const int32_t level = painted_level(*gs.editor_manager);
-  const tile_coord down = wall_run_step(turned_heading(heading, 1));
   const tile_coord cell = level_cell(t, view, to_vec(io.MousePos), level);
+  // A stroke keeps to the side of the blocks it began on.
+  if (!state.tile_stroke)
+    state.tile_heading = area ? quarter_heading(view.heading) : wall_heading(t, view, to_vec(io.MousePos), level, cell);
+  const view_heading heading = state.tile_heading;
+  const tile_coord step = wall_run_step(heading);
+  const tile_coord down = wall_run_step(turned_heading(heading, 1));
   ImDrawList* dl = ImGui::GetWindowDrawList();
   auto along = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * step.x, from.y + n * step.y}; };
   auto below = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * down.x, from.y + n * down.y}; };
@@ -2971,7 +3001,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   auto id_at = [&](tile_coord c) {
     if (brush.kind == tile_brush::kind_t::terrain) {
       // Transitions are for floors: a terrain paints its full tiles.
-      const std::vector<int32_t> full(static_cast<size_t>(t.ts->grid().vertex_count()), brush.id);
+      const std::vector<int32_t> full(kTileVertices, brush.id);
       return pick_weighted(t.ts->candidates(full), c, t.map->seed());
     }
     return brush.id;
@@ -3275,7 +3305,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       if (how != tile_tool::erase) {
         value = brush.id;
         if (brush.kind == tile_brush::kind_t::terrain) {
-          const std::vector<int32_t> full(static_cast<size_t>(t.ts->grid().vertex_count()), brush.id);
+          const std::vector<int32_t> full(kTileVertices, brush.id);
           value = pick_weighted(t.ts->candidates(full), {at.x, at.y}, t.map->seed());
         }
         if (!value)
@@ -4602,7 +4632,7 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
     const vec2 under = base.to_world(mouse);
     mut_node["camera_zoom"_key] = new_zoom;
     vec2_field_view cam(mut_node["camera_position"_key]);
-    const vec2 rel = base.unturn_vector(mouse - base.origin - base.size * 0.5f);
+    const vec2 rel = base.ground_vector(mouse - base.origin - base.size * 0.5f);
     cam = vec2{under.x - rel.x / new_zoom, under.y - rel.y / new_zoom};
   }
   // Pan: middle drag, Space + left drag, or the hand tool.
@@ -4612,7 +4642,7 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
               (ImGui::IsKeyDown(ImGuiKey_Space) || tool.tool() == sketch_tool_kind::hand)));
   if (panning && base.zoom != 0.0f) {
     vec2_field_view cam(mut_node["camera_position"_key]);
-    const vec2 drag = base.unturn_vector(to_vec(io.MouseDelta));
+    const vec2 drag = base.ground_vector(to_vec(io.MouseDelta));
     cam = vec2{base.camera.x - drag.x / base.zoom, base.camera.y - drag.y / base.zoom};
     return;
   }
@@ -5105,7 +5135,7 @@ std::optional<rect> plane_bounds(const edit_plane& p) {
   if (!p.vertical) {
     // The visible ground, shifted to the plane's height.
     const rect seen = p.view.visible_rect();
-    const vec2 rise = p.view.unturn_vector({0.0f, p.z + p.view.lift});
+    const vec2 rise = p.view.ground_vector({0.0f, p.z + p.view.lift});
     return rect{{seen.min.x + rise.x, seen.min.y + rise.y}, {seen.max.x + rise.x, seen.max.y + rise.y}};
   }
   const vec2 lo = p.view.point_on_row(p.view.origin, p.row);
@@ -5670,6 +5700,11 @@ std::optional<float> own_occluder_center(object& obj, const sprite_component& me
   return 0.5f * (lo + hi);
 }
 
+/// @brief `geometry_vertex::upright` of an isometric view's walls facing
+///        down-right and down-left on the ground (lighting.frag.glsl).
+constexpr float kFacesRight = 253.0f / 255.0f;
+constexpr float kFacesLeft = 252.0f / 255.0f;
+
 /// @brief `geometry_vertex::upright` of a column @p dx world units right of
 ///        the x it is judged at: 2 + (128 + dx / 2) / 255, which the geometry
 ///        shader tells apart from a plain upright pixel (1).
@@ -5683,7 +5718,7 @@ float upright_offset_code(float dx) {
 ///        swap the map's x and y first.
 void turn_normals(geometry_vertex& v, view_heading heading) {
   const float mx = v.normal_x, my = v.normal_y;
-  switch (heading) {
+  switch (quarter_heading(heading)) {
   case view_heading::east:
     v.normal_x = 2.0f * my;
     v.normal_y = -2.0f * mx;
@@ -5698,6 +5733,11 @@ void turn_normals(geometry_vertex& v, view_heading heading) {
     break;
   default:
     break;
+  }
+  // Two more: turn the result an eighth (spec/61_isometric_view).
+  if (is_diagonal(heading)) {
+    v.normal_x += std::copysign(2.0f, v.normal_x);
+    v.normal_y += std::copysign(2.0f, v.normal_y);
   }
 }
 
@@ -6122,6 +6162,10 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       for (int i = 0; i < 4; ++i)
         corners[i] = {view.turn(w.ground[i]), w.heights[i], u[i], v[i]};
     }
+    // Along the diagonal every wall stands at an angle: the lighting pass is
+    // told which way it faces (lighting.frag.glsl).
+    const bool angled = is_diagonal(view.heading) && !w.flat();
+    const float facing = !angled ? 1.0f : a.y > b.y ? kFacesRight : kFacesLeft;
     geometry_vertex verts[4];
     for (int i = 0; i < 4; ++i) {
       const auto& c = corners[i];
@@ -6142,7 +6186,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       // A raised floor is lit as ground at its screen position (DESIGN 4.1).
       if (lit_upright && !w.flat()) {
         v.height = (draw.to_clip(c.ground).y - p.y) * facing_scale;
-        v.upright = 1.0f;
+        v.upright = facing;
       }
     }
     append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
@@ -6167,16 +6211,25 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       shadow_rec->cells.push_back(rec);
       continue;
     }
-    // A face-on wall hides the floor shadows behind it and receives its own.
-    // Side walls (perspective only) are not shadow receivers.
-    if (shadow_rec && std::abs(a.y - b.y) < 1e-3f) {
+    // A face-on wall hides the floor shadows behind it and receives its own,
+    // as do an isometric view's. Side walls (perspective only) are not shadow
+    // receivers.
+    if (shadow_rec && (angled || std::abs(a.y - b.y) < 1e-3f)) {
       shadow_receiver rec;
       rec.owner = owner;
       rec.part = tile_shadow_part(w.cell) ^ (static_cast<uint64_t>(w.at.face) << 34) ^
           (static_cast<uint64_t>(static_cast<uint8_t>(w.at.level)) << 40);
       rec.world.tx = (a.x + b.x) * 0.5f;
-      rec.world.ty = a.y;
-      const float half = std::abs(b.x - a.x) * 0.5f;
+      rec.world.ty = (a.y + b.y) * 0.5f;
+      const float half = (b - a).length() * 0.5f;
+      if (angled) {
+        rec.axis = (b - a) / (2.0f * half);
+        rec.quad = true;
+        for (int i = 0; i < 4; ++i) {
+          rec.quad_clip[i] = {verts[i].x, verts[i].y};
+          rec.quad_w[i] = verts[i].w;
+        }
+      }
       rec.local = rect{{-half, -w.top}, {half, -w.bottom}};
       rec.uv_min = {u0, entry->uv.min.y};
       rec.uv_max = {u1, entry->uv.max.y};
@@ -6222,6 +6275,8 @@ struct gpu_lighting_uniforms {
   int32_t occlusion_samples; ///< Row length of the occlusion map.
   int32_t occlusion_taps;    ///< Soft-edge filter taps (1, 5 or 13).
   int32_t _pad2b;
+  float ground_squash; ///< `view_2d::ground_squash()` (spec/61_isometric_view).
+  float _ground_pad[3];
   gpu_light_uniform lights[kMaxLights];
   gpu_sight_uniforms sight; ///< Spec 52: the third output.
 };
@@ -7090,8 +7145,14 @@ static std::optional<rect> ui_cell_bounds(object& obj, const mesh_cell_ref& cell
 /// @brief @p world_box (layer space) as a clip-space box under @p view.
 static rect clip_space_box(const view_2d& view, const rect& world_box) {
   const vec2 a = view.to_clip(world_box.min);
-  const vec2 b = view.to_clip(world_box.max);
-  return rect{{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
+  rect out{a, a};
+  // All four corners: an isometric view turns the box into a diamond.
+  for (const vec2 corner : {vec2{world_box.max.x, world_box.min.y}, world_box.max, vec2{world_box.min.x, world_box.max.y}}) {
+    const vec2 p = view.to_clip(corner);
+    out.min = {std::min(out.min.x, p.x), std::min(out.min.y, p.y)};
+    out.max = {std::max(out.max.x, p.x), std::max(out.max.y, p.y)};
+  }
+  return out;
 }
 
 void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
@@ -7294,6 +7355,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     horizon = scene_cam.found ? scene_cam.horizon : 2.0f * sc->cell_size();
   }
 #endif
+  heading = heading_for(heading, pitch);
   view_2d base_view{{camera_x, camera_y}, camera_zoom, {float(rw), float(rh)}, {}, perspective, lean, heading};
   base_view.pitch = pitch;
   base_view.horizon = horizon;
@@ -7380,6 +7442,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   uniforms.camera_y = camera_y;
   uniforms.camera_zoom = camera_zoom;
   uniforms.camera_perspective = pitch == view_pitch::side ? 0.0f : base_view.perspective;
+  uniforms.ground_squash = base_view.ground_squash();
   uniforms.viewport_width = float(rw);
   uniforms.viewport_height = float(rh);
   uniforms.light_count = 0;
@@ -7949,8 +8012,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // world direction the cells do not cover: query with a margin.
     rect view_rect = lv.visible_rect();
     if (lv.heading != view_heading::north) {
-      view_rect.min = view_rect.min - vec2{kTurnedCullMargin, kTurnedCullMargin};
-      view_rect.max = view_rect.max + vec2{kTurnedCullMargin, kTurnedCullMargin};
+      const float margin = kTurnedCullMargin / lv.ground_squash();
+      view_rect.min = view_rect.min - vec2{margin, margin};
+      view_rect.max = view_rect.max + vec2{margin, margin};
     }
     std::vector<mesh_cell_ref> cells = lyr.query(view_rect);
     tilemap_visibility tile_vis;
@@ -8510,7 +8574,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     vs.center = screen_view.camera;
     vs.zoom = screen_view.zoom;
     vs.visible = screen_view.visible_rect();
-    vs.direction = screen_view.heading;
+    vs.direction = quarter_heading(screen_view.heading);
     const ImVec2 mouse = ImGui::GetMousePos();
     const ImVec2 item_min = ImGui::GetItemRectMin();
     const ImVec2 item_max = ImGui::GetItemRectMax();
