@@ -1,6 +1,6 @@
 # 59_tilemap_ambient_occlusion -- contact darkening from the tile grid
 
-Status: proposed, not started. Steps: [PLAN.md](PLAN.md).
+Status: implemented. Steps: [PLAN.md](PLAN.md).
 
 Builds on [../57_one_tilemap_model/DESIGN.md](../57_one_tilemap_model/DESIGN.md)
 (faces, levels), [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md) (wall
@@ -88,6 +88,8 @@ Special cases:
   as it is drawn. Block walls painted with *Sides* work all round. Where a
   one-sided wall ends, the outer corner may stop at the tile border on the
   unpainted side; painting both sides (as for a wall seen from both) fixes it.
+- A block in the air has an underside, which no face can hold: it darkens what
+  is below it only where the floor of its level is painted.
 
 ### 3.2 Which tiles occlude
 
@@ -174,7 +176,7 @@ case.
    check.
 3. If it differs, a chunk is rebuilt when next drawn, if its **chunk stamp**
    changed: the revisions of the chunk and its eight neighbours, on every face
-   and level. Painting a tile therefore rebuilds only the chunks around it.
+   and level that has them. Painting a tile therefore rebuilds only the chunks around it.
 4. Each tile or wall quad is followed by the bands of its mask.
 
 The cache holds 256 masks (256 bytes) per *drawn* chunk of each face and
