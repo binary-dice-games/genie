@@ -192,7 +192,8 @@ Faces cannot be sorted by one y value: a Y wall spans a whole row. On a
 `YSort` or `Axis` layer a volume map is ordered with the layer's objects as
 follows (view space; "row" is one cell of view depth):
 
-1. All floor faces (the ground).
+1. All floor faces (the ground; higher floors and ramps join the rows, see
+   [54](../54_tilemap_levels/DESIGN.md) section 3.3).
 2. Then, row by row from far to near:
    1. Side walls of the row split it into column intervals. Draw the
       intervals from the screen's outer edges toward the camera column: the

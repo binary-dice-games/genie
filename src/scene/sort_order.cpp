@@ -268,7 +268,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     } else {
       v.point = as_viewed(sort_point(*it.root), heading);
     }
-    if (rows.lattice && !v.wall) {
+    if (!v.wall) {
       v.z = placed_height(*it.root);
       if (const auto* sprite = dynamic_cast<sprite_component*>(it.root->find_component("SpriteComponent"_key)))
         v.half_width = 0.5f * sprite->width() * it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();

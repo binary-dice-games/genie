@@ -455,8 +455,14 @@ volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
   view.heading = heading_;
   const float z = (map_.owner() ? placed_height(*map_.owner()) : 0.0f) +
       static_cast<float>(at.level) * grid_.cell_size().y * world_.m11;
-  if (is_floor_like(at.face))
-    return {true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, true, z};
+  if (is_floor_like(at.face)) {
+    volume_item item{true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, true, z};
+    if (is_ramp(at.face)) {
+      const float high = map_.ramp_run_at(cell, at.level).value_or(ramp_run{at.face, at.level}).high();
+      item.rise = (high - static_cast<float>(at.level)) * grid_.cell_size().y * world_.m11;
+    }
+    return item;
+  }
   const vec2 a = world_.apply(from), b = world_.apply(to);
   // Which way it runs along the grid, seen from the quarter view.
   const vec2 run = view.quarter_turn(b - a);
@@ -723,8 +729,10 @@ volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, v
         size.y * std::abs(world.m11)};
     return rows;
   }
-  return {view.turn_vector(world.apply({0.0f, 0.0f})).y, std::abs(view.turn_vector(world.apply_vector(size)).y),
-      view.turn_vector(camera).x};
+  volume_rows rows{view.turn_vector(world.apply({0.0f, 0.0f})).y,
+      std::abs(view.turn_vector(world.apply_vector(size)).y), view.turn_vector(camera).x};
+  rows.level_height = size.y * std::abs(world.m11);
+  return rows;
 }
 
 void order_walls(const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera,
@@ -770,13 +778,13 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
     int32_t u = 0, v = 0;      ///< A face: the cell whose near side or floor it is.
     float depth = 0.0f;
     float z = 0.0f;            ///< In levels.
+    float rise = 0.0f;         ///< A ramp's, in levels.
     std::vector<size_t> after; ///< Nodes drawn after this one.
     size_t waits = 0;          ///< Undrawn nodes drawn before this one.
   };
   std::vector<size_t> order;
   order.reserve(items.size());
   std::vector<node> nodes;
-  std::vector<std::pair<float, size_t>> ground;
   std::map<int32_t, std::vector<size_t>> columns;
   for (size_t i = 0; i < items.size(); ++i) {
     const volume_item& item = items[i];
@@ -785,10 +793,7 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
     n.at = to_lattice(item.point);
     n.depth = n.at.x + n.at.y;
     n.z = item.z / unit;
-    if (item.top && item.level == 0) {
-      ground.emplace_back(n.depth, i); // a ramp on the ground
-      continue;
-    }
+    n.rise = item.rise / unit;
     if (!item.wall) {
       const volume_item* last = i > 0 ? &items[i - 1] : nullptr;
       if (last && !last->wall && !nodes.empty() && last->point.x == item.point.x && last->point.y == item.point.y &&
@@ -807,9 +812,6 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
       columns[n.u - n.v - 1].push_back(nodes.size());
     nodes.push_back(std::move(n));
   }
-  std::stable_sort(ground.begin(), ground.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-  for (const auto& entry : ground)
-    order.push_back(entry.second);
 
   auto tie_nodes = [&](size_t first, size_t second) {
     nodes[first].after.push_back(second);
@@ -843,8 +845,11 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
         const bool past_u = at.x > static_cast<float>(face.u + 1) + kEps;
         const bool past_v = at.y > static_cast<float>(face.v + 1) + kEps;
         const bool past = item.top ? past_u || past_v : item.side ? past_u : past_v;
-        const bool above = z >= face.z + (item.top ? 0.0f : 1.0f) - 0.01f;
         const bool over = at.x >= static_cast<float>(face.u) - kEps && at.y >= static_cast<float>(face.v) - kEps;
+        // What stands in a ramp's cell stands on its slope; behind it, the
+        // ramp hides whatever is lower than its high edge.
+        const float height = !item.top ? 1.0f : over ? 0.0f : face.rise;
+        const bool above = z >= face.z + height - 0.01f;
         if (past || (above && over)) {
           behind = f;
           front.reset();
@@ -860,18 +865,22 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
   }
 
   using entry = std::pair<float, size_t>;
-  std::priority_queue<entry, std::vector<entry>, std::greater<>> ready;
+  // Faces go before objects: the ties hold back every face that hides an
+  // object, so the floor in front of an object does not cut its feet.
+  using ready_entry = std::tuple<bool, float, size_t>;
+  auto ready_node = [&](size_t i) { return ready_entry{!items[nodes[i].items[0]].wall, nodes[i].depth, i}; };
+  std::priority_queue<ready_entry, std::vector<ready_entry>, std::greater<>> ready;
   std::set<entry> waiting;
   for (size_t i = 0; i < nodes.size(); ++i) {
     if (nodes[i].waits == 0)
-      ready.emplace(nodes[i].depth, i);
+      ready.push(ready_node(i));
     else
       waiting.emplace(nodes[i].depth, i);
   }
   while (!ready.empty() || !waiting.empty()) {
     size_t i;
     if (!ready.empty()) {
-      i = ready.top().second;
+      i = std::get<2>(ready.top());
       ready.pop();
     } else {
       // A wide card crossing a corner has no right order: the farthest goes.
@@ -884,7 +893,7 @@ std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, co
       node& n = nodes[next];
       if (n.waits > 0 && --n.waits == 0) {
         waiting.erase({n.depth, next});
-        ready.emplace(n.depth, next);
+        ready.push(ready_node(next));
       }
     }
   }
@@ -911,35 +920,61 @@ std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, con
     if (v.wall && v.side)
       sides[side_key(v)].insert(distance(v));
 
+  // Interval 0 is the camera's; the wall of rank n stands between the
+  // intervals n + 1 and n.
+  auto interval_of = [&](const volume_item& v) {
+    int64_t rank = 0;
+    if (const auto it = sides.find(side_key(v)); it != sides.end())
+      rank = std::distance(it->second.begin(), it->second.lower_bound(distance(v)));
+    return v.wall && v.side ? -(2 * rank + 1) : -2 * rank;
+  };
+  // Floors and ramps lie among the objects of their interval. From the side
+  // floors are drawn before the row's objects instead, ramps are not.
+  auto among_objects = [&](const volume_item& v) { return v.top && (!rows.side_eye || v.rise > 0.0f); };
+  const float unit = rows.level_height > 0.0f ? rows.level_height : 1.0f;
+  auto level_of = [&](const volume_item& v) { return static_cast<int32_t>(std::floor(v.z / unit + 0.01f)); };
+  // The levels of those floors and ramps in each interval of each row.
+  auto interval_key = [&](const volume_item& v) {
+    return std::tuple{row_of(v), v.point.x < rows.camera_x, interval_of(v)};
+  };
+  std::map<std::tuple<int64_t, bool, int64_t>, std::set<int32_t>> floors;
+  for (const volume_item& v : items)
+    if (among_objects(v))
+      floors[interval_key(v)].insert(level_of(v));
+
   struct key {
     int64_t row;
     int phase;
     int64_t interval;
+    int32_t floor; ///< Level of the floor or ramp it is or stands on.
+    bool object;   ///< Not a floor or ramp.
     float near, x;
   };
   std::vector<key> keys;
   keys.reserve(items.size());
   for (const volume_item& v : items) {
-    key k{row_of(v), v.wall && !v.side ? 1 : 0, 0, 0.0f, 0.0f};
-    if (v.top && v.level == 0 && !rows.side_eye) {
-      // A ramp on the ground (the only top face of level 0) is ground too:
-      // before everything standing on it.
-      k.row = std::numeric_limits<int64_t>::min();
-    } else if (v.top && rows.side_eye) {
+    key k{row_of(v), v.wall && !v.side ? 1 : 0, 0, std::numeric_limits<int32_t>::min(), true, 0.0f, 0.0f};
+    if (among_objects(v)) {
+      k.phase = 0;
+      k.interval = interval_of(v);
+      k.floor = level_of(v);
+      k.object = false;
+      k.near = -distance(v);
+    } else if (v.top) {
       k.phase = -1;
       k.near = -std::abs(static_cast<float>(v.level) - *rows.side_eye);
       k.x = -distance(v);
     } else if (k.phase == 1) {
-      // A top face covers the walls under it, not those standing on it.
-      k.near = static_cast<float>(v.level) - (v.top ? 0.5f : 0.0f);
+      k.near = static_cast<float>(v.level);
       k.x = -distance(v);
     } else {
-      // Interval 0 is the camera's; the wall of rank n stands between the
-      // intervals n + 1 and n.
-      int64_t rank = 0;
-      if (const auto it = sides.find(side_key(v)); it != sides.end())
-        rank = std::distance(it->second.begin(), it->second.lower_bound(distance(v)));
-      k.interval = v.wall ? -(2 * rank + 1) : -2 * rank;
+      k.interval = interval_of(v);
+      if (!v.wall) {
+        // Objects standing on no floor here, or on the same one, go by depth.
+        if (const auto it = floors.find(interval_key(v)); it != floors.end())
+          if (const auto over = it->second.upper_bound(level_of(v)); over != it->second.begin())
+            k.floor = *std::prev(over);
+      }
       k.near = v.wall ? static_cast<float>(v.level) : v.point.y;
       k.x = v.point.x;
     }
@@ -950,9 +985,59 @@ std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, con
   std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
     const key& p = keys[a];
     const key& q = keys[b];
-    return std::tie(p.row, p.phase, p.interval, p.near, p.x) < std::tie(q.row, q.phase, q.interval, q.near, q.x);
+    return std::tie(p.row, p.phase, p.interval, p.floor, p.object, p.near, p.x) <
+        std::tie(q.row, q.phase, q.interval, q.floor, q.object, q.near, q.x);
   });
-  return order;
+  if (floors.empty() || rows.side_eye)
+    return order;
+
+  // The feet of an object near its row's near line reach over the next row's
+  // floor, which would cut them. Hold objects back, in their order, until a
+  // face that can hide one comes, at most to the end of the next row.
+  std::map<int64_t, std::vector<size_t>> ramps;
+  for (size_t i = 0; i < items.size(); ++i)
+    if (items[i].top && items[i].rise > 0.0f)
+      ramps[keys[i].row].push_back(i);
+  const float eps = 0.01f * unit;
+  // Whether object @p o stands on a ramp of level @p z: the ramp cells of that
+  // level in front of it continue the slope.
+  auto on_ramp = [&](size_t o, float z) {
+    const auto it = ramps.find(keys[o].row);
+    return it != ramps.end() && std::any_of(it->second.begin(), it->second.end(), [&](size_t i) {
+      return std::abs(items[i].point.x - items[o].point.x) <= 0.5f * h && std::abs(items[i].z - z) < eps;
+    });
+  };
+  auto can_hide = [&](size_t face, size_t o) {
+    const volume_item &f = items[face], &v = items[o];
+    // Lines of sight lean toward the camera's column, so what is on that side
+    // of the object hides it from farther away. Shares of a (square) cell; the
+    // margins of a card up to two cells wide are taken to be empty.
+    constexpr float kInner = 0.75f, kOuter = 0.35f;
+    const bool inner = (f.point.x < v.point.x) == (rows.camera_x < v.point.x);
+    const float gap = std::abs(f.point.x - v.point.x) - (f.side ? 0.0f : 0.5f * h);
+    if (gap >= std::max((inner ? kInner : kOuter) * h, v.half_width > h ? v.half_width : 0.0f))
+      return false;
+    if (!f.top)
+      return f.z + unit > v.z + eps && !(f.side && !inner);
+    return f.z + f.rise > v.z + eps && !(f.rise > 0.0f && on_ramp(o, f.z));
+  };
+  std::vector<size_t> out;
+  out.reserve(order.size());
+  std::vector<size_t> held;
+  for (const size_t i : order) {
+    if (!items[i].wall) {
+      held.push_back(i);
+      continue;
+    }
+    size_t release = held.size();
+    while (release > 0 && keys[held[release - 1]].row + 1 >= keys[i].row && !can_hide(i, held[release - 1]))
+      --release;
+    out.insert(out.end(), held.begin(), held.begin() + static_cast<std::ptrdiff_t>(release));
+    held.erase(held.begin(), held.begin() + static_cast<std::ptrdiff_t>(release));
+    out.push_back(i);
+  }
+  out.insert(out.end(), held.begin(), held.end());
+  return out;
 }
 
 } // namespace bdg::genie
