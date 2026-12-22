@@ -217,15 +217,43 @@ Walls marks them if you want).
 of a block. A wall with thickness is at least one cell: choose **Sides** to
 paint all four side faces of the blocks under the brush or rectangle (a
 stamp gives each face one of its columns), then **Top** to paint over them. Top paints the upper face of the blocks
-on the active **Level** (Tiles panel, `PgUp`/`PgDn`), which is the floor of
+on the active **Floor (Z)** (Tiles panel, `PgUp`/`PgDn`), which is the floor of
 the level above; hover where the top face is drawn, one cell up the screen.
-For a wall two levels tall, set Level to 1. Raised floors do not collide;
+For a wall two levels tall, set the floor to 1. Raised floors do not collide;
 navigation walks on them (below).
+
+**Floors and slices.** The Tiles panel has one slider per grid axis, each from
+-32 to 32, and every Scene window paints on the one its view cuts:
+
+| Slider | Painted from |
+|---|---|
+| **Floor (Z)** | `Top` and `Isometric` views |
+| **Front slice (Y)** | `Side` views looking north or south |
+| **Side slice (X)** | `Side` views looking east or west |
+
+`PgUp`/`PgDn` move the slider of the view under the mouse. Floors below 0 are
+underground: the ground is drawn over them, so turn on **Highlight slice** (`H`)
+to see them. It fades every tile outside the floor or slice of each view.
+Navigation does not walk on underground floors.
+
+**Several views.** **Window > Scene 2**, **Scene 3** and **Scene 4** open more
+views of the same scene. They are ordinary windows that dock anywhere (by
+default in a grid with the first), and each has its own 2D/3D, Top/Side/Isometric,
+direction, render mode and camera, so you can paint the floor in one and the
+walls in another. Every tool works in all of them; menus and shortcuts act
+on the view you clicked last.
+
+While a tile tool is active, each view also shows what the others do: the block
+under the mouse as a yellow box, and the slices the other open views paint on as
+strips (floor blue, front slice green, side slice red). Turning off the tile grid
+(View menu) hides them.
 
 **Ramps.** A ramp is a third kind of face beside floors and walls: a floor
 that rises from its level to the next. Choose **Ramp** in the Tiles panel and
-the side it rises toward in **Rises toward** (North, East, South, West, in
-world directions), then paint on the active Level like a floor. Contiguous
+paint on the active floor like a floor tile. The ramp rises the way the view
+looks; click it again with the same tile to turn it clockwise, a quarter turn
+per click. **Rises toward** fixes a world side for new ramps instead (North,
+East, South, West). Contiguous
 ramp cells of one direction and level form a run that rises exactly one level
 over its length, so longer runs are gentler; the tile image's top points
 uphill. A cell holds one floor or one ramp per level: painting one replaces
@@ -459,8 +487,8 @@ Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
 `"nav_mode"`, `"elevation"` or `"depth"`) are not read.
 
 **Painting.** Switch the Scene view's **Top / Side / Isometric** button. The tools paint
-columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks
-it); `Wall` paints the face turned to you, with terrain transitions between
+columns and heights of one depth row, or of one column when looking east or
+west (the **Front slice** and **Side slice** sliders, `PgUp`/`PgDn`); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
 that row, and move gizmos change x and height (z). **View > Hide Nearer Slices**
 hides the rows in front of it.

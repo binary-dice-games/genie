@@ -125,6 +125,16 @@ constexpr const char* kSeparator = "\"type\":\"Separator\"";
 constexpr const char* kPivotItems[] = {"Selection Center", "Individual Pivots", "Active Object"};
 constexpr const char* kPivotLabels[] = {"Center", "Individual", "Active"};
 
+/// Key of Scene view @p view's window: "scene", "scene2"... "scene4".
+std::string scene_window(int32_t view) {
+  return view == 0 ? "scene" : "scene" + std::to_string(view + 1);
+}
+
+/// Its title: "Scene", "Scene 2"...
+std::string scene_title(int32_t view) {
+  return view == 0 ? "Scene" : "Scene " + std::to_string(view + 1);
+}
+
 /// Display names of `viewport_debug_view`, by enum index.
 const std::vector<std::string>& debug_view_names() {
   static const std::vector<std::string> names{
@@ -266,6 +276,7 @@ editor_shell::~editor_shell() {
       gs.event_manager->unsubscribe(scene_changed_sub_);
       gs.event_manager->unsubscribe(select_sub_);
       gs.event_manager->unsubscribe(history_sub_);
+      gs.event_manager->unsubscribe(view_sub_);
     }
   };
   if (wish::detail::current_context) {
@@ -304,10 +315,10 @@ std::shared_ptr<Panel> editor_shell::make_panel(key_t klass, const std::string& 
   return panel;
 }
 
-void editor_shell::bind(const std::string& path, action act, std::string arg) {
+void editor_shell::bind(const std::string& path, action act, std::string arg, int32_t view) {
   auto it = path_ids_.find(path);
   if (it != path_ids_.end())
-    actions_[it->second] = bound_action{act, std::move(arg)};
+    actions_[it->second] = bound_action{act, std::move(arg), view};
 }
 
 wish::ui_element_ptr editor_shell::element(const std::string& path) const {
@@ -315,6 +326,44 @@ wish::ui_element_ptr editor_shell::element(const std::string& path) const {
   auto key = path.empty() ? internal_root_key_ : internal_root_key_ + "." + path;
   auto it = s.ui_objects.find(key);
   return it != s.ui_objects.end() ? it->second : wish::ui_element_ptr{};
+}
+
+wish::ui_element_ptr editor_shell::active_viewport(context& gs) const {
+  return element(scene_window(gs.editor_manager ? gs.editor_manager->active_view() : 0) + ".view");
+}
+
+wish::ui_element_ptr editor_shell::panel(const std::string& short_name) const {
+  if (auto own = element(short_name))
+    return own;
+  const auto path = panel_paths_.find(short_name);
+  if (path == panel_paths_.end())
+    return {};
+  auto& objects = const_cast<editor_shell*>(this)->sess().ui_objects;
+  auto it = objects.find(path->second);
+  return it != objects.end() ? it->second : wish::ui_element_ptr{};
+}
+
+void editor_shell::sync_scene_views(context& gs) {
+  auto& em = *gs.editor_manager;
+  auto open = [&](int32_t v) {
+    auto window = element(scene_window(v));
+    return window && window->get_as<bool>("visible"_key, true);
+  };
+  auto active = active_viewport(gs);
+  for (int32_t v = 0; v < kMaxSceneViews; ++v) {
+    if (views_opened_[static_cast<size_t>(v)] || !open(v))
+      continue;
+    views_opened_[static_cast<size_t>(v)] = true;
+    if (auto view = element(scene_window(v) + ".view"); view && active)
+      for (const key_t part : {"camera_position"_key, "camera_zoom"_key})
+        (*view)[part] = (*active)[part];
+  }
+  if (!open(em.active_view()))
+    for (int32_t v = 0; v < kMaxSceneViews; ++v)
+      if (open(v)) {
+        em.set_active_view(v);
+        break;
+      }
 }
 
 std::string editor_shell::build_layout_json(context& gs) {
@@ -395,8 +444,10 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("mode", "\"type\":\"Menu\",\"label\":\"&Render Mode\"," + modes.str());
 
   children_builder window;
-  window.add("scene", menu_item("&Scene", {}, genie_icon("scene")))
-      .add("game", menu_item("&Game", {}, genie_icon("camera")))
+  window.add("scene", menu_item("&Scene", {}, genie_icon("scene")));
+  for (int32_t v = 1; v < kMaxSceneViews; ++v)
+    window.add(scene_window(v), menu_item("Scene &" + std::to_string(v + 1), {}, genie_icon("scene")));
+  window.add("game", menu_item("&Game", {}, genie_icon("camera")))
       .add("hierarchy", menu_item("&Hierarchy", {}, wish_icon("tree")))
       .add("inspector", menu_item("&Inspector", {}, wish_icon("tune")))
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
@@ -487,24 +538,27 @@ std::string editor_shell::build_layout_json(context& gs) {
          "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
          "(, and . turn it)\"," + directions.str())
       .add("mode", "\"type\":\"MenuButton\",\"label\":\"Lit\",\"icon\":" + q(genie_icon("render_mode")) + "," + modes.str())
+      .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
+      .add("reset", icon_button(genie_icon("center"), "Reset Camera"))
       .add("gizmos",
           "\"type\":\"MenuButton\",\"label\":\"Icons\",\"tooltip\":\"Which component icons the Scene view draws\"," +
               gizmo_items.str())
       .add("language",
           "\"type\":\"MenuButton\",\"label\":\"Language\",\"tooltip\":\"Preview the game's text in a "
           "language\"," + language_items.str())
-      .add("frame", icon_button(genie_icon("frame"), "Frame Selected (F)"))
-      .add("reset", icon_button(genie_icon("center"), "Reset Camera"))
       // Which layer the grid, pan/zoom and Create use
       // (spec/25_camera_parallax/DESIGN.md section 6.3).
       .add("layer", "\"type\":\"Label\",\"text\":\"\"");
   std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
-  children_builder scene_children;
-  scene_children.add("bar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + bar.str())
-      .add(
-          "view",
-          "\"type\":\"Viewport\",\"scene\":" + q(scene_name) +
-              ",\"width\":-1,\"height\":-1");
+  auto scene_window_json = [&](int32_t v) {
+    children_builder scene_children;
+    scene_children.add("bar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + bar.str())
+        .add("view", "\"type\":\"Viewport\",\"scene\":" + q(scene_name) + ",\"view\":" + std::to_string(v) +
+                ",\"width\":-1,\"height\":-1");
+    return "\"type\":\"Window\",\"title\":" + q(scene_title(v)) + ",\"width\":800,\"height\":600,\"visible\":" +
+        (v == 0 ? "true" : "false") + ",\"flags\":" +
+        std::to_string(8 /* NoScrollbar */ | 16 /* NoScrollWithMouse */) + "," + scene_children.str();
+  };
 
   // Default dock layout (DESIGN section 3): Hierarchy | Scene | Inspector,
   // Assets and friends tabbed below the Scene. Tabs follow the listed order.
@@ -527,6 +581,9 @@ std::string editor_shell::build_layout_json(context& gs) {
     r << ratio;
     return "\"type\":\"DockSplit\",\"dir\":\"" + std::string(dir) + "\",\"ratio\":" + r.str() + "," + c.str();
   };
+  // The Scene windows quarter the centre; the closed ones take no room.
+  const std::string scenes = split("right", 0.5f, split("down", 0.5f, area({"scene4"}), area({"scene2"})),
+      split("down", 0.5f, area({"scene3"}), area({"scene", "game"}, "scene")));
   std::string tree = split(
       "left",
       0.23f,
@@ -535,18 +592,16 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.42f,
           area({"inspector", "tiles", "sketch", "history"}, "inspector"),
-          split("down", 0.45f, area({"assets", "animation", "navigation", "log", "performance"}, "assets"), area({"scene", "game"}, "scene"))));
+          split("down", 0.45f, area({"assets", "animation", "navigation", "log", "performance"}, "assets"), scenes)));
   children_builder layout;
   layout.add("root", tree);
 
   children_builder root;
   root.add("menu", "\"type\":\"MenuBar\"," + menu.str())
-      .add("toolbar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + toolbar.str())
-      .add(
-          "scene",
-          "\"type\":\"Window\",\"title\":\"Scene\",\"width\":800,\"height\":600,\"flags\":" +
-              std::to_string(8 /* NoScrollbar */ | 16 /* NoScrollWithMouse */) + "," + scene_children.str())
-      .add(
+      .add("toolbar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + toolbar.str());
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    root.add(scene_window(v), scene_window_json(v));
+  root.add(
           "game",
           "\"type\":\"Window\",\"title\":\"Game\",\"width\":800,\"height\":600,\"flags\":" +
               std::to_string(8 | 16) +
@@ -598,14 +653,16 @@ void editor_shell::on_init() {
           it->second->get_as<int32_t>("flags"_key, 0) | (1 << 12); // NoFocusOnAppearing
   build_ = dynamic::instantiate<build_window>("genie"_key, "BuildWindow"_key);
   build_->init(ctx(), sync_ctx_);
-  panel_paths_["scene"] = internal_root_key_ + "_scene";
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    panel_paths_[scene_window(v)] = internal_root_key_ + "_" + scene_window(v);
   panel_paths_["game"] = internal_root_key_ + "_game";
 
   auto tree = wish::import_json(build_layout_json(gs));
   path_ids_ = stamp_ids(ctx(), tree);
-  // The Scene Window's __path__ is its ImGui identity (and what DockArea
+  // A Scene Window's __path__ is its ImGui identity (and what DockArea
   // names): make it unique per shell rather than the bare relative "scene".
-  tree.with("scene", [&](const auto& e) { (*e)["__path__"_key] = panel_paths_["scene"]; });
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    tree.with(scene_window(v), [&](const auto& e) { (*e)["__path__"_key] = panel_paths_[scene_window(v)]; });
   tree.with("game", [&](const auto& e) { (*e)["__path__"_key] = panel_paths_["game"]; });
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
@@ -652,15 +709,10 @@ void editor_shell::on_init() {
   bind("toolbar.sketch", action::toggle_sketch_mode);
   for (size_t i = 0; i < debug_view_names().size(); ++i) {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
-    bind("scene.bar.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
-  for (size_t i = 0; i < preview_languages_.size(); ++i)
-    bind("scene.bar.language.l" + std::to_string(i), action::preview_language, preview_languages_[i]);
-  for (size_t i = 0; i < gizmo_categories_.size(); ++i)
-    bind("scene.bar.gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i]);
   for (const char* p :
-      {"scene", "game", "hierarchy", "inspector", "assets", "navigation", "log", "tiles", "sketch", "history",
-           "animation", "performance"})
+      {"scene", "scene2", "scene3", "scene4", "game", "hierarchy", "inspector", "assets", "navigation", "log",
+           "tiles", "sketch", "history", "animation", "performance"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -692,12 +744,21 @@ void editor_shell::on_init() {
   bind("toolbar.post_fx", action::toggle_post_preview);
   bind("toolbar.nav", action::toggle_nav_overlay);
   bind("toolbar.physics", action::toggle_physics_overlay);
-  bind("scene.bar.frame", action::frame_selected);
-  bind("scene.bar.pitch", action::view_pitch_toggle);
-  bind("scene.bar.view3d", action::toggle_view_perspective);
-  bind("scene.bar.reset", action::reset_camera);
-  for (int i = 0; i < 4; ++i)
-    bind("scene.bar.direction.d" + std::to_string(i), action::view_direction, std::to_string(i));
+  for (int32_t v = 0; v < kMaxSceneViews; ++v) {
+    const std::string bar = scene_window(v) + ".bar.";
+    bind(bar + "frame", action::frame_selected, {}, v);
+    bind(bar + "pitch", action::view_pitch_toggle, {}, v);
+    bind(bar + "view3d", action::toggle_view_perspective, {}, v);
+    bind(bar + "reset", action::reset_camera, {}, v);
+    for (int i = 0; i < 4; ++i)
+      bind(bar + "direction.d" + std::to_string(i), action::view_direction, std::to_string(i), v);
+    for (size_t i = 0; i < debug_view_names().size(); ++i)
+      bind(bar + "mode.m" + std::to_string(i), action::debug_view, std::to_string(i), v);
+    for (size_t i = 0; i < preview_languages_.size(); ++i)
+      bind(bar + "language.l" + std::to_string(i), action::preview_language, preview_languages_[i], v);
+    for (size_t i = 0; i < gizmo_categories_.size(); ++i)
+      bind(bar + "gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i], v);
+  }
 
   if (gs.editor_manager) {
     frame_requests_seen_ = gs.editor_manager->frame_requests();
@@ -716,6 +777,7 @@ void editor_shell::on_init() {
     // Saves and collapses change only the history (the status line's
     // saved/unsaved marker).
     history_sub_ = gs.event_manager->subscribe(editor_manager::kHistoryChannel, on_change);
+    view_sub_ = gs.event_manager->subscribe(editor_manager::kViewChannel, on_change);
   }
   // The window's close button asks here first (genie::server).
   gs.on_close_requested = [this](context& g) {
@@ -773,8 +835,9 @@ void editor_shell::retarget_scene(context& gs, key_t scene) {
   if (gs.editor_manager)
     gs.editor_manager->set_active_scene(scene);
   std::string name = lookup_registered_key_name(scene.id).value_or(std::string{});
-  if (auto view = element("scene.view"))
-    (*view)["scene"_key] = name;
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    if (auto view = element(scene_window(v) + ".view"))
+      (*view)["scene"_key] = name;
   dynamic patch;
   patch["scene"_key] = name;
   for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(navigation_.get())})
@@ -823,14 +886,14 @@ void editor_shell::refresh_chrome(context& gs) {
   // A panel something else (MCP show_panel) asked to see.
   if (auto [count, name] = em->panel_request(); count != panel_requests_seen_) {
     panel_requests_seen_ = count;
-    const std::string path =
-        (name == "scene" || name == "game") ? internal_root_key_ + "." + name : panel_paths_[name];
-    if (auto it = gs.ui_objects.find(path); it != gs.ui_objects.end() && it->second) {
-      (*it->second)["visible"_key] = true;
-      (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
+    if (auto shown = panel(name)) {
+      (*shown)["visible"_key] = true;
+      (*shown)["focus_request"_key] = shown->get_as<int32_t>("focus_request"_key, 0) + 1;
       sync_performance_collection(gs);
     }
   }
+
+  sync_scene_views(gs);
 
   if (auto [count, request] = em->scene_view_request(); count != view_requests_seen_) {
     view_requests_seen_ = count;
@@ -891,13 +954,9 @@ void editor_shell::refresh_chrome(context& gs) {
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
-  set("scene.bar.view3d", "label"_key, std::string(em->view_perspective() ? "3D" : "2D"));
+  // The menus show the active view, each window's bar its own.
   set("menu.view.view3d", "checked"_key, em->view_perspective());
   set("menu.view.hide_nearer", "checked"_key, em->hide_nearer_slices());
-  set("scene.bar.pitch", "label"_key, std::string(view_pitch_name(em->scene_view_pitch())));
-  set("scene.bar.direction", "label"_key, std::string(view_heading_name(em->view_direction())));
-  for (int i = 0; i < 4; ++i)
-    set("scene.bar.direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction()));
   set("toolbar.post_fx", "checked"_key, em->post_preview());
   set("menu.view.post_fx", "checked"_key, em->post_preview());
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
@@ -911,25 +970,33 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.view.show_sketch", "checked"_key, em->show_sketch());
   set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
   set("toolbar.sketch", "checked"_key, em->sketch_mode());
-  for (size_t i = 0; i < gizmo_categories_.size(); ++i)
-    set("scene.bar.gizmos.g" + std::to_string(i), "checked"_key, em->gizmo_category_visible(gizmo_categories_[i]));
-  auto mode = static_cast<size_t>(em->current_debug_view());
-  for (size_t i = 0; i < debug_view_names().size(); ++i) {
-    set("menu.view.mode.m" + std::to_string(i), "checked"_key, i == mode);
-    set("scene.bar.mode.m" + std::to_string(i), "checked"_key, i == mode);
-  }
-  if (mode < debug_view_names().size()) {
-    const std::string& name = debug_view_names()[mode];
-    set("scene.bar.mode", "label"_key, name.substr(0, name.find(" (")));
-  }
-  set("scene.bar.layer", "text"_key, active_layer_label(gs, scene_name_));
-  if (gs.localization_manager) {
-    const std::string current = gs.localization_manager->requested_language();
-    const std::string shown = gs.localization_manager->language();
-    for (size_t i = 0; i < preview_languages_.size(); ++i)
-      set("scene.bar.language.l" + std::to_string(i), "checked"_key,
-          preview_languages_[i] == (current == "qps" ? current : shown));
-    set("scene.bar.language", "label"_key, "Language: " + (current == "qps" ? std::string{"qps"} : shown));
+  for (size_t i = 0; i < debug_view_names().size(); ++i)
+    set("menu.view.mode.m" + std::to_string(i), "checked"_key, i == static_cast<size_t>(em->current_debug_view()));
+  for (int32_t v = 0; v < kMaxSceneViews; ++v) {
+    const std::string bar = scene_window(v) + ".bar.";
+    set(bar + "view3d", "label"_key, std::string(em->view_perspective(v) ? "3D" : "2D"));
+    set(bar + "pitch", "label"_key, std::string(view_pitch_name(em->scene_view_pitch(v))));
+    set(bar + "direction", "label"_key, std::string(view_heading_name(em->view_direction(v))));
+    for (int i = 0; i < 4; ++i)
+      set(bar + "direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction(v)));
+    for (size_t i = 0; i < gizmo_categories_.size(); ++i)
+      set(bar + "gizmos.g" + std::to_string(i), "checked"_key, em->gizmo_category_visible(gizmo_categories_[i]));
+    const auto mode = static_cast<size_t>(em->current_debug_view(v));
+    for (size_t i = 0; i < debug_view_names().size(); ++i)
+      set(bar + "mode.m" + std::to_string(i), "checked"_key, i == mode);
+    if (mode < debug_view_names().size()) {
+      const std::string& name = debug_view_names()[mode];
+      set(bar + "mode", "label"_key, name.substr(0, name.find(" (")));
+    }
+    set(bar + "layer", "text"_key, active_layer_label(gs, scene_name_));
+    if (gs.localization_manager) {
+      const std::string current = gs.localization_manager->requested_language();
+      const std::string shown = gs.localization_manager->language();
+      for (size_t i = 0; i < preview_languages_.size(); ++i)
+        set(bar + "language.l" + std::to_string(i), "checked"_key,
+            preview_languages_[i] == (current == "qps" ? current : shown));
+      set(bar + "language", "label"_key, "Language: " + (current == "qps" ? std::string{"qps"} : shown));
+    }
   }
 
   // Build (spec/36 section 6.6): off while building, playing, in a built
@@ -953,23 +1020,18 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.edit.play", "label"_key,
       std::string(play == editor_manager::play_state::editing ? "&Play" : "Sto&p"));
   set("menu.edit.pause", "checked"_key, play == editor_manager::play_state::paused);
-  if (auto scene_window = element("scene")) {
-    // The window's ImGui identity is its __path__, so retitling it keeps
-    // its dock placement.
-    (*scene_window)["title"_key] = std::string(play == editor_manager::play_state::playing ? "Scene  - Playing"
-                                                   : play == editor_manager::play_state::paused ? "Scene  - Paused"
-                                                                                               : "Scene");
-  }
+  // A window's ImGui identity is its __path__, so retitling it keeps its dock
+  // placement.
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    set(scene_window(v), "title"_key,
+        scene_title(v) + (play == editor_manager::play_state::playing ? "  - Playing"
+                                 : play == editor_manager::play_state::paused ? "  - Paused"
+                                                                              : ""));
 
   // Window menu: checked = panel visible.
   for (auto& [short_name, path] : panel_paths_) {
-    bool visible = true;
-    auto it = gs.ui_objects.find(path);
-    if (short_name == "scene" || short_name == "game")
-      it = gs.ui_objects.find(internal_root_key_ + "." + short_name);
-    if (it != gs.ui_objects.end() && it->second)
-      visible = it->second->get_as<bool>("visible"_key, true);
-    set("menu.window." + short_name, "checked"_key, visible);
+    const auto window = panel(short_name);
+    set("menu.window." + short_name, "checked"_key, !window || window->get_as<bool>("visible"_key, true));
   }
 
   // Status line: scene, selection, last action.
@@ -1043,6 +1105,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   auto* em = gs.editor_manager.get();
   if (!em)
     return;
+  sync_scene_views(gs); // the active one may just have been closed
+  if (a.view != kActiveView)
+    em->set_active_view(a.view);
   switch (a.act) {
   case action::new_scene:
     guard_unsaved(gs, [this](context& g) { new_scene(g); });
@@ -1092,8 +1157,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     em->request_frame(); // handled in refresh_chrome(), like any panel's request
     break;
   case action::reset_camera:
-    if (auto view = element("scene.view")) {
+    if (auto view = active_viewport(gs)) {
       (*view)["camera_position"_key] = std::vector<float>{0.0f, 0.0f};
+      (*view)["camera_height"_key] = 0.0f;
       (*view)["camera_zoom"_key] = 1.0f;
     }
     break;
@@ -1174,6 +1240,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
       em->set_view_pitch(view_pitch::side);
       // A side view is painted on the faces turned to the viewer.
       em->set_tile_surface(tile_surface::wall);
+      em->notify_view_changed(); // for the Tiles panel
     }
     break;
   }
@@ -1243,13 +1310,11 @@ void editor_shell::run(context& gs, const bound_action& a) {
     em->set_debug_view(static_cast<viewport_debug_view>(std::stoi(a.arg)));
     break;
   case action::toggle_panel: {
-    std::string path = (a.arg == "scene" || a.arg == "game") ? internal_root_key_ + "." + a.arg : panel_paths_[a.arg];
-    auto it = gs.ui_objects.find(path);
-    if (it != gs.ui_objects.end() && it->second) {
-      bool visible = it->second->get_as<bool>("visible"_key, true);
-      (*it->second)["visible"_key] = !visible;
+    if (auto window = panel(a.arg)) {
+      bool visible = window->get_as<bool>("visible"_key, true);
+      (*window)["visible"_key] = !visible;
       if (!visible) // bring a re-shown panel to the front
-        (*it->second)["focus_request"_key] = it->second->get_as<int32_t>("focus_request"_key, 0) + 1;
+        (*window)["focus_request"_key] = window->get_as<int32_t>("focus_request"_key, 0) + 1;
     }
     sync_performance_collection(gs);
     break;
@@ -1257,11 +1322,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::reset_layout:
     if (auto root = element(""))
       (*root)["layout_reset_request"_key] = root->get_as<int32_t>("layout_reset_request"_key, 0) + 1;
-    for (auto& [short_name, path] : panel_paths_) {
-      auto it = gs.ui_objects.find((short_name == "scene" || short_name == "game") ? internal_root_key_ + "." + short_name : path);
-      if (it != gs.ui_objects.end() && it->second)
-        (*it->second)["visible"_key] = true;
-    }
+    // The extra Scene windows are opt-in too.
+    for (auto& [short_name, path] : panel_paths_)
+      if (auto window = panel(short_name))
+        (*window)["visible"_key] = !(short_name.starts_with("scene") && short_name != "scene");
     // The Performance panel stays opt-in: showing it starts collection.
     if (auto it = gs.ui_objects.find(panel_paths_["performance"]); it != gs.ui_objects.end() && it->second)
       (*it->second)["visible"_key] = false;
@@ -1419,7 +1483,7 @@ void editor_shell::frame_selection(context& gs) {
 }
 
 void editor_shell::frame_objects(context& gs, const std::vector<object_ref>& refs, layer* lyr) {
-  auto view = element("scene.view");
+  auto view = active_viewport(gs);
   if (!view)
     return;
   auto bounds = selection_world_bounds(gs, refs);
@@ -1466,7 +1530,7 @@ void editor_shell::apply_view_request(context& gs, const view_request& request) 
     frame_objects(gs, request.frame, lyr);
     return;
   }
-  auto view = element("scene.view");
+  auto view = active_viewport(gs);
   if (!view)
     return;
   if (request.center)

@@ -44,8 +44,12 @@ editor_manager::editor_manager(dynamic&& base, scene_manager_ptr scene_mgr, even
   *tool_.wlock() = transform_tool::none;
   *pivot_mode_.wlock() = pivot_mode::center;
   *gizmo_space_.wlock() = gizmo_space::local;
+  // What the Scene windows first show: top, front, side and isometric.
+  views_[1].pitch = view_pitch::side;
+  views_[2].pitch = view_pitch::side;
+  views_[2].direction = view_heading::east;
+  views_[3].pitch = view_pitch::isometric;
   // Same explicit-initialization rationale as tool_ above.
-  *debug_view_.wlock() = viewport_debug_view::normal;
   *show_grid_.wlock() = false;
   *show_nav_overlay_.wlock() = false;
   *show_physics_overlay_.wlock() = false;
@@ -865,13 +869,23 @@ transform_tool editor_manager::current_tool() const {
   return *tool_.rlock();
 }
 
-void editor_manager::set_debug_view(viewport_debug_view view) {
-  log_debug(kLogRendering, "viewport debug view -> " + std::to_string(static_cast<int>(view)));
-  *debug_view_.wlock() = view;
+bool editor_manager::set_active_view(int32_t view) {
+  const int32_t shown = std::clamp(view, 0, kMaxSceneViews - 1);
+  return active_view_.exchange(shown, std::memory_order_relaxed) != shown;
 }
 
-viewport_debug_view editor_manager::current_debug_view() const {
-  return *debug_view_.rlock();
+void editor_manager::notify_view_changed() {
+  if (event_manager_)
+    event_manager_->send(kViewChannel, key_t{0U}, nullptr);
+}
+
+void editor_manager::set_debug_view(viewport_debug_view mode, int32_t view) {
+  log_debug(kLogRendering, "viewport debug view -> " + std::to_string(static_cast<int>(mode)));
+  view_at(view).mode.store(mode, std::memory_order_relaxed);
+}
+
+viewport_debug_view editor_manager::current_debug_view(int32_t view) const {
+  return view_at(view).mode.load(std::memory_order_relaxed);
 }
 
 void editor_manager::set_show_grid(bool show) {

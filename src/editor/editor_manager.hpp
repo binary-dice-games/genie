@@ -19,6 +19,8 @@
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
 
+#include <algorithm>
+#include <array>
 #include <functional>
 #include <chrono>
 #include <cstddef>
@@ -63,6 +65,25 @@ enum class tile_tool { none, brush, rect, fill, erase, pick };
 ///        active level rising toward `tile_ramp_rise()` (spec/54_tilemap_levels).
 enum class tile_surface { floor, wall, sides, top, ramp };
 
+/// @brief The slices of the scene grid the tile tools paint on: a level (z)
+///        in top and isometric views, a depth row (y) in side views looking
+///        north or south, a column (x) in side views looking east or west.
+enum class tile_axis { level, row, column };
+
+/// @brief The slice axis a view with @p pitch and @p heading paints across.
+constexpr tile_axis slice_axis(view_pitch pitch, view_heading heading) {
+  if (pitch != view_pitch::side)
+    return tile_axis::level;
+  return heading == view_heading::east || heading == view_heading::west ? tile_axis::column : tile_axis::row;
+}
+
+/// @brief Scene views the editor has, each a dockable window
+///        (spec/21_editor_ux/DESIGN.md section 4.1).
+inline constexpr int32_t kMaxSceneViews = 4;
+
+/// @brief Passed as a view index: the active view.
+inline constexpr int32_t kActiveView = -1;
+
 /// @brief The sketch elements currently selected (spec/32_sketch_layer DESIGN
 ///        6.4): ids within one sketch layer of one scene. Mutually exclusive
 ///        with the object selection.
@@ -83,6 +104,18 @@ struct viewport_state {
   bool has_cursor = false; ///< The pointer is over the Scene view.
   vec2 cursor_world{};
   view_heading direction = view_heading::north;
+};
+
+/// @brief What the Scene views tell each other while a tile tool is active
+///        (spec/21_editor_ux/DESIGN.md section 4.1). Frames are ImGui frame
+///        numbers: a view closed or tabbed away stops counting by itself.
+struct tile_guides {
+  std::array<int32_t, kMaxSceneViews> shown_frame{-10, -10, -10, -10}; ///< Last frame each view was drawn.
+  int32_t cursor_frame = -10; ///< Last frame the pointer was over a view.
+  int32_t cursor_view = 0;    ///< That view.
+  object_ref map{};           ///< The map `cell` is a cell of.
+  tile_coord cell{};          ///< The block under the pointer.
+  int32_t level = 0;          ///< Its level.
 };
 
 /// @brief A change to the Scene view's camera asked for from outside the view
@@ -342,6 +375,9 @@ class editor_manager : public bison::dynamic {
   /// Channel sent (payload-free, enqueue-only) after every history_serial()
   /// bump.
   static constexpr bison::key_t kHistoryChannel{bison::hash("on_editor_history_changed")};
+
+  /// @brief Event channel of `notify_view_changed()` (null payload).
+  static constexpr bison::key_t kViewChannel{bison::hash("on_editor_view_changed")};
   /// Most child labels a snapshot entry carries for a group.
   static constexpr size_t kMaxGroupChildren = 10;
 
@@ -600,14 +636,34 @@ class editor_manager : public bison::dynamic {
   tile_surface current_tile_surface() const { return tile_surface_.load(std::memory_order_relaxed); }
 
   /// @brief The world direction the ramps painted with `tile_surface::ramp`
-  ///        rise toward (north initially). Transient.
-  void set_tile_ramp_rise(view_heading rise) { tile_ramp_rise_.store(rise, std::memory_order_relaxed); }
-  view_heading tile_ramp_rise() const { return tile_ramp_rise_.load(std::memory_order_relaxed); }
+  ///        rise toward; unset (initially), the way the view they are painted
+  ///        in looks. Transient.
+  void set_tile_ramp_rise(std::optional<view_heading> rise) {
+    tile_ramp_rise_.store(rise ? static_cast<int32_t>(*rise) : -1, std::memory_order_relaxed);
+  }
+  std::optional<view_heading> tile_ramp_rise() const {
+    const int32_t rise = tile_ramp_rise_.load(std::memory_order_relaxed);
+    return rise < 0 ? std::nullopt : std::optional(static_cast<view_heading>(rise));
+  }
 
-  /// @brief The slice the tile tools paint on: the level in a top view
-  ///        (spec/53 DESIGN 4.1), the depth row in a side view (spec/55).
-  void set_tile_level(int32_t level) { tile_level_.store(std::clamp(level, -256, 255), std::memory_order_relaxed); }
-  int32_t tile_level() const { return tile_level_.load(std::memory_order_relaxed); }
+  /// @brief The slice the tile tools paint on across @p axis (0 initially,
+  ///        clamped to -256..255). The views share all three: each paints on
+  ///        the one of its `slice_axis()`. Transient.
+  void set_tile_slice(tile_axis axis, int32_t slice) {
+    tile_slices_[static_cast<size_t>(axis)].store(std::clamp(slice, -256, 255), std::memory_order_relaxed);
+  }
+  int32_t tile_slice(tile_axis axis) const {
+    return tile_slices_[static_cast<size_t>(axis)].load(std::memory_order_relaxed);
+  }
+
+  /// @brief `tile_slice(tile_axis::level)`: the floor painted on.
+  void set_tile_level(int32_t level) { set_tile_slice(tile_axis::level, level); }
+  int32_t tile_level() const { return tile_slice(tile_axis::level); }
+
+  /// @brief Whether the Scene views fade the tiles outside the slice they
+  ///        paint on (off initially). Transient.
+  void set_highlight_tile_slice(bool on) { highlight_tile_slice_.store(on, std::memory_order_relaxed); }
+  bool highlight_tile_slice() const { return highlight_tile_slice_.load(std::memory_order_relaxed); }
 
   /// @brief Whether the Scene view marks edge-on walls (View menu "Side
   ///        Walls"; off initially). Transient like `set_show_grid()`.
@@ -622,14 +678,26 @@ class editor_manager : public bison::dynamic {
   void set_show_tile_grid(bool show);
   bool show_tile_grid() const;
 
+  /// @brief The view menus, shortcuts and agents act on, and the one a
+  ///        `kActiveView` argument means: the last one clicked (view 0
+  ///        initially). Transient.
+  /// @return Whether it changed.
+  bool set_active_view(int32_t view);
+  int32_t active_view() const { return active_view_.load(std::memory_order_relaxed); }
+
+  /// @brief Sends `kViewChannel`: view or tile tool state (active view,
+  ///        slices, surface, directions) changed outside the panels showing it.
+  ///        Only enqueues, so the render thread may call it.
+  void notify_view_changed();
+
   /// @brief Set the transient current debug view (not undo-tracked, same
   ///        rationale as `set_tool()` -- no event published, since the
   ///        Viewport re-derives everything from `current_debug_view()` on
   ///        every render frame regardless).
-  void set_debug_view(viewport_debug_view view);
+  void set_debug_view(viewport_debug_view mode, int32_t view = kActiveView);
 
   /// @return The current debug view (`viewport_debug_view::normal` initially).
-  viewport_debug_view current_debug_view() const;
+  viewport_debug_view current_debug_view(int32_t view = kActiveView) const;
 
   /// @brief Toggle the transient "draw a reference grid in the Viewport"
   ///        state (not undo-tracked; no event published, same rationale as
@@ -640,25 +708,43 @@ class editor_manager : public bison::dynamic {
   ///         initially).
   bool show_grid() const;
 
-  /// @brief Which way the Scene view looks (spec/53_view_directions; north
-  ///        initially). Transient like `set_show_grid()`: no undo, no event.
-  void set_view_direction(view_heading heading) { view_direction_.store(heading, std::memory_order_relaxed); }
-  view_heading view_direction() const { return view_direction_.load(std::memory_order_relaxed); }
+  /// @brief Which way a Scene view looks (spec/53_view_directions; view 2
+  ///        east, the others north initially). Transient like
+  ///        `set_show_grid()`: no undo, no event.
+  void set_view_direction(view_heading heading, int32_t view = kActiveView) {
+    view_at(view).direction.store(heading, std::memory_order_relaxed);
+  }
+  view_heading view_direction(int32_t view = kActiveView) const {
+    return view_at(view).direction.load(std::memory_order_relaxed);
+  }
 
-  /// @brief Whether the Scene view looks from the top, the side
-  ///        (spec/55_side_view) or isometrically (spec/61). Transient.
-  void set_view_pitch(view_pitch pitch) { view_pitch_.store(pitch, std::memory_order_relaxed); }
-  view_pitch scene_view_pitch() const { return view_pitch_.load(std::memory_order_relaxed); }
+  /// @brief Whether a Scene view looks from the top (view 0 initially), the
+  ///        side (spec/55_side_view; views 1 and 2) or isometrically (spec/61;
+  ///        view 3). Transient.
+  void set_view_pitch(view_pitch pitch, int32_t view = kActiveView) {
+    view_at(view).pitch.store(pitch, std::memory_order_relaxed);
+  }
+  view_pitch scene_view_pitch(int32_t view = kActiveView) const {
+    return view_at(view).pitch.load(std::memory_order_relaxed);
+  }
 
-  /// @brief Whether the Scene view shows the scene in 3D (ground perspective)
+  /// @brief Whether a Scene view shows the scene in 3D (ground perspective)
   ///        rather than flat (spec/55_side_view). Transient.
-  void set_view_perspective(bool on) { view_perspective_.store(on, std::memory_order_relaxed); }
-  bool view_perspective() const { return view_perspective_.load(std::memory_order_relaxed); }
+  void set_view_perspective(bool on, int32_t view = kActiveView) {
+    view_at(view).perspective.store(on, std::memory_order_relaxed);
+  }
+  bool view_perspective(int32_t view = kActiveView) const {
+    return view_at(view).perspective.load(std::memory_order_relaxed);
+  }
 
-  /// @brief Whether a side view of the Scene view hides the depth rows in
-  ///        front of the one being edited (spec/55_side_view). Transient.
-  void set_hide_nearer_slices(bool on) { hide_nearer_slices_.store(on, std::memory_order_relaxed); }
-  bool hide_nearer_slices() const { return hide_nearer_slices_.load(std::memory_order_relaxed); }
+  /// @brief Whether a side Scene view hides the depth rows in front of the
+  ///        one being edited (spec/55_side_view). Transient.
+  void set_hide_nearer_slices(bool on, int32_t view = kActiveView) {
+    view_at(view).hide_nearer.store(on, std::memory_order_relaxed);
+  }
+  bool hide_nearer_slices(int32_t view = kActiveView) const {
+    return view_at(view).hide_nearer.load(std::memory_order_relaxed);
+  }
 
   /// @brief Run the active camera's post-processing chain in the Scene view
   ///        too (spec/34_post_processing/DESIGN.md section 5.6; off
@@ -745,6 +831,11 @@ class editor_manager : public bison::dynamic {
   void set_viewport_state(const viewport_state& state);
   viewport_state current_viewport_state() const;
 
+  /// @brief The tile cursor and visible views the Scene views share, written
+  ///        by each as it is drawn. Transient.
+  void set_tile_guides(const tile_guides& guides) { *tile_guides_.wlock() = guides; }
+  tile_guides current_tile_guides() const { return *tile_guides_.rlock(); }
+
   /// @brief Sets the world-space waypoints of `NavMeshEditorWindow`'s last
   ///        test-path query, drawn as a polyline by `render_nav_overlay()`
   ///        (`src/imgui/genie_ui_renderer.cpp`) whenever `show_nav_overlay()`
@@ -812,20 +903,29 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<transform_tool> tool_;
   bison::synchronized<pivot_mode> pivot_mode_;
   bison::synchronized<gizmo_space> gizmo_space_;
-  /// Explicitly initialized in the constructor, same reasoning as `tool_`
-  /// (a bare `enum class` has no reliably-zeroed default under
-  /// `synchronized<T>` -- see `editor_manager.cpp`).
-  bison::synchronized<viewport_debug_view> debug_view_;
   /// Explicitly initialized in the constructor too, purely for consistency
-  /// with `tool_`/`debug_view_` above -- `bool`'s default is reliably
+  /// with `tool_` above -- `bool`'s default is reliably
   /// `false` even under the same uncertainty, but this keeps every
   /// transient-state member's initialization visible in one place rather
   /// than half implicit, half explicit.
   bison::synchronized<bool> show_grid_;
-  std::atomic<view_heading> view_direction_{view_heading::north};
-  std::atomic<view_pitch> view_pitch_{view_pitch::top};
-  std::atomic<bool> view_perspective_{false};
-  std::atomic<bool> hide_nearer_slices_{false};
+  /// What one Scene view shows, set from its own toolbar.
+  struct scene_view_state {
+    std::atomic<view_heading> direction{view_heading::north};
+    std::atomic<view_pitch> pitch{view_pitch::top};
+    std::atomic<bool> perspective{false};
+    std::atomic<bool> hide_nearer{false};
+    std::atomic<viewport_debug_view> mode{viewport_debug_view::normal};
+  };
+  /// @p view, or the active view for `kActiveView`.
+  const scene_view_state& view_at(int32_t view) const {
+    return views_[static_cast<size_t>(view < 0 ? active_view() : std::min(view, kMaxSceneViews - 1))];
+  }
+  scene_view_state& view_at(int32_t view) {
+    return const_cast<scene_view_state&>(std::as_const(*this).view_at(view));
+  }
+  std::array<scene_view_state, kMaxSceneViews> views_;
+  std::atomic<int32_t> active_view_{0};
   std::atomic<bool> post_preview_{false};
   std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};
@@ -841,10 +941,11 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<sketch_selection_state> sketch_selection_;
   std::atomic<uint64_t> selection_revision_{0};
   bison::synchronized<viewport_state> viewport_state_;
+  bison::synchronized<tile_guides> tile_guides_;
   /// `ViewportIcon` categories the user hid (empty: all shown).
   bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit
-  /// constructor initialization needed, unlike `tool_`/`debug_view_`/
+  /// constructor initialization needed, unlike `tool_`/
   /// `show_grid_`/`show_nav_overlay_` above.
   bison::synchronized<std::vector<vec2>> nav_test_path_;
   bison::synchronized<tile_tool> tile_tool_{tile_tool::none};
@@ -852,9 +953,10 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<int32_t> tile_brush_size_{1};
   bison::synchronized<bool> show_tile_grid_{true};
   std::atomic<tile_surface> tile_surface_{tile_surface::floor};
-  std::atomic<view_heading> tile_ramp_rise_{view_heading::north};
+  std::atomic<int32_t> tile_ramp_rise_{-1}; ///< A `view_heading`, -1: the view's.
   std::atomic<bool> show_side_walls_{false};
-  std::atomic<int32_t> tile_level_{0};
+  std::array<std::atomic<int32_t>, 3> tile_slices_{}; ///< By `tile_axis`.
+  std::atomic<bool> highlight_tile_slice_{false};
 };
 
 /**

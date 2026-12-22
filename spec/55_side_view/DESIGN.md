@@ -206,8 +206,13 @@ depth row, with jumps rising along z. Paths do not change rows.
   on every scene. The palette offers the faces for a flat orthogonal map
   too; picking one makes it a volume map. (Before 56 a flat scene first
   asked whether it was a side-scroller or top-down and converted it.)
-- **Slice control:** 53's Level control is the level in `Top`, the depth row in
-  `Side` (`PgUp`/`PgDn`). View > "Hide Nearer Slices" hides the rows in front.
+- **Slice controls:** the Tiles panel has one slider per grid axis (-32..32):
+  level for `Top` and `Isometric`, row for `Side` looking N/S, column for `Side`
+  looking E/W. `slice_axis()` maps a view to its axis; they are separate so
+  several Scene windows (21 section 4.1) keep their own planes. `PgUp`/`PgDn`
+  move the hovered view's. View > "Hide Nearer Slices" hides the rows in front.
+- **Highlight slice** (`H`): each view fades the tiles outside its own slice, by
+  tinting their vertices.
 - **2D / 3D:** transient, per Scene view. 3D applies ground perspective (the
   scene camera's strength, else 0.35) in either pitch. The grid lies on the
   edited plane (level or depth row), and a cursor marks the cell and point the

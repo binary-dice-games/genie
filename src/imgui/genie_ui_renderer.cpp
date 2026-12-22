@@ -632,6 +632,7 @@ class gizmo_drag_state : public bison::userdata {
   tile_coord tile_last{};
   tile_coord tile_rect_start{};
   view_heading tile_heading = view_heading::north; ///< The side walls are painted from.
+  tile_face tile_ramp = tile_face::ramp_north;     ///< The ramp face a stroke paints.
   std::vector<tile_coord> tile_last_stamp;
   std::vector<tile_coord> tile_unresolved;
   // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
@@ -2868,9 +2869,9 @@ void handle_tile_tool_keys(context& gs, const tile_target& t) {
 }
 
 /// @brief Draws translucent images of the wall faces @p writes would draw,
-///        and marks their slots on the ground.
+///        and marks their slots on the ground (only that without @p images).
 void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawList* dl, const view_2d& view,
-    const tile_target& t, const std::vector<wall_write>& writes) {
+    const tile_target& t, const std::vector<wall_write>& writes, bool images = true) {
   const view_2d north = view.facing_north();
   for (const wall_write& write : writes) {
     const rect cell = t.map->grid(t.ts).cell_bounds(write.cell);
@@ -2890,7 +2891,7 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
       const auto [from, to] = tile_face_segment(cell, write.at.face);
       dl->AddLine(slot(from), slot(to), color, 3.0f);
     }
-    if (!write.value || !t.atlas)
+    if (!images || !write.value || !t.atlas)
       continue;
     for (const wall_draw& w : wall_preview(*t.map, write.cell, write.at, write.value)) {
       auto entry = t.atlas->find_image(*w.image);
@@ -2914,11 +2915,29 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
   }
 }
 
-/// @brief The ramp face the tile tool paints: rising toward the editor's
-///        chosen side (spec/54_tilemap_levels).
-tile_face painted_ramp(const editor_manager& em) {
+/// @brief Whether tile @p id is one @p brush paints.
+bool brush_paints(const tile_target& t, const tile_brush& brush, int32_t id) {
+  const tile_def* def = t.ts->tile(id & kTileIdMask);
+  return def && (brush.kind == tile_brush::kind_t::tile ? def->id == (brush.id & kTileIdMask) : def->group == brush.id);
+}
+
+/// @brief The ramp face the tile tool paints at @p cell (spec/54_tilemap_levels):
+///        the quarter turn clockwise of a ramp of the brush's own tiles that is
+///        there already, else one rising toward the editor's chosen side or,
+///        without one, the way @p view looks.
+/// @param turns  Set to whether it turns a ramp.
+tile_face painted_ramp(const editor_manager& em, const tile_target& t, const view_2d& view, tile_coord cell,
+    int32_t level, bool& turns) {
   constexpr tile_face kSide[] = {tile_face::north, tile_face::east, tile_face::south, tile_face::west};
-  return ramp_toward(kSide[static_cast<size_t>(em.tile_ramp_rise()) % 4]);
+  const tile_face there = t.map->ramp_at(cell, level);
+  turns = is_ramp(there) &&
+      brush_paints(t, em.current_tile_brush(), t.map->get_tile(cell, std::nullopt, {there, level}));
+  if (turns)
+    for (size_t i = 0; i < 4; ++i)
+      if (ramp_toward(kSide[i]) == there)
+        return ramp_toward(kSide[(i + 1) % 4]);
+  const view_heading rise = em.tile_ramp_rise().value_or(quarter_heading(view.heading));
+  return ramp_toward(kSide[static_cast<size_t>(rise) % 4]);
 }
 
 /// @brief The level the tile tool writes on a map: the active one, or
@@ -2984,18 +3003,20 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const bool area = floors || sides;
   const int32_t level = painted_level(*gs.editor_manager);
   const tile_coord cell = level_cell(t, view, to_vec(io.MousePos), level);
-  // A stroke keeps to the side of the blocks it began on.
-  if (!state.tile_stroke)
+  // A stroke keeps to the side of the blocks and the ramp it began on.
+  bool turns = false;
+  if (!state.tile_stroke) {
     state.tile_heading = area ? quarter_heading(view.heading) : wall_heading(t, view, to_vec(io.MousePos), level, cell);
+    state.tile_ramp = painted_ramp(*gs.editor_manager, t, view, cell, level, turns);
+  }
   const view_heading heading = state.tile_heading;
   const tile_coord step = wall_run_step(heading);
   const tile_coord down = wall_run_step(turned_heading(heading, 1));
   ImDrawList* dl = ImGui::GetWindowDrawList();
   auto along = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * step.x, from.y + n * step.y}; };
   auto below = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * down.x, from.y + n * down.y}; };
-  // Ramps are floors that rise toward the chosen side (spec/54).
-  const face_ref floor_at{
-      surface == tile_surface::ramp ? painted_ramp(*gs.editor_manager) : tile_face::floor, level};
+  // Ramps are floors that rise toward one side (spec/54).
+  const face_ref floor_at{surface == tile_surface::ramp ? state.tile_ramp : tile_face::floor, level};
   // A stamp placed whole; on block sides it is split into columns instead.
   const bool stamped = brush.kind == tile_brush::kind_t::stamp && tool != tile_tool::erase && !sides;
 
@@ -3148,11 +3169,9 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   if (!ImGui::IsItemHovered())
     return;
 
-  if (tool == tile_tool::erase) {
-    draw_wall_ghosts(r, s, dl, view, t, brush_writes(cell));
-  } else if (tool != tile_tool::pick) {
-    draw_wall_ghosts(r, s, dl, view, t, brush_writes(cell));
-  }
+  // The ghost of the next turn would hide the ramp a click just painted.
+  if (tool != tile_tool::pick)
+    draw_wall_ghosts(r, s, dl, view, t, brush_writes(cell), !(turns && surface == tile_surface::ramp));
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
   state.tile_target = t.ref;
@@ -3238,7 +3257,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
  */
 /// @brief The tile tool in a side view (spec/55_side_view/DESIGN.md section
 ///        4): the painted plane is columns along the screen and levels up it,
-///        on the depth row the slice control names. Brush and rectangle cover
+///        on the depth row or column its slice control names. Brush and rectangle cover
 ///        areas of that plane; stamps rise level by level.
 void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_drag_state& state, context& gs,
     const tile_target& t, const view_2d& view, tile_tool tool) {
@@ -3248,7 +3267,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const tile_coord down = wall_run_step(turned_heading(heading, 1));
   const tile_brush brush = gs.editor_manager->current_tile_brush();
   const tile_surface surface = gs.editor_manager->current_tile_surface();
-  const int32_t slice = gs.editor_manager->tile_level();
+  const int32_t slice = gs.editor_manager->tile_slice(slice_axis(view.pitch, heading));
   const int32_t size = gs.editor_manager->tile_brush_size();
   const float cell_height = level_height(t, 1);
   if (cell_height <= 0.0f)
@@ -3272,14 +3291,21 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
     return c;
   };
 
+  bool turns = false;
+  if (!state.tile_stroke)
+    state.tile_ramp = painted_ramp(*gs.editor_manager, t, view, ground_cell(hovered.x), hovered.y, turns);
+
   std::vector<view_heading> sides{heading};
   if (surface == tile_surface::sides)
     sides = {view_heading::north, view_heading::east, view_heading::south, view_heading::west};
-  auto face_refs = [&](tile_coord at) {
+  // The faces painted at @p at; those @p there already include a ramp of any
+  // direction.
+  auto face_refs = [&](tile_coord at, bool there = false) {
     std::vector<std::pair<tile_coord, face_ref>> out;
     const tile_coord c = ground_cell(at.x);
     if (surface == tile_surface::ramp) {
-      out.push_back({c, {painted_ramp(*gs.editor_manager), at.y}});
+      const tile_face ramp = there ? t.map->ramp_at(c, at.y) : state.tile_ramp;
+      out.push_back({c, {is_ramp(ramp) ? ramp : state.tile_ramp, at.y}});
     } else if (surface == tile_surface::floor || surface == tile_surface::top) {
       out.push_back({c, {tile_face::floor, at.y + (surface == tile_surface::top ? 1 : 0)}});
     } else {
@@ -3301,7 +3327,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
         }
       return out;
     }
-    for (const auto& [c, ref] : face_refs(at)) {
+    for (const auto& [c, ref] : face_refs(at, how == tile_tool::erase)) {
       int32_t value = 0;
       if (how != tile_tool::erase) {
         value = brush.id;
@@ -3397,13 +3423,13 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   if (!ImGui::IsItemHovered())
     return;
   if (tool != tile_tool::pick)
-    draw_wall_ghosts(r, s, dl, view, t, brush_writes(hovered));
+    draw_wall_ghosts(r, s, dl, view, t, brush_writes(hovered), !(turns && surface == tile_surface::ramp));
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
   state.tile_target = t.ref;
   state.wall_old.clear();
   state.tile_last_stamp.clear();
-  const auto [cell, at] = face_refs(hovered).front();
+  const auto [cell, at] = face_refs(hovered, true).front();
   switch (tool) {
   case tile_tool::pick: {
     const tile_def* def = t.ts->tile(t.map->get_tile(cell, std::nullopt, at) & kTileIdMask);
@@ -3421,7 +3447,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
     if (!value || brush.kind == tile_brush::kind_t::stamp)
       break;
     auto value_at = [&](tile_coord p) {
-      const auto [c, ref] = face_refs(p).front();
+      const auto [c, ref] = face_refs(p, true).front();
       return t.map->get_tile(c, std::nullopt, ref);
     };
     std::set<std::pair<int32_t, int32_t>> seen{{hovered.x, hovered.y}};
@@ -3470,13 +3496,21 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   if (ImGui::IsItemHovered()) {
     handle_tile_tool_keys(gs, *target);
     if (target->map->takes_structure(target->ts) && !state.tile_stroke) {
-      if (ImGui::IsKeyPressed(ImGuiKey_T, false)) // Floor, Wall, Sides, Top, Ramp
-        gs.editor_manager->set_tile_surface(static_cast<tile_surface>(
-            (static_cast<int>(gs.editor_manager->current_tile_surface()) + 1) % 5));
+      auto& em = *gs.editor_manager;
+      const bool next_surface = ImGui::IsKeyPressed(ImGuiKey_T, false);
+      if (next_surface) // Floor, Wall, Sides, Top, Ramp
+        em.set_tile_surface(static_cast<tile_surface>((static_cast<int>(em.current_tile_surface()) + 1) % 5));
+      const bool highlight = ImGui::IsKeyPressed(ImGuiKey_H, false) && !ImGui::GetIO().KeyCtrl;
+      if (highlight)
+        em.set_highlight_tile_slice(!em.highlight_tile_slice());
       const int rise = (ImGui::IsKeyPressed(ImGuiKey_PageUp, false) ? 1 : 0) -
           (ImGui::IsKeyPressed(ImGuiKey_PageDown, false) ? 1 : 0);
+      // The slice this view paints on.
+      const tile_axis axis = slice_axis(base.pitch, base.heading);
       if (rise)
-        gs.editor_manager->set_tile_level(gs.editor_manager->tile_level() + rise);
+        em.set_tile_slice(axis, em.tile_slice(axis) + rise);
+      if (next_surface || highlight || rise)
+        em.notify_view_changed();
     }
   }
   tile_tool tool = gs.editor_manager->current_tile_tool();
@@ -3511,7 +3545,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     raised.lift += level_height(*target, level);
     draw_tile_grid(dl, raised, *target);
   }
-  if (target->map->takes_structure(target->ts) && (gs.editor_manager->current_tile_surface() != tile_surface::floor || level > 0)) {
+  if (target->map->takes_structure(target->ts) && (gs.editor_manager->current_tile_surface() != tile_surface::floor || level != 0)) {
     handle_wall_tool(r, s, state, gs, *target, view, tool);
     return;
   }
@@ -5043,14 +5077,16 @@ void render_side_walls(scene& sc, const view_2d& base) {
   dl->PopClipRect();
 }
 
-/// @brief `,` and `.` turn the hovered Scene view left and right.
-void handle_view_direction_keys(const context& gs) {
+/// @brief `,` and `.` turn Scene view @p view left and right while hovered.
+void handle_view_direction_keys(const context& gs, int32_t view) {
   if (!gs.editor_manager || !ImGui::IsItemHovered() || ImGui::GetIO().WantTextInput)
     return;
   const int turn = (ImGui::IsKeyPressed(ImGuiKey_Period, false) ? 1 : 0) -
       (ImGui::IsKeyPressed(ImGuiKey_Comma, false) ? 1 : 0);
-  if (turn != 0)
-    gs.editor_manager->set_view_direction(turned_heading(gs.editor_manager->view_direction(), turn));
+  if (turn != 0) {
+    gs.editor_manager->set_view_direction(turned_heading(gs.editor_manager->view_direction(view), turn), view);
+    gs.editor_manager->notify_view_changed();
+  }
 }
 
 // ── Active plane (spec/55_side_view section 4) ──────────────────────────────
@@ -5068,7 +5104,7 @@ struct edit_plane {
   vec2 cell{32.0f, 32.0f};
   float level_height = 32.0f;
   float z = 0.0f;    ///< Top view: the plane's height in world units.
-  int32_t level = 0; ///< Top view: the level; side view: the depth row.
+  int32_t level = 0; ///< The slice: a level, or in a side view a depth row or column.
   float row = 0.0f;  ///< Side view: the plane's view-space y.
 
   /// Screen position of (@p u, @p v) on the plane: a floor point, or in a side
@@ -5105,7 +5141,7 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
   const editor_manager& em = *gs.editor_manager;
   auto target = selected_tilemap(gs);
   p.vertical = base.pitch == view_pitch::side;
-  p.level = em.tile_level();
+  p.level = em.tile_slice(slice_axis(base.pitch, base.heading));
   p.level_height = sc.cell_size();
   if (target) {
     p.view = object_view(base, *target->obj);
@@ -5220,6 +5256,98 @@ void draw_plane_cursor(ImDrawList* dl, const edit_plane& p) {
   dl->AddRectFilled(ImVec2(at.x - 3.0f, at.y - 1.0f), ImVec2(at.x + extent.x + 3.0f, at.y + extent.y + 1.0f),
       IM_COL32(20, 22, 28, 200));
   dl->AddText(at, IM_COL32_WHITE, label);
+}
+
+/// @brief While a tile tool is active, shows in this view what the other
+///        Scene views are doing (spec/21_editor_ux/DESIGN.md section 4.1): the
+///        slices they paint on, as strips where those cross this view's plane
+///        @p p, and the block under the pointer in one of them. Tells the
+///        others the same about this view, which the pointer is over when
+///        @p hovered.
+void share_tile_guides(ImDrawList* dl, context& gs, const edit_plane& p, int32_t view, bool hovered) {
+  editor_manager& em = *gs.editor_manager;
+  const auto target = selected_tilemap(gs);
+  if (em.current_tile_tool() == tile_tool::none || !target || !target->map->takes_structure(target->ts) ||
+      p.cell.x <= 0.0f || p.cell.y <= 0.0f || p.level_height <= 0.0f)
+    return;
+  const int32_t frame = ImGui::GetFrameCount();
+  const tile_axis own = slice_axis(p.view.pitch, p.view.heading);
+  tile_guides guides = em.current_tile_guides();
+  guides.shown_frame[static_cast<size_t>(view)] = frame;
+  if (hovered)
+    if (const auto point = p.point(to_vec(ImGui::GetIO().MousePos))) {
+      const vec2 ground = p.vertical ? p.view.unturn({point->x, p.row}) : *point;
+      const vec2 at = ground - p.origin;
+      guides.cell = {static_cast<int32_t>(std::floor(at.x / p.cell.x)), static_cast<int32_t>(std::floor(at.y / p.cell.y))};
+      guides.level = p.vertical ? static_cast<int32_t>(std::floor(point->y / p.level_height)) : em.tile_level();
+      // A side view's plane is a face of its blocks, on the edge of two rows.
+      if (own == tile_axis::row)
+        guides.cell.y = p.level;
+      else if (own == tile_axis::column)
+        guides.cell.x = p.level;
+      guides.map = target->ref;
+      guides.cursor_view = view;
+      guides.cursor_frame = frame;
+    }
+  em.set_tile_guides(guides);
+  if (!em.show_tile_grid())
+    return;
+
+  // A view drawn later in the frame than this one was last seen in the previous.
+  auto recent = [&](int32_t then) { return frame - then <= 1; };
+  const auto bounds = plane_bounds(p);
+  std::array<bool, 3> cut{}; // the axes the other views cut
+  for (int32_t v = 0; v < kMaxSceneViews; ++v)
+    if (v != view && recent(guides.shown_frame[static_cast<size_t>(v)]))
+      cut[static_cast<size_t>(slice_axis(em.scene_view_pitch(v), em.view_direction(v)))] = true;
+  cut[static_cast<size_t>(own)] = false;
+  const std::pair<tile_axis, ImU32> axes[] = {{tile_axis::level, IM_COL32(90, 150, 255, 0)},
+      {tile_axis::row, IM_COL32(110, 220, 100, 0)}, {tile_axis::column, IM_COL32(255, 100, 90, 0)}};
+  for (const auto& [axis, color] : axes) {
+    if (!bounds || !cut[static_cast<size_t>(axis)])
+      continue;
+    const float slice = static_cast<float>(em.tile_slice(axis));
+    bool across = axis != tile_axis::column; // the strip runs along u
+    float from = 0.0f, to = 0.0f;
+    if (axis == tile_axis::level) {
+      from = slice * p.level_height;
+      to = from + p.level_height;
+    } else {
+      const vec2 lo = p.origin + vec2{slice * p.cell.x, slice * p.cell.y}, hi = lo + p.cell;
+      if (p.vertical) {
+        across = false;
+        from = p.view.turn(lo).x;
+        to = p.view.turn(hi).x;
+      } else {
+        from = across ? lo.y : lo.x;
+        to = across ? hi.y : hi.x;
+      }
+    }
+    auto at = [&](float side, bool end) {
+      return across ? p.at(end ? bounds->max.x : bounds->min.x, side) : p.at(side, end ? bounds->max.y : bounds->min.y);
+    };
+    dl->AddQuadFilled(at(from, false), at(from, true), at(to, true), at(to, false), color | IM_COL32(0, 0, 0, 28));
+    for (const float side : {from, to})
+      dl->AddLine(at(side, false), at(side, true), color | IM_COL32(0, 0, 0, 150), 1.0f);
+  }
+
+  if (guides.cursor_view == view || !recent(guides.cursor_frame) || guides.map.object_id != target->ref.object_id ||
+      guides.map.scene_name != target->ref.scene_name)
+    return;
+  const vec2 lo = p.origin + vec2{static_cast<float>(guides.cell.x) * p.cell.x, static_cast<float>(guides.cell.y) * p.cell.y};
+  const float z = static_cast<float>(guides.level) * p.level_height;
+  // Corners of the block's bottom (0-3) and top (4-7).
+  ImVec2 corners[8];
+  for (int i = 0; i < 8; ++i) {
+    const vec2 g{lo.x + (i % 4 == 1 || i % 4 == 2 ? p.cell.x : 0.0f), lo.y + (i % 4 >= 2 ? p.cell.y : 0.0f)};
+    corners[i] = to_im(p.view.to_screen_upright(g, {g.x, g.y - z - (i >= 4 ? p.level_height : 0.0f)}));
+  }
+  constexpr ImU32 kCursor = IM_COL32(255, 220, 60, 230);
+  dl->AddConvexPolyFilled(corners, 4, IM_COL32(255, 220, 60, 60));
+  dl->AddPolyline(corners, 4, kCursor, ImDrawFlags_Closed, 2.0f);
+  dl->AddPolyline(corners + 4, 4, kCursor, ImDrawFlags_Closed, 1.0f);
+  for (int i = 0; i < 4; ++i)
+    dl->AddLine(corners[i], corners[i + 4], kCursor, 1.0f);
 }
 
 /// @brief A compass in a turned view's top-right corner: the needle points to
@@ -6029,6 +6157,89 @@ void append_ao_quads(std::vector<geometry_run>& runs, const geometry_batch_key& 
     perf::count(perf::counter_id::ao_quads, static_cast<double>(count));
 }
 
+/// @brief The slice of the grid a Scene view paints on, while the tiles
+///        outside it are faded (`editor_manager::highlight_tile_slice()`).
+struct tile_focus {
+  tile_axis axis = tile_axis::level;
+  float lo = 0.0f, hi = 0.0f; ///< World units along the axis.
+  bool top = false;           ///< Floors at `hi` belong too (painting block tops).
+};
+
+/// Set while a Scene view draws its tiles with a focus.
+const tile_focus* g_tile_focus = nullptr;
+
+/// @brief The tint of the faces of one map: its colour, faded for those
+///        outside `g_tile_focus`.
+class tile_tint {
+ public:
+  tile_tint(const tilemap_component& map, const tileset_asset& ts) : color_(map.color()) {
+    if (!g_tile_focus || map.tile_sprite())
+      return;
+    focus_ = g_tile_focus;
+    grid_ = map.grid(&ts);
+    world_ = map.draw_transform();
+    base_ = map.owner() ? placed_height(*map.owner()) : 0.0f;
+    unit_ = map.level_unit();
+  }
+
+  color4 operator()(tile_coord cell, face_ref at) const {
+    if (!focus_ || shows(cell, at))
+      return color_;
+    // See-through, so a floor does not hide the slice under it.
+    constexpr float kShade = 0.4f, kAlpha = 0.3f;
+    return {color_.r * kShade, color_.g * kShade, color_.b * kShade, color_.a * kAlpha};
+  }
+
+ private:
+  bool shows(tile_coord cell, face_ref at) const {
+    constexpr float kSlack = 0.01f;
+    if (focus_->axis != tile_axis::level) {
+      const vec2 centre = world_.apply(grid_.cell_centre(cell));
+      const float along = focus_->axis == tile_axis::row ? centre.y : centre.x;
+      return along > focus_->lo && along < focus_->hi;
+    }
+    const float z = base_ + static_cast<float>(at.level) * unit_;
+    return (z > focus_->lo - kSlack && z < focus_->hi - kSlack) ||
+        (focus_->top && at.face == tile_face::floor && std::abs(z - focus_->hi) < kSlack);
+  }
+
+  color4 color_;
+  const tile_focus* focus_ = nullptr;
+  tile_grid grid_;
+  transform2d world_;
+  float base_ = 0.0f, unit_ = 0.0f;
+};
+
+#ifndef GENIE_PLAYER_ONLY
+/// @brief The slice Scene view @p base paints on, for `g_tile_focus`: nothing
+///        unless the editor highlights it and the selected map has slices.
+std::optional<tile_focus> make_tile_focus(context& gs, const view_2d& base) {
+  const editor_manager& em = *gs.editor_manager;
+  if (!em.highlight_tile_slice())
+    return std::nullopt;
+  const auto target = selected_tilemap(gs);
+  if (!target || !target->map->takes_structure(target->ts))
+    return std::nullopt;
+  tile_focus f;
+  f.axis = slice_axis(base.pitch, base.heading);
+  const auto slice = static_cast<float>(em.tile_slice(f.axis));
+  if (f.axis == tile_axis::level) {
+    const float unit = target->map->level_unit();
+    f.lo = placed_height(*target->obj) + slice * unit;
+    f.hi = f.lo + unit;
+    f.top = em.current_tile_surface() == tile_surface::top;
+    return f;
+  }
+  const transform2d world = target->map->world_transform();
+  const vec2 cell = target->map->grid(target->ts).cell_size();
+  const bool row = f.axis == tile_axis::row;
+  const float size = row ? cell.y * std::abs(world.m11) : cell.x * std::abs(world.m00);
+  f.lo = (row ? world.ty : world.tx) + slice * size;
+  f.hi = f.lo + size;
+  return f;
+}
+#endif // GENIE_PLAYER_ONLY
+
 /// @brief Appends one quad per tile of @p tiles (already in draw order) of
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and
 ///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the
@@ -6055,7 +6266,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   // A mirrored tile's normals are mirrored with it.
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
-  const color4 t = map.color();
+  const tile_tint tint(map, *ts);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
   const bool upright = facing_scale > 0.0f && !map.flat_on_ground() && map.receives_shadows();
@@ -6075,6 +6286,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         : ImTextureID{};
     if (!normal)
       normal = flat_normal;
+    const color4 t = tint(tile.cell, {});
     const rect& l = tile.local;
     // In view space: the ground turns; a billboard moves to its turned feet.
     const transform2d world = view.heading == view_heading::north ? map_world
@@ -6196,7 +6408,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
-  const color4 t = map.color();
+  const tile_tint tint(map, *ts);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
   for (const wall_draw& w : walls) {
@@ -6215,6 +6427,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         : ImTextureID{};
     if (!normal)
       normal = flat_normal;
+    const color4 t = tint(w.cell, w.at);
     const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
     struct corner {
       vec2 ground;
@@ -7279,6 +7492,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     camera_zoom = 1.0f;
 
   const bool game_view = node.get_as<bool>("game_view"_key, false);
+#ifdef GENIE_PLAYER_ONLY
+  constexpr int32_t scene_view = 0;
+#else
+  // Which of the editor's Scene views this is; the Game view and offscreen
+  // renders use the first one's debug view.
+  const int32_t scene_view =
+      game_view || g_offscreen ? 0 : std::clamp(node.get_as<int32_t>("view"_key, 0), 0, kMaxSceneViews - 1);
+#endif
   game_camera game_cam;
   // Render size: the Viewport's, or the active camera's internal resolution
   // (spec/34_post_processing/DESIGN.md section 3.7).
@@ -7320,7 +7541,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
 #ifndef GENIE_PLAYER_ONLY
   } else if (gs.editor_manager && gs.editor_manager->post_preview() &&
-             gs.editor_manager->current_debug_view() == viewport_debug_view::normal) {
+             gs.editor_manager->current_debug_view(scene_view) == viewport_debug_view::normal) {
     // Scene view preview (DESIGN 5.6): the active camera's chain over the
     // editor's own view, at the Viewport's size (no internal resolution).
     game_camera preview = resolve_game_camera(*sc, float(width), float(height));
@@ -7400,7 +7621,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Three G-buffer targets (albedo, normal, facing), no depth attachment
   // (spec/28_unified_deferred_rendering/DESIGN.md section 3.2).
-  gpu_target_group gbuffer = gpu->begin_gpu_pass(gpu_pass_desc{rw, rh, /*color_count=*/3});
+  // The window composite samples its targets at the end of the frame, so
+  // Scene views of one size each need their own.
+  constexpr int kSceneViewSlots = 16; // clear of the slots passes use themselves
+  const int view_slot = scene_view * kSceneViewSlots;
+  gpu_pass_desc gbuffer_desc{rw, rh, /*color_count=*/3};
+  gbuffer_desc.slot = view_slot;
+  gpu_target_group gbuffer = gpu->begin_gpu_pass(gbuffer_desc);
 
   if (gs.event_manager)
     gs.event_manager->dispatch({"scene_will_render"_key});
@@ -7415,7 +7642,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 #ifndef GENIE_PLAYER_ONLY
   // The Scene view looks where the editor was told to (spec/53_view_directions).
   if (!game_view && !g_offscreen && gs.editor_manager)
-    heading = gs.editor_manager->view_direction();
+    heading = gs.editor_manager->view_direction(scene_view);
 #endif
   // The pitch and the camera's height (spec/55_side_view): the game camera's,
   // or in the Scene view the editor's pitch and the Viewport's height.
@@ -7428,11 +7655,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
 #ifndef GENIE_PLAYER_ONLY
   if (!game_view && !g_offscreen && gs.editor_manager) {
-    pitch = gs.editor_manager->scene_view_pitch();
+    pitch = gs.editor_manager->scene_view_pitch(scene_view);
     if (pitch == view_pitch::side)
       camera_height = node.get_as<float>("camera_height"_key, 0.0f);
   }
-  if (!game_view && !g_offscreen && gs.editor_manager && gs.editor_manager->view_perspective()) {
+  if (!game_view && !g_offscreen && gs.editor_manager && gs.editor_manager->view_perspective(scene_view)) {
     // The scene camera's own look, when it has one.
     const game_camera scene_cam = resolve_game_camera(*sc, float(width), float(height));
     const bool tilted = scene_cam.found && scene_cam.perspective > 0.0f;
@@ -7455,9 +7682,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (game_view && game_cam.found && game_cam.cull_nearer)
       base_view.near_row = (std::floor(base_view.turn_vector(base_view.camera).y / lh) + 1.0f) * lh;
 #ifndef GENIE_PLAYER_ONLY
-    else if (!game_view && gs.editor_manager && gs.editor_manager->hide_nearer_slices())
+    else if (!game_view && gs.editor_manager && gs.editor_manager->hide_nearer_slices(scene_view))
       base_view.near_row = facing_row(view_2d{{}, 1.0f, {}, {}, 0.0f, 1.0f, heading}, {}, {lh, lh},
-          gs.editor_manager->tile_level());
+          gs.editor_manager->tile_slice(slice_axis(pitch, heading)));
 #endif
   }
   // How far above its layer's floor an object is drawn, per level.
@@ -7538,7 +7765,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // The player's Debug panel opts the Game view in (game_debug_tools()).
   const bool debug_tools = gs.editor_manager && (!game_view || gs.editor_manager->game_debug_tools());
   const viewport_debug_view debug_view =
-      debug_tools ? gs.editor_manager->current_debug_view() : viewport_debug_view::normal;
+      debug_tools ? gs.editor_manager->current_debug_view(scene_view) : viewport_debug_view::normal;
 #endif // GENIE_PLAYER_ONLY
   uniforms.debug_view = debug_view == viewport_debug_view::normal_buffer ? 1.0f
                         : debug_view == viewport_debug_view::lighting    ? 2.0f
@@ -7939,6 +8166,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   auto layer_label = [](key_t key) {
     return bison::lookup_registered_key_name(key.id).value_or(std::to_string(key.id));
   };
+  struct focus_scope {
+    std::optional<tile_focus> focus;
+    void show() { g_tile_focus = focus ? &*focus : nullptr; }
+    ~focus_scope() { g_tile_focus = nullptr; }
+  } focus_guard;
+#ifndef GENIE_PLAYER_ONLY
+  if (!game_view && !g_offscreen && gs.editor_manager)
+    focus_guard.focus = make_tile_focus(const_cast<context&>(gs), base_view);
+#endif
+  focus_guard.show();
   sc->for_each_layer_ordered([&](key_t layer_name, layer& lyr) {
     if (!lyr.visible() || !am) {
       if (measured) {
@@ -8203,10 +8440,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             tiles = tiles_at(*map, run, tile_time);
           }
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
-          append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
-              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, ambient_occlusion);
-          // A map with one sort entry draws its walls over its floor.
-          if (cell.cell_index == kTilemapCell && map->has_structure()) {
+          const float facing_scale = sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f;
+          auto append_floor = [&] {
+            append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec, facing_scale,
+                ambient_occlusion);
+          };
+          if (cell.cell_index != kTilemapCell || !map->has_structure()) {
+            append_floor();
+          } else {
+            // A map with one sort entry draws its walls over its floor, and
+            // what is under the floor before it.
             const std::vector<tile_coord>& seen = tile_vis[obj];
             const auto built = shadow_walls.find(map);
             const auto by_xy = [](tile_coord a, tile_coord b) { return a.x != b.x ? a.x < b.x : a.y < b.y; };
@@ -8216,10 +8459,17 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
                 });
             std::vector<wall_draw> walls = covered ? filter_walls(built->second.walls, seen, face_view_of(lv))
                                                    : visible_walls(*map, seen, tile_time, face_view_of(lv));
-            order_walls(*map, walls, lv.heading, lv.camera, side_eye);
+            const size_t under = order_walls(*map, walls, lv.heading, lv.camera, side_eye);
             count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
-            append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
-                sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj, ambient_occlusion);
+            const auto split = walls.begin() + static_cast<std::ptrdiff_t>(under);
+            auto append_walls = [&](const std::vector<wall_draw>& faces) {
+              append_wall_quads(r, *map, faces, s, lv, default_geom_pipeline, flat_normal, runs, facing_scale,
+                  shadow_rec, obj, ambient_occlusion);
+            };
+            if (under > 0)
+              append_walls({walls.begin(), split});
+            append_floor();
+            append_walls(under > 0 ? std::vector<wall_draw>{split, walls.end()} : walls);
           }
         }
         continue;
@@ -8457,6 +8707,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Targets: lit, illumination (`light` input), sight.
   const int lit_count = sight_wanted ? 3 : post_plan.runs && post_plan.needs_light ? 2 : 1;
   gpu_pass_desc lit_desc{rw, rh, lit_count, lit_format};
+  lit_desc.slot = view_slot;
   // With a chain the lit target is the state's own: a 2-target shape-keyed
   // group would be the G-buffer's.
   if (post_plan.runs)
@@ -8647,12 +8898,25 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Grid + wireframe overlays, drawn on the window draw list right after
   // the composite (see their own doc comments).
   const view_2d screen_view = on_item(display_view);
+#ifndef GENIE_PLAYER_ONLY
+  // The last Scene view clicked or zoomed is the one the menus act on.
+  if (!game_view && gs.editor_manager && scene_view != gs.editor_manager->active_view() && ImGui::IsItemHovered()) {
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool clicked = io.MouseClicked[ImGuiMouseButton_Left] || io.MouseClicked[ImGuiMouseButton_Right] ||
+        io.MouseClicked[ImGuiMouseButton_Middle];
+    if ((clicked || (io.MouseWheel != 0.0f && !ImGui::IsAnyMouseDown())) && gs.editor_manager->set_active_view(scene_view))
+      gs.editor_manager->notify_view_changed();
+  }
+  const bool active_view = game_view || !gs.editor_manager || scene_view == gs.editor_manager->active_view();
+#else
+  constexpr bool active_view = true;
+#endif
   // Where this view is in the window, for screenshots (frame_capture.hpp).
   // Not marked when nothing of it shows (a tab behind another).
-  if (ImGui::IsItemVisible())
+  if (active_view && ImGui::IsItemVisible())
     gpu->mark_view_region(game_view ? captured_view::game : captured_view::scene, window_region(screen_view));
 #ifndef GENIE_PLAYER_ONLY
-  if (!game_view && gs.editor_manager) {
+  if (!game_view && gs.editor_manager && active_view) {
     // Publish what the Scene view shows so an agent can resolve "here"
     // (spec/32_sketch_layer DESIGN 8, get_selection).
     viewport_state vs;
@@ -8674,7 +8938,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
   // In 3D, and from the side, the grid lies on the plane being edited.
   const bool side_view = screen_view.pitch == view_pitch::side;
-  const bool in_3d = !game_view && gs.editor_manager && gs.editor_manager->view_perspective();
+  const bool in_3d = !game_view && gs.editor_manager && gs.editor_manager->view_perspective(scene_view);
   if (in_3d || (!game_view && gs.editor_manager && side_view)) {
     auto& mut_gs = const_cast<context&>(gs);
     const edit_plane plane = make_edit_plane(mut_gs, *sc, scene_key, screen_view);
@@ -8711,21 +8975,31 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     return;
   if (gs.editor_manager && gs.editor_manager->sketch_mode()) {
     // Sketch mode: the sketch tools own the Scene view (no object picking,
-    // gizmo or tile painting).
-    draw_and_handle_sketch_tool(node, s, screen_view);
+    // gizmo or tile painting). Their state is the editor's, so only the
+    // active view runs them.
+    if (active_view)
+      draw_and_handle_sketch_tool(node, s, screen_view);
     return;
   }
-  handle_view_direction_keys(gs);
+  handle_view_direction_keys(gs, scene_view);
   draw_view_compass(screen_view);
   if (debug_tools && gs.editor_manager->show_side_walls())
     render_side_walls(*sc, screen_view);
   // Ramps look like floors in a flat top view: mark their slope.
-  if (!gs.editor_manager->view_perspective() && screen_view.pitch == view_pitch::top)
+  if (!gs.editor_manager->view_perspective(scene_view) && screen_view.pitch == view_pitch::top)
     render_ramp_arrows(*sc, screen_view);
   render_viewport_icons(r, s, screen_view, *sc);
   render_selection_outline(s, screen_view, *sc);
 
+  // Its grid and ghosts reach past the view: keep them off the toolbar.
+  ImGui::PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
   draw_and_handle_tile_tool(r, node, s, screen_view);
+  if (gs.editor_manager) {
+    auto& mut_gs = const_cast<context&>(gs);
+    share_tile_guides(ImGui::GetWindowDrawList(), mut_gs, make_edit_plane(mut_gs, *sc, scene_key, screen_view), scene_view,
+        ImGui::IsItemHovered());
+  }
+  ImGui::PopClipRect();
   draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
   handle_prefab_drop(s, screen_view, scene_key);
 #endif // GENIE_PLAYER_ONLY

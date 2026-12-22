@@ -735,7 +735,7 @@ volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, v
   return rows;
 }
 
-void order_walls(const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera,
+size_t order_walls(const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera,
     std::optional<float> side_eye) {
   const tilemap_places places(map, heading);
   std::vector<volume_item> items;
@@ -749,6 +749,10 @@ void order_walls(const tilemap_component& map, std::vector<wall_draw>& walls, vi
   for (size_t i : volume_draw_order(items, rows))
     ordered.push_back(walls[i]);
   walls = std::move(ordered);
+  if (!ground_hides_below(side_eye))
+    return 0;
+  const auto ground = std::stable_partition(walls.begin(), walls.end(), [](const wall_draw& w) { return w.at.level < 0; });
+  return static_cast<size_t>(ground - walls.begin());
 }
 
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading) {

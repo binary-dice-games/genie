@@ -98,7 +98,8 @@ sort_key group_key(
  * by its tile's sort point (`tile_sort_point()`) with its tilemap root's
  * `"sort_order"`; at equal keys an object draws before a tile.
  *
- * A `YSort`/`Axis` layer holding a volume map draws its floors first and
+ * A `YSort`/`Axis` layer holding a volume map draws its floors first (only
+ * what is below level 0 goes before them, when seen from above) and
  * orders walls and objects by `volume_draw_order()`; @p camera (the view's
  * camera, in the layer's world coordinates) is the column side walls are
  * ordered toward.
