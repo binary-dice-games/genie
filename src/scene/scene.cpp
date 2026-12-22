@@ -214,6 +214,17 @@ int32_t scene::slice_of(const object& obj) const {
   return slice_at(depth_coordinate(obj));
 }
 
+std::uint64_t scene::component_generation() const {
+  std::uint64_t h = 1469598103934665603ull;
+  const auto mix = [&h](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  for_each_layer_ordered([&](key_t, layer& lyr) {
+    mix(reinterpret_cast<std::uintptr_t>(&lyr));
+    mix(lyr.component_generation());
+    mix(lyr.visible() ? 1u : 0u);
+  });
+  return h;
+}
+
 void scene::reindex_objects() {
   object_index_.clear();
   for_each_layer_ordered([this](key_t, layer& lyr) {
@@ -222,6 +233,32 @@ void scene::reindex_objects() {
       if (id.id != 0U)
         object_index_[id] = &obj;
     });
+  });
+}
+
+namespace {
+
+void for_each_in_subtree(object& root, const std::function<void(object&)>& fn) {
+  fn(root);
+  auto* children = root.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([&fn](key_t, object& child) { for_each_in_subtree(child, fn); });
+}
+
+} // namespace
+
+void scene::index_subtree(object& root) {
+  for_each_in_subtree(root, [this](object& obj) {
+    if (const auto id = obj.id(); id.id != 0U)
+      object_index_[id] = &obj;
+  });
+}
+
+void scene::unindex_subtree(object& root) {
+  for_each_in_subtree(root, [this](object& obj) {
+    if (auto it = object_index_.find(obj.id()); it != object_index_.end() && it->second == &obj)
+      object_index_.erase(it);
   });
 }
 

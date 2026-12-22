@@ -5,7 +5,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <optional>
+#include <queue>
+#include <random>
+#include <unordered_map>
+#include <vector>
 
+using bdg::genie::nav_cell;
 using bdg::genie::nav_cell_coord;
 using bdg::genie::nav_grid;
 using bdg::genie::nav_mode;
@@ -486,4 +493,405 @@ TEST(NavGridVolumeTest, AFlyerRisesThroughTheAirButNotThroughAFloor) {
   EXPECT_FALSE(grid.find_path_3d({{1.5f, 2.5f}, 0}, {{1.5f, 2.5f}, 1}).has_value());
   // Outside the volume's levels there is nothing to fly in.
   EXPECT_FALSE(grid.is_flyable({1, 1, 3}));
+}
+
+// ── Line of sight in O(length) (spec/59_main_loop_performance step 5) ────────
+
+namespace {
+
+/// @brief The bounding-box scan `segment_clear()` used before spec 59, over
+///        cells only (no walls): the reference the walk along the segment
+///        must agree with.
+bool reference_cells_clear(const nav_grid& grid, vec2 a, vec2 b) {
+  const nav_cell_coord ca = grid.world_to_cell(a), cb = grid.world_to_cell(b);
+  const vec2 dir = b - a;
+  for (int32_t cy = std::min(ca.cy, cb.cy) - 1; cy <= std::max(ca.cy, cb.cy) + 1; ++cy)
+    for (int32_t cx = std::min(ca.cx, cb.cx) - 1; cx <= std::max(ca.cx, cb.cx) + 1; ++cx) {
+      const auto* cell = grid.find_cell({cx, cy});
+      if (cell && cell->walkable && !cell->is_ramp())
+        continue;
+      if (grid.cell_rect({cx, cy}).intersect_ray(a, dir).hit)
+        return false;
+    }
+  return true;
+}
+
+} // namespace
+
+TEST(NavGridLineOfSight, SegmentClearMatchesTheBoundingBoxScan) {
+  std::mt19937 rng(3);
+  int blocked = 0;
+  for (int trial = 0; trial < 8; ++trial) {
+    nav_grid grid(trial % 2 ? 32.0f : 1.0f, nav_mode::topdown);
+    const float cs = grid.cell_size();
+    for (int y = 0; y < 48; ++y)
+      for (int x = 0; x < 48; ++x)
+        grid.mark_open({x, y});
+    for (int y = 0; y < 48; ++y)
+      for (int x = 0; x < 48; ++x)
+        if (static_cast<int>(rng() % 100) < 5 + trial * 3)
+          grid.mark_blocked({x, y});
+    std::uniform_real_distribution<float> coord(-2.0f * cs, 50.0f * cs);
+    for (int q = 0; q < 1000; ++q) {
+      vec2 a{coord(rng), coord(rng)}, b{coord(rng), coord(rng)};
+      if (q % 5 == 0) { // cell centres, the string-pull case
+        a = {(static_cast<float>(rng() % 48) + 0.5f) * cs, (static_cast<float>(rng() % 48) + 0.5f) * cs};
+        b = {(static_cast<float>(rng() % 48) + 0.5f) * cs, (static_cast<float>(rng() % 48) + 0.5f) * cs};
+      }
+      if (q % 7 == 0)
+        b.x = a.x; // vertical
+      if (q % 11 == 0)
+        b.y = a.y; // horizontal
+      if (q % 13 == 0)
+        b = a; // a point
+      const bool expected = reference_cells_clear(grid, a, b);
+      blocked += expected ? 0 : 1;
+      ASSERT_EQ(grid.segment_clear(a, b), expected)
+          << "trial " << trial << " a (" << a.x << ", " << a.y << ") b (" << b.x << ", " << b.y << ")";
+    }
+  }
+  EXPECT_GT(blocked, 0);
+}
+
+TEST(NavGridLineOfSight, WallsAreFoundAcrossBuckets) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int y = 0; y < 64; ++y)
+    for (int x = 0; x < 64; ++x)
+      grid.mark_open({x, y});
+  // A thin wall at y = 30.05 spanning many 8-cell buckets.
+  grid.add_wall({{2.0f, 30.0f}, {60.0f, 30.0f}, {60.0f, 30.1f}, {2.0f, 30.1f}});
+  EXPECT_FALSE(grid.segment_clear({40.5f, 20.5f}, {41.5f, 40.5f}));
+  EXPECT_FALSE(grid.segment_clear({3.5f, 0.5f}, {58.5f, 63.5f}));
+  EXPECT_TRUE(grid.segment_clear({0.5f, 10.5f}, {63.5f, 20.5f}));
+  EXPECT_TRUE(grid.segment_clear({61.5f, 10.5f}, {61.5f, 50.5f})); // past its end
+}
+
+TEST(NavGridLineOfSight, LongOpenCorridorStillPullsToTwoPoints) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int x = 0; x < 200; ++x)
+    grid.mark_open({x, 0});
+  const auto path = grid.find_path({0.5f, 0.5f}, {199.5f, 0.5f});
+  ASSERT_TRUE(path.has_value());
+  EXPECT_EQ(path->size(), 2u);
+}
+
+// ── Region labels (spec/59_main_loop_performance step 6) ─────────────────────
+
+namespace {
+
+/// @brief An open 32 x 32 top-down grid whose corner cell (30, 30) is walled
+///        in by a blocked L, labelled.
+nav_grid walled_corner_grid() {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  for (int y = 0; y < 32; ++y)
+    for (int x = 0; x < 32; ++x)
+      grid.mark_open({x, y});
+  for (int i = 29; i < 32; ++i) {
+    grid.mark_blocked({i, 29});
+    grid.mark_blocked({29, i});
+  }
+  grid.label_regions();
+  return grid;
+}
+
+} // namespace
+
+TEST(NavGridRegions, UnreachableGoalIsRejectedWithoutSearching) {
+  const nav_grid grid = walled_corner_grid();
+  ASSERT_TRUE(grid.region_of({0, 0}).has_value());
+  EXPECT_NE(grid.region_of({0, 0}), grid.region_of({30, 30}));
+  EXPECT_FALSE(grid.find_path({0.5f, 0.5f}, {30.5f, 30.5f}).has_value());
+  EXPECT_EQ(grid.last_search_expansions(), 0u);
+  // A reachable goal still searches and is found.
+  EXPECT_TRUE(grid.find_path({0.5f, 0.5f}, {20.5f, 5.5f}).has_value());
+  EXPECT_GT(grid.last_search_expansions(), 0u);
+}
+
+TEST(NavGridRegions, BlockingKeepsLabelsAndOpeningDiscardsThem) {
+  nav_grid grid = walled_corner_grid();
+  // A dynamic obstacle only removes connectivity: labels stay.
+  const nav_cell_coord door{10, 10};
+  const nav_cell saved = *grid.find_cell(door);
+  grid.mark_blocked(door);
+  EXPECT_TRUE(grid.region_of({0, 0}).has_value());
+  grid.set_cell_state(door, saved); // restoring a labelled cell keeps them too
+  EXPECT_TRUE(grid.region_of({0, 0}).has_value());
+  // Opening the wall joins the regions: labels are dropped, the path found.
+  grid.mark_open({29, 30});
+  EXPECT_FALSE(grid.region_of({0, 0}).has_value());
+  EXPECT_TRUE(grid.find_path({0.5f, 0.5f}, {30.5f, 30.5f}).has_value());
+}
+
+TEST(NavGridRegions, SideviewGridsAreNotLabelled) {
+  nav_grid grid(1.0f, nav_mode::sideview);
+  for (int x = 0; x < 8; ++x)
+    grid.mark_open({x, 0});
+  grid.label_regions();
+  EXPECT_FALSE(grid.region_of({0, 0}).has_value());
+}
+
+// ── Storage and search state (spec/59_main_loop_performance DESIGN 5.1) ────
+
+namespace {
+
+/// The map-based A* nav_grid used before its stamped search state, over the
+/// public neighbour function: the number of cells it expands.
+std::optional<std::size_t> reference_expansions(const nav_grid& grid, nav_cell_coord start, nav_cell_coord goal) {
+  struct open_entry {
+    float f;
+    nav_cell_coord coord;
+  };
+  struct open_cmp {
+    bool operator()(const open_entry& a, const open_entry& b) const { return a.f > b.f; }
+  };
+  auto heuristic = [&](nav_cell_coord c) {
+    float dx = std::abs(static_cast<float>(c.cx - goal.cx));
+    float dy = std::abs(static_cast<float>(c.cy - goal.cy));
+    return (dx + dy) + (1.41421356f - 2.0f) * std::min(dx, dy);
+  };
+  std::unordered_map<nav_cell_coord, float, bdg::genie::nav_cell_coord_hash> g_score;
+  std::unordered_map<nav_cell_coord, bool, bdg::genie::nav_cell_coord_hash> closed;
+  std::priority_queue<open_entry, std::vector<open_entry>, open_cmp> open;
+  g_score[start] = 0.0f;
+  open.push({heuristic(start), start});
+  std::vector<nav_grid::nav_edge> neighbors;
+  std::size_t expansions = 0;
+  while (!open.empty()) {
+    nav_cell_coord current = open.top().coord;
+    open.pop();
+    if (closed[current])
+      continue;
+    closed[current] = true;
+    ++expansions;
+    if (current == goal)
+      return expansions;
+    grid.topdown_neighbors(current, neighbors);
+    const float current_g = g_score[current];
+    for (const auto& edge : neighbors) {
+      if (closed[edge.to])
+        continue;
+      const float tentative = current_g + edge.cost;
+      auto it = g_score.find(edge.to);
+      if (it == g_score.end() || tentative < it->second) {
+        g_score[edge.to] = tentative;
+        open.push({tentative + heuristic(edge.to), edge.to});
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+/// A cell's centre on a grid of cell size 1.
+vec2 centre_of(nav_cell_coord c) {
+  return {static_cast<float>(c.cx) + 0.5f, static_cast<float>(c.cy) + 0.5f};
+}
+
+nav_grid random_grid(std::mt19937& rng, int n, int origin) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  std::uniform_real_distribution<float> u(0.0f, 1.0f);
+  for (int y = origin; y < origin + n; ++y)
+    for (int x = origin; x < origin + n; ++x)
+      if (const float r = u(rng); r < 0.7f) {
+        grid.mark_open({x, y});
+        if (r < 0.15f)
+          grid.apply_terrain_cost({x, y}, 3.0f);
+      }
+  grid.label_regions();
+  return grid;
+}
+
+} // namespace
+
+TEST(NavGridStorage, SearchesMatchTheMapBasedAStarOnRandomGrids) {
+  std::mt19937 rng(77);
+  int reachable = 0;
+  for (int trial = 0; trial < 12; ++trial) {
+    // Negative coordinates cross chunk boundaries the other way.
+    const int n = 20 + 9 * trial, origin = trial % 2 ? -n / 2 : 3;
+    nav_grid grid = random_grid(rng, n, origin);
+    std::uniform_int_distribution<int> pick(origin, origin + n - 1);
+    for (int q = 0; q < 20; ++q) {
+      const nav_cell_coord a{pick(rng), pick(rng)}, b{pick(rng), pick(rng)};
+      if (!grid.is_walkable(a) || !grid.is_walkable(b) || a == b)
+        continue;
+      const auto expected = reference_expansions(grid, a, b);
+      const auto path = grid.find_path(centre_of(a), centre_of(b));
+      ASSERT_EQ(path.has_value(), expected.has_value()) << "trial " << trial << " query " << q;
+      if (expected) {
+        ++reachable;
+        EXPECT_EQ(grid.last_search_expansions(), *expected) << "trial " << trial << " query " << q;
+      }
+    }
+  }
+  EXPECT_GT(reachable, 50);
+}
+
+TEST(NavGridStorage, SearchStateCarriesNothingBetweenSearchesOrGrids) {
+  std::mt19937 rng(5);
+  nav_grid first = random_grid(rng, 48, 0);
+  nav_grid second = random_grid(rng, 48, 0);
+  auto query = [](const nav_grid& g) {
+    std::optional<nav_cell_coord> a, b;
+    g.for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+      if (!cell.walkable)
+        return;
+      if (!a || c.cx + c.cy < a->cx + a->cy)
+        a = c;
+      if (!b || c.cx + c.cy > b->cx + b->cy)
+        b = c;
+    });
+    auto path = g.find_path(centre_of(*a), centre_of(*b));
+    return std::make_pair(path, g.last_search_expansions());
+  };
+  const auto once = query(first);
+  query(second);
+  for (int i = 0; i < 3; ++i)
+    query(first);
+  const auto again = query(first);
+  ASSERT_EQ(once.first.has_value(), again.first.has_value());
+  EXPECT_EQ(once.second, again.second);
+  if (once.first) {
+    ASSERT_EQ(once.first->size(), again.first->size());
+    for (std::size_t i = 0; i < once.first->size(); ++i)
+      EXPECT_EQ((*once.first)[i], (*again.first)[i]);
+  }
+}
+
+TEST(NavGridStorage, CellsBehaveAsASparseMap) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  std::mt19937 rng(9);
+  std::uniform_int_distribution<int> coord(-70, 70);
+  std::unordered_map<nav_cell_coord, float, bdg::genie::nav_cell_coord_hash> expected;
+  for (int i = 0; i < 4000; ++i) {
+    const nav_cell_coord c{coord(rng), coord(rng)};
+    if (rng() % 3 == 0) {
+      grid.mark_blocked(c);
+      expected.erase(c);
+    } else {
+      grid.mark_open(c);
+      const float cost = 1.0f + static_cast<float>(rng() % 4);
+      grid.apply_terrain_cost(c, cost);
+      auto [it, inserted] = expected.try_emplace(c, cost);
+      if (!inserted)
+        it->second = std::max(it->second, cost);
+    }
+  }
+  EXPECT_EQ(grid.cell_count(), expected.size());
+  std::size_t visited = 0;
+  grid.for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+    ++visited;
+    auto it = expected.find(c);
+    ASSERT_NE(it, expected.end());
+    EXPECT_FLOAT_EQ(cell.terrain_cost, it->second);
+  });
+  EXPECT_EQ(visited, expected.size());
+  for (const auto& [c, cost] : expected)
+    EXPECT_TRUE(grid.is_walkable(c));
+
+  // A lookup of an absent chunk, then a cell created in it, then the chunk
+  // emptied: the per-thread chunk memo must follow each change.
+  const nav_cell_coord far{1000, 1000};
+  EXPECT_FALSE(grid.is_walkable(far));
+  grid.mark_open(far);
+  EXPECT_TRUE(grid.is_walkable(far));
+  grid.mark_blocked(far);
+  EXPECT_FALSE(grid.is_walkable(far));
+  EXPECT_EQ(grid.find_cell(far), nullptr);
+}
+
+TEST(NavGridStorage, CopiesAndMovesKeepTheirOwnCells) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({1, 1});
+  EXPECT_TRUE(grid.is_walkable({1, 1}));
+  nav_grid copy = grid;
+  copy.mark_blocked({1, 1});
+  EXPECT_TRUE(grid.is_walkable({1, 1}));
+  EXPECT_FALSE(copy.is_walkable({1, 1}));
+
+  nav_grid moved = std::move(grid);
+  EXPECT_TRUE(moved.is_walkable({1, 1}));
+  EXPECT_FALSE(grid.is_walkable({1, 1})); // NOLINT(bugprone-use-after-move): moved-from is empty
+}
+
+TEST(NavGridStorage, VersionMovesOnEveryChangeAndNotOnQueries) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  auto changes = [&](const std::function<void()>& fn) {
+    const auto before = grid.version();
+    fn();
+    return grid.version() != before;
+  };
+  EXPECT_TRUE(changes([&] { grid.mark_open({0, 0}); }));
+  EXPECT_TRUE(changes([&] { grid.mark_open({1, 0}); }));
+  EXPECT_TRUE(changes([&] { grid.apply_terrain_cost({0, 0}, 2.0f); }));
+  EXPECT_TRUE(changes([&] { grid.add_wall({{0.9f, -1.0f}, {1.1f, -1.0f}, {1.1f, 2.0f}, {0.9f, 2.0f}}); }));
+  EXPECT_TRUE(changes([&] { grid.set_cell_state({0, 0}, *grid.find_cell({0, 0})); }));
+  EXPECT_TRUE(changes([&] { grid.mark_blocked({1, 0}); }));
+  EXPECT_TRUE(changes([&] { grid.clear(); }));
+  grid.mark_open({0, 0});
+  EXPECT_FALSE(changes([&] {
+    grid.find_path({0.5f, 0.5f}, {0.5f, 0.5f});
+    grid.is_walkable({0, 0});
+    grid.segment_clear({0.5f, 0.5f}, {0.6f, 0.5f});
+  }));
+}
+
+// Labels are dense per chunk (spec/59_main_loop_performance DESIGN 8): two
+// walkable cells share a label iff a flood fill over the neighbours, both
+// ways, joins them -- across chunk borders, negative coordinates and walls.
+TEST(NavGridRegions, LabelsPartitionCellsLikeAFloodFill) {
+  std::mt19937 rng(91);
+  for (int trial = 0; trial < 12; ++trial) {
+    const int n = 40 + trial * 7;
+    const int origin = trial % 2 ? -n / 2 : 3;
+    nav_grid grid = random_grid(rng, n, origin);
+    for (int w = 0; w < 4; ++w) {
+      const float x = static_cast<float>(origin + static_cast<int>(rng() % n));
+      grid.add_wall({{x, static_cast<float>(origin)}, {x + 0.1f, static_cast<float>(origin)},
+          {x + 0.1f, static_cast<float>(origin + n)}, {x, static_cast<float>(origin + n)}});
+    }
+    grid.label_regions();
+
+    // Undirected adjacency, then components by flood fill.
+    std::unordered_map<nav_cell_coord, std::vector<nav_cell_coord>, bdg::genie::nav_cell_coord_hash> adjacent;
+    std::vector<nav_cell_coord> walkable;
+    std::vector<nav_grid::nav_edge> edges;
+    grid.for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+      if (!cell.walkable)
+        return;
+      walkable.push_back(c);
+      grid.topdown_neighbors(c, edges, /*allow_drops=*/true);
+      for (const auto& e : edges) {
+        adjacent[c].push_back(e.to);
+        adjacent[e.to].push_back(c);
+      }
+    });
+    std::unordered_map<nav_cell_coord, int, bdg::genie::nav_cell_coord_hash> component;
+    int components = 0;
+    for (nav_cell_coord seed : walkable) {
+      if (component.count(seed))
+        continue;
+      std::vector<nav_cell_coord> stack{seed};
+      component[seed] = components;
+      while (!stack.empty()) {
+        const nav_cell_coord c = stack.back();
+        stack.pop_back();
+        for (nav_cell_coord next : adjacent[c])
+          if (component.emplace(next, components).second)
+            stack.push_back(next);
+      }
+      ++components;
+    }
+
+    // Same component <=> same label: one label per component, distinct.
+    std::unordered_map<int, std::uint32_t> label_of_component;
+    std::unordered_map<std::uint32_t, int> component_of_label;
+    for (nav_cell_coord c : walkable) {
+      const auto label = grid.region_of(c);
+      ASSERT_TRUE(label.has_value());
+      const int comp = component.at(c);
+      ASSERT_EQ(label_of_component.try_emplace(comp, *label).first->second, *label) << "trial " << trial;
+      ASSERT_EQ(component_of_label.try_emplace(*label, comp).first->second, comp) << "trial " << trial;
+    }
+    EXPECT_FALSE(grid.region_of({origin - 5, origin - 5}).has_value()) << "outside every chunk";
+  }
 }

@@ -399,7 +399,13 @@ front to back in the same draw order.
 
 `template <typename T> class quad_tree` — a generic, reusable AABB-keyed
 spatial index (not mesh-cell-specific; also usable for future collision
-broad-phase). A loose quadtree of heap-allocated nodes; each inserted entry
+broad-phase). A loose quadtree of heap-allocated nodes, created on demand: a node's
+loose bounds are its bounds grown by half its size on every side, and an
+entry descends into the child holding its centre while it fits that child's
+loose bounds, so its depth follows its size and nothing straddling a split
+line sticks at the root; depth is capped at 13 (about 244-unit leaves under
+`layer`'s ±1,000,000 root, the measured optimum,
+spec/59_main_loop_performance/DESIGN.md section 3.2); each inserted entry
 is identified by an opaque monotonically-increasing `uint64_t` id (not a
 raw pointer, which would dangle if a node were freed/reallocated) — a side
 `unordered_map<id, node*>` makes `remove(id)` an id lookup rather than a

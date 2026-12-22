@@ -17,11 +17,41 @@ namespace bdg::genie {
 
 using namespace bdg::bison;
 
+namespace {
+
+/// A vec2 field's x, y. The common case (already a float vector) reads it
+/// in place; vec2_field_view's coercion builds a default vector on every
+/// call, a heap allocation per transform level.
+vec2 read_or_coerce_vec2(field& f) {
+  if (f.is<std::vector<float>>()) {
+    const auto& v = f.as<std::vector<float>>();
+    if (v.size() >= 2)
+      return {v[0], v[1]};
+  }
+  return static_cast<vec2>(vec2_field_view(f));
+}
+
+} // namespace
+
 transform2d pose_component::local_transform() {
-  vec2 position = static_cast<vec2>(vec2_field_view(*ensured_field(*this, position_field_, "position"_key)));
+  vec2 position = read_or_coerce_vec2(*ensured_field(*this, position_field_, "position"_key));
   float rotation = ensured_field(*this, rotation_field_, "rotation"_key)->as<float>();
-  vec2 scale = static_cast<vec2>(vec2_field_view(*ensured_field(*this, scale_field_, "scale"_key)));
-  return transform2d::from_trs(position, rotation, scale);
+  vec2 scale = read_or_coerce_vec2(*ensured_field(*this, scale_field_, "scale"_key));
+  // Validated memo (spec/59_main_loop_performance/DESIGN.md section 3.3):
+  // the linear part depends on rotation and scale only, which rarely
+  // change, so it is rebuilt only when one of them differs from the last
+  // call. Any write path (setter, field write, bison set) is covered.
+  if (!linear_memo_valid_ || rotation != memo_rotation_ || scale.x != memo_scale_.x ||
+      scale.y != memo_scale_.y) {
+    memo_linear_ = transform2d::from_trs({0.0f, 0.0f}, rotation, scale);
+    memo_rotation_ = rotation;
+    memo_scale_ = scale;
+    linear_memo_valid_ = true;
+  }
+  transform2d out = memo_linear_;
+  out.tx = position.x;
+  out.ty = position.y;
+  return out;
 }
 
 vec3 pose_component::position() const {
@@ -40,7 +70,9 @@ namespace {
 /// The position field's floats, grown to three (a raw field write may
 /// have stored only x and y).
 std::vector<float>& position_floats(field& f) {
-  auto& v = f.as<std::vector<float>>(std::vector<float>(3, 0.0f));
+  // The common case allocates nothing: as() would build its default first.
+  auto* held = f.get<std::vector<float>>();
+  auto& v = held ? *held : f.as<std::vector<float>>(std::vector<float>(3, 0.0f));
   if (v.size() < 3)
     v.resize(3, 0.0f);
   return v;
@@ -69,6 +101,14 @@ void pose_component::set_position(float x, float y, float z) {
 
 void pose_component::set_z(float z) {
   position_floats(*ensured_field(*this, position_field_, "position"_key))[2] = z;
+}
+
+void pose_component::set_position_rotation(float x, float y, float radians) {
+  auto& v = position_floats(*ensured_field(*this, position_field_, "position"_key));
+  v[0] = x;
+  v[1] = y;
+  *ensured_field(*this, rotation_field_, "rotation"_key) = radians;
+  mark_owner_dirty();
 }
 
 void pose_component::set_rotation(float radians) {

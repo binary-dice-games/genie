@@ -364,6 +364,104 @@ TEST_F(NavManagerTest, NavGridChangedFiresOnlyWhenTheDynamicOverlayActuallyChang
   EXPECT_EQ(fire_count, 1);
 }
 
+// ── Incremental obstacles (spec/59_main_loop_performance step 7) ──────────
+
+TEST_F(NavManagerTest, StillObstacleIsRasterizedOnceAndMovingItUpdatesOnlyItsCells) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+
+  auto door = make_object_with_pose("Door", 0.0f, 50.0f);
+  add_nav_blocking(*door, 20.0f, 20.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  for (int i = 0; i < 5; ++i)
+    nav->tick(*sc);
+  EXPECT_EQ(nav->debug_obstacles_rasterized(*sc), 1u);
+  ASSERT_FALSE(nav->debug_cell_walkable(*sc, {0.0f, 50.0f}));
+
+  auto* pose = dynamic_cast<genie::pose_component*>(door->find_component("PoseComponent"_key));
+  pose->set_position(-60.0f, 50.0f);
+  nav->tick(*sc);
+  EXPECT_EQ(nav->debug_obstacles_rasterized(*sc), 2u);
+  EXPECT_TRUE(nav->debug_cell_walkable(*sc, {0.0f, 50.0f}));
+  EXPECT_FALSE(nav->debug_cell_dynamically_blocked(*sc, {0.0f, 50.0f}));
+  EXPECT_FALSE(nav->debug_cell_walkable(*sc, {-60.0f, 50.0f}));
+}
+
+TEST_F(NavManagerTest, RepeatedPathQueriesHitTheCacheUntilTheGridChanges) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+
+  const genie::vec2 from{-150.0f, 60.0f}, to{150.0f, 63.0f};
+  auto first = nav->find_path(*sc, from, to);
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 0u);
+  auto second = nav->find_path(*sc, from, to);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u);
+  ASSERT_TRUE(second.has_value());
+  ASSERT_EQ(second->size(), first->size());
+  // The waypoints end at the exact requested points.
+  EXPECT_EQ(second->front(), from);
+  EXPECT_EQ(second->back(), to);
+
+  // A different point in the same cell is a different query.
+  nav->find_path(*sc, {from.x + 1.0f, from.y}, to);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u);
+
+  // An obstacle changes the grid: the remembered path is not reused.
+  auto door = make_object_with_pose("Door", 0.0f, 60.0f);
+  add_nav_blocking(*door, 20.0f, 60.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  nav->tick(*sc);
+  auto around = nav->find_path(*sc, from, to);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u);
+  ASSERT_TRUE(around.has_value());
+  EXPECT_GT(around->size(), 2u) << "the new path bends around the obstacle";
+}
+
+TEST_F(NavManagerTest, NavGridChangedCarriesTheChangedBounds) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+
+  genie::rect changed{};
+  int fire_count = 0;
+  events->subscribe("nav_grid_changed"_key, [&](const genie::event& e) {
+    ++fire_count;
+    ASSERT_TRUE(e.params);
+    changed = {{e.params->get_as<float>("min_x"_key, 0.0f), e.params->get_as<float>("min_y"_key, 0.0f)},
+        {e.params->get_as<float>("max_x"_key, 0.0f), e.params->get_as<float>("max_y"_key, 0.0f)}};
+  });
+  auto door = make_object_with_pose("Door", 0.0f, 50.0f);
+  add_nav_blocking(*door, 20.0f, 20.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  nav->tick(*sc);
+  ASSERT_EQ(fire_count, 1);
+  // The door covers x and y within 10 of (0, 50): cells -10..10 and 40..60.
+  EXPECT_LE(changed.min.x, -10.0f);
+  EXPECT_GE(changed.max.x, 10.0f);
+  EXPECT_LE(changed.min.y, 40.0f);
+  EXPECT_GE(changed.max.y, 60.0f);
+  EXPECT_GE(changed.min.x, -20.0f);
+  EXPECT_LE(changed.max.x, 20.0f);
+}
+
 // ── agent_radius dilation ─────────────────────────────────────────────────
 
 TEST_F(NavManagerTest, AgentRadiusGrowsBlockedCellsOutward) {
@@ -761,4 +859,333 @@ TEST_F(NavManagerTest, ObstaclesWallsAndDropsActOnTheirOwnLevel) {
   const auto flight = nav->find_path_3d(*sc, {{15.0f, 50.0f}, 0}, {{125.0f, 50.0f}, 1}, true);
   ASSERT_TRUE(flight.has_value());
   EXPECT_EQ(flight->back().level, 1);
+}
+
+// ── Asynchronous paths (spec/59_main_loop_performance DESIGN 5.7) ────────
+
+namespace {
+
+using genie::nav_point;
+using genie::path_result;
+
+} // namespace
+
+class NavAsyncTest : public NavManagerTest {
+ protected:
+  /// A baked open field 300 wide; obstacles go in later.
+  std::pair<std::shared_ptr<genie::scene>, std::shared_ptr<genie::layer>> baked_field() {
+    auto [sc, lyr] = make_scene();
+    auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+    add_static_box(*ground, 200.0f, 5.0f);
+    lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+    genie::nav_bake_params params;
+    params.cell_size = 10.0f;
+    params.bounds_margin = 100.0f;
+    nav->bake(*sc, params);
+    return {sc, lyr};
+  }
+  void add_door(genie::layer& lyr) {
+    auto door = make_object_with_pose("Door", 0.0f, 60.0f);
+    add_nav_blocking(*door, 20.0f, 60.0f);
+    lyr.add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  }
+  const nav_point from{{-150.0f, 60.0f}, 0}, to{{150.0f, 63.0f}, 0};
+};
+
+TEST_F(NavAsyncTest, AnAsyncAnswerEqualsTheSynchronousPath) {
+  auto [sc, lyr] = baked_field();
+  const auto expected = nav->find_path_3d(*sc, {{-150.0f, 61.0f}, 0}, to);
+  ASSERT_TRUE(expected.has_value());
+
+  const genie::path_ticket ticket = nav->request_path(*sc, {{-150.0f, 61.0f}, 0}, to);
+  ASSERT_NE(ticket, 0u);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u) << "an identical query is answered from the cache";
+  path_result r = nav->wait_path(ticket);
+  ASSERT_EQ(r.status, path_result::state::ready);
+  ASSERT_TRUE(r.path.has_value());
+  ASSERT_EQ(r.path->size(), expected->size());
+  for (std::size_t i = 0; i < r.path->size(); ++i)
+    EXPECT_EQ((*r.path)[i].point, (*expected)[i].point);
+
+  // A query not cached yet goes to the worker and comes back the same way.
+  const genie::path_ticket fresh = nav->request_path(*sc, from, to);
+  r = nav->wait_path(fresh);
+  ASSERT_EQ(r.status, path_result::state::ready);
+  ASSERT_TRUE(r.path.has_value());
+  EXPECT_EQ(r.path->front().point, from.point);
+  EXPECT_EQ(r.path->back().point, to.point);
+  EXPECT_EQ(nav->take_path(fresh).status, path_result::state::unknown) << "handed over once";
+  EXPECT_EQ(nav->take_path(0).status, path_result::state::unknown);
+  EXPECT_EQ(nav->take_path(987654).status, path_result::state::unknown);
+}
+
+TEST_F(NavAsyncTest, TheSearchSeesTheGridAsItWasWhenRequested) {
+  auto [sc, lyr] = baked_field();
+  // The answer before any change, from a second manager on the same field.
+  auto reference = genie::nav_manager::instantiate(events);
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  reference->bake(*sc, params);
+  const auto before = reference->find_path_3d(*sc, from, to);
+  ASSERT_TRUE(before.has_value());
+
+  const genie::path_ticket ticket = nav->request_path(*sc, from, to);
+  // The live grid changes while the worker may still be searching.
+  add_door(*lyr);
+  nav->tick(*sc);
+  const path_result r = nav->wait_path(ticket);
+  ASSERT_EQ(r.status, path_result::state::ready);
+  ASSERT_TRUE(r.path.has_value());
+  ASSERT_EQ(r.path->size(), before->size()) << "the field it was asked about";
+  for (std::size_t i = 0; i < before->size(); ++i)
+    EXPECT_EQ((*r.path)[i].point, (*before)[i].point);
+
+  const auto now = nav->find_path_3d(*sc, from, to);
+  ASSERT_TRUE(now.has_value());
+  bool differs = now->size() != before->size();
+  for (std::size_t i = 0; !differs && i < now->size(); ++i)
+    differs = !((*now)[i].point == (*before)[i].point);
+  EXPECT_TRUE(differs) << "the live grid has the door";
+}
+
+TEST_F(NavAsyncTest, TickAnnouncesEachAnswer) {
+  auto [sc, lyr] = baked_field();
+  std::vector<std::pair<std::int32_t, bool>> announced;
+  events->subscribe("nav_path_ready"_key, [&](const genie::event& e) {
+    ASSERT_TRUE(e.params);
+    announced.emplace_back(e.params->get_as<std::int32_t>("ticket"_key, 0), e.params->get_as<bool>("found"_key, false));
+  });
+  const genie::path_ticket ok = nav->request_path(*sc, from, to);
+  const genie::path_ticket outside = nav->request_path(*sc, from, {{5000.0f, 5000.0f}, 0});
+  nav->wait_path(ok); // takes `ok`: tick still announces it
+  while (nav->debug_pending_paths() > 0)
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  nav->tick(*sc);
+  ASSERT_EQ(announced.size(), 2u);
+  EXPECT_EQ(announced[0], std::make_pair(static_cast<std::int32_t>(ok), false)) << "already taken";
+  EXPECT_EQ(announced[1].first, static_cast<std::int32_t>(outside));
+  nav->tick(*sc);
+  EXPECT_EQ(announced.size(), 2u) << "announced once";
+}
+
+TEST_F(NavAsyncTest, CancelledAndReleasedRequestsAreForgotten) {
+  auto [sc, lyr] = baked_field();
+  std::vector<genie::path_ticket> tickets;
+  for (int i = 0; i < 40; ++i)
+    tickets.push_back(nav->request_path(*sc, {{-150.0f, 50.0f + static_cast<float>(i) * 0.01f}, 0}, to));
+  nav->cancel_path(tickets.back());
+  EXPECT_EQ(nav->take_path(tickets.back()).status, path_result::state::unknown);
+  EXPECT_EQ(nav->wait_path(tickets.back()).status, path_result::state::unknown);
+  const path_result first = nav->wait_path(tickets.front());
+  EXPECT_EQ(first.status, path_result::state::ready);
+
+  nav->release_scene_state();
+  for (std::size_t i = 1; i + 1 < tickets.size(); ++i)
+    EXPECT_EQ(nav->take_path(tickets[i]).status, path_result::state::unknown);
+  EXPECT_EQ(nav->request_path(*sc, from, to), 0u) << "no grid any more";
+}
+
+TEST_F(NavAsyncTest, RequestsWhileObstaclesMoveEveryTickAllComplete) {
+  auto [sc, lyr] = baked_field();
+  auto door = make_object_with_pose("Door", 0.0f, 60.0f);
+  add_nav_blocking(*door, 20.0f, 40.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  auto* pose = dynamic_cast<genie::pose_component*>(door->find_component("PoseComponent"_key));
+  std::vector<genie::path_ticket> tickets;
+  for (int frame = 0; frame < 60; ++frame) {
+    pose->set_position(static_cast<float>(frame % 20) * 10.0f - 100.0f, 60.0f);
+    nav->tick(*sc); // writes the live grid while the worker searches snapshots
+    tickets.push_back(nav->request_path(*sc, from, {{150.0f, 20.0f + static_cast<float>(frame)}, 0}));
+  }
+  int found = 0;
+  for (genie::path_ticket t : tickets) {
+    const path_result r = nav->wait_path(t);
+    ASSERT_EQ(r.status, path_result::state::ready);
+    found += r.path.has_value() ? 1 : 0;
+  }
+  EXPECT_EQ(found, 60);
+  EXPECT_EQ(nav->debug_pending_paths(), 0u);
+}
+
+// Long requests on a fine grid search the HPA* graph on the worker
+// (DESIGN 5.6): they agree with the synchronous path and see later changes.
+TEST_F(NavAsyncTest, LongAsyncPathsAgreeWithThePlainSearch) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 2.0f; // 150 cells from `from` to `to`: 4 clusters apart
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+  const auto length = [](const std::vector<nav_point>& path) {
+    float total = 0.0f;
+    for (std::size_t i = 1; i < path.size(); ++i)
+      total += (path[i].point - path[i - 1].point).length();
+    return total;
+  };
+  const auto check = [&](const nav_point& a, const nav_point& b) {
+    const auto expected = nav->find_path_3d(*sc, a, b);
+    const genie::path_ticket ticket = nav->request_path(*sc, a, b);
+    const path_result r = nav->wait_path(ticket);
+    EXPECT_EQ(r.status, path_result::state::ready);
+    EXPECT_EQ(r.path.has_value(), expected.has_value());
+    if (!r.path || !expected)
+      return 0.0f;
+    EXPECT_EQ(r.path->front().point, a.point);
+    EXPECT_EQ(r.path->back().point, b.point);
+    EXPECT_LE(length(*r.path), 1.1f * length(*expected));
+    return length(*r.path);
+  };
+  // Not answered from the cache: each query differs from the last.
+  const float open = check(from, to);
+  EXPECT_GT(open, 0.0f);
+  add_door(*lyr);
+  nav->tick(*sc);
+  const float detour = check({{-150.0f, 60.5f}, 0}, to);
+  EXPECT_GT(detour, open + 1.0f) << "around the door";
+  EXPECT_EQ(check({{-150.0f, 61.0f}, 0}, {{5000.0f, 5000.0f}, 0}), 0.0f) << "outside the grid";
+}
+
+// ── Asynchronous bake (spec/59_main_loop_performance DESIGN 8) ───────────
+
+namespace {
+
+/// A field with ground, a static wall at x = 0 and a costly patch: bake()
+/// and bake_async() must agree on all of it.
+struct BakeField {
+  genie::scene_ptr sc;
+  std::shared_ptr<genie::layer> lyr;
+};
+
+genie::nav_bake_params field_params() {
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  params.agent_radius = 5.0f;
+  return params;
+}
+
+} // namespace
+
+class NavAsyncBakeTest : public NavManagerTest {
+ protected:
+  BakeField field(bool with_wall) {
+    auto [sc, lyr] = make_scene();
+    (*sc)["name"_key] = std::string{"Field"};
+    auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+    add_static_box(*ground, 200.0f, 5.0f);
+    lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+    auto mud = make_object_with_pose("Mud", -60.0f, 60.0f);
+    add_nav_terrain(*mud, 40.0f, 40.0f, 4.0f);
+    lyr->add_object("Mud"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mud)});
+    if (with_wall)
+      add_wall(*lyr);
+    return {sc, lyr};
+  }
+  void add_wall(genie::layer& lyr) {
+    auto wall = make_object_with_pose("Wall", 0.0f, 60.0f);
+    add_static_box(*wall, 20.0f, 80.0f);
+    lyr.add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+  }
+  const genie::vec2 from{-150.0f, 60.0f}, to{150.0f, 63.0f};
+};
+
+TEST_F(NavAsyncBakeTest, AnAsyncBakeBuildsTheSameGridAsBake) {
+  BakeField f = field(/*with_wall=*/true);
+  auto sync = genie::nav_manager::instantiate(events);
+  sync->bake(*f.sc, field_params());
+
+  const std::uint64_t ticket = nav->bake_async(*f.sc, field_params());
+  ASSERT_NE(ticket, 0u);
+  nav->wait_bake(ticket);
+  ASSERT_TRUE(nav->debug_is_baked(*f.sc));
+  EXPECT_FALSE(nav->bake_pending(*f.sc));
+  EXPECT_EQ(nav->debug_cell_count(*f.sc), sync->debug_cell_count(*f.sc));
+  for (float y = -40.0f; y <= 160.0f; y += 10.0f)
+    for (float x = -190.0f; x <= 190.0f; x += 10.0f)
+      ASSERT_EQ(nav->debug_cell_walkable(*f.sc, {x, y}), sync->debug_cell_walkable(*f.sc, {x, y}))
+          << "at " << x << ", " << y;
+  const auto a = nav->find_path(*f.sc, from, to);
+  const auto b = sync->find_path(*f.sc, from, to);
+  ASSERT_TRUE(a.has_value());
+  ASSERT_TRUE(b.has_value());
+  ASSERT_EQ(a->size(), b->size());
+  for (std::size_t i = 0; i < a->size(); ++i)
+    EXPECT_EQ((*a)[i], (*b)[i]) << "terrain costs and the wall agree";
+}
+
+TEST_F(NavAsyncBakeTest, TheSceneKeepsItsGridUntilTheNewOneIsInstalled) {
+  BakeField f = field(/*with_wall=*/false);
+  const std::uint64_t first = nav->bake_async(*f.sc, field_params());
+  // Nothing installs a bake but tick(), take_path(), bake_pending() and
+  // wait_bake(): a first bake answers as unbaked until then.
+  EXPECT_FALSE(nav->debug_is_baked(*f.sc));
+  EXPECT_FALSE(nav->find_path(*f.sc, from, to).has_value());
+  EXPECT_EQ(nav->request_path(*f.sc, {from, 0}, {to, 0}), 0u);
+  nav->wait_bake(first);
+  const auto open = nav->find_path(*f.sc, from, to);
+  ASSERT_TRUE(open.has_value());
+
+  add_wall(*f.lyr);
+  const std::uint64_t second = nav->bake_async(*f.sc, field_params());
+  const auto still_open = nav->find_path(*f.sc, from, to);
+  ASSERT_TRUE(still_open.has_value());
+  EXPECT_EQ(still_open->size(), open->size()) << "the previous grid serves until the swap";
+  nav->wait_bake(second);
+  const auto walled = nav->find_path(*f.sc, from, to);
+  ASSERT_TRUE(walled.has_value());
+  EXPECT_GT(path_length(*walled), path_length(*open)) << "around the new wall";
+}
+
+TEST_F(NavAsyncBakeTest, ALaterBakeSupersedesAnEarlierOne) {
+  BakeField f = field(/*with_wall=*/false);
+  const std::uint64_t stale = nav->bake_async(*f.sc, field_params());
+  add_wall(*f.lyr);
+  const std::uint64_t fresh = nav->bake_async(*f.sc, field_params());
+  nav->wait_bake(stale);
+  nav->wait_bake(fresh);
+  EXPECT_FALSE(nav->debug_cell_walkable(*f.sc, {0.0f, 60.0f})) << "the later bake, with the wall";
+
+  // A synchronous bake supersedes a pending async one too.
+  auto other = field(/*with_wall=*/false);
+  const std::uint64_t pending = nav->bake_async(*other.sc, field_params());
+  add_wall(*other.lyr);
+  nav->bake(*other.sc, field_params());
+  nav->wait_bake(pending);
+  EXPECT_FALSE(nav->debug_cell_walkable(*other.sc, {0.0f, 60.0f}));
+  EXPECT_FALSE(nav->bake_pending(*other.sc));
+}
+
+TEST_F(NavAsyncBakeTest, TickAnnouncesTheBakeAndBlocksDynamicObstaclesAgain) {
+  BakeField f = field(/*with_wall=*/false);
+  auto door = make_object_with_pose("Door", 0.0f, 60.0f);
+  add_nav_blocking(*door, 20.0f, 80.0f);
+  f.lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  std::vector<std::string> baked;
+  events->subscribe("nav_baked"_key, [&](const genie::event& e) {
+    ASSERT_TRUE(e.params);
+    baked.push_back(e.params->get_as<std::string>("scene"_key, ""));
+  });
+  nav->bake(*f.sc, field_params());
+  nav->tick(*f.sc);
+  ASSERT_TRUE(nav->debug_cell_dynamically_blocked(*f.sc, {0.0f, 60.0f}));
+
+  nav->wait_bake(nav->bake_async(*f.sc, field_params()));
+  EXPECT_FALSE(nav->debug_cell_dynamically_blocked(*f.sc, {0.0f, 60.0f})) << "a fresh grid";
+  nav->tick(*f.sc);
+  EXPECT_EQ(baked, std::vector<std::string>{"Field"});
+  EXPECT_TRUE(nav->debug_cell_dynamically_blocked(*f.sc, {0.0f, 60.0f})) << "the obstacle again";
+  nav->tick(*f.sc);
+  EXPECT_EQ(baked.size(), 1u) << "announced once";
+}
+
+TEST_F(NavAsyncBakeTest, ReleasingSceneStateDropsAPendingBake) {
+  BakeField f = field(/*with_wall=*/true);
+  const std::uint64_t ticket = nav->bake_async(*f.sc, field_params());
+  nav->release_scene_state();
+  nav->wait_bake(ticket);
+  EXPECT_FALSE(nav->debug_is_baked(*f.sc));
+  EXPECT_FALSE(nav->bake_pending(*f.sc));
 }

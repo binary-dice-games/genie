@@ -54,7 +54,9 @@ class pose_component : public component {
   ///        rotation/scale fields via `transform2d::from_trs()`. Not `const`:
   ///        `vec2_field_view` needs a mutable `bison::field&` to coerce an
   ///        unset "position"/"scale" field to a zero-initialized vec2 on
-  ///        first access (see `spec/02_math/DESIGN.md`).
+  ///        first access (see `spec/02_math/DESIGN.md`). The rotation and
+  ///        scale part is memoized against the last values read, so the
+  ///        sin/cos runs only when one of them changed.
   transform2d local_transform();
 
   /**
@@ -88,6 +90,10 @@ class pose_component : public component {
 
   /// @brief Same dirty-tracking contract as `set_position()`, for rotation.
   void set_rotation(float radians);
+
+  /// @brief `set_position(x, y)` and `set_rotation(radians)` with one
+  ///        dirty mark (physics writes both every step).
+  void set_position_rotation(float x, float y, float radians);
 
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
@@ -123,6 +129,14 @@ class pose_component : public component {
   void mark_owner_dirty() const;
 
   vec2 draw_offset_{0.0f, 0.0f};
+
+  // local_transform()'s memo: the linear part of the last
+  // from_trs(), with the rotation and scale it was built from. A NaN
+  // never compares equal, so it is rebuilt every call (still correct).
+  transform2d memo_linear_;
+  float memo_rotation_ = 0.0f;
+  vec2 memo_scale_{1.0f, 1.0f};
+  bool linear_memo_valid_ = false;
 
   // Hot field pointer cache (component.hpp) for local_transform() and
   // the set_*() setters -- position/rotation/scale are read or

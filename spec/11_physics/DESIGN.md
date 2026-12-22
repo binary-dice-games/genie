@@ -69,6 +69,11 @@ Constructed via `physics_manager::instantiate(event_manager_ptr)`, taking the
 session's `event_manager` as a constructor dependency so collision/trigger
 events can be published as they're discovered.
 
+**Solver threads.** Worlds can solve on a `physics_task_pool` shared by
+the manager's worlds, through Box2D's task callbacks (`"physics.workers"`,
+`set_workers()`; serial by default). Results do not depend on the count
+(spec/59_main_loop_performance/DESIGN.md section 4.3).
+
 **One `b2WorldId` per scene, not per session.** `scene_manager` can hold
 several independent scenes at once; unlike audio's single mixed output,
 there's no reason to co-simulate unrelated scenes in one Box2D world. Each
@@ -97,33 +102,42 @@ float dt_seconds)` is a test-only entry point that steps once, immediately,
 by an exact `dt_seconds`, bypassing the accumulator entirely — every
 behavioral test in `genie_physics_tests` uses this instead of real sleeping.
 
-**Body lifecycle**, once per fixed sub-step (`run_one_step()`), mirroring
-`audio_manager::tick()`'s shape:
-1. `sync_pre_step()` walks the scene (`for_each_layer_ordered()` +
-   `for_each_descendant()`, skipping invisible layers) looking for
-   `RigidbodyComponent`/`TriggerComponent`. A newly-seen rigidbody object gets
+**Body lifecycle**, per fixed sub-step (`run_one_step()`), mirroring
+`audio_manager::tick()`'s shape (spec/59_main_loop_performance/DESIGN.md
+section 4.1 for the per-tick split):
+1. **Sync.** The first step of a tick runs the full `sync_pre_step()`: it
+   visits every `RigidbodyComponent`/`TriggerComponent` of the visible layers
+   (`scene::for_each_component()`). A newly-seen rigidbody object gets
    a body created from its **current world transform** (position + rotation
    from `world_transform()`, not `pose_component`'s local fields — Box2D
    bodies are top-level, not parented) and its `rigidbody_component` fields;
    an already-tracked one gets its material/body fields re-applied
    unconditionally (cheap and simple — see Known limitations) and any new
-   velocity/impulse command applied via the request-id comparison. This same
-   walk rebuilds `world_state::current_objects` (`key_t -> object*`), used
-   later the same step to resolve a sensor event back to an `object&` (see
-   Trigger volumes).
+   velocity/impulse command applied via the request-id comparison; a body
+   whose object changed slice moves to that slice's world. The same pass
+   rebuilds `world_state::current_objects` (`key_t -> object*`), used
+   later to resolve a sensor event back to an `object&` (see Trigger
+   volumes), records each tracked body's object and component, and stores
+   `scene::component_generation()`. Later steps of the same tick run the
+   light `sync_step()` over those records (requests, materials, remote
+   bodies, triggers) unless the generation changed (an event handler added
+   or removed objects) or a floor agent changed level, which run the full
+   sync again. A slice change made by an event handler between steps
+   applies at the next tick.
 2. `event_manager::dispatch({"before_physics"_key})` — immediately before
    stepping, giving other systems a defined checkpoint to react right before
    this exact sub-step.
 3. `b2World_Step()`.
-4. `sync_post_step()` walks the scene again, writing each **non-Static**
-   body's post-step position/rotation back into `pose_component` via its
-   dirty-tracking setters (so quad-tree culling stays correct,
+4. `sync_post_step()` writes back the bodies Box2D reports moved
+   (`b2World_GetBodyEvents()`: every awake body, and a body once more in the
+   step it falls asleep): post-step position/rotation into `pose_component`
+   via its dirty-tracking setters (so quad-tree culling stays correct,
    `spec/07_rendering/DESIGN.md`) and velocity into
-   `rigidbody_component::"velocity"`. Deliberately *not*
-   resolved via `scene::find_object()` — that index is only populated by an
-   explicit `reindex_objects()` call a hand-built scene may never have made —
-   so both walks traverse the tree directly instead.
-5. Any previously-tracked object this step's walk didn't visit is evicted —
+   `rigidbody_component::"velocity"`. Static and remote bodies are skipped.
+   A sleeping body costs nothing; if something moved its pose meanwhile,
+   the next full sync writes the body's pose back over it, so a body's pose
+   still always follows its body.
+5. Any previously-tracked object the full sync didn't visit is evicted —
    self-healing, mirroring `audio_manager`'s identical eviction of stale
    `live_sources`, no cooperation needed from any object-removal code path.
 6. `publish_contact_events()` / `publish_sensor_events()` (see Collision
@@ -167,7 +181,10 @@ the pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`):
 hexagon per cell) and continuing ramps into one polygon, so bodies roll
 along without catching on tile seams. Once per tick, before the step, a
 chunk whose revision (or the tileset's) changed is rebuilt; repainting at
-run time takes effect on the next step. Contacts name the tilemap object.
+run time takes effect on the next step. A map whose config inputs, height
+and `tilemap_component::revision()` all equal the previous tick's is skipped
+in O(1) (spec/59_main_loop_performance/DESIGN.md section 4.2). Contacts name
+the tilemap object.
 `set_asset_manager()` lets the manager resolve tilesets itself. See
 [spec/30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 5.3.
 
@@ -175,7 +192,8 @@ run time takes effect on the next step. Contacts name the tilemap object.
 
 `debug_live_body_count(scene&)`, `debug_live_trigger_count(scene&)`,
 `debug_body_position(scene&, key_t)`, `debug_body_rotation(scene&, key_t)`,
-`debug_tilemap_shape_count(scene&, key_t)`, `debug_tilemap_chunk_builds(scene&)` —
+`debug_tilemap_shape_count(scene&, key_t)`, `debug_tilemap_chunk_builds(scene&)`,
+`debug_tilemap_skips(scene&)`, `debug_bodies_written(scene&)` —
 mirror `audio_manager`'s `debug_*` hooks exactly, same "test-only, not part
 of the real gameplay API" contract.
 

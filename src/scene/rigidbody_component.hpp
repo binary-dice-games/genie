@@ -131,6 +131,11 @@ class rigidbody_component : public component {
   bool fixed_rotation() const {
     return cached_field_or<bool>(*this, fixed_rotation_field_, bison::key_t{"fixed_rotation"}, false);
   }
+  /// @brief Cached `get_as<key_t>("body_type"_key, "Static"_key)`; read by
+  ///        `physics_manager` for every body on every step.
+  bison::key_t body_type() const {
+    return cached_field_or<bison::key_t>(*this, body_type_field_, bison::key_t{"body_type"}, bison::key_t{"Static"});
+  }
   /// @brief Cached `get_as<int32_t>("velocity_request_id"_key, 0)`.
   std::int32_t velocity_request_id() const {
     return cached_field_or<std::int32_t>(*this, velocity_request_id_field_, bison::key_t{"velocity_request_id"}, 0);
@@ -148,6 +153,7 @@ class rigidbody_component : public component {
 
  private:
   mutable bison::field* offset_field_ = nullptr;
+  mutable bison::field* body_type_field_ = nullptr;
   mutable bison::field* density_field_ = nullptr;
   mutable bison::field* friction_field_ = nullptr;
   mutable bison::field* restitution_field_ = nullptr;

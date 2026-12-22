@@ -28,8 +28,22 @@ entirely dependency-free (no bison/scene includes) — mirrors
 `quad_tree.hpp`'s own self-contained design so it is unit-testable in
 isolation. **Sparse, not dense**: genie's world extent is effectively
 unbounded (`layer::kWorldExtent`), so a dense 2D array sized to the whole
-world is never safe — cells live in a hash map keyed by integer coordinate
-(`nav_cell_coord`), and an absent entry is equivalent to `walkable == false`.
+world is never safe — cells live in sparse 32×32-cell chunks per level
+(`nav_cell_store`, a hash map of chunks keyed by chunk coordinate, with a
+presence bit per cell), and an absent cell is equivalent to
+`walkable == false`. A* keeps its bookkeeping in a per-thread, stamped,
+chunked search state, and `version()` counts changes for memos
+(spec/59_main_loop_performance/DESIGN.md section 5.1). Grid copies share
+their data copy-on-write, so `nav_manager::request_path()` searches a
+snapshot on a worker thread (same document, section 5.7). A bake is a
+scene gather (main thread) followed by a pure grid build, and
+`bake_async()` runs the build on that worker (section 8.1). On top-down
+grids those worker searches go through `nav_hierarchy` (HPA*,
+`src/navigation/nav_hierarchy.hpp`, section 5.6) once start and goal are
+two or more chunks apart. Each chunk carries a revision
+(`chunk_revision_at()`) and `layout_revision()` counts wall/floor/volume
+changes, so its cluster graph is rebuilt only where cells changed.
+Synchronous `find_path*()` keeps the plain A*.
 
 **Cost model**: no separate edge-cost table — the cost of moving into a
 cell is `distance * destination_cell.terrain_cost` (1.0 orthogonal,
@@ -74,6 +88,12 @@ detour straight back through the expensive patch it was built to avoid —
 itself already found for that span. Both costs are in cell units (a segment's
 length divided by the cell size, times terrain cost), so the comparison holds
 at any cell size.
+
+`segment_clear()` tests the cells a segment passes through and their
+neighbours (O(length), the same answer as scanning the segment's bounding
+box), and only the walls registered in the 8 × 8-cell buckets along it.
+`string_pull()` stops looking ahead from a waypoint after 16 consecutive
+failed candidates (spec/59_main_loop_performance/DESIGN.md section 5.2, D2).
 
 `bake()`/`find_path()` are each also exposed as bison methods
 (spec/18_architecture_migration/PLAN.md step 7's public-API-surface audit), taking the target

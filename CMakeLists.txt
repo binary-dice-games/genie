@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 
 option(GENIE_BUILD_TESTS "Build the genie tests" ON)
+option(GENIE_BUILD_BENCHMARKS "Build the standalone benchmarks (tests/bench, not run by ctest)" OFF)
 
 # ── Player-only build (spec/20_webassembly/DESIGN.md "Player-only build") ──────────────────────
 # Game mode only: no editor, player overlay, MCP server or asset tools. The
@@ -313,5 +314,9 @@ if(GENIE_BUILD_TESTS)
   enable_testing()
   include(GoogleTest)
   add_subdirectory(tests)
+endif()
+
+if(GENIE_BUILD_BENCHMARKS)
+  add_subdirectory(tests/bench)
 endif()
 
