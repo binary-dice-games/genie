@@ -59,7 +59,7 @@ constexpr const char* kCounterNames[kCounterCount] = {"objects_total", "objects_
     "vertices", "breaks_texture", "breaks_shader", "breaks_params", "overdraw", "textures_bound",
     "textures_resident", "texture_bytes", "target_bytes", "assets_loading", "process_memory_bytes", "emitters",
     "particles_live", "particles_drawn", "physics_bodies", "physics_triggers", "physics_contacts",
-    "physics_substeps", "lights_total", "lights_in_view", "shadow_lights", "shadow_casters",
+    "physics_substeps", "nav_tasks_pending", "lights_total", "lights_in_view", "shadow_lights", "shadow_casters",
     "shadow_lights_dropped", "post_passes", "script_instances", "coroutines", "sounds_playing", "videos_playing",
     "net_corrections_per_s", "net_input_buffer", "gpu_ms"};
 

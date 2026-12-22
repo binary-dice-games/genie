@@ -6555,6 +6555,8 @@ void publish_session_counters(const context& gs, scene* active) {
     m.set(counter_id::physics_contacts, static_cast<double>(gs.physics_manager->live_contact_count(*active)));
     m.set(counter_id::physics_substeps, gs.physics_manager->last_step_count(*active));
   }
+  if (gs.nav_manager)
+    m.set(counter_id::nav_tasks_pending, static_cast<double>(gs.nav_manager->debug_pending_paths()));
   if (active) {
     double emitters = 0;
     active->for_each_component<particle_emitter_component>(

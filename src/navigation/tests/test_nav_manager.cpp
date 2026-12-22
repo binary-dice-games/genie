@@ -1008,6 +1008,46 @@ TEST_F(NavAsyncTest, RequestsWhileObstaclesMoveEveryTickAllComplete) {
   EXPECT_EQ(nav->debug_pending_paths(), 0u);
 }
 
+// Long requests on a fine grid search the HPA* graph on the worker
+// (DESIGN 5.6): they agree with the synchronous path and see later changes.
+TEST_F(NavAsyncTest, LongAsyncPathsAgreeWithThePlainSearch) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 2.0f; // 150 cells from `from` to `to`: 4 clusters apart
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+  const auto length = [](const std::vector<nav_point>& path) {
+    float total = 0.0f;
+    for (std::size_t i = 1; i < path.size(); ++i)
+      total += (path[i].point - path[i - 1].point).length();
+    return total;
+  };
+  const auto check = [&](const nav_point& a, const nav_point& b) {
+    const auto expected = nav->find_path_3d(*sc, a, b);
+    const genie::path_ticket ticket = nav->request_path(*sc, a, b);
+    const path_result r = nav->wait_path(ticket);
+    EXPECT_EQ(r.status, path_result::state::ready);
+    EXPECT_EQ(r.path.has_value(), expected.has_value());
+    if (!r.path || !expected)
+      return 0.0f;
+    EXPECT_EQ(r.path->front().point, a.point);
+    EXPECT_EQ(r.path->back().point, b.point);
+    EXPECT_LE(length(*r.path), 1.1f * length(*expected));
+    return length(*r.path);
+  };
+  // Not answered from the cache: each query differs from the last.
+  const float open = check(from, to);
+  EXPECT_GT(open, 0.0f);
+  add_door(*lyr);
+  nav->tick(*sc);
+  const float detour = check({{-150.0f, 60.5f}, 0}, to);
+  EXPECT_GT(detour, open + 1.0f) << "around the door";
+  EXPECT_EQ(check({{-150.0f, 61.0f}, 0}, {{5000.0f, 5000.0f}, 0}), 0.0f) << "outside the grid";
+}
+
 // ── Asynchronous bake (spec/59_main_loop_performance DESIGN 8) ───────────
 
 namespace {

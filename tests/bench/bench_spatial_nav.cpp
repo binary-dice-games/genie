@@ -7,6 +7,7 @@
  *        per case: the median of several runs, in milliseconds.
  */
 #include "src/navigation/nav_grid.hpp"
+#include "src/navigation/nav_hierarchy.hpp"
 #include "src/spatial/quad_tree.hpp"
 
 #include <algorithm>
@@ -122,8 +123,22 @@ void bench_nav_grid() {
     }
     walled.label_regions();
     const double unreachable = median_ms(3, [&] { (void)walled.find_path(start, goal); });
-    std::printf("nav_grid %dx%d: bake %.0f ms; path %.2f ms (%zu waypoints); unreachable %.2f ms\n", n, n, bake,
-        path, waypoints, unreachable);
+    // HPA* (DESIGN 5.6): the first query builds the clusters it visits,
+    // later ones reuse them.
+    bdg::genie::nav_hierarchy hpa;
+    const nav_grid::cell_search search = [&](nav_cell_coord s, nav_cell_coord g) {
+      return hpa.search(grid, s, g, false);
+    };
+    auto hpa_path = [&] {
+      (void)grid.find_path_3d({start, 0}, {goal, 0}, 0.0f, 0.0f, false, 32, false, search);
+    };
+    const auto t1 = std::chrono::steady_clock::now();
+    hpa_path();
+    const double hpa_cold = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+    const double hpa_warm = median_ms(3, hpa_path);
+    std::printf("nav_grid %dx%d: bake %.0f ms; path %.2f ms (%zu waypoints); HPA* %.2f ms cold, %.2f ms warm; "
+                "unreachable %.2f ms\n",
+        n, n, bake, path, waypoints, hpa_cold, hpa_warm, unreachable);
   }
 }
 

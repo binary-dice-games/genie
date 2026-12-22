@@ -590,6 +590,7 @@ void performance_window::fill_sections(const perf::summary& s) {
       line("Physics bodies", value(counter_id::physics_bodies)) +
       line("Triggers", value(counter_id::physics_triggers)) + line("Contacts", value(counter_id::physics_contacts)) +
       line("Substeps", value(counter_id::physics_substeps)) +
+      line("Nav tasks pending", value(counter_id::nav_tasks_pending)) +
       line("Script instances", value(counter_id::script_instances)) +
       line("Coroutines", value(counter_id::coroutines)) + line("Sounds playing", value(counter_id::sounds_playing)) +
       line("Videos playing", value(counter_id::videos_playing)) +

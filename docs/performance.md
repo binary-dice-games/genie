@@ -70,7 +70,7 @@ usually comes from the last page of a multi-page atlas.
 | Scene | Objects, drawable and visible after culling (approximate for drawable), tiles, glyphs, per-layer counts. |
 | Draw | Draw calls (full-screen, shadow and post passes included), render passes, triangles, batch breaks by cause, overdraw (1 = each pixel once), GPU time (`sdl3_gl` desktop only). |
 | Textures & memory | Textures bound and resident, texture and render-target memory, assets loading, process memory (Windows, Linux). |
-| Particles, physics & logic | Emitters, particles, bodies, contacts, substeps, scripts, coroutines, sounds, videos. |
+| Particles, physics & logic | Emitters, particles, bodies, contacts, substeps, nav tasks pending (path requests and bakes waiting on the navigation thread: a growing number means requests outpace it), scripts, coroutines, sounds, videos. |
 | Lights & post | Lights, shadow lights and casters, lights dropped by the shadow limit, post passes. |
 | Scripts, effects & background | The costliest scripts and post effects by name; asset and video decode time on other threads. |
 

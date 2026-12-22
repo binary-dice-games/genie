@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-13 and 15 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: done. Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -40,6 +40,17 @@ audio, scripting.
 | `nav_grid::find_path` corner to corner, 256², 15% blocked | 41–68 ms, ~2/3 in `string_pull()` |
 | same, 512² | 320–490 ms, ~330 ms in `string_pull()` |
 | unreachable goal, 512² | 400–520 ms (floods the grid) |
+
+### After the project (same benchmark, `genie_bench_spatial_nav`)
+
+| Case | Time |
+|---|---|
+| `quad_tree` (loose), 20k sprites, one screen query | 3.9 µs |
+| `nav_grid::find_path` corner to corner, 256², 15% blocked | 7.2 ms |
+| same, 512² | 28 ms |
+| same, 1024² (plain A*; HPA* on the worker: 8.2 ms warm) | 117 ms |
+| unreachable goal, 512² | < 0.01 ms (region labels) |
+| physics step, 3,000 bodies settling (`genie_bench_physics`) | 6–7 ms (was 10–12) |
 
 ## 2. Principles
 
@@ -303,26 +314,54 @@ does not cross them.
 
 ### 5.6 Hierarchical search (HPA*)
 
-For long paths the grid is too fine. HPA* adds an abstract graph:
+For long paths the grid is too fine. `nav_hierarchy`
+(`src/navigation/nav_hierarchy.hpp`) adds an abstract graph:
 
-- **Clusters** of 16×16 cells per level. **Entrances**: maximal runs of
-  walkable cell pairs across a shared cluster border; a run gets one
-  transition node per side (two, at its ends, when longer than 6 cells).
-  Ramps and drops crossing levels become inter-level transition edges.
-- **Intra-cluster edges** between a cluster's transitions carry the true
-  terrain-weighted cost of an A* restricted to the cluster, computed at bake
-  and when a cluster's `version` changes (dynamic obstacles touch only the
-  clusters they cover).
-- **Query.** Start and goal are linked to the transitions of their clusters
-  (two restricted searches), A* runs on the abstract graph, then each
-  abstract edge is refined by a cluster-restricted A* and the result is
-  string-pulled as before. Short queries (start and goal in the same or
-  adjacent clusters) run the plain search.
-- **Lazy refinement.** `find_path_3d()` refines the whole path; a later
-  `find_path_lazy()` returns the refined head and the abstract remainder for
-  agents that repath often.
+- **Clusters** are the grid's storage chunks, 32×32 cells of one level, so
+  a cluster's validity is its chunk's: each chunk carries a process-wide
+  unique revision, renewed on every write and shared by copies
+  (`nav_grid::chunk_revision_at()`). A cluster is reused while its chunk and
+  the 26 around it keep their revisions; `layout_revision()` (walls, floors,
+  volume) drops the whole cache. A dynamic obstacle therefore rebuilds only
+  the clusters next to the cells it changed.
+- **Entrances.** Crossing steps between two clusters (one axis by one, or a
+  ramp or drop changing level; a diagonal crossing has an orthogonal
+  detour) are grouped by step offset and by the connected parts of the two
+  clusters they join. A group gets its middle step, or its ends when it
+  spans more than 8 cells (and its middle too past 16). Grouping by
+  connected part instead of by unbroken run (the classic rule) keeps the
+  node count low on scattered obstacles: with 15% of the cells blocked,
+  runs average about 3 cells, which gave dozens of nodes per cluster and
+  made the first query 6x slower.
+- **Intra-cluster edges** carry the cheapest cost inside the cluster. They
+  are computed lazily, for all of a cluster's nodes at once, the first time
+  the search leaves one of them. The computation uses a per-chunk table of
+  in-chunk step directions and entry costs, 6 KiB per chunk, built with one
+  `topdown_neighbors()` pass that also yields the connected parts.
+- **Query.** Start and goal are linked to the nodes of their clusters (two
+  restricted searches), A* runs on the abstract graph, then each leg inside
+  a cluster is refined by a restricted A*. The cell path then goes through
+  `find_path_3d()`'s usual snapping, region rejection and string pulling
+  (its `cell_search` overload). Queries whose clusters are less than 2
+  chunks apart run the plain search. If the abstract search finds nothing,
+  the plain search runs, so a path exists exactly when the plain search
+  finds one.
+- **Where it runs:** `request_path()`'s worker tasks, one cache per grid
+  row, used only by that thread. A cold cache costs about 4 plain searches,
+  but only on the worker, never in a frame. Synchronous `find_path*()`
+  keeps the plain A* for that reason.
 - Side-view jump edges cross cluster borders and are not covered: side-view
-  grids keep the plain search (D3).
+  grids and flight keep the plain search (D3). The lazy refinement
+  (`find_path_lazy()`) is not implemented. The refined path is already 15x
+  cheaper than the plain search at 1024², and string pulling needs the
+  whole path.
+
+Measured (`genie_bench_spatial_nav`, 15% blocked, corner to corner):
+
+| Grid | Plain A* | HPA*, cold | HPA*, warm | Cost vs plain |
+|---|---|---|---|---|
+| 256² | 7.2 ms | 40 ms | 1.6 ms | within 10% (test) |
+| 1024² | 117 ms | 485 ms | 8.2 ms | |
 
 ### 5.7 Asynchronous requests
 

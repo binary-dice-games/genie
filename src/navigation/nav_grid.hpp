@@ -215,6 +215,13 @@ class nav_cell_store {
 
   std::size_t chunk_count() const { return chunks_.size(); }
 
+  /// The revision of chunk @p key (`chunk_key()`): unchanged while its
+  /// cells are, in this store and in copies sharing it; 0 when absent.
+  std::uint64_t chunk_revision(nav_cell_coord key) const {
+    auto it = chunks_.find(key);
+    return it == chunks_.end() ? 0 : it->second->revision;
+  }
+
   /// The chunk holding @p c, and @p c's slot in it.
   static nav_cell_coord chunk_key(nav_cell_coord c) { return key_of(c); }
   static std::size_t chunk_slot(nav_cell_coord c) { return index_of(c); }
@@ -244,6 +251,9 @@ class nav_cell_store {
     std::array<nav_cell, kChunkCells> cells{};
     std::bitset<kChunkCells> present;
     std::uint32_t count = 0;
+    /// Renewed (process-wide unique) on every write access: a chunk that
+    /// kept its revision kept its cells (`chunk_revision()`).
+    std::uint64_t revision = 0;
   };
   static nav_cell_coord key_of(nav_cell_coord c) { return {c.cx >> kShift, c.cy >> kShift, c.level}; }
   static std::size_t index_of(nav_cell_coord c) {
@@ -260,6 +270,7 @@ class nav_cell_store {
       ptr = std::make_shared<chunk>(*ptr);
       restamp();
     }
+    ptr->revision = next_stamp();
     return *ptr;
   }
   static std::uint64_t next_stamp() {
@@ -337,6 +348,18 @@ class nav_grid {
   ///        never stays put across one. A moved-from grid is unspecified.
   std::uint64_t version() const { return version_; }
 
+  /// @brief As `version()`, but moves only when something other than cell
+  ///        contents changes: walls, floors, air obstacles or the volume.
+  ///        With `chunk_revision()` it tells a cache which parts of a grid
+  ///        changed (`nav_hierarchy`).
+  std::uint64_t layout_revision() const { return layout_; }
+
+  /// @brief The revision of the 32x32 chunk of one level holding @p c
+  ///        (`nav_cell_store::chunk_revision()`); 0 if it holds no cell.
+  std::uint64_t chunk_revision_at(nav_cell_coord c) const {
+    return cells_.chunk_revision(nav_cell_store::chunk_key(c));
+  }
+
   // ── Coordinate conversion ────────────────────────────────────────────
 
   nav_cell_coord world_to_cell(vec2 world, std::int32_t level = 0) const {
@@ -358,6 +381,7 @@ class nav_grid {
   /// @brief Discards every cell, keeping `cell_size()`/`mode()`.
   void clear() {
     version_ = next_version();
+    layout_ = next_version();
     cells_.clear();
     invalidate_regions();
     geo_ = std::make_shared<const wall_geometry>();
@@ -373,6 +397,7 @@ class nav_grid {
   ///        falls through and a flying query flies in.
   void set_volume(nav_cell_coord lo, nav_cell_coord hi, std::int32_t top_level, float level_cells) {
     version_ = next_version();
+    layout_ = next_version();
     invalidate_regions();
     volume_ = true;
     volume_lo_ = lo;
@@ -971,6 +996,32 @@ class nav_grid {
   std::optional<std::vector<nav_point>> find_path_3d(nav_point start, nav_point end, float jump_height = 0.0f,
       float jump_distance = 0.0f, bool allow_flight = false, int max_search_cells_for_snap = 32,
       bool allow_drops = false) const {
+    return find_path_3d(start, end, jump_height, jump_distance, allow_flight, max_search_cells_for_snap, allow_drops,
+        cell_search{});
+  }
+
+  /// @brief Cell path found by `search_cells()`, paired with each cell's
+  ///        cumulative A* cost from the start (`cost[0] == 0`) -- carried
+  ///        alongside the coordinates so `string_pull()` can compare a
+  ///        candidate shortcut's *actual* terrain cost against what the
+  ///        search already knows the real route costs, not just check
+  ///        whether the shortcut is geometrically unobstructed.
+  struct cell_path_result {
+    std::vector<nav_cell_coord> cells;
+    std::vector<float> cost;
+  };
+
+  /// @brief A replacement for `search_cells()` between two walkable cells
+  ///        (`nav_hierarchy::search()`): same contract, nullopt when
+  ///        unreachable.
+  using cell_search = std::function<std::optional<cell_path_result>(nav_cell_coord start, nav_cell_coord goal)>;
+
+  /// @brief As above, with @p search (when set) finding the cell path in
+  ///        place of the plain A*; snapping, region rejection and string
+  ///        pulling are unchanged.
+  std::optional<std::vector<nav_point>> find_path_3d(nav_point start, nav_point end, float jump_height,
+      float jump_distance, bool allow_flight, int max_search_cells_for_snap, bool allow_drops,
+      const cell_search& search) const {
     const bool flying = allow_flight && volume_;
     auto start_cell = nearest_walkable(start.point, max_search_cells_for_snap, start.level, flying);
     auto end_cell = nearest_walkable(end.point, max_search_cells_for_snap, end.level, flying);
@@ -985,7 +1036,8 @@ class nav_grid {
         return std::nullopt;
     }
 
-    auto cell_path = search_cells(*start_cell, *end_cell, allow_flight, jump_height, jump_distance, allow_drops);
+    auto cell_path = search ? search(*start_cell, *end_cell)
+                            : search_cells(*start_cell, *end_cell, allow_flight, jump_height, jump_distance, allow_drops);
     if (!cell_path)
       return std::nullopt;
 
@@ -1159,17 +1211,6 @@ class nav_grid {
     return enter <= exit;
   }
 
-  /// @brief Cell path found by `search_cells()`, paired with each cell's
-  ///        cumulative A* cost from the start (`cost[0] == 0`) -- carried
-  ///        alongside the coordinates so `string_pull()` can compare a
-  ///        candidate shortcut's *actual* terrain cost against what the
-  ///        search already knows the real route costs, not just check
-  ///        whether the shortcut is geometrically unobstructed.
-  struct cell_path_result {
-    std::vector<nav_cell_coord> cells;
-    std::vector<float> cost;
-  };
-
   /// @brief A* bookkeeping reused across searches
   ///        (spec/59_main_loop_performance/DESIGN.md section 5.1): nodes in
   ///        32x32-cell chunks per level, each carrying the stamp of the
@@ -1228,6 +1269,7 @@ class nav_grid {
     nav_cell_coord last_key_{};
   };
 
+ public:
   /// @brief Weighted A* over cell coordinates. Returns the raw cell path
   ///        (inclusive of @p start/@p goal) or `std::nullopt` if
   ///        unreachable.
@@ -1323,6 +1365,8 @@ class nav_grid {
     return std::nullopt;
   }
 
+
+ private:
   /// @brief Estimates the terrain-weighted cost of the straight segment
   ///        from @p a to @p b by sampling it at roughly half-a-cell
   ///        intervals and summing each sample's cell `terrain_cost`,
@@ -1430,6 +1474,7 @@ class nav_grid {
   }
   nav_cell_store cells_;
   std::uint64_t version_ = next_version();
+  std::uint64_t layout_ = next_version(); ///< `layout_revision()`
   /// Walls and the volume's floor sets: written only while baking, so grid
   /// copies (a worker's snapshot) share them and a write clones them once
   /// (`geometry()`).
@@ -1450,6 +1495,7 @@ class nav_grid {
   wall_geometry& geometry() {
     if (geo_.use_count() > 1)
       geo_ = std::make_shared<const wall_geometry>(*geo_);
+    layout_ = next_version();
     return const_cast<wall_geometry&>(*geo_);
   }
   /// Region labels: a block of `nav_cell_store::kChunkCells` slots per

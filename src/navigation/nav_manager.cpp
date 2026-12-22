@@ -2,6 +2,7 @@
 /// @file nav_manager.cpp
 /// @brief Registers and implements the per-session navigation-mesh driver.
 #include "src/navigation/nav_manager.hpp"
+#include "src/navigation/nav_hierarchy.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/logging/genie_log.hpp"
@@ -236,6 +237,10 @@ struct nav_row {
   /// Copy of `grid` the path worker searches (`request_path()`), taken
   /// again only once the grid's version moved; copies share cells.
   std::shared_ptr<const nav_grid> snapshot;
+  /// HPA* cache of the snapshots (spec/59_main_loop_performance/DESIGN.md
+  /// section 5.6). Touched only by path tasks, which all run on the one
+  /// worker thread; shared so a queued task keeps it alive.
+  std::shared_ptr<nav_hierarchy> hierarchy = std::make_shared<nav_hierarchy>();
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> dynamic_blocked_cells;
   std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> dynamic_saved_cells;
   /// How many obstacles cover each cell of `dynamic_blocked_cells`.
@@ -1211,10 +1216,16 @@ path_ticket nav_manager::request_path(
   impl_->in_flight.insert(ticket);
   impl* owner = impl_.get();
   impl_->worker.push(nav_task{ticket,
-      [owner, ticket, grid = row->snapshot, query, scene = scene_key(sc), row_index]() mutable -> nav_completion {
+      [owner, ticket, grid = row->snapshot, hierarchy = row->hierarchy, query, scene = scene_key(sc),
+          row_index]() mutable -> nav_completion {
         // The snapshot is never written: searching it needs no lock.
+        nav_grid::cell_search search;
+        if (nav_hierarchy::applies(*grid, query.allow_flight))
+          search = [&](nav_cell_coord from, nav_cell_coord to) {
+            return hierarchy->search(*grid, from, to, query.allow_drops);
+          };
         query.path = grid->find_path_3d(query.start, query.end, query.jump_height, query.jump_distance,
-            query.allow_flight, 32, query.allow_drops);
+            query.allow_flight, 32, query.allow_drops, search);
         return [owner, ticket, query, scene, row_index] { owner->deliver_path(ticket, query, scene, row_index); };
       }});
   return ticket;

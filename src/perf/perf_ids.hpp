@@ -84,6 +84,7 @@ enum class counter_id : uint8_t {
   physics_triggers,
   physics_contacts,
   physics_substeps,
+  nav_tasks_pending, ///< path requests and bakes queued or running on the nav worker
   lights_total,
   lights_in_view,
   shadow_lights,

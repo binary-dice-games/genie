@@ -231,13 +231,33 @@ steps, bit-identical poses with 1 and 4 workers) and
 10-12 -> 6-7 ms serial; at 12,000 bodies the Box2D step drops from 7.0 to
 4.6 ms with 4 workers.
 
-## Step 14: HPA*
+## Step 14: HPA* [done]
 
 **Goal:** long top-down paths search a small abstract graph (DESIGN 5.6, D3).
 
 **Tests:** paths found by HPA* exist exactly when the plain search finds
 one, cost within 10% of it on random grids; a dynamic obstacle rebuilds only
 its clusters.
+
+Divergences (DESIGN 5.6 rewritten to match):
+- Clusters are the 32×32 storage chunks, not 16×16: validity comes from
+  per-chunk revisions with no extra bookkeeping.
+- Entrances are grouped by the connected parts they join, not by unbroken
+  runs: the classic rule made the first query 6x slower on scattered
+  obstacles.
+- Intra-cluster edges are computed lazily per cluster, not at bake.
+- HPA* serves `request_path()` only; synchronous queries keep the plain
+  search, so a cold cache never costs a frame.
+- `find_path_lazy()` is not implemented.
+
+**Result:** `nav_hierarchy.hpp`; `nav_grid::chunk_revision_at()`,
+`layout_revision()` and a `find_path_3d()` overload taking a
+`cell_search`. Tests: `test_nav_hierarchy.cpp` (7: existence and cost
+within 10% on random grids, dynamic obstacles rebuild at most the 3×3
+around them, copies share the cache, wall split and reopened) and
+`NavAsyncTest.LongAsyncPathsAgreeWithThePlainSearch`. 1024², corner to
+corner: 117 ms plain, 8.2 ms warm, 485 ms cold (worker only). The perf
+panel gained the `nav_tasks_pending` counter (docs/performance.md).
 
 ## Step 15: asynchronous nav bake [done]
 

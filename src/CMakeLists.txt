@@ -49,6 +49,7 @@ target_link_libraries(genie_spatial INTERFACE genie_math)
 # physics_manager and the other session-scoped managers.
 add_library(genie_navigation INTERFACE
   navigation/nav_grid.hpp
+  navigation/nav_hierarchy.hpp
 )
 target_include_directories(genie_navigation INTERFACE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_navigation INTERFACE genie_math)

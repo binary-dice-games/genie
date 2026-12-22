@@ -37,7 +37,13 @@ chunked search state, and `version()` counts changes for memos
 their data copy-on-write, so `nav_manager::request_path()` searches a
 snapshot on a worker thread (same document, section 5.7). A bake is a
 scene gather (main thread) followed by a pure grid build, and
-`bake_async()` runs the build on that worker (section 8.1).
+`bake_async()` runs the build on that worker (section 8.1). On top-down
+grids those worker searches go through `nav_hierarchy` (HPA*,
+`src/navigation/nav_hierarchy.hpp`, section 5.6) once start and goal are
+two or more chunks apart. Each chunk carries a revision
+(`chunk_revision_at()`) and `layout_revision()` counts wall/floor/volume
+changes, so its cluster graph is rebuilt only where cells changed.
+Synchronous `find_path*()` keeps the plain A*.
 
 **Cost model**: no separate edge-cost table — the cost of moving into a
 cell is `distance * destination_cell.terrain_cost` (1.0 orthogonal,
