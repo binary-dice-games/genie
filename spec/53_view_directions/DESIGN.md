@@ -263,8 +263,8 @@ layer. `sort_cells()` implements this and picking uses the same order.
 ### 4.1 Top faces
 
 The grid is a stack of blocks and every tile is one face of a block. A
-**Level** control in the Tiles panel (`PgUp`/`PgDn`, 0..31) sets the level all
-tools paint on, floors and walls. The grid and the hovered cell are shown on
+**Floor (Z)** slider in the Tiles panel (`PgUp`/`PgDn`, -32..32) sets the level
+all tools paint on, floors and walls. The grid and the hovered cell are shown on
 that level's plane, one cell up the screen per level.
 
 A floor face above level 0 is drawn at height `level` cells, in the row order

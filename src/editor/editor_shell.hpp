@@ -30,6 +30,7 @@
 #include <ui/forms/form.hpp>
 #include <ui/ui_element.hpp>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -59,7 +60,7 @@ class build_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 11;
+inline constexpr int32_t kEditorDockLayoutVersion = 12;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -205,13 +206,22 @@ class editor_shell : public wish::form {
   struct bound_action {
     action act;
     std::string arg;
+    int32_t view = kActiveView; ///< The Scene view it makes active and acts on.
   };
 
   template <typename Panel>
   std::shared_ptr<Panel> make_panel(bison::key_t klass, const std::string& short_name);
   std::string build_layout_json(context& gs);
-  void bind(const std::string& path, action act, std::string arg = {});
+  void bind(const std::string& path, action act, std::string arg = {}, int32_t view = kActiveView);
   wish::ui_element_ptr element(const std::string& path) const;
+  /// @brief The Viewport of the active Scene view.
+  wish::ui_element_ptr active_viewport(context& gs) const;
+  /// @brief Keeps the active Scene view one whose window is open, and starts a
+  ///        view opened for the first time at the active one's camera.
+  void sync_scene_views(context& gs);
+  /// @brief The object of the panel @p short_name: the Scene and Game windows
+  ///        belong to the shell's own tree, the others are forms.
+  wish::ui_element_ptr panel(const std::string& short_name) const;
 
   void run(context& gs, const bound_action& a);
   /// The Performance panel collects only while it is shown.
@@ -291,6 +301,9 @@ class editor_shell : public wish::form {
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
   uint64_t history_sub_ = 0;
+  uint64_t view_sub_ = 0;
+  /// Scene views opened so far: each keeps its camera from then on.
+  std::array<bool, kMaxSceneViews> views_opened_{true};
 };
 
 /// @brief Registers `"EditorShell"` in the `"genie"` namespace.

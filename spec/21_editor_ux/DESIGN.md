@@ -254,8 +254,31 @@ The Scene window hosts a `ScenePanel` composition:
   refresh), e.g. a Hierarchy double click. That is
   a pure function of mesh cells and `world_transform()`, the same inputs
   click-to-select uses (09 §5).
-- Only the Scene panel shows a viewport; a separate "Game" view is play
+- Only the Scene panels show the edited scene; a separate "Game" view is play
   mode's concern (§11).
+
+### 4.1 Several Scene windows
+
+The shell owns `kMaxSceneViews` (4) Scene windows: `scene`, `scene2`, `scene3`
+and `scene4`, each with a full bar and a `Viewport`. They are plain dockable
+windows, not a grid element: the dock space already arranges, resizes and tabs
+them. Scenes 2 to 4 start hidden and open from the Window menu; the default
+layout gives them the other quarters of the centre, and a hidden window's area
+takes no room.
+
+- **State per view.** `editor_manager` keeps heading, pitch, 2D/3D, Hide Nearer
+  Slices and render mode per view index; the `Viewport` field `"view"` names the
+  index. Defaults are top, front, side and isometric. Camera position and
+  zoom stay fields of each `Viewport`; a view opened for the first time copies
+  the active one's. All of it is transient.
+- **Active view.** The view last clicked or scrolled in (or whose bar was used).
+  Menus, shortcuts, Frame Selected, drops and MCP's `scene` target act on it, and
+  every accessor's `view` defaults to it. When it is closed an open one takes
+  over. Selection, tool, brush and tile slices are shared.
+- **`kViewChannel`** announces changes made with keys in a viewport, so the
+  shell's bars and the Tiles panel follow.
+- **Render targets** are shared by pass shape (28), so each view uses its own
+  range of target slots; equal-sized views would otherwise show one image.
 
 ## 5. Hierarchy
 

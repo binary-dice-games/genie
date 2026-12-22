@@ -41,8 +41,8 @@ or tilemap as 2:1 diamonds. [Guide](docs/perspective.md), designs:
 
 **Side view.** Every scene is one 3D grid and can be seen from the side;
 for platformers physics and navigation run in the vertical plane and
-perspective shows the blocks. The editor's `2D / 3D` button shows the edited level or depth row in
-perspective. [Guide](docs/tilemaps.md#side-view-platformers),
+perspective shows the blocks. The editor shows a scene in up to four dockable
+views (top, side, isometric, 2D or 3D), and tiles can be painted in any. [Guide](docs/tilemaps.md#side-view-platformers),
 [design](spec/55_side_view/DESIGN.md)
 
 **Tilemaps.** Maps of square tiles with terrain transitions,

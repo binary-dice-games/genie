@@ -36,7 +36,9 @@ class tileset_asset;
  *        to select part of the stamp, and a variant combo)
  *        and, filtered by group, per tile. Clicking sets
  *        `editor_manager`'s tile tool/brush. Rebuilds on selection and scene
- *        changes, and when the tileset's revision changes.
+ *        changes, and when the tileset's revision changes. A map that takes
+ *        walls also shows the painted face, one slice slider per `tile_axis`
+ *        and the toggle that fades the tiles outside the slice.
  *
  * Without a tilemap selection the panel shows a hint and nothing else.
  */
@@ -71,7 +73,9 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr page_name_ptr_;
   std::vector<std::string> page_names_;  ///< Page combo index -> page name.
   bison::key_t size_id_{};
-  bison::key_t level_id_{}; ///< Paint level slider of maps that take walls.
+  /// Slice sliders of maps that take walls, by `tile_axis`.
+  std::array<bison::key_t, 3> slice_ids_{};
+  bison::key_t highlight_id_{};
   bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};
   bison::key_t stamp_id_{};
@@ -99,7 +103,8 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr ramp_ptr_;
   wish::ui_element_ptr ramp_rise_ptr_;
   wish::ui_element_ptr size_ptr_;
-  wish::ui_element_ptr level_ptr_;
+  std::array<wish::ui_element_ptr, 3> slice_ptrs_;
+  wish::ui_element_ptr highlight_ptr_;
   wish::ui_element_ptr picker_ptr_;
   wish::ui_element_ptr tiles_label_ptr_;
   std::vector<bison::key_t> stamped_ids_;
@@ -113,6 +118,7 @@ class tile_palette_window : public wish::form {
   std::array<size_t, 3> counts_{0, 0, 0};
   subscription_id select_sub_{0};
   subscription_id scene_sub_{0};
+  subscription_id view_sub_{0};
 };
 
 /// @brief Registers `"TilePaletteWindow"` in the `"genie"` bison namespace.

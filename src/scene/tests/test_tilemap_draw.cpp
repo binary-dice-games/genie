@@ -286,6 +286,25 @@ TEST_F(TilemapDraw, FloorsAreTheGroundUnderTheCharacter) {
   EXPECT_EQ(cells[2].obj, f.character.get());
 }
 
+TEST_F(TilemapDraw, TheGroundIsDrawnOverWhatIsUnderIt) {
+  auto f = make_ysort(atlas(), 40.0f);
+  f.map->set_tiles({{0, 1}}, {1}, std::nullopt, {genie::tile_face::floor, -1});
+  f.map->set_tiles({{0, 1}}, {1}, std::nullopt, {genie::tile_face::floor, 1});
+  auto cells = sorted_cells(f);
+  ASSERT_EQ(cells.size(), 5u);
+  EXPECT_EQ(cells[0].cell_index, genie::kTilemapWallCell);
+  EXPECT_EQ(cells[0].level, -1);
+  EXPECT_EQ(cells[1].cell_index, genie::kTilemapTileCell);
+  EXPECT_EQ(cells[2].cell_index, genie::kTilemapTileCell);
+
+  auto walls = genie::visible_walls(*f.map, f.map->chunk_coords(std::nullopt, {genie::tile_face::floor, 1}), 0.0);
+  ASSERT_EQ(walls.size(), 2u);
+  EXPECT_EQ(genie::order_walls(*f.map, walls, genie::view_heading::north, {}), 1u);
+  EXPECT_EQ(walls.front().at.level, -1);
+  // An eye below the ground sees no floor over it.
+  EXPECT_EQ(genie::order_walls(*f.map, walls, genie::view_heading::north, {}, -3.0f), 0u);
+}
+
 TEST_F(TilemapDraw, TileSpriteEntriesInterleaveWithCharacter) {
   // Row 0's sort point is y = 16, row 3's y = 64; the hero stands at 40.
   auto f = make_ysort(atlas(), 40.0f, nullptr, true);

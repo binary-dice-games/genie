@@ -204,6 +204,11 @@ only while a frame draws levels above 0. The existing height encoding
 plane. Picking follows the drawn faces and their order. `VisionComponent`
 viewers see their own level; vision maps and fog stay level 0.
 
+**Underground.** Levels below 0 can be painted and are drawn before level 0's
+floors, which hide them; only a perspective side view whose eye is below the
+ground sees them first. Objects with `z` below 0 sort with them when the map
+has such faces. Navigation still covers levels 0 and up.
+
 ## 4. Editor
 
 - **Level control** beside the direction control: `Level N`, `PgUp`/`PgDn`.
@@ -214,7 +219,9 @@ viewers see their own level; vision maps and fog stay level 0.
   in 53 section 4.
 - The Tileset editor gains the **Level Visibility** dropdown.
 - **Ramp** is a face choice beside Floor, Wall, Sides and Top (53 section
-  4): a **Rises toward** combo picks the world side (North default) and the
+  4): a ramp rises the way the view looks (the **Rises toward** combo can fix a
+  world side instead), and a new stroke on a ramp of the same tile turns it
+  clockwise, one direction per stroke. The
   brush, rectangle and fill paint ramp cells on the active level, like
   floors. Planned: a **Rise** (levels) setting that splits one drag into a
   staircase over several levels.

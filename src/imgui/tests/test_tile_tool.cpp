@@ -581,7 +581,7 @@ TEST_F(TileToolTest, SideViewPaintsFacingFacesByColumnAndHeight) {
   (*sc)["cell_size"_key] = kCell;
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
-  ctx_->editor_manager->set_tile_level(3); // the depth row
+  ctx_->editor_manager->set_tile_slice(genie::tile_axis::row, 3);
   use(genie::tile_tool::brush, kTile1);
   // Column 2, level 1: one and a half cells above the screen's middle row.
   const ImVec2 at(item_min_.x + 100.0f + 2.5f * kCell, item_min_.y + 100.0f - 1.5f * kCell);
@@ -645,7 +645,8 @@ TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
   click();
   EXPECT_EQ(map().get_tile({3, 4}, std::nullopt, {genie::tile_face::floor, 2}), 1);
 
-  // From the side, level 2 names the depth row; its facing side is at y = 30.
+  // From the side, depth row 2: its facing side is at y = 30.
+  ctx_->editor_manager->set_tile_slice(genie::tile_axis::row, 2);
   ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
   ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
   frame(ImVec2(-1.0f, -1.0f));
@@ -699,4 +700,177 @@ TEST_F(TileToolTest, SideViewCanHideTheDepthRowsInFront) {
   const auto seen = genie::visible_walls(map(), chunks, 0.0, faces);
   ASSERT_EQ(seen.size(), 1u);
   EXPECT_EQ(seen.front().cell.y, 0);
+}
+
+// ── Ramp direction, slices below 0, several views ───────────────────────────
+
+namespace {
+
+/// The flat top view of the fixture looking @p heading.
+genie::view_2d top_view(ImVec2 item_min, genie::view_heading heading) {
+  return {{0.0f, 0.0f}, 1.0f, {200.0f, 200.0f}, {item_min.x, item_min.y}, 0.0f, 1.0f, heading};
+}
+
+constexpr genie::tile_face kRamps[] = {genie::tile_face::ramp_north, genie::tile_face::ramp_east,
+    genie::tile_face::ramp_south, genie::tile_face::ramp_west};
+
+} // namespace
+
+TEST_F(TileToolTest, ARampRisesTheWayTheViewLooks) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_tile_surface(genie::tile_surface::ramp);
+  use(genie::tile_tool::brush, kTile1);
+  for (int i = 0; i < 4; ++i) {
+    const auto heading = static_cast<genie::view_heading>(i);
+    em.set_view_direction(heading);
+    frame(ImVec2(-1.0f, -1.0f));
+    const genie::vec2 p = top_view(item_min_, heading).to_screen({(static_cast<float>(i) + 0.5f) * kCell, 2.5f * kCell});
+    frame(ImVec2(p.x, p.y));
+    frame(ImVec2(p.x, p.y), true);
+    frame(ImVec2(p.x, p.y));
+    EXPECT_EQ(map().ramp_at({i, 2}, 0), kRamps[i]) << i;
+  }
+}
+
+TEST_F(TileToolTest, ClickingARampAgainTurnsItClockwise) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_tile_surface(genie::tile_surface::ramp);
+  use(genie::tile_tool::brush, kTile1);
+  for (int i = 0; i < 5; ++i) {
+    stroke({{2, 1}});
+    EXPECT_EQ(map().ramp_at({2, 1}, 0), kRamps[i % 4]) << i;
+    frame(cell_screen({2, 1})); // hovering turns nothing
+    EXPECT_EQ(map().ramp_at({2, 1}, 0), kRamps[i % 4]) << i;
+  }
+  em.undo(*ctx_); // one step per click
+  EXPECT_EQ(map().ramp_at({2, 1}, 0), genie::tile_face::ramp_west);
+
+  // A stroke keeps the direction it began with.
+  stroke({{2, 1}, {4, 1}});
+  EXPECT_EQ(map().ramp_at({2, 1}, 0), genie::tile_face::ramp_north);
+  EXPECT_EQ(map().ramp_at({4, 1}, 0), genie::tile_face::ramp_north);
+
+  // Another tile replaces the ramp and rises the way the view looks.
+  stroke({{4, 1}});
+  use(genie::tile_tool::brush, {genie::tile_brush::kind_t::tile, 2, -1});
+  stroke({{4, 1}});
+  EXPECT_EQ(map().ramp_at({4, 1}, 0), genie::tile_face::ramp_north);
+}
+
+TEST_F(TileToolTest, ASideViewTurnsTheRampThatIsThere) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_view_pitch(genie::view_pitch::side);
+  em.set_view_direction(genie::view_heading::east);
+  em.set_tile_slice(genie::tile_axis::row, 9); // not this view's
+  em.set_tile_slice(genie::tile_axis::column, -2);
+  em.set_tile_surface(genie::tile_surface::ramp);
+  use(genie::tile_tool::brush, kTile1);
+  frame(ImVec2(-1.0f, -1.0f));
+  // Looking east, south is to the right: row 1, level 0.
+  const ImVec2 at(item_min_.x + 100.0f + 1.5f * kCell, item_min_.y + 100.0f - 0.5f * kCell);
+  auto click = [&] {
+    frame(at);
+    frame(at, true);
+    frame(at);
+  };
+  click();
+  EXPECT_EQ(map().ramp_at({-2, 1}, 0), genie::tile_face::ramp_east);
+  click();
+  EXPECT_EQ(map().ramp_at({-2, 1}, 0), genie::tile_face::ramp_south);
+  use(genie::tile_tool::erase, kTile1);
+  click();
+  EXPECT_FALSE(genie::is_ramp(map().ramp_at({-2, 1}, 0)));
+}
+
+TEST_F(TileToolTest, PaintsUndergroundFloors) {
+  write_tileset();
+  build_scene();
+  ctx_->editor_manager->set_tile_level(-1);
+  use(genie::tile_tool::brush, kTile1);
+  stroke({{2, 1}}); // drawn one cell down the screen: row 0
+  EXPECT_EQ(map().get_tile({2, 0}, std::nullopt, {genie::tile_face::floor, -1}), 1);
+  EXPECT_EQ(painted(), 0) << "nothing on level 0";
+}
+
+TEST_F(TileToolTest, PageKeysMoveTheSliceOfTheHoveredView) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  auto press = [&](ImGuiKey key) {
+    ImGui::GetIO().AddKeyEvent(key, true);
+    frame(cell_screen({0, 0}));
+    ImGui::GetIO().AddKeyEvent(key, false);
+    frame(cell_screen({0, 0}));
+  };
+  frame(cell_screen({0, 0}));
+  press(ImGuiKey_PageDown);
+  EXPECT_EQ(em.tile_level(), -1);
+  em.set_view_pitch(genie::view_pitch::side);
+  press(ImGuiKey_PageUp);
+  EXPECT_EQ(em.tile_slice(genie::tile_axis::row), 1);
+  em.set_view_direction(genie::view_heading::west);
+  press(ImGuiKey_PageDown);
+  EXPECT_EQ(em.tile_slice(genie::tile_axis::column), -1);
+  EXPECT_EQ(em.tile_level(), -1);
+  press(ImGuiKey_H);
+  EXPECT_TRUE(em.highlight_tile_slice());
+}
+
+TEST_F(TileToolTest, EachViewportHasItsOwnViewTargetsAndTool) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_tile_surface(genie::tile_surface::wall);
+  em.set_tile_slice(genie::tile_axis::row, 3);
+  use(genie::tile_tool::brush, kTile1);
+  (*vp_)["view"_key] = int32_t{1}; // the front view, while view 0 is active
+  ASSERT_EQ(em.active_view(), 0);
+  renderer_.pass_descs.clear();
+  // Column 2, level 1.
+  const ImVec2 at(item_min_.x + 100.0f + 2.5f * kCell, item_min_.y + 100.0f - 1.5f * kCell);
+  frame(at);
+  EXPECT_EQ(em.active_view(), 0) << "hovering is not enough";
+  ASSERT_FALSE(renderer_.pass_descs.empty());
+  EXPECT_NE(renderer_.pass_descs.front().slot, 0) << "targets of its own";
+  frame(at, true);
+  EXPECT_EQ(em.active_view(), 1);
+  frame(at);
+  EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, {genie::tile_face::south, 1}), 1);
+}
+
+TEST_F(TileToolTest, HighlightFadesTheTilesOutsideTheSlice) {
+  write_tileset();
+  build_scene();
+  map().set_tiles({{0, 0}}, {1});
+  map().set_tiles({{3, 0}}, {1}, std::nullopt, {genie::tile_face::floor, -1});
+  // The alpha of the floor drawn at screen column @p x.
+  auto alpha_at = [&](int x) {
+    renderer_.draws.clear();
+    frame(ImVec2(-1.0f, -1.0f));
+    const float left = static_cast<float>(x) * kCell / 100.0f;
+    for (const auto& draw : renderer_.draws) {
+      if (draw.vertex_bytes.size() != sizeof(test::captured_geometry_vertex) * static_cast<size_t>(draw.vertex_count))
+        continue;
+      const auto* v = reinterpret_cast<const test::captured_geometry_vertex*>(draw.vertex_bytes.data());
+      for (int i = 0; i < draw.vertex_count; ++i)
+        if (std::abs(v[i].x - left) < 1e-4f)
+          return v[i].a;
+    }
+    return -1.0f;
+  };
+  auto& em = *ctx_->editor_manager;
+  EXPECT_FLOAT_EQ(alpha_at(0), 1.0f);
+  EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
+  em.set_highlight_tile_slice(true);
+  EXPECT_FLOAT_EQ(alpha_at(0), 1.0f);
+  EXPECT_LT(alpha_at(3), 0.5f);
+  em.set_tile_level(-1);
+  EXPECT_LT(alpha_at(0), 0.5f);
+  EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
 }

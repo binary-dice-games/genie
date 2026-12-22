@@ -421,7 +421,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 11); // bumped with the default tab order
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 12); // bumped with the default tab order
 }
 
 TEST_F(EditorShellTest, PerformancePanelCollectsOnlyWhileShown) {
@@ -817,4 +817,41 @@ TEST_F(EditorShellTest, PitchButtonCyclesTopSideAndIsometricWithoutAsking) {
   EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::isometric);
   fire("scene.bar.pitch");
   EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
+}
+
+// ── Scene views (spec/21_editor_ux/DESIGN.md section 4.1) ───────────────────
+
+TEST_F(EditorShellTest, SceneViewsAreWindowsWithTheirOwnView) {
+  auto& em = *ctx_->editor_manager;
+  auto open = [&](const std::string& window) { return widget(window)->get_as<bool>("visible"_key, true); };
+  EXPECT_TRUE(open("scene"));
+  for (const char* window : {"scene2", "scene3", "scene4"}) {
+    EXPECT_FALSE(open(window)) << window;
+    EXPECT_EQ(widget(std::string{window} + ".view")->get_as<std::string>("scene"_key, ""), "Demo");
+  }
+
+  // Opened for the first time, a view starts where the active one is.
+  (*widget("scene.view"))["camera_position"_key] = std::vector<float>{30.0f, 40.0f};
+  (*widget("scene.view"))["camera_zoom"_key] = 2.0f;
+  fire("menu.window.scene2");
+  ASSERT_TRUE(open("scene2"));
+  EXPECT_EQ(widget("scene2.view")->get_as<std::vector<float>>("camera_position"_key, {}),
+      (std::vector<float>{30.0f, 40.0f}));
+  EXPECT_FLOAT_EQ(widget("scene2.view")->get_as<float>("camera_zoom"_key, 0.0f), 2.0f);
+  EXPECT_EQ(widget("scene.bar.pitch")->get_as<std::string>("label"_key, ""), "Top");
+  EXPECT_EQ(widget("scene2.bar.pitch")->get_as<std::string>("label"_key, ""), "Side");
+
+  // A view's bar changes that view only, and makes it the menus' one.
+  fire("scene2.bar.mode.m1");
+  EXPECT_EQ(em.active_view(), 1);
+  EXPECT_NE(em.current_debug_view(1), genie::viewport_debug_view::normal);
+  EXPECT_EQ(em.current_debug_view(0), genie::viewport_debug_view::normal);
+  fire("menu.view.view3d");
+  EXPECT_TRUE(em.view_perspective(1));
+  EXPECT_FALSE(em.view_perspective(0));
+
+  // Closing it hands the menus back to an open one.
+  fire("menu.window.scene2");
+  EXPECT_FALSE(open("scene2"));
+  EXPECT_EQ(em.active_view(), 0);
 }

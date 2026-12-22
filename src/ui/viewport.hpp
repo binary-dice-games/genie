@@ -31,6 +31,8 @@ namespace bdg::genie {
  *    convention as `Image`.
  *  - `"gamma"` (`float`, default `1.0`) -- post-process knob applied by
  *    `render_viewport()` (Step 12).
+ *  - `"view"` (`int32_t`, default `0`) -- which of the editor's Scene views
+ *    this is (`editor_manager`'s per-view direction, pitch, render mode...).
  *
  * There is one render pipeline (spec/28_unified_deferred_rendering/DESIGN.md);
  * a layout that still sets the removed `"render_mode"` field loads and the

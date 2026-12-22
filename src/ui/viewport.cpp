@@ -53,6 +53,12 @@ void register_viewport() {
           attr<Description>("Render through the scene's active CameraComponent (position, size, background, "
                             "post-processing) and hide all editor overlays: the in-game view."),
           attr<Category>("Camera")});
+  proto->addField(
+      "view"_rkey,
+      field{
+          int32_t{0}, attr<DisplayName>("View"),
+          attr<Description>("Which of the editor's Scene views this is: it looks as that view was told to."),
+          attr<Category>("Camera")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Viewport"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Renders a scene into the UI tree."));
   dynamic::addClass(

@@ -244,19 +244,31 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     rows.side_eye = side_eye;
   }
 
-  std::map<int32_t, std::pair<std::vector<mesh_cell_ref>, std::vector<size_t>>> by_order;
+  // Under a map's floor (spec/54_tilemap_levels 3.3): its faces below level 0
+  // and, with them, the objects standing down there.
+  const bool cellars = volume && ground_hides_below(side_eye) &&
+      std::any_of(items.begin(), items.end(), [&](const item& it) {
+        return it.cell.cell_index == kTilemapWallCell && it.cell.level < 0 && ground_map(it);
+      });
+  struct order_group {
+    std::vector<size_t> below;         ///< Under the ground.
+    std::vector<mesh_cell_ref> ground; ///< Under everything else.
+    std::vector<size_t> above;
+  };
+  std::map<int32_t, order_group> by_order;
   std::vector<volume_item> volume_items(items.size());
   for (size_t i = 0; i < items.size(); ++i) {
     const item& it = items[i];
     const int32_t order = it.key.order;
     tilemap_component* ground = ground_map(it);
     if (ground && it.cell.cell_index == kTilemapTileCell) {
-      by_order[order].first.push_back(it.cell); // the ground, under everything
+      by_order[order].ground.push_back(it.cell);
       continue;
     }
-    by_order[order].second.push_back(i);
-    if (!volume)
+    if (!volume) {
+      by_order[order].above.push_back(i);
       continue;
+    }
     tilemap_component* map = it.map;
     volume_item& v = volume_items[i];
     if (map && it.cell.cell_index == kTilemapWallCell) {
@@ -273,21 +285,27 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
       if (const auto* sprite = dynamic_cast<sprite_component*>(it.root->find_component("SpriteComponent"_key)))
         v.half_width = 0.5f * sprite->width() * it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();
     }
+    const bool below = cellars && (it.cell.cell_index == kTilemapWallCell ? it.cell.level < 0 : v.z < -0.5f);
+    (below ? by_order[order].below : by_order[order].above).push_back(i);
   }
   size_t next = 0;
-  for (auto& [order, group] : by_order) {
-    for (const mesh_cell_ref& floor : group.first)
-      cells[next++] = floor;
+  auto put = [&](const std::vector<size_t>& group) {
     if (!volume) {
-      for (size_t i : group.second)
+      for (size_t i : group)
         cells[next++] = items[i].cell;
-      continue;
+      return;
     }
     std::vector<volume_item> chosen;
-    for (size_t i : group.second)
+    for (size_t i : group)
       chosen.push_back(volume_items[i]);
     for (size_t k : volume_draw_order(chosen, rows))
-      cells[next++] = items[group.second[k]].cell;
+      cells[next++] = items[group[k]].cell;
+  };
+  for (auto& [order, group] : by_order) {
+    put(group.below);
+    for (const mesh_cell_ref& floor : group.ground)
+      cells[next++] = floor;
+    put(group.above);
   }
 }
 

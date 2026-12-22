@@ -271,8 +271,16 @@ struct volume_rows {
 ///        (world coordinates).
 volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, vec2 camera);
 
-/// @brief Puts @p walls of @p map in `volume_draw_order()`.
-void order_walls(
+/// @brief Whether an eye at @p side_eye (`volume_rows::side_eye`; empty when
+///        looking down) sees the ground hide what is under it.
+inline bool ground_hides_below(std::optional<float> side_eye) {
+  return !side_eye || *side_eye >= 0.0f;
+}
+
+/// @brief Puts @p walls of @p map in `volume_draw_order()`, those below level
+///        0 first when the ground hides them (`ground_hides_below()`).
+/// @return How many come first: they are drawn before the map's own floor.
+size_t order_walls(
     const tilemap_component& map, std::vector<wall_draw>& walls, view_heading heading, vec2 camera, std::optional<float> side_eye = {});
 
 /// @brief The item of the wall on @p at of @p cell.

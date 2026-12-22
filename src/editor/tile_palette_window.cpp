@@ -68,21 +68,24 @@ constexpr const char* kLayout = R"JSON({
           "wall": { "type": "Button", "label": "", "tooltip": "Wall: paint the walls seen face on (T)", "visible": false, "order": 6 },
           "top": { "type": "Button", "label": "", "tooltip": "Top: paint the top of the blocks on this level (T)", "visible": false, "order": 8 },
           "sides": { "type": "Button", "label": "", "tooltip": "Sides: paint all four sides of the blocks (T)", "visible": false, "order": 7 },
-          "ramp": { "type": "Button", "label": "", "tooltip": "Ramp: paint ramps from this level to the next, rising toward the chosen side (T)", "visible": false, "order": 9 }
+          "ramp": { "type": "Button", "label": "", "tooltip": "Ramp: paint ramps from this level to the next, rising the way the view looks or toward the chosen side; click a ramp again to turn it clockwise (T)", "visible": false, "order": 9 }
         } },
-        "ramp_rise": { "type": "Combo", "label": "Rises toward", "items": "North\nEast\nSouth\nWest", "value": 0, "visible": false, "order": 2 },
-        "level": { "type": "SliderInt", "label": "Level (PgUp/PgDn)", "value": 0, "min": 0, "max": 31, "visible": false, "order": 2 },
-        "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 2 },
-        "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 3 },
-        "terrains_label": { "type": "Label", "text": "Terrains", "order": 4 },
-        "terrains": { "type": "WrapLayout", "order": 5 },
-        "stamps_label": { "type": "Label", "text": "Stamps", "order": 6 },
-        "stamp": { "type": "Combo", "label": "##stamp", "items": "None", "value": 0, "order": 7 },
-        "picker": { "type": "TileStampPicker", "order": 8 },
-        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 9 },
-        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 10 },
-        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 11 },
-        "tiles": { "type": "WrapLayout", "order": 12 }
+        "ramp_rise": { "type": "Combo", "label": "Rises toward", "items": "View direction\nNorth\nEast\nSouth\nWest", "value": 0, "visible": false, "order": 2 },
+        "level": { "type": "SliderInt", "label": "Floor (Z)", "tooltip": "Floor painted in top and isometric views (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 3 },
+        "row": { "type": "SliderInt", "label": "Front slice (Y)", "tooltip": "Depth row painted in side views looking north or south (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 4 },
+        "column": { "type": "SliderInt", "label": "Side slice (X)", "tooltip": "Column painted in side views looking east or west (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 5 },
+        "highlight": { "type": "Checkbox", "label": "Highlight slice", "tooltip": "Fade the tiles outside the floor or slice each view paints on (H)", "value": false, "visible": false, "order": 6 },
+        "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 7 },
+        "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 8 },
+        "terrains_label": { "type": "Label", "text": "Terrains", "order": 9 },
+        "terrains": { "type": "WrapLayout", "order": 10 },
+        "stamps_label": { "type": "Label", "text": "Stamps", "order": 11 },
+        "stamp": { "type": "Combo", "label": "##stamp", "items": "None", "value": 0, "order": 12 },
+        "picker": { "type": "TileStampPicker", "order": 13 },
+        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 14 },
+        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 15 },
+        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 16 },
+        "tiles": { "type": "WrapLayout", "order": 17 }
       } }
     } }
   }
@@ -140,6 +143,7 @@ tile_palette_window::~tile_palette_window() {
     if (gs.event_manager) {
       gs.event_manager->unsubscribe(select_sub_);
       gs.event_manager->unsubscribe(scene_sub_);
+      gs.event_manager->unsubscribe(view_sub_);
     }
   };
   // Not always "outside dispatch": see hierarchy_window::~hierarchy_window().
@@ -218,9 +222,16 @@ void tile_palette_window::on_init() {
     page_name_id_ = wish_id_of(e);
     page_name_ptr_ = e;
   });
-  tree.with("vbox.body.level", [&](const auto& e) {
-    level_id_ = wish_id_of(e);
-    level_ptr_ = e;
+  const std::pair<const char*, tile_axis> slices[] = {
+      {"level", tile_axis::level}, {"row", tile_axis::row}, {"column", tile_axis::column}};
+  for (const auto& [name, axis] : slices)
+    tree.with(std::string{"vbox.body."} + name, [&](const auto& e) {
+      slice_ids_[static_cast<size_t>(axis)] = wish_id_of(e);
+      slice_ptrs_[static_cast<size_t>(axis)] = e;
+    });
+  tree.with("vbox.body.highlight", [&](const auto& e) {
+    highlight_id_ = wish_id_of(e);
+    highlight_ptr_ = e;
   });
   tree.with("vbox.body.size", [&](const auto& e) {
     size_id_ = wish_id_of(e);
@@ -254,6 +265,11 @@ void tile_palette_window::on_init() {
     };
     select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
     scene_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, on_change);
+    view_sub_ = gs.event_manager->subscribe(editor_manager::kViewChannel, [this](const event&) {
+      auto sess_lock = wish::context_wlock{*sync_ctx_};
+      dispatch_scope scope{*sess_lock};
+      update_checked(static_cast<context&>(*sess_lock));
+    });
   }
   refresh(gs);
 }
@@ -425,13 +441,18 @@ void tile_palette_window::update_checked(context& gs) {
   (*ramp_ptr_)["visible"_key] = volume;
   (*ramp_ptr_)["checked"_key] = surface == tile_surface::ramp;
   (*ramp_rise_ptr_)["visible"_key] = volume && surface == tile_surface::ramp;
-  (*ramp_rise_ptr_)["value"_key] = static_cast<int32_t>(gs.editor_manager->tile_ramp_rise());
+  (*ramp_rise_ptr_)["value"_key] =
+      gs.editor_manager->tile_ramp_rise() ? static_cast<int32_t>(*gs.editor_manager->tile_ramp_rise()) + 1 : 0;
   (*floor_ptr_)["checked"_key] = surface == tile_surface::floor;
   (*wall_ptr_)["checked"_key] = surface == tile_surface::wall;
   (*sides_ptr_)["checked"_key] = surface == tile_surface::sides;
   (*top_ptr_)["checked"_key] = surface == tile_surface::top;
-  (*level_ptr_)["visible"_key] = volume;
-  (*level_ptr_)["value"_key] = gs.editor_manager->tile_level();
+  for (size_t axis = 0; axis < slice_ptrs_.size(); ++axis) {
+    (*slice_ptrs_[axis])["visible"_key] = volume;
+    (*slice_ptrs_[axis])["value"_key] = gs.editor_manager->tile_slice(static_cast<tile_axis>(axis));
+  }
+  (*highlight_ptr_)["visible"_key] = volume;
+  (*highlight_ptr_)["value"_key] = gs.editor_manager->highlight_tile_slice();
   if (ts && brush.kind == tile_brush::kind_t::stamp)
     if (const tile_group* g = ts->group(brush.id)) {
       for (size_t i = 0; i < g->variants.size(); ++i)
@@ -552,10 +573,14 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
       for (const auto& [id, b] : brush_buttons_)
         if (auto it = buttons_.find(id); it != buttons_.end())
           size_preview(*it->second, preview_size_);
-    } else if (widget_id == level_id_) {
-      em.set_tile_level(payload.get_as<int32_t>("value"_key, 0));
+    } else if (const auto slice = std::find(slice_ids_.begin(), slice_ids_.end(), widget_id);
+               slice != slice_ids_.end()) {
+      em.set_tile_slice(static_cast<tile_axis>(slice - slice_ids_.begin()), payload.get_as<int32_t>("value"_key, 0));
+    } else if (widget_id == highlight_id_) {
+      em.set_highlight_tile_slice(payload.get_as<bool>("value"_key, false));
     } else if (widget_id == ramp_rise_id_) {
-      em.set_tile_ramp_rise(static_cast<view_heading>(std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 3)));
+      const int32_t choice = std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 4);
+      em.set_tile_ramp_rise(choice == 0 ? std::nullopt : std::optional(static_cast<view_heading>(choice - 1)));
     } else if (widget_id == size_id_) {
       em.set_tile_brush_size(payload.get_as<int32_t>("value"_key, 1));
     } else if (widget_id == stamp_id_) {
