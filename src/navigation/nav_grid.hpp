@@ -13,9 +13,13 @@
 #include "src/math/vec2.hpp"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <bitset>
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <queue>
 #include <unordered_map>
@@ -80,6 +84,147 @@ struct nav_cell {
 
 /// @brief Which connectivity rule a baked grid was built for -- see
 ///        `spec/17_navigation/DESIGN.md` for the reasoning.
+/// @brief Sparse cell storage of `nav_grid`: chunks of 32x32 cells per
+///        level, each with a presence bit per cell
+///        (spec/59_main_loop_performance/DESIGN.md section 5.1). Behaves as
+///        the map of present cells it replaces: `find()` is null for an
+///        absent cell, `operator[]` inserts a default one. A lookup hashes
+///        the chunk, not the cell, over a map about a thousand times
+///        smaller; cells of one chunk are contiguous.
+class nav_cell_store {
+ public:
+  nav_cell_store() = default;
+  nav_cell_store(const nav_cell_store& other) : size_(other.size_) {
+    for (const auto& [key, ch] : other.chunks_)
+      chunks_.emplace(key, std::make_unique<chunk>(*ch));
+  }
+  nav_cell_store(nav_cell_store&& other) noexcept : chunks_(std::move(other.chunks_)), size_(other.size_) {
+    other.chunks_.clear();
+    other.size_ = 0;
+    other.restamp();
+  }
+  nav_cell_store& operator=(nav_cell_store other) noexcept {
+    chunks_.swap(other.chunks_);
+    std::swap(size_, other.size_);
+    restamp();
+    other.restamp();
+    return *this;
+  }
+
+  std::size_t size() const { return size_; }
+
+  void clear() {
+    chunks_.clear();
+    size_ = 0;
+    restamp();
+  }
+
+  /// The present cell at @p c, or null. Remembers, per thread, the last
+  /// chunk found: neighbour lookups of one search step share a chunk, so
+  /// most calls skip the hash. The memo is keyed by a stamp that is
+  /// unique across stores and renewed whenever this store's chunk set
+  /// changes, so it never names a chunk this store does not hold.
+  const nav_cell* find(nav_cell_coord c) const {
+    struct chunk_memo {
+      std::uint64_t stamp = 0;
+      nav_cell_coord key{};
+      const chunk* ch = nullptr;
+    };
+    thread_local chunk_memo memo;
+    const nav_cell_coord key = key_of(c);
+    if (memo.stamp != stamp_ || !(memo.key == key)) {
+      auto it = chunks_.find(key);
+      memo = {stamp_, key, it == chunks_.end() ? nullptr : it->second.get()};
+    }
+    if (!memo.ch)
+      return nullptr;
+    const std::size_t i = index_of(c);
+    return memo.ch->present[i] ? &memo.ch->cells[i] : nullptr;
+  }
+
+  nav_cell* find(nav_cell_coord c) {
+    return const_cast<nav_cell*>(static_cast<const nav_cell_store&>(*this).find(c));
+  }
+
+  bool contains(nav_cell_coord c) const { return find(c) != nullptr; }
+
+  /// The cell at @p c, inserted as a default `nav_cell` if absent.
+  nav_cell& operator[](nav_cell_coord c) {
+    auto& slot = chunks_[key_of(c)];
+    if (!slot) {
+      slot = std::make_unique<chunk>();
+      restamp();
+    }
+    const std::size_t i = index_of(c);
+    if (!slot->present[i]) {
+      slot->present[i] = true;
+      slot->cells[i] = nav_cell{};
+      ++slot->count;
+      ++size_;
+    }
+    return slot->cells[i];
+  }
+
+  void erase(nav_cell_coord c) {
+    auto it = chunks_.find(key_of(c));
+    if (it == chunks_.end())
+      return;
+    const std::size_t i = index_of(c);
+    if (!it->second->present[i])
+      return;
+    it->second->present[i] = false;
+    --size_;
+    if (--it->second->count == 0) {
+      chunks_.erase(it);
+      restamp();
+    }
+  }
+
+  /// Calls @p fn(coord, cell) for every present cell, in unspecified order.
+  template <typename Fn>
+  void for_each(Fn&& fn) const {
+    for (const auto& [key, ch] : chunks_)
+      for (std::size_t i = 0; i < kChunkCells; ++i)
+        if (ch->present[i])
+          fn(coord_of(key, i), static_cast<const nav_cell&>(ch->cells[i]));
+  }
+
+  template <typename Fn>
+  void for_each(Fn&& fn) {
+    for (auto& [key, ch] : chunks_)
+      for (std::size_t i = 0; i < kChunkCells; ++i)
+        if (ch->present[i])
+          fn(coord_of(key, i), ch->cells[i]);
+  }
+
+ private:
+  static constexpr int kShift = 5;
+  static constexpr std::int32_t kMask = (1 << kShift) - 1;
+  static constexpr std::size_t kChunkCells = std::size_t{1} << (2 * kShift);
+  struct chunk {
+    std::array<nav_cell, kChunkCells> cells{};
+    std::bitset<kChunkCells> present;
+    std::uint32_t count = 0;
+  };
+  static nav_cell_coord key_of(nav_cell_coord c) { return {c.cx >> kShift, c.cy >> kShift, c.level}; }
+  static std::size_t index_of(nav_cell_coord c) {
+    return static_cast<std::size_t>(((c.cy & kMask) << kShift) | (c.cx & kMask));
+  }
+  static nav_cell_coord coord_of(nav_cell_coord key, std::size_t i) {
+    return {(key.cx << kShift) | static_cast<std::int32_t>(i & kMask),
+        (key.cy << kShift) | static_cast<std::int32_t>(i >> kShift), key.level};
+  }
+  static std::uint64_t next_stamp() {
+    static std::atomic<std::uint64_t> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+  }
+  void restamp() { stamp_ = next_stamp(); }
+
+  std::unordered_map<nav_cell_coord, std::unique_ptr<chunk>, nav_cell_coord_hash> chunks_;
+  std::size_t size_ = 0;
+  std::uint64_t stamp_ = next_stamp();
+};
+
 enum class nav_mode { topdown, sideview };
 
 /**
@@ -134,6 +279,13 @@ class nav_grid {
   nav_mode mode() const { return mode_; }
   std::size_t cell_count() const { return cells_.size(); }
 
+  /// @brief Increments on every call that can change cells, walls or
+  ///        levels (each bake-time mutator and `set_cell_state()`), so a
+  ///        memo of a query result is valid while it is unchanged
+  ///        (spec/59_main_loop_performance/DESIGN.md section 5.1). It may
+  ///        move without an actual change; it never stays put across one.
+  std::uint64_t version() const { return version_; }
+
   // ── Coordinate conversion ────────────────────────────────────────────
 
   nav_cell_coord world_to_cell(vec2 world, std::int32_t level = 0) const {
@@ -154,6 +306,7 @@ class nav_grid {
 
   /// @brief Discards every cell, keeping `cell_size()`/`mode()`.
   void clear() {
+    ++version_;
     cells_.clear();
     invalidate_regions();
     walls_.clear();
@@ -173,6 +326,7 @@ class nav_grid {
   ///        its floors (`mark_floor()`) and is otherwise air, which a drop
   ///        falls through and a flying query flies in.
   void set_volume(nav_cell_coord lo, nav_cell_coord hi, std::int32_t top_level, float level_cells) {
+    ++version_;
     invalidate_regions();
     volume_ = true;
     volume_lo_ = lo;
@@ -184,6 +338,7 @@ class nav_grid {
   /// @brief Opens @p c as a floor (or ramp) cell of a level above the
   ///        ground: walkable, and a solid plane flying cannot cross.
   void mark_floor(nav_cell_coord c) {
+    ++version_;
     floors_.insert(c);
     mark_open(c);
   }
@@ -214,6 +369,7 @@ class nav_grid {
   ///        `mark_blocked()` the ones covered by blocking geometry, then
   ///        `apply_terrain_cost()` the ones covered by a cost zone.
   void mark_open(nav_cell_coord c) {
+    ++version_;
     nav_cell& cell = cells_[c];
     if (!cell.walkable)
       invalidate_regions(); // may join regions
@@ -223,6 +379,7 @@ class nav_grid {
   /// @brief Marks @p c blocked (removes it from the sparse map). In a
   ///        volume, air above the ground is blocked for flying queries.
   void mark_blocked(nav_cell_coord c) {
+    ++version_;
     cells_.erase(c);
     if (volume_ && c.level != 0 && !floors_.count(c))
       air_blocked_.insert(c);
@@ -232,9 +389,10 @@ class nav_grid {
   ///        (so overlapping cost zones don't stack multiplicatively). No-op
   ///        if @p c isn't currently walkable.
   void apply_terrain_cost(nav_cell_coord c, float multiplier) {
-    auto it = cells_.find(c);
-    if (it != cells_.end() && it->second.walkable)
-      it->second.terrain_cost = std::max(it->second.terrain_cost, multiplier);
+    ++version_;
+    auto* it = cells_.find(c);
+    if (it && it->walkable)
+      it->terrain_cost = std::max(it->terrain_cost, multiplier);
   }
 
   /// @brief Makes the walkable cell @p c part of a ramp rising one step
@@ -245,13 +403,14 @@ class nav_grid {
   ///        level above at its top end, or sideways from a cell of the same
   ///        ramp at the same height. No-op if @p c is not walkable.
   void set_ramp(nav_cell_coord c, int rise_dx, int rise_dy, float low) {
+    ++version_;
     invalidate_regions();
-    auto it = cells_.find(c);
-    if (it == cells_.end() || !it->second.walkable)
+    auto* it = cells_.find(c);
+    if (!it || !it->walkable)
       return;
-    it->second.ramp_dx = static_cast<std::int8_t>(rise_dx);
-    it->second.ramp_dy = static_cast<std::int8_t>(rise_dy);
-    it->second.ramp_low = low;
+    it->ramp_dx = static_cast<std::int8_t>(rise_dx);
+    it->ramp_dy = static_cast<std::int8_t>(rise_dy);
+    it->ramp_low = low;
   }
 
   /// @brief Adds a thin obstacle, a convex polygon in world space (a tile
@@ -259,6 +418,7 @@ class nav_grid {
   ///        segments crossing it are refused, and cells whose centre it
   ///        covers are blocked. Call after the `mark_open()` pass.
   void add_wall(std::vector<vec2> polygon, std::int32_t level = 0) {
+    ++version_;
     if (polygon.size() < 3)
       return;
     invalidate_regions();
@@ -310,11 +470,11 @@ class nav_grid {
   ///        mode only -- see `nav_cell::standable`). Call once after every
   ///        `mark_open()`/`mark_blocked()` bake pass, before pathing.
   void recompute_standable() {
-    for (auto& [coord, cell] : cells_) {
-      if (!cell.walkable)
-        continue;
-      cell.standable = !is_walkable({coord.cx, coord.cy + 1});
-    }
+    ++version_;
+    cells_.for_each([this](nav_cell_coord coord, nav_cell& cell) {
+      if (cell.walkable)
+        cell.standable = !is_walkable({coord.cx, coord.cy + 1});
+    });
   }
 
   // ── Queries ───────────────────────────────────────────────────────
@@ -324,18 +484,16 @@ class nav_grid {
   ///        blocked/cost-tinted cells) or other whole-grid introspection.
   ///        Never called by pathfinding itself.
   void for_each_cell(const std::function<void(nav_cell_coord, const nav_cell&)>& fn) const {
-    for (const auto& [coord, cell] : cells_)
-      fn(coord, cell);
+    cells_.for_each([&fn](nav_cell_coord coord, const nav_cell& cell) { fn(coord, cell); });
   }
 
   const nav_cell* find_cell(nav_cell_coord c) const {
-    auto it = cells_.find(c);
-    return it == cells_.end() ? nullptr : &it->second;
+    return cells_.find(c);
   }
 
   bool is_walkable(nav_cell_coord c) const {
-    auto it = cells_.find(c);
-    return it != cells_.end() && it->second.walkable;
+    const nav_cell* cell = cells_.find(c);
+    return cell && cell->walkable;
   }
 
   /// @brief Directly overwrites @p c's full state (including `standable`),
@@ -345,6 +503,7 @@ class nav_grid {
   ///        obstacle overlay to restore a cell to exactly what `find_cell()`
   ///        previously returned, once every obstacle covering it clears.
   void set_cell_state(nav_cell_coord c, const nav_cell& state) {
+    ++version_;
     // Restoring a cell labelled by label_regions() keeps the labels sound;
     // opening any other cell may join regions.
     if (state.walkable && regions_valid_ && !regions_.count(c))
@@ -374,11 +533,12 @@ class nav_grid {
     std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> index;
     coords.reserve(cells_.size());
     index.reserve(cells_.size());
-    for (const auto& [c, cell] : cells_)
+    cells_.for_each([&](nav_cell_coord c, const nav_cell& cell) {
       if (cell.walkable) {
         index.emplace(c, static_cast<std::uint32_t>(coords.size()));
         coords.push_back(c);
       }
+    });
     std::vector<std::uint32_t> parent(coords.size());
     for (std::uint32_t i = 0; i < parent.size(); ++i)
       parent[i] = i;
@@ -953,6 +1113,64 @@ class nav_grid {
     std::vector<float> cost;
   };
 
+  /// @brief A* bookkeeping reused across searches
+  ///        (spec/59_main_loop_performance/DESIGN.md section 5.1): nodes in
+  ///        32x32-cell chunks per level, each carrying the stamp of the
+  ///        search that last wrote it, so starting a search clears nothing
+  ///        and a node lookup is an array index once its chunk is found
+  ///        (the last chunk is remembered: neighbours share it).
+  class search_state {
+   public:
+    struct node {
+      float g = 0.0f;
+      nav_cell_coord parent{};
+      std::uint32_t stamp = 0;
+      bool has_g = false;
+      bool has_parent = false;
+      bool closed = false;
+    };
+
+    /// Starts a search: every node reads as untouched afterwards.
+    void begin() {
+      // Bound the memory a thread keeps after a search over a huge area.
+      if (chunks_.size() > kMaxKeptChunks || ++stamp_ == 0) {
+        chunks_.clear();
+        index_.clear();
+        stamp_ = 1;
+      }
+      last_ = nullptr;
+    }
+
+    /// The node of @p c, fresh if this search has not touched it.
+    node& at(nav_cell_coord c) {
+      const nav_cell_coord key{c.cx >> kShift, c.cy >> kShift, c.level};
+      if (!last_ || !(last_key_ == key)) {
+        auto [it, inserted] = index_.try_emplace(key, static_cast<std::uint32_t>(chunks_.size()));
+        if (inserted)
+          chunks_.push_back(std::make_unique<chunk>());
+        last_ = chunks_[it->second].get();
+        last_key_ = key;
+      }
+      node& n = last_->nodes[static_cast<std::size_t>(((c.cy & kMask) << kShift) | (c.cx & kMask))];
+      if (n.stamp != stamp_)
+        n = node{0.0f, {}, stamp_, false, false, false};
+      return n;
+    }
+
+   private:
+    static constexpr int kShift = 5;
+    static constexpr std::int32_t kMask = (1 << kShift) - 1;
+    static constexpr std::size_t kMaxKeptChunks = 4096; // 4096 * 1024 nodes
+    struct chunk {
+      std::array<node, (1u << kShift) * (1u << kShift)> nodes{};
+    };
+    std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> index_;
+    std::vector<std::unique_ptr<chunk>> chunks_;
+    std::uint32_t stamp_ = 0;
+    chunk* last_ = nullptr;
+    nav_cell_coord last_key_{};
+  };
+
   /// @brief Weighted A* over cell coordinates. Returns the raw cell path
   ///        (inclusive of @p start/@p goal) or `std::nullopt` if
   ///        unreachable.
@@ -981,38 +1199,45 @@ class nav_grid {
       return (dx + dy) + (kSqrt2 - 2.0f) * std::min(dx, dy);
     };
 
-    std::unordered_map<nav_cell_coord, float, nav_cell_coord_hash> g_score;
-    std::unordered_map<nav_cell_coord, nav_cell_coord, nav_cell_coord_hash> came_from;
-    std::unordered_map<nav_cell_coord, bool, nav_cell_coord_hash> closed;
-    std::priority_queue<open_entry, std::vector<open_entry>, open_cmp> open;
+    // One per thread, so concurrent searches (on any grids) never share it.
+    thread_local search_state state;
+    thread_local std::vector<open_entry> open; // a binary heap, as std::priority_queue keeps it
+    state.begin();
+    open.clear();
+    auto push = [](open_entry e) {
+      open.push_back(e);
+      std::push_heap(open.begin(), open.end(), open_cmp{});
+    };
 
-    g_score[start] = 0.0f;
-    open.push({heuristic(start), start});
+    {
+      search_state::node& s = state.at(start);
+      s.g = 0.0f;
+      s.has_g = true;
+    }
+    push({heuristic(start), start});
 
     std::vector<nav_edge> neighbors;
     while (!open.empty()) {
-      nav_cell_coord current = open.top().coord;
-      open.pop();
-      if (closed[current])
+      std::pop_heap(open.begin(), open.end(), open_cmp{});
+      nav_cell_coord current = open.back().coord;
+      open.pop_back();
+      search_state::node& here = state.at(current);
+      if (here.closed)
         continue; // stale entry (a cheaper path to `current` was already found).
-      closed[current] = true;
+      here.closed = true;
       ++last_search_expansions_;
 
       if (current == goal) {
         std::vector<nav_cell_coord> path{goal};
-        nav_cell_coord c = goal;
-        while (true) {
-          auto it = came_from.find(c);
-          if (it == came_from.end())
-            break;
-          c = it->second;
+        std::vector<float> cost{here.g};
+        for (const search_state::node* n = &here; n->has_parent;) {
+          const nav_cell_coord c = n->parent;
+          n = &state.at(c);
           path.push_back(c);
+          cost.push_back(n->g);
         }
         std::reverse(path.begin(), path.end());
-        std::vector<float> cost;
-        cost.reserve(path.size());
-        for (const nav_cell_coord& p : path)
-          cost.push_back(g_score.at(p));
+        std::reverse(cost.begin(), cost.end());
         return cell_path_result{std::move(path), std::move(cost)};
       }
 
@@ -1023,16 +1248,18 @@ class nav_grid {
       else
         topdown_neighbors(current, neighbors, allow_drops);
 
-      float current_g = g_score[current];
+      const float current_g = here.g;
       for (const nav_edge& edge : neighbors) {
-        if (closed[edge.to])
+        search_state::node& next = state.at(edge.to); // nodes never move
+        if (next.closed)
           continue;
         float tentative_g = current_g + edge.cost;
-        auto it = g_score.find(edge.to);
-        if (it == g_score.end() || tentative_g < it->second) {
-          g_score[edge.to] = tentative_g;
-          came_from[edge.to] = current;
-          open.push({tentative_g + heuristic(edge.to), edge.to});
+        if (!next.has_g || tentative_g < next.g) {
+          next.g = tentative_g;
+          next.has_g = true;
+          next.parent = current;
+          next.has_parent = true;
+          push({tentative_g + heuristic(edge.to), edge.to});
         }
       }
     }
@@ -1140,7 +1367,8 @@ class nav_grid {
 
   float cell_size_;
   nav_mode mode_;
-  std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> cells_;
+  nav_cell_store cells_;
+  std::uint64_t version_ = 1;
   std::vector<wall> walls_;
   /// Region labels (`label_regions()`), valid while `regions_valid_`.
   std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> regions_;

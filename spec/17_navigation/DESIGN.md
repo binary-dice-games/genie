@@ -28,8 +28,12 @@ entirely dependency-free (no bison/scene includes) — mirrors
 `quad_tree.hpp`'s own self-contained design so it is unit-testable in
 isolation. **Sparse, not dense**: genie's world extent is effectively
 unbounded (`layer::kWorldExtent`), so a dense 2D array sized to the whole
-world is never safe — cells live in a hash map keyed by integer coordinate
-(`nav_cell_coord`), and an absent entry is equivalent to `walkable == false`.
+world is never safe — cells live in sparse 32×32-cell chunks per level
+(`nav_cell_store`, a hash map of chunks keyed by chunk coordinate, with a
+presence bit per cell), and an absent cell is equivalent to
+`walkable == false`. A* keeps its bookkeeping in a per-thread, stamped,
+chunked search state, and `version()` counts changes for memos
+(spec/59_main_loop_performance/DESIGN.md section 5.1).
 
 **Cost model**: no separate edge-cost table — the cost of moving into a
 cell is `distance * destination_cell.terrain_cost` (1.0 orthogonal,

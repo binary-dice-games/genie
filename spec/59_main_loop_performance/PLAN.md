@@ -157,7 +157,7 @@ persistence, UI, editor and physics suites pass unchanged. Bench: a spawn
 plus a component query in a 10,000-object layer, 9.6 ms with the old full
 relink, 0.004 ms now.
 
-## Step 10: nav grid chunk storage and search state
+## Step 10: nav grid chunk storage and search state [done]
 
 **Goal:** A* without hash maps on the hot path (DESIGN 5.1).
 
@@ -166,6 +166,16 @@ state.
 
 **Tests:** existing `test_nav_grid` suite unchanged; paths equal the
 previous implementation's on random grids.
+
+**Result:** `test_nav_grid.cpp` NavGridStorage
+(SearchesMatchTheMapBasedAStarOnRandomGrids compares expansion counts with
+a copy of the old A*; SearchStateCarriesNothingBetweenSearchesOrGrids;
+CellsBehaveAsASparseMap; CopiesAndMovesKeepTheirOwnCells;
+VersionMovesOnEveryChangeAndNotOnQueries). An A/B run of 1,500 queries on
+60 random grids (walls, terrain costs, unreachable goals) built against the
+old and new header printed identical waypoints and expansion counts. Wall
+edges stay hashed (deviation from the deliverable's packed wall bits: not
+the bottleneck). Bench 512×512: 117–154 ms to 29 ms.
 
 ## Step 11: path cache
 

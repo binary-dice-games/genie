@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-9 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-10 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -194,14 +194,28 @@ Box2D v3 results do not depend on the worker count.
 
 ### 5.1 Grid storage and search state
 
-`nav_grid` keeps its public API; storage changes from hash maps of cells
-and wall edges to **chunks** of 32×32 cells per level
-(`std::unordered_map<chunk key, chunk>`, a chunk holding `nav_cell[1024]`
-plus packed bits for "wall on +x/+y edge"). A neighbour lookup inside the
-current chunk is an array index. A* keeps `g`, `came_from` and `closed` in a
-reusable, chunk-indexed `search_state` whose entries carry a search stamp,
-so nothing is cleared between searches. `version()` increments on every
-cell or wall change.
+`nav_grid` keeps its public API; storage changes from a hash map of cells
+to **chunks** of 32×32 cells per level (`nav_cell_store`: a hash map of
+chunks, each holding `nav_cell[1024]` and a presence bit per cell). A
+lookup hashes the chunk, not the cell, and `find()` remembers per thread
+the last chunk it found: one search step's neighbour lookups share a
+chunk, so most skip the hash. That memo is keyed by a stamp unique across
+stores and renewed whenever a store's chunk set changes (a chunk created or
+dropped, a clear, a copy or move), so it can never name a chunk the store
+does not hold. Wall edges stay in their hash sets: they are few, and
+the profile after this change does not show them; packing them into the
+chunks is left until one does.
+
+A* keeps `g`, the parent and `closed` in a chunked `search_state` whose
+nodes carry the stamp of the search that last wrote them, so starting a
+search clears nothing. It is `thread_local` (as is the reused heap
+vector), so concurrent searches (section 5.7) never share it; a thread
+drops its state after a search touching more than 4,096 chunks. Heap
+operations are the ones `std::priority_queue` performs, so ties break as
+before and paths are identical. `version()` increments in every mutator.
+
+Measured (`bench_spatial_nav`, one corner-to-corner path on a 70% open
+grid): 512×512 from 117–154 ms to 29 ms, 256×256 from 18 ms to 7 ms.
 
 ### 5.2 Line of sight and string pulling
 

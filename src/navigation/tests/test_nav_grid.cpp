@@ -5,7 +5,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <optional>
+#include <queue>
 #include <random>
+#include <unordered_map>
+#include <vector>
 
 using bdg::genie::nav_cell;
 using bdg::genie::nav_cell_coord;
@@ -623,4 +628,209 @@ TEST(NavGridRegions, SideviewGridsAreNotLabelled) {
     grid.mark_open({x, 0});
   grid.label_regions();
   EXPECT_FALSE(grid.region_of({0, 0}).has_value());
+}
+
+// ── Storage and search state (spec/59_main_loop_performance DESIGN 5.1) ────
+
+namespace {
+
+/// The map-based A* nav_grid used before its stamped search state, over the
+/// public neighbour function: the number of cells it expands.
+std::optional<std::size_t> reference_expansions(const nav_grid& grid, nav_cell_coord start, nav_cell_coord goal) {
+  struct open_entry {
+    float f;
+    nav_cell_coord coord;
+  };
+  struct open_cmp {
+    bool operator()(const open_entry& a, const open_entry& b) const { return a.f > b.f; }
+  };
+  auto heuristic = [&](nav_cell_coord c) {
+    float dx = std::abs(static_cast<float>(c.cx - goal.cx));
+    float dy = std::abs(static_cast<float>(c.cy - goal.cy));
+    return (dx + dy) + (1.41421356f - 2.0f) * std::min(dx, dy);
+  };
+  std::unordered_map<nav_cell_coord, float, bdg::genie::nav_cell_coord_hash> g_score;
+  std::unordered_map<nav_cell_coord, bool, bdg::genie::nav_cell_coord_hash> closed;
+  std::priority_queue<open_entry, std::vector<open_entry>, open_cmp> open;
+  g_score[start] = 0.0f;
+  open.push({heuristic(start), start});
+  std::vector<nav_grid::nav_edge> neighbors;
+  std::size_t expansions = 0;
+  while (!open.empty()) {
+    nav_cell_coord current = open.top().coord;
+    open.pop();
+    if (closed[current])
+      continue;
+    closed[current] = true;
+    ++expansions;
+    if (current == goal)
+      return expansions;
+    grid.topdown_neighbors(current, neighbors);
+    const float current_g = g_score[current];
+    for (const auto& edge : neighbors) {
+      if (closed[edge.to])
+        continue;
+      const float tentative = current_g + edge.cost;
+      auto it = g_score.find(edge.to);
+      if (it == g_score.end() || tentative < it->second) {
+        g_score[edge.to] = tentative;
+        open.push({tentative + heuristic(edge.to), edge.to});
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+/// A cell's centre on a grid of cell size 1.
+vec2 centre_of(nav_cell_coord c) {
+  return {static_cast<float>(c.cx) + 0.5f, static_cast<float>(c.cy) + 0.5f};
+}
+
+nav_grid random_grid(std::mt19937& rng, int n, int origin) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  std::uniform_real_distribution<float> u(0.0f, 1.0f);
+  for (int y = origin; y < origin + n; ++y)
+    for (int x = origin; x < origin + n; ++x)
+      if (const float r = u(rng); r < 0.7f) {
+        grid.mark_open({x, y});
+        if (r < 0.15f)
+          grid.apply_terrain_cost({x, y}, 3.0f);
+      }
+  grid.label_regions();
+  return grid;
+}
+
+} // namespace
+
+TEST(NavGridStorage, SearchesMatchTheMapBasedAStarOnRandomGrids) {
+  std::mt19937 rng(77);
+  int reachable = 0;
+  for (int trial = 0; trial < 12; ++trial) {
+    // Negative coordinates cross chunk boundaries the other way.
+    const int n = 20 + 9 * trial, origin = trial % 2 ? -n / 2 : 3;
+    nav_grid grid = random_grid(rng, n, origin);
+    std::uniform_int_distribution<int> pick(origin, origin + n - 1);
+    for (int q = 0; q < 20; ++q) {
+      const nav_cell_coord a{pick(rng), pick(rng)}, b{pick(rng), pick(rng)};
+      if (!grid.is_walkable(a) || !grid.is_walkable(b) || a == b)
+        continue;
+      const auto expected = reference_expansions(grid, a, b);
+      const auto path = grid.find_path(centre_of(a), centre_of(b));
+      ASSERT_EQ(path.has_value(), expected.has_value()) << "trial " << trial << " query " << q;
+      if (expected) {
+        ++reachable;
+        EXPECT_EQ(grid.last_search_expansions(), *expected) << "trial " << trial << " query " << q;
+      }
+    }
+  }
+  EXPECT_GT(reachable, 50);
+}
+
+TEST(NavGridStorage, SearchStateCarriesNothingBetweenSearchesOrGrids) {
+  std::mt19937 rng(5);
+  nav_grid first = random_grid(rng, 48, 0);
+  nav_grid second = random_grid(rng, 48, 0);
+  auto query = [](const nav_grid& g) {
+    std::optional<nav_cell_coord> a, b;
+    g.for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+      if (!cell.walkable)
+        return;
+      if (!a || c.cx + c.cy < a->cx + a->cy)
+        a = c;
+      if (!b || c.cx + c.cy > b->cx + b->cy)
+        b = c;
+    });
+    auto path = g.find_path(centre_of(*a), centre_of(*b));
+    return std::make_pair(path, g.last_search_expansions());
+  };
+  const auto once = query(first);
+  query(second);
+  for (int i = 0; i < 3; ++i)
+    query(first);
+  const auto again = query(first);
+  ASSERT_EQ(once.first.has_value(), again.first.has_value());
+  EXPECT_EQ(once.second, again.second);
+  if (once.first) {
+    ASSERT_EQ(once.first->size(), again.first->size());
+    for (std::size_t i = 0; i < once.first->size(); ++i)
+      EXPECT_EQ((*once.first)[i], (*again.first)[i]);
+  }
+}
+
+TEST(NavGridStorage, CellsBehaveAsASparseMap) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  std::mt19937 rng(9);
+  std::uniform_int_distribution<int> coord(-70, 70);
+  std::unordered_map<nav_cell_coord, float, bdg::genie::nav_cell_coord_hash> expected;
+  for (int i = 0; i < 4000; ++i) {
+    const nav_cell_coord c{coord(rng), coord(rng)};
+    if (rng() % 3 == 0) {
+      grid.mark_blocked(c);
+      expected.erase(c);
+    } else {
+      grid.mark_open(c);
+      const float cost = 1.0f + static_cast<float>(rng() % 4);
+      grid.apply_terrain_cost(c, cost);
+      auto [it, inserted] = expected.try_emplace(c, cost);
+      if (!inserted)
+        it->second = std::max(it->second, cost);
+    }
+  }
+  EXPECT_EQ(grid.cell_count(), expected.size());
+  std::size_t visited = 0;
+  grid.for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+    ++visited;
+    auto it = expected.find(c);
+    ASSERT_NE(it, expected.end());
+    EXPECT_FLOAT_EQ(cell.terrain_cost, it->second);
+  });
+  EXPECT_EQ(visited, expected.size());
+  for (const auto& [c, cost] : expected)
+    EXPECT_TRUE(grid.is_walkable(c));
+
+  // A lookup of an absent chunk, then a cell created in it, then the chunk
+  // emptied: the per-thread chunk memo must follow each change.
+  const nav_cell_coord far{1000, 1000};
+  EXPECT_FALSE(grid.is_walkable(far));
+  grid.mark_open(far);
+  EXPECT_TRUE(grid.is_walkable(far));
+  grid.mark_blocked(far);
+  EXPECT_FALSE(grid.is_walkable(far));
+  EXPECT_EQ(grid.find_cell(far), nullptr);
+}
+
+TEST(NavGridStorage, CopiesAndMovesKeepTheirOwnCells) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  grid.mark_open({1, 1});
+  EXPECT_TRUE(grid.is_walkable({1, 1}));
+  nav_grid copy = grid;
+  copy.mark_blocked({1, 1});
+  EXPECT_TRUE(grid.is_walkable({1, 1}));
+  EXPECT_FALSE(copy.is_walkable({1, 1}));
+
+  nav_grid moved = std::move(grid);
+  EXPECT_TRUE(moved.is_walkable({1, 1}));
+  EXPECT_FALSE(grid.is_walkable({1, 1})); // NOLINT(bugprone-use-after-move): moved-from is empty
+}
+
+TEST(NavGridStorage, VersionMovesOnEveryChangeAndNotOnQueries) {
+  nav_grid grid(1.0f, nav_mode::topdown);
+  auto changes = [&](const std::function<void()>& fn) {
+    const auto before = grid.version();
+    fn();
+    return grid.version() != before;
+  };
+  EXPECT_TRUE(changes([&] { grid.mark_open({0, 0}); }));
+  EXPECT_TRUE(changes([&] { grid.mark_open({1, 0}); }));
+  EXPECT_TRUE(changes([&] { grid.apply_terrain_cost({0, 0}, 2.0f); }));
+  EXPECT_TRUE(changes([&] { grid.add_wall({{0.9f, -1.0f}, {1.1f, -1.0f}, {1.1f, 2.0f}, {0.9f, 2.0f}}); }));
+  EXPECT_TRUE(changes([&] { grid.set_cell_state({0, 0}, *grid.find_cell({0, 0})); }));
+  EXPECT_TRUE(changes([&] { grid.mark_blocked({1, 0}); }));
+  EXPECT_TRUE(changes([&] { grid.clear(); }));
+  grid.mark_open({0, 0});
+  EXPECT_FALSE(changes([&] {
+    grid.find_path({0.5f, 0.5f}, {0.5f, 0.5f});
+    grid.is_walkable({0, 0});
+    grid.segment_clear({0.5f, 0.5f}, {0.6f, 0.5f});
+  }));
 }
