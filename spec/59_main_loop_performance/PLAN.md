@@ -188,23 +188,43 @@ requested points.
 `test_nav_manager.cpp` RepeatedPathQueriesHitTheCacheUntilTheGridChanges;
 `nav_manager::debug_path_cache_hits()`.
 
-## Step 12: Box2D workers
+## Step 12: asynchronous path requests [done]
+
+Moved ahead of Box2D workers and HPA* at the user's request: long searches
+must not stall a frame.
+
+**Goal:** path searches run off the main thread (DESIGN 5.7).
+
+**Deliverables:** copy-on-write `nav_grid` copies (shared chunks, wall
+geometry, region labels); a navigation worker thread; `request_path()`,
+`take_path()`, `wait_path()`, `cancel_path()`, `"nav_path_ready"`; script
+bindings; the demo's `nav_agents.py` uses them. This replaces the earlier
+"answered in `tick()` within a time budget" plan.
+
+**Tests:** an async answer equals the synchronous path; the search sees the
+grid as requested while the live grid changes; tick announces each answer
+once; cancelled and released requests are forgotten; requests while
+obstacles move every tick all complete; scripts receive the answer on a
+later frame.
+
+**Result:** `test_nav_manager.cpp` NavAsyncTest (5 tests),
+`test_script_manager.cpp` AsyncNavPathsArriveOnALaterFrame. A standalone
+ThreadSanitizer run (concurrent live-grid writes and snapshot searches)
+reports nothing. Paths stay identical (the A/B run of step 10).
+
+## Step 13: Box2D workers
 
 **Goal:** large worlds solve in parallel (DESIGN 4.3).
 
 **Tests:** a scene stepped with 1 and 4 workers gives identical poses.
 
-## Step 13: HPA*
+## Step 14: HPA*
 
 **Goal:** long top-down paths search a small abstract graph (DESIGN 5.6, D3).
 
 **Tests:** paths found by HPA* exist exactly when the plain search finds
 one, cost within 10% of it on random grids; a dynamic obstacle rebuilds only
 its clusters.
-
-## Step 14: asynchronous path requests
-
-**Goal:** path searches stay within a frame budget (DESIGN 5.7).
 
 ## Completion Criteria
 

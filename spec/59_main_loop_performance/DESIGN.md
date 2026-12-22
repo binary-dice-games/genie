@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-11 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-12 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -288,9 +288,42 @@ For long paths the grid is too fine. HPA* adds an abstract graph:
 
 ### 5.7 Asynchronous requests
 
-`nav_manager::request_path()` returns a ticket answered during
-`nav_manager::tick()` within a per-frame time budget
-(`"nav.path_budget_ms"`). The synchronous `find_path()` stays. Later step.
+A long search (tens of milliseconds on a large grid) cannot fit in a 16 ms
+frame, and slicing it under a main-thread budget still spends that budget
+every frame. Searches therefore run on a **navigation worker thread**:
+
+- `nav_manager::request_path()` answers an identical query on an
+  unchanged grid from the path cache at once; otherwise it queues a job and
+  returns a ticket. The job holds a **snapshot** of the row's grid: a
+  `shared_ptr<const nav_grid>` copy, taken again only when the grid's
+  `version()` moved, so one frame's requests share it.
+- Snapshots are cheap and safe because grid copies share their data
+  (copy-on-write): `nav_cell_store` chunks are `shared_ptr`s, and a write
+  clones only a chunk another copy still holds (a few kilobytes per obstacle
+  move). Walls and floor sets share one `wall_geometry`, and region labels
+  are a `shared_ptr<const map>` replaced whole. Only the main thread copies
+  or writes the live grid, so a use count of 1 means sole ownership. A
+  snapshot is never written, so the worker reads it without locks. Its
+  per-search state is `thread_local` (section 5.1), and so is the
+  expansion counter.
+- The worker is one thread started on the first request, FIFO, joined on
+  destruction. Answers return through a mutex-guarded list. `take_path()`
+  collects them and hands each over once (pending / ready / unknown).
+  `tick()` sends `"nav_path_ready"` (`ticket`, `found`) on the main thread
+  for answers that arrived since the last tick, and caches each one in its
+  row at the version it was computed for. `wait_path()` blocks (tests,
+  loading screens). `cancel_path()` drops a queued job or discards a
+  running one's answer. `release_scene_state()` drops everything.
+- An answer describes the grid at request time. A game replans on
+  `"nav_grid_changed"`, as with a synchronous path computed a frame
+  earlier.
+- Scripts: `genie.nav.request_path()` / `take_path()` / `cancel_path()`.
+  The demo's `nav_agents.py` uses them. The synchronous `find_path()`
+  stays.
+
+Checked with ThreadSanitizer on a standalone program: the main thread
+writes cells, terrain, walls and region labels of the live grid every frame
+while a worker searches snapshots; no reports.
 
 ## 6. Instrumentation
 

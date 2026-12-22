@@ -85,6 +85,21 @@ struct nav_overlay_cell {
   std::int8_t ramp_dx = 0, ramp_dy = 0;
 };
 
+/// @brief Handle of an asynchronous path request
+///        (`nav_manager::request_path()`); 0 is never issued.
+using path_ticket = std::uint64_t;
+
+/// @brief What `nav_manager::take_path()`/`wait_path()` know of a ticket.
+struct path_result {
+  enum class state {
+    pending, ///< Queued or being searched.
+    ready,   ///< Answered: `path` holds the waypoints, or nullopt if none.
+    unknown, ///< Never issued, already taken, or cancelled.
+  };
+  state status = state::unknown;
+  std::optional<std::vector<nav_point>> path;
+};
+
 /**
  * @brief Per-session singleton that bakes and queries a `nav_grid` per
  * scene, mirroring `physics_manager`'s own shape
@@ -201,6 +216,43 @@ class nav_manager : public bison::dynamic {
   ///         vertical plane, or no path connects the points.
   std::optional<std::vector<nav_point>> find_path_3d(
       scene& sc, nav_point start, nav_point end, bool allow_flight = false, bool allow_drops = false) const;
+
+  // ── Asynchronous paths (spec/59_main_loop_performance DESIGN 5.7) ──
+
+  /**
+   * @brief Queues a path search on the navigation worker thread and
+   * returns at once, so a long search never stalls a frame.
+   *
+   * The worker searches a snapshot of the row's grid as it is now
+   * (copies share their cells until the live grid is written), so
+   * obstacles that move afterwards do not affect this search: listen to
+   * `"nav_grid_changed"` to replan. An identical query on an unchanged
+   * grid is answered from the path cache without a search. Parameters as
+   * `find_path_3d()`; in a vertical-plane scene @p depth picks the row and
+   * the levels are ignored, as in `find_path()`.
+   *
+   * The answer is collected with `take_path()`; `tick()` also sends
+   * `"nav_path_ready"` (params `"ticket"`, `"found"`) for each answer that
+   * arrived since the last tick. Answers wait until taken or cancelled.
+   * @return A ticket, or 0 if @p sc was never baked (or is unknown).
+   */
+  path_ticket request_path(scene& sc, nav_point start, nav_point end, bool allow_flight = false,
+      bool allow_drops = false, float depth = 0.0f);
+
+  /// @brief The state of @p ticket; a `ready` answer is handed over and the
+  ///        ticket forgotten (a later call reports `unknown`). Never blocks.
+  path_result take_path(path_ticket ticket);
+
+  /// @brief As `take_path()`, but waits for a pending answer (tests,
+  ///        loading screens). Never call it every frame.
+  path_result wait_path(path_ticket ticket);
+
+  /// @brief Drops @p ticket: a queued search is skipped and an answer is
+  ///        discarded. No-op for an unknown ticket.
+  void cancel_path(path_ticket ticket);
+
+  /// @brief Requests queued or being searched, for tests and profiling.
+  std::size_t debug_pending_paths() const;
 
   /// @brief True iff `bake()` has been called for @p sc at least once.
   bool debug_is_baked(scene& sc) const;

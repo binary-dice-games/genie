@@ -20,6 +20,10 @@
 #include "src/scene/scene.hpp"
 
 #include <algorithm>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -224,6 +228,9 @@ struct nav_row {
   std::optional<nav_grid> grid;
   std::vector<path_memo> path_cache;
   std::uint64_t path_clock = 0;
+  /// Copy of `grid` the path worker searches (`request_path()`), taken
+  /// again only once the grid's version moved; copies share cells.
+  std::shared_ptr<const nav_grid> snapshot;
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> dynamic_blocked_cells;
   std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> dynamic_saved_cells;
   /// How many obstacles cover each cell of `dynamic_blocked_cells`.
@@ -424,12 +431,171 @@ struct scene_nav_state {
 
 } // namespace
 
+/// @brief One queued `request_path()` search.
+struct path_job {
+  path_ticket ticket = 0;
+  std::shared_ptr<const nav_grid> grid;
+  path_memo query;
+  key_t scene;
+  std::int32_t row = 0;
+};
+
+/// @brief The worker's answer to a `path_job`.
+struct path_answer {
+  path_ticket ticket = 0;
+  path_memo query; // `query.path` holds the answer
+  key_t scene;
+  std::int32_t row = 0;
+};
+
+/// @brief The navigation worker thread (spec/59_main_loop_performance/
+///        DESIGN.md section 5.7): searches queued snapshots, FIFO. Started
+///        on the first job; stopped and joined on destruction.
+class path_worker {
+ public:
+  ~path_worker() {
+    {
+      std::lock_guard lock(mtx_);
+      stop_ = true;
+    }
+    wake_.notify_all();
+    if (thread_.joinable())
+      thread_.join();
+  }
+
+  void push(path_job job) {
+    {
+      std::lock_guard lock(mtx_);
+      if (!thread_.joinable())
+        thread_ = std::thread([this] { run(); });
+      ++pending_;
+      queue_.push_back(std::move(job));
+    }
+    wake_.notify_all();
+  }
+
+  /// Answers finished since the last call.
+  std::vector<path_answer> take_done() {
+    std::lock_guard lock(mtx_);
+    return std::exchange(done_, {});
+  }
+
+  /// Blocks until @p ticket is answered or no longer queued.
+  void wait_for(path_ticket ticket) {
+    std::unique_lock lock(mtx_);
+    finished_.wait(lock, [&] {
+      if (std::any_of(done_.begin(), done_.end(), [&](const path_answer& a) { return a.ticket == ticket; }))
+        return true;
+      return running_ != ticket &&
+          std::none_of(queue_.begin(), queue_.end(), [&](const path_job& j) { return j.ticket == ticket; });
+    });
+  }
+
+  /// Drops a queued job; true if one was dropped.
+  bool cancel(path_ticket ticket) {
+    std::lock_guard lock(mtx_);
+    auto it = std::find_if(queue_.begin(), queue_.end(), [&](const path_job& j) { return j.ticket == ticket; });
+    if (it == queue_.end())
+      return false;
+    queue_.erase(it);
+    --pending_;
+    return true;
+  }
+
+  /// Drops every queued job (a running search still finishes).
+  /// @return The dropped tickets.
+  std::vector<path_ticket> cancel_all() {
+    std::lock_guard lock(mtx_);
+    std::vector<path_ticket> dropped;
+    for (const path_job& j : queue_)
+      dropped.push_back(j.ticket);
+    pending_ -= queue_.size();
+    queue_.clear();
+    return dropped;
+  }
+
+  std::size_t pending() const {
+    std::lock_guard lock(mtx_);
+    return pending_;
+  }
+
+ private:
+  void run() {
+    std::unique_lock lock(mtx_);
+    while (true) {
+      wake_.wait(lock, [&] { return stop_ || !queue_.empty(); });
+      if (stop_)
+        return;
+      path_job job = std::move(queue_.front());
+      queue_.pop_front();
+      running_ = job.ticket;
+      lock.unlock();
+      // The snapshot is never written: searching it needs no lock.
+      job.query.path = job.grid->find_path_3d(job.query.start, job.query.end, job.query.jump_height,
+          job.query.jump_distance, job.query.allow_flight, 32, job.query.allow_drops);
+      job.grid.reset(); // release shared cells before the next frame writes
+      lock.lock();
+      running_ = 0;
+      --pending_;
+      done_.push_back(path_answer{job.ticket, std::move(job.query), job.scene, job.row});
+      finished_.notify_all();
+    }
+  }
+
+  mutable std::mutex mtx_;
+  std::condition_variable wake_, finished_;
+  std::deque<path_job> queue_;
+  std::vector<path_answer> done_;
+  path_ticket running_ = 0;
+  std::size_t pending_ = 0;
+  bool stop_ = false;
+  std::thread thread_;
+};
+
 struct nav_manager::impl {
   std::unordered_map<key_t, scene_nav_state, key_t, key_t> scenes;
+  path_ticket next_ticket = 1;
+  /// Answers collected from the worker, by ticket, until taken.
+  std::unordered_map<path_ticket, std::optional<std::vector<nav_point>>> ready;
+  /// Tickets answered since the last `tick()`: its `"nav_path_ready"` events.
+  std::vector<path_ticket> newly_ready;
+  /// Tickets queued or being searched (main-thread view).
+  std::unordered_set<path_ticket> in_flight;
+  /// Tickets cancelled while running: their answers are discarded.
+  std::unordered_set<path_ticket> cancelled;
+  /// Declared last: destroyed (joined) first, while the rest still exists.
+  path_worker worker;
 
   scene_nav_state* find(key_t name) {
     auto it = scenes.find(name);
     return it == scenes.end() ? nullptr : &it->second;
+  }
+
+  /// Moves the worker's answers to `ready`, caching each in its row while
+  /// the row's grid is the one it was searched on.
+  void collect() {
+    for (path_answer& a : worker.take_done()) {
+      in_flight.erase(a.ticket);
+      if (cancelled.erase(a.ticket))
+        continue;
+      if (scene_nav_state* st = find(a.scene))
+        if (auto it = st->rows.find(a.row); it != st->rows.end())
+          remember(it->second, a.query);
+      ready[a.ticket] = std::move(a.query.path);
+      newly_ready.push_back(a.ticket);
+    }
+  }
+
+  static void remember(nav_row& row, const path_memo& answered) {
+    for (const path_memo& m : row.path_cache)
+      if (m.answers(answered))
+        return;
+    if (row.path_cache.size() < kPathCacheSize) {
+      row.path_cache.push_back(answered);
+      return;
+    }
+    *std::min_element(row.path_cache.begin(), row.path_cache.end(),
+        [](const path_memo& a, const path_memo& b) { return a.last_used < b.last_used; }) = answered;
   }
 };
 
@@ -651,6 +817,13 @@ void nav_manager::bake(scene& sc, const nav_bake_params& params) {
 // ── tick() ──────────────────────────────────────────────────────────────
 
 void nav_manager::release_scene_state() {
+  // Queued searches are dropped; a running one's answer is discarded.
+  for (path_ticket dropped : impl_->worker.cancel_all())
+    impl_->in_flight.erase(dropped);
+  impl_->cancelled.insert(impl_->in_flight.begin(), impl_->in_flight.end());
+  impl_->in_flight.clear();
+  impl_->ready.clear();
+  impl_->newly_ready.clear();
   impl_->scenes.clear();
 }
 
@@ -711,6 +884,20 @@ void release_obstacle_ref(nav_row& row, nav_cell_coord c, changed_bounds& change
 } // namespace
 
 void nav_manager::tick(scene& sc) {
+  // Answers of asynchronous requests (any scene), announced on the main
+  // thread.
+  impl_->collect();
+  if (!impl_->newly_ready.empty() && events_) {
+    for (path_ticket ticket : std::exchange(impl_->newly_ready, {})) {
+      auto it = impl_->ready.find(ticket);
+      const bool found = it != impl_->ready.end() && it->second.has_value();
+      events_->send("nav_path_ready"_key, key_t{},
+          dynamic_ptr{key_t{0U}, {{"ticket"_key, field{static_cast<std::int32_t>(ticket)}}, {"found"_key, field{found}}}});
+    }
+    events_->dispatch({"nav_path_ready"_key});
+  }
+  impl_->newly_ready.clear();
+
   scene_nav_state* state = impl_->find(scene_key(sc));
   if (!state || state->rows.empty())
     return;
@@ -867,6 +1054,76 @@ std::optional<std::vector<nav_point>> nav_manager::find_path_3d(
   return cached_path(*row, query, state->path_cache_hits);
 }
 
+path_ticket nav_manager::request_path(
+    scene& sc, nav_point start, nav_point end, bool allow_flight, bool allow_drops, float depth) {
+  scene_nav_state* state = impl_->find(scene_key(sc));
+  nav_row* row = state ? state->row(state->vertical ? depth : 0.0f) : nullptr;
+  if (!row)
+    return 0;
+  path_memo query;
+  query.start = start;
+  query.end = end;
+  if (state->vertical) {
+    query.start.level = 0;
+    query.end.level = 0;
+    allow_drops = false;
+  }
+  query.jump_height = state->jump_height;
+  query.jump_distance = state->jump_distance;
+  query.allow_flight = allow_flight;
+  query.allow_drops = allow_drops;
+  query.version = row->grid->version();
+  query.last_used = ++row->path_clock;
+
+  const path_ticket ticket = impl_->next_ticket++;
+  for (path_memo& memo : row->path_cache)
+    if (memo.answers(query)) {
+      memo.last_used = query.last_used;
+      ++state->path_cache_hits;
+      impl_->ready[ticket] = memo.path;
+      impl_->newly_ready.push_back(ticket);
+      return ticket;
+    }
+  if (!row->snapshot || row->snapshot->version() != query.version)
+    row->snapshot = std::make_shared<const nav_grid>(*row->grid);
+  const std::int32_t row_index = state->vertical ? grid_index(depth, state->level_height) : 0;
+  impl_->in_flight.insert(ticket);
+  impl_->worker.push(path_job{ticket, row->snapshot, query, scene_key(sc), row_index});
+  return ticket;
+}
+
+path_result nav_manager::take_path(path_ticket ticket) {
+  impl_->collect();
+  path_result out;
+  if (auto it = impl_->ready.find(ticket); it != impl_->ready.end()) {
+    out.status = path_result::state::ready;
+    out.path = std::move(it->second);
+    impl_->ready.erase(it);
+    return out;
+  }
+  if (impl_->in_flight.count(ticket))
+    out.status = path_result::state::pending;
+  return out;
+}
+
+path_result nav_manager::wait_path(path_ticket ticket) {
+  impl_->worker.wait_for(ticket);
+  return take_path(ticket);
+}
+
+void nav_manager::cancel_path(path_ticket ticket) {
+  if (impl_->ready.erase(ticket) || !impl_->in_flight.erase(ticket))
+    return;
+  // Queued: dropped now. Running (or answered, not yet collected): its
+  // answer is discarded when collected.
+  if (!impl_->worker.cancel(ticket))
+    impl_->cancelled.insert(ticket);
+}
+
+std::size_t nav_manager::debug_pending_paths() const {
+  return impl_->worker.pending();
+}
+
 std::size_t nav_manager::debug_path_cache_hits(scene& sc) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
   return state ? state->path_cache_hits : 0;
@@ -943,6 +1200,23 @@ void nav_manager::for_each_cell_in_view(scene& sc, const rect& view_bounds,
 
 // ── registration ────────────────────────────────────────────────────────
 
+namespace {
+
+/// A path as scripts read it: `"points"`, an array of {"x", "y", "level"}.
+dynamic_ptr points_of(const std::vector<nav_point>& path) {
+  dynamic points{key_t{0U}};
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    dynamic pt;
+    pt["x"_key] = path[i].point.x;
+    pt["y"_key] = path[i].point.y;
+    pt["level"_key] = path[i].level;
+    points[i] = std::make_shared<dynamic>(std::move(pt));
+  }
+  return std::make_shared<dynamic>(std::move(points));
+}
+
+} // namespace
+
 void register_nav_manager() {
   auto proto = dynamic_ptr{"__GenieNavManager"_rkey, {}};
   proto->addMethod(
@@ -994,17 +1268,8 @@ void register_nav_manager() {
                   p.get_as<bool>("allow_drops"_key, false));
             }
             result["found"_key] = path.has_value();
-            if (path) {
-              dynamic points{key_t{0U}};
-              for (std::size_t i = 0; i < path->size(); ++i) {
-                dynamic pt;
-                pt["x"_key] = (*path)[i].point.x;
-                pt["y"_key] = (*path)[i].point.y;
-                pt["level"_key] = (*path)[i].level;
-                points[i] = std::make_shared<dynamic>(std::move(pt));
-              }
-              result["points"_key] = std::make_shared<dynamic>(std::move(points));
-            }
+            if (path)
+              result["points"_key] = points_of(*path);
             return result;
           },
           attr<DisplayName>("find_path"),
@@ -1020,6 +1285,66 @@ void register_nav_manager() {
                             "default false: walkers may step off a floor's edge to the floor below). "
                             "Returns \"found\" (bool) and, if found, "
                             "\"points\" (array of {\"x\", \"y\", \"level\"}).")});
+  proto->addMethod(
+      "request_path"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            dynamic result;
+            result["ticket"_key] = std::int32_t{0};
+            auto* sc = dynamic_cast<scene*>(resolve_ref_param(p, "scene"_key).get());
+            if (!sc)
+              return result;
+            const vec2 start{p.as<float>("start_x"_key), p.as<float>("start_y"_key)};
+            const vec2 end{p.as<float>("end_x"_key), p.as<float>("end_y"_key)};
+            const path_ticket ticket = static_cast<nav_manager&>(self).request_path(*sc,
+                {start, p.get_as<int32_t>("start_level"_key, 0)}, {end, p.get_as<int32_t>("end_level"_key, 0)},
+                p.get_as<bool>("allow_flight"_key, false), p.get_as<bool>("allow_drops"_key, false),
+                p.get_as<float>("depth"_key, 0.0f));
+            result["ticket"_key] = static_cast<std::int32_t>(ticket);
+            return result;
+          },
+          attr<DisplayName>("request_path"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"scene", "start_x:float", "start_y:float", "end_x:float", "end_y:float"}),
+          attr<Description>("Queues find_path() on the navigation worker thread and returns at once, so a "
+                            "long search never stalls a frame. Same params as find_path(). Returns "
+                            "\"ticket\" (int, 0 if the scene was never baked). Collect the answer with "
+                            "take_path(ticket); a \"nav_path_ready\" event (\"ticket\", \"found\") is "
+                            "sent when it arrives. The search sees the grid as it was when requested.")});
+  proto->addMethod(
+      "take_path"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            const auto ticket = static_cast<path_ticket>(static_cast<std::uint32_t>(p.get_as<int32_t>("ticket"_key, 0)));
+            const path_result r = static_cast<nav_manager&>(self).take_path(ticket);
+            dynamic result;
+            result["status"_key] = std::string{r.status == path_result::state::ready ? "ready"
+                    : r.status == path_result::state::pending                  ? "pending"
+                                                                                : "unknown"};
+            result["found"_key] = r.path.has_value();
+            result["points"_key] = r.path ? points_of(*r.path) : std::make_shared<dynamic>(key_t{0U});
+            return result;
+          },
+          attr<DisplayName>("take_path"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"ticket:int"}),
+          attr<Description>("The answer to a request_path() ticket. Returns \"status\" (\"pending\", "
+                            "\"ready\" or \"unknown\": never issued, already taken or cancelled), and for a "
+                            "ready answer \"found\" (bool) and \"points\" (array of {\"x\", \"y\", "
+                            "\"level\"}). A ready answer is handed over once.")});
+  proto->addMethod(
+      "cancel_path"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<nav_manager&>(self).cancel_path(
+                static_cast<path_ticket>(static_cast<std::uint32_t>(p.get_as<int32_t>("ticket"_key, 0))));
+            return dynamic{};
+          },
+          attr<DisplayName>("cancel_path"),
+          attr<Scriptable>(),
+          attr<ScriptArgs>(std::vector<std::string>{"ticket:int"}),
+          attr<Description>("Drops a request_path() ticket: a queued search is skipped and its answer "
+                            "discarded.")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Nav Manager"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("Per-session navigation-mesh driver: bakes a cost-weighted grid per scene from "

@@ -1,6 +1,8 @@
 """Navigation demo: the grid is baked from the scene's static bodies and
 terrain zones; clicking the floor sends every agent along a weighted A*
-path (genie.nav.find_path), shown as dots. T toggles the door (a
+path, shown as dots. Paths are searched on the navigation worker thread
+(genie.nav.request_path) and collected when ready (genie.nav.take_path),
+so a long search never stalls a frame. T toggles the door (a
 NavBlockingComponent)."""
 import genie
 from genie import Behaviour, vec2
@@ -12,8 +14,16 @@ class Navigator(Behaviour):
         genie.nav.bake(self.scene)
         self.buttons = Buttons('Toggle')
         self.dots = []
+        self.pending = {}  # ticket -> agent waiting for its path
 
     def on_tick(self, dt):
+        for ticket, agent in list(self.pending.items()):
+            res = genie.nav.take_path(ticket)
+            if res.status == 'pending':
+                continue
+            del self.pending[ticket]
+            if res.status == 'ready':
+                self.arrived(agent, res)
         if self.buttons.pressed('Toggle'):
             door = genie.scene.find('Door')
             if door:
@@ -30,19 +40,26 @@ class Navigator(Behaviour):
         for d in self.dots:
             genie.scene.destroy(d)
         self.dots = []
+        for ticket in self.pending:
+            genie.nav.cancel_path(ticket)
+        self.pending = {}
         for agent in genie.scene.find_by_tag('agent'):
             p = agent.pose.position
-            res = genie.nav.find_path(self.scene, p.x, p.y, target.x, target.y)
-            if not res.found:
-                say('No path for ' + agent.name)
-                continue
-            # Lists of vec2 cannot cross genie.send(): send the engine's array.
-            genie.send(agent, 'follow', res.points)
-            for q in to_vecs(res.points)[::2]:
-                self.dots.append(genie.scene.spawn('Dot', at=q, components={
-                    'SpriteComponent': {'width': 6.0, 'height': 6.0, 'emissive': 1.0},
-                    'AnimatedSpriteComponent': {'image': 'textures/fx.atlas#sparkle', 'animation': 'twinkle',
-                                              'frame_rate': 6.0}}))
+            ticket = genie.nav.request_path(self.scene, p.x, p.y, target.x, target.y)
+            if ticket:
+                self.pending[ticket] = agent
+
+    def arrived(self, agent, res):
+        if not res.found:
+            say('No path for ' + agent.name)
+            return
+        # Lists of vec2 cannot cross genie.send(): send the engine's array.
+        genie.send(agent, 'follow', res.points)
+        for q in to_vecs(res.points)[::2]:
+            self.dots.append(genie.scene.spawn('Dot', at=q, components={
+                'SpriteComponent': {'width': 6.0, 'height': 6.0, 'emissive': 1.0},
+                'AnimatedSpriteComponent': {'image': 'textures/fx.atlas#sparkle', 'animation': 'twinkle',
+                                          'frame_rate': 6.0}}))
 
 
 class Floor(Behaviour):

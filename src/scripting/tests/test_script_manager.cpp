@@ -45,6 +45,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <thread>
@@ -1078,6 +1079,58 @@ class Path(Behaviour):
   EXPECT_GT(var<int32_t>(*obj, "count"), 0);
   EXPECT_FLOAT_EQ(var<float>(*obj, "last_x"), 64.0f);
   EXPECT_TRUE(var<bool>(*obj, "bounded"));
+}
+
+// request_path()/take_path(): the answer arrives from the navigation worker
+// thread on a later frame (spec/59_main_loop_performance DESIGN 5.7).
+TEST_F(ScriptManagerTest, AsyncNavPathsArriveOnALaterFrame) {
+  write("scripts/async_path.py", R"(
+import genie
+from genie import Behaviour
+class Path(Behaviour):
+    def on_start(self):
+        self.unbaked = genie.nav.request_path(self.scene, 0.0, 0.0, 64.0, 0.0)
+        genie.nav.bake(self.scene)
+        self.ticket = genie.nav.request_path(self.scene, 0.0, 0.0, 64.0, 0.0)
+        self.cancelled = genie.nav.request_path(self.scene, 0.0, 0.0, 60.0, 0.0)
+        genie.nav.cancel_path(self.cancelled)
+        self.cancelled_status = genie.nav.take_path(self.cancelled).status
+        self.status = 'none'
+    def on_tick(self, dt):
+        if self.status in ('none', 'pending'):
+            res = genie.nav.take_path(self.ticket)
+            self.status = res.status
+            if res.status == 'ready':
+                self.found = res.found
+                self.count = len(res.points)
+                self.last_x = res.points[len(res.points) - 1].x
+                self.again = genie.nav.take_path(self.ticket).status
+)");
+  for (float y : {-64.0f, 64.0f}) {
+    auto wall = add_object(y < 0 ? "Top" : "Bottom", 32.0f, y);
+    auto rb = dynamic::instantiate<genie::rigidbody_component>(
+        "genie"_key, "RigidbodyComponent"_key);
+    (*rb)["body_type"_key] = "Static"_key;
+    (*rb)["width"_key] = 160.0f;
+    (*rb)["height"_key] = 16.0f;
+    wall->set_component(
+        "RigidbodyComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+  }
+  auto obj = add_object("A", 0, 0, {"scripts/async_path.py"});
+  frames(2);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  for (int i = 0; i < 200 && var<std::string>(*obj, "status") != "ready"; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    frames(1);
+  }
+  EXPECT_EQ(var<int32_t>(*obj, "unbaked", -1), 0) << "no ticket before a bake";
+  EXPECT_EQ(var<std::string>(*obj, "cancelled_status"), "unknown");
+  ASSERT_EQ(var<std::string>(*obj, "status"), "ready");
+  EXPECT_TRUE(var<bool>(*obj, "found"));
+  EXPECT_GT(var<int32_t>(*obj, "count"), 0);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "last_x"), 64.0f);
+  EXPECT_EQ(var<std::string>(*obj, "again"), "unknown");
 }
 
 // ── Coroutines (DESIGN 8.3) ──────────────────────────────────────────────────

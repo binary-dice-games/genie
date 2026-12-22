@@ -33,7 +33,9 @@ world is never safe — cells live in sparse 32×32-cell chunks per level
 presence bit per cell), and an absent cell is equivalent to
 `walkable == false`. A* keeps its bookkeeping in a per-thread, stamped,
 chunked search state, and `version()` counts changes for memos
-(spec/59_main_loop_performance/DESIGN.md section 5.1).
+(spec/59_main_loop_performance/DESIGN.md section 5.1). Grid copies share
+their data copy-on-write, so `nav_manager::request_path()` searches a
+snapshot on a worker thread (same document, section 5.7).
 
 **Cost model**: no separate edge-cost table — the cost of moving into a
 cell is `distance * destination_cell.terrain_cost` (1.0 orthogonal,
