@@ -14,6 +14,9 @@
 
 namespace bdg::genie {
 
+class object_parent;
+class pose_component;
+
 /**
  * @brief The scene graph's entity: a named node holding components and
  * nested child objects.
@@ -140,6 +143,19 @@ class object : public bison::cloneable_dynamic<object> {
   ///        invalidating the owning layer's component index.
   void add_child(bison::key_t name, bison::dynamic_ptr child);
 
+  /// @brief This object's `pose_component` (`find_component()` of
+  ///        `"PoseComponent"_key`, cast), or `nullptr`. Memoized: the
+  ///        component entry last resolved is held, so a repeat call is one
+  ///        field lookup and a pointer compare instead of two
+  ///        `dynamic_cast`s. Any change to `"components"` (setter, raw write,
+  ///        removal) is seen at the next call.
+  pose_component* pose() const;
+
+  /// @brief The parent set by `link_parents()`, or `nullptr` for a root or
+  ///        an unlinked object. Memoizes the `object_parent` cast of the
+  ///        current userdata; a new userdata is seen at the next call.
+  object* linked_parent() const;
+
   /// @brief This object's world transform: its own `pose_component`'s
   ///        `local_transform()` (identity if it has none) composed with its
   ///        parent's `world_transform()`, all the way to the root. Requires
@@ -166,6 +182,15 @@ class object : public bison::cloneable_dynamic<object> {
   mutable bison::field* id_field_ = nullptr;
   mutable bison::field* components_field_ = nullptr;
   mutable bison::field* visible_field_ = nullptr;
+
+  // pose() and linked_parent() memos (spec/59_main_loop_performance/
+  // DESIGN.md section 3.3). The held pointers keep the cached entry and
+  // userdata alive, so an address compare cannot match a different object
+  // that reused the memory.
+  mutable std::shared_ptr<bison::dynamic> pose_held_;
+  mutable pose_component* pose_ = nullptr;
+  mutable std::shared_ptr<bison::userdata> parent_ud_held_;
+  mutable const object_parent* parent_ud_ = nullptr;
 };
 
 class layer;
@@ -209,6 +234,14 @@ class object_parent : public bison::userdata {
  */
 void link_parents(object& root);
 
+/// @brief Whether any object of @p root's subtree carries an owning-layer
+///        link: it is (or was) in a layer, so attaching it again may move
+///        it rather than add it. `layer::add_object()` and
+///        `object::add_child()` index a never-linked subtree precisely and
+///        fall back to invalidating the component index otherwise. Call it
+///        before relinking.
+bool subtree_linked_to_a_layer(const object& root);
+
 /// @brief Whether @p obj and every one of its ancestors is visible. Requires
 ///        linked parents, like `object::world_transform()`.
 bool visible_in_tree(const object& obj);
@@ -224,8 +257,12 @@ float height_of(const object& obj);
  * `layer::"objects"`, `scene::"layers"`), used by every collection mutator
  * in the scene graph (`object::add_child()`, `layer::add_object()`, ...).
  *
- * Always builds and assigns a **wholly new** `dynamic_ptr` rather than
- * mutating whatever `owner[field_name]` currently holds in place. This
+ * Builds and assigns a **wholly new** `dynamic_ptr` rather than mutating
+ * whatever `owner[field_name]` currently holds in place, unless that
+ * collection is one this function created for @p owner (marked with a
+ * userdata naming its owner): then it inserts in place, so adding to a
+ * large collection is O(log n), not a copy
+ * (spec/59_main_loop_performance/DESIGN.md section 3.4). This
  * matters because a freshly-instantiated `dynamic` that has never had
  * @p field_name explicitly assigned holds the *class prototype's own*
  * default `dynamic_ptr` value, lazily copied by reference (bison's

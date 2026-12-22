@@ -6,10 +6,12 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/server/genie_registry.hpp"
+#include "src/spatial/quad_tree.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <memory>
+#include <random>
 #include <vector>
 
 using namespace bdg::bison;
@@ -253,4 +255,85 @@ TEST_F(QuadTreeTest, SetImagePivotMovesQueriedBounds) {
   mesh->set_image_pivot({0.5f, 1.0f}); // now spans y [-10, 0]
   EXPECT_EQ(game_layer->query(below).size(), 0u);
   EXPECT_EQ(game_layer->query(genie::rect{{-0.1f, -9.1f}, {0.1f, -8.9f}}).size(), 1u);
+}
+
+// ── Loose quad tree (spec/59_main_loop_performance step 4) ──────────────────
+
+namespace {
+
+/// @brief Indices of @p boxes (skipping @p removed) overlapping @p query,
+///        sorted: the brute-force reference for `quad_tree::query()`.
+std::vector<int> brute_force_overlaps(const std::vector<genie::rect>& boxes, const std::vector<bool>& removed,
+    const genie::rect& query) {
+  std::vector<int> out;
+  for (int i = 0; i < static_cast<int>(boxes.size()); ++i)
+    if (!removed[i] && boxes[i].intersects(query))
+      out.push_back(i);
+  return out;
+}
+
+} // namespace
+
+TEST(LooseQuadTreeTest, QueryMatchesBruteForceAcrossSizesAndSplitLines) {
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<float> pos(-5000.0f, 5000.0f);
+  std::uniform_real_distribution<float> large(0.0f, 3000.0f);
+  std::uniform_real_distribution<float> small(0.0f, 40.0f);
+  genie::quad_tree<int> tree(genie::rect{{-1e6f, -1e6f}, {1e6f, 1e6f}});
+  std::vector<genie::rect> boxes;
+  std::vector<genie::quad_tree<int>::id_t> ids;
+  std::vector<bool> removed;
+  for (int i = 0; i < 3000; ++i) {
+    const bool big = i % 10 == 0;
+    float x = pos(rng);
+    const float y = pos(rng);
+    const float w = big ? large(rng) : small(rng);
+    const float h = big ? large(rng) : small(rng);
+    if (i % 7 == 0)
+      x = -w * 0.5f; // straddles the root's split line x = 0
+    boxes.push_back({{x, y}, {x + w, y + h}});
+    ids.push_back(tree.insert(boxes.back(), i));
+    removed.push_back(false);
+  }
+  for (int i = 0; i < 3000; i += 3) {
+    tree.remove(ids[i]);
+    removed[i] = true;
+  }
+  for (int q = 0; q < 200; ++q) {
+    const float x = pos(rng);
+    const float y = pos(rng);
+    const genie::rect query{{x, y}, {x + large(rng), y + large(rng)}};
+    std::vector<int> found;
+    tree.query(query, found);
+    std::sort(found.begin(), found.end());
+    ASSERT_EQ(found, brute_force_overlaps(boxes, removed, query)) << "query " << q;
+  }
+}
+
+TEST(LooseQuadTreeTest, EntriesAcrossTheRootSplitLinesSinkBelowTheRoot) {
+  genie::quad_tree<int> tree(genie::rect{{-1e6f, -1e6f}, {1e6f, 1e6f}});
+  tree.insert(genie::rect{{-16.0f, -16.0f}, {16.0f, 16.0f}}, 0); // on both split lines
+  tree.insert(genie::rect{{-1.0f, 500.0f}, {1.0f, 532.0f}}, 1);  // on x = 0
+  EXPECT_EQ(tree.debug_root_entries(), 0u);
+  std::vector<int> found;
+  tree.query(genie::rect{{-1.0f, -1.0f}, {1.0f, 1.0f}}, found);
+  EXPECT_EQ(found, std::vector<int>{0});
+}
+
+TEST(LooseQuadTreeTest, EntriesOutsideTheRootAreStillFound) {
+  genie::quad_tree<int> tree(genie::rect{{-100.0f, -100.0f}, {100.0f, 100.0f}});
+  tree.insert(genie::rect{{1000.0f, 1000.0f}, {1010.0f, 1010.0f}}, 7);
+  std::vector<int> found;
+  tree.query(genie::rect{{1005.0f, 1005.0f}, {1006.0f, 1006.0f}}, found);
+  EXPECT_EQ(found, std::vector<int>{7});
+}
+
+TEST_F(QuadTreeTest, QueryIntoReusesAndClearsTheOutputVector) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  game_layer->add_object("a"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_positioned_object(0.0f, 0.0f))});
+  std::vector<genie::mesh_cell_ref> cells(5);
+  game_layer->query(genie::rect{{-1.0f, -1.0f}, {1.0f, 1.0f}}, cells);
+  EXPECT_EQ(cells.size(), 1u);
+  game_layer->query(genie::rect{{50.0f, 50.0f}, {51.0f, 51.0f}}, cells);
+  EXPECT_TRUE(cells.empty());
 }

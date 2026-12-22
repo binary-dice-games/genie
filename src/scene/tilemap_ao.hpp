@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /**
  * @file tilemap_ao.hpp
- * @brief Tilemap ambient occlusion (spec/59_tilemap_ambient_occlusion/
+ * @brief Tilemap ambient occlusion (spec/60_tilemap_ambient_occlusion/
  *        DESIGN.md): which edges and corners of a tile face are creases, read
  *        from the grid, and the darkened bands drawn along them.
  */

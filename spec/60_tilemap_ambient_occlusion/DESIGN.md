@@ -1,4 +1,4 @@
-# 59_tilemap_ambient_occlusion -- contact darkening from the tile grid
+# 60_tilemap_ambient_occlusion -- contact darkening from the tile grid
 
 Status: implemented. Steps: [PLAN.md](PLAN.md).
 

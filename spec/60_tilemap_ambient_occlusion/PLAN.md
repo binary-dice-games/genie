@@ -1,4 +1,4 @@
-# 59_tilemap_ambient_occlusion -- implementation plan
+# 60_tilemap_ambient_occlusion -- implementation plan
 
 Implements [DESIGN.md](DESIGN.md). Section numbers below refer to it.
 

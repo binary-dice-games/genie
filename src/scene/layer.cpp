@@ -29,8 +29,53 @@ using namespace bdg::bison;
 void layer::add_object(key_t name, dynamic_ptr obj) {
   if (!accepts_objects())
     throw std::logic_error("genie::layer: this layer kind holds no objects");
+  // A replaced entry leaves the culling and component indexes first.
+  if (auto* objects = findField<dynamic_ptr>("objects"_key); objects && *objects) {
+    if (auto* old = (*objects)->findField<dynamic_ptr>(name); old && *old && old->get() != obj.get())
+      if (auto* old_obj = dynamic_cast<object*>(old->get()))
+        remove_subtree(*old_obj);
+  }
+  auto* root = dynamic_cast<object*>(obj.get());
   set_collection_entry(*this, "objects"_key, name, std::move(obj));
-  link_objects();
+  if (!root)
+    return;
+  const bool fresh = !subtree_linked_to_a_layer(*root);
+  auto ud = std::make_shared<object_parent>();
+  ud->owning_layer = this;
+  root->setUserdata(std::move(ud));
+  link_parents(*root);
+  // A subtree that was in a layer may still be indexed where it was:
+  // rebuild the index as before (spec/59_main_loop_performance section 3.4).
+  if (fresh)
+    attach_subtree(*root);
+  else
+    invalidate_component_index();
+}
+
+void layer::attach_subtree(object& root) {
+  ++component_generation_;
+  if (component_index_built_)
+    append_subtree_components(root);
+}
+
+void layer::append_subtree_components(object& obj) {
+  ++object_count_;
+  if (auto* comps = obj.findField<dynamic_ptr>("components"_key); comps && *comps) {
+    (*comps)->forEach([this, &obj](key_t class_key, const field& f) {
+      if (!f.is<dynamic_ptr>())
+        return;
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get())) {
+        component_index_[class_key].push_back(component_entry{&obj, c});
+        // Also under the base class it stands in for (component::alias_class()).
+        if (const key_t alias = c->alias_class(); alias.id != 0 && alias != class_key)
+          component_index_[alias].push_back(component_entry{&obj, c});
+      }
+    });
+  }
+  auto* children = obj.findField<dynamic_ptr>("children"_key);
+  if (!children || !*children)
+    return;
+  (*children)->forEachChild<object>([this](key_t, object& child) { append_subtree_components(child); });
 }
 
 void layer::link_objects() {
@@ -195,6 +240,7 @@ void layer::remove_subtree_cells(object& obj) {
 }
 
 void layer::remove_subtree(object& obj) {
+  ++component_generation_;
   remove_subtree_cells(obj);
   remove_subtree_components(obj);
 }
@@ -235,6 +281,7 @@ void layer::remove_subtree_components(object& obj) {
 
 void layer::invalidate_component_index() {
   component_index_built_ = false;
+  ++component_generation_;
 }
 
 void layer::rebuild_component_index() {
@@ -242,30 +289,21 @@ void layer::rebuild_component_index() {
     return;
   component_index_.clear();
   object_count_ = 0;
-  for_each_descendant([this](object& obj) {
-    ++object_count_;
-    auto* comps = obj.findField<dynamic_ptr>("components"_key);
-    if (!comps || !*comps)
-      return;
-    (*comps)->forEach([this, &obj](key_t class_key, const field& f) {
-      if (!f.is<dynamic_ptr>())
-        return;
-      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get())) {
-        component_index_[class_key].push_back(component_entry{&obj, c});
-        // Also under the base class it stands in for (component::alias_class()).
-        if (const key_t alias = c->alias_class(); alias.id != 0 && alias != class_key)
-          component_index_[alias].push_back(component_entry{&obj, c});
-      }
-    });
-  });
+  if (auto* objects = findField<dynamic_ptr>("objects"_key); objects && *objects)
+    (*objects)->forEachChild<object>([this](key_t, object& root_obj) { append_subtree_components(root_obj); });
   component_index_built_ = true;
 }
 
 std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {
-  rebuild_quad_tree();
   std::vector<mesh_cell_ref> out;
-  quad_tree_.query(world_rect, out);
+  query(world_rect, out);
   return out;
+}
+
+void layer::query(const rect& world_rect, std::vector<mesh_cell_ref>& out) {
+  rebuild_quad_tree();
+  out.clear();
+  quad_tree_.query(world_rect, out);
 }
 
 void layer::for_each_descendant(const std::function<void(object&)>& fn) const {

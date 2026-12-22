@@ -1,4 +1,5 @@
-genie_add_test(genie_physics_tests test_box2d_smoke.cpp test_physics_manager.cpp)
+genie_add_test(genie_physics_tests test_box2d_smoke.cpp test_physics_manager.cpp
+               test_physics_task_pool.cpp)
 
 # test_box2d_smoke.cpp includes <box2d/box2d.h> directly to test the
 # vendored dependency itself, ahead of physics_manager existing to wrap it.

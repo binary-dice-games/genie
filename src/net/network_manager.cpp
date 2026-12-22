@@ -469,7 +469,7 @@ void network_manager::remove_local(object& obj) {
   if (slot.owner)
     remove_collection_entry(*slot.owner, slot.field, slot.entry);
   if (auto sc = scene_.lock())
-    sc->reindex_objects();
+    sc->unindex_subtree(obj);
 }
 
 net_parent_ref network_manager::where_of(const object& obj) const {
@@ -518,7 +518,7 @@ bool network_manager::place(object& obj, const net_parent_ref& where, dynamic_pt
   }
   if (lyr)
     lyr->mark_dirty(obj);
-  sc->reindex_objects();
+  sc->index_subtree(obj);
   return true;
 }
 

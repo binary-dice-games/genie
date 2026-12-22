@@ -117,7 +117,7 @@ enum class tile_occluder { None, Full, Collision };
 /// @brief Parses an `occluder` property value; unknown reads as `None`.
 tile_occluder parse_tile_occluder(const std::string& value);
 
-/// @brief `ambient_occluder` values (spec/59_tilemap_ambient_occlusion/
+/// @brief `ambient_occluder` values (spec/60_tilemap_ambient_occlusion/
 ///        DESIGN.md section 3.2): whether a floor tile stands up as a block and
 ///        whether a face darkens the faces it meets.
 enum class tile_ambient_occluder { Auto, None, Full };

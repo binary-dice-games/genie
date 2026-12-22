@@ -26,22 +26,36 @@ namespace bdg::genie {
  * to reuse this same type rather than growing bespoke trees -- hence the `T`
  * payload template rather than a scene-specific `mesh_cell_ref` baked in here.
  *
- * A loose quadtree: `insert()` descends from the root while the inserted
- * AABB fits entirely within one child quadrant, stopping (and storing the
- * entry at the current node) once it no longer fits a single quadrant or
- * `max_depth` is reached. `insert()` returns an opaque id that `remove()`
- * uses to erase the entry directly from the node it was stored at, without
- * a tree walk -- so insertion, removal, and (by extension) dirty-rebuild
- * of a known entry are all O(depth) or better, never a full-tree scan.
+ * A **loose** quadtree (spec/59_main_loop_performance/DESIGN.md section 3.2):
+ * a node's loose bounds are its bounds grown by half its size on every side.
+ * `insert()` descends into the child quadrant holding the AABB's centre while
+ * the AABB fits that child's loose bounds, so an entry's depth depends on its
+ * size alone -- an entry straddling a split line still sinks to a small node
+ * instead of sticking at the root. Entries outside the root's loose bounds
+ * stay at the root and are still found. `max_depth` bounds the depth; nodes
+ * are created on demand, so a deep limit costs nothing where there is no
+ * content.
+ *
+ * `insert()` returns an opaque id that `remove()` uses to erase the entry
+ * directly from the node it was stored at, without a tree walk -- so
+ * insertion, removal, and (by extension) dirty-rebuild of a known entry are
+ * all O(depth) or better, never a full-tree scan. Query results come in
+ * tree order, not insertion order.
  */
 template <typename T>
 class quad_tree {
  public:
   using id_t = std::uint64_t;
 
-  explicit quad_tree(rect bounds, int max_depth = 8) : max_depth_(max_depth) {
-    root_ = std::make_unique<node>();
-    root_->bounds = bounds;
+  /// @brief Default depth limit: a +/-1,000,000 root (`layer`'s) reaches
+  ///        leaves of about 244 world units. Measured best with depth 12
+  ///        (fewer, fuller nodes) to 13 for 32-unit sprites; deeper trees
+  ///        spend queries walking near-empty nodes
+  ///        (spec/59_main_loop_performance/DESIGN.md section 3.2).
+  static constexpr int kDefaultMaxDepth = 13;
+
+  explicit quad_tree(rect bounds, int max_depth = kDefaultMaxDepth) : max_depth_(max_depth) {
+    root_ = make_node(bounds);
   }
 
   /// @brief Insert @p payload keyed by @p aabb, returning an id usable
@@ -73,16 +87,25 @@ class quad_tree {
   }
 
   /// @brief Append the payload of every entry whose AABB overlaps
-  ///        @p query_rect to @p out.
+  ///        @p query_rect to @p out (which is not cleared, so a caller can
+  ///        reuse its storage across frames).
   void query(const rect& query_rect, std::vector<T>& out) const {
-    query_node(root_.get(), query_rect, out);
+    // The root is always visited: it also holds entries outside its bounds.
+    for (const auto& e : root_->entries)
+      if (e.aabb.intersects(query_rect))
+        out.push_back(e.payload);
+    for (const auto& child : root_->children)
+      query_node(child.get(), query_rect, out);
   }
+
+  /// @brief Number of entries stored at the root node (test introspection:
+  ///        only entries larger than half the root, or outside it, belong
+  ///        there).
+  std::size_t debug_root_entries() const { return root_->entries.size(); }
 
   /// @brief Remove every entry, keeping the original root bounds.
   void clear() {
-    rect bounds = root_->bounds;
-    root_ = std::make_unique<node>();
-    root_->bounds = bounds;
+    root_ = make_node(root_->bounds);
     locations_.clear();
   }
 
@@ -98,6 +121,7 @@ class quad_tree {
 
   struct node {
     rect bounds{};
+    rect loose{}; ///< `bounds` grown by half its size on every side.
     std::array<std::unique_ptr<node>, 4> children;
     std::vector<stored_entry> entries;
   };
@@ -114,29 +138,48 @@ class quad_tree {
     }
   }
 
-  static bool fits(const rect& child_bounds, const rect& aabb) {
-    return aabb.min.x >= child_bounds.min.x && aabb.max.x <= child_bounds.max.x &&
-           aabb.min.y >= child_bounds.min.y && aabb.max.y <= child_bounds.max.y;
+  static std::unique_ptr<node> make_node(const rect& bounds) {
+    auto n = std::make_unique<node>();
+    n->bounds = bounds;
+    const float half_w = (bounds.max.x - bounds.min.x) * 0.5f;
+    const float half_h = (bounds.max.y - bounds.min.y) * 0.5f;
+    n->loose = rect{{bounds.min.x - half_w, bounds.min.y - half_h}, {bounds.max.x + half_w, bounds.max.y + half_h}};
+    return n;
+  }
+
+  static bool fits(const rect& outer, const rect& aabb) {
+    return aabb.min.x >= outer.min.x && aabb.max.x <= outer.max.x && aabb.min.y >= outer.min.y &&
+        aabb.max.y <= outer.max.y;
   }
 
   node* insert_into(node* n, const rect& aabb, int depth) {
-    if (depth < max_depth_) {
-      for (int q = 0; q < 4; ++q) {
-        rect child_bounds = quadrant_bounds(n->bounds, q);
-        if (fits(child_bounds, aabb)) {
-          if (!n->children[q]) {
-            n->children[q] = std::make_unique<node>();
-            n->children[q]->bounds = child_bounds;
-          }
-          return insert_into(n->children[q].get(), aabb, depth + 1);
-        }
+    const vec2 centre{(aabb.min.x + aabb.max.x) * 0.5f, (aabb.min.y + aabb.max.y) * 0.5f};
+    while (depth < max_depth_) {
+      const vec2 split{(n->bounds.min.x + n->bounds.max.x) * 0.5f, (n->bounds.min.y + n->bounds.max.y) * 0.5f};
+      // Quadrant holding the centre: 0..3 = upper-left, upper-right,
+      // lower-left, lower-right, as quadrant_bounds().
+      const int q = (centre.x >= split.x ? 1 : 0) + (centre.y >= split.y ? 2 : 0);
+      if (!n->children[q]) {
+        const rect child_bounds = quadrant_bounds(n->bounds, q);
+        // The loose bounds of the would-be child, without allocating it.
+        const float half_w = (child_bounds.max.x - child_bounds.min.x) * 0.5f;
+        const float half_h = (child_bounds.max.y - child_bounds.min.y) * 0.5f;
+        const rect child_loose{{child_bounds.min.x - half_w, child_bounds.min.y - half_h},
+            {child_bounds.max.x + half_w, child_bounds.max.y + half_h}};
+        if (!fits(child_loose, aabb))
+          return n;
+        n->children[q] = make_node(child_bounds);
+      } else if (!fits(n->children[q]->loose, aabb)) {
+        return n;
       }
+      n = n->children[q].get();
+      ++depth;
     }
     return n;
   }
 
   void query_node(const node* n, const rect& query_rect, std::vector<T>& out) const {
-    if (!n || !n->bounds.intersects(query_rect))
+    if (!n || !n->loose.intersects(query_rect))
       return;
     for (const auto& e : n->entries) {
       if (e.aabb.intersects(query_rect))

@@ -3,7 +3,7 @@
 /// @brief Draws a tile and an ambient occlusion band with the deferred geometry
 ///        shaders on a real `sdl3_gl_renderer`: the band darkens the albedo
 ///        toward its edge and leaves the other targets and transparent texels
-///        alone (spec/59_tilemap_ambient_occlusion/DESIGN.md section 3.5).
+///        alone (spec/60_tilemap_ambient_occlusion/DESIGN.md section 3.5).
 ///        Skipped when no OpenGL context can be created.
 #include <gtest/gtest.h>
 

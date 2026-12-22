@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -413,23 +414,42 @@ std::vector<slice_collision> tilemap_slice_collision(const tilemap_component& ma
   return out;
 }
 
+namespace {
+
+/// @brief Appends @p chunk to @p out unless @p seen already holds it: an
+///        O(1) first-seen-order dedup (spec/59_main_loop_performance/
+///        DESIGN.md section 4.2; a linear search here made the helpers
+///        quadratic in the chunk count).
+void append_unique(std::vector<tile_coord>& out, std::unordered_set<uint64_t>& seen, tile_coord chunk) {
+  const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(chunk.x)) << 32) |
+      static_cast<uint32_t>(chunk.y);
+  if (seen.insert(key).second)
+    out.push_back(chunk);
+}
+
+} // namespace
+
 std::vector<tile_coord> tilemap_collision_chunks(const tilemap_component& map) {
-  std::vector<tile_coord> out = map.chunk_coords();
+  std::vector<tile_coord> floors = map.chunk_coords();
   if (!map.has_structure())
-    return out;
+    return floors;
+  std::vector<tile_coord> out;
+  std::unordered_set<uint64_t> seen;
+  seen.reserve(floors.size() * 2);
+  for (tile_coord chunk : floors)
+    append_unique(out, seen, chunk);
   for (tile_face face : {tile_face::south, tile_face::west, tile_face::north, tile_face::east})
     for (tile_coord chunk : map.chunk_coords(std::nullopt, {face, 0}))
-      if (std::none_of(out.begin(), out.end(), [&](tile_coord c) { return c.x == chunk.x && c.y == chunk.y; }))
-        out.push_back(chunk);
+      append_unique(out, seen, chunk);
   return out;
 }
 
 std::vector<tile_coord> tilemap_level_collision_chunks(const tilemap_component& map) {
   std::vector<tile_coord> out;
+  std::unordered_set<uint64_t> seen;
   for (const face_ref& at : map.faces())
     for (tile_coord chunk : map.chunk_coords(std::nullopt, at))
-      if (std::none_of(out.begin(), out.end(), [&](tile_coord c) { return c.x == chunk.x && c.y == chunk.y; }))
-        out.push_back(chunk);
+      append_unique(out, seen, chunk);
   return out;
 }
 

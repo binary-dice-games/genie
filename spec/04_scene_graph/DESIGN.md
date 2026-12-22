@@ -136,7 +136,10 @@ within a generic bison method call, so it remains C++-only.
   position is relative to its parent (`pose_component` transforms compose
   down the tree via `transform2d::compose`). `"name"` field for
   lookup/debugging. Non-field C++ helper `transform2d world_transform()
-  const`, walking up the parent chain. This requires a parent
+  const`, walking up the parent chain through `linked_parent()` and
+  `pose()`, two memos that hold what they cached and revalidate it by
+  pointer on every call (spec/59_main_loop_performance/DESIGN.md
+  section 3.3). This requires a parent
   back-reference which, per bison's `dynamic_ptr` tree-only (not graph)
   serialization, **must not** be a serialized field — it is a `userdata`-held
   raw pointer, set during a post-load tree walk (`link_parents()`) when the
@@ -334,19 +337,26 @@ every manager's visibility check operates at. `scene::for_each_component()`
 is a thin wrapper that walks layers in render order (same as
 `for_each_layer_ordered()`), skips invisible ones, and delegates into each
 visited layer's own index — so a manager migrated from the old walk to this
-API sees identical results and order, just computed over each layer's
-pre-filtered index instead of its whole object subtree.
+API sees identical results, computed over each layer's pre-filtered index
+instead of its whole object subtree. A full rebuild visits in tree order; a
+precise attach (below) appends, so a spawned object's components come last
+until the next rebuild. No consumer depends on that order: the renderer
+sorts what it draws.
 
-**Invalidation is deliberately asymmetric**: coarse on attach, precise on
-detach.
+**Invalidation is coarse on attach, except for a fresh subtree, and precise
+on detach.**
 
-- *Attach* (`layer::link_objects()`, the one function every structural
-  attach path already calls — `layer::add_object()`, `scene::load()`
-  deserializing straight into `"objects"`, an editor reparent-in) just
-  marks the whole index stale (`component_index_built_ = false`) rather
-  than trying to update it precisely. Attach paths are too varied to hook
-  precisely without risking one being missed — the same reasoning the quad
-  tree's own `built_` flag already relies on. `object::set_component()`
+- *Attach* of a subtree that was never linked to a layer
+  (`layer::add_object()`/`object::add_child()` with a fresh object: a
+  spawn, a network placement, a prefab instance, a loaded object) is
+  precise: `layer::attach_subtree()` links and appends just that subtree
+  (spec/59_main_loop_performance/DESIGN.md section 3.4). Anything else —
+  `layer::link_objects()` after `scene::load()` deserializes straight into
+  `"objects"`, an object re-added or moved (it may still be indexed where it
+  was) — marks the whole index stale (`component_index_built_ = false`)
+  rather than trying to update it precisely. Those paths are too varied to
+  hook precisely without risking one being missed — the same reasoning the
+  quad tree's own `built_` flag already relies on. `object::set_component()`
   does the same coarse invalidate when it can find its object's owning
   layer, purely as a steady-state optimization (so editing an
   already-attached object doesn't force a full-layer rebuild on every
@@ -370,8 +380,9 @@ detach.
 
 Net guarantee: the index is never wrong for longer than until the next
 `for_each_component()` call on that layer. Every mutation path either
-updates it precisely (`layer::remove_subtree()`) or forces a full rebuild
-on next use (`layer::link_objects()`, `object::set_component()`) — there is
+updates it precisely (`layer::remove_subtree()`, `layer::attach_subtree()`)
+or forces a full rebuild on next use (`layer::link_objects()`, a re-attach,
+`object::set_component()`) — there is
 no path that leaves it silently stale indefinitely.
 
 Migrated onto this index: `physics_manager`, `audio_manager`,
@@ -387,3 +398,11 @@ already run in O(matches) via the spatial index; a `SpriteComponent`,
 already-culled candidate object is a single `find_component()` map lookup,
 not a tree walk, so routing it through `component_index_` too would add a
 second index with no matching win.
+
+**Change counter.** `layer::component_generation()` increments on every
+`invalidate_component_index()` and `remove_subtree()`;
+`scene::component_generation()` mixes every ordered layer's identity,
+generation and visibility. Equal values mean a list a consumer built from
+`for_each_component()` is still current, so per-frame managers can keep
+theirs instead of rebuilding it (spec/59_main_loop_performance/DESIGN.md
+section 3.1).

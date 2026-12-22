@@ -180,6 +180,21 @@ class physics_manager : public bison::dynamic {
    */
   void debug_step(scene& sc, float dt_seconds);
 
+  /**
+   * @brief Sets how many threads solve each world step, the stepping thread
+   * included (spec/59_main_loop_performance/DESIGN.md section 4.3): 1 is
+   * serial, 0 picks min(hardware threads - 1, 4), others are clamped to
+   * [1, 8]. Defaults to config `"physics.workers"`, else 1: workers pay only
+   * for large worlds (thousands of awake bodies). Box2D's results do not
+   * depend on the count.
+   * @throws std::runtime_error once a scene has physics state (call it
+   *         before the first step, or after `reset_worlds()` took effect).
+   */
+  void set_workers(int32_t workers);
+
+  /// @brief The threads that solve each step, the stepping thread included.
+  std::size_t worker_count();
+
   /// @brief Number of `rigidbody_component`s @p sc currently has a live
   ///        Box2D body for. Test-only introspection hook, mirroring
   ///        `audio_manager::debug_live_source_count()`.
@@ -204,6 +219,18 @@ class physics_manager : public bison::dynamic {
   /// @brief Number of times a tilemap chunk's shapes were (re)built in
   ///        @p sc since its world was created (test introspection).
   std::size_t debug_tilemap_chunk_builds(scene& sc) const;
+
+  /// @brief Number of times a tilemap was skipped by its sync memo (nothing
+  ///        changed since the last tick, spec/59_main_loop_performance/
+  ///        DESIGN.md section 4.2) in @p sc since its world was created
+  ///        (test introspection).
+  std::size_t debug_tilemap_skips(scene& sc) const;
+
+  /// @brief Number of body poses written back from the simulation in @p sc
+  ///        since its world was created: awake bodies each step, sleeping
+  ///        ones never (spec/59_main_loop_performance/DESIGN.md section 4.1;
+  ///        test introspection).
+  std::size_t debug_bodies_written(scene& sc) const;
 
   /// @brief Sets the asset manager tilemaps resolve their tilesets through
   ///        (held weakly; without one, only tilesets another system already

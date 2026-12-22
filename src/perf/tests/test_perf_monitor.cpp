@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+#include <string>
 #include <thread>
 
 namespace {
@@ -190,3 +192,15 @@ TEST(PerfStatsTest, FpsAndBudget) {
 }
 
 } // namespace
+
+// Each counter has its own stable name (trace and stats keys).
+TEST(PerfIdsTest, CounterNamesAreDistinct) {
+  std::set<std::string> names;
+  for (size_t i = 0; i < kCounterCount; ++i) {
+    const char* name = counter_name(static_cast<counter_id>(i));
+    ASSERT_NE(name, nullptr);
+    EXPECT_TRUE(names.insert(name).second) << name;
+  }
+  EXPECT_STREQ(counter_name(counter_id::nav_tasks_pending), "nav_tasks_pending");
+  EXPECT_STREQ(counter_name(counter_id::gpu_ms), "gpu_ms");
+}

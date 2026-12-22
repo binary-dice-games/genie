@@ -379,7 +379,7 @@ depth buffer and does no work for a map that has it off. The
 `render.ambient_occlusion` (default `true`) in `genie.json` turns it off
 everywhere, for a low quality setting. The performance window counts the
 **Tile occlusion bands** drawn. Design:
-[spec/59_tilemap_ambient_occlusion/DESIGN.md](../spec/59_tilemap_ambient_occlusion/DESIGN.md).
+[spec/60_tilemap_ambient_occlusion/DESIGN.md](../spec/60_tilemap_ambient_occlusion/DESIGN.md).
 
 ## Seeing and remembering
 

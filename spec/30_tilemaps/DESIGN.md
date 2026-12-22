@@ -274,7 +274,7 @@ in and always present:
 | `nav_cost` | `float` | `1` | Navigation cost multiplier (spec 17). |
 | `occluder` | `key` | `None` | `None`, `Full`, `Collision`: blocks light (`spec/50_light_occlusion/DESIGN.md` section 3.2). |
 | `one_way` | `bool` | `false` | A platform passed from below (`spec/55_side_view/DESIGN.md`). |
-| `ambient_occluder` | `key` | `Auto` | `Auto`, `None`, `Full`: darkens the faces it meets (`spec/59_tilemap_ambient_occlusion/DESIGN.md` section 3.2). |
+| `ambient_occluder` | `key` | `Auto` | `Auto`, `None`, `Full`: darkens the faces it meets (`spec/60_tilemap_ambient_occlusion/DESIGN.md` section 3.2). |
 
 The user adds custom names (`damage`, `footstep_sound`, `slippery`, ...)
 in the `.meta` (section 5.6). A value resolves **tile → its group → schema

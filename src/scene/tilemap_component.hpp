@@ -619,7 +619,7 @@ class tilemap_component : public component {
   };
   occluder_cache& occluders() const { return occluder_cache_; }
 
-  // ── Ambient occlusion (spec/59_tilemap_ambient_occlusion/DESIGN.md) ─────
+  // ── Ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md) ─────
 
   /// @brief `"ambient_occlusion"`: darken the edges and corners where the
   ///        map's faces meet. A tile sprite ignores it.

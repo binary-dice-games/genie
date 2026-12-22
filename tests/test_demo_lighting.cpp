@@ -165,7 +165,7 @@ TEST_P(DemoScreenshotTest, WallShadowsSceneDarkensPartOfTheCourtyardFloor) {
       << dark << " of " << dirt.size() << " courtyard pixels in shadow (median luminance " << median << ")";
 }
 
-// spec/59_tilemap_ambient_occlusion: the scene with the effect on and off, from
+// spec/60_tilemap_ambient_occlusion: the scene with the effect on and off, from
 // every direction. It darkens the floor beside walls and leaves open floor as
 // it was.
 TEST_P(DemoScreenshotTest, AmbientOcclusionSceneDarkensCreasesOnly) {

@@ -84,6 +84,7 @@ enum class counter_id : uint8_t {
   physics_triggers,
   physics_contacts,
   physics_substeps,
+  nav_tasks_pending, ///< path requests and bakes queued or running on the nav worker
   lights_total,
   lights_in_view,
   shadow_lights,
@@ -96,7 +97,7 @@ enum class counter_id : uint8_t {
   videos_playing,
   net_corrections_per_s,
   net_input_buffer,
-  ao_quads, ///< tilemap ambient occlusion bands (spec/59)
+  ao_quads, ///< tilemap ambient occlusion bands (spec/60)
   gpu_ms, ///< negative when the backend cannot measure it
   count
 };

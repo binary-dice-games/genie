@@ -823,6 +823,108 @@ TEST_F(SceneClassesTest, FindComponentCachedComponentsFieldSurvivesAttachAfterFi
   EXPECT_EQ(obj->find_component("PoseComponent"_key), nullptr);
 }
 
+// ── transform memos (spec/59_main_loop_performance section 3.3) ─────────────
+
+namespace {
+
+void expect_transform_eq(const genie::transform2d& a, const genie::transform2d& b) {
+  EXPECT_FLOAT_EQ(a.m00, b.m00);
+  EXPECT_FLOAT_EQ(a.m01, b.m01);
+  EXPECT_FLOAT_EQ(a.m10, b.m10);
+  EXPECT_FLOAT_EQ(a.m11, b.m11);
+  EXPECT_FLOAT_EQ(a.tx, b.tx);
+  EXPECT_FLOAT_EQ(a.ty, b.ty);
+}
+
+std::shared_ptr<genie::pose_component> make_pose(float x, float y) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(x, y);
+  return pose;
+}
+
+} // namespace
+
+TEST_F(SceneClassesTest, EveryPoseWritePathChangesTheLocalTransformAtOnce) {
+  auto pose = make_pose(1.0f, 2.0f);
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({1.0f, 2.0f}, 0.0f, {1.0f, 1.0f}));
+
+  pose->set_rotation(0.5f);
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({1.0f, 2.0f}, 0.5f, {1.0f, 1.0f}));
+
+  pose->set_scale(2.0f, 3.0f);
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({1.0f, 2.0f}, 0.5f, {2.0f, 3.0f}));
+
+  // Raw field writes, as deserialization, the editor and RMI make them.
+  (*pose)["rotation"_key] = 1.25f;
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({1.0f, 2.0f}, 1.25f, {2.0f, 3.0f}));
+  (*pose)["scale"_key] = std::vector<float>{0.5f, 4.0f};
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({1.0f, 2.0f}, 1.25f, {0.5f, 4.0f}));
+  (*pose)["position"_key] = std::vector<float>{-3.0f, 7.0f, 1.0f};
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({-3.0f, 7.0f}, 1.25f, {0.5f, 4.0f}));
+
+  // Back to values seen before: still rebuilt, not a stale memo.
+  (*pose)["rotation"_key] = 0.5f;
+  (*pose)["scale"_key] = std::vector<float>{2.0f, 3.0f};
+  expect_transform_eq(pose->local_transform(), genie::transform2d::from_trs({-3.0f, 7.0f}, 0.5f, {2.0f, 3.0f}));
+}
+
+TEST_F(SceneClassesTest, PoseLookupSeesEveryChangeToTheComponents) {
+  auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  EXPECT_EQ(obj->pose(), nullptr);
+  EXPECT_FLOAT_EQ(obj->world_transform().tx, 0.0f);
+
+  auto first = make_pose(1.0f, 0.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(first)});
+  EXPECT_EQ(obj->pose(), first.get());
+  EXPECT_FLOAT_EQ(obj->world_transform().tx, 1.0f);
+
+  auto second = make_pose(2.0f, 0.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(second)});
+  EXPECT_EQ(obj->pose(), second.get());
+  EXPECT_FLOAT_EQ(obj->world_transform().tx, 2.0f);
+
+  obj->remove_component("PoseComponent"_key);
+  EXPECT_EQ(obj->pose(), nullptr);
+  EXPECT_FLOAT_EQ(obj->world_transform().tx, 0.0f);
+
+  // An entry written in place into the collection, bypassing the setter.
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(first)});
+  EXPECT_FLOAT_EQ(obj->world_transform().tx, 1.0f);
+  auto third = make_pose(3.0f, 0.0f);
+  (*(*obj)["components"_key].as<dynamic_ptr>())["PoseComponent"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(third)};
+  EXPECT_EQ(obj->pose(), third.get());
+  EXPECT_FLOAT_EQ(obj->world_transform().tx, 3.0f);
+
+  // A whole new collection written over the field.
+  auto fourth = make_pose(4.0f, 0.0f);
+  dynamic_ptr comps{bison::key_t{0U}, {}};
+  comps["PoseComponent"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(fourth)};
+  (*obj)["components"_key] = comps;
+  EXPECT_EQ(obj->pose(), fourth.get());
+  EXPECT_FLOAT_EQ(obj->draw_transform().tx, 4.0f);
+}
+
+TEST_F(SceneClassesTest, ParentLookupSeesRelinksAndUnlinks) {
+  auto a = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto b = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto child = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  a->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_pose(10.0f, 0.0f))});
+  b->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_pose(20.0f, 0.0f))});
+  child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(make_pose(1.0f, 0.0f))});
+
+  a->add_child("c"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  EXPECT_EQ(child->linked_parent(), a.get());
+  EXPECT_FLOAT_EQ(child->world_transform().tx, 11.0f);
+
+  b->add_child("c"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  EXPECT_EQ(child->linked_parent(), b.get());
+  EXPECT_FLOAT_EQ(child->world_transform().tx, 21.0f);
+
+  child->setUserdata(nullptr);
+  EXPECT_EQ(child->linked_parent(), nullptr);
+  EXPECT_FLOAT_EQ(child->world_transform().tx, 1.0f);
+}
+
 // ── layer / scene ─────────────────────────────────────────────────────────────
 
 TEST_F(SceneClassesTest, LayerVisibleCachedAccessorSurvivesAWriteAfterFirstRead) {

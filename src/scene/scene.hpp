@@ -146,11 +146,21 @@ class scene : public bison::cloneable_dynamic<scene> {
   void for_each_component(bison::key_t class_key, const std::function<void(layer&, object&, Comp&)>& fn) const {
     using namespace bdg::bison;
     for_each_layer_ordered([&](bison::key_t, layer& lyr) {
-      if (!lyr.get_as<bool>("visible"_key, true))
+      if (!lyr.visible())
         return;
       lyr.for_each_component<Comp>(class_key, [&](object& obj, Comp& comp) { fn(lyr, obj, comp); });
     });
   }
+
+  /**
+   * @brief A value that changes whenever the components
+   *        `for_each_component()` visits may have changed: any layer's
+   *        `layer::component_generation()`, the layer set or order, or a
+   *        layer's visibility (spec/59_main_loop_performance/DESIGN.md
+   *        section 3.1). O(layers). Equal values mean a list built from
+   *        `for_each_component()` is still current.
+   */
+  std::uint64_t component_generation() const;
 
   /**
    * @brief Serialize this scene tree to a binary file, preserving every
@@ -199,6 +209,18 @@ class scene : public bison::cloneable_dynamic<scene> {
    * `link_objects()`, so a freshly loaded scene is immediately queryable.
    */
   void reindex_objects();
+
+  /// @brief Adds the ids of @p root and its descendants to the
+  ///        `find_object()` index: the O(subtree) counterpart of
+  ///        `reindex_objects()` for one attached subtree (a spawn, a network
+  ///        placement). An id already indexed now names this subtree's
+  ///        object.
+  void index_subtree(object& root);
+
+  /// @brief Removes the ids of @p root and its descendants from the
+  ///        `find_object()` index, each only while it still names that
+  ///        object. Call when detaching the subtree.
+  void unindex_subtree(object& root);
 
   /**
    * @brief O(1) lookup of a previously-`reindex_objects()`-indexed object by

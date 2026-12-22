@@ -1,4 +1,4 @@
-"""Tilemap ambient occlusion demo (spec/59_tilemap_ambient_occlusion): a
+"""Tilemap ambient occlusion demo (spec/60_tilemap_ambient_occlusion): a
 room, pillars, a raised floor and a ramp of one tilemap, darkened where they
 meet. T turns the effect on and off."""
 import genie

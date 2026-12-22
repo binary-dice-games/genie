@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file tilemap_ao.cpp
-/// @brief Tilemap ambient occlusion (spec/59_tilemap_ambient_occlusion/DESIGN.md).
+/// @brief Tilemap ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md).
 #include "src/scene/tilemap_ao.hpp"
 
 #include "src/assets/tileset_asset.hpp"

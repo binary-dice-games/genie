@@ -54,7 +54,8 @@ Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps
 [Tiled import](docs/importing.md)
 
 **Physics and navigation.** Box2D rigid bodies, collisions and triggers;
-weighted A* pathfinding (top-down or side-view) with dynamic obstacles.
+weighted A* pathfinding (top-down or side-view) with dynamic obstacles,
+async requests on a worker thread and hierarchical (HPA*) search for long paths.
 [Physics](spec/11_physics/DESIGN.md),
 [navigation](spec/17_navigation/DESIGN.md)
 

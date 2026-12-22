@@ -761,7 +761,7 @@ TEST_F(TilemapRenderTest, SideViewPerspectiveShowsSideFacesAndShrinksFarRows) {
   EXPECT_GT(std::abs(quads[1].p3.x - quads[1].p4.x), 0.5f); // the side face has width
 }
 
-// -- Ambient occlusion (spec/59_tilemap_ambient_occlusion/DESIGN.md) ---------
+// -- Ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md) ---------
 
 namespace {
 

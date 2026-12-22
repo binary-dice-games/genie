@@ -134,7 +134,7 @@ class tileset_asset : public asset {
   bool has_occluders() const;
 
   /// @brief Resolved `ambient_occluder` of @p tile_id
-  ///        (spec/59_tilemap_ambient_occlusion/DESIGN.md section 3.2).
+  ///        (spec/60_tilemap_ambient_occlusion/DESIGN.md section 3.2).
   tile_ambient_occluder ambient_occluder(int32_t tile_id) const;
   /// @brief Whether @p tile_id on a floor stands up as a block for ambient
   ///        occlusion: `Full`, or `Auto` with a `Full` `occluder`.

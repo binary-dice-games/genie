@@ -1388,7 +1388,7 @@ void register_tilemap_component() {
           attr<Description>("Bit mask: the occluder tiles block only lights whose Occlusion Mask shares a bit."),
           attr<Category>("Occlusion"),
           attr<Order>(31)});
-  // Ambient occlusion (spec/59_tilemap_ambient_occlusion/DESIGN.md section 5).
+  // Ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md section 5).
   proto->addField(
       "ambient_occlusion"_rkey,
       field{

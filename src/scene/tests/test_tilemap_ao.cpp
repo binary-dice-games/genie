@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file test_tilemap_ao.cpp
 /// @brief Tilemap ambient occlusion: the crease rule, its bands and their
-///        cache (spec/59_tilemap_ambient_occlusion/DESIGN.md sections 3, 4).
+///        cache (spec/60_tilemap_ambient_occlusion/DESIGN.md sections 3, 4).
 #include <gtest/gtest.h>
 
 #include "src/assets/tileset_asset.hpp"

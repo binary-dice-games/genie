@@ -5964,7 +5964,7 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
 }
 
 /// @brief Appends the ambient occlusion bands of a tile face right after its
-///        quad (spec/59_tilemap_ambient_occlusion/DESIGN.md section 3.5): parts
+///        quad (spec/60_tilemap_ambient_occlusion/DESIGN.md section 3.5): parts
 ///        of the same quad, drawn again in black at the band's occlusion. The
 ///        blend darkens the albedo and rewrites the other targets with the
 ///        values they hold; @p key is the tile's, so the run goes on.
@@ -6641,6 +6641,8 @@ void publish_session_counters(const context& gs, scene* active) {
     m.set(counter_id::physics_contacts, static_cast<double>(gs.physics_manager->live_contact_count(*active)));
     m.set(counter_id::physics_substeps, gs.physics_manager->last_step_count(*active));
   }
+  if (gs.nav_manager)
+    m.set(counter_id::nav_tasks_pending, static_cast<double>(gs.nav_manager->debug_pending_paths()));
   if (active) {
     double emitters = 0;
     active->for_each_component<particle_emitter_component>(
