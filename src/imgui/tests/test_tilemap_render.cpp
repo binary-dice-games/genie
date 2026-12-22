@@ -760,3 +760,147 @@ TEST_F(TilemapRenderTest, SideViewPerspectiveShowsSideFacesAndShrinksFarRows) {
   EXPECT_LT(quads[0].p3.x - quads[0].p4.x, 16.0f); // the far face is smaller
   EXPECT_GT(std::abs(quads[1].p3.x - quads[1].p4.x), 0.5f); // the side face has width
 }
+
+// -- Ambient occlusion (spec/59_tilemap_ambient_occlusion/DESIGN.md) ---------
+
+namespace {
+
+/// A 3x3 floor with a wall along its middle row's north side, and a wall of
+/// the same map standing on it further left.
+void paint_corner(genie::tilemap_component& m) {
+  for (int32_t y = 0; y < 3; ++y)
+    for (int32_t x = 0; x < 3; ++x)
+      m.set_tiles({{x, y}}, {1});
+  m.set_tiles({{1, 0}}, {2}, std::nullopt, kXWall);
+  m.set_tiles({{0, 1}}, {2}, std::nullopt, {genie::tile_face::east, 0});
+}
+
+void enable_ao(genie::tilemap_component& m) {
+  m["ambient_occlusion"_key] = true;
+}
+
+bool is_band(const test::captured_quad& q) {
+  return q.v0.r == 0.0f && q.v0.g == 0.0f && q.v0.b == 0.0f;
+}
+
+bool inside(ImVec2 p, ImVec2 lo, ImVec2 hi) {
+  return p.x > lo.x - 0.05f && p.y > lo.y - 0.05f && p.x < hi.x + 0.05f && p.y < hi.y + 0.05f;
+}
+
+} // namespace
+
+TEST_F(TilemapRenderTest, AmbientOcclusionAddsBandsToTheSameDraw) {
+  write_assets();
+  build_scene(paint_corner);
+  const auto off = render({24, 24});
+  const int off_draws = geometry_draws();
+  const std::vector<uint8_t> off_bytes = renderer_->draws.at(0).vertex_bytes;
+  EXPECT_TRUE(std::none_of(off.begin(), off.end(), is_band));
+
+  // The settings alone change nothing.
+  build_scene([](genie::tilemap_component& m) {
+    paint_corner(m);
+    m["ao_strength"_key] = 1.0f;
+  });
+  render({24, 24});
+  EXPECT_EQ(renderer_->draws.at(0).vertex_bytes, off_bytes);
+
+  build_scene([](genie::tilemap_component& m) {
+    paint_corner(m);
+    enable_ao(m);
+  });
+  auto on = render({24, 24});
+  EXPECT_EQ(geometry_draws(), off_draws);
+  // Without its bands the draw is the one without the feature; a band lies on
+  // the tile before it, on the same texels.
+  size_t i = 0;
+  const test::captured_quad* tile = nullptr;
+  for (const auto& q : on) {
+    if (!is_band(q)) {
+      ASSERT_LT(i, off.size());
+      EXPECT_EQ(q.p1.x, off[i].p1.x);
+      EXPECT_EQ(q.p3.y, off[i].p3.y);
+      EXPECT_EQ(q.uv1.x, off[i].uv1.x);
+      tile = &q;
+      ++i;
+      continue;
+    }
+    ASSERT_NE(tile, nullptr);
+    EXPECT_EQ(q.albedo, tile->albedo);
+    for (const ImVec2 p : {q.p1, q.p2, q.p3, q.p4})
+      EXPECT_TRUE(inside(p, tile->p1, tile->p3));
+    const float along = (q.p1.x - tile->p1.x) / (tile->p3.x - tile->p1.x);
+    EXPECT_NEAR(q.uv1.x, tile->uv1.x + (tile->uv3.x - tile->uv1.x) * along, 1e-5f);
+  }
+  EXPECT_EQ(i, off.size());
+  EXPECT_GT(on.size(), off.size());
+}
+
+TEST_F(TilemapRenderTest, AmbientOcclusionCarriesTheMapsAlphaAndSkipsGlowingMaps) {
+  write_assets();
+  auto bands = [&](float alpha, float emissive) {
+    build_scene([&](genie::tilemap_component& m) {
+      paint_corner(m);
+      enable_ao(m);
+      m["color"_key] = std::vector<float>{1.0f, 1.0f, 1.0f, alpha};
+      m["emissive"_key] = emissive;
+    });
+    float strongest = 0.0f;
+    for (const auto& q : render({24, 24}))
+      if (is_band(q))
+        strongest = std::max(strongest, q.v0.a);
+    return strongest;
+  };
+  EXPECT_NEAR(bands(1.0f, 0.0f), 0.75f, 1e-5f); // the inner corner at strength 0.5
+  EXPECT_NEAR(bands(0.5f, 0.0f), 0.375f, 1e-5f);
+  EXPECT_NEAR(bands(1.0f, 1.0f), 0.0f, 1e-5f);
+}
+
+TEST_F(TilemapRenderTest, AmbientOcclusionFollowsTheFloorInTurnedAndPerspectiveViews) {
+  write_assets();
+  camera_at_ = {24, 24};
+  // Cell (1, 1) lies between (16, 16) and (32, 32); its inner corner is (16, 16).
+  for (const std::string direction : {"North", "East", "South", "West"})
+    for (const float perspective : {0.0f, 0.4f}) {
+      camera_direction_ = direction;
+      camera_perspective_ = perspective;
+      build_scene([](genie::tilemap_component& m) {
+        paint_corner(m);
+        enable_ao(m);
+      });
+      genie::view_2d v = perspective_view(perspective);
+      v.heading = direction == "East" ? genie::view_heading::east
+          : direction == "South"      ? genie::view_heading::south
+          : direction == "West"       ? genie::view_heading::west
+                                      : genie::view_heading::north;
+      const genie::vec2 corner = v.to_screen({16, 16});
+      int found = 0;
+      for (const auto& q : render({24, 24}))
+        found += is_band(q) && std::abs(q.p1.x - corner.x) < 0.05f && std::abs(q.p1.y - corner.y) < 0.05f &&
+            std::abs(q.v0.a - 0.75f) < 1e-4f;
+      EXPECT_GE(found, 1) << direction << " " << perspective;
+    }
+}
+
+TEST_F(TilemapRenderTest, AmbientOcclusionStaysOnTheCellOfAnOversizedImage) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_perspective_ = 0.2f;
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tiles({{1, 1}}, {1});
+    m.set_tiles({{1, 0}}, {3}, std::nullopt, kXWall); // two cells tall
+    enable_ao(m);
+    m["ao_radius"_key] = 0.5f;
+  });
+  const auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 4u); // each with one band along the shared line
+  const auto wall = std::find_if(quads.begin(), quads.end(), [](const auto& q) { return !is_band(q) && q.v0.v == 0.0f && q.uv1.x == 0.5f; });
+  ASSERT_NE(wall, quads.end());
+  const auto& band = *(wall + 1);
+  ASSERT_TRUE(is_band(band));
+  EXPECT_NEAR(band.p4.y, band.p3.y, 0.05f);
+  const float top = std::min(band.p1.y, band.p3.y), bottom = std::max(band.p1.y, band.p3.y);
+  EXPECT_NEAR(bottom, wall->p4.y, 0.05f);
+  // Half a cell of the image's two.
+  EXPECT_NEAR(bottom - top, (wall->p4.y - wall->p1.y) * 0.25f, 0.6f);
+}

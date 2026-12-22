@@ -96,6 +96,7 @@ enum class counter_id : uint8_t {
   videos_playing,
   net_corrections_per_s,
   net_input_buffer,
+  ao_quads, ///< tilemap ambient occlusion bands (spec/59)
   gpu_ms, ///< negative when the backend cannot measure it
   count
 };

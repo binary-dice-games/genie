@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Tilemap ambient occlusion: a room, a pillar, a raised floor with a ramp and loose blocks, all in one tilemap, darkened where floors and walls meet. T turns the effect on and off.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps",
+    "topic:lighting"
+  ],
+  "authored_by": "ai"
+}

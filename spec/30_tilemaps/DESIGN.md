@@ -264,7 +264,7 @@ The painting methods return `{cells, ids, unresolved}`. Methods carry
 ### 3.4 Properties
 
 The tileset's `"properties"` schema is a list of `{name, type, default}`
-(`type`: `bool`, `int`, `float`, `string`, `key`). Three names are built
+(`type`: `bool`, `int`, `float`, `string`, `key`). These names are built
 in and always present:
 
 | Name | Type | Default | Used by |
@@ -272,6 +272,9 @@ in and always present:
 | `collision` | `key` | `None` | `None`, `Full`, `RampLeft`, `RampRight`, `Sprite` (section 5.3). |
 | `ramp_heights` | `vector<float>` | `[0, 1]` | Low and high edge of a ramp as a fraction of the cell height, for gentle slopes spanning several tiles. |
 | `nav_cost` | `float` | `1` | Navigation cost multiplier (spec 17). |
+| `occluder` | `key` | `None` | `None`, `Full`, `Collision`: blocks light (`spec/50_light_occlusion/DESIGN.md` section 3.2). |
+| `one_way` | `bool` | `false` | A platform passed from below (`spec/55_side_view/DESIGN.md`). |
+| `ambient_occluder` | `key` | `Auto` | `Auto`, `None`, `Full`: darkens the faces it meets (`spec/59_tilemap_ambient_occlusion/DESIGN.md` section 3.2). |
 
 The user adds custom names (`damage`, `footstep_sound`, `slippery`, ...)
 in the `.meta` (section 5.6). A value resolves **tile → its group → schema

@@ -171,6 +171,18 @@ tile_occluder tileset_asset::occluder(int32_t tile_id) const {
                                                       : tile_occluder::None;
 }
 
+tile_ambient_occluder tileset_asset::ambient_occluder(int32_t tile_id) const {
+  auto v = property(tile_id, "ambient_occluder");
+  return v && std::holds_alternative<std::string>(*v) ? parse_tile_ambient_occluder(std::get<std::string>(*v))
+                                                      : tile_ambient_occluder::Auto;
+}
+
+bool tileset_asset::ambient_raised(int32_t tile_id) const {
+  const tile_ambient_occluder kind = ambient_occluder(tile_id);
+  return kind == tile_ambient_occluder::Full ||
+      (kind == tile_ambient_occluder::Auto && occluder(tile_id) == tile_occluder::Full);
+}
+
 bool tileset_asset::has_occluders() const {
   if (occluders_revision_ != revision_) {
     occluders_revision_ = revision_;

@@ -491,6 +491,7 @@ other props are built per scene by the bootstrap helpers (6.3).
 | `tilemap_iso` | Isometric grid | Diamond grass with sand islands. |
 | `tilemap_hex` | Hexagonal grid | Pointy-top grass with lakes. |
 | `tilemap_shadows` | Upright wall tilemaps casting shadows (spec/33_2d_shadows section 5.3) | A stone-wall courtyard (`walls.tileset`) on a Flat floor map; the walls, trees and hero cast; the sun circles, T switches to a torch circling the courtyard. |
+| `tilemap_ambient_occlusion` | Ambient occlusion from the tile grid (spec/59_tilemap_ambient_occlusion) | A brick room, a pillar, a raised plank floor with a ramp and loose blocks in one map (`dungeon.tileset`); T toggles the effect. |
 
 ### 6.3 Authoring
 

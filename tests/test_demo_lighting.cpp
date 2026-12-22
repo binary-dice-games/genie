@@ -11,6 +11,7 @@
  *    an unlit corner, and the emissive crystals keep their bright albedo.
  *  - Hex tilemap scene: the map is drawn at its object's position, lakes
  *    painted by terrain group.
+ *  - Ambient occlusion scene: creases darken, open floor does not change.
  *  - Persistence scene: gems drawn, the global Purse script's HUD line.
  *  - UI draw-modes scene: nine-slice panels keep native borders, a frame's centre
  *    is empty, radial and horizontal fills cover their share.
@@ -162,6 +163,67 @@ TEST_P(DemoScreenshotTest, WallShadowsSceneDarkensPartOfTheCourtyardFloor) {
   const auto dark = std::count_if(dirt.begin(), dirt.end(), [&](double l) { return l < 0.6 * median; });
   EXPECT_GT(dark, static_cast<long>(dirt.size() / 33))
       << dark << " of " << dirt.size() << " courtyard pixels in shadow (median luminance " << median << ")";
+}
+
+// spec/59_tilemap_ambient_occlusion: the scene with the effect on and off, from
+// every direction. It darkens the floor beside walls and leaves open floor as
+// it was.
+TEST_P(DemoScreenshotTest, AmbientOcclusionSceneDarkensCreasesOnly) {
+  namespace fs = std::filesystem;
+  const fs::path source = GENIE_DEMO_PROJECT_DIR;
+  const fs::path project = fs::temp_directory_path() / ("genie_demo_ao_" + std::string(GetParam()));
+  fs::remove_all(project);
+  fs::create_directories(project);
+  fs::copy(source / "genie.project", project / "genie.project");
+  fs::copy(source / "assets", project / "assets", fs::copy_options::recursive);
+  std::ifstream in(source / "assets/scenes/tilemap_ambient_occlusion.scene", std::ios::binary);
+  const std::string scene{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  const auto variant = [&](const std::string& direction, bool on) {
+    std::string text = scene;
+    const std::string setting = "\"ambient_occlusion\": true";
+    const size_t map = text.find(setting);
+    EXPECT_NE(map, std::string::npos);
+    if (!on)
+      text.replace(map, setting.size(), "\"ambient_occlusion\": false");
+    const std::string fields = "\"fields\": {";
+    const size_t camera = text.find(fields, text.find("\"class\": \"CameraComponent\""));
+    EXPECT_NE(camera, std::string::npos);
+    text.insert(camera + fields.size(), "\"view_direction\": \"" + direction + "\",");
+    const std::string name = "ao_" + direction + (on ? "_on" : "_off");
+    std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary) << text;
+    std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
+        << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
+    return render(GetParam(), name, "", "", project.string(), true);
+  };
+  for (const std::string direction : {"North", "East", "South", "West"}) {
+    const auto on = variant(direction, true);
+    if (!on.available)
+      GTEST_SKIP() << on.why;
+    const auto off = variant(direction, false);
+    ASSERT_TRUE(off.available) << off.why;
+    ASSERT_EQ(on.img.rgba.size(), off.img.rgba.size());
+    long darker = 0, brighter = 0, same = 0;
+    for (int y = 0; y < on.img.h; ++y)
+      for (int x = 0; x < on.img.w; ++x) {
+        const uint8_t *a = on.img.px(x, y), *b = off.img.px(x, y);
+        const int change = (a[0] + a[1] + a[2]) - (b[0] + b[1] + b[2]);
+        darker += change < -30;
+        brighter += change > 6;
+        same += std::abs(change) <= 6;
+      }
+    const long pixels = static_cast<long>(on.img.w) * on.img.h;
+    EXPECT_GT(darker, pixels / 20) << direction;
+    EXPECT_GT(same, pixels / 3) << direction; // open floor
+    EXPECT_LT(brighter, pixels / 200) << direction; // the status text and the hero's idle frame
+    if (direction == "North") {
+      // The room's sand in front of its north wall, against its middle.
+      const auto light = [](const image& img, int x0, int y0, int x1, int y1) { return img.mean(x0, y0, x1, y1); };
+      EXPECT_LT(light(on.img, 330, 141, 400, 146), 0.75 * light(on.img, 330, 210, 400, 215));
+      EXPECT_GT(light(off.img, 330, 141, 400, 146), 0.9 * light(off.img, 330, 210, 400, 215));
+      EXPECT_NEAR(light(on.img, 330, 210, 400, 215), light(off.img, 330, 210, 400, 215), 1.0);
+    }
+  }
+  fs::remove_all(project);
 }
 
 // spec/43_persistence: the saving & loading demo draws its gems (the saved

@@ -120,7 +120,10 @@ order: query the quad tree for visible mesh cells, add one `kEmitterCell`
 per particle emitter, `sort_cells()`, then walk the cells. A mesh cell
 resolves its image (see "Per-cell image resolution order"), builds four
 vertices and appends them to the frame's **draw list**; an emitter cell
-appends one quad per live particle, oldest first.
+appends one quad per live particle, oldest first. A tile of a map with ambient
+occlusion appends up to eight more quads, black parts of its own quad with the
+same batch key, right after it: `spec/59_tilemap_ambient_occlusion/DESIGN.md`
+section 3.5.
 
 **Vertex** `(x, y, u, v, emissive, r, g, b, a)`: clip-space position
 (`view_2d::to_clip()`), `u`/`v` lerped within the atlas image's sub-rect for

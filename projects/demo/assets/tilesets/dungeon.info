@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Floor and wall tiles of one dungeon: cobble, sand and plank floors, brick walls and slate tops. For volume tilemaps that hold floors and walls together.",
+  "tags": [
+    "kind:tileset",
+    "topology:orthogonal",
+    "biome:dungeon"
+  ],
+  "authored_by": "ai"
+}
