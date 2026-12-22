@@ -91,6 +91,10 @@ class pose_component : public component {
   /// @brief Same dirty-tracking contract as `set_position()`, for rotation.
   void set_rotation(float radians);
 
+  /// @brief `set_position(x, y)` and `set_rotation(radians)` with one
+  ///        dirty mark (physics writes both every step).
+  void set_position_rotation(float x, float y, float radians);
+
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 

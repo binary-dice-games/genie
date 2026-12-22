@@ -240,6 +240,23 @@ TEST(PosePosition, TwoComponentSettersKeepTheHeight) {
   EXPECT_EQ(pose->get_as<std::vector<float>>("position"_key).size(), 3u);
 }
 
+// set_position_rotation() is set_position(x, y) plus set_rotation() (the
+// physics write-back, spec/59_main_loop_performance DESIGN 4.3).
+TEST(PosePosition, PositionAndRotationAreSetTogether) {
+  genie::register_engine_classes();
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(1.0f, 2.0f, 3.0f);
+  pose->set_position_rotation(4.0f, 5.0f, 0.5f);
+  EXPECT_EQ(pose->position(), (genie::vec3{4.0f, 5.0f, 3.0f})) << "the height is kept";
+  EXPECT_FLOAT_EQ(pose->get_as<float>("rotation"_key, 0.0f), 0.5f);
+
+  auto short_field = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  (*short_field)["position"_key] = std::vector<float>{7.0f, 8.0f};
+  short_field->set_position_rotation(1.0f, 2.0f, -1.0f);
+  EXPECT_EQ(short_field->position(), (genie::vec3{1.0f, 2.0f, 0.0f}));
+  EXPECT_EQ(short_field->get_as<std::vector<float>>("position"_key).size(), 3u) << "grown to (x, y, z)";
+}
+
 TEST(PosePosition, ATwoFloatPositionFieldReadsZeroHeight) {
   genie::register_engine_classes();
   auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);

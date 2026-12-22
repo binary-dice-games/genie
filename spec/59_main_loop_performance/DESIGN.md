@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-12 and 15 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-13 and 15 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -185,10 +185,48 @@ chunk each tick; `tilemap_level_collision_chunks()` and
 ### 4.3 Box2D workers
 
 Worlds are created with `workerCount` and an `enqueueTask`/`finishTask`
-pair backed by a small genie task pool (`src/physics/physics_tasks.hpp`).
-`"physics.workers"` (config, default `min(hardware threads - 1, 4)`, 0 on
-WebAssembly without threads) sets the count; 1 keeps today's serial path.
-Box2D v3 results do not depend on the worker count.
+pair backed by `physics_task_pool` (`src/physics/physics_task_pool.hpp`),
+one per `physics_manager`, shared by all its worlds (a scene has a world per
+level or depth row, and they step one at a time). Box2D's own scheduler
+would start a thread set per world. The thread that waits in `finish()`
+runs queued tasks meanwhile. Box2D's solver lets the stepping thread race
+for the orchestrator slot and lets late workers exit, so a pool with fewer
+threads than tasks never deadlocks.
+
+`"physics.workers"` (config) or `physics_manager::set_workers()` sets the
+count, the stepping thread included; it is fixed once a scene has physics
+state. **Default 1 (serial)**, and 0 picks min(hardware threads - 1, 4).
+Measured with `genie_bench_physics` (a settling pile, 4-core container):
+
+| Bodies | Box2D step, 1 worker | 4 workers | Whole `physics_manager` step |
+|---|---|---|---|
+| 3,000 | 1.4 ms | 1.5 ms | 6-7 ms with any count |
+| 12,000 | 7.0 ms | 4.6 ms | ~50 ms |
+
+At these sizes Box2D is a minority of the step, so workers help only very
+large worlds, and their spinning solver threads compete with the renderer;
+hence the serial default. Box2D v3 results do not depend on the worker
+count: the poses are bit-identical (test `PhysicsWorkers`).
+
+**The genie side of the step** was most of it. Measured and fixed while
+doing this step (3,000 bodies, serial: 10-12 -> 6-7 ms):
+
+- `resync_body()` applied seven material and damping setters per body per
+  step; it now applies only those whose field changed (`tracked_body::
+  material`). None of the setters wakes a body, so this changes nothing.
+- `sync_pre_step()` rebuilt two hash sets of seen ids every frame; bodies
+  and triggers are stamped with the sync pass instead.
+- `pose_component::set_position()` allocated the default vector it passes
+  to `field::as()` on every call. `write_back()` marked the owner dirty
+  twice (position, then rotation) and looked the pose up with
+  `dynamic_cast`. It now uses `set_position_rotation()` and
+  `object::pose()`.
+- `drive_remote_body()` read `"body_type"` through the field map; it now
+  uses a cached accessor.
+
+What remains per body per frame: the full `sync_pre_step()` walk (once per
+tick, which is every frame at 60 Hz), `scene::slice_of()` and the
+write-back of every awake body.
 
 ## 5. Navigation
 

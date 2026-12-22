@@ -70,7 +70,9 @@ namespace {
 /// The position field's floats, grown to three (a raw field write may
 /// have stored only x and y).
 std::vector<float>& position_floats(field& f) {
-  auto& v = f.as<std::vector<float>>(std::vector<float>(3, 0.0f));
+  // The common case allocates nothing: as() would build its default first.
+  auto* held = f.get<std::vector<float>>();
+  auto& v = held ? *held : f.as<std::vector<float>>(std::vector<float>(3, 0.0f));
   if (v.size() < 3)
     v.resize(3, 0.0f);
   return v;
@@ -99,6 +101,14 @@ void pose_component::set_position(float x, float y, float z) {
 
 void pose_component::set_z(float z) {
   position_floats(*ensured_field(*this, position_field_, "position"_key))[2] = z;
+}
+
+void pose_component::set_position_rotation(float x, float y, float radians) {
+  auto& v = position_floats(*ensured_field(*this, position_field_, "position"_key));
+  v[0] = x;
+  v[1] = y;
+  *ensured_field(*this, rotation_field_, "rotation"_key) = radians;
+  mark_owner_dirty();
 }
 
 void pose_component::set_rotation(float radians) {

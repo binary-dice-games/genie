@@ -86,6 +86,7 @@ Project settings or the `--config` file:
 | `perf.texture_budget_mb` | `512` | Texture memory that triggers advice. |
 | `perf.memory_budget_mb` | `0` | System memory budget of the usage bar (0: none). |
 | `perf.gpu_memory_budget_mb` | `0` | GPU memory budget of the usage bar (0: none). |
+| `physics.workers` | `1` | Threads that solve each physics step, the main one included (0: min(cores - 1, 4)). Pays only for worlds of many thousands of awake bodies; results are identical with any count. |
 | `perf.advice.*` | | `draw_calls` 200, `batch_breaks` 50, `overdraw` 4, `particles` 5000, `top_cost_share` 0.2, `script_ms` 2, `hitch_ratio` 2, `hitch_min_ms` 4, `present_share` 0.5. |
 
 ## Capturing a trace

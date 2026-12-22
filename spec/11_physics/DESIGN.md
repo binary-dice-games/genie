@@ -69,6 +69,11 @@ Constructed via `physics_manager::instantiate(event_manager_ptr)`, taking the
 session's `event_manager` as a constructor dependency so collision/trigger
 events can be published as they're discovered.
 
+**Solver threads.** Worlds can solve on a `physics_task_pool` shared by
+the manager's worlds, through Box2D's task callbacks (`"physics.workers"`,
+`set_workers()`; serial by default). Results do not depend on the count
+(spec/59_main_loop_performance/DESIGN.md section 4.3).
+
 **One `b2WorldId` per scene, not per session.** `scene_manager` can hold
 several independent scenes at once; unlike audio's single mixed output,
 there's no reason to co-simulate unrelated scenes in one Box2D world. Each

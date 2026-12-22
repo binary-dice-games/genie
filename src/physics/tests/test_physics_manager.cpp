@@ -1430,3 +1430,90 @@ TEST_F(PhysicsManagerTest, TriggerCallbackRemovingAnObjectMidTickIsSafe) {
   EXPECT_EQ(physics->debug_live_body_count(*sc), 0u);
   EXPECT_NO_THROW(physics->tick(*sc));
 }
+
+// ── Box2D workers (spec/59_main_loop_performance DESIGN 4.3) ─────────────────
+
+namespace {
+
+/// Final positions and rotations of a pile of boxes and balls dropped into
+/// a walled pit, stepped with @p workers threads.
+std::vector<float> settle_pile(int32_t workers) {
+  genie::register_engine_classes();
+  auto events = genie::event_manager::instantiate();
+  auto physics = genie::physics_manager::instantiate(events);
+  physics->set_workers(workers);
+  EXPECT_EQ(physics->worker_count(), static_cast<std::size_t>(workers));
+
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  (*sc)["cell_size"_key] = 1.0f;
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  const auto add_body = [&](const std::string& name, float x, float y, bison::key_t type, float w, float h,
+                            bool circle) {
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(x, y);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    auto rb = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+    (*rb)["body_type"_key] = type;
+    (*rb)["width"_key] = w;
+    (*rb)["height"_key] = h;
+    if (circle) {
+      (*rb)["shape"_key] = "Circle"_key;
+      (*rb)["radius"_key] = w * 0.5f;
+    }
+    obj->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rb)});
+    lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return obj;
+  };
+  add_body("Floor", 0.0f, 5.0f, "Static"_key, 80.0f, 10.0f, false);
+  add_body("Left", -40.0f, -30.0f, "Static"_key, 4.0f, 70.0f, false);
+  add_body("Right", 40.0f, -30.0f, "Static"_key, 4.0f, 70.0f, false);
+  std::vector<std::shared_ptr<genie::object>> bodies;
+  for (int i = 0; i < 600; ++i) {
+    const float x = -34.0f + static_cast<float>(i % 34) * 2.0f + (i / 34 % 2 ? 0.5f : 0.0f);
+    const float y = -2.0f - static_cast<float>(i / 34) * 2.2f;
+    bodies.push_back(add_body("B" + std::to_string(i), x, y, "Dynamic"_key, 1.4f, 1.4f, i % 3 == 0));
+  }
+  for (int step = 0; step < 90; ++step)
+    physics->debug_step(*sc, 1.0f / 60.0f);
+
+  std::vector<float> out;
+  for (auto& obj : bodies) {
+    auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+    const genie::vec2 p = genie::vec2_field_view((*pose)["position"_key]);
+    out.push_back(p.x);
+    out.push_back(p.y);
+    out.push_back(pose->get_as<float>("rotation"_key, 0.0f));
+  }
+  return out;
+}
+
+} // namespace
+
+TEST(PhysicsWorkers, ResultsDoNotDependOnTheWorkerCount) {
+  const std::vector<float> serial = settle_pile(1);
+  const std::vector<float> parallel = settle_pile(4);
+  ASSERT_EQ(serial.size(), parallel.size());
+  std::size_t moved = 0;
+  for (std::size_t i = 0; i < serial.size(); ++i) {
+    ASSERT_EQ(serial[i], parallel[i]) << "value " << i << " (bit-identical)";
+    moved += serial[i] != 0.0f ? 1 : 0;
+  }
+  EXPECT_GT(moved, serial.size() / 2) << "the pile actually fell";
+}
+
+TEST(PhysicsWorkers, TheCountIsFixedOnceAWorldExists) {
+  auto [sc, lyr] = PhysicsManagerTest::make_scene();
+  genie::register_engine_classes();
+  auto physics = genie::physics_manager::instantiate(genie::event_manager::instantiate());
+  physics->set_workers(1);
+  EXPECT_EQ(physics->worker_count(), 1u);
+  physics->set_workers(12);
+  EXPECT_EQ(physics->worker_count(), 8u) << "clamped";
+  physics->set_workers(0);
+  EXPECT_GE(physics->worker_count(), 1u) << "auto";
+  EXPECT_LE(physics->worker_count(), 4u);
+  physics->debug_step(*sc, 1.0f / 60.0f);
+  EXPECT_THROW(physics->set_workers(2), std::runtime_error);
+}

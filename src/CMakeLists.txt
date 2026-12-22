@@ -405,6 +405,8 @@ add_library(genie_core STATIC
   particle/curve_editor_element.cpp
   physics/physics_manager.hpp
   physics/physics_manager.cpp
+  physics/physics_task_pool.hpp
+  physics/physics_task_pool.cpp
   navigation/nav_manager.hpp
   navigation/nav_manager.cpp
   scripting/coroutine.hpp

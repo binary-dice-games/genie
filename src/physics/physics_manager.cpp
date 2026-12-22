@@ -7,10 +7,12 @@
 #include <box2d/box2d.h>
 #include <box2d/math_functions.h>
 
+#include "src/config/config.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/math/field_vector_view.hpp"
 
 #include "src/physics/physics_manager.hpp"
+#include "src/physics/physics_task_pool.hpp"
 
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
@@ -28,6 +30,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -35,7 +38,10 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <set>
 #include <unordered_set>
@@ -147,6 +153,16 @@ struct tracked_body {
   bool remote = false; ///< kinematic replica of another app's body (spec/39_networking)
   std::int32_t last_velocity_request_id = 0;
   std::int32_t last_impulse_request_id = 0;
+  /// The material and damping fields `resync_body()` last applied: a
+  /// setter runs only when its field changed
+  /// (spec/59_main_loop_performance/DESIGN.md section 4.3).
+  struct applied_material {
+    float density, friction, restitution, gravity_scale, linear_damping, angular_damping;
+    bool fixed_rotation;
+  };
+  std::optional<applied_material> material;
+  /// `world_state::sync_pass` of the last `sync_pre_step()` that saw it.
+  std::uint64_t seen_pass = 0;
   /// The object and component the body was last synced from by
   /// `sync_pre_step()`; valid while the scene's component generation is
   /// the one recorded in `world_state::synced_generation`.
@@ -171,6 +187,7 @@ struct tracked_body {
 // sub-step.
 struct tracked_trigger {
   int32_t slice = 0;
+  std::uint64_t seen_pass = 0; ///< As `tracked_body::seen_pass`.
   object* obj = nullptr; ///< As `tracked_body::obj`.
   b2BodyId body{};
   b2ShapeId shape{};
@@ -234,6 +251,9 @@ struct slice_world {
 };
 
 struct world_state {
+  /// Threads the worlds solve with (spec/59_main_loop_performance DESIGN
+  /// 4.3); null: serial. Owned by `physics_manager::impl`.
+  physics_task_pool* pool = nullptr;
   bool vertical = false;      ///< A vertical-plane scene (spec/55); else a world per level.
   /// The scene being stepped, whose grid places objects in slices (set for
   /// the step; may be null outside one).
@@ -273,6 +293,9 @@ struct world_state {
   // been called (mirrors sync_pre_step()/sync_post_step()'s own preference
   // for a direct tree walk over scene::find_object(), see their comments).
   std::unordered_map<key_t, object*, key_t, key_t> current_objects;
+  /// Counts `sync_pre_step()` calls: bodies and triggers not stamped with
+  /// the current pass are gone from the scene.
+  std::uint64_t sync_pass = 0;
   /// Whether an object is a network replica (set for the step; may be null).
   const std::function<bool(const object&)>* is_remote = nullptr;
   /// The session's assets, for `"Sprite"` collider shapes (set for the step;
@@ -297,12 +320,28 @@ int32_t slice_of(const world_state& state, const object& obj) {
   return state.grid ? state.grid->slice_of(obj) : 0;
 }
 
+void* enqueue_physics_task(b2TaskCallback* task, void* task_context, void* user_context) {
+  return static_cast<physics_task_pool*>(user_context)->enqueue(task, task_context);
+}
+
+void finish_physics_task(void* user_task, void* user_context) {
+  static_cast<physics_task_pool*>(user_context)->finish(user_task);
+}
+
 /// @brief The world of slice @p slice, created on first use.
 b2WorldId world_of(world_state& state, int32_t slice) {
   auto [it, inserted] = state.slices.try_emplace(slice);
   if (inserted) {
     b2WorldDef def = b2DefaultWorldDef();
     def.gravity = {0.0f, kDefaultGravityY};
+    if (state.pool) {
+      // The stepping thread is worker 0; Box2D's results do not depend on
+      // the count.
+      def.workerCount = static_cast<int>(state.pool->thread_count()) + 1;
+      def.enqueueTask = enqueue_physics_task;
+      def.finishTask = finish_physics_task;
+      def.userTaskContext = state.pool;
+    }
     it->second.world = b2CreateWorld(&def);
     b2World_SetPreSolveCallback(it->second.world, one_way_pre_solve, state.one_way.get());
   }
@@ -453,15 +492,25 @@ void resync_trigger_body(const world_state& state, tracked_trigger& tt, object& 
 // "`physics_manager`" section). Never called outside physics_manager's own
 // stepping -- Box2D is not internally thread-safe.
 void resync_body(tracked_body& tb, rigidbody_component& rb) {
-  b2Shape_SetDensity(tb.shape, rb.density(), /*updateBodyMass=*/true);
-  b2Shape_SetFriction(tb.shape, rb.friction());
-  b2Shape_SetRestitution(tb.shape, rb.restitution());
-
-  b2Body_SetGravityScale(tb.body, rb.gravity_scale());
-  b2Body_SetLinearDamping(tb.body, rb.linear_damping());
-  b2Body_SetAngularDamping(tb.body, rb.angular_damping());
-  b2MotionLocks locks{false, false, rb.fixed_rotation()};
-  b2Body_SetMotionLocks(tb.body, locks);
+  const tracked_body::applied_material now{rb.density(), rb.friction(), rb.restitution(), rb.gravity_scale(),
+      rb.linear_damping(), rb.angular_damping(), rb.fixed_rotation()};
+  const auto changed = [&](auto field) { return !tb.material || (*tb.material).*field != now.*field; };
+  using m = tracked_body::applied_material;
+  if (changed(&m::density))
+    b2Shape_SetDensity(tb.shape, now.density, /*updateBodyMass=*/true);
+  if (changed(&m::friction))
+    b2Shape_SetFriction(tb.shape, now.friction);
+  if (changed(&m::restitution))
+    b2Shape_SetRestitution(tb.shape, now.restitution);
+  if (changed(&m::gravity_scale))
+    b2Body_SetGravityScale(tb.body, now.gravity_scale);
+  if (changed(&m::linear_damping))
+    b2Body_SetLinearDamping(tb.body, now.linear_damping);
+  if (changed(&m::angular_damping))
+    b2Body_SetAngularDamping(tb.body, now.angular_damping);
+  if (changed(&m::fixed_rotation))
+    b2Body_SetMotionLocks(tb.body, b2MotionLocks{false, false, now.fixed_rotation});
+  tb.material = now;
 
   auto velocity_request_id = rb.velocity_request_id();
   if (velocity_request_id != tb.last_velocity_request_id) {
@@ -486,24 +535,23 @@ void write_back(world_state& state, tracked_body& tb) {
   b2Vec2 velocity = b2Body_GetLinearVelocity(tb.body);
   tb.rb->observe_velocity(velocity.x, velocity.y);
 
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.pose();
   if (!pose)
     return;
   b2Vec2 position = b2Body_GetPosition(tb.body);
   b2Rot rotation = b2Body_GetRotation(tb.body);
-  if (state.vertical) {
-    // The plane's y is height; the object keeps its depth.
-    pose->set_position(position.x, pose->position().y);
-    const float parents = height_of(obj) - pose->z();
-    pose->set_z(-position.y - parents);
-    tb.written_y = pose->z();
-  } else {
-    pose->set_position(position.x, position.y);
-    tb.written_y = position.y;
-  }
   tb.written_x = position.x;
   tb.written_rotation = b2Rot_GetAngle(rotation);
-  pose->set_rotation(tb.written_rotation);
+  if (state.vertical) {
+    // The plane's y is height; the object keeps its depth.
+    const float parents = height_of(obj) - pose->z();
+    pose->set_z(-position.y - parents);
+    pose->set_position_rotation(position.x, pose->position().y, tb.written_rotation);
+    tb.written_y = pose->z();
+  } else {
+    pose->set_position_rotation(position.x, position.y, tb.written_rotation);
+    tb.written_y = position.y;
+  }
   tb.has_written = true;
   ++state.bodies_written;
 }
@@ -513,7 +561,7 @@ void write_back(world_state& state, tracked_body& tb) {
 bool pose_as_written(const world_state& state, const tracked_body& tb) {
   if (!tb.has_written)
     return false;
-  auto* pose = dynamic_cast<pose_component*>(tb.obj->find_component("PoseComponent"_key));
+  auto* pose = tb.obj->pose();
   if (!pose)
     return true; // nothing to snap back
   const vec3 p = pose->position();
@@ -529,7 +577,7 @@ bool pose_as_written(const world_state& state, const tracked_body& tb) {
 // authority, the body gets its own type back.
 void drive_remote_body(world_state& state, tracked_body& tb, object& obj, rigidbody_component& rb) {
   const bool remote = state.is_remote && *state.is_remote && (*state.is_remote)(obj);
-  const b2BodyType natural = body_type_of(rb.get_as<key_t>("body_type"_key, "Static"_key));
+  const b2BodyType natural = body_type_of(rb.body_type());
   if (natural == b2_staticBody)
     return;
   if (remote != tb.remote) {
@@ -567,13 +615,11 @@ void sync_pre_step(scene& sc, world_state& state) {
     if (state.tilemaps.count(obj.id()))
       state.current_objects[obj.id()] = &obj;
   });
-  std::unordered_set<key_t, key_t, key_t> seen_body_ids;
-  std::unordered_set<key_t, key_t, key_t> seen_trigger_ids;
+  const std::uint64_t pass = ++state.sync_pass;
 
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer&, object& obj, rigidbody_component& rb) {
         key_t obj_id = obj.id();
-        seen_body_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.bodies.find(obj_id);
         if (it != state.bodies.end() && it->second.slice != slice_of(state, obj)) {
@@ -600,6 +646,7 @@ void sync_pre_step(scene& sc, world_state& state) {
           resync_body(it->second, rb);
         }
         tracked_body& tb = it->second;
+        tb.seen_pass = pass;
         tb.obj = &obj;
         tb.rb = &rb;
         drive_remote_body(state, tb, obj, rb);
@@ -614,7 +661,6 @@ void sync_pre_step(scene& sc, world_state& state) {
   sc.for_each_component<trigger_component>(
       "TriggerComponent"_key, [&](layer&, object& obj, trigger_component& tr) {
         key_t obj_id = obj.id();
-        seen_trigger_ids.insert(obj_id);
         state.current_objects[obj_id] = &obj;
         auto it = state.triggers.find(obj_id);
         if (it != state.triggers.end() && it->second.slice != slice_of(state, obj)) {
@@ -628,12 +674,14 @@ void sync_pre_step(scene& sc, world_state& state) {
         } else {
           resync_trigger_body(state, it->second, obj);
         }
-        if (it != state.triggers.end())
+        if (it != state.triggers.end()) {
           it->second.obj = &obj;
+          it->second.seen_pass = pass;
+        }
       });
 
   for (auto it = state.bodies.begin(); it != state.bodies.end();) {
-    if (!seen_body_ids.count(it->first)) {
+    if (it->second.seen_pass != pass) {
       b2DestroyBody(it->second.body);
       it = state.bodies.erase(it);
     } else {
@@ -642,7 +690,7 @@ void sync_pre_step(scene& sc, world_state& state) {
   }
 
   for (auto it = state.triggers.begin(); it != state.triggers.end();) {
-    if (!seen_trigger_ids.count(it->first)) {
+    if (it->second.seen_pass != pass) {
       b2DestroyBody(it->second.body);
       it = state.triggers.erase(it);
     } else {
@@ -1332,6 +1380,12 @@ body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, ass
 // ── impl ──────────────────────────────────────────────────────────────────────
 
 struct physics_manager::impl {
+  /// `"physics.workers"`, or `set_workers()`: threads solving each step,
+  /// the stepping thread included; 1 (the default) is serial, 0 picks
+  /// `auto_workers()`. Read when the first world state is created.
+  std::optional<int32_t> workers;
+  /// Declared before `worlds`: outlives every world using it.
+  std::unique_ptr<physics_task_pool> pool;
   std::unordered_map<key_t, world_state, key_t, key_t> worlds;
   uint64_t clock_generation = 0; ///< bumped by reset_clock()
   float clock_preroll = 0.0f;
@@ -1356,7 +1410,29 @@ struct physics_manager::impl {
       return it->second;
     // Its Box2D worlds, one per slice, are created as bodies need them.
     log_info(kLogPhysics, "created physics state for scene");
-    return worlds.emplace(scene_name, world_state{}).first->second;
+    world_state state;
+    state.pool = task_pool();
+    return worlds.emplace(scene_name, std::move(state)).first->second;
+  }
+
+  /// The pool for `workers` - 1 threads, started on first use; null when
+  /// serial.
+  physics_task_pool* task_pool() {
+    if (!workers)
+      workers = config::get_as<int32_t>("physics.workers", 1);
+    const int32_t threads = std::clamp(*workers == 0 ? auto_workers() : *workers, 1, 8) - 1;
+    if (threads == 0)
+      return nullptr;
+    if (!pool)
+      pool = std::make_unique<physics_task_pool>(static_cast<std::size_t>(threads));
+    return pool.get();
+  }
+
+  /// min(hardware threads - 1, 4), at least 1: leaves a core to the
+  /// renderer and the other workers.
+  static int32_t auto_workers() {
+    const auto hw = static_cast<int32_t>(std::thread::hardware_concurrency());
+    return std::clamp(hw - 1, 1, 4);
   }
 
   ~impl() { destroy_worlds(); }
@@ -1373,6 +1449,18 @@ physics_manager::physics_manager(dynamic&& base, event_manager_ptr events)
     : dynamic(std::move(base)), events_(std::move(events)), impl_(std::make_unique<impl>()) {}
 
 physics_manager::~physics_manager() = default;
+
+void physics_manager::set_workers(int32_t workers) {
+  if (!impl_->worlds.empty())
+    throw std::runtime_error("genie::physics_manager: set_workers() after a scene was stepped");
+  impl_->workers = workers;
+  impl_->pool.reset();
+}
+
+std::size_t physics_manager::worker_count() {
+  physics_task_pool* pool = impl_->task_pool();
+  return pool ? pool->thread_count() + 1 : 1;
+}
 
 // ── tick() / debug_step() ────────────────────────────────────────────────────
 

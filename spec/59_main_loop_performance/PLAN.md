@@ -212,11 +212,24 @@ later frame.
 ThreadSanitizer run (concurrent live-grid writes and snapshot searches)
 reports nothing. Paths stay identical (the A/B run of step 10).
 
-## Step 13: Box2D workers
+## Step 13: Box2D workers [done]
 
 **Goal:** large worlds solve in parallel (DESIGN 4.3).
 
 **Tests:** a scene stepped with 1 and 4 workers gives identical poses.
+
+Divergence: the default is 1 (serial), not min(hardware threads - 1, 4).
+Measured, Box2D is a minority of the step below ~10,000 bodies, so workers
+pay only for very large worlds; 0 selects the automatic count. The
+benchmark showed genie's sync dominating, so its per-body costs were cut in
+the same step (DESIGN 4.3).
+
+**Result:** `physics_task_pool` plus its tests (`test_physics_task_pool.cpp`,
+3); `PhysicsWorkers.ResultsDoNotDependOnTheWorkerCount` (600 bodies, 90
+steps, bit-identical poses with 1 and 4 workers) and
+`TheCountIsFixedOnceAWorldExists`; `genie_bench_physics`. 3,000-body step
+10-12 -> 6-7 ms serial; at 12,000 bodies the Box2D step drops from 7.0 to
+4.6 ms with 4 workers.
 
 ## Step 14: HPA*
 
