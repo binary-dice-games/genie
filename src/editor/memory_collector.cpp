@@ -7,6 +7,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tilemap_ao.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
@@ -38,6 +39,9 @@ void collect_session_memory(context& gs, std::vector<perf::memory_item>& out) {
             return;
           if (const uint64_t bytes = map->memory_bytes())
             out.push_back({memory_domain::system, memory_category::geometry, name_of(obj), "tilemap cells", bytes});
+          if (const auto& ao = map->ao_cache())
+            out.push_back({memory_domain::system, memory_category::geometry, name_of(obj), "tilemap ambient occlusion",
+                ao->memory_bytes()});
         });
       });
     });

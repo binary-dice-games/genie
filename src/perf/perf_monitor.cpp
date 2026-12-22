@@ -61,7 +61,7 @@ constexpr const char* kCounterNames[kCounterCount] = {"objects_total", "objects_
     "particles_live", "particles_drawn", "physics_bodies", "physics_triggers", "physics_contacts",
     "physics_substeps", "nav_tasks_pending", "lights_total", "lights_in_view", "shadow_lights", "shadow_casters",
     "shadow_lights_dropped", "post_passes", "script_instances", "coroutines", "sounds_playing", "videos_playing",
-    "net_corrections_per_s", "net_input_buffer", "gpu_ms"};
+    "net_corrections_per_s", "net_input_buffer", "ao_quads", "gpu_ms"};
 
 constexpr const char* kBackgroundNames[kBackgroundCount] = {"asset_decode", "video_decode"};
 

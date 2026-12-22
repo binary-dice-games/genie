@@ -10,8 +10,9 @@ The demo project has several tilemap scenes (hub entry "Tilemaps", Tab cycles
 them): `tilemap` (terrain painting and a village of house stamps),
 `tilemap_platformer` (ramps), `tilemap_volume` and `tilemap_volume_perspective`
 (the same level [from the side](#side-view-platformers)), `tilemap_isometric`
-(an ordinary map with walls and two levels in an isometric view) and
-`tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)).
+(an ordinary map with walls and two levels in an isometric view),
+`tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)) and
+`tilemap_ambient_occlusion` (see [Ambient occlusion](#ambient-occlusion)).
 
 Maps made in Tiled itself can be [imported](importing.md).
 
@@ -23,7 +24,7 @@ Maps made in Tiled itself can be [imported](importing.md).
 | **Terrain group** | Grass, sand, water...: painting a terrain picks one of its full tiles at random (by `weight`) and the transition tiles around it. |
 | **Transition tile** | A tile whose corners belong to two groups (grass in the top-left corner, water elsewhere). Painting chooses it automatically. |
 | **Stamp group** | A multi-tile object placed whole: a house sliced into 4 x 4 pieces, or a single-tile prop (rock, well). Variants are alternative layouts of the same size. |
-| **Property** | A typed value per tile, inherited from its group, then the tileset default. Built in: `collision`, `ramp_heights`, `nav_cost`. |
+| **Property** | A typed value per tile, inherited from its group, then the tileset default. Built in: `collision`, `ramp_heights`, `nav_cost`, `occluder`, `one_way`, `ambient_occluder`. |
 
 ## The scene grid
 
@@ -125,7 +126,7 @@ the stamps (each variant laid out as it is placed) as thumbnails.
 
 The tool buttons at the top choose the property to paint, each drawn like what
 it paints: collision (red square), ramp heights (orange slope), light occluder
-(yellow outline), nav cost, tile weight, then any custom property, and an
+(yellow outline), nav cost, [ambient occluder](#ambient-occlusion), tile weight, then any custom property, and an
 eraser. Only the chosen tool's overlay is drawn on the tiles, so a click shows
 at once: collision as a red solid, orange ramp or green sprite-shape cell,
 the occluder as a yellow cell, nav cost as a tinted cell with `x2.5`, weights
@@ -134,7 +135,7 @@ itself rather than inherits.
 
 | Control | Effect |
 |---|---|
-| **Value** | What the tool paints (a combo for `collision` and `occluder`). |
+| **Value** | What the tool paints (a combo for `collision`, `occluder` and `ambient_occluder`). |
 | **Tiles / Whole groups** | Paint single tiles, or the group the clicked tile (or group header) belongs to. |
 | **Group**, **Tile size** | Show one group, the transitions or the loose tiles only; resize the thumbnails. |
 
@@ -346,6 +347,39 @@ Give a tile the property `occluder` (`Full`: the whole cell, `Collision`: its
 collision shapes) and lights with **Occlusion** on stop at the map; adjacent
 cells merge into one outline. See [occlusion.md](occlusion.md). The
 `occlusion` demo scene is the walled courtyard with a circling torch.
+
+## Ambient occlusion
+
+Turn on **Ambient Occlusion** on a Tilemap Component and its floors and walls
+darken where they meet: at the foot of a wall, in the corner of a room, around
+a pillar, beside a ramp. genie reads those edges from the grid, so it needs no
+depth buffer and does no work for a map that has it off. The
+`tilemap_ambient_occlusion` demo scene toggles it with T.
+
+| Field | Meaning |
+|---|---|
+| Ambient Occlusion | Default off. |
+| Strength | 0-1: how much of its colour a surface loses at the edge (default 0.5). Inner corners lose more. |
+| Radius | Width of the darkening in cells, 0.05-0.5 (default 0.35). |
+
+- **Keep the floor and its walls in one map**, painted from one tileset: maps
+  do not darken each other. The demo's `dungeon.tileset` has both kinds of
+  tiles.
+- Paint every side of a block that can be seen. A wall painted on one side only
+  darkens what is in front of that side.
+- A floor tile that shows a whole block (top-down art) counts as
+  one when its `occluder` is `Full`. The tile property `ambient_occluder`
+  overrides this: `Full` makes any floor tile a block, `None` makes a tile
+  darken nothing (a fence, a banner).
+- Ramps are darkened along their sides, and darken nothing.
+- Not drawn: on tile sprites, on tiles whose image is smaller
+  than the cell, and on emissive maps (in proportion to Emissive). Sprites and
+  other objects neither darken nor are darkened.
+
+`render.ambient_occlusion` (default `true`) in `genie.json` turns it off
+everywhere, for a low quality setting. The performance window counts the
+**Tile occlusion bands** drawn. Design:
+[spec/60_tilemap_ambient_occlusion/DESIGN.md](../spec/60_tilemap_ambient_occlusion/DESIGN.md).
 
 ## Seeing and remembering
 

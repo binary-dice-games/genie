@@ -561,7 +561,8 @@ void performance_window::fill_sections(const perf::summary& s) {
   text[1] = line("Objects", value(counter_id::objects_total)) +
       line("Drawable", value(counter_id::objects_drawable)) +
       line("Visible after culling", value(counter_id::objects_visible)) +
-      line("Tiles drawn", value(counter_id::tiles_drawn)) + line("Text glyphs", value(counter_id::text_glyphs));
+      line("Tiles drawn", value(counter_id::tiles_drawn)) +
+      line("Tile occlusion bands", value(counter_id::ao_quads)) + line("Text glyphs", value(counter_id::text_glyphs));
   for (const auto& l : s.layers)
     text[1] += line("  Layer " + l.name, std::to_string(l.visible) + " of " + std::to_string(l.total));
 

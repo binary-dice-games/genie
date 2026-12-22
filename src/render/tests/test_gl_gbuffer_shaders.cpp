@@ -68,7 +68,7 @@ TEST(GlGbufferShadersTest, EveryShaderStartsWithTheDesktopVersionLine) {
 // R (coarse) and B (remainder) so lighting does not band near lights.
 TEST(GlGbufferShadersTest, FacingHeightIsSplitOverRedAndBlue) {
   EXPECT_NE(shaders::kGeometryFragSrc.find("height_scaled - height_coarse"), std::string_view::npos);
-  EXPECT_NE(shaders::kLightingFragSrc.find("facing.r + facing.b / 255.0"), std::string_view::npos);
+  EXPECT_NE(shaders::kLightingFragSrc.find("facing.r + (offset_card ? 0.0 : facing.b / 255.0)"), std::string_view::npos);
 }
 
 TEST(GlGbufferShadersTest, EveryGles300ShaderIsValidGlslEs300) {

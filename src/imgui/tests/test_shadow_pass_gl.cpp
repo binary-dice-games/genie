@@ -203,6 +203,7 @@ TEST_F(ShadowPassGlTest, ShadowFallsOnAnAngledWallOfAnIsometricView) {
   const float r = 0.70710678f;
   const genie::vec2 along{r, r}, front{-r, r};
   layer.casters.push_back(caster_at({-front.x * 20.0f, -front.y * 20.0f}, &caster_owner));
+  layer.casters.back().axis = along; // a wall too
   genie::shadow_receiver wall;
   wall.owner = &wall_owner;
   wall.world = {};
@@ -299,9 +300,10 @@ struct test_lighting_uniforms {
   float camera[4];
   float viewport[4];
   int32_t light_count[4]; // x = count, y = occlusion row length, z = taps
+  float ground[4] = {1.0f, 0.0f, 0.0f, 0.0f}; // x = ground foreshortening (spec/61)
   test_light lights[16];
 };
-static_assert(sizeof(test_lighting_uniforms) == 48 + 16 * 112, "mirrors gpu_lighting_uniforms");
+static_assert(sizeof(test_lighting_uniforms) == 64 + 16 * 112, "mirrors gpu_lighting_uniforms");
 
 struct fullscreen_vertex {
   float x, y, u, v;

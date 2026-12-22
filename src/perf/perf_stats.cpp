@@ -28,6 +28,7 @@ bool per_view_counter(counter_id id) {
     case counter_id::objects_visible:
     case counter_id::cells_drawn:
     case counter_id::tiles_drawn:
+    case counter_id::ao_quads:
     case counter_id::text_glyphs:
     case counter_id::draw_calls:
     case counter_id::render_passes:

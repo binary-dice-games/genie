@@ -159,16 +159,19 @@ void refresh(editor_state& st, context& gs) {
 const std::vector<const char*>* key_options(const std::string& name) {
   static const std::vector<const char*> collision{"None", "Full", "RampLeft", "RampRight", "Sprite"};
   static const std::vector<const char*> occluder{"None", "Full", "Collision"};
+  static const std::vector<const char*> ambient_occluder{"Auto", "None", "Full"};
   if (name == "collision")
     return &collision;
   if (name == "occluder")
     return &occluder;
+  if (name == "ambient_occluder")
+    return &ambient_occluder;
   return nullptr;
 }
 
 /// @brief The brush's starting value for @p pd: the one that visibly changes a tile.
 tile_property_value initial_value(const tile_property_def& pd) {
-  if (pd.name == "collision" || pd.name == "occluder")
+  if (pd.name == "collision" || pd.name == "occluder" || pd.name == "ambient_occluder")
     return std::string{"Full"};
   if (std::holds_alternative<bool>(pd.default_value))
     return !std::get<bool>(pd.default_value);
@@ -410,6 +413,14 @@ void draw_overlay(ImDrawList* dl, editor_state& st, const tile_def& tile, ImVec2
       if (o != tile_occluder::None)
         badge(dl, at, size, std::get<std::string>(p->value), kOccluder);
     }
+  } else if (name == "ambient_occluder") {
+    if (std::holds_alternative<std::string>(p->value)) {
+      const tile_ambient_occluder o = parse_tile_ambient_occluder(std::get<std::string>(p->value));
+      if (o == tile_ambient_occluder::Full)
+        fill_poly(dl, kCellOutline, at, size, kOccluder, true, 2.0f, 2.0f);
+      if (o != tile_ambient_occluder::Auto)
+        badge(dl, at, size, std::get<std::string>(p->value), kOccluder);
+    }
   } else if (name == "nav_cost" && std::holds_alternative<float>(p->value)) {
     const float cost = std::get<float>(p->value);
     if (std::fabs(cost - 1.0f) > 1e-4f) {
@@ -592,6 +603,8 @@ void render_tileset_editor(wish::imgui_renderer& r, const wish::ui_element& node
   auto icon_stem = [](const std::string& name, bool eraser) -> std::string {
     if (eraser)
       return "tile_erase";
+    if (name == "ambient_occluder")
+      return "tile_prop_occluder";
     for (const char* known : {"collision", "ramp_heights", "occluder", "nav_cost", "weight"})
       if (name == known)
         return std::string{"tile_prop_"} + known;

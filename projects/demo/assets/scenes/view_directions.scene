@@ -2437,7 +2437,7 @@
                                 "params": {
                                   "$obj": {
                                     "fields": {
-                                      "next_scene": "scenes/tilemap.scene"
+                                      "next_scene": "scenes/tilemap_ambient_occlusion.scene"
                                     }
                                   }
                                 },

@@ -113,8 +113,16 @@ enum class tile_occluder { None, Full, Collision };
 /// @brief Parses an `occluder` property value; unknown reads as `None`.
 tile_occluder parse_tile_occluder(const std::string& value);
 
+/// @brief `ambient_occluder` values (spec/60_tilemap_ambient_occlusion/
+///        DESIGN.md section 3.2): whether a floor tile stands up as a block and
+///        whether a face darkens the faces it meets.
+enum class tile_ambient_occluder { Auto, None, Full };
+
+/// @brief Parses an `ambient_occluder` property value; unknown reads as `Auto`.
+tile_ambient_occluder parse_tile_ambient_occluder(const std::string& value);
+
 /// @brief The built-in schema entries (`collision`, `ramp_heights`,
-///        `nav_cost`, `occluder`, `one_way`), always present in every tileset.
+///        `nav_cost`, `occluder`, `one_way`, `ambient_occluder`), always present in every tileset.
 const std::vector<tile_property_def>& builtin_tile_properties();
 
 /// @brief Parses tileset definition JSON text (a `.tileset.json` source) into @p out (DESIGN 5.2) and

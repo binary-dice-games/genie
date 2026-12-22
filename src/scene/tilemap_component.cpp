@@ -1375,6 +1375,36 @@ void register_tilemap_component() {
           attr<Description>("Bit mask: the occluder tiles block only lights whose Occlusion Mask shares a bit."),
           attr<Category>("Occlusion"),
           attr<Order>(31)});
+  // Ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md section 5).
+  proto->addField(
+      "ambient_occlusion"_rkey,
+      field{
+          false,
+          attr<DisplayName>("Ambient Occlusion"),
+          attr<Description>("Darken the edges and corners where this map's floors and walls meet. Floors and walls "
+                            "must be in the same map. A tile's \"ambient_occluder\" property adjusts it."),
+          attr<Category>("Ambient Occlusion"),
+          attr<Order>(32)});
+  proto->addField(
+      "ao_strength"_rkey,
+      field{
+          float{0.5f},
+          attr<DisplayName>("Strength"),
+          attr<Description>("How much of the surface colour an edge loses."),
+          attr<Range>(0.0, 1.0),
+          attr<Step>(0.01),
+          attr<Category>("Ambient Occlusion"),
+          attr<Order>(33)});
+  proto->addField(
+      "ao_radius"_rkey,
+      field{
+          float{0.35f},
+          attr<DisplayName>("Radius"),
+          attr<Description>("Width of the darkening, in cells."),
+          attr<Range>(0.05, 0.5),
+          attr<Step>(0.01),
+          attr<Category>("Ambient Occlusion"),
+          attr<Order>(34)});
   // Walls (spec/53_view_directions/DESIGN.md section 3.3).
   proto->addField(
       "wall_thickness"_rkey,

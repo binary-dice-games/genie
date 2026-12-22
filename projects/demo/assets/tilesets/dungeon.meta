@@ -1,0 +1,13 @@
+{
+  "toolchain": "tileset",
+  "sources": [
+    {"role": "images", "path": "../textures/terrain"},
+    {"role": "atlas", "path": "../textures/terrain.meta"}
+  ],
+  "atlas": "textures/terrain.atlas",
+  "grid": {"tile_size": [32, 32]},
+  "loose": ["tile-cobble", "tile-planks", "tile-sand", "tile-wall_face", "tile-wall_top", "tile-dungeon"],
+  "tiles": {
+    "tile-wall_face": {"properties": {"collision": "Full"}}
+  }
+}

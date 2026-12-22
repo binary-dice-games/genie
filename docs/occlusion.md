@@ -2,7 +2,9 @@
 
 A wall can stop light. Occluders are shapes on the ground; a light does not
 reach ground points whose line to the light crosses one. Occlusion is separate
-from the height-based [shadows](shadows.md): they multiply. Design:
+from the height-based [shadows](shadows.md): they multiply. The darkening where
+a tilemap's floors and walls meet is
+[ambient occlusion](tilemaps.md#ambient-occlusion), which no light affects. Design:
 [spec/50_light_occlusion/DESIGN.md](../spec/50_light_occlusion/DESIGN.md).
 
 ## Blocking a light

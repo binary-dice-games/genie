@@ -85,6 +85,7 @@
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
+#include "src/scene/tilemap_ao.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/trigger_component.hpp"
@@ -6002,6 +6003,32 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
   }
 }
 
+/// @brief Appends the ambient occlusion bands of a tile face right after its
+///        quad (spec/60_tilemap_ambient_occlusion/DESIGN.md section 3.5): parts
+///        of the same quad, drawn again in black at the band's occlusion. The
+///        blend darkens the albedo and rewrites the other targets with the
+///        values they hold; @p key is the tile's, so the run goes on.
+/// @param vertex_at  The tile quad's vertex at a point of the face's unit
+///                   square ((0, 0) the image's top left).
+template <typename VertexAt>
+void append_ao_quads(std::vector<geometry_run>& runs, const geometry_batch_key& key, const tilemap_component& map,
+    ao_mask mask, const VertexAt& vertex_at) {
+  std::array<ao_band, 8> bands;
+  const size_t count = ao_bands(mask, map.ao_radius(), map.ao_strength(), bands);
+  for (size_t b = 0; b < count; ++b) {
+    geometry_vertex verts[4];
+    for (size_t i = 0; i < 4; ++i) {
+      verts[i] = vertex_at(bands[b].at[i]);
+      verts[i].r = verts[i].g = verts[i].b = 0.0f;
+      // A glowing surface is not darkened.
+      verts[i].a *= bands[b].occlusion[i] * (1.0f - verts[i].emissive);
+    }
+    append_geometry_quad(runs, key, verts);
+  }
+  if (g_stats)
+    perf::count(perf::counter_id::ao_quads, static_cast<double>(count));
+}
+
 /// @brief Appends one quad per tile of @p tiles (already in draw order) of
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and
 ///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the
@@ -6013,11 +6040,14 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
 ///        receives (section 3.6).
 void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<tile_draw>& tiles,
     const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,
-    std::vector<geometry_run>& runs, shadow_layer* shadow_rec = nullptr, float facing_scale = 0.0f) {
+    std::vector<geometry_run>& runs, shadow_layer* shadow_rec = nullptr, float facing_scale = 0.0f,
+    bool ambient_occlusion = false) {
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
   if (!atlas || !ts || tiles.empty())
     return;
+  tilemap_ao_cache* ao = prepare_tilemap_ao(map, *ts, ambient_occlusion);
+  const tile_grid grid = map.grid(ts);
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
@@ -6051,6 +6081,35 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         : map.flat_on_ground()
         ? view.view_transform(map_world, false)
         : view.view_transform(map_world, true, tile_floor_point(map, tile.cell, view.heading) + floor_pivot);
+    // The cell's part of the image, darkened along its creases. Only floors get
+    // here with a cache, so every point lies on the ground. An image smaller
+    // than its cell has no texels to redraw there.
+    auto append_ao = [&](const geometry_vertex& tmpl) {
+      const ao_mask mask = ao ? ao->mask(tile.cell, {}) : ao_mask{0};
+      if (!mask)
+        return;
+      const rect cell = grid.cell_bounds(tile.cell);
+      const vec2 size = l.max - l.min;
+      constexpr float kSlack = 1e-2f;
+      if (cell.min.x < l.min.x - kSlack || cell.min.y < l.min.y - kSlack || cell.max.x > l.max.x + kSlack ||
+          cell.max.y > l.max.y + kSlack)
+        return;
+      const tile_polygon poly = grid.cell_polygon(tile.cell); // top left, top right, bottom right, bottom left
+      const vec2 origin = poly[0], across = poly[1] - origin, down = poly[3] - origin;
+      append_ao_quads(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, map, mask, [&](vec2 at) {
+        const vec2 local = origin + across * at.x + down * at.y;
+        const vec2 ground = world.apply(local);
+        const vec2 clip = draw.to_clip(ground);
+        geometry_vertex v = tmpl;
+        v.x = clip.x;
+        v.y = clip.y;
+        v.u = entry->uv.min.x + (entry->uv.max.x - entry->uv.min.x) * (local.x - l.min.x) / size.x;
+        v.v = entry->uv.min.y + (entry->uv.max.y - entry->uv.min.y) * (local.y - l.min.y) / size.y;
+        if (view.needs_upright())
+          v.w = draw.depth(ground.y);
+        return v;
+      });
+    };
     if (view.needs_upright()) {
       // Flat tiles are ground; upright tiles stand on their cell's bottom
       // edge (spec/49 DESIGN 3.4).
@@ -6074,6 +6133,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       append_perspective_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, draw,
           !map.flat_on_ground(), facing_scale > 0.0f && map.receives_shadows(),
           world.apply({(l.min.x + l.max.x) * 0.5f + floor_pivot.x, foot + floor_pivot.y}), corners, uvs, tmpl);
+      append_ao(tmpl);
       if (shadow_rec) {
         shadow_receiver rec =
             make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
@@ -6107,6 +6167,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       }
     }
     append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
+    append_ao(verts[0]);
     if (shadow_rec) {
       shadow_receiver rec =
           make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
@@ -6122,11 +6183,16 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
 void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<wall_draw>& walls,
     const wish::context& s, const view_2d& view, gpu_pipeline_id pipeline, ImTextureID flat_normal,
     std::vector<geometry_run>& runs, float facing_scale, shadow_layer* shadow_rec = nullptr,
-    const void* owner = nullptr) {
+    const void* owner = nullptr, bool ambient_occlusion = false) {
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
   if (!atlas || !ts || walls.empty())
     return;
+  tilemap_ao_cache* ao = prepare_tilemap_ao(map, *ts, ambient_occlusion);
+  // The world size of a cell; a level is as tall as a cell is deep.
+  const vec2 cell_size = map.grid(ts).cell_size();
+  const transform2d map_world = map.draw_transform();
+  const vec2 cell_world{cell_size.x * map_world.m00, cell_size.y * map_world.m11};
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
@@ -6166,12 +6232,9 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     // told which way it faces (lighting.frag.glsl).
     const bool angled = is_diagonal(view.heading) && !w.flat();
     const float facing = !angled ? 1.0f : a.y > b.y ? kFacesRight : kFacesLeft;
-    geometry_vertex verts[4];
-    for (int i = 0; i < 4; ++i) {
-      const auto& c = corners[i];
+    auto vertex_of = [&](const corner& c) {
       const vec2 p = draw.to_clip_upright(c.ground, {c.ground.x, c.ground.y - c.height});
-      geometry_vertex& v = verts[i];
-      v = geometry_vertex{};
+      geometry_vertex v{};
       v.x = p.x;
       v.y = p.y;
       v.u = c.u;
@@ -6188,8 +6251,31 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         v.height = (draw.to_clip(c.ground).y - p.y) * facing_scale;
         v.upright = facing;
       }
-    }
+      return v;
+    };
+    const geometry_vertex verts[4] = {
+        vertex_of(corners[0]), vertex_of(corners[1]), vertex_of(corners[2]), vertex_of(corners[3])};
     append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
+    if (const ao_mask mask = ao ? ao->mask(w.cell, w.at) : ao_mask{0}) {
+      // The cell's share of the image, from its bottom left: a floor's image
+      // is fitted to the cell, a wall's may reach past it.
+      vec2 share{1.0f, 1.0f};
+      if (!w.flat()) {
+        const bool along_x = w.at.face == tile_face::south || w.at.face == tile_face::north;
+        const float width = std::abs(w.right.x - w.left.x) + std::abs(w.right.y - w.left.y);
+        share = {(along_x ? cell_world.x : cell_world.y) / std::max(width, 1e-4f),
+            cell_world.y / std::max(w.top - w.bottom, 1e-4f)};
+      }
+      if (share.x < 1.001f && share.y < 1.001f)
+        append_ao_quads(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, map, mask, [&](vec2 at) {
+          const float x = at.x * share.x, y = 1.0f - (1.0f - at.y) * share.y;
+          const auto mix = [&](auto field) {
+            return (corners[0].*field * (1.0f - x) + corners[1].*field * x) * (1.0f - y) +
+                (corners[3].*field * (1.0f - x) + corners[2].*field * x) * y;
+          };
+          return vertex_of({mix(&corner::ground), mix(&corner::height), mix(&corner::u), mix(&corner::v)});
+        });
+    }
     // A raised floor hides the floor shadows behind it.
     if (shadow_rec && w.flat()) {
       shadow_receiver rec;
@@ -7783,6 +7869,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   asset_manager* am = gs.asset_manager.get();
   const bool sprite_backlight = genie::config::get_as<bool>("render.sprite_backlight", true);
+  const bool ambient_occlusion = genie::config::get_as<bool>("render.ambient_occlusion", true);
 
   // Layers drawn after post-processing (DESIGN 3.9) go to their own runs,
   // drawn into their own G-buffer after the main lighting pass; with no
@@ -8117,7 +8204,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           }
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
           append_tile_quads(r, *map, tiles, s, lv, default_geom_pipeline, flat_normal, runs, shadow_rec,
-              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f);
+              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, ambient_occlusion);
           // A map with one sort entry draws its walls over its floor.
           if (cell.cell_index == kTilemapCell && map->has_structure()) {
             const std::vector<tile_coord>& seen = tile_vis[obj];
@@ -8132,7 +8219,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             order_walls(*map, walls, lv.heading, lv.camera, side_eye);
             count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
             append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
-                sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj);
+                sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj, ambient_occlusion);
           }
         }
         continue;
@@ -8149,7 +8236,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           const std::vector<wall_draw> walls = walls_at(*map, run, tile_time);
           count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
           append_wall_quads(r, *map, walls, s, lv, default_geom_pipeline, flat_normal, runs,
-              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj);
+              sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f, shadow_rec, obj, ambient_occlusion);
         }
         continue;
       }

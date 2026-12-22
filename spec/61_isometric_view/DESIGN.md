@@ -154,3 +154,5 @@ cells.
 - `tests/test_demo_lighting.cpp`: the `tilemap_isometric` scene on both
   backends.
 - `src/assets/tests/test_tileset_asset.cpp`: other orientations are refused.
+- `src/imgui/tests/test_tilemap_render.cpp`: ambient occlusion (spec 60) needs no
+  code of its own here.

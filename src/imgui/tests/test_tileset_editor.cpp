@@ -142,6 +142,16 @@ TEST_F(TilesetEditorTest, LeftClickPaintsTheBrushOnATileAndRightClickClearsIt) {
   EXPECT_EQ(meta()["tiles"]["grass"]["properties"], ojson::object());
 }
 
+TEST_F(TilesetEditorTest, TheAmbientOccluderToolPaintsFull) {
+  frame(-1.0f, -1.0f, false);
+  // The sixth tool button of the row at the window's top.
+  const float pitch = 34.0f + ImGui::GetStyle().ItemSpacing.x;
+  click(left_ + 5.0f * pitch + 17.0f, 25.0f);
+  ASSERT_GE(find_first_tile(), 0.0f) << "no tile hit";
+  EXPECT_EQ(meta()["tiles"]["grass"]["properties"], (ojson{{"ambient_occluder", "Full"}}));
+  frame(-1.0f, -1.0f, false); // draws the overlay
+}
+
 TEST_F(TilesetEditorTest, ADragPaintsSeveralTilesAsOneUndoStep) {
   frame(-1.0f, -1.0f, false);
   const std::string before = meta_text();
