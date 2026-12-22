@@ -291,25 +291,22 @@ std::set<std::string> atlas_image_names(const std::string& atlas) {
 
 TEST(DemoContentTilesets, ExpectedTilesetsExist) {
   auto sets = load_tilesets();
-  for (const char* name : {"terrain.tileset", "village.tileset", "ramps.tileset", "iso.tileset", "hex.tileset"})
+  for (const char* name : {"terrain.tileset", "village.tileset", "ramps.tileset", "walls.tileset"})
     EXPECT_TRUE(sets.count(name)) << name;
 }
 
-TEST(DemoContentTilesets, BakedTilesetsRoundTripOnEveryGrid) {
+TEST(DemoContentTilesets, BakedTilesetsRoundTrip) {
   load_tilesets();  // bakes into the folder read below
   const fs::path dir = fs::temp_directory_path() / "genie_demo_content_tilesets" / "tilesets";
-  std::set<genie::tile_orientation> orientations;
-  for (const char* name : {"terrain.tileset", "iso.tileset", "hex.tileset"}) {
+  for (const char* name : {"terrain.tileset", "village.tileset", "walls.tileset"}) {
     const auto bytes = genie::baked::read_file(dir / name);
     const auto def = genie::baked::decode_tileset(bytes.data(), bytes.size());
-    orientations.insert(def.grid.orientation);
     EXPECT_EQ(genie::baked::encode_tileset(def), bytes) << name;
     genie::tileset_definition again;
     std::string error;
     ASSERT_TRUE(genie::parse_tileset(genie::serialize_tileset(def), again, error)) << name << ": " << error;
     EXPECT_EQ(again, def) << name;
   }
-  EXPECT_EQ(orientations.size(), 3u);
 }
 
 TEST(DemoContentTilesets, TilesReferenceExistingImagesAndGroups) {
@@ -335,8 +332,7 @@ TEST(DemoContentTilesets, TilesReferenceExistingImagesAndGroups) {
 
 TEST(DemoContentTilesets, TerrainPairsHaveEveryCornerPattern) {
   for (const auto& [file, ts] : load_tilesets()) {
-    const std::string orientation = ts["grid"]["orientation"];
-    const size_t n = orientation == "Hexagonal" ? 6 : 4;
+    constexpr size_t n = 4;
     // Pairs that have any transition must have all 2^n - 2 mixed patterns.
     std::map<std::pair<int, int>, std::set<std::vector<int>>> patterns;
     for (const auto& t : ts["tiles"]) {

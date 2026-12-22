@@ -458,15 +458,13 @@ bool tilemap_component::takes_structure(const tileset_asset* tileset) const {
     return false;
   if (!tileset)
     tileset = cached_tileset();
-  if (tileset && tileset->definition().grid.orientation != tile_orientation::Orthogonal)
-    return false;
   return has_structure() || divisions(tileset) == 1;
 }
 
 void tilemap_component::check_face(face_ref at) const {
   if (!at.is_default() && !takes_structure())
-    throw std::runtime_error("genie::tilemap_component: this map takes floors of level 0 only (isometric, hex, "
-                             "subdivided or a tile sprite)");
+    throw std::runtime_error("genie::tilemap_component: this map takes floors of level 0 only (subdivided or "
+                             "a tile sprite)");
 }
 
 int32_t tilemap_component::get_tile(tile_coord c, const page_ref& page, face_ref at) const {
@@ -869,13 +867,9 @@ const scene* tilemap_component::grid_scene() const {
   return parent_ud && parent_ud->owning_layer ? parent_ud->owning_layer->owning_scene() : nullptr;
 }
 
-bool tilemap_component::on_scene_grid(const tileset_asset* tileset) const {
+bool tilemap_component::on_scene_grid() const {
   if (tile_sprite_)
     return false; // moves freely (spec/56_scene_grid/DESIGN.md 3.5)
-  if (!tileset)
-    tileset = cached_tileset();
-  if (tileset && tileset->definition().grid.orientation != tile_orientation::Orthogonal)
-    return false;
   return grid_scene() != nullptr;
 }
 
@@ -916,7 +910,7 @@ int32_t tilemap_component::divisions(const tileset_asset* tileset) const {
 vec2 tilemap_component::cell_size(const tileset_asset* tileset) const {
   if (!tileset)
     tileset = cached_tileset();
-  if (on_scene_grid(tileset)) {
+  if (on_scene_grid()) {
     const float cell = grid_scene()->cell_size() / static_cast<float>(divisions(tileset));
     return {cell, cell};
   }
@@ -953,7 +947,7 @@ int32_t tilemap_component::row_slice(const tileset_asset* tileset, int32_t row) 
 int32_t tilemap_component::grid_level(const tileset_asset* tileset) const {
   if (!tileset)
     tileset = cached_tileset();
-  if (!on_scene_grid(tileset)) {
+  if (!on_scene_grid()) {
     object* obj = owner();
     return obj ? static_cast<int32_t>(std::floor(height_of(*obj) / level_unit() + 0.5f)) : 0;
   }
@@ -963,14 +957,7 @@ int32_t tilemap_component::grid_level(const tileset_asset* tileset) const {
 }
 
 tile_grid tilemap_component::grid(const tileset_asset* tileset) const {
-  vec2 size = cell_size(tileset);
-  if (!tileset)
-    return tile_grid{tile_orientation::Orthogonal, size};
-  const tileset_grid& g = tileset->definition().grid;
-  float scale = g.tile_size.y > 0 ? size.y / g.tile_size.y : 1.0f;
-  if (g.axis == stagger_axis::X && g.tile_size.x > 0)
-    scale = size.x / g.tile_size.x;
-  return tile_grid{g.orientation, size, g.hex_side * scale, g.axis};
+  return tile_grid{cell_size(tileset)};
 }
 
 object* tilemap_component::owner() const {
@@ -989,7 +976,7 @@ void tilemap_component::bind_owner(object& obj) {
 float tilemap_component::grid_elevation(const tileset_asset* tileset) const {
   if (!tileset)
     tileset = cached_tileset();
-  if (!on_scene_grid(tileset)) {
+  if (!on_scene_grid()) {
     object* obj = owner();
     return obj ? height_of(*obj) / level_unit() : 0.0f;
   }
@@ -1005,7 +992,7 @@ float placed_height(const object& obj) {
 }
 
 transform2d tilemap_component::snapped(const transform2d& base, const tileset_asset* tileset) const {
-  if (!on_scene_grid(tileset))
+  if (!on_scene_grid())
     return base;
   if (!warned_grid_transform_ &&
       (std::abs(base.m00 - 1.0f) > 1e-4f || std::abs(base.m11 - 1.0f) > 1e-4f || std::abs(base.m01) > 1e-4f ||
@@ -1499,8 +1486,8 @@ void register_tilemap_component() {
         return r;
       },
       "Write exact tile {ids} at {cells} (flat [x0, y0, x1, y1, ...]) of {page} (default: the active one). Returns "
-      "\"previous\" ids. Also takes {face} and {level} on an orthogonal map of whole scene cells (walls, ramps and "
-      "upper levels; isometric, hex and subdivided maps take level-0 floors only).");
+      "\"previous\" ids. Also takes {face} and {level} on a map of whole scene cells (walls, ramps and "
+      "upper levels; subdivided maps take level-0 floors only).");
   method_of(
       "set_page",
       [](dynamic& self, const dynamic& p) -> dynamic {

@@ -442,6 +442,20 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
     std::vector<stamp_row> rows(static_cast<size_t>(n) + 1);
     const float plane_y = receiver ? receiver->world.ty : 0.0f;
+    // A wall standing along another direction: the light and the caster are
+    // turned about its base so that it lies along x like a sprite's card.
+    const vec2 feet = receiver ? vec2{receiver->world.tx, receiver->world.ty} : vec2{};
+    const vec2 along = receiver ? receiver->axis : vec2{1.0f, 0.0f};
+    const bool angled = along.y != 0.0f;
+    shadow::light_desc desc = light.desc;
+    vec2 caster_base = c.base, caster_axis = c.axis;
+    if (angled) {
+      auto turn = [&](vec2 d) { return vec2{along.dot(d), along.x * d.y - along.y * d.x}; };
+      desc.position = feet + turn(desc.position - feet);
+      desc.travel = turn(desc.travel);
+      caster_base = feet + turn(c.base - feet);
+      caster_axis = turn(c.axis);
+    }
     rect bounds{};
     bool bounds_empty = true;
     for (int k = 0; k <= n; ++k) {
@@ -455,8 +469,8 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         a = shadow::project_to_ground(light.desc, c.base, c.u0, z, c.axis);
         b = shadow::project_to_ground(light.desc, c.base, c.u1, z, c.axis);
       } else {
-        a = shadow::project_to_card_plane(light.desc, c.base, c.u0, z, plane_y, c.axis);
-        b = shadow::project_to_card_plane(light.desc, c.base, c.u1, z, plane_y, c.axis);
+        a = shadow::project_to_card_plane(desc, caster_base, c.u0, z, plane_y, caster_axis);
+        b = shadow::project_to_card_plane(desc, caster_base, c.u1, z, plane_y, caster_axis);
         a.pos.y = plane_y - a.pos.y; // (x', z') -> screen/world y
         b.pos.y = plane_y - b.pos.y;
       }
@@ -492,12 +506,15 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       shadow_vertex v{};
       // A shadow on an upright receiver lies on its billboard: map it about
       // the receiver's feet under perspective (spec/49 section 3.6).
-      const vec2 clip = receiver ? layer.view.to_clip_upright({receiver->world.tx, receiver->world.ty}, world_pos)
-                                 : layer.view.to_clip(world_pos);
+      // On an angled wall x runs along its base, each point at its own depth.
+      const vec2 ground = angled ? feet + along * (world_pos.x - feet.x) : world_pos;
+      const vec2 clip = angled ? layer.view.to_clip_upright(ground, {ground.x, ground.y - (plane_y - world_pos.y)})
+          : receiver           ? layer.view.to_clip_upright(feet, world_pos)
+                               : layer.view.to_clip(world_pos);
       v.x = clip.x;
       v.y = clip.y;
       // Ground vertices carry their depth as clip w: perspective-correct uv.
-      v.w = receiver ? 1.0f : layer.view.depth(world_pos.y);
+      v.w = receiver && !angled ? 1.0f : layer.view.depth(ground.y);
       v.cu = uu;
       v.cv = vv;
       if (receiver) {
@@ -555,7 +572,15 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     for (const shadow_receiver& cell : layer.cells) {
       const rect cell_bounds = transformed_bounds(cell.world, cell.local);
       const bool hides_floor = !cell.flat || !cell.receives;
-      if (hides_floor && !stamp_bounds_empty && cell_bounds.intersects(stamp_bounds)) {
+      // Foreshortened ground: a height covers more of it than its own length.
+      rect hidden = cell_bounds;
+      if (cell.axis.y != 0.0f) {
+        const float half = std::max(std::fabs(cell.local.min.x), std::fabs(cell.local.max.x));
+        hidden.min = {cell.world.tx - half, cell.world.ty - half + cell.local.min.y};
+        hidden.max = {cell.world.tx + half, cell.world.ty + half};
+      }
+      hidden.min.y = hidden.max.y - (hidden.max.y - hidden.min.y) / layer.view.ground_squash();
+      if (hides_floor && !stamp_bounds_empty && hidden.intersects(stamp_bounds)) {
         const vec2 corners[4] = {cell.world.apply({cell.local.min.x, cell.local.min.y}),
             cell.world.apply({cell.local.max.x, cell.local.min.y}),
             cell.world.apply({cell.local.max.x, cell.local.max.y}),

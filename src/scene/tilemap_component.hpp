@@ -497,11 +497,10 @@ class tilemap_component : public component {
   ///        scene, or null when detached.
   const scene* grid_scene() const;
 
-  /// @brief Whether the map's cells are snapped to the scene grid: an
-  ///        orthogonal map whose owner is in a scene's layer
-  ///        (spec/56_scene_grid/DESIGN.md 3.4). Isometric and hex maps keep
-  ///        their own lattice.
-  bool on_scene_grid(const tileset_asset* tileset) const;
+  /// @brief Whether the map's cells are snapped to the scene grid: its owner
+  ///        is in a scene's layer, and it is not a tile sprite
+  ///        (spec/56_scene_grid/DESIGN.md 3.4).
+  bool on_scene_grid() const;
 
   /**
    * @brief The map's grid origin, in map cells (`cell_size()`): its owner's
@@ -535,8 +534,8 @@ class tilemap_component : public component {
    */
   int32_t row_slice(const tileset_asset* tileset, int32_t row) const;
 
-  /// @brief The grid in the owning object's local space: the tileset's
-  ///        orientation (orthogonal without one), scaled to `cell_size()`.
+  /// @brief The grid of `cell_size()` cells in the owning object's local
+  ///        space.
   tile_grid grid(const tileset_asset* tileset) const;
 
   /// @brief Local tile space to world: the owning object's world transform
@@ -637,8 +636,6 @@ class tilemap_component : public component {
   /// @brief The masks `prepare_tilemap_ao()` keeps while the map draws
   ///        ambient occlusion; null otherwise.
   std::shared_ptr<tilemap_ao_cache>& ao_cache() const { return ao_cache_; }
-  /// @brief True the first time only: the hexagonal map warning is logged once.
-  bool warn_ao_once() const { return !std::exchange(warned_ao_, true); }
 
   /// @brief `"shadow_height"`: card height of every tile in world units,
   ///        before the object's scale; 0 = each tile image's own height.
@@ -720,7 +717,6 @@ class tilemap_component : public component {
   mutable bison::field* ao_strength_field_ = nullptr;
   mutable bison::field* ao_radius_field_ = nullptr;
   mutable std::shared_ptr<tilemap_ao_cache> ao_cache_;
-  mutable bool warned_ao_ = false;
   mutable bison::field* pages_field_ = nullptr;
   mutable bison::field* page_field_ = nullptr;
   mutable bison::field* flip_x_field_ = nullptr;

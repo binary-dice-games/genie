@@ -780,23 +780,6 @@ TEST_F(PhysicsManagerTest, TilemapCollisionEventNamesTilemap) {
   EXPECT_TRUE(saw);
 }
 
-TEST_F(PhysicsManagerTest, IsoRampTreatedAsFull) {
-  auto [sc, lyr] = make_scene();
-  auto ts = physics_tileset();
-  auto def = ts->definition();
-  def.grid.orientation = genie::tile_orientation::Isometric;
-  def.grid.tile_size = {2, 1};
-  ts->set_definition(def);
-  auto obj = genie::object::create("Map");
-  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  map->set_tiles({{0, 0}}, {2});
-  obj->set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
-  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
-  map->use_assets(ts, nullptr);
-  physics->debug_step(*sc, kFixedDt);
-  EXPECT_EQ(physics->debug_tilemap_shape_count(*sc, obj->id()), 1u);
-}
-
 // ── ray casting ──────────────────────────────────────────────────────────────
 
 TEST_F(PhysicsManagerTest, RayCastReturnsTheClosestHitWithPointNormalAndDistance) {

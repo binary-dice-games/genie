@@ -20,26 +20,14 @@ using ojson = nlohmann::ordered_json;
 
 namespace tileset_json {
 
-const char* orientation_name(tile_orientation o) {
-  switch (o) {
-  case tile_orientation::Orthogonal:
-    return "Orthogonal";
-  case tile_orientation::Isometric:
-    return "Isometric";
-  case tile_orientation::Hexagonal:
-    return "Hexagonal";
-  }
-  return "Orthogonal";
-}
-
-std::optional<tile_orientation> parse_orientation(const std::string& s) {
-  if (s == "Orthogonal")
-    return tile_orientation::Orthogonal;
-  if (s == "Isometric")
-    return tile_orientation::Isometric;
-  if (s == "Hexagonal")
-    return tile_orientation::Hexagonal;
-  return std::nullopt;
+bool check_orientation(const json& grid, std::string& error) {
+  auto it = grid.find("orientation");
+  if (it == grid.end() || (it->is_string() && it->get<std::string>() == "Orthogonal"))
+    return true;
+  error = "grid orientation " + it->dump() +
+      " is not supported: every tileset is orthogonal. For an isometric look, set the camera's View Pitch to "
+      "Isometric (docs/perspective.md)";
+  return false;
 }
 
 const char* property_type_name(tile_property_type t) {
@@ -418,13 +406,12 @@ bool normalize(tileset_definition& def, std::string& error) {
     }
   }
   // A terrain group's tile without explicit corners is a full tile of it.
-  const size_t vertex_count = def.grid.orientation == tile_orientation::Hexagonal ? 6 : 4;
   for (auto& t : def.tiles) {
     fix(t.properties);
     if (t.corners.empty() && t.group) {
       auto g = std::find_if(def.groups.begin(), def.groups.end(), [&](const auto& x) { return x.id == t.group; });
       if (g != def.groups.end() && g->kind == tile_group_kind::Terrain)
-        t.corners.assign(vertex_count, t.group);
+        t.corners.assign(kTileVertices, t.group);
     }
   }
   return true;
@@ -503,14 +490,8 @@ bool parse_tileset(const std::string& text, tileset_definition& out, std::string
   }
   def.atlas = read_string(member(root, "atlas")).value_or("");
   if (const json* grid = member(root, "grid")) {
-    if (auto o = read_string(member(*grid, "orientation"))) {
-      auto parsed = parse_orientation(*o);
-      if (!parsed) {
-        error = "unknown grid orientation \"" + *o + "\"";
-        return false;
-      }
-      def.grid.orientation = *parsed;
-    }
+    if (!check_orientation(*grid, error))
+      return false;
     if (const json* ts = member(*grid, "tile_size")) {
       auto v = read_floats(ts);
       if (!v || v->size() != 2) {
@@ -519,8 +500,6 @@ bool parse_tileset(const std::string& text, tileset_definition& out, std::string
       }
       def.grid.tile_size = {(*v)[0], (*v)[1]};
     }
-    def.grid.hex_side = read_float(member(*grid, "hex_side")).value_or(0.0f);
-    def.grid.axis = read_string(member(*grid, "stagger_axis")).value_or("Y") == "X" ? stagger_axis::X : stagger_axis::Y;
   }
   auto each = [&](const char* name, auto&& fn) {
     const json* list = member(root, name);
@@ -579,12 +558,7 @@ std::string serialize_tileset(const tileset_definition& def) {
   root["format"] = 1;
   root["atlas"] = def.atlas;
   ojson grid;
-  grid["orientation"] = orientation_name(def.grid.orientation);
   grid["tile_size"] = {def.grid.tile_size.x, def.grid.tile_size.y};
-  if (def.grid.orientation == tile_orientation::Hexagonal) {
-    grid["hex_side"] = def.grid.hex_side;
-    grid["stagger_axis"] = def.grid.axis == stagger_axis::X ? "X" : "Y";
-  }
   root["grid"] = grid;
   ojson schema = ojson::array();
   for (const auto& p : def.schema) {
@@ -654,11 +628,6 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
     error = "grid tile_size must be positive";
     return false;
   }
-  if (def.grid.hex_side < 0) {
-    error = "grid hex_side must not be negative";
-    return false;
-  }
-  const size_t vertex_count = def.grid.orientation == tile_orientation::Hexagonal ? 6 : 4;
   std::unordered_map<int32_t, const tile_group*> groups;
   for (const auto& g : def.groups) {
     if (g.id <= 0 || !groups.emplace(g.id, &g).second) {
@@ -707,9 +676,9 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
       g = it->second;
     }
     if (!t.corners.empty()) {
-      if (t.corners.size() != vertex_count) {
+      if (t.corners.size() != static_cast<size_t>(kTileVertices)) {
         error = owner + " has " + std::to_string(t.corners.size()) + " corners; the grid needs " +
-            std::to_string(vertex_count);
+            std::to_string(kTileVertices);
         return false;
       }
       for (int32_t c : t.corners) {
@@ -842,10 +811,7 @@ std::vector<uint8_t> encode_tileset(const tileset_definition& def) {
   auto root = node();
   (*root)[key_t{"atlas"}] = def.atlas;
   auto grid = node();
-  (*grid)[key_t{"orientation"}] = static_cast<int32_t>(def.grid.orientation);
   (*grid)[key_t{"tile_size"}] = std::vector<float>{def.grid.tile_size.x, def.grid.tile_size.y};
-  (*grid)[key_t{"hex_side"}] = def.grid.hex_side;
-  (*grid)[key_t{"stagger_axis"}] = static_cast<int32_t>(def.grid.axis);
   (*root)[key_t{"grid"}] = grid;
   (*root)[key_t{"next_tile_id"}] = def.next_tile_id;
   (*root)[key_t{"next_group_id"}] = def.next_group_id;
@@ -900,13 +866,10 @@ tileset_definition decode_tileset(const uint8_t* bytes, size_t size) {
     tileset_definition def;
     def.atlas = get<std::string>(root, "atlas");
     const dynamic& grid = child(root, "grid");
-    def.grid.orientation = static_cast<tile_orientation>(enum_of(grid, "orientation", 3));
     const auto ts = get<std::vector<float>>(grid, "tile_size");
     if (ts.size() != 2)
       malformed("\"tile_size\"");
     def.grid.tile_size = {ts[0], ts[1]};
-    def.grid.hex_side = get<float>(grid, "hex_side");
-    def.grid.axis = static_cast<stagger_axis>(enum_of(grid, "stagger_axis", 2));
     def.next_tile_id = get<int32_t>(root, "next_tile_id");
     def.next_group_id = get<int32_t>(root, "next_group_id");
     read_list(root, "schema", [&](const dynamic& n) {

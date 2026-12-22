@@ -326,9 +326,7 @@ std::map<std::int32_t, row_geometry> gather_vertical(scene& sc, asset_manager* a
     (is_blocking ? row.blocking : row.terrain).push_back(std::move(item));
   });
   for_each_baked_tilemap(sc, assets, [&](object& obj, tilemap_component& map, const tileset_asset& ts) {
-    // Every orthogonal map's rows (spec/57_one_tilemap_model DESIGN 3.3).
-    if (map.grid(&ts).orientation() != tile_orientation::Orthogonal)
-      return;
+    // Every map's rows (spec/57_one_tilemap_model DESIGN 3.3).
     const transform2d world = map.world_transform(&ts);
     const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -map.grid_elevation(&ts) * lh};
     for (const slice_collision& slice : tilemap_slice_collision(map, ts)) {
@@ -412,8 +410,6 @@ std::map<std::int32_t, nav_row> execute_vertical(
 void gather_levels(std::vector<level_item>& out, const tilemap_component& map, const tileset_asset& ts,
     std::int32_t base) {
   const tile_grid tgrid = map.grid(&ts);
-  if (tgrid.orientation() != tile_orientation::Orthogonal)
-    return;
   const transform2d world = map.world_transform(&ts);
   bool warned = false;
   for (const face_ref& at : map.faces()) {
@@ -437,8 +433,8 @@ void gather_levels(std::vector<level_item>& out, const tilemap_component& map, c
             const std::optional<ramp_run> run = map.ramp_run_at(cell, at.level);
             const auto poly = tgrid.cell_polygon(cell);
             std::vector<vec2> world_poly;
-            for (int k = 0; k < poly.count; ++k)
-              world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
+            for (const vec2& p : poly)
+              world_poly.push_back(world.apply(p));
             out.push_back(level_item{std::move(world_poly), level, run.has_value(), rise.x, rise.y,
                 run ? run->low() + static_cast<float>(base) : 0.0f});
           }
@@ -785,8 +781,8 @@ bake_plan gather_bake(scene& sc, const nav_bake_params& params, asset_manager* a
           auto poly = tgrid.cell_polygon(
               {chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize});
           std::vector<vec2> world_poly;
-          for (int k = 0; k < poly.count; ++k)
-            world_poly.push_back(world.apply(poly.points[static_cast<size_t>(k)]));
+          for (const vec2& p : poly)
+            world_poly.push_back(world.apply(p));
           td.terrain_polys.push_back({std::move(world_poly), base + at.level, std::get<float>(*cost)});
         }
       }, std::nullopt, at);

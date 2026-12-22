@@ -193,6 +193,48 @@ TEST_F(ShadowPassGlTest, ShadowFallsOnAnUprightReceiverClippedToItsShape) {
   EXPECT_EQ(mask_at(r2, 40, -5), 0); // outside the wall's silhouette
 }
 
+TEST_F(ShadowPassGlTest, ShadowFallsOnAnAngledWallOfAnIsometricView) {
+  // spec/61_isometric_view section 3.3: the wall's base runs down and to the
+  // right on screen through the middle; the sun shines squarely at it.
+  int caster_owner = 0, wall_owner = 1;
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  layer.view.pitch = genie::view_pitch::isometric;
+  const float r = 0.70710678f;
+  const genie::vec2 along{r, r}, front{-r, r};
+  layer.casters.push_back(caster_at({-front.x * 20.0f, -front.y * 20.0f}, &caster_owner));
+  layer.casters.back().axis = along; // a wall too
+  genie::shadow_receiver wall;
+  wall.owner = &wall_owner;
+  wall.world = {};
+  wall.local = {{-15, -20}, {15, 0}};
+  wall.uv_min = {0, 0};
+  wall.uv_max = {1, 1};
+  wall.albedo = white_;
+  wall.axis = along;
+  wall.quad = true;
+  const float ends[4] = {-15, 15, 15, -15}, heights[4] = {20, 20, 0, 0};
+  for (int i = 0; i < 4; ++i) {
+    const genie::vec2 foot = along * ends[i];
+    wall.quad_clip[i] = layer.view.to_clip_upright(foot, {foot.x, foot.y - heights[i]});
+  }
+  layer.cells.push_back(wall);
+  genie::shadow_light low = sun();
+  low.desc.travel = front;
+  low.desc.elevation = 0.17f; // about 10 degrees: 20 units on, the caster's top is 6.6 high
+  auto res = genie::render_shadow_pass(*renderer_, {layer}, {low}, params());
+  ASSERT_TRUE(res.rendered);
+  // On the wall in the middle, 3 units up.
+  EXPECT_GT(mask_at(res, 0, -3), 200);
+  // Along the wall the shadow follows its base: half as steep as wide.
+  EXPECT_GT(mask_at(res, 2, 1 - 3), 200);
+  EXPECT_GT(mask_at(res, -2, -1 - 3), 200);
+  // Above the shadow, and past the caster's width along the wall: lit.
+  EXPECT_EQ(mask_at(res, 0, -14), 0);
+  EXPECT_EQ(mask_at(res, 9, 4.5f - 3), 0);
+  EXPECT_EQ(mask_at(res, -9, -4.5f - 3), 0);
+}
+
 TEST_F(ShadowPassGlTest, SoftnessBlursTheEdgeAndHardStaysCrisp) {
   int owner = 0;
   genie::shadow_layer layer;
@@ -258,9 +300,10 @@ struct test_lighting_uniforms {
   float camera[4];
   float viewport[4];
   int32_t light_count[4]; // x = count, y = occlusion row length, z = taps
+  float ground[4] = {1.0f, 0.0f, 0.0f, 0.0f}; // x = ground foreshortening (spec/61)
   test_light lights[16];
 };
-static_assert(sizeof(test_lighting_uniforms) == 48 + 16 * 112, "mirrors gpu_lighting_uniforms");
+static_assert(sizeof(test_lighting_uniforms) == 64 + 16 * 112, "mirrors gpu_lighting_uniforms");
 
 struct fullscreen_vertex {
   float x, y, u, v;

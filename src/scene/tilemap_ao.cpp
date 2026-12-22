@@ -4,7 +4,6 @@
 #include "src/scene/tilemap_ao.hpp"
 
 #include "src/assets/tileset_asset.hpp"
-#include "src/logging/genie_log.hpp"
 
 #include <algorithm>
 #include <unordered_map>
@@ -142,14 +141,10 @@ class crease_finder {
   std::unordered_map<int32_t, traits> traits_;
 };
 
-bool hexagonal(const tileset_asset& tileset) {
-  return tileset.definition().grid.orientation == tile_orientation::Hexagonal;
-}
-
 } // namespace
 
 ao_mask tile_ao_mask(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell, face_ref at) {
-  return hexagonal(tileset) ? ao_mask{0} : crease_finder(map, tileset).mask(cell, at);
+  return crease_finder(map, tileset).mask(cell, at);
 }
 
 size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 8>& out) {
@@ -251,12 +246,7 @@ uint64_t tilemap_ao_cache::memory_bytes() const {
 
 tilemap_ao_cache* prepare_tilemap_ao(const tilemap_component& map, const tileset_asset& tileset, bool enabled) {
   std::shared_ptr<tilemap_ao_cache>& cache = map.ao_cache();
-  bool draws = enabled && map.ambient_occlusion() && !map.tile_sprite() && map.ao_strength() > 0.0f;
-  if (draws && hexagonal(tileset)) {
-    draws = false;
-    if (map.warn_ao_once())
-      log_warning(kLogScene, "tilemap: ambient occlusion is not drawn on hexagonal maps");
-  }
+  const bool draws = enabled && map.ambient_occlusion() && !map.tile_sprite() && map.ao_strength() > 0.0f;
   if (!draws) {
     cache.reset();
     return nullptr;

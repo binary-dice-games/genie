@@ -645,8 +645,8 @@ class editor_manager : public bison::dynamic {
   void set_view_direction(view_heading heading) { view_direction_.store(heading, std::memory_order_relaxed); }
   view_heading view_direction() const { return view_direction_.load(std::memory_order_relaxed); }
 
-  /// @brief Whether the Scene view looks from the top or the side, in volume
-  ///        scenes (spec/55_side_view). Transient.
+  /// @brief Whether the Scene view looks from the top, the side
+  ///        (spec/55_side_view) or isometrically (spec/61). Transient.
   void set_view_pitch(view_pitch pitch) { view_pitch_.store(pitch, std::memory_order_relaxed); }
   view_pitch scene_view_pitch() const { return view_pitch_.load(std::memory_order_relaxed); }
 

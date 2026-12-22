@@ -36,13 +36,11 @@ struct TilemapComponentTest : public ::testing::Test {
   }
 
   /// A tileset whose only content is its grid.
-  std::shared_ptr<genie::tileset_asset> tileset(genie::tile_orientation o, genie::vec2 size, float hex_side = 0.0f) {
+  std::shared_ptr<genie::tileset_asset> tileset(genie::vec2 size) {
     auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
     genie::tileset_definition def;
     def.atlas = "a.atlas";
-    def.grid.orientation = o;
     def.grid.tile_size = size;
-    def.grid.hex_side = hex_side;
     ts->set_definition(def);
     return ts;
   }
@@ -186,15 +184,8 @@ TEST_F(TilemapComponentTest, RawFieldWriteIsPickedUp) {
 }
 
 TEST_F(TilemapComponentTest, WorldToCellUnderRotatedScaledParent) {
-  struct grid_case {
-    genie::tile_orientation o;
-    genie::vec2 size;
-    float hex_side;
-  };
-  for (const auto& gc : {grid_case{genie::tile_orientation::Orthogonal, {32, 32}, 0},
-           grid_case{genie::tile_orientation::Isometric, {64, 32}, 0},
-           grid_case{genie::tile_orientation::Hexagonal, {32, 28}, 14}}) {
-    auto ts = tileset(gc.o, gc.size, gc.hex_side);
+  for (const genie::vec2 size : {genie::vec2{32, 32}, genie::vec2{64, 24}}) {
+    auto ts = tileset(size);
     auto parent = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
     auto parent_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     parent_pose->set_position(100.0f, -50.0f);
@@ -211,14 +202,14 @@ TEST_F(TilemapComponentTest, WorldToCellUnderRotatedScaledParent) {
     genie::link_parents(*parent);
     for (tile_coord c : {tile_coord{0, 0}, tile_coord{3, -2}, tile_coord{-7, 5}}) {
       genie::vec2 w = tm->cell_to_world(ts.get(), c);
-      EXPECT_EQ(tm->world_to_cell(ts.get(), w), c) << static_cast<int>(gc.o);
+      EXPECT_EQ(tm->world_to_cell(ts.get(), w), c) << size.x;
     }
   }
 }
 
 TEST_F(TilemapComponentTest, CellSizeDefaultsToTilesetTileSize) {
   auto tm = make();
-  auto ts = tileset(genie::tile_orientation::Orthogonal, {16, 24});
+  auto ts = tileset({16, 24});
   EXPECT_EQ(tm->cell_size(ts.get()).x, 16.0f);
   EXPECT_EQ(tm->cell_size(ts.get()).y, 24.0f);
   (*tm)["cell_size"_key] = std::vector<float>{64.0f, 64.0f};
@@ -465,12 +456,10 @@ TEST_F(TilemapComponentTest, EntriesAreLongAndShortOnesReadAsFloorsOfLevelZero) 
   EXPECT_FALSE(old->has_structure());
 }
 
-TEST_F(TilemapComponentTest, WallsRampsAndLevelsNeedAnOrthogonalMapOfTheSceneCell) {
+TEST_F(TilemapComponentTest, WallsRampsAndLevelsNeedAMapOfTheSceneCell) {
   auto tm = make();
   const genie::face_ref wall{genie::tile_face::south, 0};
   EXPECT_TRUE(tm->takes_structure());
-  EXPECT_FALSE(tm->takes_structure(tileset(genie::tile_orientation::Isometric, {64, 32}).get()));
-  EXPECT_FALSE(tm->takes_structure(tileset(genie::tile_orientation::Hexagonal, {32, 28}, 14).get()));
 
   // A subdivided map holds floors of level 0 only.
   (*tm)["cell_divisions"_key] = 2;

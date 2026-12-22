@@ -29,8 +29,8 @@ The Diablo 2 article ([sudonull.com](https://sudonull.com/post/106957-3D-mode-in
 describes the effect and the sprite format but gives no projection math; it
 only shows the pitfalls this design avoids: warped sprites cracking at their
 seams (its "wrong orientation value" cracks) and wall sprites needing a
-per-orientation warp. Its isometric setting needs no special case here
-(section 3.4).
+per-orientation warp. An isometric view is a pitch of its own, which this
+perspective composes with ([61](../61_isometric_view/DESIGN.md)).
 
 In scope: the projection in `view_2d`, the `CameraComponent` fields, drawing
 sprites and tilemaps, the lighting pass's world reconstruction, **shadows**
@@ -153,13 +153,6 @@ row evaluates the same `w`**.
 - The row above has a different `w`; its wall is drawn behind the row below
   (sorted per tile, spec 30 section 4.4), the way a real wall's far side is.
 
-Hex maps follow the same rule per row. **Isometric** maps need nothing new: the
-ground plane is the world plane, so flat diamonds are warped like any ground
-and the whole map tilts, which is what Diablo 2's mode does. Upright isometric
-tiles share only diagonal corners with their neighbours, so their bottom
-corners can differ from the neighbour's by a fraction of a pixel under strong
-perspective: documented limitation (7).
-
 **Stamps: stacked in z or placed in y.** A tilemap cannot tell a tile above in
 y from a tile above in height, but a stamp can: within one stamp, a piece with
 another piece of the same stamp directly below it is stacked in z, and stands
@@ -167,7 +160,7 @@ where the pieces below stand (`tile_stack_rows()` / `tile_floor_y()` in
 `tilemap_draw`); a piece with nothing under it stands on its own cell. A house
 sliced into 4 x 4 pieces is therefore one rigid billboard on its bottom row
 (one scale, no steps), while a lone wall run in y is still separate boxes.
-Orthogonal, un-mirrored maps only; shadow receivers still use each piece's own
+Un-mirrored maps only; shadow receivers still use each piece's own
 cell.
 
 ### 3.5 Flat quads: perspective-correct interpolation
@@ -319,4 +312,3 @@ share their row's bottom line; adjacent tiles share vertices).
   view directions and walls along both grid axes are
   `spec/53_view_directions/DESIGN.md`, which extends `view_2d` with a
   heading.
-- Isometric upright tiles (3.4).

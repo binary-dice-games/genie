@@ -31,11 +31,13 @@ animation with a timeline and bone tool, and lit particle systems.
 [Animation](docs/animation.md),
 [Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase), [particles](spec/19_particles/DESIGN.md)
 
-**Perspective.** A fake ground perspective for top-down and isometric
+**Perspective and isometric views.** A fake ground perspective for top-down
 games: flat objects lie in the ground, upright ones stand on it, tilemap floors
-and walls still connect. The view turns in quarter turns, and volume
-tilemaps stand walls along both grid axes. [Guide](docs/perspective.md),
-[design](spec/49_fake_perspective/DESIGN.md)
+and walls still connect. The view turns in quarter turns, and tilemaps stand
+walls along both grid axes. The camera's `Isometric` View Pitch shows any scene
+or tilemap as 2:1 diamonds. [Guide](docs/perspective.md), designs:
+[perspective](spec/49_fake_perspective/DESIGN.md),
+[isometric](spec/61_isometric_view/DESIGN.md)
 
 **Side view.** Every scene is one 3D grid and can be seen from the side;
 for platformers physics and navigation run in the vertical plane and
@@ -43,11 +45,11 @@ perspective shows the blocks. The editor's `2D / 3D` button shows the edited lev
 perspective. [Guide](docs/tilemaps.md#side-view-platformers),
 [design](spec/55_side_view/DESIGN.md)
 
-**Tilemaps.** Orthogonal, isometric and hex maps with terrain transitions,
+**Tilemaps.** Maps of square tiles with terrain transitions,
 multi-tile stamps and per-tile collision, snapped to one scene grid (objects
 sit at `(x, y, z)`); [tile sprites](docs/tilemaps.md#tile-sprites) are
 upright tile art that moves freely and casts
-[shadows](docs/shadows.md#tilemaps); orthogonal maps add walls, raised floors and
+[shadows](docs/shadows.md#tilemaps); maps add walls, raised floors and
 [ramps](docs/tilemaps.md#walls-ramps-and-levels) that navigation paths and floor agents climb, each level its own physics world, and optional
 [ambient occlusion](docs/tilemaps.md#ambient-occlusion) where floors and walls meet; paint a tileset's tile properties in the
 Inspector ([editing](docs/tilemaps.md#editing-a-tileset)). [Guide](docs/tilemaps.md),

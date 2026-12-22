@@ -18,13 +18,10 @@ namespace {
 
 /// Tiles: 1 Full, 2 None, 3..6 RampLeft with heights [0.75,1] .. [0,0.25],
 /// 7 RampRight [0,1].
-std::shared_ptr<genie::tileset_asset> collision_set(genie::tile_orientation o = genie::tile_orientation::Orthogonal) {
+std::shared_ptr<genie::tileset_asset> collision_set() {
   genie::tileset_definition def;
   def.atlas = "a.atlas";
-  def.grid.orientation = o;
   def.grid.tile_size = {16, 16};
-  if (o == genie::tile_orientation::Hexagonal)
-    def.grid.hex_side = 8;
   auto add = [&](int32_t id, const char* collision, std::vector<float> heights = {}) {
     genie::tile_def t;
     t.id = id;
@@ -93,29 +90,6 @@ TEST_F(TilemapCollision, DiscontinuousRampsStaySeparate) {
   auto ts = collision_set();
   map->set_tiles({{0, 0}, {1, 0}}, {7, 7});  // each rises 0 -> 1: a sawtooth
   EXPECT_EQ(genie::tilemap_chunk_collision(*map, *ts, {0, 0}).size(), 2u);
-}
-
-TEST_F(TilemapCollision, IsometricRowsBecomeParallelograms) {
-  auto ts = collision_set(genie::tile_orientation::Isometric);
-  map->set_tiles({{0, 0}, {1, 0}, {2, 0}, {0, 1}}, {1, 1, 1, 1});
-  auto polys = genie::tilemap_chunk_collision(*map, *ts, {0, 0});
-  ASSERT_EQ(polys.size(), 2u);
-  EXPECT_EQ(polys[0].size(), 4u);
-}
-
-TEST_F(TilemapCollision, IsoRampTreatedAsFull) {
-  auto ts = collision_set(genie::tile_orientation::Isometric);
-  map->set_tiles({{0, 0}, {1, 0}}, {1, 7});
-  auto polys = genie::tilemap_chunk_collision(*map, *ts, {0, 0});
-  EXPECT_EQ(polys.size(), 1u);  // merged as one Full row
-}
-
-TEST_F(TilemapCollision, HexCellsAreHexagons) {
-  auto ts = collision_set(genie::tile_orientation::Hexagonal);
-  map->set_tiles({{0, 0}, {1, 0}}, {1, 1});
-  auto polys = genie::tilemap_chunk_collision(*map, *ts, {0, 0});
-  ASSERT_EQ(polys.size(), 2u);
-  EXPECT_EQ(polys[0].size(), 6u);
 }
 
 // ── "Sprite" collision: the tile image's atlas collider (spec/27 3.7) ──────

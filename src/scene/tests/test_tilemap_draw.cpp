@@ -17,9 +17,13 @@
 #include "src/scene/tilemap_draw.hpp"
 #include "src/server/genie_registry.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <optional>
+#include <random>
+#include <set>
 
 using namespace bdg::bison;
 
@@ -68,23 +72,14 @@ genie::tile_def tile(int32_t id, const std::string& image) {
 
 } // namespace
 
-TEST_F(TilemapDraw, OrthogonalImageAnchoredBottomLeft) {
-  genie::tile_grid grid{genie::tile_orientation::Orthogonal, {32, 32}};
+TEST_F(TilemapDraw, ImageAnchoredBottomLeft) {
+  genie::tile_grid grid{{32, 32}};
   // A 16x32 px image in a 16 px tileset drawn at 32 world units per cell.
   genie::rect r = genie::tile_image_rect(grid, {16, 16}, {1, 2}, {16, 32});
   EXPECT_FLOAT_EQ(r.min.x, 32.0f);
   EXPECT_FLOAT_EQ(r.max.x, 64.0f);
   EXPECT_FLOAT_EQ(r.max.y, 96.0f);  // cell bottom
   EXPECT_FLOAT_EQ(r.min.y, 32.0f);  // two cells tall
-}
-
-TEST_F(TilemapDraw, IsometricImageAnchoredBottomCentre) {
-  genie::tile_grid grid{genie::tile_orientation::Isometric, {64, 32}};
-  genie::rect r = genie::tile_image_rect(grid, {64, 32}, {0, 0}, {64, 64});
-  EXPECT_FLOAT_EQ(r.min.x, -32.0f);
-  EXPECT_FLOAT_EQ(r.max.x, 32.0f);
-  EXPECT_FLOAT_EQ(r.max.y, 32.0f);
-  EXPECT_FLOAT_EQ(r.min.y, -32.0f);
 }
 
 TEST_F(TilemapDraw, AnimatedTileAdvancesWithClock) {
@@ -318,24 +313,6 @@ TEST_F(TilemapDraw, IndexLayerTilemapIsOneEntry) {
   EXPECT_TRUE(cells[0].cell_index == genie::kTilemapCell || cells[1].cell_index == genie::kTilemapCell);
 }
 
-TEST_F(TilemapDraw, IsometricTileSortPointIsBottomVertex) {
-  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
-  genie::tileset_definition def;
-  def.atlas = "a.atlas";
-  def.grid.orientation = genie::tile_orientation::Isometric;
-  def.grid.tile_size = {64, 32};
-  ts->set_definition(def);
-  (*ts)["state"_key] = "loaded"_key;
-  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
-  map->use_assets(ts, atlas());
-  genie::vec2 p = genie::tile_sort_point(*map, {0, 0});
-  EXPECT_FLOAT_EQ(p.x, 0.0f);
-  EXPECT_FLOAT_EQ(p.y, 32.0f);
-  p = genie::tile_sort_point(*map, {1, 0});
-  EXPECT_FLOAT_EQ(p.x, 32.0f);
-  EXPECT_FLOAT_EQ(p.y, 48.0f);
-}
-
 // A tilemap loaded from disk has no component_owner back-pointer (it is
 // never serialized); the layer binds it, so the map draws at its object's
 // position instead of the origin.
@@ -453,6 +430,191 @@ TEST(VolumeDrawOrder, TopFaceLiesBetweenTheLevelsOfItsRow) {
   EXPECT_EQ(genie::volume_draw_order(items, rows), (std::vector<size_t>{2, 0, 1, 3}));
 }
 
+// -- Isometric draw order (spec/61_isometric_view/DESIGN.md section 3.4) ----
+
+namespace {
+
+constexpr float kCell = 10.0f;
+
+/// The view-space point of lattice coordinates (u runs down-right on screen,
+/// v down-left).
+genie::vec2 lattice_point(float u, float v) {
+  return {(u - v) * genie::view_2d::kDiagonal * kCell, (u + v) * genie::view_2d::kDiagonal * kCell};
+}
+
+genie::volume_rows lattice_rows() {
+  genie::volume_rows rows;
+  rows.lattice = genie::volume_lattice{{0.0f, 0.0f}, {kCell, kCell}, kCell};
+  return rows;
+}
+
+enum class part { top, right, left };
+
+/// A face of cell (u, v): its floor at @p level, or its near side facing
+/// down-right or down-left from @p level up.
+genie::volume_item lattice_face(part p, int u, int v, int level) {
+  const float fu = static_cast<float>(u), fv = static_cast<float>(v);
+  genie::volume_item item;
+  item.wall = true;
+  item.side = p == part::right;
+  item.top = p == part::top;
+  item.level = level;
+  item.z = static_cast<float>(level) * kCell;
+  item.point = p == part::top ? lattice_point(fu + 0.5f, fv + 0.5f)
+      : p == part::right      ? lattice_point(fu + 1.0f, fv + 0.5f)
+                              : lattice_point(fu + 0.5f, fv + 1.0f);
+  return item;
+}
+
+genie::volume_item lattice_object(float u, float v, int level, float half_width) {
+  genie::volume_item item;
+  item.point = lattice_point(u, v);
+  item.level = level;
+  item.z = static_cast<float>(level) * kCell;
+  item.half_width = half_width;
+  return item;
+}
+
+/// What is drawn at screen (x, y) of @p item: the height of the point of it
+/// there, or nothing. Of the points on one line of sight the highest is the
+/// nearest.
+std::optional<float> height_on_screen(const genie::volume_item& item, float x, float y) {
+  constexpr float k = genie::view_2d::kDiagonal * kCell;
+  if (!item.wall) {
+    const float z = item.point.y * 0.5f - y;
+    const bool on = std::abs(x - item.point.x) < item.half_width && z > item.z && z < item.z + 2.0f * kCell;
+    return on ? std::optional<float>{z} : std::nullopt;
+  }
+  const genie::vec2 at{(item.point.x + item.point.y) / (2.0f * k), (item.point.y - item.point.x) / (2.0f * k)};
+  if (item.top) {
+    const float depth = 2.0f * (y + item.z);
+    const float u = (x + depth) / (2.0f * k), v = (depth - x) / (2.0f * k);
+    const bool on = std::abs(u - at.x) < 0.5f && std::abs(v - at.y) < 0.5f;
+    return on ? std::optional<float>{item.z} : std::nullopt;
+  }
+  // On the wall's plane one coordinate is fixed; x gives the other.
+  const float u = item.side ? at.x : at.y + x / k, v = item.side ? at.x - x / k : at.y;
+  const float z = (u + v) * k * 0.5f - y;
+  const bool on = std::abs(item.side ? v - at.y : u - at.x) < 0.5f && z > item.z && z < item.z + kCell;
+  return on ? std::optional<float>{z} : std::nullopt;
+}
+
+/// The number of sample points where painting @p items in @p order does not
+/// end with the nearest one.
+int wrong_samples(const std::vector<genie::volume_item>& items, const std::vector<size_t>& order, float extent) {
+  int wrong = 0;
+  for (float y = -4.0f * kCell; y < extent; y += 1.37f)
+    for (float x = -extent; x < extent; x += 1.13f) {
+      float nearest = -1e9f, painted = -1e9f;
+      for (const size_t i : order)
+        if (const auto z = height_on_screen(items[i], x, y)) {
+          painted = *z;
+          nearest = std::max(nearest, *z);
+        }
+      wrong += painted < nearest - 1e-2f;
+    }
+  return wrong;
+}
+
+} // namespace
+
+TEST(IsometricDrawOrder, ABlockIsDrawnBottomUpWithItsFloorLast) {
+  const std::vector<genie::volume_item> items{
+      lattice_face(part::top, 0, 0, 2),
+      lattice_face(part::left, 0, 0, 1),
+      lattice_face(part::right, 0, 0, 0),
+      lattice_face(part::left, 0, 0, 0),
+  };
+  const auto order = genie::volume_draw_order(items, lattice_rows());
+  ASSERT_EQ(order.size(), 4u);
+  EXPECT_EQ(order.back(), 0u);
+  EXPECT_EQ(wrong_samples(items, order, 30.0f), 0);
+}
+
+TEST(IsometricDrawOrder, AnObjectBesideALongWallFollowsItsSideNotItsDepth) {
+  // A wall along v = 1 from u = 0 to 7. The object in front of its far end is
+  // farther away than the wall's near cells, the one behind its near end
+  // nearer than the far cells.
+  std::vector<genie::volume_item> items;
+  for (int u = 0; u < 8; ++u)
+    items.push_back(lattice_face(part::left, u, 0, 0));
+  const size_t front = items.size();
+  items.push_back(lattice_object(1.0f, 1.3f, 0, 4.0f));
+  const size_t behind = items.size();
+  items.push_back(lattice_object(6.5f, 0.6f, 0, 4.0f));
+  const auto order = genie::volume_draw_order(items, lattice_rows());
+  auto place = [&](size_t item) { return std::find(order.begin(), order.end(), item) - order.begin(); };
+  EXPECT_GT(place(front), place(0));
+  EXPECT_GT(place(front), place(1));
+  EXPECT_LT(place(behind), place(6));
+  EXPECT_LT(place(behind), place(7));
+  EXPECT_EQ(wrong_samples(items, order, 90.0f), 0);
+}
+
+TEST(IsometricDrawOrder, AnObjectOnAnUpperFloorIsHiddenOnlyByWhatStandsBeforeIt) {
+  const std::vector<genie::volume_item> items{
+      lattice_object(0.5f, 0.5f, 1, 3.0f), // on the block's floor
+      lattice_face(part::right, 0, 0, 0), // the block
+      lattice_face(part::top, 0, 0, 1),
+      lattice_face(part::left, 0, 0, 1), // a parapet on its near edge
+  };
+  const auto order = genie::volume_draw_order(items, lattice_rows());
+  EXPECT_EQ(order, (std::vector<size_t>{1, 2, 0, 3}));
+}
+
+TEST(IsometricDrawOrder, RampsOnTheGroundAreDrawnFirst) {
+  const std::vector<genie::volume_item> items{
+      lattice_face(part::left, 0, 0, 0),
+      lattice_object(3.5f, 3.5f, 0, 3.0f),
+      lattice_face(part::top, 3, 3, 0),
+  };
+  EXPECT_EQ(genie::volume_draw_order(items, lattice_rows()).front(), 2u);
+}
+
+TEST(IsometricDrawOrder, RandomBlocksAndObjectsPaintLikeALineOfSight) {
+  std::mt19937 rng(60);
+  for (int round = 0; round < 40; ++round) {
+    constexpr int kSide = 6;
+    int height[kSide + 1][kSide + 1] = {};
+    for (int u = 0; u < kSide; ++u)
+      for (int v = 0; v < kSide; ++v)
+        height[u][v] = rng() % 2 ? static_cast<int>(rng() % 4) : 0;
+    std::vector<genie::volume_item> items;
+    for (int u = 0; u < kSide; ++u)
+      for (int v = 0; v < kSide; ++v) {
+        if (height[u][v] > 0)
+          items.push_back(lattice_face(part::top, u, v, height[u][v]));
+        for (int level = height[u + 1][v]; level < height[u][v]; ++level)
+          items.push_back(lattice_face(part::right, u, v, level));
+        for (int level = height[u][v + 1]; level < height[u][v]; ++level)
+          items.push_back(lattice_face(part::left, u, v, level));
+        if (rng() % 3 == 0)
+          items.push_back(lattice_object(static_cast<float>(u) + 0.5f, static_cast<float>(v) + 0.5f, height[u][v], 3.0f));
+      }
+    std::shuffle(items.begin(), items.end(), rng);
+    const auto order = genie::volume_draw_order(items, lattice_rows());
+    ASSERT_EQ(order.size(), items.size());
+    EXPECT_EQ(std::set<size_t>(order.begin(), order.end()).size(), items.size());
+    EXPECT_EQ(wrong_samples(items, order, 90.0f), 0) << "round " << round;
+  }
+}
+
+TEST(IsometricDrawOrder, AnUnresolvableCardStillGivesEveryItemOnce) {
+  // A card far wider than the wall corner it stands in: in front of one side,
+  // behind the other.
+  const std::vector<genie::volume_item> items{
+      lattice_face(part::left, 0, 2, 0),
+      lattice_face(part::left, 1, 2, 0),
+      lattice_face(part::right, 2, 0, 0),
+      lattice_face(part::right, 2, 1, 0),
+      lattice_object(2.4f, 2.6f, 0, 60.0f),
+      lattice_object(3.4f, 0.2f, 0, 60.0f),
+  };
+  auto order = genie::volume_draw_order(items, lattice_rows());
+  std::sort(order.begin(), order.end());
+  EXPECT_EQ(order, (std::vector<size_t>{0, 1, 2, 3, 4, 5}));
+}
+
 // -- Faces a view can show (spec/55_side_view/DESIGN.md section 3.2) ---------
 
 TEST(TilemapFaceViewTest, HiddenFacePlanesAreLeftOut) {
@@ -473,6 +635,24 @@ TEST(TilemapFaceViewTest, HiddenFacePlanesAreLeftOut) {
   EXPECT_EQ(genie::face_view_of(v).faces, west);
   v.pitch = genie::view_pitch::top;
   EXPECT_EQ(genie::face_view_of(v).faces, floor | west | genie::kRampFaces);
+}
+
+TEST(TilemapFaceViewTest, AnIsometricViewShowsTwoSides) {
+  using genie::face_bit;
+  using genie::tile_face;
+  using genie::view_heading;
+  const genie::face_set ground = face_bit(tile_face::floor) | genie::kRampFaces;
+  const genie::face_set north = face_bit(tile_face::north), south = face_bit(tile_face::south),
+                        west = face_bit(tile_face::west), east = face_bit(tile_face::east);
+  genie::view_2d v;
+  v.pitch = genie::view_pitch::isometric;
+  const std::pair<view_heading, genie::face_set> cases[] = {{view_heading::north, south | east},
+      {view_heading::east, west | south}, {view_heading::south, north | west}, {view_heading::west, east | north}};
+  for (const auto& [direction, sides] : cases) {
+    v.heading = genie::heading_for(direction, v.pitch);
+    EXPECT_EQ(genie::face_view_of(v).faces, ground | sides) << genie::view_heading_name(direction);
+    EXPECT_FALSE(genie::face_view_of(v).cull_sides);
+  }
 }
 
 // -- Ramps (spec/54_tilemap_levels/DESIGN.md sections 3.1, 3.3) ---------------

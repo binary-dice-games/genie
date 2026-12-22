@@ -38,8 +38,8 @@ generated.
 
 | Path | Contents |
 |---|---|
-| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui`, `tiles` (`filter: nearest`, `padding: 2`). `tiles` holds the tilemap art: a 128×128 house sliced into 32×32 stamp pieces, props, side-view ramps, and 64×32 isometric and 32×28 hex terrain sets with every corner transition. |
-| `assets/tilesets/` | `terrain`, `village`, `ramps`, `iso` and `hex` tilesets ([tilemaps.md](tilemaps.md)), copied as-is by the bake. |
+| `assets/textures/<atlas>/` + `<atlas>.meta` | Source PNGs per atlas: `terrain`, `environment`, `characters`, `enemies`, `fx`, `items`, `ui`, `tiles` (`filter: nearest`, `padding: 2`). `tiles` holds the tilemap art: a 128×128 house sliced into 32×32 stamp pieces, props and side-view ramps. |
+| `assets/tilesets/` | `terrain`, `village`, `ramps` and `walls` tilesets ([tilemaps.md](tilemaps.md)), copied as-is by the bake. |
 | `assets/fonts/` | `GenieSpritePx.ttf` (pixel font, 10 px per em: use multiples of 10), Karla, Cousine, and `NotoSansJP-Demo.ttf`: a subset of Noto Sans CJK JP (OFL 1.1, `NotoSansJP-Demo-OFL.txt`) holding ASCII, kana, CJK punctuation and the characters of `assets/i18n/ja*.lang`, swapped in for Japanese by `assets/i18n/ja.fonts` ([localization.md](localization.md)). |
 | `assets/audio/sfx/`, `loops/`, `music/` | WAV, 22.05 kHz 16-bit; SFX and loops mono, music stereo. |
 | `assets/video/portal.ogv` | 4 s Ogg Theora + Vorbis portal loop in the `Grid2x2` layout (colour, mask, normal; the fourth cell is unused). |
@@ -54,9 +54,9 @@ generated.
 - **Names.** `<base>_<channel>[_<anim>_<frame>]` where `<anim>` is one
   token `<action>-<direction>` (`hero_color_walk-down_03.png`); frames count
   from 01. Every animated base also has a still image `<base>` for previews.
-  Transition tiles are `edge-<a>-<b>-NN` (`iso-`/`hex-` sets likewise),
+  Transition tiles are `edge-<a>-<b>-NN`,
   where bit *i* of `NN` marks corner *i* as `<b>` (top-left 1, top-right 2,
-  bottom-right 4, bottom-left 8; hexagons clockwise from the top), the
+  bottom-right 4, bottom-left 8), the
   pattern the tileset `.meta` `"transitions"` entries match.
   Directions are drawn explicitly (down/up/left/right); never mirror a
   sprite at runtime -- its normal map would light the wrong side.

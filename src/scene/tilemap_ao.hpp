@@ -33,8 +33,7 @@ inline constexpr ao_mask kAoDownLeft = 1 << 6;
 inline constexpr ao_mask kAoUpLeft = 1 << 7;
 
 /// @brief The mask of the face @p at of @p cell (DESIGN 3.1), computed from
-///        the tiles around it; 0 for an empty face, a raised floor tile and a
-///        hexagonal map.
+///        the tiles around it; 0 for an empty face and a raised floor tile.
 /// @param tileset  Must be loaded.
 ao_mask tile_ao_mask(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell, face_ref at = {});
 

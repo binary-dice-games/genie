@@ -31,14 +31,10 @@ constexpr int32_t kBlock = 2;   ///< Auto with a Full light occluder: raised on 
 constexpr int32_t kFull = 3;    ///< Full: raised on a floor.
 constexpr int32_t kIgnored = 4; ///< None with a Full light occluder.
 
-std::shared_ptr<genie::tileset_asset> make_tileset(
-    genie::tile_orientation orientation = genie::tile_orientation::Orthogonal) {
+std::shared_ptr<genie::tileset_asset> make_tileset() {
   genie::tileset_definition def;
   def.atlas = "a.atlas";
-  def.grid.orientation = orientation;
   def.grid.tile_size = {16, 16};
-  if (orientation == genie::tile_orientation::Hexagonal)
-    def.grid.hex_side = 8;
   auto add = [&](int32_t id, const char* occluder, const char* ambient) {
     genie::tile_def t;
     t.id = id;
@@ -207,15 +203,6 @@ TEST_F(TilemapAo, RampsReceiveAlongTheirSidesOnly) {
   EXPECT_EQ(mask({1, 1}, {tile_face::ramp_east, 0}), genie::kAoLeft | genie::kAoRight);
   paint({1, 2}, {tile_face::north, 0}, 0);
   EXPECT_EQ(mask({1, 1}, {tile_face::ramp_east, 0}), genie::kAoLeft);
-}
-
-TEST_F(TilemapAo, IsometricRaisedTilesOccludeAndHexagonalMapsHaveNone) {
-  paint_floor();
-  paint({1, 1}, {}, kBlock);
-  tileset = make_tileset(genie::tile_orientation::Isometric);
-  EXPECT_EQ(mask({1, 2}), genie::kAoUp);
-  tileset = make_tileset(genie::tile_orientation::Hexagonal);
-  EXPECT_EQ(mask({1, 2}), 0);
 }
 
 // ── Bands (DESIGN 3.4) ───────────────────────────────────────────────────────
@@ -401,8 +388,6 @@ TEST_F(TilemapAo, OnlyAMapThatDrawsItKeepsACache) {
   (*map)["ambient_occlusion"_key] = false;
   EXPECT_EQ(genie::prepare_tilemap_ao(*map, *tileset, true), nullptr);
   EXPECT_EQ(map->ao_cache(), nullptr);
-  (*map)["ambient_occlusion"_key] = true;
-  EXPECT_EQ(genie::prepare_tilemap_ao(*map, *make_tileset(genie::tile_orientation::Hexagonal), true), nullptr);
 
   auto sprite = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
   (*sprite)["ambient_occlusion"_key] = true;

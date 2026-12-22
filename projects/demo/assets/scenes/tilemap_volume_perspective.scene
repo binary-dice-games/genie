@@ -135,7 +135,7 @@
                                 "params": {
                                   "$obj": {
                                     "fields": {
-                                      "next_scene": "scenes/tilemap_iso.scene"
+                                      "next_scene": "scenes/tilemap_isometric.scene"
                                     }
                                   }
                                 },

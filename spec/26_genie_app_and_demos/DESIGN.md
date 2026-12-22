@@ -486,10 +486,9 @@ other props are built per scene by the bootstrap helpers (6.3).
 | `camera` | `camera_component` priority, size, tint, pixel snap; layer parallax (spec/25_camera_parallax) | Follow camera, zoom levels, a second camera switched by priority, underwater and night tints, a foreground canopy layer at `camera_distance` 0.6. |
 | `text_ui` | Fonts, size, wrapping, rotation, HUD | Dialog boxes, a 9-slice panel, pixel and vector fonts, rotating and wrapped text. |
 | `video` | `video_component`, packed grid, audio track | The magic portal lit by a moving light, with its hum spatialized. |
-| `tilemap` | Tilesets, terrain painting with transitions, stamps, YSort tiles, tile properties from scripts (spec/30_tilemaps) | Painted grass, pond, beach and dirt path; a village of sliced house stamps, props and tall pines the hero walks around; the ground's `footstep` under the hero, Space digs or fills a pond. Tab cycles the five tilemap scenes; the hub has one "Tilemaps" entry. |
+| `tilemap` | Tilesets, terrain painting with transitions, stamps, YSort tiles, tile properties from scripts (spec/30_tilemaps) | Painted grass, pond, beach and dirt path; a village of sliced house stamps, props and tall pines the hero walks around; the ground's `footstep` under the hero, Space digs or fills a pond. Tab cycles the tilemap scenes; the hub has one "Tilemaps" entry. |
 | `tilemap_platformer` | Ramp collision | Side-view ground with 45° and gentle two-tile ramps; barrels roll down them. |
-| `tilemap_iso` | Isometric grid | Diamond grass with sand islands. |
-| `tilemap_hex` | Hexagonal grid | Pointy-top grass with lakes. |
+| `tilemap_isometric` | Isometric View Pitch (spec/61_isometric_view) | The `view_directions` house, an ordinary tilemap with walls, two levels and shadows, seen as diamonds; T turns the view. |
 | `tilemap_shadows` | Upright wall tilemaps casting shadows (spec/33_2d_shadows section 5.3) | A stone-wall courtyard (`walls.tileset`) on a Flat floor map; the walls, trees and hero cast; the sun circles, T switches to a torch circling the courtyard. |
 | `tilemap_ambient_occlusion` | Ambient occlusion from the tile grid (spec/60_tilemap_ambient_occlusion) | A brick room, a pillar, a raised plank floor with a ramp and loose blocks in one map (`dungeon.tileset`); T toggles the effect. |
 

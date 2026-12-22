@@ -205,7 +205,6 @@ struct tracked_tilemap {
   uint64_t config_stamp = 0;
   std::map<std::pair<int32_t, int32_t>, std::vector<b2ShapeId>> chunk_shapes;
   std::map<std::pair<int32_t, int32_t>, uint64_t> chunk_revisions;
-  bool warned_plane = false; ///< An isometric or hex map in a vertical scene was reported.
   /// Memo of everything the map's collision was last synced from: the config
   /// inputs, its height and `tilemap_component::revision()`. Equal on the next
   /// tick means nothing changed and the map is skipped in O(1)
@@ -794,11 +793,8 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     stamp = stamp_mix(stamp, stamp_float(map.wall_thickness()));
     // One path per plane for every map (spec/57_one_tilemap_model DESIGN
     // 3.3): the floor plane collides each level in its own world; the
-    // vertical plane collides each depth row of an orthogonal map in its
-    // own. An isometric or hex map has no side view and keeps world 0.
-    const bool orthogonal = ts->definition().grid.orientation == tile_orientation::Orthogonal;
-    const bool slices = state.vertical && orthogonal;
-    const bool levels = !state.vertical;
+    // vertical plane collides each depth row in its own.
+    const bool slices = state.vertical;
     // The map's own level offsets its tiles' levels.
     const int32_t base = state.vertical ? 0 : map.grid_level(ts);
     stamp = stamp_mix(stamp, static_cast<uint64_t>(static_cast<uint32_t>(base)));
@@ -809,7 +805,7 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
     // chunk can have changed since the last sync.
     uint64_t memo = stamp_mix(stamp, stamp_float(height));
     memo = stamp_mix(memo, map.revision());
-    memo = stamp_mix(memo, (slices ? 2u : 0u) | (levels ? 1u : 0u));
+    memo = stamp_mix(memo, slices ? 2u : 1u);
     if (auto memo_it = state.tilemaps.find(obj_id);
         memo_it != state.tilemaps.end() && memo_it->second.has_sync_memo && memo_it->second.sync_memo == memo) {
       ++state.tilemap_skips;
@@ -878,10 +874,10 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       }
       return;
     }
-    for (tile_coord chunk : levels ? tilemap_level_collision_chunks(map) : tilemap_collision_chunks(map)) {
+    for (tile_coord chunk : tilemap_level_collision_chunks(map)) {
       const std::pair<int32_t, int32_t> key{chunk.x, chunk.y};
       present.insert(key);
-      const uint64_t rev = levels ? tilemap_level_collision_revision(map, chunk) : tilemap_collision_revision(map, chunk);
+      const uint64_t rev = tilemap_level_collision_revision(map, chunk);
       auto rit = tm.chunk_revisions.find(key);
       if (rit != tm.chunk_revisions.end() && rit->second == rev)
         continue;
@@ -889,37 +885,26 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
       tm.chunk_revisions[key] = rev;
       ++state.tilemap_chunk_builds;
       std::vector<b2ShapeId> shapes;
-      if (levels) {
-        // Each level's floors and walls in its own world; a ramp's side
-        // guards in its level's world and the one above, since a ramp
-        // belongs to both (spec/54_tilemap_levels DESIGN 3.4).
-        std::set<int32_t> wall_levels, ramp_levels;
-        for (const face_ref& at : map.faces()) {
-          if (at.face == tile_face::floor)
-            add_polygons(body_in(base + at.level), shape_def, world,
-                tilemap_chunk_collision(map, *ts, chunk, {}, at), shapes);
-          else if (is_ramp(at.face))
-            ramp_levels.insert(at.level);
-          else
-            wall_levels.insert(at.level);
-        }
-        for (int32_t level : wall_levels)
-          add_polygons(body_in(base + level), shape_def, world,
-              tilemap_chunk_wall_collision(map, *ts, chunk, 0.0f, level), shapes);
-        for (int32_t level : ramp_levels) {
-          const auto guards = tilemap_chunk_ramp_guards(map, *ts, chunk, level);
-          add_polygons(body_in(base + level), shape_def, world, guards, shapes);
-          add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
-        }
-      } else {
-        // An isometric or hex map in a vertical-plane scene: its floor plane
-        // in world 0, as before spec 57.
-        if (!tm.warned_plane) {
-          tm.warned_plane = true;
-          log_warning(kLogPhysics, "tilemap: an isometric or hex map has no side view; it collides in its own "
-                                   "plane in world 0 (spec/57_one_tilemap_model)");
-        }
-        add_polygons(body_in(base), shape_def, world, tilemap_chunk_collision(map, *ts, chunk), shapes);
+      // Each level's floors and walls in its own world; a ramp's side
+      // guards in its level's world and the one above, since a ramp
+      // belongs to both (spec/54_tilemap_levels DESIGN 3.4).
+      std::set<int32_t> wall_levels, ramp_levels;
+      for (const face_ref& at : map.faces()) {
+        if (at.face == tile_face::floor)
+          add_polygons(body_in(base + at.level), shape_def, world,
+              tilemap_chunk_collision(map, *ts, chunk, {}, at), shapes);
+        else if (is_ramp(at.face))
+          ramp_levels.insert(at.level);
+        else
+          wall_levels.insert(at.level);
+      }
+      for (int32_t level : wall_levels)
+        add_polygons(body_in(base + level), shape_def, world,
+            tilemap_chunk_wall_collision(map, *ts, chunk, 0.0f, level), shapes);
+      for (int32_t level : ramp_levels) {
+        const auto guards = tilemap_chunk_ramp_guards(map, *ts, chunk, level);
+        add_polygons(body_in(base + level), shape_def, world, guards, shapes);
+        add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
       }
       tm.chunk_shapes[key] = std::move(shapes);
     }

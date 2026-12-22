@@ -121,7 +121,7 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
     for (tile_coord c : cells)
       writes.push_back({c, at, id});
   } else if (group && group->kind == tile_group_kind::Terrain) {
-    const std::vector<int32_t> full(static_cast<size_t>(ts.grid().vertex_count()), group->id);
+    const std::vector<int32_t> full(kTileVertices, group->id);
     for (tile_coord c : cells)
       writes.push_back({c, at, pick_weighted(ts.candidates(full), c, map.seed())});
   } else if (group) {
@@ -227,7 +227,7 @@ json paint_tiles(tool_context& tc, const json& a) {
     throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east, west or ramp_north, ramp_south, ramp_east, ramp_west");
   if (!at->is_default() || a.contains("depth")) {
     if (!map->takes_structure(ts.get()))
-      throw tool_error("wrong_state", "this map takes floors of level 0 only (isometric, hex or subdivided)");
+      throw tool_error("wrong_state", "this map takes floors of level 0 only (subdivided, or a tile sprite)");
     return paint_wall_tiles(tc, a, ref, *map, *ts, cells, *at, page);
   }
   paint_result r;

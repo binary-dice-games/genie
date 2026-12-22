@@ -481,8 +481,8 @@ std::string editor_shell::build_layout_json(context& gs) {
          "\"type\":\"Button\",\"label\":\"2D\",\"tooltip\":\"Show the Scene view flat (2D) or in perspective "
          "(3D)\"")
       .add("pitch",
-         "\"type\":\"Button\",\"label\":\"Top\",\"tooltip\":\"Look down on the floor or level from the "
-         "side\"")
+         "\"type\":\"Button\",\"label\":\"Top\",\"tooltip\":\"Look down on the floor, level from the side, or "
+         "isometrically\"")
       .add("direction",
          "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
          "(, and . turn it)\"," + directions.str())
@@ -1167,6 +1167,8 @@ void editor_shell::run(context& gs, const bound_action& a) {
     if (!sc)
       break;
     if (em->scene_view_pitch() == view_pitch::side) {
+      em->set_view_pitch(view_pitch::isometric);
+    } else if (em->scene_view_pitch() == view_pitch::isometric) {
       em->set_view_pitch(view_pitch::top);
     } else {
       em->set_view_pitch(view_pitch::side);
@@ -1435,6 +1437,18 @@ void editor_shell::frame_objects(context& gs, const std::vector<object_ref>& ref
   const view_heading heading = gs.editor_manager->view_direction();
   if (heading == view_heading::east || heading == view_heading::west)
     std::swap(vw, vh);
+  if (gs.editor_manager->scene_view_pitch() == view_pitch::isometric) {
+    // The box is drawn as a diamond: frame the rectangle around that.
+    view_2d shown;
+    shown.camera = (bounds->min + bounds->max) * 0.5f;
+    shown.pitch = view_pitch::isometric;
+    shown.heading = heading_for(heading, shown.pitch);
+    const rect turned = shown.turn_rect(*bounds);
+    const vec2 half{(turned.max.x - turned.min.x) * 0.5f, (turned.max.y - turned.min.y) * 0.5f * shown.ground_squash()};
+    *bounds = rect{shown.camera - half, shown.camera + half};
+    if (heading == view_heading::east || heading == view_heading::west)
+      std::swap(vw, vh); // already turned
+  }
   auto [center, layer_zoom] = frame_camera(*bounds, vw, vh, current * s);
   const float zoom = std::clamp(layer_zoom / s, 0.05f, 20.0f);
   if (!lyr || !lyr->screen_space())

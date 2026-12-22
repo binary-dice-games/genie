@@ -88,7 +88,7 @@ class TilemapRenderTest : public ::testing::Test {
 
   /// A tileset over a 64 px page with "a" (16x16), "b" (16x16) and "tall"
   /// (16x32), tiles 1, 2, 3, on @p grid.
-  void write_assets(const std::string& grid = R"({"orientation": "Orthogonal", "tile_size": [16, 16]})") {
+  void write_assets(const std::string& grid = R"({"tile_size": [16, 16]})") {
     write("textures/tiles.atlas", genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1, "normal": 0}, "images": [
         {"name": "a", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16},
         {"name": "b", "page": 0, "x": 16, "y": 0, "w": 16, "h": 16},
@@ -143,8 +143,8 @@ class TilemapRenderTest : public ::testing::Test {
       (*cam)["perspective"_key] = camera_perspective_;
       (*cam)["perspective_lean"_key] = 0.5f; // the tests below check the lean
       (*cam)["view_direction"_key] = bison::key_t{camera_direction_};
-      if (camera_side_)
-        (*cam)["view_pitch"_key] = bison::key_t{"Side"};
+      if (camera_side_ || camera_isometric_)
+        (*cam)["view_pitch"_key] = bison::key_t{camera_side_ ? "Side" : "Isometric"};
       cam_obj->set_component("CameraComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam)});
       lyr->add_object("Camera"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cam_obj)});
     }
@@ -172,20 +172,6 @@ class TilemapRenderTest : public ::testing::Test {
     return test::geometry_quads(*renderer_, 200.0f, 200.0f);
   }
 
-  void check_hex_order() {
-    build_scene([](genie::tilemap_component& m) {
-      std::vector<tile_coord> cells;
-      for (int32_t y = 3; y >= 0; --y)
-        for (int32_t x = 3; x >= 0; --x)
-          cells.push_back({x, y});
-      m.set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
-    });
-    auto quads = render({24, 24});
-    ASSERT_EQ(quads.size(), 16u);
-    for (size_t i = 1; i < quads.size(); ++i)
-      EXPECT_LE(quads[i - 1].p4.y, quads[i].p4.y + 0.01f) << i;
-  }
-
   int geometry_draws() const {
     int n = 0;
     for (const auto& d : renderer_->draws)
@@ -200,8 +186,11 @@ class TilemapRenderTest : public ::testing::Test {
   std::string camera_direction_ = "North";
   genie::vec2 camera_at_{};
 
-  bool uses_camera() const { return camera_perspective_ > 0.0f || camera_direction_ != "North" || camera_side_; }
-  bool camera_side_ = false; ///< A volume scene seen from the side.
+  bool uses_camera() const {
+    return camera_perspective_ > 0.0f || camera_direction_ != "North" || camera_side_ || camera_isometric_;
+  }
+  bool camera_side_ = false;      ///< A volume scene seen from the side.
+  bool camera_isometric_ = false; ///< Seen along the cells' diagonals (spec/61).
   bool tile_sprite_ = false; ///< build_scene() makes a TileSpriteComponent.
 
   ImGuiContext* ctx_ = nullptr;
@@ -265,27 +254,6 @@ TEST_F(TilemapRenderTest, OversizedTileAnchoredAndNotCulled) {
   EXPECT_NEAR(quads[0].p4.y - quads[0].p1.y, 32.0f, 0.01f);
   // Bottom edge at world y = 16 -> screen 100 + 16 + 110 = 226 (below view).
   EXPECT_NEAR(quads[0].p4.y, 226.0f, 0.01f);
-}
-
-TEST_F(TilemapRenderTest, IsometricTilesDrawBackToFront) {
-  write_assets(R"({"orientation": "Isometric", "tile_size": [16, 8]})");
-  build_scene([](genie::tilemap_component& m) {
-    m.set_tiles({{2, 2}, {0, 0}, {1, 0}, {0, 1}, {2, 1}, {1, 2}}, {1, 1, 1, 1, 1, 1});
-  });
-  auto quads = render({0, 16});
-  ASSERT_EQ(quads.size(), 6u);
-  for (size_t i = 1; i < quads.size(); ++i)
-    EXPECT_LE(quads[i - 1].p4.y, quads[i].p4.y + 0.01f) << i;
-}
-
-TEST_F(TilemapRenderTest, HexPointyTilesDrawBackToFront) {
-  write_assets(R"({"orientation": "Hexagonal", "tile_size": [16, 16], "hex_side": 8, "stagger_axis": "Y"})");
-  check_hex_order();
-}
-
-TEST_F(TilemapRenderTest, HexFlatTilesDrawBackToFront) {
-  write_assets(R"({"orientation": "Hexagonal", "tile_size": [16, 16], "hex_side": 8, "stagger_axis": "X"})");
-  check_hex_order();
 }
 
 TEST_F(TilemapRenderTest, YSortLayerDrawsTilesPerTile) {
@@ -761,6 +729,147 @@ TEST_F(TilemapRenderTest, SideViewPerspectiveShowsSideFacesAndShrinksFarRows) {
   EXPECT_GT(std::abs(quads[1].p3.x - quads[1].p4.x), 0.5f); // the side face has width
 }
 
+// -- Isometric view (spec/61_isometric_view/DESIGN.md) -----------------------
+
+TEST_F(TilemapRenderTest, IsometricFloorTilesAreDiamondsTwiceAsWideAsHigh) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_isometric_ = true;
+  const float d = 16.0f * 0.70710678f; // half a diamond's width
+  struct direction_case {
+    const char* name;
+    genie::vec2 image_right; ///< On-screen way of the tile image's +x.
+    float normal;            ///< Its encoded normal signs (magnitude).
+  };
+  const direction_case cases[] = {
+      {"North", {d, d / 2}, 3.0f}, {"East", {d, -d / 2}, 4.0f}, {"South", {-d, -d / 2}, 3.0f}, {"West", {-d, d / 2}, 4.0f}};
+  for (const direction_case& c : cases) {
+    SCOPED_TRACE(c.name);
+    camera_direction_ = c.name;
+    build_scene([](genie::tilemap_component& m) { m.set_tiles({{1, 1}}, {1}); });
+    auto quads = render({24, 24});
+    ASSERT_EQ(quads.size(), 1u);
+    const test::captured_quad& q = quads[0];
+    EXPECT_NEAR(q.p2.x - q.p1.x, c.image_right.x, 0.05f);
+    EXPECT_NEAR(q.p2.y - q.p1.y, c.image_right.y, 0.05f);
+    // Centred on the camera, which stands on the cell's middle.
+    EXPECT_NEAR((q.p1.x + q.p3.x) / 2, 100.0f, 0.05f);
+    EXPECT_NEAR((q.p1.y + q.p3.y) / 2, 100.0f, 0.05f);
+    EXPECT_FLOAT_EQ(std::abs(q.v0.normal_x), c.normal);
+    EXPECT_FLOAT_EQ(std::abs(q.v0.normal_y), c.normal);
+  }
+}
+
+TEST_F(TilemapRenderTest, IsometricBlocksShowTheirTwoNearSidesAtFullHeight) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_isometric_ = true;
+  build_scene([](genie::tilemap_component& m) {
+    using genie::tile_face;
+    m.set_tiles({{1, 1}}, {1}); // floor, under the block
+    for (const tile_face f : {tile_face::north, tile_face::east, tile_face::south, tile_face::west})
+      m.set_tiles({{1, 1}}, {1}, std::nullopt, {f, 0});
+    m.set_tiles({{1, 1}}, {2}, std::nullopt, {tile_face::floor, 1}); // the block's top
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 4u); // floor, south and east sides, top
+  genie::view_2d v;
+  v.camera = {24, 24};
+  v.size = {200, 200};
+  v.pitch = genie::view_pitch::isometric;
+  v.heading = genie::view_heading::north_west;
+  const genie::vec2 nearest = v.to_screen({32, 32}), left = v.to_screen({16, 32}), right = v.to_screen({32, 16});
+  int south = 0, east = 0;
+  for (int i = 1; i < 3; ++i) {
+    const test::captured_quad& q = quads[i];
+    EXPECT_NEAR(q.p4.y - q.p1.y, 16.0f, 0.05f); // heights are not foreshortened
+    EXPECT_LT(q.p4.x, q.p3.x);                  // not mirrored
+    if (q.p4.x < nearest.x - 1.0f) {
+      ++south;
+      expect_near(q.p4, left, "south side, left foot");
+      expect_near(q.p3, nearest, "south side, right foot");
+    } else {
+      ++east;
+      expect_near(q.p4, nearest, "east side, left foot");
+      expect_near(q.p3, right, "east side, right foot");
+    }
+  }
+  EXPECT_EQ(south, 1);
+  EXPECT_EQ(east, 1);
+  // The top lies on the sides, one cell up.
+  const genie::vec2 far_corner = v.to_screen({16, 16});
+  EXPECT_NEAR(quads[3].p1.x, far_corner.x, 0.05f);
+  EXPECT_NEAR(quads[3].p1.y, far_corner.y - 16.0f, 0.05f);
+}
+
+TEST_F(TilemapRenderTest, IsometricViewsDrawEveryTileOnScreenAndNoneFarOff) {
+  write_assets();
+  camera_isometric_ = true;
+  for (const char* direction : {"North", "East", "South", "West"}) {
+    SCOPED_TRACE(direction);
+    camera_direction_ = direction;
+    camera_at_ = {0, 0};
+    constexpr int32_t kHalf = 96; // well past the margin kept for tall tiles
+    build_scene([](genie::tilemap_component& m) {
+      std::vector<tile_coord> cells;
+      for (int32_t y = -kHalf; y < kHalf; ++y)
+        for (int32_t x = -kHalf; x < kHalf; ++x)
+          cells.push_back({x, y});
+      m.set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
+    });
+    const auto quads = render({0, 0});
+    // Drawn quads that reach the viewport cover it: their area is the
+    // diamond's, w * h / 2.
+    int on_screen = 0;
+    for (const auto& q : quads) {
+      const auto [x0, x1] = std::minmax({q.p1.x, q.p2.x, q.p3.x, q.p4.x});
+      const auto [y0, y1] = std::minmax({q.p1.y, q.p2.y, q.p3.y, q.p4.y});
+      on_screen += x1 > 0 && x0 < 200 && y1 > 0 && y0 < 200;
+    }
+    const float area = 22.627f * 11.314f / 2.0f;
+    EXPECT_GE(on_screen, static_cast<int>(200.0f * 200.0f / area));
+    EXPECT_LT(quads.size(), static_cast<size_t>(kHalf * kHalf * 2)); // chunks outside are culled
+  }
+}
+
+TEST_F(TilemapRenderTest, IsometricPerspectiveKeepsWallsOnTheFloor) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_isometric_ = true;
+  camera_perspective_ = 0.4f;
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tiles({{1, 1}}, {1});
+    m.set_tiles({{1, 1}}, {1}, std::nullopt, kXWall);
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 2u);
+  // The floor image's bottom-left and bottom-right corners are the wall's feet.
+  EXPECT_NEAR(quads[1].p4.x, quads[0].p4.x, 0.02f);
+  EXPECT_NEAR(quads[1].p4.y, quads[0].p4.y, 0.02f);
+  EXPECT_NEAR(quads[1].p3.x, quads[0].p3.x, 0.02f);
+  EXPECT_NEAR(quads[1].p3.y, quads[0].p3.y, 0.02f);
+}
+
+TEST_F(TilemapRenderTest, IsometricUprightTilesStandUnturned) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_isometric_ = true;
+  tile_sprite_ = true;
+  build_scene([](genie::tilemap_component& m) {
+    m["sort_per_tile"_key] = true;
+    m.set_tiles({{2, 2}, {0, 0}}, {1, 1});
+  });
+  auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 2u);
+  for (const auto& q : quads) {
+    EXPECT_NEAR(q.p3.x - q.p4.x, 16.0f, 0.05f);
+    EXPECT_NEAR(q.p4.y - q.p1.y, 16.0f, 0.05f);
+    EXPECT_NEAR(q.p3.y, q.p4.y, 0.02f);
+    EXPECT_FLOAT_EQ(q.v0.normal_x, 1.0f);
+  }
+  EXPECT_LT(quads[0].p4.y, quads[1].p4.y); // far to near
+}
+
 // -- Ambient occlusion (spec/60_tilemap_ambient_occlusion/DESIGN.md) ---------
 
 namespace {
@@ -903,4 +1012,35 @@ TEST_F(TilemapRenderTest, AmbientOcclusionStaysOnTheCellOfAnOversizedImage) {
   EXPECT_NEAR(bottom, wall->p4.y, 0.05f);
   // Half a cell of the image's two.
   EXPECT_NEAR(bottom - top, (wall->p4.y - wall->p1.y) * 0.25f, 0.6f);
+}
+
+TEST_F(TilemapRenderTest, AmbientOcclusionFollowsAnIsometricView) {
+  write_assets();
+  camera_at_ = {24, 24};
+  camera_isometric_ = true;
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tiles({{1, 1}}, {1});
+    m.set_tiles({{1, 0}}, {2}, std::nullopt, kXWall);
+    enable_ao(m);
+    m["ao_radius"_key] = 0.5f;
+  });
+  const auto quads = render({24, 24});
+  ASSERT_EQ(quads.size(), 4u); // the floor and the wall, each with one band
+  // Both bands start on the line the two share, which runs down and right.
+  genie::view_2d v;
+  v.camera = {24, 24};
+  v.size = {200, 200};
+  v.pitch = genie::view_pitch::isometric;
+  v.heading = genie::view_heading::north_west;
+  const genie::vec2 a = v.to_screen({16, 16}), b = v.to_screen({32, 16});
+  for (const size_t i : {size_t{1}, size_t{3}}) {
+    ASSERT_TRUE(is_band(quads[i]));
+    int on_a = 0, on_b = 0;
+    for (const ImVec2 p : {quads[i].p1, quads[i].p2, quads[i].p3, quads[i].p4}) {
+      on_a += std::abs(p.x - a.x) < 0.05f && std::abs(p.y - a.y) < 0.05f;
+      on_b += std::abs(p.x - b.x) < 0.05f && std::abs(p.y - b.y) < 0.05f;
+    }
+    EXPECT_EQ(on_a, 1);
+    EXPECT_EQ(on_b, 1);
+  }
 }

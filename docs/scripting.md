@@ -242,7 +242,7 @@ positional arguments use the keys `"0"`, `"1"`, ...
 
 ## Scene grid and planes
 
-`genie.camera.direction` and `genie.camera.pitch` (`"Top"` or `"Side"`) say how
+`genie.camera.direction` and `genie.camera.pitch` (`"Top"`, `"Side"` or `"Isometric"`) say how
 the Game view looks. In a scene with a `Vertical` physics plane, velocities,
 impulses and `find_path` points are `(x, -height)`; `position.z` is the
 height in world units and `position.y` the depth row

@@ -490,3 +490,118 @@ TEST(View2dPlaneTest, AStandingViewMapsPointsOfABillboard) {
   EXPECT_NEAR(back.x, 14.0f, 1e-3f);
   EXPECT_NEAR(back.y, 32.0f, 1e-3f);
 }
+
+// ── Isometric views (spec/61_isometric_view) ────────────────────────────────
+
+namespace {
+constexpr genie::view_heading kQuarters[] = {genie::view_heading::north, genie::view_heading::east,
+    genie::view_heading::south, genie::view_heading::west};
+
+view_2d isometric_view(genie::view_heading direction, float perspective = 0.0f) {
+  view_2d v{{100.0f, 50.0f}, 2.0f, {640.0f, 480.0f}, {7.0f, 3.0f}, perspective, 1.0f};
+  v.pitch = genie::view_pitch::isometric;
+  v.heading = genie::heading_for(direction, v.pitch);
+  return v;
+}
+} // namespace
+
+TEST(View2dIsometricTest, ACellIsADiamondTwiceAsWideAsHigh) {
+  const view_2d v = isometric_view(genie::view_heading::north);
+  const vec2 top = v.to_screen({100.0f, 50.0f}), right = v.to_screen({132.0f, 50.0f});
+  const vec2 bottom = v.to_screen({132.0f, 82.0f}), left = v.to_screen({100.0f, 82.0f});
+  EXPECT_NEAR(top.x, bottom.x, 1e-3f);
+  EXPECT_NEAR(left.y, right.y, 1e-3f);
+  EXPECT_GT(right.x, top.x); // +x runs down-right, +y down-left
+  EXPECT_GT(right.y, top.y);
+  EXPECT_LT(left.x, top.x);
+  EXPECT_NEAR(right.x - left.x, 2.0f * (bottom.y - top.y), 1e-3f);
+}
+
+TEST(View2dIsometricTest, HeightsAreNotForeshortened) {
+  const view_2d v = isometric_view(genie::view_heading::north);
+  const vec2 ground{130.0f, 80.0f};
+  const vec2 foot = v.to_screen_upright(ground, ground);
+  const vec2 head = v.to_screen_upright(ground, {ground.x, ground.y - 32.0f});
+  EXPECT_NEAR(foot.x, head.x, 1e-3f);
+  EXPECT_NEAR(foot.y - head.y, 64.0f, 1e-3f);
+}
+
+TEST(View2dIsometricTest, EachDirectionTurnsTheMapAQuarter) {
+  // World +x: down-right looking north, then up-right, up-left, down-left.
+  const int signs[4][2] = {{1, 1}, {1, -1}, {-1, -1}, {-1, 1}};
+  for (int i = 0; i < 4; ++i) {
+    const view_2d v = isometric_view(kQuarters[i]);
+    EXPECT_TRUE(genie::is_diagonal(v.heading));
+    EXPECT_EQ(genie::quarter_heading(v.heading), kQuarters[i]);
+    EXPECT_STREQ(genie::view_heading_name(v.heading), genie::view_heading_name(kQuarters[i]));
+    const vec2 d = v.to_screen({110.0f, 50.0f}) - v.to_screen({100.0f, 50.0f});
+    EXPECT_GT(d.x * static_cast<float>(signs[i][0]), 1.0f) << i;
+    EXPECT_GT(d.y * static_cast<float>(signs[i][1]), 1.0f) << i;
+    EXPECT_EQ(genie::turned_heading(v.heading, 1), genie::diagonal_heading(kQuarters[(i + 1) % 4]));
+  }
+}
+
+TEST(View2dIsometricTest, ProjectionsInvert) {
+  for (const float perspective : {0.0f, 0.35f})
+    for (const auto direction : kQuarters) {
+      view_2d v = isometric_view(direction, perspective);
+      const vec2 ground{130.0f, 80.0f};
+      const vec2 back = v.to_world(v.to_screen(ground));
+      EXPECT_NEAR(back.x, ground.x, 1e-2f);
+      EXPECT_NEAR(back.y, ground.y, 1e-2f);
+      const vec2 turned = v.unturn(v.turn(ground));
+      EXPECT_NEAR(turned.x, ground.x, 1e-3f);
+      EXPECT_NEAR(turned.y, ground.y, 1e-3f);
+      v.lift = 5.0f;
+      for (const float z : {0.0f, 48.0f}) {
+        const vec2 point{ground.x, ground.y - z};
+        const auto floor = v.point_on_floor(v.to_screen_upright(ground, point), z);
+        ASSERT_TRUE(floor.has_value());
+        EXPECT_NEAR(floor->x, ground.x, 1e-2f);
+        EXPECT_NEAR(floor->y, ground.y, 1e-2f);
+        const vec2 card = v.to_world_upright(ground, v.to_screen_upright(ground, point));
+        EXPECT_NEAR(card.x, point.x, 1e-2f);
+        EXPECT_NEAR(card.y, point.y, 1e-2f);
+      }
+    }
+}
+
+TEST(View2dIsometricTest, GroundVectorUndoesTheForeshortening) {
+  for (const auto direction : kQuarters) {
+    const view_2d v = isometric_view(direction);
+    const vec2 pixels{24.0f, -10.0f};
+    const vec2 ground = v.ground_vector({pixels.x / v.zoom, pixels.y / v.zoom});
+    const vec2 drawn = v.to_screen(v.camera + ground) - v.to_screen(v.camera);
+    EXPECT_NEAR(drawn.x, pixels.x, 1e-3f);
+    EXPECT_NEAR(drawn.y, pixels.y, 1e-3f);
+  }
+}
+
+TEST(View2dIsometricTest, VisibleRectCoversTheScreen) {
+  for (const float perspective : {0.0f, 0.35f})
+    for (const auto direction : kQuarters) {
+      const view_2d v = isometric_view(direction, perspective);
+      const rect seen = v.visible_rect();
+      for (const float x : {0.0f, 640.0f})
+        for (const float y : {0.0f, 480.0f}) {
+          const vec2 p = v.to_world(vec2{x, y} + v.origin);
+          EXPECT_GE(p.x, seen.min.x - 0.1f);
+          EXPECT_LE(p.x, seen.max.x + 0.1f);
+          EXPECT_GE(p.y, seen.min.y - 0.1f);
+          EXPECT_LE(p.y, seen.max.y + 0.1f);
+        }
+    }
+}
+
+TEST(View2dIsometricTest, TurnRectBoundsAllFourCorners) {
+  const view_2d v = isometric_view(genie::view_heading::north);
+  const rect r{{100.0f, 50.0f}, {132.0f, 82.0f}};
+  const rect turned = v.turn_rect(r);
+  for (const vec2 corner : {r.min, vec2{r.max.x, r.min.y}, r.max, vec2{r.min.x, r.max.y}}) {
+    const vec2 p = v.turn(corner);
+    EXPECT_GE(p.x, turned.min.x - 1e-3f);
+    EXPECT_LE(p.x, turned.max.x + 1e-3f);
+    EXPECT_GE(p.y, turned.min.y - 1e-3f);
+    EXPECT_LE(p.y, turned.max.y + 1e-3f);
+  }
+}

@@ -21,13 +21,10 @@ namespace {
 /// Tiles: 1 Full occluder, 2 no occluder, 3 Collision occluder with Full
 /// collision, 4 Collision occluder with a RampRight collision, 5 Full occluder
 /// without collision, 6 Collision occluder without collision.
-std::shared_ptr<genie::tileset_asset> occluder_set(genie::tile_orientation o = genie::tile_orientation::Orthogonal) {
+std::shared_ptr<genie::tileset_asset> occluder_set() {
   genie::tileset_definition def;
   def.atlas = "a.atlas";
-  def.grid.orientation = o;
   def.grid.tile_size = {16, 16};
-  if (o == genie::tile_orientation::Hexagonal)
-    def.grid.hex_side = 8;
   auto add = [&](int32_t id, const char* occluder, const char* collision) {
     genie::tile_def t;
     t.id = id;
@@ -135,30 +132,6 @@ TEST_F(TilemapOccluder, CollisionTilesFollowTheirCollisionShapes) {
   EXPECT_EQ(o.shapes[0].size(), 4u);
   EXPECT_EQ(o.shapes[1].size(), 3u);
   EXPECT_TRUE(o.loops.empty());
-}
-
-TEST_F(TilemapOccluder, IsometricCellsMergeIntoOneDiamondOutline) {
-  auto ts = occluder_set(genie::tile_orientation::Isometric);
-  (*map)["cell_size"_key] = std::vector<float>{16.0f, 16.0f};
-  map->set_tiles({{0, 0}}, {1});
-  auto one = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
-  ASSERT_EQ(one.loops.size(), 1u);
-  EXPECT_EQ(one.loops[0].size(), 4u);
-  map->set_tiles({{1, 0}}, {1});
-  auto two = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
-  EXPECT_EQ(two.loops.size(), 1u); // adjacent cells share an edge
-}
-
-TEST_F(TilemapOccluder, HexCellsShareEdges) {
-  auto ts = occluder_set(genie::tile_orientation::Hexagonal);
-  map->set_tiles({{0, 0}}, {1});
-  auto one = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
-  ASSERT_EQ(one.loops.size(), 1u);
-  EXPECT_EQ(one.loops[0].size(), 6u);
-  map->set_tiles({{1, 0}}, {1});
-  auto two = genie::tilemap_chunk_occluders(*map, *ts, {0, 0});
-  ASSERT_EQ(two.loops.size(), 1u);
-  EXPECT_EQ(two.loops[0].size(), 10u);
 }
 
 TEST_F(TilemapOccluder, FieldsDefault) {

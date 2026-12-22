@@ -464,7 +464,7 @@ class Builder:
         return {
             "format": 1,
             "atlas": atlas,
-            "grid": {"orientation": "Orthogonal", "tile_size": list(tile_size)},
+            "grid": {"tile_size": list(tile_size)},
             "properties": [{"name": n, "type": t, "default": defaults[t]} for n, t in sorted(self.schema.items())],
             "groups": list(self.terrain_groups.values()) + self.stamps,
             "tiles": [self.tiles[i] for i in sorted(self.tiles) if i not in self.hidden - self.used],

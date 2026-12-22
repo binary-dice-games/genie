@@ -353,7 +353,7 @@ is a wall or every tile is floor. Walls and floor go on separate tilemaps.
 
 **Tile cards.** A drawn tile of an `Upright` map is the card of 3.1 with its
 base `B` at the **bottom-centre of the tile's image rect** (spec 30 6.5: the
-bottom edge of its cell, so the bottom vertex of an isometric or hex cell),
+bottom edge of its cell),
 lateral extent the image width and height the image height. A wall drawn as
 a row of tiles is a row of adjacent cards, so its shadow is continuous; a
 wall running up the screen is a stack of cards at different `y`, and the

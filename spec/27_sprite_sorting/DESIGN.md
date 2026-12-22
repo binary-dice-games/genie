@@ -309,7 +309,7 @@ front):
 |---|---|---|
 | `Index` | `(sort_order, hierarchy index)` | Default. Hand-layered scenes, UI, ground decals. Makes "unsorted" deterministic. |
 | `YSort` | `(sort_order, sort_point.y, sort_point.x, id)` | Top-down and 3/4 views. |
-| `Axis` | `(sort_order, dot(sort_point, sort_axis), sort_point.x, id)` | X-sort, isometric (`{1, 1}`), slanted views. |
+| `Axis` | `(sort_order, dot(sort_point, sort_axis), sort_point.x, id)` | X-sort, slanted views. |
 
 - `hierarchy index` is the position of the group root in the layer's
   `"objects"` collection.

@@ -163,7 +163,7 @@ A tile gets the property `occluder` (beside `collision`, spec 30 5.3):
 | Value | Shape |
 |---|---|
 | `None` (default) | Nothing. Existing tilesets are unchanged. |
-| `Full` | The whole cell: a rectangle (orthogonal), diamond (isometric) or hexagon (hex), in the ground plane. |
+| `Full` | The whole cell, in the ground plane. |
 | `Collision` | The tile's collision polygons (`tilemap_chunk_collision()`: `Full`, ramps, the `Sprite` collider). Walls authored for physics block light with no extra work; a tile can also collide without blocking (a fence) or block without colliding (a window pane). |
 
 `TilemapComponent` (category "Occlusion"):
@@ -179,8 +179,8 @@ A tile gets the property `occluder` (beside `collision`, spec 30 5.3):
 1. Collect the occluding cells of the chunk. (The "light inside" test needs
    closed loops, so a chunk's outline is closed on its own; neighbouring
    chunks' outlines touch at the seam and the row sweep merges them, 3.3.)
-2. Orthogonal `Full` cells merge into rectangles by the greedy row-run rule of
-   `tilemap_chunk_collision()`; isometric and hex cells stay one polygon each.
+2. `Full` cells merge into rectangles by the greedy row-run rule of
+   `tilemap_chunk_collision()`.
 3. **Shared edges cancel** within the chunk: edges are keyed by their integer
    endpoints in cell coordinates; an edge present with both orientations (two
    adjacent occluding cells) is removed. Collinear neighbours then merge. The result is
@@ -253,8 +253,7 @@ visibility map **at that ground point**, so:
 
 - a character behind a wall is dark from head to feet (its base is behind the
   wall) and a tree trunk's whole card is lit or dark as one;
-- the same code is right in orthographic and tilted views, on isometric and hex
-  maps, with no screen-space stamping, no draw-order replay and no erase pass
+- the same code is right in orthographic, tilted and isometric views, with no screen-space stamping, no draw-order replay and no erase pass
   (spec 33 3.3 needs those because the mask is in screen space);
 - a wall's own face is lit when the light is in front of it (its base is on
   the near edge, inside the bias) and, when the light is behind, is already
@@ -486,8 +485,8 @@ count keeps the CPU rows cheap.
   mask filtering; 16-bit encode/decode round trip within one step of the reach;
   wrap at angle +-pi; directional rows at several angles; edge-overflow cap.
 - **Tile geometry** (`src/scene/tests`): a 1xN wall is four edges; an L-shape
-  six; a ring (hole) gives two loops; chunk-border cells cancel seams; isometric
-  and hex cells; `Collision` follows ramps; `occlusion = false` yields nothing;
+  six; a ring (hole) gives two loops; chunk-border cells cancel seams;
+  `Collision` follows ramps; `occlusion = false` yields nothing;
   tile edits and page switches dirty the chunk.
 - **Component tests**: defaults, round trip, clone, accessors; `Auto` source
   resolution; `Footprint` centred on the floor point, width 0 = sprite width;

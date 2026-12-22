@@ -8,6 +8,10 @@ references ("DESIGN 4.3") point into that document. Follow the steps in
 order. Update this plan before diverging from it, and tag each step with
 its result when done (`[done]`, `[done, deviated: ...]`).
 
+The isometric and hexagonal grids these steps built were removed later
+([../61_isometric_view/DESIGN.md](../61_isometric_view/DESIGN.md)); the steps
+are kept as they were done.
+
 Every step keeps the native build, the `wasm` preset and all existing tests
 green. Until step 9, nothing draws tiles, and no existing scene, atlas or
 test changes behavior: a `.meta` without `"slices"` bakes a byte-identical

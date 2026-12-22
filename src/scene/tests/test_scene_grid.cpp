@@ -132,7 +132,7 @@ TEST_F(SceneGrid, ChildSliceFollowsItsParent) {
 TEST_F(SceneGrid, MapCellsSnapToTheNearestLatticePoint) {
   auto sc = make_scene("Floor");
   auto map = add_map(21.0f, -7.0f, 16.0f);
-  ASSERT_TRUE(map->on_scene_grid(nullptr));
+  ASSERT_TRUE(map->on_scene_grid());
   EXPECT_EQ(map->grid_origin(), (genie::grid_cell{1, 0, 0}));
   const genie::transform2d world = map->world_transform();
   EXPECT_FLOAT_EQ(world.tx, 16.0f);
@@ -222,7 +222,7 @@ TEST_F(SceneGrid, SnappedMapsIgnoreRotationAndScale) {
 TEST_F(SceneGrid, DetachedMapKeepsItsOwnCell) {
   auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
   (*map)["cell_size"_key] = std::vector<float>{20.0f, 10.0f};
-  EXPECT_FALSE(map->on_scene_grid(nullptr));
+  EXPECT_FALSE(map->on_scene_grid());
   EXPECT_FLOAT_EQ(map->cell_size(nullptr).x, 20.0f);
   EXPECT_FLOAT_EQ(map->cell_size(nullptr).y, 10.0f);
 }
@@ -323,7 +323,7 @@ TEST_F(SceneGrid, TileSpriteKeepsItsPoseTransform) {
   auto sc = make_scene("Floor");
   genie::object& obj = add(21.0f, -7.0f, 0.0f);
   auto map = attach_sprite(obj);
-  EXPECT_FALSE(map->on_scene_grid(nullptr));
+  EXPECT_FALSE(map->on_scene_grid());
   auto* pose = dynamic_cast<genie::pose_component*>(obj.find_component("PoseComponent"_key));
   pose->set_rotation(0.5f);
   const genie::transform2d world = map->world_transform();

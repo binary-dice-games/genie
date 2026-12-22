@@ -24,7 +24,7 @@ every view direction, pitch and ground perspective; both backends and the GLES
 profile.
 
 Not in scope: occlusion between maps (3.3); tile sprites, sprites, particles
-and text as receivers or occluders; hexagonal maps.
+and text as receivers or occluders.
 
 It is unrelated to spec 50's *light occlusion*, which blocks a light's rays.
 Ambient occlusion has no light, direction or range.
@@ -111,8 +111,8 @@ The map's faces are darkened by the faces of the **same map** only. A scene
 that keeps its floor and its walls in separate maps gets no darkening where
 the two meet; to use the effect there, build both in one map from one tileset.
 
-An isometric map uses the same rule in its own lattice, with raised tiles as
-its occluders. Mirrored and subdivided maps need nothing special: the rule
+The rule reads the grid, not the view, so turned, side and isometric views
+(`spec/61_isometric_view/DESIGN.md`) darken the same edges. Mirrored and subdivided maps need nothing special: the rule
 works on cells, before the map's transform. A `TileSpriteComponent` ignores
 the field: its tiles are upright cards.
 
@@ -221,8 +221,8 @@ struct ao_band {
 size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 8>& out);
 ```
 
-Failure behaviour: an enabled hexagonal map, or one whose tileset is not
-loaded, draws without occlusion. Hexagonal maps log one warning.
+Failure behaviour: an enabled map whose tileset is not loaded draws without
+occlusion.
 
 ## 6. Design decisions
 
@@ -292,6 +292,5 @@ change.
 
 - Sprites: a contact blob under objects standing on a tilemap.
 - Occlusion between maps that share a lattice (D6).
-- Hexagonal maps: six edges, bands on the hexagon.
 - A tint colour, and stepped falloff to match low-resolution pixel art.
 - Contact lines along ramps.

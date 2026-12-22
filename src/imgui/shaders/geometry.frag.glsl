@@ -22,7 +22,7 @@ layout(location = 1) in float v_emissive;
 layout(location = 2) in vec4 v_color;
 layout(location = 3) in vec2 v_facing;
 layout(location = 4) in vec2 v_normal_sign;
-layout(location = 5) flat in float v_normal_swap;
+layout(location = 5) flat in float v_normal_turn;
 
 layout(location = 0) out vec4 out_albedo;
 layout(location = 1) out vec4 out_normal;
@@ -42,9 +42,13 @@ void main() {
   // Mirrored around the [0,1] encoding's centre for a flipped tile; x and y
   // swap first for ground turned a quarter by the view.
   vec2 normal_xy = texture(normal_tex, v_uv).xy - 0.5;
-  if (v_normal_swap > 0.5)
+  int normal_turn = int(v_normal_turn + 0.5); // bit 0: swap, bit 1: eighth of a turn
+  if (normal_turn == 1 || normal_turn == 3)
     normal_xy = normal_xy.yx;
-  normal_xy = normal_xy * v_normal_sign + 0.5;
+  normal_xy *= v_normal_sign;
+  if (normal_turn >= 2)
+    normal_xy = vec2(normal_xy.x - normal_xy.y, normal_xy.x + normal_xy.y) * 0.70710678;
+  normal_xy += 0.5;
 
   out_albedo = albedo;
   // Emissive in B, so alpha can carry coverage for the blend; the lighting

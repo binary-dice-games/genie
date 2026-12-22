@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Isometric view: the view_directions house, an ordinary volume tilemap with walls, two levels, collision and shadows, seen by a camera whose View Pitch is Isometric. T turns the camera.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps",
+    "topic:isometric"
+  ],
+  "authored_by": "ai"
+}

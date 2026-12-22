@@ -46,13 +46,9 @@ struct tile_property_def {
 
 /// @brief A tileset's grid (DESIGN 3.2 `"grid"`).
 struct tileset_grid {
-  tile_orientation orientation = tile_orientation::Orthogonal;
-  vec2 tile_size{32.0f, 32.0f};  ///< Atlas pixels; iso/hex: cell bounding box.
-  float hex_side = 0.0f;         ///< Atlas pixels, hexagonal only.
-  stagger_axis axis = stagger_axis::Y;
+  vec2 tile_size{32.0f, 32.0f}; ///< A cell in atlas pixels.
   friend bool operator==(const tileset_grid& a, const tileset_grid& b) {
-    return a.orientation == b.orientation && a.tile_size.x == b.tile_size.x && a.tile_size.y == b.tile_size.y &&
-        a.hex_side == b.hex_side && a.axis == b.axis;
+    return a.tile_size.x == b.tile_size.x && a.tile_size.y == b.tile_size.y;
   }
 };
 
@@ -152,7 +148,7 @@ bool validate_tileset(const tileset_definition& def, std::string& error);
 namespace baked {
 
 /// @brief Bumped whenever the baked tileset tree changes shape.
-constexpr uint32_t kTilesetFormatVersion = 1;
+constexpr uint32_t kTilesetFormatVersion = 2;
 
 /// @brief Encode @p def (already validated) as a baked `.tileset` file.
 std::vector<uint8_t> encode_tileset(const tileset_definition& def);

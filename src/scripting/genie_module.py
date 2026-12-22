@@ -544,12 +544,14 @@ class _Camera:
 
     @property
     def pitch(self):
-        """How the Game view looks at the scene: "Top" or "Side"."""
+        """How the Game view looks at the scene: "Top", "Side" or
+        "Isometric"."""
         return str(_genie.manager('ui').view_pitch())
 
     def view_to_world(self, dx, dy):
         """A screen direction as a world direction, so that "up" on a stick
-        or key moves up the screen in every view direction."""
+        or key moves up the screen in every view direction. Lengths are
+        ground lengths: an isometric view draws depth at half its size."""
         r = _genie.manager('ui').view_to_world(dx, dy)
         return (r.x, r.y)
 

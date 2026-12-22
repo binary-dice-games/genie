@@ -806,13 +806,15 @@ TEST_F(EditorShellTest, View3dButtonTogglesTheSceneViewsPerspective) {
   EXPECT_FALSE(ctx_->editor_manager->view_perspective());
 }
 
-TEST_F(EditorShellTest, PitchButtonTogglesTopAndSideWithoutAsking) {
+TEST_F(EditorShellTest, PitchButtonCyclesTopSideAndIsometricWithoutAsking) {
   // Every scene is the 3D grid (spec/56_scene_grid 3.6): no prompt.
   EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
   fire("scene.bar.pitch");
   EXPECT_EQ(ctx_->top_level_objects.count(bison::key_t{root_ + "_sideview"}), 0u);
   EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::side);
   EXPECT_EQ(ctx_->editor_manager->current_tile_surface(), genie::tile_surface::wall);
+  fire("scene.bar.pitch");
+  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::isometric);
   fire("scene.bar.pitch");
   EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
 }

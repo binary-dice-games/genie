@@ -28,16 +28,12 @@ using collision_polygon = std::vector<vec2>;
 
 /**
  * @brief The merged collision polygons of chunk @p chunk:
- *        - orthogonal `Full` cells merged greedily into rectangles (row
+ *        - `Full` cells merged greedily into rectangles (row
  *          runs, then runs with the same span on consecutive rows);
- *        - orthogonal `RampLeft`/`RampRight` cells as trapezoids under
+ *        - `RampLeft`/`RampRight` cells as trapezoids under
  *          their `ramp_heights` line, a row's consecutive ramps merged when
  *          their surface continues (same direction and slope, matching
- *          height at the shared edge);
- *        - isometric `Full` cells merged along each row into
- *          parallelograms;
- *        - hexagonal `Full` cells as one hexagon each.
- *        On isometric and hexagonal grids ramps count as `Full`.
+ *          height at the shared edge).
  * @param tileset  Must be loaded.
  */
 std::vector<collision_polygon> tilemap_chunk_collision(

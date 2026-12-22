@@ -1,12 +1,6 @@
 """Tiles atlas for the tilemap demos (spec/30_tilemaps): a 128x128 house the
 atlas toolchain slices into a 4x4 stamp, small village props, a stone wall
-tile that casts shadows (spec/33_2d_shadows), side-view
-ramps, and isometric (64x32 diamond) and hexagonal (32x28 pointy-top)
-terrain sets with every corner transition.
-
-Corner bits follow the tileset convention: bit i marks vertex i as the
-second terrain (square/diamond: TL=1, TR=2, BR=4, BL=8; hexagon: clockwise
-from the top vertex).
+tile that casts shadows (spec/33_2d_shadows) and side-view ramps.
 """
 
 import json
@@ -20,8 +14,6 @@ from terrain import paint_material
 
 ATLAS = "tiles"
 T = 32
-ISO_W, ISO_H = 64, 32
-HEX_W, HEX_H, HEX_SIDE = 32, 28, 14
 
 
 # ── Village props ────────────────────────────────────────────────────────────
@@ -122,66 +114,6 @@ def ramp(rising_right: bool, h0: float, h1: float) -> Canvas:
     return c
 
 
-# ── Isometric diamonds ───────────────────────────────────────────────────────
-
-
-def _iso_uv():
-    yy, xx = np.mgrid[0:ISO_H, 0:ISO_W]
-    a = (xx + 0.5 - ISO_W / 2) / (ISO_W / 2)
-    b = (yy + 0.5) / (ISO_H / 2)
-    u, v = (a + b) / 2, (b - a) / 2
-    inside = (u >= 0) & (u < 1) & (v >= 0) & (v < 1)
-    return u, v, inside
-
-
-def iso_tile(base: str, overlay: str, bits: int) -> Canvas:
-    """A diamond of ``base`` with ``overlay`` at the corners in ``bits``."""
-    c = Canvas(ISO_W, ISO_H)
-    u, v, inside = _iso_uv()
-    tl, tr, br, bl = [(bits >> i) & 1 for i in range(4)]
-    f = tl * (1 - u) * (1 - v) + tr * u * (1 - v) + br * u * v + bl * (1 - u) * v
-    paint_material(c, inside, base)
-    if bits:
-        paint_material(c, inside & (f > 0.5), overlay)
-    return c
-
-
-# ── Hexagons (pointy-top) ────────────────────────────────────────────────────
-
-
-def _hex_vertices():
-    slant = (HEX_H - HEX_SIDE) / 2
-    return [(HEX_W / 2, 0), (HEX_W, slant), (HEX_W, slant + HEX_SIDE), (HEX_W / 2, HEX_H),
-            (0, slant + HEX_SIDE), (0, slant)]
-
-
-def hex_tile(base: str, overlay: str, bits: int) -> Canvas:
-    """A hexagon of ``base`` with ``overlay`` at the vertices in ``bits``:
-    the value is interpolated over the triangle fan from the centre (whose
-    value is the vertex mean), so along an edge it depends only on that
-    edge's two vertices and neighbouring tiles meet seamlessly."""
-    c = Canvas(HEX_W, HEX_H)
-    verts = _hex_vertices()
-    vals = [(bits >> i) & 1 for i in range(6)]
-    cx, cy, cv = HEX_W / 2, HEX_H / 2, sum(vals) / 6.0
-    yy, xx = np.mgrid[0:HEX_H, 0:HEX_W]
-    px, py = xx + 0.5, yy + 0.5
-    value = np.full((HEX_H, HEX_W), -1.0)
-    for i in range(6):
-        (ax, ay), (bx, by) = verts[i], verts[(i + 1) % 6]
-        det = (ay - by) * (cx - bx) + (bx - ax) * (cy - by)
-        l1 = ((ay - by) * (px - bx) + (bx - ax) * (py - by)) / det  # weight of the centre
-        l2 = ((by - cy) * (px - bx) + (cx - bx) * (py - by)) / det  # weight of vertex a
-        l3 = 1 - l1 - l2
-        inside = (l1 >= -1e-6) & (l2 >= -1e-6) & (l3 >= -1e-6)
-        value = np.where(inside & (value < 0), l1 * cv + l2 * vals[i] + l3 * vals[(i + 1) % 6], value)
-    inside = value >= 0
-    paint_material(c, inside, base)
-    if bits:
-        paint_material(c, inside & (value > 0.5), overlay)
-    return c
-
-
 # ── Build ────────────────────────────────────────────────────────────────────
 
 
@@ -201,10 +133,6 @@ def build() -> None:
     ramp(True, 0.5, 1.0).save(out, "ramp-right-high", outline=False)
     ramp(False, 0.0, 0.5).save(out, "ramp-left-low", outline=False)
     ramp(False, 0.5, 1.0).save(out, "ramp-left-high", outline=False)
-    for bits in range(16):
-        iso_tile("grass", "sand", bits).save(out, f"iso-grass-sand-{bits:02d}", outline=False)
-    for bits in range(64):
-        hex_tile("grass", "water", bits).save(out, f"hex-grass-water-{bits:02d}", outline=False)
     # The house is sliced into 32x32 stamp pieces by the atlas toolchain.
     meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": ATLAS}], "output_name": ATLAS,
             "page_size": 2048, "filter": "nearest", "padding": 2,

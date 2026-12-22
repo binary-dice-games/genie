@@ -23,18 +23,11 @@ constexpr int32_t kTransitionBase = 1000;
 
 /// @brief Adds full tiles for @p groups and every corner transition for
 ///        each pair in @p pairs (`kTransitionBase + pair * 64 + bits`).
-genie::tileset_definition terrain_set(genie::tile_orientation o, const std::vector<std::string>& names,
+genie::tileset_definition terrain_set(const std::vector<std::string>& names,
     const std::vector<std::pair<int32_t, int32_t>>& pairs) {
   genie::tileset_definition def;
   def.atlas = "a.atlas";
-  def.grid.orientation = o;
-  if (o == genie::tile_orientation::Isometric)
-    def.grid.tile_size = {64, 32};
-  if (o == genie::tile_orientation::Hexagonal) {
-    def.grid.tile_size = {32, 28};
-    def.grid.hex_side = 14;
-  }
-  const int n = o == genie::tile_orientation::Hexagonal ? 6 : 4;
+  const int n = genie::kTileVertices;
   for (size_t i = 0; i < names.size(); ++i) {
     genie::tile_group g;
     g.id = static_cast<int32_t>(i) + 1;
@@ -103,9 +96,9 @@ struct TileAutotile : public ::testing::Test {
         const genie::tile_def* t = ts->tile(map->get_tile({x, y}));
         ASSERT_NE(t, nullptr) << x << "," << y;
         auto v = grid.vertex_ids({x, y});
-        ASSERT_EQ(t->corners.size(), static_cast<size_t>(v.count));
-        for (int i = 0; i < v.count; ++i) {
-          auto [it, inserted] = seen.emplace(v.ids[i], t->corners[static_cast<size_t>(i)]);
+        ASSERT_EQ(t->corners.size(), v.size());
+        for (int i = 0; i < genie::kTileVertices; ++i) {
+          auto [it, inserted] = seen.emplace(v[static_cast<size_t>(i)], t->corners[static_cast<size_t>(i)]);
           EXPECT_EQ(it->second, t->corners[static_cast<size_t>(i)]) << "cell " << x << "," << y << " vertex " << i;
         }
       }
@@ -136,7 +129,7 @@ struct TileAutotile : public ::testing::Test {
 // ── Terrain painting ─────────────────────────────────────────────────────────
 
 TEST_F(TileAutotile, SingleCellGetsTransitionRing) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass", "water"}, {{1, 2}}));
+  use(terrain_set({"grass", "water"}, {{1, 2}}));
   fill_area(5, 5, 1);
   auto r = paint({{2, 2}}, 2);
   EXPECT_TRUE(r.unresolved.empty());
@@ -150,31 +143,15 @@ TEST_F(TileAutotile, SingleCellGetsTransitionRing) {
 }
 
 TEST_F(TileAutotile, AllSixteenSquarePatternsResolve) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass", "water"}, {{1, 2}}));
+  use(terrain_set({"grass", "water"}, {{1, 2}}));
   fill_area(24, 24, 1);
   random_painting(24, 24, 2, 120);
   expect_consistent(24, 24);
   EXPECT_EQ(patterns(24, 24).size(), 16u);
-}
-
-TEST_F(TileAutotile, IsometricPatternsResolve) {
-  use(terrain_set(genie::tile_orientation::Isometric, {"grass", "water"}, {{1, 2}}));
-  fill_area(24, 24, 1);
-  random_painting(24, 24, 2, 120);
-  expect_consistent(24, 24);
-  EXPECT_EQ(patterns(24, 24).size(), 16u);
-}
-
-TEST_F(TileAutotile, HexPairResolves) {
-  use(terrain_set(genie::tile_orientation::Hexagonal, {"grass", "water"}, {{1, 2}}));
-  fill_area(24, 24, 1);
-  random_painting(24, 24, 2, 150);
-  expect_consistent(24, 24);
-  EXPECT_GT(patterns(24, 24).size(), 10u);
 }
 
 TEST_F(TileAutotile, ChoiceIsDeterministicPerCell) {
-  auto def = terrain_set(genie::tile_orientation::Orthogonal, {"grass"}, {});
+  auto def = terrain_set({"grass"}, {});
   for (int32_t id : {2, 3}) {
     genie::tile_def t = def.tiles[0];
     t.id = id;
@@ -217,7 +194,7 @@ TEST_F(TileAutotile, ZeroWeightNeverChosen) {
 
 TEST_F(TileAutotile, PropagationInsertsIntermediateGroup) {
   // forest(1) <-> field(2) <-> beach(3); no forest <-> beach tiles.
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"forest", "field", "beach"}, {{1, 2}, {2, 3}}));
+  use(terrain_set({"forest", "field", "beach"}, {{1, 2}, {2, 3}}));
   fill_area(11, 11, 3);
   auto r = paint({{5, 5}, {6, 5}}, 1);
   EXPECT_TRUE(r.unresolved.empty());
@@ -233,7 +210,7 @@ TEST_F(TileAutotile, PropagationInsertsIntermediateGroup) {
 }
 
 TEST_F(TileAutotile, MissingTransitionIsReportedUnresolved) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass", "lava"}, {}));
+  use(terrain_set({"grass", "lava"}, {}));
   fill_area(5, 5, 1);
   auto r = paint({{2, 2}}, 2);
   EXPECT_FALSE(r.unresolved.empty());
@@ -241,7 +218,7 @@ TEST_F(TileAutotile, MissingTransitionIsReportedUnresolved) {
 }
 
 TEST_F(TileAutotile, EmptyNeighboursStayEmpty) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass", "water"}, {{1, 2}}));
+  use(terrain_set({"grass", "water"}, {{1, 2}}));
   paint({{0, 0}}, 2);
   EXPECT_EQ(map->get_tile({0, 0}), 2);
   EXPECT_EQ(map->get_tile({1, 0}), 0);
@@ -249,7 +226,7 @@ TEST_F(TileAutotile, EmptyNeighboursStayEmpty) {
 }
 
 TEST_F(TileAutotile, EraseClearsCellsAndKeepsNeighbours) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass", "water"}, {{1, 2}}));
+  use(terrain_set({"grass", "water"}, {{1, 2}}));
   fill_area(5, 5, 1);
   paint({{2, 2}}, 2);
   int32_t neighbour = map->get_tile({3, 2});
@@ -260,7 +237,7 @@ TEST_F(TileAutotile, EraseClearsCellsAndKeepsNeighbours) {
 }
 
 TEST_F(TileAutotile, FillStopsAtOtherGroups) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass", "water", "sand"}, {}));
+  use(terrain_set({"grass", "water", "sand"}, {}));
   fill_area(6, 6, 1);
   // A wall of water at x = 3 splits the grass.
   map->set_tiles({{3, 0}, {3, 1}, {3, 2}, {3, 3}, {3, 4}, {3, 5}}, {2, 2, 2, 2, 2, 2});
@@ -271,7 +248,7 @@ TEST_F(TileAutotile, FillStopsAtOtherGroups) {
 }
 
 TEST_F(TileAutotile, FillIsBounded) {
-  use(terrain_set(genie::tile_orientation::Orthogonal, {"grass"}, {}));
+  use(terrain_set({"grass"}, {}));
   auto region = genie::fill_region(*map, *ts, {0, 0}, false);
   constexpr size_t kSide = 2 * genie::kTileChunkSize + 1;
   EXPECT_EQ(region.size(), kSide * kSide);
@@ -284,7 +261,7 @@ namespace {
 /// grass(1) terrain plus a 2x2 "house"(2) stamp with two variants and a
 /// 1x1 "well"(3) stamp.
 genie::tileset_definition stamp_set() {
-  auto def = terrain_set(genie::tile_orientation::Orthogonal, {"grass"}, {});
+  auto def = terrain_set({"grass"}, {});
   genie::tile_group house;
   house.id = 2;
   house.name = "house";
@@ -425,7 +402,7 @@ TEST_F(TileAutotile, EraseSinglePieceKeepsRest) {
 
 TEST_F(TileAutotile, TerrainFlowsAroundStamp) {
   auto def = stamp_set();
-  auto extra = terrain_set(genie::tile_orientation::Orthogonal, {"grass", "water"}, {{1, 2}});
+  auto extra = terrain_set({"grass", "water"}, {{1, 2}});
   // Add water(4) and grass<->water transitions to the stamp set.
   genie::tile_group water;
   water.id = 4;
@@ -460,17 +437,5 @@ TEST_F(TileAutotile, OneByOneStampIsUniqueTile) {
   genie::apply_paint(*map, r);
   EXPECT_EQ(map->get_tile({1, 1}), ts->group(3)->variants[0][0]);
   EXPECT_EQ(map->get_tile({0, 1}), 1);
-}
-
-TEST_F(TileAutotile, HexStampOriginKeepsEvenRow) {
-  auto def = stamp_set();
-  def.grid.orientation = genie::tile_orientation::Hexagonal;
-  def.grid.tile_size = {32, 28};
-  def.grid.hex_side = 14;
-  def.groups.erase(def.groups.begin());  // grass's corners would need 6 entries
-  def.tiles.erase(def.tiles.begin());
-  use(def);
-  EXPECT_EQ(genie::stamp_origin(*ts, *ts->group(2), {4, 4}), (tile_coord{4, 2}));  // 4 - 1 = 3 -> 2
-  EXPECT_EQ(genie::stamp_origin(*ts, *ts->group(2), {4, 5}), (tile_coord{4, 4}));
 }
 

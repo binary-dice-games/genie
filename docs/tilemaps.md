@@ -2,13 +2,15 @@
 
 genie paints 2D levels from a **tileset** (`.tileset`, an asset built on a
 texture atlas, generated at build time) onto **tilemaps** (a `TilemapComponent` on an object), in
-the spirit of [Tiled](https://www.mapeditor.org/). Grids can be orthogonal,
-isometric or hexagonal. Design: [spec/30_tilemaps/DESIGN.md](../spec/30_tilemaps/DESIGN.md).
+the spirit of [Tiled](https://www.mapeditor.org/). Cells are square or
+rectangular; for an isometric game, look at the same map with an
+[isometric camera](perspective.md#isometric-view). Design: [spec/30_tilemaps/DESIGN.md](../spec/30_tilemaps/DESIGN.md).
 
-The demo project has eight tilemap scenes (hub entry "Tilemaps", Tab cycles
+The demo project has several tilemap scenes (hub entry "Tilemaps", Tab cycles
 them): `tilemap` (terrain painting and a village of house stamps),
 `tilemap_platformer` (ramps), `tilemap_volume` and `tilemap_volume_perspective`
-(the same level [from the side](#side-view-platformers)), `tilemap_iso`, `tilemap_hex`,
+(the same level [from the side](#side-view-platformers)), `tilemap_isometric`
+(an ordinary map with walls and two levels in an isometric view),
 `tilemap_shadows` (stone-wall tiles casting shadows, see [Shadows](#shadows)) and
 `tilemap_ambient_occlusion` (see [Ambient occlusion](#ambient-occlusion)).
 
@@ -18,7 +20,7 @@ Maps made in Tiled itself can be [imported](importing.md).
 
 | Term | Meaning |
 |---|---|
-| **Tile** | One atlas image with an id, an optional group, its four corner groups (six on hex grids) and properties. |
+| **Tile** | One atlas image with an id, an optional group, its four corner groups and properties. |
 | **Terrain group** | Grass, sand, water...: painting a terrain picks one of its full tiles at random (by `weight`) and the transition tiles around it. |
 | **Transition tile** | A tile whose corners belong to two groups (grass in the top-left corner, water elsewhere). Painting chooses it automatically. |
 | **Stamp group** | A multi-tile object placed whole: a house sliced into 4 x 4 pieces, or a single-tile prop (rock, well). Variants are alternative layouts of the same size. |
@@ -28,7 +30,7 @@ Maps made in Tiled itself can be [imported](importing.md).
 
 Every scene has one cubic grid, the scene's **Cell Size** (default 32): a
 level is one cell tall, and physics and navigation keep one slice per level
-(or per depth row in a side-scroller). An orthogonal map's cells lie on that
+(or per depth row in a side-scroller). A map's cells lie on that
 grid, so maps of a scene always agree on levels and rows. Design:
 [spec/56_scene_grid/DESIGN.md](../spec/56_scene_grid/DESIGN.md).
 
@@ -39,7 +41,6 @@ grid, so maps of a scene always agree on levels and rows. Design:
   says how many map cells span one scene cell; 0 picks it from the map's
   **Cell Size** or the tileset's tile size (16 px tiles on a 32 px grid use
   2). A map with walls, ramps or upper levels always uses the scene cell.
-- Isometric and hex maps keep their own lattice.
 
 ## Making a tileset
 
@@ -68,7 +69,7 @@ images, so edit those and rebuild (Assets panel rebuild, or any build).
      "sources": [{"role": "images", "path": "../textures/terrain"},
                  {"role": "atlas", "path": "../textures/terrain.meta"}],
      "atlas": "textures/terrain.atlas",
-     "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+     "grid": {"tile_size": [32, 32]},
      "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
      "terrains": [{"name": "grass"},
                   {"name": "water", "properties": {"collision": "Full"}}],
@@ -82,7 +83,7 @@ images, so edit those and rebuild (Assets panel rebuild, or any build).
 | `.meta` key | Tiles it generates (names without the `_color` channel suffix) |
 |---|---|
 | `terrains` | Full tiles of the terrain: each name in `images` (default `tile-<name>`) and its numbered variants `<image>-<n>`. |
-| `transitions` | For each pair of terrains `{a}`, `{b}`: every image matching the pattern. Bit *i* of `{bits}` (`{bits:02}` zero-padded) marks corner *i* as `{b}` (squares and diamonds: top-left 1, top-right 2, bottom-right 4, bottom-left 8; hexagons: clockwise from the first vertex). All zeros / all ones are full tiles of `{a}` / `{b}`. |
+| `transitions` | For each pair of terrains `{a}`, `{b}`: every image matching the pattern. Bit *i* of `{bits}` (`{bits:02}` zero-padded) marks corner *i* as `{b}` (top-left 1, top-right 2, bottom-right 4, bottom-left 8). All zeros / all ones are full tiles of `{a}` / `{b}`. |
 | `stamps` | One variant per image in `images` (default the stamp's name) and its numbered variants; a sliced image gives one tile per opaque piece. Also `anchor` (default bottom-left), `row_properties`, `variant_weights`. |
 | `loose` | Images placed only by exact painting (ramps). |
 | `tiles` | Overrides by image name: `weight`, `properties`, `frame_rate`. |
@@ -104,15 +105,14 @@ reported unresolved.
 | `collision` | Solid part of the cell |
 |---|---|
 | `None` | Nothing (default). |
-| `Full` | The whole cell (square, diamond or hexagon). |
+| `Full` | The whole cell. |
 | `RampRight` | Below a slope rising to the right. |
 | `RampLeft` | Below a slope rising to the left. |
 | `Sprite` | The collider drawn on the tile's image in its atlas ([sprite properties](animation.md#sprite-pivots-and-colliders)); the whole cell when the image has none. |
 
 `ramp_heights` `[low, high]` (fractions of the cell height, default
 `[0, 1]`) makes gentle slopes over several tiles: `[0, 0.5]` then
-`[0.5, 1]`. Ramps apply to orthogonal (side-view) maps; on isometric and
-hex maps they count as `Full`. Neighbouring solid cells and continuing
+`[0.5, 1]`. Neighbouring solid cells and continuing
 ramps merge into one shape, so bodies roll along without catching on tile
 seams. Set collision on a group (water) or on single tiles (a house's
 walls but not its roof). The navigation bake treats solid tiles as walls
@@ -189,11 +189,11 @@ toggles the grid overlay. Each stroke is one undo step.
 
 ## Walls, ramps and levels
 
-An orthogonal tilemap on the scene cell (Cell Divisions 1) has, besides the
+A tilemap on the scene cell (Cell Divisions 1) has, besides the
 floor tiles of its cells, the four side faces of the block on each cell,
 `north`, `east`, `south` and `west`, stacked in levels one cell tall, plus
-ramps and floors on upper levels: just paint them. Isometric, hex and
-subdivided maps, and tile sprites, hold floors of level 0 only (the Tiles
+ramps and floors on upper levels: just paint them. Subdivided maps and
+tile sprites hold floors of level 0 only (the Tiles
 panel hides the face buttons, and painting a face is refused). A map with
 walls ignores `flip_x`/`flip_y`. Design:
 [spec/57_one_tilemap_model/DESIGN.md](../spec/57_one_tilemap_model/DESIGN.md).
@@ -367,12 +367,12 @@ depth buffer and does no work for a map that has it off. The
   tiles.
 - Paint every side of a block that can be seen. A wall painted on one side only
   darkens what is in front of that side.
-- A floor tile that shows a whole block (top-down or isometric art) counts as
+- A floor tile that shows a whole block (top-down art) counts as
   one when its `occluder` is `Full`. The tile property `ambient_occluder`
   overrides this: `Full` makes any floor tile a block, `None` makes a tile
   darken nothing (a fence, a banner).
 - Ramps are darkened along their sides, and darken nothing.
-- Not drawn: on hexagonal maps, on tile sprites, on tiles whose image is smaller
+- Not drawn: on tile sprites, on tiles whose image is smaller
   than the cell, and on emissive maps (in proportion to Emissive). Sprites and
   other objects neither darken nor are darkened.
 
@@ -415,7 +415,7 @@ generator produces and what a hand-edited `<name>.tileset.json` holds):
 {
   "format": 1,
   "atlas": "textures/terrain.atlas",
-  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "grid": {"tile_size": [32, 32]},
   "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
   "groups": [
     {"id": 1, "name": "grass", "kind": "Terrain"},
@@ -433,8 +433,8 @@ generator produces and what a hand-edited `<name>.tileset.json` holds):
 }
 ```
 
-Hex grids add `"hex_side"` and `"stagger_axis"` (`"Y"` pointy-top, `"X"`
-flat-top) and use six corners.
+Every grid is orthogonal: an `"orientation"` other than `"Orthogonal"` (the
+isometric and hexagonal grids of older versions) fails the bake with a message.
 
 Saving edits made in the tile palette or with `save(path)` writes this JSON
 to `assets/<dir>/<name>.tileset.json` and switches the `.meta` to
@@ -449,8 +449,8 @@ anchored at the bottom of its cell and overlaps the cells above.
 
 A tilemap can be looked at from the side: `z` is height and `y` is depth,
 the same blocks the top view shows. In a `Vertical` scene each depth row of
-an orthogonal map collides in its own physics world; a map of floors only
-is the ground of its rows. An isometric or hex map has no side view. Design:
+a map collides in its own physics world; a map of floors only
+is the ground of its rows. Design:
 [spec/55_side_view/DESIGN.md](../spec/55_side_view/DESIGN.md).
 
 **Set-up.** Every scene is the 3D grid. On the scene set **Physics Plane**
@@ -458,7 +458,7 @@ to `Vertical` and **Cell Size** to the cell height; on the camera set **View
 Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
 `"nav_mode"`, `"elevation"` or `"depth"`) are not read.
 
-**Painting.** Switch the Scene view's **Top/Side** button. The tools paint
+**Painting.** Switch the Scene view's **Top / Side / Isometric** button. The tools paint
 columns and heights of one depth row (the Level control, `PgUp`/`PgDn`, picks
 it); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on

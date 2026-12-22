@@ -65,11 +65,11 @@ class TileToolTest : public test::GenieSessionTest {
     test::GenieSessionTest::TearDown();
   }
 
-  /// Writes the atlas and a tileset on @p grid: terrain grass (1, tile 1)
+  /// Writes the atlas and a tileset of 16 px cells: terrain grass (1, tile 1)
   /// and water (2, tile 2) with all corner transitions (tiles 100+bits),
   /// and a 2x2 stamp "house" (group 3, tiles 10-13, anchor bottom-left).
-  void write_tileset(const std::string& grid = R"({"orientation": "Orthogonal", "tile_size": [16, 16]})",
-      int corners = 4) {
+  void write_tileset() {
+    constexpr int corners = 4;
     auto dir = ctx_->resource_dir;
     std::filesystem::create_directories(dir / "textures");
     std::filesystem::create_directories(dir / "tilesets");
@@ -87,7 +87,7 @@ class TileToolTest : public test::GenieSessionTest {
       tiles += ", {\"id\": " + std::to_string(10 + i) + ", \"image\": \"x\", \"group\": 3, \"stamp_cell\": [" +
           std::to_string(i % 2) + ", " + std::to_string(i / 2) + "]}";
     bdg::genie::test::write_baked_tileset(dir / "tilesets/t.tileset",
-        R"({"atlas": "textures/t.atlas", "grid": )" + grid + R"(,
+        R"({"atlas": "textures/t.atlas", "grid": {"tile_size": [16, 16]},
           "groups": [{"id": 1, "name": "grass"}, {"id": 2, "name": "water"},
                      {"id": 3, "name": "house", "kind": "Stamp", "size": [2, 2], "variants": [[10, 11, 12, 13]]}],
           "tiles": [)" + tiles + "]}");
@@ -380,19 +380,6 @@ TEST_F(TileToolTest, FillPaintsConnectedRegion) {
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
 }
 
-TEST_F(TileToolTest, HexBrushPaintsHexRadius) {
-  write_tileset(R"({"orientation": "Hexagonal", "tile_size": [16, 16], "hex_side": 8})", 6);
-  build_scene();
-  use(genie::tile_tool::brush, kTile1);
-  ctx_->editor_manager->set_tile_brush_size(2);
-  // The cell under the viewport centre, whatever its hex offset.
-  ImVec2 centre(item_min_.x + 104.0f, item_min_.y + 104.0f);
-  frame(centre);
-  frame(centre, true);
-  frame(centre, false);
-  EXPECT_EQ(painted(), 7);
-}
-
 // -- Painting walls (spec/53_view_directions/DESIGN.md section 4) ------------
 
 TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
@@ -430,6 +417,36 @@ TEST_F(TileToolTest, EachViewPaintsItsOwnSlot) {
     EXPECT_EQ(map().get_tile(c.slot, std::nullopt, c.at), 0);
   }
   EXPECT_EQ(painted(), 0); // no floor tile
+}
+
+TEST_F(TileToolTest, AnIsometricViewPaintsTheSideUnderThePointer) {
+  write_tileset();
+  build_scene();
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::wall);
+  use(genie::tile_tool::brush, kTile1);
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::isometric);
+  genie::view_2d view;
+  view.pitch = genie::view_pitch::isometric;
+  view.heading = genie::view_heading::north_west;
+  view.size = {200.0f, 200.0f};
+  const auto paint_at = [&](genie::vec2 world) {
+    const genie::vec2 p = view.to_screen(world);
+    const ImVec2 at(item_min_.x + p.x, item_min_.y + p.y);
+    frame(at);
+    frame(at, true);
+    frame(at);
+  };
+  // Cell (1, 1) is a diamond: its south side is the left half's, its east side
+  // the right half's.
+  paint_at({1.2f * kCell, 1.8f * kCell});
+  EXPECT_EQ(map().get_tile({1, 1}, std::nullopt, {genie::tile_face::south, 0}), 1);
+  EXPECT_EQ(map().get_tile({1, 1}, std::nullopt, {genie::tile_face::east, 0}), 0);
+  paint_at({1.8f * kCell, 1.2f * kCell});
+  EXPECT_EQ(map().get_tile({1, 1}, std::nullopt, {genie::tile_face::east, 0}), 1);
+  // The floor brush paints the diamond under the pointer.
+  ctx_->editor_manager->set_tile_surface(genie::tile_surface::floor);
+  paint_at({2.5f * kCell, 0.5f * kCell});
+  EXPECT_EQ(map().get_tile({2, 0}), 1);
 }
 
 TEST_F(TileToolTest, WallStampRisesLevelByLevelAsOneUndoStep) {

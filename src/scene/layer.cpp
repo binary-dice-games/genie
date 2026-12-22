@@ -492,7 +492,7 @@ void register_layer() {
           std::vector<float>{0.0f, 1.0f},
           attr<DisplayName>("Sort Axis"),
           attr<Description>("Axis for the \"Axis\" sort mode: a larger projection of the sort point on it "
-                            "is drawn in front. (0, 1) is YSort; (1, 1) an isometric diamond."),
+                            "is drawn in front. (0, 1) is YSort."),
           attr<Category>("Sorting"), attr<Order>(9)});
   // Register the mode names so the Inspector and saved scenes show them.
   (void)"Index"_rkey;

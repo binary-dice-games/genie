@@ -1,6 +1,7 @@
 """View directions demo (spec/53_view_directions): a house painted on a
 volume tilemap, seen from all four sides. T turns the camera a quarter turn;
-walls of both grid axes stay joined under the perspective."""
+walls of both grid axes stay joined under the perspective. Also the isometric
+view demo (spec/61_isometric_view): the same house, another camera."""
 import genie
 from genie import Behaviour, vec2
 from scripts.common.demo import Buttons
@@ -30,6 +31,8 @@ class ViewTurn(Behaviour):
         # The same screen offset is another world offset in a turned view.
         for name in self.hud:
             x, y = self.hud[name]
+            if genie.camera.pitch == 'Isometric':
+                y *= 2 # the ground's depth is drawn at half its size
             genie.scene.find(name).pose.position = vec2(*genie.camera.view_to_world(x, y))
         status = genie.scene.find('Status')
         if status:

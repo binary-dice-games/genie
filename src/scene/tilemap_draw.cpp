@@ -17,6 +17,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <queue>
 #include <set>
 #include <tuple>
 
@@ -224,11 +225,7 @@ rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 i
   rect r;
   r.max.y = bounds.max.y;
   r.min.y = bounds.max.y - h;
-  if (grid.orientation() == tile_orientation::Orthogonal) {
-    r.min.x = bounds.min.x;
-  } else {
-    r.min.x = (bounds.min.x + bounds.max.x) * 0.5f - w * 0.5f;
-  }
+  r.min.x = bounds.min.x;
   r.max.x = r.min.x + w;
   return r;
 }
@@ -367,7 +364,7 @@ int tile_stack_rows(const tilemap_component& map, tile_coord cell) {
 }
 
 int tile_stack_rows(const tilemap_component& map, const tileset_asset* ts, tile_coord cell) {
-  if (!ts || map.flip_y() || ts->definition().grid.orientation != tile_orientation::Orthogonal)
+  if (!ts || map.flip_y())
     return 0;
   const tile_def* t = ts->tile(map.get_tile(cell));
   const tile_group* g = t ? ts->group(t->group) : nullptr;
@@ -456,21 +453,23 @@ volume_item tilemap_places::wall_item(tile_coord cell, face_ref at) const {
   const auto [from, to] = tile_face_segment(bounds, at.face);
   view_2d view;
   view.heading = heading_;
+  const float z = (map_.owner() ? placed_height(*map_.owner()) : 0.0f) +
+      static_cast<float>(at.level) * grid_.cell_size().y * world_.m11;
   if (is_floor_like(at.face))
-    return {true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, true};
-  const vec2 a = view.turn_vector(world_.apply(from)), b = view.turn_vector(world_.apply(to));
-  return {true, std::abs(a.y - b.y) > std::abs(a.x - b.x), (a + b) * 0.5f, at.level};
+    return {true, false, view.turn_vector(world_.apply((bounds.min + bounds.max) * 0.5f)), at.level, true, z};
+  const vec2 a = world_.apply(from), b = world_.apply(to);
+  // Which way it runs along the grid, seen from the quarter view.
+  const vec2 run = view.quarter_turn(b - a);
+  return {true, std::abs(run.y) > std::abs(run.x), view.turn_vector((a + b) * 0.5f), at.level, false, z};
 }
 
 // ── Wall faces ───────────────────────────────────────────────────────────────
 
 bool volume_drawable(const tilemap_component& map) {
-  const tileset_asset* ts = map.cached_tileset();
   const transform2d w = map.draw_transform();
-  const bool ok = (!loaded(ts) || ts->definition().grid.orientation == tile_orientation::Orthogonal) &&
-      std::abs(w.m01) < 1e-5f && std::abs(w.m10) < 1e-5f && w.m00 > 0.0f && w.m11 > 0.0f;
+  const bool ok = std::abs(w.m01) < 1e-5f && std::abs(w.m10) < 1e-5f && w.m00 > 0.0f && w.m11 > 0.0f;
   if (!ok && map.warn_walls_once())
-    log_warning(kLogScene, "tilemap: a map with walls needs an orthogonal grid and an unrotated, unmirrored object");
+    log_warning(kLogScene, "tilemap: a map with walls needs an unrotated, unmirrored object");
   return ok;
 }
 
@@ -543,7 +542,8 @@ std::optional<wall_draw> make_wall(const tilemap_component& map, const tileset_a
 /// @brief The view's side faces: on the eye's left, then its right.
 std::pair<tile_face, tile_face> side_faces(view_heading heading) {
   constexpr tile_face kLeft[] = {tile_face::west, tile_face::north, tile_face::east, tile_face::south};
-  return {kLeft[static_cast<size_t>(heading)], kLeft[(static_cast<size_t>(heading) + 2) % 4]};
+  const size_t h = static_cast<size_t>(quarter_heading(heading));
+  return {kLeft[h], kLeft[(h + 2) % 4]};
 }
 
 /// @brief Whether built face @p w is turned away from the eye (a side face
@@ -575,15 +575,22 @@ face_view face_view_of(const view_2d& view) {
   // side face on the viewer's left and right.
   constexpr tile_face kFront[] = {tile_face::south, tile_face::west, tile_face::north, tile_face::east};
   constexpr tile_face kLeft[] = {tile_face::west, tile_face::north, tile_face::east, tile_face::south};
-  const size_t h = static_cast<size_t>(view.heading);
+  const size_t h = static_cast<size_t>(quarter_heading(view.heading));
   face_view out;
   out.heading = view.heading;
   out.eye = view.camera;
   out.near_row = view.near_row;
   out.faces = face_bit(kFront[h]);
-  if (view.pitch == view_pitch::top || view.perspective != 0.0f)
+  if (view.pitch != view_pitch::side || view.perspective != 0.0f)
     out.faces |= face_bit(tile_face::floor) | kRampFaces;
-  if (view.perspective != 0.0f) {
+  if (is_diagonal(view.heading)) {
+    // Looking along the diagonal the viewer's right front face shows too.
+    // Perspective can show the others near the screen's edges; the drawn
+    // quad's winding tells (`cull_sides` judges by columns of a quarter view).
+    out.faces |= face_bit(kFront[(h + 3) % 4]);
+    if (view.perspective != 0.0f)
+      out.faces = kAllFaces;
+  } else if (view.perspective != 0.0f) {
     out.faces |= face_bit(kLeft[h]) | face_bit(kLeft[(h + 2) % 4]);
     out.cull_sides = true;
   }
@@ -709,6 +716,13 @@ volume_rows volume_rows_of(const tilemap_component& map, view_heading heading, v
   view.heading = heading;
   const transform2d world = map.world_transform();
   const vec2 size = map.grid(map.cached_tileset()).cell_size();
+  if (is_diagonal(heading)) {
+    const vec2 cell = view.quarter_turn(world.apply_vector(size));
+    volume_rows rows;
+    rows.lattice = volume_lattice{view.turn_vector(world.apply({0.0f, 0.0f})), {std::abs(cell.x), std::abs(cell.y)},
+        size.y * std::abs(world.m11)};
+    return rows;
+  }
   return {view.turn_vector(world.apply({0.0f, 0.0f})).y, std::abs(view.turn_vector(world.apply_vector(size)).y),
       view.turn_vector(camera).x};
 }
@@ -733,7 +747,155 @@ volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face
   return tilemap_places(map, heading).wall_item(cell, at);
 }
 
+namespace {
+
+/// @brief `volume_draw_order()` seen along the cells' diagonals. The faces
+///        shown are the near sides of cells, so on every screen column of the
+///        lattice they have one order: far cells first, then bottom up. An
+///        object is tied to the faces of the columns its card covers, and the
+///        ties are resolved by a topological sort that otherwise goes by
+///        depth.
+std::vector<size_t> lattice_draw_order(const std::vector<volume_item>& items, const volume_lattice& lattice) {
+  constexpr float kEps = 1e-3f;
+  const vec2 cell{lattice.cell.x > 0.0f ? lattice.cell.x : 1.0f, lattice.cell.y > 0.0f ? lattice.cell.y : 1.0f};
+  const float unit = lattice.level_height > 0.0f ? lattice.level_height : 1.0f;
+  // Lattice coordinates grow toward the viewer: u down-right, v down-left.
+  auto to_lattice = [&](vec2 p) {
+    const vec2 d = p - lattice.origin;
+    return vec2{(d.x + d.y) * view_2d::kDiagonal / cell.x, (d.y - d.x) * view_2d::kDiagonal / cell.y};
+  };
+  struct node {
+    std::vector<size_t> items; ///< Objects of one group stay together.
+    vec2 at;                   ///< Lattice coordinates.
+    int32_t u = 0, v = 0;      ///< A face: the cell whose near side or floor it is.
+    float depth = 0.0f;
+    float z = 0.0f;            ///< In levels.
+    std::vector<size_t> after; ///< Nodes drawn after this one.
+    size_t waits = 0;          ///< Undrawn nodes drawn before this one.
+  };
+  std::vector<size_t> order;
+  order.reserve(items.size());
+  std::vector<node> nodes;
+  std::vector<std::pair<float, size_t>> ground;
+  std::map<int32_t, std::vector<size_t>> columns;
+  for (size_t i = 0; i < items.size(); ++i) {
+    const volume_item& item = items[i];
+    node n;
+    n.items = {i};
+    n.at = to_lattice(item.point);
+    n.depth = n.at.x + n.at.y;
+    n.z = item.z / unit;
+    if (item.top && item.level == 0) {
+      ground.emplace_back(n.depth, i); // a ramp on the ground
+      continue;
+    }
+    if (!item.wall) {
+      const volume_item* last = i > 0 ? &items[i - 1] : nullptr;
+      if (last && !last->wall && !nodes.empty() && last->point.x == item.point.x && last->point.y == item.point.y &&
+          last->z == item.z)
+        nodes.back().items.push_back(i);
+      else
+        nodes.push_back(std::move(n));
+      continue;
+    }
+    n.u = static_cast<int32_t>(item.side ? std::lround(n.at.x) - 1 : std::floor(n.at.x));
+    n.v = static_cast<int32_t>(item.side || item.top ? std::floor(n.at.y) : std::lround(n.at.y) - 1);
+    // The cell's diamond spans two columns, each near side one of them.
+    if (item.top || item.side)
+      columns[n.u - n.v].push_back(nodes.size());
+    if (item.top || !item.side)
+      columns[n.u - n.v - 1].push_back(nodes.size());
+    nodes.push_back(std::move(n));
+  }
+  std::stable_sort(ground.begin(), ground.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (const auto& entry : ground)
+    order.push_back(entry.second);
+
+  auto tie_nodes = [&](size_t first, size_t second) {
+    nodes[first].after.push_back(second);
+    ++nodes[second].waits;
+  };
+  for (auto& [column, faces] : columns) {
+    std::stable_sort(faces.begin(), faces.end(), [&](size_t a, size_t b) {
+      const node &p = nodes[a], &q = nodes[b];
+      const bool pt = items[p.items[0]].top, qt = items[q.items[0]].top;
+      return std::make_tuple(p.u + p.v, p.z, !pt) < std::make_tuple(q.u + q.v, q.z, !qt);
+    });
+    for (size_t i = 1; i < faces.size(); ++i)
+      tie_nodes(faces[i - 1], faces[i]);
+  }
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    const volume_item& object = items[nodes[i].items[0]];
+    if (object.wall)
+      continue;
+    const vec2 at = nodes[i].at;
+    const float z = nodes[i].z;
+    // Screen x in columns: one is half a cell's diamond wide.
+    const float reach = std::max(object.half_width / (std::min(cell.x, cell.y) * view_2d::kDiagonal), 0.5f);
+    const auto lo = static_cast<int32_t>(std::floor(at.x - at.y - reach));
+    const auto hi = static_cast<int32_t>(std::floor(at.x - at.y + reach));
+    for (auto it = columns.lower_bound(lo); it != columns.end() && it->first <= hi; ++it) {
+      const std::vector<size_t>& faces = it->second;
+      std::optional<size_t> behind, front;
+      for (size_t f = 0; f < faces.size(); ++f) {
+        const node& face = nodes[faces[f]];
+        const volume_item& item = items[face.items[0]];
+        const bool past_u = at.x > static_cast<float>(face.u + 1) + kEps;
+        const bool past_v = at.y > static_cast<float>(face.v + 1) + kEps;
+        const bool past = item.top ? past_u || past_v : item.side ? past_u : past_v;
+        const bool above = z >= face.z + (item.top ? 0.0f : 1.0f) - 0.01f;
+        const bool over = at.x >= static_cast<float>(face.u) - kEps && at.y >= static_cast<float>(face.v) - kEps;
+        if (past || (above && over)) {
+          behind = f;
+          front.reset();
+        } else if (!above && !front) {
+          front = f;
+        }
+      }
+      if (behind)
+        tie_nodes(faces[*behind], i);
+      if (front)
+        tie_nodes(i, faces[*front]);
+    }
+  }
+
+  using entry = std::pair<float, size_t>;
+  std::priority_queue<entry, std::vector<entry>, std::greater<>> ready;
+  std::set<entry> waiting;
+  for (size_t i = 0; i < nodes.size(); ++i) {
+    if (nodes[i].waits == 0)
+      ready.emplace(nodes[i].depth, i);
+    else
+      waiting.emplace(nodes[i].depth, i);
+  }
+  while (!ready.empty() || !waiting.empty()) {
+    size_t i;
+    if (!ready.empty()) {
+      i = ready.top().second;
+      ready.pop();
+    } else {
+      // A wide card crossing a corner has no right order: the farthest goes.
+      i = waiting.begin()->second;
+      waiting.erase(waiting.begin());
+      nodes[i].waits = 0;
+    }
+    order.insert(order.end(), nodes[i].items.begin(), nodes[i].items.end());
+    for (const size_t next : nodes[i].after) {
+      node& n = nodes[next];
+      if (n.waits > 0 && --n.waits == 0) {
+        waiting.erase({n.depth, next});
+        ready.emplace(n.depth, next);
+      }
+    }
+  }
+  return order;
+}
+
+} // namespace
+
 std::vector<size_t> volume_draw_order(const std::vector<volume_item>& items, const volume_rows& rows) {
+  if (rows.lattice)
+    return lattice_draw_order(items, *rows.lattice);
   const float h = rows.height > 0.0f ? rows.height : 1.0f;
   // Row of a side wall: the one it spans. Of anything else: the row it
   // stands in, a point on a line belonging to the farther row.

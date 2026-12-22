@@ -109,10 +109,8 @@ std::vector<tile_coord> fill_region(const tilemap_component& map, const tileset_
 /**
  * @brief Places stamp group @p group with its anchor at @p cell (DESIGN
  *        4.3): variant @p variant, or a weighted-random one for -1. Cells
- *        whose layout entry is 0 keep their tiles. On hexagonal grids the
- *        origin is moved to an even row (pointy-top) or column (flat-top)
- *        so offset layouts keep their shape. With a @p region, only that
- *        part of the layout is placed (`crop_stamp()`).
+ *        whose layout entry is 0 keep their tiles. With a @p region, only
+ *        that part of the layout is placed (`crop_stamp()`).
  * @return The cells to change. Empty if @p group is not a stamp group or
  *         has no variants.
  */
@@ -120,8 +118,8 @@ paint_result place_stamp(const tilemap_component& map, const tileset_asset& tile
     int32_t group, int32_t variant, int32_t seed, const stamp_region& region = {});
 
 /// @brief The origin cell @p place_stamp would use for anchor cell
-///        @p cell (hex parity snapping included).
-tile_coord stamp_origin(const tileset_asset& tileset, const tile_group& group, tile_coord cell);
+///        @p cell.
+tile_coord stamp_origin(const tile_group& group, tile_coord cell);
 
 /// @brief The intact stamp covering @p cell, if any.
 std::optional<stamp_instance> find_intact_stamp(

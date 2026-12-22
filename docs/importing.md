@@ -54,8 +54,9 @@ terrains or tilesets can renumber the stamps scripts refer to.
 
 Layer data may be XML, CSV or base64 (uncompressed, zlib or gzip).
 
-Not imported: isometric, staggered and hexagonal maps; object and image
-layers; edge Wang sets and Wang tiles with unset corners; parallax factors;
+Not imported: isometric, staggered and hexagonal maps (genie's grids are
+orthogonal; see the [isometric view](perspective.md#isometric-view)); object and
+image layers; edge Wang sets and Wang tiles with unset corners; parallax factors;
 tile offsets; zstd data.
 
 ## Aseprite sprites (`.aseprite`, `.ase`)

@@ -7,12 +7,16 @@ one render path). Reference for the feature set: the
 isometric/hexagonal maps, terrain/Wang sets, stamps, custom properties,
 brush/fill/eraser/picker tools).
 
+Isometric and hexagonal grids were part of this design until
+[61_isometric_view](../61_isometric_view/DESIGN.md) removed them: every grid is
+orthogonal, and an isometric look is a view of it.
+
 ## 1. Purpose / Scope
 
 Tile-based level building in genie's editor:
 
 1. **`tileset_asset`** (`"TilesetAsset"`, `.tileset` JSON): the tiles of one
-   texture atlas, on one grid shape (orthogonal, isometric or hexagonal),
+   texture atlas, on a grid of square or rectangular cells,
    grouped into named **groups**: *terrain* groups (forest, beach, field,
    ...) with their **transition tiles**, and *stamp* groups (a single tile,
    or a multi-tile object such as a house, placed as a whole). Every tile
@@ -32,7 +36,7 @@ Tile-based level building in genie's editor:
 Pages, play-once playback, mirroring a whole map and sorting it as one unit
 are spec/45_animated_tilemap, which extends this design.
 
-Not in scope (section 11 lists follow-ups): staggered isometric maps,
+Not in scope (section 11 lists follow-ups): non-orthogonal grids (spec 61),
 flipped/rotated single tiles, edge-based and mixed Wang sets, per-cell instance
 properties, Tiled `.tmx`/`.tsx` export (import is `tools/import`,
 docs/importing.md), sprite shaders on
@@ -42,7 +46,7 @@ tilemaps, polygon collision shapes beyond full cells and ramps.
 
 | Path | Change |
 |---|---|
-| `src/math/tile_grid.hpp` | New, header-only (`genie_math`): cell/vertex/world geometry for the three orientations (section 3.1). |
+| `src/math/tile_grid.hpp` | New, header-only (`genie_math`): cell/vertex/world geometry (section 3.1). |
 | `src/assets/tileset_asset.{hpp,cpp}` | New asset class, `.tileset` parse/serialize, lookup indices. |
 | `src/assets/atlas_asset.{hpp,cpp}` | Slice metadata on `atlas_image_entry`, `slices_of(source)`. |
 | `src/toolchains/texture_atlas_toolchain.{hpp,cpp}`, `asset_meta` | `"slices"` `.meta` option (section 3.5). |
@@ -56,7 +60,7 @@ tilemaps, polygon collision shapes beyond full cells and ramps.
 | `src/toolchains/tileset_toolchain.{hpp,cpp}` | The `tileset` toolchain (section 5.6). |
 | `src/server/genie_registry.cpp` | Registration. |
 | `src/scripting/` | Script exposure via `Scriptable` (no new bridge code). |
-| `projects/demo/assets/tilesets/`, demo scenes | An orthogonal terrain tileset from the existing `terrain` atlas, a sliced stamp, a ramp set, and small isometric and hex sample tilesets; one `tilemap` demo scene per orientation. |
+| `projects/demo/assets/tilesets/`, demo scenes | An orthogonal terrain tileset from the existing `terrain` atlas, a sliced stamp and a ramp set; `tilemap` demo scenes. |
 | `docs/tilemaps.md` | User guide (README "Further Documentation" row). |
 
 ## 2. Design Goals
@@ -68,9 +72,9 @@ tilemaps, polygon collision shapes beyond full cells and ramps.
 2. **One source of truth per cell.** A cell stores only a tile id. Group,
    corner and stamp-position information is looked up in the tileset, so
    maps never carry stale derived data and a tileset fix updates every map.
-3. **One algorithm for every grid.** Painting, transitions, stamps,
-   culling, sorting and collision work on a grid abstraction
-   (`tile_grid`), not on orthogonal-only arithmetic.
+3. **One kind of grid.** Painting, transitions, stamps, culling, sorting and
+   collision share one cell geometry (`tile_grid`); how it looks on screen is
+   the view's business (`view_2d`).
 4. **Tilemaps are cheap at scene scale.** Tiles are not objects: no
    Hierarchy rows, no per-tile RMI objects, chunked culling, one batch run
    per tileset atlas page in the common case.
@@ -89,27 +93,16 @@ tilemaps, polygon collision shapes beyond full cells and ramps.
 A small value type built from a tileset's `"grid"` and a tilemap's
 `"cell_size"`; every other part of this project goes through it.
 
-| Orientation | Cell shape | Coordinates | Vertices per cell |
-|---|---|---|---|
-| `Orthogonal` | Square/rectangle | `(x, y)`, +x right, +y down | 4: TL, TR, BR, BL |
-| `Isometric` | Diamond (Tiled "isometric", not staggered) | `(x, y)` along the two diamond axes; screen x = (x − y) · w/2, screen y = (x + y) · h/2 | 4: top, right, bottom, left (the grid-space TL, TR, BR, BL) |
-| `Hexagonal` | Hexagon, pointy-top (`stagger_axis` `Y`) or flat-top (`X`) | Offset `(col, row)`, odd rows (pointy) or odd columns (flat) shifted by half a cell | 6, clockwise from the top (pointy) or top-left (flat) |
+Cell `(x, y)` is the rectangle `[x w, (x + 1) w) x [y h, (y + 1) h)`, +x right,
++y down, with 4 vertices: TL, TR, BR, BL.
 
-Operations: `cell_to_local(c)` (cell bounding box and polygon),
-`local_to_cell(p)` (orthogonal/iso by inverse transform; hex by
-cube-coordinate rounding), `vertex_ids(c)` (canonical lattice ids, so the
-cells sharing a vertex agree on its id: 4 cells per vertex on
-orthogonal/iso, 3 on hex), `neighbours(c)` (4 or 6),
-`render_order(range)` (back to front: orthogonal row by row; isometric by
-`x + y` then `x`; hex row by row, and on flat-top within a row the
-unshifted columns before the shifted ones), `brush(c, n)` (an n × n
-grid-space square on orthogonal/iso, a hex-distance radius on hex) and
-`line(a, b)` (cells between two mouse samples). `cell_size` is the cell's
-bounding box in world units; hex also uses `hex_side` (the length of the
-flat edges, Tiled's "hex side length") scaled the same way.
+Operations: `cell_bounds(c)` and `cell_polygon(c)`, `local_to_cell(p)`,
+`vertex_ids(c)` (canonical lattice ids, so the 4 cells sharing a vertex agree
+on its id), `neighbours(c)` (4), `touching(c)` (8), `render_order(range)` (row
+by row), `brush(c, n)` (an n × n square) and `line(a, b)` (cells between two
+mouse samples). `cell_size` is the cell in world units.
 
-Chunks are 16 × 16 in cell coordinates for every orientation; their world
-AABB comes from `tile_grid`.
+Chunks are 16 × 16 cells.
 
 ### 3.2 `tileset_asset`
 
@@ -125,7 +118,7 @@ writes.
 | Field | Type | Meaning |
 |---|---|---|
 | `"atlas"` | `string` | Sandbox-relative `.atlas` path; every tile image comes from it. |
-| `"grid"` | `dynamic_ptr` | `{orientation, tile_size, hex_side, stagger_axis}`: `orientation` `key_t` (`Orthogonal` default), `tile_size` `vec2` in atlas pixels (default `[32, 32]`; for iso/hex the cell's bounding box), `hex_side` `float` px, `stagger_axis` `key_t` (`X`/`Y`, hex only). |
+| `"grid"` | `dynamic_ptr` | `{tile_size}`: `vec2` in atlas pixels (default `[32, 32]`). |
 | `"next_tile_id"`, `"next_group_id"` | `int32` | Next ids to assign; ids are never reused. |
 | `"groups"` | `dynamic_ptr` array | Group records (below), in palette order. |
 | `"tiles"` | `dynamic_ptr` array | Tile records (below). |
@@ -318,10 +311,6 @@ pieces), so the house is always reassembled exactly as drawn. A
 `"house-b"` sliced the same way is added as a second variant of the same
 group with `add_stamp_variant()`, provided its size matches.
 
-Slicing is rectangular, which suits orthogonal maps. On isometric and hex
-maps a large object is usually one oversized tile (section 6.5); a stamp of
-pre-cut pieces also works there, laid out in that grid's cell coordinates.
-
 ## 4. Data Flow / Architecture
 
 ### 4.1 Load
@@ -369,12 +358,10 @@ again.
 
 **Terrain.** The model is Tiled's **corner Wang set**, on `tile_grid`
 vertices: every map vertex carries a terrain group, and a cell's tile is
-the one whose `"corners"` match its vertices (4 on orthogonal/iso, 6 on
-hex). The demo's `edge-<a>-<b>-NN` tiles already follow it on orthogonal
+the one whose `"corners"` match its 4 vertices. The demo's `edge-<a>-<b>-NN` tiles already follow it
 (`tools/demo_content/sprites/terrain.py`: bit TL = 1, TR = 2, BR = 4,
 BL = 8 marks the corners of group *b*; 14 transitions plus two full tiles
-cover a pair). A complete hex pair needs 62 transitions plus two full
-tiles; fewer still paints, with best matches (step 4).
+cover a pair). Fewer still paint, with best matches (step 4).
 
 Vertices are not stored (goal 2). `paint_group(cells, g)`:
 
@@ -401,9 +388,7 @@ Vertices are not stored (goal 2). `paint_group(cells, g)`:
    `set_tiles()`.
 
 **Stamps.** `place_stamp` writes the chosen variant's non-zero ids at
-`origin = anchor cell − "anchor"` plus each layout position (on hex grids
-the origin snaps to an even row or column, `stamp_origin()`, so the
-staggered layout keeps its shape), overwriting
+`origin = anchor cell − "anchor"` plus each layout position, overwriting
 whatever is there (including pieces of other stamps), and leaves
 neighbours alone. Stamp pieces read as "unknown" vertices to later terrain
 painting, so terrain flows around a stamp without replacing it unless
@@ -432,12 +417,10 @@ query's chunk entries into `kTilemapCell` (0xFFFE) or `kTilemapTileCell`
 - **`Index`/`Depth` layers**: the visible chunks of a tilemap collapse into
   one `{object, kTilemapCell}` entry, sorted like any object (its pose
   depth or hierarchy index); at that entry the renderer draws all visible
-  tiles in `tile_grid::render_order()`, which is what makes overlapping
-  isometric and hex tiles correct. Ground layers live here.
+  tiles in `tile_grid::render_order()`. Ground layers live here.
 - **`YSort`/`Axis` layers**: each visible non-empty tile is its own entry
   `{object, cell index, tile_x, tile_y}`, its sort point the bottom-centre
-  of its cell's bounding box in world space (the bottom vertex of an
-  isometric diamond; plus the tile's optional `sort_offset` property), each
+  of its cell's bounding box in world space (plus the tile's optional `sort_offset` property), each
   its own sorting group. Tall tiles and stamp pieces on the characters'
   layer then sort per tile against characters, as in Godot's y-sorted tile
   layers.
@@ -485,7 +468,7 @@ section 5.6).
 {
   "format": 1,
   "atlas": "textures/terrain.atlas",
-  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "grid": {"tile_size": [32, 32]},
   "properties": [{"name": "footstep", "type": "string", "default": "grass"}],
   "groups": [
     {"id": 1, "name": "grass", "kind": "Terrain", "color": [0.3, 0.7, 0.3, 1]},
@@ -511,9 +494,7 @@ section 5.6).
 }
 ```
 
-A hex tileset's `"grid"` is e.g. `{"orientation": "Hexagonal",
-"tile_size": [32, 28], "hex_side": 16, "stagger_axis": "Y"}` and its
-`"corners"` have six entries. Unknown keys are ignored; a `"format"` newer
+A `"grid"."orientation"` other than `"Orthogonal"` fails the load. Unknown keys are ignored; a `"format"` newer
 than supported fails the load (`state = failed`, logged). Every key but
 `"atlas"` is optional.
 
@@ -525,24 +506,21 @@ high side, +y down):
 | Value | Solid shape within the cell |
 |---|---|
 | `None` | Nothing. |
-| `Full` | The whole cell polygon (square, diamond or hexagon). |
+| `Full` | The whole cell. |
 | `RampRight` | Triangle/trapezoid under a line rising to the right: from the bottom-left corner at height `ramp_heights[0]` to the right edge at `ramp_heights[1]` (default a 45° diagonal on square cells). |
 | `RampLeft` | The mirror image: rising to the left. |
 | `Sprite` | The collider of the tile's (first-frame) atlas image mapped onto its quad, a separate polygon per cell (spec/27_sprite_sorting/DESIGN.md section 3.7); `Full` when the image has none. |
 
 Ramp heights let a gentle slope span tiles (`[0, 0.5]` then `[0.5, 1]`).
-Ramps are defined on orthogonal grids; on isometric and hex grids
-(top-down views) they are treated as `Full`, with one load warning.
 
 - `physics_manager` keeps one static Box2D body per tilemap object (owned
   in its id-keyed map, like rigidbodies), its shapes in world space. Per
   chunk the pure `tilemap_chunk_collision()` (`src/scene/tilemap_collision`,
   shared with navigation) merges shapes so bodies slide along runs without
-  catching on cell seams: `Full` cells into rectangles (orthogonal: greedy
-  row-then-column) or row parallelograms (isometric); a row of ramps whose
+  catching on cell seams: `Full` cells into rectangles (greedy
+  row-then-column); a row of ramps whose
   surface lines continue (same direction, matching heights at the shared
-  edge) into one polygon closed down to the cells' bottom edge; hex cells
-  as one hexagon each. Ramps are not merged with the `Full` cells beneath:
+  edge) into one polygon closed down to the cells' bottom edge. Ramps are not merged with the `Full` cells beneath:
   a body rolls from the merged ramp onto the floor without catching
   anyway. Once per tick (not per sub-step) a chunk whose revision, or the
   tileset's revision, changed since its last build has its shapes
@@ -555,7 +533,7 @@ Ramps are defined on orthogonal grids; on isometric and hex grids
   multiplies cell costs by `nav_cost`, like `NavTerrainComponent`. Tile
   data is baked, not live: repainting at runtime needs a re-bake.
 
-Orthogonal maps on the scene cell also hold wall faces on the grid lines,
+Maps on the scene cell also hold wall faces on the grid lines,
 which collide as thin strips, block navigation steps, cast shadows and
 occlude light: `spec/53_view_directions/DESIGN.md` section 3. There is one
 tilemap model, with no `"volume"` flag:
@@ -671,9 +649,8 @@ dropped on its `tileset` slot assigns it.
 ### 6.4 Name patterns
 
 `fill_transitions_from_pattern(a, b, "edge-grass-water-{bits:02}")` adds
-transition tiles for every `bits` in 1..2ⁿ−2 (n = vertex count) whose
-image exists, with corner i set to `b` where bit i is set (orthogonal and
-iso: TL = 1, TR = 2, BR = 4, BL = 8; hex: clockwise from the first vertex)
+transition tiles for every `bits` in 1..14 whose
+image exists, with corner i set to `b` where bit i is set (TL = 1, TR = 2, BR = 4, BL = 8)
 and `a` elsewhere — the demo pack's convention, and a two-click setup for
 any art following it. Tokens: `{bits}`, `{bits:02}`, `{a}`, `{b}` (group
 names).
@@ -681,31 +658,26 @@ names).
 ### 6.5 Oversized tiles
 
 An image larger than `tile_size` (a 32 × 64 tree) is scaled by
-`cell_size / tile_size` and anchored at its cell's bounding box: bottom-left
-on orthogonal maps, bottom-centre on isometric and hex maps (Tiled's
-conventions). Chunk culling AABBs grow by the tileset's largest overhang.
+`cell_size / tile_size` and anchored at its cell's bottom-left (Tiled's
+convention). Chunk culling AABBs grow by the tileset's largest overhang.
 A single oversized tile is the simple choice for decoration that needs no
 per-cell collision; a sliced stamp is the choice when parts need different
 collision or must sort separately against characters.
 
 ## 7. Design Decisions
 
-1. **Corner Wang sets on any grid, not blob or edge sets.** Corners need 16
-   tiles per pair on square/diamond cells and match the existing demo art
-   exactly; generalizing "corners" to the grid's vertices gives hex the same
-   algorithm. Blob (47-tile) sets need art the project does not have; edge
+1. **Corner Wang sets, not blob or edge sets.** Corners need 16
+   tiles per pair and match the existing demo art exactly. Blob (47-tile) sets need art the project does not have; edge
    sets suit roads/fences and are a follow-up in the same record shape.
 2. **Store tile ids only; derive vertex groups and stamp instances.**
    Rejected: storing a vertex-group grid or stamp-instance list beside the
    ids. Both can disagree with the tiles after an exact edit or a tileset
    change; deriving them from the tile, as Tiled does, cannot.
-3. **The grid belongs to the tileset.** Rejected: orientation on the
-   tilemap. Tiles are drawn for one cell shape and transition tiles have
-   its corner count, so a map with a different orientation could only
-   render garbage. The map keeps only `cell_size` (world scale).
-4. **Not staggered isometric.** Diamond isometric and hex cover the common
-   cases; staggered isometric is a coordinate variant `tile_grid` can add
-   later without touching anything else.
+3. **The tile size belongs to the tileset.** Tiles are drawn for one cell
+   shape. The map keeps only `cell_size` (world scale).
+4. **Orthogonal grids only.** Isometric and hexagonal grids existed and were
+   removed (spec 61): each later feature (walls, levels, the scene grid, the
+   side view, wall shadows) needed its own rules for them and got none.
 5. **Stamps are groups; a unique tile is a 1 × 1 stamp.** One concept for
    "place this object", whether one tile or 64. Slicing happens in the
    toolchain, which already pads, packs and pairs normals; recording each
@@ -775,7 +747,7 @@ collision or must sort separately against characters.
   spec 09/21 (tile tool, two panels, toolbar/menu items, dock layout
   version bump).
 - **wish:** none expected. Thumbnail grids, tabs, drag-and-drop and the
-  property grid use existing widgets; the hex/diamond transition template
+  property grid use existing widgets; the transition template
   and shape previews are drawn in the Viewport-style canvas genie already
   owns. If an implementation step finds a gap, it is proposed to the user
   first, per CLAUDE.md.
@@ -786,10 +758,8 @@ collision or must sort separately against characters.
 ## 10. Testing
 
 - `tile_grid`: `local_to_cell(cell_to_local(c)) == c` and vertex sharing
-  (4 or 3 cells agree on a vertex id) for each orientation and hex stagger
-  axis; render order back to front.
-- `tile_autotile`: all 16 square patterns and a sample of hex patterns
-  resolve; weighted choice determinism; propagation inserting an
+  (4 cells agree on a vertex id); render order back to front.
+- `tile_autotile`: all 16 patterns resolve; weighted choice determinism; propagation inserting an
   intermediate group; unresolved reporting; stamp placement with anchor,
   variant choice, overwriting, intact detection and whole-stamp erase.
 - Toolchain: slicing a 64 × 64 image at 16 px yields 16 named pieces with
@@ -800,25 +770,25 @@ collision or must sort separately against characters.
   `add_stamp_from_slices` order, `fill_transitions_from_pattern` against the
   demo names, corner-count validation, future `"format"` failing.
 - `tilemap_component`: chunk creation/erasure, `world_to_cell` under a
-  rotated/scaled parent for each orientation, save/load round trip,
+  rotated/scaled parent, save/load round trip,
   `set_tiles` return values.
 - Sorting: per-tile entries interleave with a character on a `YSort` layer;
-  one `kTilemapCell` on `Depth`; isometric overlap order.
+  one `kTilemapCell` on `Depth`.
 - Physics: merge counts for `Full` runs and continuous ramp runs; a dynamic
   circle rolls down a `RampRight` run and onto flat ground without
   stopping at seams; rebuild after repaint.
 - Editor: a brush stroke is one undo step; undo/redo restore exact ids.
 - `tileset` toolchain: tiles from image names, stable ids, failures on
   missing images (`src/toolchains/tests/test_tileset_toolchain.cpp`).
-- Render: `TilemapRenderTest.*` on a mock renderer; the hex demo scene's
-  screenshot on both backends (`tests/test_demo_lighting.cpp`); the demo
+- Render: `TilemapRenderTest.*` on a mock renderer; demo scene
+  screenshots on both backends (`tests/test_demo_lighting.cpp`); the demo
   scene builder (`tools/demo_content/scenes/genie_scene.py`) fails on
   unresolved cells or a broken stamp, and `DemoContentTilesets.*` check
   the demo tilesets against their atlas sources.
 
 ## 11. Future Work
 
-Staggered isometric; edge and mixed Wang sets; per-tile polygon collision
+Edge and mixed Wang sets; per-tile polygon collision
 editing and Box2D chain outlines; flipped/rotated single tiles; per-cell
 instance properties;
 live (non-baked) navigation updates from repainting; sprite

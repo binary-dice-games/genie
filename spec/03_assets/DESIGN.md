@@ -115,7 +115,7 @@ deadlock; this was hit and reproduced during implementation before the fix.
   mutex-guarded C++ member, never a field. See
   [../24_prefabs/DESIGN.md](../24_prefabs/DESIGN.md).
 - **`tileset_asset`** (`"TilesetAsset"`) — a `.tileset` JSON file: an
-  atlas path, a grid (orthogonal, isometric, hexagonal), terrain and stamp
+  atlas path, a tile size, terrain and stamp
   groups, tiles with corner groups, and a typed property schema. The
   definition is a C++ struct parsed with nlohmann JSON (bison keys are
   hashes, so names would be lost), mirrored into read-only fields; it is

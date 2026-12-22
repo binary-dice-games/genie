@@ -20,8 +20,11 @@ namespace bdg::genie::tileset_json {
 
 using json = nlohmann::json;
 
-const char* orientation_name(tile_orientation o);
-std::optional<tile_orientation> parse_orientation(const std::string& s);
+/// @brief Checks the `"orientation"` of a tileset's `"grid"` object: every
+///        grid is orthogonal, so only `"Orthogonal"` (or none) is accepted.
+/// @return `false` with @p error set otherwise.
+bool check_orientation(const json& grid, std::string& error);
+
 const char* property_type_name(tile_property_type t);
 std::optional<tile_property_type> parse_property_type(const std::string& s);
 

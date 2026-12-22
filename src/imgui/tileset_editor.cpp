@@ -58,7 +58,6 @@ struct editor_state {
   asset_ptr tileset_hold;
   asset_ptr atlas_hold;
   tileset_definition def;       ///< The baked definition with the `.meta`'s edits applied.
-  std::vector<ImVec2> outline;  ///< The cell polygon in a unit square.
   tileset_meta::source_info source;
   bool editable = false;
   bool valid = false;
@@ -146,16 +145,6 @@ void refresh(editor_state& st, context& gs) {
   st.revision = ts->revision();
   st.meta_time = time;
   st.dirty = false;
-
-  // The cell's outline in a unit square, for the overlays.
-  const tileset_grid& g = st.def.grid;
-  const tile_grid grid(g.orientation, g.tile_size, g.hex_side, g.axis);
-  const tile_polygon poly = grid.cell_polygon({0, 0});
-  const rect box = grid.cell_bounds({0, 0});
-  const vec2 extent{std::max(box.max.x - box.min.x, 1e-3f), std::max(box.max.y - box.min.y, 1e-3f)};
-  st.outline.clear();
-  for (int i = 0; i < poly.count; ++i)
-    st.outline.push_back({(poly.points[i].x - box.min.x) / extent.x, (poly.points[i].y - box.min.y) / extent.y});
 
   try {
     st.atlas_hold = gs.asset_manager->load(st.def.atlas, "AtlasAsset"_key);
@@ -314,6 +303,9 @@ std::string group_name(const tileset_definition& def, int32_t id) {
   return g ? g->name : std::string{};
 }
 
+/// @brief The cell in a unit square.
+const std::vector<ImVec2> kCellOutline{{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+
 /// @brief The cell outline (or a ramp's polygon) scaled into [@p a, @p a + @p size].
 void fill_poly(ImDrawList* dl, const std::vector<ImVec2>& unit, ImVec2 a, float size, ImU32 color, bool filled,
     float thickness = 1.5f, float inset = 0.0f) {
@@ -367,7 +359,7 @@ void draw_collision(ImDrawList* dl, const editor_state& st, tile_collision kind,
   case tile_collision::None:
     break;
   case tile_collision::Full:
-    fill_poly(dl, st.outline, at, size, kSolid, true);
+    fill_poly(dl, kCellOutline, at, size, kSolid, true);
     break;
   case tile_collision::Sprite:
     fill_poly(dl, {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, at, size, kSprite, true, 1.5f, 2.0f);
@@ -415,9 +407,9 @@ void draw_overlay(ImDrawList* dl, editor_state& st, const tile_def& tile, ImVec2
     if (std::holds_alternative<std::string>(p->value)) {
       const tile_occluder o = parse_tile_occluder(std::get<std::string>(p->value));
       if (o == tile_occluder::Full)
-        fill_poly(dl, st.outline, at, size, kOccluder, true, 2.0f, 2.0f);
+        fill_poly(dl, kCellOutline, at, size, kOccluder, true, 2.0f, 2.0f);
       else if (o == tile_occluder::Collision)
-        fill_poly(dl, st.outline, at, size, kOccluder, false, 1.5f, 2.0f);
+        fill_poly(dl, kCellOutline, at, size, kOccluder, false, 1.5f, 2.0f);
       if (o != tile_occluder::None)
         badge(dl, at, size, std::get<std::string>(p->value), kOccluder);
     }
@@ -425,7 +417,7 @@ void draw_overlay(ImDrawList* dl, editor_state& st, const tile_def& tile, ImVec2
     if (std::holds_alternative<std::string>(p->value)) {
       const tile_ambient_occluder o = parse_tile_ambient_occluder(std::get<std::string>(p->value));
       if (o == tile_ambient_occluder::Full)
-        fill_poly(dl, st.outline, at, size, kOccluder, true, 2.0f, 2.0f);
+        fill_poly(dl, kCellOutline, at, size, kOccluder, true, 2.0f, 2.0f);
       if (o != tile_ambient_occluder::Auto)
         badge(dl, at, size, std::get<std::string>(p->value), kOccluder);
     }

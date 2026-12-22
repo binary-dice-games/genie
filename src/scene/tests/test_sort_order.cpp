@@ -152,7 +152,7 @@ TEST_F(SortOrderTest, SortOffsetFollowsScaleAndRotation) {
   EXPECT_NEAR(p.y, 0.0f, 1e-3f);
 }
 
-TEST_F(SortOrderTest, AxisModeIsometric) {
+TEST_F(SortOrderTest, AxisModeDiagonal) {
   (*lyr)["sort_mode"_key] = "Axis"_key;
   (*lyr)["sort_axis"_key] = std::vector<float>{1.0f, 1.0f};
   make("east", 30.0f, 0.0f);   // projection 30

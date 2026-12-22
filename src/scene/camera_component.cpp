@@ -336,8 +336,9 @@ void register_camera_component() {
       "view_pitch"_rkey,
       field{"Top"_key, attr<DisplayName>("View Pitch"),
           attr<Description>("\"Top\" looks down on the floor, \"Side\" level along the depth axis "
-                            "(spec/55_side_view)."),
-          attr<Enum>(Enum::table{{"Top", 0}, {"Side", 1}}), attr<Category>("Ground"), attr<Order>(10)});
+                            "(spec/55_side_view), \"Isometric\" down along the cells' diagonals, square cells "
+                            "drawn as 2:1 diamonds (spec/61_isometric_view)."),
+          attr<Enum>(Enum::table{{"Top", 0}, {"Side", 1}, {"Isometric", 2}}), attr<Category>("Ground"), attr<Order>(10)});
   proto->addField(
       "horizon"_rkey,
       field{float{2.0f}, attr<DisplayName>("Horizon"),

@@ -5,7 +5,7 @@
     {"role": "atlas", "path": "../textures/tiles.meta"}
   ],
   "atlas": "textures/tiles.atlas",
-  "grid": {"orientation": "Orthogonal", "tile_size": [32, 32]},
+  "grid": {"tile_size": [32, 32]},
   "loose": ["stone-wall"],
   "tiles": {"stone-wall": {"properties": {"collision": "Full", "occluder": "Full"}}}
 }

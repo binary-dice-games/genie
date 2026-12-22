@@ -92,6 +92,7 @@ struct captured_lighting_uniforms {
   float viewport_width, viewport_height, debug_view, occlusion_bias;
   int32_t light_count;
   int32_t occlusion_samples, occlusion_taps, _pad2b;
+  float ground_squash, _ground_pad[3];
   captured_light lights[16];
   genie::gpu_sight_uniforms sight;
 };

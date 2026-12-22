@@ -17,38 +17,81 @@ namespace bdg::genie {
 
 /// @brief Which way a view looks, in quarter turns (spec/53_view_directions/
 ///        DESIGN.md section 2). `north` puts world -y up on screen, `east`
-///        world +x, `south` world +y and `west` world -x.
-enum class view_heading : unsigned char { north, east, south, west };
+///        world +x, `south` world +y and `west` world -x. The diagonals are
+///        the headings of an isometric view (`view_pitch::isometric`), each
+///        an eighth of a turn left of the quarter heading 4 values before it.
+enum class view_heading : unsigned char {
+  north,
+  east,
+  south,
+  west,
+  north_west,
+  north_east,
+  south_east,
+  south_west
+};
 
-/// @brief "North", "East", "South" or "West".
+/// @brief Whether @p h looks along a cell's diagonal (an isometric view).
+constexpr bool is_diagonal(view_heading h) {
+  return static_cast<unsigned char>(h) >= 4;
+}
+
+/// @brief The quarter heading of @p h: itself, or for a diagonal the authored
+///        view direction it was made from (`diagonal_heading()`).
+constexpr view_heading quarter_heading(view_heading h) {
+  return static_cast<view_heading>(static_cast<unsigned char>(h) % 4);
+}
+
+/// @brief The diagonal an isometric view with direction @p h looks along: an
+///        eighth of a turn to its left (`north` gives `north_west`, with +x
+///        running down-right and +y down-left on screen).
+constexpr view_heading diagonal_heading(view_heading h) {
+  return static_cast<view_heading>(static_cast<unsigned char>(h) % 4 + 4);
+}
+
+/// @brief "North", "East", "South" or "West": the view direction as authored,
+///        so a diagonal gives its `quarter_heading()`.
 constexpr const char* view_heading_name(view_heading h) {
   constexpr const char* kNames[] = {"North", "East", "South", "West"};
-  return kNames[static_cast<unsigned char>(h)];
+  return kNames[static_cast<unsigned char>(quarter_heading(h))];
 }
 
 /// @brief @p h turned by @p quarters quarter turns to the right (negative:
-///        to the left).
+///        to the left). A diagonal stays one.
 constexpr view_heading turned_heading(view_heading h, int quarters) {
-  return static_cast<view_heading>(((static_cast<int>(h) + quarters) % 4 + 4) % 4);
+  const int turned = ((static_cast<int>(quarter_heading(h)) + quarters) % 4 + 4) % 4;
+  return static_cast<view_heading>(turned + (is_diagonal(h) ? 4 : 0));
 }
 
 /// @brief What a view looks along (spec/55_side_view/DESIGN.md section 2):
 ///        `top` down onto the floor, keeping heights (the oblique view of
 ///        53), `side` horizontally, so height is screen up and depth does not
-///        show without perspective.
-enum class view_pitch : unsigned char { top, side };
+///        show without perspective. `isometric` is `top` seen along the
+///        cells' diagonals with the ground foreshortened 2:1
+///        (spec/61_isometric_view): a square cell is drawn as a diamond.
+enum class view_pitch : unsigned char { top, side, isometric };
 
-/// @brief "Top" or "Side".
+/// @brief "Top", "Side" or "Isometric".
 constexpr const char* view_pitch_name(view_pitch p) {
-  return p == view_pitch::side ? "Side" : "Top";
+  return p == view_pitch::side ? "Side" : p == view_pitch::isometric ? "Isometric" : "Top";
 }
+
+/// @brief The heading a view of pitch @p p authored to look @p direction has.
+constexpr view_heading heading_for(view_heading direction, view_pitch p) {
+  return p == view_pitch::isometric ? diagonal_heading(direction) : quarter_heading(direction);
+}
+
+/// @brief Screen height of a unit of ground depth in an isometric view: cells
+///        are diamonds twice as wide as high.
+inline constexpr float kIsometricSquash = 0.5f;
 
 /**
  * @brief A camera view of one coordinate space: the only implementation of
  *        genie's world <-> screen projection.
  *
  * `screen = (turn(world) - camera) * zoom + size / 2 + origin`, where
- * `turn()` rotates the world about the camera by `heading`. "View space" is
+ * `turn()` rotates the world about the camera by `heading` (an isometric
+ * view also scales the ground's y by `ground_squash()`). "View space" is
  * the turned world: its +x is screen right and its +y screen down. World and
  * screen are both Y-down. A viewport's *base* view is built from its camera; each
  * layer's view is derived from it with `for_scale()` (parallax, scale
@@ -69,6 +112,8 @@ struct view_2d {
   /// middle), 0 keeps verticals parallel to the screen's y axis. Only used
   /// with `perspective`.
   float lean = 1.0f;
+  /// A diagonal exactly when `pitch` is `isometric` (`heading_for()`), except
+  /// in the `facing_north()` view of already turned points.
   view_heading heading = view_heading::north;
   view_pitch pitch = view_pitch::top;
   /// World units of height added to everything drawn: the drawn object's
@@ -100,11 +145,25 @@ struct view_2d {
 
   /// @brief Whether a ground point alone does not give a screen position by
   ///        the flat mapping: heights and depth have to be projected.
-  bool needs_upright() const { return perspective != 0.0f || pitch == view_pitch::side || lift != 0.0f; }
+  bool needs_upright() const { return perspective != 0.0f || pitch != view_pitch::top || lift != 0.0f; }
+
+  /// @brief Screen height of a unit of ground depth, as a multiple of `zoom`:
+  ///        1, or `kIsometricSquash`. Heights are never foreshortened.
+  float ground_squash() const { return pitch == view_pitch::isometric ? kIsometricSquash : 1.0f; }
 
   /// @brief A world direction (or offset) as a view-space one.
   vec2 turn_vector(vec2 d) const {
-    switch (heading) {
+    if (is_diagonal(heading)) {
+      const vec2 q = quarter_turn(d);
+      return {(q.x - q.y) * kDiagonal, (q.x + q.y) * kDiagonal};
+    }
+    return quarter_turn(d);
+  }
+
+  /// @brief @p d turned by the `quarter_heading()` of `heading`: along the
+  ///        cells' axes in every view (`turn_vector()` when not diagonal).
+  vec2 quarter_turn(vec2 d) const {
+    switch (quarter_heading(heading)) {
     case view_heading::east:
       return {d.y, -d.x};
     case view_heading::south:
@@ -118,7 +177,9 @@ struct view_2d {
 
   /// @brief Inverse of `turn_vector()`.
   vec2 unturn_vector(vec2 d) const {
-    switch (heading) {
+    if (is_diagonal(heading))
+      d = {(d.x + d.y) * kDiagonal, (d.y - d.x) * kDiagonal};
+    switch (quarter_heading(heading)) {
     case view_heading::east:
       return {-d.y, d.x};
     case view_heading::south:
@@ -129,6 +190,11 @@ struct view_2d {
       return d;
     }
   }
+
+  /// @brief The ground offset drawn as the view-space offset @p d of screen
+  ///        size (screen pixels / `zoom`), without perspective: undoes the
+  ///        foreshortening, then the turn.
+  vec2 ground_vector(vec2 d) const { return unturn_vector({d.x, d.y / ground_squash()}); }
 
   /// @brief The world point @p p in view space (turned about `camera`).
   vec2 turn(vec2 p) const {
@@ -157,7 +223,14 @@ struct view_2d {
     if (heading == view_heading::north)
       return r;
     const vec2 a = turn(r.min), b = turn(r.max);
-    return {{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
+    rect out{{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
+    if (is_diagonal(heading)) {
+      for (const vec2 corner : {turn({r.max.x, r.min.y}), turn({r.min.x, r.max.y})}) {
+        out.min = {std::min(out.min.x, corner.x), std::min(out.min.y, corner.y)};
+        out.max = {std::max(out.max.x, corner.x), std::max(out.max.y, corner.y)};
+      }
+    }
+    return out;
   }
 
   /// @brief An object's world transform as its view-space one, so that code
@@ -181,16 +254,25 @@ struct view_2d {
     return transform2d::compose(transform2d{x.x, y.x, x.y, y.y, t.x, t.y}, world);
   }
 
+  /// sin 45 = cos 45, the extra turn of a diagonal heading.
+  static constexpr float kDiagonal = 0.70710678118654752f;
+
   /// Smallest depth factor `depth()` returns: points at or past the horizon
   /// clamp here instead of dividing by zero.
   static constexpr float kMinDepth = 0.02f;
+
+  /// @brief Change of `depth()` per unit of screen height (in units of
+  ///        1 / `zoom`) at the camera: 0 without perspective.
+  float depth_slope() const {
+    return perspective == 0.0f || size.y <= 0.0f ? 0.0f : perspective * 2.0f * zoom / size.y;
+  }
 
   /// @brief Depth factor `w` of the ground row at view-space @p view_y: 1 at
   ///        the camera's row, below 1 nearer the camera (drawn bigger).
   float depth(float view_y) const {
     if (perspective == 0.0f || size.y <= 0.0f)
       return 1.0f;
-    const float w = 1.0f - perspective * 2.0f * zoom / size.y * (view_y - camera.y);
+    const float w = 1.0f - depth_slope() * ground_squash() * (view_y - camera.y);
     return w < kMinDepth ? kMinDepth : w;
   }
 
@@ -214,7 +296,7 @@ struct view_2d {
       return {(q.x - camera.x) * zoom * scale_at(q.y) + size.x * 0.5f + origin.x, side_screen_y(q.y, 0.0f)};
     const float k = scale_at(q.y);
     return {(q.x - camera.x) * zoom * k + size.x * 0.5f + origin.x,
-            (q.y - camera.y) * zoom * k + size.y * 0.5f + origin.y};
+            (q.y - camera.y) * ground_squash() * zoom * k + size.y * 0.5f + origin.y};
   }
 
   /// @brief Screen y in a `side` view of height @p z at view row @p view_y.
@@ -240,7 +322,7 @@ struct view_2d {
       const float d = 1.0f + perspective * 2.0f / size.y * zoom * sy;
       w = 1.0f / (d < kMinDepth ? kMinDepth : d);
     }
-    return unturn({sx * w + camera.x, sy * w + camera.y});
+    return unturn({sx * w + camera.x, sy * w / ground_squash() + camera.y});
   }
 
   /// @brief The ground point whose point @p z world units up (before `lift`)
@@ -250,9 +332,11 @@ struct view_2d {
     const float height = z + lift;
     const float sx = screen.x - origin.x - size.x * 0.5f;
     const float sy = screen.y - origin.y - size.y * 0.5f;
-    const float a = perspective == 0.0f || size.y <= 0.0f ? 0.0f : perspective * 2.0f * zoom / size.y;
-    // Solves sy = zoom * (u - height) / (1 - a * u) for u = view y - camera y.
-    const float den = zoom + a * sy;
+    const float squash = ground_squash();
+    const float a = depth_slope() * squash;
+    // Solves sy = zoom * (squash * u - height) / (1 - a * u) for
+    // u = view y - camera y.
+    const float den = zoom * squash + a * sy;
     if (den <= 0.0f)
       return std::nullopt;
     const float u = (sy + zoom * height) / den;
@@ -353,6 +437,20 @@ struct view_2d {
       return rect{{camera.x + std::min(a.x, b.x), camera.y + std::min(a.y, b.y)},
           {camera.x + std::max(a.x, b.x), camera.y + std::max(a.y, b.y)}};
     }
+    // The extent of a view-space box about the camera, turned back to the world.
+    auto unturned_box = [&](vec2 lo, vec2 hi) {
+      rect out{camera, camera};
+      for (const vec2 corner : {lo, vec2{hi.x, lo.y}, hi, vec2{lo.x, hi.y}}) {
+        const vec2 p = camera + unturn_vector(corner);
+        out.min = {std::min(out.min.x, p.x), std::min(out.min.y, p.y)};
+        out.max = {std::max(out.max.x, p.x), std::max(out.max.y, p.y)};
+      }
+      return out;
+    };
+    if (perspective == 0.0f && is_diagonal(heading)) {
+      const vec2 reach{half_w, half_h / ground_squash()};
+      return unturned_box({-reach.x, -reach.y}, reach);
+    }
     if (perspective == 0.0f) {
       const bool sideways = heading == view_heading::east || heading == view_heading::west;
       const float x = sideways ? half_h : half_w, y = sideways ? half_w : half_h;
@@ -362,11 +460,8 @@ struct view_2d {
     const float pad_x = s * half_w;
     const float pad_y = s * half_h;
     const float far_w = half_w / (1.0f - s);
-    // The view-space box relative to the camera, turned back to the world.
-    const vec2 a = unturn_vector({-far_w - pad_x, -half_h / (1.0f - s) - pad_y});
-    const vec2 b = unturn_vector({far_w + pad_x, half_h / (1.0f + s) + pad_y});
-    return rect{{camera.x + std::min(a.x, b.x), camera.y + std::min(a.y, b.y)},
-        {camera.x + std::max(a.x, b.x), camera.y + std::max(a.y, b.y)}};
+    return unturned_box({-far_w - pad_x, (-half_h / (1.0f - s) - pad_y) / ground_squash()},
+        {far_w + pad_x, (half_h / (1.0f + s) + pad_y) / ground_squash()});
   }
 
   /// @brief This view with `zoom * s`: a layer at distance `1 / s`.

@@ -1,6 +1,6 @@
 # Ground perspective
 
-A fake perspective for top-down and isometric scenes (Don't Starve style): the
+A fake perspective for top-down scenes, [isometric](#isometric-view) ones included (Don't Starve style): the
 ground tilts away from the camera, so far objects are smaller, floor tiles
 become trapezoids, and things standing on the floor stay upright. Design:
 [spec/49_fake_perspective/DESIGN.md](../spec/49_fake_perspective/DESIGN.md).
@@ -76,17 +76,14 @@ Keep floor and walls on separate objects (as for shadows): floor on a
 tilemap, walls on a tile sprite with Sort Per Tile on
 ([tilemaps.md](tilemaps.md#tile-sprites)). Each wall tile stands on the **bottom edge of its cell**, so
 a wall's feet land exactly on the floor tile's bottom line, a row of walls has
-no gaps, and floor beside or below a wall meets it. Isometric and hex maps work
-the same way; the whole ground plane is tilted. An upright isometric tile
-touches its diagonal neighbours only at corners, so under strong perspective a
-sub-pixel mismatch there is possible.
+no gaps, and floor beside or below a wall meets it.
 
 **Stamps stack.** On a tile sprite sorted per tile, a piece of a stamp (a house sliced into
 pieces) with another piece of the same stamp directly below it is stacked in
 height: the column stands on the stamp's bottom row, so the house is one rigid
 standing object. A piece with nothing under it, and any tile that is not part
 of a stamp, stands on its own cell, so a wall running away from the camera is
-still a row of separate boxes. This applies to orthogonal, un-mirrored maps.
+still a row of separate boxes. This applies to un-mirrored maps.
 
 ## View directions
 
@@ -108,11 +105,44 @@ with it; put HUDs on a screen-space layer, or convert their offsets with
 
 ## Walls on both axes
 
-An orthogonal tilemap holds the side faces of grid blocks as well as floor
+A tilemap holds the side faces of grid blocks as well as floor
 tiles, so walls running east-west and north-south both stand and join at
 corners. See
 [tilemaps.md](tilemaps.md#walls-ramps-and-levels) and
 `scenes/view_directions.scene` (T turns the view).
+
+## Isometric view
+
+A camera with **View Pitch** `Isometric` ("Ground" category) looks at the
+scene along the diagonal of its cells, with the ground foreshortened to half its
+depth: every square cell is drawn as a diamond twice as wide as high. It is a
+way of looking, not a kind of map: the same tilemap, tileset and art work in
+every pitch, and terrain painting, walls, ramps, levels, collision, navigation,
+lights and shadows do not change. See `scenes/tilemap_isometric.scene` (T
+turns the view).
+
+- With View Direction `North`, world +x runs down and to the right and +y down
+  and to the left; the other directions turn the map a quarter at a time.
+- The two walls of a block that face the viewer show (its south and east faces
+  looking `North`), and floors of upper levels.
+- Heights are not foreshortened, and upright sprites stay upright at their full
+  size, so characters need no other art than for a top-down view (diagonal
+  walking directions look better).
+- Tile images are the square ones: the view turns and squashes them. Art
+  already drawn as diamonds does not fit a tilemap.
+- Everything painted as *floor* lies in the ground: a house stamp drawn
+  standing up for a top-down view becomes a slanted picture of a house. Paint
+  things that stand on a [tile sprite](tilemaps.md#tile-sprites), which stays
+  upright, or build them from walls and upper levels.
+- Perspective works on top of it.
+- In the editor, the Scene view's **Top / Side / Isometric** button cycles the
+  pitches. All tile tools work there; the `Wall` surface paints the front face
+  on the half of the cell the pointer is over.
+
+A script sees `genie.camera.pitch == 'Isometric'`. `view_to_world` turns a
+stick direction as in any other view, in ground units: the same speed on the
+ground looks half as fast up and down the screen as across it. To convert a
+*screen offset* (a text parented to the camera), double its y first.
 
 ## Limits
 
@@ -121,6 +151,9 @@ corners. See
   while pointer listeners exist), so very large layers cost more.
 - Cameras turn only in quarter turns (View Direction); free rotation is not
   supported.
+- Sprites much wider than a cell that stand in the corner of two walls of an
+  isometric view may be drawn in front of or behind the wrong one: no order is
+  right for a flat card that crosses both.
 
 ## Side view
 
