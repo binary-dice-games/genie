@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-10 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-11 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -251,10 +251,14 @@ does not cross them.
 
 ### 5.5 Path reuse
 
-- **Path cache.** `find_path_3d()` results are kept in a small LRU keyed by
-  start cell, goal cell, level and query flags, stamped with
-  `nav_grid::version()`. The returned waypoints start and end at the exact
-  requested points, so a hit rewrites the two endpoints.
+- **Path cache.** `nav_manager` keeps the last 32 answers per nav row
+  (LRU), unreachable ones included, keyed by the *exact* query (points,
+  levels, flags, jump parameters) and `nav_grid::version()`. Keying by
+  start and goal cell and rewriting the endpoints was rejected: string
+  pulling depends on the exact endpoints, so a reused path could cut a
+  wall corner the fresh query would not, and results would stop being
+  identical. Versions come from one process-wide counter, so a grid rebuilt
+  in place never matches an old memo.
 - **Shared goal.** When several requests in one frame share a goal cell, a
   reverse search from the goal can serve them all (a goal-rooted Dijkstra
   tree / flow field). Later step; the LRU covers the common case first.

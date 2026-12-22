@@ -197,8 +197,33 @@ transform2d vertical_transform(const object& obj) {
 }
 
 /// @brief One baked grid and its dynamic overlay.
+/// @brief One remembered `nav_grid::find_path_3d()` answer
+///        (spec/59_main_loop_performance/DESIGN.md section 5.5): the exact
+///        query, the grid version it was answered at, and the answer
+///        (unreachable included). String pulling depends on the exact
+///        endpoints, so only an identical query reuses it.
+struct path_memo {
+  nav_point start, end;
+  float jump_height = 0.0f, jump_distance = 0.0f;
+  bool allow_flight = false, allow_drops = false;
+  std::uint64_t version = 0;
+  std::optional<std::vector<nav_point>> path;
+  std::uint64_t last_used = 0;
+
+  bool answers(const path_memo& q) const {
+    return version == q.version && start.point == q.start.point && start.level == q.start.level &&
+        end.point == q.end.point && end.level == q.end.level && jump_height == q.jump_height &&
+        jump_distance == q.jump_distance && allow_flight == q.allow_flight && allow_drops == q.allow_drops;
+  }
+};
+
+/// Paths a row remembers; the least recently used is replaced.
+constexpr std::size_t kPathCacheSize = 32;
+
 struct nav_row {
   std::optional<nav_grid> grid;
+  std::vector<path_memo> path_cache;
+  std::uint64_t path_clock = 0;
   std::unordered_set<nav_cell_coord, nav_cell_coord_hash> dynamic_blocked_cells;
   std::unordered_map<nav_cell_coord, nav_cell, nav_cell_coord_hash> dynamic_saved_cells;
   /// How many obstacles cover each cell of `dynamic_blocked_cells`.
@@ -384,6 +409,7 @@ struct scene_nav_state {
   /// Dynamic obstacles by object (`nav_manager::tick()`).
   std::unordered_map<const object*, obstacle_memo> obstacles;
   std::size_t obstacles_rasterized = 0; ///< test introspection
+  std::size_t path_cache_hits = 0;      ///< test introspection
   bool vertical = false;
   float level_height = 32.0f;
   float jump_height = 0.0f;
@@ -775,13 +801,52 @@ std::size_t nav_manager::debug_obstacles_rasterized(scene& sc) const {
 
 // ── find_path() / introspection ────────────────────────────────────────
 
+namespace {
+
+/// `row.grid->find_path_3d()` through the row's path cache.
+std::optional<std::vector<nav_point>> cached_path(nav_row& row, path_memo query, std::size_t& hits) {
+  query.version = row.grid->version();
+  query.last_used = ++row.path_clock;
+  for (path_memo& memo : row.path_cache)
+    if (memo.answers(query)) {
+      memo.last_used = query.last_used;
+      ++hits;
+      return memo.path;
+    }
+  query.path = row.grid->find_path_3d(query.start, query.end, query.jump_height, query.jump_distance,
+      query.allow_flight, 32, query.allow_drops);
+  if (row.path_cache.size() < kPathCacheSize) {
+    row.path_cache.push_back(query);
+  } else {
+    auto oldest = std::min_element(row.path_cache.begin(), row.path_cache.end(),
+        [](const path_memo& a, const path_memo& b) { return a.last_used < b.last_used; });
+    *oldest = query;
+  }
+  return query.path;
+}
+
+} // namespace
+
 std::optional<std::vector<vec2>> nav_manager::find_path(
     scene& sc, vec2 start, vec2 end, bool allow_flight, float depth) const {
   scene_nav_state* state = impl_->find(scene_key(sc));
   nav_row* row = state ? state->row(depth) : nullptr;
   if (!row)
     return std::nullopt;
-  return row->grid->find_path(start, end, state->jump_height, state->jump_distance, allow_flight);
+  path_memo query;
+  query.start = {start, 0};
+  query.end = {end, 0};
+  query.jump_height = state->jump_height;
+  query.jump_distance = state->jump_distance;
+  query.allow_flight = allow_flight;
+  auto path = cached_path(*row, query, state->path_cache_hits);
+  if (!path)
+    return std::nullopt;
+  std::vector<vec2> out;
+  out.reserve(path->size());
+  for (const nav_point& p : *path)
+    out.push_back(p.point);
+  return out;
 }
 
 std::optional<std::vector<nav_point>> nav_manager::find_path_3d(
@@ -792,8 +857,19 @@ std::optional<std::vector<nav_point>> nav_manager::find_path_3d(
   nav_row* row = state->row(0.0f);
   if (!row)
     return std::nullopt;
-  return row->grid->find_path_3d(
-      start, end, state->jump_height, state->jump_distance, allow_flight, 32, allow_drops);
+  path_memo query;
+  query.start = start;
+  query.end = end;
+  query.jump_height = state->jump_height;
+  query.jump_distance = state->jump_distance;
+  query.allow_flight = allow_flight;
+  query.allow_drops = allow_drops;
+  return cached_path(*row, query, state->path_cache_hits);
+}
+
+std::size_t nav_manager::debug_path_cache_hits(scene& sc) const {
+  scene_nav_state* state = impl_->find(scene_key(sc));
+  return state ? state->path_cache_hits : 0;
 }
 
 void nav_manager::for_each_wall(

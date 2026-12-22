@@ -279,11 +279,14 @@ class nav_grid {
   nav_mode mode() const { return mode_; }
   std::size_t cell_count() const { return cells_.size(); }
 
-  /// @brief Increments on every call that can change cells, walls or
-  ///        levels (each bake-time mutator and `set_cell_state()`), so a
-  ///        memo of a query result is valid while it is unchanged
-  ///        (spec/59_main_loop_performance/DESIGN.md section 5.1). It may
-  ///        move without an actual change; it never stays put across one.
+  /// @brief Changes on every call that can change cells, walls or levels
+  ///        (each bake-time mutator and `set_cell_state()`), so a memo of a
+  ///        query result is valid while it is unchanged
+  ///        (spec/59_main_loop_performance/DESIGN.md section 5.1). Drawn
+  ///        from one process-wide counter: two grids (or a grid rebuilt in
+  ///        place) never share a version unless one is a copy of the other
+  ///        in the same state. It may move without an actual change; it
+  ///        never stays put across one. A moved-from grid is unspecified.
   std::uint64_t version() const { return version_; }
 
   // ── Coordinate conversion ────────────────────────────────────────────
@@ -306,7 +309,7 @@ class nav_grid {
 
   /// @brief Discards every cell, keeping `cell_size()`/`mode()`.
   void clear() {
-    ++version_;
+    version_ = next_version();
     cells_.clear();
     invalidate_regions();
     walls_.clear();
@@ -326,7 +329,7 @@ class nav_grid {
   ///        its floors (`mark_floor()`) and is otherwise air, which a drop
   ///        falls through and a flying query flies in.
   void set_volume(nav_cell_coord lo, nav_cell_coord hi, std::int32_t top_level, float level_cells) {
-    ++version_;
+    version_ = next_version();
     invalidate_regions();
     volume_ = true;
     volume_lo_ = lo;
@@ -338,7 +341,7 @@ class nav_grid {
   /// @brief Opens @p c as a floor (or ramp) cell of a level above the
   ///        ground: walkable, and a solid plane flying cannot cross.
   void mark_floor(nav_cell_coord c) {
-    ++version_;
+    version_ = next_version();
     floors_.insert(c);
     mark_open(c);
   }
@@ -369,7 +372,7 @@ class nav_grid {
   ///        `mark_blocked()` the ones covered by blocking geometry, then
   ///        `apply_terrain_cost()` the ones covered by a cost zone.
   void mark_open(nav_cell_coord c) {
-    ++version_;
+    version_ = next_version();
     nav_cell& cell = cells_[c];
     if (!cell.walkable)
       invalidate_regions(); // may join regions
@@ -379,7 +382,7 @@ class nav_grid {
   /// @brief Marks @p c blocked (removes it from the sparse map). In a
   ///        volume, air above the ground is blocked for flying queries.
   void mark_blocked(nav_cell_coord c) {
-    ++version_;
+    version_ = next_version();
     cells_.erase(c);
     if (volume_ && c.level != 0 && !floors_.count(c))
       air_blocked_.insert(c);
@@ -389,7 +392,7 @@ class nav_grid {
   ///        (so overlapping cost zones don't stack multiplicatively). No-op
   ///        if @p c isn't currently walkable.
   void apply_terrain_cost(nav_cell_coord c, float multiplier) {
-    ++version_;
+    version_ = next_version();
     auto* it = cells_.find(c);
     if (it && it->walkable)
       it->terrain_cost = std::max(it->terrain_cost, multiplier);
@@ -403,7 +406,7 @@ class nav_grid {
   ///        level above at its top end, or sideways from a cell of the same
   ///        ramp at the same height. No-op if @p c is not walkable.
   void set_ramp(nav_cell_coord c, int rise_dx, int rise_dy, float low) {
-    ++version_;
+    version_ = next_version();
     invalidate_regions();
     auto* it = cells_.find(c);
     if (!it || !it->walkable)
@@ -418,7 +421,7 @@ class nav_grid {
   ///        segments crossing it are refused, and cells whose centre it
   ///        covers are blocked. Call after the `mark_open()` pass.
   void add_wall(std::vector<vec2> polygon, std::int32_t level = 0) {
-    ++version_;
+    version_ = next_version();
     if (polygon.size() < 3)
       return;
     invalidate_regions();
@@ -470,7 +473,7 @@ class nav_grid {
   ///        mode only -- see `nav_cell::standable`). Call once after every
   ///        `mark_open()`/`mark_blocked()` bake pass, before pathing.
   void recompute_standable() {
-    ++version_;
+    version_ = next_version();
     cells_.for_each([this](nav_cell_coord coord, nav_cell& cell) {
       if (cell.walkable)
         cell.standable = !is_walkable({coord.cx, coord.cy + 1});
@@ -503,7 +506,7 @@ class nav_grid {
   ///        obstacle overlay to restore a cell to exactly what `find_cell()`
   ///        previously returned, once every obstacle covering it clears.
   void set_cell_state(nav_cell_coord c, const nav_cell& state) {
-    ++version_;
+    version_ = next_version();
     // Restoring a cell labelled by label_regions() keeps the labels sound;
     // opening any other cell may join regions.
     if (state.walkable && regions_valid_ && !regions_.count(c))
@@ -1367,8 +1370,12 @@ class nav_grid {
 
   float cell_size_;
   nav_mode mode_;
+  static std::uint64_t next_version() {
+    static std::atomic<std::uint64_t> counter{0};
+    return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+  }
   nav_cell_store cells_;
-  std::uint64_t version_ = 1;
+  std::uint64_t version_ = next_version();
   std::vector<wall> walls_;
   /// Region labels (`label_regions()`), valid while `regions_valid_`.
   std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> regions_;

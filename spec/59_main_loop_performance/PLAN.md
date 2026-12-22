@@ -177,12 +177,16 @@ old and new header printed identical waypoints and expansion counts. Wall
 edges stay hashed (deviation from the deliverable's packed wall bits: not
 the bottleneck). Bench 512×512: 117–154 ms to 29 ms.
 
-## Step 11: path cache
+## Step 11: path cache [done]
 
 **Goal:** repeated queries are free until the grid changes (DESIGN 5.5, D5).
 
 **Tests:** a repeated query hits; a grid change misses; endpoints are the
 requested points.
+
+**Result:** keyed by the exact query rather than by cells (DESIGN 5.5).
+`test_nav_manager.cpp` RepeatedPathQueriesHitTheCacheUntilTheGridChanges;
+`nav_manager::debug_path_cache_hits()`.
 
 ## Step 12: Box2D workers
 

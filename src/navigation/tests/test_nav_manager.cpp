@@ -393,6 +393,43 @@ TEST_F(NavManagerTest, StillObstacleIsRasterizedOnceAndMovingItUpdatesOnlyItsCel
   EXPECT_FALSE(nav->debug_cell_walkable(*sc, {-60.0f, 50.0f}));
 }
 
+TEST_F(NavManagerTest, RepeatedPathQueriesHitTheCacheUntilTheGridChanges) {
+  auto [sc, lyr] = make_scene();
+  auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+  add_static_box(*ground, 200.0f, 5.0f);
+  lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  nav->bake(*sc, params);
+
+  const genie::vec2 from{-150.0f, 60.0f}, to{150.0f, 63.0f};
+  auto first = nav->find_path(*sc, from, to);
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 0u);
+  auto second = nav->find_path(*sc, from, to);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u);
+  ASSERT_TRUE(second.has_value());
+  ASSERT_EQ(second->size(), first->size());
+  // The waypoints end at the exact requested points.
+  EXPECT_EQ(second->front(), from);
+  EXPECT_EQ(second->back(), to);
+
+  // A different point in the same cell is a different query.
+  nav->find_path(*sc, {from.x + 1.0f, from.y}, to);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u);
+
+  // An obstacle changes the grid: the remembered path is not reused.
+  auto door = make_object_with_pose("Door", 0.0f, 60.0f);
+  add_nav_blocking(*door, 20.0f, 60.0f);
+  lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  nav->tick(*sc);
+  auto around = nav->find_path(*sc, from, to);
+  EXPECT_EQ(nav->debug_path_cache_hits(*sc), 1u);
+  ASSERT_TRUE(around.has_value());
+  EXPECT_GT(around->size(), 2u) << "the new path bends around the obstacle";
+}
+
 TEST_F(NavManagerTest, NavGridChangedCarriesTheChangedBounds) {
   auto [sc, lyr] = make_scene();
   auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);

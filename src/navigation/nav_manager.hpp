@@ -225,6 +225,12 @@ class nav_manager : public bison::dynamic {
   ///        introspection).
   std::size_t debug_obstacles_rasterized(scene& sc) const;
 
+  /// @brief How many `find_path()`/`find_path_3d()` calls for @p sc were
+  ///        answered from the path cache: an identical query (points,
+  ///        levels, flags) on an unchanged grid returns the remembered
+  ///        answer (spec/59_main_loop_performance/DESIGN.md section 5.5).
+  std::size_t debug_path_cache_hits(scene& sc) const;
+
   /// @brief Calls @p fn with the world polygon of each tile wall baked into
   ///        @p sc's grid (`nav_grid::add_wall()`), for the same overlay.
   void for_each_wall(
