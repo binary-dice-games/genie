@@ -226,9 +226,10 @@ reports nothing. Paths stay identical (the A/B run of step 10).
 one, cost within 10% of it on random grids; a dynamic obstacle rebuilds only
 its clusters.
 
-## Step 15: asynchronous nav bake
+## Step 15: asynchronous nav bake [done]
 
-Added after the spike survey (DESIGN section 8).
+Added after the spike survey (DESIGN section 8). Done ahead of steps 13
+and 14 at the user's request.
 
 **Goal:** baking a large grid never stalls a frame.
 
@@ -240,6 +241,18 @@ tests. `label_regions()` labels into per-chunk dense arrays.
 **Tests:** async and synchronous bakes give identical grids and paths;
 requests before the swap answer as unbaked; a second bake supersedes a
 running one; region labels match the hash-map version on random grids.
+
+Divergence: until the install the scene keeps its previous grid (only a
+first bake answers as unbaked), so a re-bake never leaves agents without
+paths. `bake_pending()` and `wait_bake()` were added for scripts and tests.
+
+**Result:** `test_nav_manager.cpp` NavAsyncBakeTest (5 tests);
+`test_nav_grid.cpp` NavGridRegions.LabelsPartitionCellsLikeAFloodFill;
+`test_script_manager.cpp` AsyncNavBakeArrivesOnALaterFrame. All 26
+synchronous bakes of the nav_manager suite hash identical before and after
+the split (a temporary per-cell dump); paths match the original code (the
+A/B program of step 10). Bake-equivalent 1024²: 628 → 306 ms, and none of
+it on the main thread with `bake_async()`.
 
 ## Completion Criteria
 

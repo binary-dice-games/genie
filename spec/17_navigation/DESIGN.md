@@ -35,7 +35,9 @@ presence bit per cell), and an absent cell is equivalent to
 chunked search state, and `version()` counts changes for memos
 (spec/59_main_loop_performance/DESIGN.md section 5.1). Grid copies share
 their data copy-on-write, so `nav_manager::request_path()` searches a
-snapshot on a worker thread (same document, section 5.7).
+snapshot on a worker thread (same document, section 5.7). A bake is a
+scene gather (main thread) followed by a pure grid build, and
+`bake_async()` runs the build on that worker (section 8.1).
 
 **Cost model**: no separate edge-cost table — the cost of moving into a
 cell is `distance * destination_cell.terrain_cost` (1.0 orthogonal,

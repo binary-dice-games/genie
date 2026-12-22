@@ -1,6 +1,6 @@
 # 59_main_loop_performance — scene, physics and navigation at scale
 
-Status: in progress (steps 1-12 done). Implementation steps: [PLAN.md](PLAN.md).
+Status: in progress (steps 1-12 and 15 done). Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md)
 (component index, hot field pointer cache, the named-collection pitfall),
@@ -361,8 +361,8 @@ snapshot or on data gathered on the main thread.
 
 | Operation | Today | Cost | Recommendation |
 |---|---|---|---|
-| `nav_manager::bake()` (scene start, `genie.nav.bake`) | main thread: gather shapes, rasterize, `label_regions()` | 128²: 5 ms, 256²: 35 ms, 512²: 122 ms, 1024²: 628 ms; `label_regions()` is ~80% of it | **Async** (step 15): gather on the main thread, rasterize and label on the navigation worker, swap the grid in on a later `tick()`. Until then, path requests answer as on an unbaked scene. |
-| `label_regions()` allocations | about 3 node-based hash entries per cell, freed at once | the next larger allocation after it can stall for tens of ms while glibc consolidates the freed chunks (92 ms seen at 2048²), on whichever code runs next | Label into per-chunk dense arrays (step 15). This also makes labelling cheaper. |
+| `nav_manager::bake()` (scene start, `genie.nav.bake`) | was all on the main thread | 1024²: 628 ms, ~80% of it `label_regions()` | **Done (step 15):** `bake_async()`, below |
+| `label_regions()` allocations | was ~3 hash-map nodes per cell, freed at once; the next larger allocation stalled while glibc consolidated them (92 ms at 2048²) | | **Done (step 15):** dense labels; a copy after labelling is back to <1 ms at 2048² |
 | Long path searches | fixed: worker thread (section 5.7) | 512²: 29 ms, 1024²: 134 ms | done |
 | Asset and texture decode | already async (`asset_manager`, `std::async`) | n/a | none |
 | Background scene load (`load_async`) | already threaded (`scene_loader`) | n/a | prefer it to `genie.scene.load`, which parses on the main thread |
@@ -373,5 +373,45 @@ snapshot or on data gathered on the main thread.
 | Dynamic obstacle moves | re-rasterize only the moved obstacle (section 5.4); labels kept | O(obstacle) | none |
 | Vision maps | periodic (`vision.map_update_hz`, 30 Hz), not rare | steady cost | out of scope: a per-frame cost, not a spike |
 
-Only the navigation bake needs new async work. The other rare operations
+Only the navigation bake needed new async work. The other rare operations
 are already off the main thread or are proportional to what changed.
+
+### 8.1 Asynchronous bake
+
+`bake()` is split in two:
+
+- **`gather_bake()` (main thread).** Walks the scene once and records
+  plain data: shapes with their world transforms (`body_collider`),
+  tile collision and wall polygons already in world space, the floors and
+  ramps of other levels, terrain multipliers, bounds and levels. Every
+  scene, asset and tileset read happens here, including the "floor
+  above a ramp" warning.
+- **`execute_bake()` (any thread).** Replays the same passes on a new grid,
+  in the same order, from the plan alone.
+
+`bake()` runs both in sequence. `bake_async()` gathers, then queues
+`execute_bake()` on the navigation worker (the path worker of section
+5.7, which now runs generic tasks: each returns a completion that
+`collect()` runs on the main thread). The completion installs the grid
+as a fresh bake: the dynamic overlay is empty and the next `tick()`
+rasterizes every obstacle again. `tick()` then sends `"nav_baked"`
+(`scene`). Until the install the scene keeps its previous grid, or stays
+unbaked. Only `tick()`, `take_path()`, `bake_pending()` and `wait_bake()`
+install, so within a frame the grid never changes under a caller. A
+later `bake()`/`bake_async()` supersedes a pending one. Tasks run FIFO, so
+paths requested after a bake wait for it. Scripts call
+`genie.nav.bake_async()` and `bake_pending()`. `genie.nav.bake` stays
+synchronous for scripts that path in the same `on_start`, and so does
+the editor's bake.
+
+The gather costs O(shapes + tiles); the O(cells) work (filling the
+bounds, rasterizing, labelling) runs on the worker. Measured on all 26
+bakes of the nav_manager suite (tilemaps, levels, ramps, walls, side
+view), the split bake builds grids identical cell for cell and wall for
+wall to the previous code.
+
+**Dense labels.** `label_regions()` gives each chunk a block of 1024
+slots in one flat union-find array (`region_map`), and `region_of()` is
+one chunk lookup. Labelling takes no allocation per cell: 1024² 615 →
+257 ms, and a full bake-equivalent (`genie_bench_spatial_nav`) 628 → 306
+ms.

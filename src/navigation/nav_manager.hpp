@@ -217,6 +217,31 @@ class nav_manager : public bison::dynamic {
   std::optional<std::vector<nav_point>> find_path_3d(
       scene& sc, nav_point start, nav_point end, bool allow_flight = false, bool allow_drops = false) const;
 
+  // ── Asynchronous bake (spec/59_main_loop_performance DESIGN 8) ──
+
+  /**
+   * @brief As `bake()`, but only the scene is read now: the grids are built
+   * on the navigation worker thread and installed on a later `tick()` (or
+   * `take_path()`, `bake_pending()`, `wait_bake()`), which then sends
+   * `"nav_baked"` (param `"scene"`, the scene's name).
+   *
+   * Until then the scene keeps its previous grid, or stays unbaked. The
+   * new grid starts without dynamic obstacles; the next `tick()` blocks
+   * them again. A later `bake()` or `bake_async()` of the scene supersedes
+   * this one; `release_scene_state()` drops it. The worker runs tasks in
+   * order, so path requests queued after it wait for it.
+   * @return A ticket for `wait_bake()`.
+   */
+  std::uint64_t bake_async(scene& sc, const nav_bake_params& params);
+
+  /// @brief Blocks until the bake @p ticket has finished and installs it
+  ///        (tests, loading screens). Returns at once for a finished,
+  ///        superseded or unknown ticket.
+  void wait_bake(std::uint64_t ticket);
+
+  /// @brief True while an async bake of @p sc is queued or running.
+  bool bake_pending(scene& sc) const;
+
   // ── Asynchronous paths (spec/59_main_loop_performance DESIGN 5.7) ──
 
   /**
@@ -251,7 +276,8 @@ class nav_manager : public bison::dynamic {
   ///        discarded. No-op for an unknown ticket.
   void cancel_path(path_ticket ticket);
 
-  /// @brief Requests queued or being searched, for tests and profiling.
+  /// @brief Worker tasks (path searches and bakes) queued or running, for
+  ///        tests and profiling.
   std::size_t debug_pending_paths() const;
 
   /// @brief True iff `bake()` has been called for @p sc at least once.

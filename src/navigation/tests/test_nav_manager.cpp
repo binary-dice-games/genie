@@ -1007,3 +1007,145 @@ TEST_F(NavAsyncTest, RequestsWhileObstaclesMoveEveryTickAllComplete) {
   EXPECT_EQ(found, 60);
   EXPECT_EQ(nav->debug_pending_paths(), 0u);
 }
+
+// ── Asynchronous bake (spec/59_main_loop_performance DESIGN 8) ───────────
+
+namespace {
+
+/// A field with ground, a static wall at x = 0 and a costly patch: bake()
+/// and bake_async() must agree on all of it.
+struct BakeField {
+  genie::scene_ptr sc;
+  std::shared_ptr<genie::layer> lyr;
+};
+
+genie::nav_bake_params field_params() {
+  genie::nav_bake_params params;
+  params.cell_size = 10.0f;
+  params.bounds_margin = 100.0f;
+  params.agent_radius = 5.0f;
+  return params;
+}
+
+} // namespace
+
+class NavAsyncBakeTest : public NavManagerTest {
+ protected:
+  BakeField field(bool with_wall) {
+    auto [sc, lyr] = make_scene();
+    (*sc)["name"_key] = std::string{"Field"};
+    auto ground = make_object_with_pose("Ground", 0.0f, 0.0f);
+    add_static_box(*ground, 200.0f, 5.0f);
+    lyr->add_object("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+    auto mud = make_object_with_pose("Mud", -60.0f, 60.0f);
+    add_nav_terrain(*mud, 40.0f, 40.0f, 4.0f);
+    lyr->add_object("Mud"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mud)});
+    if (with_wall)
+      add_wall(*lyr);
+    return {sc, lyr};
+  }
+  void add_wall(genie::layer& lyr) {
+    auto wall = make_object_with_pose("Wall", 0.0f, 60.0f);
+    add_static_box(*wall, 20.0f, 80.0f);
+    lyr.add_object("Wall"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(wall)});
+  }
+  const genie::vec2 from{-150.0f, 60.0f}, to{150.0f, 63.0f};
+};
+
+TEST_F(NavAsyncBakeTest, AnAsyncBakeBuildsTheSameGridAsBake) {
+  BakeField f = field(/*with_wall=*/true);
+  auto sync = genie::nav_manager::instantiate(events);
+  sync->bake(*f.sc, field_params());
+
+  const std::uint64_t ticket = nav->bake_async(*f.sc, field_params());
+  ASSERT_NE(ticket, 0u);
+  nav->wait_bake(ticket);
+  ASSERT_TRUE(nav->debug_is_baked(*f.sc));
+  EXPECT_FALSE(nav->bake_pending(*f.sc));
+  EXPECT_EQ(nav->debug_cell_count(*f.sc), sync->debug_cell_count(*f.sc));
+  for (float y = -40.0f; y <= 160.0f; y += 10.0f)
+    for (float x = -190.0f; x <= 190.0f; x += 10.0f)
+      ASSERT_EQ(nav->debug_cell_walkable(*f.sc, {x, y}), sync->debug_cell_walkable(*f.sc, {x, y}))
+          << "at " << x << ", " << y;
+  const auto a = nav->find_path(*f.sc, from, to);
+  const auto b = sync->find_path(*f.sc, from, to);
+  ASSERT_TRUE(a.has_value());
+  ASSERT_TRUE(b.has_value());
+  ASSERT_EQ(a->size(), b->size());
+  for (std::size_t i = 0; i < a->size(); ++i)
+    EXPECT_EQ((*a)[i], (*b)[i]) << "terrain costs and the wall agree";
+}
+
+TEST_F(NavAsyncBakeTest, TheSceneKeepsItsGridUntilTheNewOneIsInstalled) {
+  BakeField f = field(/*with_wall=*/false);
+  const std::uint64_t first = nav->bake_async(*f.sc, field_params());
+  // Nothing installs a bake but tick(), take_path(), bake_pending() and
+  // wait_bake(): a first bake answers as unbaked until then.
+  EXPECT_FALSE(nav->debug_is_baked(*f.sc));
+  EXPECT_FALSE(nav->find_path(*f.sc, from, to).has_value());
+  EXPECT_EQ(nav->request_path(*f.sc, {from, 0}, {to, 0}), 0u);
+  nav->wait_bake(first);
+  const auto open = nav->find_path(*f.sc, from, to);
+  ASSERT_TRUE(open.has_value());
+
+  add_wall(*f.lyr);
+  const std::uint64_t second = nav->bake_async(*f.sc, field_params());
+  const auto still_open = nav->find_path(*f.sc, from, to);
+  ASSERT_TRUE(still_open.has_value());
+  EXPECT_EQ(still_open->size(), open->size()) << "the previous grid serves until the swap";
+  nav->wait_bake(second);
+  const auto walled = nav->find_path(*f.sc, from, to);
+  ASSERT_TRUE(walled.has_value());
+  EXPECT_GT(path_length(*walled), path_length(*open)) << "around the new wall";
+}
+
+TEST_F(NavAsyncBakeTest, ALaterBakeSupersedesAnEarlierOne) {
+  BakeField f = field(/*with_wall=*/false);
+  const std::uint64_t stale = nav->bake_async(*f.sc, field_params());
+  add_wall(*f.lyr);
+  const std::uint64_t fresh = nav->bake_async(*f.sc, field_params());
+  nav->wait_bake(stale);
+  nav->wait_bake(fresh);
+  EXPECT_FALSE(nav->debug_cell_walkable(*f.sc, {0.0f, 60.0f})) << "the later bake, with the wall";
+
+  // A synchronous bake supersedes a pending async one too.
+  auto other = field(/*with_wall=*/false);
+  const std::uint64_t pending = nav->bake_async(*other.sc, field_params());
+  add_wall(*other.lyr);
+  nav->bake(*other.sc, field_params());
+  nav->wait_bake(pending);
+  EXPECT_FALSE(nav->debug_cell_walkable(*other.sc, {0.0f, 60.0f}));
+  EXPECT_FALSE(nav->bake_pending(*other.sc));
+}
+
+TEST_F(NavAsyncBakeTest, TickAnnouncesTheBakeAndBlocksDynamicObstaclesAgain) {
+  BakeField f = field(/*with_wall=*/false);
+  auto door = make_object_with_pose("Door", 0.0f, 60.0f);
+  add_nav_blocking(*door, 20.0f, 80.0f);
+  f.lyr->add_object("Door"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(door)});
+  std::vector<std::string> baked;
+  events->subscribe("nav_baked"_key, [&](const genie::event& e) {
+    ASSERT_TRUE(e.params);
+    baked.push_back(e.params->get_as<std::string>("scene"_key, ""));
+  });
+  nav->bake(*f.sc, field_params());
+  nav->tick(*f.sc);
+  ASSERT_TRUE(nav->debug_cell_dynamically_blocked(*f.sc, {0.0f, 60.0f}));
+
+  nav->wait_bake(nav->bake_async(*f.sc, field_params()));
+  EXPECT_FALSE(nav->debug_cell_dynamically_blocked(*f.sc, {0.0f, 60.0f})) << "a fresh grid";
+  nav->tick(*f.sc);
+  EXPECT_EQ(baked, std::vector<std::string>{"Field"});
+  EXPECT_TRUE(nav->debug_cell_dynamically_blocked(*f.sc, {0.0f, 60.0f})) << "the obstacle again";
+  nav->tick(*f.sc);
+  EXPECT_EQ(baked.size(), 1u) << "announced once";
+}
+
+TEST_F(NavAsyncBakeTest, ReleasingSceneStateDropsAPendingBake) {
+  BakeField f = field(/*with_wall=*/true);
+  const std::uint64_t ticket = nav->bake_async(*f.sc, field_params());
+  nav->release_scene_state();
+  nav->wait_bake(ticket);
+  EXPECT_FALSE(nav->debug_is_baked(*f.sc));
+  EXPECT_FALSE(nav->bake_pending(*f.sc));
+}

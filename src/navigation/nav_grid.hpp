@@ -202,6 +202,24 @@ class nav_cell_store {
           fn(coord_of(key, i), static_cast<const nav_cell&>(ch->cells[i]));
   }
 
+  /// Calls @p fn(key, slot, cell) for every present cell, chunk by chunk:
+  /// `key` names the chunk (`chunk_key()`), `slot` the cell in it
+  /// (`chunk_slot()`), in [0, `kChunkCells`).
+  template <typename Fn>
+  void for_each_by_chunk(Fn&& fn) const {
+    for (const auto& [key, ch] : chunks_)
+      for (std::size_t i = 0; i < kChunkCells; ++i)
+        if (ch->present[i])
+          fn(key, i, static_cast<const nav_cell&>(ch->cells[i]));
+  }
+
+  std::size_t chunk_count() const { return chunks_.size(); }
+
+  /// The chunk holding @p c, and @p c's slot in it.
+  static nav_cell_coord chunk_key(nav_cell_coord c) { return key_of(c); }
+  static std::size_t chunk_slot(nav_cell_coord c) { return index_of(c); }
+  static nav_cell_coord cell_at(nav_cell_coord key, std::size_t slot) { return coord_of(key, slot); }
+
   /// As above, with writable cells (every chunk unshared first).
   template <typename Fn>
   void for_each(Fn&& fn) {
@@ -216,7 +234,12 @@ class nav_cell_store {
  private:
   static constexpr int kShift = 5;
   static constexpr std::int32_t kMask = (1 << kShift) - 1;
+
+ public:
+  /// Cells per chunk (32 x 32 of one level).
   static constexpr std::size_t kChunkCells = std::size_t{1} << (2 * kShift);
+
+ private:
   struct chunk {
     std::array<nav_cell, kChunkCells> cells{};
     std::bitset<kChunkCells> present;
@@ -530,7 +553,7 @@ class nav_grid {
     version_ = next_version();
     // Restoring a cell labelled by label_regions() keeps the labels sound;
     // opening any other cell may join regions.
-    if (state.walkable && regions_valid_ && !regions_->count(c))
+    if (state.walkable && regions_valid_ && !region_of(c))
       invalidate_regions();
     cells_[c] = state;
   }
@@ -552,21 +575,23 @@ class nav_grid {
     regions_valid_ = false;
     if (mode_ == nav_mode::sideview)
       return;
-    // Union-find over walkable cells, edges taken as undirected.
-    std::vector<nav_cell_coord> coords;
-    std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> index;
-    coords.reserve(cells_.size());
-    index.reserve(cells_.size());
-    // Read through const: the writable walk would unshare every chunk.
-    std::as_const(cells_).for_each([&](nav_cell_coord c, const nav_cell& cell) {
+    // Union-find over walkable cells, edges taken as undirected. Each chunk
+    // owns a block of `kChunkCells` slots of one flat array (no allocation
+    // per cell: freeing millions of map nodes stalls the next allocation).
+    constexpr std::size_t block = nav_cell_store::kChunkCells;
+    auto labels = std::make_shared<region_map>();
+    labels->base.reserve(cells_.chunk_count());
+    cells_.for_each_by_chunk([&](nav_cell_coord key, std::size_t, const nav_cell&) {
+      labels->base.try_emplace(key, static_cast<std::uint32_t>(labels->base.size() * block));
+    });
+    std::vector<std::uint32_t>& parent = labels->labels;
+    parent.assign(labels->base.size() * block, region_map::kNone);
+    cells_.for_each_by_chunk([&](nav_cell_coord key, std::size_t slot, const nav_cell& cell) {
       if (cell.walkable) {
-        index.emplace(c, static_cast<std::uint32_t>(coords.size()));
-        coords.push_back(c);
+        const std::uint32_t i = labels->base.at(key) + static_cast<std::uint32_t>(slot);
+        parent[i] = i;
       }
     });
-    std::vector<std::uint32_t> parent(coords.size());
-    for (std::uint32_t i = 0; i < parent.size(); ++i)
-      parent[i] = i;
     const auto find = [&parent](std::uint32_t i) {
       while (parent[i] != i) {
         parent[i] = parent[parent[i]];
@@ -575,19 +600,24 @@ class nav_grid {
       return i;
     };
     std::vector<nav_edge> edges;
-    for (std::uint32_t i = 0; i < coords.size(); ++i) {
-      topdown_neighbors(coords[i], edges, /*allow_drops=*/true);
-      for (const nav_edge& e : edges)
-        if (auto it = index.find(e.to); it != index.end()) {
-          const std::uint32_t a = find(i), b = find(it->second);
+    for (const auto& [key, base] : labels->base)
+      for (std::uint32_t slot = 0; slot < block; ++slot) {
+        const std::uint32_t i = base + slot;
+        if (parent[i] == region_map::kNone)
+          continue;
+        topdown_neighbors(nav_cell_store::cell_at(key, slot), edges, /*allow_drops=*/true);
+        for (const nav_edge& e : edges) {
+          const std::uint32_t j = labels->index_of(e.to);
+          if (j == region_map::kNone || parent[j] == region_map::kNone)
+            continue;
+          const std::uint32_t a = find(i), b = find(j);
           if (a != b)
             parent[std::max(a, b)] = std::min(a, b);
         }
-    }
-    auto labels = std::make_shared<region_map>();
-    labels->reserve(coords.size());
-    for (std::uint32_t i = 0; i < coords.size(); ++i)
-      labels->emplace(coords[i], find(i));
+      }
+    for (std::uint32_t i = 0; i < parent.size(); ++i)
+      if (parent[i] != region_map::kNone)
+        parent[i] = find(i);
     regions_ = std::move(labels);
     regions_valid_ = true;
   }
@@ -597,10 +627,10 @@ class nav_grid {
   std::optional<std::uint32_t> region_of(nav_cell_coord c) const {
     if (!regions_valid_)
       return std::nullopt;
-    auto it = regions_->find(c);
-    if (it == regions_->end())
+    const std::uint32_t i = regions_->index_of(c);
+    if (i == region_map::kNone || regions_->labels[i] == region_map::kNone)
       return std::nullopt;
-    return it->second;
+    return regions_->labels[i];
   }
 
   /// @brief Cells the last search expanded (test introspection: 0 when a
@@ -1422,7 +1452,19 @@ class nav_grid {
       geo_ = std::make_shared<const wall_geometry>(*geo_);
     return const_cast<wall_geometry&>(*geo_);
   }
-  using region_map = std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash>;
+  /// Region labels: a block of `nav_cell_store::kChunkCells` slots per
+  /// chunk; `kNone` marks a cell that was not walkable.
+  struct region_map {
+    static constexpr std::uint32_t kNone = 0xffffffffu;
+    std::unordered_map<nav_cell_coord, std::uint32_t, nav_cell_coord_hash> base;
+    std::vector<std::uint32_t> labels;
+
+    /// @p c's slot in `labels`, or `kNone` outside every labelled chunk.
+    std::uint32_t index_of(nav_cell_coord c) const {
+      auto it = base.find(nav_cell_store::chunk_key(c));
+      return it == base.end() ? kNone : it->second + static_cast<std::uint32_t>(nav_cell_store::chunk_slot(c));
+    }
+  };
   /// Region labels (`label_regions()`), valid while `regions_valid_`;
   /// shared by copies, replaced whole.
   std::shared_ptr<const region_map> regions_;

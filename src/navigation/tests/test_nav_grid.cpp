@@ -834,3 +834,64 @@ TEST(NavGridStorage, VersionMovesOnEveryChangeAndNotOnQueries) {
     grid.segment_clear({0.5f, 0.5f}, {0.6f, 0.5f});
   }));
 }
+
+// Labels are dense per chunk (spec/59_main_loop_performance DESIGN 8): two
+// walkable cells share a label iff a flood fill over the neighbours, both
+// ways, joins them -- across chunk borders, negative coordinates and walls.
+TEST(NavGridRegions, LabelsPartitionCellsLikeAFloodFill) {
+  std::mt19937 rng(91);
+  for (int trial = 0; trial < 12; ++trial) {
+    const int n = 40 + trial * 7;
+    const int origin = trial % 2 ? -n / 2 : 3;
+    nav_grid grid = random_grid(rng, n, origin);
+    for (int w = 0; w < 4; ++w) {
+      const float x = static_cast<float>(origin + static_cast<int>(rng() % n));
+      grid.add_wall({{x, static_cast<float>(origin)}, {x + 0.1f, static_cast<float>(origin)},
+          {x + 0.1f, static_cast<float>(origin + n)}, {x, static_cast<float>(origin + n)}});
+    }
+    grid.label_regions();
+
+    // Undirected adjacency, then components by flood fill.
+    std::unordered_map<nav_cell_coord, std::vector<nav_cell_coord>, bdg::genie::nav_cell_coord_hash> adjacent;
+    std::vector<nav_cell_coord> walkable;
+    std::vector<nav_grid::nav_edge> edges;
+    grid.for_each_cell([&](nav_cell_coord c, const nav_cell& cell) {
+      if (!cell.walkable)
+        return;
+      walkable.push_back(c);
+      grid.topdown_neighbors(c, edges, /*allow_drops=*/true);
+      for (const auto& e : edges) {
+        adjacent[c].push_back(e.to);
+        adjacent[e.to].push_back(c);
+      }
+    });
+    std::unordered_map<nav_cell_coord, int, bdg::genie::nav_cell_coord_hash> component;
+    int components = 0;
+    for (nav_cell_coord seed : walkable) {
+      if (component.count(seed))
+        continue;
+      std::vector<nav_cell_coord> stack{seed};
+      component[seed] = components;
+      while (!stack.empty()) {
+        const nav_cell_coord c = stack.back();
+        stack.pop_back();
+        for (nav_cell_coord next : adjacent[c])
+          if (component.emplace(next, components).second)
+            stack.push_back(next);
+      }
+      ++components;
+    }
+
+    // Same component <=> same label: one label per component, distinct.
+    std::unordered_map<int, std::uint32_t> label_of_component;
+    std::unordered_map<std::uint32_t, int> component_of_label;
+    for (nav_cell_coord c : walkable) {
+      const auto label = grid.region_of(c);
+      ASSERT_TRUE(label.has_value());
+      const int comp = component.at(c);
+      ASSERT_EQ(label_of_component.try_emplace(comp, *label).first->second, *label) << "trial " << trial;
+      ASSERT_EQ(component_of_label.try_emplace(*label, comp).first->second, comp) << "trial " << trial;
+    }
+    EXPECT_FALSE(grid.region_of({origin - 5, origin - 5}).has_value()) << "outside every chunk";
+  }
+}
