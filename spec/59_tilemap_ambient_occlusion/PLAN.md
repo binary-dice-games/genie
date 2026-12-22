@@ -16,8 +16,8 @@ each step's result when done.
 - Built-in tile property `ambient_occluder` in `builtin_tile_properties()`,
   its parser and `tileset_asset::ambient_occluder(tile_id)` resolving `Auto`
   for floors and walls (3.2).
-- `src/scene/tilemap_ao.hpp/.cpp`: `ao_source`, `tile_ao_mask()` (3.1) with a
-  map as its own only source, and `ao_bands()` (3.4).
+- `src/scene/tilemap_ao.hpp/.cpp`: `tile_ao_mask()` (3.1) and `ao_bands()`
+  (3.4).
 
 **Tests:** new `src/scene/tests/test_tilemap_ao.cpp`: the *Rule* and
 *Continuity* groups of section 9; band geometry at radius 0.5 and with inner
@@ -25,7 +25,7 @@ corners. `test_tilemap_component.cpp`: defaults, clamping, save and load.
 
 ## Step 2: drawing
 
-**Goal:** a map that takes part darkens its own creases.
+**Goal:** an enabled map darkens its creases.
 
 **Deliverables:**
 - `append_tile_quads()` and `append_wall_quads()` append the bands after each
@@ -41,18 +41,7 @@ corners. `test_tilemap_component.cpp`: defaults, clamping, save and load.
 **Tests:** the *Rendering* and *Pixels* groups of section 9. The "off is
 identical" test compares runs and vertices with the feature absent.
 
-## Step 3: occlusion between maps
-
-**Goal:** a wall map darkens the floor map under it, and the reverse.
-
-**Deliverables:**
-- `gather_ao_sources()`: participants gathered once per scene and frame, on
-  the first receiver, then filtered per receiver by the rules of 3.3.
-- Tile sprites as occluders while aligned to the lattice.
-
-**Tests:** the *Between maps* group of section 9.
-
-## Step 4: cache
+## Step 3: cache
 
 **Goal:** an unchanged scene does no mask work.
 
@@ -65,7 +54,7 @@ identical" test compares runs and vertices with the feature absent.
 
 **Tests:** the *Cache* group of section 9.
 
-## Step 5: editor, demo and documentation
+## Step 4: editor, demo and documentation
 
 **Goal:** the feature can be found, authored and seen.
 
@@ -74,10 +63,10 @@ identical" test compares runs and vertices with the feature absent.
   `occluder`.
 - Demo scene `projects/demo/assets/scenes/tilemap_ambient_occlusion.scene`
   with its `.meta`, authored in the editor or through MCP
-  (`docs/demo_content.md`): a floor map and a separate wall map with a room, a
-  pillar, a raised floor and a ramp; a key toggles the effect.
-- `docs/tilemaps.md`: an "Ambient occlusion" section with the setup of
-  floor and wall maps, the tile property, the settings and the limits.
+  (`docs/demo_content.md`): one map holding a floor, a room, a pillar, a
+  raised floor and a ramp, from one tileset with floor and wall tiles; a key toggles the effect.
+- `docs/tilemaps.md`: an "Ambient occlusion" section with the need
+  to keep floor and walls in one map, the tile property, the settings and the limits.
   `docs/occlusion.md`: one line telling the two features apart. `README.md`:
   a mention under "Tilemaps".
 - `spec/07_rendering/DESIGN.md` (geometry pass), `spec/30_tilemaps/DESIGN.md`

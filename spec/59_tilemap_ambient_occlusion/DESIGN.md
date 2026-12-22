@@ -3,9 +3,7 @@
 Status: proposed, not started. Steps: [PLAN.md](PLAN.md).
 
 Builds on [../57_one_tilemap_model/DESIGN.md](../57_one_tilemap_model/DESIGN.md)
-(faces, levels), [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md)
-(one lattice for every map),
-[../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md) (wall
+(faces, levels), [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md) (wall
 drawing), [../28_unified_deferred_rendering/DESIGN.md](../28_unified_deferred_rendering/DESIGN.md)
 (blended G-buffer, painter's order) and
 [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) (runs, batching).
@@ -21,12 +19,12 @@ which cell borders are creases. This project draws the same look from that
 information.
 
 In scope: floors, raised floors, ramps and wall faces of tilemaps darkened
-along the edges and corners where they meet another face; occlusion between
-maps of one scene (floor and walls are usually separate maps); every view
-direction, pitch and ground perspective; both backends and the GLES profile.
+along the edges and corners where they meet another face of the same map;
+every view direction, pitch and ground perspective; both backends and the GLES
+profile.
 
-Not in scope: sprites, particles and text as receivers or occluders; hexagonal
-maps; occlusion between maps whose cells differ in size (section 10).
+Not in scope: occlusion between maps (3.3); tile sprites, sprites, particles
+and text as receivers or occluders; hexagonal maps.
 
 It is unrelated to spec 50's *light occlusion*, which blocks a light's rays.
 Ambient occlusion has no light, direction or range.
@@ -39,7 +37,7 @@ Ambient occlusion has no light, direction or range.
    render pass, and no new batch breaks.
 3. **No shader changes.** The GLSL exists twice and is kept in step by hand
    (spec 07, "Shaders").
-4. **Continuous.** No seams between neighbouring tiles, chunks or maps, for
+4. **Continuous.** No seams between neighbouring tiles or chunks, for
    walls painted on every side that can be seen.
 
 ## 3. Key abstractions
@@ -104,28 +102,17 @@ A new built-in tile property, `ambient_occluder` (`Key`):
 `Auto` follows `occluder` rather than `collision`: water and pits collide but
 do not stand up. Tilesets that already block light work unchanged.
 
-### 3.3 Which maps occlude each other
+### 3.3 One map at a time
 
-`"ambient_occlusion"` (section 5) means the map **takes part**. A
-`TilemapComponent` that takes part receives and occludes. A
-`TileSpriteComponent` that takes part only occludes, since its tiles are
-upright cards with no contact edges of their own.
+`"ambient_occlusion"` (section 5) enables the effect on a `TilemapComponent`.
+The map's faces are darkened by the faces of the **same map** only. A scene
+that keeps its floor and its walls in separate maps gets no darkening where
+the two meet; to use the effect there, build both in one map from one tileset.
 
-A receiving map always sees its own tiles. It also sees the other maps that
-take part when all of these hold:
-
-- same scene, both visible, in layers with the same `camera_distance` and
-  neither of them `screen_space` (otherwise they slide over each other);
-- both orthogonal, with the same cell size, unrotated and not mirrored;
-- their lattices coincide. Maps on the scene grid always do (spec 56 3.4). A
-  tile sprite moves freely, so it counts only while its cells lie on the
-  lattice, within 1/16 of a cell. Enable it on sprites that rest, not on
-  ones that move.
-
-A source is then an integer cell offset (difference of `grid_origin()`) and a
-level offset (difference of `grid_level()`), and `bounded()` is the OR over
-the sources. An isometric map uses the same rule in its own lattice, with
-itself as the only source.
+An isometric map uses the same rule in its own lattice, with raised tiles as
+its occluders. Mirrored and subdivided maps need nothing special: the rule
+works on cells, before the map's transform. A `TileSpriteComponent` ignores
+the field: its tiles are upright cards.
 
 ### 3.4 Bands
 
@@ -142,7 +129,7 @@ strength `s`:
 Corner quads start at the corner vertex. `append_geometry_quad()` splits quads
 along vertices 0-2, so the split runs from the corner inward: the shape is
 symmetric, and its borders match the neighbouring bands exactly. An inner
-corner may be darker than its bands because only one receiver touches it.
+corner may be darker than its bands because no other open cell touches it.
 
 The falloff is linear. It is a pixel-art-scale effect, and a curve would need
 either more quads or a shader.
@@ -180,18 +167,15 @@ case.
 ## 4. Data flow
 
 1. The renderer reaches a tilemap cell in the layer walk. If
-   `render.ambient_occlusion` is off or the map does not take part, it draws
+   `render.ambient_occlusion` is off or the map has not enabled it, it draws
    as today.
-2. On the first receiver of a frame, the maps taking part are gathered once
-   for the scene. Each receiver filters them into its sources.
-3. The receiver's cache is checked against a **map stamp**: every source's
-   identity, `revision()`, tileset revision and offset. Equal is the normal
-   case and ends the check.
-4. If it differs, a chunk is rebuilt when next drawn, if its **chunk stamp**
-   changed: the revisions of the source chunks touching it, grown by one
-   cell. Painting a tile therefore rebuilds only the chunks around it, on the
-   receiving map and on the others.
-5. Each tile or wall quad is followed by the bands of its mask.
+2. The map's cache is checked against a **map stamp**: its `revision()` and
+   its tileset's identity and revision. Equal is the normal case and ends the
+   check.
+3. If it differs, a chunk is rebuilt when next drawn, if its **chunk stamp**
+   changed: the revisions of the chunk and its eight neighbours, on every face
+   and level. Painting a tile therefore rebuilds only the chunks around it.
+4. Each tile or wall quad is followed by the bands of its mask.
 
 The cache holds 256 masks (256 bytes) per *drawn* chunk of each face and
 level. It hangs off the component, allocated on first use and released when
@@ -204,13 +188,13 @@ on animation frames or on the view.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `"ambient_occlusion"` | bool | false | The map takes part (3.3). |
+| `"ambient_occlusion"` | bool | false | Darken this map's creases. |
 | `"ao_strength"` | float 0-1 | 0.5 | How much of the surface colour an edge loses. |
 | `"ao_radius"` | float 0.05-0.5 | 0.35 | Width of the darkening, in cells. |
 
-Strength and radius belong to the receiving map; a `TileSpriteComponent`
-ignores them. Out-of-range values are clamped. The fields are reflected, so the
-Inspector, scripts, MCP, animation and prefabs reach them with no extra code.
+A `TileSpriteComponent` ignores all three. Out-of-range values are
+clamped. The fields are reflected, so the Inspector, scripts, MCP, animation
+and prefabs reach them with no extra code.
 Old scenes load with the feature off and look the same.
 
 | Surface | Change |
@@ -224,15 +208,8 @@ New internal header `src/scene/tilemap_ao.hpp`, with no renderer dependency:
 ```cpp
 using ao_mask = uint8_t; // edges: up, right, down, left; then outer corners
 
-struct ao_source {
-  const tilemap_component* map;
-  const tileset_asset* tileset;
-  tile_coord offset;    // receiver cell + offset = source cell
-  int32_t level_offset; // receiver level + level_offset = source level
-};
-
 /// The rule of section 3.1, uncached.
-ao_mask tile_ao_mask(const std::vector<ao_source>&, tile_coord cell, face_ref at);
+ao_mask tile_ao_mask(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell, face_ref at);
 
 struct ao_band {
   std::array<vec2, 4> at;          // unit square of the face, (0, 0) top left
@@ -242,7 +219,7 @@ struct ao_band {
 size_t ao_bands(ao_mask mask, float radius, float strength, std::array<ao_band, 8>& out);
 ```
 
-Failure behaviour: a hexagonal map that takes part, or a tileset that is not
+Failure behaviour: an enabled hexagonal map, or one whose tileset is not
 loaded, draws without occlusion. Hexagonal maps log one warning.
 
 ## 6. Design decisions
@@ -266,11 +243,12 @@ loaded, draws without occlusion. Hexagonal maps log one warning.
   stays darker even in direct light, and the *Lighting* debug view (white
   albedo) does not show the effect; *Color Buffer* does.
 - **D5. Not baked into tiles.** Edge and corner variants of every tile would
-  multiply atlas size and painting work, and could not follow walls that
-  belong to another map.
-- **D6. Occlusion crosses maps.** A map has one tileset, so floors and walls
-  drawn from different tilesets are separate maps; most demo scenes are built
-  this way. Occlusion within one map only would miss the main case.
+  multiply atlas size and painting work.
+- **D6. Within one map only.** Several demo scenes keep floor and walls in
+  separate maps and gain nothing from this. Supporting them means matching
+  maps by lattice, level, layer and visibility every frame, and caches that
+  depend on other maps: most of the feature's complexity. Rejected as not
+  worth it; one map can hold both.
 - **D7. Off by default, per map.** Existing scenes keep their look, and a
   scene pays only for the maps that opt in.
 
@@ -285,8 +263,7 @@ loaded, draws without occlusion. Hexagonal maps log one warning.
 
 ## 8. Integration boundaries
 
-Reads tilemaps (30, 57), the scene grid (56) and layer visibility and parallax
-(25). Draws inside `append_tile_quads()` and `append_wall_quads()` (07, 53).
+Reads tilemaps (30, 57). Draws inside `append_tile_quads()` and `append_wall_quads()` (07, 53).
 Post-processing effects see the darkened albedo with no change (34); the aux
 pass receives the bands as ordinary quads and writes the same values twice.
 Sight fading (52) applies through `append_geometry_quad()`. No bison or wish
@@ -297,12 +274,10 @@ change.
 - **Rule** (`test_tilemap_ao.cpp`): floor around one block (3.1's figure);
   room corners; wall ends; a one-sided wall; wall bottom, top and side edges;
   raised floors; ramps; `ambient_occluder` values; `Auto` against water.
-- **Between maps**: a wall map beside a floor map with different origins and
-  levels; each exclusion of 3.3; an aligned and a misaligned tile sprite.
 - **Continuity**: for every pair of neighbouring floor cells in a random map
   of blocks, the bands' occlusion agrees along the shared border.
-- **Cache**: an edit rebuilds only the touching chunks, across chunk borders
-  and maps; masks equal the uncached rule after random edits; switching off
+- **Cache**: an edit rebuilds only the touching chunks, across chunk borders;
+  masks equal the uncached rule after random edits; switching off
   releases it.
 - **Rendering** (`test_tilemap_render.cpp`, mock renderer): off is identical to
   the baseline; on adds quads and no draw call; oversized and undersized
@@ -314,8 +289,7 @@ change.
 ## 10. Future work
 
 - Sprites: a contact blob under objects standing on a tilemap.
-- Occlusion between maps with different `"cell_divisions"` (a detail ground
-  beside full-size walls).
+- Occlusion between maps that share a lattice (D6).
 - Hexagonal maps: six edges, bands on the hexagon.
 - A tint colour, and stepped falloff to match low-resolution pixel art.
 - Contact lines along ramps.
