@@ -17,8 +17,8 @@ it is ready. Several scenes may be loaded, but exactly one is active.
 Out of scope:
 
 - more than one active scene (drawing or simulating scenes together);
-- sectors. A later project may add sectors *inside* a scene and preload
-  their objects, so physics and the other systems stay in one scene;
+- sectors. `spec/62_sub_scenes/` designs them: content loaded *inside* the
+  active scene, so physics and the other systems stay in one scene;
 - asset memory budgets and eviction, asynchronous save;
 - asynchronous loading in the editor, MCP `load_scene` and
   `genie_load_scene`, which stay synchronous.
