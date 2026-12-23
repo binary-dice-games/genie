@@ -151,7 +151,9 @@ TEST_F(EventManagerTest, UnsubscribeStopsFurtherDelivery) {
   manager->dispatch();
   EXPECT_EQ(count, 1);
 
+  EXPECT_TRUE(manager->is_subscribed(sub));
   manager->unsubscribe(sub);
+  EXPECT_FALSE(manager->is_subscribed(sub));
   manager->send(kSceneWillRender, kSceneA, nullptr);
   manager->dispatch();
   EXPECT_EQ(count, 1);

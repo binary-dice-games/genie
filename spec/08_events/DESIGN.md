@@ -102,6 +102,13 @@ subscribing object. Subscribers **must** call `unsubscribe()` in their
 destructor — `event_manager` has no way to know a captured `this` has been
 destroyed, and invoking a dangling handler is a use-after-free.
 
+Unsubscribing does not recall a handler `dispatch()` has already taken in its
+snapshot. Where another thread may destroy the subscriber (the editor's forms:
+events come from the server's pump thread, destruction from a client's
+request), the handler takes the session lock and checks `is_subscribed()`
+before it touches the subscriber. `subscribe_locked()`
+(`src/editor/editor_ui_util.hpp`) does both; editor forms always use it.
+
 ## Example
 
 ```cpp

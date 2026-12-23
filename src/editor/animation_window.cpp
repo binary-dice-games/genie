@@ -139,15 +139,12 @@ void animation_window::on_init() {
 
   auto& gs = static_cast<context&>(sess());
   if (gs.event_manager) {
-    auto on_change = [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      auto& gs = static_cast<context&>(*sess_lock);
+    auto on_change = [this](context& gs, const event&) {
       follow_selection(gs);
       refresh(gs);
     };
-    history_sub_ = gs.event_manager->subscribe(editor_manager::kHistoryChannel, on_change);
-    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
+    history_sub_ = subscribe_locked(gs, sync_ctx_, editor_manager::kHistoryChannel, on_change);
+    select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key, on_change);
   }
   follow_selection(gs);
   refresh(gs);

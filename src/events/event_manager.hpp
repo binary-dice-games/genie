@@ -104,6 +104,12 @@ class event_manager : public bison::dynamic {
   ///        race with the object's own explicit cleanup.
   void unsubscribe(subscription_id id);
 
+  /// @brief Whether @p id is subscribed. `dispatch()` calls a snapshot of the
+  ///        handlers, so one can still start after its `unsubscribe()`: a
+  ///        handler whose owner another thread may destroy checks this under
+  ///        the lock that the owner is destroyed under.
+  bool is_subscribed(subscription_id id) const;
+
   /**
    * @brief Drain and deliver queued events, synchronously, on the calling
    *        thread.

@@ -57,6 +57,11 @@ void event_manager::unsubscribe(subscription_id id) {
   std::erase_if(it->second, [id](const subscriber& s) { return s.id == id; });
 }
 
+bool event_manager::is_subscribed(subscription_id id) const {
+  auto lk = channel_of_.rlock();
+  return lk->find(id) != lk->end();
+}
+
 void event_manager::dispatch(const channel_set& channels) {
   std::vector<event> matched;
   {

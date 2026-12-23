@@ -4,6 +4,7 @@
 #include "src/imgui/ui_scale.hpp"
 #include "src/assets/animation_asset.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/editor_ui_util.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/scene/object_ref.hpp"
@@ -319,19 +320,15 @@ void inspector_window::on_init() {
 
   auto& gs = static_cast<context&>(sess());
   if (gs.event_manager) {
-    scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
+    scene_changed_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_scene_changed"_key,
+        [this](context& gs, const event&) {
       // An edit made in this window's own widgets already shows its result.
       if (std::exchange(suppress_refresh_, false))
         return;
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh_from_selection(static_cast<context&>(*sess_lock));
+      refresh_from_selection(gs);
     });
-    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh_from_selection(static_cast<context&>(*sess_lock));
-    });
+    select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key,
+        [this](context& gs, const event&) { refresh_from_selection(gs); });
   }
 
   if (gs.editor_manager)

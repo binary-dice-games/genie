@@ -87,21 +87,19 @@ void build_window::on_init() {
   if (!gs.event_manager)
     return;
   auto handler = [this](bool finished) {
-    return [this, finished](const event& e) {
+    return [this, finished](context& gs, const event& e) {
       if (!e.params)
         return;
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
       // The events come from outside RMI dispatch: ask an idle loop to draw.
-      sess_lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+      gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
       if (finished)
         on_finished(*e.params);
       else
         on_progress(*e.params);
     };
   };
-  progress_sub_ = gs.event_manager->subscribe("package_build_progress"_key, handler(false));
-  finished_sub_ = gs.event_manager->subscribe("package_build_finished"_key, handler(true));
+  progress_sub_ = subscribe_locked(gs, sync_ctx_, "package_build_progress"_key, handler(false));
+  finished_sub_ = subscribe_locked(gs, sync_ctx_, "package_build_finished"_key, handler(true));
 }
 
 // ── Starting ─────────────────────────────────────────────────────────────────

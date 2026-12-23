@@ -258,18 +258,11 @@ void tile_palette_window::on_init() {
 
   auto& gs = static_cast<context&>(sess());
   if (gs.event_manager) {
-    auto on_change = [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh(static_cast<context&>(*sess_lock));
-    };
-    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
-    scene_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, on_change);
-    view_sub_ = gs.event_manager->subscribe(editor_manager::kViewChannel, [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      update_checked(static_cast<context&>(*sess_lock));
-    });
+    auto on_change = [this](context& gs, const event&) { refresh(gs); };
+    select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key, on_change);
+    scene_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_scene_changed"_key, on_change);
+    view_sub_ = subscribe_locked(gs, sync_ctx_, editor_manager::kViewChannel,
+        [this](context& gs, const event&) { update_checked(gs); });
   }
   refresh(gs);
 }

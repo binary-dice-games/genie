@@ -767,17 +767,13 @@ void editor_shell::on_init() {
     gs.editor_manager->enter_edit_mode(gs);
   }
   if (gs.event_manager) {
-    auto on_change = [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh_chrome(static_cast<context&>(*sess_lock));
-    };
-    scene_changed_sub_ = gs.event_manager->subscribe("on_editor_scene_changed"_key, on_change);
-    select_sub_ = gs.event_manager->subscribe("on_editor_select_object"_key, on_change);
+    auto on_change = [this](context& gs, const event&) { refresh_chrome(gs); };
+    scene_changed_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_scene_changed"_key, on_change);
+    select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key, on_change);
     // Saves and collapses change only the history (the status line's
     // saved/unsaved marker).
-    history_sub_ = gs.event_manager->subscribe(editor_manager::kHistoryChannel, on_change);
-    view_sub_ = gs.event_manager->subscribe(editor_manager::kViewChannel, on_change);
+    history_sub_ = subscribe_locked(gs, sync_ctx_, editor_manager::kHistoryChannel, on_change);
+    view_sub_ = subscribe_locked(gs, sync_ctx_, editor_manager::kViewChannel, on_change);
   }
   // The window's close button asks here first (genie::server).
   gs.on_close_requested = [this](context& g) {

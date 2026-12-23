@@ -344,16 +344,11 @@ void asset_window::on_init() {
 
   auto& init_gs = static_cast<context&>(sess());
   if (init_gs.event_manager) {
-    thumbnails_sub_ = init_gs.event_manager->subscribe("on_asset_thumbnails_ready"_key, [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh_from_disk(static_cast<context&>(*sess_lock));
-    });
+    thumbnails_sub_ = subscribe_locked(init_gs, sync_ctx_, "on_asset_thumbnails_ready"_key,
+        [this](context& gs, const event&) { refresh_from_disk(gs); });
     // A link or another edited scene changes which files are listed.
-    scene_changed_sub_ = init_gs.event_manager->subscribe("on_editor_scene_changed"_key, [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      auto& gs = static_cast<context&>(*sess_lock);
+    scene_changed_sub_ = subscribe_locked(init_gs, sync_ctx_, "on_editor_scene_changed"_key,
+        [this](context& gs, const event&) {
       if (package_signature(gs) != package_signature_ || unbaked_signature(gs) != unbaked_signature_)
         rebuild_view(gs);
     });
