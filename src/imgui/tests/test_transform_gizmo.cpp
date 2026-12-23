@@ -20,6 +20,7 @@
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
+#include "src/game_ui/ui_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -454,6 +455,112 @@ TEST_F(RectToolTest, DraggingTheBodyMovesBothCorners) {
   EXPECT_FLOAT_EQ(rect_->spec().offset_min.y, -15.0f);
   EXPECT_FLOAT_EQ(rect_->spec().offset_max.x, 20.0f);
   EXPECT_FLOAT_EQ(rect_->spec().offset_max.y, 5.0f);
+}
+
+// A panel as tall as its content (a vertical layout, like the demo's title
+// menu) under a canvas, placed by the real layout pass before every frame.
+class ContentRectToolTest : public GizmoTest {
+ protected:
+  void SetUp() override {
+    GizmoTest::SetUp();
+    auto* canvas = genie::resolve_object(*ctx_, genie::object_ref{"GizmoScene"_key, object_id_});
+    auto cc = dynamic::instantiate<genie::ui_canvas_component>("genie"_key, "UiCanvasComponent"_key);
+    (*cc)["scale_mode"_key] = "ConstantLayerUnits"_key;
+    canvas->set_component("UiCanvasComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(cc)});
+
+    auto panel = make_element("panel", {-40.0f, -20.0f}, {40.0f, -20.0f}, panel_);
+    (*panel_)["pivot"_key] = std::vector<float>{0.5f, 0.0f};
+    panel_->set_size_mode(1, genie::ui_size_mode::content);
+    panel->set_component("UiLayoutComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(
+            dynamic::instantiate<genie::ui_layout_component>("genie"_key, "UiLayoutComponent"_key))});
+    genie::ui_rect_component* item = nullptr;
+    auto child = make_element("item", {-10.0f, -20.0f}, {10.0f, 20.0f}, item); // 40 tall
+    panel->add_child("item"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+    canvas->add_child("panel"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(panel)});
+    scene()->reindex_objects();
+    panel_object_ = panel.get();
+    ctx_->editor_manager->select(
+        genie::object_ref{"GizmoScene"_key, panel->get_as<bison::key_t>("id"_key, bison::key_t{})});
+    ctx_->editor_manager->set_tool(genie::transform_tool::rect);
+    layout();
+  }
+
+  static std::shared_ptr<genie::object> make_element(
+      const std::string& name, genie::vec2 lo, genie::vec2 hi, genie::ui_rect_component*& rect_out) {
+    auto obj = genie::object::create(name);
+    obj->set_component("PoseComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(
+            dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+    auto rc = dynamic::instantiate<genie::ui_rect_component>("genie"_key, "UiRectComponent"_key);
+    rc->set_offsets(lo, hi);
+    rect_out = rc.get();
+    obj->set_component("UiRectComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(rc)});
+    return obj;
+  }
+
+  std::shared_ptr<genie::scene> scene() { return ctx_->scene_manager->find("GizmoScene"_key); }
+
+  void layout() {
+    genie::ui_viewport vp;
+    vp.size_px = {200.0f, 200.0f};
+    ui_->layout(*scene(), vp, {});
+  }
+
+  void drag(float x0, float y0, float x1, float y1) {
+    frame(ImVec2(-1.0f, -1.0f));
+    frame(local_to_screen(x0, y0), false);
+    frame(local_to_screen(x0, y0), true);
+    // Two steps, laid out in between as in the editor's main loop.
+    frame(local_to_screen((x0 + x1) * 0.5f, (y0 + y1) * 0.5f), true);
+    layout();
+    frame(local_to_screen(x1, y1), true);
+    layout();
+    frame(local_to_screen(x1, y1), false);
+    layout();
+  }
+
+  // The panel's shown edges, in world units (the view's center is (0, 0)).
+  void expect_edges(float left, float top, float right, float bottom) {
+    const genie::rect r = panel_->laid_out_rect();
+    const genie::transform2d world = panel_object_->world_transform();
+    const genie::vec2 lo = world.apply(r.min), hi = world.apply(r.max);
+    EXPECT_NEAR(lo.x, left, 1e-3f);
+    EXPECT_NEAR(lo.y, top, 1e-3f);
+    EXPECT_NEAR(hi.x, right, 1e-3f);
+    EXPECT_NEAR(hi.y, bottom, 1e-3f);
+  }
+
+  genie::ui_manager_ptr ui_ = genie::ui_manager::instantiate();
+  genie::object* panel_object_ = nullptr;
+  genie::ui_rect_component* panel_ = nullptr;
+};
+
+TEST_F(ContentRectToolTest, DraggingACornerKeepsTheOppositeCorner) {
+  expect_edges(-40.0f, -20.0f, 40.0f, 20.0f);
+  drag(kPivotX + 40.0f, kPivotY - 20.0f, kPivotX + 60.0f, kPivotY - 50.0f);
+  expect_edges(-40.0f, -50.0f, 60.0f, 20.0f);
+  EXPECT_EQ(panel_->size_mode(1), genie::ui_size_mode::fixed);
+
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  layout();
+  expect_edges(-40.0f, -20.0f, 40.0f, 20.0f);
+  EXPECT_EQ(panel_->size_mode(1), genie::ui_size_mode::content);
+  EXPECT_FLOAT_EQ(panel_->spec().offset_max.y, -20.0f) << "the stored offsets come back";
+  EXPECT_FALSE(ctx_->editor_manager->can_undo()) << "size mode and offsets were one step";
+}
+
+TEST_F(ContentRectToolTest, DraggingTheBottomEdgeKeepsTheTop) {
+  drag(kPivotX + 20.0f, kPivotY + 20.0f, kPivotX + 20.0f, kPivotY + 45.0f);
+  expect_edges(-40.0f, -20.0f, 40.0f, 45.0f);
+}
+
+TEST_F(ContentRectToolTest, MovingOrResizingTheOtherAxisKeepsTheContentSize) {
+  drag(kPivotX + 40.0f, kPivotY + 10.0f, kPivotX + 60.0f, kPivotY + 30.0f);
+  expect_edges(-40.0f, -20.0f, 60.0f, 20.0f);
+  drag(kPivotX + 5.0f, kPivotY + 5.0f, kPivotX + 5.0f, kPivotY + 25.0f);
+  expect_edges(-40.0f, 0.0f, 60.0f, 40.0f);
+  EXPECT_EQ(panel_->size_mode(1), genie::ui_size_mode::content);
 }
 
 TEST_F(RectToolTest, ClickingOutsideTheRectSelectsInstead) {

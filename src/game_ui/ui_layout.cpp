@@ -136,6 +136,32 @@ rect_spec drag_rect_handle(const rect_spec& start, rect_handle handle, vec2 delt
   return out;
 }
 
+bool handle_resizes(rect_handle handle, int axis) {
+  switch (handle) {
+  case rect_handle::none:
+  case rect_handle::body:
+    return false;
+  case rect_handle::left:
+  case rect_handle::right:
+    return axis == 0;
+  case rect_handle::top:
+  case rect_handle::bottom:
+    return axis == 1;
+  default:
+    return true;
+  }
+}
+
+rect_spec with_fixed_size(const rect& parent, const rect_spec& spec, int axis, float size) {
+  const rect edges = resize_about_pivot(anchored_rect(parent, spec), axis, size, spec.pivot);
+  const float lo = axis_of(parent.min, axis);
+  const float extent = axis_of(parent.max, axis) - lo;
+  rect_spec out = spec;
+  axis_ref(out.offset_min, axis) = axis_of(edges.min, axis) - (lo + extent * axis_of(spec.anchor_min, axis));
+  axis_ref(out.offset_max, axis) = axis_of(edges.max, axis) - (lo + extent * axis_of(spec.anchor_max, axis));
+  return out;
+}
+
 rect_handle hit_rect_handle(const std::array<vec2, 4>& corners, vec2 point, float radius) {
   auto dist2 = [](vec2 a, vec2 b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); };
   const float r2 = radius * radius;

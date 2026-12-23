@@ -97,6 +97,8 @@ class ui_rect_component : public component {
   void set_anchors(vec2 anchor_min, vec2 anchor_max);
   /// @brief Set the offsets.
   void set_offsets(vec2 offset_min, vec2 offset_max);
+  /// @brief Set the size mode of @p axis (0 = x, 1 = y).
+  void set_size_mode(int axis, ui_size_mode mode);
 
   /// @brief The rect the last layout pass gave this element, in its own
   ///        local space (pivot at the origin). Runtime-only.

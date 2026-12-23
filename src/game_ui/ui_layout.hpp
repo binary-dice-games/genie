@@ -80,6 +80,17 @@ enum class rect_handle {
  */
 rect_spec drag_rect_handle(const rect_spec& start, rect_handle handle, vec2 delta, bool snap = false);
 
+/// @brief Whether dragging @p handle resizes the element on @p axis (0 = x,
+///        1 = y). `body` moves it and resizes neither.
+bool handle_resizes(rect_handle handle, int axis);
+
+/**
+ * @brief @p spec with the offsets on @p axis (0 = x, 1 = y) that give the
+ *        element, resized to @p size about its pivot, the same edges as a
+ *        `Fixed` size: where a `Content` sized element is really shown.
+ */
+rect_spec with_fixed_size(const rect& parent, const rect_spec& spec, int axis, float size);
+
 /**
  * @brief The Rect tool handle under @p point: a corner within @p radius,
  *        else an edge within @p radius, else the body when inside.

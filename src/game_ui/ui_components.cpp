@@ -130,6 +130,12 @@ void ui_rect_component::set_offsets(vec2 offset_min, vec2 offset_max) {
   (*this)["offset_max"_key] = std::vector<float>{offset_max.x, offset_max.y};
 }
 
+void ui_rect_component::set_size_mode(int axis, ui_size_mode mode) {
+  (*this)[axis == 0 ? "size_mode_x"_key : "size_mode_y"_key] = mode == ui_size_mode::content ? "Content"_key
+      : mode == ui_size_mode::parent                                                         ? "Parent"_key
+                                                                                             : "Fixed"_key;
+}
+
 // ── UiLayoutComponent ───────────────────────────────────────────────────────
 
 ui::layout_spec ui_layout_component::spec() const {
