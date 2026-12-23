@@ -4,10 +4,46 @@
 #include "src/scene/tile_sprite_component.hpp"
 
 #include "src/editor/editor_icons.hpp"
+#include "src/logging/genie_log.hpp"
+#include "src/scripting/script_attributes.hpp"
 
 namespace bdg::genie {
 
 using namespace bdg::bison;
+
+void tile_sprite_component::play(const page_ref& page, std::optional<bool> loop) {
+  if (page && !has_page(*page)) {
+    log_warning(kLogScene, "tile sprite: there is no page \"" + *page + "\" to play");
+    return;
+  }
+  if (page)
+    set_page(*page);
+  if (loop)
+    (*this)["loop"_key] = *loop;
+  (*this)["playing"_key] = true;
+  restart();
+}
+
+void tile_sprite_component::pause() {
+  (*this)["playing"_key] = false;
+}
+
+void tile_sprite_component::resume() {
+  (*this)["playing"_key] = true;
+}
+
+void tile_sprite_component::stop() {
+  (*this)["playing"_key] = false;
+  restart();
+}
+
+namespace {
+
+tile_sprite_component& self_of(dynamic& self) {
+  return static_cast<tile_sprite_component&>(self);
+}
+
+} // namespace
 
 void register_tile_sprite_component() {
   auto proto = dynamic_ptr{"TileSpriteComponent"_rkey, {}};
@@ -21,6 +57,41 @@ void register_tile_sprite_component() {
                             "as one object. On: each tile stands on its own row and sorts on its own (walls "
                             "made of tiles)."),
           attr<Category>("Tiles"), attr<Order>(3)});
+  auto method_of = [&](key_t key, const char* name, std::vector<std::string> args, const char* help, auto&& fn) {
+    proto->addMethod(
+        key, method{fn, attr<DisplayName>(name), attr<ScriptArgs>(std::move(args)), attr<Description>(help)});
+  };
+  method_of("play"_rkey, "play", {"page:str", "loop:bool"},
+      "Play a page from its first frame. Params: \"page\" (optional, the current one), \"loop\" (optional).",
+      [](dynamic& self, const dynamic& p) -> dynamic {
+        tilemap_component::page_ref page;
+        if (p.findField("page"_key))
+          page = p.get_as<std::string>("page"_key, std::string{});
+        std::optional<bool> loop;
+        if (p.findField("loop"_key))
+          loop = p.get_as<bool>("loop"_key, true);
+        self_of(self).play(page, loop);
+        return {};
+      });
+  method_of("pause"_rkey, "pause", {}, "Freeze the current frame.", [](dynamic& self, const dynamic&) -> dynamic {
+    self_of(self).pause();
+    return {};
+  });
+  method_of("resume"_rkey, "resume", {}, "Continue a paused or stopped page.",
+      [](dynamic& self, const dynamic&) -> dynamic {
+        self_of(self).resume();
+        return {};
+      });
+  method_of("stop"_rkey, "stop", {}, "Stop on the page's first frame.", [](dynamic& self, const dynamic&) -> dynamic {
+    self_of(self).stop();
+    return {};
+  });
+  method_of("is_playing"_rkey, "is_playing", {}, "Returns \"value\" (bool): neither paused, stopped nor finished.",
+      [](dynamic& self, const dynamic&) -> dynamic {
+        dynamic r;
+        r["value"_key] = self_of(self).is_playing();
+        return r;
+      });
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Tile Sprite Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<Category>("Rendering"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("tilemap"), 71));

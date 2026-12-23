@@ -70,7 +70,7 @@ All callbacks are optional; define only the ones you need.
 | `on_enter(other)` / `on_exit(other)` | A trigger overlap begins/ends (both objects are notified). |
 | `on_collide(other)` / `on_collide_end(other)` | Rigidbody contact begins/ends. |
 | `on_level_changed(level)` | A FloorAgentComponent moved the object to another level (a ramp or a drop, [tilemaps.md](tilemaps.md)). |
-| `on_animation_start(name)` / `on_animation_end(name)` | AnimatedSpriteComponent playback. |
+| `on_animation_start(name)` / `on_animation_end(name)` | AnimatedSpriteComponent and TileSpriteComponent playback (for the latter, `name` is the page); a TilemapComponent sends only the end. |
 | `on_sprite_points(event)` | An animated sprite or tile shows a frame with named pivots: `event['points']` maps names to world `vec2`s ([sprite pivots](animation.md#sprite-pivots-and-colliders)). |
 | `on_particles_done()` | A particle burst finished. |
 | `on_became_visible()` / `on_became_hidden()` | A viewer starts or stops seeing an object with a Sight Target ([visibility.md](visibility.md)). |

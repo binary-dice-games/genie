@@ -91,6 +91,7 @@ TEST_F(TilemapDraw, AnimatedTileAdvancesWithClock) {
   EXPECT_EQ(genie::tile_frame_image(t, *a, 0.6), "w_flow_02");
   EXPECT_EQ(genie::tile_frame_image(t, *a, 1.2), "w_flow_03");
   EXPECT_EQ(genie::tile_frame_image(t, *a, 1.6), "w_flow_01");  // wraps
+  EXPECT_EQ(genie::tile_frame_image(t, *a, -0.1), "w_flow_03");  // and backwards
   t.animation = "missing";
   EXPECT_EQ(genie::tile_frame_image(t, *a, 5.0), "w_flow_01");
 }

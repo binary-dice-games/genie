@@ -316,21 +316,35 @@ Enter). Every tile tool paints on the shown page, and each change is
 undoable. The Inspector's **Page** dropdown chooses the page too.
 
 ```python
-body = obj.tilemap
-body.set_page('walk_left')   # or body.page = 'walk_left'
-body.flip_x = True           # face the other way
-body.loop = False            # play once...
-body.restart()               # ...from the first frame
+body = obj.tilemap                 # a TileSpriteComponent
+body.play('walk_left')             # from its first frame
+body.flip_x = True                 # face the other way
+body.pause()                       # freeze...
+body.resume()                      # ...and go on
+body.stop()                        # back to the first frame, not playing
+body.play('attack', loop=False)    # once, then hold the last frame
 def on_animation_end(self, animation):  # the page name
-    body.page = 'idle'
-    body.loop = True
+    self.object.tilemap.play('idle', loop=True)
 ```
+
+`play()` without a page replays the current one, `loop` stays as it was when
+left out, and `is_playing()` is false while paused, stopped or finished.
+These methods are for [tile sprites](#tile-sprites).
+
+**Which clock.** Each tile sprite animates from the moment its page started, so
+characters that began to walk at different times are out of step. Tilemaps are
+background: every looping map follows one shared clock, so water or torches
+split over several maps stay together. Give maps a different **Time Offset**
+(`time_offset`, in seconds) for variety, for example one map per group of
+trees in a forest; the tiles of one map always animate together. A map that
+was paused, played with `loop` off or `restart()`ed leaves the shared clock.
 
 | Field | Effect |
 |---|---|
 | `page` | The shown page (`""`: the default one). Replicated and animatable. |
-| `loop` | False plays each tile animation once and holds its last frame; `on_animation_end` and the `animation_end` event fire when the longest one ends. |
+| `loop` | False plays each tile animation once and holds its last frame; `on_animation_end` and the `animation_end` event fire when the longest one ends. A tile sprite also sends `on_animation_start` / `animation_start` when an animated page starts. |
 | `playing` | False pauses. |
+| `time_offset` | Seconds the looping animations run ahead of their clock. Ignored with `loop` off. |
 | `flip_x`, `flip_y` | Mirror the map (positions, images, normal maps, collision) around `flip_pivot`. |
 | `flip_pivot` | The mirrored-around point in cells. The Inspector's **Center Flip Pivot** (`center_flip_pivot()`) sets it to the middle of the painted tiles of all pages. |
 
@@ -363,6 +377,9 @@ object.
   middle of that edge. Use it for a character or a prop.
 - **Sort Per Tile** on: each tile stands on its own row's bottom edge and
   sorts on its own, for a long wall a character walks in front of and behind.
+
+It animates on its own clock and has `play()`, `pause()`, `resume()` and
+`stop()`: see [pages](#pages-animated-characters-and-objects).
 
 Collision tiles join the object's rigid body when it has one, so they move
 with it; otherwise they form a static body at the pose. Only a static tile

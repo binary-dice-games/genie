@@ -22,6 +22,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/rigidbody_component.hpp"
@@ -1601,6 +1602,38 @@ class Tiles(Behaviour):
   EXPECT_EQ(var<int32_t>(*obj, "empty"), 0);
   EXPECT_EQ(var<int32_t>(*obj, "cx", -1), 2);
   EXPECT_EQ(var<int32_t>(*obj, "cy", -1), 0);
+}
+
+TEST_F(ScriptManagerTest, ScriptPlaysTileSpritePages) {
+  write("scripts/hero.py", R"(
+from genie import Behaviour
+class Hero(Behaviour):
+    def on_start(self):
+        body = self.object.tilemap
+        body.time_offset = 0.5
+        body.play('walk')
+        self.walking = body.is_playing()
+        body.pause()
+        self.paused = not body.is_playing()
+        body.resume()
+        body.stop()
+        self.stopped = not body.is_playing()
+        body.play('attack', loop=False)
+)");
+  auto obj = add_object("Hero", 0, 0, {"scripts/hero.py"});
+  auto sprite = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  sprite->add_page("walk");
+  sprite->add_page("attack");
+  obj->set_component("TileSpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_TRUE(var<bool>(*obj, "walking"));
+  EXPECT_TRUE(var<bool>(*obj, "paused"));
+  EXPECT_TRUE(var<bool>(*obj, "stopped"));
+  EXPECT_EQ(sprite->page(), "attack");
+  EXPECT_FALSE(sprite->loop());
+  EXPECT_TRUE(sprite->is_playing());
+  EXPECT_FLOAT_EQ(sprite->time_offset(), 0.5f);
 }
 
 // ── Post-processing from scripts (spec/34_post_processing PLAN step 10) ──────

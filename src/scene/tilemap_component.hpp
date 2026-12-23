@@ -387,6 +387,19 @@ class tilemap_component : public component {
     return !tile_sprite_ || cached_field_or<bool>(*this, sort_per_tile_field_, bison::key_t{"sort_per_tile"}, false);
   }
 
+  /// @brief `"time_offset"`: seconds a looping map's animations run ahead of
+  ///        their clock, so maps sharing one do not animate in step.
+  float time_offset() const {
+    return cached_field_or<float>(*this, time_offset_field_, bison::key_t{"time_offset"}, 0.0f);
+  }
+
+  /// @brief The time tile animations are shown at: `playback_time()` when
+  ///        set, else @p session_seconds, plus `time_offset()` when looping
+  ///        (a page played once always runs from its first frame).
+  double tile_time(double session_seconds) const {
+    return playback_time_.value_or(session_seconds) + (loop() ? static_cast<double>(time_offset()) : 0.0);
+  }
+
   /// @brief The map's own animation time, set by `animation_manager`; unset,
   ///        tiles follow the session clock. Runtime only.
   std::optional<double> playback_time() const {
@@ -408,9 +421,19 @@ class tilemap_component : public component {
   /// @brief Replays the active page from its first frame.
   void restart() {
     ++restart_count_;
+    playback_finished_ = false;
   }
   uint32_t restart_count() const {
     return restart_count_;
+  }
+
+  /// @brief Whether a page with `"loop"` off has played through, set by
+  ///        `animation_manager`. Runtime only.
+  bool playback_finished() const {
+    return playback_finished_;
+  }
+  void set_playback_finished(bool finished) {
+    playback_finished_ = finished;
   }
 
   // ── Tileset and geometry ───────────────────────────────────────────────
@@ -692,6 +715,7 @@ class tilemap_component : public component {
   std::optional<double> playback_time_;
   mutable double drawn_time_ = 0.0;
   uint32_t restart_count_ = 0;
+  bool playback_finished_ = false;
   std::shared_ptr<tileset_asset> tileset_;
   std::shared_ptr<atlas_asset> atlas_;
   std::string atlas_path_;
@@ -724,6 +748,7 @@ class tilemap_component : public component {
   mutable bison::field* flip_pivot_field_ = nullptr;
   mutable bison::field* loop_field_ = nullptr;
   mutable bison::field* playing_field_ = nullptr;
+  mutable bison::field* time_offset_field_ = nullptr;
   mutable bison::field* sort_per_tile_field_ = nullptr;
   mutable bison::field* wall_thickness_field_ = nullptr;
 };
