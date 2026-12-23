@@ -49,6 +49,9 @@ struct floor_contact {
   enum class kind : uint8_t { drop, floor, ramp };
   kind on = kind::drop;
   float elevation = 0.0f; ///< In the map's levels.
+  /// The ramp's own (lower) level, relative to the map, when `on` is `ramp`:
+  /// the agent is on levels `level` and `level + 1` at once.
+  int32_t level = 0;
 };
 
 /// @brief Ramp heights within this many levels of an agent's elevation

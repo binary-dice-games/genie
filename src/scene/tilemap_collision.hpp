@@ -72,6 +72,17 @@ std::vector<collision_polygon> tilemap_chunk_wall_collision(const tilemap_compon
 std::vector<collision_polygon> tilemap_chunk_ramp_guards(
     const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level);
 
+/**
+ * @brief One cell-sized box per ramp cell of chunk @p chunk on @p level
+ *        (spec/54_tilemap_levels/DESIGN.md section 3.4): a ramp is a solid
+ *        block, on @p level and the level above, for bodies without a
+ *        `FloorAgentComponent`, which cannot climb it. Empty for a map
+ *        without ramps.
+ * @param tileset  Must be loaded.
+ */
+std::vector<collision_polygon> tilemap_chunk_ramp_blocks(
+    const tilemap_component& map, const tileset_asset& tileset, tile_coord chunk, int32_t level);
+
 /// @brief A run of side faces on one grid line of a chunk.
 struct wall_line_run {
   bool along_x = true; ///< An east-west line (north and south faces).

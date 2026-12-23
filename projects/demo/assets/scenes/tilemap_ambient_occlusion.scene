@@ -9805,6 +9805,10 @@
               }
             },
             {
+              "class": "FloorAgentComponent",
+              "fields": {}
+            },
+            {
               "class": "PoseComponent",
               "fields": {
                 "position": [

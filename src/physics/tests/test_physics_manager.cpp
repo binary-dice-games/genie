@@ -1253,6 +1253,68 @@ TEST_F(PhysicsManagerTest, AFloorAgentWalksUpARampIntoTheUpperLevelsWorldAndBack
   EXPECT_EQ(levels, (std::vector<int32_t>{1, 0}));
 }
 
+TEST_F(PhysicsManagerTest, AFloorAgentOnARampCollidesWithBothLevels) {
+  auto s = make_level_scene();
+  // A body of level 1 over the ramp's upper half, and one of level 0 on the
+  // ground: the climber meets the first, the second walks through.
+  auto blocker = make_object_with_pose("Blocker", 5.2f, 2.5f);
+  auto blocker_rb = add_rigidbody(*blocker, "Static"_key);
+  (*blocker_rb)["width"_key] = 0.4f;
+  (*blocker_rb)["height"_key] = 0.4f;
+  pose_of(*blocker).set_z(1.0f);
+  s.lyr->add_object("Blocker"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(blocker)});
+  auto agent = make_object_with_pose("Agent", 1.5f, 2.5f);
+  auto rb = add_rigidbody(*agent, "Dynamic"_key);
+  (*rb)["gravity_scale"_key] = 0.0f;
+  (*rb)["width"_key] = 0.4f;
+  (*rb)["height"_key] = 0.4f;
+  add_floor_agent(*agent);
+  s.lyr->add_object("Agent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(agent)});
+
+  physics->debug_step(*s.sc, kFixedDt);
+  rb->set_linear_velocity(2.0f, 0.0f);
+  for (int i = 0; i < 180; ++i)
+    physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_LT(position_x(*agent), 4.85f) << "stopped by the level-1 body while still on level 0";
+  EXPECT_GT(position_x(*agent), 4.5f);
+  EXPECT_GT(pose_of(*agent).z(), 0.3f) << "climbing the ramp";
+  EXPECT_LT(pose_of(*agent).z(), 1.0f);
+
+  // Back down off the ramp's low end: on the ground of level 0 again.
+  rb->set_linear_velocity(-2.0f, 0.0f);
+  for (int i = 0; i < 120 && position_x(*agent) > 2.0f; ++i)
+    physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_LE(position_x(*agent), 2.0f);
+  EXPECT_FLOAT_EQ(pose_of(*agent).z(), 0.0f);
+  EXPECT_EQ(s.sc->slice_of(*agent), 0);
+}
+
+TEST_F(PhysicsManagerTest, ARampIsSolidOnBothLevelsForABodyWithoutAFloorAgent) {
+  auto s = make_level_scene();
+  const auto make = [&](const char* name, float x, float z) {
+    auto obj = make_object_with_pose(name, x, 2.5f);
+    auto rb = add_rigidbody(*obj, "Dynamic"_key);
+    (*rb)["gravity_scale"_key] = 0.0f;
+    (*rb)["width"_key] = 0.4f;
+    (*rb)["height"_key] = 0.4f;
+    pose_of(*obj).set_z(z);
+    s.lyr->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return std::pair{obj, rb};
+  };
+  // Into the ramp's low end on level 0, and its top end from level 1.
+  auto [low, low_rb] = make("Low", 1.5f, 0.0f);
+  auto [high, high_rb] = make("High", 8.5f, 1.0f);
+  physics->debug_step(*s.sc, kFixedDt);
+  low_rb->set_linear_velocity(2.0f, 0.0f);
+  high_rb->set_linear_velocity(-2.0f, 0.0f);
+  for (int i = 0; i < 180; ++i)
+    physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_LT(position_x(*low), 2.85f) << "stopped at the ramp's low end";
+  EXPECT_GT(position_x(*high), 6.15f) << "stopped at the ramp's top end";
+  EXPECT_FLOAT_EQ(pose_of(*low).z(), 0.0f);
+  EXPECT_FLOAT_EQ(pose_of(*high).z(), 1.0f);
+}
+
 TEST_F(PhysicsManagerTest, RampSideGuardsStopABodyAndAFloorAgentDropsOffALedge) {
   auto s = make_level_scene();
   // Walks north into the ramp's south side on level 0.

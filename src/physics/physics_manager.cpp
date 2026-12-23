@@ -145,6 +145,11 @@ vec2 extract_scale(const transform2d& t) {
   return {std::sqrt(t.m00 * t.m00 + t.m10 * t.m10), std::sqrt(t.m01 * t.m01 + t.m11 * t.m11)};
 }
 
+/// The collision category of ramp blocks (`tilemap_chunk_ramp_blocks()`):
+/// only bodies of objects without a `FloorAgentComponent` meet them, since
+/// those cannot climb a ramp (spec/54_tilemap_levels DESIGN 3.4).
+constexpr uint64_t kRampBlockCategory = 0x2;
+
 struct tracked_body {
   int32_t slice = 0; ///< The world it is simulated in (`slice_of()`).
   b2BodyId body{};
@@ -176,7 +181,24 @@ struct tracked_body {
   float written_x = 0.0f;
   float written_y = 0.0f;
   float written_rotation = 0.0f;
+  /// While its floor agent stands on a ramp, a copy of the body in the world
+  /// of the ramp's other level (spec/54_tilemap_levels DESIGN 3.4), so it
+  /// meets both levels' walls and bodies; null otherwise.
+  b2BodyId companion = b2_nullBodyId;
+  int32_t companion_slice = 0;
+  /// The body's position and velocity before the step, for
+  /// `merge_companions()`.
+  b2Vec2 pre_position{};
+  b2Vec2 pre_velocity{};
 };
+
+/// @brief Destroys @p tb's body and its ramp companion, if any.
+void destroy_tracked_body(tracked_body& tb) {
+  if (b2Body_IsValid(tb.companion))
+    b2DestroyBody(tb.companion);
+  tb.companion = b2_nullBodyId;
+  b2DestroyBody(tb.body);
+}
 
 // A trigger's dedicated Box2D body is always static -- its position is
 // driven *from* the scene graph (object::world_transform()), never
@@ -263,6 +285,11 @@ struct world_state {
   float level_height = 32.0f; ///< The scene grid's cell size: world units per level.
   std::map<int32_t, slice_world> slices; ///< created on first use
   std::unordered_set<key_t, key_t, key_t> level_changed; ///< floor agents moved this step
+  /// Floor agents standing on a ramp after the last step, with the slices
+  /// of the ramp's two levels (low, high): their bodies are simulated in both.
+  std::unordered_map<key_t, std::pair<int32_t, int32_t>, key_t, key_t> on_ramp;
+  /// Bodies that have a ramp companion (`tracked_body::companion`).
+  std::unordered_set<key_t, key_t, key_t> with_companion;
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
   std::unordered_map<key_t, tracked_tile_sprite, key_t, key_t> tile_sprites;
   std::size_t tilemap_chunk_builds = 0;
@@ -347,11 +374,14 @@ b2WorldId world_of(world_state& state, int32_t slice) {
   return it->second.world;
 }
 
-void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id) {
+/// @brief Builds @p obj's body and its shape in the world of @p slice;
+///        null while a "Sprite" shape waits for its atlas.
+b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id, int32_t slice,
+    b2ShapeId& shape) {
   // A "Sprite" shape waits for its atlas, so the body is built with it.
   const body_collider collider = rigidbody_collider(obj, rb, state.assets);
   if (collider.pending)
-    return;
+    return b2_nullBodyId;
   transform2d world = plane_transform(state, obj);
   vec2 scale = extract_scale(world);
 
@@ -365,11 +395,13 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   body_def.motionLocks.angularZ = rb.fixed_rotation();
   body_def.userData = pack_id(obj_id);
 
-  const int32_t slice = slice_of(state, obj);
   b2BodyId body = b2CreateBody(world_of(state, slice), &body_def);
 
   b2ShapeDef shape_def = b2DefaultShapeDef();
   shape_def.density = rb.density();
+  // A floor agent walks up ramps, so it passes through their blocks.
+  if (obj.find_component("FloorAgentComponent"_key))
+    shape_def.filter.maskBits = ~kRampBlockCategory;
   shape_def.material.friction = rb.friction();
   shape_def.material.restitution = rb.restitution();
   // Always on: collision detection is the point of this integration
@@ -383,28 +415,37 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
 
+  // Scaled with the object (the body itself carries the rotation).
+  const b2Vec2 center{collider.centre.x * scale.x, collider.centre.y * scale.y};
+  if (collider.circle) {
+    b2Circle circle{center, collider.radius * std::max(scale.x, scale.y)};
+    shape = b2CreateCircleShape(body, &shape_def, &circle);
+  } else {
+    b2Polygon box =
+        b2MakeOffsetBox(collider.half.x * scale.x, collider.half.y * scale.y, center, b2MakeRot(0.0f));
+    shape = b2CreatePolygonShape(body, &shape_def, &box);
+  }
+  return body;
+}
+
+void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id) {
+  const int32_t slice = slice_of(state, obj);
+  b2ShapeId shape{};
+  const b2BodyId body = build_body(state, obj, rb, obj_id, slice, shape);
+  if (B2_IS_NULL(body))
+    return;
+
   tracked_body tb;
   tb.slice = slice;
   tb.body = body;
-  tb.type = body_def.type;
+  tb.shape = shape;
+  tb.type = b2Body_GetType(body);
   // Seed request-id tracking from the field's *current* value, not 0, so a
   // pending command written before this body existed isn't immediately
   // (re-)applied the instant it's created -- only a genuinely new command
   // (bumped after creation) triggers resync_body()'s apply-once branch.
   tb.last_velocity_request_id = rb.velocity_request_id();
   tb.last_impulse_request_id = rb.impulse_request_id();
-
-  // Scaled with the object (the body itself carries the rotation).
-  const b2Vec2 center{collider.centre.x * scale.x, collider.centre.y * scale.y};
-  if (collider.circle) {
-    b2Circle circle{center, collider.radius * std::max(scale.x, scale.y)};
-    tb.shape = b2CreateCircleShape(body, &shape_def, &circle);
-  } else {
-    b2Polygon box =
-        b2MakeOffsetBox(collider.half.x * scale.x, collider.half.y * scale.y, center, b2MakeRot(0.0f));
-    tb.shape = b2CreatePolygonShape(body, &shape_def, &box);
-  }
-
   state.bodies.emplace(obj_id, tb);
 }
 
@@ -627,7 +668,7 @@ void sync_pre_step(scene& sc, world_state& state) {
           const b2Vec2 velocity = b2Body_GetLinearVelocity(it->second.body);
           const float spin = b2Body_GetAngularVelocity(it->second.body);
           const b2BodyType type = it->second.type;
-          b2DestroyBody(it->second.body);
+          destroy_tracked_body(it->second);
           state.bodies.erase(it);
           create_body(state, obj, rb, obj_id);
           it = state.bodies.find(obj_id);
@@ -681,7 +722,7 @@ void sync_pre_step(scene& sc, world_state& state) {
 
   for (auto it = state.bodies.begin(); it != state.bodies.end();) {
     if (it->second.seen_pass != pass) {
-      b2DestroyBody(it->second.body);
+      destroy_tracked_body(it->second);
       it = state.bodies.erase(it);
     } else {
       ++it;
@@ -905,6 +946,11 @@ void sync_tilemaps(scene& sc, world_state& state, asset_manager* assets) {
         const auto guards = tilemap_chunk_ramp_guards(map, *ts, chunk, level);
         add_polygons(body_in(base + level), shape_def, world, guards, shapes);
         add_polygons(body_in(base + level + 1), shape_def, world, guards, shapes);
+        b2ShapeDef block_def = shape_def;
+        block_def.filter.categoryBits = kRampBlockCategory;
+        const auto blocks = tilemap_chunk_ramp_blocks(map, *ts, chunk, level);
+        add_polygons(body_in(base + level), block_def, world, blocks, shapes);
+        add_polygons(body_in(base + level + 1), block_def, world, blocks, shapes);
       }
       tm.chunk_shapes[key] = std::move(shapes);
     }
@@ -1208,6 +1254,89 @@ void publish_sensor_events(world_state& state, event_manager* events) {
     events->dispatch({"trigger_enter"_key, "trigger_exit"_key});
 }
 
+// Gives the body of every floor agent on a ramp (state.on_ramp, from the
+// last step's follow_floors()) a companion in the world of the ramp's other
+// level, and removes it once the agent left the ramp (spec/54_tilemap_levels
+// DESIGN 3.4): a ramp belongs to both levels, so the agent meets the walls
+// and bodies of both. The companion starts each step where the body is,
+// moving as it does. Replicas and static bodies get none.
+void sync_companions(world_state& state) {
+  if (state.on_ramp.empty() && state.with_companion.empty())
+    return;
+  std::unordered_set<key_t, key_t, key_t> ids = std::move(state.with_companion);
+  state.with_companion.clear();
+  for (const auto& [id, slices] : state.on_ramp)
+    ids.insert(id);
+  for (key_t id : ids) {
+    auto body_it = state.bodies.find(id);
+    if (body_it == state.bodies.end())
+      continue;
+    tracked_body& tb = body_it->second;
+    std::optional<int32_t> wanted;
+    if (auto it = state.on_ramp.find(id); it != state.on_ramp.end() && tb.type != b2_staticBody && !tb.remote &&
+        tb.obj && tb.rb)
+      wanted = tb.slice == it->second.second ? it->second.first : it->second.second;
+    if (b2Body_IsValid(tb.companion) && (!wanted || *wanted != tb.companion_slice)) {
+      b2DestroyBody(tb.companion);
+      tb.companion = b2_nullBodyId;
+    }
+    tb.pre_position = b2Body_GetPosition(tb.body);
+    tb.pre_velocity = b2Body_GetLinearVelocity(tb.body);
+    if (!wanted)
+      continue;
+    if (!b2Body_IsValid(tb.companion)) {
+      b2ShapeId shape{};
+      tb.companion = build_body(state, *tb.obj, *tb.rb, id, *wanted, shape);
+      tb.companion_slice = *wanted;
+      if (!b2Body_IsValid(tb.companion))
+        continue;
+    }
+    state.with_companion.insert(id);
+    b2Body_SetType(tb.companion, tb.type);
+    const b2Transform xf = b2Body_GetTransform(tb.body);
+    const b2Transform at = b2Body_GetTransform(tb.companion);
+    if (xf.p.x != at.p.x || xf.p.y != at.p.y || b2Rot_GetAngle(xf.q) != b2Rot_GetAngle(at.q))
+      b2Body_SetTransform(tb.companion, xf.p, xf.q);
+    b2Body_SetLinearVelocity(tb.companion, tb.pre_velocity);
+    b2Body_SetAngularVelocity(tb.companion, b2Body_GetAngularVelocity(tb.body));
+    b2Body_SetAwake(tb.companion, b2Body_IsAwake(tb.body));
+  }
+}
+
+// After a step, joins each body's motion with its companion's: per axis, the
+// one that moved less along the body's velocity before the step (with no
+// velocity on that axis: the one moved further, i.e. pushed), so a wall or a
+// body of either level stops it. The body takes the joint result, and is
+// written back if that changed it.
+void merge_companions(world_state& state) {
+  for (key_t id : state.with_companion) {
+    auto body_it = state.bodies.find(id);
+    if (body_it == state.bodies.end() || !b2Body_IsValid(body_it->second.companion))
+      continue;
+    tracked_body& tb = body_it->second;
+    const b2Vec2 p1 = b2Body_GetPosition(tb.body), p2 = b2Body_GetPosition(tb.companion);
+    const b2Vec2 v1 = b2Body_GetLinearVelocity(tb.body), v2 = b2Body_GetLinearVelocity(tb.companion);
+    const auto second = [](float from, float a, float b, float along) {
+      const float da = a - from, db = b - from;
+      if (along > 0.0f)
+        return db < da;
+      if (along < 0.0f)
+        return db > da;
+      return std::abs(db) > std::abs(da);
+    };
+    const bool x2 = second(tb.pre_position.x, p1.x, p2.x, tb.pre_velocity.x);
+    const bool y2 = second(tb.pre_position.y, p1.y, p2.y, tb.pre_velocity.y);
+    if (!x2 && !y2)
+      continue;
+    const b2Vec2 position{x2 ? p2.x : p1.x, y2 ? p2.y : p1.y};
+    const b2Vec2 velocity{x2 ? v2.x : v1.x, y2 ? v2.y : v1.y};
+    b2Body_SetTransform(tb.body, position, b2Body_GetRotation(tb.body));
+    b2Body_SetLinearVelocity(tb.body, velocity);
+    if (tb.obj && tb.rb)
+      write_back(state, tb);
+  }
+}
+
 // Keeps every FloorAgentComponent's elevation on the surface under it
 // (spec/54_tilemap_levels DESIGN 3.2) after a step of a scene in the
 // floor plane, over the scene's volume maps: a ramp beats a floor, a floor a
@@ -1215,6 +1344,7 @@ void publish_sensor_events(world_state& state, event_manager* events) {
 // in state.level_changed; the next step's sync_pre_step() moves the object's
 // bodies to the new level's world.
 void follow_floors(scene& sc, world_state& state) {
+  state.on_ramp.clear();
   if (state.vertical)
     return;
   struct volume_map {
@@ -1250,6 +1380,7 @@ void follow_floors(scene& sc, world_state& state) {
         const float elevation = height_of(obj) / state.level_height;
         std::optional<floor_contact> best;
         float best_elevation = elevation;
+        float best_base = 0.0f;
         for (const volume_map& vm : maps) {
           const vec2 local = vm.to_local.apply({world.tx, world.ty});
           const floor_contact c =
@@ -1258,7 +1389,12 @@ void follow_floors(scene& sc, world_state& state) {
           if (!best || c.on > best->on || (c.on == best->on && c.on == floor_contact::kind::drop && at > best_elevation)) {
             best = c;
             best_elevation = at;
+            best_base = vm.base;
           }
+        }
+        if (best && best->on == floor_contact::kind::ramp) {
+          const int32_t low = best->level + static_cast<int32_t>(std::lround(best_base));
+          state.on_ramp[obj.id()] = {low, low + 1};
         }
         if (std::abs(best_elevation - elevation) <= 1e-6f)
           return;
@@ -1304,8 +1440,10 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
     sync_step(state);
   if (events)
     events->dispatch({"before_physics"_key});
+  sync_companions(state);
   for (const auto& [slice, sw] : state.slices)
     b2World_Step(sw.world, dt, kSubStepCount);
+  merge_companions(state);
   sync_post_step(state);
   follow_floors(sc, state);
   publish_contact_events(state, events);
@@ -1478,7 +1616,7 @@ void physics_manager::forget_objects(const std::vector<key_t>& ids) {
   for (auto& [name, state] : impl_->worlds) {
     for (key_t id : ids) {
       if (auto it = state.bodies.find(id); it != state.bodies.end()) {
-        b2DestroyBody(it->second.body);
+        destroy_tracked_body(it->second);
         state.bodies.erase(it);
       }
       if (auto it = state.triggers.find(id); it != state.triggers.end()) {

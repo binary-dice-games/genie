@@ -584,11 +584,14 @@ TEST_F(TilemapComponentTest, AFloorAgentFollowsRampsFloorsAndDropsByTheLevelRule
   c = genie::floor_contact_at(*tm, {4.5f, 2.5f}, 0.49f);
   EXPECT_EQ(c.on, kind::ramp);
   EXPECT_FLOAT_EQ(c.elevation, 0.5f);
+  EXPECT_EQ(c.level, 0);
   c = genie::floor_contact_at(*tm, {6.05f, 2.5f}, 0.99f);
   EXPECT_EQ(c.on, kind::floor);
   EXPECT_FLOAT_EQ(c.elevation, 1.0f);
-  // Down from the floor onto the ramp's top end.
-  EXPECT_EQ(genie::floor_contact_at(*tm, {5.95f, 2.5f}, 1.0f).on, kind::ramp);
+  // Down from the floor onto the ramp's top end: still the level-0 ramp.
+  c = genie::floor_contact_at(*tm, {5.95f, 2.5f}, 1.0f);
+  EXPECT_EQ(c.on, kind::ramp);
+  EXPECT_EQ(c.level, 0);
   // Walking on the ground under the ramp's high end does not climb it.
   c = genie::floor_contact_at(*tm, {5.5f, 2.5f}, 0.0f);
   EXPECT_EQ(c.on, kind::floor);

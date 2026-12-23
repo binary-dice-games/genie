@@ -160,8 +160,13 @@ Culling rects grow downward by the highest drawn level's height.
 Each level is its own Box2D world (D4). Bodies, triggers and static colliders
 live in the world of their level; when a `FloorAgentComponent` changes its
 object's level, the next step rebuilds its bodies in the new level's world,
-keeping their velocity. A ramp belongs to both levels, so crossing it moves
-the object from one simulation to the other halfway up. `physics.ray_cast`
+keeping their velocity. A ramp belongs to both levels, so while an agent
+stands on one its rigidbody is simulated in both worlds: a **companion** body
+in the other level's world starts each step where the body is, and after the
+step each axis takes the motion of the one that moved less along the
+velocity (a wall or body of either level stops it). It leaves the ramp on the
+level of the end it walks off; its slice, and so its main world, is the level
+its height is in. `physics.ray_cast`
 takes a level; without one it casts in every level.
 
 - Floor faces above level 0 collide like floors today, on their level.
@@ -171,7 +176,9 @@ takes a level; without one it casts in every level.
   into the air.
 - **Ramps:** strips along both sides on levels `L` and `L + 1`; both ends
   open; no ledge guard across the edge where the top end meets the floor of
-  `L + 1`. A floor on `L + 1` directly above a ramp cell is ignored with one
+  `L + 1`. For a body without a `FloorAgentComponent`, which cannot climb,
+  each ramp cell is also a solid block on `L` and `L + 1` (a Box2D collision
+  category that agents' bodies mask out). A floor on `L + 1` directly above a ramp cell is ignored with one
   warning.
 
 ### 3.5 Navigation
@@ -331,12 +338,17 @@ Collision (3.4) and `FloorAgentComponent` (3.2) are implemented, with
   scene has a world per depth row, so rows never touch; a body a script
   moves to another row is rebuilt in that row's world.
 - A volume map's floor faces collide by their tiles in their level's world,
-  wall faces as strips in theirs; a ramp has no cell collision, only its side
-  guards, built in the worlds of its level and the one above. A map's own
+  wall faces as strips in theirs; a ramp's side guards, and its cells as blocks
+  that only bodies without a floor agent meet, are built in the worlds of its
+  level and the one above. A map's own
   level (its snapped height, spec 56 3.4) offsets its tiles'.
 - The floor agent runs after every step, rigidbody or not, over the scene's
   volume maps (a ramp beats a floor, a floor a drop). A level change sends
   `"level_changed"` (scripts: `on_level_changed(level)`); the next step
   rebuilds the object's rigidbody and triggers in the new level's world.
+- An agent's rigidbody on a ramp has a companion body in the world of the
+  ramp's other level (3.4), built from the same collider when it steps on
+  and destroyed when it steps off; its contacts send collision events as the
+  object's. Triggers stay in one world. Replicas and static bodies get none.
 - Not built: ledge guards (an agent off a raised floor's edge drops to the
   floor below), replication checks, the camera as a child.

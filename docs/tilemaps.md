@@ -283,9 +283,13 @@ A ramp belongs to both levels it joins: thin guards line its sides in both,
 and its ends stay open. Add a **FloorAgentComponent** to a character to walk
 it up and down ramps: after every physics step it sets the object's
 height (`position.z`) to the ramp's height under it, or its level's floor, or drops it
-to the highest floor below. Halfway up a ramp its level changes, its
-rigidbody moves to the other level's world, and scripts get
-`on_level_changed(level)`. It works for bodies moved by velocity and objects
+to the highest floor below. While it stands on a ramp its rigidbody is
+simulated in the worlds of both levels the ramp joins, so walls and bodies of
+either stop it. It leaves the ramp on the level of the end it walks off: at
+the top its level changes, its rigidbody moves to the upper level's world,
+and scripts get `on_level_changed(level)`. A character needs the component
+to climb ramps; for a body without it a ramp is a solid block on both
+levels it joins. It works for bodies moved by velocity and objects
 moved by script alike. `genie.physics.ray_cast(..., level=1)` casts in one
 level. A side-scroller (`Vertical` physics plane) has a world per depth row;
 nothing moves bodies between rows yet.

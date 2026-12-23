@@ -226,16 +226,20 @@ std::vector<collision_polygon> tilemap_chunk_ramp_guards(
         if (!(map.get_tile(c, std::nullopt, at) & kTileIdMask))
           continue;
         for (int32_t side : {-1, 1}) {
-          const tile_coord next{c.x + across.x * side, c.y + across.y * side};
+          // The step to the neighbour across this side; its sign, not
+          // `side`'s, picks the grid line (`across` is negative for ramps
+          // rising north or west).
+          const tile_coord step{across.x * side, across.y * side};
+          const tile_coord next{c.x + step.x, c.y + step.y};
           if (map.get_tile(next, std::nullopt, at) & kTileIdMask)
             continue; // a parallel ramp: walk across
           rect r;
-          if (across.x != 0) { // a north-south ramp: guards on its east and west lines
-            const float x = static_cast<float>(side > 0 ? c.x + 1 : c.x) * size.x;
+          if (step.x != 0) { // a north-south ramp: guards on its east and west lines
+            const float x = static_cast<float>(step.x > 0 ? c.x + 1 : c.x) * size.x;
             r.min = {x - half * unit.x, static_cast<float>(c.y) * size.y};
             r.max = {x + half * unit.x, static_cast<float>(c.y + 1) * size.y};
           } else {
-            const float y = static_cast<float>(side > 0 ? c.y + 1 : c.y) * size.y;
+            const float y = static_cast<float>(step.y > 0 ? c.y + 1 : c.y) * size.y;
             r.min = {static_cast<float>(c.x) * size.x, y - half * unit.y};
             r.max = {static_cast<float>(c.x + 1) * size.x, y + half * unit.y};
           }
@@ -243,6 +247,23 @@ std::vector<collision_polygon> tilemap_chunk_ramp_guards(
         }
       }
   }
+  return out;
+}
+
+std::vector<collision_polygon> tilemap_chunk_ramp_blocks(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord chunk, int32_t level) {
+  std::vector<collision_polygon> out;
+  const vec2 size = map.grid(&ts).cell_size();
+  const int32_t x0 = chunk.x * kTileChunkSize, y0 = chunk.y * kTileChunkSize;
+  for (int32_t ly = 0; ly < kTileChunkSize; ++ly)
+    for (int32_t lx = 0; lx < kTileChunkSize; ++lx) {
+      const tile_coord c{x0 + lx, y0 + ly};
+      if (map.ramp_at(c, level) == tile_face::floor)
+        continue;
+      const vec2 lo{static_cast<float>(c.x) * size.x, static_cast<float>(c.y) * size.y};
+      const vec2 hi{lo.x + size.x, lo.y + size.y};
+      out.push_back({lo, {hi.x, lo.y}, hi, {lo.x, hi.y}});
+    }
   return out;
 }
 

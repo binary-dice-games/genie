@@ -22,7 +22,7 @@ floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, fl
       continue;
     if (const auto h = map.floor_height_at(cell_point, ramp_level); h && std::abs(*h - elevation) <= best) {
       best = std::abs(*h - elevation);
-      out = {floor_contact::kind::ramp, *h};
+      out = {floor_contact::kind::ramp, *h, ramp_level};
     }
   }
   if (out.on == floor_contact::kind::ramp)
@@ -31,11 +31,11 @@ floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, fl
     return l <= 0 || map.get_tile(c, std::nullopt, {tile_face::floor, l}) != 0;
   };
   if (has_floor(level))
-    return {floor_contact::kind::floor, static_cast<float>(std::max(level, 0))};
+    return {floor_contact::kind::floor, static_cast<float>(std::max(level, 0)), std::max(level, 0)};
   int32_t below = level - 1;
   while (!has_floor(below))
     --below;
-  return {floor_contact::kind::drop, static_cast<float>(std::max(below, 0))};
+  return {floor_contact::kind::drop, static_cast<float>(std::max(below, 0)), std::max(below, 0)};
 }
 
 void register_floor_agent_component() {

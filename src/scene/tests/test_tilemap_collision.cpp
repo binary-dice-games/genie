@@ -173,6 +173,32 @@ TEST_F(TilemapCollision, WallsAndFloorsAreReadPerLevel) {
   EXPECT_FLOAT_EQ(floors[0][0].x, 2.0f);
 }
 
+TEST_F(TilemapCollision, RampGuardsOfARampRisingNorthLineItsOuterSides) {
+  auto ts = collision_set();
+  // A two-lane ramp rising north (its "across" step is negative): guards on
+  // x = 4 and x = 6 only, none down its middle at x = 5.
+  map->set_tiles({{4, 1}, {5, 1}, {4, 2}, {5, 2}}, {2, 2, 2, 2}, std::nullopt, {genie::tile_face::ramp_north, 0});
+  const auto guards = genie::tilemap_chunk_ramp_guards(*map, *ts, {0, 0}, 0);
+  ASSERT_EQ(guards.size(), 4u);
+  for (const auto& g : guards) {
+    const float line = 0.5f * (g[0].x + g[2].x);
+    EXPECT_TRUE(line == 4.0f || line == 6.0f) << line;
+  }
+}
+
+TEST_F(TilemapCollision, RampBlocksCoverEachRampCell) {
+  auto ts = collision_set();
+  map->set_tiles({{4, 1}, {4, 2}}, {2, 2}, std::nullopt, {genie::tile_face::ramp_north, 0});
+  map->set_tiles({{1, 1}}, {2}, std::nullopt, {genie::tile_face::floor, 0});
+  const auto blocks = genie::tilemap_chunk_ramp_blocks(*map, *ts, {0, 0}, 0);
+  ASSERT_EQ(blocks.size(), 2u);
+  for (const auto& b : blocks) {
+    EXPECT_FLOAT_EQ(b[0].x, 4.0f);
+    EXPECT_FLOAT_EQ(b[2].x, 5.0f);
+  }
+  EXPECT_TRUE(genie::tilemap_chunk_ramp_blocks(*map, *ts, {0, 0}, 1).empty());
+}
+
 TEST_F(TilemapCollision, RampGuardsLineItsSidesAndLeaveItsEndsOpen) {
   auto ts = collision_set();
   // Two cells of a ramp rising east, and a second lane beside the first cell.
