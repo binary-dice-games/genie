@@ -182,6 +182,7 @@ class editor_shell : public wish::form {
     toggle_sketch_mode, ///< View > Sketch Mode (K): spec/32_sketch_layer
     toggle_show_sketch, ///< View > Show Sketch
     preview_language,      ///< `action_arg_` holds the language code
+    game_aspect,           ///< `action_arg_` holds the Game panel's aspect menu index
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     view_direction,        ///< `action_arg_` holds the `view_heading` number
     view_pitch_toggle,     ///< Scene view: top, side (spec/55), isometric (spec/61).
@@ -284,6 +285,7 @@ class editor_shell : public wish::form {
   /// Language codes listed in the Scene bar's "Language" preview menu
   /// (spec/44_game_ui/DESIGN.md section 11): the shipped ones, then `qps`.
   std::vector<std::string> preview_languages_;
+  size_t game_aspect_ = 0; ///< Entry of the Game panel's aspect menu; 0 is the project's resolution.
   std::map<uint64_t, bound_action> actions_; ///< wish id -> action
   std::map<std::string, uint64_t> path_ids_; ///< relative path -> wish id
   std::string dialog_root_; ///< top-level key of the open file dialog, if any

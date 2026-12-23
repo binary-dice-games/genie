@@ -262,6 +262,10 @@ class context : public wish::context {
   /// Directory holding the project's `genie.project`; empty without a
   /// project. Set by `genie::server` before the managers attach.
   std::filesystem::path project_dir;
+  /// The project's `project::resolution()`: the screen the editor's Game panel
+  /// shows the game on. Not config `video.*`, which in the editor sizes the
+  /// editor's own window. Set with `project_dir`.
+  std::pair<int32_t, int32_t> project_resolution{1280, 720};
   /// Prefabs (spec/24_prefabs): instantiate, sync, apply, revert.
   prefab_manager_ptr prefab_manager;
 

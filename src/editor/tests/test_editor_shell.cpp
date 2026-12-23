@@ -291,6 +291,35 @@ TEST_F(EditorShellTest, RectToolAndLanguagePreview) {
   EXPECT_TRUE(widget("scene.bar.language.l0")->get_as<bool>("checked"_key, false));
 }
 
+TEST_F(EditorShellTest, GamePanelShowsTheProjectsScreenOrAChosenAspect) {
+  auto size = [&] { return widget("game.view")->get_as<std::vector<float>>("reference_size"_key, {}); };
+  auto label = [&] { return widget("game.bar.aspect")->get_as<std::string>("label"_key, std::string{}); };
+  // By default the screen the player opens with: the project's resolution.
+  EXPECT_EQ(size(), (std::vector<float>{1280.0f, 720.0f}));
+  EXPECT_EQ(label(), "Project (1280x720)");
+  EXPECT_TRUE(widget("game.bar.aspect.a0")->get_as<bool>("checked"_key, false));
+
+  auto choose = [&](const std::string& name) {
+    for (int i = 0; auto item = widget("game.bar.aspect.a" + std::to_string(i)); ++i)
+      if (item->get_as<std::string>("label"_key, std::string{}) == name) {
+        fire("game.bar.aspect.a" + std::to_string(i));
+        EXPECT_TRUE(item->get_as<bool>("checked"_key, false));
+        EXPECT_EQ(label(), name);
+        return;
+      }
+    ADD_FAILURE() << "no aspect " << name;
+  };
+  choose("4:3"); // the project's height, so cameras frame the same rows
+  EXPECT_EQ(size(), (std::vector<float>{960.0f, 720.0f}));
+  EXPECT_FALSE(widget("game.bar.aspect.a0")->get_as<bool>("checked"_key, true));
+  choose("16:10");
+  EXPECT_EQ(size(), (std::vector<float>{1152.0f, 720.0f}));
+  choose("16:9");
+  EXPECT_EQ(size(), (std::vector<float>{1280.0f, 720.0f}));
+  choose("Free"); // fills the panel
+  EXPECT_EQ(size(), (std::vector<float>{0.0f, 0.0f}));
+}
+
 TEST_F(EditorShellTest, WindowMenuTogglesPanelsAndResetLayoutRestoresThem) {
   auto hierarchy = ctx_->ui_objects.at(shell_->panel_paths().at("hierarchy"));
   fire("menu.window.hierarchy");

@@ -697,7 +697,13 @@ model), §4 (header and collapsible sections), §6 (Assets panel) and §8
   overlays. Real post-processing (effect slots, HDR, internal resolution)
   is spec/34_post_processing; without effects the tint path is unchanged. Camera
   rotation is not applied yet. EditorShell docks a "Game" panel with the
-  Scene view (dock layout version 3). `"pixel_snap"` (pixel art): the zoom
+  Scene view (dock layout version 3). The panel shows what the player would:
+  its Viewport's `"reference_size"` is the project's resolution
+  (`project::resolution()`: `video.*` of the manifest's settings, not config
+  `video.*`, which sizes the editor's window), letterboxed, because a view
+  shaped like the panel shows world outside the game's framing and UI. The panel's aspect
+  menu (4:3, 16:9, 16:10...) picks another ratio at the project's height, or
+  Free, which fills the panel; the choice is not saved. `"pixel_snap"` (pixel art): the zoom
   rounds down to an integer (at least 1) and the position snaps so integer
   world coordinates land on integer screen pixels, odd viewport sizes
   included (`camera_component::snap_to_pixels()`).

@@ -873,9 +873,9 @@ TEST_F(RenderViewportTest, NegativeSizeFillsTheWindowContentRegion) {
   sa.stop();
 }
 
-// The player's edge-to-edge view: "reference_size" letterboxes it; the full
+// The player's and the Game panel's view: "reference_size" letterboxes it; the full
 // build's GameShell has no such field and fills its window.
-TEST_F(RenderViewportTest, EdgeToEdgeKeepsTheReferenceRatioOnlyWhenGiven) {
+TEST_F(RenderViewportTest, FillModeKeepsTheReferenceRatioOnlyWhenGiven) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -901,6 +901,18 @@ TEST_F(RenderViewportTest, EdgeToEdgeKeepsTheReferenceRatioOnlyWhenGiven) {
   const auto [w, h] = render(player);
   EXPECT_EQ(w, full_w);
   EXPECT_NEAR(h, w * 9 / 16, 1);
+
+  // The editor's Game panel: the same inside the window's padding, or the
+  // whole panel when no screen is chosen ("Free").
+  auto panel = make_viewport(-1, -1);
+  (*panel)["reference_size"_key] = std::vector<float>{720.0f, 1280.0f};
+  const auto [panel_w, panel_h] = render(panel);
+  EXPECT_GT(panel_h, 300);
+  EXPECT_NEAR(panel_w, panel_h * 9 / 16, 1);
+  (*panel)["reference_size"_key] = std::vector<float>{0.0f, 0.0f};
+  const auto [free_w, free_h] = render(panel);
+  EXPECT_EQ(free_h, panel_h);
+  EXPECT_GT(free_w, 300);
   sa.stop();
 }
 

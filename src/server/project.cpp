@@ -139,6 +139,17 @@ project project::open(const std::filesystem::path& path) {
   return p;
 }
 
+std::pair<int32_t, int32_t> project::resolution() const {
+  int32_t width = 1280, height = 720;
+  if (const auto* video = settings ? settings->findField<dynamic_ptr>("video"_key) : nullptr; video && *video) {
+    if (const int32_t w = (*video)->get_as<int32_t>("width"_key, width); w > 0)
+      width = w;
+    if (const int32_t h = (*video)->get_as<int32_t>("height"_key, height); h > 0)
+      height = h;
+  }
+  return {width, height};
+}
+
 std::vector<std::string> project::list_scenes() const {
   std::set<std::string> scenes;
   if (packaged) {

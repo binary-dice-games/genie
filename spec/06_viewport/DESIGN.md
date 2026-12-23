@@ -38,10 +38,11 @@ from a `"wish"`-namespace class.
   The size actually rendered is published back as `"__view_width"`/
   `"__view_height"` (render-thread write-back, read by the editor's Frame
   Selected); render targets are re-requested at that size every frame.
-- `"reference_size"` (`vec2`, unset by default; read with `"edge_to_edge"`
-  fill mode, set by the player) — the size the game is configured for: the
-  view keeps that ratio with black around it and frames the same world area
-  at every size (`spec/20_webassembly/DESIGN.md` "Player-only build").
+- `"reference_size"` (`vec2`, unset by default; read when both axes fill,
+  set by the player and the editor's Game panel) — the screen the view stands
+  for: it keeps that ratio with black around it and frames the same world
+  area at every size (`spec/20_webassembly/DESIGN.md` "Player-only build");
+  `(0, 0)` is the same as unset.
 - `"gamma"` (`float`, default `1.0`) — a flat per-channel brightness
   post-process multiply applied at composite time (`spec/07_rendering/DESIGN.md`).
 - There is no render-mode field: every `Viewport` renders through the one
