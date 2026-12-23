@@ -55,7 +55,8 @@ world per level instead of filter bits (DESIGN D4), also a world per depth
 row of vertical-plane scenes; per-level floor and wall collision, ramp side
 guards in both levels' worlds, `ray_cast` level, `FloorAgentComponent` and
 `on_level_changed` done; an agent on a ramp is simulated in both levels'
-worlds (companion body); ledge guards, replication checks and the camera as a
+worlds (companion body); drops fall under the scene's `"gravity"` with
+`on_falling`/`on_landed`; ledge guards, replication checks and the camera as a
 child not done]
 
 **Goal:** the player walks between floors (DESIGN 3.2, 3.4).

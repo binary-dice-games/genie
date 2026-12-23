@@ -1344,6 +1344,54 @@ TEST_F(PhysicsManagerTest, RampSideGuardsStopABodyAndAFloorAgentDropsOffALedge) 
   EXPECT_FLOAT_EQ(pose_of(*faller).z(), 0.0f) << "dropped to the ground";
 }
 
+TEST_F(PhysicsManagerTest, AFloorAgentFallsOffALedgeUnderTheScenesGravity) {
+  auto s = make_level_scene();
+  // 2 units/s^2: one level (1 unit) takes 1 s, 60 steps.
+  (*s.sc)["gravity"_key] = 2.0f;
+  auto faller = make_object_with_pose("Faller", 8.5f, 4.5f);
+  auto rb = add_rigidbody(*faller, "Dynamic"_key);
+  (*rb)["gravity_scale"_key] = 0.0f;
+  (*rb)["width"_key] = 0.4f;
+  (*rb)["height"_key] = 0.4f;
+  add_floor_agent(*faller);
+  pose_of(*faller).set_z(1.0f);
+  s.lyr->add_object("Faller"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(faller)});
+  int falls = 0;
+  std::vector<float> landings;
+  std::vector<int32_t> levels;
+  events->subscribe("falling"_key, [&](const genie::event& e) {
+    if (e.source_id.id == faller->id().id)
+      ++falls;
+  });
+  events->subscribe("landed"_key, [&](const genie::event& e) {
+    if (e.source_id.id == faller->id().id && e.params)
+      landings.push_back((*e.params)["value"_key].as<float>());
+  });
+  events->subscribe("level_changed"_key, [&](const genie::event& e) {
+    if (e.source_id.id == faller->id().id && e.params)
+      levels.push_back((*e.params)["value"_key].as<int32_t>());
+  });
+
+  physics->debug_step(*s.sc, kFixedDt);
+  rb->set_linear_velocity(0.0f, 2.0f); // off the platform's south edge (y = 5)
+  for (int i = 0; i < 30 && position_y(*faller) < 5.3f; ++i)
+    physics->debug_step(*s.sc, kFixedDt);
+  rb->set_linear_velocity(0.0f, 0.0f);
+  physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_EQ(falls, 1);
+  EXPECT_GT(pose_of(*faller).z(), 0.5f) << "still in the air, not dropped at once";
+  EXPECT_LT(pose_of(*faller).z(), 1.0f);
+  EXPECT_TRUE(landings.empty());
+
+  for (int i = 0; i < 90; ++i)
+    physics->debug_step(*s.sc, kFixedDt);
+  EXPECT_FLOAT_EQ(pose_of(*faller).z(), 0.0f);
+  EXPECT_EQ(falls, 1);
+  ASSERT_EQ(landings.size(), 1u);
+  EXPECT_NEAR(landings[0], 1.0f, 1e-4f);
+  EXPECT_EQ(levels, std::vector<int32_t>{0});
+}
+
 TEST_F(PhysicsManagerTest, VerticalRowsAreSeparateWorldsAndAScriptCanMoveABodyToAnother) {
   auto [sc, lyr] = make_scene();
   (*sc)["physics_plane"_key] = bison::key_t{"Vertical"};

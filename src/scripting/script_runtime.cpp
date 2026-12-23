@@ -102,6 +102,8 @@ const event_route kRoutes[] = {
     {key_t{"sight_visible"}, "on_became_visible", event_route::args::none},
     {key_t{"sight_hidden"}, "on_became_hidden", event_route::args::none},
     {key_t{"level_changed"}, "on_level_changed", event_route::args::value},
+    {key_t{"falling"}, "on_falling", event_route::args::none},
+    {key_t{"landed"}, "on_landed", event_route::args::value},
 };
 
 std::string key_name(key_t k) {

@@ -288,6 +288,15 @@ struct world_state {
   /// Floor agents standing on a ramp after the last step, with the slices
   /// of the ramp's two levels (low, high): their bodies are simulated in both.
   std::unordered_map<key_t, std::pair<int32_t, int32_t>, key_t, key_t> on_ramp;
+  /// A floor agent falling off a ledge (spec/54_tilemap_levels DESIGN 3.2).
+  struct fall {
+    float speed = 0.0f; ///< Downward, world units per second.
+    float from = 0.0f;  ///< The height it started at.
+  };
+  std::unordered_map<key_t, fall, key_t, key_t> falling;
+  /// Fall events of this step: started, and landed with the height fallen.
+  std::vector<key_t> fall_started;
+  std::vector<std::pair<key_t, float>> landed;
   /// Bodies that have a ramp companion (`tracked_body::companion`).
   std::unordered_set<key_t, key_t, key_t> with_companion;
   std::unordered_map<key_t, tracked_tilemap, key_t, key_t> tilemaps;
@@ -1343,7 +1352,7 @@ void merge_companions(world_state& state) {
 // drop, and among drops the highest floor wins. A level change is recorded
 // in state.level_changed; the next step's sync_pre_step() moves the object's
 // bodies to the new level's world.
-void follow_floors(scene& sc, world_state& state) {
+void follow_floors(scene& sc, world_state& state, float dt) {
   state.on_ramp.clear();
   if (state.vertical)
     return;
@@ -1370,40 +1379,92 @@ void follow_floors(scene& sc, world_state& state) {
   });
   if (maps.empty())
     return;
+  const float gravity = sc.gravity();
+  std::unordered_map<key_t, world_state::fall, key_t, key_t> still_falling;
   sc.for_each_component<floor_agent_component>(
       "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
         auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
         if (!pose)
           return;
         const transform2d world = obj.world_transform();
+        const float height = height_of(obj);
         // In levels: floor_contact_at() and ramp heights work in levels.
-        const float elevation = height_of(obj) / state.level_height;
-        std::optional<floor_contact> best;
-        float best_elevation = elevation;
-        float best_base = 0.0f;
-        for (const volume_map& vm : maps) {
+        const float elevation = height / state.level_height;
+        const auto cell_point = [&](const volume_map& vm) {
           const vec2 local = vm.to_local.apply({world.tx, world.ty});
-          const floor_contact c =
-              floor_contact_at(*vm.map, {local.x / vm.cell.x, local.y / vm.cell.y}, elevation - vm.base);
-          const float at = c.elevation + vm.base;
-          if (!best || c.on > best->on || (c.on == best->on && c.on == floor_contact::kind::drop && at > best_elevation)) {
-            best = c;
-            best_elevation = at;
-            best_base = vm.base;
+          return vec2{local.x / vm.cell.x, local.y / vm.cell.y};
+        };
+        float target = elevation; // in levels
+        auto fall_it = state.falling.find(obj.id());
+        if (fall_it == state.falling.end()) {
+          std::optional<floor_contact> best;
+          float best_base = 0.0f;
+          for (const volume_map& vm : maps) {
+            const floor_contact c = floor_contact_at(*vm.map, cell_point(vm), elevation - vm.base);
+            const float at = c.elevation + vm.base;
+            if (!best || c.on > best->on || (c.on == best->on && c.on == floor_contact::kind::drop && at > target)) {
+              best = c;
+              target = at;
+              best_base = vm.base;
+            }
+          }
+          if (best && best->on == floor_contact::kind::ramp) {
+            const int32_t low = best->level + static_cast<int32_t>(std::lround(best_base));
+            state.on_ramp[obj.id()] = {low, low + 1};
+          }
+          if (best && best->on == floor_contact::kind::drop && target < elevation - 1e-6f && gravity > 0.0f) {
+            // Off a ledge: fall from here over the next steps.
+            fall_it = state.falling.emplace(obj.id(), world_state::fall{0.0f, height}).first;
+            state.fall_started.push_back(obj.id());
           }
         }
-        if (best && best->on == floor_contact::kind::ramp) {
-          const int32_t low = best->level + static_cast<int32_t>(std::lround(best_base));
-          state.on_ramp[obj.id()] = {low, low + 1};
+        float new_height = target * state.level_height;
+        if (fall_it != state.falling.end()) {
+          // Lands on the highest surface at or below it, which may change as
+          // it moves over the floors below.
+          float below = std::min(elevation, 0.0f);
+          bool any = false;
+          for (const volume_map& vm : maps) {
+            const float at = surface_below(*vm.map, cell_point(vm), elevation - vm.base) + vm.base;
+            below = any ? std::max(below, at) : at;
+            any = true;
+          }
+          world_state::fall f = fall_it->second;
+          f.speed += gravity * dt;
+          new_height = height - f.speed * dt;
+          if (new_height <= below * state.level_height) {
+            new_height = below * state.level_height;
+            state.landed.emplace_back(obj.id(), f.from - new_height);
+          } else {
+            still_falling[obj.id()] = f;
+          }
         }
-        if (std::abs(best_elevation - elevation) <= 1e-6f)
+        if (std::abs(new_height - height) <= 1e-6f * state.level_height)
           return;
-        pose->set_z(pose->z() + (best_elevation - elevation) * state.level_height);
-        if (sc.slice_at(best_elevation * state.level_height) != sc.slice_at(elevation * state.level_height)) {
+        pose->set_z(pose->z() + (new_height - height));
+        if (sc.slice_at(new_height) != sc.slice_at(height)) {
           state.level_changed.insert(obj.id());
           state.resync_slices = true;
         }
       });
+  state.falling = std::move(still_falling);
+}
+
+// Sends "falling" for each floor agent that walked off a ledge this step and
+// "landed" (params "value": the height fallen, world units) for each that
+// reached the surface below.
+void publish_fall_events(world_state& state, event_manager* events) {
+  if (state.fall_started.empty() && state.landed.empty())
+    return;
+  if (events) {
+    for (key_t id : state.fall_started)
+      events->send("falling"_key, id, dynamic_ptr{key_t{0U}, {}});
+    for (const auto& [id, fallen] : state.landed)
+      events->send("landed"_key, id, dynamic_ptr{key_t{0U}, {{"value"_key, field{fallen}}}});
+    events->dispatch({"falling"_key, "landed"_key});
+  }
+  state.fall_started.clear();
+  state.landed.clear();
 }
 
 // Sends "level_changed" (params "value": the new level) for each floor agent
@@ -1445,10 +1506,11 @@ void run_one_step(world_state& state, event_manager* events, scene& sc, float dt
     b2World_Step(sw.world, dt, kSubStepCount);
   merge_companions(state);
   sync_post_step(state);
-  follow_floors(sc, state);
+  follow_floors(sc, state, dt);
   publish_contact_events(state, events);
   publish_sensor_events(state, events);
   publish_level_events(sc, state, events);
+  publish_fall_events(state, events);
 }
 
 } // namespace

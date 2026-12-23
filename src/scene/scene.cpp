@@ -345,6 +345,13 @@ void register_scene() {
                             "and every tilemap's cells lie on this grid (spec/56_scene_grid)."),
           attr<Category>("Space"), attr<Order>(12)});
   proto->addField(
+      "gravity"_rkey,
+      field{float{980.0f}, attr<DisplayName>("Gravity"),
+          attr<Description>("Floor plane: the downward acceleration, in world units per second squared, of a "
+                            "FloorAgentComponent falling off a ledge to the floor below (spec/54_tilemap_levels); 0 drops "
+                            "it at once."),
+          attr<Category>("Space"), attr<Order>(13)});
+  proto->addField(
       "nav_grid_cell_size"_rkey,
       field{
           float{32.0f},
