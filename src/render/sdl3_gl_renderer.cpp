@@ -199,17 +199,17 @@ void sdl3_gl_renderer::setup() {
     flags |= SDL_WINDOW_FULLSCREEN; // desktop-resolution fullscreen
   window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
-    throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
+    throw renderer_unavailable(std::string("sdl3_gl_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
   set_display_scale(SDL_GetWindowDisplayScale(window_));
   scale_window(window_, width_, height_);
   set_genie_window_icon(window_); // best effort
 
   gl_context_ = SDL_GL_CreateContext(window_);
   if (!gl_context_)
-    throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_GL_CreateContext failed: ") + SDL_GetError());
+    throw renderer_unavailable(std::string("sdl3_gl_renderer: SDL_GL_CreateContext failed: ") + SDL_GetError());
 
   if (!SDL_GL_MakeCurrent(window_, gl_context_))
-    throw std::runtime_error(std::string("sdl3_gl_renderer: SDL_GL_MakeCurrent failed: ") + SDL_GetError());
+    throw renderer_unavailable(std::string("sdl3_gl_renderer: SDL_GL_MakeCurrent failed: ") + SDL_GetError());
   // Vsync off: wish::server::render_loop() already paces frames independent
   // of vsync (its kMinFrameInterval cap, ~60 FPS) precisely because vsync
   // "may be unavailable or a no-op on some drivers" -- on some OpenGL

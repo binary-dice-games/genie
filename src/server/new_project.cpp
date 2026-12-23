@@ -3,6 +3,7 @@
 #include "src/server/new_project.hpp"
 
 #include "src/scene/scene.hpp"
+#include "src/scene/scene_codec.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/project.hpp"
 
@@ -76,9 +77,10 @@ std::filesystem::path create_project(const std::filesystem::path& dir, const std
   auto sc = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
   register_key_name(hash("Layer"), "Layer");
   sc->add_layer(key_t{"Layer"}, dynamic::create_instance("genie"_key, "Layer"_key));
-  sc->save(kNewProjectScene, assets);
+  // Source text baked to a binary scene (spec/40_binary_baked_assets).
+  write_text(assets / kNewProjectScene, to_scene_text(*sc));
   write_text(assets / "scenes" / "main.meta",
-      "{\"toolchain\": \"copy\", \"sources\": [{\"role\": \"file\", \"path\": \"main.scene\"}]}\n");
+      "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"main.scene\"}]}\n");
 
   write_text(assets / (std::string(kNewProjectPackage) + ".package.meta"),
       "{\n  \"description\": \"Startup package: every scene and asset of the game.\"\n}\n");

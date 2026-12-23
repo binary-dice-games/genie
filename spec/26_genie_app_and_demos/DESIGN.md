@@ -145,7 +145,7 @@ gflags, as today. Flags not listed keep their current meaning
 | `--log_level` | `info` | Minimum engine log level (`src/logging/genie_log.hpp` levels). |
 | `--mute` | `false` | Master volume 0. |
 | `--rebake` | `true` in editor, `false` in game | Run `genie_asset_processor` on the project before opening it. |
-| `--exit_after_frames` | `0` | Quit after N rendered frames (0 = never); for CI smoke runs. |
+| `--exit_after_frames` | `0` | Quit N rendered frames after the project is ready (0 = never), so loading time does not change what they show; for CI smoke runs. |
 | `--screenshot` | `""` | With `--exit_after_frames`, write the last frame as PNG to this path (through the renderer's automation readback, spec/07_rendering/DESIGN.md). |
 | `--list_scenes` | `false` | Print the project's `.scene` files and exit 0. |
 | `--new_project` | `""` | Create an empty project in this directory (`genie::create_project()`, `src/server/new_project.hpp`: manifest, one-layer startup scene, startup package `main`), then open it as `--project`. Conflicts with `--project`. |

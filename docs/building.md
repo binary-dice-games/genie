@@ -108,6 +108,22 @@ iterating on asset content, without a full rebuild:
 ctest --test-dir build
 ```
 
+Add `-j<n>` to run them in parallel: each test process has a temporary
+directory of its own (`tests/test_temp_dir.cpp`), so they do not disturb each
+other.
+
+Rendering tests start the app offscreen and are **skipped** where a backend is
+unavailable (app exit code 4), so read ctest's skip list before trusting a
+green run (only the two `GalleryOfBuiltinEffectsOnTheDemo` tests always skip;
+they write pictures to `GENIE_POST_SCREENSHOT_DIR` when it is set). To run them
+all on Ubuntu/Debian:
+
+```sh
+apt-get install mesa-vulkan-drivers   # lavapipe, for sdl3_gpu
+pip install numpy Pillow fontTools    # demo content generators
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy ctest --test-dir build -j4
+```
+
 There is one test executable per test directory (`genie_editor_tests`,
 `genie_scene_tests`, ...). To iterate on one area, build only its target and
 filter the run:

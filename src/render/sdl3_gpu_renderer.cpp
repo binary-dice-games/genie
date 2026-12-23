@@ -150,17 +150,17 @@ void sdl3_gpu_renderer::setup() {
     flags |= SDL_WINDOW_FULLSCREEN; // desktop-resolution fullscreen
   window_ = SDL_CreateWindow(title_.c_str(), width_, height_, flags);
   if (!window_)
-    throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
+    throw renderer_unavailable(std::string("sdl3_gpu_renderer: SDL_CreateWindow failed: ") + SDL_GetError());
   set_display_scale(SDL_GetWindowDisplayScale(window_));
   scale_window(window_, width_, height_);
   set_genie_window_icon(window_); // best effort
 
   device_ = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, /*debug_mode=*/false, /*name=*/nullptr);
   if (!device_)
-    throw std::runtime_error(std::string("sdl3_gpu_renderer: SDL_CreateGPUDevice failed: ") + SDL_GetError());
+    throw renderer_unavailable(std::string("sdl3_gpu_renderer: SDL_CreateGPUDevice failed: ") + SDL_GetError());
 
   if (!SDL_ClaimWindowForGPUDevice(device_, window_))
-    throw std::runtime_error(
+    throw renderer_unavailable(
         std::string("sdl3_gpu_renderer: SDL_ClaimWindowForGPUDevice failed: ") + SDL_GetError());
 
   SDL_GPUSamplerCreateInfo sampler_info{};

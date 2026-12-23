@@ -50,4 +50,4 @@ class Visibility(Behaviour):
             if now_open != self.open:
                 self.open = now_open
                 door.occluder.enabled = not now_open
-                door.sprite.visible = not now_open if hasattr(door.sprite, 'visible') else True
+                door.visible = not now_open

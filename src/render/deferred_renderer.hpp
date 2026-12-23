@@ -23,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <unordered_set>
@@ -47,6 +48,15 @@ using gpu_pipeline_id = void*;
 ///        the moment it is created needs a handle that is stable before
 ///        that.
 using gpu_dynamic_texture = void*;
+
+/// @brief Thrown by a backend's `setup()` when this machine cannot run it (no
+///        window, GPU device or GL context). `setup()` runs on the server's
+///        render thread, where nothing catches it: the app's terminate
+///        handler turns it into exit code 4 (docs/examples.md).
+class renderer_unavailable : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
 
 /// @brief How a texture is sampled: bilinear (`Linear`, the default) or
 ///        point-sampled (`Nearest`, for pixel art).

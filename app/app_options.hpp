@@ -70,7 +70,7 @@ struct app_options {
   log_level echo_level = log_level::warning; ///< `--log_level`.
   bool mute = false;              ///< `--mute` / `audio.mute`.
   bool rebake = true;             ///< `--rebake`; default: editor yes, game no.
-  int32_t exit_after_frames = 0;  ///< `--exit_after_frames` (0 = never).
+  int32_t exit_after_frames = 0;  ///< `--exit_after_frames`, from the project being ready (0 = never).
   std::string screenshot;         ///< `--screenshot` (needs exit_after_frames).
   bool perf = false;              ///< `--perf`: the player starts with the compact performance overlay.
   bool list_scenes = false;       ///< `--list_scenes`.
