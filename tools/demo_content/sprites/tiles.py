@@ -3,7 +3,6 @@ atlas toolchain slices into a 4x4 stamp, small village props, a stone wall
 tile that casts shadows (spec/33_2d_shadows) and side-view ramps.
 """
 
-import json
 import os
 
 import numpy as np
@@ -136,7 +135,10 @@ def build() -> None:
     # The house is sliced into 32x32 stamp pieces by the atlas toolchain.
     meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": ATLAS}], "output_name": ATLAS,
             "page_size": 2048, "filter": "nearest", "padding": 2,
-            "slices": [{"image": "house", "tile_size": [T, T]}]}
-    with open(os.path.join(pixelkit.ASSETS, "textures", ATLAS + ".meta"), "w") as f:
-        json.dump(meta, f)
-        f.write("\n")
+            "slices": [{"image": "house", "tile_size": [T, T]}],
+            # Light occluders (docs/occlusion.md) and colliders.
+            "occluders": [{"image": "house@2,3", "box_px": [0, 16, 32, 16]},
+                          {"image": "ramp-left-high", "box_px": [0, 16, 32, 16]}],
+            "colliders": [{"image": "house@2,3", "box_px": [0, 0, 32, 32]},
+                          {"image": "ramp-left-high", "circle_px": [16, 16, 16]}]}
+    pixelkit.write_meta(os.path.join(pixelkit.ASSETS, "textures", ATLAS + ".meta"), meta, edited=True)

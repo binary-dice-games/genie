@@ -19,6 +19,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -106,16 +107,18 @@ TEST(DemoMultiplayerTest, ClientSeesTheHostsAvatarAndItsOwn) {
     const fs::path client_log = dir / "client.log";
     fs::remove(host_log);
     int host_rc = -1;
+    std::atomic<bool> host_done{false};
     // The host outlives the client: 900 frames, about 15 s at 60 fps.
     std::thread host([&] {
       host_rc = run_genie(common + " --net_host=" + std::to_string(port) + " --exit_after_frames=900", host_log);
+      host_done = true;
     });
     bool hosting = false;
     for (int i = 0; i < 600 && !hosting; ++i) {
       std::this_thread::sleep_for(std::chrono::milliseconds{100});
       const std::string log = read_file(host_log);
       hosting = log.find("[genie] hosting") != std::string::npos;
-      if (log.find("cannot host") != std::string::npos || log.find("exited") != std::string::npos)
+      if (log.find("cannot host") != std::string::npos || host_done)
         break;
     }
     if (!hosting) {

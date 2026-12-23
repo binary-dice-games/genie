@@ -339,4 +339,7 @@ def build() -> None:
         save(flame(f, size=24, tall=1.2), frame_name("bonfire", "burn", f + 1))
     # Standing props sort by their feet (spec/27_sprite_sorting); flat or
     # floating images (flowers, plate, door, flame, bonfire) keep the centre.
-    write_atlas_meta(ATLAS, feet=STANDING)
+    write_atlas_meta(ATLAS, feet=STANDING, colliders=[{"image": "barrel", "box_px": [0, 31, 32, 9]}],
+                     # Light occluders (docs/occlusion.md).
+                     occluders=[{"image": "barrel", "box_px": [3, 0, 26, 40]},
+                                {"image": "crate", "box_px": [3, 20, 26, 10]}])
