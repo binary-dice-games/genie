@@ -913,6 +913,15 @@ TEST_F(RenderViewportTest, FillModeKeepsTheReferenceRatioOnlyWhenGiven) {
   const auto [free_w, free_h] = render(panel);
   EXPECT_EQ(free_h, panel_h);
   EXPECT_GT(free_w, 300);
+
+  // A panel its bar already fills: nothing to draw, and no ImGui assertion.
+  (*panel)["reference_size"_key] = std::vector<float>{1280.0f, 720.0f};
+  mock_scene_renderer renderer;
+  in_frame([&] {
+    ImGui::Dummy(ImVec2(10.0f, ImGui::GetContentRegionAvail().y));
+    genie::render_viewport(renderer, *panel, *gs);
+  });
+  EXPECT_FALSE(renderer.rendered());
   sa.stop();
 }
 

@@ -7292,8 +7292,11 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
       ImGui::GetWindowDrawList()->AddRectFilled(
           min, ImVec2(min.x + avail.x, min.y + avail.y), IM_COL32(0, 0, 0, 255));
       const rect view = fit_aspect({avail.x, avail.y}, ref.x / ref.y);
-      ImGui::SetCursorScreenPos(ImVec2(min.x + view.min.x, min.y + view.min.y));
       avail = ImVec2(view.max.x - view.min.x, view.max.y - view.min.y);
+      // With no room nothing is drawn, and ImGui asserts on a cursor moved
+      // without an item after it (a panel's first frames).
+      if (avail.x >= 1.0f && avail.y >= 1.0f)
+        ImGui::SetCursorScreenPos(ImVec2(min.x + view.min.x, min.y + view.min.y));
     }
     if (width < 0)
       width = std::max(0, static_cast<int32_t>(avail.x));
