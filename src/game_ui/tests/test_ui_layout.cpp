@@ -206,6 +206,36 @@ TEST(UiRectTool, DraggingAHandleMovesOnlyItsOffsets) {
   EXPECT_EQ(body.anchor_min.x, start.anchor_min.x);
 }
 
+TEST(UiRectTool, FixedSizeKeepsTheEdgesAContentSizeShows) {
+  // The demo's menu: a zero offset height, grown down from its top pivot.
+  const rect parent{{-320.0f, -180.0f}, {320.0f, 180.0f}};
+  rect_spec s;
+  s.offset_min = {-80.0f, -30.0f};
+  s.offset_max = {80.0f, -30.0f};
+  s.pivot = {0.5f, 0.0f};
+  const rect_spec fixed = with_fixed_size(parent, s, 1, 100.0f);
+  EXPECT_FLOAT_EQ(fixed.offset_min.y, -30.0f);
+  EXPECT_FLOAT_EQ(fixed.offset_max.y, 70.0f);
+  EXPECT_FLOAT_EQ(fixed.offset_max.x, 80.0f) << "the other axis is untouched";
+
+  // Stretched anchors: the offsets are measured from each anchor.
+  s.anchor_min = {0.0f, 0.0f};
+  s.anchor_max = {1.0f, 1.0f};
+  s.offset_min = s.offset_max = {0.0f, 0.0f};
+  s.pivot = {0.5f, 0.5f};
+  const rect shown = anchored_rect(parent, with_fixed_size(parent, s, 0, 40.0f));
+  EXPECT_FLOAT_EQ(shown.min.x, -20.0f);
+  EXPECT_FLOAT_EQ(shown.max.x, 20.0f);
+}
+
+TEST(UiRectTool, HandlesResizeTheAxesTheyTouch) {
+  EXPECT_TRUE(handle_resizes(rect_handle::top_right, 0));
+  EXPECT_TRUE(handle_resizes(rect_handle::top_right, 1));
+  EXPECT_TRUE(handle_resizes(rect_handle::left, 0));
+  EXPECT_FALSE(handle_resizes(rect_handle::left, 1));
+  EXPECT_FALSE(handle_resizes(rect_handle::body, 0));
+}
+
 TEST(UiRectTool, HitTestPrefersCornersThenEdgesThenTheBody) {
   const std::array<vec2, 4> c{vec2{0.0f, 0.0f}, vec2{100.0f, 0.0f}, vec2{100.0f, 50.0f}, vec2{0.0f, 50.0f}};
   EXPECT_EQ(hit_rect_handle(c, {2.0f, 3.0f}, 6.0f), rect_handle::top_left);

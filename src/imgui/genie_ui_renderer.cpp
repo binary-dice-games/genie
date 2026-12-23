@@ -640,6 +640,10 @@ class gizmo_drag_state : public bison::userdata {
   // transform, which turns mouse motion into offset units.
   ui::rect_handle rect_part = ui::rect_handle::none;
   ui::rect_spec rect_start{};
+  // Per axis: set when the drag resizes a Content sized axis, to the spec
+  // whose offsets are the edges shown at drag start (`Content` ignores the
+  // stored ones). Moving such an axis turns it `Fixed`.
+  std::array<std::optional<ui::rect_spec>, 2> rect_content_start{};
   transform2d rect_parent_inverse{};
   // Light gizmo drag: the dragged handle, the light's shape and raw field
   // values when it began (the undo state) and its object's rotation.
@@ -1359,6 +1363,16 @@ bool try_begin_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& ba
   state.rect_part = part;
   state.rect_start = rc->spec();
   object* parent = rect_parent_of(*obj);
+  const auto parent_rect = ui_parent_rect(*obj);
+  // A parent layout places its children itself, whatever their offsets.
+  const bool driven = parent && !rc->ignore_layout() && parent->find_component("UiLayoutComponent"_key);
+  const vec2 shown = rc->laid_out_rect().max - rc->laid_out_rect().min;
+  for (int axis = 0; axis < 2; ++axis) {
+    state.rect_content_start[axis].reset();
+    if (parent_rect && !driven && ui::handle_resizes(part, axis) && rc->size_mode(axis) == ui_size_mode::content)
+      state.rect_content_start[axis] =
+          ui::with_fixed_size(*parent_rect, state.rect_start, axis, axis == 0 ? shown.x : shown.y);
+  }
   state.rect_parent_inverse = parent ? parent->world_transform().inverse() : transform2d{};
   state.start_mouse_world = view.to_world(to_vec(mouse));
   return true;
@@ -1374,12 +1388,31 @@ void update_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& base)
   }
   const vec2 now = object_view(base, *obj).to_world(to_vec(ImGui::GetMousePos()));
   const vec2 delta = state.rect_parent_inverse.apply_vector(now - state.start_mouse_world);
-  const ui::rect_spec spec = ui::drag_rect_handle(state.rect_start, state.rect_part, delta, ImGui::GetIO().KeyCtrl);
+  ui::rect_spec start = state.rect_start;
+  for (int axis = 0; axis < 2; ++axis) {
+    const auto& content = state.rect_content_start[axis];
+    if (!content)
+      continue;
+    // Until the mouse moves along it, the axis keeps following its content.
+    const bool resized = changed(axis == 0 ? delta.x : delta.y, 0.0f);
+    rc->set_size_mode(axis, resized ? ui_size_mode::fixed : ui_size_mode::content);
+    if (!resized)
+      continue;
+    if (axis == 0) {
+      start.offset_min.x = content->offset_min.x;
+      start.offset_max.x = content->offset_max.x;
+    } else {
+      start.offset_min.y = content->offset_min.y;
+      start.offset_max.y = content->offset_max.y;
+    }
+  }
+  const ui::rect_spec spec = ui::drag_rect_handle(start, state.rect_part, delta, ImGui::GetIO().KeyCtrl);
   rc->set_offsets(spec.offset_min, spec.offset_max);
 }
 
-/// @brief Ends the Rect tool drag: the element's offsets become one undo
-///        step ("Resize UI rect"/"Move UI rect").
+/// @brief Ends the Rect tool drag: the element's offsets, and the size mode
+///        of a resized Content axis, become one undo step ("Resize UI
+///        rect"/"Move UI rect").
 void commit_rect_drag(gizmo_drag_state& state, context& gs) {
   state.handle = gizmo_handle::none;
   object* obj = resolve_object(gs, state.target);
@@ -1388,20 +1421,31 @@ void commit_rect_drag(gizmo_drag_state& state, context& gs) {
     return;
   const ui::rect_spec now = rc->spec();
   const ui::rect_spec& start = state.rect_start;
-  if (!changed(now.offset_min.x, start.offset_min.x) && !changed(now.offset_min.y, start.offset_min.y) &&
+  std::array<bool, 2> now_fixed{};
+  for (int axis = 0; axis < 2; ++axis)
+    now_fixed[axis] = state.rect_content_start[axis] && rc->size_mode(axis) == ui_size_mode::fixed;
+  if (!now_fixed[0] && !now_fixed[1] && !changed(now.offset_min.x, start.offset_min.x) &&
+      !changed(now.offset_min.y, start.offset_min.y) &&
       !changed(now.offset_max.x, start.offset_max.x) && !changed(now.offset_max.y, start.offset_max.y))
     return;
   // The commands record the pre-drag values as their undo state.
   rc->set_offsets(start.offset_min, start.offset_max);
+  for (int axis = 0; axis < 2; ++axis)
+    if (now_fixed[axis])
+      rc->set_size_mode(axis, ui_size_mode::content);
   editor_manager& em = *gs.editor_manager;
   const bool grouped = em.begin_group(state.rect_part == ui::rect_handle::body ? "Move UI rect" : "Resize UI rect");
-  auto set = [&](key_t name, vec2 v) {
+  auto set = [&](key_t name, auto v) {
     dynamic value;
-    value[name] = std::vector<float>{v.x, v.y};
+    value[name] = std::move(v);
     em.execute(gs, std::make_unique<set_field_command>(state.target, name, std::move(value), "UiRectComponent"_key));
   };
-  set("offset_min"_key, now.offset_min);
-  set("offset_max"_key, now.offset_max);
+  set("offset_min"_key, std::vector<float>{now.offset_min.x, now.offset_min.y});
+  set("offset_max"_key, std::vector<float>{now.offset_max.x, now.offset_max.y});
+  if (now_fixed[0])
+    set("size_mode_x"_key, "Fixed"_key);
+  if (now_fixed[1])
+    set("size_mode_y"_key, "Fixed"_key);
   if (grouped)
     em.end_group();
 }

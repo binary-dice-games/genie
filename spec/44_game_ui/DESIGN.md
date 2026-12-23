@@ -577,7 +577,8 @@ Selects a number in a range (volume, sensitivity, brightness).
 | `"track_click"` | key | `Jump` | Clicking the track: `Jump` to that point or `Step` towards it. |
 | `"nav_step"` | `float` | `0.1` of range or `step` | Change per left/right press; repeats while held, accelerating. |
 | `"value_label"` | object ref | none | Text showing the value through `"value_format"`. |
-| `"value_format"` | string | `"{0}"` | Pattern or `$$KEY` with `{0}` = the value; `"percent"` shows `round(100*t)%` in the current locale. |
+| `"value_format"` | string | `"{0}"` | Pattern or `$$KEY` with `{0}` = the value; `"percent"` shows `round(100*t)%` in the current locale. |
+
 
 ### 6.7 `UiScrollbarComponent` (`"UiScrollbarComponent"`)
 
@@ -604,7 +605,8 @@ option lists, level selects.
 | `"scrollbar_visibility"` | key | `AutoHide` | `Permanent`, `AutoHide` (hidden when the content fits), `AutoHideAndExpandViewport`. |
 | `"snap"` | key | `None` | `None` or `Children`: after a drag, settles on the nearest child (carousels, paged level select). |
 | `"follow_focus"` | `bool` | `true` | Scroll so the focused descendant is fully visible (gamepad menus). |
-| `"normalized_position"` | `vec2` | `(0, 1)` | Bindable/settable; `1` = top. |
+| `"normalized_position"` | `vec2` | `(0, 1)` | Bindable/settable; `1` = top. |
+
 
 Methods: `scroll_to(object)`, `scroll_to_normalized(vec2, animate)`.
 
@@ -1198,7 +1200,12 @@ existing field tools.
   element's last laid-out rect with corner and edge handles and its
   anchors as diamonds. Dragging an edge, a corner or the body moves the
   matching `offset_min`/`offset_max` components (`ui::drag_rect_handle`,
-  hit-tested by `ui::hit_rect_handle`); Ctrl rounds to whole units. The
+  hit-tested by `ui::hit_rect_handle`); Ctrl rounds to whole units.
+  Resizing a `Content` sized axis turns it `Fixed`, starting from the edges
+  shown (`ui::with_fixed_size`): the content size is applied about the pivot
+  whatever the offsets, so moving one offset alone would shift the whole
+  element. Moving the body, or an edge of the other axis, keeps `Content`,
+  and so do children placed by a parent `UiLayoutComponent`. The
   drag previews live and commits both offsets as one undo step. Anchor
   handles and snapping to the parent and siblings are future work.
 - **Inspector**: anchor presets (5.2), driven fields (pose position and
