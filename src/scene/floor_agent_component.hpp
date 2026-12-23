@@ -19,8 +19,11 @@ class tilemap_component;
 /**
  * @brief Keeps its object's height (pose `z`) on the walkable surface under it
  * (spec/54_tilemap_levels/DESIGN.md section 3.2): up and down ramps, onto
- * the floor of its level, and down to the highest floor below when there is
- * none.
+ * the floor of its level, and, when there is none, falls under the scene's
+ * `"gravity"` to the highest surface below over the following steps. A fall
+ * sends `"falling"` from the object when it starts (scripts:
+ * `on_falling()`) and `"landed"` (params `"value"`: the height fallen, in
+ * world units) when it ends (scripts: `on_landed(height)`).
  *
  * Runs after each physics step of a scene whose physics plane is `Floor`
  * (`physics_manager`), whether the object moves by its rigidbody or by
@@ -73,6 +76,16 @@ inline constexpr float kRampSnapLevels = 0.25f;
  *        3.3), which changes once the agent stands on the upper floor.
  */
 floor_contact floor_contact_at(const tilemap_component& map, vec2 cell_point, float elevation);
+
+/**
+ * @brief The highest walkable surface of @p map at or below @p elevation
+ *        under @p cell_point (both as for `floor_contact_at()`), in levels
+ *        relative to the map: what a falling agent lands on. Ramps of the
+ *        agent's level and the one below count at their height there, floors
+ *        at their level; level 0 and below is always ground, so the result
+ *        is at least `min(elevation, 0)`.
+ */
+float surface_below(const tilemap_component& map, vec2 cell_point, float elevation);
 
 /// @brief Registers `floor_agent_component` as `"FloorAgentComponent"`
 ///        (parent `"Component"`). Safe to call more than once.

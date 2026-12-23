@@ -282,8 +282,13 @@ physics world: bodies, triggers, floors and walls of different levels never touc
 A ramp belongs to both levels it joins: thin guards line its sides in both,
 and its ends stay open. Add a **FloorAgentComponent** to a character to walk
 it up and down ramps: after every physics step it sets the object's
-height (`position.z`) to the ramp's height under it, or its level's floor, or drops it
-to the highest floor below. While it stands on a ramp its rigidbody is
+height (`position.z`) to the ramp's height under it, or its level's floor. Off
+a ledge it falls to the highest floor below over the following frames,
+accelerating by the scene's **Gravity** (`"gravity"`, world units per second
+squared, default 980; 0 drops it at once); it can still move sideways while
+falling and lands on whatever floor or ramp it is over. Scripts get
+`on_falling()` when it leaves the edge and `on_landed(height)` with the
+distance fallen in world units, e.g. for fall damage. While it stands on a ramp its rigidbody is
 simulated in the worlds of both levels the ramp joins, so walls and bodies of
 either stop it. It leaves the ramp on the level of the end it walks off: at
 the top its level changes, its rigidbody moves to the upper level's world,

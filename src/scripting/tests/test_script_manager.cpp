@@ -325,6 +325,31 @@ class Climber(Behaviour):
   EXPECT_EQ(var<int64_t>(*obj, "level"), 2);
 }
 
+TEST_F(ScriptManagerTest, FallEventsReachOnFallingAndOnLanded) {
+  write("scripts/faller.py", R"(
+from genie import Behaviour
+class Faller(Behaviour):
+    def on_create(self):
+        self.falls = 0
+        self.fallen = 0.0
+    def on_falling(self):
+        self.falls += 1
+    def on_landed(self, height):
+        self.fallen = height
+)");
+  auto obj = add_object("Faller", 0, 0, {"scripts/faller.py"});
+  frames(1);
+  events_->send("falling"_key, obj->id(), dynamic_ptr{std::make_shared<dynamic>()});
+  auto params = std::make_shared<dynamic>();
+  (*params)["value"_rkey] = 48.0f;
+  events_->send("landed"_key, obj->id(), dynamic_ptr{params});
+  events_->dispatch(); // physics_manager's dispatch, in the engine
+  frames(1);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<int64_t>(*obj, "falls"), 1);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "fallen"), 48.0f);
+}
+
 TEST_F(ScriptManagerTest, AppQuitCallsTheQuitService) {
   write("scripts/quit.py", R"(
 import genie

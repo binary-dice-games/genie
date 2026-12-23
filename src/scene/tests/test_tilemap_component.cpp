@@ -602,6 +602,18 @@ TEST_F(TilemapComponentTest, AFloorAgentFollowsRampsFloorsAndDropsByTheLevelRule
   EXPECT_FLOAT_EQ(c.elevation, 0.0f);
 }
 
+TEST_F(TilemapComponentTest, SurfaceBelowIsWhatAFallingAgentLandsOn) {
+  auto tm = make();
+  tm->set_tiles({{3, 2}, {4, 2}, {5, 2}}, {1, 1, 1}, std::nullopt, {genie::tile_face::ramp_east, 0});
+  tm->set_tiles({{6, 2}, {7, 2}}, {1, 1}, std::nullopt, {genie::tile_face::floor, 1});
+  EXPECT_FLOAT_EQ(genie::surface_below(*tm, {6.5f, 2.5f}, 1.7f), 1.0f);  // the floor of level 1
+  EXPECT_FLOAT_EQ(genie::surface_below(*tm, {6.5f, 2.5f}, 1.0f), 1.0f);  // standing on it
+  EXPECT_FLOAT_EQ(genie::surface_below(*tm, {6.5f, 2.5f}, 0.9f), 0.0f);  // under it
+  EXPECT_FLOAT_EQ(genie::surface_below(*tm, {4.5f, 2.5f}, 0.9f), 0.5f);  // the ramp's height there
+  EXPECT_FLOAT_EQ(genie::surface_below(*tm, {4.5f, 2.5f}, 0.3f), 0.0f);  // under the ramp
+  EXPECT_FLOAT_EQ(genie::surface_below(*tm, {9.5f, 9.5f}, 2.5f), 0.0f);  // the ground
+}
+
 TEST(TileFaceNames, RampsAreNamedByTheSideTheyRiseToward) {
   using genie::tile_face;
   for (tile_face side : {tile_face::north, tile_face::east, tile_face::south, tile_face::west}) {

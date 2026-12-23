@@ -28,8 +28,7 @@ walk up them, and navigation paths across levels.
 In scope: levels in storage, drawing and the editor; object height; ramps;
 collision, navigation and lighting per level.
 
-Not in scope: sideview navigation on levels, falling with gravity (a drop is
-instant), moving platforms and lifts, fog of war above level 0, bodies of
+Not in scope: sideview navigation on levels, moving platforms and lifts, fog of war above level 0, bodies of
 different levels touching, levels for planar maps.
 
 ## 2. Model
@@ -89,7 +88,13 @@ between levels. After each physics step it reads the object's floor point:
    end): set its height to that height. A ramp's high end over the ground is
    walked under, not climbed.
 2. Else on a floor at the current level: set its height to that floor's.
-3. Else drop to the highest floor below (level 0 is always ground).
+3. Else fall to the highest floor below (level 0 is always ground): its
+   height drops over the following steps, accelerating by the scene's
+   `"gravity"` (world units/s², default 980; 0 drops it at once), until it
+   reaches the highest floor or ramp at or below it under its current
+   position. It sends `"falling"` when it leaves the edge (scripts:
+   `on_falling()`) and `"landed"` with the height fallen (scripts:
+   `on_landed(height)`), so games can apply fall damage.
 
 It changes `z` only, fires `on_level_changed(level)` and needs no input, so
 AI, players and replicas use it alike. A jump (47) adds to `z` the same way.

@@ -9,6 +9,7 @@
 #include "src/math/scene_grid.hpp"
 #include "src/scene/layer.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -58,6 +59,12 @@ class scene : public bison::cloneable_dynamic<scene> {
     const float h = get_as<float>(bison::key_t{"cell_size"}, 32.0f);
     return h > 0.0f ? h : 32.0f;
   }
+
+  /// @brief `"gravity"`: how fast a floor agent falling off a ledge
+  ///        accelerates, in world units per second squared (floor plane,
+  ///        spec/54_tilemap_levels/DESIGN.md 3.2). Not negative; 0 drops
+  ///        the agent at once.
+  float gravity() const { return std::max(get_as<float>(bison::key_t{"gravity"}, 980.0f), 0.0f); }
 
   /**
    * @brief @p obj's depth coordinate (spec/56_scene_grid/DESIGN.md 3.3): the
