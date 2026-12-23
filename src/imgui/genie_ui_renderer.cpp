@@ -7263,10 +7263,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   publish_session_counters(gs, active.get());
 }
 
-/// @brief The Viewport's `"reference_size"` (the game's configured resolution,
-///        set by the player), or zero.
+/// @brief The Viewport's `"reference_size"` (the screen a game view stands
+///        for, set by the player and the editor's Game panel), or zero.
 static vec2 reference_size(const wish::ui_element& node) {
-  // Only the player sets it, so it is usually not there at all.
+  // Only those two set it, so it is usually not there at all.
   return read_vec2_or(node.findField("reference_size"_key), {});
 }
 
@@ -7284,17 +7284,19 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
       const float border = ImGui::GetStyle().WindowBorderSize;
       ImGui::SetCursorPos(ImVec2(border, border));
       avail = ImVec2(ImGui::GetWindowWidth() - 2.0f * border, ImGui::GetWindowHeight() - 2.0f * border);
-      // "reference_size" keeps the view at the game's ratio: the rest is
-      // black, so the camera never shows more than it frames.
-      if (const vec2 ref = reference_size(node); ref.x > 0.0f && ref.y > 0.0f) {
-        const ImVec2 pos = ImGui::GetWindowPos();
-        const ImVec2 min(pos.x + border, pos.y + border);
-        ImGui::GetWindowDrawList()->AddRectFilled(
-            min, ImVec2(min.x + avail.x, min.y + avail.y), IM_COL32(0, 0, 0, 255));
-        const rect view = fit_aspect({avail.x, avail.y}, ref.x / ref.y);
-        ImGui::SetCursorPos(ImVec2(border + view.min.x, border + view.min.y));
-        avail = ImVec2(view.max.x - view.min.x, view.max.y - view.min.y);
-      }
+    }
+    // "reference_size" keeps the view at the game's ratio: the rest is black,
+    // so the camera never shows more than it frames.
+    if (const vec2 ref = reference_size(node); width < 0 && height < 0 && ref.x > 0.0f && ref.y > 0.0f) {
+      const ImVec2 min = ImGui::GetCursorScreenPos();
+      ImGui::GetWindowDrawList()->AddRectFilled(
+          min, ImVec2(min.x + avail.x, min.y + avail.y), IM_COL32(0, 0, 0, 255));
+      const rect view = fit_aspect({avail.x, avail.y}, ref.x / ref.y);
+      avail = ImVec2(view.max.x - view.min.x, view.max.y - view.min.y);
+      // With no room nothing is drawn, and ImGui asserts on a cursor moved
+      // without an item after it (a panel's first frames).
+      if (avail.x >= 1.0f && avail.y >= 1.0f)
+        ImGui::SetCursorScreenPos(ImVec2(min.x + view.min.x, min.y + view.min.y));
     }
     if (width < 0)
       width = std::max(0, static_cast<int32_t>(avail.x));

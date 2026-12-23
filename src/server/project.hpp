@@ -9,8 +9,10 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -53,6 +55,10 @@ struct project {
 
   /// @brief The build's catalog file, `packages_dir / "catalog.json"`.
   std::filesystem::path catalog_file() const { return packages_dir / "catalog.json"; }
+
+  /// @brief The screen its player opens with, from `"settings"`:
+  ///        {`video.width`, `video.height`}, 1280x720 where unset or not positive.
+  std::pair<int32_t, int32_t> resolution() const;
 
   /**
    * @brief Read and validate a project.

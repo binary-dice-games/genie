@@ -265,6 +265,8 @@ on the render thread, no OS thread or fiber involved.
 `wait_seconds`/`wait_frames`/`wait_until` cover "resume after N seconds,"
 "resume next frame," and "resume once a condition holds," respectively.
 
+The editor's **Game** panel shows the game as the player does, on a screen of the project's resolution (`settings.video` in `genie.project`), scaled to the panel with black bars. The dropdown above it picks another aspect ratio (4:3, 3:2, 16:10, 16:9, 21:9, 32:9, 9:16) at the same height, or **Free**, which fills the panel.
+
 `./build/app/genie --mode=game` runs the player instead of the editor: only the in-game view (`GameShell`), rendered through the scene's active `CameraComponent`.
 
 Add `--perf` to start the player with the compact performance overlay; F3 cycles hidden, compact and full ([performance.md](performance.md)).

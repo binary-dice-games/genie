@@ -72,6 +72,7 @@ TEST(ProjectTest, OpensDirectoryWithDefaults) {
   EXPECT_EQ(p.resources_dir, (dir / "resources").lexically_normal());
   EXPECT_TRUE(p.input_maps.empty());
   ASSERT_TRUE(p.settings);
+  EXPECT_EQ(p.resolution(), (std::pair{1280, 720}));
   fs::remove_all(dir);
 }
 
@@ -86,6 +87,7 @@ TEST(ProjectTest, OpensManifestFileWithEveryKey) {
   EXPECT_EQ(p.packages_url, "https://example.invalid/game/");
   EXPECT_EQ(p.resources_dir, (dir / "baked").lexically_normal());
   EXPECT_EQ(p.input_maps, (std::vector<std::string>{"input/player.inputmap", "input/menu.inputmap"}));
+  EXPECT_EQ(p.resolution(), (std::pair{1600, 720})); // height: the default
   auto* video = p.settings->findField<dynamic_ptr>("video"_key);
   ASSERT_TRUE(video && *video);
   EXPECT_EQ((*video)->get_as<int32_t>("width"_key, 0), 1600);

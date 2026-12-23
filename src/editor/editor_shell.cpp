@@ -125,6 +125,28 @@ constexpr const char* kSeparator = "\"type\":\"Separator\"";
 constexpr const char* kPivotItems[] = {"Selection Center", "Individual Pivots", "Active Object"};
 constexpr const char* kPivotLabels[] = {"Center", "Individual", "Active"};
 
+/// What the Game panel's aspect menu offers, in menu order.
+struct game_aspect {
+  const char* label;
+  float width, height; ///< The ratio; zero for the two that name none.
+};
+constexpr game_aspect kGameAspects[] = {{"Project", 0, 0}, {"4:3", 4, 3}, {"3:2", 3, 2}, {"16:10", 16, 10},
+    {"16:9", 16, 9}, {"21:9", 21, 9}, {"32:9", 32, 9}, {"9:16", 9, 16}, {"Free", 0, 0}};
+constexpr size_t kProjectAspect = 0;
+constexpr size_t kFreeAspect = std::size(kGameAspects) - 1;
+
+/// The screen the Game panel stands for under kGameAspects[@p index]: the
+/// @p project resolution, widened or narrowed to the ratio at the same height
+/// (cameras frame by height); zero (no fixed screen) for Free.
+vec2 game_reference_size(size_t index, vec2 project) {
+  if (index == kFreeAspect)
+    return {0.0f, 0.0f};
+  if (index == kProjectAspect)
+    return project;
+  const game_aspect& a = kGameAspects[index];
+  return {std::round(project.y * a.width / a.height), project.y};
+}
+
 /// Key of Scene view @p view's window: "scene", "scene2"... "scene4".
 std::string scene_window(int32_t view) {
   return view == 0 ? "scene" : "scene" + std::to_string(view + 1);
@@ -560,6 +582,18 @@ std::string editor_shell::build_layout_json(context& gs) {
         std::to_string(8 /* NoScrollbar */ | 16 /* NoScrollWithMouse */) + "," + scene_children.str();
   };
 
+  // The Game panel's bar: which screen shape it shows the game on.
+  children_builder aspects;
+  for (size_t i = 0; i < std::size(kGameAspects); ++i)
+    aspects.add("a" + std::to_string(i), menu_item(kGameAspects[i].label));
+  children_builder game_bar;
+  game_bar.add("aspect",
+      "\"type\":\"MenuButton\",\"label\":\"Project\",\"tooltip\":\"Aspect ratio of the screen the game is shown "
+      "on (Free: the panel's own)\"," + aspects.str());
+  children_builder game_children;
+  game_children.add("bar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + game_bar.str())
+      .add("view", "\"type\":\"Viewport\",\"scene\":\"*\",\"width\":-1,\"height\":-1,\"game_view\":true");
+
   // Default dock layout (DESIGN section 3): Hierarchy | Scene | Inspector,
   // Assets and friends tabbed below the Scene. Tabs follow the listed order.
   auto area = [&](const std::vector<std::string>& panels, const std::string& focused = {}) {
@@ -605,8 +639,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "game",
           "\"type\":\"Window\",\"title\":\"Game\",\"width\":800,\"height\":600,\"flags\":" +
               std::to_string(8 | 16) +
-              ",\"children\":{\"view\":{\"type\":\"Viewport\",\"scene\":\"*\"" +
-              ",\"width\":-1,\"height\":-1,\"game_view\":true,\"order\":0}}")
+              "," + game_children.str())
       .add(
           "layout",
           "\"type\":\"DockLayout\",\"version\":" + std::to_string(kEditorDockLayoutVersion) + "," + layout.str());
@@ -759,6 +792,9 @@ void editor_shell::on_init() {
     for (size_t i = 0; i < gizmo_categories_.size(); ++i)
       bind(bar + "gizmos.g" + std::to_string(i), action::toggle_gizmo_category, gizmo_categories_[i], v);
   }
+
+  for (size_t i = 0; i < std::size(kGameAspects); ++i)
+    bind("game.bar.aspect.a" + std::to_string(i), action::game_aspect, std::to_string(i));
 
   if (gs.editor_manager) {
     frame_requests_seen_ = gs.editor_manager->frame_requests();
@@ -997,6 +1033,19 @@ void editor_shell::refresh_chrome(context& gs) {
             preview_languages_[i] == (current == "qps" ? current : shown));
       set(bar + "language", "label"_key, "Language: " + (current == "qps" ? std::string{"qps"} : shown));
     }
+  }
+
+  // The Game panel frames what the player would on the chosen screen.
+  {
+    const auto [width, height] = gs.project_resolution;
+    const std::string project_label = "Project (" + std::to_string(width) + "x" + std::to_string(height) + ")";
+    for (size_t i = 0; i < std::size(kGameAspects); ++i)
+      set("game.bar.aspect.a" + std::to_string(i), "checked"_key, i == game_aspect_);
+    set("game.bar.aspect.a" + std::to_string(kProjectAspect), "label"_key, project_label);
+    set("game.bar.aspect", "label"_key,
+        game_aspect_ == kProjectAspect ? project_label : std::string{kGameAspects[game_aspect_].label});
+    const vec2 size = game_reference_size(game_aspect_, {static_cast<float>(width), static_cast<float>(height)});
+    set("game.view", "reference_size"_key, std::vector<float>{size.x, size.y});
   }
 
   // Build (spec/36 section 6.6): off while building, playing, in a built
@@ -1302,6 +1351,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::preview_language:
     if (gs.localization_manager)
       gs.localization_manager->set_language(a.arg);
+    break;
+  case action::game_aspect:
+    game_aspect_ = std::min<size_t>(std::stoul(a.arg), kFreeAspect);
     break;
   case action::toggle_gizmo_category:
     em->set_gizmo_category_visible(a.arg, !em->gizmo_category_visible(a.arg));
