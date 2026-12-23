@@ -9,6 +9,9 @@
  */
 #pragma once
 
+#include "src/events/event_manager.hpp"
+#include "src/server/genie_context.hpp"
+
 #include "src/rmi/shared/ids.hpp"
 
 #include <context/context.hpp>
@@ -16,6 +19,7 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -42,6 +46,40 @@ class dispatch_scope {
  private:
   wish::context* prior_;
 };
+
+/**
+ * @brief Subscribe a form's @p handler (`void(context&, const event&)`) to
+ *        @p channel; it runs with the session locked.
+ *
+ * Events are dispatched by the server's pump thread, without the session
+ * lock, while a client may destroy the form on another thread. A handler
+ * that waited for the lock during that must not touch the form, so
+ * @p handler only runs if the form has not unsubscribed meanwhile (form
+ * destructors do, under the lock).
+ *
+ * @param gs        The session; the caller holds its lock (`on_init()`).
+ * @param sync_ctx  The form's `sync_ctx_`.
+ * @return An id for `event_manager::unsubscribe()`.
+ */
+template <typename Handler>
+subscription_id subscribe_locked(context& gs, const wish::sync_context_ptr& sync_ctx, bison::key_t channel,
+                                 Handler handler) {
+  auto id = std::make_shared<subscription_id>();
+  // The event manager owns the handler and outlives the call: a raw pointer.
+  // The session owns the event manager: a weak one.
+  event_manager* events = gs.event_manager.get();
+  *id = events->subscribe(channel, [id, events, session = std::weak_ptr{sync_ctx}, handler](const event& e) {
+    const auto locked = session.lock();
+    if (!locked)
+      return;
+    auto sess = wish::context_wlock{*locked};
+    if (!events->is_subscribed(*id))
+      return;
+    dispatch_scope scope{*sess};
+    handler(static_cast<context&>(*sess), e);
+  });
+  return *id;
+}
 
 /**
  * @brief Tracks the wish elements a form builds dynamically (rows, menu

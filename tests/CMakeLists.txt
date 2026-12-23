@@ -33,6 +33,11 @@ set_target_properties(gtest_main PROPERTIES FOLDER extern)
 set_target_properties(gmock      PROPERTIES FOLDER extern)
 set_target_properties(gmock_main PROPERTIES FOLDER extern)
 
+# Every test executable links gtest_main, and so compiles this in: a temporary
+# directory per process, so tests can run in parallel (ctest -j).
+target_sources(gtest_main INTERFACE
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/test_temp_dir.cpp>")
+
 # One precompiled header (engine + GoogleTest) shared by every genie_add_test
 # executable.
 if(GENIE_ENABLE_PCH AND COMMAND target_precompile_headers)
@@ -221,6 +226,14 @@ if(TARGET genie AND NOT EMSCRIPTEN AND NOT GENIE_RELOCATABLE)
       COMMAND ${CMAKE_COMMAND} -DEXPECTED=2
               "-DCMD=$<TARGET_FILE:genie>;--new_project=${genie_new_project_dir}_2;--project=."
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  # A backend that cannot start is exit code 4, not a crash: what the tests
+  # below skip on.
+  add_test(NAME genie_app_exits_4_without_a_renderer
+      COMMAND ${CMAKE_COMMAND} -DEXPECTED=4
+              "-DCMD=$<TARGET_FILE:genie>;--mode=game;--exit_after_frames=1"
+              -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  set_tests_properties(genie_app_exits_4_without_a_renderer PROPERTIES
+      ENVIRONMENT "SDL_VIDEODRIVER=no_such_driver;SDL_AUDIODRIVER=dummy" TIMEOUT 120)
   # Plays the demo hub for 30 frames in an offscreen window; exit code 4
   # (no renderer in this environment) skips instead of failing.
   add_test(NAME genie_app_runs_demo_hub_in_game_mode

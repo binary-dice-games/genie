@@ -606,11 +606,14 @@ int run(int argc, char** argv) {
   start_script_debugger(o, gpu);
 #endif // GENIE_ENABLE_SCRIPT_DEBUGGER
 
-  // --exit_after_frames counts frames the backend finished; an idle editor
+  // --exit_after_frames counts frames the backend finished once the project
+  // is ready (frames shown while it loads vary with the machine's load), so
+  // the count starts at the client loop's first should_quit(); an idle editor
   // only draws on demand, so keep asking for frames while counting. The
   // --screenshot is taken right there, while the session is still alive
   // (after the client disconnects there is nothing left to draw).
-  const uint64_t target = static_cast<uint64_t>(o.exit_after_frames);
+  const uint64_t frames_wanted = static_cast<uint64_t>(o.exit_after_frames);
+  std::optional<uint64_t> target;
   int rc = app::kExitOk;
   bool screenshot_taken = o.screenshot.empty();
   auto take_screenshot = [&] {
@@ -642,9 +645,11 @@ int run(int argc, char** argv) {
   auto should_quit = [&] {
     if (server.should_quit())
       return true;
-    if (target == 0)
+    if (frames_wanted == 0)
       return false;
-    if (gpu->frames_presented() < target) {
+    if (!target)
+      target = gpu->frames_presented() + frames_wanted;
+    if (gpu->frames_presented() < *target) {
       server.request_render();
       return false;
     }
@@ -690,6 +695,10 @@ void report_crashes_to_stderr() {
     if (auto ex = std::current_exception()) {
       try {
         std::rethrow_exception(ex);
+      } catch (const genie::renderer_unavailable& e) {
+        std::fprintf(stderr, "; cannot start the renderer: %s\n", e.what());
+        std::fflush(stderr);
+        std::_Exit(app::kExitRenderer);
       } catch (const std::exception& e) {
         std::fprintf(stderr, "; uncaught exception: %s", e.what());
       } catch (...) {
@@ -715,6 +724,10 @@ int main(int argc, char** argv) {
     if (auto ex = std::current_exception()) {
       try {
         std::rethrow_exception(ex);
+      } catch (const genie::renderer_unavailable& e) {
+        // From setup() on the render thread: an expected failure, no crash.
+        std::cerr << "[genie] cannot start the renderer: " << e.what() << std::endl;
+        std::_Exit(app::kExitRenderer);
       } catch (const std::exception& e) {
         std::cerr << "[genie] fatal: uncaught exception: " << e.what() << std::endl;
       } catch (...) {

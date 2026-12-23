@@ -12,6 +12,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 
@@ -191,7 +192,7 @@ void animation_manager::publish_tile_points(object& obj, key_t id, tilemap_compo
   const atlas_asset* atlas = map.cached_atlas();
   if (!ts || ts->state() != "loaded"_key || !atlas || atlas->state() != "loaded"_key)
     return;
-  const double time = map.playback_time().value_or(map.drawn_time());
+  const double time = map.tile_time(map.drawn_time());
   // Animated tiles whose frame changed to one with points.
   std::unordered_map<int32_t, const std::string*> changed;
   std::unordered_set<int32_t> seen;
@@ -273,14 +274,30 @@ void animation_manager::step_tilemap(key_t id, object& obj, tilemap_component& m
   if (inserted) {
     track.page = map.page();
     track.restarts = map.restart_count();
+    // A tile sprite is an animated thing of its own, a map is background.
+    track.own_clock = map.tile_sprite();
+    track.start_pending = map.tile_sprite();
   }
   const bool restarted = track.restarts != map.restart_count();
   if (restarted || track.page != map.page()) {
     track.page = map.page();
     track.restarts = map.restart_count();
     track.elapsed = 0.0;
+    track.iterations_completed = 0;
     track.finished = false;
     track.own_clock = track.own_clock || restarted;
+    track.start_pending = map.tile_sprite();
+  }
+  if (track.start_pending && map.playing()) {
+    // Wait for the assets: only they tell whether the page is animated.
+    const double duration = page_duration(map);
+    const tileset_asset* ts = map.cached_tileset();
+    const atlas_asset* atlas = map.cached_atlas();
+    if (ts && ts->state() == "loaded"_key && atlas && atlas->state() == "loaded"_key) {
+      track.start_pending = false;
+      if (duration > 0.0)
+        fire_event(obj, id, track.page, /*is_start=*/true);
+    }
   }
   const bool loop = map.loop();
   const bool playing = map.playing();
@@ -291,21 +308,37 @@ void animation_manager::step_tilemap(key_t id, object& obj, tilemap_component& m
   }
   if (!track.own_clock) {
     map.set_playback_time(std::nullopt);
+    map.set_playback_finished(false);
     return;
   }
-  if (loop)
+  if (loop) {
     track.finished = false;
+    track.iterations_completed = 0;
+  }
+  const auto* sprite = dynamic_cast<const tile_sprite_component*>(&map);
   if (playing && !track.finished)
-    track.elapsed += dt;
-  map.set_playback_time(track.elapsed);
+    track.elapsed += sprite ? dt * std::max(0.0f, sprite->speed()) : dt;
   if (!loop && !track.finished && playing) {
     const double duration = page_duration(map);
+    const int32_t iterations = sprite ? std::max(sprite->iterations(), 1) : 1;
     // The tolerance absorbs the float steps summed into `elapsed`.
-    if (duration > 0.0 && track.elapsed >= duration - 1e-4) {
+    const auto played = [&] { return duration > 0.0 && track.elapsed >= duration - 1e-4; };
+    // The whole page starts over together: its shorter tile animations hold
+    // their last frame until the longest one ends.
+    while (played() && track.iterations_completed + 1 < iterations) {
+      ++track.iterations_completed;
+      track.elapsed = std::max(0.0, track.elapsed - duration);
+    }
+    map.set_playback_time(track.elapsed);
+    if (played()) {
       track.finished = true;
+      map.set_playback_finished(true);
       fire_event(obj, id, track.page, /*is_start=*/false);
+      return; // the handler may have called play()
     }
   }
+  map.set_playback_time(track.elapsed);
+  map.set_playback_finished(track.finished);
 }
 
 void animation_manager::step_scene(scene& sc, float dt) {

@@ -21,6 +21,7 @@
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_registry.hpp"
 
@@ -444,8 +445,11 @@ TEST_F(AnimationManagerTest, FinishedAnimationKeepsItsLastFrameOnTheMesh) {
 
 namespace {
 
-/// A map whose one tile plays the two "enemy_attack" frames at 1 frame/s.
-std::shared_ptr<genie::tilemap_component> add_map(genie::object& obj, genie::asset_manager& assets) {
+/// A map (or a subclass of one) whose one tile plays the two "enemy_attack"
+/// frames at 1 frame/s.
+template <typename Map = genie::tilemap_component>
+std::shared_ptr<Map> add_map(
+    genie::object& obj, genie::asset_manager& assets, bdg::bison::key_t klass = "TilemapComponent"_key) {
   auto atlas = std::dynamic_pointer_cast<genie::atlas_asset>(assets.load("textures/demo.atlas", "AtlasAsset"_key));
   auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
   genie::tileset_definition def;
@@ -460,11 +464,18 @@ std::shared_ptr<genie::tilemap_component> add_map(genie::object& obj, genie::ass
   def.next_tile_id = 2;
   ts->set_definition(def);
   (*ts)["state"_key] = "loaded"_key;
-  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  auto map = dynamic::instantiate<Map>("genie"_key, klass);
   map->use_assets(ts, atlas);
   map->set_tiles({{0, 0}}, {1});
-  obj.set_component("TilemapComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
+  obj.set_component(klass, dynamic_ptr{std::static_pointer_cast<dynamic>(map)});
   return map;
+}
+
+std::shared_ptr<genie::tile_sprite_component> add_tile_sprite(genie::object& obj, genie::asset_manager& assets) {
+  auto sprite = add_map<genie::tile_sprite_component>(obj, assets, "TileSpriteComponent"_key);
+  sprite->add_page("walk");
+  sprite->set_tiles({{0, 0}}, {1}, "walk");
+  return sprite;
 }
 
 } // namespace
@@ -522,6 +533,178 @@ TEST_F(AnimationManagerTest, PausingATilemapFreezesWhatWasDrawn) {
   (*map)["playing"_key] = true;
   anim_mgr->debug_step(*sc, 1.0f);
   EXPECT_DOUBLE_EQ(map->playback_time().value_or(-1.0), 13.5);
+}
+
+TEST_F(AnimationManagerTest, TimeOffsetShiftsALoopingMapOnly) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Map");
+  auto map = add_map(*obj, *assets);
+  (*map)["time_offset"_key] = 1.5f;
+  lyr->add_object("Map"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  anim_mgr->debug_step(*sc, 0.5f);
+  // Still on the shared clock, ahead of it.
+  EXPECT_FALSE(map->playback_time().has_value());
+  EXPECT_DOUBLE_EQ(map->tile_time(10.0), 11.5);
+  // A page played once keeps its first frames.
+  (*map)["loop"_key] = false;
+  anim_mgr->debug_step(*sc, 0.0f);
+  EXPECT_DOUBLE_EQ(map->tile_time(10.0), 0.0);
+}
+
+// ── Tile sprite playback ─────────────────────────────────────────────────────
+
+TEST_F(AnimationManagerTest, TileSpritesPlayFromWhenTheyStarted) {
+  auto [sc, lyr] = make_scene();
+  auto first = genie::object::create("First");
+  auto a = add_tile_sprite(*first, *assets);
+  lyr->add_object("First"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(first)});
+  wait_for_atlas_loaded();
+  anim_mgr->debug_step(*sc, 0.75f);
+  auto second = genie::object::create("Second");
+  auto b = add_tile_sprite(*second, *assets);
+  lyr->add_object("Second"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(second)});
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(a->playback_time().value_or(-1.0), 1.25);
+  EXPECT_DOUBLE_EQ(b->playback_time().value_or(-1.0), 0.5);
+  // Showing another page starts it at its first frame.
+  a->set_page("walk");
+  anim_mgr->debug_step(*sc, 0.25f);
+  EXPECT_DOUBLE_EQ(a->playback_time().value_or(-1.0), 0.25);
+  EXPECT_DOUBLE_EQ(b->playback_time().value_or(-1.0), 0.75);
+}
+
+TEST_F(AnimationManagerTest, TileSpritePlayPauseResumeStop) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  const auto time = [&] { return sprite->playback_time().value_or(-1.0); };
+
+  sprite->play("walk");
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_EQ(sprite->page(), "walk");
+  EXPECT_DOUBLE_EQ(time(), 0.5);
+  EXPECT_TRUE(sprite->is_playing());
+
+  sprite->pause();
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(time(), 0.5);
+  EXPECT_FALSE(sprite->is_playing());
+  sprite->resume();
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(time(), 1.0);
+
+  // Playing the same page again restarts it.
+  sprite->play("walk");
+  anim_mgr->debug_step(*sc, 0.25f);
+  EXPECT_DOUBLE_EQ(time(), 0.25);
+
+  sprite->stop();
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(time(), 0.0);
+  EXPECT_FALSE(sprite->is_playing());
+  sprite->resume();
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(time(), 0.5);
+
+  // An unknown page changes nothing.
+  sprite->play("fly");
+  EXPECT_EQ(sprite->page(), "walk");
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(time(), 1.0);
+}
+
+TEST_F(AnimationManagerTest, TileSpriteSendsStartAndEnd) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<std::string> starts, ends;
+  record_calls_on(*obj, "on_animation_start"_key, starts);
+  record_calls_on(*obj, "on_animation_end"_key, ends);
+
+  anim_mgr->debug_step(*sc, 0.0f);
+  EXPECT_EQ(starts, std::vector<std::string>{""});
+  sprite->play("walk", /*loop=*/false);
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_EQ(starts, (std::vector<std::string>{"", "walk"}));
+  EXPECT_TRUE(ends.empty());
+  EXPECT_TRUE(sprite->is_playing());
+  anim_mgr->debug_step(*sc, 1.0f);
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_EQ(ends, std::vector<std::string>{"walk"});
+  EXPECT_FALSE(sprite->is_playing());
+
+  // Pausing and resuming is not a new start; playing again is.
+  sprite->play();
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_TRUE(sprite->is_playing());
+  sprite->pause();
+  anim_mgr->debug_step(*sc, 0.5f);
+  sprite->resume();
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_EQ(starts, (std::vector<std::string>{"", "walk", "walk"}));
+}
+
+TEST_F(AnimationManagerTest, TileSpriteSpeedScalesPlayback) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  (*sprite)["speed"_key] = 2.0f;
+  anim_mgr->debug_step(*sc, 0.25f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.5);
+  // A change keeps the current frame; negative speeds hold it.
+  (*sprite)["speed"_key] = 0.5f;
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.75);
+  (*sprite)["speed"_key] = -1.0f;
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.75);
+}
+
+TEST_F(AnimationManagerTest, TileSpritePlaysItsIterationsThenEnds) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<std::string> ends;
+  record_calls_on(*obj, "on_animation_end"_key, ends);
+  (*sprite)["iterations"_key] = int32_t{3};
+
+  // The page takes 2 seconds; playing again counts from zero.
+  for (size_t round = 1; round <= 2; ++round) {
+    sprite->play("walk", /*loop=*/false);
+    anim_mgr->debug_step(*sc, 2.5f);
+    EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.5);
+    anim_mgr->debug_step(*sc, 3.0f);
+    EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 1.5);
+    EXPECT_EQ(ends.size(), round - 1);
+    EXPECT_TRUE(sprite->is_playing());
+    anim_mgr->debug_step(*sc, 0.5f);
+    anim_mgr->debug_step(*sc, 5.0f);
+    EXPECT_EQ(ends.size(), round);
+    EXPECT_FALSE(sprite->is_playing());
+    // Holds the end of the last play-through.
+    EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 2.0);
+  }
+}
+
+TEST_F(AnimationManagerTest, TileSpriteWithoutAnimatedTilesSendsNoStart) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Prop");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  sprite->set_tiles({{0, 0}}, {0});
+  lyr->add_object("Prop"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<std::string> starts;
+  record_calls_on(*obj, "on_animation_start"_key, starts);
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_TRUE(starts.empty());
 }
 
 // ── Pivot point events (spec/27_sprite_sorting/DESIGN.md section 3.6) ────────

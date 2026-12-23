@@ -469,10 +469,11 @@ def feet_pivots(atlas: str, names) -> list:
     return out
 
 
-def write_atlas_meta(atlas: str, page_size: int = 4096, feet=(), borders=None) -> None:
+def write_atlas_meta(atlas: str, page_size: int = 4096, feet=(), borders=None, colliders=None, occluders=None) -> None:
     """The atlas ``.meta``; ``feet`` names base images that stand on the
     ground and get a feet pivot (see feet_pivots()); ``borders`` maps image
-    names to nine-slice borders [left, top, right, bottom]."""
+    names to nine-slice borders [left, top, right, bottom]; ``colliders`` and
+    ``occluders`` are their `.meta` entries."""
     path = os.path.join(ASSETS, "textures", atlas + ".meta")
     meta = {"toolchain": "texture_atlas", "sources": [{"role": "images", "path": atlas}],
             "output_name": atlas, "page_size": page_size, "filter": "nearest", "padding": 2}
@@ -480,8 +481,18 @@ def write_atlas_meta(atlas: str, page_size: int = 4096, feet=(), borders=None) -
         meta["pivots"] = feet_pivots(atlas, feet)
     if borders:
         meta["borders"] = [{"image": k, "border": v} for k, v in borders.items()]
+    if colliders:
+        meta["colliders"] = colliders
+    if occluders:
+        meta["occluders"] = occluders
+    write_meta(path, meta, edited=bool(colliders or occluders))
+
+
+def write_meta(path: str, meta: dict, edited: bool = False) -> None:
+    """Writes ``meta``; ``edited`` for one the Inspector's sprite editor also
+    writes, in its format, so saving there leaves no formatting changes."""
     with open(path, "w") as f:
-        json.dump(meta, f)
+        json.dump(meta, f, indent=2 if edited else None)
         f.write("\n")
 
 

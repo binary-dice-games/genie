@@ -69,11 +69,17 @@ class DemoVisibilityTest : public ::testing::TestWithParam<const char*> {};
 } // namespace
 
 TEST_P(DemoVisibilityTest, FogShowsThreeStatesAndTheStalkerOnlyWhileSeen) {
-  // gflags keeps the last value of a repeated flag.
-  auto early = render(GetParam(), "visibility", "--max_fps=60 --exit_after_frames=10", "early");
+  // The scene opens with a short glance: held for the first picture, long
+  // over in the second. gflags keeps the last value of a repeated flag.
+  const std::string glancing = demo_screenshot::edited_project(GetParam(), "assets/scripts/demos/visibility.py",
+      {{"glance_hold: int = 20", "glance_hold: int = 1000000"}});
+  auto early = render(GetParam(), "visibility", "--max_fps=60 --exit_after_frames=10", "early", glancing, true);
   if (!early.available)
     GTEST_SKIP() << early.why;
-  auto late = render(GetParam(), "visibility", "--max_fps=60 --exit_after_frames=100", "late");
+  // The door opens and closes a few times meanwhile (it hides no sampled spot).
+  const std::string looking = demo_screenshot::edited_project(std::string(GetParam()) + "_late",
+      "assets/scripts/demos/visibility.py", {{"door_period: float = 4.0", "door_period: float = 0.25"}});
+  auto late = render(GetParam(), "visibility", "--max_fps=60 --exit_after_frames=100", "late", looking, true);
   ASSERT_TRUE(late.available) << late.why;
 
   // Visible floor keeps its brown.
@@ -82,7 +88,7 @@ TEST_P(DemoVisibilityTest, FogShowsThreeStatesAndTheStalkerOnlyWhileSeen) {
   // Never-seen ground is black.
   EXPECT_LT(box(late.img, 60, 300).sum(), 6.0);
   // Explored ground is there, but grey and dimmer than visible ground.
-  const rgb explored = box(late.img, 500, 420);
+  const rgb explored = box(late.img, 540, 265);
   EXPECT_GT(explored.sum(), 30.0);
   EXPECT_LT(explored.sum(), visible.sum());
   EXPECT_NEAR(explored.r, explored.b, 6.0);

@@ -183,12 +183,8 @@ void log_window::on_init() {
 
   auto& gs = static_cast<context&>(sess());
   if (gs.event_manager) {
-    auto on_log = [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh(static_cast<context&>(*sess_lock), false);
-    };
-    log_sub_ = gs.event_manager->subscribe(kLogEventChannel, on_log);
+    auto on_log = [this](context& gs, const event&) { refresh(gs, false); };
+    log_sub_ = subscribe_locked(gs, sync_ctx_, kLogEventChannel, on_log);
   }
   refresh(gs, true);
 }

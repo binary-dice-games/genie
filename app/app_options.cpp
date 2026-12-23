@@ -38,7 +38,7 @@ DEFINE_int32(max_fps, 60, "Render rate cap in frames per second (config render.f
 DEFINE_string(title, "", "Window title (default: the project's name)");
 DEFINE_string(log_level, "warning", "Engine log messages at this level or above are printed: debug, info, warning, error");
 DEFINE_bool(mute, false, "Silence all audio (config audio.mute)");
-DEFINE_int32(exit_after_frames, 0, "Quit after this many rendered frames (0 = never), for automated runs");
+DEFINE_int32(exit_after_frames, 0, "Quit this many rendered frames after the project is ready (0 = never), for automated runs");
 DEFINE_string(screenshot, "", "With --exit_after_frames: save the last frame as a PNG to this path");
 DEFINE_bool(list_scenes, false, "Print the project's .scene files and exit");
 DEFINE_int32(font_size, 16, "UI font size in pixels");

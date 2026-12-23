@@ -12,11 +12,14 @@
 #include "src/server/genie_registry.hpp"
 #include "src/server/new_project.hpp"
 #include "src/server/project.hpp"
+#include "src/baked/baked_scene.hpp"
+#include "src/scene/scene_codec.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 using namespace bdg::bison;
@@ -39,6 +42,11 @@ fs::path make_project_dir() {
 void write(const fs::path& p, const std::string& text) {
   fs::create_directories(p.parent_path());
   std::ofstream(p, std::ios::binary | std::ios::trunc) << text;
+}
+
+std::string read(const fs::path& p) {
+  std::ifstream in(p, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 /// A project with a placeholder startup scene file and @p manifest.
@@ -171,7 +179,10 @@ TEST(ProjectTest, CreateProjectWritesAProjectThatOpens) {
   EXPECT_TRUE(fs::exists(dir / "assets" / "scenes" / "main.meta"));
   EXPECT_TRUE(fs::exists(dir / ".gitignore"));
 
-  auto sc = genie::scene::load(genie::kNewProjectScene, dir / "assets");
+  // The scene is source text the scene toolchain bakes.
+  EXPECT_NE(read(dir / "assets" / "scenes" / "main.meta").find("\"toolchain\": \"scene\""), std::string::npos);
+  const auto doc = genie::baked::scene_document_from_text(read(dir / "assets" / genie::kNewProjectScene));
+  auto sc = genie::from_scene_json(doc);
   ASSERT_TRUE(sc);
   int layers = 0;
   sc->for_each_layer_ordered([&layers](bdg::bison::key_t, genie::layer&) { ++layers; });

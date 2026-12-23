@@ -198,6 +198,8 @@ vehicles built from tiles. It is never snapped; it moves smoothly with its
   billboarded about the middle of that edge, which is also its sort point
   (27). On: each tile stands on its own row's bottom edge and sorts alone,
   as an `Upright` planar map did (53 3.3); long walls use it.
+- It animates on its own clock, controlled by `play()`, `pause()`,
+  `resume()` and `stop()` (`spec/45_animated_tilemap/DESIGN.md` 3.2).
 - Its tiles' collision shapes are added to the object's rigidbody when it
   has one (so they move with it), otherwise to a static body at its pose,
   in the world of its slice. Its tiles block navigation only when that body

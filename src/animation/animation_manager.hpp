@@ -70,12 +70,15 @@ using animation_manager_ptr = std::shared_ptr<animation_manager>;
  * `"points"` (a dynamic of point name -> `[x, y]` in world coordinates,
  * placed on the object's `SpriteComponent` quad). Tilemaps do the same for
  * each cell whose animated tile changes to a frame with points, adding
- * `"cell"` (`[x, y]`); the animation clock is the map's `playback_time()`
- * when set, else the time it was last drawn at.
+ * `"cell"` (`[x, y]`); the animation clock is the map's `tile_time()`
+ * at the time it was last drawn at.
  *
  * It also drives the tilemaps that do not follow the session clock
- * (spec/45_animated_tilemap/DESIGN.md section 3.2): one with `"loop"` off,
- * one that has been paused or `restart()`ed. It sets their
+ * (spec/45_animated_tilemap/DESIGN.md section 3.2): every
+ * `TileSpriteComponent`, and a map with `"loop"` off or one that has been
+ * paused or `restart()`ed. A tile sprite whose page has animated tiles also
+ * gets `on_animation_start`/`"animation_start"` when the page starts
+ * playing. It sets their
  * `playback_time()`, and when a non-looping page's longest tile animation
  * ends it calls `on_animation_end` and publishes `"animation_end"` once, with
  * the page name as `"animation"`.
@@ -199,9 +202,11 @@ class animation_manager : public bison::dynamic {
   struct tilemap_track {
     std::string page;
     uint32_t restarts = 0;
-    double elapsed = 0.0;
+    double elapsed = 0.0;   ///< Seconds into the current play-through.
+    int32_t iterations_completed = 0; ///< Full play-throughs without "loop".
     bool own_clock = false; ///< Not the session clock.
     bool finished = false;  ///< A non-looping page played through.
+    bool start_pending = false; ///< A tile sprite's page start not yet told.
     const scene* owner = nullptr;
     /// Frame image last seen per animated tile id (pivot events).
     std::unordered_map<int32_t, std::string> tile_frames;

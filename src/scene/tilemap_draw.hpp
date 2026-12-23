@@ -113,7 +113,7 @@ struct tile_draw {
 ///        @p heading). A map's cells (not a tile sprite's) in front of @p near_row
 ///        (`view_2d::near_row`) are left out. Requires the map's tileset and
 ///        atlas to be loaded (returns nothing otherwise). Frames follow the
-///        map's `playback_time()` when set, else @p time_seconds, the session
+///        map's `tile_time()` for @p time_seconds, the session
 ///        clock; reversed when the map is mirrored upside down.
 std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::vector<tile_coord>& chunks,
     const rect& visible_world, double time_seconds, view_heading heading = view_heading::north,

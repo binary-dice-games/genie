@@ -167,13 +167,13 @@ TEST_F(ObjectTemplatesTest, CameraTemplateRegistersWithUnityStyleDefaults) {
 
 #include <ui/ui_element.hpp>
 
-TEST_F(ObjectTemplatesTest, GameShellBuildsOnlyAGameViewport) {
+TEST_F(ObjectTemplatesTest, GameShellShowsOnlyAGameViewport) {
   auto proxy = client_->instantiate("genie"_key, "GameShell"_key).get();
   dynamic params;
   params["scene"_key] = std::string{"Demo"};
   proxy.set(std::move(params)).get();
 
-  int viewports = 0, menu_bars = 0;
+  int viewports = 0;
   for (const auto& [path, elem] : ctx_->ui_objects) {
     if (!elem)
       continue;
@@ -183,11 +183,16 @@ TEST_F(ObjectTemplatesTest, GameShellBuildsOnlyAGameViewport) {
       EXPECT_TRUE(elem->get_as<bool>("game_view"_key, false));
       EXPECT_EQ(elem->get_as<std::string>("scene"_key, ""), "*"); // the active scene
     }
-    if (cls == "MenuBar"_key)
-      ++menu_bars;
+    // The only menu bar is the player overlay's (F12), hidden at the start.
+    if (cls == "MenuBar"_key) {
+      const std::string window = path.substr(0, path.rfind('.'));
+      auto it = ctx_->ui_objects.find(window);
+      ASSERT_TRUE(it != ctx_->ui_objects.end() && it->second) << path;
+      EXPECT_EQ(it->second->get_as<std::string>("title"_key, ""), "Overlay");
+      EXPECT_FALSE(it->second->get_as<bool>("visible"_key, true));
+    }
   }
   EXPECT_EQ(viewports, 1);
-  EXPECT_EQ(menu_bars, 0); // no editor chrome
 }
 
 TEST(ObjectTemplatesParse, BuiltInSetHasATilemap) {

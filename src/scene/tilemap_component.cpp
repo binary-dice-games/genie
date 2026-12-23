@@ -1252,7 +1252,7 @@ void register_tilemap_component() {
       field{
           true,
           attr<DisplayName>("Loop"),
-          attr<Description>("True: tiles animate with the session clock. False: play once, then hold each tile's "
+          attr<Description>("True: tiles animate forever. False: play once, then hold each tile's "
                             "last frame."),
           attr<Category>("Animation"), attr<Order>(12),
           attr<Replicated>()});
@@ -1263,6 +1263,16 @@ void register_tilemap_component() {
           attr<DisplayName>("Playing"),
           attr<Description>("False pauses the tile animations."),
           attr<Category>("Animation"), attr<Order>(13),
+          attr<Replicated>()});
+  proto->addField(
+      "time_offset"_rkey,
+      field{
+          float{0.0f},
+          attr<DisplayName>("Time Offset"),
+          attr<Description>("Seconds the looping tile animations run ahead. Give maps drawn side by side (the "
+                            "trees of a forest) different offsets so they do not animate in step. Ignored "
+                            "when Loop is off."),
+          attr<Category>("Animation"), attr<Step>(0.1), attr<Order>(14),
           attr<Replicated>()});
   // Mirroring (section 3.3).
   proto->addField(

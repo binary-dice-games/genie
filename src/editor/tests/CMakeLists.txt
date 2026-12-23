@@ -1,5 +1,6 @@
 genie_add_test(genie_editor_tests
   test_scene_path.cpp
+  test_editor_ui_util.cpp
   test_editor_manager.cpp
   test_hierarchy_window.cpp
   test_inspector_window.cpp

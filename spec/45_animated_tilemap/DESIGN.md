@@ -59,6 +59,7 @@ pages share the component's tileset, cell size, colour and settings.
 |---|---|---|
 | `"loop"` | `bool`, `true` | `true`: tiles follow the session clock, as today. `false`: play once, then hold each tile's last frame. |
 | `"playing"` | `bool`, `true` | `false` pauses on the current frames. |
+| `"time_offset"` | `float`, `0` | Seconds a looping map runs ahead of its clock. Ignored when `"loop"` is `false`, so a page played once starts at its first frame. |
 
 A walk cycle needs neither. A death or attack does: with the session clock
 alone it would start at a random frame and repeat. So when `"loop"` is `false`
@@ -72,6 +73,34 @@ undone. It hands the time to the component (`playback_time()`), which the
 tile drawing uses in place of the session clock. A map that loops and was
 never paused or restarted has no time of its own, and a page switch leaves it
 on the session clock.
+
+Maps are background, so sharing a clock is what keeps water split over several
+maps together; `"time_offset"` gives maps variety (the trees of a forest)
+without giving up that clock. `tilemap_component::tile_time()` is the one
+place the clock and the offset are combined.
+
+A `TileSpriteComponent` is an animated thing of its own, so it is always on
+its own clock, from its first tick, and every page switch starts at the first
+frame. It has the playback interface of an animated sprite, a page being an
+animation:
+
+| Method | Effect |
+|---|---|
+| `play(page, loop)` | Shows `page` (default: the current one) from its first frame, playing. An unknown page is refused with a warning. |
+| `pause()`, `resume()` | Write `"playing"`. |
+| `stop()` | Pauses on the first frame; no end event. |
+| `is_playing()` | False while paused, stopped or finished. |
+
+Two fields of its own complete it: `"speed"` (`float`, `1`), a multiplier
+because each tile has its own frame rate, and `"iterations"` (`int32`, `1`),
+the play-throughs before a page with `"loop"` off ends. The page repeats as a
+whole: shorter tile animations hold their last frame until the longest ends.
+
+The methods only write fields and call `restart()`, so the live state stays
+in `animation_manager`. It fires `on_animation_start`/`"animation_start"` when
+a page with animated tiles starts playing (not on `resume()` after a pause),
+and the end event as for maps. The fields replicate, `restart()` does not: a
+client does not see a replay of the page it already shows.
 
 ### 3.3 Mirroring
 
@@ -166,6 +195,8 @@ and 30 (which excluded mirrored tiles). No bison or wish changes expected.
 
 - Pages: add, duplicate, rename, remove; old saved maps load as the default
   page; painting and undo stay on their page after a switch.
+- Tile sprites: own clocks, play, pause, resume and stop, start and end
+  events, from scripts too; `"time_offset"` on a map on the shared clock.
 - Playback: restart on page switch, hold on the last frame, one end event,
   pause.
 - Mirroring: cell and world round trip, collision shapes and ramps,

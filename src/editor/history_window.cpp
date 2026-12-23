@@ -184,12 +184,8 @@ void history_window::on_init() {
 
   auto& gs = static_cast<context&>(sess());
   if (gs.event_manager) {
-    auto on_history = [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh(static_cast<context&>(*sess_lock), false);
-    };
-    history_sub_ = gs.event_manager->subscribe(editor_manager::kHistoryChannel, on_history);
+    auto on_history = [this](context& gs, const event&) { refresh(gs, false); };
+    history_sub_ = subscribe_locked(gs, sync_ctx_, editor_manager::kHistoryChannel, on_history);
   }
   refresh(gs, true);
 }

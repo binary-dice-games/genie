@@ -235,9 +235,11 @@ const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atl
     const auto& frames = atlas.animation_frames(tile.animation);
     if (!frames.empty()) {
       const double rate = tile.frame_rate > 0 ? tile.frame_rate : 8.0;
-      auto index = static_cast<int64_t>(std::floor(std::max(0.0, time_seconds) * rate));
+      const auto index = static_cast<int64_t>(std::floor(time_seconds * rate));
       const auto count = static_cast<int64_t>(frames.size());
-      return frames[static_cast<size_t>(loop ? index % count : std::min(index, count - 1))];
+      // A negative time (a negative "time_offset") loops backwards from 0.
+      return frames[static_cast<size_t>(
+          loop ? (index % count + count) % count : std::clamp<int64_t>(index, 0, count - 1))];
     }
   }
   return tile.image;
@@ -266,7 +268,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
     return out;
   if (time_seconds > 0.0)
     map.set_drawn_time(time_seconds);
-  const double time = map.playback_time().value_or(time_seconds);
+  const double time = map.tile_time(time_seconds);
   const tile_grid grid = map.grid(ts);
   const vec2 tile_size = ts->definition().grid.tile_size;
   const transform2d world = map.draw_transform();
@@ -346,7 +348,7 @@ std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<
     return out;
   if (time_seconds > 0.0)
     map.set_drawn_time(time_seconds);
-  tile_images images(*ts, *atlas, map.playback_time().value_or(time_seconds), map.loop());
+  tile_images images(*ts, *atlas, map.tile_time(time_seconds), map.loop());
   const tile_grid grid = map.grid(ts);
   const vec2 tile_size = ts->definition().grid.tile_size;
   out.reserve(cells.size());
@@ -619,7 +621,7 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
       shown.push_back(at);
   if (shown.empty())
     return out;
-  const double time = map.playback_time().value_or(time_seconds);
+  const double time = map.tile_time(time_seconds);
   const wall_frame frame = wall_frame_of(map, *ts);
   tile_images images(*ts, *atlas, time, map.loop());
   const auto [left, right] = side_faces(view.heading);
@@ -699,7 +701,7 @@ std::vector<wall_draw> walls_at(const tilemap_component& map, const std::vector<
   const atlas_asset* atlas = map.cached_atlas();
   if (!map.has_structure() || !loaded(ts) || !loaded(atlas))
     return out;
-  tile_images images(*ts, *atlas, map.playback_time().value_or(time_seconds), map.loop());
+  tile_images images(*ts, *atlas, map.tile_time(time_seconds), map.loop());
   const wall_frame frame = wall_frame_of(map, *ts);
   out.reserve(faces.size());
   for (const wall_ref& f : faces)

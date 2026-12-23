@@ -118,7 +118,7 @@ click or key press (browsers keep it suspended until then).
 | `--log_level` | `warning` | Engine log entries at this level or above are printed to stderr. |
 | `--mute` | `false` | Silence all audio (config `audio.mute`). |
 | `--rebake` | on in editor, off in game | Bake stale project assets first. |
-| `--exit_after_frames` | `0` | Quit after N rendered frames (automated runs). |
+| `--exit_after_frames` | `0` | Quit N rendered frames after the project is ready (automated runs). |
 | `--screenshot` | | With `--exit_after_frames`: save the last frame as PNG (needs `WISH_ENABLE_AUTOMATION`). |
 | `--list_scenes` | | Print the project's scenes and exit. |
 | `--new_project` | | Create an empty project in this directory, then open it ([releases.md](releases.md#making-a-game)). Not with `--project`. |

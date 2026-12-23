@@ -316,11 +316,8 @@ void performance_window::on_init() {
   }
 
   if (gs.event_manager) {
-    perf_sub_ = gs.event_manager->subscribe(kPerfEventChannel, [this](const event&) {
-      auto sess_lock = wish::context_wlock{*sync_ctx_};
-      dispatch_scope scope{*sess_lock};
-      refresh(false);
-    });
+    perf_sub_ = subscribe_locked(gs, sync_ctx_, kPerfEventChannel,
+        [this](context&, const event&) { refresh(false); });
   }
   set_collecting(true);
   fill_atlases();

@@ -199,7 +199,7 @@ TEST_P(DemoScreenshotTest, AmbientOcclusionSceneDarkensCreasesOnly) {
     std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary) << text;
     std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
         << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
-    return render(GetParam(), name, "", "", project.string(), true);
+    return render(GetParam(), name, "", "", project, true);
   };
   for (const std::string direction : {"North", "East", "South", "West"}) {
     const auto on = variant(direction, true);
@@ -324,10 +324,16 @@ INSTANTIATE_TEST_SUITE_P(NativeBackends, DemoScreenshotTest, ::testing::Values("
 // same frame is lit through the walls, trees, crate and barrel; with occlusion
 // on, a large part of the lit floor goes dark and nothing gets brighter.
 TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
-  auto on = render(GetParam(), "occlusion", "", "on");
+  // The torch circles and the door opens on wall-clock time: two runs only
+  // compare in a copy of the project where both stand still.
+  const std::string project = demo_screenshot::edited_project(GetParam(), "assets/scripts/demos/occlusion.py",
+      {{"torch_speed: float = 0.5", "torch_speed: float = 0.0"},
+          {"door_period: float = 3.0", "door_period: float = 1000000.0"}});
+  auto on = render(GetParam(), "occlusion", "", "on", project, true);
   if (!on.available)
     GTEST_SKIP() << on.why;
-  auto off = render(GetParam(), "occlusion", "--render.occlusion_quality=off", "off");
+  auto off = render(GetParam(), "occlusion", "", "off", project, true,
+      R"(, "render": {"occlusion_quality": "off"})");
   ASSERT_TRUE(off.available);
   ASSERT_EQ(on.img.w, off.img.w);
   ASSERT_EQ(on.img.h, off.img.h);
@@ -346,6 +352,16 @@ TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
   ASSERT_GT(lit, 20000L) << "the torch lights nothing without occlusion";
   EXPECT_GT(darker, lit / 20) << darker << " of " << lit << " lit pixels blocked";
   EXPECT_LT(brighter, darker / 50 + 50) << brighter << " pixels got brighter";
+}
+
+// The door opens (every 3 s in the demo) without stopping the script, which
+// render() reports.
+TEST_P(DemoScreenshotTest, OcclusionDoorOpensAndCloses) {
+  const std::string project = demo_screenshot::edited_project(GetParam(), "assets/scripts/demos/occlusion.py",
+      {{"door_period: float = 3.0", "door_period: float = 0.25"}});
+  auto r = render(GetParam(), "occlusion", "", "door", project, true);
+  if (!r.available)
+    GTEST_SKIP() << r.why;
 }
 
 // spec/53_view_directions: the house drawn from all four sides. A copy of the
@@ -373,7 +389,7 @@ TEST_P(DemoScreenshotTest, ViewDirectionsSceneShowsTheHouseFromEveryDirection) {
     std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary) << variant;
     std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
         << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
-    auto r = render(GetParam(), name, "", "", project.string(), true);
+    auto r = render(GetParam(), name, "", "", project, true);
     if (!r.available)
       GTEST_SKIP() << r.why;
     // Grey stone (the walls) and brown dirt (the floor) are both on screen.
