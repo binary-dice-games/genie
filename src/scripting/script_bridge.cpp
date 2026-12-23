@@ -188,6 +188,14 @@ std::optional<key_t> alias_class(const std::string& alias) {
   return it->second;
 }
 
+/// The class key @p obj stores its @p klass component under: @p klass itself
+/// or a subclass standing in for it (`component::alias_class()`, a tile sprite
+/// for a tilemap). Null key without one.
+key_t attached_class(const object& obj, key_t klass) {
+  const component* c = obj.find_component(klass);
+  return c != nullptr ? class_of(*c) : key_t{0U};
+}
+
 // ── Ref resolution ──────────────────────────────────────────────────────────
 
 script_ref make_ref_data(const dynamic_ptr& target) {
@@ -319,13 +327,10 @@ bool ref_getattr(int argc, py_StackRef argv) {
         return true;
     }
     if (auto klass = alias_class(name)) {
-      auto* comps = target->findField<dynamic_ptr>(key_t{"components"});
-      auto* c = (comps != nullptr && *comps)
-          ? (*comps)->findField<dynamic_ptr>(*klass)
-          : nullptr;
       auto* obj = static_cast<object*>(target.get());
-      if (c != nullptr && *c && obj->id().id != 0) {
-        push_component_ref(py_retval(), obj->id().id, *klass);
+      const key_t attached = attached_class(*obj, *klass);
+      if (attached.id != 0 && obj->id().id != 0) {
+        push_component_ref(py_retval(), obj->id().id, attached);
       } else {
         py_newnone(py_retval());
       }
@@ -571,10 +576,10 @@ bool ref_get_component(int argc, py_StackRef argv) {
     return true;
   }
   std::string cls = py_tostr(py_arg(1));
-  key_t klass{cls};
-  if ((*comps)->findField<dynamic_ptr>(klass) == nullptr) {
+  key_t klass = attached_class(*obj, key_t{cls});
+  if (klass.id == 0) {
     auto alias = alias_class(cls);
-    klass = alias ? *alias : key_t{0U};
+    klass = alias ? attached_class(*obj, *alias) : key_t{0U};
   }
   auto* c = klass.id ? (*comps)->findField<dynamic_ptr>(klass) : nullptr;
   if (c != nullptr && *c) {

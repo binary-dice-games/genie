@@ -202,7 +202,8 @@ class animation_manager : public bison::dynamic {
   struct tilemap_track {
     std::string page;
     uint32_t restarts = 0;
-    double elapsed = 0.0;
+    double elapsed = 0.0;   ///< Seconds into the current play-through.
+    int32_t iterations_completed = 0; ///< Full play-throughs without "loop".
     bool own_clock = false; ///< Not the session clock.
     bool finished = false;  ///< A non-looping page played through.
     bool start_pending = false; ///< A tile sprite's page start not yet told.

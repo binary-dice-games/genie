@@ -91,7 +91,12 @@ animation:
 | `stop()` | Pauses on the first frame; no end event. |
 | `is_playing()` | False while paused, stopped or finished. |
 
-They only write the fields above and call `restart()`, so the live state stays
+Two fields of its own complete it: `"speed"` (`float`, `1`), a multiplier
+because each tile has its own frame rate, and `"iterations"` (`int32`, `1`),
+the play-throughs before a page with `"loop"` off ends. The page repeats as a
+whole: shorter tile animations hold their last frame until the longest ends.
+
+The methods only write fields and call `restart()`, so the live state stays
 in `animation_manager`. It fires `on_animation_start`/`"animation_start"` when
 a page with animated tiles starts playing (not on `resume()` after a pause),
 and the end event as for maps. The fields replicate, `restart()` does not: a

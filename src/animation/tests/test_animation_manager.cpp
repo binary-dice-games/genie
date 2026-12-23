@@ -648,6 +648,52 @@ TEST_F(AnimationManagerTest, TileSpriteSendsStartAndEnd) {
   EXPECT_EQ(starts, (std::vector<std::string>{"", "walk", "walk"}));
 }
 
+TEST_F(AnimationManagerTest, TileSpriteSpeedScalesPlayback) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  (*sprite)["speed"_key] = 2.0f;
+  anim_mgr->debug_step(*sc, 0.25f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.5);
+  // A change keeps the current frame; negative speeds hold it.
+  (*sprite)["speed"_key] = 0.5f;
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.75);
+  (*sprite)["speed"_key] = -1.0f;
+  anim_mgr->debug_step(*sc, 0.5f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.75);
+}
+
+TEST_F(AnimationManagerTest, TileSpritePlaysItsIterationsThenEnds) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Hero");
+  auto sprite = add_tile_sprite(*obj, *assets);
+  lyr->add_object("Hero"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<std::string> ends;
+  record_calls_on(*obj, "on_animation_end"_key, ends);
+  (*sprite)["iterations"_key] = int32_t{3};
+
+  // The page takes 2 seconds; playing again counts from zero.
+  for (size_t round = 1; round <= 2; ++round) {
+    sprite->play("walk", /*loop=*/false);
+    anim_mgr->debug_step(*sc, 2.5f);
+    EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 0.5);
+    anim_mgr->debug_step(*sc, 3.0f);
+    EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 1.5);
+    EXPECT_EQ(ends.size(), round - 1);
+    EXPECT_TRUE(sprite->is_playing());
+    anim_mgr->debug_step(*sc, 0.5f);
+    anim_mgr->debug_step(*sc, 5.0f);
+    EXPECT_EQ(ends.size(), round);
+    EXPECT_FALSE(sprite->is_playing());
+    // Holds the end of the last play-through.
+    EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 2.0);
+  }
+}
+
 TEST_F(AnimationManagerTest, TileSpriteWithoutAnimatedTilesSendsNoStart) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Prop");

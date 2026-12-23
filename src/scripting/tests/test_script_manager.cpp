@@ -1611,6 +1611,9 @@ class Hero(Behaviour):
     def on_start(self):
         body = self.object.tilemap
         body.time_offset = 0.5
+        body.speed = 1.5
+        body.iterations = 2
+        self.found = self.object.get_component('TilemapComponent') is not None
         body.play('walk')
         self.walking = body.is_playing()
         body.pause()
@@ -1634,6 +1637,9 @@ class Hero(Behaviour):
   EXPECT_FALSE(sprite->loop());
   EXPECT_TRUE(sprite->is_playing());
   EXPECT_FLOAT_EQ(sprite->time_offset(), 0.5f);
+  EXPECT_FLOAT_EQ(sprite->speed(), 1.5f);
+  EXPECT_EQ(sprite->iterations(), 2);
+  EXPECT_TRUE(var<bool>(*obj, "found"));
 }
 
 // ── Post-processing from scripts (spec/34_post_processing PLAN step 10) ──────

@@ -328,8 +328,9 @@ def on_animation_end(self, animation):  # the page name
 ```
 
 `play()` without a page replays the current one, `loop` stays as it was when
-left out, and `is_playing()` is false while paused, stopped or finished.
-These methods are for [tile sprites](#tile-sprites).
+left out. `speed` multiplies the tiles' frame rates, and `iterations` is how
+many times a page plays before it ends with `loop` off. `is_playing()` is false while paused, stopped or finished.
+These methods, `speed` and `iterations` are for [tile sprites](#tile-sprites).
 
 **Which clock.** Each tile sprite animates from the moment its page started, so
 characters that began to walk at different times are out of step. Tilemaps are
@@ -345,6 +346,8 @@ was paused, played with `loop` off or `restart()`ed leaves the shared clock.
 | `loop` | False plays each tile animation once and holds its last frame; `on_animation_end` and the `animation_end` event fire when the longest one ends. A tile sprite also sends `on_animation_start` / `animation_start` when an animated page starts. |
 | `playing` | False pauses. |
 | `time_offset` | Seconds the looping animations run ahead of their clock. Ignored with `loop` off. |
+| `speed` | Tile sprites only: multiplies the frame rate of every tile (default 1; 0 holds the frame). |
+| `iterations` | Tile sprites only: play-throughs before the page ends with `loop` off (default 1). |
 | `flip_x`, `flip_y` | Mirror the map (positions, images, normal maps, collision) around `flip_pivot`. |
 | `flip_pivot` | The mirrored-around point in cells. The Inspector's **Center Flip Pivot** (`center_flip_pivot()`) sets it to the middle of the painted tiles of all pages. |
 

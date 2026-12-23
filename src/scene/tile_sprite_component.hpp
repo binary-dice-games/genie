@@ -56,6 +56,17 @@ class tile_sprite_component : public tilemap_component {
   // Written to the "page", "loop" and "playing" fields; `animation_manager`
   // applies them on its next tick.
 
+  /// @brief `"speed"`: multiplies every tile's own frame rate; 0 (or less)
+  ///        holds the frame.
+  float speed() const {
+    return cached_field_or<float>(*this, speed_field_, bison::key_t{"speed"}, 1.0f);
+  }
+  /// @brief `"iterations"`: times a page plays before it ends when `"loop"`
+  ///        is off (at least 1).
+  std::int32_t iterations() const {
+    return cached_field_or<std::int32_t>(*this, iterations_field_, bison::key_t{"iterations"}, 1);
+  }
+
   /**
    * @brief Plays page @p page from its first frame, also when it is already
    *        the one playing.
@@ -77,6 +88,10 @@ class tile_sprite_component : public tilemap_component {
   /// @brief False while paused or stopped, and once a page with `"loop"` off
   ///        has played through.
   bool is_playing() const { return playing() && !playback_finished(); }
+
+ private:
+  mutable bison::field* speed_field_ = nullptr;
+  mutable bison::field* iterations_field_ = nullptr;
 };
 
 /// @brief Registers `"TileSpriteComponent"` (parent `"TilemapComponent"`) in

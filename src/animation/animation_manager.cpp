@@ -12,6 +12,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 
@@ -282,6 +283,7 @@ void animation_manager::step_tilemap(key_t id, object& obj, tilemap_component& m
     track.page = map.page();
     track.restarts = map.restart_count();
     track.elapsed = 0.0;
+    track.iterations_completed = 0;
     track.finished = false;
     track.own_clock = track.own_clock || restarted;
     track.start_pending = map.tile_sprite();
@@ -309,21 +311,33 @@ void animation_manager::step_tilemap(key_t id, object& obj, tilemap_component& m
     map.set_playback_finished(false);
     return;
   }
-  if (loop)
+  if (loop) {
     track.finished = false;
+    track.iterations_completed = 0;
+  }
+  const auto* sprite = dynamic_cast<const tile_sprite_component*>(&map);
   if (playing && !track.finished)
-    track.elapsed += dt;
-  map.set_playback_time(track.elapsed);
+    track.elapsed += sprite ? dt * std::max(0.0f, sprite->speed()) : dt;
   if (!loop && !track.finished && playing) {
     const double duration = page_duration(map);
+    const int32_t iterations = sprite ? std::max(sprite->iterations(), 1) : 1;
     // The tolerance absorbs the float steps summed into `elapsed`.
-    if (duration > 0.0 && track.elapsed >= duration - 1e-4) {
+    const auto played = [&] { return duration > 0.0 && track.elapsed >= duration - 1e-4; };
+    // The whole page starts over together: its shorter tile animations hold
+    // their last frame until the longest one ends.
+    while (played() && track.iterations_completed + 1 < iterations) {
+      ++track.iterations_completed;
+      track.elapsed = std::max(0.0, track.elapsed - duration);
+    }
+    map.set_playback_time(track.elapsed);
+    if (played()) {
       track.finished = true;
       map.set_playback_finished(true);
       fire_event(obj, id, track.page, /*is_start=*/false);
       return; // the handler may have called play()
     }
   }
+  map.set_playback_time(track.elapsed);
   map.set_playback_finished(track.finished);
 }
 

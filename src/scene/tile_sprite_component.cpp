@@ -5,6 +5,7 @@
 
 #include "src/editor/editor_icons.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/net/net_attributes.hpp"
 #include "src/scripting/script_attributes.hpp"
 
 namespace bdg::genie {
@@ -57,6 +58,24 @@ void register_tile_sprite_component() {
                             "as one object. On: each tile stands on its own row and sorts on its own (walls "
                             "made of tiles)."),
           attr<Category>("Tiles"), attr<Order>(3)});
+  proto->addField(
+      "speed"_rkey,
+      field{
+          float{1.0f},
+          attr<Replicated>(),
+          attr<DisplayName>("Speed"),
+          attr<Description>("Playback speed: multiplies the frame rate of every tile. 0 holds the frame."),
+          attr<Range>(0.0, 100.0), attr<Step>(0.1),
+          attr<Category>("Animation"), attr<Order>(15)});
+  proto->addField(
+      "iterations"_rkey,
+      field{
+          int32_t{1},
+          attr<Replicated>(),
+          attr<DisplayName>("Iterations"),
+          attr<Description>("Number of full play-throughs before stopping, when Loop is false. Ignored when "
+                            "Loop is true."),
+          attr<Category>("Animation"), attr<Order>(16)});
   auto method_of = [&](key_t key, const char* name, std::vector<std::string> args, const char* help, auto&& fn) {
     proto->addMethod(
         key, method{fn, attr<DisplayName>(name), attr<ScriptArgs>(std::move(args)), attr<Description>(help)});
