@@ -37,10 +37,17 @@ sets it.
 ## Previews
 
 Saving a scene renders all of it into `<scene>.preview.png` (at most 2048
-pixels a side), next to the baked scene. The World panel and the viewport show
-these pictures. A missing or outdated one is rendered when it is first needed.
+pixels a side), next to the baked scene, with copies at half, quarter and eighth
+size (`.preview.2.png`, `.4.png`, `.8.png`). The World panel and the viewport
+show these pictures. A missing or outdated one is rendered when it is first needed.
 HUD (screen-space) and parallax layers are left out, since they have no fixed
 place. Previews never ship with the game.
+
+Only the pictures in view are loaded, in the background, each at the smallest
+size that is sharp at the current zoom. They stay in texture memory up to a
+budget: past it, those out of view are dropped, and if the ones in view are too
+much by themselves, the largest are shown at a smaller size. Set the budget with
+`editor.scene_preview_budget_mb` (default 128) in the project settings.
 
 ## AI agents
 

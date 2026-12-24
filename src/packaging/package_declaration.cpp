@@ -107,7 +107,7 @@ bool is_editor_only_file(const std::string& rel) {
   if (rel.rfind("private/", 0) == 0 || rel.rfind(".genie/", 0) == 0)
     return true;
   if (rel == toolchains::kAssetCacheFileName || ends_with(rel, ".thumbnail.png") ||
-      ends_with(rel, ".scene.preview.png") || ends_with(rel, ".info"))
+      (rel.find(".scene.preview.") != std::string::npos && ends_with(rel, ".png")) || ends_with(rel, ".info"))
     return true;
   return rel.find(".thumbnails/") != std::string::npos || rel.rfind(".thumbnails", 0) == 0;
 }

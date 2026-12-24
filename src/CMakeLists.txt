@@ -662,6 +662,8 @@ add_library(genie_core STATIC
   imgui/atlas_coverage_map.cpp
   imgui/tileset_editor.hpp
   imgui/tileset_editor.cpp
+  imgui/scene_preview_cache.hpp
+  imgui/scene_preview_cache.cpp
   imgui/world_view.hpp
   imgui/world_view.cpp
   imgui/genie_theme.hpp
@@ -967,7 +969,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp

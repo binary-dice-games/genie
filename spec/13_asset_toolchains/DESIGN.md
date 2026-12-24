@@ -442,6 +442,17 @@ every request (each save). The area it shows is stored in the PNG itself
 (`tag_scene_preview()`), so picture and area can never disagree. They are
 editor-only files: never packaged, hidden from the Assets panel.
 
+A world can show hundreds of previews of up to 16 MB of texture each, so each
+is also stored at 1/2, 1/4 and 1/8 size (down to 256 pixels) and
+`scene_preview_cache` (`src/imgui/scene_preview_cache.hpp`) keeps only what is
+needed: it decodes on worker threads the size that is sharp at the current
+zoom, shows another size meanwhile, and holds a budget (128 MB,
+`editor.scene_preview_budget_mb`) by dropping what is out of view and then
+shrinking the largest in view. The smaller files are written before the
+full-size one, whose write time is therefore the version of all of them.
+Previews are not split into tiles: with 2048 pixels a side, tiles would save at
+most 16 MB per scene in view.
+
 Known gap: `scenes/tilemap_platformer.scene` renders fully transparent and gets
 no thumbnail (investigate; likely tilemap geometry needing a tick/sync).
 

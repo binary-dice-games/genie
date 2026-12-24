@@ -193,8 +193,7 @@ void place_scene(tool_context& tc, world_definition& world, const json& a) {
   if (fit || align) {
     const auto content = scene_content(tc, scene);
     if (fit && !content) {
-      if (tc.ctx.thumbnails)
-        tc.ctx.thumbnails->request_preview(scene);
+      thumbnails_of(tc.ctx).request_preview(scene);
       throw tool_error("wrong_state", "the bounds of '" + scene + "' are not known yet",
           "its preview is being rendered: try again in a moment, or give 'size' and 'origin'");
     }

@@ -642,8 +642,7 @@ json save_scene(tool_context& tc, const json& a) {
   }
   // A stable point the user (and agent) can roll back to (spec/29_undo_history).
   tc.em.mark_saved(sc.key, path);
-  if (tc.ctx.thumbnails)
-    tc.ctx.thumbnails->request_preview(path); // its picture in worlds
+  thumbnails_of(tc.ctx).request_preview(path); // its picture in worlds
   json point = json::object();
   for (const auto& p : tc.em.history(0).save_points)
     if (p.path == path && p.position == tc.em.undo_depth())

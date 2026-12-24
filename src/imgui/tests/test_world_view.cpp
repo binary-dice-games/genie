@@ -7,6 +7,7 @@
 #include "src/assets/world_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/world_commands.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/world_view.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
@@ -17,6 +18,8 @@
 #include <imgui/imgui_renderer.hpp>
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <utility>
 
@@ -189,6 +192,21 @@ TEST_F(WorldEditorTest, TheSceneViewOutlinesTheBoundsInTheWorldsPlane) {
   EXPECT_FALSE(drawn(world_plane::side, view_pitch::top)) << "seen edge on";
   ctx_->editor_manager->set_world_path({});
   EXPECT_FALSE(drawn(world_plane::floor, view_pitch::top));
+}
+
+TEST_F(WorldEditorTest, AsksForAMissingPreviewByItself) {
+  std::filesystem::create_directories(ctx_->resource_dir / "scenes");
+  std::ofstream(ctx_->resource_dir / "scenes/a.scene") << "scene";
+  genie::world_definition data;
+  data.scenes.push_back({});
+  data.scenes[0].scene = "scenes/a.scene";
+  data.scenes[0].size = {320.0f, 192.0f};
+  ASSERT_TRUE(genie::save_world(*ctx_, kPath, data));
+  ASSERT_FALSE(ctx_->thumbnails) << "nothing else needed a thumbnail";
+  frame({-1.0f, -1.0f}, false);
+  frame({-1.0f, -1.0f}, false);
+  ASSERT_TRUE(ctx_->thumbnails);
+  EXPECT_TRUE(ctx_->thumbnails->busy());
 }
 
 TEST_F(WorldEditorTest, WithoutAWorldItOnlyOffersToCreateOne) {

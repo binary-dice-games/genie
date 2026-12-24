@@ -435,7 +435,7 @@ void asset_window::refresh_from_disk(context& gs) {
     if (ec)
       continue;
     std::string rel_path = rel.generic_string();
-    if (has_suffix(rel_path, kThumbnailSuffix) || has_suffix(rel_path, std::string(".scene") + kScenePreviewSuffix))
+    if (has_suffix(rel_path, kThumbnailSuffix) || is_scene_preview_file(rel_path))
       continue; // a sidecar, not its own asset row
     if (under_embedded_resource_dir(rel_path))
       continue; // wish's own embedded icons/fonts/web assets, not a user asset
@@ -571,10 +571,7 @@ void asset_window::request_thumbnail(context& gs, const std::string& rel_path) {
     return; // up to date
   if (!thumbnail_wanted(gs, rel_path))
     return;
-  if (!gs.thumbnails)
-    gs.thumbnails = std::make_shared<thumbnail_generator>();
-  gs.thumbnails->request(rel_path);
-  gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release); // wake the render loop to pump it
+  thumbnails_of(gs).request(rel_path);
 }
 
 std::filesystem::path asset_source_location(context& gs, const std::string& relative_path, const std::string& folder_rel) {

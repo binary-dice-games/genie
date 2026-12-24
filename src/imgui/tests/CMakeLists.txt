@@ -14,6 +14,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     test_memory_bar.cpp
     test_atlas_coverage_map.cpp
     test_tileset_editor.cpp
+    test_scene_preview_cache.cpp
     test_world_view.cpp
     test_transform_gizmo.cpp
     test_genie_ui_renderer_deferred.cpp

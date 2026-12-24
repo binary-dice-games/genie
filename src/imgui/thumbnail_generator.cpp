@@ -102,6 +102,8 @@ thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
     const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba, int width,
     int height, const std::optional<scene_preview_info>& preview) {
   write_result result{path, false};
+  if (preview && !write_preview_levels(target, rgba, width, height))
+    return result;
   auto png = encode_png_rgba(rgba.data(), width, height, width * 4);
   if (preview)
     png = tag_scene_preview(png, *preview);
@@ -119,6 +121,17 @@ thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
   std::filesystem::rename(tmp, target, ec);
   result.ok = !ec;
   return result;
+}
+
+bool thumbnail_generator::write_preview_levels(
+    const std::filesystem::path& target, std::vector<uint8_t> rgba, int width, int height) {
+  const int last = scene_preview_max_level(width, height);
+  for (int level = 1; level <= last; ++level) {
+    rgba = halve_scene_preview(rgba, width, height);
+    if (!write_png_atomically({}, scene_preview_level_file(target.string(), level), rgba, width, height).ok)
+      return false;
+  }
+  return true;
 }
 
 bool thumbnail_generator::is_direct(const std::string& path) {
@@ -215,6 +228,13 @@ void thumbnail_generator::finish(context& gs, bool ok, std::vector<uint8_t> rgba
       std::async(std::launch::async, [path, target, width, height, preview, rgba = std::move(rgba)]() -> write_result {
         return write_png_atomically(path, target, rgba, width, height, preview);
       }));
+}
+
+thumbnail_generator& thumbnails_of(context& gs) {
+  if (!gs.thumbnails)
+    gs.thumbnails = std::make_shared<thumbnail_generator>();
+  gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+  return *gs.thumbnails;
 }
 
 void thumbnail_generator::pump(wish::imgui_renderer& r, context& gs) {

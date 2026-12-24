@@ -54,7 +54,8 @@ class thumbnail_generator {
   void request(const std::string& path);
 
   /// Queue the preview of the ".scene" @p path (scene_preview.hpp): a
-  /// screenshot of the whole scene, saved as `<path>.preview.png`. Unlike
+  /// screenshot of the whole scene, saved as `<path>.preview.png` and its
+  /// smaller versions (`scene_preview_level_file()`). Unlike
   /// `request()`, a preview already made this session is rendered again: the
   /// scene has been saved since.
   void request_preview(const std::string& path);
@@ -94,6 +95,10 @@ class thumbnail_generator {
   static write_result write_png_atomically(
       const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba, int width,
       int height, const std::optional<scene_preview_info>& preview = std::nullopt);
+  /// Writes a preview's smaller versions; the full-size @p target follows, so
+  /// that its new write time means they are all there.
+  static bool write_preview_levels(
+      const std::filesystem::path& target, std::vector<uint8_t> rgba, int width, int height);
   void step(bdg::wish::imgui_renderer& r, context& gs);
   bool start(context& gs, const std::string& path);
   void finish(context& gs, bool ok, std::vector<uint8_t> rgba);
@@ -106,6 +111,10 @@ class thumbnail_generator {
   std::vector<std::string> finished_;
   std::string resource_dir_;
 };
+
+/// @brief The session's generator, created on first use, with the render loop
+///        awake to pump it.
+thumbnail_generator& thumbnails_of(context& gs);
 
 } // namespace bdg::genie
 

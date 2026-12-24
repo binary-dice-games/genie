@@ -1734,14 +1734,14 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
 namespace {
 
 /// A saved ".scene" with one 10x10 mesh object at the origin.
-void save_thumbnail_scene(genie::context& gs, const std::string& path) {
+void save_thumbnail_scene(genie::context& gs, const std::string& path, float size = 10.0f) {
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   obj->set_component("PoseComponent"_key,
       dynamic_ptr{std::static_pointer_cast<dynamic>(
           dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
   auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
-  (*mesh)["width"_key] = 10.0f;
-  (*mesh)["height"_key] = 10.0f;
+  (*mesh)["width"_key] = size;
+  (*mesh)["height"_key] = size;
   obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   lyr->add_object("Thing"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -1865,7 +1865,20 @@ TEST_F(RenderViewportDeferredTest, PreviewsShowTheWholeSceneAndAreRemadeOnReques
   EXPECT_EQ(info->plane, genie::world_plane::floor);
   EXPECT_GE(info->area.max.x - info->area.min.x, 10.0f);
   EXPECT_LE(info->area.max.x - info->area.min.x, 12.0f) << "tight around the sprite";
-  EXPECT_TRUE(make()) << "a saved scene's preview is made again";
+  EXPECT_FALSE(std::filesystem::exists(genie::scene_preview_level_file(file.string(), 1))) << "small enough";
+
+  save_thumbnail_scene(*gs, "scenes/pretty.scene", 600.0f);
+  const auto large = make();
+  ASSERT_TRUE(large) << "a saved scene's preview is made again";
+  EXPECT_GE(large->width, 600);
+  int width = large->width;
+  for (int level = 1; level <= 2; ++level) {
+    std::ifstream in(genie::scene_preview_level_file(file.string(), level), std::ios::binary);
+    unsigned char head[20] = {}; // the width follows the header chunk's name
+    ASSERT_TRUE(in.read(reinterpret_cast<char*>(head), sizeof(head)));
+    width = (width + 1) / 2;
+    EXPECT_EQ(head[18] * 256 + head[19], width);
+  }
   sa.stop();
 }
 

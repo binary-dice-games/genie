@@ -178,7 +178,60 @@ std::optional<scene_preview_info> read_scene_preview_info(const std::filesystem:
   if (!(text >> info.area.min.x >> info.area.min.y >> info.area.max.x >> info.area.max.y >> plane))
     return std::nullopt;
   info.plane = plane == "side" ? world_plane::side : world_plane::floor;
+  // The header chunk starts with them.
+  info.width = static_cast<int>(get_u32(head.data() + 16));
+  info.height = static_cast<int>(get_u32(head.data() + 20));
   return info;
+}
+
+// ── Smaller versions ─────────────────────────────────────────────────────────
+
+std::string scene_preview_level_file(const std::string& file, int level) {
+  if (level == 0)
+    return file;
+  return file.substr(0, file.size() - std::strlen(".png")) + "." + std::to_string(1 << level) + ".png";
+}
+
+bool is_scene_preview_file(const std::string& path) {
+  const std::string full = std::string(".scene") + kScenePreviewSuffix;
+  for (int level = 0; level < kScenePreviewLevels; ++level) {
+    const std::string suffix = scene_preview_level_file(full, level);
+    if (path.size() >= suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
+      return true;
+  }
+  return false;
+}
+
+int scene_preview_max_level(int width, int height) {
+  constexpr int kSmallEnough = 256;
+  int level = 0;
+  while (level + 1 < kScenePreviewLevels && scene_preview_level_size(std::max(width, height), level) > kSmallEnough)
+    ++level;
+  return level;
+}
+
+std::vector<uint8_t> halve_scene_preview(const std::vector<uint8_t>& rgba, int& width, int& height) {
+  const int w = scene_preview_level_size(width, 1), h = scene_preview_level_size(height, 1);
+  std::vector<uint8_t> out(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      // Weighted by alpha, so what is transparent does not tint the edges.
+      uint32_t sum[4] = {};
+      for (int i = 0; i < 4; ++i) {
+        const int sx = std::min(2 * x + (i & 1), width - 1), sy = std::min(2 * y + (i >> 1), height - 1);
+        const uint8_t* p = &rgba[(static_cast<size_t>(sy) * static_cast<size_t>(width) + static_cast<size_t>(sx)) * 4u];
+        for (int c = 0; c < 3; ++c)
+          sum[c] += uint32_t{p[c]} * p[3];
+        sum[3] += p[3];
+      }
+      uint8_t* q = &out[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4u];
+      for (int c = 0; c < 3; ++c)
+        q[c] = sum[3] ? static_cast<uint8_t>((sum[c] + sum[3] / 2) / sum[3]) : uint8_t{0};
+      q[3] = static_cast<uint8_t>((sum[3] + 2) / 4);
+    }
+  width = w;
+  height = h;
+  return out;
 }
 
 } // namespace bdg::genie

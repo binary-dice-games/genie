@@ -56,6 +56,7 @@ class scene_manager;
 class script_manager;
 class settings_store;
 class thumbnail_generator;
+class scene_preview_cache;
 class ui_manager;
 class video_manager;
 class video_settings_state;
@@ -326,9 +327,13 @@ class context : public wish::context {
   std::function<std::unique_ptr<net_driver>()> make_net_driver;
 
   /// Renders scene/prefab thumbnails for the asset panel on demand; created by
-  /// the first `asset_window` that asks (spec/13_asset_toolchains/DESIGN.md
+  /// the first request (`thumbnails_of()`; spec/13_asset_toolchains/DESIGN.md
   /// "Thumbnails"). Null in a game with no editor.
   std::shared_ptr<thumbnail_generator> thumbnails;
+
+  /// Textures of the scene previews in the World panel and the Scene view
+  /// (src/imgui/scene_preview_cache.hpp); created when one is first drawn.
+  std::shared_ptr<scene_preview_cache> scene_previews;
 
   /// @brief Whether the per-frame simulation (input, coroutines, animation,
   ///        particles, video, physics, navigation) advances -- editor play

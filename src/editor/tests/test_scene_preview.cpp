@@ -79,3 +79,24 @@ TEST(ScenePreview, TheAreaIsStoredInThePng) {
   EXPECT_FALSE(genie::read_scene_preview_info(file));
   EXPECT_TRUE(genie::tag_scene_preview({1, 2, 3}, info).empty());
 }
+
+TEST(ScenePreviewTest, SmallerVersionsHaveTheirOwnFiles) {
+  const std::string file = "scenes/cave.scene.preview.png";
+  EXPECT_EQ(genie::scene_preview_level_file(file, 0), file);
+  EXPECT_EQ(genie::scene_preview_level_file(file, 2), "scenes/cave.scene.preview.4.png");
+  for (int level = 0; level < genie::kScenePreviewLevels; ++level)
+    EXPECT_TRUE(genie::is_scene_preview_file(genie::scene_preview_level_file(file, level)));
+  EXPECT_FALSE(genie::is_scene_preview_file("scenes/cave.scene"));
+  EXPECT_FALSE(genie::is_scene_preview_file("textures/box.preview.2.png"));
+  EXPECT_EQ(genie::scene_preview_max_level(2048, 100), 3);
+  EXPECT_EQ(genie::scene_preview_max_level(256, 256), 0);
+}
+
+TEST(ScenePreviewTest, HalvingRoundsUpAndIgnoresTransparentColours) {
+  int w = 3, h = 1;
+  const std::vector<uint8_t> rgba{200, 0, 0, 255, 0, 200, 0, 0, 0, 0, 80, 255};
+  const auto half = genie::halve_scene_preview(rgba, w, h);
+  EXPECT_EQ(w, 2);
+  EXPECT_EQ(h, 1);
+  EXPECT_EQ(half, (std::vector<uint8_t>{200, 0, 0, 128, 0, 0, 80, 255}));
+}

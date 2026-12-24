@@ -1559,8 +1559,7 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
     if (gs.editor_manager)
       gs.editor_manager->mark_saved(scene_name_, path);
     // Its picture in the World panel and around the scenes next to it.
-    if (gs.thumbnails)
-      gs.thumbnails->request_preview(path);
+    thumbnails_of(gs).request_preview(path);
     log_info(kLogScene, "saved scene " + path);
     return true;
   } catch (const std::exception& e) {

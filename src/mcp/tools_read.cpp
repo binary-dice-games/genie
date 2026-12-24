@@ -9,6 +9,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/mcp/tool_registry.hpp"
+#include "src/editor/scene_preview.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -382,7 +383,7 @@ json list_assets(tool_context& tc, const json& a) {
       continue;
     std::string rel = fs::relative(it->path(), root, ec).generic_string();
     if (rel == "res" || rel.rfind("res/", 0) == 0 || rel.rfind("genie/", 0) == 0 || has_suffix(rel, ".thumbnail.png") ||
-        has_suffix(rel, ".scene.preview.png"))
+        is_scene_preview_file(rel))
       continue;
     if (rel.find(".thumbnails/") != std::string::npos)
       continue;

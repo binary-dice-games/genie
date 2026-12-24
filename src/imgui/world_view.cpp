@@ -4,9 +4,11 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/world_asset.hpp"
+#include "src/config/config.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_preview.hpp"
 #include "src/editor/world_commands.hpp"
+#include "src/imgui/scene_preview_cache.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/ui_scale.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -69,18 +71,17 @@ struct cached_preview {
 };
 
 /// @brief What @p scene_path's preview shows; nullopt while there is none.
-///        Asks for one that is missing or older than the scene. @p texture,
-///        when given, receives its image.
-std::optional<scene_preview_info> preview_of(
-    wish::imgui_renderer& r, const context& gs, const std::string& scene_path, ImTextureID* texture) {
+///        Asks for one that is missing or older than the scene.
+/// @param picture  When given, receives its image for drawing @p scale screen
+///                 pixels to a unit, once one is loaded.
+std::optional<scene_preview_info> preview_of(wish::imgui_renderer& r, const context& gs, const std::string& scene_path,
+    std::optional<scene_preview_cache::picture>* picture = nullptr, float scale = 1.0f) {
   static std::unordered_map<std::string, cached_preview> cache;
   if (scene_path.empty())
     return std::nullopt;
   const fs::path scene_file = gs.resource_dir / scene_path;
   const std::string file = scene_file.string() + kScenePreviewSuffix;
   cached_preview& c = cache[file];
-  // Before the image is first drawn this frame: releasing it later would
-  // leave draw commands with a dead texture.
   if (const int frame = ImGui::GetFrameCount(); c.frame != frame) {
     c.frame = frame;
     std::error_code ec;
@@ -93,15 +94,22 @@ std::optional<scene_preview_info> preview_of(
       c.info_time = time;
     }
     const auto scene_time = fs::last_write_time(scene_file, ec);
-    if (!ec && gs.thumbnails && (!c.info || time < scene_time) && c.requested != scene_time) {
+    if (!ec && (!c.info || time < scene_time) && c.requested != scene_time) {
       c.requested = scene_time;
-      gs.thumbnails->request_preview(scene_path);
+      thumbnails_of(const_cast<context&>(gs)).request_preview(scene_path);
     }
-    if (auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r))
-      gpu->release_stale_texture(file);
   }
-  if (c.info && texture)
-    *texture = r.get_or_load_texture(file, gs.resource_dir, &gs.embedded_crc32s);
+  auto* gpu = picture && c.info ? dynamic_cast<deferred_capable_renderer*>(&r) : nullptr;
+  if (!gpu)
+    return c.info;
+  if (!gs.scene_previews)
+    const_cast<context&>(gs).scene_previews = std::make_shared<scene_preview_cache>();
+  scene_preview_cache& textures = *gs.scene_previews;
+  textures.set_budget(static_cast<uint64_t>(
+      std::max(config::get_as<double>("editor.scene_preview_budget_mb", kDefaultPreviewBudgetMb), 0.0) * 1024.0 * 1024.0));
+  *picture = textures.acquire(*gpu, file, c.info_time, *c.info, scale * ImGui::GetIO().DisplayFramebufferScale.x);
+  if (textures.busy()) // frames are only drawn while something changes
+    const_cast<context&>(gs).dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
   return c.info;
 }
 
@@ -113,17 +121,21 @@ struct preview_quad {
   rect uv{};
 };
 
+/// @param scale  Screen pixels to a unit.
 std::optional<preview_quad> preview_quad_of(
-    wish::imgui_renderer& r, const context& gs, const world_definition& world, const world_scene& s) {
-  preview_quad out;
-  const auto info = preview_of(r, gs, s.scene, &out.texture);
-  if (!info || !out.texture || info->plane != world.plane || !has_area(info->area))
+    wish::imgui_renderer& r, const context& gs, const world_definition& world, const world_scene& s, float scale) {
+  std::optional<scene_preview_cache::picture> picture;
+  const auto info = preview_of(r, gs, s.scene, &picture, scale);
+  if (!info || !picture || !picture->texture || info->plane != world.plane || !has_area(picture->area))
     return std::nullopt;
-  out.local = intersection(info->area, s.local_bounds());
+  preview_quad out;
+  out.texture = picture->texture;
+  out.local = intersection(picture->area, s.local_bounds());
   if (!has_area(out.local))
     return std::nullopt;
-  const vec2 size = info->area.max - info->area.min;
-  out.uv = {(out.local.min - info->area.min) / size, (out.local.max - info->area.min) / size};
+  const rect& area = picture->area;
+  const vec2 size = area.max - area.min;
+  out.uv = {(out.local.min - area.min) / size, (out.local.max - area.min) / size};
   return out;
 }
 
@@ -206,7 +218,7 @@ std::optional<scene_preview_info> content_of(wish::imgui_renderer& r, context& g
     if (const auto area = scene_content_bounds(*sc, plane))
       return scene_preview_info{*area, plane};
   }
-  return preview_of(r, gs, scene_path, nullptr);
+  return preview_of(r, gs, scene_path);
 }
 
 /// @brief Show @p scene_path in the entry @p index, as one undo step.
@@ -528,7 +540,7 @@ void draw_scenes(wish::imgui_renderer& r, const context& gs, const panel_state& 
     if (z.x < c.min.x || z.y < c.min.y || a.x > c.min.x + c.size.x || a.y > c.min.y + c.size.y)
       continue; // off the canvas: do not load its preview either
     dl->AddRectFilled(to_im(a), to_im(z), kEmptyFill);
-    if (const auto q = preview_quad_of(r, gs, st.draft, s))
+    if (const auto q = preview_quad_of(r, gs, st.draft, s, c.zoom))
       dl->AddImage(q->texture, to_im(c.to_screen(s.to_world(q->local.min))),
           to_im(c.to_screen(s.to_world(q->local.max))), to_im(q->uv.min), to_im(q->uv.max));
     const bool current = !s.scene.empty() && s.scene == st.edited, selected = st.selected == i;
@@ -536,7 +548,7 @@ void draw_scenes(wish::imgui_renderer& r, const context& gs, const panel_state& 
     dl->AddRect(to_im(a), to_im(z), color, 0.0f, 0, ui_px(selected || current ? 2.0f : 1.0f));
     std::error_code ec;
     const bool missing = !s.scene.empty() && !fs::exists(gs.resource_dir / s.scene, ec);
-    const auto info = preview_of(r, gs, s.scene, nullptr);
+    const auto info = preview_of(r, gs, s.scene);
     const char* problem = missing ? " (missing)"
         : !info || info->plane == st.draft.plane ? ""
         : info->plane == world_plane::side ? " (needs a Side world)" : " (needs a Floor world)";
@@ -820,7 +832,7 @@ void render_world_neighbours(
     // bounds; one laid over the scene must not hide it.
     if (behind != has_area(intersection(w->bounds(other), w->world->scenes[w->current].local_bounds())))
       continue;
-    const auto image = preview_quad_of(r, gs, *w->world, other);
+    const auto image = preview_quad_of(r, gs, *w->world, other, view.zoom * (1.0f + view.perspective));
     if (!image)
       continue;
     // The tilt of a 3D view is not affine: split the picture up.
