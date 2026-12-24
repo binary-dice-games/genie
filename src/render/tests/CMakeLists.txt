@@ -19,6 +19,11 @@ target_compile_definitions(genie_render_tests PRIVATE
 target_include_directories(genie_render_tests PRIVATE
     ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/single_include)
 
+# The UI font is built with either SDL3 backend.
+if(GENIE_ENABLE_SDL3_GL OR GENIE_ENABLE_SDL3_GPU)
+  target_sources(genie_render_tests PRIVATE test_ui_font.cpp)
+endif()
+
 # Only meaningful with the desktop OpenGL deferred backend compiled in (see
 # the top-level CMakeLists.txt's GENIE_ENABLE_SDL3_GL option) -- lifecycle-
 # only smoke tests (see test_sdl3_gl_renderer.cpp's header comment for why
