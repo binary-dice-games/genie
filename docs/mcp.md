@@ -137,6 +137,13 @@ transitions), a stamp group, an exact tile id, or `erase`, over a `rect`
 `[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
 and the cells left without an exact transition tile.
 
+Worlds ([worlds.md](worlds.md)): `get_world` (a world's scenes with their
+bounds on the map, neighbours and overlaps, the scenes not placed yet and all
+worlds), `create_world {path?, plane?, grid?}` (not undoable) and
+`edit_world {scenes: [{scene, position?, size?, origin?, fit?, name?}],
+remove?, plane?, grid?}`, one undo step: a scene not in the world yet is
+added, sized to its content by default.
+
 Editor state, not undoable: `select_objects`, `set_active_scene`,
 `set_play_state`, `undo`, `redo`, `save_scene`, `load_scene`, `unload_scene`
 (`load_scene`/`unload_scene` clear the undo history, like the File menu).

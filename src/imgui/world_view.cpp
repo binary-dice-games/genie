@@ -209,24 +209,6 @@ std::optional<scene_preview_info> content_of(wish::imgui_renderer& r, context& g
   return preview_of(r, gs, scene_path, nullptr);
 }
 
-/// @brief Line entry @p s up with (or, with @p fit, size it to) its content.
-void apply_content(world_definition& world, world_scene& s, const scene_preview_info& content, bool fit) {
-  // The first scene decides what the map shows.
-  const auto scenes = std::count_if(
-      world.scenes.begin(), world.scenes.end(), [](const world_scene& e) { return !e.scene.empty(); });
-  if (scenes == 1)
-    world.plane = content.plane;
-  if (content.plane != world.plane)
-    return;
-  if (fit) {
-    const vec2 position = s.position;
-    fit_world_scene(s, content.area, world.grid);
-    s.position = position;
-  } else {
-    align_world_scene(s, content.area, world.grid);
-  }
-}
-
 /// @brief Show @p scene_path in the entry @p index, as one undo step.
 void assign(wish::imgui_renderer& r, context& gs, panel_state& st, size_t index, const std::string& scene_path,
     bool fit, const std::string& label) {
@@ -235,7 +217,7 @@ void assign(wish::imgui_renderer& r, context& gs, panel_state& st, size_t index,
   const uint64_t stroke = next_stroke_id();
   if (!scene_path.empty()) {
     if (const auto content = content_of(r, gs, scene_path))
-      apply_content(st.draft, st.draft.scenes[index], *content, fit);
+      apply_scene_content(st.draft, st.draft.scenes[index], *content, fit);
     else
       st.waiting = panel_state::waiting_scene{scene_path, fit, stroke};
   }
@@ -273,7 +255,7 @@ void settle_waiting(wish::imgui_renderer& r, context& gs, panel_state& st) {
   world_scene& s = st.draft.scenes[*index];
   if (!(s.origin == vec2{}) || (waiting.fit && !(s.size == kDefaultSceneSize)))
     return; // the user placed it meanwhile
-  apply_content(st.draft, s, *content, waiting.fit);
+  apply_scene_content(st.draft, s, *content, waiting.fit);
   commit(gs, st, "Place \"" + s.label() + "\" in World", waiting.stroke);
 }
 

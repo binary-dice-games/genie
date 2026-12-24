@@ -739,6 +739,13 @@ class group_command : public editor_command {
         return true;
     return false;
   }
+  /// @brief Whether any child does: an agent's world edit leaves the scene saved.
+  bool edits_scene() const override {
+    for (const auto& c : children_)
+      if (c->edits_scene())
+        return true;
+    return false;
+  }
   std::vector<std::string> child_labels(size_t limit) const override;
   size_t child_count() const override {
     return children_.size();

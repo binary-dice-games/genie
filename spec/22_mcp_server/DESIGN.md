@@ -250,6 +250,13 @@ All are edit tools (one undo step, refused in play mode).
   guide, through the same command, so undo restores the exact bytes. A guide
   longer than the 16 KiB `get_project_context` returns, or a `GUIDE.md` the
   manifest does not name, is never overwritten.
+- `edit_world` runs the World panel's `edit_world_command`, so an agent's
+  layout and the user's share one history and one set of placement rules. A
+  scene whose bounds are unknown (no preview, not loaded) is refused with
+  `wrong_state` and its preview requested, rather than placed with a guessed
+  size. `create_world` is an editor tool, not undoable, like New World.
+  `get_world` derives `neighbours` and `overlaps` so an agent can check that
+  the player can walk between scenes without doing the geometry.
 
 ### 5.3 JSON <-> field value mapping (`field_json`)
 

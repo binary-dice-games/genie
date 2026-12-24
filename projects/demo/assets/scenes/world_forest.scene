@@ -1,0 +1,3547 @@
+{
+  "fields": {
+    "active_sketch": "",
+    "cell_size": 32.0,
+    "description": "Worlds demo: a forest east of the village and the shore. Its coordinates start at its top-left corner, unlike the other two.",
+    "nav_agent_radius": 0.0,
+    "nav_bounds_margin": 64.0,
+    "nav_grid_cell_size": 32.0,
+    "nav_jump_distance": 0.0,
+    "nav_jump_height": 0.0,
+    "notes": "",
+    "packages": {
+      "$list": []
+    },
+    "physics_plane": "Floor",
+    "tags": "kind:scene, topic:worlds"
+  },
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "backdrop": false,
+        "camera_distance": 1.0,
+        "locked": false,
+        "name": "Ground",
+        "order": 0,
+        "perspective": true,
+        "screen_space": false,
+        "sort_mode": "Index",
+        "visible": true
+      },
+      "key": "Ground",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  256.0,
+                  768.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 512.0,
+                "image": "textures/terrain.atlas#chunk-forest",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Mesh",
+                "size_mode": "Manual",
+                "width": 512.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ground1",
+            "sibling_order": 0,
+            "visible": true
+          },
+          "id": "#326d2471",
+          "key": "#5a1343a6",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  256.0,
+                  256.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ],
+                "sort_offset": [
+                  0.0,
+                  0.0
+                ],
+                "sort_order": 0
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "draw_mode": "Simple",
+                "emissive": 0.0,
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "ground_orientation": "Upright",
+                "height": 512.0,
+                "image": "textures/terrain.atlas#chunk-forest",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Mesh",
+                "receive_shadows": true,
+                "shader_name": "",
+                "size_mode": "Manual",
+                "width": 512.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ground0",
+            "sibling_order": 0,
+            "visible": true
+          },
+          "id": "#96d0cf36",
+          "key": "#77d8da34",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  768.0,
+                  768.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 512.0,
+                "image": "textures/terrain.atlas#chunk-forest",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Mesh",
+                "size_mode": "Manual",
+                "width": 512.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ground3",
+            "sibling_order": 0,
+            "visible": true
+          },
+          "id": "#6e399d2e",
+          "key": "#b1d38b87",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  768.0,
+                  256.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 512.0,
+                "image": "textures/terrain.atlas#chunk-forest",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Mesh",
+                "size_mode": "Manual",
+                "width": 512.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ground2",
+            "sibling_order": 0,
+            "visible": true
+          },
+          "id": "#cb7b8ba7",
+          "key": "#cdfe0208",
+          "node": "#00000000"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "backdrop": false,
+        "camera_distance": 1.0,
+        "locked": false,
+        "name": "World",
+        "order": 1,
+        "perspective": true,
+        "screen_space": false,
+        "sort_mode": "YSort",
+        "visible": true
+      },
+      "key": "World",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  906.0,
+                  597.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree19"
+          },
+          "id": "#d2307c7f",
+          "key": "#0a79a3ee",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  534.0,
+                  554.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk3"
+          },
+          "id": "#03a4e53a",
+          "key": "#0da48eb3",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  26.0,
+                  834.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 48.0,
+                "image": "textures/environment.atlas#rock-large",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rock1"
+          },
+          "id": "#065feaf7",
+          "key": "#0f101ce8",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  226.0,
+                  422.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk8"
+          },
+          "id": "#eae65d7a",
+          "key": "#139f452e",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  723.0,
+                  336.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk11"
+          },
+          "id": "#833e4fe4",
+          "key": "#1442255a",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  149.0,
+                  645.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk2"
+          },
+          "id": "#87bf0999",
+          "key": "#20f3bf70",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  520.0,
+                  246.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 18.0,
+                "shape": "Box",
+                "width": 34.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Wall0"
+          },
+          "id": "#452db146",
+          "key": "#2932c14a",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  521.0,
+                  170.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree17"
+          },
+          "id": "#ae9ac74c",
+          "key": "#2f3b62bc",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  654.0,
+                  560.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk4"
+          },
+          "id": "#e5604372",
+          "key": "#3a416ada",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  819.0,
+                  194.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree10"
+          },
+          "id": "#8d074f48",
+          "key": "#3d351b85",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  460.0,
+                  436.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree14"
+          },
+          "id": "#283f884c",
+          "key": "#3e46e492",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  26.0,
+                  878.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 48.0,
+                "image": "textures/environment.atlas#rock-large",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rock2"
+          },
+          "id": "#4fe650c4",
+          "key": "#4166d176",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  786.0,
+                  670.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk12"
+          },
+          "id": "#e11d5415",
+          "key": "#43ace8cb",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  654.0,
+                  564.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree4"
+          },
+          "id": "#a33d0292",
+          "key": "#4a597e79",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  381.0,
+                  863.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree22"
+          },
+          "id": "#9301f7f2",
+          "key": "#50fa86d9",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  803.0,
+                  810.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree20"
+          },
+          "id": "#dc992062",
+          "key": "#51ebc63b",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  723.0,
+                  340.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree11"
+          },
+          "id": "#e91ce1c5",
+          "key": "#53046309",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  819.0,
+                  190.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk10"
+          },
+          "id": "#695d97e6",
+          "key": "#55228fcb",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  521.0,
+                  166.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk17"
+          },
+          "id": "#41d23162",
+          "key": "#560a5531",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  328.0,
+                  138.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk25"
+          },
+          "id": "#2859d0ae",
+          "key": "#58d012a7",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  343.0,
+                  537.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree24"
+          },
+          "id": "#75d55367",
+          "key": "#5a89849b",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  328.0,
+                  142.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ],
+                "sort_offset": [
+                  0.0,
+                  0.0
+                ],
+                "sort_order": 0
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "draw_mode": "Simple",
+                "emissive": 0.0,
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "ground_orientation": "Upright",
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "receive_shadows": true,
+                "shader_name": "",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree25",
+            "visible": true
+          },
+          "id": "#18252d65",
+          "key": "#5aacf00f",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  258.0,
+                  901.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk16"
+          },
+          "id": "#1255bef5",
+          "key": "#5d50ddad",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  318.0,
+                  771.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk6"
+          },
+          "id": "#a3e6c479",
+          "key": "#5feedf83",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  680.0,
+                  729.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree7"
+          },
+          "id": "#96176ce7",
+          "key": "#62a76f38",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  787.0,
+                  971.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree21"
+          },
+          "id": "#9015f58b",
+          "key": "#6562120e",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  512.0,
+                  1040.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 32.0,
+                "shape": "Box",
+                "width": 1088.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "ClosedSouth"
+          },
+          "id": "#4817ac79",
+          "key": "#69b9ebbc",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  149.0,
+                  649.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree2"
+          },
+          "id": "#315cb2cc",
+          "key": "#6a524c77",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "AgentInfoComponent",
+              "fields": {
+                "agent_access": "Editable",
+                "authored_by": "#c424f79f",
+                "description": "The player. world_travel.py takes it to the scene next door.",
+                "notes": "",
+                "role": "",
+                "tags": ""
+              }
+            },
+            {
+              "class": "AnimatedSpriteComponent",
+              "fields": {
+                "animation": "idle-down",
+                "frame_rate": 9.0,
+                "image": "textures/characters.atlas#hero",
+                "iterations": 1,
+                "loop": true,
+                "playing": true
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  200.0,
+                  300.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Dynamic",
+                "fixed_rotation": true,
+                "friction": 0.0,
+                "gravity_scale": 0.0,
+                "linear_damping": 8.0,
+                "radius": 9.0,
+                "shape": "Circle"
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/common/mover.py"
+                          }
+                        }
+                      },
+                      "1": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/demos/world_travel.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 64.0,
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Hero",
+            "tags": "player"
+          },
+          "id": "#9e0419e0",
+          "key": "#6ec2930c",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  26.0,
+                  790.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 48.0,
+                "image": "textures/environment.atlas#rock-large",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rock0"
+          },
+          "id": "#722b8664",
+          "key": "#7094144a",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  774.0,
+                  485.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree23"
+          },
+          "id": "#67240de4",
+          "key": "#7265a88e",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  680.0,
+                  725.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk7"
+          },
+          "id": "#023f3874",
+          "key": "#72cfe078",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  786.0,
+                  674.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree12"
+          },
+          "id": "#d62ad36a",
+          "key": "#75059478",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  12.0,
+                  892.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 264.0,
+                "shape": "Box",
+                "width": 40.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "SeaWall0"
+          },
+          "id": "#0a021d69",
+          "key": "#7ba9d438",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  26.0,
+                  966.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 48.0,
+                "image": "textures/environment.atlas#rock-large",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rock4"
+          },
+          "id": "#4925bf1c",
+          "key": "#7cd9dae6",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  300.0,
+                  670.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree29"
+          },
+          "id": "#00298a87",
+          "key": "#7f8f548b",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  774.0,
+                  481.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk23"
+          },
+          "id": "#f17ef307",
+          "key": "#82bcb8de",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  534.0,
+                  558.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree3"
+          },
+          "id": "#aa4a9676",
+          "key": "#84a6d838",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  494.0,
+                  796.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree0"
+          },
+          "id": "#3fcc0dbc",
+          "key": "#873693a7",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  885.0,
+                  447.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk13"
+          },
+          "id": "#9babcc1d",
+          "key": "#87d10cf0",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "LightComponent",
+              "fields": {
+                "cast_shadows": false,
+                "color": [
+                  1.0,
+                  0.95,
+                  0.85
+                ],
+                "elevation": 55.0,
+                "floor_pivot": [
+                  0.0,
+                  40.0
+                ],
+                "intensity": 0.6,
+                "light_type": "Directional",
+                "occlusion": false,
+                "range": 200.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotation": -0.6,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Sun",
+            "visible": true
+          },
+          "id": "#7d8a8619",
+          "key": "#909e89f9",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  906.0,
+                  593.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk19"
+          },
+          "id": "#c480ab57",
+          "key": "#92b16050",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  885.0,
+                  451.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree13"
+          },
+          "id": "#f7f27665",
+          "key": "#95b80138",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  512.0,
+                  -16.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 32.0,
+                "shape": "Box",
+                "width": 1088.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "ClosedNorth"
+          },
+          "id": "#f4400cc1",
+          "key": "#97fb2640",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  343.0,
+                  533.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk24"
+          },
+          "id": "#d9fd7fd5",
+          "key": "#99d7d85b",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  787.0,
+                  967.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk21"
+          },
+          "id": "#23a20fe8",
+          "key": "#9d5d1102",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  903.0,
+                  310.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk15"
+          },
+          "id": "#b75fbe44",
+          "key": "#a356cf2e",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  494.0,
+                  792.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk0"
+          },
+          "id": "#7bd32f36",
+          "key": "#b2083c62",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  705.0,
+                  183.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree27"
+          },
+          "id": "#5dc2fc4b",
+          "key": "#b3332757",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  803.0,
+                  806.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk20"
+          },
+          "id": "#544bb03c",
+          "key": "#b4e7f3a8",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  903.0,
+                  314.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree15"
+          },
+          "id": "#fb7ed70f",
+          "key": "#b54379f8",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  1040.0,
+                  512.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 1088.0,
+                "shape": "Box",
+                "width": 32.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "ClosedEast"
+          },
+          "id": "#75efa855",
+          "key": "#b755a9b6",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  318.0,
+                  775.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree6"
+          },
+          "id": "#4ca22466",
+          "key": "#b7e6ced7",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  300.0,
+                  666.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk29"
+          },
+          "id": "#dd50a76b",
+          "key": "#b9a558cf",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "LightComponent",
+              "fields": {
+                "color": [
+                  0.75,
+                  0.78,
+                  0.85
+                ],
+                "floor_pivot": [
+                  0.0,
+                  40.0
+                ],
+                "intensity": 0.75,
+                "light_type": "Ambient",
+                "range": 200.0
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            }
+          ],
+          "fields": {
+            "name": "Ambient",
+            "visible": true
+          },
+          "id": "#f5c6fc16",
+          "key": "#bd809fb7",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  936.0,
+                  709.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree5"
+          },
+          "id": "#287d9b57",
+          "key": "#be40f8b0",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  936.0,
+                  705.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk5"
+          },
+          "id": "#ee0a2bfd",
+          "key": "#bfac23cd",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  226.0,
+                  426.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak-b",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree8"
+          },
+          "id": "#fb93bfe3",
+          "key": "#c0106e7a",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  164.0,
+                  970.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree1"
+          },
+          "id": "#887e5d19",
+          "key": "#c336726c",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  676.0,
+                  938.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree18"
+          },
+          "id": "#21edad03",
+          "key": "#c88c3c34",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  705.0,
+                  179.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk27"
+          },
+          "id": "#611395b7",
+          "key": "#ccfba504",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  585.0,
+                  449.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree28"
+          },
+          "id": "#8e22ef5f",
+          "key": "#cf8511f0",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  520.0,
+                  250.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 96.0,
+                "image": "textures/environment.atlas#statue",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 48.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Prop0"
+          },
+          "id": "#49142d2a",
+          "key": "#d756b168",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  26.0,
+                  922.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 48.0,
+                "image": "textures/environment.atlas#rock-large",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rock3"
+          },
+          "id": "#0b51a759",
+          "key": "#d893f80f",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  381.0,
+                  859.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk22"
+          },
+          "id": "#3f76238d",
+          "key": "#dff6d680",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  405.0,
+                  703.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#pine",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree9"
+          },
+          "id": "#3c1f2c69",
+          "key": "#e0409405",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  239.0,
+                  559.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree26"
+          },
+          "id": "#c021bb96",
+          "key": "#e2367e68",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  585.0,
+                  445.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk28"
+          },
+          "id": "#85f3a777",
+          "key": "#e3daa358",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  164.0,
+                  966.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk1"
+          },
+          "id": "#e977532a",
+          "key": "#eab35daf",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  258.0,
+                  905.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 128.0,
+                "image": "textures/environment.atlas#oak",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 96.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Tree16"
+          },
+          "id": "#6ea6fe4f",
+          "key": "#ec5b17be",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "CameraComponent",
+              "fields": {
+                "background_color": [
+                  0.05,
+                  0.06,
+                  0.08,
+                  1.0
+                ],
+                "orthographic_size": 180.0,
+                "pixel_snap": true
+              }
+            },
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  200.0,
+                  300.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ],
+                "sort_order": 1000
+              }
+            },
+            {
+              "class": "ScriptComponent",
+              "fields": {
+                "slots": {
+                  "$obj": {
+                    "fields": {
+                      "0": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$list": []
+                            },
+                            "script": "scripts/common/demo.py"
+                          }
+                        }
+                      },
+                      "1": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "max_x": 704.0,
+                                  "max_y": 844.0,
+                                  "min_x": 320.0,
+                                  "min_y": 180.0,
+                                  "target": "Hero"
+                                }
+                              }
+                            },
+                            "script": "scripts/common/follow.py"
+                          }
+                        }
+                      },
+                      "2": {
+                        "$obj": {
+                          "fields": {
+                            "class_name": "",
+                            "enabled": true,
+                            "params": {
+                              "$obj": {
+                                "fields": {
+                                  "track": "audio/music/overworld.wav"
+                                }
+                              }
+                            },
+                            "script": "scripts/common/music.py"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "fields": {
+            "name": "Main Camera"
+          },
+          "id": "#0396273b",
+          "key": "#f0308ec7",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  405.0,
+                  699.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk9"
+          },
+          "id": "#69462eb6",
+          "key": "#f3861aae",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  26.0,
+                  1010.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ]
+              }
+            },
+            {
+              "class": "SpriteComponent",
+              "fields": {
+                "draw_mode": "Simple",
+                "fill_method": "None",
+                "grid_cols": 1,
+                "grid_rows": 1,
+                "height": 48.0,
+                "image": "textures/environment.atlas#rock-large",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "pivot_source": "Image",
+                "size_mode": "Manual",
+                "width": 64.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Rock5"
+          },
+          "id": "#cc6b1126",
+          "key": "#f4c14f46",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  239.0,
+                  555.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk26"
+          },
+          "id": "#58874d9e",
+          "key": "#f56b1387",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  460.0,
+                  432.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk14"
+          },
+          "id": "#61991bc4",
+          "key": "#fa857749",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  676.0,
+                  934.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "RigidbodyComponent",
+              "fields": {
+                "body_type": "Static",
+                "height": 10.0,
+                "shape": "Box",
+                "width": 16.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Trunk18"
+          },
+          "id": "#5080a004",
+          "key": "#fbcff37b",
+          "node": "#00000000"
+        }
+      ]
+    },
+    {
+      "class": "Layer",
+      "fields": {
+        "camera_distance": 1.0,
+        "locked": false,
+        "name": "HUD",
+        "order": 2,
+        "screen_space": true,
+        "sort_mode": "Index",
+        "visible": true
+      },
+      "key": "HUD",
+      "objects": [
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  0.0,
+                  161.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ],
+                "sort_offset": [
+                  0.0,
+                  0.0
+                ],
+                "sort_order": 0
+              }
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "align": "Left",
+                "color": [
+                  0.85,
+                  0.9,
+                  1.0,
+                  1.0
+                ],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 10.0,
+                "ground_orientation": "Upright",
+                "height": 30.0,
+                "line_spacing": 1.0,
+                "lit": false,
+                "min_font_size": 0.0,
+                "outline_color": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "outline_width": 0.0,
+                "overflow": "Wrap",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "plural_count": -1,
+                "shadow_color": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.5
+                ],
+                "shadow_offset": [
+                  0.0,
+                  0.0
+                ],
+                "text": "WASD: walk over an edge into the next scene   Shift: run   H: help   Esc: hub",
+                "text_args": "",
+                "uppercase": false,
+                "vertical_align": "#899b73dc",
+                "width": 620.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Help",
+            "sibling_order": 0,
+            "visible": true
+          },
+          "id": "#cb8c5192",
+          "key": "#28cf2dba",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  0.0,
+                  -162.0,
+                  0.0
+                ],
+                "rotation": 0.0,
+                "scale": [
+                  1.0,
+                  1.0
+                ],
+                "sort_offset": [
+                  0.0,
+                  0.0
+                ],
+                "sort_order": 0
+              }
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "align": "Left",
+                "color": [
+                  1.0,
+                  0.9,
+                  0.55,
+                  1.0
+                ],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 20.0,
+                "ground_orientation": "Upright",
+                "height": 20.0,
+                "line_spacing": 1.0,
+                "lit": false,
+                "min_font_size": 0.0,
+                "outline_color": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "outline_width": 0.0,
+                "overflow": "Wrap",
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "plural_count": -1,
+                "shadow_color": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  0.5
+                ],
+                "shadow_offset": [
+                  0.0,
+                  0.0
+                ],
+                "text": "Forest",
+                "text_args": "",
+                "uppercase": false,
+                "vertical_align": "#899b73dc",
+                "width": 620.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Title",
+            "sibling_order": 0,
+            "visible": true
+          },
+          "id": "#f125ae42",
+          "key": "#590db754",
+          "node": "#00000000"
+        },
+        {
+          "children": [],
+          "class": "Object",
+          "components": [
+            {
+              "class": "PoseComponent",
+              "fields": {
+                "position": [
+                  0.0,
+                  -143.0,
+                  0.0
+                ]
+              }
+            },
+            {
+              "class": "TextComponent",
+              "fields": {
+                "color": [
+                  1.0,
+                  1.0,
+                  1.0,
+                  1.0
+                ],
+                "font_name": "fonts/GenieSpritePx.ttf",
+                "font_size": 10.0,
+                "height": 14.0,
+                "text": "",
+                "width": 620.0
+              }
+            }
+          ],
+          "fields": {
+            "name": "Status",
+            "sibling_order": 0
+          },
+          "id": "#ad739684",
+          "key": "#a4dedd49",
+          "node": "#00000000"
+        }
+      ]
+    }
+  ]
+}

@@ -1010,6 +1010,7 @@ add_library(genie_mcp STATIC
   mcp/tools_scripts.cpp
   mcp/tools_project.cpp
   mcp/tools_strings.cpp
+  mcp/tools_world.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

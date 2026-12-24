@@ -6,6 +6,7 @@
 #include "src/assets/world_asset.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/scene_preview.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/rebake.hpp"
@@ -84,20 +85,24 @@ bool save_world(context& ctx, const std::string& path, const world_definition& d
   return false;
 }
 
-std::string create_world(context& ctx) {
+bool world_path_taken(const context& ctx, const std::string& path) {
+  std::error_code ec;
+  if (fs::exists(ctx.resource_dir / path, ec))
+    return true;
+  if (!ctx.asset_manager || ctx.asset_manager->source_dir().empty())
+    return false;
+  return fs::exists(ctx.asset_manager->source_dir() / fs::path(path).replace_extension(".meta"), ec);
+}
+
+std::string create_world(context& ctx, std::string path, const world_definition& data) {
   if (!ctx.asset_manager)
     return {};
-  const fs::path& source_dir = ctx.asset_manager->source_dir();
-  auto taken = [&](const std::string& stem) {
-    std::error_code ec;
-    return fs::exists(ctx.resource_dir / (stem + ".world"), ec) ||
-        (!source_dir.empty() && fs::exists(source_dir / (stem + ".meta"), ec));
-  };
-  std::string stem = "worlds/new_world";
-  for (int i = 2; taken(stem); ++i)
-    stem = "worlds/new_world_" + std::to_string(i);
-  const std::string path = stem + ".world";
-  return save_world(ctx, path, {}) && load_world(ctx, path) ? path : std::string{};
+  if (path.empty()) {
+    path = "worlds/new_world.world";
+    for (int i = 2; world_path_taken(ctx, path); ++i)
+      path = "worlds/new_world_" + std::to_string(i) + ".world";
+  }
+  return save_world(ctx, path, data) && load_world(ctx, path) ? path : std::string{};
 }
 
 // ── Finding worlds ───────────────────────────────────────────────────────────
@@ -201,6 +206,22 @@ void fit_world_scene(world_scene& s, const rect& content, float grid) {
 void align_world_scene(world_scene& s, const rect& content, float grid) {
   s.origin = grid > 0.0f ? vec2{std::floor(content.min.x / grid) * grid, std::floor(content.min.y / grid) * grid}
                          : content.min;
+}
+
+void apply_scene_content(world_definition& world, world_scene& s, const scene_preview_info& content, bool fit) {
+  const auto scenes = std::count_if(
+      world.scenes.begin(), world.scenes.end(), [](const world_scene& e) { return !e.scene.empty(); });
+  if (scenes == 1)
+    world.plane = content.plane;
+  if (content.plane != world.plane)
+    return;
+  if (fit) {
+    const vec2 position = s.position;
+    fit_world_scene(s, content.area, world.grid);
+    s.position = position;
+  } else {
+    align_world_scene(s, content.area, world.grid);
+  }
 }
 
 void assign_world_scene(world_definition& world, size_t index, const std::string& scene) {

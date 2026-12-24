@@ -21,6 +21,7 @@ namespace bdg::genie {
 
 class context;
 class world_asset;
+struct scene_preview_info;
 
 /**
  * @brief Replaces a world's content, then rewrites its `.world` source and
@@ -62,10 +63,15 @@ class edit_world_command : public editor_command {
 /// @return Whether the baked file was written.
 bool save_world(context& ctx, const std::string& path, const world_definition& data);
 
-/// @brief Create an empty world, `worlds/new_world.world` (numbered when
-///        taken), and load it.
+/// @brief Whether a world, or another asset's `.meta`, is already at the
+///        resource path @p path.
+bool world_path_taken(const context& ctx, const std::string& path);
+
+/// @brief Create the world @p data and load it.
+/// @param path  Its resource path, which must be free; empty:
+///              `worlds/new_world.world` (numbered when taken).
 /// @return Its resource path, or "" if it could not be written (logged).
-std::string create_world(context& ctx);
+std::string create_world(context& ctx, std::string path = {}, const world_definition& data = {});
 
 // ── Finding worlds ───────────────────────────────────────────────────────────
 
@@ -114,6 +120,11 @@ void fit_world_scene(world_scene& s, const rect& content, float grid);
 /// @brief Line the scene's @p content (its own coordinates) up with the
 ///        top-left corner of @p s, whose rectangle does not change.
 void align_world_scene(world_scene& s, const rect& content, float grid);
+
+/// @brief Place entry @p s, just added to @p world, by its content: size it
+///        with @p fit (its position stays), else line it up. The first scene
+///        decides the world's plane; content on another plane is ignored.
+void apply_scene_content(world_definition& world, world_scene& s, const scene_preview_info& content, bool fit);
 
 /// @brief Show @p scene in the entry @p index. A scene has one place, so
 ///        another entry that showed it becomes unassigned.

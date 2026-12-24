@@ -6,7 +6,7 @@ set(GENIE_DEMO_SCENES hub sprites lighting particles animation physics triggers 
     scripting prefabs camera text_ui video tilemap tilemap_platformer tilemap_volume
     tilemap_volume_perspective tilemap_isometric tilemap_perspective view_directions
     tilemap_ambient_occlusion
-    persistence)
+    persistence world_village world_forest world_shore)
 foreach(scene IN LISTS GENIE_DEMO_SCENES)
   add_test(NAME demo_scene_${scene}
       COMMAND $<TARGET_FILE:genie> --mode=game --scene=scenes/${scene}.scene --exit_after_frames=120

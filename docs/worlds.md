@@ -42,6 +42,11 @@ these pictures. A missing or outdated one is rendered when it is first needed.
 HUD (screen-space) and parallax layers are left out, since they have no fixed
 place. Previews never ship with the game.
 
+## AI agents
+
+Over [MCP](mcp.md), `get_world`, `create_world` and `edit_world` read and lay out
+worlds; `load_scene` opens one of a world's scenes.
+
 ## In the viewport
 
 While the open scene is in the shown world, the Scene view outlines its bounds
@@ -72,6 +77,12 @@ class Traveler(Behaviour):
             spawn = world.convert(position, self.here, target)
             # Load `target`, then put the player at `spawn` (docs/loading.md).
 ```
+
+The demo's **Worlds** scenes (`worlds/demo.world`) do this: a village, a
+forest and a shore to walk between. `scripts/demos/world_travel.py` keeps the
+hero's world position while the next scene loads and places the hero in
+`on_start`: later on, physics owns the pose of an object with a dynamic
+rigidbody and puts it back. Static bodies close the edges that lead nowhere.
 
 | Call | Returns |
 |---|---|

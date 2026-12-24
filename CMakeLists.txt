@@ -148,6 +148,10 @@ set(WISH_BUILD_SHARED OFF CACHE BOOL "Build wish_client shared library with C AB
 # and genie has its own audio playback anyway, so wish's is turned off.
 set(WISH_ENABLE_MEDIA OFF CACHE BOOL "Server-side audio playback (miniaudio)" FORCE)
 
+# The MCP server runs its tools on civetweb's worker threads, and they bake
+# assets and compile scripts: civetweb's 100 KB stacks overflow.
+set(CIVETWEB_THREAD_STACK_SIZE 4194304 CACHE STRING "civetweb thread stack size in bytes" FORCE)
+
 # EXCLUDE_FROM_ALL: build only what genie links against, not wish's apps,
 # examples and bindings.
 add_subdirectory(extern/wish EXCLUDE_FROM_ALL)
