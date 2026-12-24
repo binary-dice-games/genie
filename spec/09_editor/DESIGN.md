@@ -1026,6 +1026,12 @@ The EditorShell's Scene panel bar and View menu carry a render-mode control
   depth view: there is no depth buffer (spec/28_unified_deferred_rendering).
   `lighting` ("Lighting Only") is the same pass with white albedo and no
   emissive, so only the light contribution is visible.
+- **World** (`editor_manager::show_world()`, View > Show World): the previews
+  of the world's other scenes are drawn over the composite, so that content
+  sticking out of the scene's bounds does not hide its neighbours; only those
+  overlapping its bounds go before it, where it is transparent. Bounds and
+  names come last. Only in views that face the world's map plane
+  ([docs/worlds.md](../../docs/worlds.md)).
 - **Flat overlays in side views**: the nav overlay draws the focused depth
   row's cells edge on, as lines. Sketches lie on the ground or stand facing a
   side view, and hide where they are seen edge on

@@ -279,6 +279,11 @@ source directory: see
 sources live in a sibling folder, so a source path may use `..` as long as
 it stays inside the assets directory (`asset_processor` rejects any other).
 
+## `world_toolchain` (`world_toolchain.hpp/.cpp`)
+
+Validates a `.world` JSON source (role `"world"`) and writes the binary
+`.world` of the same name ([docs/worlds.md](../../docs/worlds.md)).
+
 ## `texture_atlas_toolchain` (`texture_atlas_toolchain.hpp/.cpp`)
 
 Registered as `"texture_atlas"`, same `toolchain::process()` shape. Its one
@@ -428,6 +433,31 @@ them instead:
   `animation_manager` is ticked on it so animated spritees pick a frame.
 - When a sidecar is written, `on_asset_thumbnails_ready` makes open asset
   panels rescan.
+
+**Scene previews** (`<scene>.preview.png`, [docs/worlds.md](../../docs/worlds.md))
+come from the same generator: `request_preview()` renders the scene's whole
+content (`scene_content_bounds()`) at up to one pixel per unit and 2048 pixels
+a side, without screen-space layers. Unlike a thumbnail it is made again on
+every request (each save). The area it shows is stored in the PNG itself
+(`tag_scene_preview()`), so picture and area can never disagree. They are
+editor-only files: never packaged, hidden from the Assets panel.
+
+Upright objects face the viewer, so turning a picture taken looking north lays
+them on their side. There is therefore one preview per `view_heading`, a diagonal
+being an isometric view (`scene_preview_file()`), and its area is on the picture
+plane of that view (`to_scene_preview()`), where the viewport draws it unturned.
+Only the north one, which the World panel shows, is made on save.
+
+A world can show hundreds of previews of up to 16 MB of texture each, so each
+is also stored at 1/2, 1/4 and 1/8 size (down to 256 pixels) and
+`scene_preview_cache` (`src/imgui/scene_preview_cache.hpp`) keeps only what is
+needed: it decodes on worker threads the size that is sharp at the current
+zoom, shows another size meanwhile, and holds a budget (128 MB,
+`editor.scene_preview_budget_mb`) by dropping what is out of view and then
+shrinking the largest in view. The smaller files are written before the
+full-size one, whose write time is therefore the version of all of them.
+Previews are not split into tiles: with 2048 pixels a side, tiles would save at
+most 16 MB per scene in view.
 
 Known gap: `scenes/tilemap_platformer.scene` renders fully transparent and gets
 no thumbnail (investigate; likely tilemap geometry needing a tick/sync).

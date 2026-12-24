@@ -25,6 +25,9 @@
 #include "src/editor/animation_session.hpp"
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
+#include "src/editor/world_commands.hpp"
+#include "src/editor/world_window.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/performance_window.hpp"
 #include "src/editor/sketch_panel.hpp"
@@ -432,6 +435,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("physics", menu_item("Show &Colliders && Occluders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
       .add("side_walls", menu_item("Side &Walls", {}, genie_icon("tilemap")))
+      .add("world", menu_item("Show &World", {}, genie_icon("scene")))
       .add("view3d", menu_item("&3D View", {}, genie_icon("camera")))
       .add("hide_nearer", menu_item("Hide Nearer Slices", {}, genie_icon("tilemap")))
       .add("sketch_mode", menu_item("S&ketch Mode", "K", wish_icon("edit")))
@@ -448,6 +452,7 @@ std::string editor_shell::build_layout_json(context& gs) {
       .add("hierarchy", menu_item("&Hierarchy", {}, wish_icon("tree")))
       .add("inspector", menu_item("&Inspector", {}, wish_icon("tune")))
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
+      .add("world", menu_item("&World", {}, genie_icon("scene")))
       .add("navigation", menu_item("&Navigation", {}, genie_icon("navigation")))
       .add("log", menu_item("&Log", {}, wish_icon("document")))
       .add("performance", menu_item("&Performance", {}, genie_icon("camera")))
@@ -602,7 +607,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "right",
           0.42f,
           area({"inspector", "tiles", "sketch", "history"}, "inspector"),
-          split("down", 0.45f, area({"assets", "animation", "navigation", "log", "performance"}, "assets"), scenes)));
+          split("down", 0.45f, area({"assets", "world", "animation", "navigation", "log", "performance"}, "assets"), scenes)));
   children_builder layout;
   layout.add("root", tree);
 
@@ -653,11 +658,12 @@ void editor_shell::on_init() {
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
+  world_ = make_panel<world_window>("WorldWindow"_key, "world");
   animation_ = make_panel<animation_window>("AnimationWindow"_key, "animation");
   // wish renders top-level windows in hash order and a window takes focus
   // (so its dock tab) when it first appears: the default tabs' neighbours
   // must not, or one of them replaces the Inspector or the Assets panel.
-  for (const char* tab : {"tiles", "sketch", "history", "animation", "navigation", "log", "performance"})
+  for (const char* tab : {"tiles", "sketch", "history", "world", "animation", "navigation", "log", "performance"})
     if (auto it = gs.ui_objects.find(panel_paths_[tab]); it != gs.ui_objects.end() && it->second)
       (*it->second)["flags"_key] =
           it->second->get_as<int32_t>("flags"_key, 0) | (1 << 12); // NoFocusOnAppearing
@@ -711,6 +717,7 @@ void editor_shell::on_init() {
   bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
   bind("menu.view.side_walls", action::toggle_side_walls);
+  bind("menu.view.world", action::toggle_world);
   bind("menu.view.view3d", action::toggle_view_perspective);
   bind("menu.view.hide_nearer", action::toggle_nearer_slices);
   bind("menu.view.sketch_mode", action::toggle_sketch_mode);
@@ -722,7 +729,7 @@ void editor_shell::on_init() {
   }
   for (const char* p :
       {"scene", "scene2", "scene3", "scene4", "game", "layers", "hierarchy", "inspector", "assets", "navigation", "log",
-           "tiles", "sketch", "history", "animation", "performance"})
+           "tiles", "sketch", "history", "world", "animation", "performance"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
   {
@@ -777,6 +784,7 @@ void editor_shell::on_init() {
 
   if (gs.editor_manager) {
     frame_requests_seen_ = gs.editor_manager->frame_requests();
+    open_requests_seen_ = gs.editor_manager->open_scene_request().first;
     // The editor starts in edit mode: the scene is edited, not simulated,
     // until Play (spec/21_editor_ux/DESIGN.md section 11).
     gs.editor_manager->enter_edit_mode(gs);
@@ -809,7 +817,7 @@ void editor_shell::destruct_panels() {
                          static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
                          static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
-                         static_cast<dynamic*>(history_.get()),
+                         static_cast<dynamic*>(history_.get()), static_cast<dynamic*>(world_.get()),
                          static_cast<dynamic*>(animation_.get()), static_cast<dynamic*>(performance_.get())})
     if (panel && panel->findMethod("__destruct"_key))
       panel->call("__destruct"_key, dynamic{});
@@ -896,6 +904,20 @@ void editor_shell::refresh_chrome(context& gs) {
   if (std::string path = em->scene_path(scene_name_); !path.empty())
     scene_path_ = std::move(path);
 
+  // The world shown is one the scene is in (docs/worlds.md).
+  if (scene_path_ != world_followed_) {
+    world_followed_ = scene_path_;
+    if (!scene_path_.empty())
+      follow_world(gs, scene_path_);
+  }
+
+  // A scene picked in the World panel.
+  if (auto [count, path] = em->open_scene_request(); count != open_requests_seen_) {
+    open_requests_seen_ = count;
+    if (path != scene_path_)
+      guard_unsaved(gs, [this, path = path](context& g) { open_scene(g, path); });
+  }
+
   // A panel something else (MCP show_panel) asked to see.
   if (auto [count, name] = em->panel_request(); count != panel_requests_seen_) {
     panel_requests_seen_ = count;
@@ -979,6 +1001,7 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.view.physics", "checked"_key, em->show_physics_overlay());
   set("menu.view.tile_grid", "checked"_key, em->show_tile_grid());
   set("menu.view.side_walls", "checked"_key, em->show_side_walls());
+  set("menu.view.world", "checked"_key, em->show_world());
   set("menu.view.sketch_mode", "checked"_key, em->sketch_mode());
   set("menu.view.show_sketch", "checked"_key, em->show_sketch());
   set("toolbar.tiles", "checked"_key, em->current_tile_tool() != tile_tool::none);
@@ -1319,6 +1342,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::toggle_side_walls:
     em->set_show_side_walls(!em->show_side_walls());
     break;
+  case action::toggle_world:
+    em->set_show_world(!em->show_world());
+    break;
   case action::toggle_tile_grid:
     em->set_show_tile_grid(!em->show_tile_grid());
     break;
@@ -1532,6 +1558,8 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
     scene_path_ = path;
     if (gs.editor_manager)
       gs.editor_manager->mark_saved(scene_name_, path);
+    // Its picture in the World panel and around the scenes next to it.
+    thumbnails_of(gs).request_preview(path);
     log_info(kLogScene, "saved scene " + path);
     return true;
   } catch (const std::exception& e) {

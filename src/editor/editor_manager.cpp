@@ -385,7 +385,19 @@ bool editor_manager::is_saved(key_t scene, const std::string& path) const {
   for (const auto& p : *lp)
     if (p.path == path && p.scene == scene && (!newest || p.time >= newest->time))
       newest = &p;
-  return newest && newest->position == position;
+  if (!newest)
+    return false;
+  // Steps since then that left the scene alone (a world edit) do not count.
+  if (newest->position <= position) {
+    auto undo = undo_stack_.rlock();
+    return std::none_of(undo->begin() + static_cast<std::ptrdiff_t>(newest->position), undo->end(),
+        [](const auto& cmd) { return cmd->edits_scene(); });
+  }
+  auto redo = redo_stack_.rlock(); // the next redo is last
+  const size_t undone = newest->position - position;
+  return undone <= redo->size() &&
+      std::none_of(redo->end() - static_cast<std::ptrdiff_t>(undone), redo->end(),
+          [](const auto& cmd) { return cmd->edits_scene(); });
 }
 
 size_t editor_manager::collapse_before(size_t index, uint64_t expected_serial) {
@@ -450,6 +462,19 @@ void editor_manager::request_panel(std::string name) {
 
 std::pair<uint64_t, std::string> editor_manager::panel_request() const {
   return *panel_request_.rlock();
+}
+
+void editor_manager::request_open_scene(std::string path) {
+  {
+    auto lp = open_scene_request_.wlock();
+    ++lp->first;
+    lp->second = std::move(path);
+  }
+  notify_view_changed();
+}
+
+std::pair<uint64_t, std::string> editor_manager::open_scene_request() const {
+  return *open_scene_request_.rlock();
 }
 
 void editor_manager::request_view(view_request request) {

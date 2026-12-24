@@ -2711,6 +2711,31 @@ struct script_runtime::impl
       py_newnone(py_retval());
       return true;
     });
+    // ── genie.world (docs/worlds.md) ──────────────────────────────────────
+    py_bindfunc(m, "load_world", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      const std::string path = py_tostr(py_arg(0));
+      asset_ptr world;
+      try {
+        if (impl* rt = current(); rt->svc.assets)
+          world = rt->svc.assets->load_sync(path, "WorldAsset"_key);
+      } catch (const std::exception& e) {
+        return py_exception(tp_ValueError, "world(): %s", e.what());
+      }
+      if (!world || world->state() != "loaded"_key)
+        return py_exception(tp_ValueError, "world(): cannot load '%s'", path.c_str());
+      script_bridge::push_ref(py_retval(), dynamic_ptr{std::static_pointer_cast<dynamic>(world)});
+      return true;
+    });
+    py_bindfunc(m, "scene_file", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      auto* sc = dynamic_cast<scene*>(script_bridge::ref_target(py_arg(0)).get());
+      if (sc == nullptr)
+        return TypeError("expected a scene path or a scene");
+      py_newstr(py_retval(), sc->source_path().c_str());
+      return true;
+    });
     py_bindfunc(m, "load_scene_async", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(5);
       PY_CHECK_ARG_TYPE(0, tp_str);

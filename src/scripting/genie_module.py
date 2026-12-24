@@ -351,6 +351,64 @@ class _Scenes:
 
 scene = _Scenes()
 
+class World:
+    """A `.world` asset: scenes laid out on one map (docs/worlds.md). Each
+    scene keeps its own coordinates; these methods convert between them and
+    the world's. A scene is given as its path ('scenes/cave.scene') or as a
+    loaded scene (`self.scene`). Points are vec2 or vec3, and come back as
+    the same type. A scene that is not in the world raises RuntimeError."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        self._asset = _genie.load_world(self.path)
+
+    def _file(self, scene):
+        return scene if isinstance(scene, str) else _genie.scene_file(scene)
+
+    def _convert(self, convert, scene, point):
+        if isinstance(point, vec2):
+            p = convert(self._file(scene), point.x, point.y, 0.0)
+            return vec2(p.x, p.y)
+        return convert(self._file(scene), point.x, point.y, point.z)
+
+    def to_world(self, scene, point):
+        """World position of `point`, given in `scene`'s coordinates."""
+        return self._convert(self._asset.scene_to_world, scene, point)
+
+    def to_scene(self, scene, point):
+        """Position in `scene`'s coordinates of the world point `point`."""
+        return self._convert(self._asset.world_to_scene, scene, point)
+
+    def convert(self, point, from_scene, to_scene):
+        """The same place seen from another scene: where to put the player
+        of `from_scene` in `to_scene`."""
+        return self.to_scene(to_scene, self.to_world(from_scene, point))
+
+    def scene_at(self, point):
+        """Path of the scene whose bounds contain the world point, or None."""
+        z = 0.0 if isinstance(point, vec2) else point.z
+        return self._asset.scene_at(point.x, point.y, z) or None
+
+    def neighbour(self, scene, point):
+        """Path of the scene at `point`, given in `scene`'s coordinates, or
+        None: the scene to load when the player walks out of `scene`."""
+        return self.scene_at(self.to_world(scene, point))
+
+    def bounds(self, scene):
+        """(left, top, right, bottom) of `scene` in its own coordinates. In a
+        side-view world the vertical axis is -z."""
+        return tuple(self._asset.scene_bounds(self._file(scene)))
+
+    @property
+    def scenes(self):
+        """Paths of the world's scenes."""
+        import json
+        return json.loads(self._asset.scenes_json())
+
+def world(path):
+    """The `.world` asset at `path`, e.g. genie.world('worlds/main.world')."""
+    return World(path)
+
 class _App:
     def quit(self):
         """End the game: closes the player (GameShell). Ignored, with a log

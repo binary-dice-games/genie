@@ -18,6 +18,13 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <mutex>
+#include <thread>
+#include <utility>
+
 using namespace bdg::genie;
 using namespace bdg::bison;
 using bdg::genie::testing::scratch_dir;
@@ -310,6 +317,50 @@ TEST_F(PackageBuilderTest, BakeFailureStopsTheBuild) {
   auto r = package_builder(o, nullptr).run(cancel);
   EXPECT_EQ(r.state, package_build_state::failed);
   EXPECT_NE(r.error.find("shader did not compile"), std::string::npos);
+}
+
+TEST_F(PackageBuilderTest, ProgressIsReportedInOrderAndOneAtATime) {
+  // Two workers pack a package each, and report after every file.
+  nlohmann::json core = {"core/main.scene", "core/hero.ttf"}, level = {"level/level.scene", "level/tree.ttf"};
+  for (int i = 0; i < 20; ++i) {
+    const std::string name = "/file" + std::to_string(i) + ".txt";
+    dir.write("resources/core" + name, "text");
+    dir.write("resources/level" + name, "text");
+    core.push_back("core" + name);
+    level.push_back("level" + name);
+  }
+  const nlohmann::json cache = {{"entries",
+      {{{"meta_path", "core/main.meta"}, {"signature", "0"}, {"outputs", core}},
+          {{"meta_path", "level/level.meta"}, {"signature", "0"}, {"outputs", level}}}}};
+  dir.write(std::string("resources/") + toolchains::kAssetCacheFileName, cache.dump());
+
+  package_build_options o;
+  o.source = proj;
+  o.workers = 2;
+  std::atomic<int> inside{0}, overlaps{0};
+  std::mutex mutex;
+  std::vector<std::pair<float, int>> reports; // fraction, files packed
+  package_builder builder(o, [&](const package_build_progress& p) {
+    if (inside++ > 0)
+      ++overlaps;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1)); // give the other worker a chance
+    int files = 0;
+    if (std::sscanf(p.detail.c_str(), "packing %d/", &files) == 1) {
+      std::lock_guard lock(mutex);
+      reports.emplace_back(p.fraction, files);
+    }
+    --inside;
+  });
+  std::atomic<bool> cancel{false};
+  const auto r = builder.run(cancel);
+  ASSERT_EQ(r.state, package_build_state::succeeded) << errors_of(r);
+  EXPECT_EQ(overlaps.load(), 0);
+  ASSERT_EQ(reports.size(), 45u) << "one before the first of the 44 files";
+  EXPECT_EQ(reports.back().second, 44);
+  for (size_t i = 1; i < reports.size(); ++i) {
+    EXPECT_GE(reports[i].first, reports[i - 1].first);
+    EXPECT_GE(reports[i].second, reports[i - 1].second); // a report can count both workers' files
+  }
 }
 
 TEST_F(PackageBuilderTest, RemovedFileIsDroppedFromItsPackage) {

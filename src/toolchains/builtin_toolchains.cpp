@@ -15,6 +15,7 @@
 #include "src/toolchains/texture_atlas_toolchain.hpp"
 #include "src/toolchains/tileset_definition_toolchain.hpp"
 #include "src/toolchains/tileset_toolchain.hpp"
+#include "src/toolchains/world_toolchain.hpp"
 
 namespace bdg::genie::toolchains {
 
@@ -30,6 +31,7 @@ void register_builtin_toolchains(toolchain_registry& registry, const std::string
   register_input_map_toolchain(registry);
   register_prefab_toolchain(registry);
   register_scene_toolchain(registry);
+  register_world_toolchain(registry);
   register_copy_toolchain(registry);
   register_strings_toolchain(registry);
 }

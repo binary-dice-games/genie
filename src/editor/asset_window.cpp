@@ -3,6 +3,7 @@
 /// @brief Implementation of the AssetWindow form.
 #include "src/imgui/ui_scale.hpp"
 #include "src/editor/asset_window.hpp"
+#include "src/editor/scene_preview.hpp"
 
 #include "src/editor/asset_files.hpp"
 #include "src/baked/baked_atlas.hpp"
@@ -83,6 +84,8 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("shader");
   if (has(".scene"))
     return genie_icon("scene");
+  if (has(".world"))
+    return genie_icon("scene"); // a map of scenes (docs/worlds.md)
   if (has(".prefab"))
     return genie_icon("prefab"); // spec/24_prefabs
   if (has(".tileset"))
@@ -100,6 +103,12 @@ std::string type_icon(const std::string& filename) {
   if (has(".json") || has(".yaml") || has(".yml") || has(".txt") || has(".md"))
     return wish_icon("document");
   return wish_icon("file");
+}
+
+/// @brief A world picked in the panel is the one the World panel edits.
+void show_world_of(editor_manager& em, const std::string& asset_class, const std::string& path) {
+  if (asset_class == "WorldAsset")
+    em.set_world_path(path);
 }
 
 /// @brief @p text cut to about @p max_chars with an ellipsis.
@@ -426,7 +435,7 @@ void asset_window::refresh_from_disk(context& gs) {
     if (ec)
       continue;
     std::string rel_path = rel.generic_string();
-    if (has_suffix(rel_path, kThumbnailSuffix))
+    if (has_suffix(rel_path, kThumbnailSuffix) || is_scene_preview_file(rel_path))
       continue; // a sidecar, not its own asset row
     if (under_embedded_resource_dir(rel_path))
       continue; // wish's own embedded icons/fonts/web assets, not a user asset
@@ -462,6 +471,8 @@ void asset_window::refresh_from_disk(context& gs) {
         entry.drag_class = "ScriptAsset"; // a Script component's slot (spec/23_scripting)
       else if (ext == "prefab")
         entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
+      else if (ext == "world")
+        entry.drag_class = "WorldAsset"; // docs/worlds.md
       else if (ext == "tileset")
         entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot (spec/30_tilemaps)
       else if (ext == "postfx")
@@ -560,10 +571,7 @@ void asset_window::request_thumbnail(context& gs, const std::string& rel_path) {
     return; // up to date
   if (!thumbnail_wanted(gs, rel_path))
     return;
-  if (!gs.thumbnails)
-    gs.thumbnails = std::make_shared<thumbnail_generator>();
-  gs.thumbnails->request(rel_path);
-  gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release); // wake the render loop to pump it
+  thumbnails_of(gs).request(rel_path);
 }
 
 std::filesystem::path asset_source_location(context& gs, const std::string& relative_path, const std::string& folder_rel) {
@@ -1110,6 +1118,10 @@ void asset_window::rebuild_view(context& gs) {
     if (!entry.drag_class.empty()) {
       (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
       (*thumb)["drag_payload"_key] = entry.drag_class + "|" + entry.relative_path;
+    } else if (entry.relative_path.size() > 6 && entry.relative_path.rfind(".scene") == entry.relative_path.size() - 6) {
+      // Onto the World panel's map; a scene is no asset class of its own.
+      (*thumb)["drag_type"_key] = std::string{"GenieAsset"};
+      (*thumb)["drag_payload"_key] = "SceneAsset|" + entry.relative_path;
     }
     if (unlinked)
       (*thumb)["icon_color"_key] = std::string{"#5C6068"};
@@ -1265,13 +1277,17 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
         if (!t.select_path.empty())
           (*t.caption)["selected"_key] = t.select_path == selected_path_;
       for (const auto& e : entries_)
-        if (e.relative_path == selected_path_ && gs.editor_manager)
+        if (e.relative_path == selected_path_ && gs.editor_manager) {
           gs.editor_manager->select_asset(e.drag_class, e.relative_path);
+          show_world_of(*gs.editor_manager, e.drag_class, e.relative_path);
+        }
       update_package_controls(gs);
     } else if (auto it = asset_targets_.find(widget_id);
                it != asset_targets_.end() && event_name == "clicked"_key) {
-      if (gs.editor_manager)
+      if (gs.editor_manager) {
         gs.editor_manager->select_asset(it->second.first, it->second.second);
+        show_world_of(*gs.editor_manager, it->second.first, it->second.second);
+      }
     } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "dropped"_key) {
       create_prefab_from_drop(gs, it->second, payload);
     } else if (auto it = folder_targets_.find(widget_id); it != folder_targets_.end() && event_name == "clicked"_key) {

@@ -111,6 +111,11 @@ void register_script_tools(tool_registry& reg);
 ///        by register_write_tools().
 void register_project_tools(tool_registry& reg);
 
+/// @brief Registers `get_world`, `create_world` and `edit_world`
+///        (`src/mcp/tools_world.cpp`, docs/worlds.md). Called by
+///        register_read_tools().
+void register_world_tools(tool_registry& reg);
+
 /// @brief Registers `paint_tiles` (spec/30_tilemaps).
 void register_tilemap_tools(tool_registry& reg);
 

@@ -10,6 +10,7 @@
 #include "src/toolchains/prefab_toolchain.hpp"
 #include "src/toolchains/scene_toolchain.hpp"
 #include "src/toolchains/script_toolchain.hpp"
+#include "src/toolchains/world_toolchain.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -55,7 +56,7 @@ class AssetFilesTest : public ::testing::Test {
 
 TEST_F(AssetFilesTest, ANewAssetHasItsSourceMetaAndInfoAndBakes) {
   // Shader and post effect sources need a GLSL compiler to bake.
-  for (const std::string type : {"scene", "prefab", "script", "animation", "input_map"}) {
+  for (const std::string type : {"scene", "prefab", "script", "animation", "input_map", "world"}) {
     const std::string meta = create(type);
     EXPECT_EQ(meta, "things/new_" + type + ".meta");
     EXPECT_TRUE(fs::exists(source / "things" / ("new_" + type + ".info")));
@@ -67,6 +68,7 @@ TEST_F(AssetFilesTest, ANewAssetHasItsSourceMetaAndInfoAndBakes) {
           toolchains::register_script_toolchain(r);
           toolchains::register_animation_toolchain(r);
           toolchains::register_input_map_toolchain(r);
+          toolchains::register_world_toolchain(r);
         },
         error))
         << type << ": " << error;

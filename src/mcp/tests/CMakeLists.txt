@@ -6,6 +6,7 @@ genie_add_test(genie_mcp_tests
   test_mcp_postfx.cpp
   test_mcp_packages.cpp
   test_mcp_strings.cpp
+  test_mcp_world.cpp
 )
 # The HTTP test talks to the server with civetweb's own client API.
 target_include_directories(genie_mcp_tests PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/civetweb/include)

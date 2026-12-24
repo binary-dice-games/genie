@@ -21,6 +21,7 @@ ENTRIES = [
     ('Video', 'scenes/video.scene'),
     ('Tilemaps', 'scenes/tilemap.scene'),
     ('Game UI', 'scenes/ui.scene'),
+    ('Worlds', 'scenes/world_village.scene'),
 ]
 
 

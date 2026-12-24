@@ -116,6 +116,11 @@ class editor_command {
   ///        child does.
   virtual bool is_sketch() const { return false; }
 
+  /// @brief Whether this command changes the edited scene. One that does not
+  ///        (it writes an asset of its own at once) leaves the scene saved:
+  ///        see `editor_manager::is_saved()`. Default: true.
+  virtual bool edits_scene() const { return true; }
+
   /// @brief Icon category for the History panel. Default: `other`.
   virtual history_kind kind() const {
     return history_kind::other;
@@ -731,6 +736,13 @@ class group_command : public editor_command {
   bool is_sketch() const override {
     for (const auto& c : children_)
       if (c->is_sketch())
+        return true;
+    return false;
+  }
+  /// @brief Whether any child does: an agent's world edit leaves the scene saved.
+  bool edits_scene() const override {
+    for (const auto& c : children_)
+      if (c->edits_scene())
         return true;
     return false;
   }

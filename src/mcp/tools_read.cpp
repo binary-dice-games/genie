@@ -9,6 +9,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/mcp/tool_registry.hpp"
+#include "src/editor/scene_preview.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -316,6 +317,8 @@ std::string asset_type_of(const std::string& ext) {
     return "video";
   if (ext == "scene")
     return "scene";
+  if (ext == "world")
+    return "world";
   if (ext == "json" || ext == "yaml" || ext == "yml")
     return "data";
   if (ext == "spv" || ext == "glsl" || ext == "frag" || ext == "shader")
@@ -379,7 +382,8 @@ json list_assets(tool_context& tc, const json& a) {
     if (!it->is_regular_file(ec))
       continue;
     std::string rel = fs::relative(it->path(), root, ec).generic_string();
-    if (rel == "res" || rel.rfind("res/", 0) == 0 || rel.rfind("genie/", 0) == 0 || has_suffix(rel, ".thumbnail.png"))
+    if (rel == "res" || rel.rfind("res/", 0) == 0 || rel.rfind("genie/", 0) == 0 || has_suffix(rel, ".thumbnail.png") ||
+        is_scene_preview_file(rel))
       continue;
     if (rel.find(".thumbnails/") != std::string::npos)
       continue;
@@ -609,6 +613,7 @@ void register_read_tools(tool_registry& reg) {
   register_perf_tools(reg);
   register_screenshot_tools(reg);
   register_string_tools(reg);
+  register_world_tools(reg);
 }
 
 } // namespace bdg::genie::mcp

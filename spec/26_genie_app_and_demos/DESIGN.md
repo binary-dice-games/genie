@@ -491,6 +491,7 @@ other props are built per scene by the bootstrap helpers (6.3).
 | `tilemap_isometric` | Isometric View Pitch (spec/61_isometric_view) | The `view_directions` house, an ordinary tilemap with walls, two levels and shadows, seen as diamonds; T turns the view. |
 | `tilemap_shadows` | Upright wall tilemaps casting shadows (spec/33_2d_shadows section 5.3) | A stone-wall courtyard (`walls.tileset`) on a Flat floor map; the walls, trees and hero cast; the sun circles, T switches to a torch circling the courtyard. |
 | `tilemap_ambient_occlusion` | Ambient occlusion from the tile grid (spec/60_tilemap_ambient_occlusion) | A brick room, a pillar, a raised plank floor with a ramp and loose blocks in one map (`dungeon.tileset`); T toggles the effect. |
+| `world_village`, `world_forest`, `world_shore` | Worlds (docs/worlds.md): `genie.world`, scene changes with `load_async` | Three scenes of `worlds/demo.world` laid edge to edge. Walking over a shared edge enters the next scene at the matching place; the status line shows the scene and world coordinates. The forest's coordinates start at its corner, the others' at their centre. The hub's "Worlds" entry opens the village. |
 
 ### 6.3 Authoring
 

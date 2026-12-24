@@ -166,6 +166,8 @@ add_library(genie_baked STATIC
   baked/tileset_definition.hpp
   baked/tileset_definition.cpp
   baked/tileset_json.hpp
+  baked/world_definition.hpp
+  baked/world_definition.cpp
   # The canonical control tables (SDL-free) validate input-map sources.
   input/input_controls.hpp
   input/input_controls.cpp
@@ -214,6 +216,8 @@ add_library(genie_toolchains STATIC
   toolchains/prefab_toolchain.cpp
   toolchains/scene_toolchain.hpp
   toolchains/scene_toolchain.cpp
+  toolchains/world_toolchain.hpp
+  toolchains/world_toolchain.cpp
   toolchains/animation_toolchain.hpp
   toolchains/animation_toolchain.cpp
   animation/animation_data.hpp
@@ -394,6 +398,8 @@ add_library(genie_core STATIC
   scene/animation_component.cpp
   assets/animation_asset.hpp
   assets/animation_asset.cpp
+  assets/world_asset.hpp
+  assets/world_asset.cpp
   particle/particle_manager.hpp
   particle/particle_manager.cpp
   particle/particle_emitter_component.hpp
@@ -464,6 +470,12 @@ add_library(genie_core STATIC
   logging/genie_log.cpp
   editor/scene_path.hpp
   editor/scene_path.cpp
+  editor/scene_preview.hpp
+  editor/scene_preview.cpp
+  editor/world_commands.hpp
+  editor/world_commands.cpp
+  editor/world_window.hpp
+  editor/world_window.cpp
   editor/animation_commands.hpp
   editor/animation_commands.cpp
   editor/string_sources.hpp
@@ -650,6 +662,10 @@ add_library(genie_core STATIC
   imgui/atlas_coverage_map.cpp
   imgui/tileset_editor.hpp
   imgui/tileset_editor.cpp
+  imgui/scene_preview_cache.hpp
+  imgui/scene_preview_cache.cpp
+  imgui/world_view.hpp
+  imgui/world_view.cpp
   imgui/genie_theme.hpp
   imgui/genie_theme.cpp
   imgui/image_pivot_sync.hpp
@@ -953,7 +969,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp
@@ -996,6 +1012,7 @@ add_library(genie_mcp STATIC
   mcp/tools_scripts.cpp
   mcp/tools_project.cpp
   mcp/tools_strings.cpp
+  mcp/tools_world.cpp
   mcp/tools_metadata.cpp
   mcp/mcp_service.hpp
   mcp/mcp_service.cpp

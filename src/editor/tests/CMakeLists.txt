@@ -30,6 +30,8 @@ genie_add_test(genie_editor_tests
   test_build_window.cpp
   test_animation_commands.cpp
   test_animation_window.cpp
+  test_world_commands.cpp
+  test_scene_preview.cpp
   test_performance_window.cpp
   test_game_shell.cpp
   # Last on purpose: listed first, the linker takes stb from wish before

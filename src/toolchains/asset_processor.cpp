@@ -121,10 +121,10 @@ uint64_t fnv_combine_file(uint64_t h, const std::filesystem::path& path) {
   std::ifstream in(path, std::ios::binary);
   if (!in)
     throw std::runtime_error("cannot read " + path.generic_string());
-  char buf[65536];
-  while (in.read(buf, sizeof buf) || in.gcount() > 0) {
+  std::vector<char> buf(65536); // not on the stack: a caller's thread may have a small one
+  while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
     for (std::streamsize i = 0; i < in.gcount(); ++i)
-      h = fnv_combine(h, static_cast<unsigned char>(buf[i]));
+      h = fnv_combine(h, static_cast<unsigned char>(buf[static_cast<size_t>(i)]));
   }
   return h;
 }

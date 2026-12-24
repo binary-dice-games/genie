@@ -20,6 +20,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/prefab_links.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/server/genie_context.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -467,7 +468,7 @@ json set_active_scene(tool_context& tc, const json& a) {
 }
 
 const std::vector<std::string> kPanels = {"layers", "hierarchy", "scene", "scene2", "scene3", "scene4", "game",
-    "inspector", "tiles", "sketch", "history", "assets", "animation", "navigation", "log", "performance"};
+    "inspector", "tiles", "sketch", "history", "assets", "world", "animation", "navigation", "log", "performance"};
 
 json show_panel(tool_context& tc, const json& a) {
   const std::string panel = require_string(a, "panel");
@@ -641,6 +642,7 @@ json save_scene(tool_context& tc, const json& a) {
   }
   // A stable point the user (and agent) can roll back to (spec/29_undo_history).
   tc.em.mark_saved(sc.key, path);
+  thumbnails_of(tc.ctx).request_preview(path); // its picture in worlds
   json point = json::object();
   for (const auto& p : tc.em.history(0).save_points)
     if (p.path == path && p.position == tc.em.undo_depth())

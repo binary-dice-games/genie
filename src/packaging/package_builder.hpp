@@ -72,6 +72,7 @@ struct package_build_options {
  */
 class package_builder {
  public:
+  /// Called in order and by one thread at a time, though not always the same.
   using progress_fn = std::function<void(const package_build_progress&)>;
 
   package_builder(package_build_options options, progress_fn progress);

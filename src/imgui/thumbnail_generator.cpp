@@ -98,9 +98,14 @@ bool any_visible_pixel(const std::vector<uint8_t>& rgba) {
 } // namespace
 
 thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
-    const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba) {
+    const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba, int width,
+    int height, const std::optional<scene_preview_info>& preview) {
   write_result result{path, false};
-  auto png = encode_png_rgba(rgba.data(), kThumbnailSize, kThumbnailSize, kThumbnailSize * 4);
+  if (preview && !write_preview_levels(target, rgba, width, height))
+    return result;
+  auto png = encode_png_rgba(rgba.data(), width, height, width * 4);
+  if (preview)
+    png = tag_scene_preview(png, *preview);
   if (png.empty())
     return result;
   auto tmp = target;
@@ -115,6 +120,17 @@ thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
   std::filesystem::rename(tmp, target, ec);
   result.ok = !ec;
   return result;
+}
+
+bool thumbnail_generator::write_preview_levels(
+    const std::filesystem::path& target, std::vector<uint8_t> rgba, int width, int height) {
+  const int last = scene_preview_max_level(width, height);
+  for (int level = 1; level <= last; ++level) {
+    rgba = halve_scene_preview(rgba, width, height);
+    if (!write_png_atomically({}, scene_preview_level_file(target.string(), level), rgba, width, height).ok)
+      return false;
+  }
+  return true;
 }
 
 bool thumbnail_generator::is_direct(const std::string& path) {
@@ -143,8 +159,16 @@ void thumbnail_generator::start_direct(context& gs, const std::string& path) {
       if (!decode_video_thumbnail(source, kThumbnailSize, rgba))
         return result;
     }
-    return write_png_atomically(path, target, rgba);
+    return write_png_atomically(path, target, rgba, kThumbnailSize, kThumbnailSize);
   }));
+}
+
+void thumbnail_generator::request_preview(const std::string& path, view_heading heading) {
+  const std::string file = scene_preview_file(path, heading);
+  if (std::find(queue_.begin(), queue_.end(), file) != queue_.end())
+    return;
+  known_.insert(file);
+  queue_.push_front(file); // shown now, unlike most thumbnails
 }
 
 void thumbnail_generator::forget(const std::string& path) {
@@ -161,7 +185,9 @@ bool thumbnail_generator::busy() const {
 
 bool thumbnail_generator::start(context& gs, const std::string& path) {
   std::shared_ptr<scene> sc;
-  if (has_suffix(path, ".scene")) {
+  if (const auto preview = parse_scene_preview_file(path)) {
+    sc = scene::load(preview->first, gs.resource_dir);
+  } else if (has_suffix(path, ".scene")) {
     sc = scene::load(path, gs.resource_dir);
   } else if (has_suffix(path, ".prefab")) {
     if (!gs.prefab_manager)
@@ -189,15 +215,25 @@ bool thumbnail_generator::start(context& gs, const std::string& path) {
 
 void thumbnail_generator::finish(context& gs, bool ok, std::vector<uint8_t> rgba) {
   const std::string path = current_->path;
+  const auto preview = current_->preview;
+  const int width = current_->width, height = current_->height;
   current_.reset();
   if (!ok || !any_visible_pixel(rgba)) {
     log_warning(kLogAssets, "thumbnail: nothing to draw for " + path);
     return;
   }
-  const std::filesystem::path target = gs.resource_dir / (path + ".thumbnail.png");
-  writers_.push_back(std::async(std::launch::async, [path, target, rgba = std::move(rgba)]() -> write_result {
-    return write_png_atomically(path, target, rgba);
-  }));
+  const std::filesystem::path target = gs.resource_dir / (preview ? path : path + ".thumbnail.png");
+  writers_.push_back(
+      std::async(std::launch::async, [path, target, width, height, preview, rgba = std::move(rgba)]() -> write_result {
+        return write_png_atomically(path, target, rgba, width, height, preview);
+      }));
+}
+
+thumbnail_generator& thumbnails_of(context& gs) {
+  if (!gs.thumbnails)
+    gs.thumbnails = std::make_shared<thumbnail_generator>();
+  gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+  return *gs.thumbnails;
 }
 
 void thumbnail_generator::pump(wish::imgui_renderer& r, context& gs) {
@@ -267,8 +303,13 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   // manager ever ticks it.
   scene& sc = *j.scene_ptr;
   rect bounds{};
-  const bool bounded = scene_bounds(sc, bounds);
-  const bool camera = has_enabled_camera(sc);
+  const auto preview_file = parse_scene_preview_file(j.path);
+  const bool preview = preview_file.has_value();
+  const view_heading heading = preview ? preview_file->second : view_heading::north;
+  const world_plane plane = preview ? scene_plane(sc) : world_plane::floor;
+  const auto content = preview ? scene_content_bounds(sc, plane, heading) : std::nullopt;
+  const bool bounded = preview ? content.has_value() : scene_bounds(sc, bounds);
+  const bool camera = !preview && has_enabled_camera(sc);
   if (!bounded && !camera) {
     // Meshes can size themselves from an image that is still decoding: retry.
     if (j.frames >= kMaxFramesPerJob) {
@@ -279,7 +320,25 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   }
   offscreen_view view;
   view.use_scene_camera = camera;
-  if (bounded) {
+  j.width = j.height = kThumbnailSize;
+  if (preview) {
+    // One pixel per unit, less for a scene too big for that.
+    bounds = *content;
+    const vec2 size = bounds.max - bounds.min;
+    view.zoom = std::min(1.0f, static_cast<float>(kMaxPreviewPixels) / std::max(size.x, size.y));
+    j.width = std::clamp(static_cast<int>(std::ceil(size.x * view.zoom)), 1, kMaxPreviewPixels);
+    j.height = std::clamp(static_cast<int>(std::ceil(size.y * view.zoom)), 1, kMaxPreviewPixels);
+    const vec2 center = (bounds.min + bounds.max) * 0.5f;
+    const vec2 half = vec2{static_cast<float>(j.width), static_cast<float>(j.height)} * (0.5f / view.zoom);
+    const vec2 camera_at = from_scene_preview(center, plane, heading);
+    view.center_x = camera_at.x;
+    view.center_y = camera_at.y;
+    view.heading = heading;
+    view.side = plane == world_plane::side;
+    view.depth_row = 0.5f * sc.cell_size();
+    view.skip_screen_space = true;
+    j.preview = scene_preview_info{{center - half, center + half}, plane};
+  } else if (bounded) {
     const float extent = std::max({bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y, 1e-3f});
     view.center_x = (bounds.min.x + bounds.max.x) * 0.5f;
     view.center_y = (bounds.min.y + bounds.max.y) * 0.5f;
@@ -296,7 +355,7 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   std::vector<uint8_t> rgba;
   bool rendered = false;
   try {
-    rendered = render_scene_offscreen(r, gs, "__thumbnail_scene", kThumbnailSize, view, rgba);
+    rendered = render_scene_offscreen(r, gs, "__thumbnail_scene", j.width, j.height, view, rgba);
   } catch (const std::exception& e) {
     log_warning(kLogAssets, std::string("thumbnail: render failed: ") + e.what());
   }

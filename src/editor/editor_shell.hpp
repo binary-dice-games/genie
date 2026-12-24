@@ -52,6 +52,7 @@ class asset_window;
 class nav_mesh_editor_window;
 class animation_window;
 class history_window;
+class world_window;
 class log_window;
 class performance_window;
 class tile_palette_window;
@@ -61,7 +62,7 @@ class build_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 13;
+inline constexpr int32_t kEditorDockLayoutVersion = 14;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -193,6 +194,7 @@ class editor_shell : public wish::form {
     toggle_view_perspective, ///< Scene view: flat or in perspective (spec/55).
     toggle_nearer_slices,    ///< Side view: hide rows in front of the edited one.
     toggle_side_walls,
+    toggle_world,
     debug_view, ///< `action_arg_` holds the viewport_debug_view index
     toggle_panel, ///< `action_arg_` holds the panel's short name
     reset_layout,
@@ -277,6 +279,7 @@ class editor_shell : public wish::form {
   std::shared_ptr<tile_palette_window> tiles_;
   std::shared_ptr<sketch_panel> sketch_;
   std::shared_ptr<history_window> history_;
+  std::shared_ptr<world_window> world_;
   std::shared_ptr<animation_window> animation_;
   std::shared_ptr<build_window> build_;
   std::map<std::string, std::string> panel_paths_;
@@ -304,6 +307,10 @@ class editor_shell : public wish::form {
   uint64_t scene_changed_sub_ = 0;
   uint64_t select_sub_ = 0;
   uint64_t history_sub_ = 0;
+  /// `editor_manager::open_scene_request()` last handled.
+  uint64_t open_requests_seen_ = 0;
+  /// Scene file the shown world was last chosen for.
+  std::string world_followed_;
   uint64_t view_sub_ = 0;
   /// Scene views opened so far: each keeps its camera from then on.
   std::array<bool, kMaxSceneViews> views_opened_{true};

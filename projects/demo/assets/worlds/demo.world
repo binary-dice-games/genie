@@ -1,0 +1,54 @@
+{
+  "plane": "Floor",
+  "grid": 32.0,
+  "scenes": [
+    {
+      "scene": "scenes/world_village.scene",
+      "name": "Village",
+      "position": [
+        0.0,
+        0.0
+      ],
+      "size": [
+        1024.0,
+        512.0
+      ],
+      "origin": [
+        -512.0,
+        -256.0
+      ]
+    },
+    {
+      "scene": "scenes/world_forest.scene",
+      "name": "Forest",
+      "position": [
+        1024.0,
+        0.0
+      ],
+      "size": [
+        1024.0,
+        1024.0
+      ],
+      "origin": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "scene": "scenes/world_shore.scene",
+      "name": "Shore",
+      "position": [
+        0.0,
+        512.0
+      ],
+      "size": [
+        1024.0,
+        512.0
+      ],
+      "origin": [
+        -512.0,
+        -256.0
+      ]
+    }
+  ]
+}

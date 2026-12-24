@@ -23,6 +23,7 @@
 #include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
+#include "src/editor/scene_preview.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
@@ -1733,14 +1734,17 @@ TEST_F(RenderViewportDeferredTest, BackLayerWithSmallerDepthStaysBehind) {
 namespace {
 
 /// A saved ".scene" with one 10x10 mesh object at the origin.
-void save_thumbnail_scene(genie::context& gs, const std::string& path) {
+void save_thumbnail_scene(genie::context& gs, const std::string& path, float size = 10.0f,
+    bool flat = false) {
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
   obj->set_component("PoseComponent"_key,
       dynamic_ptr{std::static_pointer_cast<dynamic>(
           dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
   auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
-  (*mesh)["width"_key] = 10.0f;
-  (*mesh)["height"_key] = 10.0f;
+  (*mesh)["width"_key] = size;
+  (*mesh)["height"_key] = flat ? size * 0.5f : size;
+  if (flat)
+    (*mesh)["ground_orientation"_key] = "Flat"_key;
   obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   lyr->add_object("Thing"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
@@ -1839,6 +1843,74 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorWritesASidecarForAScene) {
   EXPECT_FALSE(gs->thumbnails->busy());
   // The scratch scene never stays registered (so no manager ticks it).
   EXPECT_EQ(gs->scene_manager->find("__thumbnail_scene"_key), nullptr);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, PreviewsShowTheWholeSceneAndAreRemadeOnRequest) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "scenes/pretty.scene"); // one 10 x 10 sprite
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  mock_deferred_renderer renderer;
+  const auto file = gs->resource_dir / "scenes/pretty.scene.preview.png";
+  auto make = [&] {
+    std::filesystem::remove(file);
+    gs->thumbnails->request_preview("scenes/pretty.scene");
+    for (int frame = 0; frame < 400 && !std::filesystem::exists(file); ++frame) {
+      in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return genie::read_scene_preview_info(file);
+  };
+  const auto info = make();
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->plane, genie::world_plane::floor);
+  EXPECT_GE(info->area.max.x - info->area.min.x, 10.0f);
+  EXPECT_LE(info->area.max.x - info->area.min.x, 12.0f) << "tight around the sprite";
+  EXPECT_FALSE(std::filesystem::exists(genie::scene_preview_level_file(file.string(), 1))) << "small enough";
+
+  save_thumbnail_scene(*gs, "scenes/pretty.scene", 600.0f);
+  const auto large = make();
+  ASSERT_TRUE(large) << "a saved scene's preview is made again";
+  EXPECT_GE(large->width, 600);
+  int width = large->width;
+  for (int level = 1; level <= 2; ++level) {
+    std::ifstream in(genie::scene_preview_level_file(file.string(), level), std::ios::binary);
+    unsigned char head[20] = {}; // the width follows the header chunk's name
+    ASSERT_TRUE(in.read(reinterpret_cast<char*>(head), sizeof(head)));
+    width = (width + 1) / 2;
+    EXPECT_EQ(head[18] * 256 + head[19], width);
+  }
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, PreviewsAreRenderedInTheirDirection) {
+  using genie::view_heading;
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  // One flat 20 x 10 sprite, so that turning it shows.
+  save_thumbnail_scene(*gs, "scenes/flat.scene", 20.0f, true);
+  mock_deferred_renderer renderer;
+  auto make = [&](view_heading heading) {
+    const auto file = genie::scene_preview_file((gs->resource_dir / "scenes/flat.scene").string(), heading);
+    gs->thumbnails->request_preview("scenes/flat.scene", heading);
+    for (int frame = 0; frame < 400 && !std::filesystem::exists(file); ++frame) {
+      in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return genie::read_scene_preview_info(file);
+  };
+  const auto north = make(view_heading::north), east = make(view_heading::east), iso = make(view_heading::north_west);
+  ASSERT_TRUE(north && east && iso);
+  EXPECT_EQ(north->width, 20);
+  EXPECT_EQ(north->height, 10);
+  EXPECT_EQ(east->width, 10);
+  EXPECT_EQ(east->height, 20);
+  EXPECT_EQ(iso->width, 22) << "30 / sqrt(2), rounded up";
+  EXPECT_EQ(iso->height, 11);
   sa.stop();
 }
 

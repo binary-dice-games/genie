@@ -14,6 +14,8 @@
 
 #ifdef WISH_IMGUI_ENABLED
 
+#include "src/math/view_2d.hpp"
+
 #include <context/context.hpp>
 #include <imgui/imgui_renderer.hpp>
 #include <ui/ui_element.hpp>
@@ -113,6 +115,15 @@ struct offscreen_view {
   float center_x = 0.0f; ///< World-space camera center.
   float center_y = 0.0f;
   float zoom = 1.0f;
+  /// Look from the side: the centre's y is minus a height.
+  bool side = false;
+  /// `side`: the depth row (ground y) looked at; lights are taken there.
+  float depth_row = 0.0f;
+  /// Which way to look, unless through the scene's camera; a diagonal is an
+  /// isometric view.
+  view_heading heading = view_heading::north;
+  /// Leave out screen-space layers (HUDs), which belong to no place.
+  bool skip_screen_space = false;
 };
 
 /**
@@ -134,6 +145,10 @@ struct offscreen_view {
  */
 bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::context& s,
     const std::string& scene_name, int size, const offscreen_view& view, std::vector<uint8_t>& rgba);
+
+/// @overload Of @p width x @p height pixels.
+bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::context& s,
+    const std::string& scene_name, int width, int height, const offscreen_view& view, std::vector<uint8_t>& rgba);
 
 /**
  * @brief Renders a `CurveEditor` node (milestone (g),

@@ -6,6 +6,7 @@
 #include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/atlas_coverage_map.hpp"
 #include "src/imgui/tileset_editor.hpp"
+#include "src/imgui/world_view.hpp"
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -39,6 +40,7 @@
 #include "src/editor/layers_window.hpp"
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
+#include "src/editor/world_window.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/debug_window.hpp"
 #include "src/editor/performance_window.hpp"
@@ -99,6 +101,7 @@
 #include "src/scripting/script_manager.hpp"
 #include "src/assets/script_asset.hpp"
 #include "src/assets/animation_asset.hpp"
+#include "src/assets/world_asset.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/persistence/save_manager.hpp"
@@ -125,6 +128,7 @@ void register_engine_classes() {
   register_video_asset();
   register_script_asset();
   register_animation_asset();
+  register_world_asset();
   register_prefab_asset();
   register_asset_manager();
 
@@ -208,6 +212,7 @@ void register_engine_classes() {
   register_tile_palette_window();
   register_sketch_panel();
   register_history_window();
+  register_world_window();
   register_animation_window();
   register_editor_shell();
   register_game_shell();
@@ -226,6 +231,7 @@ void register_engine_classes() {
   register_sprite_pivot_editor_element();
   register_atlas_coverage_map_element();
   register_tileset_editor_element();
+  register_world_editor_element();
 #endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.
   extension_registry::register_classes();
