@@ -519,7 +519,9 @@ Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
 columns and heights of one depth row, or of one column when looking east or
 west (the **Front slice** and **Side slice** sliders, `PgUp`/`PgDn`); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
-that row, and move gizmos change x and height (z). **View > Hide Nearer Slices**
+that row, and the Move gizmo changes x (red; y, green, looking east or west)
+and height (z, blue). Top and Isometric views have the blue height arm too.
+**View > Hide Nearer Slices**
 hides the rows in front of it.
 
 **3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene

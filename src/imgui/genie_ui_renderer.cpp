@@ -446,6 +446,7 @@ constexpr ImU32 kNavPathColor = IM_COL32(40, 220, 255, 255);
 
 constexpr ImU32 kGizmoAxisXColor = IM_COL32(220, 60, 60, 255);
 constexpr ImU32 kGizmoAxisYColor = IM_COL32(70, 200, 90, 255);
+constexpr ImU32 kGizmoAxisZColor = IM_COL32(70, 130, 250, 255);
 constexpr ImU32 kGizmoFreeColor = IM_COL32(235, 215, 70, 255);
 constexpr ImU32 kGizmoRotateColor = IM_COL32(90, 170, 240, 255);
 constexpr ImU32 kGizmoActiveColor = IM_COL32(255, 255, 255, 255);
@@ -570,6 +571,7 @@ enum class gizmo_handle {
   none,
   move_x,
   move_y,
+  move_z, ///< Height: the pose's z.
   move_free,
   rotate,
   scale_x,
@@ -616,9 +618,11 @@ class gizmo_drag_state : public bison::userdata {
   std::vector<gizmo_target> targets;
   /// Whether rotate/scale also move the objects around `pivot_world`.
   bool orbit = false;
-  /// The primary object's `height_of()` when the drag began: a side view
-  /// keeps projecting the drag from there (spec/55_side_view).
-  float start_height = 0.0f;
+  /// The `gizmo_frame` the drag began in, which the moving object must not
+  /// change: its view's stand, its lift above the layer's and its shift.
+  std::optional<vec2> frame_stand;
+  float frame_lift = 0.0f;
+  vec2 frame_shift{};
   /// The joint a bone drag moves (bone tool).
   object_ref bone_child{};
   // Tile tool stroke (spec/30_tilemaps/DESIGN.md section 4.5): the first
@@ -681,6 +685,70 @@ gizmo_drag_state& gizmo_state_for(const wish::ui_element& node) {
   return *state;
 }
 
+/// @brief Whether @p obj is drawn as a billboard, which keeps facing the
+///        viewer in every view, rather than lying on the ground.
+bool drawn_upright(object& obj) {
+  if (const auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key)))
+    return !mesh->flat_on_ground();
+  if (const auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key)))
+    return !text->flat_on_ground();
+  return obj.find_component("TileSpriteComponent"_key) != nullptr;
+}
+
+/// @brief The ground point below @p obj's origin as it is drawn: what an
+///        upright object stands on, or a Point light's floor point.
+vec2 ground_point_of(object& obj) {
+  const transform2d world = obj.world_transform();
+  if (drawn_upright(obj))
+    return world.apply(object_floor_offset(obj));
+  const auto* light = dynamic_cast<light_component*>(obj.find_component("LightComponent"_key));
+  if (light && light->light_type() == "Point"_key)
+    return light->placement(world).floor;
+  return world.apply({0.0f, 0.0f});
+}
+
+/// @brief The point of @p view's plane under @p screen: `to_world()`, but on
+///        the raised floor of a view with `lift` and no `stand`.
+vec2 pointer_on(const view_2d& view, vec2 screen) {
+  if (view.stand || view.pitch == view_pitch::side)
+    return view.to_world(screen);
+  return view.point_on_floor(screen, 0.0f).value_or(view.to_world(screen));
+}
+
+/// @brief The view of @p obj's layer, without @p obj's own height.
+view_2d object_layer_view(const view_2d& base, object& obj) {
+  layer* lyr = owning_layer_of(obj);
+  return lyr ? layer_view(base, *lyr) : base;
+}
+
+/// @brief The plane a gizmo is drawn and dragged in, in world coordinates
+///        about its pivot, which is drawn where its object's origin is.
+struct gizmo_frame {
+  view_2d view;
+  /// Ground plane only: from the pivot to the ground point below it.
+  vec2 shift{};
+
+  ImVec2 screen(vec2 world) const { return to_im(view.to_screen(world + shift)); }
+  vec2 world(ImVec2 screen) const { return pointer_on(view, to_vec(screen)) - shift; }
+};
+
+/// @brief The frame of a gizmo on @p obj with its pivot at @p pivot.
+/// @param standing  The billboard plane (+x screen right, -y height) rather
+///        than the ground raised to the pivot (world x and y).
+gizmo_frame make_gizmo_frame(const view_2d& base, object& obj, vec2 pivot, bool standing) {
+  gizmo_frame out{object_view(base, obj)};
+  const vec2 origin = obj.world_transform().apply({0.0f, 0.0f});
+  const vec2 ground = ground_point_of(obj);
+  if (standing) {
+    out.view.stand = ground + (pivot - origin);
+    return out;
+  }
+  // A billboard point beside its ground point is beside it on screen.
+  out.shift = ground + out.view.unturn_vector({origin.x - ground.x, 0.0f}) - origin;
+  out.view.lift += ground.y - origin.y;
+  return out;
+}
+
 vec2 safe_normalized(vec2 v, vec2 fallback) {
   float len = v.length();
   return len > 1e-6f ? v * (1.0f / len) : fallback;
@@ -731,13 +799,54 @@ void draw_axis_handle(ImDrawList* dl, ImVec2 pivot, ImVec2 tip, ImU32 axis_color
     dl->AddCircleFilled(tip, kGizmoTipSize, col);
 }
 
+/// @brief One arm of the move or scale gizmo.
+struct gizmo_axis {
+  gizmo_handle handle = gizmo_handle::none;
+  vec2 dir{1.0f, 0.0f}; ///< World direction (unused by `move_z`).
+  ImVec2 tip{};
+  ImU32 color = 0;
+};
+
+/// @brief The arms of the Move gizmo: x (red) and y (green) along @p axis_x
+///        and @p axis_y on the ground, and z (blue) straight up, where the
+///        layer has heights. From the side the ground is edge on: only the
+///        world axis running across the screen is shown, pointing its way.
+std::vector<gizmo_axis> move_axes(const gizmo_frame& ground, const gizmo_frame& standing, vec2 pivot, vec2 axis_x,
+    vec2 axis_y) {
+  std::vector<gizmo_axis> out;
+  const view_2d& view = ground.view;
+  const float arm = kGizmoArmLength / view.zoom;
+  if (view.pitch == view_pitch::side) {
+    for (const gizmo_axis& axis : {gizmo_axis{gizmo_handle::move_x, {1.0f, 0.0f}, {}, kGizmoAxisXColor},
+             gizmo_axis{gizmo_handle::move_y, {0.0f, 1.0f}, {}, kGizmoAxisYColor}}) {
+      const float across = view.turn_vector(axis.dir).x;
+      if (std::abs(across) < 0.5f)
+        continue;
+      out.push_back(axis);
+      out.back().tip = standing.screen(pivot + vec2{across * arm, 0.0f});
+    }
+  } else {
+    out.push_back({gizmo_handle::move_x, axis_x, ground.screen(pivot + axis_x * arm), kGizmoAxisXColor});
+    out.push_back({gizmo_handle::move_y, axis_y, ground.screen(pivot + axis_y * arm), kGizmoAxisYColor});
+  }
+  if (view.level_height <= 0.0f)
+    return out;
+  gizmo_axis z{gizmo_handle::move_z, {0.0f, 0.0f}, standing.screen(pivot - vec2{0.0f, arm}), kGizmoAxisZColor};
+  // A top view can turn a ground axis straight up too: reach past its handle.
+  for (const gizmo_axis& other : out)
+    if ((to_vec(z.tip) - to_vec(other.tip)).length() < 2.0f * kGizmoHandleHitRadius) {
+      z.tip = standing.screen(pivot - vec2{0.0f, arm * 1.5f});
+      break;
+    }
+  out.insert(out.begin(), z); // drawn first: below an arm it overlaps
+  return out;
+}
+
 void draw_move_or_scale_gizmo(
-    ImDrawList* dl, transform_tool tool, ImVec2 pivot, ImVec2 x_tip, ImVec2 y_tip, gizmo_handle active) {
+    ImDrawList* dl, transform_tool tool, ImVec2 pivot, const std::vector<gizmo_axis>& axes, gizmo_handle active) {
   bool is_scale = tool == transform_tool::scale;
-  draw_axis_handle(dl, pivot, x_tip, kGizmoAxisXColor, is_scale,
-      active == gizmo_handle::move_x || active == gizmo_handle::scale_x);
-  draw_axis_handle(dl, pivot, y_tip, kGizmoAxisYColor, is_scale,
-      active == gizmo_handle::move_y || active == gizmo_handle::scale_y);
+  for (const gizmo_axis& axis : axes)
+    draw_axis_handle(dl, pivot, axis.tip, axis.color, is_scale, active == axis.handle);
 
   bool free_active = active == gizmo_handle::move_free || active == gizmo_handle::scale_free;
   ImU32 free_col = free_active ? kGizmoActiveColor : kGizmoFreeColor;
@@ -748,11 +857,26 @@ void draw_move_or_scale_gizmo(
     dl->AddCircleFilled(pivot, kGizmoCenterSize, free_col);
 }
 
-void draw_rotate_gizmo(ImDrawList* dl, ImVec2 pivot, float radius, float current_angle, bool active) {
+/// @brief The rotate ring in @p frame's plane, so it is an ellipse on a
+///        foreshortened ground.
+std::vector<ImVec2> rotate_ring(const gizmo_frame& frame, vec2 pivot) {
+  constexpr int kSegments = 48;
+  const float radius = kGizmoRotateRadius / frame.view.zoom;
+  std::vector<ImVec2> ring;
+  ring.reserve(kSegments);
+  for (int i = 0; i < kSegments; ++i) {
+    const float a = 2.0f * kPi * static_cast<float>(i) / kSegments;
+    ring.push_back(frame.screen(pivot + vec2{std::cos(a), std::sin(a)} * radius));
+  }
+  return ring;
+}
+
+/// @param axis_x  The object's x axis, marked by the spoke.
+void draw_rotate_gizmo(ImDrawList* dl, const gizmo_frame& frame, vec2 pivot, vec2 axis_x, bool active) {
   ImU32 col = active ? kGizmoActiveColor : kGizmoRotateColor;
-  dl->AddCircle(pivot, radius, col, 48, 2.5f);
-  ImVec2 tip(pivot.x + radius * std::cos(current_angle), pivot.y + radius * std::sin(current_angle));
-  dl->AddLine(pivot, tip, col, 2.0f);
+  const std::vector<ImVec2> ring = rotate_ring(frame, pivot);
+  dl->AddPolyline(ring.data(), static_cast<int>(ring.size()), col, ImDrawFlags_Closed, 2.5f);
+  dl->AddLine(frame.screen(pivot), frame.screen(pivot + axis_x * (kGizmoRotateRadius / frame.view.zoom)), col, 2.0f);
 }
 
 // ── Hit-testing / drag lifecycle ─────────────────────────────────────────
@@ -781,33 +905,60 @@ std::vector<std::pair<object_ref, object*>> transform_targets(context& gs) {
   return out;
 }
 
-/// @brief Hit-tests @p tool's gizmo (already drawn at @p pivot_screen/
-///        @p x_tip/@p y_tip by the caller) against @p mouse, and -- if a
+/// @brief Keeps @p frame of @p obj for the drag that begins (`held_frame()`).
+void hold_frame(gizmo_drag_state& state, const view_2d& base, object& obj, const gizmo_frame& frame) {
+  state.frame_stand = frame.view.stand;
+  state.frame_lift = frame.view.lift - object_layer_view(base, obj).lift;
+  state.frame_shift = frame.shift;
+}
+
+/// @brief The frame the drag on @p obj began in, in the current view.
+gizmo_frame held_frame(const gizmo_drag_state& state, const view_2d& base, object& obj) {
+  gizmo_frame out{object_layer_view(base, obj), state.frame_shift};
+  out.view.lift += state.frame_lift;
+  out.view.stand = state.frame_stand;
+  return out;
+}
+
+/// @brief The gizmo as drawn this frame, for hit-testing.
+struct shown_gizmo {
+  gizmo_frame plane;    ///< Ground moves, rotation and scale.
+  gizmo_frame standing; ///< Height, and every move from the side.
+  vec2 pivot{};         ///< World position.
+  std::vector<gizmo_axis> axes;
+};
+
+/// @brief Hit-tests @p tool's gizmo @p shown against @p mouse, and -- if a
 ///        handle was hit -- fills in @p state to begin dragging it.
 void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
-    const std::vector<std::pair<object_ref, object*>>& targets, bool orbit, const view_2d& view, ImVec2 mouse, vec2 pivot_world, ImVec2 pivot_screen, vec2 axis_x, vec2 axis_y,
-    ImVec2 x_tip, ImVec2 y_tip, bool world_axes) {
+    const std::vector<std::pair<object_ref, object*>>& targets, bool orbit, const view_2d& base,
+    const shown_gizmo& shown, ImVec2 mouse, bool world_axes) {
   auto dist = [](ImVec2 a, ImVec2 b) {
     float dx = a.x - b.x, dy = a.y - b.y;
     return std::sqrt(dx * dx + dy * dy);
   };
 
+  const vec2 pivot_world = shown.pivot;
   gizmo_handle picked = gizmo_handle::none;
   vec2 picked_axis{1.0f, 0.0f};
   if (tool == transform_tool::rotate) {
-    if (std::abs(dist(mouse, pivot_screen) - kGizmoRotateRadius) <= kGizmoRotateHitBand)
-      picked = gizmo_handle::rotate;
-  } else {
-    bool is_scale = tool == transform_tool::scale;
-    if (dist(mouse, pivot_screen) <= kGizmoHandleHitRadius) {
-      picked = is_scale ? gizmo_handle::scale_free : gizmo_handle::move_free;
-    } else if (dist(mouse, x_tip) <= kGizmoHandleHitRadius) {
-      picked = is_scale ? gizmo_handle::scale_x : gizmo_handle::move_x;
-      picked_axis = axis_x;
-    } else if (dist(mouse, y_tip) <= kGizmoHandleHitRadius) {
-      picked = is_scale ? gizmo_handle::scale_y : gizmo_handle::move_y;
-      picked_axis = axis_y;
+    const std::vector<ImVec2> ring = rotate_ring(shown.plane, pivot_world);
+    for (size_t i = 0; i < ring.size(); ++i) {
+      const vec2 a = to_vec(ring[i]), ab = to_vec(ring[(i + 1) % ring.size()]) - a, ap = to_vec(mouse) - a;
+      const float t = std::clamp(ap.dot(ab) / std::max(ab.dot(ab), 1e-3f), 0.0f, 1.0f);
+      if ((ap - ab * t).length() <= kGizmoRotateHitBand)
+        picked = gizmo_handle::rotate;
     }
+  } else if (dist(mouse, shown.plane.screen(pivot_world)) <= kGizmoHandleHitRadius) {
+    picked = tool == transform_tool::scale ? gizmo_handle::scale_free : gizmo_handle::move_free;
+  } else {
+    float nearest = kGizmoHandleHitRadius;
+    for (const gizmo_axis& axis : shown.axes)
+      if (const float d = dist(mouse, axis.tip); d <= nearest) {
+        nearest = d;
+        picked = axis.handle;
+        picked_axis = axis.dir;
+      }
   }
   if (picked == gizmo_handle::none)
     return;
@@ -835,14 +986,14 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
   if (state.targets.empty())
     return;
 
-  vec2 mouse_world = view.to_world(to_vec(mouse));
+  const gizmo_frame& frame = picked == gizmo_handle::move_z ? shown.standing : shown.plane;
+  vec2 mouse_world = frame.world(mouse);
   vec2 d = mouse_world - pivot_world;
 
   state.handle = picked;
   state.target = state.targets.front().ref;
-  state.start_height = height_of(*targets.front().second);
-  // Turning a group about a point would move objects in depth from the side.
-  state.orbit = orbit && view.pitch != view_pitch::side;
+  hold_frame(state, base, *targets.front().second, frame);
+  state.orbit = orbit;
   state.pivot_world = pivot_world;
   state.axis_dir_world = picked_axis;
   state.start_mouse_world = mouse_world;
@@ -941,13 +1092,15 @@ void begin_bone_drag(gizmo_drag_state& state, context& gs, key_t scene_name, con
   object* grandparent = parent ? parent_of(*parent) : nullptr;
 
   gizmo_handle handle = gizmo_handle::bone_fk;
-  if (root_joint || ImGui::GetIO().KeyAlt)
+  if (root_joint && base.pitch == view_pitch::side)
+    handle = gizmo_handle::move_free; // across the screen and in height
+  else if (root_joint || ImGui::GetIO().KeyAlt)
     handle = gizmo_handle::bone_move;
   else if (ImGui::GetIO().KeyShift && pose_of_object(grandparent))
     handle = gizmo_handle::bone_ik;
 
   std::vector<object*> moved;
-  if (handle == gizmo_handle::bone_move)
+  if (handle == gizmo_handle::bone_move || handle == gizmo_handle::move_free)
     moved = {&child};
   else if (handle == gizmo_handle::bone_fk)
     moved = {parent};
@@ -967,12 +1120,18 @@ void begin_bone_drag(gizmo_drag_state& state, context& gs, key_t scene_name, con
     t.start_position = static_cast<vec2>(vec2_field_view((*pose)["position"_key]));
     t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
     t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
+    t.start_z = pose->z();
     state.targets.push_back(t);
   }
   state.handle = handle;
   state.target = state.targets.front().ref;
   state.bone_child = object_ref{scene_name, child.id()};
-  state.start_mouse_world = object_view(base, child).to_world(to_vec(ImGui::GetMousePos()));
+  // The plane the joint is drawn in (`collect_bones()`).
+  gizmo_frame frame{standing_view(object_view(base, child), child)};
+  if (handle == gizmo_handle::move_free && !frame.view.stand)
+    frame.view.stand = child.world_transform().apply({0.0f, 0.0f});
+  hold_frame(state, base, child, frame);
+  state.start_mouse_world = frame.world(ImGui::GetMousePos());
 }
 
 void update_bone_drag(gizmo_drag_state& state, context& gs, vec2 mouse_world, bool snap) {
@@ -1066,14 +1225,9 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
   // The primary object's own layer view: mouse motion converts into that
   // layer's units, so snapping to kGridSize lands on the active layer's grid
   // (spec/25_camera_parallax/DESIGN.md section 5).
-  view_2d view = object_view(base, *obj);
-  // From the side the drag moves along the screen's x and in elevation.
-  const bool side = view.pitch == view_pitch::side;
-  if (side) {
-    view.lift += state.start_height - height_of(*obj);
-    view.stand = state.pivot_world;
-  }
-  vec2 mouse_world = view.to_world(to_vec(ImGui::GetMousePos()));
+  const gizmo_frame frame = held_frame(state, base, *obj);
+  const view_2d& view = frame.view;
+  vec2 mouse_world = frame.world(ImGui::GetMousePos());
   const bool snap = ImGui::GetIO().KeyCtrl;
   const gizmo_target& primary = state.targets.front();
   const bool single = state.targets.size() == 1;
@@ -1094,16 +1248,18 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
       break;
     case gizmo_handle::move_x:
     case gizmo_handle::move_y:
+    case gizmo_handle::move_z:
     case gizmo_handle::move_free: {
       vec2 total = mouse_world - state.start_mouse_world;
-      vec2 delta =
-          state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
-      if (side && view.level_height > 0.0f) {
+      if (state.handle == gizmo_handle::move_z || view.pitch == view_pitch::side) {
         // Screen up is height, screen x a floor direction; depth stays.
-        float rise = -delta.y;
-        vec2 across = view.unturn_vector({delta.x, 0.0f});
+        const bool rises = state.handle == gizmo_handle::move_z || state.handle == gizmo_handle::move_free;
+        float rise = rises ? -total.y : 0.0f;
+        vec2 across =
+            state.handle == gizmo_handle::move_z ? vec2{0.0f, 0.0f} : view.unturn_vector({total.x, 0.0f});
         if (snap) {
-          rise = snap_to_step(primary.start_z + rise, view.level_height) - primary.start_z;
+          if (rises)
+            rise = snap_to_step(primary.start_z + rise, view.level_height) - primary.start_z;
           const vec2 to = primary.start_world + across;
           if (across.x != 0.0f)
             across.x = snap_to_step(to.x, kGridSize) - primary.start_world.x;
@@ -1117,6 +1273,8 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
           }
         break;
       }
+      vec2 delta =
+          state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
       if (snap) {
         // The primary object lands on the grid; the others keep their offsets.
         vec2 snapped = primary.start_world + delta;
@@ -1375,7 +1533,7 @@ bool try_begin_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& ba
           ui::with_fixed_size(*parent_rect, state.rect_start, axis, axis == 0 ? shown.x : shown.y);
   }
   state.rect_parent_inverse = parent ? parent->world_transform().inverse() : transform2d{};
-  state.start_mouse_world = view.to_world(to_vec(mouse));
+  state.start_mouse_world = pointer_on(view, to_vec(mouse));
   return true;
 }
 
@@ -1387,7 +1545,7 @@ void update_rect_drag(gizmo_drag_state& state, context& gs, const view_2d& base)
     state.handle = gizmo_handle::none;
     return;
   }
-  const vec2 now = object_view(base, *obj).to_world(to_vec(ImGui::GetMousePos()));
+  const vec2 now = pointer_on(object_view(base, *obj), to_vec(ImGui::GetMousePos()));
   const vec2 delta = state.rect_parent_inverse.apply_vector(now - state.start_mouse_world);
   ui::rect_spec start = state.rect_start;
   for (int axis = 0; axis < 2; ++axis) {
@@ -1494,24 +1652,37 @@ object* light_gizmo_target(context& gs, light_component** light_out = nullptr) {
   return obj;
 }
 
-/// @brief The view the light gizmo of @p obj is drawn and dragged in. From the
-///        side it stands where the light is lit from: at its height above the
-///        object (spec/55_side_view).
+/// @brief The view the light gizmo of @p obj is drawn and dragged in: the
+///        floor, or from the side the view plane. There a Point light's stands
+///        where it is lit from, at its height above its floor point
+///        (spec/55_side_view), a Directional one's at its object.
 view_2d light_gizmo_view(const view_2d& base, object& obj, const light_component& light) {
   view_2d view = object_view(base, obj);
   if (view.pitch == view_pitch::side) {
-    const light_placement place = light.placement(obj.world_transform());
-    view.lift += place.height;
-    view.stand = place.floor;
+    if (light.light_type() == "Point"_key) {
+      const light_placement place = light.placement(obj.world_transform());
+      view.lift += place.height;
+      view.stand = place.floor;
+    } else {
+      view.stand = obj.world_transform().apply({0.0f, 0.0f});
+    }
   }
   return view;
 }
 
-spot_shape spot_shape_of(object& obj, const light_component& light) {
+/// @brief The direction the light gizmo of @p obj points in @p view (its
+///        `light_gizmo_view()`): from the side, the turned direction the
+///        lighting pass uses in the view plane.
+vec2 light_forward(const view_2d& view, object& obj) {
+  const vec2 forward = safe_normalized(obj.world_transform().apply_vector({0.0f, -1.0f}), {0.0f, -1.0f});
+  return view.pitch == view_pitch::side ? view.turn_vector(forward) : forward;
+}
+
+spot_shape spot_shape_of(const view_2d& view, object& obj, const light_component& light) {
   const transform2d world = obj.world_transform();
   spot_shape shape;
   shape.center = light.placement(world).floor;
-  shape.forward = safe_normalized(world.apply_vector({0.0f, -1.0f}), {0.0f, -1.0f});
+  shape.forward = light_forward(view, obj);
   shape.outer_radius = light.range();
   shape.inner_radius = light.inner_range();
   shape.outer_angle = light.outer_angle();
@@ -1519,11 +1690,11 @@ spot_shape spot_shape_of(object& obj, const light_component& light) {
   return shape;
 }
 
-sun_shape sun_shape_of(object& obj, const light_component& light) {
+sun_shape sun_shape_of(const view_2d& view, object& obj, const light_component& light) {
   const transform2d world = obj.world_transform();
   sun_shape shape;
   shape.origin = world.apply({0.0f, 0.0f});
-  shape.forward = safe_normalized(world.apply_vector({0.0f, -1.0f}), {0.0f, -1.0f});
+  shape.forward = light_forward(view, obj);
   shape.elevation = std::clamp(light.elevation_radians() * (180.0f / kPi), 0.0f, 90.0f);
   return shape;
 }
@@ -1661,8 +1832,11 @@ void draw_viewer_gizmo(ImDrawList* dl, const view_2d& view, layer& lyr, object& 
     dl->AddLine(centre, outline.front(), kRangeColor, 1.5f);
     dl->AddLine(centre, outline.back(), kRangeColor, 1.5f);
   }
-  if (viewer.near_radius() > 0.0f)
-    dl->AddCircle(centre, viewer.near_radius() * view.zoom, kRangeColor, 0, 1.0f);
+  if (viewer.near_radius() > 0.0f) {
+    outline.clear();
+    arc_points(outline, view, at, forward, viewer.near_radius(), 0.0f, 360.0f);
+    dl->AddPolyline(outline.data(), static_cast<int>(outline.size()), kRangeColor, ImDrawFlags_None, 1.0f);
+  }
 }
 
 /// @brief Starts a light gizmo drag when @p mouse is on a handle of the
@@ -1674,8 +1848,8 @@ bool try_begin_light_drag(gizmo_drag_state& state, context& gs, const view_2d& b
     return false;
   const view_2d view = light_gizmo_view(base, *obj, *light);
   const bool directional = light->light_type() == "Directional"_key;
-  const spot_shape spot = directional ? spot_shape{} : spot_shape_of(*obj, *light);
-  const sun_shape sun = directional ? sun_shape_of(*obj, *light) : sun_shape{};
+  const spot_shape spot = directional ? spot_shape{} : spot_shape_of(view, *obj, *light);
+  const sun_shape sun = directional ? sun_shape_of(view, *obj, *light) : sun_shape{};
   auto near_handle = [&](vec2 world) {
     const vec2 screen = view.to_screen(world);
     return std::hypot(screen.x - mouse.x, screen.y - mouse.y) <= kLightHandleHitRadius;
@@ -1702,7 +1876,7 @@ bool try_begin_light_drag(gizmo_drag_state& state, context& gs, const view_2d& b
     state.light_start_raw[i] = light->get_as<float>(key_t{kLightRawFields[i]}, kLightRawDefaults[i]);
   auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key));
   state.light_start_rotation = pose ? pose->get_as<float>("rotation"_key, 0.0f) : 0.0f;
-  state.start_mouse_world = view.to_world(to_vec(mouse));
+  state.start_mouse_world = pointer_on(view, to_vec(mouse));
   return true;
 }
 
@@ -1714,7 +1888,7 @@ void update_light_drag(gizmo_drag_state& state, context& gs, const view_2d& base
     state.handle = gizmo_handle::none;
     return;
   }
-  const vec2 mouse = light_gizmo_view(base, *obj, *light).to_world(to_vec(ImGui::GetMousePos()));
+  const vec2 mouse = pointer_on(light_gizmo_view(base, *obj, *light), to_vec(ImGui::GetMousePos()));
   const bool snap = ImGui::GetIO().KeyCtrl;
   auto set = [&](const char* name, float value) { (*light)[key_t{name}] = value; };
   switch (state.light_handle) {
@@ -2459,11 +2633,17 @@ std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, c
       viewport_icon_item item;
       item.obj = &obj;
       const view_2d view = object_view(base, obj);
-      item.center = to_im(view.to_screen(obj.world_transform().apply(vec2{0.0f, 0.0f})));
+      const vec2 origin = obj.world_transform().apply({0.0f, 0.0f});
+      item.center = make_gizmo_frame(base, obj, origin, true).screen(origin);
       item.icon = cls.icon;
       if (auto* light = dynamic_cast<light_component*>(&comp)) {
-        if (light->light_type() == "Point"_key)
-          item.floor = to_im(view.to_screen(light->placement(obj.world_transform()).floor));
+        if (light->light_type() == "Point"_key) {
+          // The light hangs straight above its floor point in every view.
+          view_2d stem = view;
+          stem.stand = light->placement(obj.world_transform()).floor;
+          item.center = to_im(stem.to_screen(origin));
+          item.floor = to_im(stem.to_screen(*stem.stand));
+        }
       }
       if (!cls.tint_field.empty()) {
         const auto* rgb = comp.findField<std::vector<float>>(key_t{cls.tint_field});
@@ -3799,6 +3979,44 @@ void handle_prefab_drop(const wish::context& s, const view_2d& base, key_t scene
   ImGui::EndDragDropTarget();
 }
 
+/// @brief Sets the zoom of the Scene view @p node, showing @p base, to
+///        @p new_zoom, keeping what a layer of scale @p anchor_scale shows
+///        under @p mouse there: a ground point, or from the side a column and
+///        height.
+void zoom_view_at(wish::ui_element& node, const view_2d& base, float anchor_scale, float new_zoom, vec2 mouse) {
+  const float new_layer_zoom = new_zoom * anchor_scale;
+  node["camera_zoom"_key] = new_zoom;
+  vec2_field_view camera_position_view(node["camera_position"_key]);
+  if (base.pitch == view_pitch::side) {
+    const vec2 screen_rel = mouse - base.origin - base.size * 0.5f;
+    const float k = 1.0f / (base.zoom * anchor_scale) - 1.0f / new_layer_zoom;
+    camera_position_view = base.camera + base.unturn_vector({screen_rel.x * k, 0.0f});
+    node["camera_height"_key] = -base.lift - screen_rel.y * k;
+    return;
+  }
+  // Ground positions move with the camera, so the difference is the shift
+  // that keeps the point under the cursor (with perspective too).
+  const view_2d anchor = base.for_scale(anchor_scale);
+  view_2d zoomed = anchor;
+  zoomed.zoom = new_layer_zoom;
+  camera_position_view = base.camera + (anchor.to_world(mouse) - zoomed.to_world(mouse));
+}
+
+/// @brief Moves the camera of the Scene view @p node, showing @p base, so that
+///        what a layer of scale @p anchor_scale shows follows the mouse, which
+///        moved by @p moved to @p mouse; from the side, across and in height.
+void pan_view(wish::ui_element& node, const view_2d& base, float anchor_scale, vec2 mouse, vec2 moved) {
+  vec2_field_view camera_position_view(node["camera_position"_key]);
+  if (base.pitch == view_pitch::side) {
+    const float zoom = base.zoom * anchor_scale;
+    node["camera_height"_key] = -base.lift + moved.y / zoom;
+    camera_position_view = base.camera - base.unturn_vector({moved.x / zoom, 0.0f});
+    return;
+  }
+  const view_2d anchor = base.for_scale(anchor_scale);
+  camera_position_view = base.camera - (anchor.to_world(mouse) - anchor.to_world(mouse - moved));
+}
+
 /// @brief Draws the current tool's gizmo for the current selection (if any)
 ///        and drives its click-and-drag interaction, plus the "Pan" tool's
 ///        click-and-drag camera control and viewport click-to-select --
@@ -3873,23 +4091,7 @@ void draw_and_handle_gizmo(
     const float new_zoom = std::clamp(camera_zoom * std::pow(1.15f, wheel), kMinCameraZoom, kMaxCameraZoom);
     const vec2 mouse = to_vec(ImGui::GetMousePos());
     const view_2d anchor = base.for_scale(anchor_scale);
-    const float new_layer_zoom = new_zoom * anchor_scale;
-    auto& mut_node = const_cast<wish::ui_element&>(node);
-    mut_node["camera_zoom"_key] = new_zoom;
-    vec2_field_view camera_position_view(mut_node["camera_position"_key]);
-    if (base.pitch == view_pitch::side) {
-      // Keep the column and height under the cursor.
-      const vec2 screen_rel = mouse - base.origin - base.size * 0.5f;
-      const float k = 1.0f / (camera_zoom * anchor_scale) - 1.0f / new_layer_zoom;
-      camera_position_view = base.camera + base.unturn_vector({screen_rel.x * k, 0.0f});
-      mut_node["camera_height"_key] = -base.lift - screen_rel.y * k;
-    } else {
-      // Ground positions move with the camera, so the difference is the shift
-      // that keeps the point under the cursor (with perspective too).
-      view_2d zoomed = anchor;
-      zoomed.zoom = new_layer_zoom;
-      camera_position_view = base.camera + (anchor.to_world(mouse) - zoomed.to_world(mouse));
-    }
+    zoom_view_at(const_cast<wish::ui_element&>(node), base, anchor_scale, new_zoom, mouse);
   }
 
   // 1. Continue or end whatever drag (if any) is already in progress. This
@@ -3899,19 +4101,7 @@ void draw_and_handle_gizmo(
   //    same "capture until release" feel every real click-drag UI has.
   if (state.handle == gizmo_handle::camera_pan) {
     ImGuiIO& io = ImGui::GetIO();
-    auto& mut_node = const_cast<wish::ui_element&>(node);
-    vec2_field_view camera_position_view(mut_node["camera_position"_key]);
-    const float pan_zoom = camera_zoom * anchor_scale;
-    const vec2 moved = to_vec(io.MouseDelta);
-    if (base.pitch == view_pitch::side) {
-      mut_node["camera_height"_key] = -base.lift + moved.y / pan_zoom;
-      camera_position_view = base.camera - base.unturn_vector({moved.x / pan_zoom, 0.0f});
-    } else {
-      // The grabbed ground point follows the mouse.
-      const view_2d anchor = base.for_scale(anchor_scale);
-      const vec2 mouse = to_vec(io.MousePos);
-      camera_position_view = base.camera - (anchor.to_world(mouse) - anchor.to_world(mouse - moved));
-    }
+    pan_view(const_cast<wish::ui_element&>(node), base, anchor_scale, to_vec(io.MousePos), to_vec(io.MouseDelta));
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       state.handle = gizmo_handle::none;
     return;
@@ -3942,14 +4132,7 @@ void draw_and_handle_gizmo(
   }
 
   // 2. Draw the gizmo for the current tool/selection, if any.
-  vec2 pivot_world{};
-  vec2 axis_x{1.0f, 0.0f};
-  vec2 axis_y{0.0f, 1.0f};
-  ImVec2 pivot_screen{};
-  ImVec2 x_tip{};
-  ImVec2 y_tip{};
-  bool have_gizmo = false;
-  view_2d view = base;
+  std::optional<shown_gizmo> gizmo;
 
   std::vector<std::pair<object_ref, object*>> targets;
   bool orbit = false;
@@ -3971,9 +4154,9 @@ void draw_and_handle_gizmo(
       ImDrawList* dl = ImGui::GetWindowDrawList();
       dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
       if (light->light_type() == "Directional"_key)
-        draw_sun_gizmo(dl, light_view, sun_shape_of(*obj, *light), active);
+        draw_sun_gizmo(dl, light_view, sun_shape_of(light_view, *obj, *light), active);
       else
-        draw_spot_gizmo(dl, light_view, spot_shape_of(*obj, *light), active);
+        draw_spot_gizmo(dl, light_view, spot_shape_of(light_view, *obj, *light), active);
       dl->PopClipRect();
     }
   }
@@ -4004,16 +4187,14 @@ void draw_and_handle_gizmo(
       // and scale treat their positions.
       object* obj = targets.front().second;
       const pivot_mode mode = gs.editor_manager->current_pivot_mode();
-      have_gizmo = true;
-      view = object_view(base, *obj);
-      if (view.pitch == view_pitch::side)
-        view.stand = state.handle != gizmo_handle::none ? state.pivot_world : obj->world_transform().apply({0.0f, 0.0f});
+      const bool side = object_view(base, *obj).pitch == view_pitch::side;
       transform2d world = obj->world_transform();
-      pivot_world = world.apply({0.0f, 0.0f});
-      axis_x = safe_normalized(world.apply_vector({1.0f, 0.0f}), {1.0f, 0.0f});
-      axis_y = safe_normalized(world.apply_vector({0.0f, 1.0f}), {0.0f, 1.0f});
+      vec2 pivot_world = world.apply({0.0f, 0.0f});
+      vec2 axis_x = safe_normalized(world.apply_vector({1.0f, 0.0f}), {1.0f, 0.0f});
+      vec2 axis_y = safe_normalized(world.apply_vector({0.0f, 1.0f}), {0.0f, 1.0f});
       if (targets.size() > 1) {
-        orbit = mode != pivot_mode::individual;
+        // From the side, turning a group would move objects in depth.
+        orbit = mode != pivot_mode::individual && !side;
         if (mode == pivot_mode::center) {
           vec2 lo = pivot_world, hi = pivot_world;
           for (const auto& target : targets) {
@@ -4033,18 +4214,28 @@ void draw_and_handle_gizmo(
         axis_x = {1.0f, 0.0f};
         axis_y = {0.0f, 1.0f};
       }
-      pivot_screen = to_im(view.to_screen(pivot_world));
-      x_tip = to_im(view.to_screen(pivot_world + axis_x * (kGizmoArmLength / view.zoom)));
-      y_tip = to_im(view.to_screen(pivot_world + axis_y * (kGizmoArmLength / view.zoom)));
+      // Rotation and scale act on what is drawn: on a billboard in its own
+      // plane, which faces the viewer, else (and to move a group's objects
+      // about its pivot) on the ground.
+      const bool moves = tool == transform_tool::move;
+      const bool standing = side || (!moves && !orbit && drawn_upright(*obj));
+      gizmo = shown_gizmo{make_gizmo_frame(base, *obj, pivot_world, standing),
+          make_gizmo_frame(base, *obj, pivot_world, true), pivot_world, {}};
+      const float arm = kGizmoArmLength / gizmo->plane.view.zoom;
+      if (moves)
+        gizmo->axes = move_axes(gizmo->plane, gizmo->standing, pivot_world, axis_x, axis_y);
+      else if (tool == transform_tool::scale)
+        gizmo->axes = {
+            {gizmo_handle::scale_x, axis_x, gizmo->plane.screen(pivot_world + axis_x * arm), kGizmoAxisXColor},
+            {gizmo_handle::scale_y, axis_y, gizmo->plane.screen(pivot_world + axis_y * arm), kGizmoAxisYColor}};
 
       ImDrawList* dl = ImGui::GetWindowDrawList();
-      if (tool == transform_tool::rotate) {
-        const vec2 shown = view.turn_vector(axis_x);
-        draw_rotate_gizmo(dl, pivot_screen, kGizmoRotateRadius, std::atan2(shown.y, shown.x),
-            state.handle == gizmo_handle::rotate);
-      } else {
-        draw_move_or_scale_gizmo(dl, tool, pivot_screen, x_tip, y_tip, state.handle);
-      }
+      dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
+      if (tool == transform_tool::rotate)
+        draw_rotate_gizmo(dl, gizmo->plane, pivot_world, axis_x, state.handle == gizmo_handle::rotate);
+      else
+        draw_move_or_scale_gizmo(dl, tool, gizmo->plane.screen(pivot_world), gizmo->axes, state.handle);
+      dl->PopClipRect();
     }
   }
 
@@ -4062,9 +4253,9 @@ void draw_and_handle_gizmo(
         try_begin_rect_drag(state, mut_gs, base, ImGui::GetMousePos())) {
       // Grabbed the selected UI element's rect; no click-to-select.
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-      if (have_gizmo) {
-        try_begin_gizmo_drag(state, tool, targets, orbit, view, ImGui::GetMousePos(), pivot_world, pivot_screen,
-            axis_x, axis_y, x_tip, y_tip, gs.editor_manager->current_gizmo_space() == gizmo_space::world);
+      if (gizmo) {
+        try_begin_gizmo_drag(state, tool, targets, orbit, base, *gizmo, ImGui::GetMousePos(),
+            gs.editor_manager->current_gizmo_space() == gizmo_space::world);
       }
       // Click-to-select: whenever the click didn't grab a gizmo handle --
       // either because there was no gizmo to grab (no selection, or the
@@ -4332,6 +4523,21 @@ void render_grid_overlay(const view_2d& view) {
   dl->PopClipRect();
 }
 
+/// @brief Screen corners of @p obj's local rect @p local as @p obj is drawn in
+///        @p base: at its height, standing up or lying on the ground.
+std::array<ImVec2, 4> drawn_corners(const view_2d& base, object& obj, const rect& local) {
+  view_2d view = standing_view(object_view(base, obj), obj);
+  transform2d world = obj.world_transform();
+  if (!view.stand && view.heading != view_heading::north && drawn_upright(obj)) {
+    // An upright sprite stays standing in a turned view.
+    world = view.view_transform(world, true, object_floor_offset(obj));
+    view = view.facing_north();
+  }
+  auto at = [&](float x, float y) { return to_im(view.to_screen(world.apply({x, y}))); };
+  return {at(local.min.x, local.min.y), at(local.max.x, local.min.y), at(local.max.x, local.max.y),
+      at(local.min.x, local.max.y)};
+}
+
 /// @brief Dims the already-composited image, then draws every visible mesh
 ///        cell's outline on top -- `editor_manager::viewport_debug_view::wireframe`'s
 ///        implementation (see the section comment above for why this is an
@@ -4347,20 +4553,13 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
-    const view_2d view = layer_view(base, lyr);
-    auto to_screen = [&](vec2 world) { return to_im(view.to_screen(world)); };
-    for (const mesh_cell_ref& cell : lyr.query(view.visible_rect())) {
+    for (const mesh_cell_ref& cell : lyr.query(layer_view(base, lyr).visible_rect())) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
       if (!mesh)
         continue;
-      rect local = mesh->local_cell_rect(cell.cell_index);
-      transform2d world = obj->world_transform();
-      ImVec2 p1 = to_screen(world.apply({local.min.x, local.min.y}));
-      ImVec2 p2 = to_screen(world.apply({local.max.x, local.min.y}));
-      ImVec2 p3 = to_screen(world.apply({local.max.x, local.max.y}));
-      ImVec2 p4 = to_screen(world.apply({local.min.x, local.max.y}));
-      dl->AddQuad(p1, p2, p3, p4, kWireframeLineColor, 1.5f);
+      const auto p = drawn_corners(base, *obj, mesh->local_cell_rect(cell.cell_index));
+      dl->AddQuad(p[0], p[1], p[2], p[3], kWireframeLineColor, 1.5f);
     }
   });
 }
@@ -4596,7 +4795,7 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
     const auto& edges = layer_edges[static_cast<size_t>(it - occluder_layers.begin())];
     if (occlusion::polygons_containing(edges, floor, 1.0f).empty())
       return;
-    const ImVec2 c = to_im(layer_view(base, lyr).to_screen(floor));
+    const ImVec2 c = to_im(object_view(base, obj).to_screen(floor));
     dl->AddLine({c.x - 6, c.y - 6}, {c.x + 6, c.y + 6}, kInsideColor, 2.5f);
     dl->AddLine({c.x - 6, c.y + 6}, {c.x + 6, c.y - 6}, kInsideColor, 2.5f);
   });
@@ -4718,6 +4917,9 @@ const std::vector<sketch_prim>& cached_element_primitives(const sketch_element& 
 ///        onion-paper effect, only when several are visible), the active
 ///        sketch last at its own opacity. Elements are culled to the view.
 void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha) {
+  // Drawings on the ground say nothing edge on.
+  if (view.pitch == view_pitch::side)
+    return;
   struct entry {
     sketch_layer* layer;
     bool active;
@@ -4798,12 +5000,7 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
   // Wheel zoom about the cursor.
   if (hovered && io.MouseWheel != 0.0f && !tool.gesture_active()) {
     const float new_zoom = std::clamp(base.zoom * std::pow(1.15f, io.MouseWheel), kMinCameraZoom, kMaxCameraZoom);
-    const vec2 mouse = to_vec(ImGui::GetMousePos());
-    const vec2 under = base.to_world(mouse);
-    mut_node["camera_zoom"_key] = new_zoom;
-    vec2_field_view cam(mut_node["camera_position"_key]);
-    const vec2 rel = base.ground_vector(mouse - base.origin - base.size * 0.5f);
-    cam = vec2{under.x - rel.x / new_zoom, under.y - rel.y / new_zoom};
+    zoom_view_at(mut_node, base, 1.0f, new_zoom, to_vec(ImGui::GetMousePos()));
   }
   // Pan: middle drag, Space + left drag, or the hand tool.
   const bool panning = (hovered || ImGui::IsMouseDown(ImGuiMouseButton_Middle)) &&
@@ -4811,11 +5008,13 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
           (ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
               (ImGui::IsKeyDown(ImGuiKey_Space) || tool.tool() == sketch_tool_kind::hand)));
   if (panning && base.zoom != 0.0f) {
-    vec2_field_view cam(mut_node["camera_position"_key]);
-    const vec2 drag = base.ground_vector(to_vec(io.MouseDelta));
-    cam = vec2{base.camera.x - drag.x / base.zoom, base.camera.y - drag.y / base.zoom};
+    pan_view(mut_node, base, 1.0f, to_vec(io.MousePos), to_vec(io.MouseDelta));
     return;
   }
+
+  // Sketches lie on the ground, which a side view sees edge on.
+  if (base.pitch == view_pitch::side)
+    return;
 
   const vec2 world = base.to_world(to_vec(io.MousePos));
   const sketch_modifiers mods{io.KeyShift, io.KeyCtrl, io.KeyAlt};
@@ -4966,6 +5165,13 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
   gs.nav_manager->for_each_cell_in_view(sc, view.visible_rect(), [&](const nav_overlay_cell& cell) {
     if (!cell.depth && cell.level != shown_level)
       return;
+    // From the side, only the focused depth row: rows cover each other. A
+    // vertical-plane row seen along itself does not.
+    const vec2 mid = (cell.world_rect.min + cell.world_rect.max) * 0.5f;
+    if (view.pitch == view_pitch::side &&
+        (!cell.depth || view.heading == view_heading::north || view.heading == view_heading::south) &&
+        !in_focus_row(view, cell.depth ? vec2{mid.x, *cell.depth} : mid, sc.cell_size()))
+      return;
     auto at = [&](vec2 p) {
       return cell.depth || lift == 0.0f ? in_row(p, cell.depth) : to_im(view.to_screen_upright(p, {p.x, p.y - lift}));
     };
@@ -4979,7 +5185,16 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view) {
     else
       color = kNavWalkableColor;
     const rect& r = cell.world_rect;
-    dl->AddQuadFilled(at(r.min), at({r.max.x, r.min.y}), at(r.max), at({r.min.x, r.max.y}), color);
+    const ImVec2 q[4] = {at(r.min), at({r.max.x, r.min.y}), at(r.max), at({r.min.x, r.max.y})};
+    ImVec2 lo = q[0], hi = q[0];
+    for (const ImVec2& p : q) {
+      lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+      hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+    }
+    if (hi.x - lo.x < 0.5f || hi.y - lo.y < 0.5f)
+      dl->AddLine(lo, hi, color, 3.0f); // edge on
+    else
+      dl->AddQuadFilled(q[0], q[1], q[2], q[3], color);
     if (cell.ramp_dx || cell.ramp_dy) {
       // A ramp cell: a tick from its centre uphill.
       const vec2 c = (r.min + r.max) * 0.5f;
@@ -5141,7 +5356,6 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
     if (!lyr.visible())
       return;
     const view_2d view = layer_view(base, lyr);
-    const view_2d north = view.facing_north();
     const rect seen = view.visible_rect();
     lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
       if (!map.has_structure() || !visible_in_tree(obj))
@@ -5155,6 +5369,8 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
               chunks.push_back(c);
       if (chunks.empty())
         return;
+      view_2d north = view.facing_north();
+      north.lift += placed_height(obj);
       face_view ramps;
       ramps.faces = kRampFaces;
       for (const wall_draw& w : visible_walls(map, chunks, 0.0, ramps)) {
@@ -5186,17 +5402,21 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
   dl->PopClipRect();
 }
 
-/// @brief Marks the walls seen edge on, which a flat view cannot draw.
+/// @brief Marks the walls seen edge on, which a flat view cannot draw. An
+///        isometric view looks along the cells' diagonals and has none.
 void render_side_walls(scene& sc, const view_2d& base) {
+  if (base.pitch == view_pitch::isometric)
+    return;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
-    const view_2d view = layer_view(base, lyr);
     lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
       if (!map.has_structure() || !visible_in_tree(obj))
         return;
+      const view_2d view = object_view(base, obj);
+      const bool side = view.pitch == view_pitch::side;
       std::vector<tile_coord> chunks;
       for (const face_ref& at : map.faces())
         for (tile_coord c : map.chunk_coords(std::nullopt, at))
@@ -5204,8 +5424,15 @@ void render_side_walls(scene& sc, const view_2d& base) {
             chunks.push_back(c);
       for (const wall_draw& w : visible_walls(map, chunks, 0.0)) {
         const vec2 a = view.turn(w.left), b = view.turn(w.right);
-        if (!w.flat() && std::abs(a.y - b.y) > std::abs(a.x - b.x))
-          dl->AddLine(to_im(view.to_screen(w.left)), to_im(view.to_screen(w.right)), IM_COL32(170, 200, 255, 220), 2.0f);
+        if (w.flat() || std::abs(a.y - b.y) <= std::abs(a.x - b.x))
+          continue;
+        auto at = [&](vec2 ground, float height) {
+          return to_im(view.to_screen_upright(ground, {ground.x, ground.y - height}));
+        };
+        // Down on it a wall is its foot, from the side an upright line.
+        const vec2 nearer = a.y > b.y ? w.left : w.right;
+        dl->AddLine(side ? at(nearer, w.bottom) : at(w.left, w.bottom),
+            side ? at(nearer, w.top) : at(w.right, w.bottom), IM_COL32(170, 200, 255, 220), 2.0f);
       }
     });
   });
@@ -5493,7 +5720,10 @@ void draw_view_compass(const view_2d& view) {
   constexpr float kRadius = 16.0f;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 c(view.origin.x + view.size.x - kRadius - 8.0f, view.origin.y + kRadius + 8.0f);
-  const vec2 north = view.turn_vector({0.0f, -1.0f});
+  // Along the ground as drawn, which an isometric view foreshortens.
+  vec2 north = view.turn_vector({0.0f, -1.0f});
+  north.y *= view.ground_squash();
+  north = safe_normalized(north, {0.0f, -1.0f});
   const ImVec2 tip(c.x + north.x * (kRadius - 3.0f), c.y + north.y * (kRadius - 3.0f));
   dl->AddCircleFilled(c, kRadius, IM_COL32(20, 20, 20, 170));
   dl->AddCircle(c, kRadius, IM_COL32(200, 200, 200, 200));
@@ -5514,30 +5744,19 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
     object* obj = resolve_object(gs, ref);
     if (!obj)
       continue;
-    const view_2d view = standing_view(object_view(base, *obj), *obj);
     // On a sorted layer, a cross marks the point the object is sorted by:
     // its group root's sort point (spec/27_sprite_sorting/DESIGN.md
     // section 9), drawn even for objects without visible bounds.
     layer* lyr = owning_layer_of(*obj);
-    if (lyr)
+    if (lyr) {
+      const view_2d view = standing_view(object_view(base, *obj), *obj);
       draw_sort_point_marker(*dl, to_im(view.to_screen(sort_point(group_root(*obj)))));
+    }
     auto bounds = object_local_bounds(*obj);
     if (!bounds)
       continue;
-    transform2d world = obj->world_transform();
-    view_2d shown = view;
-    const auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
-    if (!view.stand && view.heading != view_heading::north && mesh && !mesh->flat_on_ground()) {
-      // An upright sprite stays standing in a turned view.
-      world = view.view_transform(world, true, object_floor_offset(*obj));
-      shown = view.facing_north();
-    }
-    ImVec2 pts[4] = {
-        to_im(shown.to_screen(world.apply({bounds->min.x, bounds->min.y}))),
-        to_im(shown.to_screen(world.apply({bounds->max.x, bounds->min.y}))),
-        to_im(shown.to_screen(world.apply({bounds->max.x, bounds->max.y}))),
-        to_im(shown.to_screen(world.apply({bounds->min.x, bounds->max.y})))};
-    dl->AddPolyline(pts, 4, IM_COL32(255, 160, 40, 255), ImDrawFlags_Closed, 2.0f);
+    const auto pts = drawn_corners(base, *obj, *bounds);
+    dl->AddPolyline(pts.data(), 4, IM_COL32(255, 160, 40, 255), ImDrawFlags_Closed, 2.0f);
   }
   dl->PopClipRect();
 }

@@ -792,8 +792,28 @@ object. Per-Viewport drag state lives as `userdata` on the `Viewport` node
 (`gizmo_drag_state`), the same transient-node-scoped convention
 `object_parent`/`component_owner` already use in `src/scene/`.
 
-Gizmo alignment is **local-space**, not world-space: the Move/Scale arms and
-the Rotate ring's tick are drawn along the selected object's own
+**View directions.** A gizmo is drawn and dragged in a `gizmo_frame`: a plane
+about the pivot, which is drawn where the object's origin is (an upright
+sprite's above its floor pivot, a Point light's above its floor point).
+
+- **Move** has x (red) and y (green) on the ground raised to the pivot, and z
+  (blue, `move_z`) straight up the screen, dragging the pose's height only
+  (Ctrl: whole levels). From the side the ground is edge on, so only the world
+  axis running across the screen is shown, with z; the free handle moves both
+  and never changes depth. Side views use the world axes even in local space,
+  because position is x, y and height there. Where a turned top view points a
+  ground axis up too, the z arm is longer so both can be grabbed. Layers
+  without heights (screen space) have no z arm.
+- **Rotate and Scale** act on what is drawn: an upright sprite or text faces
+  the viewer, so its ring and arms stand in the screen's plane; anything else,
+  and a group moved about its pivot, uses the ground, where the ring is
+  foreshortened like the floor. From the side everything stands.
+
+The frame is held from the drag's start (`hold_frame()`), because the dragged
+object moves away from under it.
+
+Alignment is **local-space** by default (the toolbar can switch to world): the
+Move/Scale arms and the Rotate ring's tick are drawn along the selected object's own
 `world_transform()`-derived axes, so dragging the local-X arm always changes
 only `"position"`'s X component regardless of the object's or its parent's
 rotation — no
@@ -908,6 +928,8 @@ light shows an aim handle (rotates the object) and an elevation arc. The
 handle positions and drag results are world-space math in
 `src/imgui/light_gizmo.{hpp,cpp}` (exact under the ground perspective,
 unit-tested without ImGui); `genie_ui_renderer.cpp` draws and hit-tests them.
+They lie on the light's floor, or from the side in the view plane at the
+light's height, pointing the way the lighting pass turns them.
 Like the transform gizmo, a drag writes the fields live and
 `commit_light_drag()` records one undo step ("Edit light": the changed
 `set_field_command`s, or `set_rotation` for an aim). Inner values never exceed
@@ -962,7 +984,8 @@ The EditorShell's Scene panel bar and View menu carry a render-mode control
   `genie_ui_renderer.cpp`'s anonymous namespace). A nearer layer gets bigger
   cells, a farther one smaller; cells under 4 px are decimated by powers of
   two (spec/25_camera_parallax/DESIGN.md section 6.3).
-- **Wireframe**: implemented as an overlay (`render_wireframe_overlay()`
+- **Wireframe**: outlines sprites where each view draws them (`drawn_corners()`,
+  shared with the selection outline). Implemented as an overlay (`render_wireframe_overlay()`
   dims the composite with a scrim, then draws every visible mesh cell's
   outline via `ImDrawList::AddQuad()`) rather than a real GPU polygon-mode
   switch — a true wireframe fill mode would need new renderer-interface
@@ -977,6 +1000,9 @@ The EditorShell's Scene panel bar and View menu carry a render-mode control
   depth view: there is no depth buffer (spec/28_unified_deferred_rendering).
   `lighting` ("Lighting Only") is the same pass with white albedo and no
   emissive, so only the light contribution is visible.
+- **Flat overlays in side views**: the nav overlay draws the focused depth
+  row's cells edge on, as lines; sketches, drawn on the ground, are hidden and
+  not editable there (pan and zoom still work).
 - **Collider overlay**: `editor_manager::show_physics_overlay()` (View menu /
   toolbar "Show Colliders", transient like the grid) outlines rigidbody
   shapes (including their `"offset"`; green static, orange dynamic, blue

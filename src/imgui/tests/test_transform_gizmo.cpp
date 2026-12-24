@@ -29,8 +29,11 @@
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
+#include "src/scene/vision_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/navigation/nav_manager.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -1303,4 +1306,291 @@ TEST_F(GizmoTest, TurnedViewPicksAndMovesInWorldAxes) {
   const genie::vec2 at = obj->world_transform().apply({0.0f, 0.0f});
   EXPECT_NEAR(at.x, 50.0f, 0.5f);
   EXPECT_NEAR(at.y, 0.0f, 0.5f);
+}
+
+// ── Gizmos and overlays per view direction ──────────────────────────────────
+
+class ViewGizmoTest : public GizmoTest {
+ protected:
+  // The Scene windows' first views (editor_manager.cpp).
+  static constexpr int32_t kTop = 0, kSideNorth = 1, kSideEast = 2, kIsometric = 3;
+  static constexpr ImU32 kRed = IM_COL32(220, 60, 60, 255);
+  static constexpr ImU32 kGreen = IM_COL32(70, 200, 90, 255);
+  static constexpr ImU32 kBlue = IM_COL32(70, 130, 250, 255);
+
+  // Shows @p view with the camera on the origin's ground point.
+  void show(int32_t view, genie::transform_tool tool = genie::transform_tool::move) {
+    (*vp_)["view"_key] = view;
+    select_object();
+    ctx_->editor_manager->set_tool(tool);
+    frame(ImVec2(-1.0f, -1.0f));
+  }
+
+  // What is drawn in exactly @p color, relative to the viewport image.
+  std::optional<genie::rect> drawn(ImU32 color) {
+    std::optional<genie::rect> out;
+    ImGui::NewFrame();
+    ImGui::Begin(
+        "TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    genie::render_viewport(renderer_, *vp_, *ctx_);
+    item_min_ = ImGui::GetItemRectMin();
+    for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer) {
+      if (v.col != color)
+        continue;
+      const genie::vec2 p{v.pos.x - item_min_.x, v.pos.y - item_min_.y};
+      if (!out)
+        out = genie::rect{p, p};
+      out->min = {std::min(out->min.x, p.x), std::min(out->min.y, p.y)};
+      out->max = {std::max(out->max.x, p.x), std::max(out->max.y, p.y)};
+    }
+    ImGui::End();
+    ImGui::EndFrame();
+    return out;
+  }
+
+  static void expect_box(const std::optional<genie::rect>& got, float x0, float y0, float x1, float y1,
+      float tolerance = 2.0f) {
+    ASSERT_TRUE(got);
+    EXPECT_NEAR(got->min.x, x0, tolerance);
+    EXPECT_NEAR(got->min.y, y0, tolerance);
+    EXPECT_NEAR(got->max.x, x1, tolerance);
+    EXPECT_NEAR(got->max.y, y1, tolerance);
+  }
+
+  void drag(float x0, float y0, float x1, float y1, bool ctrl = false) {
+    frame(local_to_screen(x0, y0));
+    frame(local_to_screen(x0, y0), true);
+    frame(local_to_screen(x1, y1), true, false, ctrl);
+    frame(local_to_screen(x1, y1), false, false, ctrl);
+  }
+
+  genie::object& object_a() { return *genie::resolve_object(*ctx_, genie::object_ref{"GizmoScene"_key, object_id_}); }
+  float rotation() const { return pose()->get_as<float>("rotation"_key, 0.0f); }
+};
+
+TEST_F(ViewGizmoTest, MoveArmsPointAlongTheWorldAxesOfEachView) {
+  // The tips are discs of radius 6 (kGizmoTipSize), the arms 60 px.
+  show(kTop);
+  expect_box(drawn(kRed), 100, 94, 166, 106);
+  expect_box(drawn(kGreen), 94, 100, 106, 166);
+  expect_box(drawn(kBlue), 94, 34, 106, 100);
+  // From the side: the axis across the screen and height, never the depth.
+  show(kSideNorth);
+  expect_box(drawn(kRed), 100, 94, 166, 106);
+  EXPECT_FALSE(drawn(kGreen));
+  expect_box(drawn(kBlue), 94, 34, 106, 100);
+  show(kSideEast);
+  EXPECT_FALSE(drawn(kRed));
+  expect_box(drawn(kGreen), 100, 94, 166, 106);
+  expect_box(drawn(kBlue), 94, 34, 106, 100);
+  // Isometric: x runs down-right, y down-left, height straight up.
+  show(kIsometric);
+  expect_box(drawn(kRed), 100, 100, 148.4f, 127.2f);
+  expect_box(drawn(kGreen), 51.6f, 100, 100, 127.2f);
+  expect_box(drawn(kBlue), 94, 34, 106, 100);
+}
+
+TEST_F(ViewGizmoTest, TheHeightArmReachesPastAnArmItWouldCover) {
+  // Looking south, world +y is up on screen too.
+  ctx_->editor_manager->set_view_direction(genie::view_heading::south, kTop);
+  show(kTop);
+  expect_box(drawn(kGreen), 94, 34, 106, 100);
+  expect_box(drawn(kBlue), 94, 4, 106, 100);
+  drag(kPivotX, kPivotY - 90.0f, kPivotX, kPivotY - 100.0f);
+  EXPECT_NEAR(pose()->z(), 10.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+}
+
+TEST_F(ViewGizmoTest, ALayerWithoutHeightsHasNoHeightArm) {
+  scene_layer()["screen_space"_key] = true;
+  show(kTop);
+  EXPECT_TRUE(drawn(kRed));
+  EXPECT_FALSE(drawn(kBlue));
+}
+
+TEST_F(ViewGizmoTest, DraggingTheHeightArmMovesOnlyZInEveryView) {
+  for (const int32_t view : {kTop, kSideNorth, kSideEast, kIsometric}) {
+    SCOPED_TRACE(view);
+    show(view);
+    // Sideways motion is ignored.
+    drag(kPivotX, kPivotY - kArmLen, kPivotX + 15.0f, kPivotY - kArmLen - 25.0f);
+    EXPECT_NEAR(pose()->z(), 25.0f, 0.01f);
+    EXPECT_NEAR(pose_position().x, 0.0f, 0.01f);
+    EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+    ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+    EXPECT_NEAR(pose()->z(), 0.0f, 0.01f);
+    EXPECT_FALSE(ctx_->editor_manager->can_undo());
+  }
+}
+
+TEST_F(ViewGizmoTest, CtrlSnapsHeightToLevels) {
+  show(kIsometric);
+  drag(kPivotX, kPivotY - kArmLen, kPivotX, kPivotY - kArmLen - 33.0f, /*ctrl=*/true);
+  EXPECT_NEAR(pose()->z(), 40.0f, 0.01f); // levels of 20
+}
+
+TEST_F(ViewGizmoTest, HorizontalArmOfASideViewKeepsHeightAndDepth) {
+  pose()->set_z(7.0f);
+  show(kSideNorth);
+  drag(kPivotX + kArmLen, kPivotY - 7.0f, kPivotX + kArmLen + 30.0f, kPivotY + 20.0f, /*ctrl=*/true);
+  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+  EXPECT_NEAR(pose()->z(), 7.0f, 0.01f);
+}
+
+TEST_F(ViewGizmoTest, RotatingARaisedObjectFollowsTheMouseAroundItsPivot) {
+  pose()->set_z(40.0f); // drawn 40 px higher
+  for (const int32_t view : {kTop, kSideNorth, kSideEast, kIsometric}) {
+    SCOPED_TRACE(view);
+    show(view, genie::transform_tool::rotate);
+    // An upright sprite faces the viewer: a quarter turn on screen is one.
+    drag(kPivotX + kRotateRadius, kPivotY - 40.0f, kPivotX, kPivotY - 40.0f + kRotateRadius);
+    EXPECT_NEAR(rotation(), static_cast<float>(M_PI) / 2.0f, 0.01f);
+    ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  }
+}
+
+TEST_F(ViewGizmoTest, AFlatSpriteRotatesOnTheGround) {
+  object_a().find_component("SpriteComponent"_key)->operator[]("ground_orientation"_key) = "Flat"_key;
+  show(kIsometric, genie::transform_tool::rotate);
+  // The ring is foreshortened 2:1.
+  expect_box(drawn(IM_COL32(90, 170, 240, 255)), 54, 77, 146, 123, 2.5f);
+  // Its rightmost point is world (1, -1), its lowest (1, 1).
+  drag(kPivotX + kRotateRadius, kPivotY, kPivotX, kPivotY + kRotateRadius * 0.5f);
+  EXPECT_NEAR(rotation(), static_cast<float>(M_PI) / 2.0f, 0.02f);
+}
+
+TEST_F(ViewGizmoTest, ScalingARaisedObjectIsRelativeToItsPivot) {
+  pose()->set_z(40.0f);
+  show(kIsometric, genie::transform_tool::scale);
+  drag(kPivotX, kPivotY - 40.0f + kArmLen, kPivotX, kPivotY - 40.0f + 2.0f * kArmLen);
+  EXPECT_NEAR(pose_scale().x, 1.0f, 0.01f);
+  EXPECT_NEAR(pose_scale().y, 2.0f, 0.01f);
+}
+
+TEST_F(ViewGizmoTest, TheGizmoSitsOnTheOriginOfASpriteDrawnAboveItsFloorPoint) {
+  // The origin is 30 above the ground point the sprite stands on.
+  (*pose())["sort_offset"_key] = std::vector<float>{0.0f, 30.0f};
+  show(kSideNorth);
+  expect_box(drawn(kRed), 100, 64, 166, 76);
+  show(kIsometric);
+  // Ground point (0, 30) is at (78.8, 110.6).
+  expect_box(drawn(kBlue), 72.8f, 14.6f, 84.8f, 80.6f);
+}
+
+TEST_F(ViewGizmoTest, WireframeOutlinesAreWhereSpritesAreDrawn) {
+  constexpr ImU32 kWire = IM_COL32(255, 235, 60, 255);
+  pose()->set_z(40.0f);
+  for (int32_t view = 0; view < 4; ++view) {
+    SCOPED_TRACE(view);
+    ctx_->editor_manager->set_debug_view(genie::viewport_debug_view::wireframe, view);
+    show(view, genie::transform_tool::none);
+    // The 20x20 sprite stands facing the viewer, 40 up.
+    expect_box(drawn(kWire), 90, 50, 110, 70);
+  }
+}
+
+TEST_F(ViewGizmoTest, APointLightHangsAboveItsFloorPointInEveryView) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["floor_pivot"_key] = std::vector<float>{0.0f, 40.0f};
+  (*light)["range"_key] = 30.0f;
+  (*light)["color"_key] = std::vector<float>{1.0f, 0.0f, 1.0f};
+  object_a().set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  object_a().remove_component("SpriteComponent"_key);
+  ctx_->editor_manager->enter_edit_mode(*ctx_); // icons only draw outside play mode
+  // The stem, its floor ring (8x4) and the icon, in the light's color. The
+  // floor point (0, 40) is where each view shows it, the light 40 above it.
+  constexpr ImU32 kTint = IM_COL32(255, 0, 255, 255);
+  const genie::vec2 floors[4] = {{100, 140}, {100, 100}, {140, 100}, {71.7f, 114.1f}};
+  for (int32_t view = 0; view < 4; ++view) {
+    SCOPED_TRACE(view);
+    show(view);
+    const genie::vec2 f = floors[view];
+    const auto got = drawn(kTint);
+    ASSERT_TRUE(got);
+    EXPECT_NEAR((got->min.x + got->max.x) * 0.5f, f.x, 1.0f);
+    EXPECT_NEAR(got->max.y, f.y + 4.0f, 2.0f);
+    // The move gizmo sits on the light.
+    const auto up = drawn(kBlue);
+    ASSERT_TRUE(up);
+    EXPECT_NEAR((up->min.x + up->max.x) * 0.5f, f.x, 1.0f);
+    EXPECT_NEAR(up->max.y, f.y - 40.0f, 2.0f);
+  }
+}
+
+TEST_F(ViewGizmoTest, DraggingARaisedLightsAngleFollowsTheMouse) {
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["floor_pivot"_key] = std::vector<float>{0.0f, 40.0f};
+  (*light)["range"_key] = 60.0f;
+  (*light)["outer_angle"_key] = 90.0f;
+  object_a().set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  ctx_->editor_manager->enter_edit_mode(*ctx_); // no light gizmo while playing
+  pose()->set_z(40.0f); // the floor point is drawn at (100, 100)
+  show(kTop, genie::transform_tool::none);
+  drag(kPivotX + 42.4f, kPivotY - 42.4f, kPivotX + 60.0f, kPivotY);
+  EXPECT_NEAR(light->get_as<float>("outer_angle"_key, 0.0f), 180.0f, 1.0f);
+}
+
+TEST_F(ViewGizmoTest, TheNearRadiusOfAViewerLiesOnTheGround) {
+  auto viewer = dynamic::instantiate<genie::vision_component>("genie"_key, "VisionComponent"_key);
+  (*viewer)["range"_key] = 20.0f;
+  (*viewer)["near_radius"_key] = 40.0f;
+  object_a().set_component("VisionComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(viewer)});
+  constexpr ImU32 kRange = IM_COL32(120, 200, 255, 255);
+  show(kTop, genie::transform_tool::none);
+  expect_box(drawn(kRange), 60, 60, 140, 140);
+  show(kIsometric, genie::transform_tool::none);
+  expect_box(drawn(kRange), 60, 80, 140, 120);
+}
+
+TEST_F(ViewGizmoTest, NavigationCellsShowEdgeOnFromTheSide) {
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  object_a().set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  auto sc = ctx_->scene_manager->find("GizmoScene"_key);
+  ctx_->nav_manager->bake(*sc, genie::nav_bake_params_from_scene(*sc));
+  ctx_->editor_manager->set_show_nav_overlay(true);
+  for (const int32_t view : {kSideNorth, kSideEast}) {
+    SCOPED_TRACE(view);
+    show(view, genie::transform_tool::none);
+    const auto got = drawn(IM_COL32(60, 200, 90, 70));
+    ASSERT_TRUE(got);
+    EXPECT_GT(got->max.x - got->min.x, 40.0f);
+    EXPECT_NEAR(got->min.y, 100.0f, 4.0f); // a 3 px line
+    EXPECT_GT(got->max.y - got->min.y, 2.5f); // not the fringe of a quad without area
+    EXPECT_NEAR(got->max.y, 100.0f, 4.0f);
+  }
+}
+
+TEST_F(ViewGizmoTest, PanningInSketchModeFromTheSideMovesTheCameraAcrossAndInHeight) {
+  show(kSideNorth, genie::transform_tool::none);
+  ctx_->editor_manager->set_sketch_mode(true);
+  auto middle = [&](ImVec2 at, bool down) {
+    ImGui::GetIO().MouseDown[ImGuiMouseButton_Middle] = down;
+    frame(at);
+  };
+  middle(local_to_screen(100.0f, 100.0f), false);
+  middle(local_to_screen(100.0f, 100.0f), true);
+  middle(local_to_screen(80.0f, 130.0f), true);
+  middle(local_to_screen(80.0f, 130.0f), false);
+  EXPECT_NEAR(vp_camera_position().x, 20.0f, 0.01f);
+  EXPECT_NEAR(vp_camera_position().y, 0.0f, 0.01f);
+  EXPECT_NEAR(vp_->get_as<float>("camera_height"_key, 0.0f), 30.0f, 0.01f);
+}
+
+TEST_F(BoneToolTest, DraggingTheRootJointFromTheSideMovesItAcrossAndInHeight) {
+  (*vp_)["view"_key] = int32_t{1};
+  drag(kPivotX, kPivotY, kPivotX + 20.0f, kPivotY - 10.0f);
+  EXPECT_NEAR(pose_position().x, 20.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+  EXPECT_NEAR(pose()->z(), 10.0f, 0.01f);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_NEAR(pose()->z(), 0.0f, 0.01f);
+}
+
+TEST_F(BoneToolTest, RotatingABoneKeepsTheRootsHeightOnUndo) {
+  pose()->set_z(15.0f);
+  drag(kPivotX + 60.0f, kPivotY - 15.0f, kPivotX, kPivotY + 60.0f);
+  EXPECT_NEAR(pose()->get_as<float>("rotation"_key, 0.0f), 1.5707963f, 1e-3f);
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_NEAR(pose()->z(), 15.0f, 0.01f);
 }
