@@ -5,6 +5,7 @@
 #ifdef WISH_IMGUI_ENABLED
 
 #include "src/logging/genie_log.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/perf/memory_report.hpp"
 #include "src/render/deferred_renderer.hpp"
 
@@ -13,8 +14,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <fstream>
-#include <iterator>
 #include <memory>
 
 namespace bdg::genie {
@@ -56,13 +55,12 @@ rect level_area(const scene_preview_info& info, int level) {
 scene_preview_cache::decoded scene_preview_cache::decode(const std::string& file, int level, int width, int height) {
   auto read = [](const std::string& path) {
     decoded out;
-    std::ifstream in(path, std::ios::binary);
-    const std::vector<char> data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const auto data = vfs::read_all(path);
     int channels = 0;
-    if (data.empty())
+    if (!data || data->empty())
       return out;
     const std::unique_ptr<stbi_uc, void (*)(void*)> pixels(
-        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(data.data()), static_cast<int>(data.size()),
+        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(data->data()), static_cast<int>(data->size()),
             &out.width, &out.height, &channels, 4),
         stbi_image_free);
     if (pixels)
