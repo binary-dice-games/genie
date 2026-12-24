@@ -86,6 +86,8 @@ of them (for example "Level layout", "Enemy patrols"), each with the inherited
 | `elements` | named collection of `SketchElement`, keyed `e<id>` | Draw order by element `order`. |
 | `next_id` | `uint32_t` | Never reused, so an id stays valid for a layer's life. |
 | `opacity` | `float` 0..1, default 0.9 | Whole-layer fade so the scene shows through (the active sketch's full strength; see 5.5 for inactive ones). |
+| `view` | `Enum`: `Ground` (default), `North`, `East`, `South`, `West` | The view it is drawn for (3.1a). |
+| `depth` | `float`, world units | Side sketches: how far the sheet stands from the world origin towards the viewer. |
 
 **Multiple sketches per scene.** Each sketch layer is one named sketch for one
 purpose ("Map design", "Art notes", "Game logic"). Its layer name is the
@@ -97,12 +99,41 @@ scene-level editor state saved with the scene so reopening it resumes where the
 user left off). Each sketch layer has its own `visible` and `locked` toggles (the
 same fields and semantics as ordinary layers; locked = cannot be edited).
 
-A sketch layer is **world-space on the gameplay plane** (camera distance 1, never
+A sketch layer is **world-space, on the ground or on a vertical sheet** (3.1a; camera distance 1, never
 screen-space; those inherited fields are ignored and hidden in the Inspector),
 is drawn **above all game layers** in the editor regardless of `order` (sketch
 layers order among themselves), and holds no objects: adding an object to one is
 refused. Game mode, play mode and the baked game ignore it entirely (file size
 is the only cost; stripping on export is deferred).
+
+### 3.1a The sheet: sketching in every view
+
+A sketch can be made in any 2D Scene view. Its elements are plain y-down 2D
+geometry in every case; the layer's `view` and `depth` say where that sheet of
+paper is (`sketch_plane`, `src/scene/sketch_plane.hpp`):
+
+- `Ground`: points are world (x, y). The top and isometric views look at it.
+- `North`/`East`/`South`/`West`: a vertical sheet facing the side view of that
+  heading. A point is (distance to the right as that view sees it, minus the
+  height), so a North sketch uses world x and an East one world y.
+
+The sheet belongs to the **sketch**, not to each element: elements of one sketch
+then share one coordinate system for hit-testing, bounds and the agent, and a
+side elevation is another named sketch beside the plan. The overlay, the tools
+and the agent's queries go through `sketch_plane`, which maps a sketch point to
+the screen and back for any view, so a sketch also shows, and can be edited,
+from other views than its own (a side sketch stands in the isometric view). A
+view that sees the sheet **edge on** neither shows nor edits it.
+
+Choosing the view:
+
+- A new sketch gets the active Scene view's (`active_sketch_plane()`), standing
+  in the middle of the depth row or column the editor works on.
+- The Sketch panel's **View** selector moves the active sketch to another sheet
+  (`set_sketch_plane_command`, undoable). Its points stay as they are.
+- Drawing on an **empty** sketch in a view that sees it edge on turns it to that
+  view first. With content, the Scene view says to change the View or add a
+  sketch, rather than turning the drawing behind the user's back.
 
 ### 3.2 `SketchElement`
 
@@ -358,7 +389,8 @@ applies the editor's grid snap; `Shift` constrains angle or ratio.
 
 ### 6.3 Sketch panel
 
-One dockable panel, four sections:
+One dockable panel. On top, the active sketch's **View** (3.1a) and the fade of
+the other sketches; then four sections:
 
 1. **Tools** — icon row of the table above.
 2. **Style** — **colors**, fill style, stroke width (thin/bold/extra bold),
@@ -439,7 +471,12 @@ symbols are pinned on top. Right-click a project symbol to reveal its file.
 
 All tools follow [../22_mcp_server/DESIGN.md](../22_mcp_server/DESIGN.md) section
 5.1 (addressing, bounded results, `truncated`, error shape). Elements are
-addressed `{scene?, sketch, id}`; every result is world-space.
+addressed `{scene?, sketch, id}`; every result is world-space. Each sketch reports
+its `view`; a side sketch also its `depth` and `coordinates`, a sentence saying
+what x and y mean, since its geometry is on its sheet (3.1a). For those,
+`objects_inside` compares objects at their height, `sample_sketch_area` adds
+`world_points` [x, y, height], and `get_sketch_image` draws only the sketches of
+the first one's view (the rest are named in `other_views`).
 
 **Sketches are addressed by name** (the layer name the user sees). Matching is
 case-insensitive and ignores surrounding whitespace; an unknown name fails

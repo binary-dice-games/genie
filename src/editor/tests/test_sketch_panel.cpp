@@ -195,3 +195,21 @@ TEST_F(SketchPanelTest, TheNoFillSwatchClearsTheFillAndThePanelHasNoCreateButton
   fire("vbox.h_style.fill.none", "clicked"_key);
   EXPECT_FLOAT_EQ(em().sketch().style().fill_color.a, 0.0f);
 }
+
+TEST_F(SketchPanelTest, TheViewSelectorTurnsTheActiveSketchUndoably) {
+  const std::string view = "vbox.h_sketch.t.view.w";
+  EXPECT_EQ(el(view)->get_as<int32_t>("value"_key, -1), 0); // the ground
+  em().set_tile_slice(genie::tile_axis::column, 2);
+  dynamic east;
+  east["value"_key] = int32_t{2};
+  fire(view, "changed"_key, east);
+  EXPECT_EQ(sketch()->plane().view, genie::sketch_view::east);
+  EXPECT_FLOAT_EQ(sketch()->plane().depth, -2.5f * scene()->cell_size()); // the middle of the edited column
+  EXPECT_EQ(el(view)->get_as<int32_t>("value"_key, -1), 2);
+  EXPECT_TRUE(em().undo(*ctx_));
+  EXPECT_EQ(sketch()->plane().view, genie::sketch_view::ground);
+
+  (*sketch())["locked"_key] = true;
+  fire(view, "changed"_key, east);
+  EXPECT_EQ(sketch()->plane().view, genie::sketch_view::ground);
+}

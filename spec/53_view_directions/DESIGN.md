@@ -248,6 +248,7 @@ layer. `sort_cells()` implements this and picking uses the same order.
   applies to floor faces only.
 - **Faces have no thickness:** walls seen edge on are not visible in the Scene
   view. An overlay can mark them (View menu, "Side Walls", default off).
+  An isometric view has none.
 - **Thickness is built by hand** (section 4.1): a block at least one cell
   thick, its sides wall faces and its top a floor face one level up.
 - **Make Volume** (Inspector button, confirmed, undoable): a flat map's

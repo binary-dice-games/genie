@@ -227,7 +227,9 @@ depth row, with jumps rising along z. Paths do not change rows.
   in 3D.
 - **Terrain autotiling** applies to facing faces in `Side` view (neighbours in
   x and z), and to floors in `Top` as today.
-- Gizmos in `Side` move x and height (z) within the active slice; depth is
+- Gizmos in `Side` move x (y looking east or west) and height (z) within the
+  active slice, drawn in those axes' colors (spec/09_editor, "Transform
+  gizmo"); depth is
   edited in the Inspector or with the slice keys.
 - **Side-scroller conversion** (this project's Make Volume Scene command,
   removed by 56): object

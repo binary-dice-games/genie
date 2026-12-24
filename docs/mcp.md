@@ -111,7 +111,7 @@ waits, and is refused while playing. Declarations are files
 (`<name>.package.meta`); a scene's links are its `packages` field.
 
 Sketches (read-only; see [sketch.md](sketch.md)): `list_sketches`, `get_sketch`,
-`get_sketch_element`, `sample_sketch_area`, `get_sketch_image` (PNG + legend),
+`get_sketch_element`, `sample_sketch_area`, `get_sketch_image` (PNG + legend; one view),
 and `get_selection` (what the user selected and is looking at). Sketch layers
 are written by the user only: every mutating tool refuses them with the error
 code `protected`, and `undo`/`redo`/`jump_to_history` refuse to cross a sketch

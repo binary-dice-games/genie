@@ -129,6 +129,24 @@ std::vector<std::pair<std::string, sketch_layer*>> target_sketches(const scene_h
   return out;
 }
 
+/// Adds the sheet @p l is drawn on to @p out: `view`, and for a side sketch
+/// `depth` and what its x and y mean in the world.
+void add_plane_json(const sketch_layer& l, json& out) {
+  const sketch_plane plane = l.plane();
+  out["view"] = sketch_view_name(plane.view);
+  if (!plane.standing())
+    return;
+  out["depth"] = plane.depth;
+  const vec3 o = plane.to_world({0.0f, 0.0f}), x = plane.to_world({1.0f, 0.0f}) - o;
+  // The ground axis the sheet runs along, and the one it stands on.
+  const bool along_x = std::abs(x.x) > 0.5f;
+  const std::string sign = (along_x ? x.x : x.y) < 0.0f ? "-" : "";
+  std::ostringstream text;
+  text << "a vertical sheet seen from the side: x is world " << sign << (along_x ? "x" : "y")
+       << ", y is minus the height, at world " << (along_x ? "y = " : "x = ") << (along_x ? o.y : o.x);
+  out["coordinates"] = text.str();
+}
+
 json color_json(const char* key_prefix, const color4& c, json& out) {
   out[std::string(key_prefix) + "_color"] = sketch_color_hex(c);
   out[std::string(key_prefix) + "_color_name"] = sketch_color_name(c);
@@ -299,6 +317,7 @@ json list_sketches(tool_context& tc, const json& a) {
           {"element_count", sl->element_count()}, {"roles", roles}};
       if (sl->element_count())
         j["bounds"] = rect_json(all);
+      add_plane_json(*sl, j);
       out.push_back(std::move(j));
     }
   }
@@ -335,19 +354,21 @@ json get_sketch(tool_context& tc, const json& a) {
         {"tags", split_tags(sl->get_as<std::string>("tags"_key, std::string{}))}, {"visible", sl->visible()},
         {"locked", sl->locked()}, {"active", lower(name) == lower(active)},
         {"element_count", sl->element_count()}, {"elements", elems}});
+    add_plane_json(*sl, out_sketches.back());
   }
   return {{"scene", key_name(sc.key)}, {"sketches", out_sketches}, {"truncated", truncated}};
 }
 
-/// Objects of the scene (outside sketch layers) with their world positions.
+/// Objects of the scene (outside sketch layers), placed on a sketch's sheet.
 struct placed_object {
   int64_t id;
   std::string name;
   std::string cls;
-  vec2 pos;
+  vec3 pos;  ///< World x, y and height.
+  vec2 at;   ///< `pos` as a point of the sketch.
 };
 
-std::vector<placed_object> scene_objects(scene& sc) {
+std::vector<placed_object> scene_objects(scene& sc, const sketch_plane& plane) {
   std::vector<placed_object> out;
   sc.for_each_layer_ordered([&](key_t, layer& l) {
     if (dynamic_cast<sketch_layer*>(&l))
@@ -355,7 +376,7 @@ std::vector<placed_object> scene_objects(scene& sc) {
     l.for_each_descendant([&](object& o) {
       vec2 p = o.world_transform().apply(vec2{0.0f, 0.0f});
       out.push_back({static_cast<int64_t>(o.id().id), o.get_as<std::string>("name"_key, std::string{}),
-          key_name(class_of(o)), p});
+          key_name(class_of(o)), {p.x, p.y, height_of(o)}, plane.project({p.x, p.y, height_of(o)})});
     });
   });
   return out;
@@ -372,18 +393,23 @@ json get_sketch_element(tool_context& tc, const json& a) {
     throw tool_error("not_found", "no element with that id in sketch '" + canon + "'");
   json out = element_json(*e, "cells");
   out["sketch"] = canon;
+  const sketch_plane plane = sl.plane();
+  add_plane_json(sl, out);
   sketch_shape shape = e->to_shape();
   const bool area = is_area(shape);
   const float radius = std::max(24.0f, std::max(shape.size.x, shape.size.y) * 0.5f);
   json inside = json::array();
   size_t total = 0;
-  for (const auto& o : scene_objects(*sc.sc)) {
-    bool in = area ? shape_contains(shape, o.pos) : shape_distance(shape, o.pos) <= radius;
+  for (const auto& o : scene_objects(*sc.sc, plane)) {
+    bool in = area ? shape_contains(shape, o.at) : shape_distance(shape, o.at) <= radius;
     if (!in)
       continue;
     ++total;
-    if (inside.size() < 50)
-      inside.push_back({{"id", o.id}, {"name", o.name}, {"class", o.cls}, {"position", vec_json(o.pos)}});
+    if (inside.size() < 50) {
+      inside.push_back({{"id", o.id}, {"name", o.name}, {"class", o.cls}, {"position", vec_json(o.pos.xy())}});
+      if (plane.standing())
+        inside.back()["height"] = o.pos.z;
+    }
   }
   out["objects_inside"] = inside;
   out["objects_inside_count"] = total;
@@ -408,6 +434,7 @@ json sample_sketch_area(tool_context& tc, const json& a) {
   sketch_element* e = sl.find_element(a["id"].get<int32_t>());
   if (!e)
     throw tool_error("not_found", "no element with that id in sketch '" + canon + "'");
+  const sketch_plane plane = sl.plane();
   sketch_shape shape = e->to_shape();
   if (!is_area(shape))
     throw tool_error("invalid_argument", "that element does not enclose an area", "use a closed shape or cell shape");
@@ -418,22 +445,32 @@ json sample_sketch_area(tool_context& tc, const json& a) {
   auto pts = sample_points(shape, count * (a.value("avoid_objects", false) ? 3 : 1), spacing, margin, seed);
   std::vector<placed_object> objs;
   if (a.value("avoid_objects", false))
-    objs = scene_objects(*sc.sc);
+    objs = scene_objects(*sc.sc, plane);
   json out = json::array();
+  json world = json::array();
   for (const auto& p : pts) {
     if (static_cast<int>(out.size()) >= count)
       break;
     bool clear = true;
     for (const auto& o : objs)
-      if ((o.pos - p).length() < std::max(spacing, 1.0f)) {
+      if ((o.at - p).length() < std::max(spacing, 1.0f)) {
         clear = false;
         break;
       }
-    if (clear)
+    if (clear) {
       out.push_back(vec_json(p));
+      const vec3 w = plane.to_world(p);
+      world.push_back(json::array({w.x, w.y, w.z}));
+    }
   }
-  return {{"sketch", canon}, {"id", e->id()}, {"requested", count}, {"points", out},
+  json r = {{"sketch", canon}, {"id", e->id()}, {"requested", count}, {"points", out},
       {"note", "nothing was placed; these are candidate world positions inside the shape"}};
+  add_plane_json(sl, r);
+  if (plane.standing()) {
+    r["world_points"] = world;
+    r["note"] = "nothing was placed; points are on the sketch's sheet, world_points the same as [x, y, height]";
+  }
+  return r;
 }
 
 json get_sketch_image(tool_context& tc, const json& a) {
@@ -447,6 +484,15 @@ json get_sketch_image(tool_context& tc, const json& a) {
   }
   if (sketches.empty())
     return {{"empty", true}, {"note", "there are no sketches to draw"}};
+  // Sheets facing different ways cannot share a picture.
+  const sketch_view view = sketches.front().second->plane().view;
+  json left_out = json::array();
+  for (auto& [name, sl] : sketches)
+    if (sl->plane().view != view)
+      left_out.push_back(name);
+  sketches.erase(std::remove_if(sketches.begin(), sketches.end(),
+                     [&](const auto& p) { return p.second->plane().view != view; }),
+      sketches.end());
   std::vector<sketch_prim> prims;
   json legend = json::array();
   rect all{{1e30f, 1e30f}, {-1e30f, -1e30f}};
@@ -509,6 +555,9 @@ json get_sketch_image(tool_context& tc, const json& a) {
       {"image_size", json::array({img.width, img.height})}, {"labels", labels},
       {"note", "badge numbers are element ids; pixel (px, py) is world (x0 + px / ppu, y0 + py / ppu)"},
       {"legend", legend}};
+  add_plane_json(*sketches.front().second, out);
+  if (!left_out.empty())
+    out["other_views"] = left_out;
   out["__image_png_base64"] = base64_encode(buffer(png.begin(), png.end()));
   return out;
 }
@@ -595,14 +644,15 @@ void register_sketch_tools(tool_registry& reg) {
   };
   q("list_sketches",
     "The sketches (hand-drawn overlay layers the user draws to show where things should go) of a scene: name, "
-    "description, tags, visible/locked/active, element count and bounds. The user refers to a sketch by name "
+    "description, tags, visible/locked/active, element count, bounds and view. The user refers to a sketch by name "
     "(\"look at the Map design sketch\"). Read-only: only the user can change a sketch.",
     obj_schema({{"scene", {{"type", "string"}, {"description", "Scene name, or \"*\" for every loaded scene."}}}}),
     list_sketches);
   q("get_sketch",
     "Elements of one or more sketches (default all) in world coordinates: kind, name, description, tags, role, "
     "notes, bounds, area, colors (hex plus nearest name like \"red\") and, with detail \"geometry\", exact "
-    "vertices (\"cells\" adds painted cell runs). Filter by region, near, kinds, tags, role, color. Sketches are "
+    "vertices (\"cells\" adds painted cell runs). A sketch whose view is not Ground is drawn from the side: its "
+    "\"coordinates\" says what x and y mean, for the results and the region and near filters. Filter by region, near, kinds, tags, role, color. Sketches are "
     "the user's statement of intent for layout; they are read-only.",
     obj_schema({{"scene", kSceneProp}, {"sketch", kSketchProp},
                    {"sketches", {{"type", "array"}, {"items", {{"type", "string"}}}}},
@@ -622,7 +672,8 @@ void register_sketch_tools(tool_registry& reg) {
     get_sketch_element);
   q("sample_sketch_area",
     "Candidate world positions inside a closed sketch shape (deterministic per seed, with min_spacing and margin "
-    "from the outline) for scattering objects, e.g. trees in a forest area. Places nothing.",
+    "from the outline) for scattering objects, e.g. trees in a forest area; for a side sketch also as "
+    "world_points [x, y, height]. Places nothing.",
     obj_schema({{"scene", kSceneProp}, {"sketch", kSketchProp}, {"id", {{"type", "integer"}}},
                    {"count", {{"type", "integer"}}}, {"min_spacing", {{"type", "number"}}},
                    {"margin", {{"type", "number"}}}, {"seed", {{"type", "integer"}}},
@@ -632,7 +683,8 @@ void register_sketch_tools(tool_registry& reg) {
   q("get_sketch_image",
     "A PNG of the chosen sketches (default: the visible ones, composited at full strength) so you can see the "
     "user's drawing. Numbered badges are element ids; the legend maps them to names and roles, and world_rect / "
-    "pixels_per_unit convert pixels to world coordinates.",
+    "pixels_per_unit convert pixels to world coordinates. Sketches drawn for another view than the first are "
+    "left out and listed in other_views.",
     obj_schema({{"scene", kSceneProp}, {"sketch", kSketchProp},
                    {"sketches", {{"type", "array"}, {"items", {{"type", "string"}}}}},
                    {"region", {{"type", "array"}, {"items", {{"type", "number"}}}}},

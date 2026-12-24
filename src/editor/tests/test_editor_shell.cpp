@@ -252,6 +252,17 @@ TEST_F(EditorShellTest, DeleteRemovesASelectedLayerUndoablyAndCreateMenuAddsLaye
   EXPECT_EQ(count_layers(), base + 2);
 }
 
+TEST_F(EditorShellTest, ANewSketchIsDrawnForTheActiveView) {
+  auto newest = [&] { return genie::sketch_layers(*ctx_->scene_manager->find("Demo"_key)).back().second->plane().view; };
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::side);
+  ctx_->editor_manager->set_view_direction(genie::view_heading::west);
+  fire("menu.create.sketch_layer");
+  EXPECT_EQ(newest(), genie::sketch_view::west);
+  ctx_->editor_manager->set_view_pitch(genie::view_pitch::isometric);
+  fire("menu.create.sketch_layer");
+  EXPECT_EQ(newest(), genie::sketch_view::ground);
+}
+
 // ── Tools, view toggles, panels ──────────────────────────────────────────────
 
 TEST_F(EditorShellTest, ToolButtonsAndShortcutItemsDriveTheTransformTool) {

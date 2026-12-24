@@ -51,6 +51,23 @@ set with `python tools/sketch_library/generate.py`.
 (`spawn_point`, `zone`, `wall`...), *Tags*, *Description* and *Notes* in the
 panel (press Enter to apply).
 
+## Sketching from the side
+
+Sketches work in every Scene view. Each sketch has a **View**, at the top of the
+Sketch panel: *Ground* (drawn in the top or isometric view) or *Side* north,
+east, south or west (drawn in a side view, where up is height). A new sketch
+takes the view of the active Scene view, and an empty one takes the view you
+first draw in.
+
+- A sketch shows in every view except where it would be edge on: a ground sketch
+  is hidden in the flat side views. The Scene view tells you when the active
+  sketch cannot be drawn on from there.
+- Changing the View of a finished sketch moves the drawing to the new sheet with
+  the same coordinates; undo brings it back. To plan both the map and its
+  heights, use two sketches.
+- A side sketch stands in the depth row (or column) being edited. Change its
+  *Depth* in the Inspector.
+
 ## Several sketches
 
 A scene can hold any number of named sketches ("Map design", "Art notes",
