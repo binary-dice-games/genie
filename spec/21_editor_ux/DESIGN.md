@@ -234,9 +234,9 @@ The Scene window hosts a `ScenePanel` composition:
    viewport). On the left, a segmented group of icon-only toggle `Button`s
    for Pan, Move, Rotate and Scale, which replace
    `transform_toolbar`'s `RadioButton`s and highlight the active tool. Then
-   the view mode, direction and Render Mode `MenuButton`s (each labelled with
-   its current choice; the view mode menu picks Top, Side or Isometric and
-   toggles Perspective, spec/55_side_view, spec/61_isometric_view), "Frame
+   a 2D/3D toggle `Button` and the view mode (Top, Side or Isometric:
+   spec/55_side_view, spec/61_isometric_view), direction and Render Mode
+   `MenuButton`s (each labelled with its current choice), "Frame
    Selected" and "Reset Camera". (Snapping stays on Ctrl while dragging the
    gizmo, 09 §5; the tool buttons live in the main toolbar.)
 2. **The `Viewport`**, filling the rest of the panel.

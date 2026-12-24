@@ -524,16 +524,17 @@ std::string editor_shell::build_layout_json(context& gs) {
   children_builder directions;
   for (int i = 0; i < 4; ++i)
     directions.add("d" + std::to_string(i), menu_item(view_heading_name(static_cast<view_heading>(i))));
-  // From above, the side or isometrically (spec/55, spec/61), each flat or in
-  // perspective.
+  // From above, the side or isometrically (spec/55, spec/61).
   children_builder pitches;
   for (view_pitch p : kViewPitches)
     pitches.add("p" + std::to_string(static_cast<int>(p)), menu_item(view_pitch_name(p)));
-  pitches.add("sep", kSeparator).add("perspective", menu_item("Perspective (3D)"));
   children_builder bar;
-  bar.add("pitch",
-         "\"type\":\"MenuButton\",\"label\":\"Top\",\"tooltip\":\"View mode: look down on the floor, level from "
-         "the side or isometrically, flat or in perspective\"," + pitches.str())
+  bar.add("view3d",
+         "\"type\":\"Button\",\"label\":\"2D\",\"tooltip\":\"Show the Scene view flat (2D) or in perspective "
+         "(3D)\"")
+      .add("pitch",
+         "\"type\":\"MenuButton\",\"label\":\"Top\",\"tooltip\":\"Look down on the floor, level from the side, or "
+         "isometrically\"," + pitches.str())
       .add("direction",
          "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
          "(, and . turn it)\"," + directions.str())
@@ -759,7 +760,7 @@ void editor_shell::on_init() {
     for (view_pitch p : kViewPitches)
       bind(bar + "pitch.p" + std::to_string(static_cast<int>(p)), action::set_view_pitch,
           std::to_string(static_cast<int>(p)), v);
-    bind(bar + "pitch.perspective", action::toggle_view_perspective, {}, v);
+    bind(bar + "view3d", action::toggle_view_perspective, {}, v);
     bind(bar + "reset", action::reset_camera, {}, v);
     for (int i = 0; i < 4; ++i)
       bind(bar + "direction.d" + std::to_string(i), action::view_direction, std::to_string(i), v);
@@ -986,11 +987,10 @@ void editor_shell::refresh_chrome(context& gs) {
     set("menu.view.mode.m" + std::to_string(i), "checked"_key, i == static_cast<size_t>(em->current_debug_view()));
   for (int32_t v = 0; v < kMaxSceneViews; ++v) {
     const std::string bar = scene_window(v) + ".bar.";
-    set(bar + "pitch", "label"_key,
-        std::string(view_pitch_name(em->scene_view_pitch(v))) + (em->view_perspective(v) ? " 3D" : ""));
+    set(bar + "view3d", "label"_key, std::string(em->view_perspective(v) ? "3D" : "2D"));
+    set(bar + "pitch", "label"_key, std::string(view_pitch_name(em->scene_view_pitch(v))));
     for (view_pitch p : kViewPitches)
       set(bar + "pitch.p" + std::to_string(static_cast<int>(p)), "checked"_key, p == em->scene_view_pitch(v));
-    set(bar + "pitch.perspective", "checked"_key, em->view_perspective(v));
     set(bar + "direction", "label"_key, std::string(view_heading_name(em->view_direction(v))));
     for (int i = 0; i < 4; ++i)
       set(bar + "direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction(v)));

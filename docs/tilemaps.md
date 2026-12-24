@@ -525,7 +525,7 @@ and height (z, blue). Top and Isometric views have the blue height arm too.
 **View > Hide Nearer Slices**
 hides the rows in front of it.
 
-**3D editing.** **Perspective** in the view mode menu (or **View > 3D View**) shows the Scene
+**3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene
 view in perspective, in either pitch, using the scene camera's **Perspective**
 when it has one. The grid is drawn on the plane being edited (the level in
 `Top`, the depth row in `Side`), and the cursor marks the cell and point under

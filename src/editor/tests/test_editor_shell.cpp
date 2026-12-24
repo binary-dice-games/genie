@@ -824,7 +824,7 @@ TEST_F(EditorShellTest, TheInspectorIsTheRightDockAreasActiveTabAtStartup) {
   ImGui::DestroyContext(imgui);
 }
 
-TEST_F(EditorShellTest, ViewModeMenuPicksThePitchAndPerspective) {
+TEST_F(EditorShellTest, ViewModeMenuPicksThePitch) {
   auto& em = *ctx_->editor_manager;
   const auto checked = [&](const std::string& item) {
     return widget("scene.bar.pitch." + item)->get_as<bool>("checked"_key, false);
@@ -843,15 +843,18 @@ TEST_F(EditorShellTest, ViewModeMenuPicksThePitchAndPerspective) {
   EXPECT_EQ(em.scene_view_pitch(), genie::view_pitch::isometric);
   fire("scene.bar.pitch.p0");
   EXPECT_EQ(em.scene_view_pitch(), genie::view_pitch::top);
-
-  // Perspective combines with any pitch; the View menu has it too.
-  fire("scene.bar.pitch.perspective");
-  EXPECT_TRUE(em.view_perspective());
-  EXPECT_TRUE(checked("perspective"));
-  EXPECT_EQ(label(), "Top 3D");
-  fire("menu.view.view3d");
-  EXPECT_FALSE(em.view_perspective());
   EXPECT_EQ(label(), "Top");
+}
+
+TEST_F(EditorShellTest, View3dButtonTogglesTheSceneViewsPerspective) {
+  const auto label = [&] { return widget("scene.bar.view3d")->get_as<std::string>("label"_key, ""); };
+  EXPECT_FALSE(ctx_->editor_manager->view_perspective());
+  EXPECT_EQ(label(), "2D");
+  fire("scene.bar.view3d");
+  EXPECT_TRUE(ctx_->editor_manager->view_perspective());
+  EXPECT_EQ(label(), "3D");
+  fire("menu.view.view3d");
+  EXPECT_FALSE(ctx_->editor_manager->view_perspective());
 }
 
 // ── Scene views (spec/21_editor_ux/DESIGN.md section 4.1) ───────────────────
