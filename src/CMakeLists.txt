@@ -738,8 +738,9 @@ endif()
 # <box2d/box2d.h>.
 target_link_libraries(genie_core PRIVATE box2d)
 
-# The application icon both SDL3 backends below put on their window
-# (render/window_icon.hpp), embedded like the editor icons further down.
+# The UI font both SDL3 backends below start with (render/ui_font.hpp), and the
+# application icon they put on their window (render/window_icon.hpp), embedded
+# like the editor icons further down.
 if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   set(genie_app_icon_dir ${CMAKE_CURRENT_SOURCE_DIR}/../resources/embedded/app)
   set(genie_app_icon_header ${CMAKE_CURRENT_BINARY_DIR}/genie_app_icon/genie_app_icon.h)
@@ -752,6 +753,8 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     COMMENT "Embedding the genie application icon"
     VERBATIM)
   target_sources(genie_core PRIVATE
+    render/ui_font.hpp
+    render/ui_font.cpp
     render/window_icon.hpp
     render/window_icon.cpp
     ${genie_app_icon_header}

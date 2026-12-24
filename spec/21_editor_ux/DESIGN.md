@@ -778,3 +778,7 @@ first appears and wish renders top-level windows in no fixed order.
   overrides it). The `editor.dpi_scaling` config key (default `true`) turns it
   off. Widgets built at runtime scale their own sizes (`ui_px`,
   `scale_ui_sizes`). A change of monitor applies on the next start.
+- **Font:** both renderers start with wish's embedded Google Sans
+  (`src/render/ui_font.hpp`), at `--font_size` times the display scale. It is
+  read from the archive in the binary, not from a session's `res/` folder,
+  because the renderer starts before any session exists.

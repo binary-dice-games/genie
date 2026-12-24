@@ -26,6 +26,7 @@
 #include "src/render/png_encode.hpp"
 #include "src/render/perf_backend.hpp"
 #include "src/render/sdl3_window_video.hpp"
+#include "src/render/ui_font.hpp"
 #include "src/render/window_icon.hpp"
 
 #include <imgui_impl_sdl3.h>
@@ -204,11 +205,9 @@ void sdl3_gpu_renderer::setup() {
   // without holding Shift (spec/21_editor_ux/DESIGN.md section 10).
   io.ConfigDockingWithShift = false;
   io.ConfigWindowsMoveFromTitleBarOnly = true;
-  ImFontConfig font_cfg;
-  font_cfg.SizePixels = static_cast<float>(font_size_) * ui_scale();
   ImGui::GetStyle().ScaleAllSizes(ui_scale());
   set_ui_font_size(font_size_);
-  io.Fonts->AddFontDefault(&font_cfg);
+  add_ui_font(static_cast<float>(font_size_) * ui_scale());
 
   // NOTE: ImGui's SDL3 platform backend historically exposes
   // InitForSDLRenderer/InitForOpenGL/InitForVulkan/InitForOther entry
