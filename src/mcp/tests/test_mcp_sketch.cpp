@@ -8,6 +8,7 @@
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_layer.hpp"
 #include "src/server/genie_context.hpp"
@@ -353,4 +354,44 @@ TEST_F(McpSketchTest, RedoCannotReplayASketchStep) {
     gs.editor_manager->undo(gs); // the user undid their own sketch edit
   });
   EXPECT_EQ(fail("redo")["code"], "protected");
+}
+
+TEST_F(McpSketchTest, ASideSketchSaysWhatItsCoordinatesMeanAndFindsObjectsByHeight) {
+  json o = ok("create_object", {{"name", "Bird"}, {"layer", "Actors"}, {"transform", {{"position", {1100, 7}}}},
+      {"components", json::array({json{{"class", "PoseComponent"}}})}});
+  with_context([&](genie::context& gs) {
+    auto sc = gs.scene_manager->find("Level"_key);
+    genie::find_sketch_layer(*sc, "Map design")->set_plane({genie::sketch_view::north, 16.0f});
+  });
+  json listed = ok("list_sketches")["sketches"];
+  EXPECT_EQ(listed[0]["view"], "North");
+  EXPECT_EQ(listed[1]["view"], "Ground");
+  EXPECT_FALSE(listed[1].contains("coordinates"));
+  EXPECT_NE(listed[0]["coordinates"].get<std::string>().find("x is world x, y is minus the height, at world y = 16"),
+      std::string::npos);
+
+  // The forest covers x 1000..1200 and heights -1100..-1000.
+  EXPECT_EQ(ok("get_sketch_element", {{"sketch", "Map design"}, {"id", 1}})["objects_inside_count"], 0);
+  with_context([&](genie::context& gs) {
+    genie::object* bird = nullptr;
+    gs.scene_manager->find("Level"_key)->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& l) {
+      l.for_each_descendant([&](genie::object& obj) { bird = &obj; });
+    });
+    ASSERT_NE(bird, nullptr);
+    dynamic_cast<genie::pose_component*>(bird->find_component("PoseComponent"_key))->set_z(-1050.0f);
+  });
+  json forest = ok("get_sketch_element", {{"sketch", "Map design"}, {"id", 1}});
+  ASSERT_EQ(forest["objects_inside"].size(), 1u);
+  EXPECT_EQ(forest["objects_inside"][0]["height"], -1050.0);
+
+  json sampled = ok("sample_sketch_area", {{"sketch", "Map design"}, {"id", 1}, {"count", 3}});
+  ASSERT_EQ(sampled["world_points"].size(), sampled["points"].size());
+  ASSERT_FALSE(sampled["points"].empty());
+  EXPECT_EQ(sampled["world_points"][0][1], 16.0);
+  EXPECT_EQ(sampled["world_points"][0][2].get<float>(), -sampled["points"][0][1].get<float>());
+
+  // One picture shows one view.
+  json image = ok("get_sketch_image", {{"sketches", {"Map design", "Art notes"}}});
+  EXPECT_EQ(image["view"], "North");
+  EXPECT_EQ(image["other_views"], json::array({"Art notes"}));
 }

@@ -10,8 +10,10 @@
  *   `e<id>`; draw order by element `"order"`.
  * - `"next_id"` (`int32_t`) -- next element id; never reused.
  * - `"opacity"` (`float`, default `0.9`) -- whole-layer fade.
+ * - `"view"` (`Enum`, default `Ground`) and `"depth"` (`float`) -- the sheet
+ *   the sketch is drawn on (`sketch_plane`).
  *
- * A sketch layer is world-space on the gameplay plane, drawn above the game
+ * A sketch layer is world-space, on the ground or on a vertical sheet, drawn above the game
  * layers in the editor, and refuses objects (`accepts_objects()` is false).
  * Game mode ignores it.
  */
@@ -20,6 +22,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/sketch_element.hpp"
+#include "src/scene/sketch_plane.hpp"
 
 #include <memory>
 #include <optional>
@@ -44,6 +47,10 @@ class sketch_layer : public layer {
 
   /// @brief Whole-layer opacity in [0, 1].
   float opacity() const;
+  /// @brief The sheet the elements' points lie on.
+  sketch_plane plane() const;
+  /// @brief Moves the drawing to @p plane; the elements keep their points.
+  void set_plane(const sketch_plane& plane);
   /// @brief Number of elements.
   std::size_t element_count() const;
 

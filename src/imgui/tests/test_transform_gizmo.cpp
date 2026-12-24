@@ -17,6 +17,8 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
+#include "src/editor/sketch_commands.hpp"
+#include "src/editor/sketch_tool.hpp"
 #include "src/events/event.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
@@ -33,6 +35,8 @@
 #include "src/scene/vision_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/sketch_layer.hpp"
+#include "src/sketch/sketch_geometry.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
@@ -1575,6 +1579,101 @@ TEST_F(ViewGizmoTest, PanningInSketchModeFromTheSideMovesTheCameraAcrossAndInHei
   EXPECT_NEAR(vp_camera_position().x, 20.0f, 0.01f);
   EXPECT_NEAR(vp_camera_position().y, 0.0f, 0.01f);
   EXPECT_NEAR(vp_->get_as<float>("camera_height"_key, 0.0f), 30.0f, 0.01f);
+}
+
+// Sketch mode in the Scene views (spec/32_sketch_layer DESIGN 3.1a, 6).
+class ViewSketchTest : public ViewGizmoTest {
+ protected:
+  void SetUp() override {
+    ViewGizmoTest::SetUp();
+    em().enter_edit_mode(*ctx_);
+    em().set_active_scene("GizmoScene"_key);
+    em().set_sketch_mode(true);
+    em().sketch().style().stroke_color = {1.0f, 0.0f, 1.0f, 1.0f};
+    em().sketch().style().roughness = 0;
+    sketch_ = genie::create_sketch_layer(*scene(), "Plan");
+    (*sketch_)["opacity"_key] = 1.0f;
+  }
+  genie::editor_manager& em() { return *ctx_->editor_manager; }
+  genie::scene_ptr scene() { return ctx_->scene_manager->find("GizmoScene"_key); }
+
+  // Drags out a rectangle in @p view between two viewport points.
+  void draw_rectangle(int32_t view, float x0, float y0, float x1, float y1) {
+    show(view, genie::transform_tool::none);
+    em().set_sketch_mode(true);
+    em().sketch().set_tool(genie::sketch_tool_kind::rectangle);
+    for (int i = 0; i < 30; ++i) // longer than a double click
+      frame(ImVec2(-1.0f, -1.0f));
+    drag(x0, y0, x1, y1);
+  }
+
+  static constexpr ImU32 kInk = IM_COL32(255, 0, 255, 255);
+  genie::sketch_layer* sketch_ = nullptr;
+};
+
+TEST_F(ViewSketchTest, EveryViewDrawsTheRectangleDraggedInIt) {
+  for (const int32_t view : {kTop, kSideNorth, kSideEast}) {
+    SCOPED_TRACE(view);
+    sketch_ = genie::create_sketch_layer(*scene(), "S" + std::to_string(view));
+    (*sketch_)["opacity"_key] = 1.0f;
+    sketch_->set_plane(genie::sketch_plane_for(em(), *scene(),
+        genie::sketch_view_for(em().scene_view_pitch(view), em().view_direction(view))));
+    (*scene())["active_sketch"_key] = sketch_->get_as<std::string>("name"_key, "");
+    draw_rectangle(view, 60.0f, 50.0f, 140.0f, 90.0f);
+    ASSERT_EQ(sketch_->element_count(), 1u);
+    frame(ImVec2(-1.0f, -1.0f));
+    expect_box(drawn(kInk), 60, 50, 140, 90, 3.0f); // half the stroke and its fringe
+    (*sketch_)["visible"_key] = false;
+  }
+}
+
+TEST_F(ViewSketchTest, AnEmptySketchTurnsToTheViewItIsFirstDrawnIn) {
+  em().set_tile_slice(genie::tile_axis::row, 3);
+  draw_rectangle(kSideNorth, 60.0f, 50.0f, 140.0f, 90.0f);
+  EXPECT_EQ(sketch_->plane().view, genie::sketch_view::north);
+  EXPECT_FLOAT_EQ(sketch_->plane().depth, 70.0f); // cells of 20
+  ASSERT_EQ(sketch_->element_count(), 1u);
+  const genie::rect box = genie::shape_bounds(sketch_->elements()[0]->to_shape());
+  EXPECT_NEAR(box.min.x, -40.0f, 1.0f); // world x
+  EXPECT_NEAR(box.max.y, -10.0f, 1.0f); // 10 units above the ground
+  ASSERT_TRUE(em().undo(*ctx_));
+  ASSERT_TRUE(em().undo(*ctx_));
+  EXPECT_FALSE(sketch_->plane().standing());
+}
+
+TEST_F(ViewSketchTest, ASketchSeenEdgeOnIsNeitherShownNorDrawnOn) {
+  draw_rectangle(kTop, 60.0f, 50.0f, 140.0f, 90.0f);
+  ASSERT_EQ(sketch_->element_count(), 1u);
+  draw_rectangle(kSideNorth, 60.0f, 50.0f, 140.0f, 90.0f);
+  EXPECT_EQ(sketch_->element_count(), 1u);
+  EXPECT_FALSE(sketch_->plane().standing());
+  EXPECT_FALSE(drawn(kInk));
+  // The view says why, within its 200 x 200 image.
+  constexpr ImU32 kHintBackground = IM_COL32(20, 20, 20, 200);
+  const auto hint = drawn(kHintBackground);
+  ASSERT_TRUE(hint);
+  EXPECT_GE(hint->min.x, 0.0f);
+  EXPECT_LE(hint->max.x, 200.0f);
+  EXPECT_LE(hint->max.y, 200.0f);
+  // The isometric view looks at the ground too: twice as wide as high, plus
+  // the stroke's mitred tips at the diamond's corners.
+  show(kIsometric, genie::transform_tool::none);
+  EXPECT_FALSE(drawn(kHintBackground));
+  const auto got = drawn(kInk);
+  ASSERT_TRUE(got);
+  EXPECT_NEAR(got->max.x - got->min.x, 120.0f * 0.7071f + 8.9f, 1.0f);
+  EXPECT_NEAR(got->max.y - got->min.y, 60.0f * 0.7071f + 4.5f, 1.0f);
+}
+
+TEST_F(ViewSketchTest, SelectingAndMovingWorksOnAStandingSketch) {
+  sketch_->set_plane({genie::sketch_view::east, 0.0f});
+  draw_rectangle(kSideEast, 60.0f, 50.0f, 140.0f, 90.0f);
+  em().sketch().set_tool(genie::sketch_tool_kind::select);
+  const genie::vec2 before = genie::shape_center(sketch_->elements()[0]->to_shape());
+  drag(100.0f, 50.0f, 120.0f, 20.0f);
+  const genie::vec2 moved = genie::shape_center(sketch_->elements()[0]->to_shape()) - before;
+  EXPECT_NEAR(moved.x, 20.0f, 0.5f);
+  EXPECT_NEAR(moved.y, -30.0f, 0.5f);
 }
 
 TEST_F(BoneToolTest, DraggingTheRootJointFromTheSideMovesItAcrossAndInHeight) {

@@ -4912,14 +4912,25 @@ const std::vector<sketch_prim>& cached_element_primitives(const sketch_element& 
   return en.prims;
 }
 
+/// @brief The screen box of the rectangle @p r drawn on @p plane.
+rect sketch_screen_box(const sketch_plane& plane, const view_2d& view, const rect& r) {
+  const vec2 first = plane.to_screen(view, r.min);
+  rect out{first, first};
+  for (const vec2 corner : {vec2{r.max.x, r.min.y}, r.max, vec2{r.min.x, r.max.y}}) {
+    const vec2 p = plane.to_screen(view, corner);
+    out.min = {std::min(out.min.x, p.x), std::min(out.min.y, p.y)};
+    out.max = {std::max(out.max.x, p.x), std::max(out.max.y, p.y)};
+  }
+  return out;
+}
+
 /// @brief Draws every visible sketch layer (spec/32_sketch_layer/DESIGN.md 5.4,
 ///        5.5): inactive sketches first at `opacity * inactive_alpha` (the
 ///        onion-paper effect, only when several are visible), the active
-///        sketch last at its own opacity. Elements are culled to the view.
+///        sketch last at its own opacity. Each is drawn on its own sheet
+///        (`sketch_plane`) and left out where that is seen edge on. Elements
+///        are culled to the view.
 void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha) {
-  // Drawings on the ground say nothing edge on.
-  if (view.pitch == view_pitch::side)
-    return;
   struct entry {
     sketch_layer* layer;
     bool active;
@@ -4927,7 +4938,7 @@ void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha)
   std::vector<entry> visible;
   const std::string active_name = sc.get_as<std::string>("active_sketch"_key, std::string{});
   for (auto& [name, sl] : sketch_layers(sc))
-    if (sl->visible())
+    if (sl->visible() && !sl->plane().edge_on(view))
       visible.push_back({sl, name == active_name});
   if (visible.empty())
     return;
@@ -4936,16 +4947,17 @@ void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha)
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(to_im(view.origin), to_im(view.origin + view.size), true);
-  const rect vis = view.visible_rect();
-  std::vector<sketch_prim> prims;
+  const rect vis{view.origin, view.origin + view.size};
   std::vector<ImVec2> pts;
   for (const entry& en : visible) {
+    const sketch_plane plane = en.layer->plane();
+    auto at = [&](vec2 p) { return to_im(plane.to_screen(view, p)); };
     const float layer_alpha = en.layer->opacity() * ((onion && !en.active) ? inactive_alpha : 1.0f);
     for (sketch_element* e : en.layer->elements()) {
       sketch_shape shape = e->to_shape();
       rect b = shape_bounds(shape);
       const float pad = e->get_as<float>("stroke_width"_key, 2.0f) + 40.0f;
-      if (!vis.intersects(rect{{b.min.x - pad, b.min.y - pad}, {b.max.x + pad, b.max.y + pad}}))
+      if (!vis.intersects(sketch_screen_box(plane, view, {{b.min.x - pad, b.min.y - pad}, {b.max.x + pad, b.max.y + pad}})))
         continue;
       const std::vector<sketch_prim>& cached = cached_element_primitives(*e);
       for (const sketch_prim& p : cached) {
@@ -4953,20 +4965,19 @@ void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha)
         switch (p.type) {
           case sketch_prim::kind::Fill:
             for (std::size_t i = 0; i + 2 < p.points.size(); i += 3)
-              dl->AddTriangleFilled(to_im(view.to_screen(p.points[i])), to_im(view.to_screen(p.points[i + 1])),
-                  to_im(view.to_screen(p.points[i + 2])), color);
+              dl->AddTriangleFilled(at(p.points[i]), at(p.points[i + 1]), at(p.points[i + 2]), color);
             break;
           case sketch_prim::kind::Stroke:
             pts.clear();
             for (vec2 v : p.points)
-              pts.push_back(to_im(view.to_screen(v)));
+              pts.push_back(at(v));
             draw_sketch_stroke(dl, pts, p.closed, color, std::max(1.0f, p.width * view.zoom), p.dash);
             break;
           case sketch_prim::kind::Text: {
             const float size_px = p.font_size * view.zoom;
             if (size_px < 4.0f || p.points.empty() || p.text.empty())
               break;
-            ImVec2 pos = to_im(view.to_screen(p.points[0]));
+            ImVec2 pos = at(p.points[0]);
             if (p.centered) {
               ImVec2 ext = ImGui::GetFont()->CalcTextSizeA(size_px, FLT_MAX, 0.0f, p.text.c_str());
               pos.x -= ext.x * 0.5f;
@@ -4983,8 +4994,8 @@ void render_sketch_overlay(scene& sc, const view_2d& view, float inactive_alpha)
 }
 
 /// @brief Sketch mode's Scene-view input and overlay (spec/32_sketch_layer
-///        DESIGN 6): pointer events become `sketch_tool` gestures in world
-///        coordinates, shortcut keys pick tools and run actions, and the
+///        DESIGN 6): pointer events become `sketch_tool` gestures on the
+///        active sketch's sheet, shortcut keys pick tools and run actions, and the
 ///        in-progress shape, the selection boxes and the cell/brush guides
 ///        are drawn. Wheel zoom and middle-drag / Space-drag panning stay.
 void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::context& s, const view_2d& base) {
@@ -5012,11 +5023,39 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
     return;
   }
 
-  // Sketches lie on the ground, which a side view sees edge on.
-  if (base.pitch == view_pitch::side)
-    return;
+  // The sheet drawn on. A view that sees it edge on cannot draw on it: an
+  // empty sketch then turns to the view when drawing starts, any other says so.
+  scene_ptr sc = gs.scene_manager ? gs.scene_manager->find(em.active_scene()) : nullptr;
+  sketch_layer* active =
+      sc ? find_sketch_layer(*sc, sc->get_as<std::string>("active_sketch"_key, std::string{})) : nullptr;
+  sketch_plane plane = active ? active->plane() : sketch_plane{};
+  const bool drawing = tool.tool() != sketch_tool_kind::select && tool.tool() != sketch_tool_kind::eraser;
+  if (active && drawing && hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !active->locked() &&
+      active->visible() && active->element_count() == 0 && plane.edge_on(base) &&
+      em.current_play_state(gs) == editor_manager::play_state::editing) {
+    em.execute(gs, std::make_unique<set_sketch_plane_command>(
+                       em.active_scene(), *sketch_layer_key(*sc, active),
+                       sketch_plane_for(em, *sc, sketch_view_for(base.pitch, base.heading))));
+    plane = active->plane();
+  }
+  if (active && active->visible() && active->element_count() != 0 && plane.edge_on(base)) {
+    const std::string hint = std::string{"This sketch is drawn "} +
+        (plane.standing() ? "from the side" : "on the ground") +
+        ": change its View in the Sketch panel, or add a sketch for this view.";
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float wrap = std::max(80.0f, base.size.x - 40.0f);
+    const ImVec2 extent = ImGui::CalcTextSize(hint.c_str(), nullptr, false, wrap);
+    const ImVec2 at{base.origin.x + (base.size.x - extent.x) * 0.5f, base.origin.y + base.size.y - extent.y - 12.0f};
+    dl->AddRectFilled({at.x - 8.0f, at.y - 4.0f}, {at.x + extent.x + 8.0f, at.y + extent.y + 4.0f},
+        IM_COL32(20, 20, 20, 200), 4.0f);
+    dl->AddText(nullptr, 0.0f, at, IM_COL32(255, 255, 255, 255), hint.c_str(), nullptr, wrap);
+  }
 
-  const vec2 world = base.to_world(to_vec(io.MousePos));
+  const std::optional<vec2> pointer = plane.from_screen(base, to_vec(io.MousePos));
+  // The view turned away from the sheet, or the button came up off it.
+  if (!pointer && tool.gesture_active() && (plane.edge_on(base) || ImGui::IsMouseReleased(ImGuiMouseButton_Left)))
+    tool.cancel(gs, em);
+  const vec2 world = pointer.value_or(vec2{});
   const sketch_modifiers mods{io.KeyShift, io.KeyCtrl, io.KeyAlt};
   auto notify = [&] {
     // Enqueue only: the render holds the session lock, and the panel's handler
@@ -5025,7 +5064,7 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
       gs.event_manager->send("on_editor_sketch_changed"_key, key_t{0U}, nullptr);
   };
 
-  if (tool.gesture_active() || hovered) {
+  if (pointer && (tool.gesture_active() || hovered)) {
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
       tool.double_click(gs, em, world, base.zoom);
       notify();
@@ -5090,14 +5129,25 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
         changed = tool.reorder_selection(gs, em,
                       io.KeyCtrl ? sketch_tool::reorder::to_back : sketch_tool::reorder::backward) ||
             changed;
+      // Arrows move along the screen where the sheet's axes do.
+      auto nudge = [&](vec2 dir) {
+        if (is_diagonal(base.heading) || !pointer)
+          return dir * step;
+        const auto to = plane.from_screen(base, to_vec(io.MousePos) + dir);
+        if (!to)
+          return dir * step;
+        const vec2 d = *to - *pointer;
+        return std::abs(d.x) >= std::abs(d.y) ? vec2{d.x < 0.0f ? -step : step, 0.0f}
+                                              : vec2{0.0f, d.y < 0.0f ? -step : step};
+      };
       if (key(ImGuiKey_LeftArrow))
-        changed = tool.nudge_selection(gs, em, {-step, 0}) || changed;
+        changed = tool.nudge_selection(gs, em, nudge({-1.0f, 0.0f})) || changed;
       if (key(ImGuiKey_RightArrow))
-        changed = tool.nudge_selection(gs, em, {step, 0}) || changed;
+        changed = tool.nudge_selection(gs, em, nudge({1.0f, 0.0f})) || changed;
       if (key(ImGuiKey_UpArrow))
-        changed = tool.nudge_selection(gs, em, {0, -step}) || changed;
+        changed = tool.nudge_selection(gs, em, nudge({0.0f, -1.0f})) || changed;
       if (key(ImGuiKey_DownArrow))
-        changed = tool.nudge_selection(gs, em, {0, step}) || changed;
+        changed = tool.nudge_selection(gs, em, nudge({0.0f, 1.0f})) || changed;
     }
     if (changed)
       notify();
@@ -5107,31 +5157,33 @@ void draw_and_handle_sketch_tool(const wish::ui_element& node, const wish::conte
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
   std::vector<ImVec2> pts;
-  for (const sketch_prim& p : tool.preview()) {
+  auto at = [&](vec2 p) { return to_im(plane.to_screen(base, p)); };
+  for (const sketch_prim& p : pointer ? tool.preview() : std::vector<sketch_prim>{}) {
     const ImU32 color = sketch_im_color(p.color, 1.0f);
     if (p.type == sketch_prim::kind::Fill) {
       for (std::size_t i = 0; i + 2 < p.points.size(); i += 3)
-        dl->AddTriangleFilled(to_im(base.to_screen(p.points[i])), to_im(base.to_screen(p.points[i + 1])),
-            to_im(base.to_screen(p.points[i + 2])), color);
+        dl->AddTriangleFilled(at(p.points[i]), at(p.points[i + 1]), at(p.points[i + 2]), color);
     } else if (p.type == sketch_prim::kind::Stroke) {
       pts.clear();
       for (vec2 v : p.points)
-        pts.push_back(to_im(base.to_screen(v)));
+        pts.push_back(at(v));
       draw_sketch_stroke(dl, pts, p.closed, color, std::max(1.0f, p.width * base.zoom), p.dash);
     }
   }
   auto sel = em.sketch_selection();
-  if (!sel.ids.empty() && gs.scene_manager) {
-    if (scene_ptr sc = gs.scene_manager->find(sel.scene_name))
-      if (auto* sl = find_sketch_layer_by_key(*sc, sel.layer_key))
-        for (int32_t id : sel.ids)
-          if (auto* e = sl->find_element(id)) {
-            rect b = shape_bounds(e->to_shape());
-            const float pad = 4.0f / std::max(base.zoom, 1e-4f);
-            ImVec2 a = to_im(base.to_screen({b.min.x - pad, b.min.y - pad}));
-            ImVec2 c = to_im(base.to_screen({b.max.x + pad, b.max.y + pad}));
-            draw_sketch_stroke(dl, {a, ImVec2(c.x, a.y), c, ImVec2(a.x, c.y)}, true, IM_COL32(60, 130, 255, 230), 1.5f, 1);
-          }
+  scene_ptr selected_scene = !sel.ids.empty() && gs.scene_manager ? gs.scene_manager->find(sel.scene_name) : nullptr;
+  auto* sl = selected_scene ? find_sketch_layer_by_key(*selected_scene, sel.layer_key) : nullptr;
+  if (sl && !sl->plane().edge_on(base)) {
+    const sketch_plane sheet = sl->plane();
+    for (int32_t id : sel.ids)
+      if (auto* e = sl->find_element(id)) {
+        const rect b = shape_bounds(e->to_shape());
+        const float pad = 4.0f / std::max(base.zoom, 1e-4f);
+        const vec2 lo{b.min.x - pad, b.min.y - pad}, hi{b.max.x + pad, b.max.y + pad};
+        auto corner = [&](vec2 p) { return to_im(sheet.to_screen(base, p)); };
+        draw_sketch_stroke(dl, {corner(lo), corner({hi.x, lo.y}), corner(hi), corner({lo.x, hi.y})}, true,
+            IM_COL32(60, 130, 255, 230), 1.5f, 1);
+      }
   }
   dl->PopClipRect();
 }

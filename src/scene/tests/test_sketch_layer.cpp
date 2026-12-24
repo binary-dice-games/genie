@@ -255,3 +255,91 @@ TEST_F(SketchLayerTest, PutElementKeepsItsIdAndAdvancesNextId) {
   EXPECT_TRUE(sk->remove_element(7));
   EXPECT_EQ(sk->find_element(7), nullptr);
 }
+
+TEST_F(SketchLayerTest, ASideViewsSheetRoundTripsAndOldSketchesLieOnTheGround) {
+  auto s = make_scene();
+  EXPECT_EQ(genie::create_sketch_layer(*s, "Plan")->plane().view, genie::sketch_view::ground);
+  genie::create_sketch_layer(*s, "Side")->set_plane({genie::sketch_view::east, -48.0f});
+  auto loaded = save_and_load(s, "sketch_plane.scene");
+  EXPECT_FALSE(genie::find_sketch_layer(*loaded, "Plan")->plane().standing());
+  const genie::sketch_plane side = genie::find_sketch_layer(*loaded, "Side")->plane();
+  EXPECT_EQ(side.view, genie::sketch_view::east);
+  EXPECT_FLOAT_EQ(side.depth, -48.0f);
+}
+
+// ── sketch_plane ─────────────────────────────────────────────────────────────
+
+namespace {
+
+genie::view_2d scene_view(genie::view_pitch pitch, genie::view_heading direction, float perspective = 0.0f) {
+  genie::view_2d v;
+  v.camera = {30.0f, -20.0f};
+  v.zoom = 2.0f;
+  v.size = {800.0f, 600.0f};
+  v.origin = {10.0f, 5.0f};
+  v.pitch = pitch;
+  v.heading = genie::heading_for(direction, pitch);
+  v.perspective = perspective;
+  v.lift = -15.0f;
+  v.horizon = perspective != 0.0f ? 100.0f : 0.0f;
+  return v;
+}
+
+constexpr genie::view_heading kHeadings[] = {genie::view_heading::north, genie::view_heading::east,
+    genie::view_heading::south, genie::view_heading::west};
+
+} // namespace
+
+TEST(SketchPlaneTest, EverySideViewSeesItsOwnSheetUpright) {
+  for (const auto heading : kHeadings) {
+    SCOPED_TRACE(genie::view_heading_name(heading));
+    const auto view = scene_view(genie::view_pitch::side, heading);
+    const genie::sketch_plane sheet{genie::sketch_view_for(view.pitch, view.heading), 25.0f};
+    ASSERT_FALSE(sheet.edge_on(view));
+    const genie::vec2 o = sheet.to_screen(view, {5.0f, -40.0f});
+    const genie::vec2 right = sheet.to_screen(view, {15.0f, -40.0f}) - o, down = sheet.to_screen(view, {5.0f, -30.0f}) - o;
+    EXPECT_NEAR(right.x, 20.0f, 1e-3f);
+    EXPECT_NEAR(right.y, 0.0f, 1e-3f);
+    EXPECT_NEAR(down.x, 0.0f, 1e-3f);
+    EXPECT_NEAR(down.y, 20.0f, 1e-3f);
+    // The sheet stands `depth` towards the viewer, at the height drawn.
+    const genie::vec3 w = sheet.to_world({5.0f, -40.0f});
+    EXPECT_FLOAT_EQ(w.z, 40.0f);
+    EXPECT_NEAR(view.turn_vector(w.xy()).y, 25.0f, 1e-3f);
+    EXPECT_NEAR((sheet.project(w) - genie::vec2{5.0f, -40.0f}).length(), 0.0f, 1e-3f);
+  }
+}
+
+TEST(SketchPlaneTest, TheSketchPointUnderThePointerIsTheOneDrawnThere) {
+  for (const auto pitch : {genie::view_pitch::top, genie::view_pitch::side, genie::view_pitch::isometric})
+    for (const float perspective : {0.0f, 0.3f})
+      for (const auto heading : kHeadings)
+        for (int sheet = 0; sheet <= 4; ++sheet) {
+          SCOPED_TRACE(std::string{genie::view_pitch_name(pitch)} + " " + genie::view_heading_name(heading) + " sheet " +
+              std::to_string(sheet) + " perspective " + std::to_string(perspective));
+          const auto view = scene_view(pitch, heading, perspective);
+          const genie::sketch_plane plane{static_cast<genie::sketch_view>(sheet), 0.0f};
+          const genie::vec2 screen{380.0f, 340.0f};
+          const auto p = plane.from_screen(view, screen);
+          // With perspective a sheet may be seen at a grazing angle, and end
+          // before the pointer.
+          const bool facing = pitch != genie::view_pitch::side ? sheet == 0
+                                                               : plane.view == genie::sketch_view_for(pitch, heading);
+          if (perspective == 0.0f || facing || plane.edge_on(view)) {
+            EXPECT_EQ(p.has_value(), !plane.edge_on(view));
+          }
+          if (p) {
+            EXPECT_NEAR((plane.to_screen(view, *p) - screen).length(), 0.0f, 0.5f);
+          }
+        }
+}
+
+TEST(SketchPlaneTest, OnlySheetsAcrossTheLineOfSightAreEdgeOn) {
+  const auto side = scene_view(genie::view_pitch::side, genie::view_heading::north);
+  EXPECT_TRUE((genie::sketch_plane{genie::sketch_view::ground}.edge_on(side)));
+  EXPECT_TRUE((genie::sketch_plane{genie::sketch_view::east}.edge_on(side)));
+  EXPECT_FALSE((genie::sketch_plane{genie::sketch_view::south}.edge_on(side))); // seen from behind
+  const auto iso = scene_view(genie::view_pitch::isometric, genie::view_heading::north);
+  for (int sheet = 0; sheet <= 4; ++sheet)
+    EXPECT_FALSE((genie::sketch_plane{static_cast<genie::sketch_view>(sheet)}.edge_on(iso))) << sheet;
+}

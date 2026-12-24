@@ -45,6 +45,21 @@ float sketch_layer::opacity() const {
   return std::clamp(get_as<float>("opacity"_key, 0.9f), 0.0f, 1.0f);
 }
 
+sketch_plane sketch_layer::plane() const {
+  sketch_plane out;
+  const key_t k = get_as<key_t>("view"_key, "Ground"_key);
+  for (int i = 0; i <= static_cast<int>(sketch_view::west); ++i)
+    if (key_t{sketch_view_name(static_cast<sketch_view>(i))}.id == k.id)
+      out.view = static_cast<sketch_view>(i);
+  out.depth = get_as<float>("depth"_key, 0.0f);
+  return out;
+}
+
+void sketch_layer::set_plane(const sketch_plane& plane) {
+  (*this)["view"_key] = key_t{sketch_view_name(plane.view)};
+  (*this)["depth"_key] = plane.depth;
+}
+
 dynamic* sketch_layer::elements_collection() const {
   auto* f = findField<dynamic_ptr>("elements"_key);
   return f && *f ? f->get() : nullptr;
@@ -234,6 +249,16 @@ void register_sketch_layer() {
   proto->addField("opacity"_rkey, field{0.9f, attr<DisplayName>("Opacity"), attr<Range>(0.0, 1.0),
                                        attr<Description>("Whole-sketch fade so the scene shows through."),
                                        attr<Category>("Behavior")});
+  proto->addField("view"_rkey,
+      field{"Ground"_rkey, attr<DisplayName>("View"),
+          attr<Description>("The view the sketch is drawn for: the ground (top and isometric views), or a vertical "
+                            "sheet facing a side view."),
+          attr<Enum>(Enum::table{{"Ground", 0}, {"North", 1}, {"East", 2}, {"South", 3}, {"West", 4}}),
+          attr<Category>("Behavior")});
+  proto->addField("depth"_rkey, field{0.0f, attr<DisplayName>("Depth"),
+                                     attr<Description>("Side sketches: how far the sheet stands from the world origin "
+                                                       "towards the viewer, world units."),
+                                     attr<Category>("Behavior")});
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Sketch Layer"));
   (*proto)[dynamic::CLASS].addAttribute(
       attr<Description>("A named hand-drawn sketch overlaid on the scene: vector shapes, symbols and notes the "

@@ -1001,8 +1001,9 @@ The EditorShell's Scene panel bar and View menu carry a render-mode control
   `lighting` ("Lighting Only") is the same pass with white albedo and no
   emissive, so only the light contribution is visible.
 - **Flat overlays in side views**: the nav overlay draws the focused depth
-  row's cells edge on, as lines; sketches, drawn on the ground, are hidden and
-  not editable there (pan and zoom still work).
+  row's cells edge on, as lines. Sketches lie on the ground or stand facing a
+  side view, and hide where they are seen edge on
+  (spec/32_sketch_layer/DESIGN.md section 3.1a).
 - **Collider overlay**: `editor_manager::show_physics_overlay()` (View menu /
   toolbar "Show Colliders", transient like the grid) outlines rigidbody
   shapes (including their `"offset"`; green static, orange dynamic, blue

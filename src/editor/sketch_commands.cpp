@@ -4,6 +4,7 @@
 #include "src/editor/sketch_commands.hpp"
 #include "src/server/scene_manager.hpp"
 
+#include "src/editor/editor_manager.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
@@ -89,8 +90,8 @@ bool sketch_edit_command::edits_locked_layer(context& ctx) const {
 
 // ── create / rename / remove ────────────────────────────────────────────────
 
-create_sketch_layer_command::create_sketch_layer_command(key_t scene_name, std::string name)
-    : scene_name_(scene_name), name_(std::move(name)) {}
+create_sketch_layer_command::create_sketch_layer_command(key_t scene_name, std::string name, sketch_plane plane)
+    : scene_name_(scene_name), name_(std::move(name)), plane_(plane) {}
 
 void create_sketch_layer_command::redo(context& ctx) {
   scene_ptr sc = find_scene(ctx, scene_name_);
@@ -102,6 +103,7 @@ void create_sketch_layer_command::redo(context& ctx) {
     sc->add_layer(key_, dynamic_ptr{layer_});
   } else {
     sketch_layer* created = create_sketch_layer(*sc, name_);
+    created->set_plane(plane_);
     name_ = created->get_as<std::string>("name"_key, name_);
     if (auto k = sketch_layer_key(*sc, created))
       key_ = *k;
@@ -120,6 +122,45 @@ void create_sketch_layer_command::undo(context& ctx) {
   remove_collection_entry(*sc, "layers"_key, key_);
   sc->refresh_layers_order();
   (*sc)["active_sketch"_key] = previous_active_;
+}
+
+// ── view ────────────────────────────────────────────────────────────────────
+
+set_sketch_plane_command::set_sketch_plane_command(key_t scene_name, key_t layer_key, sketch_plane plane)
+    : scene_name_(scene_name), layer_key_(layer_key), plane_(plane) {}
+
+void set_sketch_plane_command::redo(context& ctx) {
+  scene_ptr sc = find_scene(ctx, scene_name_);
+  if (sketch_layer* lyr = sc ? find_sketch_layer_by_key(*sc, layer_key_) : nullptr) {
+    before_ = lyr->plane();
+    lyr->set_plane(plane_);
+  }
+}
+
+void set_sketch_plane_command::undo(context& ctx) {
+  scene_ptr sc = find_scene(ctx, scene_name_);
+  if (sketch_layer* lyr = sc ? find_sketch_layer_by_key(*sc, layer_key_) : nullptr)
+    lyr->set_plane(before_);
+}
+
+bool set_sketch_plane_command::edits_locked_layer(context& ctx) const {
+  return is_layer_locked(ctx, scene_name_, layer_key_);
+}
+
+sketch_plane sketch_plane_for(const editor_manager& em, const scene& sc, sketch_view view) {
+  sketch_plane out{view, 0.0f};
+  if (!out.standing())
+    return out;
+  const bool sideways = view == sketch_view::east || view == sketch_view::west;
+  const int32_t slice = em.tile_slice(sideways ? tile_axis::column : tile_axis::row);
+  const float along = (static_cast<float>(slice) + 0.5f) * sc.cell_size();
+  // Nearer the viewer is south for a north view, west for an east one.
+  out.depth = view == sketch_view::north || view == sketch_view::west ? along : -along;
+  return out;
+}
+
+sketch_plane active_sketch_plane(const editor_manager& em, const scene& sc) {
+  return sketch_plane_for(em, sc, sketch_view_for(em.scene_view_pitch(), em.view_direction()));
 }
 
 } // namespace bdg::genie

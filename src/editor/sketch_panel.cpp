@@ -133,7 +133,10 @@ std::string build_layout() {
       ",\"order\":0}");
   const std::string sketch_table = header("h_sketch", "Sketch", 1, true,
       "\"hint\":{\"type\":\"Label\",\"text\":\"\",\"order\":0},\"t\":{" +
-      field_table({{"onion", "Other sketches", slider_json("SliderFloat", 0.35, 0.1, 1.0)}}) + ",\"order\":1}");
+      field_table({{"view", "View", combo_json("Ground (top, isometric)\\nSide, north\\nSide, east\\nSide, south\\nSide, west", 0) +
+                                        ",\"tooltip\":\"The view this sketch is drawn for. The drawing moves to it as it is; "
+                                        "for another view of the level, add another sketch.\""},
+          {"onion", "Other sketches", slider_json("SliderFloat", 0.35, 0.1, 1.0)}}) + ",\"order\":1}");
 
   return std::string{"{\"type\":\"Window\",\"title\":\"Sketch\",\"width\":320,\"height\":640,\"children\":{\"vbox\":{\"type\":\"VerticalLayout\",\"children\":{"} +
       sketch_table + ",\"tools\":{\"type\":\"HorizontalLayout\",\"spacing\":2.0,\"order\":2,\"children\":{" + tools + "}}," + cells + "," +
@@ -234,6 +237,7 @@ void sketch_panel::on_init() {
     });
   };
   reg("hint", "vbox.h_sketch.hint");
+  reg("view", "vbox.h_sketch.t.view.w");
   reg("onion", "vbox.h_sketch.t.onion.w");
   for (const auto& [name, kind] : kTools) {
     (void)kind;
@@ -459,6 +463,9 @@ void sketch_panel::refresh(context& gs) {
     hint = em.sketch().status();
   (*w_["hint"])["text"_key] = hint;
   (*w_["onion"])["value"_key] = em.sketch_inactive_alpha();
+  // Without a sketch: the view a new one would get.
+  const sketch_plane plane = active_layer ? active_layer->plane() : sc ? active_sketch_plane(em, *sc) : sketch_plane{};
+  (*w_["view"])["value"_key] = static_cast<int32_t>(plane.view);
 
   auto& tool = em.sketch();
   for (const auto& [name, kind] : kTools)
@@ -586,7 +593,15 @@ void sketch_panel::on_event(key_t widget_id, key_t event_name, const dynamic& pa
   if (event_name != "changed"_key)
     return;
 
-  if (name == "onion") {
+  if (name == "view") {
+    const auto view = static_cast<sketch_view>(std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 4));
+    auto* sl = sc ? find_sketch_layer(*sc, sc->get_as<std::string>("active_sketch"_key, std::string{})) : nullptr;
+    if (sl && sl->plane().view != view) {
+      tool.cancel(gs, em); // a gesture's points belong to the old sheet
+      em.execute(gs, std::make_unique<set_sketch_plane_command>(
+                         em.active_scene(), *sketch_layer_key(*sc, sl), sketch_plane_for(em, *sc, view)));
+    }
+  } else if (name == "onion") {
     em.set_sketch_inactive_alpha(payload.get_as<float>("value"_key, 0.35f));
   } else if (name == "mode") {
     tool.set_cell_mode(static_cast<sketch_cell_mode>(std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 3)));

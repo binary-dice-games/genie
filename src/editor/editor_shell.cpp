@@ -1318,7 +1318,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
       if (gs.scene_manager && scene_name_.id)
         if (auto sc = gs.scene_manager->find(scene_name_))
           if (sketch_layers(*sc).empty()) {
-            auto cmd = std::make_unique<create_sketch_layer_command>(scene_name_, "Sketch");
+            auto cmd = std::make_unique<create_sketch_layer_command>(scene_name_, "Sketch", active_sketch_plane(*em, *sc));
             auto* raw = cmd.get();
             if (em->execute(gs, std::move(cmd)))
               (*sc)["active_sketch"_key] = raw->used_name();
@@ -1468,7 +1468,8 @@ void editor_shell::create_layer(context& gs, bool sketch) {
   if (!em || !gs.scene_manager || !scene_name_.id || !gs.scene_manager->find(scene_name_))
     return;
   if (sketch) {
-    auto cmd = std::make_unique<create_sketch_layer_command>(scene_name_, "Sketch");
+    auto cmd = std::make_unique<create_sketch_layer_command>(
+        scene_name_, "Sketch", active_sketch_plane(*em, *gs.scene_manager->find(scene_name_)));
     auto* raw = cmd.get();
     if (em->execute(gs, std::move(cmd)))
       if (auto sc = gs.scene_manager->find(scene_name_))
