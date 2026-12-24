@@ -30,6 +30,7 @@
 #ifndef GENIE_PLAYER_ONLY
 #include "src/editor/object_templates.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
+#include "src/imgui/world_view.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/persistence/save_manager.hpp"
 #include "src/persistence/settings_store.hpp"
@@ -148,6 +149,8 @@ namespace {
 struct offscreen_capture {
   std::vector<uint8_t>* rgba = nullptr;
   bool done = false;
+  bool side = false;              ///< `offscreen_view::side`.
+  bool skip_screen_space = false; ///< `offscreen_view::skip_screen_space`.
 };
 thread_local offscreen_capture* g_offscreen = nullptr;
 
@@ -7722,9 +7725,14 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const wish::ui_element& node) 
 
 bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, const std::string& scene_name, int size,
     const offscreen_view& view, std::vector<uint8_t>& rgba) {
+  return render_scene_offscreen(r, s, scene_name, size, size, view, rgba);
+}
+
+bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, const std::string& scene_name, int width,
+    int height, const offscreen_view& view, std::vector<uint8_t>& rgba) {
   rgba.clear();
   const auto& gs = static_cast<const context&>(s);
-  if (size <= 0 || !gs.scene_manager || !gs.scene_manager->find(key_t{scene_name}) ||
+  if (width <= 0 || height <= 0 || !gs.scene_manager || !gs.scene_manager->find(key_t{scene_name}) ||
       !dynamic_cast<deferred_capable_renderer*>(&r))
     return false; // checked up front: the render path's own early-outs draw ImGui placeholders
 
@@ -7732,13 +7740,15 @@ bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, con
   // render path reads; it is never added to any UI tree.
   wish::ui_element_ptr node = wish::ui_element_ptr::create("wish"_key, "Viewport"_key);
   (*node)["scene"_key] = scene_name;
-  (*node)["width"_key] = static_cast<int32_t>(size);
-  (*node)["height"_key] = static_cast<int32_t>(size);
+  (*node)["width"_key] = static_cast<int32_t>(width);
+  (*node)["height"_key] = static_cast<int32_t>(height);
   (*node)["game_view"_key] = view.use_scene_camera;
-  (*node)["camera_position"_key] = std::vector<float>{view.center_x, view.center_y};
+  (*node)["camera_position"_key] = std::vector<float>{view.center_x, view.side ? view.depth_row : view.center_y};
+  if (view.side)
+    (*node)["camera_height"_key] = -view.center_y;
   (*node)["camera_zoom"_key] = view.zoom;
 
-  offscreen_capture capture{&rgba, false};
+  offscreen_capture capture{&rgba, false, view.side, view.skip_screen_space};
   g_offscreen = &capture;
   try {
     render_viewport_deferred(r, *node, s);
@@ -8060,6 +8070,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     pitch = game_cam.pitch;
     horizon = game_cam.horizon;
     camera_height = game_cam.height;
+  }
+  if (g_offscreen && g_offscreen->side) {
+    pitch = view_pitch::side;
+    camera_height = node.get_as<float>("camera_height"_key, 0.0f);
   }
 #ifndef GENIE_PLAYER_ONLY
   if (!game_view && !g_offscreen && gs.editor_manager) {
@@ -8585,7 +8599,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 #endif
   focus_guard.show();
   sc->for_each_layer_ordered([&](key_t layer_name, layer& lyr) {
-    if (!lyr.visible() || !am) {
+    if (!lyr.visible() || !am || (g_offscreen && g_offscreen->skip_screen_space && lyr.screen_space())) {
       if (measured) {
         const size_t total = lyr.object_count();
         count(perf::counter_id::objects_total, static_cast<double>(total));
@@ -9264,6 +9278,16 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // Every backend's passes leave the screen's top row at v=0 (see to_clip()
   // above), the same top-to-bottom order ImGui's Image expects -- no UV flip
   // needed here.
+#ifndef GENIE_PLAYER_ONLY
+  // The scenes around this one in its world (docs/worlds.md): those that
+  // overlap it go behind, where the composite is transparent.
+  const bool world_view = !game_view && !g_offscreen && gs.editor_manager && gs.editor_manager->show_world();
+  if (world_view) {
+    view_2d at_cursor = display_view;
+    at_cursor.origin = to_vec(ImGui::GetCursorScreenPos());
+    render_world_neighbours(r, s, *sc, at_cursor, /*behind=*/true, ImGui::GetWindowDrawList());
+  }
+#endif // GENIE_PLAYER_ONLY
   ImGui::ImageWithBg(
       composite_tex, ImVec2(float(width), float(height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
   if (game_view) {
@@ -9344,6 +9368,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     gs.editor_manager->set_viewport_state(vs);
   }
+  if (world_view)
+    render_world_neighbours(r, s, *sc, screen_view, /*behind=*/false, ImGui::GetWindowDrawList());
   // In 3D, and from the side, the grid lies on the plane being edited.
   const bool side_view = screen_view.pitch == view_pitch::side;
   const bool in_3d = !game_view && gs.editor_manager && gs.editor_manager->view_perspective(scene_view);
@@ -9360,6 +9386,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   } else if (debug_tools && gs.editor_manager->show_grid()) {
     render_grid_overlay(grid_view(const_cast<context&>(gs), scene_key, screen_view));
   }
+  if (world_view)
+    render_world_bounds(s, *sc, screen_view, ImGui::GetWindowDrawList());
   if (debug_tools && debug_view == viewport_debug_view::wireframe)
     render_wireframe_overlay(*sc, screen_view);
   if (debug_tools && gs.editor_manager->show_nav_overlay())

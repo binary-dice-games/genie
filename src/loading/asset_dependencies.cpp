@@ -163,6 +163,7 @@ key_t asset_class_for_path(const std::string& path) {
       {".prefab", "PrefabAsset"},
       {".py", "ScriptAsset"},
       {".anim", "AnimationAsset"},
+      {".world", "WorldAsset"},
       {".postfx", "PostEffectAsset"},
       {".wav", "SoundAsset"},
       {".ogg", "SoundAsset"},

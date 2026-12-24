@@ -113,6 +113,12 @@ struct offscreen_view {
   float center_x = 0.0f; ///< World-space camera center.
   float center_y = 0.0f;
   float zoom = 1.0f;
+  /// Look from the side: the centre's y is minus a height.
+  bool side = false;
+  /// `side`: the depth row (ground y) looked at; lights are taken there.
+  float depth_row = 0.0f;
+  /// Leave out screen-space layers (HUDs), which belong to no place.
+  bool skip_screen_space = false;
 };
 
 /**
@@ -134,6 +140,10 @@ struct offscreen_view {
  */
 bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::context& s,
     const std::string& scene_name, int size, const offscreen_view& view, std::vector<uint8_t>& rgba);
+
+/// @overload Of @p width x @p height pixels.
+bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::context& s,
+    const std::string& scene_name, int width, int height, const offscreen_view& view, std::vector<uint8_t>& rgba);
 
 /**
  * @brief Renders a `CurveEditor` node (milestone (g),

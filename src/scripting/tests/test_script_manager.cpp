@@ -10,6 +10,7 @@
 #include "src/assets/script_asset.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_strings.hpp"
+#include "src/baked/world_definition.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/persistence/settings_store.hpp"
@@ -348,6 +349,50 @@ class Faller(Behaviour):
   EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(var<int64_t>(*obj, "falls"), 1);
   EXPECT_FLOAT_EQ(var<float>(*obj, "fallen"), 48.0f);
+}
+
+TEST_F(ScriptManagerTest, WorldsConvertBetweenSceneCoordinates) {
+  std::string error;
+  fs::create_directories(res_ / "worlds");
+  ASSERT_TRUE(genie::baked::write_file(res_ / "worlds/main.world",
+      genie::encode_world(genie::world_from_json(R"({"scenes": [
+        {"scene": "scenes/town.scene", "position": [0, 0], "size": [320, 180]},
+        {"scene": "scenes/cave.scene", "position": [320, 0], "size": [640, 180], "origin": [-100, 0]}]})")),
+      error)) << error;
+  write("scripts/travel.py", R"(
+import genie
+from genie import Behaviour, vec2, vec3
+class Travel(Behaviour):
+    def on_start(self):
+        world = genie.world('worlds/main.world')
+        here = vec3(330, 50, 7)
+        self.next = world.neighbour('scenes/town.scene', here) or ''
+        p = world.convert(here, 'scenes/town.scene', self.next)
+        self.x, self.y, self.z = p.x, p.y, p.z
+        q = world.to_world('scenes/cave.scene', vec2(-100, 5))
+        self.wx, self.wy = q.x, q.y
+        self.left = float(world.bounds('scenes/cave.scene')[0])
+        self.count = len(world.scenes)
+        self.outside = world.scene_at(vec2(-1, 0)) is None
+        self.failed = ''
+        try:
+            world.to_world('scenes/none.scene', here)
+        except RuntimeError:
+            self.failed = 'raised'
+)");
+  auto obj = add_object("Player", 0, 0, {"scripts/travel.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "next"), "scenes/cave.scene");
+  EXPECT_FLOAT_EQ(var<float>(*obj, "x"), -90.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "y"), 50.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "z"), 7.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "wx"), 320.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "wy"), 5.0f);
+  EXPECT_FLOAT_EQ(var<float>(*obj, "left"), -100.0f);
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 2);
+  EXPECT_TRUE(var<bool>(*obj, "outside"));
+  EXPECT_EQ(var<std::string>(*obj, "failed"), "raised");
 }
 
 TEST_F(ScriptManagerTest, AppQuitCallsTheQuitService) {

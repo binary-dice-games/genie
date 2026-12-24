@@ -127,6 +127,10 @@ state, so it is dropped together with the entries that lead to it:
 - The play-mode stop that drops play-time entries drops their save points.
 - `clear_history()` drops all of them.
 
+Commands that change no scene (`editor_command::edits_scene()` false: world
+edits, which write their own asset at once) do not make the scene unsaved:
+`is_saved()` ignores them between the save point and the current position.
+
 *Why rows, not a badge on the command row:* the request asks that each
 saved file shows in the history, and two saves at one position name two
 files. A row also gives the click target "go back to what I saved", which

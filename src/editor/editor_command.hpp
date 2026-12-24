@@ -116,6 +116,11 @@ class editor_command {
   ///        child does.
   virtual bool is_sketch() const { return false; }
 
+  /// @brief Whether this command changes the edited scene. One that does not
+  ///        (it writes an asset of its own at once) leaves the scene saved:
+  ///        see `editor_manager::is_saved()`. Default: true.
+  virtual bool edits_scene() const { return true; }
+
   /// @brief Icon category for the History panel. Default: `other`.
   virtual history_kind kind() const {
     return history_kind::other;

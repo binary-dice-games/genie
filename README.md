@@ -97,6 +97,10 @@ Scenes load in the background, and content can ship as packages.
 **Prefabs.** Linked, nestable object templates with per-instance overrides.
 [Guide](docs/prefabs.md)
 
+**Worlds.** Lay scenes out on one map, switch between them there, see the
+neighbours around the open scene, and convert positions between them.
+[Guide](docs/worlds.md)
+
 **Editor.** A docked Unity/Godot-style workspace: layers, hierarchy, reflection-based
 inspector, gizmos, assets, undo history, play mode, sketch layers for level
 design and a performance panel.
@@ -166,6 +170,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/script_debugging.md](docs/script_debugging.md) | Debugging scripts from VS Code: breakpoints, watches, call stacks, stepping (`--script_debug_port`). |
 | [docs/extensions.md](docs/extensions.md) | C++ project extensions: layout, hooks, options. |
 | [docs/loading.md](docs/loading.md) | Background scene loading, loading screens, the active scene. |
+| [docs/worlds.md](docs/worlds.md) | Worlds: laying scenes out on a map, previews, converting between scene and world coordinates. |
 | [docs/persistence.md](docs/persistence.md) | Saving and loading game progress: slots, the global tree, `genie.Saved`, stashes, the file format. |
 | [docs/packages.md](docs/packages.md) | Asset packages: declarations, linking packages to scenes, building, the packaged player. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |

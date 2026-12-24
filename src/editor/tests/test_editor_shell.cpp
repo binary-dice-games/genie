@@ -462,7 +462,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 13); // bumped with the default arrangement
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 14); // bumped with the default arrangement
 }
 
 TEST_F(EditorShellTest, PerformancePanelCollectsOnlyWhileShown) {
@@ -753,6 +753,27 @@ TEST_F(EditorShellTest, ClosingWithUnsavedChangesSavesAsThenQuits) {
   EXPECT_TRUE(std::filesystem::exists(ctx_->resource_dir / "scenes" / "Demo.scene"));
 }
 
+TEST_F(EditorShellTest, ARequestedSceneOpensAfterAskingAboutUnsavedChanges) {
+  auto& em = *ctx_->editor_manager;
+  std::filesystem::copy_file(ctx_->resource_dir / "scene.bin", ctx_->resource_dir / "other.scene");
+  delete_a();
+  em.request_open_scene("other.scene");
+  server_->pump_editor_events();
+  EXPECT_EQ(layer_object_count(*ctx_), 0u);
+  answer_prompt("discard");
+  EXPECT_EQ(layer_object_count(*ctx_), 1u) << "the file's scene, not the edited one";
+  EXPECT_EQ(em.scene_path("Demo"_key), "other.scene");
+  server_->pump_editor_events();
+  EXPECT_FALSE(prompting()) << "one request opens once";
+}
+
+TEST_F(EditorShellTest, ViewMenuTogglesTheWorld) {
+  EXPECT_TRUE(ctx_->editor_manager->show_world());
+  fire("menu.view.world");
+  EXPECT_FALSE(ctx_->editor_manager->show_world());
+  EXPECT_FALSE(widget("menu.view.world")->get_as<bool>("checked"_key, true));
+}
+
 TEST_F(EditorShellTest, DefaultTabOrderOfTheDockedPanels) {
   auto tabs = [&](std::initializer_list<const char*> names) {
     std::string out;
@@ -761,7 +782,7 @@ TEST_F(EditorShellTest, DefaultTabOrderOfTheDockedPanels) {
     return out;
   };
   const std::string right = tabs({"inspector", "tiles", "sketch", "history"});
-  const std::string bottom = tabs({"assets", "animation", "navigation", "log", "performance"});
+  const std::string bottom = tabs({"assets", "world", "animation", "navigation", "log", "performance"});
   int found = 0;
   for (auto& [path, elem] : ctx_->ui_objects)
     if (path.rfind(root_ + ".layout", 0) == 0 && elem->class_key() == "DockArea"_key) {

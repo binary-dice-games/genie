@@ -2,6 +2,8 @@
 /// @file asset_files.cpp
 #include "src/editor/asset_files.hpp"
 
+#include "src/baked/world_definition.hpp"
+
 #include "src/animation/animation_data.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/scene/layer.hpp"
@@ -151,6 +153,8 @@ std::optional<asset_template> make_template(std::string_view type, const std::st
             "(Behaviour):\n    def on_start(self):\n        pass\n\n    def on_tick(self, dt):\n        pass\n");
   } else if (type == "animation") {
     source(".animation", "animation", "animation", animation_to_json(animation_data{}));
+  } else if (type == "world") {
+    source(".world", "world", "world", world_to_json(world_definition{}));
   } else if (type == "input_map") {
     source(".json", "input_map", "input_map", "{\n  \"action_maps\": []\n}\n");
   } else if (type == "shader") {
@@ -192,7 +196,7 @@ std::optional<asset_template> make_template(std::string_view type, const std::st
 } // namespace
 
 const std::vector<new_asset_type>& new_asset_types() {
-  static const std::vector<new_asset_type> types{{"scene", "Scene"}, {"prefab", "Prefab"}, {"script", "Script"},
+  static const std::vector<new_asset_type> types{{"scene", "Scene"}, {"world", "World"}, {"prefab", "Prefab"}, {"script", "Script"},
       {"animation", "Animation"}, {"input_map", "Input Map"}, {"shader", "Sprite Shader"},
       {"postfx", "Post Effect"}, {"package", "Package"}};
   return types;

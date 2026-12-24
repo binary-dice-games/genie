@@ -459,6 +459,25 @@ class editor_manager : public bison::dynamic {
   /// @brief The count of `request_panel()` calls and the last name asked for.
   std::pair<uint64_t, std::string> panel_request() const;
 
+  /// @brief Asks the shell to open the scene file @p path in place of the
+  ///        edited scene, after its unsaved-changes prompt (the World panel);
+  ///        same counter protocol as `request_frame()`. Only enqueues, so the
+  ///        render thread may call it.
+  void request_open_scene(std::string path);
+  /// @brief The count of `request_open_scene()` calls and the last path.
+  std::pair<uint64_t, std::string> open_scene_request() const;
+
+  /// @brief Resource path of the `.world` the World panel edits and the
+  ///        viewport shows around the scene (docs/worlds.md); empty: none.
+  ///        Transient, not undo-tracked.
+  void set_world_path(std::string path) { *world_path_.wlock() = std::move(path); }
+  std::string world_path() const { return *world_path_.rlock(); }
+
+  /// @brief Whether the Scene view draws the scene's bounds and its world's
+  ///        other scenes around it (View > "Show World"; on initially).
+  void set_show_world(bool show) { show_world_.store(show, std::memory_order_relaxed); }
+  bool show_world() const { return show_world_.load(std::memory_order_relaxed); }
+
   /// @brief Asks the shell to move the Scene view's camera; same counter
   ///        protocol as `request_frame()`.
   void request_view(view_request request);
@@ -887,6 +906,8 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<uint64_t> frame_requests_{0};
   bison::synchronized<std::pair<uint64_t, std::string>> panel_request_;
   bison::synchronized<std::pair<uint64_t, view_request>> view_request_;
+  bison::synchronized<std::pair<uint64_t, std::string>> open_scene_request_;
+  bison::synchronized<std::string> world_path_;
   bison::synchronized<uint64_t> revision_{0};
   /// Open command group (see begin_group()); null when none is open.
   bison::synchronized<std::unique_ptr<group_command>> group_;
@@ -955,6 +976,7 @@ class editor_manager : public bison::dynamic {
   std::atomic<tile_surface> tile_surface_{tile_surface::floor};
   std::atomic<int32_t> tile_ramp_rise_{-1}; ///< A `view_heading`, -1: the view's.
   std::atomic<bool> show_side_walls_{false};
+  std::atomic<bool> show_world_{true};
   std::array<std::atomic<int32_t>, 3> tile_slices_{}; ///< By `tile_axis`.
   std::atomic<bool> highlight_tile_slice_{false};
 };

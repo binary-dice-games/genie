@@ -123,6 +123,14 @@ deadlock; this was hit and reproduced during implementation before the fix.
   `"revision"`. See
   [../30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 3.2.
 
+- **`world_asset`** (`"WorldAsset"`) — a `.world`: the rectangles of a
+  world's scenes and the conversions between scene and world coordinates
+  ([docs/worlds.md](../../docs/worlds.md)). The content is an immutable
+  `world_definition` snapshot (`data()`), replaced by `set_data()`, so the
+  render thread and scripts read it without locking. A scene does not know
+  its world: one may be in several, and moving it on a map must not rewrite
+  its file.
+
 ## Texture atlases (`atlas_asset`)
 
 Per-object textures are packed at build time into large atlas pages by the

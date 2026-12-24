@@ -1,0 +1,81 @@
+// MIT License © 2026 Binary Dice Games
+/// @file test_scene_preview.cpp
+/// @brief What a scene's preview shows and how it is recorded (docs/worlds.md).
+#include <gtest/gtest.h>
+
+#include "src/editor/scene_preview.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/pose_component.hpp"
+#include "src/scene/scene.hpp"
+#include "src/scene/sprite_component.hpp"
+#include "src/server/genie_registry.hpp"
+
+#include <filesystem>
+#include <fstream>
+
+using namespace bdg::bison;
+namespace genie = bdg::genie;
+
+namespace {
+
+void add_quad(genie::layer& lyr, const std::string& name, float x, float y, float size) {
+  auto obj = genie::object::create(name);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(x, y);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto sprite = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  (*sprite)["width"_key] = size;
+  (*sprite)["height"_key] = size;
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  lyr.add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  lyr.mark_dirty(*obj);
+}
+
+} // namespace
+
+TEST(ScenePreview, ContentBoundsCoverVisibleWorldLayersOnly) {
+  genie::register_engine_classes();
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  EXPECT_FALSE(genie::scene_content_bounds(*sc, genie::world_plane::floor));
+  auto ground = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto hidden = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  (*hidden)["visible"_key] = false;
+  sc->add_layer("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  sc->add_layer("Hidden"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(hidden)});
+  add_quad(*ground, "a", 0.0f, 0.0f, 10.0f);
+  const auto one = genie::scene_content_bounds(*sc, genie::world_plane::floor);
+  ASSERT_TRUE(one);
+  EXPECT_FLOAT_EQ(one->max.x - one->min.x, 10.0f);
+  add_quad(*ground, "b", 100.0f, 50.0f, 10.0f);
+  add_quad(*hidden, "c", 900.0f, 900.0f, 10.0f);
+  const auto both = genie::scene_content_bounds(*sc, genie::world_plane::floor);
+  ASSERT_TRUE(both);
+  EXPECT_FLOAT_EQ(both->min.x, one->min.x);
+  EXPECT_FLOAT_EQ(both->max.x, one->max.x + 100.0f);
+}
+
+TEST(ScenePreview, TheAreaIsStoredInThePng) {
+  // Signature, a header chunk's 25 bytes, then whatever follows.
+  std::vector<uint8_t> png{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};
+  png.resize(33 + 12);
+  const genie::scene_preview_info info{{{-12.5f, 3.0f}, {640.0f, 363.25f}}, genie::world_plane::side};
+  const auto tagged = genie::tag_scene_preview(png, info);
+  ASSERT_GT(tagged.size(), png.size());
+  const auto file = std::filesystem::temp_directory_path() / "genie_scene_preview_test.png";
+  auto write = [&](const std::vector<uint8_t>& bytes) {
+    std::ofstream(file, std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  };
+  write(tagged);
+  const auto read = genie::read_scene_preview_info(file);
+  ASSERT_TRUE(read);
+  EXPECT_EQ(read->area.min, info.area.min);
+  EXPECT_EQ(read->area.max, info.area.max);
+  EXPECT_EQ(read->plane, genie::world_plane::side);
+  write(png);
+  EXPECT_FALSE(genie::read_scene_preview_info(file)) << "untagged";
+  std::filesystem::remove(file);
+  EXPECT_FALSE(genie::read_scene_preview_info(file));
+  EXPECT_TRUE(genie::tag_scene_preview({1, 2, 3}, info).empty());
+}

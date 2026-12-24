@@ -279,6 +279,11 @@ source directory: see
 sources live in a sibling folder, so a source path may use `..` as long as
 it stays inside the assets directory (`asset_processor` rejects any other).
 
+## `world_toolchain` (`world_toolchain.hpp/.cpp`)
+
+Validates a `.world` JSON source (role `"world"`) and writes the binary
+`.world` of the same name ([docs/worlds.md](../../docs/worlds.md)).
+
 ## `texture_atlas_toolchain` (`texture_atlas_toolchain.hpp/.cpp`)
 
 Registered as `"texture_atlas"`, same `toolchain::process()` shape. Its one
@@ -428,6 +433,14 @@ them instead:
   `animation_manager` is ticked on it so animated spritees pick a frame.
 - When a sidecar is written, `on_asset_thumbnails_ready` makes open asset
   panels rescan.
+
+**Scene previews** (`<scene>.preview.png`, [docs/worlds.md](../../docs/worlds.md))
+come from the same generator: `request_preview()` renders the scene's whole
+content (`scene_content_bounds()`) at up to one pixel per unit and 2048 pixels
+a side, without screen-space layers. Unlike a thumbnail it is made again on
+every request (each save). The area it shows is stored in the PNG itself
+(`tag_scene_preview()`), so picture and area can never disagree. They are
+editor-only files: never packaged, hidden from the Assets panel.
 
 Known gap: `scenes/tilemap_platformer.scene` renders fully transparent and gets
 no thumbnail (investigate; likely tilemap geometry needing a tick/sync).

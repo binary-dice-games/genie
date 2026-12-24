@@ -316,6 +316,8 @@ std::string asset_type_of(const std::string& ext) {
     return "video";
   if (ext == "scene")
     return "scene";
+  if (ext == "world")
+    return "world";
   if (ext == "json" || ext == "yaml" || ext == "yml")
     return "data";
   if (ext == "spv" || ext == "glsl" || ext == "frag" || ext == "shader")
@@ -379,7 +381,8 @@ json list_assets(tool_context& tc, const json& a) {
     if (!it->is_regular_file(ec))
       continue;
     std::string rel = fs::relative(it->path(), root, ec).generic_string();
-    if (rel == "res" || rel.rfind("res/", 0) == 0 || rel.rfind("genie/", 0) == 0 || has_suffix(rel, ".thumbnail.png"))
+    if (rel == "res" || rel.rfind("res/", 0) == 0 || rel.rfind("genie/", 0) == 0 || has_suffix(rel, ".thumbnail.png") ||
+        has_suffix(rel, ".scene.preview.png"))
       continue;
     if (rel.find(".thumbnails/") != std::string::npos)
       continue;

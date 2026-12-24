@@ -13,11 +13,13 @@
 #include <imgui/imgui_renderer.hpp>
 
 #include "src/bison/bison_object.hpp"
+#include "src/editor/scene_preview.hpp"
 
 #include <deque>
 #include <filesystem>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -51,10 +53,17 @@ class thumbnail_generator {
   /// already queued, in flight, done or failed this session.
   void request(const std::string& path);
 
+  /// Queue the preview of the ".scene" @p path (scene_preview.hpp): a
+  /// screenshot of the whole scene, saved as `<path>.preview.png`. Unlike
+  /// `request()`, a preview already made this session is rendered again: the
+  /// scene has been saved since.
+  void request_preview(const std::string& path);
+
   /// Advance the in-flight job by at most one render. Render thread only.
   void pump(bdg::wish::imgui_renderer& r, context& gs);
 
-  /// Paths whose sidecar was written since the last call.
+  /// Paths whose sidecar was written since the last call. A preview is listed
+  /// under its own path (`<path>.preview.png`).
   std::vector<std::string> take_finished();
 
   /// Whether anything is queued, in flight or being written.
@@ -70,6 +79,9 @@ class thumbnail_generator {
     std::shared_ptr<scene> scene_ptr;
     int frames = 0;   ///< pump() calls since the job started
     int renders = 0;  ///< offscreen renders done
+    std::optional<scene_preview_info> preview; ///< what a preview job's last render shows
+    int width = 0;    ///< of the last render
+    int height = 0;
   };
   struct write_result {
     std::string path;
@@ -80,7 +92,8 @@ class thumbnail_generator {
   static bool is_direct(const std::string& path);
   void start_direct(context& gs, const std::string& path);
   static write_result write_png_atomically(
-      const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba);
+      const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba, int width,
+      int height, const std::optional<scene_preview_info>& preview = std::nullopt);
   void step(bdg::wish::imgui_renderer& r, context& gs);
   bool start(context& gs, const std::string& path);
   void finish(context& gs, bool ok, std::vector<uint8_t> rgba);

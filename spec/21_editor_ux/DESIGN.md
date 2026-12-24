@@ -164,6 +164,14 @@ ordinary floating window.
 subscriptions and rebuild logic would all have to move for no UX gain. The
 shell is a composition root, not a rewrite.
 
+The World panel (`WorldWindow`, [docs/worlds.md](../../docs/worlds.md)) is one
+custom ImGui element, `WorldEditor` (`src/imgui/world_view.cpp`), because a
+zoomable map has no wish widget; its layout operations are plain functions in
+`world_commands.hpp`, tested without ImGui. It opens a scene through
+`editor_manager::request_open_scene()`, a counter the shell handles outside
+the render walk, after the unsaved-changes prompt. The shell also picks the
+shown world when the edited scene's file changes (`follow_world()`).
+
 ### 3.2 Menus, toolbar, status
 
 | Menu | Items (shortcut) |

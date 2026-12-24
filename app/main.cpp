@@ -23,6 +23,7 @@
 #include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/atlas_coverage_map.hpp"
 #include "src/imgui/tileset_editor.hpp"
+#include "src/imgui/world_view.hpp"
 #include "src/imgui/timeline_renderer.hpp"
 #include "src/imgui/memory_bar.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -134,7 +135,8 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
       {"TileStampPicker"_key.id, genie::render_tile_stamp_picker},
       {"SpritePivotEditor"_key.id, genie::render_sprite_pivot_editor},
       {"AtlasCoverageMap"_key.id, genie::render_atlas_coverage_map},
-      {"TilesetEditor"_key.id, genie::render_tileset_editor}});
+      {"TilesetEditor"_key.id, genie::render_tileset_editor},
+      {"WorldEditor"_key.id, genie::render_world_editor}});
 #endif // GENIE_PLAYER_ONLY
   renderer_pair out;
   // "editor.dpi_scaling": follow the display's scale (on by default).

@@ -23,6 +23,7 @@
 #include "src/game_ui/ui_components.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
+#include "src/editor/scene_preview.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
@@ -1839,6 +1840,32 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorWritesASidecarForAScene) {
   EXPECT_FALSE(gs->thumbnails->busy());
   // The scratch scene never stays registered (so no manager ticks it).
   EXPECT_EQ(gs->scene_manager->find("__thumbnail_scene"_key), nullptr);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, PreviewsShowTheWholeSceneAndAreRemadeOnRequest) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "scenes/pretty.scene"); // one 10 x 10 sprite
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  mock_deferred_renderer renderer;
+  const auto file = gs->resource_dir / "scenes/pretty.scene.preview.png";
+  auto make = [&] {
+    std::filesystem::remove(file);
+    gs->thumbnails->request_preview("scenes/pretty.scene");
+    for (int frame = 0; frame < 400 && !std::filesystem::exists(file); ++frame) {
+      in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return genie::read_scene_preview_info(file);
+  };
+  const auto info = make();
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->plane, genie::world_plane::floor);
+  EXPECT_GE(info->area.max.x - info->area.min.x, 10.0f);
+  EXPECT_LE(info->area.max.x - info->area.min.x, 12.0f) << "tight around the sprite";
+  EXPECT_TRUE(make()) << "a saved scene's preview is made again";
   sa.stop();
 }
 
