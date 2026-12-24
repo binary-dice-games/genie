@@ -9,6 +9,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/editor/editor_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/view_2d.hpp"
@@ -17,9 +18,11 @@
 #include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
+#include "src/server/genie_context.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
@@ -171,6 +174,54 @@ class TilemapRenderTest : public ::testing::Test {
     ImGui::EndFrame();
     return test::geometry_quads(*renderer_, 200.0f, 200.0f);
   }
+
+  /// Bounds, relative to the image, of what the collider overlay draws in
+  /// @p color on a 200x200 Scene view @p view (0 top, 1 front, 2 from the
+  /// west, 3 isometric) centred on @p camera; inverted when it draws nothing.
+  genie::rect collider_bounds(int32_t view, genie::vec2 camera, ImU32 color = kStaticCollider) {
+    gs_->editor_manager->set_show_physics_overlay(true);
+    auto vp = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
+    (*vp)["width"_key] = int32_t{200};
+    (*vp)["height"_key] = int32_t{200};
+    (*vp)["scene"_key] = std::string{"TilemapScene"};
+    (*vp)["view"_key] = view;
+    (*vp)["camera_position"_key] = std::vector<float>{camera.x, camera.y};
+    renderer_ = std::make_unique<mock_deferred_renderer>();
+    genie::rect out{{1e9f, 1e9f}, {-1e9f, -1e9f}};
+    ImGui::NewFrame();
+    ImGui::Begin("W", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    genie::render_viewport(*renderer_, *vp, *gs_);
+    for (const ImDrawVert& v : ImGui::GetWindowDrawList()->VtxBuffer) {
+      if (v.col != color) // the transparent fringe of a line is another color
+        continue;
+      out.min = {std::min(out.min.x, v.pos.x - origin.x), std::min(out.min.y, v.pos.y - origin.y)};
+      out.max = {std::max(out.max.x, v.pos.x - origin.x), std::max(out.max.y, v.pos.y - origin.y)};
+    }
+    ImGui::End();
+    ImGui::EndFrame();
+    return out;
+  }
+
+  /// @p got is the box (@p x0, @p y0)..(@p x1, @p y1), but for the line width.
+  static void expect_box(const genie::rect& got, float x0, float y0, float x1, float y1) {
+    EXPECT_NEAR(got.min.x, x0, 2.0f);
+    EXPECT_NEAR(got.min.y, y0, 2.0f);
+    EXPECT_NEAR(got.max.x, x1, 2.0f);
+    EXPECT_NEAR(got.max.y, y1, 2.0f);
+  }
+
+  /// `write_assets()` with tile 1 solid.
+  void write_solid_assets() {
+    write_assets();
+    write("tilesets/solid.tileset", genie::test::baked_tileset(R"({"atlas": "textures/tiles.atlas",
+        "grid": {"tile_size": [16, 16]}, "next_tile_id": 2,
+        "tiles": [{"id": 1, "image": "a", "properties": {"collision": "Full"}}]})"));
+    wait_loaded("tilesets/solid.tileset", "TilesetAsset"_key);
+  }
+
+  static constexpr ImU32 kStaticCollider = IM_COL32(80, 230, 110, 255);
+  static constexpr ImU32 kDynamicCollider = IM_COL32(255, 150, 40, 255);
 
   int geometry_draws() const {
     int n = 0;
@@ -1043,4 +1094,97 @@ TEST_F(TilemapRenderTest, AmbientOcclusionFollowsAnIsometricView) {
     EXPECT_EQ(on_a, 1);
     EXPECT_EQ(on_b, 1);
   }
+}
+
+// -- Collider overlay (spec/09_editor/DESIGN.md "Collider overlay") ----------
+
+TEST_F(TilemapRenderTest, CollidersOfAFloorSceneLieOnTheFloorInEveryView) {
+  write_solid_assets();
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tileset("tilesets/solid.tileset");
+    m.set_tiles({{0, 0}, {1, 0}}, {1, 1}); // x 0..32, y 0..16
+  });
+  render({24, 24}); // resolves the map's tileset
+  expect_box(collider_bounds(0, {24, 24}), 76, 76, 108, 92);
+  // From the side the floor is seen edge on, not as blocks standing on it.
+  expect_box(collider_bounds(1, {24, 24}), 76, 100, 108, 100);
+  expect_box(collider_bounds(2, {24, 24}), 76, 100, 92, 100);
+  expect_box(collider_bounds(3, {24, 24}), 88.7f, 83, 122.6f, 100);
+}
+
+TEST_F(TilemapRenderTest, CollidersOfAVerticalSceneStandAtTheirDepthInEveryView) {
+  write_solid_assets();
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tileset("tilesets/solid.tileset");
+    m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall); // x 16..32, heights 0..16, row 0
+  });
+  (*gs_->scene_manager->find("TilemapScene"_key))["physics_plane"_key] = "Vertical"_key;
+  render({24, 8});
+  // On the painted face, the row's near edge (y = 16).
+  expect_box(collider_bounds(0, {24, 8}), 92, 92, 108, 108);
+  expect_box(collider_bounds(1, {24, 8}), 92, 84, 108, 100);
+  // Along the plane: edge on, in the middle of the row.
+  expect_box(collider_bounds(2, {24, 8}), 100, 84, 100, 100);
+  // Another depth row is focused.
+  EXPECT_LT(collider_bounds(1, {24, 24}).max.x, 0.0f);
+}
+
+TEST_F(TilemapRenderTest, ColliderOverlayShowsWallsAndUpperFloors) {
+  write_solid_assets();
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tileset("tilesets/solid.tileset");
+    m.set_tiles({{1, 0}}, {1}, std::nullopt, kXWall); // on the line y = 16
+  });
+  render({24, 24});
+  const genie::rect wall = collider_bounds(0, {24, 24});
+  EXPECT_NEAR(wall.min.x, 92.0f, 2.0f);
+  EXPECT_NEAR(wall.max.x, 108.0f, 2.0f);
+  EXPECT_NEAR((wall.min.y + wall.max.y) * 0.5f, 92.0f, 1.0f);
+
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tileset("tilesets/solid.tileset");
+    m.set_tiles({{0, 0}}, {1}, std::nullopt, {genie::tile_face::floor, 2});
+  });
+  render({24, 24});
+  // Two levels, 32 units, above its place on the ground.
+  expect_box(collider_bounds(0, {24, 24}), 76, 44, 92, 60);
+  expect_box(collider_bounds(1, {24, 24}), 76, 68, 92, 68);
+}
+
+TEST_F(TilemapRenderTest, ColliderOverlayShowsTileSprites) {
+  write_solid_assets();
+  tile_sprite_ = true;
+  build_scene([](genie::tilemap_component& m) {
+    m.set_tileset("tilesets/solid.tileset");
+    m.set_tiles({{0, 0}}, {1});
+  });
+  render({24, 24});
+  expect_box(collider_bounds(0, {24, 24}), 76, 76, 92, 92);
+}
+
+TEST_F(TilemapRenderTest, BodiesFollowThePhysicsPlaneInTheColliderOverlay) {
+  write_assets();
+  build_scene([](genie::tilemap_component&) {});
+  auto sc = gs_->scene_manager->find("TilemapScene"_key);
+  auto obj = genie::object::create("Body");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(24.0f, 40.0f);
+  pose->set_z(30.0f);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto body = dynamic::instantiate<genie::rigidbody_component>("genie"_key, "RigidbodyComponent"_key);
+  (*body)["body_type"_key] = "Dynamic"_key;
+  (*body)["width"_key] = 20.0f;
+  (*body)["height"_key] = 10.0f;
+  obj->set_component("RigidbodyComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(body)});
+  sc->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+    lyr.add_object("Body"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  });
+  // On the floor plane: 20 x 10 of ground, 30 up.
+  expect_box(collider_bounds(0, {24, 40}, kDynamicCollider), 90, 65, 110, 75);
+  expect_box(collider_bounds(1, {24, 40}, kDynamicCollider), 90, 70, 110, 70);
+  // On the vertical plane: 20 wide and 10 tall about its height.
+  (*sc)["physics_plane"_key] = "Vertical"_key;
+  expect_box(collider_bounds(0, {24, 40}, kDynamicCollider), 90, 65, 110, 75);
+  expect_box(collider_bounds(1, {24, 40}, kDynamicCollider), 90, 65, 110, 75);
+  expect_box(collider_bounds(2, {24, 40}, kDynamicCollider), 100, 65, 100, 75);
 }

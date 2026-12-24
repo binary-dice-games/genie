@@ -980,9 +980,15 @@ The EditorShell's Scene panel bar and View menu carry a render-mode control
 - **Collider overlay**: `editor_manager::show_physics_overlay()` (View menu /
   toolbar "Show Colliders", transient like the grid) outlines rigidbody
   shapes (including their `"offset"`; green static, orange dynamic, blue
-  kinematic), trigger volumes (cyan) and tilemap collision polygons, drawn
-  by `render_physics_overlay()` from the same fields `physics_manager`
-  reads.
+  kinematic), trigger volumes (cyan) and the collision polygons of tilemaps
+  (every level's floors, walls and ramps) and tile sprites, drawn by
+  `render_physics_overlay()` from the same fields `physics_manager` reads.
+  The scene's `"physics_plane"` decides which shapes there are, never the
+  view: simulated shapes are flat, so each view projects them from where they
+  lie. In a floor-plane scene they lie on their level's ground, so Front and
+  Side views show them edge on, as lines; in a vertical-plane scene they stand
+  at their depth (a tilemap row on its edge nearest the viewer, where its
+  faces are painted), and a view facing them shows the focused row only.
 - **Play mode and physics**: entering and leaving play mode calls
   `physics_manager::reset_worlds()`, so every Play starts from the edit-time
   scene instead of continuing the previous simulation.

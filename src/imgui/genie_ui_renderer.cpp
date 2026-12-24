@@ -112,6 +112,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -4364,32 +4365,75 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
   });
 }
 
+/// @brief Draws points of the physics plane where the simulation has them
+///        (spec/55_side_view/DESIGN.md section 3.4), so every view shows the
+///        same shapes: lying on the ground of a floor-plane scene, standing at
+///        their depth in a vertical-plane one. A view along the plane sees it
+///        edge on, as a line.
+struct physics_plane_view {
+  view_2d view;
+  /// Points are (x, -height), else floor points.
+  bool vertical = false;
+
+  /// @param lyr  The collider's layer.
+  physics_plane_view(const view_2d& base, const layer& lyr, bool vertical_physics) : view(layer_view(base, lyr)) {
+    // A planar layer (HUD, backdrop) has no heights: it shows (x, y).
+    vertical = vertical_physics && !planar();
+  }
+
+  bool planar() const { return view.level_height <= 0.0f; }
+
+  /// @brief Screen position of plane point @p p; @p across is its coordinate
+  ///        across the plane: the height, or in a vertical scene the depth.
+  ImVec2 at(vec2 p, float across) const {
+    if (planar())
+      return to_im(view.to_screen(p));
+    if (vertical)
+      return to_im(view.to_screen_upright({p.x, across}, {p.x, across + p.y}));
+    return to_im(view.to_screen_upright(p, {p.x, p.y - across}));
+  }
+};
+
 /// @brief Outlines every collider the physics system builds -- rigidbody
 ///        shapes (green static, orange dynamic, blue kinematic, including
-///        their `"offset"`), trigger volumes (cyan) and tilemap collision
-///        polygons (green) -- gated by `editor_manager::show_physics_overlay()`.
-///        Rigidbodies come from `rigidbody_collider()`, which
-///        `physics_manager` also builds them from, so the outlines match the
-///        simulated shapes (bodies move because play mode writes their pose
-///        back).
+///        their `"offset"`), trigger volumes (cyan), tilemap and tile sprite
+///        collision polygons (green) -- gated by
+///        `editor_manager::show_physics_overlay()`. Which shapes there are
+///        follows the scene's physics plane, never the view
+///        (`physics_plane_view`): this mirrors `sync_tilemaps()` in
+///        physics_manager.cpp. Rigidbodies come from `rigidbody_collider()`,
+///        which `physics_manager` also builds them from, so the outlines
+///        match the simulated shapes (bodies move because play mode writes
+///        their pose back).
 void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* assets) {
   constexpr ImU32 kStaticColor = IM_COL32(80, 230, 110, 255);
   constexpr ImU32 kDynamicColor = IM_COL32(255, 150, 40, 255);
   constexpr ImU32 kKinematicColor = IM_COL32(90, 160, 255, 255);
   constexpr ImU32 kTriggerColor = IM_COL32(60, 230, 230, 255);
   constexpr int kCircleSegments = 24;
+  const bool vertical = sc.vertical_physics();
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
 
-  // One closed outline of local-space points, transformed to the screen.
-  auto draw_outline = [&](const view_2d& view, const transform2d& world, const std::vector<vec2>& local,
-                          ImU32 color) {
+  // One closed outline of local-space points; `world` maps them to the plane.
+  auto draw_outline = [&](const physics_plane_view& view, const transform2d& world, const std::vector<vec2>& local,
+                          float across, ImU32 color) {
+    if (local.size() < 3)
+      return;
     std::vector<ImVec2> points;
     points.reserve(local.size());
-    for (vec2 p : local)
-      points.push_back(to_im(view.to_screen(world.apply(p))));
-    dl->AddPolyline(points.data(), static_cast<int>(points.size()), color, ImDrawFlags_Closed, 1.5f);
+    ImVec2 lo{FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX};
+    for (vec2 p : local) {
+      points.push_back(view.at(world.apply(p), across));
+      lo = {std::min(lo.x, points.back().x), std::min(lo.y, points.back().y)};
+      hi = {std::max(hi.x, points.back().x), std::max(hi.y, points.back().y)};
+    }
+    // Edge on: a closed polyline would fold back over itself.
+    if (hi.x - lo.x < 0.5f || hi.y - lo.y < 0.5f)
+      dl->AddLine(lo, hi, color, 1.5f);
+    else
+      dl->AddPolyline(points.data(), static_cast<int>(points.size()), color, ImDrawFlags_Closed, 1.5f);
   };
   // Box or circle outline in local space around `center`.
   auto shape_points = [&](key_t shape, vec2 center, float width, float height, float radius) {
@@ -4407,31 +4451,37 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
     }
     return pts;
   };
+  // An object's own shape, placed as `plane_transform()` in
+  // physics_manager.cpp places it.
+  auto draw_object_shape = [&](const physics_plane_view& view, object& obj, const std::vector<vec2>& local,
+                               ImU32 color) {
+    transform2d world = obj.world_transform();
+    const float height = height_of(obj);
+    const float across = view.vertical ? world.ty : height;
+    if (view.vertical)
+      world.ty = -height;
+    draw_outline(view, world, local, across, color);
+  };
+  auto body_color = [&](const rigidbody_component& rb) {
+    const key_t type = rb.get_as<key_t>("body_type"_key, "Static"_key);
+    return type.id == "Dynamic"_key.id ? kDynamicColor
+        : type.id == "Kinematic"_key.id ? kKinematicColor
+                                        : kStaticColor;
+  };
 
   sc.for_each_component<rigidbody_component>(
       "RigidbodyComponent"_key, [&](layer& lyr, object& obj, rigidbody_component& rb) {
-        // From the side a collider stands at its object's height.
-        view_2d view = object_view(base, obj);
-        if (view.pitch == view_pitch::side)
-          view.stand = obj.world_transform().apply({0.0f, 0.0f});
-        const key_t type = rb.get_as<key_t>("body_type"_key, "Static"_key);
-        const ImU32 color = type.id == "Dynamic"_key.id     ? kDynamicColor
-                            : type.id == "Kinematic"_key.id ? kKinematicColor
-                                                            : kStaticColor;
         const body_collider c = rigidbody_collider(obj, rb, assets);
         if (c.pending)
           return;
-        draw_outline(view, obj.world_transform(),
+        draw_object_shape({base, lyr, vertical}, obj,
             shape_points(c.circle ? "Circle"_key : "Box"_key, c.centre, 2.0f * c.half.x, 2.0f * c.half.y, c.radius),
-            color);
+            body_color(rb));
       });
 
   sc.for_each_component<trigger_component>(
-      "TriggerComponent"_key, [&](layer&, object& obj, trigger_component& tr) {
-        view_2d view = object_view(base, obj);
-        if (view.pitch == view_pitch::side)
-          view.stand = obj.world_transform().apply({0.0f, 0.0f});
-        draw_outline(view, obj.world_transform(),
+      "TriggerComponent"_key, [&](layer& lyr, object& obj, trigger_component& tr) {
+        draw_object_shape({base, lyr, vertical}, obj,
             shape_points(tr.get_as<key_t>("shape"_key, "Box"_key), {0.0f, 0.0f}, tr.get_as<float>("width"_key, 1.0f),
                 tr.get_as<float>("height"_key, 1.0f), tr.get_as<float>("radius"_key, 0.5f)),
             kTriggerColor);
@@ -4439,33 +4489,74 @@ void render_physics_overlay(scene& sc, const view_2d& base, asset_manager* asset
 
   sc.for_each_component<tilemap_component>(
       "TilemapComponent"_key, [&](layer& lyr, object& obj, tilemap_component& map) {
-        if (!map.collision_enabled())
+        if (map.tile_sprite() || !map.collision_enabled())
           return;
         tileset_asset* ts = map.cached_tileset();
         if (!ts || ts->state() != "loaded"_key)
           return;
-        view_2d view = object_view(base, obj);
-        const transform2d world = map.draw_transform(ts);
-        if (view.pitch == view_pitch::side) {
-          // The collision of the focused depth row, in the vertical plane.
-          if (view.level_height <= 0.0f)
-            return;
-          view.stand = vec2{world.tx, world.ty};
-          const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, world.ty};
+        const physics_plane_view view{base, lyr, vertical};
+        const transform2d world = map.world_transform(ts);
+        const float height = placed_height(obj);
+        auto draw_all = [&](const transform2d& to_plane, const std::vector<collision_polygon>& polys, float across) {
+          for (const collision_polygon& poly : polys)
+            draw_outline(view, to_plane, poly, across, kStaticColor);
+        };
+        if (view.vertical) {
+          const transform2d plane{world.m00, 0.0f, 0.0f, world.m11, world.tx, -height};
+          // Facing the plane, only the focused depth row: rows do not touch,
+          // and they would cover each other.
+          const bool facing = view.view.pitch == view_pitch::side &&
+              (view.view.heading == view_heading::north || view.view.heading == view_heading::south);
           for (const slice_collision& slice : tilemap_slice_collision(map, *ts)) {
-            const float depth = static_cast<float>(slice.row) + 0.5f;
-            if (!in_focus_row(view, world.apply({0.0f, depth * map.grid(ts).cell_size().y}), view.level_height))
+            const float depth = map.grid(ts).cell_size().y;
+            const vec2 far_edge = world.apply({0.0f, static_cast<float>(slice.row) * depth});
+            const vec2 near_edge = world.apply({0.0f, static_cast<float>(slice.row + 1) * depth});
+            const vec2 row = (far_edge + near_edge) * 0.5f;
+            if (facing && !in_focus_row(view.view, row, view.view.level_height))
               continue;
+            // The shapes fill the row's depth: drawn on its edge nearest the
+            // viewer, where the faces it sees are painted.
+            const float toward = view.view.turn(near_edge).y - view.view.turn(far_edge).y;
+            const float across = std::abs(toward) < 1e-3f ? row.y : toward > 0.0f ? near_edge.y : far_edge.y;
             for (const auto* polys : {&slice.polygons, &slice.platforms, &slice.one_way, &slice.walls})
-              for (const collision_polygon& poly : *polys)
-                draw_outline(view, plane, poly, kStaticColor);
+              draw_all(plane, *polys, across);
           }
           return;
         }
-        for (tile_coord chunk : map.chunk_coords())
+        // Each level's shapes on that level's floor. A ramp's belong to the
+        // level above too; they are drawn once, where the ramp starts.
+        std::set<int32_t> wall_levels, ramp_levels;
+        for (const face_ref& at : map.faces())
+          if (is_ramp(at.face))
+            ramp_levels.insert(at.level);
+          else if (at.face != tile_face::floor)
+            wall_levels.insert(at.level);
+        // As high as `make_wall()` draws the level.
+        const float level_rise = map.grid(ts).cell_size().y * world.m11;
+        auto level_height = [&](int32_t level) { return height + static_cast<float>(level) * level_rise; };
+        for (tile_coord chunk : tilemap_level_collision_chunks(map)) {
+          for (const face_ref& at : map.faces())
+            if (at.face == tile_face::floor)
+              draw_all(world, tilemap_chunk_collision(map, *ts, chunk, {}, at), level_height(at.level));
+          for (int32_t level : wall_levels)
+            draw_all(world, tilemap_chunk_wall_collision(map, *ts, chunk, 0.0f, level), level_height(level));
+          for (int32_t level : ramp_levels) {
+            draw_all(world, tilemap_chunk_ramp_guards(map, *ts, chunk, level), level_height(level));
+            draw_all(world, tilemap_chunk_ramp_blocks(map, *ts, chunk, level), level_height(level));
+          }
+        }
+      });
+
+  // A tile sprite's tiles collide on its object's body.
+  sc.for_each_component<tilemap_component>(
+      "TileSpriteComponent"_key, [&](layer& lyr, object& obj, tilemap_component& map) {
+        tileset_asset* ts = map.cached_tileset();
+        if (!map.collision_enabled() || !ts || ts->state() != "loaded"_key)
+          return;
+        const auto* rb = dynamic_cast<rigidbody_component*>(obj.find_component("RigidbodyComponent"_key));
+        for (tile_coord chunk : tilemap_collision_chunks(map))
           for (const collision_polygon& poly : tilemap_chunk_collision(map, *ts, chunk))
-            if (poly.size() >= 3)
-              draw_outline(view, world, poly, kStaticColor);
+            draw_object_shape({base, lyr, vertical}, obj, poly, rb ? body_color(*rb) : kStaticColor);
       });
 
   // Light occluders (spec/50_light_occlusion/DESIGN.md 5.3): the edges that
