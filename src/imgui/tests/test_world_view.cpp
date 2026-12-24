@@ -7,6 +7,8 @@
 #include "src/assets/world_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/world_commands.hpp"
+#include "src/editor/scene_preview.hpp"
+#include "src/imgui/scene_preview_cache.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/world_view.hpp"
 #include "src/scene/scene.hpp"
@@ -17,11 +19,17 @@
 #include <imgui.h>
 #include <imgui/imgui_renderer.hpp>
 
+#include "src/imgui/tests/mock_deferred_renderer.hpp"
+#include "src/render/png_encode.hpp"
+
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <thread>
 #include <utility>
+#include <vector>
 
 using namespace bdg::bison;
 namespace genie = bdg::genie;
@@ -192,6 +200,67 @@ TEST_F(WorldEditorTest, TheSceneViewOutlinesTheBoundsInTheWorldsPlane) {
   EXPECT_FALSE(drawn(world_plane::side, view_pitch::top)) << "seen edge on";
   ctx_->editor_manager->set_world_path({});
   EXPECT_FALSE(drawn(world_plane::floor, view_pitch::top));
+}
+
+TEST_F(WorldEditorTest, NeighboursAreDrawnWithThePictureOfTheViewsDirection) {
+  using genie::view_heading;
+  const auto sc = ctx_->scene_manager->create("Demo"_key);
+  ctx_->editor_manager->set_active_scene("Demo"_key);
+  ctx_->editor_manager->mark_saved("Demo"_key, "demo.scene");
+  genie::world_definition w;
+  genie::world_scene here, next;
+  here.scene = "demo.scene";
+  here.size = next.size = {200.0f, 100.0f};
+  next.scene = "next.scene";
+  next.position = {200.0f, 0.0f};
+  w.scenes = {here, next};
+
+  std::ofstream(ctx_->resource_dir / "next.scene") << "scene";
+  genie::test::mock_deferred_renderer gpu;
+  for (int i = 0; i < 10; ++i) { // all from above, then a side world's two
+    const bool side = i >= 8;
+    const auto heading = !side ? static_cast<view_heading>(i) : i == 8 ? view_heading::north : view_heading::south;
+    w.plane = side ? genie::world_plane::side : genie::world_plane::floor;
+    genie::load_world(*ctx_, kPath)->set_data(w);
+    // A picture that reaches past the scene on every side.
+    genie::rect area{{1e6f, 1e6f}, {-1e6f, -1e6f}};
+    for (const vec2 p : {vec2{0, 0}, vec2{200, 0}, vec2{200, 100}, vec2{0, 100}}) {
+      const vec2 q = genie::to_scene_preview(p, w.plane, heading);
+      area = {{std::min(area.min.x, q.x - 10), std::min(area.min.y, q.y - 10)},
+          {std::max(area.max.x, q.x + 10), std::max(area.max.y, q.y + 10)}};
+    }
+    const std::vector<uint8_t> rgba(32 * 32 * 4, 255);
+    const auto png = genie::tag_scene_preview(genie::encode_png_rgba(rgba.data(), 32, 32, 128), {area, w.plane});
+    const std::string file = genie::scene_preview_file((ctx_->resource_dir / "next.scene").string(), heading);
+    std::ofstream(file, std::ios::binary)
+        .write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+    // Newer than the last one of this name.
+    std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::seconds(i));
+
+    genie::view_2d view;
+    view.size = {900.0f, 900.0f};
+    view.heading = heading;
+    view.pitch = side ? genie::view_pitch::side : genie::is_diagonal(heading) ? genie::view_pitch::isometric : genie::view_pitch::top;
+    std::vector<ImDrawVert> drawn;
+    for (int n = 0; n < 500 && (drawn.empty() || ctx_->scene_previews->busy()); ++n) {
+      ImGui::NewFrame();
+      ImDrawList* dl = ImGui::GetForegroundDrawList();
+      const int before = dl->VtxBuffer.Size;
+      genie::render_world_neighbours(gpu, *ctx_, *sc, view, false, dl);
+      drawn.assign(dl->VtxBuffer.begin() + before, dl->VtxBuffer.end());
+      ImGui::EndFrame();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_FALSE(drawn.empty()) << i;
+    // Drawn as it was taken: neither turned nor skewed, whatever the heading.
+    const vec2 origin = view.to_screen({200.0f, 0.0f}); // of the next scene
+    for (const ImDrawVert& v : drawn) {
+      const vec2 in_picture{area.min.x + v.uv.x * (area.max.x - area.min.x),
+          area.min.y + v.uv.y * (area.max.y - area.min.y)};
+      EXPECT_NEAR(v.pos.x, origin.x + in_picture.x, 0.01f) << i;
+      EXPECT_NEAR(v.pos.y, origin.y + in_picture.y, 0.01f) << i;
+    }
+  }
 }
 
 TEST_F(WorldEditorTest, AsksForAMissingPreviewByItself) {

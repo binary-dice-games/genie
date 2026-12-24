@@ -442,6 +442,12 @@ every request (each save). The area it shows is stored in the PNG itself
 (`tag_scene_preview()`), so picture and area can never disagree. They are
 editor-only files: never packaged, hidden from the Assets panel.
 
+Upright objects face the viewer, so turning a picture taken looking north lays
+them on their side. There is therefore one preview per `view_heading`, a diagonal
+being an isometric view (`scene_preview_file()`), and its area is on the picture
+plane of that view (`to_scene_preview()`), where the viewport draws it unturned.
+Only the north one, which the World panel shows, is made on save.
+
 A world can show hundreds of previews of up to 16 MB of texture each, so each
 is also stored at 1/2, 1/4 and 1/8 size (down to 256 pixels) and
 `scene_preview_cache` (`src/imgui/scene_preview_cache.hpp`) keeps only what is

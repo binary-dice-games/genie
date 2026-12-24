@@ -40,6 +40,10 @@ Saving a scene renders all of it into `<scene>.preview.png` (at most 2048
 pixels a side), next to the baked scene, with copies at half, quarter and eighth
 size (`.preview.2.png`, `.4.png`, `.8.png`). The World panel and the viewport
 show these pictures. A missing or outdated one is rendered when it is first needed.
+Trees and walls face the viewer, so each view direction has its own pictures.
+North, which the map shows, is made on save; East, South, West and the four
+Isometric directions (`.preview.east.png`, `.preview.iso_north.png`...) are
+made when the viewport first looks that way, and again once outdated.
 HUD (screen-space) and parallax layers are left out, since they have no fixed
 place. Previews never ship with the game.
 
@@ -61,7 +65,8 @@ and draws the previews of the other scenes, dimmed, where they belong. A
 neighbour covers what sticks out of the open scene's bounds; a scene that
 overlaps the open one is drawn behind it.
 View > Show World (or **Show in Viewport** in the panel) turns this off. A Floor
-world shows in the Top and Isometric views, a Side world in the Side view. The
+world shows in the Top and Isometric views, a Side world in the Side view looking
+North or South (from its ends it is edge on). The
 bounds are a guide: they do not clip the scene or stop the camera.
 
 ## Traveling between scenes

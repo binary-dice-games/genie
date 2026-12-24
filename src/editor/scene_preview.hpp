@@ -8,23 +8,30 @@
  * The PNG carries the part of the scene it shows, in the scene's own map
  * coordinates, so it can be placed on a world's map whatever the scene's
  * bounds are. `thumbnail_generator::request_preview()` renders it.
+ *
+ * Upright objects face the viewer, so a turned view needs its own picture:
+ * there is one per `view_heading`, a diagonal being an isometric view. They
+ * lie on the *picture plane*, the scene's map plane as that view shows it
+ * (`to_scene_preview()`); looking north the two are the same.
  */
 #pragma once
 
 #include "src/baked/world_definition.hpp"
 #include "src/math/rect.hpp"
+#include "src/math/view_2d.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
 
 class scene;
 
-/// @brief Appended to a scene's path to name its preview.
+/// @brief Appended to a scene's path to name its preview looking north.
 inline constexpr const char* kScenePreviewSuffix = ".preview.png";
 
 /// @brief Longest edge of a preview, in pixels.
@@ -36,7 +43,7 @@ inline constexpr int kScenePreviewLevels = 4;
 
 /// @brief What a scene preview shows.
 struct scene_preview_info {
-  rect area{};                          ///< In the scene's map coordinates.
+  rect area{};                          ///< On the picture plane.
   world_plane plane = world_plane::floor; ///< The plane `area` is on.
   /// Size in pixels of the file it was read from; not stored with the info.
   int width = 0;
@@ -47,13 +54,33 @@ struct scene_preview_info {
 world_plane scene_plane(const scene& sc);
 
 /**
- * @brief Map-plane bounds of what @p sc shows in the world: sprites, texts
+ * @brief Bounds of what @p sc shows in the world: sprites, texts
  *        and tilemaps of its visible layers. Screen-space layers (a HUD) and
  *        parallax layers do not count, having no fixed place.
+ * @param heading  The view whose picture plane the bounds are on.
  * @return nullopt if there is nothing. Sizes that come from an image count
  *         only once it is loaded.
  */
-std::optional<rect> scene_content_bounds(scene& sc, world_plane plane);
+std::optional<rect> scene_content_bounds(scene& sc, world_plane plane, view_heading heading = view_heading::north);
+
+// ── Directions ───────────────────────────────────────────────────────────────
+
+/// @brief File of @p scene's preview seen looking @p heading:
+///        `<scene>.preview.png` (north), `<scene>.preview.east.png`, ...,
+///        `<scene>.preview.iso_north.png` (isometric, authored "North"), ...
+std::string scene_preview_file(const std::string& scene, view_heading heading = view_heading::north);
+
+/// @brief The scene and heading of a `scene_preview_file()`; nullopt for any
+///        other file, a preview's smaller versions included.
+std::optional<std::pair<std::string, view_heading>> parse_scene_preview_file(const std::string& file);
+
+/// @brief Where a view looking @p heading shows the map-plane point @p p of
+///        a scene: a linear map, so it applies to offsets too.
+vec2 to_scene_preview(vec2 p, world_plane plane, view_heading heading);
+
+/// @brief Inverse of `to_scene_preview()`. A side view has none looking east
+///        or west, along the map.
+vec2 from_scene_preview(vec2 q, world_plane plane, view_heading heading);
 
 /// @brief @p png with @p info stored in a text chunk; empty if @p png is not
 ///        a PNG.
@@ -69,7 +96,7 @@ std::optional<scene_preview_info> read_scene_preview_info(const std::filesystem:
 ///        `<scene>.preview.png`, `<scene>.preview.2.png`, `.4.png`, `.8.png`.
 std::string scene_preview_level_file(const std::string& file, int level);
 
-/// @brief Whether @p path is a scene preview, of any size.
+/// @brief Whether @p path is a scene preview, of any direction and size.
 bool is_scene_preview_file(const std::string& path);
 
 /// @brief A side of @p full pixels at 1 / 2^@p level of its size, rounded up.

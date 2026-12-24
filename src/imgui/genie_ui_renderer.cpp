@@ -151,6 +151,7 @@ struct offscreen_capture {
   bool done = false;
   bool side = false;              ///< `offscreen_view::side`.
   bool skip_screen_space = false; ///< `offscreen_view::skip_screen_space`.
+  view_heading heading = view_heading::north; ///< `offscreen_view::heading`.
 };
 thread_local offscreen_capture* g_offscreen = nullptr;
 
@@ -7748,7 +7749,7 @@ bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, con
     (*node)["camera_height"_key] = -view.center_y;
   (*node)["camera_zoom"_key] = view.zoom;
 
-  offscreen_capture capture{&rgba, false, view.side, view.skip_screen_space};
+  offscreen_capture capture{&rgba, false, view.side, view.skip_screen_space, view.heading};
   g_offscreen = &capture;
   try {
     render_viewport_deferred(r, *node, s);
@@ -8071,6 +8072,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     horizon = game_cam.horizon;
     camera_height = game_cam.height;
   }
+  if (g_offscreen && !game_view) {
+    heading = g_offscreen->heading;
+    if (is_diagonal(heading))
+      pitch = view_pitch::isometric;
+  }
   if (g_offscreen && g_offscreen->side) {
     pitch = view_pitch::side;
     camera_height = node.get_as<float>("camera_height"_key, 0.0f);
@@ -8104,7 +8110,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     if (game_view && game_cam.found && game_cam.cull_nearer)
       base_view.near_row = (std::floor(base_view.turn_vector(base_view.camera).y / lh) + 1.0f) * lh;
 #ifndef GENIE_PLAYER_ONLY
-    else if (!game_view && gs.editor_manager && gs.editor_manager->hide_nearer_slices(scene_view))
+    else if (!game_view && !g_offscreen && gs.editor_manager && gs.editor_manager->hide_nearer_slices(scene_view))
       base_view.near_row = facing_row(view_2d{{}, 1.0f, {}, {}, 0.0f, 1.0f, heading}, {}, {lh, lh},
           gs.editor_manager->tile_slice(slice_axis(pitch, heading)));
 #endif

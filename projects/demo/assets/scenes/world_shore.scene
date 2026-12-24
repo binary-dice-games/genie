@@ -70,7 +70,7 @@
                 "fill_method": "None",
                 "grid_cols": 1,
                 "grid_rows": 1,
-                "ground_orientation": "Upright",
+                "ground_orientation": "Flat",
                 "height": 512.0,
                 "image": "textures/terrain.atlas#chunk-shore",
                 "pivot": [
@@ -132,7 +132,7 @@
                 "fill_method": "None",
                 "grid_cols": 1,
                 "grid_rows": 1,
-                "ground_orientation": "Upright",
+                "ground_orientation": "Flat",
                 "height": 512.0,
                 "image": "textures/terrain.atlas#chunk-shore",
                 "pivot": [

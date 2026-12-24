@@ -14,6 +14,8 @@
 
 #ifdef WISH_IMGUI_ENABLED
 
+#include "src/math/view_2d.hpp"
+
 #include <context/context.hpp>
 #include <imgui/imgui_renderer.hpp>
 #include <ui/ui_element.hpp>
@@ -117,6 +119,9 @@ struct offscreen_view {
   bool side = false;
   /// `side`: the depth row (ground y) looked at; lights are taken there.
   float depth_row = 0.0f;
+  /// Which way to look, unless through the scene's camera; a diagonal is an
+  /// isometric view.
+  view_heading heading = view_heading::north;
   /// Leave out screen-space layers (HUDs), which belong to no place.
   bool skip_screen_space = false;
 };

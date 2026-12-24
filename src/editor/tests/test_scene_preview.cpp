@@ -55,6 +55,54 @@ TEST(ScenePreview, ContentBoundsCoverVisibleWorldLayersOnly) {
   EXPECT_FLOAT_EQ(both->max.x, one->max.x + 100.0f);
 }
 
+TEST(ScenePreview, ContentBoundsTurnWithTheView) {
+  using genie::view_heading;
+  genie::register_engine_classes();
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto ground = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("Ground"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(ground)});
+  add_quad(*ground, "a", 0.0f, 0.0f, 10.0f);
+  add_quad(*ground, "b", 100.0f, 40.0f, 10.0f);
+  const auto size = [&](genie::world_plane plane, view_heading heading) {
+    const auto r = genie::scene_content_bounds(*sc, plane, heading);
+    return r ? r->max - r->min : genie::vec2{};
+  };
+  const auto floor = genie::world_plane::floor;
+  EXPECT_EQ(size(floor, view_heading::north), (genie::vec2{110.0f, 50.0f}));
+  EXPECT_EQ(size(floor, view_heading::east), (genie::vec2{50.0f, 110.0f})) << "the cards still face the viewer";
+  EXPECT_EQ(size(floor, view_heading::south), (genie::vec2{110.0f, 50.0f}));
+  const genie::vec2 iso = size(floor, view_heading::north_west); // +x runs down right, +y down left
+  EXPECT_NEAR(iso.x, 60.0f * 0.70711f + 10.0f, 0.01f);
+  EXPECT_NEAR(iso.y, 140.0f * 0.70711f * 0.5f + 10.0f, 0.01f);
+  const auto south = genie::scene_content_bounds(*sc, genie::world_plane::side, view_heading::south);
+  ASSERT_TRUE(south);
+  EXPECT_FLOAT_EQ(south->min.x, -105.0f);
+  EXPECT_FLOAT_EQ(south->max.x, 5.0f);
+}
+
+TEST(ScenePreview, EveryDirectionHasItsFileAndPlane) {
+  using genie::view_heading;
+  EXPECT_EQ(genie::scene_preview_file("a.scene"), "a.scene.preview.png");
+  EXPECT_EQ(genie::scene_preview_file("a.scene", view_heading::east), "a.scene.preview.east.png");
+  EXPECT_EQ(genie::scene_preview_file("a.scene", view_heading::north_west), "a.scene.preview.iso_north.png");
+  for (int i = 0; i < 8; ++i) {
+    const auto heading = static_cast<view_heading>(i);
+    const std::string file = genie::scene_preview_file("scenes/a.scene", heading);
+    EXPECT_TRUE(genie::is_scene_preview_file(genie::scene_preview_level_file(file, 1)));
+    const auto parsed = genie::parse_scene_preview_file(file);
+    ASSERT_TRUE(parsed) << file;
+    EXPECT_EQ(parsed->first, "scenes/a.scene");
+    EXPECT_EQ(parsed->second, heading);
+    const genie::vec2 p{30.0f, -70.0f};
+    const auto back = genie::from_scene_preview(
+        genie::to_scene_preview(p, genie::world_plane::floor, heading), genie::world_plane::floor, heading);
+    EXPECT_NEAR(back.x, p.x, 1e-3f);
+    EXPECT_NEAR(back.y, p.y, 1e-3f);
+  }
+  EXPECT_FALSE(genie::parse_scene_preview_file("scenes/a.scene.preview.2.png"));
+  EXPECT_FALSE(genie::parse_scene_preview_file("scenes/a.scene"));
+}
+
 TEST(ScenePreview, TheAreaIsStoredInThePng) {
   // Signature, a header chunk's 25 bytes, then whatever follows.
   std::vector<uint8_t> png{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 'I', 'H', 'D', 'R'};

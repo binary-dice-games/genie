@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -164,8 +163,8 @@ void thumbnail_generator::start_direct(context& gs, const std::string& path) {
   }));
 }
 
-void thumbnail_generator::request_preview(const std::string& path) {
-  const std::string file = path + kScenePreviewSuffix;
+void thumbnail_generator::request_preview(const std::string& path, view_heading heading) {
+  const std::string file = scene_preview_file(path, heading);
   if (std::find(queue_.begin(), queue_.end(), file) != queue_.end())
     return;
   known_.insert(file);
@@ -186,8 +185,8 @@ bool thumbnail_generator::busy() const {
 
 bool thumbnail_generator::start(context& gs, const std::string& path) {
   std::shared_ptr<scene> sc;
-  if (has_suffix(path, kScenePreviewSuffix)) {
-    sc = scene::load(path.substr(0, path.size() - std::strlen(kScenePreviewSuffix)), gs.resource_dir);
+  if (const auto preview = parse_scene_preview_file(path)) {
+    sc = scene::load(preview->first, gs.resource_dir);
   } else if (has_suffix(path, ".scene")) {
     sc = scene::load(path, gs.resource_dir);
   } else if (has_suffix(path, ".prefab")) {
@@ -304,9 +303,11 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   // manager ever ticks it.
   scene& sc = *j.scene_ptr;
   rect bounds{};
-  const bool preview = has_suffix(j.path, kScenePreviewSuffix);
+  const auto preview_file = parse_scene_preview_file(j.path);
+  const bool preview = preview_file.has_value();
+  const view_heading heading = preview ? preview_file->second : view_heading::north;
   const world_plane plane = preview ? scene_plane(sc) : world_plane::floor;
-  const auto content = preview ? scene_content_bounds(sc, plane) : std::nullopt;
+  const auto content = preview ? scene_content_bounds(sc, plane, heading) : std::nullopt;
   const bool bounded = preview ? content.has_value() : scene_bounds(sc, bounds);
   const bool camera = !preview && has_enabled_camera(sc);
   if (!bounded && !camera) {
@@ -329,8 +330,10 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
     j.height = std::clamp(static_cast<int>(std::ceil(size.y * view.zoom)), 1, kMaxPreviewPixels);
     const vec2 center = (bounds.min + bounds.max) * 0.5f;
     const vec2 half = vec2{static_cast<float>(j.width), static_cast<float>(j.height)} * (0.5f / view.zoom);
-    view.center_x = center.x;
-    view.center_y = center.y;
+    const vec2 camera_at = from_scene_preview(center, plane, heading);
+    view.center_x = camera_at.x;
+    view.center_y = camera_at.y;
+    view.heading = heading;
     view.side = plane == world_plane::side;
     view.depth_row = 0.5f * sc.cell_size();
     view.skip_screen_space = true;

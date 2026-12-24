@@ -42,28 +42,48 @@ struct bounds_builder {
   }
 };
 
+/// @brief The turned (and foreshortened) view a preview is seen in.
+view_2d preview_view(view_heading heading) {
+  view_2d view;
+  view.heading = heading;
+  view.pitch = is_diagonal(heading) ? view_pitch::isometric : view_pitch::top;
+  return view;
+}
+
+/// @brief The picture plane of a preview, for ground points at a height.
+struct picture_plane {
+  world_plane plane;
+  view_2d view;
+
+  vec2 point(vec2 ground, float height) const {
+    const vec2 q = view.turn_vector(ground);
+    return {q.x, (plane == world_plane::side ? 0.0f : q.y * view.ground_squash()) - height};
+  }
+
+  void add(bounds_builder& out, const rect& ground, float height) const {
+    for (const vec2 p : {ground.min, ground.max, vec2{ground.min.x, ground.max.y}, vec2{ground.max.x, ground.min.y}})
+      out.add(point(p, height));
+  }
+};
+
 /// @brief Adds the local rectangle @p local of a sprite or text of @p obj.
-void add_card(bounds_builder& out, object& obj, const rect& local, bool flat, world_plane plane) {
+void add_card(bounds_builder& out, object& obj, const rect& local, bool flat, const picture_plane& picture) {
   const rect drawn = obj.draw_transform().transform_rect(local);
   const float height = placed_height(obj);
-  if (plane == world_plane::floor) {
-    out.add({drawn.min.x, drawn.min.y - height}); // height is drawn as up
-    out.add({drawn.max.x, drawn.max.y - height});
+  if (flat) {
+    picture.add(out, drawn, height);
     return;
   }
-  if (flat) { // seen edge on
-    out.add({drawn.min.x, -height});
-    out.add({drawn.max.x, -height});
-    return;
-  }
+  // It stands on its floor point and keeps its shape however the view turns.
   auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
-  const float floor_y = obj.draw_transform().apply(pose ? pose->sort_offset() : vec2{}).y;
-  out.add({drawn.min.x, drawn.min.y - floor_y - height});
-  out.add({drawn.max.x, drawn.max.y - floor_y - height});
+  const vec2 floor = obj.draw_transform().apply(pose ? pose->sort_offset() : vec2{});
+  const vec2 base = picture.point(floor, height);
+  out.add(base + (drawn.min - floor));
+  out.add(base + (drawn.max - floor));
 }
 
 void add_tilemap(bounds_builder& out, object& obj, const tilemap_component& map, float level_height,
-    world_plane plane) {
+    const picture_plane& picture) {
   const tile_grid grid = map.grid(map.cached_tileset());
   const float base = placed_height(obj);
   for (const face_ref& at : map.faces()) {
@@ -77,15 +97,9 @@ void add_tilemap(bounds_builder& out, object& obj, const tilemap_component& map,
     local.max = {std::max(local.max.x, last.max.x), std::max(local.max.y, last.max.y)};
     const rect ground = map.draw_transform().transform_rect(local);
     const float low = base + static_cast<float>(at.level) * level_height;
-    // Walls and ramps reach the level above.
-    const float high = at.face == tile_face::floor ? low : low + level_height;
-    if (plane == world_plane::floor) {
-      out.add({ground.min.x, ground.min.y - high});
-      out.add({ground.max.x, ground.max.y - low});
-    } else {
-      out.add({ground.min.x, -high});
-      out.add({ground.max.x, -low});
-    }
+    picture.add(out, ground, low);
+    if (at.face != tile_face::floor) // walls and ramps reach the level above
+      picture.add(out, ground, low + level_height);
   }
 }
 
@@ -114,7 +128,8 @@ world_plane scene_plane(const scene& sc) {
   return sc.vertical_physics() ? world_plane::side : world_plane::floor;
 }
 
-std::optional<rect> scene_content_bounds(scene& sc, world_plane plane) {
+std::optional<rect> scene_content_bounds(scene& sc, world_plane plane, view_heading heading) {
+  const picture_plane picture{plane, preview_view(heading)};
   bounds_builder out;
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible() || lyr.screen_space() || lyr.parallax_scale() != 1.0f)
@@ -123,13 +138,13 @@ std::optional<rect> scene_content_bounds(scene& sc, world_plane plane) {
       if (!cell.obj || cell.cell_index >= kTilemapWallCell)
         continue; // tilemaps and texts are added below
       if (auto* mesh = dynamic_cast<sprite_component*>(cell.obj->find_component("SpriteComponent"_key)))
-        add_card(out, *cell.obj, mesh->local_cell_rect(cell.cell_index), mesh->flat_on_ground(), plane);
+        add_card(out, *cell.obj, mesh->local_cell_rect(cell.cell_index), mesh->flat_on_ground(), picture);
     }
     lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
-      add_card(out, obj, text.local_rect(), text.flat_on_ground(), plane);
+      add_card(out, obj, text.local_rect(), text.flat_on_ground(), picture);
     });
     lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
-      add_tilemap(out, obj, map, sc.cell_size(), plane);
+      add_tilemap(out, obj, map, sc.cell_size(), picture);
     });
   });
   if (!(out.r.min.x < out.r.max.x) || !(out.r.min.y < out.r.max.y))
@@ -184,6 +199,49 @@ std::optional<scene_preview_info> read_scene_preview_info(const std::filesystem:
   return info;
 }
 
+// ── Directions ───────────────────────────────────────────────────────────────
+
+namespace {
+
+constexpr std::array<view_heading, 8> kHeadings{view_heading::north, view_heading::east, view_heading::south,
+    view_heading::west, view_heading::north_west, view_heading::north_east, view_heading::south_east,
+    view_heading::south_west};
+
+} // namespace
+
+std::string scene_preview_file(const std::string& scene, view_heading heading) {
+  // A diagonal is named after the direction the view was authored with.
+  constexpr const char* kNames[] = {"north", "east", "south", "west"};
+  if (heading == view_heading::north)
+    return scene + kScenePreviewSuffix;
+  return scene + ".preview." + (is_diagonal(heading) ? "iso_" : "") +
+      kNames[static_cast<size_t>(quarter_heading(heading))] + ".png";
+}
+
+std::optional<std::pair<std::string, view_heading>> parse_scene_preview_file(const std::string& file) {
+  for (const view_heading heading : kHeadings) {
+    const std::string suffix = scene_preview_file(".scene", heading);
+    if (file.size() > suffix.size() && file.compare(file.size() - suffix.size(), suffix.size(), suffix) == 0)
+      return std::pair{file.substr(0, file.size() - suffix.size()) + ".scene", heading};
+  }
+  return std::nullopt;
+}
+
+vec2 to_scene_preview(vec2 p, world_plane plane, view_heading heading) {
+  const view_2d view = preview_view(heading);
+  if (plane == world_plane::side)
+    return {view.turn_vector({p.x, 0.0f}).x, p.y};
+  const vec2 q = view.turn_vector(p);
+  return {q.x, q.y * view.ground_squash()};
+}
+
+vec2 from_scene_preview(vec2 q, world_plane plane, view_heading heading) {
+  const view_2d view = preview_view(heading);
+  if (plane == world_plane::side)
+    return {view.unturn_vector({q.x, 0.0f}).x, q.y};
+  return view.ground_vector(q);
+}
+
 // ── Smaller versions ─────────────────────────────────────────────────────────
 
 std::string scene_preview_level_file(const std::string& file, int level) {
@@ -193,13 +251,9 @@ std::string scene_preview_level_file(const std::string& file, int level) {
 }
 
 bool is_scene_preview_file(const std::string& path) {
-  const std::string full = std::string(".scene") + kScenePreviewSuffix;
-  for (int level = 0; level < kScenePreviewLevels; ++level) {
-    const std::string suffix = scene_preview_level_file(full, level);
-    if (path.size() >= suffix.size() && path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
-      return true;
-  }
-  return false;
+  const std::string name = std::filesystem::path(path).filename().string();
+  return name.find(".scene.preview.") != std::string::npos && name.size() > 4 &&
+      name.compare(name.size() - 4, 4, ".png") == 0;
 }
 
 int scene_preview_max_level(int width, int height) {

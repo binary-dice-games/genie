@@ -27,6 +27,8 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -74,13 +76,15 @@ struct cached_preview {
 ///        Asks for one that is missing or older than the scene.
 /// @param picture  When given, receives its image for drawing @p scale screen
 ///                 pixels to a unit, once one is loaded.
+/// @param heading  Which way the scene is looked at.
 std::optional<scene_preview_info> preview_of(wish::imgui_renderer& r, const context& gs, const std::string& scene_path,
-    std::optional<scene_preview_cache::picture>* picture = nullptr, float scale = 1.0f) {
+    std::optional<scene_preview_cache::picture>* picture = nullptr, float scale = 1.0f,
+    view_heading heading = view_heading::north) {
   static std::unordered_map<std::string, cached_preview> cache;
   if (scene_path.empty())
     return std::nullopt;
   const fs::path scene_file = gs.resource_dir / scene_path;
-  const std::string file = scene_file.string() + kScenePreviewSuffix;
+  const std::string file = scene_preview_file(scene_file.string(), heading);
   cached_preview& c = cache[file];
   if (const int frame = ImGui::GetFrameCount(); c.frame != frame) {
     c.frame = frame;
@@ -96,7 +100,7 @@ std::optional<scene_preview_info> preview_of(wish::imgui_renderer& r, const cont
     const auto scene_time = fs::last_write_time(scene_file, ec);
     if (!ec && (!c.info || time < scene_time) && c.requested != scene_time) {
       c.requested = scene_time;
-      thumbnails_of(const_cast<context&>(gs)).request_preview(scene_path);
+      thumbnails_of(const_cast<context&>(gs)).request_preview(scene_path, heading);
     }
   }
   auto* gpu = picture && c.info ? dynamic_cast<deferred_capable_renderer*>(&r) : nullptr;
@@ -809,10 +813,61 @@ std::optional<world_in_view> world_around(const context& gs, const scene& sc, co
     return std::nullopt;
   const auto world = asset->data();
   const auto index = world->find(path_of(gs, sc));
-  // From above only the floor shows, and from the side only what stands.
-  if (!index || (world->plane == world_plane::side) != (view.pitch == view_pitch::side))
+  // From above only the floor shows, and from the side only what stands; from
+  // its ends a side world is edge on.
+  const bool side = world->plane == world_plane::side;
+  if (!index || side != (view.pitch == view_pitch::side) ||
+      (side && view.heading != view_heading::north && view.heading != view_heading::south))
     return std::nullopt;
   return world_in_view{world, *index, view};
+}
+
+/// @brief The part of the convex polygon @p points inside @p r.
+std::vector<vec2> clip_polygon(std::vector<vec2> points, const rect& r) {
+  auto cut = [&](auto inside_by) { // signed distance inside one edge
+    std::vector<vec2> out;
+    for (size_t i = 0; i < points.size(); ++i) {
+      const vec2 a = points[i], b = points[(i + 1) % points.size()];
+      const float da = inside_by(a), db = inside_by(b);
+      if (da >= 0.0f)
+        out.push_back(a);
+      if ((da >= 0.0f) != (db >= 0.0f))
+        out.push_back(a + (b - a) * (da / (da - db)));
+    }
+    points = std::move(out);
+  };
+  cut([&](vec2 p) { return p.x - r.min.x; });
+  cut([&](vec2 p) { return r.max.x - p.x; });
+  cut([&](vec2 p) { return p.y - r.min.y; });
+  cut([&](vec2 p) { return r.max.y - p.y; });
+  return points;
+}
+
+/// @brief Draws @p picture, taken looking the way the view does, over the
+///        bounds of @p other.
+void draw_picture(ImDrawList* dl, const world_in_view& w, const world_scene& other,
+    const scene_preview_cache::picture& picture) {
+  // The tilt of a 3D view is not affine: split the picture up.
+  const int cells = w.view.perspective != 0.0f ? 16 : 1;
+  const rect local = other.local_bounds();
+  const vec2 step = (local.max - local.min) / static_cast<float>(cells), shift = w.shift(other);
+  const vec2 size = picture.area.max - picture.area.min;
+  const world_plane plane = w.world->plane;
+  for (int y = 0; y < cells; ++y)
+    for (int x = 0; x < cells; ++x) {
+      const vec2 a = local.min + vec2{step.x * static_cast<float>(x), step.y * static_cast<float>(y)}, b = a + step;
+      std::vector<vec2> points;
+      for (const vec2 p : {a, vec2{b.x, a.y}, b, vec2{a.x, b.y}})
+        points.push_back(to_scene_preview(p, plane, w.view.heading));
+      points = clip_polygon(std::move(points), picture.area);
+      auto at = [&](size_t i) { return to_im(w.project(from_scene_preview(points[i], plane, w.view.heading) + shift)); };
+      auto uv = [&](size_t i) { return to_im((points[i] - picture.area.min) / size); };
+      for (size_t i = 1; i + 1 < points.size(); i += 2) { // a fan, two triangles at a time
+        const size_t last = std::min(i + 2, points.size() - 1);
+        dl->AddImageQuad(picture.texture, at(0), at(i), at(i + 1), at(last), uv(0), uv(i), uv(i + 1), uv(last),
+            kNeighbourTint);
+      }
+    }
 }
 
 } // namespace
@@ -832,22 +887,10 @@ void render_world_neighbours(
     // bounds; one laid over the scene must not hide it.
     if (behind != has_area(intersection(w->bounds(other), w->world->scenes[w->current].local_bounds())))
       continue;
-    const auto image = preview_quad_of(r, gs, *w->world, other, view.zoom * (1.0f + view.perspective));
-    if (!image)
-      continue;
-    // The tilt of a 3D view is not affine: split the picture up.
-    const int cells = view.perspective != 0.0f ? 16 : 1;
-    const vec2 from = image->local.min + w->shift(other), size = image->local.max - image->local.min;
-    const vec2 uv_size = image->uv.max - image->uv.min;
-    auto at = [&](int x, int y) {
-      return vec2{static_cast<float>(x), static_cast<float>(y)} / static_cast<float>(cells);
-    };
-    auto point = [&](int x, int y) { return to_im(w->project(from + at(x, y) * size)); };
-    auto uv = [&](int x, int y) { return to_im(image->uv.min + at(x, y) * uv_size); };
-    for (int y = 0; y < cells; ++y)
-      for (int x = 0; x < cells; ++x)
-        dl->AddImageQuad(image->texture, point(x, y), point(x + 1, y), point(x + 1, y + 1), point(x, y + 1), uv(x, y),
-            uv(x + 1, y), uv(x + 1, y + 1), uv(x, y + 1), kNeighbourTint);
+    std::optional<scene_preview_cache::picture> picture;
+    const auto info = preview_of(r, gs, other.scene, &picture, view.zoom * (1.0f + view.perspective), view.heading);
+    if (info && picture && picture->texture && info->plane == w->world->plane && has_area(picture->area))
+      draw_picture(dl, *w, other, *picture);
   }
   dl->PopClipRect();
 }
@@ -864,7 +907,11 @@ void render_world_bounds(const wish::context& s, const scene& sc, const view_2d&
     if (i == w->current || !w->on_screen(q))
       continue;
     dl->AddPolyline(q.data(), 4, kNeighbourColor, ImDrawFlags_Closed, ui_px(1.0f));
-    draw_label(dl, {std::clamp(q[0].x, lo.x, hi.x), std::clamp(q[0].y, lo.y, hi.y)}, other.label(), kNeighbourColor);
+    // At the corner that is top left in this view: the top one of a diamond.
+    const ImVec2 at = *std::min_element(q.begin(), q.end(), [](const ImVec2& a, const ImVec2& b) {
+      return std::abs(a.y - b.y) > 0.5f ? a.y < b.y : a.x < b.x;
+    });
+    draw_label(dl, {std::clamp(at.x, lo.x, hi.x), std::clamp(at.y, lo.y, hi.y)}, other.label(), kNeighbourColor);
   }
   const quad own = w->corners(w->world->scenes[w->current].local_bounds());
   dl->AddPolyline(own.data(), 4, kCurrentColor, ImDrawFlags_Closed, ui_px(2.0f));

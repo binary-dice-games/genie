@@ -54,17 +54,18 @@ class thumbnail_generator {
   void request(const std::string& path);
 
   /// Queue the preview of the ".scene" @p path (scene_preview.hpp): a
-  /// screenshot of the whole scene, saved as `<path>.preview.png` and its
+  /// screenshot of the whole scene, saved as `scene_preview_file()` and its
   /// smaller versions (`scene_preview_level_file()`). Unlike
   /// `request()`, a preview already made this session is rendered again: the
   /// scene has been saved since.
-  void request_preview(const std::string& path);
+  /// @param heading  Which way to look; a diagonal is an isometric view.
+  void request_preview(const std::string& path, view_heading heading = view_heading::north);
 
   /// Advance the in-flight job by at most one render. Render thread only.
   void pump(bdg::wish::imgui_renderer& r, context& gs);
 
   /// Paths whose sidecar was written since the last call. A preview is listed
-  /// under its own path (`<path>.preview.png`).
+  /// under its own path (`scene_preview_file()`).
   std::vector<std::string> take_finished();
 
   /// Whether anything is queued, in flight or being written.
