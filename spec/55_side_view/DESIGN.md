@@ -202,7 +202,8 @@ depth row, with jumps rising along z. Paths do not change rows.
 
 ## 4. Editor
 
-- **View control:** `Top | Side` beside `N E S W`. Transient, per Scene view,
+- **View control:** a view mode menu (Top, Side, Isometric, and Perspective for
+  3D) beside the direction menu. Transient, per Scene view,
   on every scene. The palette offers the faces for a flat orthogonal map
   too; picking one makes it a volume map. (Before 56 a flat scene first
   asked whether it was a side-scroller or top-down and converted it.)

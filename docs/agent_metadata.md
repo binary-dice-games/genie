@@ -18,8 +18,8 @@ Select an object, **Add Component > Agent Info** (category *Agent*). Fields:
 
 It is an ordinary component: saved with the scene, copied by Duplicate, carried
 by prefabs. Layers and the scene itself have **Description**, **Tags** and
-**Notes** fields in the Inspector (click the layer, or the scene root in the
-Hierarchy).
+**Notes** fields in the Inspector (click the layer, or the scene row, in the
+Layers panel).
 
 ## Assets: `.info` sidecars
 

@@ -466,8 +466,8 @@ json set_active_scene(tool_context& tc, const json& a) {
   return {{"active_scene", key_name(sc.key)}};
 }
 
-const std::vector<std::string> kPanels = {"hierarchy", "scene", "scene2", "scene3", "scene4", "game", "inspector",
-    "tiles", "sketch", "history", "assets", "animation", "navigation", "log", "performance"};
+const std::vector<std::string> kPanels = {"layers", "hierarchy", "scene", "scene2", "scene3", "scene4", "game",
+    "inspector", "tiles", "sketch", "history", "assets", "animation", "navigation", "log", "performance"};
 
 json show_panel(tool_context& tc, const json& a) {
   const std::string panel = require_string(a, "panel");

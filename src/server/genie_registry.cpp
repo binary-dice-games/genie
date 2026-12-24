@@ -36,6 +36,7 @@
 #include "src/editor/game_shell.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/layers_window.hpp"
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
 #include "src/editor/log_window.hpp"
@@ -195,6 +196,7 @@ void register_engine_classes() {
   register_player_shell();
 #else
   register_editor_manager();
+  register_layers_window();
   register_hierarchy_window();
   register_inspector_window();
   register_asset_window();

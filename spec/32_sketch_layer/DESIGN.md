@@ -346,7 +346,7 @@ scene with its name (double-click to rename; names stay unique), an eye
 (`visible`), a lock (`locked`), the active marker (click a row to make it
 active) and a `+` to add a sketch (`New sketch` becomes `Sketch 2`, ...) with a
 context menu for rename, duplicate, delete (confirm if not empty), move up/down.
-The same rows appear in the Hierarchy (pencil icon, eye, lock, like ordinary layer
+The same rows appear in the Layers panel (pencil icon, eye, lock, like ordinary layer
 rows), so the toggles live in both places and stay in sync. Sketch creation,
 rename, delete, reorder and the toggles are undoable commands (visibility and lock
 follow how ordinary layer toggles are handled in spec 09 section 3); making a
@@ -661,13 +661,13 @@ coding agent editing the `.scene` JSON) is outside the MCP boundary.
 
 ## 12a. Layer management in the editor (added during implementation)
 
-Sketches are layers, so the Hierarchy and Create menu manage layers of both
+Sketches are layers, so the Layers panel and Create menu manage layers of both
 kinds: *Create > Layer* and *Create > Sketch Layer*; dragging a layer row onto
 another reorders layers (`reorder_layer_command`, renumbering every layer's
 `order`); *Delete Layer* or `Del` on a selected layer removes it with its
 content (`remove_layer_command`); the layer's **Name** is an editable Inspector
 field (`rename_layer_command`: names unique across all layer kinds,
-case-insensitive; typing merges into one history entry). Clicking the scene root
+case-insensitive; typing merges into one history entry). Clicking the scene row
 selects the scene and the Inspector shows its fields (`set_scene_field_command`).
 A sketch layer holds sketch elements only: object creation, reparenting and
 prefab instantiation into one are refused (the editor commands and the MCP

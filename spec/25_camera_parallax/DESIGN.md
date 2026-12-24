@@ -117,7 +117,7 @@ private `gizmo_view` struct in `genie_ui_renderer.cpp`.
 undo-tracked, like `show_grid()`), plus a selected-layer state for the
 Inspector.
 
-- Clicking a layer row in the Hierarchy selects that layer (clearing the
+- Clicking a layer row in the Layers panel selects that layer (clearing the
   object and asset selection, the same mutual exclusion asset selection
   already has) and makes it active.
 - Selecting an object makes the object's owning layer active (the layer
@@ -131,7 +131,8 @@ Inspector.
 - Invariant: whenever an object is selected, the active layer is that
   object's layer, so the drawn grid and the gizmo's move snap always agree.
 
-The Hierarchy highlights the active layer's row. "Create" with nothing
+The Layers panel highlights the active layer's row and the Hierarchy lists that
+layer's objects. "Create" with nothing
 selected creates in the active layer.
 
 ### 3.4 `layer::"screen_space"`
@@ -254,13 +255,14 @@ Chosen: the grid shows `kGridSize` cells in the active layer's units
 unreadable. When the on-screen cell is smaller than `kMinGridPixels` (4),
 only every `2^k`-th line is drawn until the spacing is at least that; move
 snapping still uses `kGridSize`, so snapped positions always lie on a line of
-the full grid. The Scene bar shows the active layer's name and distance next
-to "Show Grid" so it is clear which grid is shown.
+the full grid. The Layers panel highlights the active layer and shows its
+parallax, so it is clear which grid is shown (the Scene bar's own label for it
+was removed).
 
 ### 6.4 The active layer follows the selection
 
 Chosen: selecting an object makes its layer active, and a layer can be made
-active directly from the Hierarchy. Rejected: an independent active-layer
+active directly from the Layers panel. Rejected: an independent active-layer
 dropdown, which could disagree with the selected object's layer and make
 the grid and the gizmo's snap disagree (section 3.3 invariant). Picking
 still considers all visible layers; restricting clicks to the active layer

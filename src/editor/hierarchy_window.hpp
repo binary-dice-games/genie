@@ -29,26 +29,25 @@ namespace bdg::genie {
 class context;
 
 /**
- * @brief Shows a scene's layer/object tree as real ImGui tree nodes and
+ * @brief Shows the active layer's objects as real ImGui tree nodes and
  * drives select/create/remove/duplicate/reparent through `editor_manager`
  * (spec/09_editor/DESIGN.md section 3, restyled by
- * spec/21_editor_ux/DESIGN.md section 5).
+ * spec/21_editor_ux/DESIGN.md section 5). `layers_window` lists the scene and
+ * its layers.
  *
  * ## Tree model
  *
- * `refresh_from_scene()` rebuilds the whole tree from the live scene: a
- * scene root `TreeNode` (not selectable), one `TreeNode` per layer, and one
- * nested `TreeNode` per object (icon from `object_icon()`), all with
- * `open_on_arrow` so a label click selects and only the arrow expands.
- * `rows_` is the DFS pre-order list of every *addressable* node (layers and
- * objects, collapsed or not), so a subtree is always the contiguous run of
- * rows after a node with greater depth -- the property range-select, the
- * reparent descendant guard and multi-remove's ancestor skip rely on.
- * Collapsed state lives server-side in `collapsed_` (object id or layer
- * key), written back from each node's `toggled` event; a node becoming
- * selected expands its ancestors so wish's `TreeNode` can scroll it into
- * view. A non-empty search filter shows matching objects plus their
- * ancestors, all expanded.
+ * `refresh_from_scene()` rebuilds the whole tree from the live scene: one
+ * nested `TreeNode` per object of `editor_manager::active_layer()` (icon from
+ * `object_icon()`), all with `open_on_arrow` so a label click selects and only
+ * the arrow expands. Selecting an object anywhere makes its layer active, so
+ * the tree always holds the primary selection. `rows_` is the DFS pre-order
+ * list of every node, collapsed or not, so a subtree is always the contiguous
+ * run of rows after a node with greater depth. Collapsed state lives
+ * server-side in `collapsed_` (object ids), written back from each node's
+ * `toggled` event; a node becoming selected expands its ancestors so wish's
+ * `TreeNode` can scroll it into view. A non-empty search filter shows matching
+ * objects of the layer plus their ancestors, all expanded.
  *
  * ## Events
  *
@@ -61,14 +60,13 @@ class context;
  * node's `ContextMenu` offers Create Child, Rename, Duplicate, Delete and
  * Frame Selected.
  *
- * ## Layer visibility and lock
+ * ## Visibility and locked layers
  *
- * Each layer row carries two buttons at its right end (wish `TreeNode`
- * `row_buttons`): an eye toggling the layer's `"visible"` and a padlock
- * toggling its `"locked"`, each one undoable `set_layer_field_command`. A
- * locked layer's rows are neither drag sources nor drop targets and their
- * context menus keep only Frame Selected; `editor_manager::execute()` refuses
- * every other edit to the layer (spec/09_editor/DESIGN.md section 3).
+ * Each object row carries an eye toggling its `"visible"` at its right end
+ * (wish `TreeNode` `row_buttons`). A locked layer's rows are neither drag
+ * sources nor drop targets and their context menus keep only Frame Selected;
+ * `editor_manager::execute()` refuses every other edit to the layer
+ * (spec/09_editor/DESIGN.md section 3).
  */
 class hierarchy_window : public wish::form {
  public:
@@ -85,21 +83,19 @@ class hierarchy_window : public wish::form {
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
 
  private:
-  /// @brief One addressable tree node -- a layer or an object -- with just
-  ///        enough addressing to act on it without re-walking the scene.
+  /// @brief One tree node -- an object, or the play-mode `Globals` heading --
+  ///        with just enough addressing to act on it without re-walking the
+  ///        scene.
   struct hierarchy_row {
-    bool is_layer = false;
-    /// Layer rows only: a sketch layer (holds sketch elements, never objects).
-    bool is_sketch = false;
-    /// Layer rows only: parallax summary shown in the label (e.g. "x0.5").
-    std::string parallax;
-    /// This row's own layer key if `is_layer`; otherwise the owning layer's.
+    /// The `Globals` heading: no object.
+    bool heading = false;
+    /// The owning layer's key.
     bison::key_t layer_key;
     /// Collection key this row occupies in its immediate parent.
     bison::key_t own_key;
-    /// Set iff `!is_layer`.
+    /// Set iff `!heading`.
     std::optional<object_ref> target;
-    /// Set iff `!is_layer` and the immediate parent is another object.
+    /// Set iff the immediate parent is another object.
     std::optional<object_ref> parent_object;
     int depth = 0;
     bool has_children = false;
@@ -113,11 +109,7 @@ class hierarchy_window : public wish::form {
     /// it is ReadOnly for AI agents (shown as a marker).
     std::string agent_description;
     bool agent_read_only = false;
-    /// Layer state (spec/09_editor/DESIGN.md section 3, "Layer visibility
-    /// and lock"): a layer row's own `"visible"`/`"locked"`; an object row
-    /// carries its layer's, so a locked layer's objects take no drag/drop
-    /// and offer no editing actions.
-    bool layer_visible = true;
+    /// Its layer's `"locked"`: no drag/drop and no editing actions.
     bool layer_locked = false;
     /// An object row's own `"visible"` (spec/37_animation_system 3.1).
     bool object_visible = true;
@@ -126,12 +118,15 @@ class hierarchy_window : public wish::form {
     bool global = false;
     /// The row's TreeNode element (rebuilt every refresh).
     wish::ui_element_ptr node;
+
+    /// @brief What `collapsed_` knows this row by.
+    bison::key_t key() const { return target ? target->object_id : own_key; }
   };
 
   /// @brief A row's tree label.
   static std::string row_label(const hierarchy_row& row);
   /// @brief Everything rebuild_tree() shows except the row names.
-  std::string tree_signature(context& gs, const std::vector<object_ref>& selected) const;
+  std::string tree_signature(const std::vector<object_ref>& selected) const;
   std::string built_signature_; ///< tree_signature() of the built tree.
 
   /// What a context-menu item does.
@@ -154,31 +149,14 @@ class hierarchy_window : public wish::form {
     int32_t row = -1;
     size_t choice = 0; ///< index into `create_choices_` for create_child
   };
-  /// A layer row's visibility/lock toggle button: which layer, which field.
-  struct layer_toggle {
-    bison::key_t layer_key;
-    bison::key_t field; ///< `"visible"` or `"locked"`
-    std::optional<object_ref> object; ///< Set for an object row's eye.
-  };
-
-  /// @brief Flip @p toggle's layer field through an undoable
-  ///        `set_layer_field_command`.
-  void toggle_layer_field(context& gs, const layer_toggle& toggle);
+  /// @brief Flip an object's `"visible"` undoably.
+  void toggle_visible(context& gs, const object_ref& target);
   /// @brief Stamps the visibility button of object row @p row at order 1.
   void add_object_buttons(context& gs, const std::string& path, const hierarchy_row& row,
                           const bison::dynamic_ptr& children);
-  /// @brief Stamps the visibility and lock buttons of layer row @p row
-  ///        (wish `TreeNode` `row_buttons`) into @p children at orders 1, 2.
-  void add_layer_buttons(context& gs, const std::string& path, const hierarchy_row& row,
-                         const bison::dynamic_ptr& children);
 
   /// @brief A Hierarchy prefab menu action on @p target (spec/24_prefabs).
   void run_prefab_action(context& gs, row_action action, const object_ref& target);
-  /// @brief Instantiate the `.prefab` a "GenieAsset" drop @p payload names
-  ///        at the top level of the scene's first layer.
-  void instantiate_dropped_prefab(context& gs, const bison::dynamic& payload);
-  /// @brief A layer row dropped on another row: reorder the layers.
-  void on_layer_dropped(context& gs, size_t target_idx, const std::string& dragged, float rel_y);
   void refresh_from_scene(context& gs);
   void collect_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key, bison::key_t layer_key,
                     std::optional<object_ref> parent_object, int depth);
@@ -196,9 +174,7 @@ class hierarchy_window : public wish::form {
 
   void select_row(context& gs, int32_t idx, bool ctrl, bool shift);
   void on_row_dropped(context& gs, int32_t target_idx, const bison::dynamic& payload);
-  void create_object(context& gs, size_t choice, std::optional<int32_t> parent_row);
-  void remove_selected(context& gs);
-  void duplicate_selected(context& gs);
+  void create_child(context& gs, size_t choice, const hierarchy_row& parent);
   void run_row_action(context& gs, const menu_binding& binding);
 
   wish::ui_element_ptr tree_ptr_;
@@ -206,8 +182,6 @@ class hierarchy_window : public wish::form {
   wish::ui_element_ptr search_ptr_;
   bison::key_t window_id_;
   bison::key_t search_id_;
-  /// The scene-root TreeNode, a drop target for `.prefab` assets.
-  bison::key_t scene_root_id_;
   /// `+` menu items: wish id -> class key.
   std::unordered_map<bison::key_t, size_t, bison::key_t, bison::key_t> create_menu_items_;
   /// Flat Create-menu entries (JSON templates + Object subclasses); the menu
@@ -221,10 +195,11 @@ class hierarchy_window : public wish::form {
   std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> row_id_to_index_;
   /// Context-menu item wish id -> what it does.
   std::unordered_map<bison::key_t, menu_binding, bison::key_t, bison::key_t> menu_items_;
-  /// Layer row button wish id -> the layer field it toggles.
-  std::unordered_map<bison::key_t, layer_toggle, bison::key_t, bison::key_t> layer_toggles_;
+  /// Object row eye button wish id -> its object.
+  std::unordered_map<bison::key_t, object_ref, bison::key_t, bison::key_t> visibility_buttons_;
 
   bison::key_t scene_name_;
+  bison::key_t shown_layer_{0U}; ///< The layer the rows were built from.
   /// Scene the rows being collected belong to (scene_name_, or the global
   /// tree while collect_global_rows() runs).
   bison::key_t rows_scene_;

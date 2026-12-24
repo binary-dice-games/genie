@@ -515,7 +515,8 @@ to `Vertical` and **Cell Size** to the cell height; on the camera set **View
 Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
 `"nav_mode"`, `"elevation"` or `"depth"`) are not read.
 
-**Painting.** Switch the Scene view's **Top / Side / Isometric** button. The tools paint
+**Painting.** Pick **Side** in the Scene view's view mode menu (labelled **Top** at
+first). The tools paint
 columns and heights of one depth row, or of one column when looking east or
 west (the **Front slice** and **Side slice** sliders, `PgUp`/`PgDn`); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
@@ -524,7 +525,7 @@ and height (z, blue). Top and Isometric views have the blue height arm too.
 **View > Hide Nearer Slices**
 hides the rows in front of it.
 
-**3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene
+**3D editing.** **Perspective** in the view mode menu (or **View > 3D View**) shows the Scene
 view in perspective, in either pitch, using the scene camera's **Perspective**
 when it has one. The grid is drawn on the plane being edited (the level in
 `Top`, the depth row in `Side`), and the cursor marks the cell and point under

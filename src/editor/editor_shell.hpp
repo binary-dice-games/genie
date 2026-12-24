@@ -3,7 +3,7 @@
  * @file editor_shell.hpp
  * @brief EditorShell: the editor's single docked workspace -- menu bar,
  *        toolbar, Scene panel and default dock layout around the
- *        Hierarchy/Inspector/Assets/Navigation panels.
+ *        Layers/Hierarchy/Inspector/Assets/Navigation panels.
  *
  * See spec/21_editor_ux/DESIGN.md section 3. A client instantiates one
  * `"EditorShell"` (setting `"scene"`) instead of instantiating each panel:
@@ -46,6 +46,7 @@ class layer;
 
 class context;
 class hierarchy_window;
+class layers_window;
 class inspector_window;
 class asset_window;
 class nav_mesh_editor_window;
@@ -60,7 +61,7 @@ class build_window;
 /// @brief Bumped whenever the default arrangement or a panel's root key
 ///        changes, so users with a stale imgui.ini get the new default once
 ///        (wish docs/dock-layout.md "Versioning and re-applying").
-inline constexpr int32_t kEditorDockLayoutVersion = 12;
+inline constexpr int32_t kEditorDockLayoutVersion = 13;
 
 /// @brief The `DockSpaceViewport` id of the editor's workspace.
 inline constexpr const char* kEditorDockspaceId = "genie_editor";
@@ -96,6 +97,9 @@ class editor_shell : public wish::form {
 
   /// @name Panels (for tests)
   /// @{
+  layers_window* layers() const {
+    return layers_.get();
+  }
   hierarchy_window* hierarchy() const {
     return hierarchy_.get();
   }
@@ -185,7 +189,7 @@ class editor_shell : public wish::form {
     game_aspect,           ///< `action_arg_` holds the Game panel's aspect menu index
     toggle_gizmo_category, ///< `action_arg_` holds the `ViewportIcon` category
     view_direction,        ///< `action_arg_` holds the `view_heading` number
-    view_pitch_toggle,     ///< Scene view: top, side (spec/55), isometric (spec/61).
+    set_view_pitch,        ///< `action_arg_` holds the `view_pitch` number (spec/55, spec/61)
     toggle_view_perspective, ///< Scene view: flat or in perspective (spec/55).
     toggle_nearer_slices,    ///< Side view: hide rows in front of the edited one.
     toggle_side_walls,
@@ -229,10 +233,6 @@ class editor_shell : public wish::form {
   void sync_performance_collection(context& gs);
   void refresh_chrome(context& gs);
   void create_object(context& gs, size_t choice);
-  /// @brief Create > Layer / Sketch Layer: adds an undoable layer to the open scene.
-  void create_layer(context& gs, bool sketch);
-  void remove_selection(context& gs);
-  void duplicate_selection(context& gs);
   void frame_selection(context& gs);
   /// @brief Centre and fit the Scene view on @p refs, objects drawn in
   ///        @p lyr (null: the reference plane).
@@ -267,6 +267,7 @@ class editor_shell : public wish::form {
   /// scene_path_ of the scenes the shell moved away from, by scene name; only
   /// good for the same scene instance.
   std::map<uint64_t, std::pair<std::weak_ptr<scene>, std::string>> left_paths_;
+  std::shared_ptr<layers_window> layers_;
   std::shared_ptr<hierarchy_window> hierarchy_;
   std::shared_ptr<inspector_window> inspector_;
   std::shared_ptr<asset_window> assets_;
