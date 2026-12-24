@@ -75,15 +75,21 @@ A scene can hold any number of named sketches ("Map design", "Art notes",
 *Create > Sketch Layer*. The **active** sketch is the one you edit; other
 visible sketches are drawn faded like tracing paper (the *Other sketches*
 slider, 0.1-1). Each sketch has its own Visible and Locked toggles (here and in
-the Hierarchy). A sketch layer holds sketch elements only, never objects.
+the Layers panel). A sketch layer holds sketch elements only, never objects.
 
-## Layers in the Hierarchy
+## The Layers panel
 
-*Create > Layer* and *Create > Sketch Layer* add layers. Drag a layer row onto
-another to reorder, right-click for *Delete Layer* (undoable, with its
-objects) and *Rename*, or select it and press `Del`. Clicking a layer shows its
-fields in the Inspector, including its **Name** (names are unique, case
-insensitive); clicking the scene root shows the scene's own fields.
+The **Layers** panel lists the scene and its layers, back to front. Clicking a
+layer makes it the active one: the **Hierarchy** below shows only its objects,
+new objects go into it, and the Inspector shows its fields, including its
+**Name** (names are unique, case insensitive). Selecting an object in the Scene
+view switches to its layer. Clicking the scene row at the top shows the scene's
+own fields.
+
+The scene row's two buttons (or *Create > Layer* / *Sketch Layer*) add a layer. Drag a layer row onto
+another to reorder, or an object from the Hierarchy onto a layer to move it
+there. Right-click a layer for *Frame Layer*, *Rename* and *Delete Layer*
+(undoable, with its objects); `Del` deletes the selected layer.
 
 ## What the agent can and cannot do
 

@@ -97,7 +97,7 @@ Scenes load in the background, and content can ship as packages.
 **Prefabs.** Linked, nestable object templates with per-instance overrides.
 [Guide](docs/prefabs.md)
 
-**Editor.** A docked Unity/Godot-style workspace: hierarchy, reflection-based
+**Editor.** A docked Unity/Godot-style workspace: layers, hierarchy, reflection-based
 inspector, gizmos, assets, undo history, play mode, sketch layers for level
 design and a performance panel.
 [Editor](spec/09_editor/DESIGN.md), [UX](spec/21_editor_ux/DESIGN.md),

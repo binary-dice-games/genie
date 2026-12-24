@@ -123,6 +123,7 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ MenuBar  File | Edit | Create | View | Window           [status label →]
 ├─ HorizontalLayout "toolbar" → header strip above the dock area (§3.2)
 ├─ Window "Scene"      → ScenePanel     (§4)
+├─ Window "Layers"     → LayersWindow (09 §3)
 ├─ Window "Hierarchy"  → HierarchyWindow (§5)
 ├─ Window "Inspector"  → InspectorWindow (§6)
 ├─ Window "Assets"     → AssetWindow     (§7)
@@ -132,7 +133,8 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
 ├─ Window "History"    → HistoryWindow (spec/29_undo_history/DESIGN.md §4)
 ├─ Window "Tiles"      → TilePaletteWindow (spec/30_tilemaps §6.2)
 └─ DockLayout version N (kEditorDockLayoutVersion)
-     DockSplit left 0.23 ─ DockArea "Hierarchy"
+     DockSplit left 0.23 ─ DockSplit up 0.3 ─ DockArea "Layers"
+                             DockArea "Hierarchy"
        DockSplit right 0.42 ─ DockArea "Inspector, Tiles, Sketch,
                               History" (Inspector focused)
          DockSplit down 0.45 ─ DockArea "Assets, Animation, Navigation,
@@ -140,7 +142,8 @@ DockSpaceViewport "genie_editor"            (id stable; holds imgui.ini state)
            DockArea "Scene, Game" (Scene focused)
 ```
 
-The default arrangement is Godot's/Unity's: the hierarchy on the left, the
+The default arrangement is Godot's/Unity's: the layers and, below them, the
+active layer's hierarchy on the left, the
 inspector on the right, assets and navigation as tabs at the bottom, and
 the scene in the center (the remaining node). Tabs appear in the listed
 order (wish sets each window's `DockOrder`; ImGui would otherwise order
@@ -231,7 +234,9 @@ The Scene window hosts a `ScenePanel` composition:
    viewport). On the left, a segmented group of icon-only toggle `Button`s
    for Pan, Move, Rotate and Scale, which replace
    `transform_toolbar`'s `RadioButton`s and highlight the active tool. Then
-   a Render Mode `MenuButton` (labelled with the current mode), "Frame
+   a 2D/3D toggle `Button` and the view mode (Top, Side or Isometric:
+   spec/55_side_view, spec/61_isometric_view), direction and Render Mode
+   `MenuButton`s (each labelled with its current choice), "Frame
    Selected" and "Reset Camera". (Snapping stays on Ctrl while dragging the
    gizmo, 09 §5; the tool buttons live in the main toolbar.)
 2. **The `Viewport`**, filling the rest of the panel.
@@ -290,17 +295,16 @@ takes no room.
 
 ### 5.1 Tree model
 
-The `Table`-backed row list (09 §3) is replaced by nested `TreeNode`s.
-`refresh_from_scene()` still walks scene → layers → objects. Instead of a
-flat `rows_` vector it builds a node tree:
+The `Table`-backed row list (09 §3) is replaced by nested `TreeNode`s: the
+objects of the active layer. The scene and the layers were the tree's top
+levels until they moved to the Layers panel (09 §3, "Layers panel"):
 
 ```
-▾ 🎬 Demo                    (scene root node; not selectable, not draggable)
-  ▾ ≡ L                      (layer: icon "layers", label = layer key name)
-      💡 Light
-      ▣ Character
-      ▣ Tree
-      ...
+ Layers                      Hierarchy
+ 🎬 Demo             + ✎      + [Search L]
+   ≡ Back  [x0.5]              💡 Light
+   ≡ L                       ▾ ▣ Character
+   ✎ Plan  (3)                   ▣ Shadow
 ```
 
 - Each node uses `open_on_arrow: true`. A label click selects (the
@@ -326,7 +330,7 @@ flat `rows_` vector it builds a node tree:
 
 | Gesture | Effect |
 |---|---|
-| Click label | `select()`; on a layer row, `select_layer()`: the layer's fields show in the Inspector and it becomes the active layer (spec/25_camera_parallax/DESIGN.md section 3.3). A layer row's label also shows its parallax, e.g. "Far  [x0.33]"; the active layer's row and every object in it have cyan icons and text (TreeNode `text_color`). |
+| Click label | `select()`. Layer and scene rows are in the Layers panel (09 §3). |
 | Ctrl+click / Shift+click | `toggle_selection()` / range select. Needs `ctrl`/`shift` in `clicked`'s payload. |
 | Double-click label | Frame the object in the Scene view (Unity). Needs `activated`. |
 | Drag a node onto a node | Reparent (unchanged command and guards). Needs drag/drop on the node's own item. |
@@ -342,7 +346,7 @@ A row above the tree holds:
   class `Category`. It creates under the primary selection when one
   exists, and in the editor's active layer otherwise
   (spec/25_camera_parallax/DESIGN.md section 3.3).
-- a search `InputText` (hint "Search"). A non-empty filter shows matching
+- a search `InputText` (hint "Search <layer>") over that layer. A non-empty filter shows matching
   objects plus their ancestors, all expanded, and is applied in
   `refresh_from_scene()`.
 

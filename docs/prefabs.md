@@ -11,7 +11,7 @@ every instance, except for the values that instance **overrides**. Design:
 | Action | How |
 |---|---|
 | Make a prefab | Hierarchy row → right click → **Create Prefab** (saves `prefabs/<name>.prefab`), or drag the row onto a folder in the **Assets** panel. The object becomes the first instance; the prefab's root is saved at position (0, 0). |
-| Place an instance | Drag the `.prefab` from Assets onto the **Scene** view: it lands under the cursor as a child of the selected object (top level when nothing is selected), and the selection stays, so you can drop several in a row. Or **Create** menu → **Prefabs** → the prefab, or drag it onto the scene's root row in the Hierarchy. |
+| Place an instance | Drag the `.prefab` from Assets onto the **Scene** view: it lands under the cursor as a child of the selected object (top level when nothing is selected), and the selection stays, so you can drop several in a row. Or **Create** menu → **Prefabs** → the prefab, or drag it onto the scene row of the **Layers** panel (it goes to the active layer). |
 | See the link | Instance roots show the prefab icon; their rows and the Inspector's **Prefab** section name the prefab and count the overrides. |
 | Override | Edit any field, add or remove a component, or add a child object. The instance records it: overridden fields show in the accent colour in the Inspector (right-click the row for **Revert** / **Apply to Prefab** of that field), and an added component's header says "(added to instance)". |
 | Apply / Revert | Inspector **Prefab** section or Hierarchy → **Prefab** menu: **Apply All Overrides** writes them into the prefab (every instance updates), **Revert All Overrides** drops them (objects you added are removed too). |

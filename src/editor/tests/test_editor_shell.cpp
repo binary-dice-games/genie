@@ -143,15 +143,16 @@ size_t layer_object_count(genie::context& gs) {
 // ── Workspace construction ───────────────────────────────────────────────────
 
 TEST_F(EditorShellTest, CreatesEveryPanelUnpositionedAndDockLayout) {
+  ASSERT_NE(shell_->layers(), nullptr);
   ASSERT_NE(shell_->hierarchy(), nullptr);
   ASSERT_NE(shell_->inspector(), nullptr);
   ASSERT_NE(shell_->assets(), nullptr);
   ASSERT_NE(shell_->navigation(), nullptr);
   ASSERT_NE(shell_->tiles(), nullptr);
-  for (const char* name : {"scene", "hierarchy", "inspector", "assets", "navigation", "tiles"})
+  for (const char* name : {"scene", "layers", "hierarchy", "inspector", "assets", "navigation", "tiles"})
     EXPECT_TRUE(shell_->panel_paths().count(name)) << name;
 
-  for (const char* name : {"hierarchy", "inspector", "assets", "navigation", "tiles"}) {
+  for (const char* name : {"layers", "hierarchy", "inspector", "assets", "navigation", "tiles"}) {
     auto it = ctx_->ui_objects.find(shell_->panel_paths().at(name));
     ASSERT_NE(it, ctx_->ui_objects.end()) << name;
     EXPECT_EQ(it->second->get_as<int32_t>("pos_x"_key, -1), -1) << name << " must dock, not float";
@@ -461,7 +462,7 @@ TEST_F(EditorShellTest, HistoryPanelIsDockedWithTheInspector) {
       }
     }
   EXPECT_TRUE(same_area);
-  EXPECT_EQ(genie::kEditorDockLayoutVersion, 12); // bumped with the default tab order
+  EXPECT_EQ(genie::kEditorDockLayoutVersion, 13); // bumped with the default arrangement
 }
 
 TEST_F(EditorShellTest, PerformancePanelCollectsOnlyWhileShown) {
@@ -670,21 +671,6 @@ TEST_F(EditorShellTest, ARequestedViewMovesTheSceneCamera) {
 
 // ── Camera parallax (spec/25_camera_parallax/PLAN.md step 7) ────────────────
 
-TEST_F(EditorShellTest, SceneBarShowsActiveLayerDistance) {
-  fire("toolbar.grid"); // any action resyncs the bar
-  EXPECT_EQ(widget("scene.bar.layer")->get_as<std::string>("text"_key, std::string{}), "Layer: L");
-
-  genie::layer* lyr = genie::resolve_layer(*ctx_, "Demo"_key, "L"_key);
-  ASSERT_NE(lyr, nullptr);
-  (*lyr)["camera_distance"_key] = 4.0f;
-  fire("toolbar.grid");
-  EXPECT_EQ(widget("scene.bar.layer")->get_as<std::string>("text"_key, std::string{}), "Layer: L (x0.25)");
-
-  (*lyr)["screen_space"_key] = true;
-  fire("toolbar.grid");
-  EXPECT_EQ(widget("scene.bar.layer")->get_as<std::string>("text"_key, std::string{}), "Layer: L (screen)");
-}
-
 TEST_F(EditorShellTest, FrameSelectedOnFarLayerFitsItsOnScreenSize) {
   genie::object* obj = resolve(a_);
   if (auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key)))
@@ -838,25 +824,37 @@ TEST_F(EditorShellTest, TheInspectorIsTheRightDockAreasActiveTabAtStartup) {
   ImGui::DestroyContext(imgui);
 }
 
-TEST_F(EditorShellTest, View3dButtonTogglesTheSceneViewsPerspective) {
-  EXPECT_FALSE(ctx_->editor_manager->view_perspective());
-  fire("scene.bar.view3d");
-  EXPECT_TRUE(ctx_->editor_manager->view_perspective());
-  fire("menu.view.view3d");
-  EXPECT_FALSE(ctx_->editor_manager->view_perspective());
+TEST_F(EditorShellTest, ViewModeMenuPicksThePitch) {
+  auto& em = *ctx_->editor_manager;
+  const auto checked = [&](const std::string& item) {
+    return widget("scene.bar.pitch." + item)->get_as<bool>("checked"_key, false);
+  };
+  const auto label = [&] { return widget("scene.bar.pitch")->get_as<std::string>("label"_key, ""); };
+  EXPECT_EQ(widget("scene.bar.pitch")->class_key(), "MenuButton"_key);
+  EXPECT_EQ(em.scene_view_pitch(), genie::view_pitch::top);
+
+  fire("scene.bar.pitch.p1");
+  EXPECT_EQ(em.scene_view_pitch(), genie::view_pitch::side);
+  EXPECT_EQ(em.current_tile_surface(), genie::tile_surface::wall);
+  EXPECT_EQ(label(), "Side");
+  EXPECT_TRUE(checked("p1"));
+  EXPECT_FALSE(checked("p0"));
+  fire("scene.bar.pitch.p2");
+  EXPECT_EQ(em.scene_view_pitch(), genie::view_pitch::isometric);
+  fire("scene.bar.pitch.p0");
+  EXPECT_EQ(em.scene_view_pitch(), genie::view_pitch::top);
+  EXPECT_EQ(label(), "Top");
 }
 
-TEST_F(EditorShellTest, PitchButtonCyclesTopSideAndIsometricWithoutAsking) {
-  // Every scene is the 3D grid (spec/56_scene_grid 3.6): no prompt.
-  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
-  fire("scene.bar.pitch");
-  EXPECT_EQ(ctx_->top_level_objects.count(bison::key_t{root_ + "_sideview"}), 0u);
-  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::side);
-  EXPECT_EQ(ctx_->editor_manager->current_tile_surface(), genie::tile_surface::wall);
-  fire("scene.bar.pitch");
-  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::isometric);
-  fire("scene.bar.pitch");
-  EXPECT_EQ(ctx_->editor_manager->scene_view_pitch(), genie::view_pitch::top);
+TEST_F(EditorShellTest, View3dButtonTogglesTheSceneViewsPerspective) {
+  const auto label = [&] { return widget("scene.bar.view3d")->get_as<std::string>("label"_key, ""); };
+  EXPECT_FALSE(ctx_->editor_manager->view_perspective());
+  EXPECT_EQ(label(), "2D");
+  fire("scene.bar.view3d");
+  EXPECT_TRUE(ctx_->editor_manager->view_perspective());
+  EXPECT_EQ(label(), "3D");
+  fire("menu.view.view3d");
+  EXPECT_FALSE(ctx_->editor_manager->view_perspective());
 }
 
 // ── Scene views (spec/21_editor_ux/DESIGN.md section 4.1) ───────────────────

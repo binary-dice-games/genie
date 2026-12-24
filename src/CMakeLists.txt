@@ -506,6 +506,10 @@ add_library(genie_core STATIC
   editor/editor_manager.hpp
   editor/command_text.cpp
   editor/editor_manager.cpp
+  editor/scene_edits.hpp
+  editor/scene_edits.cpp
+  editor/layers_window.hpp
+  editor/layers_window.cpp
   editor/hierarchy_window.hpp
   editor/hierarchy_window.cpp
   editor/inspector_window.hpp

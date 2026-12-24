@@ -308,10 +308,17 @@ animation keys: it undoes any live gesture value (`revert_live()`), applies
 the command on screen and runs an `edit_animation_command` in its place. See
 spec/37_animation_system/DESIGN.md section 7.2.
 
-## 3. Hierarchy window
+## 3. Hierarchy window and Layers panel
+
+The scene tree is split over two panels: `layers_window` lists the scene and
+its layers, `hierarchy_window` the objects of the **active layer** only, so a
+large scene stays manageable. The active layer is `editor_manager`'s
+(spec/25_camera_parallax/DESIGN.md section 3.3): clicking a layer row sets it, and
+selecting an object anywhere, e.g. in a Scene view, makes its layer active, so
+the Hierarchy always shows the primary selection.
 
 `hierarchy_window` (`src/editor/hierarchy_window.hpp/.cpp`, registered as
-`"HierarchyWindow"`) visualizes a scene's layer/object tree and drives
+`"HierarchyWindow"`) visualizes the layer's object tree and drives
 create/remove/select/reparent, all through `editor_manager`. Built like
 `FileDialog` (`wish::form`, hardcoded JSON layout via `wish::import_json()`
 in `on_init()`), but reads `genie::context::scene_manager` directly
@@ -320,24 +327,24 @@ transport between "editor" and "engine".
 
 ### Row model and rebuild flow
 
-`refresh_from_scene()` rebuilds the whole tree from the live scene: a scene
-root `TreeNode` (not addressable), one `TreeNode` per layer and one nested
-`TreeNode` per object, each with its type icon
+`refresh_from_scene()` rebuilds the whole tree from the live scene: one nested
+`TreeNode` per object of the active layer, each with its type icon
 (`editor_icons.hpp`'s `object_icon()`), `open_on_arrow` (a label click
 selects, only the arrow toggles) and `double_click_toggles: false` (a double
-click frames the object instead). `rows_` (a flat
-`std::vector<hierarchy_row>`) lists every *addressable* node -- layers and
-objects, collapsed or not -- in DFS pre-order, carrying just enough
-addressing (`object_ref`, owning layer key, parent's `object_ref`, own
-collection key) to act on it; a subtree is therefore always the contiguous
-run of rows after a node with greater depth.
+click frames the object instead). An empty tree says why (no objects, a sketch
+layer, no match), and the search field's hint names the layer. In play mode a
+locked `Globals` heading and its objects follow (spec/43_persistence). `rows_`
+(a flat `std::vector<hierarchy_row>`) lists every node, collapsed or not, in
+DFS pre-order, carrying just enough addressing (`object_ref`, owning layer
+key, parent's `object_ref`, own collection key) to act on it; a subtree is
+therefore always the contiguous run of rows after a node with greater depth.
 
 It is called once at the end of `on_init()` and from the
 `"on_editor_scene_changed"`/`"on_editor_select_object"` subscriptions.
 There is deliberately no inline "I just mutated, let me refresh" branch:
 every mutation goes through `editor_manager`, whose enqueued event triggers
 the refresh. Expand/collapse is local UI state: a node's `toggled` event
-updates the server-side `collapsed_` set (object id or layer key) without a
+updates the server-side `collapsed_` set (object ids) without a
 rebuild, and a rebuild reads it for each node's `open`. Selecting a row
 expands its ancestors, so wish's `TreeNode` can scroll it into view. A
 non-empty search filter shows matching objects plus their ancestors, all
@@ -346,6 +353,30 @@ expanded.
 `Table`/`TableRow` (the original row model) was replaced once wish's
 `TreeNode` gained `clicked` with modifiers, `activated`, row-level
 drag/drop and a `ContextMenu` child (21_editor_ux §12, W1).
+
+### Layers panel
+
+`layers_window` (`src/editor/layers_window.hpp/.cpp`, `"LayersWindow"`) is
+docked above the Hierarchy. Its top line is the **scene row**: clicking it
+selects the scene, whose fields the Inspector then shows, a `.prefab` dropped on
+it becomes an instance in the active layer, and its two buttons add a layer and
+a sketch layer. Below, one row per layer in draw order (the pencil icon marks a sketch, the
+label shows its parallax); the active layer's row is cyan. A click selects the
+layer and makes it active. The context menu has Frame Layer, Rename and Delete.
+Rows reorder by drag and drop, and an object dragged onto one from the Hierarchy
+moves to the top level of that layer (its own layer: un-nests it).
+
+*Why the scene row is there:* the scene owns the layers, so it heads their
+list, stays visible whichever layer is active, and keeps being the drop target
+for prefabs. Considered: a button in the main toolbar or an Edit > Scene
+Settings item (hidden from the tree it belongs to), and selecting the scene by
+clicking empty space in the Scene view (nothing hints at it, and such a click
+keeps the selection now).
+
+Edits both panels and the shell's menus offer (delete, duplicate, add layer,
+move dragged objects) are functions in `src/editor/scene_edits.hpp`. They walk
+the scene rather than a panel's rows, so they also reach selected objects of
+layers the Hierarchy does not show.
 
 ### Layer visibility and lock
 
@@ -387,16 +418,12 @@ Inspector.
 ### Reparenting via drag-and-drop
 
 Every object node is a drag source (`drag_type`/`drag_payload` carrying the
-object's stable id as a decimal string); every node (object or layer) is a
-drop target — dropping onto an object nests the dragged object under it,
-dropping onto a layer makes it a top-level object of that layer.
-`row_id_to_index_` maps each node's `TreeNode` `__wish_id` to its `rows_`
-index, so the `clicked`/`activated`/`toggled`/`dropped` handlers find their
-row. Before
-constructing a `reparent_object_command`, the handler rejects a self-drop, a
-drop onto the dragged object's own descendant (`rows_` is a DFS pre-order
-walk, so a subtree is exactly the contiguous run of rows after it with
-strictly greater depth), and a no-op (target is already the current parent).
+object's stable id as a decimal string) and a drop target: the middle of a row
+nests the dragged object under it, its top or bottom edge places it beside it.
+A layer row of the Layers panel makes it a top-level object of that layer.
+`move_dragged_objects()` (`scene_edits.hpp`) serves both. It rejects sketch and
+locked layers, a self-drop and a drop onto the dragged object's own
+descendant before executing any `reparent_object_command`.
 
 **Context menu.** Each node's `ContextMenu` child offers Create Child (the
 category-grouped class menu, creating under that node), Rename (asks the
@@ -411,13 +438,12 @@ Edit menu.
 selected object but skips one if another selected object is its ancestor —
 the ancestor's own `remove_object_command` already deletes the whole
 subtree, so removing a selected descendant separately would try to resolve
-an object that's already gone. Reuses the same DFS-contiguous-subtree
-property the reparent guard does.
+an object that's already gone (`delete_selection()`).
 
 ### Create-by-class picker
 
 The `+` button is an icon-only `MenuButton` (§7's wish primitive); it
-creates under the primary selection (Unity), or in the first layer when
+creates under the primary selection (Unity), or in the active layer when
 nothing is selected. Clicking it shows a category-grouped menu of every registered `genie::object` descendant (see
 `object.hpp`'s "Subclassing for scripting/extension" doc comment), and
 picking one creates that concrete type via `create_object_command`'s

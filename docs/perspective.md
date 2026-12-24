@@ -135,8 +135,8 @@ turns the view).
   things that stand on a [tile sprite](tilemaps.md#tile-sprites), which stays
   upright, or build them from walls and upper levels.
 - Perspective works on top of it.
-- In the editor, the Scene view's **Top / Side / Isometric** button cycles the
-  pitches. All tile tools work there; the `Wall` surface paints the front face
+- In the editor, the Scene view's view mode menu (labelled **Top** at first)
+  picks the pitch. All tile tools work there; the `Wall` surface paints the front face
   on the half of the cell the pointer is over.
 
 A script sees `genie.camera.pitch == 'Isometric'`. `view_to_world` turns a

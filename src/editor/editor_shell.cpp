@@ -6,7 +6,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/build_window.hpp"
-#include "src/editor/layer_commands.hpp"
+#include "src/editor/scene_edits.hpp"
 #include "src/editor/sketch_commands.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
@@ -21,6 +21,7 @@
 #include "src/editor/editor_ui_util.hpp"
 #include "src/editor/hierarchy_window.hpp"
 #include "src/editor/inspector_window.hpp"
+#include "src/editor/layers_window.hpp"
 #include "src/editor/animation_session.hpp"
 #include "src/editor/animation_window.hpp"
 #include "src/editor/history_window.hpp"
@@ -121,6 +122,9 @@ std::string icon_button(const std::string& icon, const std::string& tooltip) {
 
 constexpr const char* kSeparator = "\"type\":\"Separator\"";
 
+/// The view mode menu's pitches, in order; an item's id is `p<value>`.
+constexpr view_pitch kViewPitches[] = {view_pitch::top, view_pitch::side, view_pitch::isometric};
+
 /// Names of `pivot_mode`, by enum index: the menu items and the button label.
 constexpr const char* kPivotItems[] = {"Selection Center", "Individual Pivots", "Active Object"};
 constexpr const char* kPivotLabels[] = {"Center", "Individual", "Active"};
@@ -187,17 +191,6 @@ std::vector<std::string> list_scene_files(const std::filesystem::path& root) {
   return out;
 }
 
-/// @brief True if any ancestor of @p ref is in @p selected.
-bool has_selected_ancestor(context& gs, const object_ref& ref, const std::vector<object_ref>& selected) {
-  auto loc = locate_object(gs, ref);
-  while (loc && loc->parent_object) {
-    if (std::find(selected.begin(), selected.end(), *loc->parent_object) != selected.end())
-      return true;
-    loc = locate_object(gs, *loc->parent_object);
-  }
-  return false;
-}
-
 /// @brief Registers @p tree's elements in the session object table (wish id)
 ///        and returns path -> wish id.
 std::map<std::string, uint64_t> stamp_ids(bison::rmi::context& c, wish::ui_tree& tree) {
@@ -248,25 +241,6 @@ std::optional<rect> selection_world_bounds(context& ctx, const std::vector<objec
   if (!any)
     return std::nullopt;
   return bounds;
-}
-
-/// @brief The Scene bar's active-layer label, e.g. "Layer: Far (x0.5)".
-static std::string active_layer_label(context& gs, key_t scene_name) {
-  if (!gs.editor_manager)
-    return {};
-  auto key = gs.editor_manager->active_layer(gs, scene_name);
-  layer* lyr = key ? resolve_layer(gs, scene_name, *key) : nullptr;
-  if (!lyr)
-    return {};
-  std::string label = "Layer: " + lookup_registered_key_name(key->id).value_or("#" + std::to_string(key->id));
-  if (lyr->screen_space()) {
-    label += " (screen)";
-  } else if (lyr->camera_distance() != 1.0f) {
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), " (x%g)", static_cast<double>(lyr->parallax_scale()));
-    label += buf;
-  }
-  return label;
 }
 
 std::pair<vec2, float> frame_camera(const rect& bounds, float view_w, float view_h, float current_zoom) {
@@ -470,6 +444,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   for (int32_t v = 1; v < kMaxSceneViews; ++v)
     window.add(scene_window(v), menu_item("Scene &" + std::to_string(v + 1), {}, genie_icon("scene")));
   window.add("game", menu_item("&Game", {}, genie_icon("camera")))
+      .add("layers", menu_item("La&yers", {}, genie_icon("layers")))
       .add("hierarchy", menu_item("&Hierarchy", {}, wish_icon("tree")))
       .add("inspector", menu_item("&Inspector", {}, wish_icon("tune")))
       .add("assets", menu_item("&Assets", {}, wish_icon("folder")))
@@ -549,13 +524,17 @@ std::string editor_shell::build_layout_json(context& gs) {
   children_builder directions;
   for (int i = 0; i < 4; ++i)
     directions.add("d" + std::to_string(i), menu_item(view_heading_name(static_cast<view_heading>(i))));
+  // From above, the side or isometrically (spec/55, spec/61).
+  children_builder pitches;
+  for (view_pitch p : kViewPitches)
+    pitches.add("p" + std::to_string(static_cast<int>(p)), menu_item(view_pitch_name(p)));
   children_builder bar;
   bar.add("view3d",
          "\"type\":\"Button\",\"label\":\"2D\",\"tooltip\":\"Show the Scene view flat (2D) or in perspective "
          "(3D)\"")
       .add("pitch",
-         "\"type\":\"Button\",\"label\":\"Top\",\"tooltip\":\"Look down on the floor, level from the side, or "
-         "isometrically\"")
+         "\"type\":\"MenuButton\",\"label\":\"Top\",\"tooltip\":\"Look down on the floor, level from the side, or "
+         "isometrically\"," + pitches.str())
       .add("direction",
          "\"type\":\"MenuButton\",\"label\":\"North\",\"tooltip\":\"Which way the Scene view looks "
          "(, and . turn it)\"," + directions.str())
@@ -567,10 +546,7 @@ std::string editor_shell::build_layout_json(context& gs) {
               gizmo_items.str())
       .add("language",
           "\"type\":\"MenuButton\",\"label\":\"Language\",\"tooltip\":\"Preview the game's text in a "
-          "language\"," + language_items.str())
-      // Which layer the grid, pan/zoom and Create use
-      // (spec/25_camera_parallax/DESIGN.md section 6.3).
-      .add("layer", "\"type\":\"Label\",\"text\":\"\"");
+          "language\"," + language_items.str());
   std::string scene_name = lookup_registered_key_name(scene_name_.id).value_or(std::string{});
   auto scene_window_json = [&](int32_t v) {
     children_builder scene_children;
@@ -594,7 +570,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   game_children.add("bar", "\"type\":\"HorizontalLayout\",\"spacing\":4.0," + game_bar.str())
       .add("view", "\"type\":\"Viewport\",\"scene\":\"*\",\"width\":-1,\"height\":-1,\"game_view\":true");
 
-  // Default dock layout (DESIGN section 3): Hierarchy | Scene | Inspector,
+  // Default dock layout (DESIGN section 3): Layers over Hierarchy | Scene | Inspector,
   // Assets and friends tabbed below the Scene. Tabs follow the listed order.
   auto area = [&](const std::vector<std::string>& panels, const std::string& focused = {}) {
     std::string windows;
@@ -621,7 +597,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   std::string tree = split(
       "left",
       0.23f,
-      area({"hierarchy"}),
+      split("up", 0.3f, area({"layers"}), area({"hierarchy"})),
       split(
           "right",
           0.42f,
@@ -664,6 +640,7 @@ void editor_shell::on_init() {
   }
 
   // Panels first: their root keys go into the DockLayout below.
+  layers_ = make_panel<layers_window>("LayersWindow"_key, "layers");
   hierarchy_ = make_panel<hierarchy_window>("HierarchyWindow"_key, "hierarchy");
   inspector_ = make_panel<inspector_window>("InspectorWindow"_key, "inspector");
   assets_ = make_panel<asset_window>("AssetWindow"_key, "assets");
@@ -744,7 +721,7 @@ void editor_shell::on_init() {
     bind("menu.view.mode.m" + std::to_string(i), action::debug_view, std::to_string(i));
   }
   for (const char* p :
-      {"scene", "scene2", "scene3", "scene4", "game", "hierarchy", "inspector", "assets", "navigation", "log",
+      {"scene", "scene2", "scene3", "scene4", "game", "layers", "hierarchy", "inspector", "assets", "navigation", "log",
            "tiles", "sketch", "history", "animation", "performance"})
     bind(std::string("menu.window.") + p, action::toggle_panel, p);
   bind("menu.window.reset", action::reset_layout);
@@ -780,7 +757,9 @@ void editor_shell::on_init() {
   for (int32_t v = 0; v < kMaxSceneViews; ++v) {
     const std::string bar = scene_window(v) + ".bar.";
     bind(bar + "frame", action::frame_selected, {}, v);
-    bind(bar + "pitch", action::view_pitch_toggle, {}, v);
+    for (view_pitch p : kViewPitches)
+      bind(bar + "pitch.p" + std::to_string(static_cast<int>(p)), action::set_view_pitch,
+          std::to_string(static_cast<int>(p)), v);
     bind(bar + "view3d", action::toggle_view_perspective, {}, v);
     bind(bar + "reset", action::reset_camera, {}, v);
     for (int i = 0; i < 4; ++i)
@@ -826,7 +805,8 @@ void editor_shell::sync_performance_collection(context& gs) {
 }
 
 void editor_shell::destruct_panels() {
-  for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(inspector_.get()),
+  for (dynamic* panel : {static_cast<dynamic*>(layers_.get()), static_cast<dynamic*>(hierarchy_.get()),
+                         static_cast<dynamic*>(inspector_.get()),
                          static_cast<dynamic*>(assets_.get()), static_cast<dynamic*>(navigation_.get()),
                          static_cast<dynamic*>(log_.get()), static_cast<dynamic*>(tiles_.get()),
                          static_cast<dynamic*>(history_.get()),
@@ -872,7 +852,8 @@ void editor_shell::retarget_scene(context& gs, key_t scene) {
       (*view)["scene"_key] = name;
   dynamic patch;
   patch["scene"_key] = name;
-  for (dynamic* panel : {static_cast<dynamic*>(hierarchy_.get()), static_cast<dynamic*>(navigation_.get())})
+  for (dynamic* panel : {static_cast<dynamic*>(layers_.get()), static_cast<dynamic*>(hierarchy_.get()),
+                         static_cast<dynamic*>(navigation_.get())})
     if (panel) {
       (*panel)["scene"_key] = name;
       panel->call("__setter"_key, patch);
@@ -1008,6 +989,8 @@ void editor_shell::refresh_chrome(context& gs) {
     const std::string bar = scene_window(v) + ".bar.";
     set(bar + "view3d", "label"_key, std::string(em->view_perspective(v) ? "3D" : "2D"));
     set(bar + "pitch", "label"_key, std::string(view_pitch_name(em->scene_view_pitch(v))));
+    for (view_pitch p : kViewPitches)
+      set(bar + "pitch.p" + std::to_string(static_cast<int>(p)), "checked"_key, p == em->scene_view_pitch(v));
     set(bar + "direction", "label"_key, std::string(view_heading_name(em->view_direction(v))));
     for (int i = 0; i < 4; ++i)
       set(bar + "direction.d" + std::to_string(i), "checked"_key, i == static_cast<int>(em->view_direction(v)));
@@ -1020,7 +1003,6 @@ void editor_shell::refresh_chrome(context& gs) {
       const std::string& name = debug_view_names()[mode];
       set(bar + "mode", "label"_key, name.substr(0, name.find(" (")));
     }
-    set(bar + "layer", "text"_key, active_layer_label(gs, scene_name_));
     if (gs.localization_manager) {
       const std::string current = gs.localization_manager->requested_language();
       const std::string shown = gs.localization_manager->language();
@@ -1193,7 +1175,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
     duplicate_selection(gs);
     break;
   case action::remove:
-    remove_selection(gs);
+    delete_selection(gs);
     break;
   case action::rename:
     em->request_rename();
@@ -1273,16 +1255,12 @@ void editor_shell::run(context& gs, const bound_action& a) {
   case action::toggle_view_perspective:
     em->set_view_perspective(!em->view_perspective());
     break;
-  case action::view_pitch_toggle: {
-    const auto sc = gs.scene_manager ? gs.scene_manager->find(em->active_scene()) : nullptr;
-    if (!sc)
+  case action::set_view_pitch: {
+    const auto pitch = static_cast<view_pitch>(std::stoi(a.arg));
+    if (pitch == em->scene_view_pitch())
       break;
-    if (em->scene_view_pitch() == view_pitch::side) {
-      em->set_view_pitch(view_pitch::isometric);
-    } else if (em->scene_view_pitch() == view_pitch::isometric) {
-      em->set_view_pitch(view_pitch::top);
-    } else {
-      em->set_view_pitch(view_pitch::side);
+    em->set_view_pitch(pitch);
+    if (pitch == view_pitch::side) {
       // A side view is painted on the faces turned to the viewer.
       em->set_tile_surface(tile_surface::wall);
       em->notify_view_changed(); // for the Tiles panel
@@ -1383,10 +1361,10 @@ void editor_shell::run(context& gs, const bound_action& a) {
     create_object(gs, static_cast<size_t>(std::stoull(a.arg)));
     break;
   case action::create_layer:
-    create_layer(gs, false);
+    add_layer(gs, scene_name_, false);
     break;
   case action::create_sketch_layer:
-    create_layer(gs, true);
+    add_layer(gs, scene_name_, true);
     break;
   case action::dialog_pick:
     if (auto input = gs.ui_objects.find(dialog_root_ + ".vbox.path"); input != gs.ui_objects.end())
@@ -1461,66 +1439,6 @@ void editor_shell::start_build(context& gs, bool clean, bool run) {
 void editor_shell::create_object(context& gs, size_t choice) {
   if (choice < create_choices_.size())
     create_under_selection(gs, scene_name_, create_choices_[choice].tmpl);
-}
-
-void editor_shell::create_layer(context& gs, bool sketch) {
-  auto* em = gs.editor_manager.get();
-  if (!em || !gs.scene_manager || !scene_name_.id || !gs.scene_manager->find(scene_name_))
-    return;
-  if (sketch) {
-    auto cmd = std::make_unique<create_sketch_layer_command>(
-        scene_name_, "Sketch", active_sketch_plane(*em, *gs.scene_manager->find(scene_name_)));
-    auto* raw = cmd.get();
-    if (em->execute(gs, std::move(cmd)))
-      if (auto sc = gs.scene_manager->find(scene_name_))
-        (*sc)["active_sketch"_key] = raw->used_name(); // the new sketch is the one to draw in
-  } else {
-    auto cmd = std::make_unique<create_layer_command>(scene_name_, "Layer");
-    auto* raw = cmd.get();
-    if (em->execute(gs, std::move(cmd)))
-      em->select_layer(scene_name_, key_t{raw->used_name()});
-  }
-}
-
-void editor_shell::remove_selection(context& gs) {
-  auto* em = gs.editor_manager.get();
-  auto selected = em->selected_objects();
-  if (selected.empty()) {
-    // Nothing but a layer is selected: Delete removes the layer.
-    if (auto layer_sel = em->selected_layer()) {
-      em->execute(gs, std::make_unique<remove_layer_command>(layer_sel->first, layer_sel->second));
-      em->clear_selection();
-    }
-    return;
-  }
-  for (const auto& ref : selected) {
-    if (has_selected_ancestor(gs, ref, selected))
-      continue; // removed with its ancestor's subtree
-    auto loc = locate_object(gs, ref);
-    if (!loc)
-      continue;
-    em->execute(gs, std::make_unique<remove_object_command>(ref, loc->layer_key, loc->parent_object, loc->own_key));
-  }
-  em->clear_selection();
-}
-
-void editor_shell::duplicate_selection(context& gs) {
-  auto* em = gs.editor_manager.get();
-  auto selected = em->selected_objects();
-  std::vector<object_ref> clones;
-  for (const auto& ref : selected) {
-    if (has_selected_ancestor(gs, ref, selected))
-      continue;
-    auto loc = locate_object(gs, ref);
-    if (!loc)
-      continue;
-    auto cmd = std::make_unique<duplicate_object_command>(ref, *loc);
-    auto* raw = cmd.get();
-    if (em->execute(gs, std::move(cmd)) && raw->created_id().id)
-      clones.push_back(object_ref{ref.scene_name, raw->created_id()});
-  }
-  if (!clones.empty())
-    em->set_selection(std::move(clones));
 }
 
 void editor_shell::frame_selection(context& gs) {

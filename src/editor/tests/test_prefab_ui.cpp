@@ -187,12 +187,12 @@ TEST_F(PrefabUiTest, HierarchyCreatePrefabSavesAndLinks) {
       ctx_->prefab_manager->read_file("prefabs/Crate.prefab").has_value());
 }
 
-TEST_F(PrefabUiTest, DroppingAPrefabOnTheSceneRootInstantiatesIt) {
-  open_form("HierarchyWindow", "Demo");
+TEST_F(PrefabUiTest, DroppingAPrefabOnTheSceneRowInstantiatesIt) {
+  open_form("LayersWindow", "Demo");
   dynamic payload;
   payload["type"_key] = std::string{"GenieAsset"};
   payload["payload"_key] = std::string{"PrefabAsset|enemy.prefab"};
-  fire("vbox.tree.scene", "dropped"_key, std::move(payload));
+  fire("vbox.scene", "dropped"_key, std::move(payload));
   auto sel = ctx_->editor_manager->current_selection();
   ASSERT_TRUE(sel);
   auto* inst = genie::resolve_object(*ctx_, *sel);

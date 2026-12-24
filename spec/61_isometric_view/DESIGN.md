@@ -121,7 +121,7 @@ with the rest of the layer, and the other views do not use one.
 
 ### 3.5 Editor and scripts
 
-- The Scene view's pitch button cycles `Top`, `Side`, `Isometric`. Overlays,
+- The Scene view's view mode menu picks `Top`, `Side` or `Isometric`. Overlays,
   gizmos, picking and tile tools go through `view_2d`, so they work unchanged;
   the wall brush picks the side by the half of the cell the pointer is over,
   because two sides show.
