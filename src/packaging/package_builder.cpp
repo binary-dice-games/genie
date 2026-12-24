@@ -238,7 +238,8 @@ struct package_builder::state {
     }
     log("warning: " + message);
   }
-  /// @brief Report progress (monotonic); flushes queued log lines.
+  /// @brief Report progress (monotonic); flushes queued log lines. One thread
+  ///        at a time: the callback runs outside `mutex`.
   void report(float f, const std::string& new_stage, const std::string& new_detail = {}) {
     package_build_progress p;
     {
@@ -495,7 +496,11 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
   for (const auto& j : jobs)
     if (!j.up_to_date)
       files_total += j.files.size();
+  std::mutex pack_report_mutex;
   auto pack_progress = [&] {
+    // Until the report is delivered: a worker held up in between would hand
+    // over older numbers after newer ones.
+    std::lock_guard lock(pack_report_mutex);
     const float f = total_bytes ? float(double(bytes_done.load()) / double(total_bytes)) : 1.0f;
     st.report(0.3f + 0.65f * f, "pack",
         "packing " + std::to_string(files_done.load()) + "/" + std::to_string(files_total) + " files, " +
