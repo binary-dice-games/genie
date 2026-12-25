@@ -145,7 +145,7 @@ parameters (8).
   selection; a row's value reaches the render before any commit and overrides the
   preview value; undo brings the old picture back; each failure has its message.
 - On both backends: paused equals the thumbnail job's picture at the same size;
-  playing, two frames of `trails` differ; holding shows the plain scene; a
+  playing, two frames of `afterimage` differ; holding shows the plain scene; a
   thumbnail made in the same frame changes neither.
 
 ## Step 9: demo content and documentation
