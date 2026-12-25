@@ -4,7 +4,7 @@
 #include "src/editor/asset_preview_scene.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/render/png_encode.hpp"
-#include "src/render/png_tag.hpp"
+#include "src/editor/png_tag.hpp"
 #include "tests/bake_fixture.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/asset_window.hpp"

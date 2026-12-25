@@ -101,6 +101,7 @@ class render_backend_test : public ::testing::TestWithParam<backend> {
   template <typename Fn>
   void in_frame(Fn&& draw) {
     renderer_->begin_frame();
+    ImGui::SetNextWindowPos({0, 0}); // the display is only 64 x 64
     ImGui::SetNextWindowSize({600, 600});
     ImGui::Begin("render test");
     draw();

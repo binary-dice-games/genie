@@ -224,21 +224,26 @@ predicates on one cv.
 
 ## `shader_toolchain` (`shader_toolchain.hpp/.cpp`)
 
-Registered as `"shader"`. Requires a `"fragment"` source role (GLSL source,
-compiled via `glslc -fshader-stage=fragment ... -o <output_name>.frag.spv`
-— `std::system()`, quoted arguments, checked for a nonzero exit code or a
-missing/empty output file); other roles are ignored (a
-`"fragment_es300"` role fed the removed `web_deferred_renderer`).
-Writes the binary manifest `<output_name>.shader` (spec/40): the SPIR-V
-file name plus the params and textures from the `.meta`'s own
+Registered as `"shader"`. Requires a `"fragment"` source role; other roles are
+ignored. The source is a body without declarations: `sprite_shader::build_shader()`
+(`src/render/sprite_shader_prelude.hpp`) wraps it once per dialect, and
+`shader_compile.hpp`, shared with the `postfx` toolchain, compiles
+`<output_name>.frag.spv` with `glslc` and validates both texts with
+`glslangValidator` when it is found. `<output_name>.frag.glsl` is the GLSL 3.30
+text. A source that starts with `#version` is compiled as it is, to SPIR-V only,
+with a warning.
+
+Writes the binary manifest `<output_name>.shader` (spec/40): the file names,
+the prelude version, and the params and textures from the `.meta`'s own
 `"shader_params"`/`"shader_textures"`, names, order and defaults kept; the
 encoder in `src/baked/` is the one `shader_asset::load_contents()` decodes
-with.
+with. The manifest is the first output, because `asset_processor` names the
+thumbnail sidecar after that one.
 
 The demo project's `shaders/demo_tint.*` is this toolchain's worked example:
 `projects/demo/assets/shaders/demo_tint.frag.glsl` plus its `.meta` produce
-the build-generated (`.gitignore`d) `demo_tint.frag.spv`/`demo_tint.shader`
-pair that the lighting scene's statue mesh references.
+the build-generated (`.gitignore`d) `demo_tint.{shader,frag.spv,frag.glsl}`
+files that the lighting scene's statue mesh references.
 
 ## `font_toolchain`, `script_toolchain` and `copy_toolchain`
 
@@ -400,8 +405,9 @@ out entirely with `supports_thumbnail() == false` (the atlas: its
 
 Implemented generators: `font` renders "Abc" with `stb_truetype`
 (compiled `STBTT_STATIC` in `thumbnail.cpp`; wish's `sq_chart_render.cpp`
-also defines the implementation). Other toolchains (`copy`, `script`, `shader`) get hand-made
-thumbnails only.
+also defines the implementation). Other toolchains (`copy`, `script`, `shader`, `postfx`) get
+hand-made thumbnails only; shaders and post effects are rendered in the editor,
+see below.
 
 ### Scenes and prefabs: rendered lazily in the editor
 
@@ -433,6 +439,11 @@ them instead:
   `animation_manager` is ticked on it so animated spritees pick a frame.
 - When a sidecar is written, `on_asset_thumbnails_ready` makes open asset
   panels rescan.
+
+**Post effects and sprite shaders** are rendered by the same generator on a
+built-in scene, over several frames when the effect remembers earlier ones:
+[../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md) sections
+4-7.
 
 **Scene previews** (`<scene>.preview.png`, [docs/worlds.md](../../docs/worlds.md))
 come from the same generator: `request_preview()` renders the scene's whole

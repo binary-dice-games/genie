@@ -424,16 +424,24 @@ TEST_P(AssetPreviewTest, TheElementAsksForFramesOnlyWhilePlayingInView) {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   ASSERT_TRUE(preview.has_picture());
-  EXPECT_TRUE(asks(30.0f));
+  for (int i = 0; i < 10; ++i)
+    EXPECT_TRUE(asks(30.0f));
 
+  // Something else (a load that ends) may ask for a frame, but not for long.
+  const auto settles = [&](float y) {
+    for (int i = 0; i < 500; ++i) {
+      if (!asks(y))
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+  };
   const int renders = preview.renders();
-  EXPECT_FALSE(asks(5000.0f)) << "scrolled out of view";
+  EXPECT_TRUE(settles(5000.0f)) << "scrolled out of view";
   EXPECT_EQ(preview.renders(), renders);
-
+  EXPECT_TRUE(asks(30.0f)) << "in view again";
   preview.set_playing(false);
-  asks(30.0f);
-  asks(30.0f);
-  EXPECT_FALSE(asks(30.0f)) << "paused";
+  EXPECT_TRUE(settles(30.0f)) << "paused";
 }
 
 TEST_P(AssetPreviewTest, AnUnusedPreviewIsReleasedAndComesBack) {

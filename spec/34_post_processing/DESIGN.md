@@ -557,8 +557,10 @@ Additive, genie-owned (no wish change):
   re-encoded: the bytes a rebake would write), then reloads the asset -- no
   shader recompile (`src/editor/asset_settings_commands.*`).
 - **Assets window**: `.postfx` files get the shader icon and the
-  `PostEffectAsset` drag class; compiled pass shaders are hidden. Not done:
-  effect thumbnails.
+  `PostEffectAsset` drag class; compiled pass shaders are hidden.
+  Effects and presets have rendered thumbnails.
+- **Preview**: the Inspector plays the selected effect on a built-in scene;
+  see [../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md).
 - **Scene view**: View > Preview Post-Processing (and a toolbar button)
   runs the active camera's chain over the editor's view at the Viewport's
   size; off by default.
@@ -829,4 +831,4 @@ effect.
 2. **Audio-reactive inputs**: master level and three bands from
    `audio_manager` in the uniform block, for music visualizers.
 3. **Shadow mask input** from spec/33_2d_shadows.
-4. **GL sprite shaders** using the section 6.3 prelude scheme.
+4. **GL sprite shaders**: done, `spec/62_shader_thumbnails/DESIGN.md` section 3.

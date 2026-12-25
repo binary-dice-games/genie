@@ -775,6 +775,11 @@ the `.meta` only (see "Deferred bakes"). Types with no settings (fonts, sounds,
 video, scripts) show their source and Agent Info; tilesets and prefabs keep
 their own editors.
 
+Post effects and shaders also have a **Preview** section above their parameters
+(`build_asset_preview_section()`), which plays them on a built-in scene and
+follows a parameter while it is dragged:
+[../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md) section 8.
+
 ### Deferred bakes
 
 Baking a texture atlas takes seconds, so `.meta` edits (the settings above and

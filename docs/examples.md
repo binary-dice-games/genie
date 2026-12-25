@@ -179,47 +179,63 @@ It is read at startup and is on by default.
 
 ## Authoring a sprite shader
 
-A sprite's `SpriteComponent` can reference a `shader_asset`
-(`spec/03_assets/DESIGN.md`'s "Sprite shaders" section) that
-customizes the deferred geometry pass's fragment stage, with declared
-parameters/textures reflected onto the mesh for editing. A shader
-asset is a small JSON manifest, loaded via
-`asset_manager->load(path, "ShaderAsset"_key)`:
+A sprite's `SpriteComponent` can reference a `.shader` that replaces the
+fragment stage of the geometry pass for that sprite. It is a `.meta` with
+toolchain `shader` plus one GLSL body, and runs on both backends:
 
 ```json
 {
-  "fragment_spv": "toon.frag.spv",
-  "params": [
-    {"name": "rim_power", "component_count": 1, "default_value": [2.0], "usage": "Custom"},
-    {"name": "light_pos", "component_count": 3, "default_value": [0, 0, 0], "usage": "PrimaryLightPosition"}
+  "toolchain": "shader",
+  "sources": [{"role": "fragment", "path": "tint.frag.glsl"}],
+  "shader_params": [
+    {"name": "rim_power", "component_count": 1, "default_value": [0.6], "usage": "Custom"},
+    {"name": "clock", "component_count": 1, "default_value": [0], "usage": "Time"}
   ],
-  "textures": [
-    {"name": "mask_tex"}
-  ]
+  "shader_textures": [{"name": "mask_tex"}]
 }
 ```
 
-- `fragment_spv`, a path relative to the manifest's own directory:
-  pre-compiled SPIR-V for `sdl3_gpu` (compile offline with
-  `glslc toon.frag.glsl -fshader-stage=fragment -o toon.frag.spv`, the same
-  tool genie's own build already requires). `sdl3_gl` has no sprite
-  shader support and draws such sprites with the built-in shader.
-- `params`: declared uniform parameters, in the exact order/types the
-  fragment shader's `std140` uniform block must declare them. `usage:
-  "Custom"` is author-set on the mesh (edited in the Inspector as a
-  comma-separated float list); any other `usage`
-  (`Time`/`CameraPosition`/`ViewportSize`/`PrimaryLightPosition`/
-  `PrimaryLightColor`/`PrimaryLightIntensity`) is computed fresh every
-  frame by the renderer -- no mesh field is created for it.
-- `textures`: additional samplers, bound *after* the image's fixed
-  albedo/normal pages (always samplers 0-1, whether or not a shader is
-  assigned -- see `spec/07_rendering/DESIGN.md`'s "Sprite shaders" section
-  for why). Each is a texture path on the mesh.
+```glsl
+void main() {
+  vec4 c = genie_sprite_albedo(v_uv);
+  float m = texture(mask_tex, v_uv).r * (0.5 + 0.5 * sin(clock));
+  c.rgb = mix(c.rgb, vec3(1.0, 0.0, 1.0), m * rim_power);
+  genie_finish(c, genie_sprite_normal(v_uv), v_emissive);
+}
+```
 
-Assign it with `sprite_component::set_shader_name()` (scripts: `sprite.shader_name
-= "shaders/toon.shader"`; in the editor, drop the shader tile on the mesh's
-Shader slot in the Inspector) -- the mesh's `"shader_params"`/
-`"shader_textures"` fields are then synthesized automatically to match.
+Write no `#version` and no declarations: genie adds them. Call
+`genie_finish(albedo, normal_xy, emissive)` once; it discards empty texels and
+writes the whole G-buffer. Stay within the common GLSL 3.30 / ES 3.00 subset
+(float literals with a dot): the toolchain validates both, with your line
+numbers in errors.
+
+- **Varyings**: `v_uv` (addresses the atlas page, not the image),
+  `v_emissive`, `v_color`, `v_facing`, `v_normal_sign`, `v_normal_turn`.
+- **Helpers**: `genie_sprite_albedo(uv)` (tint times image),
+  `genie_sprite_normal(uv)`, `genie_luma`, `genie_hash`, `genie_noise`.
+- **Parameters**, by name. `usage: "Custom"` is set on each sprite in the
+  Inspector; any other (`Time`, `CameraPosition`, `ViewportSize`,
+  `PrimaryLightPosition`, `PrimaryLightColor`, `PrimaryLightIntensity`) is
+  filled in every frame.
+- **Textures**, by name: a texture path on each sprite. The image itself is
+  always there as `albedo_tex` and `normal_tex`.
+
+A source that starts with `#version` is a complete shader of the older form.
+It still works on `sdl3_gpu`; on `sdl3_gl` its sprites are drawn with the
+built-in shader, and the bake says so.
+
+Assign the shader with `sprite_component::set_shader_name()` (scripts:
+`sprite.shader_name = "shaders/tint.shader"`; in the editor, drop its tile on
+the sprite's Shader slot). The sprite's `"shader_params"` and
+`"shader_textures"` then follow the shader's declarations.
+
+The shader's tile in the Assets panel shows it on a sprite of a built-in scene;
+the **Preview** section in the Inspector plays the same scene and follows a
+parameter while it is dragged. If its defaults show nothing, add a `"preview"`
+block; see [post_processing.md](post_processing.md)'s "Previews".
+
+![A sprite shader in the Inspector](images/shader_preview.png)
 
 ## Writing multi-frame game logic with coroutines
 

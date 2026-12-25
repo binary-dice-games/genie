@@ -351,11 +351,8 @@ reinterpret its bit pattern as a near-zero subnormal float instead of the
 intended 0/1 value; declaring it `int` reads the same raw bytes correctly,
 at identical std140 offsets/size.
 
-**No sprite shader support (yet).** `shader_asset` only carries
-`fragment_spv()`, no GLSL source, so `surface_geometry_pipeline_desc()`
-never overrides this backend's fragment source — every mesh falls back
-to the built-in geometry fragment shader here (see "Sprite shaders"
-below).
+**Sprite shaders** run here from `shader_asset::fragment_glsl()`; see "Sprite
+shaders" below.
 
 `begin_render_target()`/`end_render_target()`/`flush_draw_list()` are left
 at the base no-op, mirroring `sdl3_gpu_renderer`'s identical choice. Gated
@@ -376,8 +373,7 @@ with `glslangValidator`. Everything else this backend uses -- MRT FBOs,
 `RGBA8` textures, VAOs, UBOs, `glReadPixels` -- is already in WebGL2 (one
 blend function for all draw buffers, which is why the G-buffer blend is the
 same on every target). In the browser the swap interval is 1, which makes
-Emscripten pace the main loop with `requestAnimationFrame`. Sprite shaders
-stay unsupported on this profile.
+Emscripten pace the main loop with `requestAnimationFrame`.
 
 **Automation.** Same `automation::automation_backend` implementation as
 `sdl3_gpu_renderer` (see that section) — the only real difference is the
@@ -472,14 +468,16 @@ every other usage is computed fresh from camera/viewport/the scene's
 primary light.
 
 **Output contract** (spec/28_unified_deferred_rendering/DESIGN.md section
-3.7): inputs `v_uv`, `v_emissive`, `v_color` (locations 0-2); outputs
-`out_albedo = (rgb, coverage)` and `out_normal = (normal.x, normal.y,
-emissive, coverage)`; no `gl_FragDepth`. `projects/demo/assets/shaders/
+3.7, spec/62_shader_thumbnails/DESIGN.md section 3): the generated prelude
+declares the vertex shader's varyings and the three G-buffer outputs, and
+`genie_finish()` writes them; no `gl_FragDepth`. `projects/demo/assets/shaders/
 demo_tint.frag.glsl` is the reference shader.
 
-**`sdl3_gl_renderer` has no custom-shader support:** `shader_asset` carries
-only SPIR-V, so meshes with a shader draw with the built-in fragment
-shader there.
+A sprite shader is user content, so its pipeline is made through
+`try_create_pipeline()` (`src/imgui/pipeline_guard.hpp`), like a post effect's
+passes: one that does not compile is reported once and its sprites are drawn
+with the built-in pipeline. The same happens on `sdl3_gl` to a complete shader
+of the older form, which has no GLSL.
 
 ## Draw-call batching
 

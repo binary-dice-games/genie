@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 /// @file png_tag.cpp
-#include "src/render/png_tag.hpp"
+#include "src/editor/png_tag.hpp"
 
 #include <algorithm>
 #include <array>

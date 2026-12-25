@@ -236,12 +236,8 @@ policy and the `--renderer sdl3_gl` name are unchanged. `--renderer`
 defaults to `sdl3_gl` in the wasm build, and the other values report
 "not compiled in" as they already do.
 
-**Bonus:** under the ES profile, `shader_asset::fragment_es300_source()`
-is the same shading language. Sprite shaders, today
-unsupported on `sdl3_gl_renderer` (`spec/07_rendering/DESIGN.md`, "No
-sprite shader support"), become possible on this profile if
-the ES 300 sources' uniform layout matches the geometry pass. That is a
-follow-up, not part of this project.
+Sprite shaders run on this profile from the same baked GLSL as on desktop GL,
+rewritten by `to_gles300()` (`spec/62_shader_thumbnails/DESIGN.md` section 3).
 
 ### 4. Dependency carve-outs follow the existing `ANDROID` precedent
 
@@ -407,7 +403,6 @@ Open follow-ups after implementation:
 - miniaudio's AudioWorklet mode instead of `ScriptProcessorNode`.
 - Exposing automation (`get_tree`/`screenshot`/input) to Playwright, so
   browser tests can assert on the widget tree (e.g. click-to-select).
-- Sprite shaders on the GLES profile.
 - The deferred lighting in the demo lights different quads on
   `sdl3_gl` (incl. this build) than on `web_deferred` -- likely a
   pre-existing Y flip in one backend, not specific to the browser build.

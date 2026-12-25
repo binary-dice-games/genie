@@ -15,6 +15,39 @@ in the Inspector. This changes the effect itself, so every camera using it
 changes too; edits are undoable and written to the effect's source. For two
 looks of one effect, make a preset (see below).
 
+## Previews
+
+Each effect and preset has a thumbnail in the Assets panel, and a **Preview**
+section in the Inspector that plays it on a small built-in scene with depth,
+movement, masks, lights and fog of war.
+
+![The transition effect in the Inspector, thumbnails beside it](images/effect_preview.png)
+
+- Drag a parameter: the picture follows before you let go.
+- **Pause** shows exactly the thumbnail's picture, so two settings can be
+  compared; **Restart** clears what the effect remembers of earlier frames.
+- Hold the mouse button on the picture to see the scene without the effect.
+
+An effect whose defaults show nothing (a flash at rest, a colour grade that
+changes nothing) can say what to preview in its `.meta`. Sprite shaders can too:
+
+```json
+"preview": { "params": { "progress": [0.45], "mode": [2] }, "frames": 8 }
+```
+
+| Key | |
+|---|---|
+| `"params"` | Parameter values for the preview only. |
+| `"textures"` | Declared texture name -> asset path. |
+| `"frames"` | Frames rendered before the picture, 1-32. Default 1; 2 with a `motion` input; 8 with `history` or `feedback`. |
+| `"camera_velocity"` | `[x, y]` world units the camera moves per frame. |
+| `"image"` | Sprite shaders only: the atlas image it is shown on. |
+
+A preset also gets its base's block; its own values win. **Preview values** in
+the Inspector turns the block off to see the effect as cameras run it. For a
+picture of your own, put `<name>.thumbnail.png` beside the `.meta`;
+`"thumbnail": false` keeps the plain icon.
+
 ## Adding effects to a camera
 
 Select the object with the **Camera** component. Its Inspector section lists

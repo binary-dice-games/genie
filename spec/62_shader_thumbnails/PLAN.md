@@ -10,11 +10,15 @@ from it and tag each step's result when done.
 
 ## Step 1: sprite shader prelude and baking
 
+**Status: done.** As planned; the function is `sprite_shader::build_shader()` and the
+version `sprite_shader::kPreludeVersion`. The hand-made thumbnail test is in
+`test_thumbnail.cpp`.
+
 **Goal:** a sprite shader body bakes to SPIR-V and GLSL (3.1, 3.2).
 
 **Deliverables:**
-- `src/render/sprite_shader_prelude.hpp/.cpp`: `build_sprite_shader()`, name
-  validation, `kSpritePreludeVersion`; general helpers shared with the post
+- `src/render/sprite_shader_prelude.hpp/.cpp`: `build_shader()`, name
+  validation, `kPreludeVersion`; general helpers shared with the post
   prelude (whose output text must not change).
 - `src/toolchains/shader_compile.hpp/.cpp`: command capture, `glslc`, and GLSL
   3.30 / ES 3.00 validation, moved out of `postfx_toolchain.cpp`.
@@ -30,11 +34,15 @@ from it and tag each step's result when done.
 
 ## Step 2: sprite shaders on `sdl3_gl`
 
+**Status: done.** The guard is `src/imgui/pipeline_guard.hpp`. `uses_glsl()` on the
+renderer tells which form of a shader it needs. A broken shader is tested on
+`sdl3_gl` only: invalid SPIR-V is undefined behaviour for a Vulkan driver.
+
 **Goal:** a shader sprite looks the same on both backends (3.3).
 
 **Deliverables:**
 - `shader_asset::fragment_glsl()`, prelude version check.
-- `try_pipeline()` and its failure set move to a shared header;
+- `try_create_pipeline()` and its failure set move to a shared header;
   `surface_geometry_pipeline_desc()` sets the GL fields; fallback to the
   built-in pipeline with its own textures and no uniforms.
 - The two-target mask applies to old sources only.
@@ -44,6 +52,9 @@ backends: the *Sprite shader pixels* group of section 11. Update the
 `MeshWithCustomShader*` tests.
 
 ## Step 3: demo shader and documentation of the new form
+
+**Status: done**, except that the GLES profile was not verified (no Emscripten here).
+The two texts of every test shader are validated as GLSL 3.30 and ES 3.00.
 
 **Goal:** the reference shader uses the prelude.
 
@@ -61,6 +72,9 @@ backends.
 
 ## Step 4: repeatable offscreen renders
 
+**Status: done.** `offscreen_view` also has `state_key`; `output` is `output_id`.
+Offscreen renders no longer dispatch scene events or follow the "solo" slot.
+
 **Goal:** an offscreen render can be repeated exactly and says what ran (5.1).
 
 **Deliverables:** `fixed_inputs`, `readback`, `report`, `output` and `slot` in
@@ -76,6 +90,9 @@ unchanged.
 
 ## Step 5: preview scene
 
+**Status: done.** The per-input tests are in `src/imgui/tests/test_asset_preview.cpp`,
+with those of steps 7-9: they share the fixture that runs both backends.
+
 **Goal:** a scene that feeds every frame input (4).
 
 **Deliverables:**
@@ -86,12 +103,14 @@ unchanged.
   (thumbnails and the live preview each have one), set effect or shader, set frame
   pose, set looping pose.
 
-**Tests:** new `test_asset_preview_scene.cpp`: contents and end pose. On both
+**Tests:** end pose. On both
 backends, one test effect per input copies it to the output, and the picture has
 the expected variety: three depths, three masks, non-flat normals, velocity on
 the hero only, and three kinds of sight.
 
 ## Step 6: preview settings
+
+**Status: done.**
 
 **Goal:** the `"preview"` block (6).
 
@@ -102,6 +121,8 @@ the base's, default frame count from an effect's inputs.
 names, wrong sizes, no source tree.
 
 ## Step 7: thumbnails
+
+**Status: done.** A job that failed is tried again once its file was written again.
 
 **Goal:** tiles show their effect or shader (5, 7).
 
@@ -118,6 +139,10 @@ names, wrong sizes, no source tree.
 files, stale sidecars.
 
 ## Step 8: live preview in the Inspector
+
+**Status: done.** `asset_preview_scene` holds the frame sequence that thumbnails and
+the paused preview share. The tests use the real backends instead of the mock,
+since they compare pictures.
 
 **Goal:** a selected effect or shader plays in the Inspector and follows its
 parameters (8).
@@ -139,7 +164,7 @@ parameters (8).
 - `test_inspector_window.cpp`: the section exists for effects, presets and
   shaders and for nothing else; it has every parameter's row, also after a
   rebuild; dragging still makes one undo step.
-- New `src/imgui/tests/test_asset_preview.cpp` with the mock renderer: requests
+- New `src/imgui/tests/test_asset_preview.cpp`: requests
   frames only while playing and visible; paused, it renders once per change;
   state survives an Inspector rebuild; everything is released with the
   selection; a row's value reaches the render before any commit and overrides the
@@ -149,6 +174,16 @@ parameters (8).
   thumbnail made in the same frame changes neither.
 
 ## Step 9: demo content and documentation
+
+**Status: done.** All 45 effects, presets and shaders have thumbnails on both
+backends, equal to within 1/255 per channel, and a second run in the opposite
+order gives the same bytes. The whole library takes 5-7 s with software
+renderers (llvmpipe, lavapipe; debug build) and its longest frame 0.6-1.2 s,
+spent compiling pipelines. More effects than planned got preview values, because
+their defaults are too subtle for a tile. `projects/packages` (genie-assets,
+`assets/postprocess/`) has a copy of the library: 42 of its `.meta` still
+have `"thumbnail": false`, and the same 14 need the demo's `"preview"` blocks. Not
+changed here.
 
 **Goal:** the demo library is recognisable in the Assets panel.
 
@@ -163,7 +198,7 @@ parameters (8).
 - `docs/post_processing.md` and `docs/examples.md` ("preview" block); specs 13
   "Thumbnails" and 34 section 5.6; README if its summary changes; `INDEX.md`.
 
-**Tests:** new `test_asset_thumbnails.cpp`: the *Thumbnails* group of section 11, with an
+**Tests:** in `test_asset_preview.cpp`: the *Thumbnails* group of section 11, with an
 environment variable that keeps the images, as the effect gallery has.
 
 ## Completion Criteria

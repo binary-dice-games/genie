@@ -169,15 +169,16 @@ every image (sorted), for the tileset editor.
 customizing the deferred geometry pass's fragment stage (the rendering side
 lives in [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md); this section covers
 only the asset/reflection side). Scope: **fragment stage only** — vertex
-shader, vertex layout, and the 2-color-target output contract (albedo,
-normal; no depth -- spec/28_unified_deferred_rendering/DESIGN.md section
+shader, vertex layout, and the G-buffer output contract (albedo,
+normal, facing; no depth -- spec/28_unified_deferred_rendering/DESIGN.md section
 3.7) stay fixed and shared by every sprite.
 
-SDL3 GPU backend shaders ship as pre-compiled SPIR-V (authored offline via
-`glslc`, per-asset instead of baked into the binary); genie never invokes a
-shader compiler at runtime. `sdl3_gl` has no sprite-shader path and draws
-such sprites with the built-in shader. (A GLSL ES 300 path for the former
-`web_deferred` backend was removed by spec/28.)
+The author writes a body; the `shader` toolchain wraps it in a generated prelude
+([../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md) section
+3) and bakes two files: SPIR-V for `sdl3_gpu` and GLSL 3.30 for `sdl3_gl`
+(translated to ES 3.00 there). genie never invokes `glslc` at runtime. A
+complete shader of the older form (starts with `#version`) has no GLSL file, and
+`sdl3_gl` draws its sprites with the built-in shader.
 
 - **`ShaderParam`/`ShaderTexture`** (`shader_asset.hpp`) — pure-marker
   `bison::attribute` subclasses, attached to every field
@@ -199,30 +200,19 @@ such sprites with the built-in shader. (A GLSL ES 300 path for the former
 - **`shader_texture_desc`** (`"ShaderTextureDesc"`): `"name"` only. Every
   declared texture slot is an *additional* sampler, appended after a
   sprite image's fixed albedo/normal textures (bindings 0-1, always
-  sampled first) — `sdl3_gl` runs the built-in shader for every sprite,
-  so the fixed textures must keep their bindings.
+  sampled first), so falling back to the built-in shader needs no other
+  textures.
 - **`shader_asset`** (`"ShaderAsset"`, parent `"Asset"`) —
-  `"fragment_spv_path"` plus numeric-indexed
-  `"params"`/`"textures"` arrays, in binding order. `load_contents()` parses
-  a small JSON manifest via `bison::extensions::from_json()`, resolving each
+  `"fragment_spv_path"`, `fragment_glsl()` plus numeric-indexed
+  `"params"`/`"textures"` arrays, in binding order. `load_contents()` decodes
+  the baked manifest, resolving each
   referenced sub-path relative to the manifest's own containing directory
   (this asset kind has no session `file_service` access from within
   `load_contents()`'s single-resolved-path contract, so a local
   `".."`/absolute-path rejection substitutes for the full sandbox resolver).
 
-Example manifest:
-```json
-{
-  "fragment_spv": "shaders/toon.frag.spv",
-  "params": [
-    {"name": "rim_power", "component_count": 1, "default_value": [2.0], "usage": "Custom"},
-    {"name": "light_pos", "component_count": 3, "default_value": [0,0,0], "usage": "PrimaryLightPosition"}
-  ],
-  "textures": [
-    {"name": "mask_tex"}
-  ]
-}
-```
+The manifest is binary (`src/baked/baked_shader.hpp`); one baked for another
+prelude version does not load. `docs/examples.md` has a source example.
 
 `sprite_component` holds two per-instance fields whose shape the shader
 decides (registered `Hidden`), kept in sync by `resolved_shader()` →

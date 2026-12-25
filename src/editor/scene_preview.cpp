@@ -2,7 +2,7 @@
 /// @file scene_preview.cpp
 #include "src/editor/scene_preview.hpp"
 
-#include "src/render/png_tag.hpp"
+#include "src/editor/png_tag.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"

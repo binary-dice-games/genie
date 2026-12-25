@@ -12,7 +12,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/render/png_encode.hpp"
-#include "src/render/png_tag.hpp"
+#include "src/editor/png_tag.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"

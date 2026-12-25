@@ -8,7 +8,8 @@
  *        `--screenshot`); the test checks properties of the pixels.
  *
  *  - Lighting scene (night): ground in a torch's light is much brighter than
- *    an unlit corner, and the emissive crystals keep their bright albedo.
+ *    an unlit corner, the emissive crystals keep their bright albedo, and
+ *    the statue with a sprite shader is tinted by it.
  *  - Isometric tilemap scene: an ordinary map drawn as diamonds that fill the
  *    screen, its house's two near sides with different light.
  *  - Ambient occlusion scene: creases darken, open floor does not change.
@@ -69,6 +70,19 @@ TEST_P(DemoScreenshotTest, LightingSceneIsLitByItsLightsAndEmissiveCrystalsGlow)
     for (int x = sx(-266); x < sx(-254); ++x)
       brightest_blue = std::max<int>(brightest_blue, r.img.px(x, y)[2]);
   EXPECT_GT(brightest_blue, 170);
+  // Two statues 48 x 96 stand at (90, -106) and (-150, -106); the second has
+  // the demo's sprite shader, which tints it magenta.
+  const auto magenta = [&](float x) {
+    long red_blue = 0, green = 0;
+    for (int py = sy(-160); py < sy(-110); ++py)
+      for (int px = sx(x - 8); px < sx(x + 8); ++px) {
+        const uint8_t* p = r.img.px(px, py);
+        red_blue += p[0] + p[2];
+        green += 2 * p[1];
+      }
+    return static_cast<double>(red_blue) / static_cast<double>(green);
+  };
+  EXPECT_GT(magenta(-150), 1.5 * magenta(90));
 }
 
 TEST_P(DemoScreenshotTest, SpritesSceneSamplesNearestOnWholePixelBlocks) {

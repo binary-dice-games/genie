@@ -384,8 +384,8 @@ add_library(genie_core STATIC
   assets/video_asset.cpp
   assets/script_asset.hpp
   assets/script_asset.cpp
-  render/png_tag.hpp
-  render/png_tag.cpp
+  editor/png_tag.hpp
+  editor/png_tag.cpp
   render/png_encode.hpp
   render/png_encode.cpp
   assets/asset_manager.hpp

@@ -116,7 +116,7 @@ effects, and `sdl3_gl_renderer` needs no change. Without GLSL the GL fields keep
 their built-in values.
 
 A sprite shader is user content, so its pipeline goes through the guard the post
-chain has (`try_pipeline()`, moved to a shared header): null or a thrown compile
+chain has (`try_create_pipeline()` in `src/imgui/pipeline_guard.hpp`): null or a thrown compile
 log is reported once, and the sprite is drawn with the built-in pipeline, its
 two textures and no uniforms. Today the first loses the sprite and the second
 leaves the frame half drawn.
@@ -181,7 +181,8 @@ most:
 
 A run counts only if the asset really took part: exactly one effect slot ran and
 none was passed through, or the shader's own pipeline drew. Otherwise nothing is
-written and the reason is logged once.
+written and the reason is logged once; the job is tried again when the file has
+been written again.
 
 ### 5.1 Offscreen rendering additions
 
@@ -190,18 +191,22 @@ as today.
 
 | Member | Meaning |
 |---|---|
-| `fixed_inputs` | Time, delta, shader frame number and pointer (default: outside), replacing the clock and mouse for post effects and for sprite shader `Time` parameters. |
-| `output` | A target id: the final image is also copied, by a full-screen draw, into that persistent target, whose texture is returned. |
+| `fixed_inputs` | Time, shader frame number and pointer (default: outside), replacing the clock and mouse for post effects and for sprite shader `Time` parameters. The time delta is the one since the chain state's last render. |
+| `output_id` | A target id: the final image is also copied, by a full-screen draw, into that persistent target, whose texture is in the report. |
+| `state_key` | Which chain state to use; without it, one from the scene's name and the size. |
 | `slot` | Pass slot of the shared targets, so that a view of the same size drawn in the same frame is not overwritten. |
 | `readback` (default true) | False skips the blocking readback. |
-| `report` | Receives effects run, effects passed through, sprite shader draws and shader fallbacks. |
+| `report` | Receives effects run, effects passed through, sprite shader draws, shader fallbacks, the last error and the output texture. |
 
 `post_frame_inputs` separates the shader's frame number from `frame_index`. The
 latter stays the renderer's own counter, because idle chain states are expired
 by it: a small fixed number there would let another viewport's chain free the
 preview's targets between two frames.
 
-`release_post_state(gpu, key)` frees one chain state. It is preferred to a new
+Offscreen renders dispatch no scene events and ignore the editor's "solo" slot.
+
+`release_post_state(gpu, key)` frees one chain state, and `reset_post_state()`
+only makes it forget, which keeps its targets. Both are preferred to a new
 key per job: the sight window cache is keyed the same way and never shrinks.
 
 ## 6. Preview settings
@@ -227,9 +232,10 @@ name or wrong size is ignored with a warning, never an error.
 The editor reads the block from the source `.meta`. It is not baked: previews
 belong to the editor, and a project without sources uses the defaults.
 
-The demo effects that need one are `hit_flash` and `transition` (their neutral
-default is "off"), `color_grading` (identity by default), `camera_motion_blur`
-(camera velocity), and `crt` (240 scanlines cannot be shown in 256 pixels).
+Most demo effects need none. Those with one are neutral by default (`hit_flash`,
+`transition`, `color_grading`), need camera movement (`camera_motion_blur`), have
+detail too fine for 256 pixels (`crt`'s 240 scanlines), or are too subtle for a
+tile (`bloom`, `sharpen`, `shockwave`, ...).
 
 ## 7. Files and staleness
 
@@ -355,12 +361,12 @@ preview costs nothing.
 - Preview code is excluded by `GENIE_PLAYER_ONLY`; the GL sprite shader path is
   not (the browser player gains it).
 - Shared targets are reused by any pass of the same size and slot: nothing keeps
-  a texture of one beyond the render that filled it. Hence `output`.
+  a texture of one beyond the render that filled it. Hence `output_id`.
 - Render thread, session lock held, inside a frame, as `pump()` requires. Never
   throw into the render loop.
 - Prelude text stays in the common subset of GLSL 4.50, 3.30 and ES 3.00.
 - The varyings are declared in `geometry.vert.glsl`, `kGeometryVertSrc` and the
-  prelude. Changing them raises `kSpritePreludeVersion`.
+  prelude. Changing them raises `sprite_shader::kPreludeVersion`.
 - No bison or wish change.
 
 ## 11. Test plan
