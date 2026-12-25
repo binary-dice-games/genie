@@ -51,7 +51,7 @@ reduction, face projection and output on synthetic arrays without `bpy`;
 with `bpy` a small cube GLB written by the test, checked pixel by pixel; both
 baked by `genie_asset_processor` when available.
 
-## Step 5: verification and documentation
+## Step 5: verification and documentation [DONE]
 
 **Goal:** a real animated model is painted from the tileset and drawn right.
 
@@ -60,10 +60,10 @@ baked by `genie_asset_processor` when available.
 
 **Tests:** the engine run on an imported model, sprite and tiles side by side.
 
-**Result so far:** a lantern (32 and 64 pixel tiles) and a walking fox, painted
+**Result:** a lantern (32 and 64 pixel tiles) and a walking fox, painted
 as isometric blocks with `place_stamp`, fall exactly where the sprites do on
 both renderers and differ only along edges; a `top` lantern stands as a wall.
-The full ctest run is still to do.
+The full ctest run passes.
 
 ## Completion Criteria
 
