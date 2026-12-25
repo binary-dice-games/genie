@@ -239,6 +239,7 @@ class OutputTest(unittest.TestCase):
         plain = glb.build_prefab("a", canvas, None, 0.5, "walk-down", 12, 0.0)["root"]
         self.assertEqual(plain["children"], [])
         self.assertEqual(plain["components"][1]["fields"]["width"], 10.0)
+        self.assertEqual(plain["components"][1]["fields"]["size_mode"], "Manual")  # or the width is ignored
         self.assertNotIn("emissive", plain["components"][1]["fields"])
         still = glb.build_prefab("a", canvas, None, 1, "", 12, 0.0)["root"]
         self.assertEqual(len(still["components"]), 2)  # an animated sprite without an animation is not drawn

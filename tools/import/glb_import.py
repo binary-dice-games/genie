@@ -677,8 +677,9 @@ def sprite_components(atlas, image, canvas, scale, animation, fps, emissive):
     """@p animation "" makes a still sprite: genie shows an animated one only
     while it has an animation."""
     reference = f"textures/{atlas}.atlas#{image}"
-    sprite = {"image": reference, "width": canvas.width * scale, "height": canvas.height * scale,
-              "pivot_source": "Image"}
+    # Manual, or the size would be the image's pixels whatever the scale.
+    sprite = {"image": reference, "size_mode": "Manual", "width": canvas.width * scale,
+              "height": canvas.height * scale, "pivot_source": "Image"}
     if emissive:
         sprite["emissive"] = emissive
     components = [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},

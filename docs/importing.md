@@ -151,7 +151,7 @@ file is one sprite, named after it, in a shared atlas.
 | Output under `assets/` | Contents |
 |---|---|
 | `textures/<name>/`, `<name>.meta`, `.info` | One atlas holding every frame of every input file. |
-| `prefabs/<sprite>.prefab`, `.meta`, `.info` | An animated object playing the first tag; the `.info` lists the animations and frame rate. |
+| `prefabs/<sprite>.prefab`, `.meta`, `.info` | An object playing the first tag (a plain sprite if the file has one frame); the `.info` lists the animations and frame rate. |
 
 | Option | Meaning |
 |---|---|
