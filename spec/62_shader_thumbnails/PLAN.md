@@ -3,7 +3,8 @@
 Implements [DESIGN.md](DESIGN.md). Section numbers below refer to it.
 
 **Ordering.** Follow the steps in order. Steps 1-3 give `sdl3_gl` its sprite
-shaders and stand on their own; steps 4-8 add the thumbnails. Each step keeps
+shaders and stand on their own; steps 4-7 add the thumbnails, step 8 the live
+preview in the Inspector, step 9 the demo content. Each step keeps
 the native build and existing tests green. Update this plan before diverging
 from it and tag each step's result when done.
 
@@ -39,7 +40,7 @@ from it and tag each step's result when done.
 - The two-target mask applies to old sources only.
 
 **Tests:** new `src/imgui/tests/test_sprite_shader_render.cpp`, run on both
-backends: the *Sprite shader pixels* group of section 10. Update the
+backends: the *Sprite shader pixels* group of section 11. Update the
 `MeshWithCustomShader*` tests.
 
 ## Step 3: demo shader and documentation of the new form
@@ -62,13 +63,15 @@ backends.
 
 **Goal:** an offscreen render can be repeated exactly and says what ran (5.1).
 
-**Deliverables:** `fixed_inputs`, `readback` and `report` in `offscreen_view`;
+**Deliverables:** `fixed_inputs`, `readback`, `report`, `output` and `slot` in
+`offscreen_view`;
 shader frame number apart from `frame_index` in `post_frame_inputs`; pass-through
 count in `post_frame_result`; `release_post_state()`.
 
 **Tests:** `test_post_processing_render.cpp`: a feedback effect using time and
 seed gives identical bytes twice; another viewport's chain running in between
-does not reset it; a broken effect is reported. Existing offscreen tests pass
+does not reset it; a broken effect is reported; an `output` texture keeps its
+picture after another view of the same size was drawn. Existing offscreen tests pass
 unchanged.
 
 ## Step 5: preview scene
@@ -79,8 +82,9 @@ unchanged.
 - `resources/embedded/preview/` albedo and normal pages, with the script that
   draws them under `tools/`; embedded through `cmake/bundle2header.cmake`;
   installed to `genie/preview_v<N>/` with an atlas manifest.
-- `src/editor/asset_preview_scene.hpp/.cpp`: build, set effect or shader, set
-  frame pose.
+- `src/editor/asset_preview_scene.hpp/.cpp`: build under a given scene name
+  (thumbnails and the live preview each have one), set effect or shader, set frame
+  pose, set looping pose.
 
 **Tests:** new `test_asset_preview_scene.cpp`: contents and end pose. On both
 backends, one test effect per input copies it to the output, and the picture has
@@ -109,11 +113,42 @@ names, wrong sizes, no source tree.
   shader's compiled files.
 - Requests after Inspector edits, undo and redo included, with presets.
 
-**Tests:** the *Generator* group of section 10 in
+**Tests:** the *Generator* group of section 11 in
 `test_genie_ui_renderer_deferred.cpp`; `test_asset_window.cpp`: requests, hidden
 files, stale sidecars.
 
-## Step 8: demo content and documentation
+## Step 8: live preview in the Inspector
+
+**Goal:** a selected effect or shader plays in the Inspector and follows its
+parameters (8).
+
+**Deliverables:**
+- `src/imgui/asset_preview.hpp/.cpp`: the `AssetPreview` element, registered and
+  drawn like `SpritePivotEditor`, and the state in `context::asset_preview`:
+  play, pause, restart, hold to compare, preview values, messages, release.
+- The frame sequence of a thumbnail job (warm-up, reset, frames) in one function
+  that `thumbnail_generator` and the paused preview share.
+- `inspector_window::build_asset_preview_section()`, above the parameters of
+  effects and shaders. It hands the preview the parameter rows (name and widget,
+  held weakly; found through the `ObjectInspector`'s table, with no wish change).
+  Rows keep committing on release.
+- Specs 09 "Asset settings" and 34 section 5.6; `docs/post_processing.md` and
+  `docs/examples.md`, each with a screenshot.
+
+**Tests:**
+- `test_inspector_window.cpp`: the section exists for effects, presets and
+  shaders and for nothing else; it has every parameter's row, also after a
+  rebuild; dragging still makes one undo step.
+- New `src/imgui/tests/test_asset_preview.cpp` with the mock renderer: requests
+  frames only while playing and visible; paused, it renders once per change;
+  state survives an Inspector rebuild; everything is released with the
+  selection; a row's value reaches the render before any commit and overrides the
+  preview value; undo brings the old picture back; each failure has its message.
+- On both backends: paused equals the thumbnail job's picture at the same size;
+  playing, two frames of `trails` differ; holding shows the plain scene; a
+  thumbnail made in the same frame changes neither.
+
+## Step 9: demo content and documentation
 
 **Goal:** the demo library is recognisable in the Assets panel.
 
@@ -128,7 +163,7 @@ files, stale sidecars.
 - `docs/post_processing.md` and `docs/examples.md` ("preview" block); specs 13
   "Thumbnails" and 34 section 5.6; README if its summary changes; `INDEX.md`.
 
-**Tests:** new `test_asset_thumbnails.cpp`: the last group of section 10, with an
+**Tests:** new `test_asset_thumbnails.cpp`: the *Thumbnails* group of section 11, with an
 environment variable that keeps the images, as the effect gallery has.
 
 ## Completion Criteria
@@ -136,7 +171,10 @@ environment variable that keeps the images, as the effect gallery has.
 - Every demo effect, preset and `demo_tint` has a thumbnail on both backends,
   and no two effects look alike except where their looks are.
 - A shader sprite renders alike on `sdl3_gpu` and `sdl3_gl`.
+- Selecting any of them in the Inspector shows it live, and dragging a parameter
+  changes the picture while dragging.
+- With the preview paused or not visible, an idle editor draws no frames.
 - A second editor start makes no thumbnails; editing one effect remakes only it
   and its presets.
 - A player-only build contains no preview code or textures.
-- The full test suite passes; the documents listed in steps 3 and 8 are current.
+- The full test suite passes; the documents listed in steps 3, 8 and 9 are current.
