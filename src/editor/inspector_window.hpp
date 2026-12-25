@@ -440,11 +440,13 @@ class inspector_window : public wish::form {
   /// @brief One script slot's parameter table (spec/23_scripting/DESIGN.md
   ///        section 11): an `object_inspector` over a view built from the
   ///        script's declared parameter schema overlaid with the slot's
-  ///        saved values, plus its "enabled"/"class_name" fields. Edits
-  ///        commit as one `set_field_command` replacing `"slots"`.
+  ///        saved values, plus its "class_name" field. A slot has one table
+  ///        per parameter category. Edits commit as one `set_field_command`
+  ///        replacing `"slots"`.
   struct script_slot_section {
     int32_t slot = 0;
     std::shared_ptr<wish::object_inspector> inspector;
+    bison::dynamic_ptr schema; ///< declared parameters; null on an error
   };
   std::vector<script_slot_section> script_sections_;
   // ── Asset lists ──
@@ -488,7 +490,8 @@ class inspector_window : public wish::form {
   /// @brief Commit @p mutate applied to a copy of the selected object's
   ///        script slots, as one undoable edit.
   void commit_script_slots(context& gs, const std::function<void(bison::dynamic& slots)>& mutate);
-  void on_script_param_changed(context& gs, int32_t slot, const wish::object_inspector::field_edit& edit);
+  void on_script_param_changed(context& gs, const script_slot_section& section,
+                               const wish::object_inspector::field_edit& edit);
 
   /// "Solo Up To" effect menu item wish id -> slot index.
   std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> solo_widgets_;

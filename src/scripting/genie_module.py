@@ -36,6 +36,42 @@ class SceneRef(AssetRef):
 class ScriptRef(AssetRef):
     pass
 
+class Param:
+    """Declares a parameter with Inspector attributes:
+    `speed: float = Param(70.0, 'Walk Speed', range=(0, 500))`. On the class
+    and its instances the attribute is the plain default, as if declared
+    without Param. The attributes only guide the Inspector: they do not limit
+    what a script assigns.
+
+    name       Caption (default: the attribute's name).
+    hint       Tooltip of the caption.
+    category   Collapsible group the parameter is shown in.
+    range      (min, max) of an int or a float.
+    step       Drag increment of a float.
+    options    Fixed choices, as a dropdown: a list of str for a str; a list
+               of names (values 0, 1, ...) or a {name: value} dict for an int.
+    color      Color picker, for a vec3 (r, g, b in 0..1).
+    multiline  Lines of a multi-line text box, for a str.
+    angle      Shown in degrees, for a float in radians.
+    hidden     Not shown in the Inspector."""
+
+    def __init__(self, default, name='', hint='', category='', range=None, step=None,
+                 options=None, color=False, multiline=0, angle=False, hidden=False):
+        self.default = default
+        self.name = name
+        self.hint = hint
+        self.category = category
+        self.range = range
+        self.step = step
+        self.options = options
+        self.color = color
+        self.multiline = multiline
+        self.angle = angle
+        self.hidden = hidden
+
+    def __repr__(self):
+        return 'Param(' + repr(self.default) + ')'
+
 class NetVar:
     """Marks a class annotation as a network variable, replicated to every
     app (spec/39_networking section 12.3): `has_key: bool = NetVar(False)`.
@@ -904,24 +940,137 @@ def _param_kind(default):
         return 'vec3'
     return None
 
-def _param_schema(cls):
+def _own_params(cls):
+    """{name: Param} declared by @p cls itself. The first call replaces each
+    Param on the class with its default, so scripts only see plain values."""
+    own = cls.__dict__.get('__genie_params__', None)
+    if own is None:
+        own = {}
+        for name, value in list(cls.__dict__.items()):
+            if isinstance(value, Param):
+                own[name] = value
+        for name, param in own.items():
+            setattr(cls, name, param.default)
+        cls.__genie_params__ = own
+    return own
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+def _param_options(options, kind, default):
+    """[(label, value)] of a Param's options (value: the index for a str)."""
     out = []
-    seen = []
+    if kind == 'int' and isinstance(options, dict):
+        for label, value in options.items():
+            out.append((label, value))
+    elif kind in ('int', 'str') and isinstance(options, (list, tuple)):
+        for label in options:
+            out.append((label, len(out)))
+    else:
+        raise TypeError('options needs a list of str for a str or int default, or a dict for an int')
+    if len(out) == 0:
+        raise ValueError('options is empty')
+    found = False
+    for label, value in out:
+        if not isinstance(label, str) or label == '' or '\n' in label:
+            raise TypeError('options must be non-empty, single-line str')
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise TypeError('the values of options must be int')
+        if default == (label if kind == 'str' else value):
+            found = True
+    if not found:
+        raise ValueError('the default ' + repr(default) + ' is not one of options')
+    return out
+
+def _param_attributes(param, kind, default):
+    """[(attribute, *arguments)] of @p param for the engine
+    (script_runtime.cpp add_param_attribute()); raises on a wrong use."""
+    out = []
+    for text in (param.name, param.hint, param.category):
+        if not isinstance(text, str):
+            raise TypeError('name, hint and category must be str')
+    if param.hint:
+        out.append(('hint', param.hint))
+    if param.category:
+        out.append(('category', param.category))
+    if param.range is not None:
+        if kind not in ('int', 'float'):
+            raise TypeError('range needs an int or float default')
+        r = param.range
+        if not isinstance(r, (tuple, list)) or len(r) != 2 or not _is_number(r[0]) or not _is_number(r[1]):
+            raise TypeError('range must be (min, max)')
+        if r[0] >= r[1]:
+            raise ValueError('range must have min < max')
+        out.append(('range', float(r[0]), float(r[1])))
+    if param.step is not None:
+        if kind != 'float':
+            raise TypeError('step needs a float default')
+        if not _is_number(param.step) or param.step <= 0:
+            raise ValueError('step must be a number > 0')
+        out.append(('step', float(param.step)))
+    if param.options is not None:
+        out.append(('options', _param_options(param.options, kind, default)))
+    if param.color:
+        if kind != 'vec3':
+            raise TypeError('color needs a vec3 default')
+        out.append(('color',))
+    if param.multiline:
+        if kind != 'str':
+            raise TypeError('multiline needs a str default')
+        out.append(('multiline', int(param.multiline)))
+    if param.angle:
+        if kind != 'float':
+            raise TypeError('angle needs a float default')
+        out.append(('angle',))
+    if param.hidden:
+        out.append(('hidden',))
+    return out
+
+def _param_schema(cls):
+    """[(name, kind, default, caption, attributes)] of the class's
+    parameters, base classes first, in declaration order. Raises for a wrong
+    Param."""
+    chain = []
     c = cls
     while c is not None and c not in _BASES and c is not object:
-        ann = c.__annotations__
-        for name in ann:
-            if name in seen or name.startswith('_'):
-                continue
-            seen.append(name)
-            if hasattr(cls, name):
-                default = getattr(cls, name)
-                kind = _param_kind(default)
-                if kind is not None:
-                    if kind in ('sound', 'scene', 'script', 'asset'):
-                        default = str(default)
-                    out.append((name, kind, default))
+        chain.insert(0, c)
         c = c.__base__
+    names = []
+    params = {}  # a subclass overriding just the value keeps the attributes
+    for c in chain:
+        own = _own_params(c)
+        for name in own:
+            if name not in c.__annotations__ or name.startswith('_'):
+                raise TypeError('Param ' + name + ': declare it as `name: type = Param(...)`, ' +
+                                'with a name not starting with "_"')
+            params[name] = own[name]
+        for name in c.__annotations__:
+            if name not in names and not name.startswith('_'):
+                names.append(name)
+    out = []
+    for name in names:
+        if not hasattr(cls, name):
+            continue
+        default = getattr(cls, name)
+        kind = _param_kind(default)
+        param = params.get(name, None)
+        if param is not None and kind != _param_kind(param.default):
+            param = None
+        if kind is None:
+            if param is not None:
+                raise TypeError('Param ' + name + ': unsupported default ' + repr(default))
+            continue
+        if kind in ('sound', 'scene', 'script', 'asset'):
+            default = str(default)
+        caption = name
+        attributes = []
+        if param is not None:
+            try:
+                attributes = _param_attributes(param, kind, default)
+            except (TypeError, ValueError) as e:
+                raise TypeError('Param ' + name + ': ' + str(e))
+            caption = param.name or name
+        out.append((name, kind, default, caption, attributes))
     return out
 
 def _netvar_schema(cls):
@@ -990,7 +1139,7 @@ def _make(cls, obj, scn, slot, params, saved):
     inst.object = obj
     inst.scene = scn
     inst.slot = slot
-    for name, kind, default in _param_schema(cls):
+    for name, kind, default, caption, attributes in _param_schema(cls):
         if kind in ('sound', 'scene', 'script', 'asset'):
             setattr(inst, name, default)
     for name, value in params.items():

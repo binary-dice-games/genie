@@ -5,15 +5,16 @@ Uses the RigidbodyComponent when there is one, so walls block it. Passing
 in front of or behind props is the World layer's YSort
 (spec/27_sprite_sorting), not this script's business."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 
 class Mover(Behaviour):
-    speed: float = 70.0
-    run_speed: float = 130.0
-    action: str = 'Move'
-    # Up on the stick moves up the screen even when the camera is turned.
-    view_relative: bool = False
+    speed: float = Param(70.0, 'Walk Speed', hint='World units per second.', range=(0, 500))
+    run_speed: float = Param(130.0, 'Run Speed', hint='World units per second, while Run is held.',
+                             range=(0, 500))
+    action: str = Param('Move', 'Move Action', hint='2D input action that moves the object.')
+    view_relative: bool = Param(False, 'View Relative',
+                                hint='Up on the stick moves up the screen even when the camera is turned.')
 
     def on_start(self):
         self.facing = 'down'

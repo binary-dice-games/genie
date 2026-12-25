@@ -32,6 +32,7 @@
 
 #include "net/http_client.hpp"
 #include "src/rmi/shared/ids.hpp"
+#include <ui/ui_elements/object_inspector.hpp>
 
 #include <algorithm>
 #include <array>
@@ -112,6 +113,46 @@ std::string key_name(key_t k) {
   return std::to_string(k.id);
 }
 
+/// Attach one `_param_attributes()` tuple (genie_module.py), already
+/// validated there: (name, arguments...).
+void add_param_attribute(field& f, py_Ref tuple) {
+  const std::string_view name = py_tostr(py_tuple_getitem(tuple, 0));
+  auto text = [&](int i) {
+    return std::string{py_tostr(py_tuple_getitem(tuple, i))};
+  };
+  auto number = [&](int i) {
+    return static_cast<double>(py_tofloat(py_tuple_getitem(tuple, i)));
+  };
+  if (name == "hint") {
+    f.addAttribute(attr<Description>(text(1)));
+  } else if (name == "category") {
+    f.addAttribute(attr<Category>(text(1)));
+  } else if (name == "range") {
+    f.addAttribute(attr<Range>(number(1), number(2)));
+  } else if (name == "step") {
+    f.addAttribute(attr<Step>(number(1)));
+  } else if (name == "options") {
+    py_Ref options = py_tuple_getitem(tuple, 1);
+    Enum::table table;
+    for (int i = 0; i < py_list_len(options); ++i) {
+      py_Ref option = py_list_getitem(options, i);
+      table.emplace_back(
+          py_tostr(py_tuple_getitem(option, 0)),
+          static_cast<std::int32_t>(py_toint(py_tuple_getitem(option, 1))));
+    }
+    f.addAttribute(attr<Enum>(std::move(table)));
+  } else if (name == "color") {
+    f.addAttribute(attr<ColorField>());
+  } else if (name == "multiline") {
+    f.addAttribute(attr<Multiline>(
+        static_cast<std::int32_t>(py_toint(py_tuple_getitem(tuple, 1)))));
+  } else if (name == "angle") {
+    f.addAttribute(attr<wish::Angle>());
+  } else if (name == "hidden") {
+    f.addAttribute(attr<Hidden>());
+  }
+}
+
 /// Python stack hygiene for host-side calls: remembers the stack top and
 /// unwinds to it (clearing any pending exception, which callers have already
 /// captured with take_error()) when it goes out of scope. Never used inside
@@ -178,6 +219,7 @@ struct script_runtime::impl
   struct param_desc {
     std::string name;
     std::string kind;
+    /// A parameter's default carries its Inspector attributes.
     field default_value;
   };
 
@@ -1181,12 +1223,22 @@ struct script_runtime::impl
         py_Ref t = py_list_getitem(list2, i);
         param_desc d;
         d.name = py_tostr(py_tuple_getitem(t, 0));
+        // The Inspector and the scene file go from the key back to the name.
+        register_key_name(hash(d.name.c_str()), d.name);
         d.kind = py_tostr(py_tuple_getitem(t, 1));
         script_bridge::from_python(py_tuple_getitem(t, 2), d.default_value);
+        d.default_value.addAttribute(
+            attr<DisplayName>(py_tostr(py_tuple_getitem(t, 3))));
+        d.default_value.addAttribute(attr<Order>(i));
+        py_Ref attributes = py_tuple_getitem(t, 4);
+        for (int a = 0; a < py_list_len(attributes); ++a)
+          add_param_attribute(d.default_value, py_list_getitem(attributes, a));
         rec->params.push_back(std::move(d));
       }
     } else {
-      e.take_error();
+      *error = e.take_error().error;
+      release(rec->handle);
+      return nullptr;
     }
     py_Ref role_fn = py_getdict(api, py_name("_role"));
     if (role_fn && py_call(role_fn, 1, cls_tmp)) {
@@ -3879,9 +3931,7 @@ dynamic_ptr script_runtime::param_schema(
   auto schema = std::make_shared<dynamic>();
   auto kinds = std::make_shared<dynamic>();
   for (const auto& p : cls->params) {
-    field f = p.default_value;
-    f.addAttribute(attr<DisplayName>(p.name));
-    (*schema)[key_t{p.name}] = std::move(f);
+    (*schema)[key_t{p.name}] = p.default_value;
     (*kinds)[key_t{p.name}] = p.kind;
   }
   (*schema)["__kind"_key] = dynamic_ptr{kinds};

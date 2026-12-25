@@ -41,6 +41,7 @@
 
 #include "context/context.hpp"
 #include "src/rmi/shared/ids.hpp"
+#include "ui/ui_elements/object_inspector.hpp"
 
 #include "tests/bake_fixture.hpp"
 
@@ -491,6 +492,105 @@ class Mover(Behaviour):
   ASSERT_TRUE(kinds);
   EXPECT_EQ(kinds->get_as<std::string>("jump"_key), "sound");
   EXPECT_EQ(kinds->get_as<std::string>("speed"_key), "float");
+}
+
+TEST_F(ScriptManagerTest, ParamAttributesReachTheSchema) {
+  write("scripts/decorated.py", R"(
+from genie import Behaviour, Param, SoundRef, vec3
+class Base(Behaviour):
+    speed: float = Param(70.0, 'Walk Speed', hint='Units per second',
+                         category='Movement', range=(0, 500), step=5)
+    mode: str = Param('Idle', options=['Idle', 'Walk'])
+class Mover(Base):
+    speed = 90.0
+    team: int = Param(2, options={'Red': 1, 'Blue': 2})
+    tint: vec3 = Param(vec3(1, 0.5, 0), color=True)
+    note: str = Param('', multiline=3)
+    turn: float = Param(0.0, angle=True)
+    secret: int = Param(4, hidden=True)
+    jump: SoundRef = Param(SoundRef('sfx/jump.wav'), 'Jump Sound')
+    plain: int = 3
+    def on_create(self):
+        self.seen_speed = self.speed
+        self.seen_class_mode = Mover.mode
+        self.seen_jump = self.jump
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/decorated.py"});
+  auto* sc = dynamic_cast<genie::script_component*>(
+      obj->find_component("ScriptComponent"_key));
+  (*sc->slot(0))["class_name"_key] = std::string{"Mover"};
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  // Scripts see plain values.
+  EXPECT_FLOAT_EQ(var<float>(*obj, "seen_speed"), 90.0f);
+  EXPECT_EQ(var<std::string>(*obj, "seen_class_mode"), "Idle");
+  EXPECT_EQ(var<std::string>(*obj, "seen_jump"), "sfx/jump.wav");
+
+  std::string error;
+  auto schema = scripts_->runtime()->param_schema(
+      "scripts/decorated.py", "Mover", &error);
+  ASSERT_TRUE(schema) << error;
+  // The subclass overrides the value and keeps the attributes.
+  const field& speed = *schema->findField("speed"_key);
+  EXPECT_FLOAT_EQ(speed.as<float>(), 90.0f);
+  EXPECT_EQ(speed.findAttribute<DisplayName>()->name(), "Walk Speed");
+  EXPECT_EQ(speed.findAttribute<Description>()->text(), "Units per second");
+  EXPECT_EQ(speed.findAttribute<Category>()->name(), "Movement");
+  ASSERT_TRUE(speed.findAttribute<Range>());
+  EXPECT_EQ(speed.findAttribute<Range>()->max(), 500.0);
+  ASSERT_TRUE(speed.findAttribute<Step>());
+  EXPECT_EQ(speed.findAttribute<Step>()->step(), 5.0);
+  ASSERT_TRUE(schema->findField("mode"_key)->findAttribute<Enum>());
+  const auto* team = schema->findField("team"_key)->findAttribute<Enum>();
+  ASSERT_TRUE(team);
+  EXPECT_EQ(team->entries(), (Enum::table{{"Red", 1}, {"Blue", 2}}));
+  EXPECT_TRUE(schema->findField("tint"_key)->findAttribute<ColorField>());
+  EXPECT_TRUE(schema->findField("turn"_key)->findAttribute<bdg::wish::Angle>());
+  EXPECT_TRUE(schema->findField("secret"_key)->findAttribute<Hidden>());
+  ASSERT_TRUE(schema->findField("note"_key)->findAttribute<Multiline>());
+  EXPECT_EQ(
+      schema->findField("note"_key)->findAttribute<Multiline>()->lines(), 3);
+  EXPECT_EQ(schema->get_as<std::string>("jump"_key), "sfx/jump.wav");
+  const field& plain = *schema->findField("plain"_key);
+  EXPECT_EQ(plain.findAttribute<DisplayName>()->name(), "plain");
+  // Declaration order, base class first.
+  int32_t order = 0;
+  for (const char* name : {"speed", "mode", "team", "tint", "note", "turn",
+                           "secret", "jump", "plain"})
+    EXPECT_EQ(
+        schema->findField(bdg::bison::key_t{name})
+            ->findAttribute<Order>()
+            ->priority(),
+        order++)
+        << name;
+}
+
+TEST_F(ScriptManagerTest, AWrongParamIsAnErrorNamingIt) {
+  const std::vector<std::pair<std::string, std::string>> cases = {
+      {"bad: str = Param('a', range=(0, 1))", "range needs"},
+      {"bad: float = Param(1.0, range=(5, 1))", "min < max"},
+      {"bad: int = Param(1, step=2)", "step needs"},
+      {"bad: str = Param('c', options=['a', 'b'])", "not one of options"},
+      {"bad: float = Param(1.0, options=['a'])", "options needs"},
+      {"bad: float = Param(1.0, color=True)", "color needs"},
+      {"bad: float = Param(None)", "unsupported default"},
+      {"bad = Param(1.0)", "declare it as"},
+  };
+  int i = 0;
+  for (const auto& [line, message] : cases) {
+    const std::string path = "scripts/bad" + std::to_string(i++) + ".py";
+    write(
+        path,
+        "from genie import Behaviour, Param\nclass Bad(Behaviour):\n    " +
+            line + "\n");
+    // Twice: a failed class is looked up again on every Inspector refresh.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      std::string error;
+      EXPECT_FALSE(scripts_->runtime()->param_schema(path, "", &error)) << line;
+      EXPECT_NE(error.find("Param bad"), std::string::npos) << error;
+      EXPECT_NE(error.find(message), std::string::npos) << error;
+    }
+  }
 }
 
 TEST_F(ScriptManagerTest, ExceptionFaultsOnlyThatSlot) {

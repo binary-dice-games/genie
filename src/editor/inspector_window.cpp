@@ -63,6 +63,7 @@
 #include <ui/ui_importer.hpp>
 
 #include <algorithm>
+#include <sstream>
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
@@ -2043,7 +2044,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         if (!sec.inspector)
           continue;
         if (auto edit = sec.inspector->handle_changed(widget_id, payload)) {
-          on_script_param_changed(gs, sec.slot, *edit);
+          // A copy: the commit may rebuild the sections.
+          on_script_param_changed(gs, script_slot_section{sec}, *edit);
           handled = true;
           break;
         }
@@ -2356,6 +2358,67 @@ bool inspector_window::on_package_event(context& gs, key_t widget_id, key_t even
 
 // ── Script slots (spec/23_scripting/DESIGN.md section 11) ────────────────────
 
+namespace {
+
+/// @brief What the Inspector edits for a parameter @p f with fixed choices:
+///        the choice's index, as a Combo. (`object_inspector` has no Combo
+///        for a string.) A value that is no longer a choice is shown as an
+///        extra entry rather than as the first choice.
+field choice_view(const field& f, const Enum& choices) {
+  const auto& entries = choices.entries();
+  Enum::table table;
+  int32_t selected = -1;
+  for (size_t i = 0; i < entries.size(); ++i) {
+    const int32_t index = static_cast<int32_t>(i);
+    table.emplace_back(entries[i].first, index);
+    const bool match = f.is<std::string>() ? f.as<std::string>() == entries[i].first
+                                           : f.get_as<int32_t>() == entries[i].second;
+    if (match && selected < 0)
+      selected = index;
+  }
+  if (selected < 0) {
+    selected = static_cast<int32_t>(table.size());
+    table.emplace_back(f.get_as<std::string>() + " (not an option)", selected);
+  }
+  field view{selected, attr<Enum>(std::move(table))};
+  if (const auto* a = f.findAttribute<DisplayName>())
+    view.addAttribute(attr<DisplayName>(*a));
+  if (const auto* a = f.findAttribute<Description>())
+    view.addAttribute(attr<Description>(*a));
+  if (const auto* a = f.findAttribute<Order>())
+    view.addAttribute(attr<Order>(*a));
+  return view;
+}
+
+/// @brief The type and attributes of @p f as text, for make_view()'s
+///        signature: a hot reload may change only the attributes.
+std::string view_signature(const field& f) {
+  std::ostringstream out;
+  out << '|' << f.index();
+  if (const auto* a = f.findAttribute<DisplayName>())
+    out << "|name " << a->name();
+  if (const auto* a = f.findAttribute<Description>())
+    out << "|hint " << a->text();
+  if (const auto* a = f.findAttribute<Order>())
+    out << "|order " << a->priority();
+  if (const auto* a = f.findAttribute<Range>())
+    out << "|range " << a->min() << ' ' << a->max();
+  if (const auto* a = f.findAttribute<Step>())
+    out << "|step " << a->step();
+  if (const auto* a = f.findAttribute<Enum>())
+    for (const auto& [name, value] : a->entries())
+      out << "|option " << name << ' ' << value;
+  if (const auto* a = f.findAttribute<Multiline>())
+    out << "|multiline " << a->lines();
+  if (f.findAttribute<ColorField>())
+    out << "|color";
+  if (f.findAttribute<wish::Angle>())
+    out << "|angle";
+  return out.str();
+}
+
+} // namespace
+
 void inspector_window::build_script_slots(context& gs, const std::string& base_path, script_component& comp,
                                           dynamic_ptr& section_children, int32_t& idx, dynamic_ptr& menu_items,
                                           int32_t& menu_idx) {
@@ -2379,37 +2442,72 @@ void inspector_window::build_script_slots(context& gs, const std::string& base_p
 
     // The script's declared params (defaults from its schema, overlaid with
     // the slot's saved values), preceded by "class_name" when one is set or
-    // needed. Nothing to show: no table, so list rows stay together.
+    // needed; one table per category, the parameters without one first.
+    // Nothing to show: no table, so list rows stay together.
     std::string error;
     dynamic_ptr schema;
     if (!script.empty() && gs.script_manager && gs.script_manager->runtime())
       schema = gs.script_manager->runtime()->param_schema(script, class_name, &error);
     const auto* saved = slot->findField<dynamic_ptr>("params"_key);
-    std::vector<std::pair<std::string, field>> fields;
+    using named_fields = std::vector<std::pair<std::string, field>>;
+    named_fields fields;
+    std::vector<std::tuple<int32_t, std::string, named_fields>> categories; // (first parameter's order, name, fields)
     if (!class_name.empty() || !error.empty())
       fields.emplace_back("class_name",
-          field{class_name, attr<DisplayName>("Class"),
+          field{class_name, attr<DisplayName>("Class"), attr<Order>(-1),
                 attr<Description>("Behaviour subclass to run; empty = the script's only Behaviour subclass.")});
     if (schema) {
       schema->forEach([&](key_t k, const field& f) {
         if (k.id == "__kind"_key.id || k.id == dynamic::CLASS || k.id == dynamic::NAMESPACE)
+          return;
+        if (f.findAttribute<Hidden>())
           return;
         field value = f;
         if (saved && *saved) {
           if (const field* v = (*saved)->findField(k); v && v->index() == f.index())
             static_cast<field_base&>(value) = static_cast<const field_base&>(*v);
         }
-        fields.emplace_back(lookup_registered_key_name(k.id).value_or("#" + std::to_string(k.id)), std::move(value));
+        if (const auto* choices = f.findAttribute<Enum>())
+          value = choice_view(value, *choices);
+        named_fields* group = &fields;
+        if (const auto* category = f.findAttribute<Category>()) {
+          const auto* order = f.findAttribute<Order>();
+          const int32_t priority = order ? order->priority() : 0;
+          auto it = std::find_if(categories.begin(), categories.end(),
+              [&](const auto& c) { return std::get<1>(c) == category->name(); });
+          if (it == categories.end())
+            it = categories.insert(categories.end(), {priority, category->name(), {}});
+          std::get<0>(*it) = std::min(std::get<0>(*it), priority);
+          group = &std::get<2>(*it);
+        }
+        group->emplace_back(lookup_registered_key_name(k.id).value_or("#" + std::to_string(k.id)), std::move(value));
       });
     }
-    if (!fields.empty()) {
+    auto build_table = [&](const std::string& path, const named_fields& shown) {
       std::string signature = "ScriptParamsView_" + script;
-      for (const auto& [name, f] : fields)
-        signature += "_" + name + std::to_string(f.index());
-      auto oi = stamp_object_inspector(gs, slot_path + ".params");
-      oi->set_target(gs, make_view(signature, fields));
-      script_sections_.push_back(script_slot_section{i, oi});
-      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{oi};
+      for (const auto& [name, f] : shown)
+        signature += "|" + name + view_signature(f);
+      auto oi = stamp_object_inspector(gs, path);
+      oi->set_target(gs, make_view(signature, shown));
+      script_sections_.push_back(script_slot_section{i, oi, schema});
+      return oi;
+    };
+    if (!fields.empty())
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{build_table(slot_path + ".params", fields)};
+    std::sort(categories.begin(), categories.end(),
+        [](const auto& a, const auto& b) { return std::get<0>(a) < std::get<0>(b); });
+    for (size_t c = 0; c < categories.size(); ++c) {
+      const auto& [order, name, shown] = categories[c];
+      const std::string path = slot_path + ".category" + std::to_string(c);
+      const key_t collapse_key{"ScriptParams|" + script + "|" + name};
+      auto header = stamp_widget(gs, "CollapsingHeader"_key, path);
+      (*header)["label"_key] = name;
+      (*header)["open"_key] = !collapsed_sections_.count(collapse_key);
+      section_headers_[wish_id_of(header)] = collapse_key;
+      auto children = dynamic_ptr{key_t{0U}, {}};
+      (*children)[size_t{0}] = dynamic_ptr{build_table(path + ".params", shown)};
+      (*header)["children"_key] = children;
+      (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
     }
 
     // Compile errors and faults, inline (DESIGN 8.4).
@@ -2446,14 +2544,24 @@ void inspector_window::commit_script_slots(context& gs, const std::function<void
       gs, std::make_unique<set_field_command>(*selection, "slots"_key, std::move(fields), "ScriptComponent"_key));
 }
 
-void inspector_window::on_script_param_changed(context& gs, int32_t slot,
+void inspector_window::on_script_param_changed(context& gs, const script_slot_section& section,
                                                const wish::object_inspector::field_edit& edit) {
   const field* value = edit.new_value.findField(edit.field_name);
   if (!value)
     return;
   field copy = *value;
+  // A choice arrives as its label: save the parameter's own value.
+  const field* declared = section.schema ? section.schema->findField(edit.field_name) : nullptr;
+  if (const auto* choices = declared ? declared->findAttribute<Enum>() : nullptr) {
+    const std::string label = value->get_as<std::string>();
+    const auto& entries = choices->entries();
+    auto it = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.first == label; });
+    if (it == entries.end())
+      return; // the "(not an option)" entry: keep the saved value
+    copy = declared->is<std::string>() ? field{it->first} : field{it->second};
+  }
   commit_script_slots(gs, [&](dynamic& slots) {
-    auto* s = slots.findField<dynamic_ptr>(key_t{std::to_string(slot)});
+    auto* s = slots.findField<dynamic_ptr>(key_t{std::to_string(section.slot)});
     if (!s || !*s)
       return;
     if (edit.field_name.id == "class_name"_key.id) {

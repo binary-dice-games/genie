@@ -157,10 +157,11 @@ class script_runtime {
   bison::dynamic_ptr script_state(std::uint32_t object_id, int32_t slot);
   /**
    * @brief Declared parameters of @p script's class: one field per param
-   *        holding its default, with DisplayName and a `"__kind"` sub-object
+   *        holding its default, with its Inspector attributes (DisplayName,
+   *        Order and those of its `Param(...)`) and a `"__kind"` sub-object
    *        mapping param name to kind (float/int/bool/str/vec2/vec3/sound/
    *        scene/script/asset). Compiles the script if needed.
-   * @param error  Set to the compile error when the result is null.
+   * @param error  Set to the compile or declaration error when the result is null.
    */
   bison::dynamic_ptr param_schema(
       const std::string& script,

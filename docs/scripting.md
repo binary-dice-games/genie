@@ -55,6 +55,43 @@ An object can run several scripts: each is a slot of its one
 **Add Script**; each slot's icon buttons open, enable/disable (eye), reorder
 and remove it.
 
+### Parameter attributes
+
+Declare a parameter with `Param(default, ...)` to choose how the Inspector
+shows it:
+
+```python
+from genie import Behaviour, Param, vec3
+
+class Mover(Behaviour):
+    speed: float = Param(70.0, 'Walk Speed', hint='Units per second',
+                         category='Movement', range=(0, 500), step=5)
+    mode: str = Param('Idle', options=['Idle', 'Walk', 'Run'])
+    team: int = Param(1, options={'Red': 1, 'Blue': 2})
+    tint: vec3 = Param(vec3(1, 1, 1), color=True)
+```
+
+| Argument | For | In the Inspector |
+|---|---|---|
+| `name` | any | Caption (default: the variable name). |
+| `hint` | any | Tooltip of the caption. |
+| `category` | any | Collapsible group; parameters without one come first. |
+| `range=(min, max)` | `int`, `float` | Slider for an `int`, drag limits for a `float`. |
+| `step` | `float` | Drag increment. |
+| `options` | `str`, `int` | Dropdown. A list of `str`; for an `int`, a list of names (values 0, 1, ...) or a `{name: value}` dict. The default must be one of them. |
+| `color=True` | `vec3` | Color picker. |
+| `multiline=<lines>` | `str` | Multi-line text box. |
+| `angle=True` | `float` | Edited in degrees; the script gets radians. |
+| `hidden=True` | any | Not shown; a value saved in the scene still applies. |
+
+- In the script `self.speed` is the plain value, as without `Param`.
+- The attributes only guide the Inspector: they do not limit values set by a
+  script or saved in a scene.
+- A subclass that overrides just the value (`speed = 90.0`) keeps them.
+- A wrong use (such as `range` on a `str`) is a script error shown in the
+  slot, and the script does not run.
+- Parameters are listed in declaration order, base classes first.
+
 ## Callbacks
 
 All callbacks are optional; define only the ones you need.
