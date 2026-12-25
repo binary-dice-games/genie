@@ -2074,6 +2074,58 @@ genie::camera_component* make_camera_scene(genie::context& gs) {
 
 } // namespace
 
+// ── Thumbnails of post effects (spec/62_shader_thumbnails/DESIGN.md section 5) ─
+
+TEST_F(RenderViewportDeferredTest, AnEffectThumbnailRunsItsFramesAndReadsBackOnce) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  const std::string path = write_post_effect(*gs, "moving", R"("source", "motion")");
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  gs->thumbnails->request(path);
+  mock_deferred_renderer renderer;
+  int frames = 0;
+  for (; frames < 1000 && gs->thumbnails->busy(); ++frames) {
+    const int before = renderer.readbacks;
+    in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+    EXPECT_LE(renderer.readbacks - before, 1);
+    if (gs->asset_manager->loading_count() > 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_EQ(renderer.readbacks, 1) << "only the last frame is read back";
+  EXPECT_TRUE(std::filesystem::exists(gs->resource_dir / (path + ".thumbnail.png")));
+  EXPECT_EQ(gs->thumbnails->take_finished(), std::vector<std::string>{path});
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, AFailedEffectIsTriedAgainOnceItsFileChanged) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  std::filesystem::create_directories(gs->resource_dir / "postfx");
+  const std::string path = "postfx/late.postfx";
+  std::ofstream(gs->resource_dir / path) << "garbage";
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  mock_deferred_renderer renderer;
+  const auto run = [&] {
+    for (int i = 0; i < 1000 && gs->thumbnails->busy(); ++i) {
+      in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  };
+  gs->thumbnails->request(path);
+  run();
+  EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / (path + ".thumbnail.png")));
+  gs->thumbnails->request(path);
+  EXPECT_FALSE(gs->thumbnails->busy()) << "not on every rescan";
+  write_post_effect(*gs, "late", "");
+  std::filesystem::last_write_time(
+      gs->resource_dir / path, std::filesystem::file_time_type::clock::now() + std::chrono::seconds(5));
+  gs->thumbnails->request(path);
+  EXPECT_TRUE(gs->thumbnails->busy());
+  sa.stop();
+}
+
 TEST_F(RenderViewportDeferredTest, NoShadowPassWithoutAShadowCastingLight) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();

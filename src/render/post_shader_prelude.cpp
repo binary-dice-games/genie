@@ -33,19 +33,6 @@ size_t align_up(size_t value, size_t alignment) {
   return (value + alignment - 1) / alignment * alignment;
 }
 
-const char* glsl_type(int32_t components) {
-  switch (std::clamp(components, 1, 4)) {
-    case 1:
-      return "float";
-    case 2:
-      return "vec2";
-    case 3:
-      return "vec3";
-    default:
-      return "vec4";
-  }
-}
-
 bool has_input(const std::vector<std::string>& inputs, const char* name) {
   return std::find(inputs.begin(), inputs.end(), name) != inputs.end();
 }
@@ -152,8 +139,33 @@ std::string prelude_text(dialect target, const pass_options& options) {
          "}\n"
          "vec2 genie_world_to_uv(vec2 p) {\n"
          "  return (p - pp_camera.xy) * pp_camera.z / pp_scene_size.xy + 0.5;\n"
-         "}\n"
-         "float genie_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }\n"
+         "}\n";
+  out << shared_helpers();
+  if (options.last_pass && has_input(in, "source")) {
+    out << "void pp_finish(vec4 c) { pp_out_color = mix(texture(source, v_uv), c, pp_weight); }\n";
+  } else {
+    out << "void pp_finish(vec4 c) { pp_out_color = c; }\n";
+  }
+  return out.str();
+}
+
+} // namespace
+
+const char* glsl_type(int32_t components) {
+  switch (std::clamp(components, 1, 4)) {
+    case 1:
+      return "float";
+    case 2:
+      return "vec2";
+    case 3:
+      return "vec3";
+    default:
+      return "vec4";
+  }
+}
+
+const char* shared_helpers() {
+  return "float genie_luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }\n"
          "float genie_hash(vec2 p) {\n"
          "  p = fract(p * vec2(123.34, 456.21));\n"
          "  p += dot(p, p + 45.32);\n"
@@ -169,15 +181,7 @@ std::string prelude_text(dialect target, const pass_options& options) {
          "  float d = genie_hash(i + vec2(1.0, 1.0));\n"
          "  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);\n"
          "}\n";
-  if (options.last_pass && has_input(in, "source")) {
-    out << "void pp_finish(vec4 c) { pp_out_color = mix(texture(source, v_uv), c, pp_weight); }\n";
-  } else {
-    out << "void pp_finish(vec4 c) { pp_out_color = c; }\n";
-  }
-  return out.str();
 }
-
-} // namespace
 
 std::vector<size_t> param_offsets(const std::vector<param_decl>& params) {
   std::vector<size_t> offsets;
@@ -214,7 +218,7 @@ std::string sampler_glsl_name(const std::string& input) {
   return is_pass_input(input) ? "pass_" + input.substr(5) : input;
 }
 
-bool is_valid_declared_name(const std::string& name) {
+bool is_glsl_identifier(const std::string& name) {
   if (name.empty() || name.size() > 48)
     return false;
   if (!(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
@@ -223,12 +227,16 @@ bool is_valid_declared_name(const std::string& name) {
     if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_'))
       return false;
   }
+  return name.find("__") == std::string::npos; // reserved in GLSL
+}
+
+bool is_valid_declared_name(const std::string& name) {
+  if (!is_glsl_identifier(name))
+    return false;
   for (const char* prefix : {"pp_", "genie_", "gl_", "pass_"}) {
     if (name.rfind(prefix, 0) == 0)
       return false;
   }
-  if (name.find("__") != std::string::npos)
-    return false; // reserved in GLSL
   return !is_builtin_input(name) && name != "feedback";
 }
 

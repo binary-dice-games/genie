@@ -168,13 +168,16 @@ bool under_thumbnails_dir(const std::string& rel_path) {
   return false;
 }
 
-// "<effect>.<pass>.frag.{spv,glsl}" beside "<effect>.postfx".
-bool is_effect_pass_shader(const std::filesystem::path& file) {
+// "<effect>.<pass>.frag.{spv,glsl}" beside "<effect>.postfx", and
+// "<shader>.frag.{spv,glsl}" beside "<shader>.shader".
+bool is_compiled_shader(const std::filesystem::path& file) {
   const std::string name = file.filename().string();
   if (!has_suffix(name, ".frag.spv") && !has_suffix(name, ".frag.glsl"))
     return false;
   std::error_code ec;
-  return std::filesystem::exists(file.parent_path() / (name.substr(0, name.find('.')) + ".postfx"), ec);
+  const std::string stem = name.substr(0, name.find('.'));
+  return std::filesystem::exists(file.parent_path() / (stem + ".postfx"), ec) ||
+         std::filesystem::exists(file.parent_path() / (name.substr(0, name.rfind(".frag.")) + ".shader"), ec);
 }
 
 // If @p filename matches "<stem>.<channel>.<page>.png" for one of the
@@ -446,8 +449,8 @@ void asset_window::refresh_from_disk(context& gs) {
     if (!atlas_owning_stem(rel_path, atlas_stems).empty())
       continue; // a packed atlas page, not its own asset
 
-    if (is_effect_pass_shader(it->path()))
-      continue; // an effect's compiled passes, not their own assets
+    if (is_compiled_shader(it->path()))
+      continue; // part of an effect or sprite shader, not their own assets
 
     asset_entry entry;
     entry.relative_path = rel_path;
@@ -482,7 +485,8 @@ void asset_window::refresh_from_disk(context& gs) {
       std::string sidecar = rel_path + kThumbnailSuffix;
       if (std::filesystem::exists(gs.resource_dir / sidecar))
         entry.thumbnail_src = sidecar;
-      if (ext == "scene" || ext == "prefab" || ext == "ttf" || ext == "otf" || ext == "ogv")
+      if (ext == "scene" || ext == "prefab" || ext == "ttf" || ext == "otf" || ext == "ogv" || ext == "postfx" ||
+          ext == "shader")
         request_thumbnail(gs, rel_path);
       // No assignable asset kind for a non-image file this iteration --
       // entry.drag_class stays empty (see the class doc comment).
@@ -543,10 +547,24 @@ void asset_window::request_thumbnail(context& gs, const std::string& rel_path) {
   std::error_code ec;
   const fs::path file = gs.resource_dir / rel_path;
   const fs::path sidecar = gs.resource_dir / (rel_path + kThumbnailSuffix);
-  // One of a scene made before thumbnails showed all of it is not tagged.
-  if (fs::exists(sidecar, ec) && fs::last_write_time(sidecar, ec) >= fs::last_write_time(file, ec) &&
-      (!has_suffix(rel_path, ".scene") || read_scene_preview_info(sidecar)))
-    return; // up to date
+  const auto newer_than = [&](const fs::path& source) {
+    return fs::last_write_time(sidecar, ec) >= fs::last_write_time(source, ec);
+  };
+  const auto up_to_date = [&] {
+    if (!fs::exists(sidecar, ec) || !newer_than(file))
+      return false;
+    if (is_previewable_asset(rel_path)) {
+      if (!asset_thumbnail_current(sidecar))
+        return false;
+      // A preset looks like its base.
+      const std::string base = has_suffix(rel_path, ".postfx") ? effect_base(file) : std::string{};
+      return base.empty() || !fs::exists(gs.resource_dir / base, ec) || newer_than(gs.resource_dir / base);
+    }
+    // One of a scene made before thumbnails showed all of it is not tagged.
+    return !has_suffix(rel_path, ".scene") || read_scene_preview_info(sidecar).has_value();
+  };
+  if (up_to_date())
+    return;
   if (!thumbnail_wanted(gs, rel_path))
     return;
   thumbnails_of(gs).request(rel_path);

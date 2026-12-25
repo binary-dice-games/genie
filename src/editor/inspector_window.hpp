@@ -505,6 +505,14 @@ class inspector_window : public wish::form {
   /// @brief The `.meta` settings of a selected texture atlas or shader.
   void build_meta_settings_section(
       context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The "Preview" section of a post effect or sprite shader: an
+  ///        `AssetPreview`. The caller builds it before the parameters, then
+  ///        calls bind_asset_preview_rows().
+  void build_asset_preview_section(
+      context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief Gives the preview the rows of `asset_settings_`, so that it
+  ///        follows a drag.
+  void bind_asset_preview_rows(context& gs, const std::string& path);
   void on_asset_setting_changed(context& gs, const wish::object_inspector::field_edit& edit);
   /// What `asset_settings_` edits.
   struct asset_settings_section {

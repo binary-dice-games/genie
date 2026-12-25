@@ -16,6 +16,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/editor/asset_window.hpp"
+#include "src/imgui/asset_preview.hpp"
 #include "src/editor/info_commands.hpp"
 #include "src/metadata/asset_info.hpp"
 #include "src/metadata/info_paths.hpp"
@@ -1630,11 +1631,15 @@ void inspector_window::refresh_from_selection(context& gs) {
     if (asset_class == "TilesetAsset")
       build_tileset_section(gs, path, sections_children, section_idx);
     build_atlas_coverage_section(gs, path, sections_children, section_idx);
+    if (is_previewable_asset(path))
+      build_asset_preview_section(gs, path, sections_children, section_idx);
     if (asset_class == "PostEffectAsset") {
       build_effect_asset_section(gs, path, sections_children, section_idx);
     } else {
       build_meta_settings_section(gs, path, sections_children, section_idx);
     }
+    if (is_previewable_asset(path))
+      bind_asset_preview_rows(gs, path);
     build_agent_info_section(gs, path, sections_children, section_idx);
   }
   sections_ptr_->refresh_children_order();
@@ -2721,6 +2726,50 @@ void inspector_window::build_meta_settings_section(
   (*header)["children"_key] = children;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
   asset_settings_ = asset_settings_section{path, toolchain, oi};
+}
+
+void inspector_window::build_asset_preview_section(
+    context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  const std::string base_path = internal_root_key_ + ".vbox.sections.preview";
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  (*header)["label"_key] = std::string{"Preview"};
+  (*header)["icon"_key] = genie_icon("shader");
+  (*header)["open"_key] = !collapsed_sections_.count("AssetPreview"_key);
+  section_headers_[wish_id_of(header)] = "AssetPreview"_key;
+  auto preview = stamp_widget(gs, "AssetPreview"_key, base_path + ".view");
+  (*preview)["asset"_key] = path;
+  auto children = dynamic_ptr{key_t{0U}, {}};
+  (*children)[size_t{0}] = dynamic_ptr{preview};
+  (*header)["children"_key] = children;
+  header->refresh_children_order();
+  (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+}
+
+void inspector_window::bind_asset_preview_rows(context& gs, const std::string& path) {
+  std::vector<asset_preview::parameter_row> rows;
+  if (asset_settings_ && asset_settings_->path == path && asset_settings_->inspector) {
+    // ObjectInspector -> table -> rows -> [name, value widget]; which field
+    // a widget edits is what handle_changed() tells of an event from it.
+    const std::function<void(const dynamic_ptr&)> visit = [&](const dynamic_ptr& element) {
+      const auto* id = element->findField<key_t>("__wish_id"_key);
+      const field* value = element->findField("value"_key);
+      if (id && value) {
+        dynamic payload;
+        payload["value"_key] = *value;
+        payload["text"_key] = std::string{};
+        if (const auto edit = asset_settings_->inspector->handle_changed(*id, payload))
+          if (const auto name = lookup_registered_key_name(edit->field_name.id))
+            rows.push_back({*name, std::shared_ptr<dynamic>(element)});
+      }
+      if (const auto* children = element->findField<dynamic_ptr>("children"_key); children && *children)
+        (*children)->forEach([&](key_t, const field& f) {
+          if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
+            visit(f.as<dynamic_ptr>());
+        });
+    };
+    visit(dynamic_ptr{asset_settings_->inspector});
+  }
+  asset_preview_of(gs).set_asset(path, std::move(rows));
 }
 
 void inspector_window::on_asset_setting_changed(context& gs, const wish::object_inspector::field_edit& edit) {

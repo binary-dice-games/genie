@@ -4,11 +4,15 @@
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/asset_processor.hpp"
 #include "src/toolchains/font_toolchain.hpp"
+#include "src/toolchains/postfx_toolchain.hpp"
+#include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/tests/test_support.hpp"
 #include "src/toolchains/thumbnail.hpp"
 
 #include <stb_image.h>
+#include <stb_image_write.h>
 
+#include <cstdlib>
 #include <fstream>
 
 namespace toolchains = bdg::genie::toolchains;
@@ -125,6 +129,34 @@ TEST_F(ThumbnailTest, FlagFalseSkipsGeneration) {
   write_asset("thumb", ", \"thumbnail\": false");
   ASSERT_TRUE(run_ok());
   EXPECT_FALSE(std::filesystem::exists(sidecar()));
+}
+
+// The sidecar is named after a toolchain's first output: for shaders and
+// effects that must be the manifest the Assets panel lists, not a compiled file.
+TEST_F(ThumbnailTest, AHandMadeThumbnailLandsBesideTheShaderAndEffectManifest) {
+  if (std::system("glslc --version > /dev/null 2>&1") != 0)
+    GTEST_SKIP() << "glslc not on PATH";
+  registry.register_toolchain(std::make_shared<toolchains::shader_toolchain>("glslc"));
+  registry.register_toolchain(std::make_shared<toolchains::postfx_toolchain>("glslc"));
+  std::ofstream(assets_dir / "s.frag.glsl")
+      << "void main() { genie_finish(genie_sprite_albedo(v_uv), genie_sprite_normal(v_uv), v_emissive); }\n";
+  std::ofstream(assets_dir / "s.meta")
+      << R"({"toolchain": "shader", "sources": [{"role": "fragment", "path": "s.frag.glsl"}]})";
+  std::ofstream(assets_dir / "e.post.glsl") << "void main() { pp_finish(texture(source, v_uv)); }\n";
+  std::ofstream(assets_dir / "e.meta") << R"({"toolchain": "postfx", "passes": [{"name": "main"}],
+      "sources": [{"role": "main", "path": "e.post.glsl"}]})";
+  const unsigned char pixel[4] = {1, 2, 3, 255};
+  for (const char* name : {"s.thumbnail.png", "e.thumbnail.png"})
+    ASSERT_TRUE(stbi_write_png((assets_dir / name).string().c_str(), 1, 1, 4, pixel, 4));
+
+  toolchains::asset_processor_options options;
+  options.assets_dir = assets_dir;
+  options.output_dir = output_dir;
+  options.worker_count = 2;
+  for (const auto& r : toolchains::asset_processor(std::move(options), registry).run())
+    EXPECT_TRUE(r.success) << r.error;
+  EXPECT_TRUE(is_png_of_size(output_dir / "s.shader.thumbnail.png", 1, 1));
+  EXPECT_TRUE(is_png_of_size(output_dir / "e.postfx.thumbnail.png", 1, 1));
 }
 
 TEST_F(ThumbnailTest, ManualThumbnailWinsEvenWhenFlagFalse) {

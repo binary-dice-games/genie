@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "mode": [2], "progress": [0.7] } },
   "sources": [
     {
       "role": "main",

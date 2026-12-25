@@ -9,6 +9,7 @@ add_executable(genie_toolchains_tests
   test_toolchain_registry.cpp
   test_asset_processor.cpp
   test_shader_toolchain.cpp
+  test_sprite_shader_prelude.cpp
   test_postfx_toolchain.cpp
   test_font_toolchain.cpp
   test_script_toolchain.cpp

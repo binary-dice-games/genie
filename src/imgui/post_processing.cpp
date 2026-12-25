@@ -4,8 +4,7 @@
 ///        (spec/34_post_processing/DESIGN.md section 4).
 #include "src/imgui/post_processing.hpp"
 
-#include "src/logging/genie_log.hpp"
-#include "src/perf/perf_monitor.hpp"
+#include "src/imgui/pipeline_guard.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_builtin_shaders.hpp"
@@ -143,39 +142,6 @@ gpu_pipeline_desc effect_pass_desc(const post::effect_definition& def, const pos
   return desc;
 }
 
-/// @brief Pipelines that failed to build, by content hash: not retried, and
-///        logged once (sdl3_gl throws on every compile attempt).
-std::unordered_set<uint64_t>& failed_pipelines() {
-  static std::unordered_set<uint64_t> failed;
-  return failed;
-}
-
-uint64_t desc_hash(const gpu_pipeline_desc& desc) {
-  uint64_t hash = fnv1a(desc.fragment_shader.bytecode.data(), desc.fragment_shader.bytecode.size());
-  hash = fnv1a(desc.fragment_shader.glsl_desktop_source.data(), desc.fragment_shader.glsl_desktop_source.size(), hash);
-  return mix(hash, desc.target_format);
-}
-
-/// @brief create_gpu_pipeline() that turns both failure styles into null.
-gpu_pipeline_id try_pipeline(deferred_capable_renderer& gpu, const gpu_pipeline_desc& desc, const std::string& label) {
-  const uint64_t hash = desc_hash(desc);
-  if (failed_pipelines().count(hash))
-    return nullptr;
-  std::string reason;
-  gpu_pipeline_id pipeline = nullptr;
-  try {
-    pipeline = gpu.create_gpu_pipeline(desc);
-  } catch (const std::exception& e) {
-    reason = e.what();
-  }
-  if (!pipeline) {
-    failed_pipelines().insert(hash);
-    log_error(kLogRendering, "post-processing: " + label + " failed to build; passed through" +
-        (reason.empty() ? std::string{} : ": " + reason));
-  }
-  return pipeline;
-}
-
 // ── Persistent state ────────────────────────────────────────────────────────
 
 struct feedback_state {
@@ -264,6 +230,35 @@ uint64_t reserve_post_target(deferred_capable_renderer& gpu, uint64_t state_key,
   return id;
 }
 
+void reset_post_state(deferred_capable_renderer& gpu, uint64_t state_key) {
+  post_state& state = state_for(gpu, state_key);
+  post_state fresh;
+  fresh.gpu = state.gpu;
+  fresh.key = state.key;
+  fresh.last_frame = state.last_frame;
+  fresh.target_ids = std::move(state.target_ids); // reused
+  state = std::move(fresh);
+}
+
+void release_post_state(deferred_capable_renderer& gpu, uint64_t state_key) {
+  const auto it = states().find(mix(state_key, static_cast<const void*>(&gpu)));
+  if (it == states().end())
+    return;
+  release_state(gpu, it->second);
+  states().erase(it);
+}
+
+gpu_target_group copy_to_target(
+    deferred_capable_renderer& gpu, ImTextureID source, uint64_t target_id, int width, int height) {
+  builtin_uniforms u{};
+  const gpu_pipeline_id pipeline = try_create_pipeline(
+      gpu, builtin_desc(builtin_pass::present, gpu_target_format::RGBA8, texture_filter::Nearest), "copy pass");
+  const gpu_target_group group = gpu.begin_gpu_pass({width, height, 1, gpu_target_format::RGBA8, target_id});
+  gpu.draw_gpu(pipeline, kQuad, 4, kQuadIndices, 6, {source, source}, &u, sizeof(u));
+  gpu.end_gpu_pass();
+  return group;
+}
+
 post_motion_history& post_motion_history_of(deferred_capable_renderer& gpu, uint64_t state_key) {
   return state_for(gpu, state_key).motion;
 }
@@ -311,7 +306,7 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
     std::copy(in.background.begin(), in.background.end(), u.u0);
     u.u1[0] = in.clears ? 1.0f : 0.0f;
     gpu_pipeline_id pipeline =
-        try_pipeline(gpu, builtin_desc(builtin_pass::compose, plan.scene_format, texture_filter::Nearest), "compose");
+        try_create_pipeline(gpu, builtin_desc(builtin_pass::compose, plan.scene_format, texture_filter::Nearest), "post-processing compose pass");
     scene_group = run_pass(target_id(state, target_role::compose, 0), plan.scene_width, plan.scene_height,
         plan.scene_format, pipeline, {in.lit ? in.lit : black}, &u, sizeof(u));
   }
@@ -342,7 +337,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   frame.time[0] = static_cast<float>(in.time_seconds);
   frame.time[1] = static_cast<float>(in.time_seconds);
   frame.time[2] = static_cast<float>(dt);
-  frame.time[3] = static_cast<float>(in.frame_index);
+  const uint64_t shader_frame = in.shader_frame.value_or(in.frame_index);
+  frame.time[3] = static_cast<float>(shader_frame);
   std::copy(in.camera.begin(), in.camera.end(), frame.camera);
   const std::array<float, 4>& prev = state.has_prev_camera ? state.prev_camera : in.camera;
   std::copy(prev.begin(), prev.end(), frame.prev_camera);
@@ -350,7 +346,7 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   state.has_prev_camera = true;
   std::copy(in.pointer.begin(), in.pointer.end(), frame.pointer);
   frame.misc[1] = depth == 0 || state.frames_written >= depth ? 1.0f : 0.0f;
-  frame.misc[2] = seed_of(in.frame_index);
+  frame.misc[2] = seed_of(shader_frame);
   frame.misc[3] = plan.hdr ? 1.0f : 0.0f;
   frame.distance_range[0] = in.distance_range[0];
   frame.distance_range[1] = in.distance_range[1];
@@ -377,7 +373,7 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
       builtin_uniforms u{};
       u.u0[0] = static_cast<float>(first.region);
       gpu_pipeline_id pipeline =
-          try_pipeline(gpu, builtin_desc(builtin_pass::region, first.format, texture_filter::Linear), "region");
+          try_create_pipeline(gpu, builtin_desc(builtin_pass::region, first.format, texture_filter::Linear), "post-processing region pass");
       if (pipeline) {
         // Without a sight buffer everything counts as seen and explored.
         current_group = run_pass(target_id(state, target_role::pass, i), first.width, first.height, first.format,
@@ -395,7 +391,7 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
       u.u0[1] = static_cast<float>(in.tone);
       std::copy(in.tint.begin(), in.tint.end(), u.u1);
       gpu_pipeline_id pipeline =
-          try_pipeline(gpu, builtin_desc(builtin_pass::resolve, first.format, texture_filter::Nearest), "resolve");
+          try_create_pipeline(gpu, builtin_desc(builtin_pass::resolve, first.format, texture_filter::Nearest), "post-processing resolve pass");
       current_group = run_pass(target_id(state, target_role::resolve, 0), first.width, first.height, first.format,
           pipeline, {current}, &u, sizeof(u));
       current = gpu.gpu_target_texture(current_group, 0);
@@ -416,17 +412,21 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
     bool ok = true;
     for (size_t p = i; p <= end && ok; ++p) {
       const post::planned_pass& planned = plan.passes[p];
-      gpu_pipeline_id pipeline = try_pipeline(gpu,
+      gpu_pipeline_id pipeline = try_create_pipeline(gpu,
           effect_pass_desc(def, def.passes[static_cast<size_t>(planned.pass_index)], planned),
-          "\"" + def.display_name + "\" pass \"" + def.passes[static_cast<size_t>(planned.pass_index)].name + "\"");
+          "post effect \"" + def.display_name + "\" is passed through, its pass \"" +
+              def.passes[static_cast<size_t>(planned.pass_index)].name + "\" failed to build",
+          &result.error);
       ok = pipeline != nullptr;
       pipelines.push_back(pipeline);
     }
     if (!ok) { // pass-through (DESIGN goal 5)
+      ++result.effects_failed;
       i = end + 1;
       continue;
     }
 
+    ++result.effects_run;
     feedback_state* fb = def.feedback ? &state.feedback[first.chain_slot] : nullptr;
     const ImTextureID slot_input = current;
     const int input_w = current_w;
@@ -523,8 +523,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   if (depth > 0) {
     builtin_uniforms u{};
     gpu_pipeline_id pipeline =
-        try_pipeline(gpu, builtin_desc(builtin_pass::present, gpu_target_format::RGBA8, texture_filter::Nearest),
-            "history copy");
+        try_create_pipeline(gpu, builtin_desc(builtin_pass::present, gpu_target_format::RGBA8, texture_filter::Nearest),
+            "post-processing history copy pass");
     state.history[static_cast<size_t>(state.head)] =
         run_pass(target_id(state, target_role::history, static_cast<uint64_t>(state.head)), current_w, current_h,
             gpu_target_format::RGBA8, pipeline, {current, current}, &u, sizeof(u));
@@ -537,10 +537,10 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   if (in.overlay_lit || resize) {
     builtin_uniforms u{};
     u.u0[0] = in.overlay_lit ? 1.0f : 0.0f;
-    gpu_pipeline_id pipeline = try_pipeline(gpu,
+    gpu_pipeline_id pipeline = try_create_pipeline(gpu,
         builtin_desc(builtin_pass::present, gpu_target_format::RGBA8,
             in.upscale_nearest ? texture_filter::Nearest : texture_filter::Linear),
-        "present");
+        "post-processing present pass");
     const int w = std::max(1, in.viewport_width);
     const int h = std::max(1, in.viewport_height);
     current_group = run_pass(target_id(state, target_role::present, 0), w, h, gpu_target_format::RGBA8, pipeline,

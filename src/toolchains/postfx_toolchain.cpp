@@ -5,80 +5,19 @@
 #include "src/toolchains/postfx_toolchain.hpp"
 
 #include "src/baked/baked_postfx.hpp"
-#include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_shader_prelude.hpp"
+#include "src/toolchains/shader_compile.hpp"
 
-#include <cstdio>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <cstdlib>
-#include <fstream>
-#include <iterator>
 #include <set>
-#include <sstream>
-#include <system_error>
 
 namespace bdg::genie::toolchains {
 
 namespace {
 
 using ojson = nlohmann::ordered_json;
-
-std::string quote(const std::string& s) {
-  return "\"" + s + "\"";
-}
-
-/// @brief Runs @p command with stdout/stderr captured into @p log.
-int run_captured(std::string command, const std::filesystem::path& log_path, std::string& log) {
-  command += " > " + quote(log_path.string()) + " 2>&1";
-#ifdef _WIN32
-  command = "\"" + command + "\""; // see shader_toolchain.cpp
-#endif
-  const int ret = std::system(command.c_str());
-  std::ifstream file(log_path);
-  log.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-  file.close();
-  std::error_code ec;
-  std::filesystem::remove(log_path, ec);
-  return ret;
-}
-
-bool read_text(const std::filesystem::path& path, std::string& out) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file)
-    return false;
-  out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-  return true;
-}
-
-bool write_text(const std::filesystem::path& path, const std::string& text) {
-#ifdef _WIN32
-  // "N": not inherited. Other bake threads spawn compilers; one holding this
-  // handle would make our own compiler fail to open the file.
-  FILE* file = _wfopen(path.c_str(), L"wbN");
-  if (!file)
-    return false;
-  const bool ok = std::fwrite(text.data(), 1, text.size(), file) == text.size();
-  return std::fclose(file) == 0 && ok;
-#else
-  std::ofstream file(path, std::ios::binary | std::ios::trunc);
-  file << text;
-  return static_cast<bool>(file);
-#endif
-}
-
-/// @brief Replaces every occurrence of @p from in @p text with @p to.
-std::string replace_all(std::string text, const std::string& from, const std::string& to) {
-  if (from.empty())
-    return text;
-  size_t pos = 0;
-  while ((pos = text.find(from, pos)) != std::string::npos) {
-    text.replace(pos, from.size(), to);
-    pos += to.size();
-  }
-  return text;
-}
 
 bool json_number_array(const ojson& value, std::vector<float>& out) {
   out.clear();
@@ -315,13 +254,8 @@ bool postfx_toolchain::process(
   }
 
   // Whether glslangValidator is available (validation is best effort).
-  bool have_validator = false;
-  {
-    std::string log;
-    have_validator = !glslang_validator_path_.empty() &&
-        run_captured(quote(glslang_validator_path_) + " --version",
-            input.output_dir / (input.output_name + ".validator.log"), log) == 0;
-  }
+  const bool have_validator =
+      validator_available(glslang_validator_path_, input.output_dir / (input.output_name + ".validator.log"));
 
   ojson passes_json = ojson::array();
   std::set<std::string> pass_names;
@@ -402,55 +336,20 @@ bool postfx_toolchain::process(
       return false;
     }
     post::pass_options options{inputs, param_decls, last};
-    const std::string stem = input.output_name + "." + pass_name;
-    const std::string author_path = source_it->second.string();
-
-    // SPIR-V (sdl3_gpu).
-    const std::filesystem::path tmp450 = input.output_dir / (stem + ".tmp450.frag");
-    const std::filesystem::path spv_out = input.output_dir / (stem + ".frag.spv");
-    if (!write_text(tmp450, post::build_pass_shader(post::dialect::glsl450, options, author_source))) {
-      error = "failed writing " + tmp450.string();
+    shader_unit unit;
+    unit.glslc_path = glslc_path_;
+    unit.validator_path = have_validator ? glslang_validator_path_ : std::string{};
+    unit.output_dir = input.output_dir;
+    unit.stem = input.output_name + "." + pass_name;
+    unit.label = "pass \"" + pass_name + "\"";
+    unit.author_path = source_it->second.string();
+    std::filesystem::path spv_out, glsl_out;
+    if (!compile_spirv(unit, post::build_pass_shader(post::dialect::glsl450, options, author_source), spv_out, error))
       return false;
-    }
-    std::string log;
-    const int ret = run_captured(quote(glslc_path_) + " -fshader-stage=fragment " + quote(tmp450.string()) + " -o " +
-            quote(spv_out.string()),
-        input.output_dir / (stem + ".glslc.log"), log);
-    std::error_code ec;
-    std::filesystem::remove(tmp450, ec);
-    if (ret != 0 || !std::filesystem::exists(spv_out)) {
-      error = "glslc failed compiling pass \"" + pass_name + "\":\n" + replace_all(log, tmp450.string(), author_path);
-      return false;
-    }
     outputs.push_back(spv_out);
-
-    // GLSL 3.30 (sdl3_gl), validated with its ES 3.00 rewrite.
-    const std::string glsl330 = post::build_pass_shader(post::dialect::glsl330, options, author_source);
-    const std::filesystem::path glsl_out = input.output_dir / (stem + ".frag.glsl");
-    if (!write_text(glsl_out, glsl330)) {
-      error = "failed writing " + glsl_out.string();
+    if (!write_glsl(unit, post::build_pass_shader(post::dialect::glsl330, options, author_source), glsl_out, error))
       return false;
-    }
     outputs.push_back(glsl_out);
-    if (have_validator) {
-      const std::pair<std::string, std::string> units[] = {
-          {".tmp330.frag", glsl330},
-          {".tmpes.frag", gl_gbuffer_shaders::to_gles300(glsl330)},
-      };
-      for (const auto& [suffix, text] : units) {
-        const std::filesystem::path tmp = input.output_dir / (stem + suffix);
-        write_text(tmp, text);
-        const int vret =
-            run_captured(quote(glslang_validator_path_) + " " + quote(tmp.string()), input.output_dir / (stem + ".vlog"), log);
-        std::filesystem::remove(tmp, ec);
-        if (vret != 0) {
-          error = std::string("pass \"") + pass_name + "\" is not valid " +
-              (suffix == std::string(".tmpes.frag") ? "GLSL ES 3.00" : "GLSL 3.30") + ":\n" +
-              replace_all(log, tmp.string(), author_path);
-          return false;
-        }
-      }
-    }
 
     ojson entry;
     entry["name"] = pass_name;
@@ -465,7 +364,7 @@ bool postfx_toolchain::process(
 
   if (!write_manifest(manifest_path, manifest, error))
     return false;
-  outputs.push_back(manifest_path);
+  outputs.insert(outputs.begin(), manifest_path); // primary: names the thumbnail
   return true;
 }
 

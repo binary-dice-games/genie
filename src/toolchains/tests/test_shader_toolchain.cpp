@@ -3,6 +3,7 @@
 
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_shader.hpp"
+#include "src/render/sprite_shader_prelude.hpp"
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/tests/test_support.hpp"
@@ -112,6 +113,59 @@ TEST_F(ShaderToolchainTest, CompilesValidFragmentShaderAndWritesManifest) {
   EXPECT_TRUE(manifest.textures.empty());
 }
 
+TEST_F(ShaderToolchainTest, ABodyBakesToBothBackends) {
+  auto frag_path = write("a.frag.glsl", "void main() {\n"
+                                        "  vec4 c = genie_sprite_albedo(v_uv) * texture(mask, v_uv);\n"
+                                        "  c.rgb += tint * rim_power;\n"
+                                        "  genie_finish(c, genie_sprite_normal(v_uv), v_emissive);\n}\n");
+  auto input = make_input(R"({"toolchain": "shader", "output_name": "out",
+      "sources": [{"role": "fragment", "path": "a.frag.glsl"}],
+      "shader_params": [{"name": "rim_power"}, {"name": "tint", "component_count": 3}],
+      "shader_textures": [{"name": "mask"}]})",
+      {{"fragment", frag_path}});
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(input, outputs, error)) << error;
+  // The manifest first: thumbnails are named after the first output.
+  EXPECT_EQ(outputs, (std::vector<std::filesystem::path>{
+                         output_dir / "out.shader", output_dir / "out.frag.spv", output_dir / "out.frag.glsl"}));
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "out.shader");
+  const auto manifest = bdg::genie::baked::decode_shader(bytes.data(), bytes.size());
+  EXPECT_EQ(manifest.fragment_glsl, "out.frag.glsl");
+  EXPECT_EQ(manifest.prelude_version, bdg::genie::sprite_shader::kPreludeVersion);
+
+  // Rewritten in the older, complete form, the GLSL goes away.
+  write("a.frag.glsl", kValidFragmentSource);
+  outputs.clear();
+  ASSERT_TRUE(toolchain.process(input, outputs, error)) << error;
+  EXPECT_EQ(outputs.size(), 2u);
+  EXPECT_FALSE(std::filesystem::exists(output_dir / "out.frag.glsl"));
+}
+
+TEST_F(ShaderToolchainTest, CompileErrorsReportTheAuthorsLine) {
+  auto frag_path = write("a.frag.glsl", "void main() {\n  float ok = 1.0;\n  undeclared_thing = 2.0;\n}\n");
+  auto input = make_input(R"({"toolchain": "shader", "output_name": "out",
+      "sources": [{"role": "fragment", "path": "a.frag.glsl"}]})",
+      {{"fragment", frag_path}});
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  EXPECT_FALSE(toolchain.process(input, outputs, error));
+  EXPECT_NE(error.find("a.frag.glsl:3:"), std::string::npos) << error;
+}
+
+TEST_F(ShaderToolchainTest, ReservedAndClashingNamesFail) {
+  auto frag_path = write("a.frag.glsl", "void main() {}\n");
+  for (const char* declarations : {R"("shader_params": [{"name": "v_uv"}])", R"("shader_textures": [{"name": "genie_x"}])",
+           R"("shader_params": [{"name": "a"}], "shader_textures": [{"name": "a"}])"}) {
+    auto input = make_input(std::string(R"({"toolchain": "shader", "output_name": "out",
+        "sources": [{"role": "fragment", "path": "a.frag.glsl"}], )") + declarations + "}",
+        {{"fragment", frag_path}});
+    std::vector<std::filesystem::path> outputs;
+    std::string error;
+    EXPECT_FALSE(toolchain.process(input, outputs, error)) << declarations;
+  }
+}
+
 TEST(ShaderManifest, ParamsAndTexturesKeepNamesOrderAndDefaults) {
   auto meta = extensions::from_json(R"({
     "shader_params": [{"name": "b", "component_count": 2, "default_value": [1, 2]},
@@ -145,7 +199,7 @@ TEST(ShaderManifest, InvalidDeclarationsAreRejected) {
 }
 
 TEST(ShaderManifest, StaleOrTruncatedManifestsAreRejected) {
-  auto bytes = bdg::genie::baked::encode_shader({"x.spv", {}, {}});
+  auto bytes = bdg::genie::baked::encode_shader({"x.spv", {}, {}, "x.glsl", 1});
   EXPECT_THROW(bdg::genie::baked::decode_shader(bytes.data(), bytes.size() - 1), bdg::genie::baked::baked_error);
   bytes[4] = 7;
   EXPECT_THROW(bdg::genie::baked::decode_shader(bytes.data(), bytes.size()), bdg::genie::baked::baked_error);

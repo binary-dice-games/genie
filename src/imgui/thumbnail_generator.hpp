@@ -13,11 +13,13 @@
 #include <imgui/imgui_renderer.hpp>
 
 #include "src/bison/bison_object.hpp"
+#include "src/editor/asset_preview_scene.hpp"
 #include "src/editor/scene_preview.hpp"
 
 #include <deque>
 #include <filesystem>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -30,7 +32,7 @@ class context;
 class scene;
 
 /**
- * @brief Session-scoped queue that renders scene/prefab thumbnails one frame
+ * @brief Session-scoped queue that renders thumbnails one frame
  *        step at a time without blocking the editor.
  *
  * `request()` queues a resource path; `pump()` (called once per frame from
@@ -45,16 +47,24 @@ class scene;
  * The result is `<path>.thumbnail.png` in the resource directory, the
  * sidecar the asset panel and the Open Scene dialog show. A scene's is made
  * from its preview (scene_preview.hpp), so it shows the whole scene; one with
- * nothing in the world (only a HUD) is seen through its camera. Failures (no deferred renderer,
+ * nothing in the world (only a HUD) is seen through its camera. A post
+ * effect or sprite shader is shown on `asset_preview_scene`; several frames
+ * if it needs them, one per pump(). Failures (no deferred renderer,
  * unloadable file, nothing drawable) are logged once and not retried this
  * session.
  */
 class thumbnail_generator {
  public:
-  /// Queue @p path (a ".scene" or ".prefab" resource path). No-op when it is
-  /// already queued, in flight, done or failed this session. A scene's is
-  /// written along with its north preview.
+  /// Queue @p path (a ".scene", ".prefab", ".postfx", ".shader", font or
+  /// video resource path). No-op when it is already queued, in flight, done
+  /// or failed this session. A scene's is written along with its north
+  /// preview.
   void request(const std::string& path);
+
+  /// Queue @p path, a post effect or sprite shader that was just edited,
+  /// again once `kEditSettleFrames` frames passed without another call.
+  void request_after_edit(const std::string& path);
+  static constexpr int kEditSettleFrames = 30;
 
   /// Queue the preview of the ".scene" @p path (scene_preview.hpp): a
   /// screenshot of the whole scene, saved as `scene_preview_file()` and its
@@ -75,6 +85,9 @@ class thumbnail_generator {
   /// Whether anything is queued, in flight or being written.
   bool busy() const;
 
+  /// Whether request() would ignore @p path (tests).
+  bool requested(const std::string& path) const { return known_.count(path) != 0; }
+
   /// Forget that @p path was done/failed so `request()` accepts it again
   /// (after the asset changed).
   void forget(const std::string& path);
@@ -89,12 +102,15 @@ class thumbnail_generator {
     scene_preview_info info; ///< what that render shows
     int width = 0;    ///< of the last render
     int height = 0;
+    bool asset = false; ///< an effect or shader, on `asset_scene_`
+    int next_frame = -1; ///< of its still picture; -1: warming up
   };
   /// The files of a rendered image: its preview, its thumbnail or both.
   struct outputs {
     std::filesystem::path preview;   ///< empty: none
     std::filesystem::path thumbnail; ///< empty: none
     std::optional<scene_preview_info> info; ///< stored in the files of a scene
+    bool asset = false; ///< twice the thumbnail's size, tagged by tag_asset_thumbnail()
   };
   struct write_result {
     std::string path;
@@ -110,15 +126,20 @@ class thumbnail_generator {
   static write_result write_outputs(
       const std::string& path, const outputs& out, const std::vector<uint8_t>& rgba, int width, int height);
   void step(bdg::wish::imgui_renderer& r, context& gs);
+  /// A step of the job for a post effect or sprite shader.
+  void step_asset(bdg::wish::imgui_renderer& r, context& gs);
   bool start(context& gs, const std::string& path);
   void finish(context& gs, bool ok, std::vector<uint8_t> rgba);
 
   std::deque<std::string> queue_;        ///< scenes and prefabs (offscreen render)
   std::deque<std::string> direct_queue_; ///< fonts, video
   std::unordered_set<std::string> known_;
+  std::map<std::string, std::filesystem::file_time_type> failed_; ///< effects and shaders: the file's time then
   std::unique_ptr<job> current_;
   std::vector<std::future<write_result>> writers_;
   std::vector<std::string> finished_;
+  std::map<std::string, int> edited_; ///< frames left until each is queued
+  std::unique_ptr<asset_preview_scene> asset_scene_; ///< while such jobs are queued
   std::string resource_dir_;
 };
 
@@ -127,6 +148,18 @@ class thumbnail_generator {
 ///        user made one by hand (`<meta stem>.thumbnail.png` beside the
 ///        `.meta`, which the asset processor installs).
 bool thumbnail_wanted(const context& gs, const std::string& path);
+
+/// @brief Whether the file @p thumbnail of a post effect or sprite shader was
+///        made with the current `kAssetPreviewVersion`.
+bool asset_thumbnail_current(const std::filesystem::path& thumbnail);
+
+/// @brief The base effect's path if the baked `.postfx` @p file is a preset,
+///        else empty.
+std::string effect_base(const std::filesystem::path& file);
+
+/// @brief Queues the thumbnail of the effect or shader @p path, whose baked
+///        file was edited in place, and of the presets made from it.
+void refresh_asset_thumbnail(context& gs, const std::string& path);
 
 /// @brief The session's generator, created on first use, with the render loop
 ///        awake to pump it.

@@ -205,7 +205,8 @@ TEST_F(PostfxToolchainTest, BakesBothDialectsAndTheManifest) {
   std::vector<std::filesystem::path> outputs;
   std::string error;
   ASSERT_TRUE(bake(kTwoPassMeta, outputs, error)) << error;
-  EXPECT_EQ(outputs.size(), 5u); // 2 x (spv + glsl) + manifest
+  ASSERT_EQ(outputs.size(), 5u); // manifest + 2 x (spv + glsl)
+  EXPECT_EQ(outputs[0], output_dir / "fx.postfx"); // names the thumbnail
   EXPECT_TRUE(std::filesystem::file_size(output_dir / "fx.blur.frag.spv") > 0);
   const std::string glsl = read_all(output_dir / "fx.main.frag.glsl");
   EXPECT_EQ(glsl.rfind("#version 330 core", 0), 0u);

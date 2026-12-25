@@ -1,6 +1,11 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/editor/asset_preview_scene.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
+#include "src/render/png_encode.hpp"
+#include "src/render/png_tag.hpp"
+#include "tests/bake_fixture.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -270,6 +275,53 @@ TEST_F(AssetWindowTest, EffectsAreListedWithoutTheirCompiledPasses) {
   auto thumb = find_thumb_for("crt.postfx");
   ASSERT_TRUE(thumb);
   EXPECT_EQ(thumb->get_as<std::string>("drag_payload"_key, ""), "PostEffectAsset|postfx/crt.postfx");
+}
+
+TEST_F(AssetWindowTest, SpriteShadersAreListedWithoutTheirCompiledFiles) {
+  write_file("shaders/tint.shader", "{}");
+  write_file("shaders/tint.frag.spv");
+  write_file("shaders/tint.frag.glsl");
+  write_file("shaders/loose.frag.glsl");
+  instantiate_window();
+  open_folder("shaders");
+
+  EXPECT_EQ(tile_count(), 2u);
+  EXPECT_TRUE(find_thumb_for("tint.shader"));
+  EXPECT_TRUE(find_thumb_for("loose.frag.glsl"));
+}
+
+TEST_F(AssetWindowTest, EffectsAndShadersRequestAThumbnailUnlessItIsCurrent) {
+  const auto tagged = [](int version) {
+    const std::vector<uint8_t> pixel(4, 255);
+    const auto png = genie::tag_png(
+        genie::encode_png_rgba(pixel.data(), 1, 1, 4), "genie:asset_preview", std::to_string(version));
+    return std::string(png.begin(), png.end());
+  };
+  const auto base = [](const std::string& path) {
+    return genie::test::baked_postfx(R"({"prelude_version": 1, "base": ")" + path + "\"}");
+  };
+  write_file("tint.shader", "{}");
+  write_file("missing.postfx", "{}");
+  write_file("current.postfx", "{}");
+  write_file("current.postfx.thumbnail.png", tagged(genie::kAssetPreviewVersion));
+  write_file("other_version.postfx", "{}");
+  write_file("other_version.postfx.thumbnail.png", tagged(genie::kAssetPreviewVersion + 1));
+  write_file("older.postfx", "{}");
+  write_file("older.postfx.thumbnail.png", tagged(genie::kAssetPreviewVersion));
+  write_file("preset.postfx", base("older.postfx"));
+  write_file("preset.postfx.thumbnail.png", tagged(genie::kAssetPreviewVersion));
+  // The file of "older" (and so the base of "preset") was written last.
+  const auto now = std::filesystem::file_time_type::clock::now();
+  std::filesystem::last_write_time(ctx_->resource_dir / "older.postfx", now + std::chrono::hours(1));
+  instantiate_window();
+
+  ASSERT_TRUE(ctx_->thumbnails);
+  EXPECT_TRUE(ctx_->thumbnails->requested("tint.shader"));
+  EXPECT_TRUE(ctx_->thumbnails->requested("missing.postfx"));
+  EXPECT_FALSE(ctx_->thumbnails->requested("current.postfx"));
+  EXPECT_TRUE(ctx_->thumbnails->requested("other_version.postfx"));
+  EXPECT_TRUE(ctx_->thumbnails->requested("older.postfx"));
+  EXPECT_TRUE(ctx_->thumbnails->requested("preset.postfx"));
 }
 
 TEST_F(AssetWindowTest, ClickingAnAnimTileSelectsItForTheInspector) {

@@ -45,12 +45,9 @@ class postfx_toolchain : public toolchain {
       std::vector<std::filesystem::path>& outputs,
       std::string& error) const override;
 
-  bool supports_thumbnail() const override {
-    return false;
-  }
-
+  /// 2: the manifest is the first output, which names the thumbnail.
   uint32_t output_version() const override {
-    return 1;
+    return 2;
   }
 
  private:

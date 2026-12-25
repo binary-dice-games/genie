@@ -15,8 +15,9 @@
 
 namespace bdg::genie::baked {
 
-/// @brief Version of the baked `.shader` format.
-inline constexpr uint32_t kShaderFormatVersion = 1;
+/// @brief Version of the baked `.shader` format. 2: `fragment_glsl` and
+///        `prelude_version` (spec/62_shader_thumbnails).
+inline constexpr uint32_t kShaderFormatVersion = 2;
 
 /// @brief One declared uniform parameter.
 struct shader_param_record {
@@ -32,6 +33,10 @@ struct shader_data {
   std::string fragment_spv;               ///< SPIR-V file name beside it.
   std::vector<shader_param_record> params; ///< In declaration order.
   std::vector<std::string> textures;       ///< Texture slot names, in order.
+  std::string fragment_glsl;               ///< GLSL 3.30 file name, or empty (older sources).
+  /// `sprite_shader::kPreludeVersion` it was wrapped with; 0: a complete
+  /// shader of the older form.
+  int32_t prelude_version = 0;
   bool operator==(const shader_data&) const = default;
 };
 

@@ -106,12 +106,9 @@ class shader_param_desc : public bison::cloneable_dynamic<shader_param_desc> {
  * mesh via `"shader_textures"` as a texture path.
  *
  * This fixed-then-custom split (rather than letting a shader freely reorder
- * or omit the standard two) is deliberate: `sdl3_gl_renderer` runs the
- * built-in fragment shader for every sprite (it has no GLSL source for
- * sprite shaders) and binds the first textures as the standard ones, so
- * appending strictly after them keeps every sprite's baseline appearance
- * correct on both backends even though a shader's own custom fragment logic
- * only takes visual effect on `sdl3_gpu_renderer`.
+ * or omit the standard two) is deliberate: a sprite can fall back to the
+ * built-in fragment shader (a shader that fails to compile, or a complete
+ * `#version` shader on `sdl3_gl`) by dropping what follows them.
  *
  * Fields (registered by `register_shader_texture_desc()`):
  *  - `"name"` (`std::string`) -- the slot's name; also the field key
@@ -135,9 +132,8 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  * layout and 2-color-target output contract (albedo = rgb + coverage,
  * normal = x, y, emissive, coverage; no depth output --
  * spec/28_unified_deferred_rendering/DESIGN.md sections 3.2 and 3.7) stay
- * fixed and shared, so a sprite shader's fragment source is compiled
- * against (and must match the varying interface of) the same built-in vertex
- * shader every mesh already uses. Has no effect on the shared lighting
+ * fixed and shared. The author writes the body; the generated prelude
+ * (`src/render/sprite_shader_prelude.hpp`) declares the interface. Has no effect on the shared lighting
  * pass. Fields (registered by `register_shader_asset()`):
  *  - `"fragment_spv_path"` (`std::string`) -- path, relative to this
  *    manifest's own directory, to pre-compiled SPIR-V for
@@ -201,6 +197,15 @@ class shader_asset : public asset {
     return fragment_spv_;
   }
 
+  /// @brief The fragment stage as `#version 330 core` text for
+  ///        `sdl3_gl_renderer`, or empty for a complete `#version` shader of
+  ///        the older form, which that backend draws with the built-in one
+  ///        (spec/62_shader_thumbnails/DESIGN.md section 3.1).
+  std::string fragment_glsl() const {
+    auto lk = read_lock();
+    return fragment_glsl_;
+  }
+
   /// @brief Number of declared parameter slots in `"params"`.
   size_t param_count() const;
 
@@ -219,6 +224,7 @@ class shader_asset : public asset {
 
  private:
   std::vector<uint8_t> fragment_spv_;
+  std::string fragment_glsl_;
 };
 
 /**

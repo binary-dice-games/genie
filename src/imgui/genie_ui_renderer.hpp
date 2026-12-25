@@ -7,7 +7,9 @@
  */
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -107,6 +109,25 @@ std::pair<int32_t, int32_t> resolve_viewport_size(const bdg::wish::ui_element& n
 void render_viewport_deferred(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
+/// @brief What an offscreen render uses instead of the clock, the mouse and
+///        the frame counter, so that it can be repeated exactly
+///        (spec/62_shader_thumbnails/DESIGN.md section 5.1).
+struct offscreen_inputs {
+  double time = 0.0;  ///< Seconds; the delta is taken from the state's last render.
+  uint64_t frame = 0; ///< The frame number (and seed) shaders see.
+  std::array<float, 4> pointer{0, 0, 0, 0}; ///< uv x, uv y, buttons, inside.
+};
+
+/// @brief What happened in an offscreen render.
+struct offscreen_report {
+  int effects_run = 0;      ///< Post effects that ran.
+  int effects_failed = 0;   ///< Post effects passed through: they failed to compile.
+  int shader_draws = 0;     ///< Sprite cells drawn by their own shader.
+  int shader_fallbacks = 0; ///< Sprite cells whose shader failed or has no form for this backend.
+  std::string error;        ///< The last failure's message, if any.
+  ImTextureID texture{};    ///< The image in `offscreen_view::output_id`.
+};
+
 /// @brief How `render_scene_offscreen()` frames the scene.
 struct offscreen_view {
   /// Use the scene's highest-priority enabled `CameraComponent` (as the game
@@ -124,6 +145,21 @@ struct offscreen_view {
   view_heading heading = view_heading::north;
   /// Leave out screen-space layers (HUDs), which belong to no place.
   bool skip_screen_space = false;
+  /// Fixed inputs for post effects and sprite shader `Time` parameters.
+  std::optional<offscreen_inputs> fixed_inputs;
+  /// False: nothing is read back, `rgba` stays empty.
+  bool readback = true;
+  /// Non-zero: the image is copied into this persistent target
+  /// (`copy_to_target()`), which the caller releases.
+  uint64_t output_id = 0;
+  /// Key of the post-processing state (history, feedback); 0: from the
+  /// scene's name and the size. See `reset_post_state()`.
+  uint64_t state_key = 0;
+  /// Pass slot of the shared targets; one view of the same size per slot and
+  /// frame.
+  int slot = 0;
+  /// Filled in when set.
+  offscreen_report* report = nullptr;
 };
 
 /**
@@ -141,7 +177,7 @@ struct offscreen_view {
  * @param[out] rgba  `size * size * 4` bytes, top row first, transparent where
  *                   nothing was drawn.
  * @return `false` if the renderer is not a `deferred_capable_renderer`, the
- *         scene is not loaded, or the readback failed.
+ *         scene is not loaded, or the readback (if wanted) failed.
  */
 bool render_scene_offscreen(bdg::wish::imgui_renderer& r, const bdg::wish::context& s,
     const std::string& scene_name, int size, const offscreen_view& view, std::vector<uint8_t>& rgba);

@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "contrast": [1.25], "saturation": [1.5], "temperature": [0.6] } },
   "sources": [
     {
       "role": "main",

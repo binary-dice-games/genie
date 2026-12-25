@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "camera_velocity": [14, 0] },
   "sources": [
     {
       "role": "main",

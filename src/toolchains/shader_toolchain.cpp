@@ -3,10 +3,11 @@
 #include "src/toolchains/shader_toolchain.hpp"
 
 #include "src/baked/baked_file.hpp"
+#include "src/render/sprite_shader_prelude.hpp"
+#include "src/toolchains/shader_compile.hpp"
 
-#include <cstdlib>
-#include <fstream>
-#include <sstream>
+#include <algorithm>
+#include <iostream>
 #include <system_error>
 
 namespace bdg::genie::toolchains {
@@ -14,15 +15,6 @@ namespace bdg::genie::toolchains {
 using namespace bdg::bison;
 
 namespace {
-
-/// @brief Wraps @p s in double quotes for use as one `std::system()` shell
-///        argument. Good enough for ordinary project-relative asset paths
-///        (this tool only ever runs against the local checked-in `assets/`
-///        tree, not untrusted input); does not attempt to escape an
-///        embedded `"`.
-std::string quote(const std::filesystem::path& p) {
-  return "\"" + p.string() + "\"";
-}
 
 /// @brief A `.meta` number array, which bison's JSON parser stores as
 ///        `vector<int32_t>` when every element is an integer and
@@ -76,8 +68,8 @@ baked::shader_data shader_manifest_from_meta(const dynamic_ptr& meta, const std:
   return data;
 }
 
-shader_toolchain::shader_toolchain(std::string glslc_path)
-    : glslc_path_(std::move(glslc_path)) {}
+shader_toolchain::shader_toolchain(std::string glslc_path, std::string glslang_validator_path)
+    : glslc_path_(std::move(glslc_path)), glslang_validator_path_(std::move(glslang_validator_path)) {}
 
 bool shader_toolchain::process(
     const toolchain_input& input,
@@ -88,38 +80,74 @@ bool shader_toolchain::process(
     error = "shader toolchain requires a \"fragment\" source role";
     return false;
   }
-
-  std::filesystem::path spv_out =
-      input.output_dir / (input.output_name + ".frag.spv");
-  std::string command = quote(glslc_path_) + " -fshader-stage=fragment " +
-      quote(fragment_it->second) + " -o " + quote(spv_out);
-#ifdef _WIN32
-  // cmd /c strips the first and last quote of a command that starts with a
-  // quote, so wrap the whole command in one more pair.
-  command = "\"" + command + "\"";
-#endif
-  int ret = std::system(command.c_str());
-  std::error_code ec;
-  auto spv_size = std::filesystem::file_size(spv_out, ec);
-  if (ret != 0 || ec || spv_size == 0) {
-    error = "glslc failed compiling " + fragment_it->second.string() +
-        " (exit code " + std::to_string(ret) + ")";
+  const std::string author_path = fragment_it->second.string();
+  std::string source;
+  if (!read_text(fragment_it->second, source)) {
+    error = "could not read " + author_path;
     return false;
   }
-  outputs.push_back(spv_out);
 
   baked::shader_data manifest;
   try {
-    manifest = shader_manifest_from_meta(input.meta, spv_out.filename().string());
+    manifest = shader_manifest_from_meta(input.meta, input.output_name + ".frag.spv");
   } catch (const std::exception& e) {
     error = (input.meta_path.empty() ? input.output_name : input.meta_path.string()) + ": " + e.what();
     return false;
   }
+
+  shader_unit unit;
+  unit.glslc_path = glslc_path_;
+  unit.output_dir = input.output_dir;
+  unit.stem = input.output_name;
+  unit.label = "the shader";
+  unit.author_path = author_path;
+
+  std::filesystem::path spv_out, glsl_out;
+  if (sprite_shader::is_complete_shader(source)) {
+    if (!compile_spirv(unit, source, spv_out, error))
+      return false;
+    std::cerr << author_path
+              << ": warning: a complete `#version` shader runs on sdl3_gpu only; write just the body to support "
+                 "sdl3_gl too (docs/examples.md, \"Authoring a sprite shader\")\n";
+  } else {
+    sprite_shader::options opts;
+    for (const baked::shader_param_record& p : manifest.params)
+      opts.params.push_back({p.name, p.component_count});
+    opts.textures = manifest.textures;
+    std::vector<std::string> names = opts.textures;
+    for (const post::param_decl& p : opts.params)
+      names.push_back(p.name);
+    std::sort(names.begin(), names.end());
+    for (size_t i = 0; i < names.size(); ++i) {
+      if (!sprite_shader::is_valid_declared_name(names[i])) {
+        error = "invalid parameter or texture name \"" + names[i] + "\" (a GLSL identifier, not reserved)";
+        return false;
+      }
+      if (i > 0 && names[i] == names[i - 1]) {
+        error = "\"" + names[i] + "\" is both a parameter and a texture";
+        return false;
+      }
+    }
+    if (validator_available(glslang_validator_path_, input.output_dir / (input.output_name + ".validator.log")))
+      unit.validator_path = glslang_validator_path_;
+    if (!compile_spirv(unit, sprite_shader::build_shader(post::dialect::glsl450, opts, source), spv_out, error) ||
+        !write_glsl(unit, sprite_shader::build_shader(post::dialect::glsl330, opts, source), glsl_out, error))
+      return false;
+    manifest.fragment_glsl = glsl_out.filename().string();
+    manifest.prelude_version = sprite_shader::kPreludeVersion;
+  }
+
   std::filesystem::path manifest_out = input.output_dir / (input.output_name + ".shader");
   if (!baked::write_file(manifest_out, baked::encode_shader(manifest), error))
     return false;
-  outputs.push_back(manifest_out);
-
+  outputs.push_back(manifest_out); // primary: names the thumbnail
+  outputs.push_back(spv_out);
+  if (!glsl_out.empty()) {
+    outputs.push_back(glsl_out);
+  } else {
+    std::error_code ec; // an earlier bake of the newer form
+    std::filesystem::remove(input.output_dir / (input.output_name + ".frag.glsl"), ec);
+  }
   return true;
 }
 

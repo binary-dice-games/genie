@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "max_blur": [9] } },
   "sources": [
     {
       "role": "main",

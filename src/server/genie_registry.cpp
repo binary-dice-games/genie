@@ -3,6 +3,7 @@
 /// @brief Implementation of register_engine_classes().
 #include "src/extensions/extension_registry.hpp"
 #ifndef GENIE_PLAYER_ONLY
+#include "src/imgui/asset_preview.hpp"
 #include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/atlas_coverage_map.hpp"
 #include "src/imgui/tileset_editor.hpp"
@@ -229,6 +230,7 @@ void register_engine_classes() {
   register_timeline_element();
   register_memory_bar_element();
   register_sprite_pivot_editor_element();
+  register_asset_preview_element();
   register_atlas_coverage_map_element();
   register_tileset_editor_element();
   register_world_editor_element();

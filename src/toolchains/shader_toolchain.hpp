@@ -22,28 +22,36 @@ namespace bdg::genie::toolchains {
  *        `shader_asset`-consumable form (spec/03_assets/DESIGN.md's "Sprite
  *        shaders" section, spec/13_asset_toolchains/DESIGN.md).
  *
- * Registered under the name `"shader"`. Expects a `"fragment"` source role
- * (GLSL source for `sdl3_gpu_renderer`, compiled to SPIR-V via `glslc`);
- * other roles are ignored. Writes `<output_name>.frag.spv` plus
- * `<output_name>.shader`, a binary baked manifest
- * (`src/baked/baked_shader.hpp`): the SPIR-V file name and the `.meta`'s
- * `"shader_params"` (`{name, component_count, default_value, usage}`) and
- * `"shader_textures"` (`{name}`), validated (see
+ * Registered under the name `"shader"`. Expects a `"fragment"` source role;
+ * other roles are ignored. The source is a shader *body*, wrapped in the
+ * generated prelude (`src/render/sprite_shader_prelude.hpp`) twice:
+ * compiled with `glslc` to `<output_name>.frag.spv` for `sdl3_gpu`, and
+ * written as `<output_name>.frag.glsl` for `sdl3_gl`. A source starting with
+ * `#version` is a complete shader of the older form: compiled as it is to
+ * SPIR-V only, with a warning (`sdl3_gl` then draws the built-in shader).
+ *
+ * `<output_name>.shader` is the binary manifest
+ * (`src/baked/baked_shader.hpp`) and the first output: the file names and
+ * the `.meta`'s `"shader_params"` (`{name, component_count, default_value,
+ * usage}`) and `"shader_textures"` (`{name}`), validated (see
  * `baked::validate_shader()`).
  */
 class shader_toolchain : public toolchain {
  public:
   /// @param glslc_path Path to (or bare name of, if relying on `PATH`) the
   ///                    `glslc` executable.
-  explicit shader_toolchain(std::string glslc_path);
+  /// @param glslang_validator_path `glslangValidator`, by default looked up
+  ///                    on `PATH`; validation is skipped if it is absent.
+  explicit shader_toolchain(std::string glslc_path, std::string glslang_validator_path = "glslangValidator");
 
   std::string name() const override {
     return "shader";
   }
 
   /// 1: binary `.shader` manifest (spec/40_binary_baked_assets).
+  /// 2: GLSL for `sdl3_gl`, manifest first (spec/62_shader_thumbnails).
   uint32_t output_version() const override {
-    return 1;
+    return 2;
   }
 
   bool process(
@@ -53,6 +61,7 @@ class shader_toolchain : public toolchain {
 
  private:
   std::string glslc_path_;
+  std::string glslang_validator_path_;
 };
 
 /**

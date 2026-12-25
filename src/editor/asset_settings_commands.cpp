@@ -7,6 +7,7 @@
 #include "src/baked/baked_postfx.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <fstream>
@@ -186,6 +187,7 @@ void set_asset_files_command::apply(context& ctx, bool forward) {
   }
   if (ctx.asset_manager)
     ctx.asset_manager->reload(reload_);
+  refresh_asset_thumbnail(ctx, asset_);
 }
 
 bool set_asset_files_command::try_merge(editor_command& next) {

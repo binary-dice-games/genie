@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "channel": [0], "strength": [8] } },
   "sources": [
     {
       "role": "main",

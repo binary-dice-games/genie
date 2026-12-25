@@ -250,6 +250,11 @@ class deferred_capable_renderer {
   ///        both (spec/34_post_processing/DESIGN.md goal 5).
   virtual gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) = 0;
 
+  /// @brief Whether pipelines are built from
+  ///        `gpu_shader_desc::glsl_desktop_source` rather than `bytecode`: a
+  ///        sprite shader without GLSL does not run here.
+  virtual bool uses_glsl() const { return false; }
+
   /// @brief Uploads @p vertex_data (raw bytes, @p vertex_count vertices of
   ///        @p pipeline's declared stride) and @p indices (@p index_count
   ///        indices), then issues one indexed-triangle-list draw against

@@ -26,12 +26,14 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   target_compile_definitions(genie_imgui_tests PRIVATE
     GENIE_TEST_FONT="${genie_test_font}")
   if(NOT EMSCRIPTEN)
-    target_sources(genie_imgui_tests PRIVATE test_post_processing_render.cpp)
+    target_sources(genie_imgui_tests PRIVATE test_post_processing_render.cpp test_sprite_shader_render.cpp
+      test_asset_preview.cpp)
     target_link_libraries(genie_imgui_tests PRIVATE genie_toolchains)
     add_dependencies(genie_imgui_tests genie_demo_assets)
     target_include_directories(genie_imgui_tests PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/stb)
     target_compile_definitions(genie_imgui_tests PRIVATE
-      GENIE_DEMO_RESOURCES="${CMAKE_SOURCE_DIR}/projects/demo/resources")
+      GENIE_DEMO_RESOURCES="${CMAKE_SOURCE_DIR}/projects/demo/resources"
+      GENIE_DEMO_ASSETS="${CMAKE_SOURCE_DIR}/projects/demo/assets")
   endif()
 endif()
 

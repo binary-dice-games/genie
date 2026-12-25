@@ -196,12 +196,16 @@ add_library(genie_toolchains STATIC
   toolchains/thread_pool.hpp
   toolchains/thread_pool.cpp
   toolchains/json_write.hpp
+  toolchains/shader_compile.hpp
+  toolchains/shader_compile.cpp
   toolchains/shader_toolchain.hpp
   toolchains/shader_toolchain.cpp
   toolchains/postfx_toolchain.hpp
   toolchains/postfx_toolchain.cpp
   render/post_shader_prelude.hpp
   render/post_shader_prelude.cpp
+  render/sprite_shader_prelude.hpp
+  render/sprite_shader_prelude.cpp
   toolchains/font_toolchain.hpp
   toolchains/font_toolchain.cpp
   toolchains/script_toolchain.hpp
@@ -380,6 +384,8 @@ add_library(genie_core STATIC
   assets/video_asset.cpp
   assets/script_asset.hpp
   assets/script_asset.cpp
+  render/png_tag.hpp
+  render/png_tag.cpp
   render/png_encode.hpp
   render/png_encode.cpp
   assets/asset_manager.hpp
@@ -470,6 +476,10 @@ add_library(genie_core STATIC
   logging/genie_log.cpp
   editor/scene_path.hpp
   editor/scene_path.cpp
+  editor/asset_preview_scene.hpp
+  editor/asset_preview_scene.cpp
+  editor/asset_preview_settings.hpp
+  editor/asset_preview_settings.cpp
   editor/scene_preview.hpp
   editor/scene_preview.cpp
   editor/world_commands.hpp
@@ -646,6 +656,8 @@ add_library(genie_core STATIC
   imgui/shadow_pass.cpp
   imgui/occlusion_pass.hpp
   imgui/occlusion_pass.cpp
+  imgui/pipeline_guard.hpp
+  imgui/pipeline_guard.cpp
   imgui/post_processing.hpp
   imgui/post_processing.cpp
   imgui/sight_pass.hpp
@@ -656,6 +668,8 @@ add_library(genie_core STATIC
   imgui/timeline_renderer.cpp
   imgui/memory_bar.hpp
   imgui/memory_bar.cpp
+  imgui/asset_preview.hpp
+  imgui/asset_preview.cpp
   imgui/sprite_pivot_editor.hpp
   imgui/sprite_pivot_editor.cpp
   imgui/atlas_coverage_map.hpp
@@ -947,6 +961,21 @@ add_custom_command(
   VERBATIM)
 target_sources(genie_core PRIVATE ${genie_icons_header})
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genie_icons)
+
+# Art of the effect and shader previews (spec/62_shader_thumbnails/DESIGN.md
+# section 4), embedded the same way.
+set(genie_preview_dir ${CMAKE_CURRENT_SOURCE_DIR}/../resources/embedded/preview)
+set(genie_preview_header ${CMAKE_CURRENT_BINARY_DIR}/genie_icons/genie_preview_art.h)
+file(GLOB genie_preview_files CONFIGURE_DEPENDS ${genie_preview_dir}/*.png)
+add_custom_command(
+  OUTPUT "${genie_preview_header}"
+  COMMAND "${CMAKE_COMMAND}" -DIN_DIR=${genie_preview_dir} -DGLOB=*.png
+          -DOUT_FILE=${genie_preview_header} -DVAR_NAME=genie_preview_art
+          -P "${CMAKE_SOURCE_DIR}/cmake/bundle2header.cmake"
+  DEPENDS ${genie_preview_files} "${CMAKE_SOURCE_DIR}/cmake/bundle2header.cmake"
+  COMMENT "Embedding genie preview art"
+  VERBATIM)
+target_sources(genie_core PRIVATE ${genie_preview_header})
 endif()
 
 # Video playback (spec/16_video/DESIGN.md): Ogg Theora video + Vorbis audio,
@@ -969,7 +998,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp
@@ -980,6 +1009,8 @@ if(GENIE_PLAYER_ONLY)
     animation/animation_data.cpp
     render/post_shader_prelude.hpp
     render/post_shader_prelude.cpp
+    render/sprite_shader_prelude.hpp
+    render/sprite_shader_prelude.cpp
   )
   target_compile_definitions(genie_core PUBLIC GENIE_PLAYER_ONLY)
 endif()

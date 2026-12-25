@@ -64,6 +64,8 @@ std::vector<uint8_t> encode_shader(const shader_data& data) {
     return n;
   });
   (*root)[key_t{"textures"}] = make_string_list(data.textures);
+  (*root)[key_t{"fragment_glsl"}] = data.fragment_glsl;
+  (*root)[key_t{"prelude_version"}] = data.prelude_version;
   return write(kShaderFormat, *root);
 }
 
@@ -80,6 +82,8 @@ shader_data decode_shader(const uint8_t* bytes, size_t size) {
       data.params.push_back(std::move(p));
     });
     data.textures = read_string_list(root, "textures");
+    data.fragment_glsl = get<std::string>(root, "fragment_glsl");
+    data.prelude_version = get<int32_t>(root, "prelude_version");
     return data;
   });
 }
@@ -95,6 +99,8 @@ shader_data shader_from_json(const std::string& text) {
     throw std::runtime_error("a shader manifest must be a JSON object");
   shader_data data;
   data.fragment_spv = doc.value("fragment_spv", std::string{});
+  data.fragment_glsl = doc.value("fragment_glsl", std::string{});
+  data.prelude_version = doc.value("prelude_version", 0);
   if (auto params = doc.find("params"); params != doc.end() && params->is_array()) {
     for (const auto& e : *params) {
       if (!e.is_object())

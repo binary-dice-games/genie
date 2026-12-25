@@ -20,6 +20,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -52,6 +53,9 @@ struct post_frame_inputs {
   std::vector<std::array<float, 8>> lights;
   double time_seconds = 0.0;  ///< Seconds since start (game and real time).
   uint64_t frame_index = 0;   ///< Monotonic frame counter (state expiry, seed).
+  /// The frame number and seed effects see, instead of `frame_index`: a
+  /// repeatable render sets it, while expiry keeps counting real frames.
+  std::optional<uint64_t> shader_frame;
 };
 
 /// @brief Resolves an effect texture's asset path to a GPU texture, or null.
@@ -64,6 +68,9 @@ struct post_frame_result {
   int width = 0;
   int height = 0;
   int passes_run = 0;               ///< GPU passes this call issued (tests).
+  int effects_run = 0;              ///< Slots whose effect ran.
+  int effects_failed = 0;           ///< Slots passed through: a pipeline failed to build.
+  std::string error;                ///< The compiler's message of the last failed slot.
 };
 
 /**
@@ -87,6 +94,21 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
  *        released with the state. @p slot distinguishes the targets.
  */
 uint64_t reserve_post_target(deferred_capable_renderer& gpu, uint64_t state_key, uint32_t slot);
+
+/// @brief Forgets what chain state @p state_key remembers of earlier frames
+///        (history, feedback, motion, clock), keeping its targets.
+void reset_post_state(deferred_capable_renderer& gpu, uint64_t state_key);
+
+/// @brief Drops chain state @p state_key and its targets. No-op if there is
+///        none. Not while one of its textures is still to be drawn this frame.
+void release_post_state(deferred_capable_renderer& gpu, uint64_t state_key);
+
+/// @brief Copies @p source into the persistent target @p target_id
+///        (`gpu_pass_desc::target_id`) of @p width x @p height, which the
+///        caller releases. Shared targets are reused by the next pass of the
+///        same shape, so an image kept beyond its render needs this.
+gpu_target_group copy_to_target(
+    deferred_capable_renderer& gpu, ImTextureID source, uint64_t target_id, int width, int height);
 
 /// @brief Last frame's camera view and object transforms, for the aux
 ///        pass's velocity (DESIGN 3.5); kept with the chain state.

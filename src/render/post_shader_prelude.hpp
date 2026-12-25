@@ -93,6 +93,18 @@ std::string sampler_glsl_name(const std::string& input);
 ///        `gl_` prefixes and not a built-in input name.
 bool is_valid_declared_name(const std::string& name);
 
+/// @brief Whether @p name is a plain GLSL identifier of at most 48
+///        characters, free of the reserved `__`.
+bool is_glsl_identifier(const std::string& name);
+
+/// @brief `float`, `vec2`, `vec3` or `vec4` for 1-4 @p components.
+const char* glsl_type(int32_t components);
+
+/// @brief GLSL helpers every prelude offers, here and in
+///        `sprite_shader_prelude.hpp`: `genie_luma`, `genie_hash`,
+///        `genie_noise`.
+const char* shared_helpers();
+
 /// @brief What one pass's prelude needs.
 struct pass_options {
   /// Sampler names in binding order (built-in inputs, `pass:<name>`, or a

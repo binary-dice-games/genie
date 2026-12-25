@@ -4,6 +4,7 @@
 ///        loader test of their own (spec/40_binary_baked_assets).
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_postfx.hpp"
+#include "src/baked/baked_shader.hpp"
 
 #include <gtest/gtest.h>
 
@@ -47,4 +48,22 @@ TEST(BakedPostfx, RejectsOtherBakedTypesAndJson) {
   EXPECT_THROW(baked::decode_postfx(reinterpret_cast<const uint8_t*>(json.data()), json.size()), baked::baked_error);
   EXPECT_THROW(baked::postfx_from_json("not json"), std::runtime_error);
   EXPECT_THROW(baked::postfx_from_json("[1, 2]"), std::runtime_error);
+}
+
+// ── .shader ──────────────────────────────────────────────────────────────────
+
+TEST(BakedShader, RoundTrip) {
+  baked::shader_data d = baked::shader_from_json(R"({"fragment_spv": "s.frag.spv",
+    "params": [{"name": "amount", "component_count": 2, "default_value": [0.5, 1], "usage": "Custom"},
+               {"name": "clock", "usage": "Time"}],
+    "textures": [{"name": "mask"}]})");
+  EXPECT_TRUE(d.fragment_glsl.empty());
+  EXPECT_EQ(d.prelude_version, 0); // a complete shader of the older form
+  auto bytes = baked::encode_shader(d);
+  EXPECT_EQ(baked::decode_shader(bytes.data(), bytes.size()), d);
+
+  d.fragment_glsl = "s.frag.glsl";
+  d.prelude_version = 7;
+  bytes = baked::encode_shader(d);
+  EXPECT_EQ(baked::decode_shader(bytes.data(), bytes.size()), d);
 }

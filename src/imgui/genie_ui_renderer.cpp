@@ -24,11 +24,13 @@
 #include "src/imgui/light_gizmo.hpp"
 #include "src/imgui/occlusion_pass.hpp"
 #include "src/imgui/shadow_pass.hpp"
+#include "src/imgui/pipeline_guard.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/imgui/sight_pass.hpp"
 #include "src/logging/genie_log.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/editor/object_templates.hpp"
+#include "src/imgui/asset_preview.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/world_view.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -140,6 +142,7 @@
 #ifdef GENIE_SDL3_GL_ENABLED
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/post_builtin_shaders.hpp"
+#include "src/render/sprite_shader_prelude.hpp"
 #endif
 
 namespace bdg::genie {
@@ -152,6 +155,7 @@ struct offscreen_capture {
   bool side = false;              ///< `offscreen_view::side`.
   bool skip_screen_space = false; ///< `offscreen_view::skip_screen_space`.
   view_heading heading = view_heading::north; ///< `offscreen_view::heading`.
+  const offscreen_view* view = nullptr;
 };
 thread_local offscreen_capture* g_offscreen = nullptr;
 
@@ -7237,6 +7241,8 @@ gpu_pipeline_desc geometry_pipeline_desc() {
 ///        monotonic clock, not scene/simulation time (genie has no single
 ///        authoritative "scene clock" elsewhere to reuse instead).
 float current_time_seconds() {
+  if (g_offscreen && g_offscreen->view->fixed_inputs)
+    return static_cast<float>(g_offscreen->view->fixed_inputs->time);
   using clock = std::chrono::steady_clock;
   static const clock::time_point start = clock::now();
   return std::chrono::duration<float>(clock::now() - start).count();
@@ -7285,10 +7291,9 @@ size_t geometry_uniform_buffer_size(shader_asset& shader) {
 }
 
 /// @brief `geometry_pipeline_desc()`, with its fragment stage swapped for
-///        @p shader's SPIR-V (if non-null and it has one). Only
-///        `sdl3_gpu_renderer` runs sprite shaders; `sdl3_gl_renderer`
-///        keeps the built-in fragment shader (it has no GLSL source for
-///        them).
+///        @p shader's SPIR-V and GLSL (if non-null). A complete `#version`
+///        shader (spec/62_shader_thumbnails section 3.1) has no GLSL: its
+///        GL fields keep the built-in values, see `runs_on()`.
 ///        `nullptr` (no shader assigned/resolved) returns the untouched
 ///        built-in pipeline -- zero behavior change from before this
 ///        feature existed.
@@ -7299,7 +7304,21 @@ gpu_pipeline_desc surface_geometry_pipeline_desc(shader_asset* shader) {
 #ifdef GENIE_SDL3_GPU_ENABLED
   if (!shader->fragment_spv().empty()) {
     desc.fragment_shader.bytecode = shader->fragment_spv();
-    desc.written_color_targets = 2; // sprite shaders write albedo and normal only
+    // Older, complete shaders write albedo and normal only.
+    if (shader->fragment_glsl().empty())
+      desc.written_color_targets = 2;
+  }
+#endif
+#ifdef GENIE_SDL3_GL_ENABLED
+  if (std::string glsl = shader->fragment_glsl(); !glsl.empty()) {
+    desc.fragment_shader.glsl_desktop_source = std::move(glsl);
+    desc.fragment_shader.glsl_uniform_block = std::string(sprite_shader::kUniformBlock);
+    std::vector<std::string> textures;
+    for (size_t i = 0; i < shader->texture_count(); ++i) {
+      shader_texture_desc* texture = shader->texture_at(i);
+      textures.push_back(texture ? texture->get_as<std::string>("name"_key, "") : std::string{});
+    }
+    desc.fragment_shader.glsl_sampler_names = sprite_shader::sampler_names(textures);
   }
 #endif
   // 2 fixed (albedo/normal, bindings 0-1) + this shader's own declared
@@ -7309,6 +7328,11 @@ gpu_pipeline_desc surface_geometry_pipeline_desc(shader_asset* shader) {
   desc.fragment_shader.sampler_count = 2 + static_cast<uint32_t>(shader->texture_count());
   desc.fragment_shader.uniform_buffer_size = static_cast<uint32_t>(geometry_uniform_buffer_size(*shader));
   return desc;
+}
+
+/// @brief Whether @p shader has a form @p gpu can run.
+bool runs_on(const shader_asset& shader, const deferred_capable_renderer& gpu) {
+  return gpu.uses_glsl() ? !shader.fragment_glsl().empty() : !shader.fragment_spv().empty();
 }
 
 /// @brief Packs @p shader's declared `"params"` list into a std140-layout
@@ -7697,6 +7721,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       GENIE_PERF_SCOPE(thumbnails);
       gs.thumbnails->pump(r, mgs); // the editor is in edit mode while browsing assets
     }
+    if (gs.asset_preview)
+      gs.asset_preview->collect(r);
 #endif // GENIE_PLAYER_ONLY
     publish_session_counters(gs, active.get());
     return;
@@ -7870,6 +7896,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(thumbnails);
     gs.thumbnails->pump(r, mgs);
   }
+  if (gs.asset_preview)
+    gs.asset_preview->collect(r);
 #endif // GENIE_PLAYER_ONLY
   publish_session_counters(gs, active.get());
 }
@@ -7950,7 +7978,9 @@ bool render_scene_offscreen(wish::imgui_renderer& r, const wish::context& s, con
     (*node)["camera_height"_key] = -view.center_y;
   (*node)["camera_zoom"_key] = view.zoom;
 
-  offscreen_capture capture{&rgba, false, view.side, view.skip_screen_space, view.heading};
+  offscreen_capture capture{&rgba, false, view.side, view.skip_screen_space, view.heading, &view};
+  if (view.report)
+    *view.report = {};
   g_offscreen = &capture;
   try {
     render_viewport_deferred(r, *node, s);
@@ -8129,7 +8159,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 #ifdef GENIE_PLAYER_ONLY
   constexpr int32_t solo_slot = -1;
 #else
-  const int32_t solo_slot = gs.editor_manager ? gs.editor_manager->post_solo_slot() : -1;
+  // A debug aid for the views on screen, not for thumbnails and previews.
+  const int32_t solo_slot = gs.editor_manager && !g_offscreen ? gs.editor_manager->post_solo_slot() : -1;
 #endif
   if (game_view) {
     game_cam = resolve_game_camera(*sc, float(width), float(height), reference_size(node));
@@ -8186,10 +8217,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // long as its window, so its address keys it; render_scene_offscreen()
   // builds a transient node per call, so an offscreen render is keyed by
   // scene and size instead.
+  const uint64_t custom_key = g_offscreen ? g_offscreen->view->state_key : 0;
   const uint64_t node_key = g_offscreen
       ? static_cast<uint64_t>(std::hash<std::string>{}(scene_name)) * 31u + static_cast<uint64_t>(width)
       : static_cast<uint64_t>(reinterpret_cast<uintptr_t>(&node));
-  const uint64_t post_state_key = (node_key * 1099511628211ull) ^ game_cam.object_id;
+  const uint64_t post_state_key = custom_key ? custom_key : (node_key * 1099511628211ull) ^ game_cam.object_id;
   const uint64_t post_generation = game_cam.component ? game_cam.component->history_generation() : 0;
 
   // Game UI layout (spec/44_game_ui section 5): Screen canvases follow the
@@ -8244,12 +8276,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // The window composite samples its targets at the end of the frame, so
   // Scene views of one size each need their own.
   constexpr int kSceneViewSlots = 16; // clear of the slots passes use themselves
-  const int view_slot = scene_view * kSceneViewSlots;
+  const int view_slot = g_offscreen ? g_offscreen->view->slot : scene_view * kSceneViewSlots;
   gpu_pass_desc gbuffer_desc{rw, rh, /*color_count=*/3};
   gbuffer_desc.slot = view_slot;
   gpu_target_group gbuffer = gpu->begin_gpu_pass(gbuffer_desc);
 
-  if (gs.event_manager)
+  // Offscreen renders (thumbnails, previews) are not the game's frames.
+  if (gs.event_manager && !g_offscreen)
     gs.event_manager->dispatch({"scene_will_render"_key});
 
   // The viewport's base view (reference plane); each layer draws with its
@@ -9178,10 +9211,27 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       std::vector<ImTextureID> textures{albedo_tex, normal_tex};
       std::vector<uint8_t> uniform_bytes;
       if (shader && vis.surface) {
-        pipeline = gpu->create_gpu_pipeline(surface_geometry_pipeline_desc(shader));
-        textures = build_geometry_textures(r, *shader, *vis.surface, *am, s, albedo_tex, normal_tex, white_tex);
-        uniform_bytes =
-            pack_geometry_uniforms(*shader, *vis.surface, camera_x, camera_y, float(rw), float(rh), primary_light);
+        // A shader that fails, or has no form for this backend, leaves the
+        // sprite to the built-in one.
+        gpu_pipeline_id custom = nullptr;
+        std::string shader_error;
+        if (runs_on(*shader, *gpu)) {
+          custom = try_create_pipeline(*gpu, surface_geometry_pipeline_desc(shader),
+              "sprite shader \"" + shader->get_as<std::string>("path"_key, "") + "\" is drawn as the built-in one",
+              &shader_error);
+        }
+        if (custom) {
+          pipeline = custom;
+          textures = build_geometry_textures(r, *shader, *vis.surface, *am, s, albedo_tex, normal_tex, white_tex);
+          uniform_bytes =
+              pack_geometry_uniforms(*shader, *vis.surface, camera_x, camera_y, float(rw), float(rh), primary_light);
+        }
+        if (g_offscreen && g_offscreen->view->report) {
+          offscreen_report& report = *g_offscreen->view->report;
+          ++(custom ? report.shader_draws : report.shader_fallbacks);
+          if (!custom)
+            report.error = shader_error;
+        }
       }
 
       // The piece's corners and image UVs (sprite_component::cell_piece(): a
@@ -9374,7 +9424,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   gpu->end_gpu_pass();
 
-  if (gs.event_manager)
+  if (gs.event_manager && !g_offscreen)
     gs.event_manager->dispatch({"scene_rendered"_key});
 
   // Layers drawn after post-processing: their own G-buffer and lighting
@@ -9451,6 +9501,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     }
     in.time_seconds = current_time_seconds();
     in.frame_index = gpu->frames_presented();
+    if (g_offscreen && g_offscreen->view->fixed_inputs) {
+      const offscreen_inputs& fixed = *g_offscreen->view->fixed_inputs;
+      in.time_seconds = fixed.time;
+      in.shader_frame = fixed.frame;
+      in.pointer = fixed.pointer;
+    }
     auto resolve_post_texture = [&](const std::string& path) -> ImTextureID {
       auto full = wish::file_service::resolve_or_fetch(
           path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
@@ -9463,14 +9519,28 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     count(perf::counter_id::render_passes, post.passes_run);
     count(perf::counter_id::draw_calls, post.passes_run);
     post_tex = post.texture;
-    if (gs.event_manager)
+    if (g_offscreen && g_offscreen->view->report) {
+      offscreen_report& report = *g_offscreen->view->report;
+      report.effects_run = post.effects_run;
+      report.effects_failed = post.effects_failed;
+      if (post.effects_failed > 0)
+        report.error = post.error;
+    }
+    if (gs.event_manager && !g_offscreen)
       gs.event_manager->dispatch({"post_processed"_key});
   }
 
   // Offscreen capture (render_scene_offscreen()): read the final image back
   // and skip the window composite and every overlay.
   if (g_offscreen) {
-    g_offscreen->done = gpu->read_gpu_target(final_group, 0, *g_offscreen->rgba);
+    const offscreen_view& view = *g_offscreen->view;
+    if (view.output_id) {
+      const gpu_target_group copy =
+          copy_to_target(*gpu, gpu->gpu_target_texture(final_group, 0), view.output_id, width, height);
+      if (view.report)
+        view.report->texture = gpu->gpu_target_texture(copy, 0);
+    }
+    g_offscreen->done = !view.readback || gpu->read_gpu_target(final_group, 0, *g_offscreen->rgba);
     return;
   }
 

@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "scanlines": [80], "curvature": [0.12] } },
   "sources": [
     {
       "role": "glow",

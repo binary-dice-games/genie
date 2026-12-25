@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "intensity": [1.8] } },
   "sources": [
     {
       "role": "bright",

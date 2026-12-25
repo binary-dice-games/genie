@@ -81,6 +81,11 @@ const std::vector<effect_source>& test_effects() {
           "void main() { pp_finish(texture(history0, v_uv)); }\n"},
       {"accumulate", R"("feedback": true, "passes": [{"name": "main", "inputs": ["feedback"]}])",
           "void main() { vec4 f = texture(feedback, v_uv); pp_finish(vec4(f.r + 0.1, 0.0, 0.0, 1.0)); }\n"},
+      {"trail", R"("feedback": true, "passes": [{"name": "main", "inputs": ["source", "feedback"]}])",
+          "void main() {\n"
+          "  float t = fract(pp_time.x + pp_time.w * 0.13 + pp_seed) + pp_pointer.x;\n"
+          "  pp_finish(vec4(texture(source, v_uv).rgb * t * 0.3 + texture(feedback, v_uv).rgb * 0.7, 1.0));\n"
+          "}\n"},
       {"checker", R"("passes": [{"name": "main"}])",
           "void main() {\n"
           "  vec2 cell = floor(v_uv * pp_output_size.xy);\n"
@@ -300,6 +305,23 @@ class PostProcessingRenderTest : public ::testing::TestWithParam<backend> {
     return {p[0], p[1], p[2], p[3]};
   }
 
+  /// @brief One frame of the scene as @p view says; returns its pixels.
+  std::vector<uint8_t> offscreen(genie::offscreen_view view, int size = 16) {
+    std::vector<uint8_t> rgba;
+    view.use_scene_camera = true;
+    in_frame([&] { EXPECT_TRUE(genie::render_scene_offscreen(*renderer_, *gs_, "PostScene", size, view, rgba)); });
+    return rgba;
+  }
+
+  template <typename Fn>
+  void in_frame(Fn&& fn) {
+    renderer_->begin_frame();
+    ImGui::Begin("post test");
+    fn();
+    ImGui::End();
+    renderer_->end_frame();
+  }
+
   /// @brief Pixels of the last frame within @p tol of (@p r, @p g, @p b).
   int count_color(float r, float g, float b, int tol = 40) const {
     int n = 0;
@@ -393,6 +415,83 @@ TEST_P(PostProcessingRenderTest, FeedbackAccumulatesAcrossFrames) {
   EXPECT_NEAR(frame()[0], (kBackground[0] + 0.1f) * 255.0f, 3); // no feedback yet: the input
   EXPECT_NEAR(frame()[0], (kBackground[0] + 0.2f) * 255.0f, 3);
   EXPECT_NEAR(frame()[0], (kBackground[0] + 0.3f) * 255.0f, 3);
+}
+
+// ── Repeatable renders (spec/62_shader_thumbnails/DESIGN.md section 5.1) ────
+
+TEST_P(PostProcessingRenderTest, FixedInputsRepeatExactly) {
+  cam_->add_effect(fx("trail"));
+  constexpr uint64_t kKey = 4242;
+  const auto run = [&](bool other_views) {
+    in_frame([&] { genie::release_post_state(*gpu_, kKey); });
+    std::vector<uint8_t> last;
+    for (uint64_t i = 0; i < 4; ++i) {
+      genie::offscreen_view view;
+      view.fixed_inputs = genie::offscreen_inputs{1.0 + static_cast<double>(i) / 60.0, i, {}};
+      view.state_key = kKey;
+      last = offscreen(view);
+      if (other_views)
+        frame(24);
+    }
+    return last;
+  };
+  const auto first = run(false);
+  // Long after, and with another viewport's chain in between: neither the
+  // frame counter nor the other chain's expiry reaches this one.
+  for (int i = 0; i < 150; ++i)
+    in_frame([] {});
+  EXPECT_EQ(run(true), first);
+  genie::offscreen_view later;
+  later.fixed_inputs = genie::offscreen_inputs{1.3, 9, {}};
+  later.state_key = kKey;
+  EXPECT_NE(offscreen(later), first);
+}
+
+TEST_P(PostProcessingRenderTest, TheReportSaysWhatRan) {
+  genie::offscreen_report report;
+  genie::offscreen_view view;
+  view.report = &report;
+  view.readback = false;
+  cam_->add_effect(fx("invert"));
+  EXPECT_TRUE(offscreen(view).empty()) << "nothing is read back";
+  EXPECT_EQ(report.effects_run, 1);
+  EXPECT_EQ(report.effects_failed, 0);
+  if (GetParam() == backend::gpu)
+    return; // invalid SPIR-V is undefined behaviour for the Vulkan driver
+  const auto dir = gs_->resource_dir / "postfx";
+  std::filesystem::copy_file(dir / "passthrough.postfx", dir / "broken.postfx");
+  std::ofstream(dir / "passthrough.main.frag.glsl", std::ios::trunc) << "#version 330 core\nnonsense\n";
+  ASSERT_TRUE(wait_loaded(*gs_->asset_manager, fx("broken")));
+  cam_->add_effect(fx("broken"));
+  offscreen(view);
+  EXPECT_EQ(report.effects_run, 1);
+  EXPECT_EQ(report.effects_failed, 1);
+  EXPECT_FALSE(report.error.empty());
+}
+
+TEST_P(PostProcessingRenderTest, AnOutputTargetKeepsItsPicture) {
+  cam_->add_effect(fx("passthrough"));
+  std::vector<uint8_t> kept, other;
+  in_frame([&] {
+    genie::offscreen_report report;
+    genie::offscreen_view view;
+    view.use_scene_camera = true;
+    view.readback = false;
+    view.output_id = 99;
+    view.report = &report;
+    EXPECT_TRUE(genie::render_scene_offscreen(*renderer_, *gs_, "PostScene", 16, view, kept));
+    ASSERT_TRUE(report.texture);
+    // Another view of the same size, in another colour.
+    (*cam_)["background_color"_key] = std::vector<float>{1.0f, 0.0f, 0.0f, 1.0f};
+    genie::offscreen_view second;
+    second.use_scene_camera = true;
+    second.slot = 1;
+    EXPECT_TRUE(genie::render_scene_offscreen(*renderer_, *gs_, "PostScene", 16, second, other));
+    EXPECT_TRUE(gpu_->read_gpu_target(genie::copy_to_target(*gpu_, report.texture, 98, 16, 16), 0, kept));
+  });
+  ASSERT_EQ(kept.size(), other.size());
+  EXPECT_NEAR(kept[0], kBackground[0] * 255.0f, 3);
+  EXPECT_NEAR(other[0], 255, 3);
 }
 
 TEST_P(PostProcessingRenderTest, InternalResolutionUpscalesWithHardTexelEdges) {

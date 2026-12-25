@@ -1,6 +1,6 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
+  "preview": { "params": { "radius": [6] } },
   "sources": [
     {
       "role": "main",

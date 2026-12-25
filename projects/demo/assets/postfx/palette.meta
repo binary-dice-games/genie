@@ -1,6 +1,5 @@
 {
   "toolchain": "postfx",
-  "thumbnail": false,
   "sources": [
     {
       "role": "main",

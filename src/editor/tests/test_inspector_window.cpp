@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/imgui/asset_preview.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
@@ -1478,6 +1479,55 @@ TEST_F(InspectorCameraEffectsTest, SelectingAnEffectAssetEditsItsDefaultsUndoabl
   EXPECT_FLOAT_EQ(fx->definition()->params[0].default_value[0], 1.5f);
   ctx_->editor_manager->undo(*ctx_);
   EXPECT_NE(fx->definition()->params[0].default_value[0], 1.5f);
+}
+
+// ── Live preview (spec/62_shader_thumbnails/DESIGN.md section 8) ─────────────
+
+TEST_F(InspectorCameraEffectsTest, AnEffectHasAPreviewThatKnowsItsRows) {
+  write_test_effect(*ctx_);
+  ctx_->editor_manager->select_asset("PostEffectAsset", "postfx/fx.postfx");
+  pump();
+  auto view = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(view);
+  EXPECT_EQ(view->as<bison::key_t>(dynamic::CLASS), "AssetPreview"_key);
+  EXPECT_EQ(view->get_as<std::string>("asset"_key, ""), "postfx/fx.postfx");
+
+  ASSERT_TRUE(ctx_->asset_preview);
+  EXPECT_EQ(ctx_->asset_preview->path(), "postfx/fx.postfx");
+  auto row = find_table_value_widget(find_element("vbox.sections.effect.fields"), "Strength");
+  ASSERT_TRUE(row);
+  ASSERT_EQ(ctx_->asset_preview->rows().size(), 1u);
+  EXPECT_EQ(ctx_->asset_preview->rows()[0].name, "strength");
+  EXPECT_EQ(ctx_->asset_preview->rows()[0].widget.lock().get(), row.get());
+
+  // An edit reloads the effect, which may rebuild the rows: they are bound
+  // again, and playback is not reset.
+  ctx_->asset_preview->set_playing(false);
+  const size_t undo_steps = ctx_->editor_manager->undo_depth();
+  dynamic payload;
+  payload["value"_key] = 1.5f;
+  ctx_->top_level_handlers.at(root_)->on_event(
+      (*row)["__wish_id"_key].as<bison::key_t>(), "changed"_key, std::move(payload));
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), undo_steps + 1);
+  ctx_->editor_manager->notify_asset_loaded("PostEffectAsset", "postfx/fx.postfx");
+  pump();
+  row = find_table_value_widget(find_element("vbox.sections.effect.fields"), "Strength");
+  ASSERT_EQ(ctx_->asset_preview->rows().size(), 1u);
+  EXPECT_EQ(ctx_->asset_preview->rows()[0].widget.lock().get(), row.get());
+  EXPECT_FALSE(ctx_->asset_preview->playing());
+}
+
+TEST_F(InspectorCameraEffectsTest, OnlyEffectsAndShadersHaveAPreview) {
+  const auto dir = ctx_->resource_dir / "shaders";
+  std::filesystem::create_directories(dir);
+  std::ofstream(dir / "s.shader", std::ios::binary) << bdg::genie::test::baked_shader(R"({"params": []})");
+  std::ofstream(ctx_->resource_dir / "sound.wav") << "RIFF";
+  ctx_->editor_manager->select_asset("ShaderAsset", "shaders/s.shader");
+  pump();
+  EXPECT_TRUE(find_element("vbox.sections.preview.view"));
+  ctx_->editor_manager->select_asset("SoundAsset", "sound.wav");
+  pump();
+  EXPECT_FALSE(find_element("vbox.sections.preview.view"));
 }
 
 TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlots) {

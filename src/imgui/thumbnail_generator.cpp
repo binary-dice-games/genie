@@ -6,10 +6,13 @@
 #ifdef WISH_IMGUI_ENABLED
 
 #include "src/assets/asset_manager.hpp"
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_postfx.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/render/png_encode.hpp"
+#include "src/render/png_tag.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/pose_component.hpp"
@@ -42,6 +45,9 @@ using namespace bdg::bison;
 namespace {
 
 constexpr int kThumbnailSize = 128;
+constexpr int kAssetRenderSize = 2 * kThumbnailSize; ///< Of effects and shaders.
+constexpr int kAssetSlot = 8000; ///< Pass slot, clear of the views of the frame.
+constexpr const char* kAssetPreviewKeyword = "genie:asset_preview"; ///< Of the PNG text chunk.
 constexpr int kMaxFramesPerJob = 240; ///< gives up waiting for asset loads
 const key_t kScratchScene{"__thumbnail_scene"};
 
@@ -97,6 +103,22 @@ bool any_visible_pixel(const std::vector<uint8_t>& rgba) {
   return false;
 }
 
+/// @brief Replaces @p target by @p bytes in one step; nothing if empty.
+bool write_file_atomically(const std::filesystem::path& target, const std::vector<uint8_t>& bytes) {
+  if (bytes.empty())
+    return false;
+  auto tmp = target;
+  tmp += ".tmp";
+  {
+    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!out)
+      return false;
+  }
+  std::error_code ec;
+  std::filesystem::rename(tmp, target, ec);
+  return !ec;
+}
 
 } // namespace
 
@@ -107,19 +129,7 @@ thumbnail_generator::write_result thumbnail_generator::write_png_atomically(
   auto png = encode_png_rgba(rgba.data(), width, height, width * 4);
   if (info)
     png = tag_scene_preview(png, *info);
-  if (png.empty())
-    return result;
-  auto tmp = target;
-  tmp += ".tmp";
-  {
-    std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-    out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-    if (!out)
-      return result;
-  }
-  std::error_code ec;
-  std::filesystem::rename(tmp, target, ec);
-  result.ok = !ec;
+  result.ok = write_file_atomically(target, png);
   return result;
 }
 
@@ -127,6 +137,13 @@ thumbnail_generator::write_result thumbnail_generator::write_outputs(
     const std::string& path, const outputs& out, const std::vector<uint8_t>& rgba, int width, int height) {
   std::vector<uint8_t> small = rgba;
   int w = width, h = height;
+  if (out.asset) {
+    // Rendered at twice the size: patterns as fine as a pixel survive.
+    small = halve_scene_preview(small, w, h);
+    const auto png = tag_png(
+        encode_png_rgba(small.data(), w, h, w * 4), kAssetPreviewKeyword, std::to_string(kAssetPreviewVersion));
+    return {path, write_file_atomically(out.thumbnail, png)};
+  }
   if (!out.preview.empty())
     for (int level = 1; level <= scene_preview_max_level(width, height); ++level) {
       small = halve_scene_preview(small, w, h);
@@ -161,6 +178,12 @@ bool thumbnail_generator::is_direct(const std::string& path) {
 }
 
 void thumbnail_generator::request(const std::string& path) {
+  // One that failed is tried again once its file was written again.
+  if (const auto failed = failed_.find(path);
+      failed != failed_.end() && failed->second != write_time_of(std::filesystem::path(resource_dir_) / path)) {
+    failed_.erase(failed);
+    known_.erase(path);
+  }
   if (!known_.insert(path).second)
     return;
   if (has_suffix(path, ".scene")) {
@@ -170,6 +193,10 @@ void thumbnail_generator::request(const std::string& path) {
     return;
   }
   (is_direct(path) ? direct_queue_ : queue_).push_back(path);
+}
+
+void thumbnail_generator::request_after_edit(const std::string& path) {
+  edited_[path] = kEditSettleFrames;
 }
 
 void thumbnail_generator::start_direct(context& gs, const std::string& path) {
@@ -209,11 +236,20 @@ std::vector<std::string> thumbnail_generator::take_finished() {
 }
 
 bool thumbnail_generator::busy() const {
-  return !queue_.empty() || !direct_queue_.empty() || current_ || !writers_.empty();
+  return !queue_.empty() || !direct_queue_.empty() || current_ || !writers_.empty() || !edited_.empty();
 }
 
 bool thumbnail_generator::start(context& gs, const std::string& path) {
   std::shared_ptr<scene> sc;
+  if (is_previewable_asset(path)) {
+    if (!asset_scene_)
+      asset_scene_ = std::make_unique<asset_preview_scene>("__thumbnail_asset", kAssetSlot);
+    asset_scene_->show(gs, path);
+    current_ = std::make_unique<job>();
+    current_->path = path;
+    current_->asset = true;
+    return true;
+  }
   if (const auto preview = parse_scene_preview_file(path)) {
     sc = scene::load(preview->first, gs.resource_dir);
   } else if (has_suffix(path, ".prefab")) {
@@ -245,6 +281,7 @@ void thumbnail_generator::finish(context& gs, bool ok, std::vector<uint8_t> rgba
   const auto info = current_->info;
   const bool whole = current_->whole;
   const int width = current_->width, height = current_->height;
+  const bool asset = current_->asset;
   current_.reset();
   if (!ok || !any_visible_pixel(rgba)) {
     log_warning(kLogAssets, "thumbnail: nothing to draw for " + path);
@@ -259,11 +296,81 @@ void thumbnail_generator::finish(context& gs, bool ok, std::vector<uint8_t> rgba
       out.thumbnail = gs.resource_dir / (preview->first + ".thumbnail.png");
   } else {
     out.thumbnail = gs.resource_dir / (path + ".thumbnail.png");
+    out.asset = asset;
   }
   writers_.push_back(
       std::async(std::launch::async, [path, out, width, height, rgba = std::move(rgba)]() -> write_result {
         return write_outputs(path, out, rgba, width, height);
       }));
+}
+
+void thumbnail_generator::step_asset(wish::imgui_renderer& r, context& gs) {
+  job& j = *current_;
+  asset_preview_scene& preview = *asset_scene_;
+  const auto give_up = [&](const std::string& why) {
+    log_warning(kLogAssets, "thumbnail: " + j.path + ": " + why);
+    failed_[j.path] = write_time_of(gs.resource_dir / j.path);
+    current_.reset();
+  };
+  std::string error;
+  const auto status = preview.poll(gs, error);
+  if (status == asset_preview_scene::status::failed)
+    return give_up(error);
+  if (status == asset_preview_scene::status::loading) {
+    if (j.frames >= kMaxFramesPerJob)
+      give_up("it does not load");
+    return;
+  }
+  if (j.next_frame < 0) {
+    const bool warm = preview.warm_up(r, gs, kAssetRenderSize);
+    if (warm || j.frames >= kMaxFramesPerJob)
+      j.next_frame = 0;
+    return;
+  }
+  std::vector<uint8_t> rgba;
+  if (!preview.render_still(r, gs, j.next_frame, {kAssetRenderSize, {}, 0, &rgba}))
+    return give_up("offscreen rendering is unavailable");
+  if (!preview.took_part())
+    return give_up("not made, " + (preview.report().error.empty()
+                                          ? std::string{"it does not run on this renderer"}
+                                          : preview.report().error));
+  if (++j.next_frame < preview.frames())
+    return;
+  j.width = j.height = kAssetRenderSize;
+  finish(gs, true, std::move(rgba));
+}
+
+bool asset_thumbnail_current(const std::filesystem::path& thumbnail) {
+  const auto tag = read_png_tag(thumbnail, kAssetPreviewKeyword);
+  return tag && tag->text == std::to_string(kAssetPreviewVersion);
+}
+
+std::string effect_base(const std::filesystem::path& file) {
+  try {
+    const auto bytes = baked::read_file(file);
+    return baked::decode_postfx(bytes.data(), bytes.size()).base;
+  } catch (const std::exception&) {
+    return {}; // not a current effect
+  }
+}
+
+void refresh_asset_thumbnail(context& gs, const std::string& path) {
+  if (!is_previewable_asset(path))
+    return;
+  std::vector<std::string> paths{path};
+  if (has_suffix(path, ".postfx")) {
+    std::error_code ec;
+    for (std::filesystem::recursive_directory_iterator it(gs.resource_dir, ec), end; !ec && it != end;
+         it.increment(ec)) {
+      if (it->path().extension() != ".postfx")
+        continue;
+      if (effect_base(it->path()) == path)
+        paths.push_back(it->path().lexically_relative(gs.resource_dir).generic_string());
+    }
+  }
+  for (const std::string& p : paths)
+    if (thumbnail_wanted(gs, p))
+      thumbnails_of(gs).request_after_edit(p);
 }
 
 thumbnail_generator& thumbnails_of(context& gs) {
@@ -292,6 +399,21 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   // for as long as there is work (renders, texture loads, file writes).
   if (busy())
     gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+
+  for (auto it = edited_.begin(); it != edited_.end();) {
+    if (--it->second > 0) {
+      ++it;
+      continue;
+    }
+    // One being made now shows the values from before the edit.
+    if (current_ && current_->path == it->first)
+      current_.reset();
+    if (std::find(queue_.begin(), queue_.end(), it->first) == queue_.end()) {
+      known_.insert(it->first);
+      queue_.push_back(it->first);
+    }
+    it = edited_.erase(it);
+  }
 
   bool wrote = false;
   for (auto it = writers_.begin(); it != writers_.end();) {
@@ -330,8 +452,14 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
     return;
   if (!current_) {
     // Each write holds an image of up to 16 MB.
-    if (queue_.empty() || writers_.size() >= 2)
+    if (queue_.empty() || writers_.size() >= 2) {
+      if (asset_scene_ && queue_.empty()) {
+        if (auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r))
+          asset_scene_->release(*gpu);
+        asset_scene_.reset();
+      }
       return;
+    }
     const std::string path = queue_.front();
     queue_.pop_front();
     try {
@@ -344,6 +472,10 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
 
   job& j = *current_;
   ++j.frames;
+  if (j.asset) {
+    step_asset(r, gs);
+    return;
+  }
 
   // The scratch scene is registered only around the render so no per-frame
   // manager ever ticks it.

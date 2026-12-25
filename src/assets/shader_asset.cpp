@@ -9,7 +9,7 @@
 #include "src/logging/genie_log.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/editor/editor_icons.hpp"
-
+#include "src/render/sprite_shader_prelude.hpp"
 
 namespace bdg::genie {
 
@@ -101,8 +101,15 @@ bool shader_asset::load_contents(const std::filesystem::path& resolved_path) {
   }
 
   std::filesystem::path base_dir = resolved_path.parent_path();
-  if (!try_load_sibling_bytes(base_dir, manifest.fragment_spv, fragment_spv_))
+  if (!manifest.fragment_glsl.empty() && manifest.prelude_version != sprite_shader::kPreludeVersion) {
+    log_error(kLogAssets, resolved_path.string() + ": baked for another version of genie; rebake it");
     return false;
+  }
+  std::vector<uint8_t> glsl;
+  if (!try_load_sibling_bytes(base_dir, manifest.fragment_spv, fragment_spv_) ||
+      !try_load_sibling_bytes(base_dir, manifest.fragment_glsl, glsl))
+    return false;
+  fragment_glsl_.assign(glsl.begin(), glsl.end());
   if (fragment_spv_.empty())
     return false; // No usable fragment shader.
 
