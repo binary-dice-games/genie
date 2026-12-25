@@ -67,7 +67,8 @@ gestures; spatialized sound and music crossfades.
 [Input](spec/12_input/DESIGN.md), [audio](spec/10_audio/DESIGN.md)
 
 **Scripting.** Sandboxed Python behaviours (PocketPy) with lifecycle, physics
-and input callbacks and coroutines; C++ coroutines for engine-side logic.
+and input callbacks, coroutines and Inspector parameters (captions, ranges,
+dropdowns); C++ coroutines for engine-side logic.
 [Guide](docs/scripting.md)
 
 **Game UI and localization.** Menus, HUDs and dialogs from scene components:

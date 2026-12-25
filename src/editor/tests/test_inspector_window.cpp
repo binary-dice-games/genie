@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "src/imgui/asset_preview.hpp"
+#include "src/assets/script_asset.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
@@ -1406,6 +1407,107 @@ TEST_F(InspectorWindowTest, AScriptShowsAParameterTableOnlyWhenItHasParameters) 
   auto params = find_element(base + ".slot1.params");
   ASSERT_TRUE(params);
   EXPECT_TRUE(find_table_value_widget(params, "speed") || find_table_value_widget(params, "Speed"));
+}
+
+TEST_F(InspectorWindowTest, ScriptParamAttributesPickTheWidgets) {
+  std::filesystem::create_directories(ctx_->resource_dir / "scripts");
+  auto source = [](const std::string& max) {
+    return std::string{} + "from genie import Behaviour, Param\n"
+                           "class Decorated(Behaviour):\n"
+                           "    speed: float = Param(70.0, 'Walk Speed', hint='Units per second',\n"
+                           "                         category='Movement', range=(0, " + max + "))\n"
+                           "    mode: str = Param('Idle', 'Mode', options=['Idle', 'Walk'])\n"
+                           "    team: int = Param(1, 'Team', options={'Red': 1, 'Blue': 5})\n"
+                           "    count: int = Param(2, 'Count', range=(0, 9))\n"
+                           "    secret: int = Param(4, 'Secret', hidden=True)\n"
+                           "    undecorated_total: int = 3\n";
+  };
+  std::ofstream(ctx_->resource_dir / "scripts/decorated.py") << source("500");
+  auto ref = create_object("Scripted");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "ScriptComponent"_key));
+  ctx_->editor_manager->select(ref);
+  pump();
+  const std::string base = "vbox.sections.c" + std::to_string(("ScriptComponent"_key).id);
+  dynamic drop;
+  drop["payload"_key] = std::string{"ScriptAsset|scripts/decorated.py"};
+  fire(base + ".slot_add", "dropped"_key, std::move(drop));
+  pump();
+
+  auto* scripts = dynamic_cast<genie::script_component*>(
+      genie::resolve_object(*ctx_, ref)->find_component("ScriptComponent"_key));
+  auto saved = [&] { return scripts->slot(0)->get_as<dynamic_ptr>("params"_key, dynamic_ptr{nullptr}); };
+  auto param = [&](const std::string& name) {
+    return find_table_value_widget(find_element(base + ".slot0.params"), name);
+  };
+  auto pick = [&](const std::string& name, const std::string& text) {
+    dynamic payload;
+    payload["value"_key] = int32_t{0};
+    payload["text"_key] = text;
+    fire_on(param(name), "changed"_key, std::move(payload));
+    pump();
+  };
+
+  ASSERT_TRUE(param("Count"));
+  EXPECT_EQ(param("Count")->class_key(), "SliderInt"_key);
+  EXPECT_FALSE(param("Secret"));
+
+  // A category is a collapsible group of its own.
+  EXPECT_FALSE(param("Walk Speed"));
+  auto group = find_element(base + ".slot0.category0");
+  ASSERT_TRUE(group);
+  EXPECT_EQ(group->get_as<std::string>("label"_key), "Movement");
+  auto speed = [&] {
+    return find_table_value_widget(find_element(base + ".slot0.category0.params"), "Walk Speed");
+  };
+  ASSERT_TRUE(speed());
+  EXPECT_FLOAT_EQ(speed()->get_as<float>("max"_key), 500.0f);
+  dynamic edit;
+  edit["value"_key] = 80.0f;
+  fire_on(speed(), "changed"_key, std::move(edit));
+  pump();
+  EXPECT_FLOAT_EQ(saved()->get_as<float>("speed"_key), 80.0f);
+
+  // A name no C++ code registered as a key is saved under itself.
+  dynamic total;
+  total["value"_key] = int32_t{8};
+  fire_on(param("undecorated_total"), "changed"_key, std::move(total));
+  pump();
+  EXPECT_EQ(saved()->get_as<int32_t>(bison::key_t{std::string{"undecorated_total"}}, 0), 8);
+
+  // Choices are dropdowns that save the parameter's own type.
+  ASSERT_TRUE(param("Mode"));
+  EXPECT_EQ(param("Mode")->class_key(), "Combo"_key);
+  EXPECT_EQ(param("Mode")->get_as<std::string>("items"_key), "Idle\nWalk");
+  pick("Mode", "Walk");
+  ASSERT_TRUE(saved()->findField("mode"_key)->is<std::string>());
+  EXPECT_EQ(saved()->get_as<std::string>("mode"_key), "Walk");
+  pick("Team", "Blue");
+  ASSERT_TRUE(saved()->findField("team"_key)->is<int32_t>());
+  EXPECT_EQ(saved()->get_as<int32_t>("team"_key), 5);
+  EXPECT_EQ(param("Team")->get_as<int32_t>("value"_key), 1);
+
+  // A reload that changes only an attribute is shown.
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(
+      std::shared_ptr<dynamic>{ctx_->asset_manager->load("scripts/decorated.py", "ScriptAsset"_key)});
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source(source("900")));
+  ctx_->editor_manager->clear_selection();
+  pump();
+  ctx_->editor_manager->select(ref);
+  pump();
+  ASSERT_TRUE(speed());
+  EXPECT_FLOAT_EQ(speed()->get_as<float>("max"_key), 900.0f);
+
+  // A saved value that is no longer a choice is shown, and kept.
+  scripts->set_param(0, "mode"_key, field{std::string{"Swim"}});
+  ctx_->editor_manager->clear_selection();
+  pump();
+  ctx_->editor_manager->select(ref);
+  pump();
+  EXPECT_EQ(param("Mode")->get_as<std::string>("items"_key), "Idle\nWalk\nSwim (not an option)");
+  EXPECT_EQ(param("Mode")->get_as<int32_t>("value"_key), 2);
+  pick("Mode", "Swim (not an option)");
+  EXPECT_EQ(saved()->get_as<std::string>("mode"_key), "Swim");
 }
 
 // ── Camera effect slots (spec/34_post_processing PLAN step 10) ───────────────

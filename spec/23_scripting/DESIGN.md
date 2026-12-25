@@ -376,6 +376,24 @@ class_name)`, which the Inspector uses (section 11). On instance creation,
 the defaults are overlaid with the slot's `params`. Unknown saved params
 are kept (a renamed param is not destroyed) but ignored, and logged once.
 
+**Parameter attributes.** `speed: float = Param(70.0, 'Walk Speed',
+range=(0, 500))` attaches bison attributes to the schema field: `DisplayName`,
+`Description`, `Category`, `Range`, `Step`, `Enum`, `ColorField`,
+`Multiline`, `Angle`, `Hidden` (arguments: `docs/scripting.md`). Every
+parameter also gets an `Order`, its declaration index with base classes
+first, since a bison object iterates in key-hash order.
+
+- A marker default, like `NetVar` and `Saved`: PocketPy keeps annotations as
+  unevaluated text and the sandbox has no `eval`, so `Annotated[...]` cannot
+  carry attributes, and a class decorator would repeat each name.
+- Before the schema is read, each `Param` on the class is replaced by its
+  default, so scripts, `script_state` and hot reload see the same plain class
+  attribute as for an undecorated parameter.
+- `genie_module.py` validates the arguments against the parameter's kind. A
+  wrong one is a declaration error: the slot's state is `compile_error`.
+- An `Enum` on a `str` parameter lists the allowed strings; its integer
+  values are only indices. The scene always stores the parameter's own type.
+
 ## 7. The bison bridge (reflection exposure)
 
 This is the core of the design. It is a direct analogue of bison's Python
@@ -815,7 +833,8 @@ PocketPy's current-VM state is process-global (`py_switchvm`), and
   section shows each slot as an asset-list row (spec/09_editor "Asset lists":
   drop slot, open, enable, move up/down, remove), an `object_inspector` over a
   view built from `param_schema()` (defaults overlaid with saved values) plus
-  `class_name`, and the slot's compile error or fault inline; an "Add Script"
+  `class_name` (one table per parameter category, in a collapsible group),
+  and the slot's compile error or fault inline; an "Add Script"
   drop slot appends a slot. Every edit is one undoable `set_field_command` replacing
   `"slots"` with an edited copy.
 - **Assets panel**: `.py` files are `ScriptAsset` drag tiles.
