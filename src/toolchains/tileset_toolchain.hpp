@@ -42,7 +42,7 @@ class tileset_toolchain : public toolchain {
   }
 
   uint32_t output_version() const override {
-    return 1;
+    return 2;
   }
 
   bool process(const toolchain_input& input, std::vector<std::filesystem::path>& outputs,

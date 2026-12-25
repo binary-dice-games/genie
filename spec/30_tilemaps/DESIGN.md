@@ -147,6 +147,9 @@ stamp cell under the cursor; default bottom-left, `[0, rows − 1]`) and
   1 × 1 stamp with several variants is random variants of one object; an
   8 × 8 stamp is the house in section 3.5. One variant is chosen per
   placement, weighted by `"variant_weights"` (default all 1).
+- A stamp with `"block_depth"` > 0 is a **block stamp**: its layout is an
+  unfolded box whose pieces go to walls and an upper floor. See
+  `spec/62_glb_import/DESIGN.md` section 5.
 
 **Tile** (`"Tile"` record):
 
@@ -296,8 +299,8 @@ line up) into `tile_size` pieces before packing, row-major from the
 top-left, and packs each piece as its own logical image named
 `<image>@<col>,<row>` (`@` and `,` never appear in source names; `_` would
 be read as an animation frame suffix). Each piece gets the usual padding,
-so pieces never bleed into each other. A fully transparent piece is not
-packed. A size that is not a multiple of `tile_size` fails the bake.
+so pieces never bleed into each other. A piece that is fully
+transparent, in every frame of its animation if it has one, is not packed. A size that is not a multiple of `tile_size` fails the bake.
 Every piece's manifest entry carries
 `"slice": {"source": "house", "col": c, "row": r, "cols": 8, "rows": 8}`,
 read into `atlas_image_entry::slice`; `atlas_asset::slices_of("house")`

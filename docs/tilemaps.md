@@ -84,7 +84,7 @@ images, so edit those and rebuild (Assets panel rebuild, or any build).
 |---|---|
 | `terrains` | Full tiles of the terrain: each name in `images` (default `tile-<name>`) and its numbered variants `<image>-<n>`. |
 | `transitions` | For each pair of terrains `{a}`, `{b}`: every image matching the pattern. Bit *i* of `{bits}` (`{bits:02}` zero-padded) marks corner *i* as `{b}` (top-left 1, top-right 2, bottom-right 4, bottom-left 8). All zeros / all ones are full tiles of `{a}` / `{b}`. |
-| `stamps` | One variant per image in `images` (default the stamp's name) and its numbered variants; a sliced image gives one tile per opaque piece. Also `anchor` (default bottom-left), `row_properties`, `variant_weights`. |
+| `stamps` | One variant per image in `images` (default the stamp's name) and its numbered variants; a sliced image gives one tile per opaque piece. Also `anchor` (default bottom-left), `row_properties`, `variant_weights`, `block_depth` ([block stamps](#block-stamps)). |
 | `loose` | Images placed only by exact painting (ramps). |
 | `tiles` | Overrides by image name: `weight`, `properties`, `frame_rate`. |
 
@@ -317,6 +317,23 @@ Scripts and MCP paint walls with the `face` (`floor`/`bottom`, `top`, `north`,
 `south`, `east`, `west`, `ramp_north`, `ramp_east`, `ramp_south`, `ramp_west`) and `level` arguments of the tile methods and
 `paint_tiles`; `world_to_edge(x, y)` returns the cell and its nearest side.
 
+### Block stamps
+
+In an isometric view an object shows three sides, so one flat
+image cannot be painted as its tiles. A stamp with a `"block_depth"` covers the
+south side, the east side and the top of a box of cells at once. Its image is
+that box unfolded: for a box W wide, D deep (`block_depth`) and H tall, the top
+(W x D pieces, north row first), below it the south side (W x H), and right
+of that the east side (D x H, starting at the south corner). The corner above
+the east side stays transparent. [Imported 3D models](importing.md) come as such
+stamps, still or animated.
+
+Choose it from the Stamps list like any other: it stands on the hovered cell and
+the active floor whatever surface is chosen, one undo step per click, and the
+rectangle tool fills an area with whole ones. The eraser removes the whole block
+from any of its faces (Shift: one face); while the block is the brush, hovering
+any cell it stands on is enough. Default `anchor`: the front left cell.
+
 ## Pages: animated characters and objects
 
 A tilemap holds **pages**, each its own set of tiles; only the active page
@@ -461,6 +478,7 @@ cell = tiles.world_to_cell(p.x, p.y)                     # [x, y]
 step = tiles.tile_property(cell[0], cell[1], 'footstep')
 tiles.paint_group([cell[0] + 1, cell[1]], WATER)          # auto transitions
 tiles.place_stamp(4, 7, HOUSE, -1)                        # -1: random variant
+tiles.place_stamp(4, 7, CRATE, level=1)                   # a block stamp on level 1
 ```
 
 Other methods: `get_tile`, `set_tiles`, `erase`, `fill`, `stamp_at`,

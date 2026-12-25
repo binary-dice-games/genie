@@ -111,8 +111,8 @@ std::vector<tile_coord> fill_region(const tilemap_component& map, const tileset_
  *        4.3): variant @p variant, or a weighted-random one for -1. Cells
  *        whose layout entry is 0 keep their tiles. With a @p region, only
  *        that part of the layout is placed (`crop_stamp()`).
- * @return The cells to change. Empty if @p group is not a stamp group or
- *         has no variants.
+ * @return The cells to change. Empty if @p group is not a stamp group, has
+ *         no variants, or is a block (`place_wall_stamp()`).
  */
 paint_result place_stamp(const tilemap_component& map, const tileset_asset& tileset, tile_coord cell,
     int32_t group, int32_t variant, int32_t seed, const stamp_region& region = {});
@@ -144,10 +144,34 @@ tile_edge wall_slot(tile_coord hovered, view_heading heading);
 /// @brief One cell to the screen's right along the walls of that view.
 tile_coord wall_run_step(view_heading heading);
 
+/// @brief Where the piece at @p col, @p row of block stamp @p block's layout
+///        goes when the block's north-west cell is @p origin and it stands on
+///        @p level (spec/62_glb_import/DESIGN.md section 5).
+/// @return The face, with value 0; nullopt for the layout's faceless corner,
+///         a cell outside it, or a stamp that is no block.
+std::optional<wall_write> block_placement(
+    const tile_group& block, int32_t col, int32_t row, tile_coord origin, int32_t level);
+
+/// @brief Every piece of the block the tile at @p cell, @p at belongs to.
+///        Empty if it belongs to none or the block is not whole any more.
+std::vector<wall_write> find_block(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord cell, face_ref at);
+
+/// @brief Every piece of the whole block of group @p group that stands on
+///        @p level and covers @p cell; empty if there is none.
+std::vector<wall_write> find_block_over(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t group, int32_t level);
+
+/// @brief @p erased plus the other pieces of every whole block they touch.
+std::vector<wall_write> with_whole_blocks(
+    const tilemap_component& map, const tileset_asset& ts, std::vector<wall_write> erased);
+
 /// @brief Stamp group @p group (or its @p region) as a wall: its columns
 ///        along the run starting at the slot of @p hovered minus the anchor,
 ///        its bottom row on @p level and each row above on the next level.
 ///        @p variant -1 picks one by weight. Empty layout cells are skipped.
+///        A block stamp covers its faces whatever the @p heading, its anchor
+///        cell on @p hovered and its bottom on @p level.
 std::vector<wall_write> place_wall_stamp(const tileset_asset& ts, tile_coord hovered, view_heading heading,
     int32_t group, int32_t variant, int32_t seed, const stamp_region& region = {}, int32_t level = 0);
 

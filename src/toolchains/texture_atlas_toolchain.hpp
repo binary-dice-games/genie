@@ -157,7 +157,7 @@ class texture_atlas_toolchain : public toolchain {
   /// 1: binary `.atlas` (spec/40_binary_baked_assets). 2: pages shrink to fit.
   /// 3: rectangular pages.
   uint32_t output_version() const override {
-    return 3;
+    return 4;
   }
 
   bool process(

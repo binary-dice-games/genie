@@ -64,8 +64,8 @@ std::vector<tile_coord> parse_cells(const json& a) {
 }
 
 /// @brief `paint_tiles` on a wall face: the exact 'tile', a terrain 'group''s
-///        full tile, a stamp 'group' rising from 'level', or 'erase'; one undo
-///        step.
+///        full tile, a stamp 'group' rising from 'level', a block stamp on
+///        'level' whatever the face, or 'erase'; one undo step.
 json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, tilemap_component& map,
     const tileset_asset& ts, const std::vector<tile_coord>& cells, face_ref at, const std::string& page) {
   // The view from which the face is seen.
@@ -125,7 +125,7 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
     for (tile_coord c : cells)
       writes.push_back({c, at, pick_weighted(ts.candidates(full), c, map.seed())});
   } else if (group) {
-    if (is_floor_like(at.face))
+    if (is_floor_like(at.face) && !group->block_depth)
       throw tool_error("invalid_argument", "stamps cannot be painted on a raised floor or a ramp");
     for (tile_coord c : cells)
       for (wall_write w : place_wall_stamp(ts, c, heading, group->id, a.value("variant", -1), map.seed())) {
@@ -138,6 +138,8 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
   } else {
     throw tool_error("invalid_argument", "give 'group', 'tile' or 'erase'");
   }
+  if (erase && !a.value("single_piece", false))
+    writes = with_whole_blocks(map, ts, std::move(writes));
 
   // A floor or ramp replaces the cell's other floor and ramps on its level
   // (spec/54_tilemap_levels DESIGN 3.1): clear them first, as undoable steps.
@@ -225,7 +227,11 @@ json paint_tiles(tool_context& tc, const json& a) {
   const auto at = parse_face_ref(face_name.empty() ? "floor" : face_name, a.value("level", 0));
   if (!at)
     throw tool_error("invalid_argument", "'face' must be bottom, top, north, south, east, west or ramp_north, ramp_south, ramp_east, ramp_west");
-  if (!at->is_default() || a.contains("depth")) {
+  const tile_group* stamp = a.contains("group") && !a.value("erase", false) && !a.contains("tile")
+      ? ts->group(a["group"].get<int32_t>())
+      : nullptr;
+  const bool block = stamp && stamp->block_depth;
+  if (!at->is_default() || a.contains("depth") || block) {
     if (!map->takes_structure(ts.get()))
       throw tool_error("wrong_state", "this map takes floors of level 0 only (subdivided, or a tile sprite)");
     return paint_wall_tiles(tc, a, ref, *map, *ts, cells, *at, page);
@@ -299,7 +305,8 @@ void register_tilemap_tools(tool_registry& reg) {
   d.name = "paint_tiles";
   d.description =
       "Paint a tilemap (an object with a TilemapComponent): a terrain 'group' (random variants and automatic "
-      "transitions), a stamp 'group' (placed with its anchor at each cell), an exact 'tile' id, or 'erase'. "
+      "transitions), a stamp 'group' (placed with its anchor at each cell; a block stamp, one with a block_depth, "
+      "stands on 'level' and covers three sides), an exact 'tile' id, or 'erase'. "
       "Cells are a 'rect' [x0, y0, x1, y1] (inclusive) or 'cells' [[x, y], ...]. Returns the number of changed "
       "cells and the cells without an exact transition tile. One undo step.";
   json props = {
@@ -315,7 +322,7 @@ void register_tilemap_tools(tool_registry& reg) {
       {"depth", {{"type", "integer"},
            {"description", "Orthogonal maps, side view: cells are [column, level] on the 'face' (default south) of this "
                            "depth row; terrain gets transitions."}}},
-      {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp."}}},
+      {"single_piece", {{"type", "boolean"}, {"description", "With erase: clear only the cell of a stamp or block."}}},
       {"rect", {{"type", "array"}, {"items", {{"type", "integer"}}}}},
       {"cells", {{"type", "array"}, {"items", {{"type", "array"}, {"items", {{"type", "integer"}}}}}}},
       {"page", {{"type", "string"}, {"description", "Page to paint; default the shown one (\"\": default page)."}}},

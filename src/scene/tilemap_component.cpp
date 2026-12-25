@@ -1143,6 +1143,23 @@ dynamic set_wall(tilemap_component& tm, const std::vector<tile_coord>& cells, in
   return out;
 }
 
+/// @brief Applies @p writes to the active page and replies like painting.
+dynamic write_faces(tilemap_component& tm, const std::vector<wall_write>& writes) {
+  paint_result r;
+  for (const wall_write& w : writes) {
+    if (tm.get_tile(w.cell, std::nullopt, w.at) == w.value)
+      continue;
+    tm.set_tiles({w.cell}, {w.value}, std::nullopt, w.at);
+    r.cells.push_back(w.cell);
+    r.ids.push_back(w.value);
+  }
+  dynamic out;
+  out["cells"_key] = pack_cells(r.cells);
+  out["ids"_key] = r.ids;
+  out["unresolved"_key] = pack_cells(r.unresolved);
+  return out;
+}
+
 /// @brief The cells of the unbroken run of one value along the wall line
 ///        through @p at_cell.
 std::vector<tile_coord> wall_run(const tilemap_component& tm, tile_coord at_cell,
@@ -1453,7 +1470,7 @@ void register_tilemap_component() {
       {"center_flip_pivot", {}},
       {"restart", {}},
       {"paint_group", {"cells", "group:int"}},
-      {"place_stamp", {"x:int", "y:int", "group:int", "variant:int"}},
+      {"place_stamp", {"x:int", "y:int", "group:int", "variant:int", "level:int"}},
       {"erase", {"cells", "single_piece:bool", "page:str", "face:str", "level:int"}},
       {"fill", {"x:int", "y:int", "group:int", "tile:int", "page:str", "face:str", "level:int"}},
       {"stamp_at", {"x:int", "y:int"}},
@@ -1583,23 +1600,41 @@ void register_tilemap_component() {
         const std::vector<int32_t> given = ints_param(p, "region"_key);
         if (given.size() == region.size())
           std::copy(given.begin(), given.end(), region.begin());
+        const tile_group* block = ts.group(p.get_as<int32_t>("group"_key, 0));
+        if (block && block->block_depth) {
+          if (!tm.takes_structure(&ts))
+            throw std::runtime_error("genie::tilemap_component: a block stamp needs a map that takes walls");
+          return write_faces(tm, place_wall_stamp(ts, coord_param(p), view_heading::north, block->id,
+                                     p.get_as<int32_t>("variant"_key, -1), tm.seed(), region,
+                                     p.get_as<int32_t>("level"_key, 0)));
+        }
         return paint_reply(tm, place_stamp(tm, ts, coord_param(p), p.get_as<int32_t>("group"_key, 0),
             p.get_as<int32_t>("variant"_key, -1), tm.seed(), region));
       },
-      "Place stamp group {group} (or its part {region} [col, row, cols, rows]) with its anchor at {x, y}; {variant} -1 (default) picks a random one. Returns the "
+      "Place stamp group {group} (or its part {region} [col, row, cols, rows]) with its anchor at {x, y}; {variant} -1 (default) picks a random one. A block "
+      "stamp stands on {level} (default 0) and takes a map with walls. Returns the "
       "changed \"cells\"/\"ids\".");
   method_of(
       "erase",
       [](dynamic& self, const dynamic& p) -> dynamic {
         auto& tm = self_of(self);
-        if (const face_ref at = face_param(p); !at.is_default())
-          return set_wall(tm, unpack_cells(ints_param(p, "cells"_key)), 0, page_param(p), at);
+        if (const face_ref at = face_param(p); !at.is_default()) {
+          const std::vector<tile_coord> cells = unpack_cells(ints_param(p, "cells"_key));
+          const tileset_asset* ts = session_tileset(tm);
+          if (!ts || p.get_as<bool>("single_piece"_key, false))
+            return set_wall(tm, cells, 0, page_param(p), at);
+          const page_scope scope{tm, page_param(p)};
+          std::vector<wall_write> writes;
+          for (tile_coord c : cells)
+            writes.push_back({c, at, 0});
+          return write_faces(tm, with_whole_blocks(tm, *ts, std::move(writes)));
+        }
         const page_scope scope{tm, page_param(p)};
         const auto& ts = loaded_tileset(tm);
         return paint_reply(tm, erase_cells(tm, ts, unpack_cells(ints_param(p, "cells"_key)),
             !p.get_as<bool>("single_piece"_key, false)));
       },
-      "Clear {cells}; a cell of an intact stamp clears the whole stamp unless {single_piece}. Returns the changed "
+      "Clear {cells}; a cell of an intact stamp or block clears the whole one unless {single_piece}. Returns the changed "
       "\"cells\"/\"ids\".");
   method_of(
       "fill",

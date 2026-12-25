@@ -59,6 +59,82 @@ orthogonal; see the [isometric view](perspective.md#isometric-view)); object and
 image layers; edge Wang sets and Wang tiles with unset corners; parallax factors;
 tile offsets; zstd data.
 
+## 3D models (`.glb`, `.gltf`)
+
+```sh
+pip install bpy numpy Pillow OpenEXR
+python tools/import/glb_import.py art/fox.glb --assets my_game/assets --height 2
+```
+
+Renders a model, animations included, into images. `bpy` is Blender as a Python
+module (about 1 GB; it wants Python 3.13 and needs no display). Every frame is
+written as colour, normal map and depth (16 bit, not used by genie yet).
+
+| Output under `assets/` | Contents |
+|---|---|
+| `textures/<name>/`, `.meta`, `.info` | Atlas of upright sprite frames, all with one canvas and the model's origin as pivot. |
+| `prefabs/<name>.prefab`, `.meta`, `.info` | An animated object. Animations are named `<clip>-<direction>` (`walk-down-left`). |
+| `textures/<name>-tiles/`, `.meta`, `.info` | The same frames cut into tiles. |
+| `tilesets/<name>.meta`, `.info` | A tileset with a [stamp](tilemaps.md#painting-a-map) per clip and direction, to paint in the Tiles panel. |
+
+Use the prefab for what moves, the stamps for scenery: the tiles of a map share
+one animation clock.
+
+| Option | Meaning |
+|---|---|
+| `--output both\|sprite\|tileset` | What to write (default both). |
+| `--view isometric\|top\|side\|overhead` | The genie view to render for, one or more (default `isometric`); several get a set each, `<name>-<view>`. `top` looks down at 45 degrees, `overhead` straight down. |
+| `--directions 1\|4\|8` | Ways the model faces (default 4 if animated, else 1). In the isometric view 1 and 4 are the diagonals its cells run along. |
+| `--height`, `--cells-per-meter` | The model's height in cells, or a scale (default 1 cell per metre). |
+| `--tile-size`, `--cell-size` | Pixels per cell (32, 64, ...) and world units per cell (the scene's Cell Size). 64 on a 32 unit cell doubles the detail. |
+| `--fps`, `--animations` | Frames per second (default 12); only these clips. |
+| `--bake albedo\|ao\|lit` | Light in the colours, below (default `ao`). |
+| `--shadow` | Also render the shadow on the ground, as a child of the prefab. |
+| `--match-grid` | Stretch heights so that one metre up is exactly one level at the same scale. Without it objects keep their natural proportions. |
+| `--center` | Stand the model on the middle of its bounds instead of its origin. |
+| `--filter`, `--supersample`, `--samples` | Atlas filter, edge quality, light quality. |
+| `--name`, `--force` | As for the other importers. |
+
+### Light
+
+A GLB seldom has lights of its own, so the light is chosen here.
+
+| `--bake` | Colours | Set on the object |
+|---|---|---|
+| `albedo` | The plain base colour; genie's lights do the rest. | Nothing. |
+| `ao` | Darkened in creases. Suits any light. | Nothing. |
+| `lit` | Lit and self-shadowed for good. | `emissive` 1 (the prefab has it), so genie does not light it again. Lower it to blend with genie's lights. |
+
+`lit` and `--shadow` use a sun: `--sun AZIMUTH ELEVATION` in degrees, the azimuth
+from the viewer and negative to the left. `--lights model` takes the lights in the
+file, which turn with it, and `--lights rig.json` your own, fixed to the viewer:
+
+```json
+{"sky": {"color": [0.7, 0.8, 1.0], "strength": 0.4},
+ "lights": [{"type": "sun", "azimuth": -50, "elevation": 45, "strength": 3, "color": [1, 0.95, 0.85], "angle": 8},
+            {"type": "point", "position": [1, 2, 1.5], "strength": 100, "color": [1, 0.6, 0.3], "radius": 0.1}]}
+```
+
+Positions are metres to the right, toward the viewer and up from the model's
+origin. On a tilemap `emissive` belongs to the whole map: paint `lit` stamps on
+a map of their own.
+
+### Painting the stamps
+
+| View | Stamp |
+|---|---|
+| `isometric` | A [block stamp](tilemaps.md#block-stamps): three sides of a box of cells around the object. Paint it with any surface chosen. |
+| `top`, `side` | A wall: choose the **Wall** surface; its rows go up a level each. |
+| `overhead` | A floor stamp. |
+
+They need a map that takes walls ([Cell Divisions](tilemaps.md#the-scene-grid) 1),
+except `overhead`. Isometric stamps are drawn right only from the direction they
+were rendered for, the default one; turning the camera takes them apart. An
+object covers its whole box, so nothing passes under an overhang.
+
+Transparent materials get a hard edge at half opacity, and glowing materials
+glow only in `lit` images.
+
 ## Aseprite sprites (`.aseprite`, `.ase`)
 
 ```sh

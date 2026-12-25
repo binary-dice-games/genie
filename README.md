@@ -29,7 +29,8 @@ transitions, ...). [Guide](docs/post_processing.md)
 pivots (script events) and colliders edited in the Inspector, keyframed property
 animation with a timeline and bone tool, and lit particle systems.
 [Animation](docs/animation.md),
-[Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase), [particles](spec/19_particles/DESIGN.md)
+[Aseprite import](docs/importing.md#aseprite-sprites-aseprite-ase),
+[3D model import](docs/importing.md#3d-models-glb-gltf) (GLB rendered to sprites), [particles](spec/19_particles/DESIGN.md)
 
 **Perspective and isometric views.** A fake ground perspective for top-down
 games: flat objects lie in the ground, upright ones stand on it, tilemap floors
@@ -189,7 +190,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/tilemaps.md](docs/tilemaps.md) | Tilesets and tilemaps: terrains, transitions, stamps, collision, the tile tools, scripting. |
 | [docs/game_ui.md](docs/game_ui.md) | Game UI: canvases, layout, widgets, panels, widget events, settings bindings, the Rect tool. |
 | [docs/localization.md](docs/localization.md) | Localization: `.lang` sources, `$$KEY` text, plurals, fonts, pseudo-localization, the string MCP tools. |
-| [docs/importing.md](docs/importing.md) | Importing assets from other formats: Tiled `.tmx` maps and `.tsx` tilesets, Aseprite sprites and animations. |
+| [docs/importing.md](docs/importing.md) | Importing assets from other formats: Tiled `.tmx` maps and `.tsx` tilesets, Aseprite sprites and animations, GLB 3D models rendered to sprites and tilesets. |
 | [docs/demo_content.md](docs/demo_content.md) | The demo project's generated asset pack: conventions, regenerating, adding sprites. |
 | [docs/known-issues.md](docs/known-issues.md) | Confirmed but unresolved bugs, with reproduction notes. |
 | [spec/INDEX.md](spec/INDEX.md) | Index of project designs (`DESIGN.md`) and implementation plans (`PLAN.md`). |

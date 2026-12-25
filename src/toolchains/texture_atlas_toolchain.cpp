@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <set>
 #include <unordered_map>
 
 namespace bdg::genie::toolchains {
@@ -580,12 +581,22 @@ bool load_channel_pixels(const logical_image& img, int channel, bool nearest, st
 
 // ── Slices ──────────────────────────────────────────────────────────────
 
+/// @brief Whether any pixel of the `w x h` region at @p x0, @p y0 of the RGBA
+///        image @p rgba, @p stride pixels wide, is not fully transparent.
+bool region_opaque(const std::vector<uint8_t>& rgba, int stride, int x0, int y0, int w, int h) {
+  for (int y = y0; y < y0 + h; ++y)
+    for (int x = x0; x < x0 + w; ++x)
+      if (rgba[(static_cast<size_t>(y) * static_cast<size_t>(stride) + static_cast<size_t>(x)) * 4 + 3])
+        return true;
+  return false;
+}
+
 /// @brief Replaces every image a `.meta` `"slices"` entry matches (by
 ///        logical image, `<base>_<anim>` or base name, like `"pivots"`)
 ///        with its `tile_size` pieces, row-major from the top-left, named
 ///        `<base>@<col>,<row>` (anim/frame kept), skipping pieces whose
-///        albedo is fully transparent (spec/30_tilemaps/DESIGN.md
-///        section 3.5).
+///        albedo is fully transparent, in every frame if animated
+///        (spec/30_tilemaps/DESIGN.md section 3.5).
 /// @return false (with @p error set) for a malformed entry, a duplicate
 ///         entry, an entry matching no image, or an image whose size is
 ///         not a multiple of its `tile_size`.
@@ -642,6 +653,7 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
   }
 
   std::vector<logical_image> result;
+  std::set<std::string> opaque; // pieces to keep, by name and animation
   for (auto& img : images) {
     const std::string logical =
         atlas_logical_image_name({img.base_name, atlas_channel::Albedo, img.anim_name, img.frame});
@@ -669,6 +681,9 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
     }
     const int cols = img.width / best->w;
     const int rows = img.height / best->h;
+    std::vector<uint8_t> albedo;
+    if (!load_channel_pixels(img, static_cast<int>(atlas_channel::Albedo), nearest, albedo, error))
+      return false;
     for (int row = 0; row < rows; ++row) {
       for (int col = 0; col < cols; ++col) {
         logical_image piece = img;
@@ -691,17 +706,17 @@ bool apply_slices(const dynamic_ptr& meta, bool nearest, std::vector<logical_ima
         piece.points.clear();
         piece.collider.reset();
         piece.occluder.reset();
-        std::vector<uint8_t> albedo;
-        if (!load_channel_pixels(piece, static_cast<int>(atlas_channel::Albedo), nearest, albedo, error))
-          return false;
-        bool opaque = false;
-        for (size_t a = 3; a < albedo.size() && !opaque; a += 4)
-          opaque = albedo[a] != 0;
-        if (opaque)
-          result.push_back(std::move(piece));
+        if (region_opaque(albedo, img.width, piece.crop_x, piece.crop_y, piece.width, piece.height))
+          opaque.insert(logical_image_key(piece.base_name, piece.anim_name, -1));
+        result.push_back(std::move(piece));
       }
     }
   }
+  // An animation keeps a piece in every frame if any of them shows it, so its
+  // pieces stay in step (spec/62_glb_import/DESIGN.md section 6).
+  std::erase_if(result, [&](const logical_image& piece) {
+    return piece.sliced && !opaque.count(logical_image_key(piece.base_name, piece.anim_name, -1));
+  });
   for (const auto& rule : rules) {
     if (!rule.used) {
       error = "texture_atlas toolchain: \"slices\" entry \"" + rule.image + "\" matches no image";

@@ -10,6 +10,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -349,21 +350,31 @@ tile_group crop_stamp(const tile_group& group, const stamp_region& region) {
   return out;
 }
 
+namespace {
+
+/// @brief @p variant of stamp @p g if it has it, else a random one by weight.
+int32_t pick_variant(const tile_group& g, int32_t variant, tile_coord cell, int32_t seed) {
+  if (variant >= 0 && variant < static_cast<int32_t>(g.variants.size()))
+    return variant;
+  std::vector<tile_candidate> choices;
+  for (size_t i = 0; i < g.variants.size(); ++i)
+    choices.push_back({static_cast<int32_t>(i) + 1, g.variant_weights.empty() ? 1.0f : g.variant_weights[i]});
+  const int32_t picked = pick_weighted(choices, cell, seed ^ 0x5A17);
+  return picked ? picked - 1 : 0;
+}
+
+} // namespace
+
 paint_result place_stamp(const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t group,
     int32_t variant, int32_t seed, const stamp_region& region) {
   paint_result result;
   const tile_group* whole = ts.group(group);
-  if (!whole || whole->kind != tile_group_kind::Stamp || whole->variants.empty())
+  // A block stands on several faces: place_wall_stamp().
+  if (!whole || whole->kind != tile_group_kind::Stamp || whole->variants.empty() || whole->block_depth)
     return result;
   const tile_group cropped = crop_stamp(*whole, region);
   const tile_group* g = &cropped;
-  if (variant < 0 || variant >= static_cast<int32_t>(g->variants.size())) {
-    std::vector<tile_candidate> choices;
-    for (size_t i = 0; i < g->variants.size(); ++i)
-      choices.push_back({static_cast<int32_t>(i) + 1, g->variant_weights.empty() ? 1.0f : g->variant_weights[i]});
-    int32_t picked = pick_weighted(choices, cell, seed ^ 0x5A17);
-    variant = picked ? picked - 1 : 0;
-  }
+  variant = pick_variant(*g, variant, cell, seed);
   const tile_coord origin = stamp_origin(*g, cell);
   const auto& layout = g->variants[static_cast<size_t>(variant)];
   for (size_t i = 0; i < layout.size(); ++i) {
@@ -382,7 +393,7 @@ std::optional<stamp_instance> find_intact_stamp(
     const tilemap_component& map, const tileset_asset& ts, tile_coord cell) {
   const tile_def* t = ts.tile(map.get_tile(cell));
   const tile_group* g = t ? ts.group(t->group) : nullptr;
-  if (!g || g->kind != tile_group_kind::Stamp)
+  if (!g || g->kind != tile_group_kind::Stamp || g->block_depth)
     return std::nullopt;
   tile_coord origin{cell.x - t->stamp_cell[0], cell.y - t->stamp_cell[1]};
   for (size_t v = 0; v < g->variants.size(); ++v) {
@@ -436,20 +447,119 @@ tile_coord wall_run_step(view_heading heading) {
   }
 }
 
+std::optional<wall_write> block_placement(
+    const tile_group& block, int32_t col, int32_t row, tile_coord origin, int32_t level) {
+  const int32_t depth = block.block_depth;
+  const int32_t width = block.size[0] - depth;
+  const int32_t height = block.size[1] - depth;
+  if (!depth || col < 0 || row < 0 || col >= block.size[0] || row >= block.size[1])
+    return std::nullopt;
+  if (row < depth) {
+    if (col >= width)
+      return std::nullopt;
+    return wall_write{{origin.x + col, origin.y + row}, {tile_face::floor, level + height}};
+  }
+  const int32_t at = level + height - 1 - (row - depth);
+  if (col < width)
+    return wall_write{{origin.x + col, origin.y + depth - 1}, {tile_face::south, at}};
+  return wall_write{{origin.x + width - 1, origin.y + depth - 1 - (col - width)}, {tile_face::east, at}};
+}
+
+namespace {
+
+/// @brief The pieces of block @p g whose north-west cell is @p origin and
+///        bottom level @p level, if a variant of it is there whole.
+std::vector<wall_write> intact_block(
+    const tilemap_component& map, const tile_group& g, tile_coord origin, int32_t level) {
+  for (const auto& layout : g.variants) {
+    std::vector<wall_write> out;
+    bool intact = true;
+    for (size_t i = 0; i < layout.size() && intact; ++i) {
+      if (!layout[i])
+        continue;
+      auto write = block_placement(
+          g, static_cast<int32_t>(i) % g.size[0], static_cast<int32_t>(i) / g.size[0], origin, level);
+      intact = write && map.get_tile(write->cell, std::nullopt, write->at) == layout[i];
+      if (intact) {
+        write->value = layout[i];
+        out.push_back(*write);
+      }
+    }
+    if (intact && !out.empty())
+      return out;
+  }
+  return {};
+}
+
+} // namespace
+
+std::vector<wall_write> find_block(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord cell, face_ref at) {
+  const tile_def* t = ts.tile(map.get_tile(cell, std::nullopt, at) & kTileIdMask);
+  const tile_group* g = t ? ts.group(t->group) : nullptr;
+  if (!g || g->kind != tile_group_kind::Stamp || !g->block_depth)
+    return {};
+  // Where the piece lies in a block at the origin tells where this one is.
+  const auto placed = block_placement(*g, t->stamp_cell[0], t->stamp_cell[1], {}, 0);
+  if (!placed || placed->at.face != at.face)
+    return {};
+  return intact_block(map, *g, {cell.x - placed->cell.x, cell.y - placed->cell.y}, at.level - placed->at.level);
+}
+
+std::vector<wall_write> find_block_over(
+    const tilemap_component& map, const tileset_asset& ts, tile_coord cell, int32_t group, int32_t level) {
+  const tile_group* g = ts.group(group);
+  if (!g || g->kind != tile_group_kind::Stamp || !g->block_depth)
+    return {};
+  for (int32_t y = 0; y < g->block_depth; ++y)
+    for (int32_t x = 0; x < g->size[0] - g->block_depth; ++x)
+      if (auto found = intact_block(map, *g, {cell.x - x, cell.y - y}, level); !found.empty())
+        return found;
+  return {};
+}
+
+std::vector<wall_write> with_whole_blocks(
+    const tilemap_component& map, const tileset_asset& ts, std::vector<wall_write> erased) {
+  const size_t count = erased.size();
+  std::set<std::tuple<int32_t, int32_t, int32_t, int32_t>> taken; // cell, face, level
+  auto key = [](const wall_write& w) {
+    return std::tuple{w.cell.x, w.cell.y, static_cast<int32_t>(w.at.face), w.at.level};
+  };
+  for (const wall_write& w : erased)
+    taken.insert(key(w));
+  for (size_t i = 0; i < count; ++i)
+    for (wall_write w : find_block(map, ts, erased[i].cell, erased[i].at))
+      if (taken.insert(key(w)).second) {
+        w.value = 0;
+        erased.push_back(w);
+      }
+  return erased;
+}
+
 std::vector<wall_write> place_wall_stamp(const tileset_asset& ts, tile_coord hovered, view_heading heading,
     int32_t group, int32_t variant, int32_t seed, const stamp_region& region, int32_t level) {
   std::vector<wall_write> out;
   const tile_group* whole = ts.group(group);
   if (!whole || whole->kind != tile_group_kind::Stamp || whole->variants.empty())
     return out;
-  const tile_group g = crop_stamp(*whole, region);
-  if (variant < 0 || variant >= static_cast<int32_t>(g.variants.size())) {
-    std::vector<tile_candidate> choices;
-    for (size_t i = 0; i < g.variants.size(); ++i)
-      choices.push_back({static_cast<int32_t>(i) + 1, g.variant_weights.empty() ? 1.0f : g.variant_weights[i]});
-    const int32_t picked = pick_weighted(choices, hovered, seed ^ 0x5A17);
-    variant = picked ? picked - 1 : 0;
+  if (whole->block_depth) {
+    const auto& pieces = whole->variants[static_cast<size_t>(pick_variant(*whole, variant, hovered, seed))];
+    const bool all = region[2] <= 0 || region[3] <= 0;
+    for (size_t i = 0; i < pieces.size(); ++i) {
+      const int32_t col = static_cast<int32_t>(i) % whole->size[0];
+      const int32_t row = static_cast<int32_t>(i) / whole->size[0];
+      if (!pieces[i] || !(all || (col >= region[0] && col < region[0] + region[2] && row >= region[1] &&
+                               row < region[1] + region[3])))
+        continue;
+      if (auto write = block_placement(*whole, col, row, stamp_origin(*whole, hovered), level)) {
+        write->value = pieces[i];
+        out.push_back(*write);
+      }
+    }
+    return out;
   }
+  const tile_group g = crop_stamp(*whole, region);
+  variant = pick_variant(g, variant, hovered, seed);
   const tile_edge slot = wall_slot(hovered, heading);
   const tile_coord step = wall_run_step(heading);
   const auto& layout = g.variants[static_cast<size_t>(variant)];

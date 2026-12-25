@@ -65,6 +65,10 @@ struct tile_group {
   /// Row-major `cols * rows` tile ids per variant, 0 = leave the cell.
   std::vector<std::vector<int32_t>> variants;
   std::vector<float> variant_weights;  ///< Empty = all 1.
+  /// Rows of the top face when the layout is an unfolded box of cells, a
+  /// block stamp (spec/62_glb_import/DESIGN.md section 5): the top above the
+  /// south face, the east face right of that one. 0 = an ordinary stamp.
+  int32_t block_depth = 0;
   friend bool operator==(const tile_group&, const tile_group&) = default;
 };
 
@@ -148,7 +152,7 @@ bool validate_tileset(const tileset_definition& def, std::string& error);
 namespace baked {
 
 /// @brief Bumped whenever the baked tileset tree changes shape.
-constexpr uint32_t kTilesetFormatVersion = 2;
+constexpr uint32_t kTilesetFormatVersion = 3;
 
 /// @brief Encode @p def (already validated) as a baked `.tileset` file.
 std::vector<uint8_t> encode_tileset(const tileset_definition& def);

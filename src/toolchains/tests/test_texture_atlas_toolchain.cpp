@@ -1039,6 +1039,23 @@ TEST_F(TextureAtlasToolchainTest, SlicedAnimationKeepsFrames) {
   EXPECT_EQ((*slice)->get_as<std::string>("source"_key, ""), "mill");
 }
 
+TEST_F(TextureAtlasToolchainTest, SlicedAnimationKeepsAPieceEmptyInSomeFrames) {
+  // Left half opaque in frame 1, right half in frame 2, nothing in row 1.
+  const auto frame = [](int half) {
+    return [half](int x, int y) { return uint8_t(y < 16 && x / 16 == half ? 255 : 0); };
+  };
+  write_coord_png(images_dir / "door_color_open_01.png", 32, 32, 7, frame(0));
+  write_coord_png(images_dir / "door_color_open_02.png", 32, 32, 7, frame(1));
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(512, ", \"slices\": [{\"image\": \"door\", \"tile_size\": [16, 16]}]"), outputs, error))
+      << error;
+  EXPECT_EQ(manifest_image_count(output_dir), 4u);
+  for (const char* name : {"door@0,0_open_01", "door@0,0_open_02", "door@1,0_open_01", "door@1,0_open_02"})
+    EXPECT_NE(manifest_entry(output_dir, name), nullptr) << name;
+}
+
 TEST_F(TextureAtlasToolchainTest, SliceSizeNotMultipleFails) {
   write_coord_png(images_dir / "house_color.png", 40, 32);
   std::vector<std::filesystem::path> outputs;

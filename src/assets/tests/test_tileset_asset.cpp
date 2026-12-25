@@ -149,6 +149,9 @@ TEST_F(TilesetAssetTest, BakedRoundTripKeepsEveryField) {
   std::string error;
   ASSERT_TRUE(genie::parse_tileset(kDesignExample, def, error)) << error;
   def.groups[2].variant_weights = {0.5f};
+  def.groups[3].variants[0][1] = 0; // the corner of a block without a face
+  def.groups[3].block_depth = 1;
+  def.groups[3].anchor = {0, 0};
   def.tiles[0].properties["ramp_heights"] = std::vector<float>{0.25f, 0.75f};
   def.tiles[1].properties["nav_cost"] = 2.5f;
   const auto bytes = genie::baked::encode_tileset(def);
@@ -221,6 +224,21 @@ TEST_F(TilesetAssetTest, StampVariantValidated) {
   // A tile of another group.
   EXPECT_FALSE(parses(R"({"atlas": "a", "groups": [{"id": 1, "name": "s", "kind": "Stamp", "variants": [[1]]},
     {"id": 2, "name": "t", "kind": "Stamp"}], "tiles": [{"id": 1, "image": "x", "group": 2, "stamp_cell": [0, 0]}]})"));
+}
+
+TEST_F(TilesetAssetTest, BlockStampValidated) {
+  const auto block = [this](const std::string& fields, const std::string& layout = "1, 0, 2, 3") {
+    return parses(R"({"atlas": "a", "groups": [{"id": 1, "name": "s", "kind": "Stamp", "size": [2, 2], )" + fields +
+        R"(, "variants": [[)" + layout + R"(]]}], "tiles": [
+        {"id": 1, "image": "x", "group": 1, "stamp_cell": [0, 0]}, {"id": 2, "image": "x", "group": 1, "stamp_cell": [0, 1]},
+        {"id": 3, "image": "x", "group": 1, "stamp_cell": [1, 1]}, {"id": 4, "image": "x", "group": 1, "stamp_cell": [1, 0]}]})");
+  };
+  EXPECT_TRUE(block(R"("block_depth": 1)")); // the default anchor is on the top
+  EXPECT_TRUE(block(R"("block_depth": 1, "anchor": [0, 0])"));
+  EXPECT_FALSE(block(R"("block_depth": 1, "anchor": [0, 1])"));
+  EXPECT_FALSE(block(R"("block_depth": 2)")); // no room for a south or east face
+  EXPECT_FALSE(block(R"("block_depth": -1)"));
+  EXPECT_FALSE(block(R"("block_depth": 1)", "1, 4, 2, 3")); // a piece on no face
 }
 
 TEST_F(TilesetAssetTest, UnknownPropertyFails) {

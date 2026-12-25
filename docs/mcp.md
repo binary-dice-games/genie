@@ -133,7 +133,8 @@ Objects that belong to a prefab instance cannot be deleted or reparented
 
 Tilemaps ([tilemaps.md](tilemaps.md)), one undo step: `paint_tiles` paints a
 `TilemapComponent` with a terrain group (random variants and automatic
-transitions), a stamp group, an exact tile id, or `erase`, over a `rect`
+transitions), a stamp group (a [block stamp](tilemaps.md#block-stamps) stands on
+`level`), an exact tile id, or `erase`, over a `rect`
 `[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
 and the cells left without an exact transition tile.
 
