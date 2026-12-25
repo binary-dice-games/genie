@@ -538,36 +538,14 @@ std::string asset_window::folder_of(const std::string& relative_path) {
   return slash == std::string::npos ? std::string{} : relative_path.substr(0, slash);
 }
 
-namespace {
-
-/// @brief Whether @p rel_path's thumbnail may be rendered by the editor: not
-///        when its `.meta` sets `"thumbnail": false`, nor when the user made
-///        one by hand (`<meta stem>.thumbnail.png` beside the `.meta`, which
-///        the asset processor installs and must not be overwritten).
-bool thumbnail_wanted(context& gs, const std::string& rel_path) {
-  namespace fs = std::filesystem;
-  if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
-    return true; // no source tree: nothing opts out
-  auto slash = rel_path.rfind('/');
-  const std::string dir = slash == std::string::npos ? std::string{} : rel_path.substr(0, slash + 1);
-  const std::string name = rel_path.substr(slash == std::string::npos ? 0 : slash + 1);
-  const fs::path stem = fs::path(gs.asset_manager->source_dir()) / (dir + name.substr(0, name.rfind('.')));
-  std::error_code ec;
-  if (fs::exists(fs::path(stem.string() + ".thumbnail.png"), ec))
-    return false;
-  std::string error;
-  auto meta = toolchains::parse_asset_meta(fs::path(stem.string() + ".meta"), error);
-  return !meta || meta->thumbnail;
-}
-
-} // namespace
-
 void asset_window::request_thumbnail(context& gs, const std::string& rel_path) {
   namespace fs = std::filesystem;
   std::error_code ec;
   const fs::path file = gs.resource_dir / rel_path;
   const fs::path sidecar = gs.resource_dir / (rel_path + kThumbnailSuffix);
-  if (fs::exists(sidecar, ec) && fs::last_write_time(sidecar, ec) >= fs::last_write_time(file, ec))
+  // One of a scene made before thumbnails showed all of it is not tagged.
+  if (fs::exists(sidecar, ec) && fs::last_write_time(sidecar, ec) >= fs::last_write_time(file, ec) &&
+      (!has_suffix(rel_path, ".scene") || read_scene_preview_info(sidecar)))
     return; // up to date
   if (!thumbnail_wanted(gs, rel_path))
     return;

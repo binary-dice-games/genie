@@ -80,6 +80,17 @@ TEST(ScenePreview, ContentBoundsTurnWithTheView) {
   EXPECT_FLOAT_EQ(south->max.x, 5.0f);
 }
 
+TEST(ScenePreview, ASquareCopyIsCenteredOnTransparency) {
+  int width = 3, height = 1;
+  const std::vector<uint8_t> rgba(3 * 4, 200);
+  const auto square = genie::square_scene_preview(rgba, width, height);
+  EXPECT_EQ(width, 3);
+  EXPECT_EQ(height, 3);
+  ASSERT_EQ(square.size(), 3u * 3u * 4u);
+  for (size_t i = 0; i < square.size(); ++i)
+    EXPECT_EQ(square[i], i / 12 == 1 ? 200 : 0) << i;
+}
+
 TEST(ScenePreview, EveryDirectionHasItsFileAndPlane) {
   using genie::view_heading;
   EXPECT_EQ(genie::scene_preview_file("a.scene"), "a.scene.preview.png");

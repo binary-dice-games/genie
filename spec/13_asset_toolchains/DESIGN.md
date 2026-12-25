@@ -410,14 +410,14 @@ They need a real render, which `genie_toolchains` must not link, so
 them instead:
 
 - `asset_window::refresh_from_disk()` calls `request_thumbnail()` for each
-  `.scene`/`.prefab` whose `.thumbnail.png` is missing or older than the file,
-  unless the `.meta` sets `"thumbnail": false` or a hand-made
+  `.scene`/`.prefab` whose `.thumbnail.png` is missing or older than the file
+  (or, for a scene, was not made from its preview, see below), unless the `.meta` sets `"thumbnail": false` or a hand-made
   `<meta stem>.thumbnail.png` exists in the source tree. Until the sidecar
   exists the tile shows the type icon.
 - `update_session()` calls `thumbnail_generator::pump()` once per frame (also
   in editor edit mode). One job at a time: load the scene (or expand the
-  prefab into a private scratch scene), frame its drawable bounds (or use its
-  camera), render offscreen, and repeat until assets stop loading; PNG
+  prefab into a private scratch scene), frame the whole scene (a prefab's
+  drawable bounds, or its camera), render offscreen, and repeat until assets stop loading; PNG
   encoding and the file write run on a worker thread (write then rename).
   Failures are logged once and not retried this session.
 - `render_scene_offscreen()` (`genie_ui_renderer.cpp`) runs the normal
@@ -426,8 +426,8 @@ them instead:
   composite or overlays, a white ambient light when the scene has none, then
   `deferred_capable_renderer::read_gpu_target()` reads the lit target back
   (GL: `glReadPixels` from the FBO; SDL_GPU: copy pass + fence wait, then a
-  fresh command buffer continues the frame). One blocking 128x128 readback
-  per frame at most.
+  fresh command buffer continues the frame). One blocking readback per frame
+  at most.
 - The scratch scene is registered with `scene_manager` only during each render,
   so no manager ticks it (no scripts, physics, audio); only the
   `animation_manager` is ticked on it so animated spritees pick a frame.
@@ -437,10 +437,16 @@ them instead:
 **Scene previews** (`<scene>.preview.png`, [docs/worlds.md](../../docs/worlds.md))
 come from the same generator: `request_preview()` renders the scene's whole
 content (`scene_content_bounds()`) at up to one pixel per unit and 2048 pixels
-a side, without screen-space layers. Unlike a thumbnail it is made again on
+a side (a tiny scene is enlarged to 256), without screen-space layers. Unlike a thumbnail it is made again on
 every request (each save). The area it shows is stored in the PNG itself
 (`tag_scene_preview()`), so picture and area can never disagree. They are
 editor-only files: never packaged, hidden from the Assets panel.
+
+A scene's thumbnail (the Assets panel, the Open Scene dialog) is its smallest
+north preview, written by the same job, so it shows the whole scene and follows
+each save. It is centered on a transparent square because the widgets stretch
+an image to their own shape. A scene with nothing in the world, only a HUD, has
+no preview; its thumbnail is the view of its camera, as for a prefab.
 
 Upright objects face the viewer, so turning a picture taken looking north lays
 them on their side. There is therefore one preview per `view_heading`, a diagonal
@@ -458,9 +464,6 @@ shrinking the largest in view. The smaller files are written before the
 full-size one, whose write time is therefore the version of all of them.
 Previews are not split into tiles: with 2048 pixels a side, tiles would save at
 most 16 MB per scene in view.
-
-Known gap: `scenes/tilemap_platformer.scene` renders fully transparent and gets
-no thumbnail (investigate; likely tilemap geometry needing a tick/sync).
 
 ## CLI & CMake integration
 

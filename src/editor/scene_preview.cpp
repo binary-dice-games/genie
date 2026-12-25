@@ -264,6 +264,16 @@ int scene_preview_max_level(int width, int height) {
   return level;
 }
 
+std::vector<uint8_t> square_scene_preview(const std::vector<uint8_t>& rgba, int& width, int& height) {
+  const int side = std::max(width, height), left = (side - width) / 2, top = (side - height) / 2;
+  std::vector<uint8_t> out(static_cast<size_t>(side) * static_cast<size_t>(side) * 4u);
+  for (int y = 0; y < height; ++y)
+    std::copy_n(rgba.begin() + static_cast<std::ptrdiff_t>(y) * width * 4, width * 4,
+        out.begin() + (static_cast<std::ptrdiff_t>(top + y) * side + left) * 4);
+  width = height = side;
+  return out;
+}
+
 std::vector<uint8_t> halve_scene_preview(const std::vector<uint8_t>& rgba, int& width, int& height) {
   const int w = scene_preview_level_size(width, 1), h = scene_preview_level_size(height, 1);
   std::vector<uint8_t> out(static_cast<size_t>(w) * static_cast<size_t>(h) * 4u);

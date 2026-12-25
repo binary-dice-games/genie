@@ -44,6 +44,8 @@ Trees and walls face the viewer, so each view direction has its own pictures.
 North, which the map shows, is made on save; East, South, West and the four
 Isometric directions (`.preview.east.png`, `.preview.iso_north.png`...) are
 made when the viewport first looks that way, and again once outdated.
+The smallest north picture is also the scene's thumbnail in the Assets panel and
+the Open Scene window.
 HUD (screen-space) and parallax layers are left out, since they have no fixed
 place. Previews never ship with the game.
 

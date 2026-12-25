@@ -37,6 +37,10 @@ inline constexpr const char* kScenePreviewSuffix = ".preview.png";
 /// @brief Longest edge of a preview, in pixels.
 inline constexpr int kMaxPreviewPixels = 2048;
 
+/// @brief Longest edge a preview is enlarged to when its scene is only a few
+///        units big; others have at most one pixel per unit.
+inline constexpr int kMinPreviewPixels = 256;
+
 /// @brief Resolutions a preview is stored at: full, half, quarter and eighth
 ///        size (`scene_preview_level_file()`).
 inline constexpr int kScenePreviewLevels = 4;
@@ -107,6 +111,11 @@ constexpr int scene_preview_level_size(int full, int level) {
 /// @brief The smallest version stored of a @p width x @p height preview: a
 ///        small one is not worth splitting up.
 int scene_preview_max_level(int width, int height);
+
+/// @brief Copy of an RGBA8 image centered on a transparent square: widgets
+///        stretch a picture to their own shape. @p width and @p height become
+///        its size.
+std::vector<uint8_t> square_scene_preview(const std::vector<uint8_t>& rgba, int& width, int& height);
 
 /// @brief Half-size copy of an RGBA8 image, for the next level; @p width and
 ///        @p height (at least 1) become its size, rounded up.

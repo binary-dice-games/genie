@@ -40,22 +40,26 @@ class scene;
  * each offscreen render -- so no manager ever ticks it (no scripts, physics or
  * audio run) -- renders it once to start the texture loads, again once they
  * finish, then hands PNG encoding and the file write to a worker thread. At
- * most one 128x128 render and readback happens per frame.
+ * most one render and readback happens per frame.
  *
  * The result is `<path>.thumbnail.png` in the resource directory, the
- * sidecar the asset panel already shows. Failures (no deferred renderer,
+ * sidecar the asset panel and the Open Scene dialog show. A scene's is made
+ * from its preview (scene_preview.hpp), so it shows the whole scene; one with
+ * nothing in the world (only a HUD) is seen through its camera. Failures (no deferred renderer,
  * unloadable file, nothing drawable) are logged once and not retried this
  * session.
  */
 class thumbnail_generator {
  public:
   /// Queue @p path (a ".scene" or ".prefab" resource path). No-op when it is
-  /// already queued, in flight, done or failed this session.
+  /// already queued, in flight, done or failed this session. A scene's is
+  /// written along with its north preview.
   void request(const std::string& path);
 
   /// Queue the preview of the ".scene" @p path (scene_preview.hpp): a
   /// screenshot of the whole scene, saved as `scene_preview_file()` and its
-  /// smaller versions (`scene_preview_level_file()`). Unlike
+  /// smaller versions (`scene_preview_level_file()`), and for the north one
+  /// the scene's thumbnail if `thumbnail_wanted()`. Unlike
   /// `request()`, a preview already made this session is rendered again: the
   /// scene has been saved since.
   /// @param heading  Which way to look; a diagonal is an isometric view.
@@ -64,8 +68,8 @@ class thumbnail_generator {
   /// Advance the in-flight job by at most one render. Render thread only.
   void pump(bdg::wish::imgui_renderer& r, context& gs);
 
-  /// Paths whose sidecar was written since the last call. A preview is listed
-  /// under its own path (`scene_preview_file()`).
+  /// Paths whose sidecar was written since the last call. A scene is listed
+  /// under its preview's path (`scene_preview_file()`).
   std::vector<std::string> take_finished();
 
   /// Whether anything is queued, in flight or being written.
@@ -81,9 +85,16 @@ class thumbnail_generator {
     std::shared_ptr<scene> scene_ptr;
     int frames = 0;   ///< pump() calls since the job started
     int renders = 0;  ///< offscreen renders done
-    std::optional<scene_preview_info> preview; ///< what a preview job's last render shows
+    bool whole = false; ///< the last render shows the whole scene: a preview
+    scene_preview_info info; ///< what that render shows
     int width = 0;    ///< of the last render
     int height = 0;
+  };
+  /// The files of a rendered image: its preview, its thumbnail or both.
+  struct outputs {
+    std::filesystem::path preview;   ///< empty: none
+    std::filesystem::path thumbnail; ///< empty: none
+    std::optional<scene_preview_info> info; ///< stored in the files of a scene
   };
   struct write_result {
     std::string path;
@@ -95,11 +106,9 @@ class thumbnail_generator {
   void start_direct(context& gs, const std::string& path);
   static write_result write_png_atomically(
       const std::string& path, const std::filesystem::path& target, const std::vector<uint8_t>& rgba, int width,
-      int height, const std::optional<scene_preview_info>& preview = std::nullopt);
-  /// Writes a preview's smaller versions; the full-size @p target follows, so
-  /// that its new write time means they are all there.
-  static bool write_preview_levels(
-      const std::filesystem::path& target, std::vector<uint8_t> rgba, int width, int height);
+      int height, const std::optional<scene_preview_info>& info = std::nullopt);
+  static write_result write_outputs(
+      const std::string& path, const outputs& out, const std::vector<uint8_t>& rgba, int width, int height);
   void step(bdg::wish::imgui_renderer& r, context& gs);
   bool start(context& gs, const std::string& path);
   void finish(context& gs, bool ok, std::vector<uint8_t> rgba);
@@ -112,6 +121,12 @@ class thumbnail_generator {
   std::vector<std::string> finished_;
   std::string resource_dir_;
 };
+
+/// @brief Whether the editor may render the thumbnail of the resource
+///        @p path: not when its `.meta` sets `"thumbnail": false`, nor when the
+///        user made one by hand (`<meta stem>.thumbnail.png` beside the
+///        `.meta`, which the asset processor installs).
+bool thumbnail_wanted(const context& gs, const std::string& path);
 
 /// @brief The session's generator, created on first use, with the render loop
 ///        awake to pump it.

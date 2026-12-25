@@ -49,7 +49,8 @@ class context;
  * are never listed as their own row): (1) if `xxx` is itself an image file,
  * it is its own thumbnail; else (2) if a sibling `xxx.thumbnail.png` exists,
  * that is the thumbnail (written by `asset_processor` for fonts,
- * rendered lazily by `thumbnail_generator` for scenes and prefabs, or hand-made; spec/13_asset_toolchains/DESIGN.md "Thumbnails"); else (3) a
+ * rendered lazily by `thumbnail_generator` for scenes (all of the scene) and
+ * prefabs, or hand-made; spec/13_asset_toolchains/DESIGN.md "Thumbnails"); else (3) a
  * generic placeholder showing the file's type icon.
  *
  * ## Drag payload and the Inspector's scope cut

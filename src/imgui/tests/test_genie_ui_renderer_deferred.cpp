@@ -1830,7 +1830,8 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorWritesASidecarForAScene) {
   gs->thumbnails->request("scenes/pretty.scene"); // duplicate: ignored
   mock_deferred_renderer renderer;
   const auto sidecar = gs->resource_dir / "scenes/pretty.scene.thumbnail.png";
-  for (int frame = 0; frame < 400 && !std::filesystem::exists(sidecar); ++frame) {
+  const auto preview = gs->resource_dir / "scenes/pretty.scene.preview.png"; // written last
+  for (int frame = 0; frame < 400 && !std::filesystem::exists(preview); ++frame) {
     in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
     if (gs->thumbnails->busy())
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -1839,7 +1840,7 @@ TEST_F(RenderViewportDeferredTest, ThumbnailGeneratorWritesASidecarForAScene) {
   EXPECT_GT(std::filesystem::file_size(sidecar), 0u);
 
   in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
-  EXPECT_EQ(gs->thumbnails->take_finished(), std::vector<std::string>{"scenes/pretty.scene"});
+  EXPECT_EQ(gs->thumbnails->take_finished(), std::vector<std::string>{"scenes/pretty.scene.preview.png"});
   EXPECT_FALSE(gs->thumbnails->busy());
   // The scratch scene never stays registered (so no manager ticks it).
   EXPECT_EQ(gs->scene_manager->find("__thumbnail_scene"_key), nullptr);
@@ -1885,6 +1886,68 @@ TEST_F(RenderViewportDeferredTest, PreviewsShowTheWholeSceneAndAreRemadeOnReques
   sa.stop();
 }
 
+TEST_F(RenderViewportDeferredTest, ASceneThumbnailIsItsSmallestPreviewMadeSquare) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "scenes/wide.scene", 1000.0f, true); // 1000 x 500
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  mock_deferred_renderer renderer;
+  const auto run = [&] {
+    for (int frame = 0; frame < 400 && gs->thumbnails->busy(); ++frame) {
+      in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  };
+  const auto thumbnail = gs->resource_dir / "scenes/wide.scene.thumbnail.png";
+  gs->thumbnails->request("scenes/wide.scene");
+  run();
+  const auto info = genie::read_scene_preview_info(thumbnail);
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->width, 250);
+  EXPECT_EQ(info->height, 250);
+  EXPECT_NEAR(info->area.max.x - info->area.min.x, 1000.0f, 1.0f) << "all of the scene";
+  EXPECT_TRUE(std::filesystem::exists(gs->resource_dir / "scenes/wide.scene.preview.png"));
+
+  // Another direction leaves it alone.
+  std::filesystem::remove(thumbnail);
+  gs->thumbnails->request_preview("scenes/wide.scene", genie::view_heading::east);
+  run();
+  EXPECT_FALSE(std::filesystem::exists(thumbnail));
+
+  // So does a save when the user made one by hand.
+  const auto source = gs->resource_dir / "source";
+  std::filesystem::create_directories(source / "scenes");
+  std::ofstream(source / "scenes/wide.thumbnail.png") << "png";
+  gs->asset_manager->set_source_dir(source.string());
+  gs->thumbnails->request_preview("scenes/wide.scene");
+  run();
+  EXPECT_FALSE(std::filesystem::exists(thumbnail));
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, ASceneWithOnlyAHudIsSeenThroughItsCamera) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  save_thumbnail_scene(*gs, "hud.scene");
+  auto sc = genie::scene::load("hud.scene", gs->resource_dir);
+  sc->for_each_layer_ordered([](bdg::bison::key_t, genie::layer& l) { l["screen_space"_key] = true; });
+  sc->save("hud.scene", gs->resource_dir);
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  mock_deferred_renderer renderer;
+  gs->thumbnails->request("hud.scene");
+  for (int frame = 0; frame < 400 && gs->thumbnails->busy(); ++frame) {
+    in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  const auto info = genie::read_scene_preview_info(gs->resource_dir / "hud.scene.thumbnail.png");
+  ASSERT_TRUE(info);
+  EXPECT_EQ(info->width, 128);
+  EXPECT_FALSE(std::filesystem::exists(gs->resource_dir / "hud.scene.preview.png")) << "nothing to show in a world";
+  sa.stop();
+}
+
 TEST_F(RenderViewportDeferredTest, PreviewsAreRenderedInTheirDirection) {
   using genie::view_heading;
   test::session_host sa{std::make_unique<wish::null_renderer>()};
@@ -1905,12 +1968,13 @@ TEST_F(RenderViewportDeferredTest, PreviewsAreRenderedInTheirDirection) {
   };
   const auto north = make(view_heading::north), east = make(view_heading::east), iso = make(view_heading::north_west);
   ASSERT_TRUE(north && east && iso);
-  EXPECT_EQ(north->width, 20);
-  EXPECT_EQ(north->height, 10);
-  EXPECT_EQ(east->width, 10);
-  EXPECT_EQ(east->height, 20);
-  EXPECT_EQ(iso->width, 22) << "30 / sqrt(2), rounded up";
-  EXPECT_EQ(iso->height, 11);
+  EXPECT_EQ(north->width, 256) << "a small scene is enlarged";
+  EXPECT_EQ(north->height, 128);
+  EXPECT_EQ(east->width, 128);
+  EXPECT_EQ(east->height, 256);
+  EXPECT_NEAR(iso->width, 256, 1);
+  EXPECT_NEAR(iso->height, 128, 1);
+  EXPECT_NEAR(iso->area.max.x - iso->area.min.x, 30.0f / std::sqrt(2.0f), 0.2f);
   sa.stop();
 }
 
