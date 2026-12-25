@@ -886,6 +886,13 @@ void audio_manager::stop_video_audio(key_t id) {
 
 bool audio_manager::start_preview(const std::filesystem::path& file, double seconds) {
   stop_preview();
+  // Tried out first: miniaudio frees a stream that fails to open while its job
+  // thread still counts the job in it, and the next stream at that address then
+  // waits for its own job forever.
+  ma_decoder probe;
+  if (ma_decoder_init_vfs(&g_genie_vfs, file.string().c_str(), nullptr, &probe) != MA_SUCCESS)
+    return false;
+  ma_decoder_uninit(&probe);
   // Not async: its format, which seeking needs, is known at once.
   constexpr ma_uint32 kFlags = MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION;
   auto slot = std::make_unique<engine_impl::music_slot>();

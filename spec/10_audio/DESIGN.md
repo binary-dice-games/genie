@@ -222,7 +222,9 @@ the buses.
 `start_preview(file)` / `pause_preview()` / `seek_preview()` / `stop_preview()`
 play one file for the editor's Inspector (spec/09_editor/DESIGN.md "Asset
 previews"): not spatialized and directly on the `master` bus, so the volumes of
-music and effects do not change what is heard. The free function
+music and effects do not change what is heard. `start_preview()` first checks
+that the file decodes, because miniaudio (0.11) can hang the next stream after a
+synchronous one fails to open. The free function
 `read_waveform()` decodes a whole file to at most N low/high peaks for drawing.
 It touches no session state, so it runs on a worker thread. The length of a
 file may be unknown until its end: whenever the list is full, neighbouring peaks
