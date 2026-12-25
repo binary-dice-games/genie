@@ -407,7 +407,7 @@ constexpr float kPi = 3.14159265358979323846f;
 ///        only perspective gives it a width.
 bool face_in_sight(const view_2d& view, vec2 a, vec2 b, float bottom, float top) {
   const view_2d north = view.facing_north();
-  auto at = [&](vec2 g, float z) { return north.to_screen_upright(g, {g.x, g.y - z}); };
+  auto at = [&](vec2 g, float z) { return north.to_screen_raised(g, {g.x, g.y - z}); };
   const vec2 quad[4] = {at(a, top), at(b, top), at(b, bottom), at(a, bottom)};
   float area = 0.0f;
   for (int i = 0; i < 4; ++i)
@@ -2221,7 +2221,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       const vec2 a = lview.turn(w.left), b = lview.turn(w.right);
       if (!w.flat() && !face_in_sight(lview, a, b, w.bottom, w.top))
         return;
-      auto at = [&](vec2 g, float z) { return north.to_screen_upright(g, {g.x, g.y - z}); };
+      auto at = [&](vec2 g, float z) { return north.to_screen_raised(g, {g.x, g.y - z}); };
       vec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
       if (w.flat())
         for (int i = 0; i < 4; ++i)
@@ -3110,7 +3110,7 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
     const float z = static_cast<float>(write.at.level) * (cell.max.y - cell.min.y) * world.m11;
     auto slot = [&](vec2 local) {
       const vec2 g = view.turn(world.apply(local));
-      return to_im(north.to_screen_upright(g, {g.x, g.y - z}));
+      return to_im(north.to_screen_raised(g, {g.x, g.y - z}));
     };
     if (is_floor_like(write.at.face)) {
       const ImVec2 outline[4] = {slot(cell.min), slot({cell.max.x, cell.min.y}), slot(cell.max),
@@ -3131,7 +3131,7 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
       if (!tex)
         continue;
       const vec2 a = view.turn(w.left), b = view.turn(w.right);
-      auto at = [&](vec2 g, float z) { return to_im(north.to_screen_upright(g, {g.x, g.y - z})); };
+      auto at = [&](vec2 g, float z) { return to_im(north.to_screen_raised(g, {g.x, g.y - z})); };
       const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
       ImVec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
       if (w.flat())
@@ -5299,7 +5299,7 @@ struct game_camera {
   ImVec4 filter_gamma{1, 1, 1, 1}; ///< Colour filter x gamma (resolve, after the tone curve).
   bool clears = true;
   float perspective = 0.0f; ///< Ground perspective strength (spec/49), 0 = orthographic.
-  float lean = 1.0f;        ///< Upright lean with height (`view_2d::lean`).
+  float lean = 0.0f;        ///< Convergence of raised geometry (`view_2d::lean`).
   view_heading heading = view_heading::north; ///< `"view_direction"` (spec/53).
   view_pitch pitch = view_pitch::top;         ///< Top or side (spec/55).
   float horizon = 0.0f;                       ///< World units.
@@ -5433,7 +5433,7 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
         vec2 corner[4];
         for (int i = 0; i < 4; ++i) {
           const vec2 g = view.turn(w.ground[i]);
-          corner[i] = north.to_screen_upright(g, {g.x, g.y - w.heights[i]});
+          corner[i] = north.to_screen_raised(g, {g.x, g.y - w.heights[i]});
         }
         // ground[0..1] is the uphill edge, ground[2..3] the downhill one.
         const vec2 high = (corner[0] + corner[1]) * 0.5f, low = (corner[2] + corner[3]) * 0.5f;
@@ -5483,7 +5483,7 @@ void render_side_walls(scene& sc, const view_2d& base) {
         if (w.flat() || std::abs(a.y - b.y) <= std::abs(a.x - b.x))
           continue;
         auto at = [&](vec2 ground, float height) {
-          return to_im(view.to_screen_upright(ground, {ground.x, ground.y - height}));
+          return to_im(view.to_screen_raised(ground, {ground.x, ground.y - height}));
         };
         // Down on it a wall is its foot, from the side an upright line.
         const vec2 nearer = a.y > b.y ? w.left : w.right;
@@ -5530,9 +5530,9 @@ struct edit_plane {
   ImVec2 at(float u, float v) const {
     if (vertical) {
       const vec2 base = view.unturn({u, row});
-      return to_im(view.to_screen_upright(base, {base.x, base.y - v}));
+      return to_im(view.to_screen_raised(base, {base.x, base.y - v}));
     }
-    return to_im(view.to_screen_upright({u, v}, {u, v - z}));
+    return to_im(view.to_screen_raised({u, v}, {u, v - z}));
   }
   /// The plane coordinates under @p screen, if it shows there.
   std::optional<vec2> point(vec2 screen) const {
@@ -5758,7 +5758,7 @@ void share_tile_guides(ImDrawList* dl, context& gs, const edit_plane& p, int32_t
   ImVec2 corners[8];
   for (int i = 0; i < 8; ++i) {
     const vec2 g{lo.x + (i % 4 == 1 || i % 4 == 2 ? p.cell.x : 0.0f), lo.y + (i % 4 >= 2 ? p.cell.y : 0.0f)};
-    corners[i] = to_im(p.view.to_screen_upright(g, {g.x, g.y - z - (i >= 4 ? p.level_height : 0.0f)}));
+    corners[i] = to_im(p.view.to_screen_raised(g, {g.x, g.y - z - (i >= 4 ? p.level_height : 0.0f)}));
   }
   constexpr ImU32 kCursor = IM_COL32(255, 220, 60, 230);
   dl->AddConvexPolyFilled(corners, 4, IM_COL32(255, 220, 60, 60));
@@ -6856,7 +6856,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     const bool angled = is_diagonal(view.heading) && !w.flat();
     const float facing = !angled ? 1.0f : a.y > b.y ? kFacesRight : kFacesLeft;
     auto vertex_of = [&](const corner& c) {
-      const vec2 p = draw.to_clip_upright(c.ground, {c.ground.x, c.ground.y - c.height});
+      const vec2 p = draw.to_clip_raised(c.ground, {c.ground.x, c.ground.y - c.height});
       geometry_vertex v{};
       v.x = p.x;
       v.y = p.y;
@@ -6931,13 +6931,15 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       rec.world.tx = (a.x + b.x) * 0.5f;
       rec.world.ty = (a.y + b.y) * 0.5f;
       const float half = (b - a).length() * 0.5f;
+      // A wall is no billboard: the floor behind it is erased where it is
+      // drawn.
+      rec.quad = true;
+      for (int i = 0; i < 4; ++i) {
+        rec.quad_clip[i] = {verts[i].x, verts[i].y};
+        rec.quad_w[i] = verts[i].w;
+      }
       if (angled) {
         rec.axis = (b - a) / (2.0f * half);
-        rec.quad = true;
-        for (int i = 0; i < 4; ++i) {
-          rec.quad_clip[i] = {verts[i].x, verts[i].y};
-          rec.quad_w[i] = verts[i].w;
-        }
       }
       rec.local = rect{{-half, -w.top}, {half, -w.bottom}};
       rec.uv_min = {u0, entry->uv.min.y};
@@ -8056,7 +8058,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // A Game view is tilted by its camera's perspective (spec/49 3.2); the Scene
   // view by its 3D mode (spec/55_side_view).
   float perspective = game_view && game_cam.found ? game_cam.perspective : 0.0f;
-  float lean = game_view && game_cam.found ? game_cam.lean : 1.0f;
+  float lean = game_view && game_cam.found ? game_cam.lean : 0.0f;
   view_heading heading = game_view && game_cam.found ? game_cam.heading : view_heading::north;
 #ifndef GENIE_PLAYER_ONLY
   // The Scene view looks where the editor was told to (spec/53_view_directions).
@@ -8092,7 +8094,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const game_camera scene_cam = resolve_game_camera(*sc, float(width), float(height));
     const bool tilted = scene_cam.found && scene_cam.perspective > 0.0f;
     perspective = tilted ? scene_cam.perspective : kScenePerspective;
-    lean = tilted ? scene_cam.lean : 1.0f;
+    lean = scene_cam.found ? scene_cam.lean : 0.0f;
     horizon = scene_cam.found ? scene_cam.horizon : 2.0f * sc->cell_size();
   }
 #endif

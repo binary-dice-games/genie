@@ -779,7 +779,7 @@ struct world_in_view {
     if (world->plane == world_plane::floor)
       return view.to_screen(p);
     const vec2 base{p.x, view.camera.y};
-    return view.to_screen_upright(base, {p.x, base.y + p.y});
+    return view.to_screen_raised(base, {p.x, base.y + p.y});
   }
 
   quad corners(const rect& b) const {

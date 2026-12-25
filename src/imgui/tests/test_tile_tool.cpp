@@ -654,7 +654,7 @@ TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
   frame(ImVec2(-1.0f, -1.0f));
   genie::view_2d v = scene_view_3d(item_min_, genie::view_pitch::top);
   const genie::vec2 ground{3.5f * kCell, 4.5f * kCell};
-  genie::vec2 screen = v.to_screen_upright(ground, {ground.x, ground.y - 2.0f * kCell});
+  genie::vec2 screen = v.to_screen_raised(ground, {ground.x, ground.y - 2.0f * kCell});
   auto click = [&] {
     const ImVec2 at(screen.x, screen.y);
     frame(at);
@@ -671,7 +671,7 @@ TEST_F(TileToolTest, PerspectiveViewPaintsOnTheActiveLevelAndSideRow) {
   frame(ImVec2(-1.0f, -1.0f));
   v = scene_view_3d(item_min_, genie::view_pitch::side);
   const genie::vec2 base{2.5f * kCell, 3.0f * kCell};
-  screen = v.to_screen_upright(base, {base.x, base.y - 1.5f * kCell});
+  screen = v.to_screen_raised(base, {base.x, base.y - 1.5f * kCell});
   click();
   EXPECT_EQ(map().get_tile({2, 2}, std::nullopt, {genie::tile_face::south, 1}), 1);
 }

@@ -144,7 +144,7 @@ class TilemapRenderTest : public ::testing::Test {
       auto cam = dynamic::instantiate<genie::camera_component>("genie"_key, "CameraComponent"_key);
       (*cam)["orthographic_size"_key] = 100.0f;
       (*cam)["perspective"_key] = camera_perspective_;
-      (*cam)["perspective_lean"_key] = 0.5f; // the tests below check the lean
+      (*cam)["perspective_lean"_key] = 0.5f; // upright tiles must not lean even so
       (*cam)["view_direction"_key] = bison::key_t{camera_direction_};
       if (camera_side_ || camera_isometric_)
         (*cam)["view_pitch"_key] = bison::key_t{camera_side_ ? "Side" : "Isometric"};
@@ -527,11 +527,11 @@ TEST_F(TilemapRenderTest, PerspectiveWallTilesStandOnTheFloorsBottomEdgeAndConne
     // The wall's feet are exactly where a floor tile's bottom edge would be.
     expect_near(q.p3, v.to_screen({x0 + 16, bottom}), "bottom-right on the floor line");
     expect_near(q.p4, v.to_screen({x0, bottom}), "bottom-left on the floor line");
-    // Height keeps world units; the top is nearer the camera, so it is
-    // drawn wider than the feet (spec/49 section 2).
+    // A billboard: one scale all over, whatever the camera's lean.
     EXPECT_NEAR(q.p3.x - q.p4.x, 16.0f * scale, 0.02f);
     EXPECT_NEAR(q.p4.y - q.p1.y, 16.0f * scale, 0.02f);
-    EXPECT_GT(q.p2.x - q.p1.x, q.p3.x - q.p4.x);
+    EXPECT_NEAR(q.p2.x - q.p1.x, q.p3.x - q.p4.x, 0.02f);
+    EXPECT_NEAR(q.p1.x, q.p4.x, 0.02f);
     if (col > 0) {
       const test::captured_quad& left = quads[size_t(col - 1)];
       EXPECT_NEAR(left.p2.x, q.p1.x, 1e-3f);
@@ -541,7 +541,7 @@ TEST_F(TilemapRenderTest, PerspectiveWallTilesStandOnTheFloorsBottomEdgeAndConne
   }
 }
 
-TEST_F(TilemapRenderTest, PerspectiveWallColumnsLeanOutwardFromTheCenter) {
+TEST_F(TilemapRenderTest, PerspectiveWallColumnsStayVertical) {
   write_assets();
   camera_perspective_ = 0.4f;
   camera_at_ = {24, 24};
@@ -553,7 +553,7 @@ TEST_F(TilemapRenderTest, PerspectiveWallColumnsLeanOutwardFromTheCenter) {
   auto quads = render();
   ASSERT_EQ(quads.size(), 3u);
   for (const auto& q : quads)
-    EXPECT_LT(q.p1.x, q.p4.x) << "the top leans away from the middle, to the left";
+    EXPECT_NEAR(q.p1.x, q.p4.x, 0.02f) << "upright tiles do not lean";
 }
 
 TEST_F(TilemapRenderTest, PerspectiveKeepsShadowsAndUprightHeightsInWorldUnits) {

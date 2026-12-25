@@ -182,17 +182,21 @@ vertex attribute, so no attribute or pipeline layout is added. The aux pass
 through the ground inverse), and ground shadow stamp and erase quads carry it
 too (3.7).
 
-`view_2d::lean` (camera field `"perspective_lean"`, default 0) scales the
-lean: Diablo 2's mode converges verticals on a point in the ground (lean 1),
-while 0 keeps them parallel to the screen's y axis, so the flat-plane trick is
-least visible. Upright points lean: a point `z` world units above its floor point is nearer
-the camera, so its depth is `depth(base.y) - 2*s*zoom/size.y * z` and it is
-drawn larger about the screen's centre column (`view_2d::depth_after_rise()`).
-Tops of walls left of the middle lean left, right of it lean right, as with a
-camera looking down. Vertical extent stays in world units. At the feet nothing
-changes (walls still stand on the floor line); a column of wall tiles running
-away from the camera steps by about `2*g*cell` per tile because each tile is a
-rigid billboard. Lighting treats a tile as a plain billboard (small x error).
+Upright quads are rigid billboards: one scale all over, taken at the floor
+they stand on, so their verticals stay vertical (`view_2d::to_screen_upright()`).
+Converging them looked wrong: trees and houses near the screen's sides stopped
+reading as upright.
+
+`view_2d::lean` (camera field `"perspective_lean"`, default 0) applies only to
+raised geometry, a tilemap's level floors and walls
+(`view_2d::to_screen_raised()`): a point `z` world units above the floor is
+nearer the camera, so its depth is `depth(base.y) - 2*lean*s*zoom/size.y * z`
+and it is drawn larger about the screen's centre column
+(`view_2d::depth_after_rise()`). The walls converge with the floors on top of
+them, so they stay connected. Vertical extent stays in world units. The Scene
+view's 3D mode uses the scene camera's lean, or 0 without a camera. A column of
+wall tiles running away from the camera steps by about `2*g*cell` per tile
+because each tile is a rigid billboard.
 
 ### 3.6 Lighting
 

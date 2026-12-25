@@ -107,11 +107,12 @@ struct view_2d {
   /// DESIGN.md section 2): the plane is tilted so the scale is `1 + s` at the
   /// screen's bottom edge and `1 - s` at its top edge. 0 is orthographic.
   float perspective = 0.0f;
-  /// How much upright objects lean with height, in `[0, 1]`: 1 is a camera
-  /// looking down (verticals converge below the view, tops lean away from the
-  /// middle), 0 keeps verticals parallel to the screen's y axis. Only used
-  /// with `perspective`.
-  float lean = 1.0f;
+  /// How much raised geometry (tilemap level floors and walls, see
+  /// `to_screen_raised()`) converges with height, in `[0, 1]`: 1 is a camera
+  /// looking down (walls lean away from the middle), 0 keeps verticals
+  /// parallel to the screen's y axis. Upright billboards never lean. Only
+  /// used with `perspective`.
+  float lean = 0.0f;
   /// A diagonal exactly when `pitch` is `isometric` (`heading_for()`), except
   /// in the `facing_north()` view of already turned points.
   view_heading heading = view_heading::north;
@@ -368,24 +369,21 @@ struct view_2d {
 
   /// @brief Screen position of @p point on an upright object standing at the
   ///        ground point @p base: the offset from the base, scaled by the
-  ///        ground scale at the base (spec/49 section 2). Only @p base turns
+  ///        ground scale at the base (spec/49 section 2). The object is one
+  ///        billboard facing the screen: a single scale all over it, so its
+  ///        verticals stay vertical whatever `lean` is. Only @p base turns
   ///        with the view; `point - base` is in view space (screen right,
   ///        height), so billboards keep facing the viewer. Equals
   ///        `to_screen(point)` when `is_identity()`.
-  vec2 to_screen_upright(vec2 base, vec2 point) const {
-    const vec2 b = ground_screen(base);
-    const float z = base.y - point.y + lift; // height above the floor
-    const vec2 q = turn(base);
-    const float x = heading == view_heading::north ? point.x : q.x + (point.x - base.x);
-    const float k = zoom * scale_at(q.y);
-    if (pitch == view_pitch::side)
-      return {size.x * 0.5f + origin.x + (x - camera.x) * k, side_screen_y(q.y, z)};
-    // Height brings a point nearer the camera, so it is drawn larger about
-    // the screen's centre column: tops lean away from the middle (verticals
-    // converge below the view, like a camera looking down). x uses the depth
-    // of the point itself; the vertical extent stays in world units.
-    const float w = depth_after_rise(q.y, z);
-    return {size.x * 0.5f + origin.x + (x - camera.x) * zoom / w, b.y - z * k};
+  vec2 to_screen_upright(vec2 base, vec2 point) const { return project_from(base, point, lift); }
+
+  /// @brief Screen position of @p point of raised geometry over the ground
+  ///        point @p base: a tilemap's level floors and walls, which are no
+  ///        billboards. As `to_screen_upright()`, but x takes the depth of
+  ///        the point's own height, so with `lean` a wall meets the floor on
+  ///        top of it.
+  vec2 to_screen_raised(vec2 base, vec2 point) const {
+    return project_from(base, point, base.y - point.y + lift);
   }
 
   /// @brief Inverse of `to_screen_upright()`: the point of an upright object
@@ -397,7 +395,7 @@ struct view_2d {
     const float k = zoom * scale_at(q.y);
     // In a side view `b.y` is the screen height of the base's floor.
     const float z = (b.y - screen.y) / k;
-    const float w = depth_after_rise(q.y, z);
+    const float w = depth_after_rise(q.y, lift);
     const float x = camera.x + (screen.x - size.x * 0.5f - origin.x) * w / zoom;
     return {heading == view_heading::north ? x : base.x + (x - q.x), base.y - (z - lift)};
   }
@@ -418,6 +416,13 @@ struct view_2d {
   ///        `to_screen_upright()`).
   vec2 to_clip_upright(vec2 base, vec2 point) const {
     const vec2 s = to_screen_upright(base, point) - origin;
+    return {s.x / size.x * 2.0f - 1.0f, s.y / size.y * 2.0f - 1.0f};
+  }
+
+  /// @brief `to_clip()` for a @p point of raised geometry (see
+  ///        `to_screen_raised()`).
+  vec2 to_clip_raised(vec2 base, vec2 point) const {
+    const vec2 s = to_screen_raised(base, point) - origin;
     return {s.x / size.x * 2.0f - 1.0f, s.y / size.y * 2.0f - 1.0f};
   }
 
@@ -486,6 +491,24 @@ struct view_2d {
     v.stand.reset();
     v.near_row.reset();
     return v;
+  }
+
+private:
+  /// Screen position of @p point over the ground point @p base, with x taken
+  /// at the depth of @p depth_height above it.
+  vec2 project_from(vec2 base, vec2 point, float depth_height) const {
+    const vec2 b = ground_screen(base);
+    const float z = base.y - point.y + lift; // height above the floor
+    const vec2 q = turn(base);
+    const float x = heading == view_heading::north ? point.x : q.x + (point.x - base.x);
+    const float k = zoom * scale_at(q.y);
+    if (pitch == view_pitch::side)
+      return {size.x * 0.5f + origin.x + (x - camera.x) * k, side_screen_y(q.y, z)};
+    // Height brings a point nearer the camera, so it is drawn larger about
+    // the screen's centre column (verticals converge below the view, like a
+    // camera looking down); the vertical extent stays in world units.
+    const float w = depth_after_rise(q.y, depth_height);
+    return {size.x * 0.5f + origin.x + (x - camera.x) * zoom / w, b.y - z * k};
   }
 };
 

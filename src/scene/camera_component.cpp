@@ -328,9 +328,9 @@ void register_camera_component() {
   proto->addField(
       "perspective_lean"_rkey,
       field{float{0.0f}, attr<DisplayName>("Perspective Lean"),
-          attr<Description>("How much upright objects lean with height under Perspective: 1 is a camera looking "
-                            "down (tops lean away from the middle of the screen), 0 keeps verticals parallel to "
-                            "the screen's y axis (the most Don't Starve-like)."),
+          attr<Description>("How much tilemap levels converge with height under Perspective: 1 is a camera looking "
+                            "down (walls lean away from the middle of the screen), 0 keeps verticals parallel to "
+                            "the screen's y axis. Upright objects and tiles never lean."),
           attr<Range>(0.0, 1.0), attr<Category>("Camera"), attr<Order>(9)});
   proto->addField(
       "view_pitch"_rkey,

@@ -164,36 +164,36 @@ TEST(View2dPerspectiveTest, UprightBaseLandsOnItsGroundPoint) {
   EXPECT_NEAR(s.y, g.y, kEps);
 }
 
-TEST(View2dPerspectiveTest, UprightHeightIsInWorldUnitsAndTopsLeanOutward) {
-  const view_2d v = tilted_view();
+TEST(View2dPerspectiveTest, UprightObjectsStayVerticalWhateverTheLean) {
+  view_2d v = tilted_view();
   const vec2 base{-60.0f, 100.0f}; // left of the camera column
-  const vec2 foot = v.to_screen_upright(base, base);
-  const vec2 head = v.to_screen_upright(base, {base.x, base.y - 40.0f});
-  const float k = v.zoom * v.scale_at(base.y);
-  EXPECT_NEAR(foot.y - head.y, 40.0f * k, 1e-3f); // height keeps world units
-  EXPECT_LT(head.x, foot.x) << "the top of a wall on the left leans left";
-  const vec2 right_foot = v.to_screen_upright({60.0f, 100.0f}, {60.0f, 100.0f});
-  const vec2 right_head = v.to_screen_upright({60.0f, 100.0f}, {60.0f, 60.0f});
-  EXPECT_GT(right_head.x, right_foot.x) << "and one on the right leans right";
+  for (const float lean : {0.0f, 0.5f, 1.0f}) {
+    v.lean = lean;
+    const vec2 foot = v.to_screen_upright(base, base);
+    const vec2 head = v.to_screen_upright(base, {base.x, base.y - 40.0f});
+    EXPECT_NEAR(head.x, foot.x, kEps) << lean;
+    EXPECT_NEAR(foot.y - head.y, 40.0f * v.zoom * v.scale_at(base.y), 1e-3f) << lean;
+    const vec2 back = v.to_world_upright(base, head);
+    EXPECT_NEAR(back.x, base.x, 1e-3f) << lean;
+    EXPECT_NEAR(back.y, base.y - 40.0f, 1e-3f) << lean;
+  }
 }
 
-TEST(View2dPerspectiveTest, ZeroLeanKeepsVerticalsParallelToTheScreen) {
+TEST(View2dPerspectiveTest, RaisedGeometryConvergesByTheLean) {
   view_2d v = tilted_view();
-  v.lean = 0.0f;
+  EXPECT_EQ(view_2d{}.lean, 0.0f);
   const vec2 base{-60.0f, 100.0f};
-  const vec2 foot = v.to_screen_upright(base, base);
-  const vec2 head = v.to_screen_upright(base, {base.x, base.y - 40.0f});
-  EXPECT_NEAR(head.x, foot.x, kEps);
-  EXPECT_NEAR(foot.y - head.y, 40.0f * v.zoom * v.scale_at(base.y), 1e-3f);
-  const vec2 back = v.to_world_upright(base, head);
-  EXPECT_NEAR(back.y, base.y - 40.0f, 1e-3f);
-  v.lean = 0.5f; // half way between none and the full lean
-  const float half = v.to_screen_upright(base, {base.x, base.y - 40.0f}).x - foot.x;
+  const vec2 top{base.x, base.y - 40.0f};
+  const vec2 foot = v.to_screen_raised(base, base);
+  v.lean = 0.0f;
+  EXPECT_NEAR(v.to_screen_raised(base, top).x, foot.x, kEps);
+  v.lean = 0.5f;
+  const float half = v.to_screen_raised(base, top).x - foot.x;
   v.lean = 1.0f;
-  const float full = v.to_screen_upright(base, {base.x, base.y - 40.0f}).x - foot.x;
-  EXPECT_LT(full, 0.0f);
+  const float full = v.to_screen_raised(base, top).x - foot.x;
   EXPECT_LT(full, half); // (x is 1 / depth, so not exactly half)
-  EXPECT_LT(half, 0.0f);
+  EXPECT_LT(half, 0.0f) << "a wall on the left leans left";
+  EXPECT_GT(v.to_screen_raised({60.0f, 100.0f}, {60.0f, 60.0f}).x, v.to_screen_raised({60.0f, 100.0f}, {60.0f, 100.0f}).x);
 }
 
 TEST(View2dPerspectiveTest, FloorPivotSharesTheBottomBoxsBaseForAStack) {
@@ -454,7 +454,7 @@ TEST(View2dPlaneTest, PointOnAFloorLevelInvertsTheProjectionInEveryHeading) {
       v.lift = 5.0f;
       for (const float z : {0.0f, 48.0f}) {
         const genie::vec2 ground{130.0f, 80.0f};
-        const genie::vec2 screen = v.to_screen_upright(ground, {ground.x, ground.y - z});
+        const genie::vec2 screen = v.to_screen_raised(ground, {ground.x, ground.y - z});
         const auto back = v.point_on_floor(screen, z);
         ASSERT_TRUE(back.has_value());
         EXPECT_NEAR(back->x, ground.x, 1e-2f);
@@ -555,7 +555,7 @@ TEST(View2dIsometricTest, ProjectionsInvert) {
       v.lift = 5.0f;
       for (const float z : {0.0f, 48.0f}) {
         const vec2 point{ground.x, ground.y - z};
-        const auto floor = v.point_on_floor(v.to_screen_upright(ground, point), z);
+        const auto floor = v.point_on_floor(v.to_screen_raised(ground, point), z);
         ASSERT_TRUE(floor.has_value());
         EXPECT_NEAR(floor->x, ground.x, 1e-2f);
         EXPECT_NEAR(floor->y, ground.y, 1e-2f);

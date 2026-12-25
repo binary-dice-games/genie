@@ -25,11 +25,14 @@ orthographic so picking, gizmos and grids keep working. Screen-space layers
 
 ## Floor pivot and layers
 
-Upright things lean, by the camera's **Perspective Lean** (0 to 1, default
-0): 1 is a camera looking down, 0 keeps verticals parallel to the screen's y
-axis (Don't Starve style). Upright things lean: the higher a point is above its floor, the closer to the
-camera it is, so it is drawn larger about the middle of the screen (tops of
-walls on the left lean left, on the right lean right).
+Upright objects and tiles are billboards facing the screen: they never lean,
+so their verticals stay vertical.
+
+The camera's **Perspective Lean** (0 to 1, default 0) applies only to raised
+tilemap geometry (level floors and walls): 1 is a camera looking down, where
+the higher a point is, the larger it is drawn about the middle of the screen
+(walls on the left lean left, on the right lean right); 0 keeps verticals
+parallel to the screen's y axis.
 
 On a **tilemap** the Floor Pivot shifts the floor of every upright tile. For a
 stack of boxes, put the upper boxes in their own tilemap, move it up one box

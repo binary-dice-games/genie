@@ -68,7 +68,7 @@ struct sketch_plane {
     if (!standing())
       return v.to_screen(p);
     const vec3 w = to_world(p);
-    return v.to_screen_upright({w.x, w.y}, {w.x, w.y - w.z});
+    return v.to_screen_raised({w.x, w.y}, {w.x, w.y - w.z});
   }
 
   /// @brief Whether @p v sees the sheet edge on, so that it neither shows nor

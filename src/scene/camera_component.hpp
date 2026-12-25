@@ -90,8 +90,8 @@ class camera_component : public component {
   bool pixel_snap() const { return get_as<bool>(bison::key_t{"pixel_snap"}, false); }
   /// @brief `"perspective"` clamped to `[0, 0.9]`: the ground perspective
   ///        strength (`view_2d::perspective`, spec/49_fake_perspective).
-  /// @brief `"perspective_lean"` clamped to `[0, 1]`: how much upright objects
-  ///        lean with height (`view_2d::lean`).
+  /// @brief `"perspective_lean"` clamped to `[0, 1]`: how much tilemap levels
+  ///        converge with height (`view_2d::lean`).
   /// @brief `"view_pitch"`: `side` looks along the depth axis (spec/55),
   ///        `isometric` along the cells' diagonals (spec/61).
   view_pitch pitch() const {

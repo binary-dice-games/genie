@@ -509,7 +509,8 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       // On an angled wall x runs along its base, each point at its own depth.
       const vec2 ground = angled ? feet + along * (world_pos.x - feet.x) : world_pos;
       const vec2 clip = angled ? layer.view.to_clip_upright(ground, {ground.x, ground.y - (plane_y - world_pos.y)})
-          : receiver           ? layer.view.to_clip_upright(feet, world_pos)
+          : receiver && receiver->quad ? layer.view.to_clip_raised(feet, world_pos)
+          : receiver                   ? layer.view.to_clip_upright(feet, world_pos)
                                : layer.view.to_clip(world_pos);
       v.x = clip.x;
       v.y = clip.y;
