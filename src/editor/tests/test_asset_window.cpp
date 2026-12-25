@@ -461,19 +461,24 @@ TEST_F(AssetWindowTest, TypingInTheSearchBoxKeepsItFocused) {
   io.Fonts->SetTexID(ImTextureID{1});
   {
     wish::imgui_renderer renderer;
-    // One frame, then the events it raised, as the server's loop does.
+    // One frame, then the events it raised, as the server's loop does. Under
+    // the session's lock, or that loop takes the events and runs their
+    // handlers on its own thread, which rebuild the tree being drawn.
     auto frame = [&] {
+      decltype(ctx_->pending_events) events;
       renderer.begin_frame();
-      wish::detail::current_context = ctx_;
-      for (const auto& [key, top] : ctx_->top_level_objects)
-        if (top) {
-          ctx_->current_top_level_key = key;
-          renderer.render_session(*top, *ctx_);
-        }
-      wish::detail::current_context = nullptr;
+      with_context([&](genie::context& gs) {
+        wish::detail::current_context = &gs;
+        for (const auto& [key, top] : gs.top_level_objects)
+          if (top) {
+            gs.current_top_level_key = key;
+            renderer.render_session(*top, gs);
+          }
+        wish::detail::current_context = nullptr;
+        events = std::move(gs.pending_events);
+        gs.pending_events.clear();
+      });
       renderer.end_frame();
-      auto events = std::move(ctx_->pending_events);
-      ctx_->pending_events.clear();
       for (auto& e : events)
         if (auto handler = ctx_->top_level_handlers.find(root_); handler != ctx_->top_level_handlers.end())
           handler->second->on_event(e.id, e.event_name, std::move(e.payload));
