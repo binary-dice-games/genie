@@ -996,3 +996,135 @@ TEST_F(TileToolTest, ViewsShowTheSlicesTheOthersPaintOn) {
   show(1);
   EXPECT_FALSE(drawn_in(kColumnRgb));
 }
+
+TEST_F(TileToolTest, EveryViewShowsTheGhostOfTheHoveredOne) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  em.set_show_tile_grid(false); // no guides, only ghosts
+  em.set_tile_brush_size(3);
+  use(genie::tile_tool::brush, kTile1);
+  const ImVec2 away(-1.0f, -1.0f);
+  auto show = [&](int32_t view, ImVec2 mouse) {
+    (*vp_)["view"_key] = view;
+    frame(mouse);
+  };
+  auto expect_box = [&](float x0, float y0, float x1, float y1) {
+    const auto box = drawn_in(kCursorRgb);
+    ASSERT_TRUE(box);
+    EXPECT_NEAR(box->min.x, x0, 4.0f);
+    EXPECT_NEAR(box->min.y, y0, 4.0f);
+    EXPECT_NEAR(box->max.x, x1, 4.0f);
+    EXPECT_NEAR(box->max.y, y1, 4.0f);
+  };
+  /// How many corners of see-through tile images the last frame drew.
+  auto images = [&] {
+    return std::count_if(vertices_.begin(), vertices_.end(),
+        [](const ImDrawVert& v) { return v.col == IM_COL32(255, 255, 255, 160); });
+  };
+  show(0, away); // ImGui has sized the window from here on
+
+  // The ground floor, painted in the top view: 3 x 3 cells around (2, 1).
+  show(0, cell_screen({2, 1}));
+  EXPECT_EQ(images(), 9 * 4);
+  em.set_view_pitch(genie::view_pitch::top, 1);
+  show(1, away);
+  EXPECT_EQ(images(), 9 * 4);
+  expect_box(10.0f, 0.0f, 40.0f, 30.0f);
+  // From the side the floor is a line.
+  em.set_view_pitch(genie::view_pitch::side, 1);
+  show(0, cell_screen({2, 1}));
+  show(1, away);
+  expect_box(10.0f, 0.0f, 40.0f, 0.0f);
+
+  // Walls of level 2 on row 0, painted from the front.
+  em.set_tile_brush_size(1);
+  em.set_tile_surface(genie::tile_surface::wall);
+  const ImVec2 wall(item_min_.x + 100.0f + 2.5f * kCell, item_min_.y + 100.0f - 2.5f * kCell);
+  show(1, wall);
+  show(0, away);
+  EXPECT_EQ(images(), 4);
+  // Edge on when looking east: a line as tall as the wall.
+  show(1, wall);
+  show(2, away);
+  expect_box(10.0f, -30.0f, 10.0f, -20.0f);
+
+  // A rectangle in progress shows everywhere too.
+  em.set_tile_surface(genie::tile_surface::floor);
+  use(genie::tile_tool::rect, kTile1);
+  em.set_view_pitch(genie::view_pitch::top, 1);
+  show(0, cell_screen({0, 0}));
+  auto other = dynamic::instantiate<wish::ui_element>("wish"_key, "Viewport"_key);
+  for (const auto key : {"width"_key, "height"_key})
+    (*other)[key] = int32_t{200};
+  (*other)["camera_zoom"_key] = 1.0f;
+  (*other)["scene"_key] = std::string{"TileScene"};
+  (*other)["view"_key] = int32_t{1};
+  show(0, cell_screen({0, 0}));
+  const ImVec2 last = cell_screen({3, 1});
+  (*vp_)["view"_key] = int32_t{0};
+  frame(cell_screen({0, 0}), true);
+  frame(last, true);
+  std::swap(vp_, other);
+  frame(away, true);
+  EXPECT_EQ(images(), 8 * 4);
+  expect_box(0.0f, 0.0f, 40.0f, 20.0f);
+  std::swap(vp_, other);
+  frame(last);
+
+  // The pointer left every view.
+  em.set_tile_tool(genie::tile_tool::brush);
+  for (int i = 0; i < 2; ++i)
+    show(1, away);
+  EXPECT_EQ(images(), 0);
+  EXPECT_FALSE(drawn_in(kCursorRgb));
+}
+
+TEST_F(TileToolTest, TileEdgesAreDrawnWithTheirTiles) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  const ImVec2 away(-1.0f, -1.0f);
+  // The quads of the frame, and which of them are lines (unlit).
+  std::vector<test::captured_quad> quads;
+  auto draw = [&] {
+    renderer_.draws.clear();
+    renderer_.pass_descs.clear();
+    frame(away);
+    quads = test::geometry_quads(renderer_, 200.0f, 200.0f);
+    return std::count_if(quads.begin(), quads.end(), [](const auto& q) { return q.v0.emissive == 1.0f; });
+  };
+  auto is_line = [&](size_t i) { return quads[i].v0.emissive == 1.0f; };
+  const genie::face_ref south{genie::tile_face::south, 0}, north{genie::tile_face::north, 0};
+
+  // Two floor tiles: four lines each, inside the tiles.
+  map().set_tiles({{0, 0}, {1, 0}}, {1, 1});
+  EXPECT_EQ(draw(), 0);
+  em.set_show_tile_edges(true);
+  EXPECT_EQ(draw(), 8);
+  for (size_t i = 0; i < quads.size(); ++i)
+    if (is_line(i))
+      for (const ImVec2& p : {quads[i].p1, quads[i].p2, quads[i].p3, quads[i].p4}) {
+        EXPECT_GE(p.x, 100.0f - 1e-3f);
+        EXPECT_LE(p.x, 120.0f + 1e-3f);
+        EXPECT_GE(p.y, 100.0f - 1e-3f);
+        EXPECT_LE(p.y, 110.0f + 1e-3f);
+      }
+  map().set_tiles({{0, 0}, {1, 0}}, {0, 0});
+
+  // From the front, a wall in front of another is drawn over its lines; the
+  // face turned away has none.
+  em.set_view_pitch(genie::view_pitch::side);
+  map().set_tiles({{0, 0}}, {1}, std::nullopt, south);
+  map().set_tiles({{0, 0}}, {1}, std::nullopt, north);
+  map().set_tiles({{0, 3}}, {1}, std::nullopt, south);
+  EXPECT_EQ(draw(), 8);
+  std::string order;
+  for (size_t i = 0; i < quads.size(); ++i)
+    order += is_line(i) ? 'l' : 't';
+  EXPECT_EQ(order, "tlllltllll");
+
+  // Only the selected map's.
+  em.clear_selection();
+  EXPECT_EQ(draw(), 0);
+}

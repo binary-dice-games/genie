@@ -187,6 +187,10 @@ Shift while painting a terrain places its full tiles without transitions.
 `[` and `]` cycle a stamp's variant (default random). View > Tile Grid
 toggles the grid overlay. Each stroke is one undo step.
 
+**Show tile edges** in the Tiles panel outlines every tile of the selected map
+that faces the view, floors, walls and ramps alike. The lines are part of the
+scene: tiles and objects in front hide them, so they read as the map's mesh.
+
 ## Walls, ramps and levels
 
 A tilemap on the scene cell (Cell Divisions 1) has, besides the
@@ -243,7 +247,9 @@ direction, render mode and camera, so you can paint the floor in one and the
 walls in another. Every tool works in all of them; menus and shortcuts act
 on the view you clicked last.
 
-While a tile tool is active, each view also shows what the others do: the block
+While a tile tool is active, every view shows the ghost of what a click would
+paint, outlined in the views the pointer is not over, where a face may be edge
+on. Each view also shows what the others do: the block
 under the mouse as a yellow box, and the slices the other open views paint on as
 strips (floor blue, front slice green, side slice red). Turning off the tile grid
 (View menu) hides them.

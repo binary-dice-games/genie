@@ -76,6 +76,7 @@ class tile_palette_window : public wish::form {
   /// Slice sliders of maps that take walls, by `tile_axis`.
   std::array<bison::key_t, 3> slice_ids_{};
   bison::key_t highlight_id_{};
+  bison::key_t edges_id_{};
   bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};
   bison::key_t stamp_id_{};
@@ -105,6 +106,7 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr size_ptr_;
   std::array<wish::ui_element_ptr, 3> slice_ptrs_;
   wish::ui_element_ptr highlight_ptr_;
+  wish::ui_element_ptr edges_ptr_;
   wish::ui_element_ptr picker_ptr_;
   wish::ui_element_ptr tiles_label_ptr_;
   std::vector<bison::key_t> stamped_ids_;

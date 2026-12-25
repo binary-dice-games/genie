@@ -326,6 +326,12 @@ TEST_F(TilePaletteWindowTest, SliceSlidersRampDirectionAndHighlight) {
   change("vbox.body.highlight", true);
   EXPECT_TRUE(em.highlight_tile_slice());
 
+  EXPECT_FALSE(em.show_tile_edges());
+  EXPECT_TRUE(widget("vbox.body.edges")->get_as<bool>("visible"_key, false));
+  change("vbox.body.edges", true);
+  EXPECT_TRUE(em.show_tile_edges());
+  EXPECT_TRUE(widget("vbox.body.edges")->get_as<bool>("value"_key, false));
+
   // A key pressed over a view reaches the panel.
   em.set_tile_slice(genie::tile_axis::row, 7);
   em.notify_view_changed();
