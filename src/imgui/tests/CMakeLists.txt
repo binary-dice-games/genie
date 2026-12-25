@@ -16,6 +16,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     test_tileset_editor.cpp
     test_scene_preview_cache.cpp
     test_world_view.cpp
+    test_media_preview.cpp
     test_transform_gizmo.cpp
     test_genie_ui_renderer_deferred.cpp
     test_tilemap_render.cpp
@@ -25,6 +26,9 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
   )
   target_compile_definitions(genie_imgui_tests PRIVATE
     GENIE_TEST_FONT="${genie_test_font}")
+  # test_media_preview.cpp encodes its clip with ogv_test_clip.hpp, see
+  # src/video/tests/CMakeLists.txt.
+  target_link_libraries(genie_imgui_tests PRIVATE genie_theora Vorbis::vorbisenc Vorbis::vorbis Ogg::ogg)
   if(NOT EMSCRIPTEN)
     target_sources(genie_imgui_tests PRIVATE test_post_processing_render.cpp test_sprite_shader_render.cpp
       test_asset_preview.cpp)

@@ -4,6 +4,7 @@
 #include "src/extensions/extension_registry.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/imgui/asset_preview.hpp"
+#include "src/imgui/media_preview.hpp"
 #include "src/imgui/sprite_pivot_editor.hpp"
 #include "src/imgui/atlas_coverage_map.hpp"
 #include "src/imgui/tileset_editor.hpp"
@@ -231,9 +232,11 @@ void register_engine_classes() {
   register_memory_bar_element();
   register_sprite_pivot_editor_element();
   register_asset_preview_element();
+  register_media_preview_elements();
   register_atlas_coverage_map_element();
   register_tileset_editor_element();
   register_world_editor_element();
+  register_world_preview_element();
 #endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.
   extension_registry::register_classes();

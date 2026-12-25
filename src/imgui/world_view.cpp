@@ -762,6 +762,57 @@ void render_world_editor(wish::imgui_renderer& r, const wish::ui_element&, const
   draw_map(r, gs, st);
 }
 
+void register_world_preview_element() {
+  auto proto = dynamic_ptr{"WorldPreview"_rkey, {}};
+  proto->addField("asset"_rkey,
+      field{std::string{}, attr<DisplayName>("Asset"), attr<Description>("Path of the world shown."),
+          attr<Category>("Data")});
+  proto->addField("height"_rkey,
+      field{240.0f, attr<DisplayName>("Height"), attr<Description>("Height of the map in pixels."),
+          attr<Category>("Layout")});
+  (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("World Preview"));
+  (*proto)[dynamic::CLASS].addAttribute(attr<Description>("The map of a world, to look at (Inspector)."));
+  dynamic::addClass("wish"_key, std::move(proto), "Element"_key,
+      dynamic::make_factory<wish::ui_element>("wish"_key, "WorldPreview"_key));
+}
+
+void render_world_preview(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s) {
+  auto& gs = const_cast<context&>(static_cast<const context&>(s));
+  panel_state st;
+  st.path = node.get_as<std::string>("asset"_key, std::string{});
+  const auto world = gs.asset_manager ? load_world(gs, st.path) : nullptr;
+  if (!world) {
+    ImGui::TextWrapped("This world cannot be read.");
+    return;
+  }
+  st.draft = *world->data();
+  if (st.draft.scenes.empty()) {
+    ImGui::TextWrapped("This world has no scenes. Lay them out in the World panel.");
+    return;
+  }
+  if (const auto sc = edited_scene(gs))
+    st.edited = path_of(gs, *sc);
+  const vec2 size{std::max(ImGui::GetContentRegionAvail().x, 32.0f),
+      std::max(node.get_as<float>("height"_key, 240.0f), 32.0f)};
+  const ImVec2 at = ImGui::GetCursorScreenPos(), end{at.x + size.x, at.y + size.y};
+  ImGui::InvisibleButton("##world_preview", to_im(size));
+  if (!ImGui::IsItemVisible())
+    return;
+  frame_world(st, size);
+  const canvas c{{at.x, at.y}, size, st.camera, st.zoom};
+  if (ImGui::IsItemHovered()) {
+    const ImVec2 mouse = ImGui::GetMousePos();
+    if (const auto over = st.draft.at(c.to_map({mouse.x, mouse.y})))
+      ImGui::SetTooltip("%s", st.draft.scenes[*over].label().c_str()); // labels are cut off when small
+  }
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->PushClipRect(at, end, true);
+  dl->AddRectFilled(at, end, IM_COL32(24, 26, 31, 255));
+  draw_map_grid(dl, c, st.draft.grid);
+  draw_scenes(r, gs, st, dl, c);
+  dl->PopClipRect();
+}
+
 // ── The Scene view ───────────────────────────────────────────────────────────
 
 namespace {

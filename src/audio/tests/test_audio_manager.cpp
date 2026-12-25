@@ -21,6 +21,7 @@
 
 #include <context/context.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -483,4 +484,56 @@ TEST_F(AudioManagerTest, AudioSettingsSetTheBusVolumes) {
   EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::sfx), 0.0f);
   genie::apply_engine_setting("audio.master_volume", field{std::string{"loud"}}, audio.get(), nullptr, nullptr);
   EXPECT_FLOAT_EQ(audio->bus_volume(genie::audio_bus::master), 1.0f) << "wrong type: ignored";
+}
+
+// ── Asset preview (spec/09_editor "Asset previews") ──────────────────────────
+
+TEST_F(AudioManagerTest, ThePreviewPlaysPausesSeeksAndEnds) {
+  const auto file = resource_dir / write_sandboxed_wav("sfx/long.wav", 8000, 8000 * 20);
+  EXPECT_FALSE(audio->preview());
+  EXPECT_FALSE(audio->start_preview(resource_dir / "missing.wav"));
+  EXPECT_FALSE(audio->preview());
+
+  ASSERT_TRUE(audio->start_preview(file, 5.0));
+  ASSERT_TRUE(audio->preview());
+  EXPECT_TRUE(audio->preview()->playing);
+  EXPECT_NEAR(audio->preview()->seconds, 5.0, 1.5);
+  audio->pause_preview(true);
+  EXPECT_FALSE(audio->preview()->playing);
+  EXPECT_FALSE(audio->preview()->ended);
+  audio->seek_preview(19.9);
+  audio->pause_preview(false);
+  for (int i = 0; i < 1000 && !audio->preview()->ended; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_TRUE(audio->preview()->ended);
+  EXPECT_FALSE(audio->preview()->playing);
+
+  audio->stop_preview();
+  EXPECT_FALSE(audio->preview());
+}
+
+TEST_F(AudioManagerTest, AWaveformCoversTheWholeFile) {
+  const auto file = resource_dir / write_sandboxed_wav("sfx/wave.wav", 8000, 10001);
+  const auto wave = genie::read_waveform(file, 100);
+  ASSERT_TRUE(wave);
+  EXPECT_EQ(wave->sample_rate, 8000u);
+  EXPECT_EQ(wave->channels, 1u);
+  EXPECT_NEAR(wave->seconds, 10001.0 / 8000.0, 1e-6);
+  EXPECT_LE(wave->peaks.size(), 100u);
+  EXPECT_GT(wave->peaks.size(), 50u);
+  for (std::size_t i = 0; i + 1 < wave->peaks.size(); ++i) { // the last one may be short
+    EXPECT_NEAR(wave->peaks[i].high, 8000.0f / 32768.0f, 0.01f) << i;
+    EXPECT_NEAR(wave->peaks[i].low, -8000.0f / 32768.0f, 0.01f) << i;
+  }
+  const auto small = genie::read_waveform(resource_dir / write_sandboxed_wav("sfx/tiny.wav", 8000, 3), 100);
+  ASSERT_TRUE(small);
+  EXPECT_EQ(small->peaks.size(), 3u);
+}
+
+TEST_F(AudioManagerTest, AWaveformNeedsADecodableFileAndCanBeCancelled) {
+  std::ofstream(resource_dir / "bad.wav") << "not a sound";
+  EXPECT_FALSE(genie::read_waveform(resource_dir / "bad.wav"));
+  EXPECT_FALSE(genie::read_waveform(resource_dir / "missing.wav"));
+  const std::atomic<bool> cancel{true};
+  EXPECT_FALSE(genie::read_waveform(resource_dir / write_sandboxed_wav("sfx/c.wav", 8000, 8000), 100, &cancel));
 }

@@ -339,6 +339,10 @@ class context : public wish::context {
   /// (src/imgui/asset_preview.hpp); created when one is first shown.
   std::shared_ptr<class asset_preview> asset_preview;
 
+  /// The Inspector's font, sound and video previews
+  /// (src/imgui/media_preview.hpp); created when one is first shown.
+  std::shared_ptr<class media_preview> media_preview;
+
   /// @brief Whether the per-frame simulation (input, coroutines, animation,
   ///        particles, video, physics, navigation) advances -- editor play
   ///        mode (spec/21_editor_ux/DESIGN.md section 11). Rendering and

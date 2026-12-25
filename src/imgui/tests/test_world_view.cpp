@@ -278,6 +278,42 @@ TEST_F(WorldEditorTest, AsksForAMissingPreviewByItself) {
   EXPECT_TRUE(ctx_->thumbnails->busy());
 }
 
+TEST_F(WorldEditorTest, ThePreviewOfAWorldShowsItsWholeMapAndChangesNothing) {
+  genie::world_definition data;
+  data.scenes.resize(2);
+  data.scenes[0].scene = "scenes/a.scene";
+  data.scenes[0].size = {320.0f, 192.0f};
+  data.scenes[1].scene = "scenes/b.scene";
+  data.scenes[1].position = {50000.0f, -9000.0f}; // far away, still in the picture
+  data.scenes[1].size = {320.0f, 192.0f};
+  constexpr const char* kOther = "worlds/other.world"; // not the edited one
+  ASSERT_TRUE(genie::save_world(*ctx_, kOther, data));
+  const auto preview = dynamic::instantiate<wish::ui_element>("wish"_key, "WorldPreview"_key);
+  const auto draw = [&](const char* path, bool left) {
+    (*preview)["asset"_key] = std::string{path};
+    ImGui::GetIO().MousePos = {200.0f, 100.0f};
+    ImGui::GetIO().MouseDown[ImGuiMouseButton_Left] = left;
+    ImGui::NewFrame();
+    ImGui::SetNextWindowPos({0.0f, 0.0f});
+    ImGui::SetNextWindowSize({400.0f, 400.0f});
+    ImGui::Begin("TestWindow", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove);
+    genie::render_world_preview(renderer_, *preview, *ctx_);
+    const int vertices = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+    ImGui::End();
+    ImGui::EndFrame();
+    return vertices;
+  };
+  const size_t undo_steps = ctx_->editor_manager->undo_depth();
+  draw(kOther, false);
+  EXPECT_GT(draw(kOther, true), 0);
+  draw(kOther, false);
+  EXPECT_EQ(ctx_->editor_manager->undo_depth(), undo_steps);
+  EXPECT_EQ(ctx_->editor_manager->world_path(), kPath);
+  EXPECT_EQ(genie::load_world(*ctx_, kOther)->data()->scenes[1].position, data.scenes[1].position);
+  draw(kPath, false); // no scenes: a message
+  draw("worlds/missing.world", false);
+}
+
 TEST_F(WorldEditorTest, WithoutAWorldItOnlyOffersToCreateOne) {
   std::filesystem::remove(ctx_->resource_dir / kPath);
   frame({-1.0f, -1.0f}, false);

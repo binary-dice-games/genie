@@ -31,6 +31,7 @@
 #ifndef GENIE_PLAYER_ONLY
 #include "src/editor/object_templates.hpp"
 #include "src/imgui/asset_preview.hpp"
+#include "src/imgui/media_preview.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/imgui/world_view.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -7790,6 +7791,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     }
     if (gs.asset_preview)
       gs.asset_preview->collect(r);
+    if (gs.media_preview)
+      gs.media_preview->collect(r, mgs);
 #endif // GENIE_PLAYER_ONLY
     publish_session_counters(gs, active.get());
     return;
@@ -7965,6 +7968,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   }
   if (gs.asset_preview)
     gs.asset_preview->collect(r);
+  if (gs.media_preview)
+    gs.media_preview->collect(r, mgs);
 #endif // GENIE_PLAYER_ONLY
   publish_session_counters(gs, active.get());
 }

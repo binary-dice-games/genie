@@ -170,6 +170,8 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     return ImTextureID{0x60000000u + static_cast<uint32_t>(reinterpret_cast<uintptr_t>(tex))};
   }
   void destroy_dynamic_texture(gpu_dynamic_texture tex) override { dynamic_texture_dims.erase(tex); }
+  /// @brief Dynamic textures created and not destroyed.
+  size_t live_dynamic_textures() const { return dynamic_texture_dims.size(); }
 
   // A real, already-`Build()`'d font from the test's own ImGui context,
   // regardless of path/size, so render_text_overlay()'s AddText() call

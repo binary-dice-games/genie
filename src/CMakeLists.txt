@@ -522,6 +522,8 @@ add_library(genie_core STATIC
   editor/sketch_panel.cpp
   editor/editor_command.cpp
   editor/asset_files.hpp
+  editor/file_preview.hpp
+  editor/file_preview.cpp
   editor/asset_files.cpp
   editor/object_templates.hpp
   editor/object_templates.cpp
@@ -670,6 +672,8 @@ add_library(genie_core STATIC
   imgui/memory_bar.cpp
   imgui/asset_preview.hpp
   imgui/asset_preview.cpp
+  imgui/media_preview.hpp
+  imgui/media_preview.cpp
   imgui/sprite_pivot_editor.hpp
   imgui/sprite_pivot_editor.cpp
   imgui/atlas_coverage_map.hpp
@@ -998,7 +1002,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/media_preview|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp
