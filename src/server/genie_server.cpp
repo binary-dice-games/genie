@@ -240,6 +240,7 @@ void server::pump_editor_events() {
     em->dispatch({"on_editor_scene_changed"_key,
                   "on_editor_select_object"_key,
                   editor_manager::kHistoryChannel,
+                  editor_manager::kViewChannel,
                   log_window::kLogEventChannel,
                   performance_window::kPerfEventChannel,
                   // Sent by the package build thread.

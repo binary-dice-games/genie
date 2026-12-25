@@ -767,6 +767,16 @@ TEST_F(EditorShellTest, ARequestedSceneOpensAfterAskingAboutUnsavedChanges) {
   EXPECT_FALSE(prompting()) << "one request opens once";
 }
 
+TEST_F(EditorShellTest, ARequestedSceneOpensWithoutAnyOtherChange) {
+  auto& em = *ctx_->editor_manager;
+  std::filesystem::copy_file(ctx_->resource_dir / "scene.bin", ctx_->resource_dir / "other.scene");
+  server_->pump_editor_events(); // nothing else is left to refresh the shell
+  em.request_open_scene("other.scene");
+  server_->pump_editor_events();
+  EXPECT_FALSE(prompting());
+  EXPECT_EQ(em.scene_path("Demo"_key), "other.scene");
+}
+
 TEST_F(EditorShellTest, ViewMenuTogglesTheWorld) {
   EXPECT_TRUE(ctx_->editor_manager->show_world());
   fire("menu.view.world");
