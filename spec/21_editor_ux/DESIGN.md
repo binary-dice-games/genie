@@ -192,6 +192,8 @@ shown world when the edited scene's file changes (`follow_world()`).
   sandbox) and call `scene_manager::save(name, path)`/`load(path, name)`;
   Save reuses the last path. After a load, `editor_manager` clears both
   stacks and the selection, since undo across a scene swap is meaningless.
+  An opened scene is loaded under its file's name (`village`, or `village_2`
+  if another loaded scene has it), and the one it replaces is unloaded.
   New Scene replaces the scene with an empty one holding one layer.
   Beside the list, the dialog shows the thumbnail and `.info` description
   (`spec/31_agent_metadata`) of the listed scene named in the path field;

@@ -129,9 +129,9 @@ class EditorShellTest : public test::GenieSessionTest {
   genie::object_ref a_{};
 };
 
-size_t layer_object_count(genie::context& gs) {
+size_t layer_object_count(genie::context& gs, bison::key_t scene = "Demo"_key) {
   size_t n = 0;
-  gs.scene_manager->find("Demo"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
+  gs.scene_manager->find(scene)->for_each_layer_ordered([&](bison::key_t, genie::layer& lyr) {
     if (auto* objs = lyr.findField<dynamic_ptr>("objects"_key); objs && *objs)
       (*objs)->forEachChild<genie::object>([&](bison::key_t, genie::object&) { ++n; });
   });
@@ -761,8 +761,9 @@ TEST_F(EditorShellTest, ARequestedSceneOpensAfterAskingAboutUnsavedChanges) {
   server_->pump_editor_events();
   EXPECT_EQ(layer_object_count(*ctx_), 0u);
   answer_prompt("discard");
-  EXPECT_EQ(layer_object_count(*ctx_), 1u) << "the file's scene, not the edited one";
-  EXPECT_EQ(em.scene_path("Demo"_key), "other.scene");
+  ASSERT_TRUE(ctx_->scene_manager->find("other"_key));
+  EXPECT_EQ(layer_object_count(*ctx_, "other"_key), 1u) << "the file's scene, not the edited one";
+  EXPECT_EQ(em.scene_path("other"_key), "other.scene");
   server_->pump_editor_events();
   EXPECT_FALSE(prompting()) << "one request opens once";
 }
@@ -774,7 +775,47 @@ TEST_F(EditorShellTest, ARequestedSceneOpensWithoutAnyOtherChange) {
   em.request_open_scene("other.scene");
   server_->pump_editor_events();
   EXPECT_FALSE(prompting());
-  EXPECT_EQ(em.scene_path("Demo"_key), "other.scene");
+  EXPECT_EQ(em.scene_path("other"_key), "other.scene");
+}
+
+TEST_F(EditorShellTest, AnOpenedSceneIsNamedAfterItsFile) {
+  auto& em = *ctx_->editor_manager;
+  auto& scenes = *ctx_->scene_manager;
+  const auto copy_scene = [&](const std::string& to) {
+    std::filesystem::create_directories((ctx_->resource_dir / to).parent_path());
+    std::filesystem::copy_file(ctx_->resource_dir / "scene.bin", ctx_->resource_dir / to);
+  };
+  const auto open = [&](const std::string& path) {
+    em.request_open_scene(path);
+    server_->pump_editor_events();
+    server_->pump_editor_events();
+  };
+  const auto shown = [&] { return widget("scene.view")->get_as<std::string>("scene"_key, std::string{}); };
+  copy_scene("a/cave.scene");
+  copy_scene("b/cave.scene");
+  copy_scene("b/lake.scene");
+
+  open("a/cave.scene");
+  EXPECT_EQ(shown(), "cave");
+  EXPECT_EQ(em.active_scene(), "cave"_key);
+  EXPECT_EQ(scenes.active(), "cave"_key);
+  EXPECT_FALSE(scenes.find("Demo"_key)) << "replaced";
+  const std::string status = widget("menu.status")->get_as<std::string>("text"_key, std::string{});
+  EXPECT_EQ(status.rfind("cave (a/cave.scene)", 0), 0u) << status;
+
+  open("b/cave.scene"); // the name is the edited scene's own
+  EXPECT_EQ(shown(), "cave");
+  EXPECT_EQ(em.scene_path("cave"_key), "b/cave.scene");
+
+  open("missing.scene");
+  EXPECT_EQ(shown(), "cave") << "a failed open changes nothing";
+  EXPECT_TRUE(scenes.find("cave"_key));
+  EXPECT_FALSE(scenes.find("missing"_key));
+
+  const auto lake = scenes.create("lake"_key); // another loaded scene
+  open("b/lake.scene");
+  EXPECT_EQ(shown(), "lake_2");
+  EXPECT_EQ(scenes.find("lake"_key), lake);
 }
 
 TEST_F(EditorShellTest, ViewMenuTogglesTheWorld) {

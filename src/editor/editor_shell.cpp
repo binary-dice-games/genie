@@ -1570,13 +1570,45 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
   }
 }
 
+namespace {
+
+/// @brief Name to load the file @p path under: the file's, numbered if a
+///        loaded scene other than @p current has it.
+key_t name_for_file(const scene_manager& scenes, const std::string& path, key_t current) {
+  const std::string stem = std::filesystem::path{path}.stem().string();
+  if (stem.empty())
+    return current;
+  std::string name = stem;
+  for (int n = 2; !(key_t{name} == current) && scenes.find(key_t{name}); ++n)
+    name = stem + "_" + std::to_string(n);
+  register_key_name(hash(name.c_str()), name);
+  return key_t{name};
+}
+
+} // namespace
+
 bool editor_shell::open_scene(context& gs, const std::string& path) {
   try {
-    gs.scene_manager->load(path, scene_name_);
-    scene_path_ = path;
+    auto& scenes = *gs.scene_manager;
+    const key_t old = scene_name_, name = name_for_file(scenes, path, old);
+    scenes.load(path, name);
+    if (!(name == old)) {
+      try {
+        scenes.set_active(name); // may be refused
+      } catch (...) {
+        scenes.unload(name);
+        throw;
+      }
+      if (old.id)
+        scenes.unload(old);
+      scenes.apply_switch(); // no frame without an active scene
+    }
     gs.editor_manager->clear_selection();
     gs.editor_manager->clear_history();
-    gs.editor_manager->mark_saved(scene_name_, path, /*opened=*/true);
+    gs.editor_manager->mark_saved(name, path, /*opened=*/true);
+    if (!(name == old))
+      retarget_scene(gs, name);
+    scene_path_ = path;
     log_info(kLogScene, "opened scene " + path);
     return true;
   } catch (const std::exception& e) {

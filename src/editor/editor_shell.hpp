@@ -243,6 +243,8 @@ class editor_shell : public wish::form {
   void apply_view_request(context& gs, const view_request& request);
   void new_scene(context& gs);
   bool save_scene(context& gs, const std::string& path);
+  /// @brief Replace the edited scene with the one in the file @p path, under
+  ///        the file's name. On failure the edited scene stays.
   bool open_scene(context& gs, const std::string& path);
   void show_dialog(context& gs, bool save);
   void close_dialog();
