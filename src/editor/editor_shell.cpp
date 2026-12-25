@@ -1532,17 +1532,62 @@ void editor_shell::apply_view_request(context& gs, const view_request& request) 
     (*view)["camera_zoom"_key] = *request.zoom;
 }
 
+namespace {
+
+/// @brief @p name, numbered while @p taken says so of its key and text.
+template <typename Taken>
+key_t free_scene_name(const std::string& name, Taken taken) {
+  std::string out = name;
+  for (int n = 2; taken(key_t{out}, out); ++n)
+    out = name + "_" + std::to_string(n);
+  register_key_name(hash(out.c_str()), out);
+  return key_t{out};
+}
+
+/// @brief Make the loaded scene @p name the active one in place of @p old,
+///        which is unloaded. If that is refused, @p name is unloaded instead.
+void replace_scene(scene_manager& scenes, key_t old, key_t name) {
+  if (name == old)
+    return;
+  try {
+    scenes.set_active(name);
+  } catch (...) {
+    scenes.unload(name);
+    throw;
+  }
+  if (old.id)
+    scenes.unload(old);
+  scenes.apply_switch(); // no frame without an active scene
+}
+
+} // namespace
+
 void editor_shell::new_scene(context& gs) {
   if (!gs.scene_manager || !scene_name_.id)
     return;
-  auto sc = gs.scene_manager->create(scene_name_);
+  // Save As suggests the file of this name: it must not be another scene's.
+  const key_t old = scene_name_;
+  const key_t name = free_scene_name("untitled", [&](key_t key, const std::string& text) {
+    std::error_code ec;
+    return (!(key == old) && gs.scene_manager->find(key)) ||
+        std::filesystem::exists(gs.resource_dir / ("scenes/" + text + ".scene"), ec);
+  });
+  auto sc = gs.scene_manager->create(name);
   auto lyr = dynamic::create_instance("genie"_key, "Layer"_key);
   register_key_name(hash("Layer"), "Layer");
   sc->add_layer(key_t{"Layer"}, lyr);
-  gs.scene_manager->add(scene_name_, sc);
-  scene_path_.clear();
+  gs.scene_manager->add(name, sc);
+  try {
+    replace_scene(*gs.scene_manager, old, name);
+  } catch (const std::exception& e) {
+    log_error(kLogScene, std::string("new scene failed: ") + e.what());
+    return;
+  }
   gs.editor_manager->clear_selection();
   gs.editor_manager->clear_history();
+  if (!(name == old))
+    retarget_scene(gs, name);
+  scene_path_.clear();
 }
 
 bool editor_shell::save_scene(context& gs, const std::string& path) {
@@ -1570,39 +1615,16 @@ bool editor_shell::save_scene(context& gs, const std::string& path) {
   }
 }
 
-namespace {
-
-/// @brief Name to load the file @p path under: the file's, numbered if a
-///        loaded scene other than @p current has it.
-key_t name_for_file(const scene_manager& scenes, const std::string& path, key_t current) {
-  const std::string stem = std::filesystem::path{path}.stem().string();
-  if (stem.empty())
-    return current;
-  std::string name = stem;
-  for (int n = 2; !(key_t{name} == current) && scenes.find(key_t{name}); ++n)
-    name = stem + "_" + std::to_string(n);
-  register_key_name(hash(name.c_str()), name);
-  return key_t{name};
-}
-
-} // namespace
-
 bool editor_shell::open_scene(context& gs, const std::string& path) {
   try {
     auto& scenes = *gs.scene_manager;
-    const key_t old = scene_name_, name = name_for_file(scenes, path, old);
+    const key_t old = scene_name_;
+    const std::string stem = std::filesystem::path{path}.stem().string();
+    const key_t name = stem.empty()
+        ? old
+        : free_scene_name(stem, [&](key_t key, const std::string&) { return !(key == old) && scenes.find(key); });
     scenes.load(path, name);
-    if (!(name == old)) {
-      try {
-        scenes.set_active(name); // may be refused
-      } catch (...) {
-        scenes.unload(name);
-        throw;
-      }
-      if (old.id)
-        scenes.unload(old);
-      scenes.apply_switch(); // no frame without an active scene
-    }
+    replace_scene(scenes, old, name);
     gs.editor_manager->clear_selection();
     gs.editor_manager->clear_history();
     gs.editor_manager->mark_saved(name, path, /*opened=*/true);

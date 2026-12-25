@@ -563,10 +563,33 @@ TEST_F(EditorShellTest, UndoMenuShowsTheDescriptiveLabel) {
 
 TEST_F(EditorShellTest, NewSceneStartsEmptyWithOneLayer) {
   fire("menu.file.new");
-  EXPECT_EQ(layer_object_count(*ctx_), 0u);
+  EXPECT_FALSE(ctx_->scene_manager->find("Demo"_key)) << "replaced";
+  EXPECT_EQ(ctx_->scene_manager->active(), "untitled"_key);
+  ASSERT_TRUE(ctx_->scene_manager->find("untitled"_key));
+  EXPECT_EQ(layer_object_count(*ctx_, "untitled"_key), 0u);
   int layers = 0;
-  ctx_->scene_manager->find("Demo"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer&) { ++layers; });
+  ctx_->scene_manager->find("untitled"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer&) { ++layers; });
   EXPECT_EQ(layers, 1);
+}
+
+TEST_F(EditorShellTest, SaveAsNeverSuggestsAnotherScenesFileForANewScene) {
+  std::filesystem::create_directories(ctx_->resource_dir / "scenes");
+  std::filesystem::copy_file(ctx_->resource_dir / "scene.bin", ctx_->resource_dir / "scenes/village.scene");
+  ctx_->editor_manager->request_open_scene("scenes/village.scene");
+  server_->pump_editor_events();
+  const auto suggested = [&] {
+    fire("menu.file.save"); // never saved: Save As opens
+    const std::string dialog = root_ + "_dialog";
+    const auto path = ctx_->ui_objects.at(dialog + ".vbox.path")->get_as<std::string>("value"_key, std::string{});
+    fire_at(dialog + ".vbox.buttons.ok");
+    fire_at(dialog, "closed"_key);
+    return path;
+  };
+  fire("menu.file.new");
+  EXPECT_EQ(widget("scene.view")->get_as<std::string>("scene"_key, std::string{}), "untitled");
+  EXPECT_EQ(suggested(), "scenes/untitled.scene");
+  fire("menu.file.new");
+  EXPECT_EQ(suggested(), "scenes/untitled_2.scene") << "the first one was saved";
 }
 
 // ── Frame Selected ───────────────────────────────────────────────────────────
