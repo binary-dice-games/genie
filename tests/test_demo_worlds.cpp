@@ -101,12 +101,14 @@ class DemoWorldsTest : public ::testing::Test {
 
   /// One frame in which the hero is pushed sideways. (A frame reads the real
   /// keyboard, so its keys cannot be pressed here. The hero's script stops it
-  /// every frame before physics applies the push.)
+  /// every frame before physics applies the push. The push is gentle: a slow
+  /// frame runs several physics steps, which must not carry the hero far past
+  /// the edge it crosses.)
   void push_hero(float x) {
     if (auto* hero = find("Hero"))
       if (auto* body =
               dynamic_cast<genie::rigidbody_component*>(hero->find_component("RigidbodyComponent"_key)))
-        body->apply_linear_impulse(x * 40000.0f, 0.0f);
+        body->apply_linear_impulse(x * 10000.0f, 0.0f);
     frames(1);
   }
 
