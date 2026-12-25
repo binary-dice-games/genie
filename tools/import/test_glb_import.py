@@ -240,6 +240,9 @@ class OutputTest(unittest.TestCase):
         self.assertEqual(plain["children"], [])
         self.assertEqual(plain["components"][1]["fields"]["width"], 10.0)
         self.assertNotIn("emissive", plain["components"][1]["fields"])
+        still = glb.build_prefab("a", canvas, None, 1, "", 12, 0.0)["root"]
+        self.assertEqual(len(still["components"]), 2)  # an animated sprite without an animation is not drawn
+        self.assertEqual(still["components"][1]["fields"]["image"], "textures/a.atlas#a")
         shaded = glb.build_prefab("a", canvas, canvas, 1, "walk-down", 12, 1.0)["root"]
         self.assertEqual([c["fields"]["name"] for c in shaded["children"]], ["Shadow", "Sprite"])
         self.assertEqual(len(shaded["components"]), 1)

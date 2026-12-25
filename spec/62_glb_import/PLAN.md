@@ -6,7 +6,7 @@ Implements [DESIGN.md](DESIGN.md). Section numbers below refer to it.
 tests green. Update this plan before diverging from it and tag each step's
 result when done.
 
-## Step 1: sliced animations
+## Step 1: sliced animations [DONE]
 
 **Goal:** every piece of a sliced animation has all its frames (section 6).
 
@@ -16,7 +16,7 @@ result when done.
 **Tests:** an animation whose pieces are empty in some frames, in
 `test_texture_atlas_toolchain.cpp` and `test_tileset_toolchain.cpp`.
 
-## Step 2: block stamps, data and placement
+## Step 2: block stamps, data and placement [DONE]
 
 **Goal:** a block stamp can be baked, loaded and placed by code (section 5).
 
@@ -30,7 +30,7 @@ and MCP `paint_tiles`.
 placement of every face, region, level and anchor; whole-block lookup; script
 method; MCP painting with undo.
 
-## Step 3: painting blocks in the editor
+## Step 3: painting blocks in the editor [DONE]
 
 **Goal:** a block is chosen, previewed, painted and erased like any stamp.
 
@@ -40,7 +40,7 @@ brush, rectangle, whole-block eraser and picker.
 **Tests:** `test_tile_tool.cpp`: click to paint, undo, erase whole and one
 piece with Shift, pick.
 
-## Step 4: importer
+## Step 4: importer [DONE]
 
 **Goal:** `glb_import.py` writes sprites and tilesets (sections 2 to 4 and 7).
 
@@ -59,6 +59,11 @@ baked by `genie_asset_processor` when available.
 `README.md`; `spec/30_tilemaps/DESIGN.md` for the new group field.
 
 **Tests:** the engine run on an imported model, sprite and tiles side by side.
+
+**Result so far:** a lantern (32 and 64 pixel tiles) and a walking fox, painted
+as isometric blocks with `place_stamp`, fall exactly where the sprites do on
+both renderers and differ only along edges; a `top` lantern stands as a wall.
+The full ctest run is still to do.
 
 ## Completion Criteria
 

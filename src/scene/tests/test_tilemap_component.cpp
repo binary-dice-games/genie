@@ -263,6 +263,8 @@ TEST_F(TilemapComponentTest, BisonMethodsPlaceAndEraseBlockStamps) {
     t.stamp_cell = {id == 3 ? 1 : 0, id == 1 ? 0 : 1};
     def.tiles.push_back(t);
   }
+  def.next_group_id = 2;
+  def.next_tile_id = 4;
   auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
   ts->set_definition(def);
   (*ts)["state"_key] = "loaded"_key;

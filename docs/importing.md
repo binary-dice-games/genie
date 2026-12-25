@@ -73,7 +73,7 @@ written as colour, normal map and depth (16 bit, not used by genie yet).
 | Output under `assets/` | Contents |
 |---|---|
 | `textures/<name>/`, `.meta`, `.info` | Atlas of upright sprite frames, all with one canvas and the model's origin as pivot. |
-| `prefabs/<name>.prefab`, `.meta`, `.info` | An animated object. Animations are named `<clip>-<direction>` (`walk-down-left`). |
+| `prefabs/<name>.prefab`, `.meta`, `.info` | An object, animated if the model is. Animations are named `<clip>-<direction>` (`walk-down-left`). |
 | `textures/<name>-tiles/`, `.meta`, `.info` | The same frames cut into tiles. |
 | `tilesets/<name>.meta`, `.info` | A tileset with a [stamp](tilemaps.md#painting-a-map) per clip and direction, to paint in the Tiles panel. |
 
@@ -131,6 +131,9 @@ They need a map that takes walls ([Cell Divisions](tilemaps.md#the-scene-grid) 1
 except `overhead`. Isometric stamps are drawn right only from the direction they
 were rendered for, the default one; turning the camera takes them apart. An
 object covers its whole box, so nothing passes under an overhang.
+
+Tiles of 64 pixels on a 32 unit cell log a warning that they do not divide the
+cell; they are drawn at the cell's size, as wanted.
 
 Transparent materials get a hard edge at half opacity, and glowing materials
 glow only in `lit` images.

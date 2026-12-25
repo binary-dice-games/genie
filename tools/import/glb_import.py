@@ -674,14 +674,19 @@ class Writer:
 
 
 def sprite_components(atlas, image, canvas, scale, animation, fps, emissive):
-    sprite = {"width": canvas.width * scale, "height": canvas.height * scale, "pivot_source": "Image"}
+    """@p animation "" makes a still sprite: genie shows an animated one only
+    while it has an animation."""
+    reference = f"textures/{atlas}.atlas#{image}"
+    sprite = {"image": reference, "width": canvas.width * scale, "height": canvas.height * scale,
+              "pivot_source": "Image"}
     if emissive:
         sprite["emissive"] = emissive
-    return [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
-            {"class": "SpriteComponent", "fields": sprite},
-            {"class": "AnimatedSpriteComponent", "fields": {
-                "image": f"textures/{atlas}.atlas#{image}", "animation": animation, "frame_rate": float(fps),
-                "loop": True, "playing": True}}]
+    components = [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
+                  {"class": "SpriteComponent", "fields": sprite}]
+    if animation:
+        components.append({"class": "AnimatedSpriteComponent", "fields": {
+            "image": reference, "animation": animation, "frame_rate": float(fps), "loop": True, "playing": True}})
+    return components
 
 
 def build_prefab(name, canvas, shadow_canvas, scale, animation, fps, emissive):
