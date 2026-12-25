@@ -2,12 +2,12 @@
 and a timed burst fires around the arena every few seconds."""
 import random
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 from scripts.common.demo import Buttons
 
 
 class Burst(Behaviour):
-    period: float = 3.0
+    period: float = Param(3.0, 'Period', hint='Seconds between bursts.', range=(0.1, 30))
 
     def on_start(self):
         self.buttons = Buttons('Action')

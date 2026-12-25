@@ -1,12 +1,12 @@
 """Text & UI demo: rotating text, a typewriter dialog line, a live clock."""
 import genie
-from genie import Behaviour
+from genie import Behaviour, Param
 
 LINE = 'Text boxes wrap at their width and keep their size at any zoom. This line types itself out.'
 
 
 class Spin(Behaviour):
-    speed: float = 0.8
+    speed: float = Param(0.8, 'Speed', hint='Degrees per second.', angle=True)
 
     def on_tick(self, dt):
         self.object.pose.set_rotation(genie.time.time * self.speed)

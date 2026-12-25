@@ -2,7 +2,7 @@
 to the hub, Help (H) toggles the help text. Also the Buttons helper
 (press edges from genie.input), used by the other demo scripts."""
 import genie
-from genie import Behaviour
+from genie import Behaviour, Param
 
 
 class Buttons:
@@ -22,8 +22,9 @@ class Buttons:
 
 
 class Demo(Behaviour):
-    hub: str = 'scenes/hub.scene'
-    help_object: str = 'Help'
+    hub: str = Param('scenes/hub.scene', 'Hub Scene', hint='Scene file loaded by the Back action.')
+    help_object: str = Param('Help', 'Help Object',
+                             hint='Name of the object the Help action shows and hides.')
 
     def on_start(self):
         self.buttons = Buttons('Back', 'Help')

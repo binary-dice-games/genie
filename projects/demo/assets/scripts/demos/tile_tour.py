@@ -2,12 +2,13 @@
 tilemap demo -- orthogonal village, side-view ramps, isometric view, wall
 shadows."""
 import genie
-from genie import Behaviour
+from genie import Behaviour, Param
 from scripts.common.demo import Buttons
 
 
 class TileTour(Behaviour):
-    next_scene: str = 'scenes/tilemap.scene'
+    next_scene: str = Param('scenes/tilemap.scene', 'Next Scene',
+                            hint='Scene file loaded by the Next action.')
 
     def on_start(self):
         self.buttons = Buttons('Next')

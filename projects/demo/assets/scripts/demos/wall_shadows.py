@@ -3,16 +3,18 @@ tilemap casting shadows. The sun circles the sky, a torch circles the
 courtyard; T switches between them."""
 import math
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 from scripts.common.demo import Buttons
 
 MODES = ['Sun', 'Torch']
 
 
 class WallShadows(Behaviour):
-    sun_speed: float = 0.35
-    torch_speed: float = 0.8
-    torch_radius: float = 120.0
+    sun_speed: float = Param(0.35, 'Sun Speed', hint='Degrees per second.', angle=True)
+    torch_speed: float = Param(0.8, 'Orbit Speed', hint='Degrees per second.', category='Torch',
+                               angle=True)
+    torch_radius: float = Param(120.0, 'Orbit Radius', hint='World units.', category='Torch',
+                                range=(0, 500))
 
     def on_start(self):
         self.buttons = Buttons('Toggle')

@@ -51,6 +51,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <regex>
 #include <thread>
 
 using namespace bdg::bison;
@@ -591,6 +592,34 @@ TEST_F(ScriptManagerTest, AWrongParamIsAnErrorNamingIt) {
       EXPECT_NE(error.find(message), std::string::npos) << error;
     }
   }
+}
+
+// A wrong Param only shows up as an error in the slot of the demo object.
+TEST_F(ScriptManagerTest, EveryDemoScriptDeclaresValidParams) {
+  const fs::path source = GENIE_DEMO_SCRIPTS_DIR;
+  std::vector<std::pair<std::string, std::string>> scripts; // (path, source)
+  for (const auto& entry : fs::recursive_directory_iterator(source)) {
+    if (entry.path().extension() != ".py")
+      continue;
+    std::ifstream in(entry.path());
+    std::string text{std::istreambuf_iterator<char>{in}, {}};
+    const std::string path =
+        "scripts/" + fs::relative(entry.path(), source).generic_string();
+    write(path, text);
+    scripts.emplace_back(path, std::move(text));
+  }
+  const std::regex behaviour{"class (\\w+)\\(\\w*Behaviour\\):"};
+  int classes = 0;
+  for (const auto& [path, text] : scripts) {
+    for (std::sregex_iterator it{text.begin(), text.end(), behaviour}, end;
+         it != end;
+         ++it, ++classes) {
+      std::string error;
+      EXPECT_TRUE(scripts_->runtime()->param_schema(path, (*it)[1], &error))
+          << path << " " << (*it)[1] << ": " << error;
+    }
+  }
+  EXPECT_GT(classes, 20);
 }
 
 TEST_F(ScriptManagerTest, ExceptionFaultsOnlyThatSlot) {

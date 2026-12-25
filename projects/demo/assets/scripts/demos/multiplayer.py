@@ -6,7 +6,7 @@ Run two apps:  genie --scene=scenes/multiplayer.scene --net_host
                genie --scene=scenes/multiplayer.scene --net_connect=127.0.0.1
 Offline the scene plays alone with the same scripts."""
 import genie
-from genie import Behaviour, OwnerBehaviour, ServerBehaviour, NetVar, vec2
+from genie import Behaviour, OwnerBehaviour, ServerBehaviour, NetVar, Param, vec2
 
 # Where each peer's avatar appears (peer 1 = the host).
 SPAWNS = [(-170.0, 40.0), (-120.0, 40.0), (-170.0, 90.0), (-120.0, 90.0)]
@@ -37,7 +37,7 @@ class Game(ServerBehaviour):
 class Avatar(OwnerBehaviour):
     """Owner only: walk from the Move action. The pose and the animation
     name replicate by themselves (the owner is their authority)."""
-    speed: float = 90.0
+    speed: float = Param(90.0, 'Walk Speed', hint='World units per second.', range=(0, 500))
 
     def on_start(self):
         self.facing = 'down'
@@ -65,7 +65,7 @@ class Avatar(OwnerBehaviour):
 
 class Key(ServerBehaviour):
     """Host only: the first player to touch the key opens the door."""
-    door: str = 'Door'
+    door: str = Param('Door', 'Door Object', hint='Name of the door this key opens.')
 
     def on_enter(self, other):
         if other.has_tag('player'):

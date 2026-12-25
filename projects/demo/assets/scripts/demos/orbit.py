@@ -2,12 +2,12 @@
 channels light up as it moves."""
 import math
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 
 class Orbit(Behaviour):
-    radius: float = 110.0
-    speed: float = 1.2
+    radius: float = Param(110.0, 'Radius', hint='World units.', range=(0, 500))
+    speed: float = Param(1.2, 'Speed', hint='Degrees per second.', angle=True)
 
     def on_start(self):
         self.center = self.object.pose.position.xy

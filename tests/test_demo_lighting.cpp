@@ -347,8 +347,8 @@ TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
   // The torch circles and the door opens on wall-clock time: two runs only
   // compare in a copy of the project where both stand still.
   const std::string project = demo_screenshot::edited_project(GetParam(), "assets/scripts/demos/occlusion.py",
-      {{"torch_speed: float = 0.5", "torch_speed: float = 0.0"},
-          {"door_period: float = 3.0", "door_period: float = 1000000.0"}});
+      {{"torch_speed: float = Param(0.5,", "torch_speed: float = Param(0.0,"},
+          {"door_period: float = Param(3.0,", "door_period: float = Param(1000000.0,"}});
   auto on = render(GetParam(), "occlusion", "", "on", project, true);
   if (!on.available)
     GTEST_SKIP() << on.why;
@@ -378,7 +378,7 @@ TEST_P(DemoScreenshotTest, OcclusionSceneBlocksTheTorchBehindWallsAndProps) {
 // render() reports.
 TEST_P(DemoScreenshotTest, OcclusionDoorOpensAndCloses) {
   const std::string project = demo_screenshot::edited_project(GetParam(), "assets/scripts/demos/occlusion.py",
-      {{"door_period: float = 3.0", "door_period: float = 0.25"}});
+      {{"door_period: float = Param(3.0,", "door_period: float = Param(0.25,"}});
   auto r = render(GetParam(), "occlusion", "", "door", project, true);
   if (!r.available)
     GTEST_SKIP() << r.why;

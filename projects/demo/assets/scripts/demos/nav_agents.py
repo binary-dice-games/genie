@@ -5,7 +5,7 @@ path, shown as dots. Paths are searched on the navigation worker thread
 so a long search never stalls a frame. T toggles the door (a
 NavBlockingComponent)."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 from scripts.common.demo import Buttons
 
 
@@ -70,7 +70,7 @@ class Floor(Behaviour):
 
 
 class Agent(Behaviour):
-    speed: float = 60.0
+    speed: float = Param(60.0, 'Walk Speed', hint='World units per second.', range=(0, 500))
 
     def on_start(self):
         self.path = []

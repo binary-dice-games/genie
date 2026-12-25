@@ -2,7 +2,7 @@
 lies there on the world's map, at the matching place. Edges that lead nowhere
 are closed by walls in the scenes."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 # The hero's place on the world's map while a scene change is under way.
 # Module variables outlive the scene being replaced.
@@ -11,7 +11,8 @@ _place = None
 
 class Traveler(Behaviour):
     """On the hero. Every scene has its own coordinates; the world converts."""
-    world: str = 'worlds/demo.world'
+    world: str = Param('worlds/demo.world', 'World',
+                       hint='World file that places the scenes on one map.')
 
     def on_start(self):
         global _place
