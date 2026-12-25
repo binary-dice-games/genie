@@ -110,7 +110,7 @@ the hero only, and three kinds of sight.
 
 ## Step 6: preview settings
 
-**Status: done.**
+**Status: done.** As planned.
 
 **Goal:** the `"preview"` block (6).
 
@@ -213,3 +213,7 @@ environment variable that keeps the images, as the effect gallery has.
   and its presets.
 - A player-only build contains no preview code or textures.
 - The full test suite passes; the documents listed in steps 3, 8 and 9 are current.
+
+**Result:** all met on Linux, with one reservation: `DemoWorldsTest`'s two
+walking tests fail now and then in a debug build (they walk by the real clock),
+before this project as well.
