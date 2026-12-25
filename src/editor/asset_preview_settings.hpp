@@ -2,7 +2,7 @@
 /**
  * @file asset_preview_settings.hpp
  * @brief The `"preview"` object of a post effect's or sprite shader's
- *        `.meta` (spec/62_shader_thumbnails/DESIGN.md section 6). Read from
+ *        `.meta` (spec/63_shader_thumbnails/DESIGN.md section 6). Read from
  *        the source file by the editor; never baked.
  */
 #pragma once

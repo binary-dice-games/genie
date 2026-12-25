@@ -3,7 +3,7 @@
  * @file asset_preview.hpp
  * @brief The `AssetPreview` UI element: the Inspector's live picture of a
  *        selected post effect or sprite shader
- *        (spec/62_shader_thumbnails/DESIGN.md section 8).
+ *        (spec/63_shader_thumbnails/DESIGN.md section 8).
  */
 #pragma once
 

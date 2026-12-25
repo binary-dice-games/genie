@@ -851,7 +851,7 @@ gpu_pipeline_id sdl3_gl_renderer::create_gpu_pipeline(const gpu_pipeline_desc& d
     }
   } else {
     // Named bindings (post-processing passes, spec/34 DESIGN 5.4, and
-    // sprite shaders, spec/62 section 3.3): every
+    // sprite shaders, spec/63 section 3.3): every
     // binding keeps its slot even if the compiler dropped an unused sampler
     // (location -1), so texture i always lands on unit i.
     for (const std::string& name : desc.fragment_shader.glsl_sampler_names)

@@ -3,7 +3,7 @@
  * @file shader_compile.hpp
  * @brief Compiling and validating the GLSL the `shader` and `postfx`
  *        toolchains generate: `glslc` to SPIR-V, `glslangValidator` for the
- *        GLSL 3.30 and ES 3.00 forms (spec/62_shader_thumbnails/DESIGN.md
+ *        GLSL 3.30 and ES 3.00 forms (spec/63_shader_thumbnails/DESIGN.md
  *        section 3.2).
  */
 #pragma once

@@ -111,7 +111,7 @@ void render_viewport_deferred(
 
 /// @brief What an offscreen render uses instead of the clock, the mouse and
 ///        the frame counter, so that it can be repeated exactly
-///        (spec/62_shader_thumbnails/DESIGN.md section 5.1).
+///        (spec/63_shader_thumbnails/DESIGN.md section 5.1).
 struct offscreen_inputs {
   double time = 0.0;  ///< Seconds; the delta is taken from the state's last render.
   uint64_t frame = 0; ///< The frame number (and seed) shaders see.

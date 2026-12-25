@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 //
-// Sprite shaders on the real backends (spec/62_shader_thumbnails/DESIGN.md
+// Sprite shaders on the real backends (spec/63_shader_thumbnails/DESIGN.md
 // section 3): sdl3_gl on llvmpipe and sdl3_gpu on lavapipe, baked by the
 // real shader toolchain. Skips when glslc or the backend is unavailable.
 #include "src/imgui/tests/render_backend_fixture.hpp"

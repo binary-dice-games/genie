@@ -3,7 +3,7 @@
  * @file pipeline_guard.hpp
  * @brief Pipelines for shaders written by users (post effects, sprite
  *        shaders), which may not compile
- *        (spec/62_shader_thumbnails/DESIGN.md section 3.3).
+ *        (spec/63_shader_thumbnails/DESIGN.md section 3.3).
  */
 #pragma once
 

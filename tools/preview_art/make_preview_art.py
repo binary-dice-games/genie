@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # MIT License © 2026 Binary Dice Games
 """Draws the art of the editor's effect and shader previews
-(spec/62_shader_thumbnails/DESIGN.md section 4) into
+(spec/63_shader_thumbnails/DESIGN.md section 4) into
 resources/embedded/preview/. Needs Pillow and numpy.
 
 The rectangles in IMAGES are repeated in src/editor/asset_preview_scene.cpp.

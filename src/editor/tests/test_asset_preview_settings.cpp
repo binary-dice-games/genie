@@ -1,6 +1,6 @@
 // MIT License © 2026 Binary Dice Games
 //
-// The "preview" object of a .meta (spec/62_shader_thumbnails/DESIGN.md
+// The "preview" object of a .meta (spec/63_shader_thumbnails/DESIGN.md
 // section 6).
 #include <gtest/gtest.h>
 

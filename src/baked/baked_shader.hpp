@@ -16,7 +16,7 @@
 namespace bdg::genie::baked {
 
 /// @brief Version of the baked `.shader` format. 2: `fragment_glsl` and
-///        `prelude_version` (spec/62_shader_thumbnails).
+///        `prelude_version` (spec/63_shader_thumbnails).
 inline constexpr uint32_t kShaderFormatVersion = 2;
 
 /// @brief One declared uniform parameter.

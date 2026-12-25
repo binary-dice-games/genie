@@ -3,7 +3,7 @@
  * @file asset_preview_scene.hpp
  * @brief The scene that thumbnails and the Inspector's preview show a post
  *        effect or sprite shader on, and the frames both render
- *        (spec/62_shader_thumbnails/DESIGN.md sections 4 and 5).
+ *        (spec/63_shader_thumbnails/DESIGN.md sections 4 and 5).
  */
 #pragma once
 

@@ -2074,7 +2074,7 @@ genie::camera_component* make_camera_scene(genie::context& gs) {
 
 } // namespace
 
-// ── Thumbnails of post effects (spec/62_shader_thumbnails/DESIGN.md section 5) ─
+// ── Thumbnails of post effects (spec/63_shader_thumbnails/DESIGN.md section 5) ─
 
 TEST_F(RenderViewportDeferredTest, AnEffectThumbnailRunsItsFramesAndReadsBackOnce) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};

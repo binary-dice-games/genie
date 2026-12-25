@@ -214,8 +214,16 @@ bool read_group(const json& d, tile_group& g, std::string& error) {
     error = "group \"" + g.name + "\" size/anchor must be two integers";
     return false;
   }
+  if (const json* depth = member(d, "block_depth")) {
+    const auto rows = read_int(depth);
+    if (!rows) {
+      error = "group \"" + g.name + "\" block_depth must be an integer";
+      return false;
+    }
+    g.block_depth = *rows;
+  }
   if (!member(d, "anchor") && member(d, "size"))
-    g.anchor = {0, g.size[1] - 1};
+    g.anchor = {0, (g.block_depth ? g.block_depth : g.size[1]) - 1};
   if (const json* variants = member(d, "variants")) {
     if (!variants->is_array()) {
       error = "group \"" + g.name + "\" variants must be an array";
@@ -363,7 +371,8 @@ json params_json(const dynamic& p, std::initializer_list<const char*> names) {
 }
 
 extern const std::initializer_list<const char*> kGroupKeys{
-    "id", "name", "kind", "color", "size", "anchor", "variants", "variant_weights"};
+    "id", "name", "kind", "color", "size", "anchor", "variants", "variant_weights",
+    "block_depth"};
 extern const std::initializer_list<const char*> kTileKeys{
     "id", "image", "animation", "frame_rate", "group", "corners", "stamp_cell", "weight"};
 
@@ -582,6 +591,8 @@ std::string serialize_tileset(const tileset_definition& def) {
       j["variants"] = g.variants;
       if (!g.variant_weights.empty())
         j["variant_weights"] = g.variant_weights;
+      if (g.block_depth)
+        j["block_depth"] = g.block_depth;
     }
     if (!g.properties.empty())
       j["properties"] = properties_json(g.properties);
@@ -728,6 +739,14 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
       error = owner + " anchor is outside the stamp";
       return false;
     }
+    if (g.block_depth < 0 || (g.block_depth && (g.block_depth >= g.size[0] || g.block_depth >= g.size[1]))) {
+      error = owner + " block_depth must be smaller than its columns and rows";
+      return false;
+    }
+    if (g.block_depth && (g.anchor[0] >= g.size[0] - g.block_depth || g.anchor[1] >= g.block_depth)) {
+      error = owner + " anchor must be a cell of the block's top";
+      return false;
+    }
     if (!g.variant_weights.empty() && g.variant_weights.size() != g.variants.size()) {
       error = owner + " variant_weights must match its variants";
       return false;
@@ -743,6 +762,11 @@ bool validate_tileset(const tileset_definition& def, std::string& error) {
         auto it = tiles.find(layout[i]);
         int32_t col = static_cast<int32_t>(i) % g.size[0];
         int32_t row = static_cast<int32_t>(i) / g.size[0];
+        if (row < g.block_depth && col >= g.size[0] - g.block_depth) {
+          error = owner + " has a piece at " + std::to_string(col) + "," + std::to_string(row) +
+              ", which is on no face of the block";
+          return false;
+        }
         if (it == tiles.end() || it->second->group != g.id || it->second->stamp_cell[0] != col ||
             it->second->stamp_cell[1] != row) {
           error = owner + " variant cell " + std::to_string(col) + "," + std::to_string(row) +
@@ -837,6 +861,7 @@ std::vector<uint8_t> encode_tileset(const tileset_definition& def) {
       return item;
     });
     (*n)[key_t{"variant_weights"}] = g.variant_weights;
+    (*n)[key_t{"block_depth"}] = g.block_depth;
     return n;
   });
   (*root)[key_t{"tiles"}] = make_list(def.tiles, [](const tile_def& t) {
@@ -893,6 +918,7 @@ tileset_definition decode_tileset(const uint8_t* bytes, size_t size) {
       g.anchor = pair_of(n, "anchor");
       read_list(n, "variants", [&](const dynamic& v) { g.variants.push_back(get<std::vector<int32_t>>(v, "layout")); });
       g.variant_weights = get<std::vector<float>>(n, "variant_weights");
+      g.block_depth = get<int32_t>(n, "block_depth");
       def.groups.push_back(std::move(g));
     });
     read_list(root, "tiles", [&](const dynamic& n) {

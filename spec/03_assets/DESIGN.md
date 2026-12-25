@@ -174,7 +174,7 @@ normal, facing; no depth -- spec/28_unified_deferred_rendering/DESIGN.md section
 3.7) stay fixed and shared by every sprite.
 
 The author writes a body; the `shader` toolchain wraps it in a generated prelude
-([../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md) section
+([../63_shader_thumbnails/DESIGN.md](../63_shader_thumbnails/DESIGN.md) section
 3) and bakes two files: SPIR-V for `sdl3_gpu` and GLSL 3.30 for `sdl3_gl`
 (translated to ES 3.00 there). genie never invokes `glslc` at runtime. A
 complete shader of the older form (starts with `#version`) has no GLSL file, and

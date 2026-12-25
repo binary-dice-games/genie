@@ -1481,7 +1481,7 @@ TEST_F(InspectorCameraEffectsTest, SelectingAnEffectAssetEditsItsDefaultsUndoabl
   EXPECT_NE(fx->definition()->params[0].default_value[0], 1.5f);
 }
 
-// ── Live preview (spec/62_shader_thumbnails/DESIGN.md section 8) ─────────────
+// ── Live preview (spec/63_shader_thumbnails/DESIGN.md section 8) ─────────────
 
 TEST_F(InspectorCameraEffectsTest, AnEffectHasAPreviewThatKnowsItsRows) {
   write_test_effect(*ctx_);

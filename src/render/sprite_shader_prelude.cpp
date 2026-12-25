@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file sprite_shader_prelude.cpp
 /// @brief Implements the sprite shader prelude
-///        (spec/62_shader_thumbnails/DESIGN.md section 3.1).
+///        (spec/63_shader_thumbnails/DESIGN.md section 3.1).
 #include "src/render/sprite_shader_prelude.hpp"
 
 #include <algorithm>
@@ -79,7 +79,7 @@ std::string build_shader(post::dialect target, const options& opts, const std::s
   const bool spirv = target == post::dialect::glsl450;
   out << (spirv ? "#version 450\n" : "#version 330 core\n");
   out << "// genie sprite shader prelude v" << kPreludeVersion
-      << " (spec/62_shader_thumbnails/DESIGN.md section 3.1)\n";
+      << " (spec/63_shader_thumbnails/DESIGN.md section 3.1)\n";
 
   // GL matches varyings by name, SPIR-V by location.
   constexpr std::array<const char*, 6> varyings = {"in vec2 v_uv", "in float v_emissive", "in vec4 v_color",

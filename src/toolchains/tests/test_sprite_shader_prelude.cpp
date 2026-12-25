@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 //
 // Tests of the generated sprite shader prelude
-// (spec/62_shader_thumbnails/DESIGN.md section 3.1). Validation needs
+// (spec/63_shader_thumbnails/DESIGN.md section 3.1). Validation needs
 // glslangValidator on PATH and is skipped without it.
 #include <gtest/gtest.h>
 

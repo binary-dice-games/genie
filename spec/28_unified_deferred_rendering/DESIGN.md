@@ -153,7 +153,7 @@ Geometry varyings in, the G-buffer targets packed as in section 3.2 out, two
 fixed samplers (albedo, normal) at bindings 0-1, then the shader's own textures
 and one uniform block of its parameters. No `gl_FragDepth`. A generated prelude
 declares all of it for both backends
-([../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md) section
+([../63_shader_thumbnails/DESIGN.md](../63_shader_thumbnails/DESIGN.md) section
 3); `projects/demo/assets/shaders/demo_tint.frag.glsl` is the reference shader.
 
 ## 4. Data Flow

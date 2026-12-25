@@ -2,7 +2,7 @@
 /**
  * @file sprite_shader_prelude.hpp
  * @brief The generated declarations a sprite shader's body is wrapped in
- *        (spec/62_shader_thumbnails/DESIGN.md section 3.1), in the two GLSL
+ *        (spec/63_shader_thumbnails/DESIGN.md section 3.1), in the two GLSL
  *        dialects genie compiles: `#version 450` for SPIR-V
  *        (`sdl3_gpu_renderer`) and `#version 330 core` for
  *        `sdl3_gl_renderer` (rewritten to ES 3.00 by

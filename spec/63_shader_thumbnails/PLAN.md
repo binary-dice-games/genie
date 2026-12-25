@@ -1,4 +1,4 @@
-# 62_shader_thumbnails -- implementation plan
+# 63_shader_thumbnails -- implementation plan
 
 Implements [DESIGN.md](DESIGN.md). Section numbers below refer to it.
 

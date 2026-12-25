@@ -117,6 +117,36 @@ TEST_F(TilesetToolchainTest, SlicedStampSkipsTransparentPieces) {
   EXPECT_EQ(tile("house@1,1")["properties"]["collision"], "Full");
 }
 
+TEST_F(TilesetToolchainTest, AnimatedStampHoldsThePiecesOfEveryFrame) {
+  image("house_color_burn_01", 4, 4, /*clear_left=*/true);
+  image("house_color_burn_02", 4, 4);
+  ASSERT_TRUE(bake(R"("stamps": [{"name": "house"}])")) << error_;
+  EXPECT_NE(out_["groups"][0]["variants"][0][0], 0);
+  const json piece = tile("house@0,0_burn_01");
+  ASSERT_FALSE(piece.is_null());
+  EXPECT_EQ(piece["animation"], "house@0,0_burn");
+
+  image("house_color_burn_02", 4, 2);
+  EXPECT_FALSE(bake(R"("stamps": [{"name": "house"}])"));
+  EXPECT_NE(error_.find("differ in size"), std::string::npos) << error_;
+}
+
+TEST_F(TilesetToolchainTest, BlockStampTakesItsDepthFromTheMeta) {
+  // 2 x 2 pieces; a 1 x 1 x 1 block leaves the top right one without a face.
+  std::vector<unsigned char> px(4 * 4 * 4, 255);
+  for (const int y : {0, 1})
+    for (const int x : {2, 3})
+      px[static_cast<size_t>((y * 4 + x) * 4 + 3)] = 0;
+  stbi_write_png((images_ / "house_color.png").string().c_str(), 4, 4, 4, px.data(), 4 * 4);
+  ASSERT_TRUE(bake(R"("stamps": [{"name": "house", "block_depth": 1}])")) << error_;
+  EXPECT_EQ(out_["groups"][0]["block_depth"], 1);
+  EXPECT_EQ(out_["groups"][0]["anchor"], (json{0, 0}));
+
+  image("house_color", 4, 4);
+  EXPECT_FALSE(bake(R"("stamps": [{"name": "house", "block_depth": 1}])"));
+  EXPECT_NE(error_.find("no face"), std::string::npos) << error_;
+}
+
 TEST_F(TilesetToolchainTest, AddingImagesKeepsExistingTileIds) {
   image("tile-grass_color");
   ASSERT_TRUE(bake(R"("terrains": [{"name": "grass"}])")) << error_;

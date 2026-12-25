@@ -257,8 +257,12 @@ if(Python3_FOUND)
   add_test(NAME aseprite_import
       COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_aseprite_import.py)
   set_tests_properties(aseprite_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+  # Its render tests also need Blender's bpy module and skip without it.
+  add_test(NAME glb_import
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/import/test_glb_import.py)
+  set_tests_properties(glb_import PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
   if(TARGET genie_asset_processor)
-    set_tests_properties(tmx_import aseprite_import PROPERTIES
+    set_tests_properties(tmx_import aseprite_import glb_import PROPERTIES
         ENVIRONMENT "GENIE_ASSET_PROCESSOR=$<TARGET_FILE:genie_asset_processor>")
   endif()
 endif()

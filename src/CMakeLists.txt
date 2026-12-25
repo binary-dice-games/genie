@@ -962,7 +962,7 @@ add_custom_command(
 target_sources(genie_core PRIVATE ${genie_icons_header})
 target_include_directories(genie_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/genie_icons)
 
-# Art of the effect and shader previews (spec/62_shader_thumbnails/DESIGN.md
+# Art of the effect and shader previews (spec/63_shader_thumbnails/DESIGN.md
 # section 4), embedded the same way.
 set(genie_preview_dir ${CMAKE_CURRENT_SOURCE_DIR}/../resources/embedded/preview)
 set(genie_preview_header ${CMAKE_CURRENT_BINARY_DIR}/genie_icons/genie_preview_art.h)

@@ -1,4 +1,4 @@
-# 62_shader_thumbnails -- previews of shaders and post effects
+# 63_shader_thumbnails -- previews of shaders and post effects
 
 Builds on [../13_asset_toolchains/DESIGN.md](../13_asset_toolchains/DESIGN.md)
 ("Thumbnails"), [../34_post_processing/DESIGN.md](../34_post_processing/DESIGN.md)

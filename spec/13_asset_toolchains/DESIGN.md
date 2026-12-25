@@ -442,7 +442,7 @@ them instead:
 
 **Post effects and sprite shaders** are rendered by the same generator on a
 built-in scene, over several frames when the effect remembers earlier ones:
-[../62_shader_thumbnails/DESIGN.md](../62_shader_thumbnails/DESIGN.md) sections
+[../63_shader_thumbnails/DESIGN.md](../63_shader_thumbnails/DESIGN.md) sections
 4-7.
 
 **Scene previews** (`<scene>.preview.png`, [docs/worlds.md](../../docs/worlds.md))

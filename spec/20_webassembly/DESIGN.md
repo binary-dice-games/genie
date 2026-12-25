@@ -237,7 +237,7 @@ defaults to `sdl3_gl` in the wasm build, and the other values report
 "not compiled in" as they already do.
 
 Sprite shaders run on this profile from the same baked GLSL as on desktop GL,
-rewritten by `to_gles300()` (`spec/62_shader_thumbnails/DESIGN.md` section 3).
+rewritten by `to_gles300()` (`spec/63_shader_thumbnails/DESIGN.md` section 3).
 
 ### 4. Dependency carve-outs follow the existing `ANDROID` precedent
 

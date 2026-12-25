@@ -417,7 +417,7 @@ TEST_P(PostProcessingRenderTest, FeedbackAccumulatesAcrossFrames) {
   EXPECT_NEAR(frame()[0], (kBackground[0] + 0.3f) * 255.0f, 3);
 }
 
-// ── Repeatable renders (spec/62_shader_thumbnails/DESIGN.md section 5.1) ────
+// ── Repeatable renders (spec/63_shader_thumbnails/DESIGN.md section 5.1) ────
 
 TEST_P(PostProcessingRenderTest, FixedInputsRepeatExactly) {
   cam_->add_effect(fx("trail"));

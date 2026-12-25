@@ -452,14 +452,18 @@ def is_imported(assets, relative):
 
 
 def build_prefab(base, atlas, size, sequences, step):
+    """An object that plays the first of @p sequences; without any, a plain
+    sprite, since genie draws an animated one only while it has an animation."""
+    image = f"{atlas}#{base}"
     components = [
         {"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
-        {"class": "SpriteComponent", "fields": {"width": float(size[0]), "height": float(size[1]),
+        {"class": "SpriteComponent", "fields": {"image": image, "width": float(size[0]), "height": float(size[1]),
                                               "pivot_source": "Image"}},
-        {"class": "AnimatedSpriteComponent", "fields": {
-            "image": f"{atlas}#{base}", "animation": next(iter(sequences), ""),
-            "frame_rate": 1000 / step, "loop": True, "playing": True}},
     ]
+    if sequences:
+        components.append({"class": "AnimatedSpriteComponent", "fields": {
+            "image": image, "animation": next(iter(sequences)),
+            "frame_rate": 1000 / step, "loop": True, "playing": True}})
     return {"genie_prefab": 1, "root": {"class": "Object", "fields": {"name": base},
                                         "components": components, "children": []}}
 

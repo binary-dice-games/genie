@@ -150,7 +150,9 @@ class ImportTest(unittest.TestCase):
         aseprite_import.import_files([self.hero(), still], self.assets, name="actors")
         self.assertIn("normal-sprite_color.png", self.files("actors"))
         components = self.load("prefabs/normal-sprite.prefab")["root"]["components"]
-        self.assertEqual(components[2]["fields"]["animation"], "")
+        # A still image is a plain sprite: an animated one would draw nothing.
+        self.assertEqual([c["class"] for c in components], ["PoseComponent", "SpriteComponent"])
+        self.assertEqual(components[1]["fields"]["image"], "textures/actors.atlas#normal-sprite")
 
     def test_reimport_and_refusal(self):
         source = self.hero()

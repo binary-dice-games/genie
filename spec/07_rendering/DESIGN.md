@@ -468,7 +468,7 @@ every other usage is computed fresh from camera/viewport/the scene's
 primary light.
 
 **Output contract** (spec/28_unified_deferred_rendering/DESIGN.md section
-3.7, spec/62_shader_thumbnails/DESIGN.md section 3): the generated prelude
+3.7, spec/63_shader_thumbnails/DESIGN.md section 3): the generated prelude
 declares the vertex shader's varyings and the three G-buffer outputs, and
 `genie_finish()` writes them; no `gl_FragDepth`. `projects/demo/assets/shaders/
 demo_tint.frag.glsl` is the reference shader.

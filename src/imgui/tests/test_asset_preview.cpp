@@ -1,7 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 //
 // Previews of post effects and sprite shaders on the real backends
-// (spec/62_shader_thumbnails): the preview scene feeds every input, still
+// (spec/63_shader_thumbnails): the preview scene feeds every input, still
 // pictures repeat exactly, the thumbnail generator, the Inspector's live
 // preview, and the thumbnails of the demo's whole library.
 #include "src/imgui/tests/render_backend_fixture.hpp"

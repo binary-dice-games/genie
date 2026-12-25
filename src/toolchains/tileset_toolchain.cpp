@@ -31,6 +31,7 @@ struct source_image {
   std::string name;      ///< Atlas image name (first frame when animated).
   std::string animation; ///< `<base>_<anim>`, empty for a still.
   fs::path albedo;
+  std::vector<fs::path> frames; ///< Albedo of every frame, this one included.
   int frame = -1;
 };
 
@@ -64,10 +65,15 @@ image_map scan_images(const fs::path& dir) {
     by_base[parsed->base_name].push_back(std::move(img));
   }
   image_map out;
-  for (auto& [base, list] : by_base)
-    out[base] = *std::min_element(list.begin(), list.end(), [](const source_image& a, const source_image& b) {
+  for (auto& [base, list] : by_base) {
+    source_image first = *std::min_element(list.begin(), list.end(), [](const source_image& a, const source_image& b) {
       return std::tie(a.animation, a.frame, a.name) < std::tie(b.animation, b.frame, b.name);
     });
+    for (const source_image& img : list)
+      if (img.animation == first.animation)
+        first.frames.push_back(img.albedo);
+    out[base] = std::move(first);
+  }
   return out;
 }
 
@@ -253,6 +259,34 @@ class builder {
     return {0, 0};
   }
 
+  /// @brief Cuts every frame of @p img into `w x h` pieces.
+  /// @return Per piece, row-major, whether any frame shows something there.
+  static std::vector<bool> opaque_pieces(const source_image& img, const std::string& base, int w, int h, int& cols,
+      int& rows) {
+    std::vector<bool> opaque;
+    for (const fs::path& file : img.frames) {
+      int width = 0, height = 0, comp = 0;
+      const std::unique_ptr<stbi_uc, void (*)(void*)> pixels{
+          stbi_load(file.string().c_str(), &width, &height, &comp, 4), stbi_image_free};
+      if (!pixels)
+        throw std::runtime_error("cannot decode " + file.string());
+      if (width % w || height % h)
+        throw std::runtime_error("\"" + base + "\" is not a multiple of its slice tile_size");
+      if (opaque.empty()) {
+        cols = width / w;
+        rows = height / h;
+        opaque.resize(static_cast<size_t>(cols) * static_cast<size_t>(rows));
+      } else if (width != cols * w || height != rows * h) {
+        throw std::runtime_error("\"" + base + "\": animation frames differ in size");
+      }
+      for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+          if (pixels.get()[(static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4 + 3])
+            opaque[static_cast<size_t>(y / h) * static_cast<size_t>(cols) + static_cast<size_t>(x / w)] = true;
+    }
+    return opaque;
+  }
+
   void add_stamps() {
     for (const auto& decl : meta_.value("stamps", json::array())) {
       const int id = add_group(decl, "Stamp");
@@ -271,29 +305,26 @@ class builder {
       }
       json& g = groups_[index];
       g["size"] = {cols, rows};
-      g["anchor"] = decl.contains("anchor") ? decl["anchor"] : json::array({0, rows - 1});
+      const int depth = decl.value("block_depth", 0);
+      if (depth)
+        g["block_depth"] = depth;
+      g["anchor"] = decl.contains("anchor") ? decl["anchor"] : json::array({0, (depth ? depth : rows) - 1});
       g["variants"] = std::move(variants);
       if (decl.contains("variant_weights"))
         g["variant_weights"] = decl["variant_weights"];
     }
   }
 
-  /// One layout of a stamp: the image itself, or its non-transparent slices.
+  /// One layout of a stamp: the image itself, or its slices that are not
+  /// transparent in every frame.
   void add_variant(int id, const std::string& name, const std::string& base, const json& rows_props, int& cols,
       int& rows, json& variants) {
     const source_image& img = image(base);
     const auto [w, h] = slice_size(base);
-    int c = 1, r = 1, width = 0, height = 0, comp = 0;
-    std::unique_ptr<stbi_uc, void (*)(void*)> pixels{nullptr, stbi_image_free};
-    if (w) {
-      pixels.reset(stbi_load(img.albedo.string().c_str(), &width, &height, &comp, 4));
-      if (!pixels)
-        throw std::runtime_error("cannot decode " + img.albedo.string());
-      if (width % w || height % h)
-        throw std::runtime_error("\"" + base + "\" is not a multiple of its slice tile_size");
-      c = width / w;
-      r = height / h;
-    }
+    int c = 1, r = 1;
+    std::vector<bool> opaque;
+    if (w)
+      opaque = opaque_pieces(img, base, w, h, c, r);
     if (cols && (c != cols || r != rows))
       throw std::runtime_error("stamp \"" + name + "\": variants differ in size");
     cols = c;
@@ -304,11 +335,7 @@ class builder {
         std::string piece = img.name;
         std::string animation = img.animation;
         if (w) {
-          bool opaque = false;
-          for (int y = row * h; y < (row + 1) * h && !opaque; ++y)
-            for (int x = col * w; x < (col + 1) * w && !opaque; ++x)
-              opaque = pixels.get()[(static_cast<size_t>(y) * width + x) * 4 + 3] != 0;
-          if (!opaque) {
+          if (!opaque[static_cast<size_t>(row) * static_cast<size_t>(c) + static_cast<size_t>(col)]) {
             layout.push_back(0);
             continue;
           }

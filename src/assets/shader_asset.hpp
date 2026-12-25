@@ -200,7 +200,7 @@ class shader_asset : public asset {
   /// @brief The fragment stage as `#version 330 core` text for
   ///        `sdl3_gl_renderer`, or empty for a complete `#version` shader of
   ///        the older form, which that backend draws with the built-in one
-  ///        (spec/62_shader_thumbnails/DESIGN.md section 3.1).
+  ///        (spec/63_shader_thumbnails/DESIGN.md section 3.1).
   std::string fragment_glsl() const {
     auto lk = read_lock();
     return fragment_glsl_;
