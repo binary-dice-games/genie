@@ -1,0 +1,142 @@
+# 62_shader_thumbnails -- implementation plan
+
+Implements [DESIGN.md](DESIGN.md). Section numbers below refer to it.
+
+**Ordering.** Follow the steps in order. Steps 1-3 give `sdl3_gl` its sprite
+shaders and stand on their own; steps 4-8 add the thumbnails. Each step keeps
+the native build and existing tests green. Update this plan before diverging
+from it and tag each step's result when done.
+
+## Step 1: sprite shader prelude and baking
+
+**Goal:** a sprite shader body bakes to SPIR-V and GLSL (3.1, 3.2).
+
+**Deliverables:**
+- `src/render/sprite_shader_prelude.hpp/.cpp`: `build_sprite_shader()`, name
+  validation, `kSpritePreludeVersion`; general helpers shared with the post
+  prelude (whose output text must not change).
+- `src/toolchains/shader_compile.hpp/.cpp`: command capture, `glslc`, and GLSL
+  3.30 / ES 3.00 validation, moved out of `postfx_toolchain.cpp`.
+- `shader_toolchain`: prelude-style and old sources, `.frag.glsl`,
+  `output_version()` 2. Manifest first in `outputs`, here and in
+  `postfx_toolchain` (7).
+- `baked::shader_data`: `fragment_glsl`, `prelude_version`, format version 2.
+
+**Tests:** new `test_sprite_shader_prelude.cpp`; `test_shader_toolchain.cpp`
+(both forms, errors with author lines, reserved names, no parameters);
+`test_baked_types.cpp` round trip; `test_postfx_toolchain.cpp` and
+`test_asset_processor.cpp`: a hand-made thumbnail lands beside the manifest.
+
+## Step 2: sprite shaders on `sdl3_gl`
+
+**Goal:** a shader sprite looks the same on both backends (3.3).
+
+**Deliverables:**
+- `shader_asset::fragment_glsl()`, prelude version check.
+- `try_pipeline()` and its failure set move to a shared header;
+  `surface_geometry_pipeline_desc()` sets the GL fields; fallback to the
+  built-in pipeline with its own textures and no uniforms.
+- The two-target mask applies to old sources only.
+
+**Tests:** new `src/imgui/tests/test_sprite_shader_render.cpp`, run on both
+backends: the *Sprite shader pixels* group of section 10. Update the
+`MeshWithCustomShader*` tests.
+
+## Step 3: demo shader and documentation of the new form
+
+**Goal:** the reference shader uses the prelude.
+
+**Deliverables:**
+- `demo_tint.frag.glsl` rewritten; output on `sdl3_gpu` unchanged except for
+  upright lighting.
+- `docs/examples.md` "Authoring a sprite shader" (its hand-written JSON manifest
+  is out of date as well); specs 03, 07 (both "no custom-shader support"
+  passages), 13, 20, 28 section 3.7, and 34 section 11 item 4.
+- The GLES profile built and the lighting scene viewed there, if Emscripten is
+  available; otherwise record it as not verified.
+
+**Tests:** `tests/test_demo_lighting.cpp`: the statue is tinted on both
+backends.
+
+## Step 4: repeatable offscreen renders
+
+**Goal:** an offscreen render can be repeated exactly and says what ran (5.1).
+
+**Deliverables:** `fixed_inputs`, `readback` and `report` in `offscreen_view`;
+shader frame number apart from `frame_index` in `post_frame_inputs`; pass-through
+count in `post_frame_result`; `release_post_state()`.
+
+**Tests:** `test_post_processing_render.cpp`: a feedback effect using time and
+seed gives identical bytes twice; another viewport's chain running in between
+does not reset it; a broken effect is reported. Existing offscreen tests pass
+unchanged.
+
+## Step 5: preview scene
+
+**Goal:** a scene that feeds every frame input (4).
+
+**Deliverables:**
+- `resources/embedded/preview/` albedo and normal pages, with the script that
+  draws them under `tools/`; embedded through `cmake/bundle2header.cmake`;
+  installed to `genie/preview_v<N>/` with an atlas manifest.
+- `src/editor/asset_preview_scene.hpp/.cpp`: build, set effect or shader, set
+  frame pose.
+
+**Tests:** new `test_asset_preview_scene.cpp`: contents and end pose. On both
+backends, one test effect per input copies it to the output, and the picture has
+the expected variety: three depths, three masks, non-flat normals, velocity on
+the hero only, and three kinds of sight.
+
+## Step 6: preview settings
+
+**Goal:** the `"preview"` block (6).
+
+**Deliverables:** `src/editor/asset_preview_settings.hpp/.cpp`: parse, merge with
+the base's, default frame count from an effect's inputs.
+
+**Tests:** new `test_asset_preview_settings.cpp`: precedence, clamping, unknown
+names, wrong sizes, no source tree.
+
+## Step 7: thumbnails
+
+**Goal:** tiles show their effect or shader (5, 7).
+
+**Deliverables:**
+- Effect and shader jobs in `thumbnail_generator`, beside the scene jobs and not
+  mixed into their branches.
+- `postfx_toolchain::supports_thumbnail()`; `asset_window` requests `.postfx`
+  and `.shader`, checks a preset's base and the version chunk, and hides a sprite
+  shader's compiled files.
+- Requests after Inspector edits, undo and redo included, with presets.
+
+**Tests:** the *Generator* group of section 10 in
+`test_genie_ui_renderer_deferred.cpp`; `test_asset_window.cpp`: requests, hidden
+files, stale sidecars.
+
+## Step 8: demo content and documentation
+
+**Goal:** the demo library is recognisable in the Assets panel.
+
+**Deliverables:**
+- `"thumbnail": false` removed from the 44 demo effects; `"preview"` for those
+  named in section 6, and for any other whose thumbnail does not show its point.
+  Check `projects/packages` (a submodule) for effects and report what it needs
+  rather than changing it.
+- Contact sheets from both backends reviewed by eye. Record the time the whole
+  library takes and the longest single frame (pipeline compiles run on the
+  render thread).
+- `docs/post_processing.md` and `docs/examples.md` ("preview" block); specs 13
+  "Thumbnails" and 34 section 5.6; README if its summary changes; `INDEX.md`.
+
+**Tests:** new `test_asset_thumbnails.cpp`: the last group of section 10, with an
+environment variable that keeps the images, as the effect gallery has.
+
+## Completion Criteria
+
+- Every demo effect, preset and `demo_tint` has a thumbnail on both backends,
+  and no two effects look alike except where their looks are.
+- A shader sprite renders alike on `sdl3_gpu` and `sdl3_gl`.
+- A second editor start makes no thumbnails; editing one effect remakes only it
+  and its presets.
+- A player-only build contains no preview code or textures.
+- The full test suite passes; the documents listed in steps 3 and 8 are current.
