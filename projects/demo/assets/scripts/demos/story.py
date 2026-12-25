@@ -2,12 +2,12 @@
 the sage runs a dialog when the hero comes close and presses E (a
 coroutine waiting on input), and a visit counter persists in genie.storage."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 from scripts.common.demo import Buttons
 
 
 class Patrol(Behaviour):
-    speed: float = 40.0
+    speed: float = Param(40.0, 'Walk Speed', hint='World units per second.', range=(0, 500))
 
     def on_start(self):
         p = self.object.pose.position.xy

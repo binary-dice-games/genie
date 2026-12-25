@@ -2,13 +2,16 @@
 where the hero walks) and opens and closes the door."""
 import math
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 
 class Visibility(Behaviour):
-    door_period: float = 4.0
-    glance_hold: int = 20
-    glance_turn: int = 16
+    door_period: float = Param(4.0, 'Door Period', hint='Seconds the door stays open, then closed.',
+                               range=(0.1, 30))
+    glance_hold: int = Param(20, 'Hold', hint='Ticks the hero looks right at the start.',
+                             category='First Glance', range=(0, 120))
+    glance_turn: int = Param(16, 'Turn', hint='Ticks the hero then takes to look up.',
+                             category='First Glance', range=(1, 120))
 
     def on_start(self):
         self.open = False

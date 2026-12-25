@@ -2,12 +2,12 @@
 names it on the HUD; spatial loops (AudioSourceComponent) pan and fade with
 the hero, who carries the AudioListenerComponent."""
 import genie
-from genie import Behaviour
+from genie import Behaviour, Param
 
 
 class Zone(Behaviour):
-    track: str = ''
-    label: str = ''
+    track: str = Param('', 'Track', hint='Music file, such as audio/music/village.wav.')
+    label: str = Param('', 'Label', hint='Zone name shown on the HUD.')
 
     def on_enter(self, other):
         if not other.has_tag('player'):

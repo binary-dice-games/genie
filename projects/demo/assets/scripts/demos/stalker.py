@@ -1,11 +1,12 @@
 """Creeps toward the hero, but only while nobody sees it (spec/52_visibility)."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 
 class Stalker(Behaviour):
-    speed: float = 25.0
-    keep_away: float = 40.0
+    speed: float = Param(25.0, 'Speed', hint='World units per second.', range=(0, 500))
+    keep_away: float = Param(40.0, 'Keep Away',
+                             hint='Stops this far from the hero, in world units.', range=(0, 500))
 
     def on_start(self):
         self.seen = False

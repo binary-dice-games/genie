@@ -2,13 +2,13 @@
 2 s (up to 6) and coins on Space; T clears them."""
 import random
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 from scripts.common.demo import Buttons
 
 
 class Spawner(Behaviour):
-    period: float = 2.0
-    limit: int = 6
+    period: float = Param(2.0, 'Period', hint='Seconds between spawns.', range=(0.1, 30))
+    limit: int = Param(6, 'Limit', hint='Timed spawns wait while this many are alive.', range=(0, 50))
 
     def on_start(self):
         self.buttons = Buttons('Action', 'Toggle')

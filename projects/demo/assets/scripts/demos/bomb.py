@@ -1,13 +1,14 @@
 """Physics demo: Space drops a bomb at the hero; after its fuse it pushes
 every dynamic body in range with a radial impulse."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 from scripts.common.demo import Buttons
 
 
 class Bombs(Behaviour):
-    radius: float = 130.0
-    power: float = 900.0
+    radius: float = Param(130.0, 'Blast Radius', hint='World units.', range=(1, 1000))
+    power: float = Param(900.0, 'Blast Power',
+                         hint='Impulse at the center; fades to zero at the radius.', range=(0, 5000))
 
     def on_start(self):
         self.buttons = Buttons('Action')
@@ -43,8 +44,9 @@ class Bombs(Behaviour):
 
 class Shuttle(Behaviour):
     """A kinematic body moving back and forth."""
-    speed: float = 50.0
-    span: float = 120.0
+    speed: float = Param(50.0, 'Speed', hint='World units per second.', range=(0, 500))
+    span: float = Param(120.0, 'Span', hint='World units moved to each side of the start.',
+                        range=(0, 1000))
 
     def on_start(self):
         self.origin = self.object.pose.position.x

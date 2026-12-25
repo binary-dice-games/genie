@@ -3,13 +3,16 @@ courtyard but its light stops at the stone-wall tiles, the tree footprints,
 the crate and barrel (image occluders) and a door that opens and closes."""
 import math
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 
 class Occlusion(Behaviour):
-    torch_speed: float = 0.5
-    torch_radius: float = 130.0
-    door_period: float = 3.0
+    torch_speed: float = Param(0.5, 'Orbit Speed', hint='Degrees per second.', category='Torch',
+                               angle=True)
+    torch_radius: float = Param(130.0, 'Orbit Radius', hint='World units.', category='Torch',
+                                range=(0, 500))
+    door_period: float = Param(3.0, 'Door Period', hint='Seconds the door stays open, then closed.',
+                               range=(0.1, 30))
 
     def on_start(self):
         torch = genie.scene.find('Torch')

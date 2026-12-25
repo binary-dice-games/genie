@@ -1,11 +1,11 @@
 """Triggers demo: pressure plates open their door; pickups add to the
 score; both through TriggerComponent on_enter/on_exit."""
 import genie
-from genie import Behaviour
+from genie import Behaviour, Param
 
 
 class Plate(Behaviour):
-    door: str = 'Door'
+    door: str = Param('Door', 'Door Object', hint='Name of the door this plate opens.')
 
     def on_enter(self, other):
         if not other.has_tag('player'):
@@ -28,7 +28,7 @@ class Plate(Behaviour):
 
 
 class Pickup(Behaviour):
-    value: int = 1
+    value: int = Param(1, 'Value', hint='Points added to the score.')
 
     def on_enter(self, other):
         if not other.has_tag('player'):

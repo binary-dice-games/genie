@@ -1,15 +1,20 @@
 """Smoothed follow camera, clamped to the scene's playable area."""
 import genie
-from genie import Behaviour, vec2
+from genie import Behaviour, Param, vec2
 
 
 class Follow(Behaviour):
-    target: str = 'Hero'
-    smoothing: float = 6.0
-    min_x: float = -10000.0
-    min_y: float = -10000.0
-    max_x: float = 10000.0
-    max_y: float = 10000.0
+    target: str = Param('Hero', 'Target', hint='Name of the object to follow.')
+    smoothing: float = Param(6.0, 'Smoothing',
+                             hint='How fast the camera catches up; higher is tighter.', range=(0, 30))
+    min_x: float = Param(-10000.0, 'Min X', hint='Left limit of the camera center.',
+                         category='Bounds', step=1)
+    min_y: float = Param(-10000.0, 'Min Y', hint='Top limit of the camera center.',
+                         category='Bounds', step=1)
+    max_x: float = Param(10000.0, 'Max X', hint='Right limit of the camera center.',
+                         category='Bounds', step=1)
+    max_y: float = Param(10000.0, 'Max Y', hint='Bottom limit of the camera center.',
+                         category='Bounds', step=1)
 
     def on_late_tick(self, dt):
         t = genie.scene.find(self.target)

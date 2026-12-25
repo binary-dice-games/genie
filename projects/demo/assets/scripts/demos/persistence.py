@@ -4,7 +4,7 @@
 objects, the hero and the global tree, F9/L loads them back, T starts a new
 game."""
 import genie
-from genie import Behaviour, Saved
+from genie import Behaviour, Param, Saved
 from scripts.common.demo import Buttons
 
 SLOT = 'quick'
@@ -42,7 +42,7 @@ class Purse(Behaviour):
 
 class Gem(Behaviour):
     """Picked up when the hero walks over it: destroyed, purse + 1."""
-    radius: float = 14.0
+    radius: float = Param(14.0, 'Pickup Radius', hint='World units from the hero.', range=(0, 100))
 
     def on_tick(self, dt):
         hero = genie.scene.find('Hero')
