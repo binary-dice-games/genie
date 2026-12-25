@@ -204,6 +204,9 @@ void main() {
 }
 ```
 
+The Assets panel's **+** button > **Sprite Shader** starts one that draws the
+image unchanged.
+
 Write no `#version` and no declarations: genie adds them. Call
 `genie_finish(albedo, normal_xy, emissive)` once; it discards empty texels and
 writes the whole G-buffer. Stay within the common GLSL 3.30 / ES 3.00 subset

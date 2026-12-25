@@ -2,6 +2,8 @@
 // Creating, renaming and deleting source assets (src/editor/asset_files.hpp).
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_file.hpp"
+#include "src/baked/baked_shader.hpp"
 #include "src/editor/asset_files.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/toolchains/animation_toolchain.hpp"
@@ -10,12 +12,15 @@
 #include "src/toolchains/prefab_toolchain.hpp"
 #include "src/toolchains/scene_toolchain.hpp"
 #include "src/toolchains/script_toolchain.hpp"
+#include "src/toolchains/shader_toolchain.hpp"
 #include "src/toolchains/world_toolchain.hpp"
 
 #include <nlohmann/json.hpp>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <string>
 
 namespace fs = std::filesystem;
@@ -73,6 +78,29 @@ TEST_F(AssetFilesTest, ANewAssetHasItsSourceMetaAndInfoAndBakes) {
         error))
         << type << ": " << error;
   }
+}
+
+// A new sprite shader has the form that runs on both backends: it bakes to
+// SPIR-V (sdl3_gpu) and to GLSL (sdl3_gl).
+TEST_F(AssetFilesTest, ANewSpriteShaderBakesForBothBackends) {
+#ifdef _WIN32
+  if (std::system("glslc --version >NUL 2>&1") != 0)
+#else
+  if (std::system("glslc --version >/dev/null 2>&1") != 0)
+#endif
+    GTEST_SKIP() << "glslc not on PATH";
+  const std::string meta = create("shader");
+  ASSERT_TRUE(toolchains::rebake(source, resources, source / meta,
+      [](toolchains::toolchain_registry& r) {
+        r.register_toolchain(std::make_shared<toolchains::shader_toolchain>("glslc"));
+      },
+      error))
+      << error;
+  const auto bytes = baked::read_file(resources / "things/new_shader.shader");
+  const auto shader = baked::decode_shader(bytes.data(), bytes.size());
+  EXPECT_FALSE(shader.fragment_glsl.empty());
+  EXPECT_TRUE(fs::exists(resources / "things" / shader.fragment_glsl));
+  EXPECT_TRUE(fs::exists(resources / "things" / shader.fragment_spv));
 }
 
 TEST_F(AssetFilesTest, NamesAreNumberedWhenTaken) {

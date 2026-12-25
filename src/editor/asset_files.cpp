@@ -159,21 +159,10 @@ std::optional<asset_template> make_template(std::string_view type, const std::st
     source(".json", "input_map", "input_map", "{\n  \"action_maps\": []\n}\n");
   } else if (type == "shader") {
     source(".frag.glsl", "shader", "fragment",
-        "#version 450\n"
-        "// Sprite shader: the built-in albedo passthrough. Edit from here.\n"
-        "layout(location = 0) in vec2 v_uv;\n"
-        "layout(location = 1) in float v_emissive;\n"
-        "layout(location = 2) in vec4 v_color;\n\n"
-        "layout(location = 0) out vec4 out_albedo;\n"
-        "layout(location = 1) out vec4 out_normal;\n\n"
-        "layout(set = 2, binding = 0) uniform sampler2D albedo_tex;\n"
-        "layout(set = 2, binding = 1) uniform sampler2D normal_tex;\n\n"
+        "// Sprite shader: draws the image as the built-in shader does. Edit from here.\n"
         "void main() {\n"
-        "  vec4 albedo = v_color * texture(albedo_tex, v_uv);\n"
-        "  if (albedo.a < 0.001)\n"
-        "    discard;\n"
-        "  out_albedo = albedo;\n"
-        "  out_normal = vec4(texture(normal_tex, v_uv).xy, v_emissive, albedo.a);\n"
+        "  vec4 albedo = genie_sprite_albedo(v_uv);\n"
+        "  genie_finish(albedo, genie_sprite_normal(v_uv), v_emissive);\n"
         "}\n");
     out.meta["shader_params"] = ordered_json::array();
     out.meta["shader_textures"] = ordered_json::array();
