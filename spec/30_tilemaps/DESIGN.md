@@ -543,8 +543,8 @@ tilemap model, with no `"volume"` flag:
 
 `set_tile_tool(tool)` (`none`, `brush`, `rect`, `fill`, `erase`, `pick`),
 `set_tile_brush(kind, id)` (terrain group, stamp group + variant, or exact
-tile), `set_tile_brush_size(n)` (1-9), `set_show_tile_grid(bool)` and
-their getters — transient, not undo-tracked, like `set_tool()`/
+tile), `set_tile_brush_size(n)` (1-9), `set_show_tile_grid(bool)`,
+`set_show_tile_edges(bool)` (section 6.1) and their getters — transient, not undo-tracked, like `set_tool()`/
 `set_show_grid()`. Selecting a tile tool clears the transform tool and
 vice versa.
 
@@ -610,6 +610,15 @@ preview of the resolved tiles or stamp follows the cursor. The tile grid
 overlay (default on with a tile tool) and red marks on unresolved cells
 are drawn like the existing grid overlay (spec 09 §5). The main toolbar
 gains a "Tiles" toggle; the View menu gains Tile Grid.
+
+**Tile edges** (`set_show_tile_edges()`, the Tiles panel's "Show tile edges"):
+the front-facing tiles of the selected map get their outline in the geometry
+pass, right after they are drawn, so the draw order that hides tiles hides
+their edges as well; there is no depth buffer to test an overlay against. The
+lines lie inside the face, one pixel wide, and are unlit. They need a white
+texture, which would end the batch at every tile, so `tile_edge_lines` holds
+the lines back until the plane of the faces changes: faces of one plane never
+cover each other. Only the Scene views draw them.
 
 ### 6.2 Tiles panel (`tile_palette_window`, `"TilePaletteWindow"`)
 

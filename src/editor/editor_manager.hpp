@@ -14,6 +14,7 @@
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 #include "src/math/view_2d.hpp"
+#include "src/scene/tile_autotile.hpp"
 #include "src/server/scene_manager.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -116,6 +117,19 @@ struct tile_guides {
   object_ref map{};           ///< The map `cell` is a cell of.
   tile_coord cell{};          ///< The block under the pointer.
   int32_t level = 0;          ///< Its level.
+};
+
+/// @brief What a click of the tile tool would paint where the pointer is,
+///        published by the Scene view under it so that the others draw the same
+///        ghost (spec/21_editor_ux/DESIGN.md section 4.1).
+struct tile_preview {
+  int32_t frame = -10;                ///< ImGui frame it was published in.
+  int32_t view = 0;                   ///< The view under the pointer.
+  object_ref map{};                   ///< The map it is painted on.
+  std::vector<tile_coord> cells;      ///< Ground cells to outline.
+  paint_result tiles;                 ///< Tiles of the ground floor.
+  std::vector<wall_write> walls;      ///< Faces of the map's structure.
+  bool wall_images = true;            ///< Draw the faces, not only their slots.
 };
 
 /// @brief A change to the Scene view's camera asked for from outside the view
@@ -684,6 +698,12 @@ class editor_manager : public bison::dynamic {
   void set_highlight_tile_slice(bool on) { highlight_tile_slice_.store(on, std::memory_order_relaxed); }
   bool highlight_tile_slice() const { return highlight_tile_slice_.load(std::memory_order_relaxed); }
 
+  /// @brief Whether the Scene views draw the edges of the selected tilemap's
+  ///        tiles, each with its tile so that nearer tiles hide them (off
+  ///        initially). Transient.
+  void set_show_tile_edges(bool on) { show_tile_edges_.store(on, std::memory_order_relaxed); }
+  bool show_tile_edges() const { return show_tile_edges_.load(std::memory_order_relaxed); }
+
   /// @brief Whether the Scene view marks edge-on walls (View menu "Side
   ///        Walls"; off initially). Transient like `set_show_grid()`.
   void set_show_side_walls(bool show) { show_side_walls_.store(show, std::memory_order_relaxed); }
@@ -855,6 +875,11 @@ class editor_manager : public bison::dynamic {
   void set_tile_guides(const tile_guides& guides) { *tile_guides_.wlock() = guides; }
   tile_guides current_tile_guides() const { return *tile_guides_.rlock(); }
 
+  /// @brief The tile tool's ghost, exchanged by the Scene views. Written and
+  ///        read by the renderer; transient.
+  void set_tile_preview(tile_preview preview) { *tile_preview_.wlock() = std::move(preview); }
+  tile_preview current_tile_preview() const { return *tile_preview_.rlock(); }
+
   /// @brief Sets the world-space waypoints of `NavMeshEditorWindow`'s last
   ///        test-path query, drawn as a polyline by `render_nav_overlay()`
   ///        (`src/imgui/genie_ui_renderer.cpp`) whenever `show_nav_overlay()`
@@ -963,6 +988,7 @@ class editor_manager : public bison::dynamic {
   std::atomic<uint64_t> selection_revision_{0};
   bison::synchronized<viewport_state> viewport_state_;
   bison::synchronized<tile_guides> tile_guides_;
+  bison::synchronized<tile_preview> tile_preview_;
   /// `ViewportIcon` categories the user hid (empty: all shown).
   bison::synchronized<std::set<std::string>> hidden_gizmo_categories_;
   /// Empty by default (`std::vector`'s own safe default) -- no explicit
@@ -979,6 +1005,7 @@ class editor_manager : public bison::dynamic {
   std::atomic<bool> show_world_{true};
   std::array<std::atomic<int32_t>, 3> tile_slices_{}; ///< By `tile_axis`.
   std::atomic<bool> highlight_tile_slice_{false};
+  std::atomic<bool> show_tile_edges_{false};
 };
 
 /**

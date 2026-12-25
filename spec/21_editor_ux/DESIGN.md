@@ -298,6 +298,11 @@ takes no room.
   `editor_manager`'s `tile_guides`, stamped with ImGui frame numbers so that a
   closed or tabbed-away view drops out without any notice. They show with the
   tile grid. Maps that take only floors of level 0 have none.
+- **Ghosts.** The view under the pointer computes what a click would write and
+  shares it as `editor_manager`'s `tile_preview` (cells, tiles and faces, not
+  drawings), stamped like the guides; the others draw it with their own
+  projection (`draw_shared_ghosts()`). They also outline it, since a face may be
+  edge on there. This works for every map and does not follow the tile grid.
 - **`kViewChannel`** announces changes made with keys in a viewport, so the
   shell's bars and the Tiles panel follow.
 - **Render targets** are shared by pass shape (28), so each view uses its own

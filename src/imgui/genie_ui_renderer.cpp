@@ -3099,8 +3099,10 @@ void handle_tile_tool_keys(context& gs, const tile_target& t) {
 
 /// @brief Draws translucent images of the wall faces @p writes would draw,
 ///        and marks their slots on the ground (only that without @p images).
+/// @param outlines  Also outline the faces, those to erase included: in a view
+///                  they are not painted from they may be edge on.
 void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawList* dl, const view_2d& view,
-    const tile_target& t, const std::vector<wall_write>& writes, bool images = true) {
+    const tile_target& t, const std::vector<wall_write>& writes, bool images = true, bool outlines = false) {
   const view_2d north = view.facing_north();
   for (const wall_write& write : writes) {
     const rect cell = t.map->grid(t.ts).cell_bounds(write.cell);
@@ -3120,9 +3122,21 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
       const auto [from, to] = tile_face_segment(cell, write.at.face);
       dl->AddLine(slot(from), slot(to), color, 3.0f);
     }
-    if (!images || !write.value || !t.atlas)
+    const bool image = images && write.value && t.atlas;
+    if (!image && (!outlines || write.value))
       continue;
-    for (const wall_draw& w : wall_preview(*t.map, write.cell, write.at, write.value)) {
+    const int32_t shape = write.value ? write.value : t.map->get_tile(write.cell, std::nullopt, write.at);
+    for (const wall_draw& w : wall_preview(*t.map, write.cell, write.at, shape)) {
+      const vec2 a = view.turn(w.left), b = view.turn(w.right);
+      auto at = [&](vec2 g, float z) { return to_im(north.to_screen_raised(g, {g.x, g.y - z})); };
+      ImVec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
+      if (w.flat())
+        for (int i = 0; i < 4; ++i)
+          quad[i] = at(view.turn(w.ground[i]), w.heights[i]);
+      if (outlines)
+        dl->AddPolyline(quad, 4, color, ImDrawFlags_Closed, 1.5f);
+      if (!image)
+        continue;
       auto entry = t.atlas->find_image(*w.image);
       if (!entry)
         continue;
@@ -3130,18 +3144,37 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
           r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
       if (!tex)
         continue;
-      const vec2 a = view.turn(w.left), b = view.turn(w.right);
-      auto at = [&](vec2 g, float z) { return to_im(north.to_screen_raised(g, {g.x, g.y - z})); };
       const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
-      ImVec2 quad[4] = {at(a, w.top), at(b, w.top), at(b, w.bottom), at(a, w.bottom)};
-      if (w.flat())
-        for (int i = 0; i < 4; ++i)
-          quad[i] = at(view.turn(w.ground[i]), w.heights[i]);
       dl->AddImageQuad(tex, quad[0], quad[1], quad[2], quad[3], ImVec2(u0, entry->uv.min.y),
           ImVec2(u1, entry->uv.min.y), ImVec2(u1, entry->uv.max.y), ImVec2(u0, entry->uv.max.y),
           IM_COL32(255, 255, 255, 160));
     }
   }
+}
+
+/// @brief Tells the other Scene views what @p view, the one under the pointer,
+///        previews this frame (spec/21_editor_ux/DESIGN.md section 4.1).
+void share_tile_preview(context& gs, const tile_target& t, int32_t view, tile_preview preview) {
+  preview.frame = ImGui::GetFrameCount();
+  preview.view = view;
+  preview.map = t.ref;
+  gs.editor_manager->set_tile_preview(std::move(preview));
+}
+
+/// @brief Draws in Scene view @p scene_view the ghost another one shares.
+void draw_shared_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawList* dl, const context& gs,
+    const view_2d& view, const tile_target& t, int32_t scene_view) {
+  const tile_preview shared = gs.editor_manager->current_tile_preview();
+  // A view drawn later in the frame than this one shared it in the previous.
+  if (shared.view == scene_view || ImGui::GetFrameCount() - shared.frame > 1 ||
+      shared.map.object_id != t.ref.object_id || shared.map.scene_name != t.ref.scene_name)
+    return;
+  const transform2d world = t.map->world_transform();
+  const tile_grid grid = t.map->grid(t.ts);
+  for (tile_coord c : shared.cells)
+    draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 220, 60, 200), 1.5f);
+  draw_tile_ghosts(r, s, dl, view, t, shared.tiles);
+  draw_wall_ghosts(r, s, dl, view, t, shared.walls, shared.wall_images, /*outlines=*/true);
 }
 
 /// @brief Whether tile @p id is one @p brush paints.
@@ -3219,7 +3252,7 @@ float facing_row(const view_2d& view, vec2 origin, vec2 cell, int32_t slice) {
 ///        each block of a square brush or rectangle; a stamp gives each face
 ///        the column that falls on it along that face's run.
 void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_drag_state& state, context& gs,
-    const tile_target& t, const view_2d& view, tile_tool tool) {
+    const tile_target& t, const view_2d& view, tile_tool tool, int32_t scene_view) {
   ImGuiIO& io = ImGui::GetIO();
   const bool exact = io.KeyShift;
   const tile_brush brush = gs.editor_manager->current_tile_brush();
@@ -3242,6 +3275,13 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   const tile_coord step = wall_run_step(heading);
   const tile_coord down = wall_run_step(turned_heading(heading, 1));
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto ghost = [&](std::vector<wall_write> writes, bool images) {
+    draw_wall_ghosts(r, s, dl, view, t, writes, images);
+    tile_preview preview;
+    preview.walls = std::move(writes);
+    preview.wall_images = images;
+    share_tile_preview(gs, t, scene_view, std::move(preview));
+  };
   auto along = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * step.x, from.y + n * step.y}; };
   auto below = [&](tile_coord from, int32_t n) { return tile_coord{from.x + n * down.x, from.y + n * down.y}; };
   // Ramps are floors that rise toward one side (spec/54).
@@ -3371,7 +3411,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   if (state.tile_stroke) {
     if (tool == tile_tool::rect) {
       const std::vector<wall_write> preview = rect_writes();
-      draw_wall_ghosts(r, s, dl, view, t, preview);
+      ghost(preview, true);
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         apply_wall_stroke(state, t, preview);
         commit_tile_stroke(state, gs);
@@ -3400,7 +3440,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
 
   // The ghost of the next turn would hide the ramp a click just painted.
   if (tool != tile_tool::pick)
-    draw_wall_ghosts(r, s, dl, view, t, brush_writes(cell), !(turns && surface == tile_surface::ramp));
+    ghost(brush_writes(cell), !(turns && surface == tile_surface::ramp));
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
   state.tile_target = t.ref;
@@ -3489,7 +3529,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
 ///        on the depth row or column its slice control names. Brush and rectangle cover
 ///        areas of that plane; stamps rise level by level.
 void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_drag_state& state, context& gs,
-    const tile_target& t, const view_2d& view, tile_tool tool) {
+    const tile_target& t, const view_2d& view, tile_tool tool, int32_t scene_view) {
   ImGuiIO& io = ImGui::GetIO();
   const view_heading heading = view.heading;
   const tile_coord step = wall_run_step(heading);
@@ -3625,10 +3665,17 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   };
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  auto ghost = [&](std::vector<wall_write> writes, bool images) {
+    draw_wall_ghosts(r, s, dl, view, t, writes, images);
+    tile_preview preview;
+    preview.walls = std::move(writes);
+    preview.wall_images = images;
+    share_tile_preview(gs, t, scene_view, std::move(preview));
+  };
   if (state.tile_stroke) {
     if (tool == tile_tool::rect) {
       const std::vector<wall_write> preview = rect_writes();
-      draw_wall_ghosts(r, s, dl, view, t, preview);
+      ghost(preview, true);
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         apply_wall_stroke(state, t, preview);
         commit_tile_stroke(state, gs);
@@ -3652,7 +3699,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   if (!ImGui::IsItemHovered())
     return;
   if (tool != tile_tool::pick)
-    draw_wall_ghosts(r, s, dl, view, t, brush_writes(hovered), !(turns && surface == tile_surface::ramp));
+    ghost(brush_writes(hovered), !(turns && surface == tile_surface::ramp));
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
   state.tile_target = t.ref;
@@ -3711,7 +3758,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
 }
 
 void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s,
-    const view_2d& base) {
+    const view_2d& base, int32_t scene_view) {
   auto& gs = const_cast<context&>(static_cast<const context&>(s));
   if (!gs.editor_manager)
     return;
@@ -3759,11 +3806,13 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   const transform2d world = target->map->world_transform();
   const tile_coord cell = level_cell(*target, view, to_vec(io.MousePos), 0);
   ImDrawList* dl = ImGui::GetWindowDrawList();
+  if (!state.tile_stroke && !ImGui::IsItemHovered())
+    draw_shared_ghosts(r, s, dl, gs, view, *target, scene_view);
 
   if (view.pitch == view_pitch::side) {
     // Only a map that takes walls has faces a side view can show.
     if (target->map->takes_structure(target->ts))
-      handle_side_tool(r, s, state, gs, *target, view, tool);
+      handle_side_tool(r, s, state, gs, *target, view, tool, scene_view);
     return;
   }
   const int32_t level = target->map->takes_structure(target->ts) ? painted_level(*gs.editor_manager) : 0;
@@ -3775,7 +3824,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     draw_tile_grid(dl, raised, *target);
   }
   if (target->map->takes_structure(target->ts) && (gs.editor_manager->current_tile_surface() != tile_surface::floor || level != 0)) {
-    handle_wall_tool(r, s, state, gs, *target, view, tool);
+    handle_wall_tool(r, s, state, gs, *target, view, tool, scene_view);
     return;
   }
   for (tile_coord c : state.tile_unresolved)
@@ -3800,6 +3849,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
           : rect_cells(state.tile_rect_start, cell);
       paint_result preview = tile_brush_result(*target, tool, brush, area, exact);
       draw_tile_ghosts(r, s, dl, view, *target, preview);
+      share_tile_preview(gs, *target, scene_view, {.cells = preview.cells, .tiles = preview});
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         apply_tile_stroke(state, gs, *target, preview);
         commit_tile_stroke(state, gs);
@@ -3828,10 +3878,15 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
     return;
 
   // Hover: brush outline and a ghost of what a click would paint.
-  for (tile_coord c : brush_cells(cell))
+  tile_preview preview;
+  preview.cells = brush_cells(cell);
+  for (tile_coord c : preview.cells)
     draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 220, 60, 200), 1.5f);
-  if (tool == tile_tool::brush || tool == tile_tool::erase)
-    draw_tile_ghosts(r, s, dl, view, *target, tile_brush_result(*target, tool, brush, brush_cells(cell), exact));
+  if (tool == tile_tool::brush || tool == tile_tool::erase) {
+    preview.tiles = tile_brush_result(*target, tool, brush, preview.cells, exact);
+    draw_tile_ghosts(r, s, dl, view, *target, preview.tiles);
+  }
+  share_tile_preview(gs, *target, scene_view, std::move(preview));
 
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
@@ -6650,6 +6705,110 @@ std::optional<tile_focus> make_tile_focus(context& gs, const view_2d& base) {
 }
 #endif // GENIE_PLAYER_ONLY
 
+/// @brief The map whose tile edges are drawn, while a Scene view draws it
+///        (`editor_manager::show_tile_edges()`).
+struct tile_edge_overlay {
+  const tilemap_component* map = nullptr;
+  ImTextureID white{};
+};
+
+/// Set while a Scene view draws its tiles with their edges.
+const tile_edge_overlay* g_tile_edges = nullptr;
+
+/**
+ * @brief Draws the edges of a map's faces as unlit lines among its quads, so
+ *        that whatever is drawn over a face hides them too
+ *        (spec/30_tilemaps/DESIGN.md section 6.1).
+ *
+ * Lines need a texture of their own, which would end the batch at every tile.
+ * Faces of one plane never cover each other, so their lines wait until the
+ * plane changes. Does nothing unless `g_tile_edges` names the map.
+ */
+class tile_edge_lines {
+ public:
+  /// The plane a face lies in: its direction, level and ground line.
+  using plane = std::tuple<tile_face, int32_t, float>;
+
+  tile_edge_lines(std::vector<geometry_run>& runs, const tilemap_component& map, const view_2d& view,
+      gpu_pipeline_id pipeline, ImTextureID flat_normal)
+      : runs_(runs), size_(view.size) {
+    if (g_tile_edges && g_tile_edges->map == &map)
+      key_ = {pipeline, {g_tile_edges->white, flat_normal}, {}};
+  }
+  ~tile_edge_lines() { flush(); }
+  tile_edge_lines(const tile_edge_lines&) = delete;
+  tile_edge_lines& operator=(const tile_edge_lines&) = delete;
+
+  bool active() const { return key_.pipeline != nullptr; }
+
+  /// @brief Call before appending a face of @p next: draws the lines of the
+  ///        former plane, which that face may cover.
+  void enter(const plane& next) {
+    if (plane_ != next)
+      flush();
+    plane_ = next;
+  }
+
+  /// @brief Adds the outline of a face, inside its edges so that it never
+  ///        shows past the face. A face turned away or edge on has none.
+  /// @param vertex_at  The face's vertex at a point of its unit square ((0, 0)
+  ///                   the image's top left).
+  /// @param mirrored   Its image is mirrored, so its front runs the other way.
+  template <typename VertexAt>
+  void add(const VertexAt& vertex_at, bool mirrored = false) {
+    constexpr float kPixels = 1.0f;  // two where faces meet
+    constexpr float kMaxShare = 0.2f; // of a small face
+    constexpr float kMinArea = 0.5f;
+    if (!active())
+      return;
+    vec2 p[4];
+    const vec2 square[4] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
+    for (int i = 0; i < 4; ++i) {
+      const geometry_vertex v = vertex_at(square[i]);
+      p[i] = {v.x * 0.5f * size_.x, v.y * 0.5f * size_.y};
+    }
+    float area = 0.0f;
+    for (int i = 0; i < 4; ++i)
+      area += 0.5f * (p[i].x * p[(i + 1) % 4].y - p[(i + 1) % 4].x * p[i].y);
+    if (mirrored)
+      area = -area;
+    if (area < kMinArea)
+      return;
+    const float across = 0.5f * ((p[1] - p[0]).length() + (p[2] - p[3]).length());
+    const float down = 0.5f * ((p[3] - p[0]).length() + (p[2] - p[1]).length());
+    const float du = std::min(kPixels * down / area, kMaxShare);
+    const float dv = std::min(kPixels * across / area, kMaxShare);
+    const rect bands[4] = {{{0.0f, 0.0f}, {1.0f, dv}}, {{0.0f, 1.0f - dv}, {1.0f, 1.0f}},
+        {{0.0f, dv}, {du, 1.0f - dv}}, {{1.0f - du, dv}, {1.0f, 1.0f - dv}}};
+    for (const rect& b : bands)
+      for (const vec2 at : {b.min, vec2{b.max.x, b.min.y}, b.max, vec2{b.min.x, b.max.y}}) {
+        geometry_vertex v = vertex_at(at);
+        v.u = v.v = 0.5f;
+        v.r = 0.45f;
+        v.g = 0.95f;
+        v.b = 1.0f;
+        v.emissive = 1.0f;
+        v.height = v.upright = 0.0f;
+        pending_.push_back(v);
+      }
+  }
+
+  void flush() {
+    for (size_t i = 0; i + 3 < pending_.size(); i += 4) {
+      const geometry_vertex quad[4] = {pending_[i], pending_[i + 1], pending_[i + 2], pending_[i + 3]};
+      append_geometry_quad(runs_, key_, quad);
+    }
+    pending_.clear();
+  }
+
+ private:
+  std::vector<geometry_run>& runs_;
+  vec2 size_;
+  geometry_batch_key key_;
+  std::optional<plane> plane_;
+  std::vector<geometry_vertex> pending_; ///< Four per line.
+};
+
 /// @brief Appends one quad per tile of @p tiles (already in draw order) of
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and
 ///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the
@@ -6684,6 +6843,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   // The owner's Floor Pivot shifts where every upright tile stands: a tilemap
   // drawn as the upper boxes of a stack shares the bottom box's floor.
   const vec2 floor_pivot = map.owner() ? object_floor_offset(*map.owner()) : vec2{0.0f, 0.0f};
+  tile_edge_lines edges(runs, map, view, pipeline, flat_normal);
   for (const tile_draw& tile : tiles) {
     auto entry = atlas->find_image(*tile.image);
     if (!entry)
@@ -6703,6 +6863,36 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         : map.flat_on_ground()
         ? view.view_transform(map_world, false)
         : view.view_transform(map_world, true, tile_floor_point(map, tile.cell, view.heading) + floor_pivot);
+    // The outline of the tile just appended: a floor's cell, or an upright
+    // tile's card, which the next one may cover.
+    auto append_edges = [&] {
+      if (!edges.active())
+        return;
+      if (!map.flat_on_ground()) {
+        const geometry_vertex* card = runs.back().vertices.data() + runs.back().vertices.size() - 4;
+        const geometry_vertex c[4] = {card[0], card[1], card[2], card[3]};
+        edges.add([&](vec2 at) {
+          geometry_vertex v = c[0];
+          v.x += (c[1].x - c[0].x) * at.x + (c[3].x - c[0].x) * at.y;
+          v.y += (c[1].y - c[0].y) * at.x + (c[3].y - c[0].y) * at.y;
+          return v;
+        }, map.flip_x() != map.flip_y());
+        edges.flush();
+        return;
+      }
+      const tile_polygon poly = grid.cell_polygon(tile.cell); // top left, top right, bottom right, bottom left
+      edges.add([&](vec2 at) {
+        const vec2 ground = world.apply(poly[0] + (poly[1] - poly[0]) * at.x + (poly[3] - poly[0]) * at.y);
+        const vec2 clip = draw.to_clip(ground);
+        geometry_vertex v{};
+        v.x = clip.x;
+        v.y = clip.y;
+        v.a = t.a;
+        if (view.needs_upright())
+          v.w = draw.depth(ground.y);
+        return v;
+      }, world.m00 * world.m11 - world.m01 * world.m10 < 0.0f);
+    };
     // The cell's part of the image, darkened along its creases. Only floors get
     // here with a cache, so every point lies on the ground. An image smaller
     // than its cell has no texels to redraw there.
@@ -6756,6 +6946,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
           !map.flat_on_ground(), facing_scale > 0.0f && map.receives_shadows(),
           world.apply({(l.min.x + l.max.x) * 0.5f + floor_pivot.x, foot + floor_pivot.y}), corners, uvs, tmpl);
       append_ao(tmpl);
+      append_edges();
       if (shadow_rec) {
         shadow_receiver rec =
             make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
@@ -6790,6 +6981,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     }
     append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
     append_ao(verts[0]);
+    append_edges();
     if (shadow_rec) {
       shadow_receiver rec =
           make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
@@ -6821,6 +7013,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const tile_tint tint(map, *ts);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
+  tile_edge_lines edges(runs, map, view, pipeline, flat_normal);
   for (const wall_draw& w : walls) {
     auto entry = atlas->find_image(*w.image);
     if (!entry)
@@ -6878,26 +7071,32 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
     };
     const geometry_vertex verts[4] = {
         vertex_of(corners[0]), vertex_of(corners[1]), vertex_of(corners[2]), vertex_of(corners[3])};
+    const bool along_x = w.at.face == tile_face::south || w.at.face == tile_face::north;
+    edges.enter({w.at.face, w.at.level * (w.flat() ? 1 : 0), w.flat() ? 0.0f : along_x ? w.left.y : w.left.x});
     append_geometry_quad(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, verts);
-    if (const ao_mask mask = ao ? ao->mask(w.cell, w.at) : ao_mask{0}) {
+    const ao_mask mask = ao ? ao->mask(w.cell, w.at) : ao_mask{0};
+    if (mask || edges.active()) {
       // The cell's share of the image, from its bottom left: a floor's image
       // is fitted to the cell, a wall's may reach past it.
       vec2 share{1.0f, 1.0f};
       if (!w.flat()) {
-        const bool along_x = w.at.face == tile_face::south || w.at.face == tile_face::north;
         const float width = std::abs(w.right.x - w.left.x) + std::abs(w.right.y - w.left.y);
         share = {(along_x ? cell_world.x : cell_world.y) / std::max(width, 1e-4f),
             cell_world.y / std::max(w.top - w.bottom, 1e-4f)};
       }
-      if (share.x < 1.001f && share.y < 1.001f)
-        append_ao_quads(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, map, mask, [&](vec2 at) {
-          const float x = at.x * share.x, y = 1.0f - (1.0f - at.y) * share.y;
-          const auto mix = [&](auto field) {
-            return (corners[0].*field * (1.0f - x) + corners[1].*field * x) * (1.0f - y) +
-                (corners[3].*field * (1.0f - x) + corners[2].*field * x) * y;
-          };
-          return vertex_of({mix(&corner::ground), mix(&corner::height), mix(&corner::u), mix(&corner::v)});
-        });
+      const auto vertex_at = [&](vec2 at) {
+        const float x = at.x * share.x, y = 1.0f - (1.0f - at.y) * share.y;
+        const auto mix = [&](auto field) {
+          return (corners[0].*field * (1.0f - x) + corners[1].*field * x) * (1.0f - y) +
+              (corners[3].*field * (1.0f - x) + corners[2].*field * x) * y;
+        };
+        return vertex_of({mix(&corner::ground), mix(&corner::height), mix(&corner::u), mix(&corner::v)});
+      };
+      if (mask && share.x < 1.001f && share.y < 1.001f)
+        append_ao_quads(runs, geometry_batch_key{pipeline, {albedo, normal}, {}}, map, mask, vertex_at);
+      edges.add(vertex_at);
+      if (w.ramp()) // each ramp is a plane of its own
+        edges.flush();
     }
     // A raised floor hides the floor shadows behind it.
     if (shadow_rec && w.flat()) {
@@ -8601,9 +8800,19 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     void show() { g_tile_focus = focus ? &*focus : nullptr; }
     ~focus_scope() { g_tile_focus = nullptr; }
   } focus_guard;
+  struct edges_scope {
+    tile_edge_overlay edges;
+    ~edges_scope() { g_tile_edges = nullptr; }
+  } edges_guard;
 #ifndef GENIE_PLAYER_ONLY
-  if (!game_view && !g_offscreen && gs.editor_manager)
+  if (!game_view && !g_offscreen && gs.editor_manager) {
     focus_guard.focus = make_tile_focus(const_cast<context&>(gs), base_view);
+    if (gs.editor_manager->show_tile_edges())
+      if (const auto target = selected_tilemap(const_cast<context&>(gs))) {
+        edges_guard.edges = {target->map, white_tex};
+        g_tile_edges = &edges_guard.edges;
+      }
+  }
 #endif
   focus_guard.show();
   sc->for_each_layer_ordered([&](key_t layer_name, layer& lyr) {
@@ -9437,7 +9646,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
   // Its grid and ghosts reach past the view: keep them off the toolbar.
   ImGui::PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
-  draw_and_handle_tile_tool(r, node, s, screen_view);
+  draw_and_handle_tile_tool(r, node, s, screen_view, scene_view);
   if (gs.editor_manager) {
     auto& mut_gs = const_cast<context&>(gs);
     share_tile_guides(ImGui::GetWindowDrawList(), mut_gs, make_edit_plane(mut_gs, *sc, scene_key, screen_view), scene_view,

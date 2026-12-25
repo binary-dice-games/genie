@@ -75,17 +75,18 @@ constexpr const char* kLayout = R"JSON({
         "row": { "type": "SliderInt", "label": "Front slice (Y)", "tooltip": "Depth row painted in side views looking north or south (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 4 },
         "column": { "type": "SliderInt", "label": "Side slice (X)", "tooltip": "Column painted in side views looking east or west (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 5 },
         "highlight": { "type": "Checkbox", "label": "Highlight slice", "tooltip": "Fade the tiles outside the floor or slice each view paints on (H)", "value": false, "visible": false, "order": 6 },
-        "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 7 },
-        "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 8 },
-        "terrains_label": { "type": "Label", "text": "Terrains", "order": 9 },
-        "terrains": { "type": "WrapLayout", "order": 10 },
-        "stamps_label": { "type": "Label", "text": "Stamps", "order": 11 },
-        "stamp": { "type": "Combo", "label": "##stamp", "items": "None", "value": 0, "order": 12 },
-        "picker": { "type": "TileStampPicker", "order": 13 },
-        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 14 },
-        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 15 },
-        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 16 },
-        "tiles": { "type": "WrapLayout", "order": 17 }
+        "edges": { "type": "Checkbox", "label": "Show tile edges", "tooltip": "Draw the edges of the map's tiles in the scene, hidden by the tiles in front of them", "value": false, "visible": false, "order": 7 },
+        "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 8 },
+        "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 9 },
+        "terrains_label": { "type": "Label", "text": "Terrains", "order": 10 },
+        "terrains": { "type": "WrapLayout", "order": 11 },
+        "stamps_label": { "type": "Label", "text": "Stamps", "order": 12 },
+        "stamp": { "type": "Combo", "label": "##stamp", "items": "None", "value": 0, "order": 13 },
+        "picker": { "type": "TileStampPicker", "order": 14 },
+        "variant": { "type": "Combo", "label": "Variant", "items": "Random", "value": 0, "order": 15 },
+        "tiles_label": { "type": "Label", "text": "Tiles (exact)", "order": 16 },
+        "filter": { "type": "Combo", "label": "##filter", "items": "All", "value": 0, "order": 17 },
+        "tiles": { "type": "WrapLayout", "order": 18 }
       } }
     } }
   }
@@ -232,6 +233,10 @@ void tile_palette_window::on_init() {
   tree.with("vbox.body.highlight", [&](const auto& e) {
     highlight_id_ = wish_id_of(e);
     highlight_ptr_ = e;
+  });
+  tree.with("vbox.body.edges", [&](const auto& e) {
+    edges_id_ = wish_id_of(e);
+    edges_ptr_ = e;
   });
   tree.with("vbox.body.size", [&](const auto& e) {
     size_id_ = wish_id_of(e);
@@ -446,6 +451,8 @@ void tile_palette_window::update_checked(context& gs) {
   }
   (*highlight_ptr_)["visible"_key] = volume;
   (*highlight_ptr_)["value"_key] = gs.editor_manager->highlight_tile_slice();
+  (*edges_ptr_)["visible"_key] = map != nullptr;
+  (*edges_ptr_)["value"_key] = gs.editor_manager->show_tile_edges();
   if (ts && brush.kind == tile_brush::kind_t::stamp)
     if (const tile_group* g = ts->group(brush.id)) {
       for (size_t i = 0; i < g->variants.size(); ++i)
@@ -571,6 +578,8 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
       em.set_tile_slice(static_cast<tile_axis>(slice - slice_ids_.begin()), payload.get_as<int32_t>("value"_key, 0));
     } else if (widget_id == highlight_id_) {
       em.set_highlight_tile_slice(payload.get_as<bool>("value"_key, false));
+    } else if (widget_id == edges_id_) {
+      em.set_show_tile_edges(payload.get_as<bool>("value"_key, false));
     } else if (widget_id == ramp_rise_id_) {
       const int32_t choice = std::clamp(payload.get_as<int32_t>("value"_key, 0), 0, 4);
       em.set_tile_ramp_rise(choice == 0 ? std::nullopt : std::optional(static_cast<view_heading>(choice - 1)));
