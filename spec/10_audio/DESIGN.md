@@ -217,6 +217,19 @@ The listener's `"master_volume"` scales both spatial groups, and the
 `audio.master_volume` config/`--mute` still set the engine volume beneath
 the buses.
 
+### Asset preview
+
+`start_preview(file)` / `pause_preview()` / `seek_preview()` / `stop_preview()`
+play one file for the editor's Inspector (spec/09_editor/DESIGN.md "Asset
+previews"): not spatialized and directly on the `master` bus, so the volumes of
+music and effects do not change what is heard. `start_preview()` first checks
+that the file decodes, because miniaudio (0.11) can hang the next stream after a
+synchronous one fails to open. The free function
+`read_waveform()` decodes a whole file to at most N low/high peaks for drawing.
+It touches no session state, so it runs on a worker thread. The length of a
+file may be unknown until its end: whenever the list is full, neighbouring peaks
+are merged and later ones cover twice as much.
+
 ## Video audio (push-PCM tracks)
 
 [../16_video/DESIGN.md](../16_video/DESIGN.md)'s `video_manager` needs a video's decoded
@@ -230,7 +243,9 @@ lifecycle driven by a live PCM push stream rather than a file:
 like `AudioSourceComponent`'s map. The separation of concerns mirrors
 `audio_source`: `video_manager` reads `VideoComponent`'s fields and owns the
 decision of when a track starts/stops/loops, calling `sync_video_audio()`
-every tick to push position/volume/attenuation/play-state; `audio_manager`
+every tick to push position/volume/attenuation/play-state
+(`set_video_audio_spatialized()` turns panning off for a video shown outside a
+scene); `audio_manager`
 stays unaware of `VideoComponent` and owns only the resulting miniaudio
 state. Frames are pushed from the decode thread into miniaudio's own
 `ma_pcm_rb` ring buffer — safe with no additional locking, since it's

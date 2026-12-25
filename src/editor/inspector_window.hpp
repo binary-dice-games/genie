@@ -19,6 +19,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -516,6 +517,25 @@ class inspector_window : public wish::form {
   /// @brief Gives the preview the rows of `asset_settings_`, so that it
   ///        follows a drag.
   void bind_asset_preview_rows(context& gs, const std::string& path);
+  /// @brief The "Preview" section of any other file that has one
+  ///        (`file_preview_of()`).
+  void build_file_preview_section(
+      context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief An open-by-default "Preview" section holding @p view.
+  void add_preview_section(const wish::ui_element_ptr& view, context& gs, const char* icon,
+      bison::dynamic_ptr& section_children, int32_t& idx);
+  /// @brief The read-only text editor on @p path. It is one element for all
+  ///        files, and stays through rebuilds: wish keeps each editor's text,
+  ///        scroll position and selection by its id, for good.
+  wish::ui_element_ptr text_preview(context& gs, const std::string& path, const std::string& widget_path);
+  struct text_preview_state {
+    wish::ui_element_ptr editor;
+    std::string path;
+    std::filesystem::file_time_type time{};
+  };
+  text_preview_state text_preview_;
+  /// The selected scene or prefab whose thumbnail is still to be made.
+  std::string awaited_thumbnail_;
   void on_asset_setting_changed(context& gs, const wish::object_inspector::field_edit& edit);
   /// What `asset_settings_` edits.
   struct asset_settings_section {
@@ -607,6 +627,7 @@ class inspector_window : public wish::form {
 
   subscription_id scene_changed_sub_{0};
   subscription_id select_sub_{0};
+  subscription_id thumbnails_sub_{0};
 };
 
 /**

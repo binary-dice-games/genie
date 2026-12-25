@@ -10,7 +10,8 @@ world they are in.
 The **World** tab is docked beside Assets (Window > World). Create a world with
 **New World** there, or with New > World in the Assets panel. Clicking a
 `.world` in the Assets panel shows it, and opening a scene shows the world it
-belongs to.
+belongs to. The Inspector's **Preview** section shows the whole map of the
+clicked world.
 
 | To | Do |
 |---|---|

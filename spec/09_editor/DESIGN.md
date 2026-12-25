@@ -772,13 +772,45 @@ Clicking any file tile (picture or caption) selects the asset, and the
 Inspector edits what that asset itself owns: a post effect's parameters (spec/34 section 5.6), a texture atlas's `filter` /
 `padding` / `page_size`, a shader's parameter defaults. The last two rewrite
 the `.meta` only (see "Deferred bakes"). Types with no settings (fonts, sounds,
-video, scripts) show their source and Agent Info; tilesets and prefabs keep
-their own editors.
+video, scripts) show a preview (see "Asset previews"), their source and Agent
+Info; tilesets and prefabs keep their own editors.
 
 Post effects and shaders also have a **Preview** section above their parameters
 (`build_asset_preview_section()`), which plays them on a built-in scene and
 follows a parameter while it is dragged:
 [../63_shader_thumbnails/DESIGN.md](../63_shader_thumbnails/DESIGN.md) section 8.
+
+### Asset previews
+
+Every other file with something to show has a **Preview** section too
+(`build_file_preview_section()`). `file_preview_of()` (`file_preview.hpp`)
+chooses it:
+
+| File | Element | |
+|---|---|---|
+| `.ttf`, `.otf` | `FontPreview` | A text box and a size; an empty box shows a default text. The text is kept from font to font, for comparing. |
+| `.wav`, `.mp3`, `.flac`, `.ogg` | `AudioPreview` | The wave of the whole file, played from where it is clicked; Play/Pause, Stop. A file miniaudio cannot decode (Vorbis) says so. |
+| `.ogv` | `VideoPreview` | Rests on the first frame until played; Play/Pause, Restart, Mute. |
+| `.scene`, `.prefab` | wish's `Image` | The same thumbnail as in the Assets panel, requested if missing; until there is one, a label that `"on_asset_thumbnails_ready"` replaces. |
+| `.world` | `WorldPreview` | The whole map with the scenes' pictures, drawn by the World panel's own code. Read-only. |
+| any other text file | wish's `TextEditor` | Read-only, highlighted by extension. Text is recognised by content, so `.meta`, notes and new formats need no list and binary files get no preview. Above 1 MiB a label replaces it. |
+
+- **State outlives the elements.** The Inspector rebuilds its elements on every
+  selection or scene change, so what must survive lives in
+  `context::media_preview`. The `TextEditor` keeps its text and scroll by
+  element, so the Inspector reuses one element, and makes a new one only when
+  the file was written meanwhile (the editor reads a file when its path changes).
+- **Sound ends with its picture.** `media_preview::collect()` runs once per
+  frame before the UI and ends a sound or video that was not drawn in the last
+  one. That covers another selection, a closed section and a hidden Inspector
+  without any of them knowing about playback.
+- **A video plays in a scene of its own**, with its own `video_manager`: the
+  session's keeps only tracks of objects in the edited scene. To get the first
+  frame it runs muted, then pauses.
+- **The wave is decoded on a worker thread**, cancelled when the sound is no
+  longer shown (spec/10_audio "Asset preview").
+- The editor draws only when something changes, so previews ask for frames
+  while they load or play.
 
 ### Deferred bakes
 

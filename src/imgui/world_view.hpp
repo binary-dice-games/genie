@@ -37,6 +37,16 @@ void register_world_editor_element();
 void render_world_editor(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
+/// @brief Register the "WorldPreview" element in the "wish" bison namespace.
+///        Fields: `"asset"` (path of a `.world`), `"height"` (in pixels,
+///        default 240). Safe to call more than once.
+void register_world_preview_element();
+
+/// @brief Draws a `WorldPreview`: the whole map of a world, as the World panel
+///        shows it, but only to look at. @p s must be a `genie::context`.
+void render_world_preview(
+    bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
+
 /**
  * @brief Draws the previews of the other scenes of the edited world at their
  *        place around @p sc, for a Scene view.

@@ -267,6 +267,8 @@ struct audio_manager::engine_impl {
   /// One-shot UI sounds (play_ui_sound()); reaped by tick() when done.
   std::vector<std::unique_ptr<music_slot>> ui_sounds;
   std::unique_ptr<music_slot> music_fading_out;
+  /// The Inspector's preview (start_preview()).
+  std::unique_ptr<music_slot> preview;
   /// Above 0 in a vertical-plane scene: sounds are placed at (x, -height).
   float vertical_level_height = 0.0f;
   std::chrono::steady_clock::time_point fading_out_deadline;
@@ -281,6 +283,8 @@ struct audio_manager::engine_impl {
       ma_pcm_rb_uninit(&live.data_source.rb);
       ma_data_source_uninit(&live.data_source.base);
     }
+    if (preview)
+      ma_sound_uninit(&preview->sound);
     if (music_current)
       ma_sound_uninit(&music_current->sound);
     if (music_fading_out)
@@ -468,6 +472,8 @@ void audio_manager::memory_usage(std::vector<perf::memory_item>& out) const {
     stream(impl_->music_current->sound, impl_->music_current->name, "music stream");
   if (impl_->music_fading_out)
     stream(impl_->music_fading_out->sound, impl_->music_fading_out->name, "music stream (fading out)");
+  if (impl_->preview)
+    stream(impl_->preview->sound, impl_->preview->name, "preview stream");
   for (const auto& slot : impl_->ui_sounds)
     stream(slot->sound, slot->name, "UI sound stream");
   for (const auto& [id, live] : impl_->video_sources) {
@@ -861,6 +867,11 @@ void audio_manager::sync_video_audio(key_t id, bool playing, float world_x, floa
   }
 }
 
+void audio_manager::set_video_audio_spatialized(key_t id, bool spatialized) {
+  if (auto it = impl_->video_sources.find(id); it != impl_->video_sources.end())
+    ma_sound_set_spatialization_enabled(&it->second.sound, spatialized ? MA_TRUE : MA_FALSE);
+}
+
 void audio_manager::stop_video_audio(key_t id) {
   auto it = impl_->video_sources.find(id);
   if (it == impl_->video_sources.end())
@@ -869,6 +880,130 @@ void audio_manager::stop_video_audio(key_t id) {
   ma_pcm_rb_uninit(&it->second.data_source.rb);
   ma_data_source_uninit(&it->second.data_source.base);
   impl_->video_sources.erase(it);
+}
+
+// ── asset preview ─────────────────────────────────────────────────────────────
+
+bool audio_manager::start_preview(const std::filesystem::path& file, double seconds) {
+  stop_preview();
+  // Tried out first: miniaudio frees a stream that fails to open while its job
+  // thread still counts the job in it, and the next stream at that address then
+  // waits for its own job forever.
+  ma_decoder probe;
+  if (ma_decoder_init_vfs(&g_genie_vfs, file.string().c_str(), nullptr, &probe) != MA_SUCCESS)
+    return false;
+  ma_decoder_uninit(&probe);
+  // Not async: its format, which seeking needs, is known at once.
+  constexpr ma_uint32 kFlags = MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_NO_SPATIALIZATION;
+  auto slot = std::make_unique<engine_impl::music_slot>();
+  if (ma_sound_init_from_file(
+          &impl_->engine, file.string().c_str(), kFlags, &impl_->master_bus, nullptr, &slot->sound) != MA_SUCCESS)
+    return false;
+  slot->name = file.filename().string();
+  impl_->preview = std::move(slot);
+  if (seconds > 0.0)
+    seek_preview(seconds);
+  ma_sound_start(&impl_->preview->sound);
+  return true;
+}
+
+void audio_manager::pause_preview(bool paused) {
+  if (!impl_->preview)
+    return;
+  if (paused)
+    ma_sound_stop(&impl_->preview->sound);
+  else
+    ma_sound_start(&impl_->preview->sound); // from the start again if it ended
+}
+
+void audio_manager::seek_preview(double seconds) {
+  if (impl_->preview)
+    ma_sound_seek_to_second(&impl_->preview->sound, static_cast<float>(std::max(seconds, 0.0)));
+}
+
+void audio_manager::stop_preview() {
+  if (!impl_->preview)
+    return;
+  ma_sound_uninit(&impl_->preview->sound);
+  impl_->preview.reset();
+}
+
+std::optional<audio_manager::preview_position> audio_manager::preview() const {
+  if (!impl_->preview)
+    return std::nullopt;
+  const ma_sound& sound = impl_->preview->sound;
+  preview_position out;
+  float seconds = 0.0f;
+  if (ma_sound_get_cursor_in_seconds(&sound, &seconds) == MA_SUCCESS)
+    out.seconds = seconds;
+  out.ended = ma_sound_at_end(&sound) == MA_TRUE;
+  out.playing = !out.ended && ma_sound_is_playing(&sound) == MA_TRUE;
+  return out;
+}
+
+std::optional<waveform> read_waveform(
+    const std::filesystem::path& file, std::size_t max_peaks, const std::atomic<bool>* cancel) {
+  ma_decoder decoder;
+  const ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0); // the file's channels and rate
+  if (ma_decoder_init_vfs(&g_genie_vfs, file.string().c_str(), &config, &decoder) != MA_SUCCESS)
+    return std::nullopt;
+  max_peaks = std::max<std::size_t>(max_peaks & ~std::size_t{1}, 2);
+
+  // The length may be unknown until the end: when the list is full, each two
+  // peaks become one and later ones cover twice as much.
+  waveform out;
+  out.sample_rate = decoder.outputSampleRate;
+  out.channels = decoder.outputChannels;
+  std::uint64_t frames_per_peak = 1, frames_in_peak = 0, total = 0;
+  waveform::peak current;
+  const auto halve = [&] {
+    for (std::size_t i = 0; i < max_peaks / 2; ++i)
+      out.peaks[i] = {std::min(out.peaks[2 * i].low, out.peaks[2 * i + 1].low),
+          std::max(out.peaks[2 * i].high, out.peaks[2 * i + 1].high)};
+    out.peaks.resize(max_peaks / 2);
+    frames_per_peak *= 2;
+  };
+  const auto finish_peak = [&] {
+    out.peaks.push_back(current);
+    frames_in_peak = 0;
+  };
+
+  constexpr ma_uint64 kChunkFrames = 4096;
+  std::vector<float> chunk(static_cast<std::size_t>(kChunkFrames) * out.channels);
+  bool cancelled = false;
+  for (;;) {
+    if (cancel && cancel->load(std::memory_order_relaxed)) {
+      cancelled = true;
+      break;
+    }
+    ma_uint64 got = 0;
+    const ma_result result = ma_decoder_read_pcm_frames(&decoder, chunk.data(), kChunkFrames, &got);
+    for (ma_uint64 f = 0; f < got; ++f) {
+      const float* frame = chunk.data() + f * out.channels;
+      const auto [low, high] = std::minmax_element(frame, frame + out.channels);
+      current = frames_in_peak == 0 ? waveform::peak{*low, *high}
+                                    : waveform::peak{std::min(current.low, *low), std::max(current.high, *high)};
+      if (++frames_in_peak < frames_per_peak)
+        continue;
+      if (out.peaks.size() == max_peaks)
+        halve(); // this peak is then only half done
+      else
+        finish_peak();
+    }
+    total += got;
+    if (result != MA_SUCCESS || got == 0)
+      break;
+  }
+  ma_decoder_uninit(&decoder);
+  if (cancelled || total == 0 || out.sample_rate == 0)
+    return std::nullopt;
+  if (frames_in_peak > 0) {
+    if (out.peaks.size() == max_peaks)
+      halve();
+    finish_peak();
+  }
+  out.seconds = static_cast<double>(total) / out.sample_rate;
+  return out;
 }
 
 // ── music / crossfade ─────────────────────────────────────────────────────────

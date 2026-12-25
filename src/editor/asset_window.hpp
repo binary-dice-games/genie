@@ -70,6 +70,11 @@ class context;
  */
 class asset_window : public wish::form {
  public:
+  /// @brief Queues an offscreen render of scene/prefab @p rel_path when it has
+  ///        no up-to-date thumbnail and its `.meta` does not opt out (see
+  ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
+  static void request_thumbnail(context& gs, const std::string& rel_path);
+
   explicit asset_window(bison::dynamic&& base);
   ~asset_window() override;
 
@@ -95,10 +100,6 @@ class asset_window : public wish::form {
   };
 
   void refresh_from_disk(context& gs);
-  /// @brief Queues an offscreen render of scene/prefab @p rel_path when it has
-  ///        no up-to-date thumbnail and its `.meta` does not opt out (see
-  ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
-  void request_thumbnail(context& gs, const std::string& rel_path);
   /// What a "Rebuild" menu entry reruns the asset toolchains on; `modified`
   /// is the "Bake Changes" button (`editor_manager::unbaked_assets()`).
   enum class rebuild_scope { selected, folder, type, all, modified, meta };

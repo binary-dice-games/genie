@@ -16,6 +16,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/editor/asset_window.hpp"
+#include "src/editor/file_preview.hpp"
 #include "src/imgui/asset_preview.hpp"
 #include "src/editor/info_commands.hpp"
 #include "src/metadata/asset_info.hpp"
@@ -209,6 +210,11 @@ constexpr const char* kInspectorLayout = R"({
 /// Consecutive keystrokes in an asset's info become a single history entry.
 constexpr uint64_t kAssetInfoMergeId = 0x1a5bec7003ULL;
 
+// Sizes in the Preview section, in unscaled pixels.
+constexpr float kThumbnailPreviewSize = 192.0f;
+constexpr float kTextPreviewHeight = 320.0f;
+constexpr float kTextPreviewFontSize = 14.0f;
+
 } // namespace
 
 // ── inspector_window ─────────────────────────────────────────────────────────
@@ -243,6 +249,7 @@ inspector_window::~inspector_window() {
     if (gs.event_manager) {
       gs.event_manager->unsubscribe(scene_changed_sub_);
       gs.event_manager->unsubscribe(select_sub_);
+      gs.event_manager->unsubscribe(thumbnails_sub_);
     }
   };
   auto release_inspectors = [&](context& gs) { release_nested_inspectors(gs); };
@@ -331,6 +338,12 @@ void inspector_window::on_init() {
     });
     select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key,
         [this](context& gs, const event&) { refresh_from_selection(gs); });
+    thumbnails_sub_ = subscribe_locked(gs, sync_ctx_, "on_asset_thumbnails_ready"_key,
+        [this](context& gs, const event&) {
+      std::error_code ec;
+      if (!awaited_thumbnail_.empty() && std::filesystem::exists(gs.resource_dir / awaited_thumbnail_, ec))
+        refresh_from_selection(gs);
+    });
   }
 
   if (gs.editor_manager)
@@ -1521,6 +1534,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   solo_widgets_.clear();
   effect_texture_widgets_.clear();
   asset_open_buttons_.clear();
+  awaited_thumbnail_.clear();
   prefab_buttons_.clear();
   prefab_component_items_.clear();
   remove_buttons_.clear();
@@ -1634,6 +1648,8 @@ void inspector_window::refresh_from_selection(context& gs) {
     build_atlas_coverage_section(gs, path, sections_children, section_idx);
     if (is_previewable_asset(path))
       build_asset_preview_section(gs, path, sections_children, section_idx);
+    else
+      build_file_preview_section(gs, path, sections_children, section_idx);
     if (asset_class == "PostEffectAsset") {
       build_effect_asset_section(gs, path, sections_children, section_idx);
     } else {
@@ -2838,19 +2854,115 @@ void inspector_window::build_meta_settings_section(
 
 void inspector_window::build_asset_preview_section(
     context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
-  const std::string base_path = internal_root_key_ + ".vbox.sections.preview";
-  auto header = stamp_widget(gs, "CollapsingHeader"_key, base_path);
+  auto view = stamp_widget(gs, "AssetPreview"_key, internal_root_key_ + ".vbox.sections.preview.view");
+  (*view)["asset"_key] = path;
+  add_preview_section(view, gs, "shader", section_children, idx);
+}
+
+void inspector_window::add_preview_section(const wish::ui_element_ptr& view, context& gs, const char* icon,
+    dynamic_ptr& section_children, int32_t& idx) {
+  auto header = stamp_widget(gs, "CollapsingHeader"_key, internal_root_key_ + ".vbox.sections.preview");
   (*header)["label"_key] = std::string{"Preview"};
-  (*header)["icon"_key] = genie_icon("shader");
+  (*header)["icon"_key] = genie_icon(icon);
   (*header)["open"_key] = !collapsed_sections_.count("AssetPreview"_key);
   section_headers_[wish_id_of(header)] = "AssetPreview"_key;
-  auto preview = stamp_widget(gs, "AssetPreview"_key, base_path + ".view");
-  (*preview)["asset"_key] = path;
   auto children = dynamic_ptr{key_t{0U}, {}};
-  (*children)[size_t{0}] = dynamic_ptr{preview};
+  (*children)[size_t{0}] = dynamic_ptr{view};
   (*header)["children"_key] = children;
   header->refresh_children_order();
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{header};
+}
+
+void inspector_window::build_file_preview_section(
+    context& gs, const std::string& path, dynamic_ptr& section_children, int32_t& idx) {
+  if (path.find('#') != std::string::npos)
+    return; // part of a file
+  const std::string view_path = internal_root_key_ + ".vbox.sections.preview.view";
+  const auto note = [&](const std::string& text) {
+    auto label = stamp_widget(gs, "Label"_key, view_path);
+    (*label)["text"_key] = text;
+    (*label)["wrap"_key] = true;
+    return label;
+  };
+  const auto element = [&](key_t klass) {
+    auto view = stamp_widget(gs, klass, view_path);
+    (*view)["asset"_key] = path;
+    return view;
+  };
+  std::error_code ec;
+  const std::filesystem::path file = gs.resource_dir / path;
+  wish::ui_element_ptr view;
+  const char* icon = "scene";
+  switch (file_preview_of(file)) {
+    case file_preview::none:
+      return;
+    case file_preview::font:
+      view = element("FontPreview"_key);
+      icon = "font";
+      break;
+    case file_preview::audio:
+      view = element("AudioPreview"_key);
+      icon = "audio_source";
+      break;
+    case file_preview::video:
+      view = element("VideoPreview"_key);
+      icon = "video";
+      break;
+    case file_preview::world:
+      view = element("WorldPreview"_key);
+      break;
+    case file_preview::text:
+      view = std::filesystem::file_size(file, ec) > kMaxTextPreviewBytes
+          ? note("This file is too large to show here.")
+          : text_preview(gs, path, view_path);
+      icon = "script";
+      break;
+    case file_preview::thumbnail: {
+      const std::string thumbnail = path + ".thumbnail.png";
+      if (std::filesystem::exists(gs.resource_dir / thumbnail, ec)) {
+        view = stamp_widget(gs, "Image"_key, view_path);
+        (*view)["src"_key] = thumbnail;
+        const auto side = static_cast<int32_t>(ui_px(kThumbnailPreviewSize));
+        (*view)["width"_key] = side;
+        (*view)["height"_key] = side;
+      } else {
+        asset_window::request_thumbnail(gs, path);
+        awaited_thumbnail_ = thumbnail;
+        view = note("No thumbnail yet.");
+      }
+      if (path.ends_with(".prefab"))
+        icon = "prefab";
+      break;
+    }
+  }
+  add_preview_section(view, gs, icon, section_children, idx);
+}
+
+wish::ui_element_ptr inspector_window::text_preview(
+    context& gs, const std::string& path, const std::string& widget_path) {
+  std::error_code ec;
+  const auto time = std::filesystem::last_write_time(gs.resource_dir / path, ec);
+  text_preview_state& shown = text_preview_;
+  // The editor reads a file when its path changes; a file written meanwhile
+  // needs a new one.
+  if (!shown.editor || (shown.path == path && shown.time != time)) {
+    shown.editor = stamp_widget(gs, "TextEditor"_key, widget_path);
+    (*shown.editor)["read_only"_key] = true;
+    (*shown.editor)["font_path"_key] = std::string{"res/fonts/mono.ttf"};
+    (*shown.editor)["font_size"_key] = ui_px(kTextPreviewFontSize);
+    (*shown.editor)["height"_key] = static_cast<int32_t>(ui_px(kTextPreviewHeight));
+  } else {
+    const key_t id = wish_id_of(shown.editor);
+    ctx().put_object(id, shown.editor);
+    dynamic_widget_ids_.push_back(id);
+    gs.ui_objects[widget_path] = shown.editor;
+    dynamic_widget_paths_.push_back(widget_path);
+  }
+  shown.path = path;
+  shown.time = time;
+  (*shown.editor)["file_path"_key] = path;
+  (*shown.editor)["language"_key] = text_language(path);
+  return shown.editor;
 }
 
 void inspector_window::bind_asset_preview_rows(context& gs, const std::string& path) {

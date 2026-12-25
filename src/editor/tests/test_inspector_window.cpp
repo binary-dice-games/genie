@@ -17,6 +17,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
+#include "src/imgui/thumbnail_generator.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
@@ -1259,6 +1260,90 @@ TEST_F(InspectorWindowTest, AnObjectInALockedLayerShowsReadOnly) {
   EXPECT_EQ(header_text().find("locked"), std::string::npos) << header_text();
 }
 
+// ── Previews of files (spec/09_editor "Asset previews") ─────────────────────
+
+TEST_F(InspectorWindowTest, EachKindOfFileHasItsPreview) {
+  const auto view_of = [&](const char* klass, const std::string& path, const std::string& content) {
+    std::ofstream(ctx_->resource_dir / path, std::ios::binary) << content;
+    ctx_->editor_manager->select_asset(klass, path);
+    pump();
+    return find_element("vbox.sections.preview.view");
+  };
+  const std::string binary{"\0\1\2", 3};
+  const struct {
+    const char *asset_class, *path;
+    bison::key_t element;
+  } cases[] = {{"FontAsset", "f.ttf", "FontPreview"_key}, {"SoundAsset", "s.wav", "AudioPreview"_key},
+      {"VideoAsset", "v.ogv", "VideoPreview"_key}, {"WorldAsset", "w.world", "WorldPreview"_key}};
+  for (const auto& c : cases) {
+    auto view = view_of(c.asset_class, c.path, binary);
+    ASSERT_TRUE(view) << c.path;
+    EXPECT_EQ((*view)[dynamic::CLASS].as<bison::key_t>(), c.element) << c.path;
+    EXPECT_EQ(view->get_as<std::string>("asset"_key, ""), c.path);
+  }
+  EXPECT_FALSE(view_of("TextureAsset", "t.bin", binary)) << "no preview of other binary files";
+}
+
+TEST_F(InspectorWindowTest, ATextFileIsShownInAReadOnlyEditor) {
+  std::ofstream(ctx_->resource_dir / "a.py") << "x = 1\n";
+  std::ofstream(ctx_->resource_dir / "b.json") << "{}\n";
+  ctx_->editor_manager->select_asset("ScriptAsset", "a.py");
+  pump();
+  auto view = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(view);
+  EXPECT_EQ((*view)[dynamic::CLASS].as<bison::key_t>(), "TextEditor"_key);
+  EXPECT_EQ(view->get_as<std::string>("file_path"_key, ""), "a.py");
+  EXPECT_EQ(view->get_as<std::string>("language"_key, ""), "python");
+  EXPECT_TRUE(view->get_as<bool>("read_only"_key, false));
+
+  // The editor's text and scroll belong to the element: it is kept.
+  ctx_->editor_manager->select_asset("JsonAsset", "b.json");
+  pump();
+  auto next = find_element("vbox.sections.preview.view");
+  EXPECT_EQ(next.get(), view.get());
+  EXPECT_EQ(next->get_as<std::string>("file_path"_key, ""), "b.json");
+  EXPECT_EQ(next->get_as<std::string>("language"_key, ""), "json");
+  EXPECT_TRUE(next->get_as<bool>("read_only"_key, false));
+
+  // A file written meanwhile is read again, by a new editor.
+  const auto file = ctx_->resource_dir / "b.json";
+  std::filesystem::last_write_time(file, std::filesystem::last_write_time(file) + std::chrono::seconds(5));
+  ctx_->editor_manager->select_asset("JsonAsset", "b.json");
+  ctx_->event_manager->send("on_editor_select_object"_key, bison::key_t{0U}, nullptr);
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+  pump();
+  auto fresh = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(fresh);
+  EXPECT_NE(fresh.get(), view.get());
+
+  std::ofstream(ctx_->resource_dir / "big.txt") << std::string(1024 * 1024 + 1, 'x');
+  ctx_->editor_manager->select_asset("TextAsset", "big.txt");
+  pump();
+  auto note = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(note);
+  EXPECT_EQ((*note)[dynamic::CLASS].as<bison::key_t>(), "Label"_key);
+}
+
+TEST_F(InspectorWindowTest, AScenePreviewsItsThumbnailOnceThereIsOne) {
+  std::ofstream(ctx_->resource_dir / "level.scene") << "scene";
+  ctx_->editor_manager->select_asset("SceneAsset", "level.scene");
+  pump();
+  auto view = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(view);
+  EXPECT_EQ((*view)[dynamic::CLASS].as<bison::key_t>(), "Label"_key);
+  ASSERT_TRUE(ctx_->thumbnails);
+  EXPECT_TRUE(ctx_->thumbnails->requested("level.scene"));
+
+  std::ofstream(ctx_->resource_dir / "level.scene.thumbnail.png") << "png";
+  ctx_->event_manager->send("on_asset_thumbnails_ready"_key, bison::key_t{0U}, nullptr);
+  ctx_->event_manager->dispatch({"on_asset_thumbnails_ready"_key});
+  pump();
+  view = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(view);
+  EXPECT_EQ((*view)[dynamic::CLASS].as<bison::key_t>(), "Image"_key);
+  EXPECT_EQ(view->get_as<std::string>("src"_key, ""), "level.scene.thumbnail.png");
+}
+
 // ── Agent info of an asset (spec/31) ─────────────────────────────────────────
 
 TEST_F(InspectorWindowTest, ASelectedAssetWithAMetaShowsEditableAgentInfoWrittenToItsSidecar) {
@@ -1619,17 +1704,15 @@ TEST_F(InspectorCameraEffectsTest, AnEffectHasAPreviewThatKnowsItsRows) {
   EXPECT_FALSE(ctx_->asset_preview->playing());
 }
 
-TEST_F(InspectorCameraEffectsTest, OnlyEffectsAndShadersHaveAPreview) {
+TEST_F(InspectorCameraEffectsTest, AShaderHasThePreviewOfTheRealPipeline) {
   const auto dir = ctx_->resource_dir / "shaders";
   std::filesystem::create_directories(dir);
   std::ofstream(dir / "s.shader", std::ios::binary) << bdg::genie::test::baked_shader(R"({"params": []})");
-  std::ofstream(ctx_->resource_dir / "sound.wav") << "RIFF";
   ctx_->editor_manager->select_asset("ShaderAsset", "shaders/s.shader");
   pump();
-  EXPECT_TRUE(find_element("vbox.sections.preview.view"));
-  ctx_->editor_manager->select_asset("SoundAsset", "sound.wav");
-  pump();
-  EXPECT_FALSE(find_element("vbox.sections.preview.view"));
+  auto view = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(view);
+  EXPECT_EQ((*view)[dynamic::CLASS].as<bison::key_t>(), "AssetPreview"_key);
 }
 
 TEST_F(InspectorCameraEffectsTest, DroppingAnEffectAddsASlotAndMenuItemsEditSlots) {

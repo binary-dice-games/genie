@@ -14,6 +14,7 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -165,6 +166,36 @@ class audio_manager : public bison::dynamic {
    */
   void play_ui_sound(const std::string& sound_name, float volume);
 
+  // ── Asset preview (the editor's Inspector) ────────────────────────────────
+
+  /// @brief Where the previewed sound is.
+  struct preview_position {
+    double seconds = 0.0;
+    bool playing = false; ///< False when paused or at the end.
+    bool ended = false;   ///< Played to the end.
+  };
+
+  /**
+   * @brief Play the sound file @p file from @p seconds on, not spatialized
+   *        and outside the music and sfx buses. One preview exists at a
+   *        time: another one is stopped. Render thread only, like the rest of
+   *        the preview functions.
+   * @return `false` if the file cannot be opened.
+   */
+  bool start_preview(const std::filesystem::path& file, double seconds = 0.0);
+
+  /// @brief Pause or resume the preview; a no-op without one.
+  void pause_preview(bool paused);
+
+  /// @brief Move the preview to @p seconds; a no-op without one.
+  void seek_preview(double seconds);
+
+  /// @brief Stop and forget the preview.
+  void stop_preview();
+
+  /// @brief The preview's position, or nullopt without one.
+  std::optional<preview_position> preview() const;
+
   /// @brief UI sounds still playing (test-only introspection).
   std::size_t debug_ui_sound_count() const;
 
@@ -309,6 +340,11 @@ class audio_manager : public bison::dynamic {
   void sync_video_audio(bison::key_t id, bool playing, float world_x, float world_y, float volume, bool muted,
       bison::key_t attenuation_model, float min_distance, float max_distance);
 
+  /// @brief Turn panning and attenuation of the track of @p id off (a video
+  ///        heard outside a scene) or on again (the default). A no-op if no
+  ///        track exists.
+  void set_video_audio_spatialized(bison::key_t id, bool spatialized);
+
   /**
    * @brief Tear down the push-PCM track created by `start_video_audio()`
    *        for @p id, if one exists. A no-op if none exists.
@@ -333,6 +369,30 @@ class audio_manager : public bison::dynamic {
   std::filesystem::path resolve_sound_path(sound_asset& sa);
   void start_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms);
 };
+
+/// @brief The shape of a whole sound file, for drawing.
+struct waveform {
+  /// @brief The lowest and highest sample of a stretch of the file.
+  struct peak {
+    float low = 0.0f;
+    float high = 0.0f;
+  };
+  std::vector<peak> peaks; ///< Equally long stretches, all channels together.
+  double seconds = 0.0;
+  std::uint32_t sample_rate = 0;
+  std::uint32_t channels = 0;
+};
+
+/**
+ * @brief Decode all of @p file to its waveform. No session state: safe on a
+ *        worker thread.
+ * @param max_peaks  Upper bound of `peaks`; a file with enough samples gets
+ *                   more than half of it.
+ * @param cancel     Optional; decoding stops soon after it becomes true.
+ * @return nullopt if the file cannot be decoded, is empty, or was cancelled.
+ */
+std::optional<waveform> read_waveform(
+    const std::filesystem::path& file, std::size_t max_peaks = 4096, const std::atomic<bool>* cancel = nullptr);
 
 /**
  * @brief Register `"__GenieAudioManager"` in the `"genie"` bison namespace.
