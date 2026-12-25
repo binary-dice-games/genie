@@ -163,7 +163,13 @@ TEST_P(DemoScreenshotTest, IsometricTilemapSceneShowsDiamondsAndBothWallSides) {
 // some of its dirt is always shadowed (about 9% at the first second), much
 // darker than the lit dirt around it (a lit patch has none that dark).
 TEST_P(DemoScreenshotTest, WallShadowsSceneDarkensPartOfTheCourtyardFloor) {
-  auto r = render(GetParam(), "tilemap_shadows");
+  // The sun circles by the real clock, and flat walls cast next to no shadow
+  // while it shines along them: hold it at a slant.
+  const std::string project = demo_screenshot::edited_project(std::string("wall_shadows_") + GetParam(),
+      "assets/scripts/demos/wall_shadows.py",
+      {{"sun.pose.rotation = t * self.sun_speed", "sun.pose.rotation = 0.6"}});
+  auto r = render(GetParam(), "tilemap_shadows", "", "", project, true);
+  std::filesystem::remove_all(project);
   if (!r.available)
     GTEST_SKIP() << r.why;
   ASSERT_EQ(r.img.w, 1280);

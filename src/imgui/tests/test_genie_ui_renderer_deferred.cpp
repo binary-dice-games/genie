@@ -2085,12 +2085,12 @@ TEST_F(RenderViewportDeferredTest, AnEffectThumbnailRunsItsFramesAndReadsBackOnc
   gs->thumbnails->request(path);
   mock_deferred_renderer renderer;
   int frames = 0;
-  for (; frames < 1000 && gs->thumbnails->busy(); ++frames) {
+  for (; frames < 10000 && gs->thumbnails->busy(); ++frames) {
     const int before = renderer.readbacks;
     in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
     EXPECT_LE(renderer.readbacks - before, 1);
-    if (gs->asset_manager->loading_count() > 0)
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    // Time for the load, and for the thread that writes the PNG.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   EXPECT_EQ(renderer.readbacks, 1) << "only the last frame is read back";
   EXPECT_TRUE(std::filesystem::exists(gs->resource_dir / (path + ".thumbnail.png")));
