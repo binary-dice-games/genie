@@ -83,6 +83,13 @@ std::vector<advice> advise(const summary& s, const advice_thresholds& t, bool vs
         "shadows " + num(shadow_ms) + " ms P90, " + num(dropped) + " shadow lights dropped over the limit");
   }
 
+  const double unlit = s.counter_avg(counter_id::lights_dropped);
+  if (unlit >= 0.5) {
+    add(cost_level,
+        "Use fewer lights in one view, or lights with a smaller range. The weakest are not drawn.",
+        num(unlit) + " lights dropped over the limit of 16");
+  }
+
   const attribution_summary* effect = nullptr;
   for (const attribution_summary& a : s.attributions) {
     if (a.kind == attribution_kind::post_effect && !effect)

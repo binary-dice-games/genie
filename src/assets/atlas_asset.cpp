@@ -19,6 +19,13 @@ using namespace bdg::bison;
 
 namespace {
 
+/// Counts atlas loads of the process; an atlas's generation is its number.
+std::atomic<uint64_t> last_generation{0};
+
+} // namespace
+
+namespace {
+
 const char* channel_suffix(atlas_channel c) {
   switch (c) {
     case atlas_channel::Albedo:
@@ -145,7 +152,6 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
   sequences_ = manifest.sequences;
   sets_ = manifest.sets;
   animation_frames_cache_.clear();
-  static std::atomic<uint64_t> last_generation{0};
   generation_.store(last_generation.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_release);
   return true;
 }
@@ -294,6 +300,10 @@ void register_atlas_asset() {
                         "each packed image's page/UV rect."));
   dynamic::addClass(
       "genie"_key, std::move(proto), "Asset"_key, dynamic::make_factory<atlas_asset>("genie"_key, "AtlasAsset"_key));
+}
+
+uint64_t atlas_asset::load_count() {
+  return last_generation.load(std::memory_order_acquire);
 }
 
 } // namespace bdg::genie

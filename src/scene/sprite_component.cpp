@@ -315,6 +315,9 @@ std::optional<std::string> sprite_component::localized_image() const {
 }
 
 void sprite_component::show_frame(const atlas_ref& source, int32_t frame) {
+  if (shows_animation() && frame_->frame == frame && frame_->source.same(source))
+    return;
+  queue_sprite_sync();
   if (!shows_animation() || !frame_->source.same(source))
     frame_ = frame_override{source, frame, {}};
   frame_->frame = frame;

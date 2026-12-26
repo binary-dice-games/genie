@@ -575,8 +575,10 @@ Per-session singleton, registered `"__GenieScriptManager"`, reachable as
 ### 8.1 Instance lifecycle
 
 `tick()` reconciles the scene tree against `instances_` once per frame.
-The walk is the same component-index walk other managers use
-(`spec/04_scene_graph/DESIGN.md` "Component index"). For each enabled slot
+The active and global scenes are walked only when their
+`component_generation()` changes (spec/66 CPU-3); the walk remembers the
+objects that have a `ScriptComponent`, and each tick reads just their slots,
+which can change without a structural change. For each enabled slot
 with no instance:
 
 1. Compile the module if needed (one compiled module per script asset per

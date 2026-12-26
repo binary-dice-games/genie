@@ -16,10 +16,11 @@
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/scene.hpp"
 
-#include <set>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <set>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -42,18 +43,52 @@ void layer::add_object(key_t name, dynamic_ptr obj) {
   const bool fresh = !subtree_linked_to_a_layer(*root);
   auto ud = std::make_shared<object_parent>();
   ud->owning_layer = this;
+  ud->entry = name;
   root->setUserdata(std::move(ud));
   link_parents(*root);
   // A subtree that was in a layer may still be indexed where it was:
   // rebuild the index as before (spec/59_main_loop_performance section 3.4).
   if (fresh)
     attach_subtree(*root);
-  else
+  else {
     invalidate_component_index();
+    if (scene* sc = const_cast<scene*>(owning_scene_))
+      sc->index_subtree(*root);
+  }
+}
+
+namespace {
+
+template <typename Fn>
+void for_each_subtree(object& root, const Fn& fn) {
+  fn(root);
+  auto* children = root.findField<dynamic_ptr>("children"_key);
+  if (children && *children)
+    (*children)->forEachChild<object>([&fn](key_t, object& child) { for_each_subtree(child, fn); });
+}
+
+} // namespace
+
+std::uint64_t layer::next_component_generation() {
+  static std::atomic<std::uint64_t> counter{0};
+  return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+template <typename Fn>
+void layer::change_structure(Fn index_change) {
+  scene* sc = const_cast<scene*>(owning_scene_);
+  const bool current = sc && sc->object_index_current();
+  component_generation_ = next_component_generation();
+  if (!sc)
+    return;
+  index_change(*sc);
+  if (current)
+    sc->mark_object_index_current();
 }
 
 void layer::attach_subtree(object& root) {
-  ++component_generation_;
+  change_structure([&root](scene& sc) { sc.index_subtree(root); });
+  for_each_subtree(root, [this](object& obj) { queue_sprite_sync(obj); });
   if (component_index_built_)
     append_subtree_components(root);
 }
@@ -82,10 +117,11 @@ void layer::link_objects() {
   auto* objects = findField<dynamic_ptr>("objects"_key);
   if (!objects || !*objects)
     return;
-  (*objects)->forEachChild<object>([this](key_t, object& root_obj) {
+  (*objects)->forEachChild<object>([this](key_t key, object& root_obj) {
     auto ud = std::make_shared<object_parent>();
     ud->parent = nullptr;
     ud->owning_layer = this;
+    ud->entry = key;
     root_obj.setUserdata(std::move(ud));
     link_parents(root_obj);
   });
@@ -97,7 +133,18 @@ void layer::link_objects() {
   invalidate_component_index();
 }
 
+rect layer::cull_rect(const view_2d& view, const rect& world_rect) {
+  rebuild_quad_tree();
+  // From the side the ground rows are depth, not screen height.
+  if (view.level_height <= 0.0f || view.pitch == view_pitch::side)
+    return world_rect;
+  return view.raised_reach(world_rect, lowest_height_, highest_height_);
+}
+
 void layer::insert_object_cells(object& obj) {
+  const float height = placed_height(obj);
+  lowest_height_ = std::min(lowest_height_, height);
+  highest_height_ = std::max(highest_height_, height);
   // A tilemap indexes one entry per stored chunk
   // (spec/30_tilemaps/DESIGN.md section 4.2).
   if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
@@ -145,6 +192,7 @@ void layer::insert_subtree(object& obj) {
 
 void layer::mark_subtree_dirty(object& obj) {
   dirty_objects_.insert(&obj);
+  queue_sprite_sync(obj);
   auto* children = obj.findField<dynamic_ptr>("children"_key);
   if (!children || !*children)
     return;
@@ -212,6 +260,7 @@ void layer::rebuild_quad_tree() {
     tilemap_entries_.clear();
     dirty_chunks_.clear();
     dirty_objects_.clear();
+    lowest_height_ = highest_height_ = 0.0f;
     auto* objects = findField<dynamic_ptr>("objects"_key);
     if (objects && *objects)
       (*objects)->forEachChild<object>([this](key_t, object& root_obj) { insert_subtree(root_obj); });
@@ -236,6 +285,7 @@ void layer::rebuild_quad_tree() {
 void layer::remove_subtree_cells(object& obj) {
   forget_object_entries(obj);
   dirty_objects_.erase(&obj);
+  sprite_sync_.erase(&obj);
   auto* children = obj.findField<dynamic_ptr>("children"_key);
   if (!children || !*children)
     return;
@@ -243,7 +293,7 @@ void layer::remove_subtree_cells(object& obj) {
 }
 
 void layer::remove_subtree(object& obj) {
-  ++component_generation_;
+  change_structure([&obj](scene& sc) { sc.unindex_subtree(obj); });
   remove_subtree_cells(obj);
   remove_subtree_components(obj);
 }
@@ -282,9 +332,12 @@ void layer::remove_subtree_components(object& obj) {
   (*children)->forEachChild<object>([this](key_t, object& child) { remove_subtree_components(child); });
 }
 
-void layer::invalidate_component_index() {
+void layer::invalidate_component_index(bool resync_sprites) {
   component_index_built_ = false;
-  ++component_generation_;
+  // No object came or went, so the id index stays right.
+  change_structure([](scene&) {});
+  if (resync_sprites)
+    queue_all_sprite_sync();
 }
 
 void layer::rebuild_component_index() {

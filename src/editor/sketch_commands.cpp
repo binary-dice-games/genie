@@ -119,8 +119,7 @@ void create_sketch_layer_command::undo(context& ctx) {
   scene_ptr sc = find_scene(ctx, scene_name_);
   if (!sc)
     return;
-  remove_collection_entry(*sc, "layers"_key, key_);
-  sc->refresh_layers_order();
+  sc->remove_layer(key_);
   (*sc)["active_sketch"_key] = previous_active_;
 }
 

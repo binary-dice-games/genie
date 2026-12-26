@@ -101,7 +101,10 @@ facing pose_component::facing() const {
 }
 
 void pose_component::set_facing(genie::facing value) {
+  if (value == facing())
+    return;
   *ensured_field(*this, facing_field_, "facing"_key) = kFacingKeys[static_cast<int>(value)];
+  mark_owner_dirty();
 }
 
 void pose_component::face(float x, float y) {
@@ -126,7 +129,11 @@ void pose_component::set_position(float x, float y, float z) {
 }
 
 void pose_component::set_z(float z) {
-  position_floats(*ensured_field(*this, position_field_, "position"_key))[2] = z;
+  auto& v = position_floats(*ensured_field(*this, position_field_, "position"_key));
+  if (v[2] == z)
+    return;
+  v[2] = z;
+  mark_owner_dirty();
 }
 
 void pose_component::set_position_rotation(float x, float y, float radians) {

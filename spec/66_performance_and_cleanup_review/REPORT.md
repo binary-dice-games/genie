@@ -1398,3 +1398,38 @@ tests 3,609 pass, 5 are skipped and 1 failed:
 alone and is BUG-5. Skipped: two need `GENIE_POST_SCREENSHOT_DIR`, two would feed
 invalid SPIR-V to the Vulkan driver, and `demo_content_generators_are_deterministic`
 skipped itself. The run takes about 6 minutes on 4 cores.
+
+## 14. Progress
+
+### WP1, WP2, WP3 (implemented 2026-12-26)
+
+Median frame work in ms on Windows 11, a real GPU, `sdl3_gpu`, Release, same
+idle machine, both builds drawing the same number of quads:
+
+| Scene | Before | After |
+|---|---|---|
+| `st_1k_1atlas` | 3.7 | 2.6 |
+| `st_1k_4atlas` | 25.2 | 3.3 |
+| `st_4k_1atlas` | 26.9 | 15.7 |
+| `st_4k_4atlas` | 137.4 | 18.1 |
+| `st_20k_ysort` | 80.8 | 3.1 |
+| `st_20k_index` | 104.7 | 3.1 |
+| `st_500_labels` | 37.2 | 9.3 |
+| `st_lights64` (49 lights dropped, now reported) | 2.1 | 1.7 |
+
+Two submits per frame in every scene. Draw calls are unchanged (WP6).
+
+How it differs from the text above:
+
+- BUG-1: texture uploads are not batched into the geometry's copy pass, since a
+  cycling upload there would change the backing of draws already recorded.
+- CPU-3: `objects` and `object_order` are kept, rebuilt only when the structure
+  changes.
+- CPU-4: no cached order; only the visible groups are ranked each frame.
+- The count test is `tests/bench/test_frame_counts.cpp` (draws, passes, sprites
+  synchronized, index rebuilds, allocations), built from code rather than from
+  `stress_scenes.py`. It does not count layouts or pipeline lookups.
+
+Not covered by a test: BUG-2 as a rendered image (the layer query is tested in
+the three views), CPU-1 after reparent, undo, prefab update and reload, and CPU-2
+after an atlas reload or a language change.

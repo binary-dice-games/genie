@@ -46,6 +46,8 @@ using scene_ptr = std::shared_ptr<scene>;
 class scene : public bison::cloneable_dynamic<scene> {
  public:
   explicit scene(bison::dynamic&& base) : cloneable_dynamic(std::move(base)) {}
+  /// @brief Layers kept alive elsewhere (undo history) forget this scene.
+  ~scene() override;
 
   /// @brief A scene played in the vertical (x, z) plane
   ///        (spec/55_side_view/DESIGN.md 2.2); else the floor (x, y) plane.
@@ -93,6 +95,10 @@ class scene : public bison::cloneable_dynamic<scene> {
 
   /// @brief Attach or replace a named layer.
   void add_layer(bison::key_t name, bison::dynamic_ptr child_layer);
+
+  /// @brief Remove the named layer, if present. It forgets this scene, as a
+  ///        layer kept alive elsewhere (undo history) must.
+  void remove_layer(bison::key_t name);
 
   /**
    * @brief Rebuild the render-order cache from each layer's `"order"`
@@ -217,6 +223,37 @@ class scene : public bison::cloneable_dynamic<scene> {
    */
   void reindex_objects();
 
+  /// @brief reindex_objects(), only when the object tree may have changed
+  ///        since the index was last known right. O(layers) otherwise. Call
+  ///        between changes, never between a layer's remove_subtree() and the
+  ///        erase that follows it.
+  void ensure_object_index() {
+    if (!object_index_current())
+      reindex_objects();
+  }
+  /// @brief Whether the index matches component_generation().
+  bool object_index_current() const {
+    return indexed_generation_ == component_generation();
+  }
+  /// @brief For `layer`, after keeping the index right through a change.
+  void mark_object_index_current() {
+    indexed_generation_ = component_generation();
+  }
+  /// @brief How often reindex_objects() ran; for tests.
+  std::uint64_t debug_index_rebuilds() const {
+    return index_rebuilds_;
+  }
+
+  /// @brief What `sync_changed_image_pivots()` last saw, to notice an atlas
+  ///        that loaded or a language that changed.
+  struct sprite_sync_stamp {
+    std::uint64_t atlas = 0;
+    std::uint64_t language = 0;
+  };
+  sprite_sync_stamp& sprite_sync_seen() {
+    return sprite_sync_seen_;
+  }
+
   /// @brief Adds the ids of @p root and its descendants to the
   ///        `find_object()` index: the O(subtree) counterpart of
   ///        `reindex_objects()` for one attached subtree (a spawn, a network
@@ -253,6 +290,9 @@ class scene : public bison::cloneable_dynamic<scene> {
 
  private:
   std::unordered_map<bison::key_t, object*, bison::key_t, bison::key_t> object_index_;
+  std::uint64_t indexed_generation_ = 0;
+  std::uint64_t index_rebuilds_ = 0;
+  sprite_sync_stamp sprite_sync_seen_;
   std::string source_path_;
 };
 

@@ -478,6 +478,13 @@ the renderer resolves images. So the image pivot is resolved earlier, by
   is marked dirty only when the value changes, so a steady scene pays a
   compare per `Image`-mode mesh per frame.
 
+The frame loop runs `sync_changed_image_pivots()` (spec/66 CPU-2), which does
+this (and the sprite's `@` image override, spec/44 section 7.7) only for the
+sprites queued on their layer since the last pass. Every sprite is queued again
+after any atlas loads or the language changes; one whose image does not resolve
+stays queued; hidden layers keep their queue. An idle scene costs O(layers).
+`sync_image_pivots()` remains the full pass.
+
 It lives with the renderer (`src/imgui/`) because it needs scene, assets
 and animation, and that target already links all three; the scene library
 must not depend on animation.

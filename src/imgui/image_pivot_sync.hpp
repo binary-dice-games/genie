@@ -7,9 +7,12 @@
  */
 #pragma once
 
+#include <cstddef>
+
 namespace bdg::genie {
 
 class asset_manager;
+class localization_manager;
 class scene;
 
 /**
@@ -27,9 +30,21 @@ class scene;
  *    `animation_manager` set, or its own `"image"`; spec/42_sprite_surface).
  *
  * An image that does not resolve (atlas still loading, unknown name) leaves
- * the mesh's last pivot in place. Runs every frame in edit and play mode,
- * before any Viewport culls the scene.
+ * the mesh's last pivot in place. This is the full pass; the frame loop runs
+ * `sync_changed_image_pivots()`.
  */
 void sync_image_pivots(scene& sc, asset_manager& am);
+
+/**
+ * @brief `sync_image_pivots()` (and `localize_mesh_image()`) for only the
+ *        sprites queued on @p sc's visible layers, so an idle scene costs
+ *        O(layers). Every sprite is synchronized again after an atlas loads or
+ *        the language changes; one whose image does not resolve stays queued.
+ *        Runs every frame in edit and play mode, before any Viewport culls.
+ *
+ * @param l10n  Null without localization.
+ * @return The number of sprites synchronized.
+ */
+size_t sync_changed_image_pivots(scene& sc, asset_manager& am, const localization_manager* l10n);
 
 } // namespace bdg::genie

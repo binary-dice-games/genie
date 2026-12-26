@@ -109,6 +109,11 @@ class component : public bison::cloneable_dynamic<component> {
   ///        the base find it too. Register the key with
   ///        `register_component_alias()`.
   virtual bison::key_t alias_class() const { return bison::key_t{0U}; }
+
+  /// @brief Queues the owning object for sprite synchronization
+  ///        (`layer::queue_sprite_sync()`), without re-culling it. For a
+  ///        write that changes what its sprite shows. No-op when unattached.
+  void queue_sprite_sync() const;
 };
 
 /// @brief Marks @p base as a class some component reports as its

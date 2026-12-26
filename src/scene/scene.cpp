@@ -109,6 +109,18 @@ void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   refresh_layers_order();
 }
 
+void scene::remove_layer(key_t name) {
+  if (auto* layers = findField<dynamic_ptr>("layers"_key); layers && *layers) {
+    if (auto* entry = (*layers)->findField<dynamic_ptr>(name); entry && *entry) {
+      if (auto* l = dynamic_cast<layer*>(entry->get()))
+        l->set_owning_scene(nullptr);
+    }
+  }
+  remove_collection_entry(*this, "layers"_key, name);
+  refresh_layers_order();
+  reindex_objects();
+}
+
 void scene::refresh_layers_order() {
   auto* layers = findField<dynamic_ptr>("layers"_key);
   if (!layers || !*layers)
@@ -225,7 +237,18 @@ std::uint64_t scene::component_generation() const {
   return h;
 }
 
+scene::~scene() {
+  auto* layers = findField<dynamic_ptr>("layers"_key);
+  if (!layers || !*layers)
+    return;
+  (*layers)->forEachChild<layer>([this](key_t, layer& l) {
+    if (l.owning_scene() == this)
+      l.set_owning_scene(nullptr);
+  });
+}
+
 void scene::reindex_objects() {
+  ++index_rebuilds_;
   object_index_.clear();
   for_each_layer_ordered([this](key_t, layer& lyr) {
     lyr.for_each_descendant([this](object& obj) {
@@ -234,6 +257,7 @@ void scene::reindex_objects() {
         object_index_[id] = &obj;
     });
   });
+  mark_object_index_current();
 }
 
 namespace {

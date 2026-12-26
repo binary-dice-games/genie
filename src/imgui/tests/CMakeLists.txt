@@ -2,6 +2,7 @@ genie_add_test(genie_imgui_tests
   test_curve_editor_render.cpp
   test_image_pivot_sync.cpp
   test_light_gizmo.cpp
+  test_light_selection.cpp
   test_sprite_pivot_editor.cpp
 )
 set(genie_test_font

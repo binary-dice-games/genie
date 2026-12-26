@@ -213,6 +213,10 @@ class atlas_asset : public asset {
   ///        are stale.
   uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
 
+  /// @brief Atlas loads of the whole process so far: unchanged means no
+  ///        atlas gained or changed images.
+  static uint64_t load_count();
+
   /// @brief Number of images.
   int32_t image_count() const { return generation() ? static_cast<int32_t>(images_.size()) : 0; }
 

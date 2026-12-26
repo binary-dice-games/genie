@@ -2640,3 +2640,104 @@ TEST_F(RenderViewportDeferredTest, ASpriteWiderThanItsOccluderIsJudgedAtTheOcclu
   EXPECT_TRUE(offsets(draw()).empty());
   sa.stop();
 }
+
+// ── More lights than the lighting pass takes (spec/66 BUG-3, LGT-1) ─────────
+
+namespace {
+
+/// Adds a Point light at (@p x, @p y) to @p lyr.
+void add_light(genie::layer& lyr, const std::string& name, float x, float y, float intensity) {
+  auto obj = genie::object::create(name);
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  pose->set_position(x, y);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["intensity"_key] = intensity;
+  (*light)["range"_key] = 20.0f;
+  obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  lyr.add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+}
+
+/// Renders DeferredTestScene and returns the lighting pass uniforms.
+captured_lighting_uniforms lighting_of(genie::context& gs) {
+  auto vp = make_deferred_viewport();
+  mock_deferred_renderer renderer;
+  ImGui::NewFrame();
+  ImGui::Begin("TestWindow");
+  genie::render_viewport(renderer, *vp, gs);
+  ImGui::End();
+  ImGui::EndFrame();
+  captured_lighting_uniforms u{};
+  for (const auto& d : renderer.draws)
+    if (d.pass_index == 1 && d.uniform_bytes.size() >= sizeof(u))
+      std::memcpy(&u, d.uniform_bytes.data(), sizeof(u));
+  return u;
+}
+
+genie::layer& first_layer(genie::context& gs) {
+  genie::layer* found = nullptr;
+  gs.scene_manager->find("DeferredTestScene"_key)->for_each_layer_ordered([&](bdg::bison::key_t, genie::layer& lyr) {
+    if (!found)
+      found = &lyr;
+  });
+  return *found;
+}
+
+} // namespace
+
+TEST_F(RenderViewportDeferredTest, LightsOutOfViewDoNotTakeTheSlotsOfTheOnesInView) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  const auto before = lighting_of(*gs);
+  ASSERT_EQ(before.light_count, 1);
+  for (int i = 0; i < 100; ++i)
+    add_light(first_layer(*gs), "far" + std::to_string(i), 5000.0f + static_cast<float>(i), 5000.0f, 100.0f);
+  const auto after = lighting_of(*gs);
+  ASSERT_EQ(after.light_count, 1);
+  EXPECT_EQ(std::memcmp(&before, &after, sizeof(before)), 0);
+  sa.stop();
+}
+
+TEST_F(RenderViewportDeferredTest, TheStrongestLightsInViewAreKept) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs); // one light of intensity 2.5 and range 123
+  for (int i = 0; i < 20; ++i)
+    add_light(first_layer(*gs), "near" + std::to_string(i), 0.0f, 0.0f, 100.0f + static_cast<float>(i));
+  const auto u = lighting_of(*gs);
+  ASSERT_EQ(u.light_count, 16);
+  float weakest = 1e9f;
+  int added = 0;
+  for (int i = 0; i < u.light_count; ++i)
+    if (u.lights[i].range == 20.0f) {
+      weakest = std::min(weakest, u.lights[i].intensity);
+      ++added;
+    }
+  // Weight is intensity x luminance x covered view area: the 16 strongest of
+  // the added ones outweigh the scene's dim light.
+  EXPECT_EQ(added, 16);
+  EXPECT_FLOAT_EQ(weakest, 104.0f);
+  sa.stop();
+}
+
+// A thumbnail waits for time without progress, not frames (spec/66 BUG-5).
+TEST_F(RenderViewportDeferredTest, AThumbnailIsNotGivenUpAfterManyQuickFrames) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->save("empty.scene", gs->resource_dir); // nothing to draw, as while loading
+  gs->thumbnails = std::make_shared<genie::thumbnail_generator>();
+  gs->thumbnails->request("empty.scene");
+  mock_deferred_renderer renderer;
+  for (int frame = 0; frame < 1000; ++frame)
+    in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+  EXPECT_TRUE(gs->thumbnails->busy());
+  gs->thumbnails->set_stall_limit(std::chrono::seconds{0});
+  in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
+  EXPECT_FALSE(gs->thumbnails->busy());
+  sa.stop();
+}

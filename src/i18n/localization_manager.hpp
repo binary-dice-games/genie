@@ -29,6 +29,7 @@ class file_system;
 
 class localization_manager;
 class scene;
+class sprite_component;
 using localization_manager_ptr = std::shared_ptr<localization_manager>;
 
 /**
@@ -179,6 +180,9 @@ class localization_manager : public bison::dynamic {
   mutable std::atomic<bool> loaded_{false};
   size_t mounts_seen_ = static_cast<size_t>(-1);
 };
+
+/// @brief `localize_mesh_images()` for one mesh.
+void localize_mesh_image(sprite_component& mesh, const localization_manager& l10n);
 
 /**
  * @brief Applies @p l10n's `@` asset overrides (DESIGN 7.7) to the images of

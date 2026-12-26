@@ -71,6 +71,11 @@ macro(genie_add_test TESTNAME)
 endmacro()
 
 
+# Counts of an idle frame (spec/66): needs the deferred renderer path.
+if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
+  genie_add_test(genie_frame_count_tests bench/test_frame_counts.cpp)
+endif()
+
 # The script that packs a project for the WebAssembly player.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND AND NOT EMSCRIPTEN)

@@ -21,6 +21,7 @@
 #include "src/packaging/vfs.hpp"
 #include "src/config/config.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/imgui/light_selection.hpp"
 #include "src/imgui/light_gizmo.hpp"
 #include "src/imgui/occlusion_pass.hpp"
 #include "src/imgui/shadow_pass.hpp"
@@ -336,12 +337,14 @@ const std::vector<std::string>& font_extensions() {
 ///        whose box intersects @p visible, so its glyphs are drawn at the
 ///        object's sort position, after its own mesh cells
 ///        (spec/34_post_processing/DESIGN.md section 3.8).
-void add_text_cells(layer& lyr, const rect& visible, std::vector<mesh_cell_ref>& cells) {
+void add_text_cells(layer& lyr, const view_2d& view, const rect& visible, std::vector<mesh_cell_ref>& cells) {
   lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
     if (text.text().empty())
       return;
     const rect box = obj.draw_transform().transform_rect(text.local_rect());
-    if (visible.intersects(box))
+    // Text is often not in the culling index: allow for its own height.
+    const float height = view.level_height > 0.0f && view.pitch != view_pitch::side ? placed_height(obj) : 0.0f;
+    if (view.raised_reach(visible, height, height).intersects(box))
       cells.push_back({&obj, kTextCell});
   });
 }
@@ -2211,6 +2214,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     }
     if (gs.asset_manager)
       sync_tilemap_geometry(lyr, *gs.asset_manager);
+    point_rect = lyr.cull_rect(lview, point_rect);
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
     tilemap_visibility tile_vis;
     expand_tilemap_cells(lyr, cells, point_rect, tile_vis, face_view_of(lview));
@@ -7561,18 +7565,18 @@ gpu_pipeline_desc aux_pipeline_desc() {
 
 #endif // GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED
 
-/// @brief Runs `localize_mesh_images()` (spec/44_game_ui section 7.7) and
-///        `sync_image_pivots()` on every loaded scene -- every frame,
+/// @brief Runs `sync_changed_image_pivots()` (localized images, spec/44_game_ui
+///        section 7.7, and pivots) on every loaded scene -- every frame,
 ///        in edit and play mode, after simulation and before any Viewport
 ///        culls (spec/27_sprite_sorting/DESIGN.md section 6.5).
 void sync_scene_image_pivots(const context& gs) {
   if (!gs.scene_manager || !gs.asset_manager)
     return;
+  size_t synced = 0;
   gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
-    if (gs.localization_manager)
-      localize_mesh_images(sc, *gs.localization_manager);
-    sync_image_pivots(sc, *gs.asset_manager);
+    synced += sync_changed_image_pivots(sc, *gs.asset_manager, gs.localization_manager.get());
   });
+  perf::count(perf::counter_id::sprites_synced, static_cast<double>(synced));
 }
 
 } // namespace
@@ -8533,24 +8537,100 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   // view (position and range), so the lighting shader's UV -> world
   // reconstruction from the base camera stays unchanged
   // (spec/25_camera_parallax/DESIGN.md section 6.6).
-  sc->for_each_component<light_component>("LightComponent"_key, [&](layer& light_layer, object& obj,
-                                                                     light_component& light) {
-    if (!visible_in_tree(obj))
-      return;
-    if (measured) {
-      count(perf::counter_id::lights_total, 1);
-      // A Point light is in view when its range circle reaches the view.
-      const vec2 at = light_layer.layer_to_view(light.placement(obj.draw_transform()).floor, base_view.camera);
-      const float reach = light.range() * light_layer.parallax_scale();
-      const rect seen = base_view.visible_rect();
-      const auto type = light.light_type().id;
-      if (type == "Directional"_key.id || type == "Ambient"_key.id ||
-          (at.x + reach >= seen.min.x && at.x - reach <= seen.max.x && at.y + reach >= seen.min.y &&
-              at.y - reach <= seen.max.y))
-        count(perf::counter_id::lights_in_view, 1);
+  // The lights to use (spec/66 LGT-1): every visible one while they fit;
+  // above that the ones out of view give way first, then the weakest.
+  struct lit {
+    layer* light_layer;
+    object* obj;
+    light_component* light;
+    light_rank rank;
+    bool in_view;
+    bool ambient;
+  };
+  std::vector<lit> found;
+  sc->for_each_component<light_component>(
+      "LightComponent"_key, [&](layer& light_layer, object& obj, light_component& light) {
+        if (!visible_in_tree(obj))
+          return;
+        const auto type = light.light_type().id;
+        lit entry{&light_layer, &obj, &light, {}, true, type == "Ambient"_key.id};
+        entry.rank.directional = type == "Directional"_key.id;
+        entry.rank.id = obj.id().id;
+        entry.rank.chosen_before = light.chosen();
+        float area = 0.0f;
+        if (!entry.rank.directional && !entry.ambient) {
+          // A Point light is in view when its range circle reaches the view.
+          const vec2 at = light_layer.layer_to_view(light.placement(obj.draw_transform()).floor, base_view.camera);
+          const float reach = light.range() * light_layer.parallax_scale();
+          const rect seen = base_view.visible_rect();
+          const float w = std::min(at.x + reach, seen.max.x) - std::max(at.x - reach, seen.min.x);
+          float h = std::min(at.y + reach, seen.max.y) - std::max(at.y - reach, seen.min.y);
+          // From the side a light's height, not its floor point, is screen up.
+          if (pitch == view_pitch::side)
+            h = std::max(h, 1.0f);
+          entry.in_view = w >= 0.0f && h >= 0.0f;
+          area = std::max(w, 0.0f) * std::max(h, 0.0f);
+        }
+        const color3 c = light.color();
+        entry.rank.score = light.intensity() * (c.r * 0.2126f + c.g * 0.7152f + c.b * 0.0722f) * area;
+        found.push_back(entry);
+      });
+  if (measured) {
+    count(perf::counter_id::lights_total, static_cast<double>(found.size()));
+    count(
+        perf::counter_id::lights_in_view,
+        static_cast<double>(std::count_if(found.begin(), found.end(), [](const lit& l) { return l.in_view; })));
+  }
+
+  color3 ambient_sum{0.0f, 0.0f, 0.0f};
+  bool merged_ambient = false;
+  if (found.size() > static_cast<size_t>(kMaxLights)) {
+    std::erase_if(found, [](const lit& l) { return !l.in_view; });
+    if (found.size() > static_cast<size_t>(kMaxLights)) {
+      // Ambient lights only add up: one slot holds them all.
+      for (const lit& l : found) {
+        if (!l.ambient)
+          continue;
+        const color3 c = l.light->color();
+        ambient_sum.r += c.r * l.light->intensity();
+        ambient_sum.g += c.g * l.light->intensity();
+        ambient_sum.b += c.b * l.light->intensity();
+        merged_ambient = true;
+      }
+      if (merged_ambient)
+        std::erase_if(found, [](const lit& l) { return l.ambient; });
+      std::vector<light_rank> ranks;
+      ranks.reserve(found.size());
+      for (const lit& l : found)
+        ranks.push_back(l.rank);
+      const std::vector<size_t> chosen = select_lights(ranks, kMaxLights - (merged_ambient ? 1 : 0));
+      std::vector<lit> kept;
+      kept.reserve(chosen.size());
+      for (const lit& l : found)
+        l.light->set_chosen(false);
+      for (const size_t i : chosen)
+        kept.push_back(found[i]);
+      if (measured)
+        count(perf::counter_id::lights_dropped, static_cast<double>(found.size() - kept.size()));
+      found = std::move(kept);
     }
-    if (uniforms.light_count >= kMaxLights)
-      return;
+  }
+  if (merged_ambient) {
+    gpu_light_uniform& u = uniforms.lights[uniforms.light_count++];
+    u = {};
+    u.color_r = ambient_sum.r;
+    u.color_g = ambient_sum.g;
+    u.color_b = ambient_sum.b;
+    u.intensity = 1.0f;
+    u.light_type = 2;
+    u._pad0 = -1.0f; // shadow channel: none
+  }
+
+  for (const lit& entry : found) {
+    layer& light_layer = *entry.light_layer;
+    object& obj = *entry.obj;
+    light_component& light = *entry.light;
+    light.set_chosen(true);
 
     transform2d world = obj.draw_transform();
     // A Point light is placed by the floor point it stands on and its height
@@ -8685,7 +8765,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       shadow_candidates.push_back(cand);
     }
     ++uniforms.light_count;
-  });
+  }
 
   // Pick the (at most kMaxShadowLights) lights that cast shadows this frame:
   // Directional first, then by brightness, ties by object id
@@ -8972,6 +9052,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       reach.max = reach.max + vec2{shadow_reach, shadow_reach};
       // Upright tilemaps cast one card per tile (spec/33 section 5.3).
       std::unordered_map<object*, std::vector<tile_coord>> caster_chunks;
+      reach = lyr.cull_rect(lv, reach);
       for (const mesh_cell_ref& c : lyr.query(reach)) {
         if (c.cell_index == kTilemapChunkCell) {
           caster_chunks[c.obj].push_back({c.tile_x, c.tile_y});
@@ -9078,12 +9159,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       view_rect.min = view_rect.min - vec2{margin, margin};
       view_rect.max = view_rect.max + vec2{margin, margin};
     }
+    const rect seen_rect = view_rect;
+    view_rect = lyr.cull_rect(lv, view_rect);
     std::vector<mesh_cell_ref> cells = lyr.query(view_rect);
     tilemap_visibility tile_vis;
     expand_tilemap_cells(lyr, cells, view_rect, tile_vis, face_view_of(lv));
     if (gs.particle_manager)
       add_emitter_cells(lyr, cells);
-    add_text_cells(lyr, view_rect, cells);
+    add_text_cells(lyr, lv, seen_rect, cells);
     // A side view under perspective sorts floors by the eye's height.
     std::optional<float> side_eye;
     if (lv.pitch == view_pitch::side && level_height > 0.0f)

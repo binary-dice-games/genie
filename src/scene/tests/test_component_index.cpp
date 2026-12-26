@@ -388,3 +388,95 @@ TEST_F(ComponentIndexTest, IndexAndUnindexSubtreeKeepFindObjectCurrent) {
   EXPECT_EQ(sc->find_object(root->id()), nullptr);
   EXPECT_EQ(sc->find_object(child->id()), impostor.get());
 }
+
+// ── The scene's id index (spec/66 CPU-1) ────────────────────────────────────
+
+namespace {
+
+std::shared_ptr<genie::object> plain_object(const std::string& name) {
+  return genie::object::create(name);
+}
+
+dynamic_ptr as_dynamic(const std::shared_ptr<genie::object>& obj) {
+  return dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
+}
+
+} // namespace
+
+TEST_F(ComponentIndexTest, IdIndexFollowsChangesWithoutRebuilding) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->ensure_object_index();
+  const auto rebuilds = sc->debug_index_rebuilds();
+
+  auto parent = plain_object("parent");
+  lyr->add_object("parent"_key, as_dynamic(parent));
+  auto child = plain_object("child");
+  parent->add_child("child"_key, as_dynamic(child));
+  sc->ensure_object_index();
+  EXPECT_EQ(sc->find_object(parent->id()), parent.get());
+  EXPECT_EQ(sc->find_object(child->id()), child.get());
+
+  const auto child_id = child->id();
+  lyr->remove_subtree(*child);
+  genie::remove_collection_entry(*parent, "children"_key, "child"_key);
+  sc->ensure_object_index();
+  EXPECT_EQ(sc->find_object(child_id), nullptr);
+  EXPECT_EQ(sc->debug_index_rebuilds(), rebuilds);
+}
+
+TEST_F(ComponentIndexTest, IdIndexIsRebuiltAfterALayerChange) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = plain_object("obj");
+  lyr->add_object("obj"_key, as_dynamic(obj));
+  sc->ensure_object_index();
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->ensure_object_index();
+  EXPECT_EQ(sc->find_object(obj->id()), obj.get());
+
+  sc->remove_layer("L"_key);
+  EXPECT_EQ(sc->find_object(obj->id()), nullptr);
+  EXPECT_EQ(lyr->owning_scene(), nullptr);
+}
+
+TEST_F(ComponentIndexTest, ALayerOutlivingItsSceneForgetsIt) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  {
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  }
+  EXPECT_EQ(lyr->owning_scene(), nullptr);
+  lyr->add_object("obj"_key, as_dynamic(plain_object("obj")));
+}
+
+// ── Culling of raised objects (spec/66 BUG-2) ───────────────────────────────
+
+TEST_F(ComponentIndexTest, RaisedObjectsAreFoundWhereTheyAreDrawn) {
+  for (const auto& [pitch, heading] :
+       {std::pair{genie::view_pitch::top, genie::view_heading::north},
+        std::pair{genie::view_pitch::isometric, genie::view_heading::north},
+        std::pair{genie::view_pitch::top, genie::view_heading::east}}) {
+    genie::view_2d view;
+    view.pitch = pitch;
+    view.heading = heading;
+    view.level_height = 32.0f;
+    const genie::rect seen{{-50.0f, -50.0f}, {50.0f, 50.0f}};
+
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto obj = make_object_with_pose();
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+    // Its floor point is outside the view; 100 up, it is drawn inside.
+    const genie::vec2 floor = view.ground_vector({0.0f, 90.0f});
+    pose->set_position(floor.x, floor.y);
+    lyr->add_object("obj"_key, as_dynamic(obj));
+    EXPECT_TRUE(lyr->query(lyr->cull_rect(view, seen)).empty());
+
+    pose->set_z(100.0f); // must report the change itself
+    EXPECT_FALSE(lyr->query(lyr->cull_rect(view, seen)).empty()) << static_cast<int>(heading);
+    EXPECT_TRUE(lyr->query(seen).empty());
+  }
+}

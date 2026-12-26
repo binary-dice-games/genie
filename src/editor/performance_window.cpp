@@ -564,15 +564,15 @@ void performance_window::fill_sections(const perf::summary& s) {
     text[1] += line("  Layer " + l.name, std::to_string(l.visible) + " of " + std::to_string(l.total));
 
   text[2] = line("Draw calls", value(counter_id::draw_calls)) +
-      line("UI draw calls", value(counter_id::ui_draw_calls)) +
+      line("UI draw calls", value(counter_id::ui_draw_calls)) + line("GPU submits", value(counter_id::gpu_submits)) +
       line("Render passes", value(counter_id::render_passes)) + line("Triangles", value(counter_id::triangles)) +
       line("Vertices", value(counter_id::vertices)) +
       line("Batch breaks (texture)", value(counter_id::breaks_texture)) +
       line("Batch breaks (shader)", value(counter_id::breaks_shader)) +
       line("Batch breaks (params)", value(counter_id::breaks_params)) +
       line("Overdraw", number(s.counter(counter_id::overdraw))) +
-      line("GPU time", s.counter(counter_id::gpu_ms) < 0 ? std::string("n/a")
-                                                         : number(s.counter(counter_id::gpu_ms)) + " ms");
+      line("GPU time",
+           s.counter(counter_id::gpu_ms) < 0 ? std::string("n/a") : number(s.counter(counter_id::gpu_ms)) + " ms");
 
   text[3] = line("Textures bound", value(counter_id::textures_bound)) +
       line("Textures resident", value(counter_id::textures_resident)) +
@@ -600,7 +600,7 @@ void performance_window::fill_sections(const perf::summary& s) {
       line("Shadow lights", value(counter_id::shadow_lights)) +
       line("Shadow casters", value(counter_id::shadow_casters)) +
       line("Shadow lights dropped", value(counter_id::shadow_lights_dropped)) +
-      line("Post passes", value(counter_id::post_passes));
+      line("Lights dropped", value(counter_id::lights_dropped)) + line("Post passes", value(counter_id::post_passes));
 
   for (const auto& a : s.attributions)
     text[6] += line((a.kind == perf::attribution_kind::script ? "Script " : "Effect ") + a.name,

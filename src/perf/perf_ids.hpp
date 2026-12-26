@@ -59,11 +59,13 @@ enum class counter_id : uint8_t {
   objects_total,
   objects_drawable,
   objects_visible,
+  sprites_synced, ///< sprites synchronized with their image this frame
   cells_drawn,
   tiles_drawn,
   text_glyphs,
   draw_calls,
   ui_draw_calls,
+  gpu_submits, ///< command buffers submitted (sdl3_gpu)
   render_passes,
   triangles,
   vertices,
@@ -87,6 +89,7 @@ enum class counter_id : uint8_t {
   nav_tasks_pending, ///< path requests and bakes queued or running on the nav worker
   lights_total,
   lights_in_view,
+  lights_dropped, ///< in view but over the per-view light limit
   shadow_lights,
   shadow_casters,
   shadow_lights_dropped,

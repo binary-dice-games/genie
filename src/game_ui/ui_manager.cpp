@@ -471,10 +471,28 @@ void ui_manager::set_binding_services(ui_binding_services services) {
   binding_services_ = std::move(services);
 }
 
+namespace {
+
+/// Whether @p sc holds any canvas or panel (bindings live under canvases).
+bool has_ui(scene& sc) {
+  bool found = false;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    lyr.for_each_component<ui_canvas_component>(
+        "UiCanvasComponent"_key, [&](object&, ui_canvas_component&) { found = true; });
+    lyr.for_each_component<ui_panel_component>(
+        "UiPanelComponent"_key, [&](object&, ui_panel_component&) { found = true; });
+  });
+  return found;
+}
+
+} // namespace
+
 int ui_manager::update_bindings(scene& sc, float dt) {
-  sc.reindex_objects();
   if (dt > 0.0f) // smoothed frame rate for engine:fps
     fps_ = fps_ <= 0.0f ? 1.0f / dt : fps_ + (1.0f / dt - fps_) * 0.1f;
+  if (!has_ui(sc) && !bindings_.count(&sc))
+    return 0;
+  sc.ensure_object_index();
   std::vector<object*> elements;
   std::function<void(object&)> walk = [&](object& obj) {
     elements.push_back(&obj);
@@ -578,13 +596,16 @@ void ui_manager::publish(key_t channel, std::uint32_t source, dynamic_ptr params
 }
 
 void ui_manager::sync_panels(scene& sc) {
-  // References between UI objects are ids: index the objects as they are now
-  // (created or removed since the scene loaded).
-  sc.reindex_objects();
   auto& slot = panels_[&sc];
   if (!slot)
     slot = std::make_unique<scene_panels>();
   scene_panels& ps = *slot;
+  // A scene without UI (and none left to forget) costs nothing per frame.
+  if (ps.objects.empty() && ps.stacks.empty() && !has_ui(sc))
+    return;
+  // References between UI objects are ids: index the objects as they are now
+  // (created or removed since the scene loaded).
+  sc.ensure_object_index();
   collect_objects(sc, ps.objects, ps.ordered);
   for (auto& [canvas, stack] : ps.stacks)
     std::erase_if(stack, [&](std::uint32_t id) { return !ps.objects.count(id); });
@@ -735,7 +756,7 @@ void ui_manager::animate_panels(scene& sc, float dt) {
 }
 
 bool ui_manager::open_panel(scene& sc, object& panel) {
-  sc.reindex_objects();
+  sc.ensure_object_index();
   auto* comp = panel_of(panel);
   object* canvas = root_canvas_of(panel);
   if (!comp || !canvas)
@@ -783,7 +804,7 @@ bool ui_manager::open_panel(scene& sc, object& panel) {
 }
 
 bool ui_manager::close_panel(scene& sc, object& panel) {
-  sc.reindex_objects();
+  sc.ensure_object_index();
   object* canvas = root_canvas_of(panel);
   auto slot = panels_.find(&sc);
   if (!canvas || slot == panels_.end() || !slot->second)
@@ -983,8 +1004,10 @@ void show_fill(object& fill, float t, ui_fill_direction d) {
   t = std::clamp(t, 0.0f, 1.0f);
   if (auto* mesh = comp_of<sprite_component>(fill, "SpriteComponent"_key);
       mesh && mesh->get_as<key_t>("fill_method"_key, "None"_key).id != "None"_key.id) {
-    if (std::fabs(mesh->get_as<float>("fill_amount"_key, 1.0f) - t) > 1e-5f)
+    if (std::fabs(mesh->get_as<float>("fill_amount"_key, 1.0f) - t) > 1e-5f) {
       (*mesh)["fill_amount"_key] = t;
+      mesh->queue_sprite_sync();
+    }
     return;
   }
   auto* rc = comp_of<ui_rect_component>(fill, "UiRectComponent"_key);

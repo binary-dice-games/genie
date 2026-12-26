@@ -1937,3 +1937,51 @@ class Gate(Behaviour):
   EXPECT_FLOAT_EQ(var<float>(*obj, "progress"), 1.0f);
   EXPECT_EQ(scenes_->active(), "Main"_key); // until the script calls set_active
 }
+
+// ── The script walk (spec/66 CPU-3) ─────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, TheSceneIsWalkedOnlyWhenItsStructureChanges) {
+  write("scripts/walk.py", R"(
+from genie import Behaviour
+class Walk(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/walk.py"});
+  frames(3);
+  const auto walks = scripts_->runtime()->scene_walks();
+  frames(5);
+  EXPECT_EQ(scripts_->runtime()->scene_walks(), walks);
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 8);
+  auto late = add_object("B", 0, 0, {"scripts/walk.py"});
+  frames(2);
+  EXPECT_GT(scripts_->runtime()->scene_walks(), walks);
+  EXPECT_EQ(var<int32_t>(*late, "ticks"), 2);
+}
+
+TEST_F(ScriptManagerTest, SlotsAddedAndReplacedAtRunTimeRun) {
+  write("scripts/one.py", R"(
+from genie import Behaviour
+class One(Behaviour):
+    def on_create(self):
+        self.tag = 1
+)");
+  write("scripts/two.py", R"(
+from genie import Behaviour
+class Two(Behaviour):
+    def on_create(self):
+        self.tag = 2
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/one.py"});
+  frames(2);
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  ASSERT_NE(sc, nullptr);
+  sc->add_slot("scripts/two.py");
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*obj, "tag", 0, 1), 2) << slot_error(*obj, 1);
+  (*sc->slot(0))["script"_key] = std::string{"scripts/two.py"};
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*obj, "tag"), 2) << slot_error(*obj);
+}

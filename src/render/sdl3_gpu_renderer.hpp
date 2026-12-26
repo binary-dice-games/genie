@@ -47,6 +47,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -210,11 +211,42 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     }
   };
 
+  /// @brief One staging transfer buffer and the GPU buffer it fills; holds
+  ///        vertices and indices of many draws.
+  struct geometry_chunk {
+    SDL_GPUTransferBuffer* staging = nullptr;
+    SDL_GPUBuffer* buffer = nullptr;
+    uint8_t* mapped = nullptr; ///< non-null while draws are being appended
+    uint32_t size = 0;
+    uint32_t used = 0;
+  };
+  /// @brief The geometry of the draws recorded between two submits. Reused
+  ///        only once `fence` (of the submit that drew it) has signaled.
+  struct geometry_slot {
+    std::vector<geometry_chunk> chunks;
+    size_t at = 0; ///< chunk being appended to
+    SDL_GPUFence* fence = nullptr;
+    uint64_t order = 0; ///< submit number, to wait for the oldest
+  };
+
   target_group_state& target_group_for(const gpu_pass_desc& desc);
   void upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height, const void* pixels);
-  SDL_GPUBuffer* upload_scratch_buffer(
-      SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size_bytes, SDL_GPUBuffer*& scratch,
-      uint32_t& scratch_capacity);
+  /// @brief Copies @p pixels into a region of @p tex. Recorded into the
+  ///        frame's command buffer when one is open outside a render pass, so
+  ///        it costs no submit and stays ordered with the draws around it.
+  void
+  upload_texture_region(SDL_GPUTexture* tex, uint32_t width, uint32_t y, uint32_t rows, const void* pixels, bool cycle);
+  /// @brief Copies @p size bytes into the current geometry slot's staging
+  ///        memory and returns where the GPU will find them.
+  SDL_GPUBufferBinding push_geometry(const void* data, uint32_t size);
+  /// @brief Submits @p cmd_, preceded by the one copy pass that uploads the
+  ///        geometry its draws use.
+  /// @param wait Block until the GPU has finished @p cmd_.
+  /// @return False when submitting failed.
+  bool submit_frame_commands(bool wait);
+  void submit(SDL_GPUCommandBuffer* cmd);
+  void release_geometry();
+  uint64_t geometry_bytes() const;
   void destroy_target_group(target_group_state& group);
 
   std::string title_;
@@ -288,17 +320,12 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   // than re-queried from SDL (SDL_GPU has no "get texture info" query).
   std::unordered_map<SDL_GPUTexture*, std::pair<uint32_t, uint32_t>> dynamic_texture_dims_;
 
-  // Reused, grown-on-demand scratch buffers for draw_gpu()'s per-call
-  // vertex/index/upload data -- created once and re-uploaded with
-  // cycle=true (letting SDL_GPU internally version the backing memory
-  // instead of stalling on in-flight GPU work from a previous draw), not
-  // allocated/destroyed per draw call.
-  SDL_GPUBuffer* vertex_scratch_ = nullptr;
-  uint32_t vertex_scratch_capacity_ = 0;
-  SDL_GPUBuffer* index_scratch_ = nullptr;
-  uint32_t index_scratch_capacity_ = 0;
-  SDL_GPUTransferBuffer* upload_transfer_ = nullptr;
-  uint32_t upload_transfer_capacity_ = 0;
+  // draw_gpu()'s vertices and indices (spec/07_rendering/DESIGN.md's
+  // "Geometry upload"): appended to the current slot, uploaded by one copy
+  // pass before the frame's commands are submitted.
+  std::vector<std::unique_ptr<geometry_slot>> geometry_slots_;
+  geometry_slot* geometry_ = nullptr; ///< null until the first draw after a submit
+  uint64_t geometry_order_ = 0;
 
 #ifdef WISH_AUTOMATION_ENABLED
   // ── automation ────────────────────────────────────────────────────────────

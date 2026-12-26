@@ -216,6 +216,9 @@ class object_parent : public bison::userdata {
  public:
   object* parent = nullptr;
   layer* owning_layer = nullptr;
+  /// The object's key in the layer's `"objects"` (top-level objects only),
+  /// which breaks ties between equal `"sibling_order"`s.
+  bison::key_t entry{0U};
 };
 
 /**

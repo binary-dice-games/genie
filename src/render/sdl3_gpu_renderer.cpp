@@ -94,6 +94,11 @@ SDL_GPUVertexElementFormat to_sdl_format(gpu_vertex_attr::format fmt) {
   return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
 }
 
+/// Size of one geometry chunk; a larger upload gets a chunk of its own size.
+constexpr uint32_t kGeometryChunkBytes = 4u << 20;
+/// Submits whose geometry may be in flight before the oldest is waited for.
+constexpr size_t kMaxGeometrySlots = 8;
+
 // One shared color format for every G-buffer/lit-result target; there is no
 // depth attachment (spec/28_unified_deferred_rendering/DESIGN.md).
 constexpr SDL_GPUTextureFormat kColorTargetFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -251,14 +256,7 @@ void sdl3_gpu_renderer::teardown() {
   }
   pipeline_cache_.clear();
 
-  if (vertex_scratch_)
-    SDL_ReleaseGPUBuffer(device_, vertex_scratch_);
-  if (index_scratch_)
-    SDL_ReleaseGPUBuffer(device_, index_scratch_);
-  if (upload_transfer_)
-    SDL_ReleaseGPUTransferBuffer(device_, upload_transfer_);
-  vertex_scratch_ = index_scratch_ = nullptr;
-  upload_transfer_ = nullptr;
+  release_geometry();
 
   if (download_transfer_)
     SDL_ReleaseGPUTransferBuffer(device_, download_transfer_);
@@ -384,10 +382,16 @@ void sdl3_gpu_renderer::end_frame() {
   ImDrawData* draw_data = ImGui::GetDrawData();
   report_backend_counters(
       draw_data, resident_textures_, resident_texture_bytes_, target_groups_, persistent_groups_);
-  publish_backend_memory(draw_data, texture_dims_, dynamic_texture_dims_,
+  publish_backend_memory(
+      draw_data,
+      texture_dims_,
+      dynamic_texture_dims_,
       [](auto* tex) { return static_cast<const void*>(tex); },
-      {{"Sprite vertex buffer", vertex_scratch_capacity_}, {"Sprite index buffer", index_scratch_capacity_},
-          {"Upload staging buffer", upload_transfer_capacity_}, {"Capture staging buffer", download_transfer_capacity_}}, target_groups_, persistent_groups_);
+      {{"Sprite geometry buffers", geometry_bytes()},
+       {"Upload staging buffers", geometry_bytes()},
+       {"Capture staging buffer", download_transfer_capacity_}},
+      target_groups_,
+      persistent_groups_);
 
   Uint32 sw = 0, sh = 0;
   SDL_GPUTexture* swapchain_tex = nullptr;
@@ -436,13 +440,8 @@ void sdl3_gpu_renderer::end_frame() {
         SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
         SDL_EndGPUCopyPass(copy_pass);
 
-        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
-        cmd_ = nullptr;
-        if (fence) {
-          SDL_WaitForGPUFences(device_, true, &fence, 1);
-          SDL_ReleaseGPUFence(device_, fence);
+        if (submit_frame_commands(/*wait=*/true))
           rgba = read_download_rgba(sw, sh);
-        }
       }
       complete_frame_captures(sw, sh, std::move(rgba));
     }
@@ -450,8 +449,7 @@ void sdl3_gpu_renderer::end_frame() {
 
   perf::monitor::instance().begin_present();
   if (cmd_)
-    SDL_SubmitGPUCommandBuffer(cmd_);
-  cmd_ = nullptr;
+    submit_frame_commands(/*wait=*/false);
   perf::monitor::instance().end_present();
 }
 
@@ -512,36 +510,53 @@ ImTextureID sdl3_gpu_renderer::get_or_load_texture(const std::string& src, const
 
 void sdl3_gpu_renderer::upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height,
     const void* pixels) {
-  uint32_t byte_size = width * height * 4u;
+  // cycle=true: SDL_GPU versions the backing memory instead of stalling on
+  // GPU work still reading the previous contents, which matters for
+  // update_dynamic_texture(): the texture may be bound by an earlier draw.
+  upload_texture_region(tex, width, 0, height, pixels, /*cycle=*/true);
+}
+
+void sdl3_gpu_renderer::upload_texture_region(
+    SDL_GPUTexture* tex,
+    uint32_t width,
+    uint32_t y,
+    uint32_t rows,
+    const void* pixels,
+    bool cycle) {
+  const uint32_t byte_size = width * rows * 4u;
   SDL_GPUTransferBufferCreateInfo transfer_info{};
   transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
   transfer_info.size = byte_size;
   SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
-  void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
+  void* mapped = transfer ? SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false) : nullptr;
+  if (!mapped) {
+    if (transfer)
+      SDL_ReleaseGPUTransferBuffer(device_, transfer);
+    return;
+  }
   std::memcpy(mapped, pixels, byte_size);
   SDL_UnmapGPUTransferBuffer(device_, transfer);
 
-  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
-  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
+  // A copy pass cannot open inside a render pass, nor can there be one
+  // without a command buffer (loads outside a frame).
+  const bool own = !cmd_ || current_render_pass_;
+  SDL_GPUCommandBuffer* cmd = own ? SDL_AcquireGPUCommandBuffer(device_) : cmd_;
+  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
   SDL_GPUTextureTransferInfo src_info{};
   src_info.transfer_buffer = transfer;
-  src_info.offset = 0;
   src_info.pixels_per_row = width;
-  src_info.rows_per_layer = height;
+  src_info.rows_per_layer = rows;
   SDL_GPUTextureRegion dst_region{};
   dst_region.texture = tex;
+  dst_region.y = y;
   dst_region.w = width;
-  dst_region.h = height;
+  dst_region.h = rows;
   dst_region.d = 1;
-  // cycle=true: SDL_GPU internally versions the backing memory instead of
-  // stalling on any GPU work still reading the texture's previous contents
-  // -- important for update_dynamic_texture(), which re-uploads to the same
-  // texture every frame while it may still be bound as a sampler in a
-  // draw_gpu() call from an earlier, not-yet-retired frame.
-  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, /*cycle=*/true);
+  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, cycle);
   SDL_EndGPUCopyPass(copy_pass);
-  SDL_SubmitGPUCommandBuffer(upload_cmd);
-
+  if (own)
+    submit(cmd);
+  // Released once the GPU is done with it.
   SDL_ReleaseGPUTransferBuffer(device_, transfer);
 }
 
@@ -565,32 +580,14 @@ void sdl3_gpu_renderer::upload_texture_rows(
     it = partial_textures_.emplace(src, SDL_CreateGPUTexture(device_, &tex_info)).first;
   }
 
-  const uint32_t byte_size = static_cast<uint32_t>(width) * static_cast<uint32_t>(rows) * 4u;
-  SDL_GPUTransferBufferCreateInfo transfer_info{};
-  transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  transfer_info.size = byte_size;
-  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
-  void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
-  std::memcpy(mapped, rgba + static_cast<size_t>(first_row) * static_cast<size_t>(width) * 4u, byte_size);
-  SDL_UnmapGPUTransferBuffer(device_, transfer);
-
-  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
-  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
-  SDL_GPUTextureTransferInfo src_info{};
-  src_info.transfer_buffer = transfer;
-  src_info.pixels_per_row = static_cast<Uint32>(width);
-  src_info.rows_per_layer = static_cast<Uint32>(rows);
-  SDL_GPUTextureRegion dst_region{};
-  dst_region.texture = it->second;
-  dst_region.y = static_cast<Uint32>(first_row);
-  dst_region.w = static_cast<Uint32>(width);
-  dst_region.h = static_cast<Uint32>(rows);
-  dst_region.d = 1;
   // No cycling: it would discard the rows uploaded before this band.
-  SDL_UploadToGPUTexture(copy_pass, &src_info, &dst_region, /*cycle=*/false);
-  SDL_EndGPUCopyPass(copy_pass);
-  SDL_SubmitGPUCommandBuffer(upload_cmd);
-  SDL_ReleaseGPUTransferBuffer(device_, transfer);
+  upload_texture_region(
+      it->second,
+      static_cast<uint32_t>(width),
+      static_cast<uint32_t>(first_row),
+      static_cast<uint32_t>(rows),
+      rgba + static_cast<size_t>(first_row) * static_cast<size_t>(width) * 4u,
+      /*cycle=*/false);
 
   if (first_row + rows >= height) {
     texture_cache_[src] = reinterpret_cast<ImTextureID>(it->second);
@@ -752,12 +749,10 @@ bool sdl3_gpu_renderer::read_gpu_target(gpu_target_group targets, int color_inde
   SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
   SDL_EndGPUCopyPass(copy_pass);
 
-  SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
+  const bool submitted = submit_frame_commands(/*wait=*/true);
   cmd_ = SDL_AcquireGPUCommandBuffer(device_);
   bool ok = false;
-  if (fence) {
-    SDL_WaitForGPUFences(device_, true, &fence, 1);
-    SDL_ReleaseGPUFence(device_, fence);
+  if (submitted) {
     if (void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false)) {
       if (hdr) {
         // RGBA16F: clamp each half to [0, 1] and quantize, as glReadPixels
@@ -901,47 +896,150 @@ gpu_pipeline_id sdl3_gpu_renderer::create_gpu_pipeline(const gpu_pipeline_desc& 
   return reinterpret_cast<gpu_pipeline_id>(&inserted_it->second);
 }
 
-SDL_GPUBuffer* sdl3_gpu_renderer::upload_scratch_buffer(
-    SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size_bytes, SDL_GPUBuffer*& scratch,
-    uint32_t& scratch_capacity) {
-  if (!scratch || scratch_capacity < size_bytes) {
-    if (scratch)
-      SDL_ReleaseGPUBuffer(device_, scratch);
-    SDL_GPUBufferCreateInfo buf_info{};
-    buf_info.usage = usage;
-    buf_info.size = size_bytes;
-    scratch = SDL_CreateGPUBuffer(device_, &buf_info);
-    scratch_capacity = size_bytes;
+// ── Geometry upload ──────────────────────────────────────────────────────────
+
+SDL_GPUBufferBinding sdl3_gpu_renderer::push_geometry(const void* data, uint32_t size) {
+  if (!geometry_) {
+    // A slot the GPU is done with, else a new one, else wait for the oldest.
+    geometry_slot* oldest = nullptr;
+    for (const auto& slot : geometry_slots_) {
+      if (!slot->fence || SDL_QueryGPUFence(device_, slot->fence)) {
+        geometry_ = slot.get();
+        break;
+      }
+      if (!oldest || slot->order < oldest->order)
+        oldest = slot.get();
+    }
+    if (!geometry_ && geometry_slots_.size() < kMaxGeometrySlots) {
+      geometry_slots_.push_back(std::make_unique<geometry_slot>());
+      geometry_ = geometry_slots_.back().get();
+    }
+    if (!geometry_) {
+      SDL_WaitForGPUFences(device_, true, &oldest->fence, 1);
+      geometry_ = oldest;
+    }
+    if (geometry_->fence) {
+      SDL_ReleaseGPUFence(device_, geometry_->fence);
+      geometry_->fence = nullptr;
+    }
+    geometry_->at = 0;
+    for (geometry_chunk& chunk : geometry_->chunks)
+      chunk.used = 0;
   }
 
-  if (!upload_transfer_ || upload_transfer_capacity_ < size_bytes) {
-    if (upload_transfer_)
-      SDL_ReleaseGPUTransferBuffer(device_, upload_transfer_);
+  auto& chunks = geometry_->chunks;
+  size_t& at = geometry_->at;
+  while (at < chunks.size() && chunks[at].size - chunks[at].used < size)
+    ++at;
+  if (at == chunks.size()) {
+    geometry_chunk chunk;
+    chunk.size = std::max(kGeometryChunkBytes, size);
     SDL_GPUTransferBufferCreateInfo transfer_info{};
     transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-    transfer_info.size = size_bytes;
-    upload_transfer_ = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
-    upload_transfer_capacity_ = size_bytes;
+    transfer_info.size = chunk.size;
+    chunk.staging = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
+    SDL_GPUBufferCreateInfo buffer_info{};
+    buffer_info.usage = SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX;
+    buffer_info.size = chunk.size;
+    chunk.buffer = SDL_CreateGPUBuffer(device_, &buffer_info);
+    if (!chunk.staging || !chunk.buffer) {
+      if (chunk.staging)
+        SDL_ReleaseGPUTransferBuffer(device_, chunk.staging);
+      if (chunk.buffer)
+        SDL_ReleaseGPUBuffer(device_, chunk.buffer);
+      return SDL_GPUBufferBinding{nullptr, 0};
+    }
+    chunks.push_back(chunk);
   }
 
-  void* mapped = SDL_MapGPUTransferBuffer(device_, upload_transfer_, /*cycle=*/true);
-  std::memcpy(mapped, data, size_bytes);
-  SDL_UnmapGPUTransferBuffer(device_, upload_transfer_);
+  geometry_chunk& chunk = chunks[at];
+  if (!chunk.mapped) // no cycling: the slot's fence says the GPU is done
+    chunk.mapped = static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(device_, chunk.staging, /*cycle=*/false));
+  if (!chunk.mapped)
+    return SDL_GPUBufferBinding{nullptr, 0};
+  std::memcpy(chunk.mapped + chunk.used, data, size);
+  const SDL_GPUBufferBinding binding{chunk.buffer, chunk.used};
+  chunk.used = std::min(chunk.size, (chunk.used + size + 15u) & ~15u);
+  return binding;
+}
 
-  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
-  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
-  SDL_GPUTransferBufferLocation src{};
-  src.transfer_buffer = upload_transfer_;
-  src.offset = 0;
-  SDL_GPUBufferRegion dst{};
-  dst.buffer = scratch;
-  dst.offset = 0;
-  dst.size = size_bytes;
-  SDL_UploadToGPUBuffer(copy_pass, &src, &dst, /*cycle=*/true);
-  SDL_EndGPUCopyPass(copy_pass);
-  SDL_SubmitGPUCommandBuffer(upload_cmd);
+void sdl3_gpu_renderer::submit(SDL_GPUCommandBuffer* cmd) {
+  perf::count(perf::counter_id::gpu_submits, 1);
+  SDL_SubmitGPUCommandBuffer(cmd);
+}
 
-  return scratch;
+bool sdl3_gpu_renderer::submit_frame_commands(bool wait) {
+  // SDL_GPU runs command buffers in submit order, so this one copy pass makes
+  // the data there for every draw recorded in cmd_.
+  if (geometry_) {
+    SDL_GPUCommandBuffer* upload = nullptr;
+    SDL_GPUCopyPass* copy_pass = nullptr;
+    for (geometry_chunk& chunk : geometry_->chunks) {
+      if (!chunk.mapped)
+        continue;
+      SDL_UnmapGPUTransferBuffer(device_, chunk.staging);
+      chunk.mapped = nullptr;
+      if (!copy_pass) {
+        upload = SDL_AcquireGPUCommandBuffer(device_);
+        copy_pass = SDL_BeginGPUCopyPass(upload);
+      }
+      SDL_GPUTransferBufferLocation src{chunk.staging, 0};
+      SDL_GPUBufferRegion dst{chunk.buffer, 0, chunk.used};
+      SDL_UploadToGPUBuffer(copy_pass, &src, &dst, /*cycle=*/false);
+    }
+    if (copy_pass) {
+      SDL_EndGPUCopyPass(copy_pass);
+      submit(upload);
+    }
+  }
+
+  SDL_GPUCommandBuffer* cmd = cmd_;
+  cmd_ = nullptr;
+  if (!geometry_ && !wait) {
+    submit(cmd);
+    return true;
+  }
+  perf::count(perf::counter_id::gpu_submits, 1);
+  SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+  if (fence && wait)
+    SDL_WaitForGPUFences(device_, true, &fence, 1);
+  if (geometry_) {
+    if (!fence) // never reuse memory the GPU may still read
+      SDL_WaitForGPUIdle(device_);
+    geometry_->fence = fence;
+    geometry_->order = ++geometry_order_;
+    geometry_ = nullptr;
+  } else if (fence) {
+    SDL_ReleaseGPUFence(device_, fence);
+  }
+  return fence != nullptr;
+}
+
+void sdl3_gpu_renderer::release_geometry() {
+  if (!device_ || geometry_slots_.empty())
+    return;
+  SDL_WaitForGPUIdle(device_);
+  for (const auto& slot : geometry_slots_) {
+    if (slot->fence)
+      SDL_ReleaseGPUFence(device_, slot->fence);
+    for (geometry_chunk& chunk : slot->chunks) {
+      if (chunk.mapped)
+        SDL_UnmapGPUTransferBuffer(device_, chunk.staging);
+      SDL_ReleaseGPUTransferBuffer(device_, chunk.staging);
+      SDL_ReleaseGPUBuffer(device_, chunk.buffer);
+    }
+  }
+  geometry_slots_.clear();
+  geometry_ = nullptr;
+}
+
+uint64_t sdl3_gpu_renderer::geometry_bytes() const {
+  uint64_t bytes = 0;
+  for (const auto& slot : geometry_slots_) {
+    for (const geometry_chunk& chunk : slot->chunks)
+      bytes += chunk.size;
+  }
+  return bytes;
 }
 
 void sdl3_gpu_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count,
@@ -956,14 +1054,11 @@ void sdl3_gpu_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_da
   uint32_t vbytes = compiled->vertex_stride * static_cast<uint32_t>(vertex_count);
   uint32_t ibytes = static_cast<uint32_t>(index_count) * sizeof(uint16_t);
 
-  SDL_GPUBuffer* vbuf = upload_scratch_buffer(
-      SDL_GPU_BUFFERUSAGE_VERTEX, vertex_data, vbytes, vertex_scratch_, vertex_scratch_capacity_);
-  SDL_GPUBuffer* ibuf =
-      upload_scratch_buffer(SDL_GPU_BUFFERUSAGE_INDEX, indices, ibytes, index_scratch_, index_scratch_capacity_);
-
-  SDL_GPUBufferBinding vbinding{vbuf, 0};
+  const SDL_GPUBufferBinding vbinding = push_geometry(vertex_data, vbytes);
+  const SDL_GPUBufferBinding ibinding = push_geometry(indices, ibytes);
+  if (!vbinding.buffer || !ibinding.buffer)
+    return;
   SDL_BindGPUVertexBuffers(current_render_pass_, 0, &vbinding, 1);
-  SDL_GPUBufferBinding ibinding{ibuf, 0};
   SDL_BindGPUIndexBuffer(current_render_pass_, &ibinding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
 
   if (!textures.empty()) {
@@ -1015,30 +1110,8 @@ ImTextureID sdl3_gpu_renderer::create_solid_texture(uint8_t r, uint8_t g, uint8_
   tex_info.sample_count = SDL_GPU_SAMPLECOUNT_1;
   SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &tex_info);
 
-  uint8_t pixel[4] = {r, g, b, a};
-  SDL_GPUTransferBufferCreateInfo transfer_info{};
-  transfer_info.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  transfer_info.size = sizeof(pixel);
-  SDL_GPUTransferBuffer* transfer = SDL_CreateGPUTransferBuffer(device_, &transfer_info);
-  void* mapped = SDL_MapGPUTransferBuffer(device_, transfer, /*cycle=*/false);
-  std::memcpy(mapped, pixel, sizeof(pixel));
-  SDL_UnmapGPUTransferBuffer(device_, transfer);
-
-  SDL_GPUCommandBuffer* upload_cmd = SDL_AcquireGPUCommandBuffer(device_);
-  SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(upload_cmd);
-  SDL_GPUTextureTransferInfo src{};
-  src.transfer_buffer = transfer;
-  src.pixels_per_row = 1;
-  src.rows_per_layer = 1;
-  SDL_GPUTextureRegion dst{};
-  dst.texture = tex;
-  dst.w = 1;
-  dst.h = 1;
-  dst.d = 1;
-  SDL_UploadToGPUTexture(copy_pass, &src, &dst, /*cycle=*/false);
-  SDL_EndGPUCopyPass(copy_pass);
-  SDL_SubmitGPUCommandBuffer(upload_cmd);
-  SDL_ReleaseGPUTransferBuffer(device_, transfer);
+  const uint8_t pixel[4] = {r, g, b, a};
+  upload_texture_region(tex, 1, 0, 1, pixel, /*cycle=*/false);
 
   ImTextureID id = reinterpret_cast<ImTextureID>(tex);
   solid_texture_cache_[key] = id;

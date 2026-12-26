@@ -2,8 +2,12 @@
 /// @file component.cpp
 /// @brief Registers the Component prototype in the "genie" bison namespace.
 #include "src/scene/component.hpp"
-#include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/scene/layer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scripting/script_attributes.hpp"
+
+#include "src/rmi/shared/constants.hpp"
 
 #include <array>
 #include <atomic>
@@ -38,6 +42,15 @@ bool has_component_alias(key_t base) {
   return false;
 }
 
+void component::queue_sprite_sync() const {
+  auto owner = std::dynamic_pointer_cast<component_owner>(getUserdata());
+  if (!owner || !owner->owner)
+    return;
+  auto ud = std::dynamic_pointer_cast<object_parent>(owner->owner->getUserdata());
+  if (ud && ud->owning_layer)
+    ud->owning_layer->queue_sprite_sync(*owner->owner);
+}
+
 void register_component() {
   auto proto = dynamic_ptr{"Component"_rkey, {}};
   // Every field/method of this class and its subclasses is reachable from
@@ -46,6 +59,23 @@ void register_component() {
   (*proto)[dynamic::CLASS].addAttribute(attr<DisplayName>("Component"));
   (*proto)[dynamic::CLASS].addAttribute(attr<EditorIcon>(genie_icon("component")));
   (*proto)[dynamic::CLASS].addAttribute(attr<Description>("Base class for scene-object components."));
+  // A remote "set" writes fields directly: report it like any other change,
+  // so culling and sprite synchronization see it (bison's __setter hook runs
+  // before the patch is applied; both act later).
+  proto->addMethod(rmi::shared::constants::HOOK_SETTER, method{[](dynamic& self, const dynamic& p) -> dynamic {
+                     if (auto owner = std::dynamic_pointer_cast<component_owner>(self.getUserdata());
+                         owner && owner->owner) {
+                       auto ud = std::dynamic_pointer_cast<object_parent>(owner->owner->getUserdata());
+                       if (ud && ud->owning_layer)
+                         ud->owning_layer->mark_dirty(*owner->owner);
+                     }
+                     dynamic patch;
+                     p.forEach([&patch](key_t k, const field& f) {
+                       if (k != dynamic::CLASS && k != dynamic::PARENT && k != dynamic::NAMESPACE)
+                         patch[k] = f;
+                     });
+                     return patch;
+                   }});
   dynamic::addClass(
       "genie"_key, std::move(proto), key_t{0U}, dynamic::make_factory<component>("genie"_key, "Component"_key));
 }

@@ -96,8 +96,10 @@ void object::set_component(key_t class_key, dynamic_ptr comp) {
     comp->setUserdata(std::move(owner_ud));
   }
   set_collection_entry(*this, "components"_key, class_key, std::move(comp));
-  if (auto* owning_layer = find_owning_layer(*this))
-    owning_layer->invalidate_component_index();
+  if (auto* owning_layer = find_owning_layer(*this)) {
+    owning_layer->invalidate_component_index(/*resync_sprites=*/false);
+    owning_layer->queue_sprite_sync(*this);
+  }
 }
 
 component* object::find_component(key_t class_key) const {
@@ -122,8 +124,10 @@ component* object::find_component(key_t class_key) const {
 
 void object::remove_component(key_t class_key) {
   remove_collection_entry(*this, "components"_key, class_key);
-  if (auto* owning_layer = find_owning_layer(*this))
-    owning_layer->invalidate_component_index();
+  if (auto* owning_layer = find_owning_layer(*this)) {
+    owning_layer->invalidate_component_index(/*resync_sprites=*/false);
+    owning_layer->queue_sprite_sync(*this);
+  }
 }
 
 void object::add_child(key_t name, dynamic_ptr child) {

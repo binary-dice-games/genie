@@ -73,6 +73,15 @@ class light_component : public component {
     return result;
   }
 
+  /// @brief Whether the last view lit used this light, which favours it
+  ///        again (`select_lights()`). Never serialized.
+  bool chosen() const {
+    return chosen_;
+  }
+  void set_chosen(bool chosen) {
+    chosen_ = chosen;
+  }
+
   /// @brief Cached `get_as<key_t>("light_type"_key, "Point"_key)`.
   bison::key_t light_type() const {
     return cached_field_or<bison::key_t>(*this, light_type_field_, bison::key_t{"light_type"}, bison::key_t{"Point"});
@@ -162,6 +171,7 @@ class light_component : public component {
   }
 
  private:
+  bool chosen_ = false;
   mutable bison::field* light_type_field_ = nullptr;
   mutable bison::field* color_field_ = nullptr;
   mutable bison::field* intensity_field_ = nullptr;

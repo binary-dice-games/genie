@@ -151,6 +151,10 @@ class script_runtime {
   std::optional<bison::field> storage_value(const std::string& key);
   /// @brief Number of live Behaviour instances.
   std::size_t instance_count();
+
+  /// @brief How often the active and global scenes were walked for scripts:
+  ///        only after their objects or components changed. For tests.
+  std::uint64_t scene_walks();
   /// @brief Public primitive attributes of a slot's instance as of the last
   ///        tick (DESIGN 7.6), plus `"net"`: the object's NetVars
   ///        (spec/39_networking section 12.3); null if no such instance.

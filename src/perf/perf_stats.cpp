@@ -42,6 +42,7 @@ bool per_view_counter(counter_id id) {
     case counter_id::particles_drawn:
     case counter_id::lights_total:
     case counter_id::lights_in_view:
+    case counter_id::lights_dropped:
     case counter_id::shadow_lights:
     case counter_id::shadow_casters:
     case counter_id::shadow_lights_dropped:

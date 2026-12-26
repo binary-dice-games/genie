@@ -32,6 +32,7 @@
 #include <context/file_service.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -48,7 +49,6 @@ constexpr int kThumbnailSize = 128;
 constexpr int kAssetRenderSize = 2 * kThumbnailSize; ///< Of effects and shaders.
 constexpr int kAssetSlot = 8000; ///< Pass slot, clear of the views of the frame.
 constexpr const char* kAssetPreviewKeyword = "genie:asset_preview"; ///< Of the PNG text chunk.
-constexpr int kMaxFramesPerJob = 240; ///< gives up waiting for asset loads
 const key_t kScratchScene{"__thumbnail_scene"};
 
 bool has_suffix(const std::string& s, const std::string& suffix) {
@@ -317,13 +317,13 @@ void thumbnail_generator::step_asset(wish::imgui_renderer& r, context& gs) {
   if (status == asset_preview_scene::status::failed)
     return give_up(error);
   if (status == asset_preview_scene::status::loading) {
-    if (j.frames >= kMaxFramesPerJob)
+    if (stalled(gs))
       give_up("it does not load");
     return;
   }
   if (j.next_frame < 0) {
     const bool warm = preview.warm_up(r, gs, kAssetRenderSize);
-    if (warm || j.frames >= kMaxFramesPerJob)
+    if (warm || stalled(gs))
       j.next_frame = 0;
     return;
   }
@@ -378,6 +378,17 @@ thumbnail_generator& thumbnails_of(context& gs) {
     gs.thumbnails = std::make_shared<thumbnail_generator>();
   gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
   return *gs.thumbnails;
+}
+
+bool thumbnail_generator::stalled(const context& gs) {
+  job& j = *current_;
+  const size_t loading = gs.asset_manager ? gs.asset_manager->loading_count() : 0;
+  const auto now = std::chrono::steady_clock::now();
+  if (loading != j.loading) {
+    j.loading = loading;
+    j.progressed = now;
+  }
+  return now - j.progressed >= stall_limit_;
 }
 
 void thumbnail_generator::pump(wish::imgui_renderer& r, context& gs) {
@@ -497,7 +508,7 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   }
   if (!bounded && !camera) {
     // Meshes can size themselves from an image that is still decoding: retry.
-    if (j.frames >= kMaxFramesPerJob) {
+    if (stalled(gs)) {
       log_warning(kLogAssets, "thumbnail: nothing to draw for " + j.path);
       current_.reset();
     }
@@ -557,7 +568,7 @@ void thumbnail_generator::step(wish::imgui_renderer& r, context& gs) {
   const bool idle_after = !gs.asset_manager || gs.asset_manager->loading_count() == 0;
   // Final once an earlier render has already requested every asset and
   // nothing was loading before or after this one (or we ran out of patience).
-  if ((idle_before && idle_after && j.renders >= 2) || j.frames >= kMaxFramesPerJob)
+  if ((idle_before && idle_after && j.renders >= 2) || stalled(gs))
     finish(gs, true, std::move(rgba));
 }
 

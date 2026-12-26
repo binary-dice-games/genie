@@ -299,6 +299,17 @@ cached objects instead of recreating them. G-buffer color targets use
 `flush_draw_list()` (wish's forward-only virtuals) are left at the base
 no-op. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 
+**Geometry upload** (spec/66 BUG-1). Each draw appends its vertices and
+indices to CPU-side 4 MB chunks and binds that range. All chunks of a
+submission are copied to the GPU in one copy pass, in a command buffer
+submitted just before the drawing one, whose fence is kept with the set of
+chunks ("slot"). A slot is reused once its fence has signalled; with 8 slots in
+flight the renderer waits. So the memory is bounded and a frame needs at most
+three submits, however many draws it has. Texture uploads are recorded into the
+open drawing command buffer where possible; they are not deferred to the
+geometry's copy pass, because a cycling upload would change the backing of
+draws already recorded.
+
 **Automation.** Implements `wish::automation::automation_backend` (same
 `#ifdef WISH_AUTOMATION_ENABLED`-gated interface `wish::sdl3_renderer`
 implements) so the `genie` app (`--screenshot`) and in-process C++ tests can
@@ -381,6 +392,23 @@ frame capture's readback, a plain `glReadPixels()` against the
 default framebuffer right after `ImGui_ImplOpenGL3_RenderDrawData()`, with a
 manual row flip (GL's bottom-left origin vs. PNG's top-down), no GPU
 copy-pass/fence round trip needed.
+
+**Raised objects** (spec/66 BUG-2). The index holds floor boxes, but an object
+with a height is drawn that far up the screen. `layer::cull_rect()` grows a
+query rectangle by the range of `placed_height()` over the layer's indexed
+objects (`view_2d::raised_reach()`, correct in turned and isometric views);
+drawing, shadow casters and picking query through it, and text checks its own
+height. The range only grows until the index is rebuilt. Code that changes a
+height must mark the object dirty (`pose_component::set_z()` does).
+
+**Light limit** (spec/66 BUG-3, LGT-1). The lighting pass takes 16 lights.
+While the scene's visible lights fit, all are used. Above that, Point lights
+whose range misses the view are left out; if still too many, the ambient lights
+are summed into one slot, then Directional lights come first and Point lights
+by intensity x luminance x covered view area, the ones used last frame favoured
+by 10% so the choice does not flicker (`light_selection.hpp`). Occlusion and
+shadows are prepared for the chosen lights only; the rest are counted
+(`lights_dropped`) and reported by the performance panel.
 
 ## Per-cell image resolution order
 

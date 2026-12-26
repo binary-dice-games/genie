@@ -107,8 +107,7 @@ void create_layer_command::undo(context& ctx) {
   scene_ptr sc = ctx.scene_manager ? ctx.scene_manager->find(scene_name_) : nullptr;
   if (!sc)
     return;
-  remove_collection_entry(*sc, "layers"_key, key_t{name_});
-  sc->refresh_layers_order();
+  sc->remove_layer(key_t{name_});
 }
 
 // ── rename / remove / reorder ───────────────────────────────────────────────
@@ -223,8 +222,7 @@ void remove_layer_command::redo(context& ctx) {
   if (auto* layers = sc->findField<dynamic_ptr>("layers"_key); layers && *layers)
     if (auto* f = (*layers)->findField<dynamic_ptr>(layer_key_))
       layer_ = *f;
-  remove_collection_entry(*sc, "layers"_key, layer_key_);
-  sc->refresh_layers_order();
+  sc->remove_layer(layer_key_);
   if (sketch_ && previous_active_ == name_) {
     auto remaining = sketch_layers(*sc);
     (*sc)["active_sketch"_key] = remaining.empty() ? std::string{} : remaining.front().first;

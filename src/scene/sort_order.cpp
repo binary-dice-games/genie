@@ -137,11 +137,30 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     return;
 
   // Top-level hierarchy index, only Index mode needs it.
+  // Only the order among what is visible matters (per-tile cells, which
+  // compare by position, exist on YSort and Axis layers only), so just the
+  // visible groups are ranked: no cost for the rest of the layer, and nothing
+  // to invalidate when a "sibling_order" is written.
   std::unordered_map<object*, int32_t> top_index;
   if (mode == sort_mode::Index) {
-    auto top = ordered_entries(lyr, "objects"_key);
-    for (size_t i = 0; i < top.size(); ++i)
-      top_index.emplace(top[i].second, static_cast<int32_t>(i));
+    struct root_order {
+      int32_t order;
+      hash_t entry;
+      object* root;
+    };
+    std::vector<root_order> roots;
+    for (const auto& cell : cells) {
+      object& root = group_root(*cell.obj);
+      if (!top_index.try_emplace(&root, 0).second)
+        continue;
+      auto ud = std::dynamic_pointer_cast<object_parent>(root.getUserdata());
+      roots.push_back({root.get_as<int32_t>("sibling_order"_key, 0), ud ? ud->entry.id : 0U, &root});
+    }
+    std::sort(roots.begin(), roots.end(), [](const root_order& a, const root_order& b) {
+      return a.order != b.order ? a.order < b.order : a.entry < b.entry;
+    });
+    for (size_t i = 0; i < roots.size(); ++i)
+      top_index[roots[i].root] = static_cast<int32_t>(i);
   }
 
   // One key per visible group; the in-group order only for groups that
