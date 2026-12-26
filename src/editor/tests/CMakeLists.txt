@@ -17,6 +17,7 @@ genie_add_test(genie_editor_tests
   test_play_mode.cpp
   test_log_window.cpp
   test_object_templates.cpp
+  test_asset_drop.cpp
   test_prefab_commands.cpp
   test_prefab_ui.cpp
   test_tile_palette_window.cpp

@@ -7,9 +7,11 @@
  */
 #pragma once
 
+#include "src/editor/asset_drop.hpp"
 #include "src/editor/object_templates.hpp"
 
 #include "src/editor/editor_ui_util.hpp"
+#include "src/editor/scene_edits.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/events/event.hpp"
 
@@ -175,9 +177,14 @@ class hierarchy_window : public wish::form {
   void select_row(context& gs, int32_t idx, bool ctrl, bool shift);
   void on_row_dropped(context& gs, int32_t target_idx, const bison::dynamic& payload);
   void create_child(context& gs, size_t choice, const hierarchy_row& parent);
+  /// Creates the object of a dropped Assets-panel tile at @p at, moves it
+  /// @p beside a row when set, and selects it. @return Whether it was made.
+  bool create_from_dropped_asset(context& gs, const asset_drop_target& at, const bison::dynamic& payload,
+      const std::optional<object_drop>& beside = std::nullopt);
   void run_row_action(context& gs, const menu_binding& binding);
 
   wish::ui_element_ptr tree_ptr_;
+  bison::key_t tree_id_{}; ///< The row list: assets dropped below the rows.
   wish::ui_element_ptr btn_create_ptr_;
   wish::ui_element_ptr search_ptr_;
   bison::key_t window_id_;

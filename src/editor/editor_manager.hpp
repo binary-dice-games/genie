@@ -713,6 +713,11 @@ class editor_manager : public bison::dynamic {
   void set_tile_brush_size(int32_t size);
   int32_t tile_brush_size() const;
 
+  /// @brief Counts the tile tool's strokes. Each one picks its random tiles
+  ///        and stamp variants afresh, so painting over a cell again rerolls it.
+  uint32_t tile_roll() const { return tile_roll_.load(std::memory_order_relaxed); }
+  void advance_tile_roll() { tile_roll_.fetch_add(1, std::memory_order_relaxed); }
+
   /// @brief Toggles the tile grid overlay drawn over the selected tilemap.
   void set_show_tile_grid(bool show);
   bool show_tile_grid() const;
@@ -998,6 +1003,7 @@ class editor_manager : public bison::dynamic {
   bison::synchronized<tile_tool> tile_tool_{tile_tool::none};
   bison::synchronized<tile_brush> tile_brush_{};
   bison::synchronized<int32_t> tile_brush_size_{1};
+  std::atomic<uint32_t> tile_roll_{0};
   bison::synchronized<bool> show_tile_grid_{true};
   std::atomic<tile_surface> tile_surface_{tile_surface::floor};
   std::atomic<int32_t> tile_ramp_rise_{-1}; ///< A `view_heading`, -1: the view's.

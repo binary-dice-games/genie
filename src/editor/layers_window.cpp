@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file layers_window.cpp
 /// @brief Implementation of the LayersWindow form.
+#include "src/editor/asset_drop.hpp"
 #include "src/editor/layers_window.hpp"
 #include "src/imgui/ui_scale.hpp"
 
@@ -54,7 +55,7 @@ constexpr const char* kLayersLayout = R"({
         "scene": {
           "type": "TreeNode", "leaf": true, "open_on_arrow": true, "row_buttons": true, "order": 0,
           "drop_type": "GenieAsset",
-          "tooltip": "The scene: click to edit its settings, drop a prefab to add it to the active layer",
+          "tooltip": "The scene: click to edit its settings, drop an asset to add it to the active layer",
           "children": {
             "add_layer": { "type": "Button", "label": "", "tooltip": "Add layer", "order": 0 },
             "add_sketch": { "type": "Button", "label": "", "tooltip": "Add sketch layer", "order": 1 }
@@ -285,7 +286,7 @@ void layers_window::on_event(key_t widget_id, key_t event_name, const dynamic& p
     if (widget_id == scene_id_ && (clicked || event_name == "activated"_key)) {
       em->select_scene(scene_name_);
     } else if (widget_id == scene_id_ && event_name == "dropped"_key) {
-      instantiate_dropped_prefab(gs, payload);
+      create_from_dropped_asset(gs, payload);
     } else if (clicked && (widget_id == add_layer_id_ || widget_id == add_sketch_id_)) {
       add_layer(gs, scene_name_, widget_id == add_sketch_id_);
     } else if (auto row = row_ids_.find(widget_id); row != row_ids_.end()) {
@@ -376,12 +377,11 @@ void layers_window::reorder(context& gs, key_t dragged, key_t target, bool after
   gs.editor_manager->execute(gs, std::make_unique<reorder_layer_command>(scene_name_, moved, index));
 }
 
-void layers_window::instantiate_dropped_prefab(context& gs, const dynamic& payload) {
+void layers_window::create_from_dropped_asset(context& gs, const dynamic& payload) {
   if (payload.get_as<std::string>("type"_key, std::string{}) != "GenieAsset")
     return;
-  const std::string text = payload.get_as<std::string>("payload"_key, std::string{});
-  const auto bar = text.find('|');
-  if (bar == std::string::npos || text.substr(0, bar) != "PrefabAsset")
+  const auto asset = parse_asset_payload(payload.get_as<std::string>("payload"_key, std::string{}));
+  if (!asset)
     return;
   // The active layer, or the first one that can hold objects.
   key_t target = shown_.active;
@@ -391,13 +391,8 @@ void layers_window::instantiate_dropped_prefab(context& gs, const dynamic& paylo
       return;
     target = row->key;
   }
-  const std::string path = text.substr(bar + 1);
-  drop_link_scope link_scope(gs, scene_name_, path); // spec/36 section 6.6
-  auto cmd = std::make_unique<instantiate_prefab_command>(
-      path, scene_name_, target, std::nullopt, std::string{}, std::nullopt);
-  auto* raw = cmd.get();
-  if (gs.editor_manager->execute(gs, std::move(cmd)) && raw->created_id().id != 0U)
-    gs.editor_manager->select(object_ref{scene_name_, raw->created_id()});
+  if (auto created = create_from_asset(gs, scene_name_, *asset, {target, std::nullopt, std::nullopt}))
+    gs.editor_manager->select(*created);
 }
 
 // ── registration ─────────────────────────────────────────────────────────────

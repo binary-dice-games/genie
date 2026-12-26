@@ -374,7 +374,7 @@ command keeps the exact old bytes so undo is exact.
   Completely) and no Delete on prefab nodes; any other row has **Create
   Prefab** (`prefabs/<name>.prefab`). Dropping a `.prefab` on the scene row
   of the Layers panel instantiates it at the top of the active layer.
-- **Scene view:** dropping a `.prefab` on the Scene view (`drop_prefab_at()`,
+- **Scene view:** dropping a `.prefab` on the Scene view (`drop_asset_at()`,
   an ImGui drop target on the viewport image in `genie_ui_renderer.cpp`)
   instantiates it with its root under the cursor: as a child of the primary
   selected object (position mapped into the parent's local space), else at
@@ -523,9 +523,9 @@ command keeps the exact old bytes so undo is exact.
 - **Prefab commands** share one snapshot-and-restore mechanism instead of
   per-command bookkeeping (section 7.2).
 - **UI scope:** a `.prefab` is instantiated by dropping it on the
-  Layers panel's scene row, on the Scene view (section 7.3) or from the Create
-  menu, not on an arbitrary Hierarchy row: wish elements take one
-  `drop_type`, and rows already take Hierarchy drags. The Scene view's drop
+  Layers panel's scene row, on the Scene view (section 7.3), on the Hierarchy
+  or from the Create menu; other asset kinds drop the same way
+  (spec/21_editor_ux/DESIGN.md section 16). The Scene view's drop
   target is drawn by genie's renderer, not by a wish `drop_type`, because the
   drop needs the cursor position. There is no "Select
   Prefab Asset" entry, no `+` badge on added objects and no breadcrumb bar;

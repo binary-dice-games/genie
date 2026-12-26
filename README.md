@@ -108,7 +108,8 @@ neighbours around the open scene, and convert positions between them.
 **Editor.** A docked Unity/Godot-style workspace: layers, hierarchy, reflection-based
 inspector, gizmos, assets with previews (fonts, text, sound, video, scenes,
 worlds, localization strings), undo history, play mode, sketch layers for level
-design and a performance panel.
+design and a performance panel. Drag an asset into the Scene view or the
+Hierarchy to [create an object for it](docs/asset_templates.md).
 [Editor](spec/09_editor/DESIGN.md), [UX](spec/21_editor_ux/DESIGN.md),
 [sketches](docs/sketch.md), [performance](docs/performance.md)
 
@@ -179,6 +180,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [docs/persistence.md](docs/persistence.md) | Saving and loading game progress: slots, the global tree, `genie.Saved`, stashes, the file format. |
 | [docs/packages.md](docs/packages.md) | Asset packages: declarations, linking packages to scenes, building, the packaged player. |
 | [docs/mcp.md](docs/mcp.md) | MCP server: let an AI agent inspect and edit the editor (undoable). |
+| [docs/asset_templates.md](docs/asset_templates.md) | Dropping assets into a scene: what each kind creates, per-project templates. |
 | [docs/prefabs.md](docs/prefabs.md) | Prefabs: linked, overridable object templates (editor, scripts, RMI, MCP, file format). |
 | [docs/agent_metadata.md](docs/agent_metadata.md) | Agent metadata: Agent Info component, `.info` sidecars, tags, search, protecting objects from agents. |
 | [docs/sketch.md](docs/sketch.md) | Sketch layers: drawing tools, symbols, cells, several sketches, what the agent can read. |
