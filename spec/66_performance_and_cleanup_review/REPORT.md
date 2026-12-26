@@ -132,8 +132,8 @@ a preloaded `malloc` at a 5 fps cap: `st_1k_1atlas` 7,400 (3 MB),
 ### 2.3 The prototypes
 
 Two patches against `2b9df95` in `prototypes/`. **They are evidence, not code to
-merge**: they use function statics and globals, and two of them have incomplete
-invalidation, as noted in CPU-2 and CPU-3.
+merge**: they use function statics and globals, and their invalidation is
+incomplete, as noted in CPU-1 to CPU-4.
 
 | Patch | Contains | Checked on |
 |---|---|---|
@@ -144,8 +144,20 @@ Screenshots compared with today's build: no pixel differs in `st_1k_4atlas`,
 `st_4k_4atlas`, `st_20k_index` and the demo `ui`. `st_500_labels` differs in 29
 pixels at glyph edges (at most 26 of 255), cause not investigated. `lighting`
 and `tilemap_volume` are animated: they differ between two runs of today's
-build as much as from the prototype, so they prove nothing either way. The unit
-tests were not run on the prototypes.
+build as much as from the prototype, so they prove nothing either way.
+
+The CPU part of patch 01 was also linked into three test suites. Scripting
+passes (82 tests). Four other tests fail, and both causes are traps for the real
+implementation:
+
+- `SortOrderTest.IndexModeFollowsObjectsOrder` (1 of 391 scene tests): a write to
+  `sibling_order` does not refresh the cached order (CPU-4).
+- Three `UiSliderTest`s (of 106 UI tests) fail in a full run and pass alone: the
+  cache is keyed by the scene's **address**, and a new scene took the address of a
+  destroyed one. Keep such caches as members of the scene or layer, never in a
+  map keyed by pointer.
+
+The other suites, and patch 02, were not tested this way.
 
 ## 3. What a frame does
 
@@ -704,7 +716,8 @@ and `sync_panels()` (583); the latter runs from `process_input()` and from
    linked or unlinked, then delete the calls in `ui_manager` and most of those in
    `src/editor` and `src/server`.
 3. Until step 2 is done, rebuild only when `component_generation()` changed (the
-   prototype does this).
+   prototype does this). Store the last generation in the scene: see the
+   `UiSliderTest` failures in section 2.3.
 
 Step 3 needs one check: an object without components that changes its id, or a
 `children` collection edited without going through `object`, does not change the
@@ -778,8 +791,9 @@ Cached: 1.9 ms.
 
 **Change:** keep each top-level object's rank in the layer, rebuilt when the
 structure or any `sibling_order` changes. The prototype keys the cache on
-`component_generation()` alone; **writes to `sibling_order` must bump it too**, for
-example through a setter. `sort_cells()` also uses three hash maps and a
+`component_generation()` alone and fails a test for it: **writes to
+`sibling_order` must refresh the order too**, for example through a setter (the
+editor and that test write the field directly today). `sort_cells()` also uses three hash maps and a
 `std::unordered_map` per group: with REN-3, sort an array of 64-bit keys.
 
 **Tests:** reorder siblings in the Hierarchy, undo, spawn, and compare with a full
@@ -813,10 +827,10 @@ must not inherit the pointers.
 
 **Evidence:** 19,000 more objects add 405 MB of anonymous memory: 21.9 KB each.
 `sizeof`: `dynamic` 232, `object` 304, `pose_component` 328, `sprite_component` 1,048,
-`field` 72. The rest is fields: about 40 declared per such object. Each is a `std::map` node with
-a 72-byte field, 24 of them for a vector of attributes that is normally shared from
-the prototype, **and** an entry in a second hash map (`fields_` and `field_lookup_`,
-`bison_object.hpp:1799-1816`). `position` is a heap-allocated `vector<float>`.
+`field` 72. The rest is fields: about 40 declared per such object. Each is a
+`std::map` node with a 72-byte field, 24 of them for a vector of attributes that is
+normally shared from the prototype, **and** an entry in a second hash map
+(`fields_` and `field_lookup_`, `bison_object.hpp:1799-1816`). `position` is a heap-allocated `vector<float>`.
 
 **Options, cheapest first:**
 1. genie only: store `position` and `scale` as plain floats behind the field adaptors;
@@ -963,8 +977,8 @@ Occlusion and the 4 shadow channels keep their limits. Decide when a game needs 
 
 **Priority:** P2 **Effort:** S
 
-`texture_asset::load_contents()` (`src/assets/texture_asset.cpp:19-31`) decodes the image to
-check it and throws the pixels away; `scene_loader` (`src/loading/scene_loader.cpp:166`)
+`texture_asset::load_contents()` (`src/assets/texture_asset.cpp:19-31`) decodes the
+image to check it and throws the pixels away; `scene_loader` (`src/loading/scene_loader.cpp:166`)
 decodes it again to upload it. Check the header with `stbi_info_from_memory()`
 instead. All decoded images of a loading scene also stay in memory until uploaded:
 bound the queue between decoding and upload, for example to 64 MB.
