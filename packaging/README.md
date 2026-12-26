@@ -13,6 +13,7 @@ Full guide: `docs/releases.md` in the genie repository.
 | `projects/demo/` | The demo project: one scene per engine feature |
 | `tools/pack_project.py` | Packs a built game into one file for the browser player |
 | `tools/serve.py` | Serves the browser player on your machine |
+| `tools/import/` | Importers for Aseprite, Tiled and 3D models, run for `.meta` files with an `"import"` section |
 | `resources/`, `licenses/`, `*.dll` | Files the engine needs; keep them beside `genie` |
 
 ## Make a game
@@ -63,6 +64,7 @@ Use the player of the same version as this engine (`/vX.Y.Z/` on the site).
 - A Vulkan driver (the default renderer) or OpenGL 3.3 (`--renderer=sdl3_gl`).
 - Only for shader and post-effect assets: `glslc` on `PATH` (Linux:
   `apt install glslc`; Windows: the Vulkan SDK).
-- Only for `tools/*.py`: Python 3.
+- Only for `tools/*.py`: Python 3; to import art also `pip install Pillow`,
+  for 3D models `pip install bpy numpy Pillow OpenEXR`.
 
 `genie --help` lists every option.

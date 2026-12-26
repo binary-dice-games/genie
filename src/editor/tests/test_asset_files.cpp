@@ -7,6 +7,7 @@
 #include "src/editor/asset_files.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/toolchains/animation_toolchain.hpp"
+#include "src/toolchains/import_pipeline.hpp"
 #include "src/toolchains/input_map_toolchain.hpp"
 #include "src/toolchains/rebake.hpp"
 #include "src/toolchains/prefab_toolchain.hpp"
@@ -155,4 +156,31 @@ TEST_F(AssetFilesTest, DeleteRemovesOwnFilesButNotSharedSources) {
   ASSERT_TRUE(delete_asset(source, resources, "things/new_scene.scene", error)) << error;
   EXPECT_TRUE(fs::is_empty(source / "things"));
   EXPECT_FALSE(delete_asset(source, resources, "textures/atlas.atlas#hero", error));
+}
+
+TEST_F(AssetFilesTest, TheMetaOfAResource) {
+  EXPECT_EQ(meta_path_of("textures/demo.atlas#a.b/c"), "textures/demo.meta");
+  EXPECT_EQ(meta_path_of("a.b/x.thumbnail.png"), "a.b/x.meta");
+  EXPECT_EQ(meta_path_of("x"), "x.meta");
+}
+
+TEST_F(AssetFilesTest, ImportedAssetsAreRenamedAndDeletedOnlyOnceDetached) {
+  create("script");
+  std::ofstream(source / "things/art.meta") << R"({"import": {"importer": "glb", "sources": ["a.glb"]}})";
+  std::ofstream(source / "things/art.import.lock") << R"({"format": 1, "importer": "glb", "version": 1,
+      "settings": "0", "inputs": [], "outputs": [{"path": "things/new_script.meta", "document": {}},
+      {"path": "things/new_script.py", "hash": "0"}]})";
+
+  EXPECT_FALSE(rename_asset(source, resources, "things/new_script.py", "hero", error));
+  EXPECT_NE(error.find("things/art.meta"), std::string::npos) << error;
+  EXPECT_NE(error.find("Detach"), std::string::npos) << error;
+  error.clear();
+  EXPECT_FALSE(delete_asset(source, resources, "things/new_script.py", error));
+  EXPECT_NE(error.find("Detach"), std::string::npos) << error;
+  EXPECT_TRUE(fs::exists(source / "things/new_script.py"));
+
+  ASSERT_TRUE(toolchains::detach_import(source, "things/art.meta", error)) << error;
+  EXPECT_FALSE(fs::exists(source / "things/art.import.lock"));
+  EXPECT_TRUE(rename_asset(source, resources, "things/new_script.py", "hero", error)) << error;
+  EXPECT_TRUE(delete_asset(source, resources, "things/hero.py", error)) << error;
 }

@@ -86,9 +86,14 @@ class package_builder {
   progress_fn progress_;
 };
 
+/// @brief The command line baking @p p with `genie_asset_processor`.
+/// @param imports Its `--imports` mode: "run", or "skip" to leave stale
+///                imports for later (spec/65_import_pipeline section 8).
+std::string bake_command(const project& p, const std::filesystem::path& processor, const std::string& imports);
+
 /**
  * @brief Run `genie_asset_processor` (@p processor) on @p p as a subprocess,
- *        the same bake `--rebake` runs. Its output lines go to @p log.
+ *        stale imports included. Its output lines go to @p log.
  * @return `true` when everything baked (or there is nothing to bake).
  */
 bool bake_project(const project& p, const std::filesystem::path& processor,

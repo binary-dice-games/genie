@@ -7,6 +7,8 @@ With GENIE_ASSET_PROCESSOR set to the genie_asset_processor binary, the
 imported sources are also baked.
 """
 
+import contextlib
+import io
 import json
 import os
 import struct
@@ -171,6 +173,38 @@ class ImportTest(unittest.TestCase):
             aseprite_import.import_files([other], self.assets)
         self.assertFalse(os.path.exists(os.path.join(self.assets, "textures/other")))
 
+    def request(self, source, **request):
+        """Runs the importer the way the asset pipeline does."""
+        report = os.path.join(self.dir, "report.json")
+        path = self.write("request.json", json.dumps({
+            "sources": [source], "name": "actors", "options": {}, "base_dir": self.dir, "assets": self.assets,
+            "report": report, **request}).encode())
+        code = aseprite_import.main(["--request", path])
+        if code:
+            return code, None
+        with open(report, encoding="utf-8") as f:
+            return code, [os.path.basename(p) for p in json.load(f)["inputs"]]
+
+    def test_request(self):
+        hero, still = self.hero(), self.write("orb.ase", ase([(100, [layer("a"), cel(0, [RED] * 4)])]))
+        code, inputs = self.request(hero, sources=[hero, still], options={"no_prefab": True})
+        self.assertEqual((code, inputs), (0, ["my_hero.aseprite", "orb.ase"]))
+        self.assertIn("orb_color.png", self.files("actors"))
+        self.assertFalse(os.path.exists(os.path.join(self.assets, "prefabs")))
+        for options in ({"force": True}, {"name": "x"}, {"no_prefab": {}}, {"no_prefab": ["--assets=x"]}, {"a b": 1}):
+            self.assertEqual(self.request(hero, options=options)[0], 1, options)
+        for options in ({"unknown": 1}, {"no_pref": True}):  # refused by the importer's own parser
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.request(hero, options=options)
+
+    def test_a_missing_module_has_its_own_exit_code(self):
+        self.write("PIL.py", b"raise ImportError('no PIL')")
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "aseprite_import.py")
+        done = subprocess.run([sys.executable, script, "--request", "none"], capture_output=True, text=True,
+                              env={**os.environ, "PYTHONPATH": self.dir}, check=False)
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("pip install Pillow", done.stderr)
+
     def test_bad_input(self):
         for data in (b"nonsense", ase([(100, [layer("a")])])[:140]):
             with self.assertRaises(aseprite_import.ImportError_):
@@ -185,6 +219,43 @@ class ImportTest(unittest.TestCase):
                         f"--output_dir={resources}"], check=True)
         for baked in ("textures/my-hero.atlas", "prefabs/my-hero.prefab"):
             self.assertTrue(os.path.exists(os.path.join(resources, baked)), baked)
+
+    @unittest.skipUnless(os.environ.get("GENIE_ASSET_PROCESSOR"), "GENIE_ASSET_PROCESSOR not set")
+    def test_import_section(self):
+        """The asset pipeline imports by itself (spec/65_import_pipeline)."""
+        self.hero()
+        resources = os.path.join(self.dir, "resources")
+
+        def bake(*flags):
+            done = subprocess.run([os.environ["GENIE_ASSET_PROCESSOR"], f"--assets_dir={self.assets}",
+                                   f"--output_dir={resources}", f"--python={sys.executable}", *flags],
+                                  capture_output=True, text=True, check=False)
+            return done.returncode, done.stdout + done.stderr
+
+        aseprite_import.write_json(os.path.join(self.assets, "textures/hero.meta"), {
+            "import": {"importer": "aseprite", "sources": ["../../my_hero.aseprite"], "options": {"no_prefab": False}}})
+        self.assertEqual(bake("--imports=check")[0], 1)
+        code, output = bake()
+        self.assertEqual(code, 0, output)
+        self.assertIn("1 of 1 imports run", output)
+        for baked in ("textures/hero.atlas", "prefabs/my-hero.prefab"):
+            self.assertTrue(os.path.exists(os.path.join(resources, baked)), baked)
+        self.assertEqual(self.load("textures/hero.meta")["import"]["importer"], "aseprite")
+        self.assertEqual(bake("--imports=check")[0], 0)
+
+        # A pivot added in the editor survives new art, which moves the ground pivot.
+        meta = self.load("textures/hero.meta")
+        meta["pivots"].append({"image": "my-hero", "name": "fist", "pivot_px": [1.0, 1.0]})
+        aseprite_import.write_json(os.path.join(self.assets, "textures/hero.meta"), meta)
+        self.write("my_hero.aseprite", ase([(100, [layer("body"), cel(0, [BLUE] * 4),
+                                                   pivot_slice("pivot", 0, 0, 1, 1)])]))
+        code, output = bake()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.files("hero"), ["my-hero_color.png"])  # frames of the old art are gone
+        self.assertEqual(self.load("textures/hero.meta")["pivots"],
+                         [{"image": "my-hero", "pivot_px": [1.0, 1.0]},
+                          {"image": "my-hero", "name": "fist", "pivot_px": [1.0, 1.0]}])
+
 
 
 if __name__ == "__main__":

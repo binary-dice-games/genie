@@ -174,8 +174,10 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
 #ifndef GENIE_PLAYER_ONLY
 /// Bakes the project's stale assets with `genie_asset_processor` (out of
 /// process: the atlas toolchain's stb objects would collide with wish's).
+/// @param imports `--imports` mode: the editor opens first and runs stale
+///                imports in the background ("skip").
 /// @return whether everything baked; true when there is nothing to bake.
-bool rebake(const genie::project& p) {
+bool rebake(const genie::project& p, const std::string& imports) {
   std::error_code ec;
   if (!std::filesystem::is_directory(p.assets_dir, ec))
     return true; // a project shipped pre-baked
@@ -184,9 +186,7 @@ bool rebake(const genie::project& p) {
     std::cerr << "[genie] no genie_asset_processor in this build; opening the project as baked\n";
     return true;
   }
-  auto quote = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
-  std::string cmd = quote(processor) + " --assets_dir=" + quote(p.assets_dir) +
-      " --output_dir=" + quote(p.resources_dir);
+  std::string cmd = genie::bake_command(p, processor, imports);
 #ifdef _WIN32
   cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
 #endif
@@ -360,7 +360,8 @@ prepared prepare(int argc, char** argv) {
     return out;
   }
 
-  if (out.options.rebake && !rebake(out.project) && out.options.mode == app::app_mode::game)
+  const bool game = out.options.mode == app::app_mode::game;
+  if (out.options.rebake && !rebake(out.project, game ? "run" : "skip") && game)
     throw app::app_error(app::kExitError, "asset bake failed");
 
 #endif // GENIE_PLAYER_ONLY
@@ -593,6 +594,7 @@ int run(int argc, char** argv) {
   genie::server server{transport, std::move(rp.renderer)};
   server.set_project(p.project, layout().asset_processor);
   server.set_editor_mode(o.mode == app::app_mode::editor);
+  server.set_import_on_open(o.mode == app::app_mode::editor && o.rebake);
   server.set_quit_handler([gpu] { gpu->request_close(); });
   server.set_frame_source(gpu);
 #ifndef GENIE_PLAYER_ONLY

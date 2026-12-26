@@ -24,6 +24,9 @@ registered `toolchain` implementation.
 
 ## `.meta` schema (`asset_meta.hpp/.cpp`)
 
+The optional `"import"` section, beside which `"toolchain"` and `"sources"` may
+be missing, is described in [../65_import_pipeline/DESIGN.md](../65_import_pipeline/DESIGN.md).
+
 Plain JSON, parsed via `bison::extensions::from_json` — the same helper
 `shader_asset.cpp` uses, so this pipeline adds no new JSON dependency:
 
@@ -534,7 +537,10 @@ omission, and manifest round-trip).
 
 ## Importers (`tools/import/`)
 
-Converters from other formats are standalone Python scripts that write asset
+A `.meta` with an `"import"` section makes `asset_processor` run an importer
+before any toolchain: [../65_import_pipeline/DESIGN.md](../65_import_pipeline/DESIGN.md).
+
+Converters from other formats are Python scripts that write asset
 **sources** only (usage: `docs/importing.md`); the toolchains stay the only
 writers of `resources/`. `tmx_import.py` turns a Tiled map into atlas images, a
 `tileset_definition` source and a prefab. Tiled corner Wang sets become

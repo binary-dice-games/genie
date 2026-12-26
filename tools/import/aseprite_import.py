@@ -27,7 +27,14 @@ import struct
 import sys
 import zlib
 
-from PIL import Image, ImageChops
+import import_request
+
+try:
+    from PIL import Image, ImageChops
+except ImportError as error:
+    if __name__ != "__main__":
+        raise
+    import_request.missing_module(error, "Pillow")
 
 IMPORT_TAG = "imported:aseprite"
 MIN_FRAME_MS = 10  # shortest atlas frame; keeps repeat counts bounded
@@ -350,6 +357,7 @@ class Sprite:
 
 
 def load_sprite(path):
+    import_request.note_input(path)
     try:
         with open(path, "rb") as f:
             return Sprite(f.read())
@@ -539,7 +547,10 @@ def import_files(sources, assets, name=None, prefabs=True, force=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Import Aseprite sprites and animations into genie assets.")
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 2 and argv[0] == "--request":
+        return import_request.run(argv[1], main)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Import Aseprite sprites and animations into genie assets.")
     parser.add_argument("inputs", nargs="+", help=".aseprite or .ase files")
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="atlas name (default: the first file name)")

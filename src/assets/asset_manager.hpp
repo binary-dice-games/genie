@@ -21,6 +21,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -198,6 +199,12 @@ class asset_manager : public bison::dynamic {
   void set_processor_path(std::filesystem::path path) { processor_path_ = std::move(path); }
   const std::filesystem::path& processor_path() const { return processor_path_; }
 
+  /// @brief Ask the Assets panel to run the stale imports when it first opens
+  ///        (spec/65_import_pipeline section 8): the bake before it skipped them.
+  void set_import_on_open(bool on) { import_on_open_ = on; }
+  /// @brief Whether to run them now; false from the second call on.
+  bool take_import_on_open() { return std::exchange(import_on_open_, false); }
+
   /**
    * @brief Re-run `load_contents()` on every loaded asset that has a file,
    *        in place, so components holding them see files an asset rebuild
@@ -224,6 +231,7 @@ class asset_manager : public bison::dynamic {
   std::filesystem::path resource_dir_;
   std::filesystem::path source_dir_;
   std::filesystem::path processor_path_;
+  bool import_on_open_ = false;
   /// Weak: the session's context owns this manager, so a strong reference
   /// here would keep the session (and every manager) alive forever.
   std::weak_ptr<wish::sync_context> session_;

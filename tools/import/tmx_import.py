@@ -33,7 +33,14 @@ import sys
 import xml.etree.ElementTree as ET
 import zlib
 
-from PIL import Image
+import import_request
+
+try:
+    from PIL import Image
+except ImportError as error:
+    if __name__ != "__main__":
+        raise
+    import_request.missing_module(error, "Pillow")
 
 FLIP_H, FLIP_V, FLIP_D, ROTATE_HEX = 0x80000000, 0x40000000, 0x20000000, 0x10000000
 GID_MASK = 0x0FFFFFFF
@@ -68,6 +75,7 @@ def unique(name, used):
 # ── Tiled parsing ────────────────────────────────────────────────────────────
 
 def parse_xml(path):
+    import_request.note_input(path)
     try:
         return ET.parse(path).getroot()
     except (OSError, ET.ParseError) as e:
@@ -95,6 +103,7 @@ def parse_properties(element):
 
 def load_image(element, base_dir):
     path = os.path.join(base_dir, element.get("source", ""))
+    import_request.note_input(path)
     try:
         image = Image.open(path).convert("RGBA")
     except OSError as e:
@@ -635,7 +644,10 @@ def import_file(source, assets, name=None, force=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Import a Tiled .tmx map or .tsx tileset into genie assets.")
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 2 and argv[0] == "--request":
+        return import_request.run(argv[1], main)
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Import a Tiled .tmx map or .tsx tileset into genie assets.")
     parser.add_argument("input", help=".tmx or .tsx file")
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="asset name (default: the input file name)")

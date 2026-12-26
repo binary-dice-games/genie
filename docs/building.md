@@ -102,6 +102,12 @@ iterating on asset content, without a full rebuild:
 ./build/tools/asset_processor/genie_asset_processor --help
 ```
 
+Assets with an `"import"` section are imported first if their source art
+changed, which needs Python; `--imports=check` in CI verifies that nobody forgot
+to commit an import ([importing.md](importing.md)). The importer scripts come
+from the source tree, or in a relocatable build from `tools/import` beside the
+processor.
+
 ## Running the tests
 
 ```sh
