@@ -75,6 +75,15 @@ class asset_window : public wish::form {
   ///        `thumbnail_wanted()`). No-op without a renderer to draw it.
   static void request_thumbnail(context& gs, const std::string& rel_path);
 
+  /**
+   * @brief Run the import in @p owner (a `.meta` relative to the source
+   *        directory) again as a background rebuild of the open Assets panel
+   *        (spec/65_import_pipeline section 8).
+   * @param discard_edits Drop hand edits of the files it generates.
+   * @return false when no Assets panel is open to run it.
+   */
+  static bool reimport(context& gs, const std::string& owner, bool discard_edits);
+
   explicit asset_window(bison::dynamic&& base);
   ~asset_window() override;
 
@@ -102,7 +111,10 @@ class asset_window : public wish::form {
   void refresh_from_disk(context& gs);
   /// What a "Rebuild" menu entry reruns the asset toolchains on; `modified`
   /// is the "Bake Changes" button (`editor_manager::unbaked_assets()`).
-  enum class rebuild_scope { selected, folder, type, all, modified, meta };
+  /// `reimport` forces the import behind the selected asset, `owner` and
+  /// `owner_discard` the one in `pending_meta_`; `stale_imports` bakes only
+  /// what is stale, if any import is.
+  enum class rebuild_scope { selected, folder, type, all, modified, meta, reimport, owner, owner_discard, stale_imports };
   /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced) on
   ///        the chosen part of the source-asset tree, writing into the
   ///        sandbox, then reloads the loaded assets and rescans the disk --
@@ -239,7 +251,7 @@ class asset_window : public wish::form {
   /// A tile menu's name box / delete item -> the resource it acts on.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> rename_targets_;
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> delete_targets_;
-  std::string pending_meta_; ///< What rebuild_scope::meta bakes.
+  std::string pending_meta_; ///< What rebuild_scope::meta bakes and rebuild_scope::owner imports.
   /// "Rebuild" menu entries -> scope.
   std::unordered_map<bison::key_t, rebuild_scope, bison::key_t, bison::key_t> rebuild_items_;
 

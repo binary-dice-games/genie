@@ -24,6 +24,15 @@ struct asset_meta_source {
   std::string relative_path;
 };
 
+/// @brief A `.meta` file's `"import"` section: the sources of this and maybe
+///        other assets are generated from files of another tool, before baking
+///        (spec/65_import_pipeline/DESIGN.md section 3).
+struct asset_import {
+  std::string importer;             ///< A name in the importer registry.
+  std::vector<std::string> sources; ///< At least one, relative to the `.meta`.
+  std::string options = "{}";       ///< The `"options"` object as JSON text.
+};
+
 /**
  * @brief Parsed contents of a `.meta` file.
  *
@@ -47,11 +56,15 @@ struct asset_meta_source {
  * `"params"`/`"textures"` arrays-of-descriptor-objects.
  */
 struct asset_meta {
-  /// The registered `toolchain::name()` this asset bakes through.
+  /// The registered `toolchain::name()` this asset bakes through. Empty, as
+  /// is `sources`, for a `.meta` that only holds an `"import"`: it is no asset.
   std::string toolchain;
 
   /// At least one entry (`parse_asset_meta()` rejects an empty array).
   std::vector<asset_meta_source> sources;
+
+  /// The `"import"` section, if any.
+  std::optional<asset_import> import_section;
 
   /// Base filename baked outputs should be named after. Defaults to the
   /// `.meta` file's own stem when the file doesn't set `"output_name"`.
@@ -76,7 +89,8 @@ struct asset_meta {
  * @return The parsed `asset_meta`, or `std::nullopt` if @p meta_path
  *         couldn't be read, wasn't valid JSON, or was missing/malformed
  *         required fields (`"toolchain"`; a non-empty `"sources"` array
- *         whose entries all have non-empty `"role"`/`"path"` strings).
+ *         whose entries all have non-empty `"role"`/`"path"` strings; both
+ *         may be absent beside a valid `"import"`).
  */
 std::optional<asset_meta> parse_asset_meta(
     const std::filesystem::path& meta_path,

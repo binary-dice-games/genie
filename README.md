@@ -90,7 +90,8 @@ client-side prediction.
 [Guide](docs/networking.md)
 
 **Assets.** Sources in `assets/` are baked into `resources/` by toolchains
-named in `.meta` files. Sources may be JSON; baked files are binary bison
+named in `.meta` files, which may also [import](docs/importing.md) art of
+other tools first, again whenever it changes. Sources may be JSON; baked files are binary bison
 objects ([format](spec/40_binary_baked_assets/DESIGN.md)): an old baked file
 is rejected, and a rebake fixes it.
 Scenes load in the background, and content can ship as packages.

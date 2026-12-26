@@ -3,6 +3,7 @@
 #include "src/toolchains/asset_processor.hpp"
 
 #include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/file_hash.hpp"
 #include "src/toolchains/json_write.hpp"
 #include "src/toolchains/thread_pool.hpp"
 #include "src/toolchains/thumbnail.hpp"
@@ -58,19 +59,6 @@ bool is_safe_source_path(const std::string& meta_rel, const std::string& rel) {
   return !joined.empty() && *joined.begin() != "..";
 }
 
-uint64_t fnv_combine(uint64_t h, uint64_t v) {
-  h ^= v;
-  h *= 1099511628211ull; // FNV-1a prime
-  return h;
-}
-
-/// @brief Folds every byte of @p s into @p h via FNV-1a.
-uint64_t fnv_combine_string(uint64_t h, const std::string& s) {
-  for (unsigned char c : s)
-    h = fnv_combine(h, static_cast<uint64_t>(c));
-  return h;
-}
-
 /// @brief A change-detection signature over @p files: combines each file's
 ///        last-write time and size via FNV-1a. Order matters (callers
 ///        always pass the `.meta` file first, then its declared sources in
@@ -88,7 +76,7 @@ uint64_t fnv_combine_string(uint64_t h, const std::string& s) {
 /// Non-recursive, matching `texture_atlas_toolchain`'s own directory scan.
 /// @throws std::filesystem::filesystem_error if any file/directory is missing.
 std::string compute_signature(const std::vector<std::filesystem::path>& files) {
-  uint64_t h = 1469598103934665603ull; // FNV-1a offset basis
+  uint64_t h = kFnvBasis;
   for (const auto& f : files) {
     if (std::filesystem::is_directory(f)) {
       std::vector<std::filesystem::directory_entry> entries;
@@ -110,23 +98,7 @@ std::string compute_signature(const std::vector<std::filesystem::path>& files) {
     h = fnv_combine(h, static_cast<uint64_t>(wt.time_since_epoch().count()));
     h = fnv_combine(h, static_cast<uint64_t>(std::filesystem::file_size(f)));
   }
-  std::ostringstream oss;
-  oss << std::hex << h;
-  return oss.str();
-}
-
-/// @brief Folds the bytes of the file at @p path into @p h.
-/// @throws std::runtime_error when it cannot be read.
-uint64_t fnv_combine_file(uint64_t h, const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary);
-  if (!in)
-    throw std::runtime_error("cannot read " + path.generic_string());
-  std::vector<char> buf(65536); // not on the stack: a caller's thread may have a small one
-  while (in.read(buf.data(), static_cast<std::streamsize>(buf.size())) || in.gcount() > 0) {
-    for (std::streamsize i = 0; i < in.gcount(); ++i)
-      h = fnv_combine(h, static_cast<unsigned char>(buf[static_cast<size_t>(i)]));
-  }
-  return h;
+  return hash_to_string(h);
 }
 
 /// @brief A content signature over @p files: like compute_signature(), with
@@ -134,7 +106,7 @@ uint64_t fnv_combine_file(uint64_t h, const std::filesystem::path& path) {
 /// @throws std::filesystem::filesystem_error or std::runtime_error when a
 ///         file or directory cannot be read.
 std::string compute_content_hash(const std::vector<std::filesystem::path>& files) {
-  uint64_t h = 1469598103934665603ull;
+  uint64_t h = kFnvBasis;
   for (const auto& f : files) {
     if (std::filesystem::is_directory(f)) {
       std::vector<std::filesystem::path> entries;
@@ -152,9 +124,7 @@ std::string compute_content_hash(const std::vector<std::filesystem::path>& files
     }
     h = fnv_combine_file(h, f);
   }
-  std::ostringstream oss;
-  oss << std::hex << h;
-  return oss.str();
+  return hash_to_string(h);
 }
 
 /// @brief Loads the persisted cache at @p cache_path. A missing or corrupt
@@ -254,8 +224,44 @@ std::vector<asset_process_result> asset_processor::run() {
   // mutex.
   synchronized<cache_map> cache(load_cache(cache_path));
 
+  // The subset filters (the editor's "rebuild folder / type").
+  const auto selected = [&](const std::filesystem::path& meta) {
+    if (!options_.only_meta.empty() && meta.lexically_normal() != options_.only_meta.lexically_normal())
+      return false;
+    if (!options_.only_dir.empty()) {
+      auto rel = std::filesystem::relative(meta.parent_path(), options_.assets_dir).generic_string();
+      if (rel != options_.only_dir && rel.rfind(options_.only_dir + "/", 0) != 0)
+        return false;
+    }
+    if (!options_.only_toolchain.empty()) {
+      std::string ignored;
+      auto parsed = parse_asset_meta(meta, ignored);
+      if (!parsed || parsed->toolchain != options_.only_toolchain)
+        return false;
+    }
+    return true;
+  };
+
+  // Every import ends before the first toolchain starts: one may write the
+  // sources of several assets (spec/65_import_pipeline section 4). Only then
+  // are the .meta files collected, which imports create and remove.
+  std::vector<asset_process_result> import_results;
+  std::unordered_set<std::string> imported;
+  for (auto& r : run_imports(options_.assets_dir, options_.output_dir, options_.imports,
+           [&](const std::string& meta) { return selected(options_.assets_dir / meta); })) {
+    imported.insert(r.metas.begin(), r.metas.end());
+    asset_process_result out;
+    out.meta_path = options_.assets_dir / r.owner;
+    out.is_import = true;
+    out.processed = r.ran;
+    out.success = r.success;
+    out.error = std::move(r.error);
+    out.warnings = std::move(r.warnings);
+    import_results.push_back(std::move(out));
+  }
+
   std::vector<std::filesystem::path> meta_files;
-  if (!options_.only_meta.empty()) {
+  if (!options_.only_meta.empty() && imported.empty()) {
     if (std::filesystem::exists(options_.only_meta))
       meta_files.push_back(options_.only_meta);
   } else if (std::filesystem::exists(options_.assets_dir)) {
@@ -267,20 +273,14 @@ std::vector<asset_process_result> asset_processor::run() {
     }
     std::sort(meta_files.begin(), meta_files.end());
   }
-  // Optional subset filters (the editor's "rebuild folder / type").
-  std::erase_if(meta_files, [&](const std::filesystem::path& mp) {
-    if (!options_.only_dir.empty()) {
-      auto rel = std::filesystem::relative(mp.parent_path(), options_.assets_dir).generic_string();
-      if (rel != options_.only_dir && rel.rfind(options_.only_dir + "/", 0) != 0)
-        return true;
-    }
-    if (!options_.only_toolchain.empty()) {
-      std::string ignored;
-      auto parsed = parse_asset_meta(mp, ignored);
-      if (!parsed || parsed->toolchain != options_.only_toolchain)
-        return true;
-    }
-    return false;
+  std::erase_if(meta_files, [&](const std::filesystem::path& meta) {
+    return !imported.count(meta.lexically_relative(options_.assets_dir).generic_string()) && !selected(meta);
+  });
+  // A .meta holding only an "import" is no asset.
+  std::erase_if(meta_files, [](const std::filesystem::path& meta) {
+    std::string ignored;
+    const auto parsed = parse_asset_meta(meta, ignored);
+    return parsed && parsed->toolchain.empty();
   });
 
   // One slot per discovered .meta file, written by at most one thread each
@@ -483,6 +483,8 @@ std::vector<asset_process_result> asset_processor::run() {
   });
 
   save_cache(cache_path, cache.copy());
+  results.insert(results.begin(), std::make_move_iterator(import_results.begin()),
+      std::make_move_iterator(import_results.end()));
   return results;
 }
 

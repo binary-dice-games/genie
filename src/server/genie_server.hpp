@@ -122,6 +122,10 @@ class server : public wish::server {
   ///        (`extension_app_info::editor`). Call before `start()`.
   void set_editor_mode(bool editor) { editor_mode_ = editor; }
 
+  /// @brief Whether the editor runs the project's stale imports once it is
+  ///        open (`asset_manager::set_import_on_open()`). Call before `start()`.
+  void set_import_on_open(bool on) { import_on_open_ = on; }
+
   /// @brief The project set by `set_project()`, if any.
   const std::optional<genie::project>& current_project() const { return project_; }
 
@@ -230,6 +234,7 @@ class server : public wish::server {
  private:
   std::filesystem::path assets_dir_;
   std::filesystem::path processor_path_;
+  bool import_on_open_ = false;
   std::optional<genie::project> project_;
   std::function<void()> quit_handler_;
   std::function<bool()> close_poll_;

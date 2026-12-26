@@ -29,6 +29,7 @@ try:
     from PIL import Image
 
     import glb_import as glb
+    import import_request
 except ImportError as e:  # pragma: no cover
     print(f"skipped: {e}")
     sys.exit(77)
@@ -244,6 +245,38 @@ class RigTest(unittest.TestCase):
                     '{"lights": [{"type": "point"}]}'):
             with self.assertRaises(glb.ImportError_, msg=bad):
                 self.rig(bad)
+
+
+class RequestTest(unittest.TestCase):
+    def test_files_a_model_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "fox.gltf")
+            glb.write_json(path, {"buffers": [{"uri": "fox.bin"}, {"uri": "data:x;base64,"}, {"byteLength": 1}],
+                                  "images": [{"uri": "maps/fur%20red.png"}, {"bufferView": 0}]})
+            self.assertEqual(glb.referenced_files(path),
+                             [os.path.join(folder, "fox.bin"), os.path.join(folder, "maps", "fur red.png")])
+            path = os.path.join(folder, "cube.glb")
+            with open(path, "wb") as f:
+                f.write(cube_glb())
+            self.assertEqual(glb.referenced_files(path), [])
+            self.assertEqual(glb.referenced_files(os.path.join(folder, "none.glb")), [])
+
+    def test_the_light_file_is_relative_to_the_meta(self):
+        request = {"sources": ["fox.glb"], "name": "fox", "assets": "out", "base_dir": os.path.abspath("art"),
+                   "options": {"lights": "rig.json", "view": ["top", "side"], "sun": [-50, 45], "shadow": True}}
+        paths = {"lights": ("sun", "model")}
+        self.assertEqual(import_request.arguments(request, paths)[3:],
+                         ["--lights=" + os.path.abspath("art/rig.json"), "--view", "top", "side", "--sun", "-50", "45",
+                          "--shadow"])
+        request["options"] = {"lights": "model"}
+        self.assertEqual(import_request.arguments(request, paths)[3:], ["--lights=model"])
+
+    def test_the_registry_names_every_importer(self):
+        folder = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(folder, "importers.json"), encoding="utf-8") as f:
+            for entry in json.load(f)["importers"]:
+                self.assertTrue(os.path.isfile(os.path.join(folder, entry["script"])), entry)
+                self.assertGreaterEqual(entry["version"], 1)
 
 
 class OutputTest(unittest.TestCase):

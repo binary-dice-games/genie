@@ -12,9 +12,11 @@
 #include "src/scene/prefab_codec.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/scene_codec.hpp"
+#include "src/toolchains/import_pipeline.hpp"
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -229,11 +231,22 @@ std::optional<std::string> create_asset(
   return (rel / meta.filename()).lexically_normal().generic_string();
 }
 
+std::string meta_path_of(const std::string& resource_path) {
+  const std::string file = resource_path.substr(0, resource_path.find('#'));
+  const auto slash = file.rfind('/');
+  const size_t name = slash == std::string::npos ? 0 : slash + 1;
+  return file.substr(0, std::min(file.size(), file.find('.', name))) + ".meta";
+}
+
 std::optional<std::string> rename_asset(const fs::path& source_dir, const fs::path& resource_dir,
     const std::string& resource_path, const std::string& new_name, std::string& error) {
   const auto at = locate(resource_path);
   if (!at || source_dir.empty()) {
     error = "this entry has no file of its own to rename";
+    return std::nullopt;
+  }
+  if (const auto owner = toolchains::find_import_of(source_dir, (at->dir / (at->stem + ".meta")).generic_string())) {
+    error = "it is made by the import in " + owner->owner + "; detach that first (Inspector > Detach)";
     return std::nullopt;
   }
   if (!valid_name(new_name)) {
@@ -282,6 +295,10 @@ bool delete_asset(const fs::path& source_dir, const fs::path& resource_dir, cons
   const auto at = locate(resource_path);
   if (!at || source_dir.empty()) {
     error = "this entry has no file of its own to delete";
+    return false;
+  }
+  if (const auto owner = toolchains::find_import_of(source_dir, (at->dir / (at->stem + ".meta")).generic_string())) {
+    error = "it is made by the import in " + owner->owner + "; detach that first (Inspector > Detach)";
     return false;
   }
   const fs::path dir = source_dir / at->dir;

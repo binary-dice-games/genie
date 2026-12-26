@@ -8,7 +8,8 @@ Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (sprite images and frames),
 [../45_animated_tilemap/DESIGN.md](../45_animated_tilemap/DESIGN.md) and
 [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) (tile sprite pages),
-[../62_glb_import/DESIGN.md](../62_glb_import/DESIGN.md) (direction names).
+[../62_glb_import/DESIGN.md](../62_glb_import/DESIGN.md) (direction names),
+[../65_import_pipeline/DESIGN.md](../65_import_pipeline/DESIGN.md) (re-imports).
 
 ## 1. Purpose and scope
 
@@ -70,7 +71,8 @@ which also turns mirroring on:
 ```
 
 `"image"` is the set's name (`<base>` or `<base>_<animation>`); its members are
-the names made of it, `-` and a direction, and they join no other set.
+the names made of it, `-` and a direction, and they join no other set. Being
+keyed by `"image"`, entries added by hand survive a re-import (65 section 7).
 
 ### 2.3 From facing and view to slot
 

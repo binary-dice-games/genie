@@ -54,6 +54,9 @@
 #include "src/scene/object.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/import_pipeline.hpp"
+#include "src/toolchains/importer.hpp"
+#include "src/editor/asset_files.hpp"
 
 #include "src/bison/bison_common.hpp"
 #include "src/rmi/shared/ids.hpp"
@@ -1046,14 +1049,10 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
   }
   if (gs.asset_manager && !gs.asset_manager->source_dir().empty()) {
     // The .meta describing the baked file: "<dir>/<name up to the first '.'>.meta".
-    std::string file = path.substr(0, path.find('#'));
-    auto slash = file.rfind('/');
-    std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
-    std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);
+    const std::string meta_path = meta_path_of(path);
     std::string error;
-    auto meta = toolchains::parse_asset_meta(
-        gs.asset_manager->source_dir() / (dir + name.substr(0, name.find('.')) + ".meta"), error);
-    if (meta) {
+    auto meta = toolchains::parse_asset_meta(gs.asset_manager->source_dir() / meta_path, error);
+    if (meta && !meta->toolchain.empty()) {
       add_line("Toolchain: " + meta->toolchain);
       for (const auto& src : meta->sources)
         add_line("Source (" + src.role + "): " + src.relative_path);
@@ -1069,6 +1068,36 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
         add_line("No source asset (baked or generated file).");
     } else {
       add_line("No source asset (baked or generated file).");
+    }
+    if (const auto entry = toolchains::find_import_of(gs.asset_manager->source_dir(), meta_path)) {
+      const auto& assets = gs.asset_manager->source_dir();
+      toolchains::import_options options;
+      options.importers_dir = toolchains::find_importers_dir(gs.asset_manager->processor_path().parent_path());
+      if (const auto project = gs.package_manager ? gs.package_manager->source_project() : std::nullopt)
+        options.project_dir = project->root;
+      const auto state = toolchains::import_status(*entry, assets, gs.resource_dir, options);
+      import_owner_ = entry->owner;
+      add_line("Imported by: " + entry->section.importer + " (" + entry->owner + ")");
+      for (const std::string& source : entry->section.sources)
+        add_line("Imported from: " + source);
+      add_line(state.stale ? "Import: out of date, " + state.reason : "Import: up to date");
+      auto add_button = [&](const char* id, const char* label, const char* tooltip) {
+        auto button = stamp_widget(gs, "Button"_key, base_path + "." + id);
+        (*button)["label"_key] = std::string{label};
+        (*button)["tooltip"_key] = std::string{tooltip};
+        import_buttons_[wish_id_of(button)] = id;
+        (*children)[static_cast<size_t>(ci++)] = dynamic_ptr{button};
+      };
+      add_button("reimport", "Reimport", "Run the importer again. Your edits of what it made are kept");
+      add_button("reimport_discard", "Reimport and Discard Edits",
+          "Run the importer again and drop every edit made to the files it made");
+      if (pending_discard_ == entry->owner) {
+        add_line("Edits made to the imported files are lost. This cannot be undone.");
+        add_button("reimport_confirm", "Discard Edits", "");
+        add_button("reimport_cancel", "Cancel", "");
+      }
+      add_button("detach", "Detach",
+          "Remove the import: its files become ordinary assets, and are no longer updated from the source");
     }
   }
   (*header)["children"_key] = children;
@@ -1345,6 +1374,22 @@ bool inspector_window::prefab_field_menu_clicked(context& gs, key_t widget_id) {
   return false;
 }
 
+void inspector_window::on_import_button(context& gs, const std::string& action) {
+  const std::string owner = import_owner_;
+  pending_discard_ = action == "reimport_discard" ? owner : std::string{};
+  if (action == "reimport" || action == "reimport_confirm") {
+    if (!asset_window::reimport(gs, owner, action == "reimport_confirm"))
+      log_warning(kLogEditor, "reimport: open the Assets panel first");
+  } else if (action == "detach" && gs.asset_manager) {
+    std::string error;
+    if (toolchains::detach_import(gs.asset_manager->source_dir(), owner, error))
+      log_info(kLogEditor, "detached the import in " + owner);
+    else
+      log_warning(kLogEditor, "detach: " + error);
+  }
+  refresh_from_selection(gs);
+}
+
 void inspector_window::on_prefab_button(context& gs, const std::string& action) {
   if (action.rfind("open:", 0) == 0) {
     try {
@@ -1547,6 +1592,7 @@ void inspector_window::refresh_from_selection(context& gs) {
   asset_open_buttons_.clear();
   awaited_thumbnail_.clear();
   prefab_buttons_.clear();
+  import_buttons_.clear();
   prefab_component_items_.clear();
   remove_buttons_.clear();
   package_unlink_buttons_.clear();
@@ -2171,6 +2217,8 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
         on_object_ref_dropped(gs, widget_id, payload);
     } else if (event_name == "clicked"_key && prefab_buttons_.count(widget_id)) {
       on_prefab_button(gs, prefab_buttons_.at(widget_id));
+    } else if (event_name == "clicked"_key && import_buttons_.count(widget_id)) {
+      on_import_button(gs, std::string{import_buttons_.at(widget_id)}); // the refresh clears the map
     } else if (event_name == "clicked"_key && prefab_component_items_.count(widget_id)) {
       const auto& [klass, action] = prefab_component_items_.at(widget_id);
       run_prefab_override_action(gs, action, klass, std::nullopt);

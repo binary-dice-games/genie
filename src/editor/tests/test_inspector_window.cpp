@@ -2309,3 +2309,47 @@ TEST_F(InspectorWindowTest, ALockedInspectorKeepsItsObjectWhenTheSelectionChange
   fire("vbox.title.lock", "clicked"_key);
   EXPECT_EQ(name_value(), "B");
 }
+
+TEST_F(InspectorWindowTest, AnImportedAssetShowsItsImportAndCanBeDetached) {
+  const auto assets = ctx_->resource_dir / "sources";
+  std::filesystem::create_directories(assets / "textures");
+  const auto meta = assets / "textures/hero.meta";
+  std::ofstream(meta) << R"({"import": {"importer": "aseprite", "sources": ["hero.aseprite"]},
+      "toolchain": "texture", "sources": [{"role": "image", "path": "hero_src.png"}]})";
+  std::ofstream(assets / "textures/other.meta")
+      << R"({"toolchain": "texture", "sources": [{"role": "image", "path": "o.png"}]})";
+  ctx_->asset_manager->set_source_dir(assets);
+  const auto lines = [&] {
+    std::string all;
+    for (int i = 0; i < 20; ++i)
+      if (auto line = find_element("vbox.sections.asset.line" + std::to_string(i)))
+        all += line->get_as<std::string>("text"_key, "") + "\n";
+    return all;
+  };
+
+  ctx_->editor_manager->select_asset("TextureAsset", "textures/other.png");
+  pump();
+  EXPECT_EQ(lines().find("Import"), std::string::npos) << lines();
+  EXPECT_FALSE(find_element("vbox.sections.asset.reimport"));
+
+  ctx_->editor_manager->select_asset("TextureAsset", "textures/hero.png");
+  pump();
+  EXPECT_NE(lines().find("Imported by: aseprite (textures/hero.meta)"), std::string::npos) << lines();
+  EXPECT_NE(lines().find("Imported from: hero.aseprite"), std::string::npos) << lines();
+  EXPECT_NE(lines().find("Import: out of date"), std::string::npos) << lines();
+  EXPECT_TRUE(find_element("vbox.sections.asset.reimport"));
+
+  // Discarding edits asks first.
+  EXPECT_FALSE(find_element("vbox.sections.asset.reimport_confirm"));
+  fire("vbox.sections.asset.reimport_discard", "clicked"_key);
+  EXPECT_TRUE(find_element("vbox.sections.asset.reimport_confirm"));
+  fire("vbox.sections.asset.reimport_cancel", "clicked"_key);
+  EXPECT_FALSE(find_element("vbox.sections.asset.reimport_confirm"));
+
+  fire("vbox.sections.asset.detach", "clicked"_key);
+  EXPECT_FALSE(find_element("vbox.sections.asset.reimport"));
+  std::ifstream in(meta);
+  const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  EXPECT_EQ(text.find("import"), std::string::npos) << text;
+  EXPECT_NE(text.find("texture"), std::string::npos) << text;
+}

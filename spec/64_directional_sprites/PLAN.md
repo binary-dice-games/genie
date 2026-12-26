@@ -81,7 +81,8 @@ collision.
 **Goal:** directional content is made and used without scripts.
 
 **Deliverables:** Inspector, Assets window and facing arrow (section 7);
-`glb_import.py`; the demo's `mover.py`, `story.py`, `multiplayer.py` and
+`glb_import.py`, with its `version` in `tools/import/importers.json` raised so
+that existing imports run again (65 section 6); the demo's `mover.py`, `story.py`, `multiplayer.py` and
 `demo_mover.cpp` use `face()` and set names, and its scenes the `idle` and
 `walk` sets.
 

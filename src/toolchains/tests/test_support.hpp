@@ -12,6 +12,7 @@
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <string>
 
@@ -82,6 +83,18 @@ inline std::filesystem::path make_temp_dir(const std::string& label) {
   std::filesystem::remove_all(dir, ec);
   std::filesystem::create_directories(dir);
   return dir;
+}
+
+/// @brief Writes @p text to @p file, creating its folders.
+inline void write_file(const std::filesystem::path& file, const std::string& text) {
+  std::filesystem::create_directories(file.parent_path());
+  std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+}
+
+/// @brief The bytes of @p file; empty if there is none.
+inline std::string read_file(const std::filesystem::path& file) {
+  std::ifstream in(file, std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 } // namespace bdg::genie::toolchains::test

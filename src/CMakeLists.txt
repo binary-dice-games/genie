@@ -237,6 +237,18 @@ add_library(genie_toolchains STATIC
   toolchains/stb_impl.cpp
   toolchains/thumbnail.hpp
   toolchains/thumbnail.cpp
+  toolchains/file_hash.hpp
+  toolchains/file_hash.cpp
+  toolchains/meta_merge.hpp
+  toolchains/meta_merge.cpp
+  toolchains/import_lock.hpp
+  toolchains/import_lock.cpp
+  toolchains/import_merge.hpp
+  toolchains/import_merge.cpp
+  toolchains/importer.hpp
+  toolchains/importer.cpp
+  toolchains/import_pipeline.hpp
+  toolchains/import_pipeline.cpp
   toolchains/asset_processor.hpp
   toolchains/asset_processor.cpp
   toolchains/rebake.hpp
@@ -257,6 +269,12 @@ target_include_directories(genie_toolchains PUBLIC
   ${CMAKE_SOURCE_DIR}
   ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison
 )
+# The importer scripts of this source tree; a relocatable release looks for
+# them beside genie_asset_processor (find_importers_dir()).
+if(NOT GENIE_RELOCATABLE)
+  set_source_files_properties(toolchains/importer.cpp PROPERTIES
+    COMPILE_DEFINITIONS GENIE_IMPORTERS_DIR="${CMAKE_SOURCE_DIR}/tools/import")
+endif()
 target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect

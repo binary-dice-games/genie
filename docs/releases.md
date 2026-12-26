@@ -24,6 +24,7 @@ genie-X.Y.Z-<platform>/
   projects/demo/                the demo project, sources and baked
   tools/pack_project.py         packs a built game for the browser player
   tools/serve.py                serves the browser player locally
+  tools/import/                 importers for Aseprite, Tiled and 3D models
   licenses/                     third-party licenses
   README.md, LICENSE            (Windows: the DLLs it needs)
 ```
@@ -32,7 +33,8 @@ Running it needs a Vulkan driver (the default `sdl3_gpu` renderer) or
 OpenGL 3.3 (`--renderer=sdl3_gl`). Baking shader and post-effect assets
 needs `glslc` on `PATH` (Linux: `apt install glslc`; Windows: the
 [Vulkan SDK](https://vulkan.lunarg.com/)); no other asset type does, and the
-shipped demo is already baked.
+shipped demo is already baked. Importing art ([importing.md](importing.md))
+needs Python 3 and the importer's modules.
 
 ## Making a game
 
