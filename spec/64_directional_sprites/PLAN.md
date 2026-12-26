@@ -13,7 +13,7 @@ searches nothing (section 5). No visible change.
 - First, a benchmark of 10,000 still and 10,000 animated sprites, a tilemap
   with animated tiles and a particle system with `"sprite_animation"`, with
   its result recorded here.
-- Images ordered by animation and frame, and sequences, in
+- Images ordered by animation and frame, sequences and the sorted names, in
   `texture_atlas_toolchain` and `src/baked/baked_atlas`
   (`kAtlasFormatVersion` 3, `output_version()` raised so that existing atlases
   are baked again).
@@ -28,7 +28,7 @@ searches nothing (section 5). No visible change.
   editor and scripts.
 
 **Tests:** toolchain and atlas: frames in order, gaps in frame numbers, stills,
-round trip, generation after a reload. Sprite: the handle follows a raw
+round trip, name lookup, generation after a reload. Sprite: the handle follows a raw
 `"image"` or `"animation"` write, a localized image and a reload with other
 frames. Existing render, tile, particle, picking and physics tests unchanged.
 The benchmark again.

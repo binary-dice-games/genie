@@ -164,13 +164,16 @@ the current animation, frame and direction is arithmetic.
 
 ### 5.1 Tables
 
-The bake writes them; `atlas_asset` loads them as flat arrays.
+The toolchain computes all of them, and the `.atlas` stores them as arrays of
+numbers. Loading copies them: `atlas_asset` parses no names, sorts nothing and
+groups no frames or directions.
 
 | Table | Entry |
 |---|---|
 | Images | rectangle, page, pivot, size, points, shapes; the frames of an animation lie next to each other, in order |
 | Sequences | `first` image and `count` of an animation; a still image is a sequence of one |
 | Sets | eight sequences with a mirror bit each, `same_box` (all slots share pixel size and drawn pivot, in every frame) and `same_collider` |
+| Names | every image, animation and set name with its number, sorted, so a lookup is a binary search and loading builds no map |
 
 So the current image of anything is
 
@@ -197,6 +200,9 @@ separate number, so playback never touches the handle.
 | Sprite, animated sprite | its image or animation name, the language's image or the atlas changes |
 | Particle emitter | the same; each particle holds only its frame |
 | Tileset tile | the tileset or the atlas loads; tiles hold a sequence |
+
+Numbers never leave the running program: scenes, prefabs, tilesets and saves
+store names, because a rebake that adds an image renumbers the atlas.
 
 Fields can be written directly, without a setter, so a sprite's names are
 compared with the resolved ones once per frame (`sync_image_pivots()`,
