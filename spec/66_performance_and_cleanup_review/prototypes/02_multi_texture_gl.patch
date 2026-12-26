@@ -1,0 +1,224 @@
+--- a/src/render/sdl3_gl_renderer.cpp
++++ b/src/render/sdl3_gl_renderer.cpp
+@@ -870,6 +870,14 @@
+   return reinterpret_cast<gpu_pipeline_id>(&inserted_it->second);
+ }
+ 
++
++/// Prototype: one vertex upload per frame's geometry, a shared quad index buffer, and only changed state per draw.
++struct proto_state { const void* verts = nullptr; size_t bytes = 0; GLuint vbo = 0, ebo = 0; bool ready = false; const void* last = nullptr;
++  int base = -1; ImTextureID tex[16] = {}; std::unordered_map<ImTextureID, int> filters; } g_proto;
++constexpr int kProtoQuads = 16000;
++} // namespace bdg::genie
++void genie_proto_geometry(const void* v, size_t n) { auto& g = bdg::genie::g_proto; g.verts = v; g.bytes = n; g.ready = false; }
++namespace bdg::genie {
+ void sdl3_gl_renderer::draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count,
+     const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data,
+     size_t uniform_bytes) {
+@@ -877,6 +885,52 @@
+     return;
+ 
+   auto* compiled = reinterpret_cast<compiled_pipeline*>(pipeline);
++
++  const uint8_t* vd = static_cast<const uint8_t*>(vertex_data);
++  const bool in_arena = g_proto.verts && vd >= g_proto.verts && vd < static_cast<const uint8_t*>(g_proto.verts) + g_proto.bytes;
++  if (in_arena) {
++    const uint32_t stride = compiled->vertex_stride;
++    if (!g_proto.vbo) {
++      gl_.GenBuffers(1, &g_proto.vbo); gl_.GenBuffers(1, &g_proto.ebo);
++    }
++    gl_.BindVertexArray(compiled->vao);
++    if (!g_proto.ready) {
++      std::vector<uint16_t> q; for (int i = 0; i < kProtoQuads; ++i) for (int o : {0, 1, 2, 0, 2, 3}) q.push_back(static_cast<uint16_t>(i * 4 + o));
++      gl_.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_proto.ebo); gl_.BufferData(GL_ELEMENT_ARRAY_BUFFER, q.size() * 2, q.data(), GL_STATIC_DRAW);
++      gl_.BindBuffer(GL_ARRAY_BUFFER, g_proto.vbo); gl_.BufferData(GL_ARRAY_BUFFER, g_proto.bytes, g_proto.verts, GL_STREAM_DRAW);
++      g_proto.ready = true; g_proto.last = nullptr; g_proto.base = -1; for (auto& t : g_proto.tex) t = ImTextureID{};
++    }
++    const int first = static_cast<int>((vd - static_cast<const uint8_t*>(g_proto.verts)) / stride / 4), quads = index_count / 6;
++    if (g_proto.last != compiled) {
++      gl_.UseProgram(compiled->program); g_proto.last = compiled; g_proto.base = -1; for (auto& t : g_proto.tex) t = ImTextureID{};
++      for (size_t i = 0; i < compiled->sampler_locations.size(); ++i) if (compiled->sampler_locations[i] >= 0) gl_.Uniform1i(compiled->sampler_locations[i], static_cast<GLint>(i));
++      gl_.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, g_proto.ebo);
++      glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); gl_.BlendEquation(GL_FUNC_ADD); gl_.BlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++    }
++    if (g_proto.base < 0 || first + quads - g_proto.base > kProtoQuads) {
++      g_proto.base = first; gl_.BindBuffer(GL_ARRAY_BUFFER, g_proto.vbo);
++      const int sizes[5] = {2, 3, 4, 2, 3}; size_t off = size_t(first) * 4 * stride;
++      for (GLuint i = 0; i < 5; ++i) { gl_.EnableVertexAttribArray(i); gl_.VertexAttribPointer(i, sizes[i], GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(off)); off += sizes[i] * 4; }
++    }
++    for (size_t i = 0; i < textures.size() && i < 16; ++i) {
++      if (g_proto.tex[i] == textures[i]) continue;
++      g_proto.tex[i] = textures[i]; gl_.ActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i)); glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(textures[i]));
++      const GLint f = filter_of(textures[i]) == texture_filter::Nearest ? GL_NEAREST : GL_LINEAR;
++      if (auto [it, fresh] = g_proto.filters.try_emplace(textures[i], f); fresh || it->second != f) {
++        it->second = f; glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, f); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, f);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); }
++    }
++    if (uniform_data && uniform_bytes > 0 && compiled->uniform_block_index != GL_INVALID_INDEX) {
++      if (!uniform_buffer_) gl_.GenBuffers(1, &uniform_buffer_);
++      static std::vector<uint8_t> prev; const auto* u = static_cast<const uint8_t*>(uniform_data);
++      if (prev.size() != uniform_bytes || std::memcmp(prev.data(), u, uniform_bytes)) { prev.assign(u, u + uniform_bytes);
++        gl_.BindBuffer(GL_UNIFORM_BUFFER, uniform_buffer_); gl_.BufferData(GL_UNIFORM_BUFFER, static_cast<GLsizeiptr>(uniform_bytes), uniform_data, GL_DYNAMIC_DRAW); }
++      gl_.BindBufferBase(GL_UNIFORM_BUFFER, 0, uniform_buffer_);
++    }
++    glDrawElements(GL_TRIANGLES, index_count, GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(size_t(first - g_proto.base) * 12));
++    return;
++  }
++  // The per-pipeline objects of the other passes (their element buffer is VAO state).
+   gl_.UseProgram(compiled->program);
+   gl_.BindVertexArray(compiled->vao);
+ 
+--- a/src/imgui/genie_ui_renderer.cpp
++++ b/src/imgui/genie_ui_renderer.cpp
+@@ -148,6 +148,7 @@
+ #include "src/render/sprite_shader_prelude.hpp"
+ #endif
+ 
++void genie_proto_geometry(const void* v, size_t n);
+ namespace bdg::genie {
+ namespace {
+ 
+@@ -6129,12 +6130,19 @@
+ ///        leaves the pass unrestricted.
+ void draw_geometry_runs(deferred_capable_renderer& gpu, const std::vector<geometry_run>& runs) {
+   std::optional<rect> current;
++  static std::vector<geometry_vertex> all; all.clear();
++  size_t total = 0; for (const geometry_run& run : runs) total += run.vertices.size();
++  all.reserve(total);
++  for (const geometry_run& run : runs) all.insert(all.end(), run.vertices.begin(), run.vertices.end());
++  ::genie_proto_geometry(all.data(), all.size() * sizeof(geometry_vertex));
++  struct done { ~done() { ::genie_proto_geometry(nullptr, 0); } } reset;
++  const geometry_vertex* at = all.data();
+   for (const geometry_run& run : runs) {
+     if (!geometry_batch_key::same_scissor(current, run.key.scissor)) {
+       gpu.set_gpu_scissor(run.key.scissor);
+       current = run.key.scissor;
+     }
+-    gpu.draw_gpu(run.key.pipeline, run.vertices.data(), static_cast<int>(run.vertices.size()), run.indices.data(),
++    gpu.draw_gpu(run.key.pipeline, std::exchange(at, at + run.vertices.size()), static_cast<int>(run.vertices.size()), run.indices.data(),
+         static_cast<int>(run.indices.size()), run.key.textures,
+         run.key.uniform_bytes.empty() ? nullptr : run.key.uniform_bytes.data(), run.key.uniform_bytes.size());
+   }
+@@ -6142,8 +6150,33 @@
+     gpu.set_gpu_scissor(std::nullopt);
+ }
+ 
++struct multi_state { gpu_pipeline_id geom = nullptr, text = nullptr, multi = nullptr; } g_mt;
++
+ void append_geometry_quad(std::vector<geometry_run>& runs, geometry_batch_key key, const geometry_vertex (&source)[4]) {
+   geometry_vertex verts[4] = {source[0], source[1], source[2], source[3]};
++  if (g_mt.multi && (key.pipeline == g_mt.geom || key.pipeline == g_mt.text)) {
++    const bool text = key.pipeline == g_mt.text;
++    const ImTextureID a = key.textures[0], n = text ? key.textures[0] : key.textures[1];
++    if (g_clip) key.scissor = *g_clip;
++    int slot = -1;
++    if (!runs.empty()) {
++      geometry_run& r = runs.back();
++      if (r.key.pipeline == g_mt.multi && geometry_batch_key::same_scissor(r.key.scissor, key.scissor) &&
++          r.vertices.size() + 4 <= kMaxQuadsPerBatch * 4 &&
++          (key.uniform_bytes.empty() || r.key.uniform_bytes.empty() || key.uniform_bytes == r.key.uniform_bytes)) {
++        for (size_t i = 0; i + 1 < r.key.textures.size(); i += 2)
++          if (r.key.textures[i] == a && r.key.textures[i + 1] == n) { slot = static_cast<int>(i / 2); break; }
++        if (slot < 0 && r.key.textures.size() < 16) { slot = static_cast<int>(r.key.textures.size() / 2); r.key.textures.push_back(a); r.key.textures.push_back(n); }
++        if (slot >= 0 && r.key.uniform_bytes.empty()) r.key.uniform_bytes = key.uniform_bytes;
++      }
++    }
++    for (geometry_vertex& v : verts) {
++      v.normal_y = std::copysign(1.0f + static_cast<float>(std::max(slot, 0)), v.normal_y);
++      if (text) v.normal_x = 5.0f;
++    }
++    if (slot >= 0) key = runs.back().key;
++    else { key.pipeline = g_mt.multi; key.textures = {a, n}; }
++  }
+   if (g_sight_alpha < 1.0f) {
+     for (geometry_vertex& vert : verts)
+       vert.a *= g_sight_alpha;
+@@ -7291,6 +7324,67 @@
+   return desc;
+ }
+ 
++
++std::string multi_frag() {
++  std::string s = "#version 330 core\nin vec2 v_uv; in float v_emissive; in vec4 v_color; in vec2 v_facing; in vec2 v_normal_sign; flat in float v_normal_turn; flat in int v_slot;\n";
++  for (int i = 0; i < 8; ++i) s += "uniform sampler2D uA" + std::to_string(i) + ";\nuniform sampler2D uN" + std::to_string(i) + ";\n";
++  s += "layout(std140) uniform TextUniforms { vec4 outline_color; vec4 params; };\n"
++       "layout(location = 0) out vec4 out_albedo; layout(location = 1) out vec4 out_normal; layout(location = 2) out vec4 out_facing;\n";
++  for (const char* p : {"A", "N"}) {
++    s += std::string("vec4 fetch") + p + "() { switch (v_slot) {";
++    for (int i = 0; i < 8; ++i) s += (i == 7 ? std::string("default") : "case " + std::to_string(i)) + ": return textureLod(u" + p + std::to_string(i) + ", v_uv, 0.0);";
++    s += "} }\n";
++  }
++  s += R"GLSL(
++void main() {
++  vec4 texel = fetchA();
++  float w = max(fwidth(texel.a), 1e-4);
++  int normal_turn = int(v_normal_turn + 0.5);
++  if (normal_turn == 4) {
++    float fill; float outer;
++    if (params.x > 0.5) { float dist = texel.a - 0.5; fill = smoothstep(-w, w, dist); outer = params.y > 0.0 ? smoothstep(-w, w, dist + params.y) : fill; }
++    else { fill = texel.a; outer = fill; }
++    float a_fill = v_color.a * fill;
++    float a_outline = outline_color.a * max(outer - fill, 0.0);
++    float alpha = a_fill + a_outline * (1.0 - a_fill);
++    if (alpha < 0.001) discard;
++    out_albedo = vec4((v_color.rgb * a_fill + outline_color.rgb * a_outline * (1.0 - a_fill)) / alpha, alpha);
++    out_normal = vec4(0.5, 0.5, v_emissive, alpha);
++    out_facing = vec4(0.0, 0.0, 0.0, alpha);
++    return;
++  }
++  vec4 albedo = v_color * texel;
++  if (albedo.a < 0.001) discard;
++  vec2 normal_xy = fetchN().xy - 0.5;
++  if (normal_turn == 1 || normal_turn == 3) normal_xy = normal_xy.yx;
++  normal_xy *= v_normal_sign;
++  if (normal_turn >= 2) normal_xy = vec2(normal_xy.x - normal_xy.y, normal_xy.x + normal_xy.y) * 0.70710678;
++  normal_xy += 0.5;
++  out_albedo = albedo;
++  out_normal = vec4(normal_xy, v_emissive, albedo.a);
++  float height_scaled = clamp(v_facing.x, 0.0, 1.0) * 255.0;
++  float height_coarse = floor(height_scaled);
++  out_facing = v_facing.y > 1.5
++      ? vec4(floor(height_scaled + 0.5) / 255.0, 254.0 / 255.0, v_facing.y - 2.0, albedo.a)
++      : vec4(height_coarse / 255.0, v_facing.y, height_scaled - height_coarse, albedo.a);
++}
++)GLSL";
++  return s;
++}
++gpu_pipeline_desc multi_pipeline_desc() {
++  gpu_pipeline_desc desc = geometry_pipeline_desc();
++  std::string v = desc.vertex_shader.glsl_desktop_source;
++  auto rep = [&](const char* a, const char* b) { v.replace(v.find(a), std::strlen(a), b); };
++  rep("flat out float v_normal_turn;", "flat out float v_normal_turn; flat out int v_slot;");
++  rep("  v_normal_turn =", "  v_slot = int(abs(in_normal_sign_w.y) - 0.5);\n  v_normal_turn =");
++  desc.vertex_shader.glsl_desktop_source = v;
++  desc.fragment_shader.glsl_desktop_source = multi_frag();
++  desc.fragment_shader.sampler_count = 16;
++  desc.fragment_shader.glsl_uniform_block = "TextUniforms";
++  for (int i = 0; i < 8; ++i) { desc.fragment_shader.glsl_sampler_names.push_back("uA" + std::to_string(i)); desc.fragment_shader.glsl_sampler_names.push_back("uN" + std::to_string(i)); }
++  return desc;
++}
++
+ // ── Sprite shader binding (spec/07_rendering/DESIGN.md's "Sprite shaders"
+ // section) ───────────────────────────────────────────────────────────────────
+ //
+@@ -7569,6 +7663,11 @@
+   if (!gs.scene_manager || !gs.asset_manager)
+     return;
+   gs.scene_manager->for_each_scene([&](key_t, scene& sc) {
++    static std::unordered_map<const scene*, std::pair<std::uint64_t, int>> done; // prototype: a still scene settles in 120 frames
++    auto& [gen, left] = done[&sc];
++    if (std::exchange(gen, sc.component_generation()) != sc.component_generation()) left = 120;
++    if (left == 0) return;
++    --left;
+     if (gs.localization_manager)
+       localize_mesh_images(sc, *gs.localization_manager);
+     sync_image_pivots(sc, *gs.asset_manager);
+@@ -8789,6 +8888,8 @@
+   const gpu_light_uniform* primary_light = uniforms.light_count > 0 ? &uniforms.lights[0] : nullptr;
+ 
+   gpu_pipeline_id default_geom_pipeline = gpu->create_gpu_pipeline(geometry_pipeline_desc());
++  g_mt.geom = default_geom_pipeline; g_mt.multi = gpu->create_gpu_pipeline(multi_pipeline_desc());
++  g_mt.text = gpu->create_gpu_pipeline(text_pipeline_desc());
+   ImTextureID flat_normal = gpu->create_solid_texture(128, 128, 255, 255);
+   ImTextureID white_tex = gpu->create_solid_texture(255, 255, 255, 255);
+ 

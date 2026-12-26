@@ -1,0 +1,175 @@
+--- a/src/render/sdl3_gpu_renderer.cpp
++++ b/src/render/sdl3_gpu_renderer.cpp
+@@ -41,6 +41,47 @@
+ #include <stdexcept>
+ 
+ namespace bdg::genie {
++namespace {
++struct geometry_arena {
++  static constexpr uint32_t kChunk = 8u << 20;
++  static constexpr int kFrames = 4;
++  struct chunk { SDL_GPUTransferBuffer* staging; SDL_GPUBuffer* buffer; uint8_t* mapped; uint32_t used; };
++  std::vector<chunk> ring[kFrames];
++  int frame = 0; size_t at = 0;
++  /// Copies into this frame's staging memory; returns where the GPU will find it.
++  SDL_GPUBufferBinding push(SDL_GPUDevice* d, const void* data, uint32_t n) {
++    auto& cs = ring[frame];
++    while (at < cs.size() && cs[at].used + n > kChunk) ++at;
++    if (at == cs.size()) {
++      SDL_GPUTransferBufferCreateInfo t{}; t.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD; t.size = kChunk;
++      SDL_GPUBufferCreateInfo b{}; b.usage = SDL_GPU_BUFFERUSAGE_VERTEX | SDL_GPU_BUFFERUSAGE_INDEX; b.size = kChunk;
++      cs.push_back({SDL_CreateGPUTransferBuffer(d, &t), SDL_CreateGPUBuffer(d, &b), nullptr, 0});
++    }
++    chunk& c = cs[at];
++    if (!c.mapped) c.mapped = static_cast<uint8_t*>(SDL_MapGPUTransferBuffer(d, c.staging, false));
++    std::memcpy(c.mapped + c.used, data, n);
++    SDL_GPUBufferBinding out{c.buffer, c.used};
++    c.used = (c.used + n + 15u) & ~15u;
++    return out;
++  }
++  /// One copy pass for everything recorded since the last flush. Before every submit of the frame's commands.
++  void flush(SDL_GPUDevice* d) {
++    auto& cs = ring[frame];
++    SDL_GPUCommandBuffer* cmd = nullptr; SDL_GPUCopyPass* pass = nullptr;
++    for (chunk& c : cs) {
++      if (!c.mapped) continue;
++      SDL_UnmapGPUTransferBuffer(d, c.staging); c.mapped = nullptr;
++      if (!pass) { cmd = SDL_AcquireGPUCommandBuffer(d); pass = SDL_BeginGPUCopyPass(cmd); }
++      SDL_GPUTransferBufferLocation src{c.staging, 0}; SDL_GPUBufferRegion dst{c.buffer, 0, c.used};
++      SDL_UploadToGPUBuffer(pass, &src, &dst, false);
++    }
++    if (pass) { SDL_EndGPUCopyPass(pass); SDL_SubmitGPUCommandBuffer(cmd); }
++    frame = (frame + 1) % kFrames; at = 0;
++    for (chunk& c : ring[frame]) c.used = 0;
++  }
++} g_arena;
++} // namespace
++
+ 
+ namespace {
+ 
+@@ -436,6 +477,7 @@
+         SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
+         SDL_EndGPUCopyPass(copy_pass);
+ 
++        g_arena.flush(device_);
+         SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
+         cmd_ = nullptr;
+         if (fence) {
+@@ -449,8 +491,10 @@
+   }
+ 
+   perf::monitor::instance().begin_present();
+-  if (cmd_)
++  if (cmd_) {
++    g_arena.flush(device_);
+     SDL_SubmitGPUCommandBuffer(cmd_);
++  }
+   cmd_ = nullptr;
+   perf::monitor::instance().end_present();
+ }
+@@ -752,7 +796,8 @@
+   SDL_DownloadFromGPUTexture(copy_pass, &src, &dst);
+   SDL_EndGPUCopyPass(copy_pass);
+ 
+-  SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
++  g_arena.flush(device_);
++        SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd_);
+   cmd_ = SDL_AcquireGPUCommandBuffer(device_);
+   bool ok = false;
+   if (fence) {
+@@ -901,6 +946,8 @@
+   return reinterpret_cast<gpu_pipeline_id>(&inserted_it->second);
+ }
+ 
++
++
+ SDL_GPUBuffer* sdl3_gpu_renderer::upload_scratch_buffer(
+     SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size_bytes, SDL_GPUBuffer*& scratch,
+     uint32_t& scratch_capacity) {
+@@ -956,14 +1003,9 @@
+   uint32_t vbytes = compiled->vertex_stride * static_cast<uint32_t>(vertex_count);
+   uint32_t ibytes = static_cast<uint32_t>(index_count) * sizeof(uint16_t);
+ 
+-  SDL_GPUBuffer* vbuf = upload_scratch_buffer(
+-      SDL_GPU_BUFFERUSAGE_VERTEX, vertex_data, vbytes, vertex_scratch_, vertex_scratch_capacity_);
+-  SDL_GPUBuffer* ibuf =
+-      upload_scratch_buffer(SDL_GPU_BUFFERUSAGE_INDEX, indices, ibytes, index_scratch_, index_scratch_capacity_);
+-
+-  SDL_GPUBufferBinding vbinding{vbuf, 0};
++  SDL_GPUBufferBinding vbinding = g_arena.push(device_, vertex_data, vbytes);
+   SDL_BindGPUVertexBuffers(current_render_pass_, 0, &vbinding, 1);
+-  SDL_GPUBufferBinding ibinding{ibuf, 0};
++  SDL_GPUBufferBinding ibinding = g_arena.push(device_, indices, ibytes);
+   SDL_BindGPUIndexBuffer(current_render_pass_, &ibinding, SDL_GPU_INDEXELEMENTSIZE_16BIT);
+ 
+   if (!textures.empty()) {
+--- a/src/game_ui/ui_manager.cpp
++++ b/src/game_ui/ui_manager.cpp
+@@ -471,8 +471,15 @@
+   binding_services_ = std::move(services);
+ }
+ 
++namespace {
++void ensure_index(scene& sc) {
++  static std::unordered_map<const scene*, std::uint64_t> done;
++  if (auto g = sc.component_generation(); std::exchange(done[&sc], g) != g) sc.reindex_objects();
++}
++} // namespace
++
+ int ui_manager::update_bindings(scene& sc, float dt) {
+-  sc.reindex_objects();
++  ensure_index(sc);
+   if (dt > 0.0f) // smoothed frame rate for engine:fps
+     fps_ = fps_ <= 0.0f ? 1.0f / dt : fps_ + (1.0f / dt - fps_) * 0.1f;
+   std::vector<object*> elements;
+@@ -580,7 +587,7 @@
+ void ui_manager::sync_panels(scene& sc) {
+   // References between UI objects are ids: index the objects as they are now
+   // (created or removed since the scene loaded).
+-  sc.reindex_objects();
++  ensure_index(sc);
+   auto& slot = panels_[&sc];
+   if (!slot)
+     slot = std::make_unique<scene_panels>();
+--- a/src/scripting/script_runtime.cpp
++++ b/src/scripting/script_runtime.cpp
+@@ -1446,8 +1446,16 @@
+     return desired;
+   }
+ 
++  std::uint64_t walked = 0; std::vector<desired_slot> kept;
+   void reconcile() {
+-    std::vector<desired_slot> desired = walk_scenes();
++    std::uint64_t g = 1;
++    if (svc.scenes) for (const scene_ptr& sc : {svc.scenes->global_scene(), svc.scenes->active_scene()})
++      g = g * 31 + (sc ? sc->component_generation() : 0);
++    if (g != walked) { kept = walk_scenes(); g = 1;
++      if (svc.scenes) for (const scene_ptr& sc : {svc.scenes->global_scene(), svc.scenes->active_scene()})
++        g = g * 31 + (sc ? sc->component_generation() : 0);
++      walked = g; }
++    std::vector<desired_slot> desired = kept;
+     if (desired.empty() && instances.empty())
+       return;
+     if (!ensure_vm())
+--- a/src/scene/sort_order.cpp
++++ b/src/scene/sort_order.cpp
+@@ -139,9 +139,15 @@
+   // Top-level hierarchy index, only Index mode needs it.
+   std::unordered_map<object*, int32_t> top_index;
+   if (mode == sort_mode::Index) {
+-    auto top = ordered_entries(lyr, "objects"_key);
+-    for (size_t i = 0; i < top.size(); ++i)
+-      top_index.emplace(top[i].second, static_cast<int32_t>(i));
++    static std::unordered_map<const layer*, std::pair<std::uint64_t, std::unordered_map<object*, int32_t>>> cache;
++    auto& [gen, order] = cache[&lyr];
++    if (std::exchange(gen, lyr.component_generation()) != lyr.component_generation()) {
++      order.clear();
++      auto top = ordered_entries(lyr, "objects"_key);
++      for (size_t i = 0; i < top.size(); ++i)
++        order.emplace(top[i].second, static_cast<int32_t>(i));
++    }
++    for (const auto& c : cells) { object* root = &group_root(*c.obj); if (auto it = order.find(root); it != order.end()) top_index.emplace(root, it->second); }
+   }
+ 
+   // One key per visible group; the in-group order only for groups that
