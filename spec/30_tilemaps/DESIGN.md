@@ -383,7 +383,11 @@ Vertices are not stored (goal 2). `paint_group(cells, g)`:
    them is reported unresolved.
 4. **Resolve** every cell touching a changed vertex: `candidates(corners)`,
    chosen by weight with a hash of `(x, y, seed)`, so repainting a cell
-   gives the same tile and dragging over it does not flicker. No exact
+   gives the same tile and dragging over it does not flicker. The editor's
+   tile tool offsets the seed per stroke (`editor_manager::tile_roll()`), so
+   painting a cell again rerolls its tile or stamp variant; the ghost under
+   the pointer shows the next roll once the pointer has left the cell just
+   painted. No exact
    candidate: the tile with the fewest mismatching corners (ties by
    weight), and the cell is reported **unresolved** (an editor overlay;
    nothing stored).
@@ -712,8 +716,8 @@ collision or must sort separately against characters.
    primitive command kind for maps (spec 09 keeps that set closed).
    
 10. **Deterministic per-cell randomness.** A hash of `(x, y, seed)` keeps
-    dragging stable and makes painting reproducible; users re-roll by
-    changing `"seed"` and repainting.
+    dragging stable and makes painting reproducible; in the editor users
+    re-roll by painting again, from scripts and MCP by changing `"seed"`.
 11. **Per-tile sort entries only on sorted layers.** Ground on `Index`/
     `Depth` layers stays one entry and one batch.
 12. **Auto-tiling lives in `src/scene`, not the editor**, so scripts and MCP

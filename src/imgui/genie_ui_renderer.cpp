@@ -649,6 +649,9 @@ class gizmo_drag_state : public bison::userdata {
   view_heading tile_heading = view_heading::north; ///< The side walls are painted from.
   tile_face tile_ramp = tile_face::ramp_north;     ///< The ramp face a stroke paints.
   std::vector<tile_coord> tile_last_stamp;
+  /// Set when a stroke ends, until the pointer leaves `tile_last`: the ghost
+  /// of the next roll would hide what was just painted.
+  bool tile_fresh = false;
   std::vector<tile_coord> tile_unresolved;
   // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
   // the element's rect spec at drag start and its parent's inverse world
@@ -2778,6 +2781,9 @@ struct tile_target {
   tileset_asset* ts = nullptr;
   atlas_asset* atlas = nullptr;
   object_ref ref{};
+  /// Picks random tiles and stamp variants: the map's seed for the current
+  /// stroke (`editor_manager::tile_roll()`).
+  int32_t seed = 0;
 };
 
 std::optional<tile_target> selected_tilemap(context& gs) {
@@ -2823,7 +2829,7 @@ paint_result tile_brush_result(const tile_target& t, tile_tool tool, const tile_
   paint_result r;
   if (tool == tile_tool::erase)
     return erase_cells(*t.map, *t.ts, cells, /*whole_stamps=*/!exact);
-  const int32_t seed = t.map->seed();
+  const int32_t seed = t.seed;
   auto write_each = [&](const std::function<int32_t(tile_coord)>& id_at) {
     for (tile_coord c : cells) {
       int32_t id = id_at(c);
@@ -2949,9 +2955,18 @@ void apply_tile_stroke(gizmo_drag_state& state, context& gs, const tile_target& 
   state.tile_unresolved = r.unresolved;
 }
 
+/// @brief Whether the pointer still rests on @p at, where the last stroke
+///        ended.
+bool just_painted(gizmo_drag_state& state, tile_coord at) {
+  state.tile_fresh = state.tile_fresh && at == state.tile_last;
+  return state.tile_fresh;
+}
+
 /// @brief Ends a stroke: one undoable `set_tiles` call for its net diff.
 void commit_tile_stroke(gizmo_drag_state& state, context& gs) {
   state.tile_stroke = false;
+  state.tile_fresh = true;
+  gs.editor_manager->advance_tile_roll();
   commit_wall_stroke(state, gs);
   if (state.tile_old.empty())
     return;
@@ -3321,7 +3336,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
     if (brush.kind == tile_brush::kind_t::terrain) {
       // Transitions are for floors: a terrain paints its full tiles.
       const std::vector<int32_t> full(kTileVertices, brush.id);
-      return pick_weighted(t.ts->candidates(full), c, t.map->seed());
+      return pick_weighted(t.ts->candidates(full), c, t.seed);
     }
     return brush.id;
   };
@@ -3360,14 +3375,14 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       const int32_t width = std::max(column[2], 1);
       column[0] += ((c.x * run.x + c.y * run.y) % width + width) % width;
       column[2] = 1;
-      return place_wall_stamp(*t.ts, c, h, brush.id, brush.variant, t.map->seed(), column, level);
+      return place_wall_stamp(*t.ts, c, h, brush.id, brush.variant, t.seed, column, level);
     }
     const int32_t id = id_at(slot.cell);
     return id ? std::vector<wall_write>{{slot.cell, {slot.face, level}, id}} : std::vector<wall_write>{};
   };
   auto surface_writes = [&](tile_coord c, tile_tool how) {
     if (block && how != tile_tool::erase)
-      return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.map->seed(), brush.region, level);
+      return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.seed, brush.region, level);
     if (floors) {
       if (how == tile_tool::erase) {
         // The ramp tool erases a ramp of any direction.
@@ -3398,7 +3413,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       return out;
     }
     if (how != tile_tool::erase && brush.kind == tile_brush::kind_t::stamp)
-      return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.map->seed(), brush.region, level);
+      return place_wall_stamp(*t.ts, c, heading, brush.id, brush.variant, t.seed, brush.region, level);
     return face_writes(c, heading, how);
   };
   auto writes_at = [&](tile_coord c, tile_tool how) {
@@ -3470,6 +3485,7 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       ghost(preview, true);
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         apply_wall_stroke(state, t, preview);
+        state.tile_last = cell;
         commit_tile_stroke(state, gs);
       }
       return;
@@ -3496,12 +3512,14 @@ void handle_wall_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
 
   // The ghost of the next turn would hide the ramp a click just painted.
   if (tool != tile_tool::pick)
-    ghost(brush_writes(cell), !(turns && surface == tile_surface::ramp));
+    ghost(brush_writes(cell),
+        !(turns && surface == tile_surface::ramp) && (tool == tile_tool::erase || !just_painted(state, cell)));
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
   state.tile_target = t.ref;
   state.wall_old.clear();
   state.tile_last_stamp.clear();
+  state.tile_last = cell;
   // The picker and fill read a ramp of any direction under the pointer.
   const tile_face hovered_ramp = surface == tile_surface::ramp ? t.map->ramp_at(cell, level) : tile_face::floor;
   const tile_edge slot = floors ? tile_edge{cell, is_ramp(hovered_ramp) ? hovered_ramp : floor_at.face}
@@ -3646,12 +3664,12 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
     std::vector<wall_write> out;
     if (how != tile_tool::erase && block)
       return place_wall_stamp(
-          *t.ts, ground_cell(at.x), heading, brush.id, brush.variant, t.map->seed(), brush.region, at.y);
+          *t.ts, ground_cell(at.x), heading, brush.id, brush.variant, t.seed, brush.region, at.y);
     if (how != tile_tool::erase && brush.kind == tile_brush::kind_t::stamp) {
       if (surface != tile_surface::floor && surface != tile_surface::top && surface != tile_surface::ramp)
         for (const view_heading h : sides) {
           const auto one = place_wall_stamp(
-              *t.ts, ground_cell(at.x), h, brush.id, brush.variant, t.map->seed(), brush.region, at.y);
+              *t.ts, ground_cell(at.x), h, brush.id, brush.variant, t.seed, brush.region, at.y);
           out.insert(out.end(), one.begin(), one.end());
         }
       return out;
@@ -3665,7 +3683,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
         value = brush.id;
         if (brush.kind == tile_brush::kind_t::terrain) {
           const std::vector<int32_t> full(kTileVertices, brush.id);
-          value = pick_weighted(t.ts->candidates(full), {at.x, at.y}, t.map->seed());
+          value = pick_weighted(t.ts->candidates(full), {at.x, at.y}, t.seed);
         }
         if (!value)
           continue;
@@ -3688,7 +3706,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
         surface != tile_surface::floor && surface != tile_surface::top && surface != tile_surface::ramp;
   };
   auto terrain_writes = [&](const std::vector<tile_coord>& cells) {
-    const paint_result painted = paint_plane_terrain(*t.map, *t.ts, cells, brush.id, t.map->seed(), [&](tile_coord p) {
+    const paint_result painted = paint_plane_terrain(*t.map, *t.ts, cells, brush.id, t.seed, [&](tile_coord p) {
       const tile_edge edge = wall_slot(ground_cell(p.x), heading);
       return std::pair<tile_coord, face_ref>{edge.cell, {edge.face, p.y}};
     });
@@ -3747,6 +3765,7 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
       ghost(preview, true);
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         apply_wall_stroke(state, t, preview);
+        state.tile_last = hovered;
         commit_tile_stroke(state, gs);
       }
       return;
@@ -3768,12 +3787,14 @@ void handle_side_tool(wish::imgui_renderer& r, const wish::context& s, gizmo_dra
   if (!ImGui::IsItemHovered())
     return;
   if (tool != tile_tool::pick)
-    ghost(brush_writes(hovered), !(turns && surface == tile_surface::ramp));
+    ghost(brush_writes(hovered),
+        !(turns && surface == tile_surface::ramp) && (tool == tile_tool::erase || !just_painted(state, hovered)));
   if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     return;
   state.tile_target = t.ref;
   state.wall_old.clear();
   state.tile_last_stamp.clear();
+  state.tile_last = hovered;
   const auto [cell, at] = face_refs(hovered, true).front();
   switch (tool) {
   case tile_tool::pick: {
@@ -3832,7 +3853,12 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   if (!gs.editor_manager)
     return;
   gizmo_drag_state& state = gizmo_state_for(node);
+  if (!ImGui::IsItemHovered())
+    state.tile_fresh = false;
   auto target = selected_tilemap(gs);
+  if (target)
+    target->seed = static_cast<int32_t>(
+        static_cast<uint32_t>(target->map->seed()) + gs.editor_manager->tile_roll() * 0x9E3779B9u);
   if (!target) {
     if (state.tile_stroke)
       commit_tile_stroke(state, gs);
@@ -3925,6 +3951,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
       share_tile_preview(gs, *target, scene_view, {.cells = preview.cells, .tiles = preview});
       if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
         apply_tile_stroke(state, gs, *target, preview);
+        state.tile_last = cell;
         commit_tile_stroke(state, gs);
       }
       return;
@@ -3955,7 +3982,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   preview.cells = brush_cells(cell);
   for (tile_coord c : preview.cells)
     draw_tile_outline(dl, view, world, grid.cell_polygon(c), IM_COL32(255, 220, 60, 200), 1.5f);
-  if (tool == tile_tool::brush || tool == tile_tool::erase) {
+  if (tool == tile_tool::erase || (tool == tile_tool::brush && !just_painted(state, cell))) {
     preview.tiles = tile_brush_result(*target, tool, brush, preview.cells, exact);
     draw_tile_ghosts(r, s, dl, view, *target, preview.tiles);
   }
@@ -3966,6 +3993,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
   state.tile_target = target->ref;
   state.tile_old.clear();
   state.tile_last_stamp.clear();
+  state.tile_last = cell;
   switch (tool) {
   case tile_tool::pick:
     pick_tile_brush(gs, *target, cell, exact);

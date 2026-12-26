@@ -30,6 +30,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <thread>
 
 using namespace bdg::bison;
@@ -69,7 +70,8 @@ class TileToolTest : public test::GenieSessionTest {
   /// and water (2, tile 2) with all corner transitions (tiles 100+bits),
   /// a 2x2 stamp "house" (group 3, tiles 10-13, anchor bottom-left) and a
   /// one-cell block stamp "crate" (group 4, top 20, south 21, east 22).
-  void write_tileset() {
+  /// With @p grass_variants, grass also picks among tiles 200-202.
+  void write_tileset(bool grass_variants = false) {
     constexpr int corners = 4;
     auto dir = ctx_->resource_dir;
     std::filesystem::create_directories(dir / "textures");
@@ -78,6 +80,8 @@ class TileToolTest : public test::GenieSessionTest {
         << genie::test::baked_atlas(
                R"({"page_size": 64, "channels": {"albedo": 1}, "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 16, "h": 16}]})");
     std::string tiles = R"({"id": 1, "image": "x", "group": 1}, {"id": 2, "image": "x", "group": 2})";
+    for (int id = 200; grass_variants && id < 203; ++id)
+      tiles += ", {\"id\": " + std::to_string(id) + ", \"image\": \"x\", \"group\": 1}";
     for (int bits = 1; bits < (1 << corners) - 1; ++bits) {
       tiles += ", {\"id\": " + std::to_string(100 + bits) + ", \"image\": \"x\", \"corners\": [";
       for (int i = 0; i < corners; ++i)
@@ -289,6 +293,33 @@ TEST_F(TileToolTest, UndoRedoRestoreExactIds) {
   for (int32_t y = 0; y < 2; ++y)
     for (int32_t x = 0; x < 3; ++x)
       EXPECT_EQ(map().get_tile({x, y}), after[i++]);
+}
+
+TEST_F(TileToolTest, RepaintingACellRerollsItsRandomTile) {
+  write_tileset(/*grass_variants=*/true);
+  build_scene();
+  use(genie::tile_tool::brush, {genie::tile_brush::kind_t::terrain, 1, -1});
+  std::set<int32_t> picked;
+  for (int i = 0; i < 24; ++i) {
+    stroke({{0, 0}});
+    picked.insert(map().get_tile({0, 0}));
+  }
+  EXPECT_GT(picked.size(), 1u);
+}
+
+TEST_F(TileToolTest, DraggingBackWithinAStrokeKeepsTheTile) {
+  write_tileset(/*grass_variants=*/true);
+  build_scene();
+  use(genie::tile_tool::brush, {genie::tile_brush::kind_t::terrain, 1, -1});
+  for (int i = 0; i < 8; ++i) {
+    frame(cell_screen({0, 0}));
+    frame(cell_screen({0, 0}), true);
+    const int32_t first = map().get_tile({0, 0});
+    frame(cell_screen({1, 0}), true);
+    frame(cell_screen({0, 0}), true);
+    EXPECT_EQ(map().get_tile({0, 0}), first) << i;
+    frame(cell_screen({0, 0}));
+  }
 }
 
 TEST_F(TileToolTest, FastStrokeLeavesNoGaps) {
