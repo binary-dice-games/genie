@@ -6,10 +6,12 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_strings.hpp"
+#include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/i18n/i18n_text.hpp"
 #include "src/i18n/localization_manager.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/packaging/vfs.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <i18n/translations.hpp>
@@ -20,9 +22,7 @@
 #include <cctype>
 #include <cfloat>
 #include <exception>
-#include <fstream>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <set>
 
@@ -36,19 +36,13 @@ bool is_index(const std::string& path) {
   return path.ends_with(".languages");
 }
 
-std::vector<uint8_t> read_bytes(const std::filesystem::path& file) {
-  std::ifstream in(file, std::ios::binary);
-  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-
 /// @brief A baked `.strings`; empty if it cannot be read.
 baked::string_table_record baked_table(const std::filesystem::path& file) {
-  std::error_code ec;
-  if (!std::filesystem::exists(file, ec))
+  const auto bytes = vfs::read_all(file);
+  if (!bytes)
     return {}; // not baked yet
   try {
-    const auto bytes = read_bytes(file);
-    return baked::decode_string_table(bytes.data(), bytes.size());
+    return baked::decode_string_table(reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size());
   } catch (const std::exception& e) {
     log_warning(kLogAssets, file.string() + ": " + e.what());
     return {};
@@ -122,6 +116,20 @@ std::string language_name(const context& gs, const std::string& code) {
   return code;
 }
 
+/// @brief A square button with the trash icon.
+bool remove_button(wish::imgui_renderer& r, const context& gs) {
+  const float side = ImGui::GetFrameHeight();
+  const bool clicked = ImGui::Button("##remove", {side, side});
+  const std::string file = (gs.resource_dir / wish_icon("delete")).string();
+  if (const ImTextureID icon = r.get_or_load_texture(file, gs.resource_dir, &gs.embedded_crc32s)) {
+    const ImVec2 at = ImGui::GetItemRectMin(), end = ImGui::GetItemRectMax();
+    const float inset = ImGui::GetStyle().FramePadding.y;
+    ImGui::GetWindowDrawList()->AddImage(icon, {at.x + inset, at.y + inset}, {end.x - inset, end.y - inset}, {0, 0},
+        {1, 1}, ImGui::GetColorU32(ImGuiCol_Text));
+  }
+  return clicked;
+}
+
 } // namespace
 
 // ── string_table_editor ──────────────────────────────────────────────────────
@@ -180,8 +188,8 @@ void string_table_editor::read(context& gs) {
       codes.insert(s.language);
   } else if (is_index(path_)) {
     try {
-      const auto bytes = read_bytes(baked);
-      const auto index = baked::decode_language_index(bytes.data(), bytes.size());
+      const auto bytes = vfs::read_all(baked).value_or(std::string{});
+      const auto index = baked::decode_language_index(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
       default_language_ = index.default_language;
       for (const auto& l : index.languages)
         codes.insert(l.code);
@@ -316,7 +324,8 @@ void render_string_table_editor(wish::imgui_renderer& r, const wish::ui_element&
 
   // The editor's font lacks some scripts: such text is shown as in the game.
   ImFont* font = nullptr;
-  if (!ed.font().empty()) {
+  std::error_code ec;
+  if (!ed.font().empty() && std::filesystem::exists(gs.resource_dir / ed.font(), ec)) {
     font = r.get_or_load_font((gs.resource_dir / ed.font()).string(), ImGui::GetFontSize());
     if (!font)
       gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release); // it is there a frame later
@@ -393,7 +402,7 @@ void render_string_table_editor(wish::imgui_renderer& r, const wish::ui_element&
           edit = [&ed, &gs, key = row.key, text] { ed.set(gs, key, text); };
         if (ed.editable()) {
           ImGui::TableNextColumn();
-          if (ImGui::Button("x", {ImGui::GetFrameHeight(), 0.0f}))
+          if (remove_button(r, gs))
             ImGui::OpenPopup("remove");
           ImGui::SetItemTooltip("Remove");
           if (ImGui::BeginPopup("remove")) {

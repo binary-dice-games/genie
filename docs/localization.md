@@ -74,8 +74,8 @@ translation exists. Use `--lang=qps` or the editor's preview menu.
 - **Edit strings in the Inspector**: click a `.strings` file in the Assets
   panel (or `strings.languages`, to switch between languages there). Its
   **Preview** lists every key with the default language's text beside it.
-  Type in a row to change or translate it (`\n` is a new line), use **x** to
-  remove a string from this language or from all, and the last line to add one.
+  Type in a row to change or translate it (`\n` is a new line), use the trash
+  button to remove a string from this language or from all, and the last line to add one.
   **Untranslated** shows only what is missing. Each edit writes the `.lang` file
   and is one undo step. Scripts the editor's own font lacks (Japanese) are drawn
   in the font of the language's `.fonts` map.
