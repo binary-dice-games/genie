@@ -3,6 +3,7 @@
 /// @brief Implementation of the AssetWindow form.
 #include "src/imgui/ui_scale.hpp"
 #include "src/editor/asset_window.hpp"
+#include "src/editor/string_sources.hpp"
 #include "src/editor/scene_preview.hpp"
 
 #include "src/editor/asset_files.hpp"
@@ -576,6 +577,11 @@ std::filesystem::path asset_source_location(context& gs, const std::string& rela
   if (gs.asset_manager && !gs.asset_manager->source_dir().empty() && !relative_path.empty()) {
     const fs::path source = gs.asset_manager->source_dir();
     std::string file = relative_path.substr(0, relative_path.find('#'));
+    // A language's table is baked by the .meta of all languages.
+    if (has_suffix(file, ".strings"))
+      for (const string_source& s : string_sources_of(source, file))
+        if (s.language == fs::path(file).stem().string() && fs::exists(s.file, ec))
+          return s.file;
     auto slash = file.rfind('/');
     std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
     std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);

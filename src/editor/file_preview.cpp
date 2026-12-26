@@ -57,7 +57,8 @@ file_preview file_preview_of(const std::filesystem::path& file) {
       {"ogg", file_preview::audio}, //
       {"ogv", file_preview::video}, //
       {"scene", file_preview::thumbnail}, {"prefab", file_preview::thumbnail}, //
-      {"world", file_preview::world},
+      {"world", file_preview::world}, //
+      {"strings", file_preview::strings}, {"languages", file_preview::strings},
       // Shown by asset_preview.
       {"postfx", file_preview::none}, {"shader", file_preview::none}};
   if (const auto it = kinds.find(extension_of(file)); it != kinds.end())

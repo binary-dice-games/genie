@@ -22,6 +22,7 @@ enum class file_preview {
   video,     ///< `VideoPreview`
   thumbnail, ///< The file's thumbnail: scenes and prefabs
   world,     ///< `WorldPreview`
+  strings,   ///< `StringTableEditor`: localization, to edit
 };
 
 /// @brief Larger text files get no preview: the text editor would stall.

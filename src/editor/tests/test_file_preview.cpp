@@ -43,6 +43,8 @@ TEST_F(FilePreviewTest, TheExtensionChoosesThePreview) {
   EXPECT_EQ(genie::file_preview_of("l.scene"), file_preview::thumbnail);
   EXPECT_EQ(genie::file_preview_of("p.prefab"), file_preview::thumbnail);
   EXPECT_EQ(genie::file_preview_of("w.world"), file_preview::world);
+  EXPECT_EQ(genie::file_preview_of("es.strings"), file_preview::strings);
+  EXPECT_EQ(genie::file_preview_of("strings.languages"), file_preview::strings);
   EXPECT_EQ(genie::file_preview_of(write("e.postfx", "{}")), file_preview::none) << "it has its own";
 }
 

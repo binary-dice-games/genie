@@ -65,6 +65,7 @@ std::vector<string_source> find_string_sources(const fs::path& assets_dir) {
     const auto meta = nlohmann::json::parse(read_file(it->path()), nullptr, false);
     if (!meta.is_object() || meta.value("toolchain", std::string{}) != "strings" || !meta.contains("sources"))
       continue;
+    const std::string default_language = meta.value("default_language", std::string{"en"});
     for (const auto& s : meta["sources"]) {
       if (!s.is_object())
         continue;
@@ -72,11 +73,26 @@ std::vector<string_source> find_string_sources(const fs::path& assets_dir) {
       const std::string path = s.value("path", std::string{});
       if (role.empty() || path.empty() || role.find(".fonts") != std::string::npos)
         continue;
-      out.push_back({it->path(), it->path().parent_path() / path, role.substr(0, role.find('/'))});
+      out.push_back({it->path(), it->path().parent_path() / path, role.substr(0, role.find('/')), default_language});
     }
   }
   std::sort(out.begin(), out.end(), [](const string_source& a, const string_source& b) { return a.file < b.file; });
   return out;
+}
+
+std::vector<string_source> string_sources_of(const fs::path& assets_dir, const std::string& path) {
+  auto out = find_string_sources(assets_dir);
+  const fs::path folder = (assets_dir / path).lexically_normal().parent_path();
+  std::erase_if(out, [&](const string_source& s) { return s.meta.lexically_normal().parent_path() != folder; });
+  return out;
+}
+
+bool is_valid_string_key(const std::string& key) {
+  if (key.empty() || key[0] == '#')
+    return false;
+  return std::all_of(key.begin(), key.end(), [&](char c) {
+    return static_cast<unsigned char>(c) > ' ' && c != '=' && c != ';' && (c != '#' || key[0] == '@');
+  });
 }
 
 language_strings read_language_strings(const std::vector<string_source>& sources, const std::string& language) {
@@ -181,7 +197,11 @@ void set_strings_file_command::apply(context& ctx, const std::string& text) {
 
 std::unique_ptr<editor_command> make_set_string_command(const fs::path& assets_dir, const std::string& language,
     const std::string& key, const std::optional<std::string>& value) {
-  const auto sources = find_string_sources(assets_dir);
+  return make_set_string_command(find_string_sources(assets_dir), language, key, value);
+}
+
+std::unique_ptr<editor_command> make_set_string_command(const std::vector<string_source>& sources,
+    const std::string& language, const std::string& key, const std::optional<std::string>& value) {
   const auto strings = read_language_strings(sources, language);
   const string_source* target = nullptr;
   if (auto it = strings.files.find(key); it != strings.files.end()) {
