@@ -3,24 +3,35 @@
 Design: [DESIGN.md](DESIGN.md). Follow the steps in order, keep the existing
 tests green after each, and record each step's result.
 
-## Step 1: image handles
+## Step 1: image tables and handles
 
-**Goal:** drawing a sprite builds, hashes and copies no string (section 5).
-No visible change.
+**Goal:** finding the current image or frame builds, hashes, copies and
+searches nothing (section 5). No visible change.
 
-**Deliverables:** first, a benchmark of 10,000 plain and animated sprites,
-with its result recorded here. `atlas_asset`: image array, `image(index)`,
-name indices for images and animations, `generation()`. Cached handles on
-`sprite_component`, frame numbers from `animation_manager`. `shown_image()`
-(section 3), used by every place that calls `current_image_name()` to draw,
-pick or simulate: `genie_ui_renderer`, `shadow_pass`, `image_pivot_sync`,
-`sort_order`, `physics_manager`, `animation_manager`, `thumbnail_generator`.
-`current_image()` stays for the editor and scripts.
+**Deliverables:**
 
-**Tests:** `test_atlas_asset`: indices, generation after a reload.
-Sprite: the handle follows a raw `"image"` write, a localized image, a frame
-and a reload. Existing render, picking and physics tests unchanged. The
-benchmark again.
+- First, a benchmark of 10,000 still and 10,000 animated sprites, a tilemap
+  with animated tiles and a particle system with `"sprite_animation"`, with
+  its result recorded here.
+- Images ordered by animation and frame, and sequences, in
+  `texture_atlas_toolchain` and `src/baked/baked_atlas`
+  (`kAtlasFormatVersion` 3, `output_version()` raised so that existing atlases
+  are baked again).
+- `atlas_asset`: the arrays, `image(index)`, name lookup, `generation()`.
+- Handles in `sprite_component` and `animated_sprite_component`; frame numbers
+  in `animation_manager` tracks; frame numbers in particles; sequences in
+  tileset tiles, and an image index in `tile_draw` and `wall_draw`.
+- `shown_image()` (section 3), used by every place that calls
+  `current_image_name()` to draw, pick or simulate: `genie_ui_renderer`,
+  `shadow_pass`, `image_pivot_sync`, `sort_order`, `physics_manager`,
+  `animation_manager`, `thumbnail_generator`. `current_image()` stays for the
+  editor and scripts.
+
+**Tests:** toolchain and atlas: frames in order, gaps in frame numbers, stills,
+round trip, generation after a reload. Sprite: the handle follows a raw
+`"image"` or `"animation"` write, a localized image and a reload with other
+frames. Existing render, tile, particle, picking and physics tests unchanged.
+The benchmark again.
 
 ## Step 2: facing
 
@@ -38,9 +49,8 @@ pitches; mirrored; parents; replication; scripts.
 **Goal:** the baked atlas holds complete sets (sections 2.2, 2.3).
 
 **Deliverables:** `"directions"` in the atlas `.meta`; inference, filling and
-flags in `texture_atlas_toolchain`, with `output_version()` raised so that
-existing atlases are baked again; the set list in `src/baked/baked_atlas` with
-`kAtlasFormatVersion` 3; sets in `atlas_asset`.
+flags in `texture_atlas_toolchain`; the set list in `src/baked/baked_atlas`;
+both versions raised again; sets in `atlas_asset`.
 
 **Tests:** as listed in section 11 for the toolchain and atlas.
 
