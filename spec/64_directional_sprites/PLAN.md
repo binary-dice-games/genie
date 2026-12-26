@@ -1,86 +1,111 @@
 # 64_directional_sprites -- implementation plan
 
-Design: [DESIGN.md](DESIGN.md). Follow the steps in order and record each
-step's result.
+Design: [DESIGN.md](DESIGN.md). Follow the steps in order, keep the existing
+tests green after each, and record each step's result.
 
-## Step 1: direction sets baked into the atlas
+## Step 1: image handles
 
-**Goal:** every directional image knows its set from the baked file.
+**Goal:** drawing a sprite builds, hashes and copies no string (section 5).
+No visible change.
 
-**Deliverables:** `src/baked/baked_atlas`: the set list and per-image
-`direction_set`/`direction`, encode, decode, `kAtlasFormatVersion` 3, and the
-linking function (name parsing, `same_box`, `same_collider`,
-`same_occluder`). `texture_atlas_toolchain` calls
-it, and the bake cache treats version 2 atlases as stale.
-`src/assets/atlas_asset`: the fields on `atlas_image_entry`, and a function
-returning the entry to show for a `turn` and mirroring.
+**Deliverables:** first, a benchmark of 10,000 plain and animated sprites,
+with its result recorded here. `atlas_asset`: image array, `image(index)`,
+name indices for images and animations, `generation()`. Cached handles on
+`sprite_component`, frame numbers from `animation_manager`. `shown_image()`
+(section 3), used by every place that calls `current_image_name()` to draw,
+pick or simulate: `genie_ui_renderer`, `shadow_pass`, `image_pivot_sync`,
+`sort_order`, `physics_manager`, `animation_manager`, `thumbnail_generator`.
+`current_image()` stays for the editor and scripts.
 
-**Tests:** linking: stills, frames, 4 and 8 directions, two-member and
-incomplete sets rejected, unequal boxes and shapes. Encode/decode round trip. A version 2
-atlas is rebaked. `test_atlas_asset`: all turns, mirrored.
+**Tests:** `test_atlas_asset`: indices, generation after a reload.
+Sprite: the handle follows a raw `"image"` write, a localized image, a frame
+and a reload. Existing render, picking and physics tests unchanged. The
+benchmark again.
 
-## Step 2: sprites and animated sprites
+## Step 2: facing
 
-**Goal:** turned views draw the matching image.
+**Goal:** objects have a world facing (section 2.1).
 
-**Deliverables:** `"directional"` on `SpriteComponent`; selection in
-`genie_ui_renderer` (image resolve, shadow cards, alpha-test picking);
-`Flat`, screen-space and pieced meshes excluded.
+**Deliverables:** `src/math/facing.hpp` (facings, `view_turn()`, slot,
+nearest facing of a vector); `"facing"` and `face()` on `PoseComponent`;
+`object::world_facing()`.
 
-**Tests:** mock renderer: UV per heading, isometric, two views in one frame,
-opt-out, animation time unchanged by a turn.
+**Tests:** the slot table against `view_2d::turn_vector()` in all headings and
+pitches; mirrored; parents; replication; scripts.
 
-## Step 3: unequal sizes and pivots
+## Step 3: direction sets in the atlas
 
-**Goal:** directions with different boxes draw, cull and pick correctly.
+**Goal:** the baked atlas holds complete sets (sections 2.2, 2.3).
 
-**Deliverables:** per-view size and pivot when `same_box` is false; union
-culling bounds pushed by `sync_image_pivots()`.
+**Deliverables:** `"directions"` in the atlas `.meta`; inference, filling and
+flags in `texture_atlas_toolchain`, with `output_version()` raised so that
+existing atlases are baked again; the set list in `src/baked/baked_atlas` with
+`kAtlasFormatVersion` 3; sets in `atlas_asset`.
 
-**Tests:** quad rect and picking per heading; a wide side image is not culled
-at the screen edge; `test_image_pivot_sync` unchanged for ordinary sprites.
+**Tests:** as listed in section 11 for the toolchain and atlas.
 
-## Step 4: tile sprite pages
+## Step 4: sprites and animated sprites
 
-**Goal:** `TileSpriteComponent` switches directional pages.
+**Goal:** every view draws, casts and picks the right image.
 
-**Deliverables:** page table rebuilt on `revision()`; drawing, culling and
-picking use the shown page; `"directional"` field.
+**Deliverables:** set handles in sprites and animated sprites; views passed to
+`shown_image()`; mirrored slots; size, pivot and union culling bounds when
+`same_box` is false; points keyed on the frame number.
 
-**Tests:** page per heading, different layouts, authored clock.
+**Tests:** as listed in section 11 for the renderer; a facing change keeps the
+frame and fires no event.
 
-## Step 5: gameplay follows the shown image
+## Step 5: simulation shapes
 
-**Goal:** collision, occlusion and points match what the player sees.
+**Goal:** shapes follow the facing and never a view (section 4).
 
-**Deliverables:** a session gameplay direction from the game camera; one
-helper giving the shown image and turning its shapes into the world, used by
-`src/physics` (image colliders), `src/scene` (occluders, tile sprite
-collision), `src/animation` (sprite points) and `src/net` (the host's
-direction on clients); editor collider and occluder outlines per Scene view.
+**Deliverables:** `physics_manager` replaces a `Sprite` shape on a facing
+change when `same_collider` is false; editor outlines from the same shape.
 
-**Tests:** colliders, occluders and points per heading against the drawn
-quad; mirrored and isometric; consistent art rebuilds nothing; a turn moves
-navigation obstacles; editor view headings leave the simulation alone; client
-prediction uses the host's direction.
+**Tests:** as listed in section 11 for the simulation; host and client with
+different headings.
 
-## Step 6: verification and docs
+## Step 6: tile sprites
+
+**Goal:** `TileSpriteComponent` pages follow the view (section 6).
+
+**Deliverables:** page table; a page argument through `visible_tiles()` and
+the tile drawing, shadow and picking paths; chunks of every page in the
+culling index; one clock per set.
+
+**Tests:** page per heading, different layouts, clock and end event,
+collision.
+
+## Step 7: editor, importer and demo
+
+**Goal:** directional content is made and used without scripts.
+
+**Deliverables:** Inspector, Assets window and facing arrow (section 7);
+`glb_import.py`, with its `version` in `tools/import/importers.json` raised so
+that existing imports run again (65 section 6); the demo's `mover.py`, `story.py`, `multiplayer.py` and
+`demo_mover.cpp` use `face()` and set names, and its scenes the `idle` and
+`walk` sets.
+
+**Tests:** assigning a set by drag, with undo; `test_glb_import.py`; the demo
+project's tests.
+
+## Step 8: verification and docs
 
 **Goal:** confirm the result on real output and document it.
 
-**Deliverables:** screenshots in four headings on both backends; the 10,000
-sprite measurement; `docs/perspective.md` (naming rule, opt-out);
-spec 53 section 6 limitation updated; `spec/INDEX.md` status.
+**Deliverables:** screenshots in four headings, `Top` and `Isometric`, on both
+backends; the final measurement; `docs/perspective.md`, `docs/animation.md`,
+`docs/importing.md`; spec 53 section 6; `spec/INDEX.md` status.
 
 **Tests:** screenshot test as in `tests/test_demo_lighting.cpp`.
 
 ## Completion Criteria
 
-- A sprite, an animated sprite and a tile sprite with four directions show
-  front, side, back and side across the four views, in top and isometric
-  pitches.
-- North views render and behave as before.
-- Collision, occlusion and sprite points match the drawn image in the game
-  camera's direction.
-- No string work is added to the draw path, and the measured turned-view
-  frame time is within noise of the north view.
+- One scene with a sprite, an animated sprite and a tile sprite shows the right
+  side of each in all four headings, top and isometric, with no script that
+  knows the view.
+- Two Scene views with different headings are both right in the same frame.
+- Physics, navigation and occlusion are identical whatever any view looks at.
+- Content that names single images renders as before.
+- Step 1's benchmark is faster than its baseline, and directional sprites cost
+  the same as plain ones within noise.
