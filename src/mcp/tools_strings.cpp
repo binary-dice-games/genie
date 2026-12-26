@@ -100,9 +100,9 @@ json get_string(tool_context& tc, const json& a) {
 
 json set_string(tool_context& tc, const json& a) {
   const std::string key = bare_key(a);
-  for (char c : key)
-    if (c == '=' || c == '\n' || c == '#' || c == ';' || c == ' ')
-      throw tool_error("invalid_argument", "a key cannot contain spaces, '=', '#', ';' or newlines");
+  if (!is_valid_string_key(key))
+    throw tool_error("invalid_argument",
+        "a key cannot contain spaces, '=', ';' or newlines, nor '#' unless it is an \"@asset\" override");
   const std::string language = a.value("language", default_language(tc));
   std::optional<std::string> value;
   if (a.contains("value") && !a["value"].is_null())

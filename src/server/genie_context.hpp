@@ -343,6 +343,10 @@ class context : public wish::context {
   /// (src/imgui/media_preview.hpp); created when one is first shown.
   std::shared_ptr<class media_preview> media_preview;
 
+  /// The Inspector's editor of localization strings
+  /// (src/imgui/string_table_editor.hpp); created when it is first shown.
+  std::shared_ptr<class string_table_editor> string_table_editor;
+
   /// @brief Whether the per-frame simulation (input, coroutines, animation,
   ///        particles, video, physics, navigation) advances -- editor play
   ///        mode (spec/21_editor_ux/DESIGN.md section 11). Rendering and

@@ -6,6 +6,7 @@
 #include "src/imgui/asset_preview.hpp"
 #include "src/imgui/media_preview.hpp"
 #include "src/imgui/sprite_pivot_editor.hpp"
+#include "src/imgui/string_table_editor.hpp"
 #include "src/imgui/atlas_coverage_map.hpp"
 #include "src/imgui/tileset_editor.hpp"
 #include "src/imgui/world_view.hpp"
@@ -237,6 +238,7 @@ void register_engine_classes() {
   register_tileset_editor_element();
   register_world_editor_element();
   register_world_preview_element();
+  register_string_table_editor_element();
 #endif // GENIE_PLAYER_ONLY
   // Installed extensions' classes (spec/41), before the net check covers them.
   extension_registry::register_classes();

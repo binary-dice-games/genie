@@ -8,6 +8,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/tileset_definition.hpp"
+#include "src/editor/asset_window.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/tileset_meta.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -1274,7 +1275,8 @@ TEST_F(InspectorWindowTest, EachKindOfFileHasItsPreview) {
     const char *asset_class, *path;
     bison::key_t element;
   } cases[] = {{"FontAsset", "f.ttf", "FontPreview"_key}, {"SoundAsset", "s.wav", "AudioPreview"_key},
-      {"VideoAsset", "v.ogv", "VideoPreview"_key}, {"WorldAsset", "w.world", "WorldPreview"_key}};
+      {"VideoAsset", "v.ogv", "VideoPreview"_key}, {"WorldAsset", "w.world", "WorldPreview"_key},
+      {"StringsAsset", "es.strings", "StringTableEditor"_key}};
   for (const auto& c : cases) {
     auto view = view_of(c.asset_class, c.path, binary);
     ASSERT_TRUE(view) << c.path;
@@ -1282,6 +1284,24 @@ TEST_F(InspectorWindowTest, EachKindOfFileHasItsPreview) {
     EXPECT_EQ(view->get_as<std::string>("asset"_key, ""), c.path);
   }
   EXPECT_FALSE(view_of("TextureAsset", "t.bin", binary)) << "no preview of other binary files";
+}
+
+TEST_F(InspectorWindowTest, AStringTableNamesTheLangFileItIsMadeOf) {
+  const auto assets = ctx_->resource_dir / "sources";
+  std::filesystem::create_directories(assets / "i18n");
+  std::ofstream(assets / "i18n/strings.meta") << R"({"toolchain": "strings", "default_language": "en",
+      "sources": [{"role": "en", "path": "en.lang"}, {"role": "es", "path": "es.lang"}]})";
+  std::ofstream(assets / "i18n/en.lang") << "A = a\n";
+  std::ofstream(assets / "i18n/es.lang") << "A = b\n";
+  ctx_->asset_manager->set_source_dir(assets);
+  ctx_->editor_manager->select_asset("StringsAsset", "i18n/es.strings");
+  pump();
+  bool named = false;
+  for (int i = 0; i < 8; ++i)
+    if (auto line = find_element("vbox.sections.asset.line" + std::to_string(i)))
+      named |= line->get_as<std::string>("text"_key, "") == "Source: i18n/es.lang";
+  EXPECT_TRUE(named);
+  EXPECT_EQ(genie::asset_source_location(*ctx_, "i18n/es.strings", ""), assets / "i18n/es.lang");
 }
 
 TEST_F(InspectorWindowTest, ATextFileIsShownInAReadOnlyEditor) {

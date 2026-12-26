@@ -17,6 +17,7 @@
 #include "src/scene/camera_component.hpp"
 #include "src/editor/asset_window.hpp"
 #include "src/editor/file_preview.hpp"
+#include "src/editor/string_sources.hpp"
 #include "src/imgui/asset_preview.hpp"
 #include "src/editor/info_commands.hpp"
 #include "src/metadata/asset_info.hpp"
@@ -1056,6 +1057,16 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
       add_line("Toolchain: " + meta->toolchain);
       for (const auto& src : meta->sources)
         add_line("Source (" + src.role + "): " + src.relative_path);
+    } else if (path.ends_with(".strings")) {
+      // Baked with the other languages by one .meta of another name.
+      const auto& assets = gs.asset_manager->source_dir();
+      const std::string language = std::filesystem::path(path).stem().string();
+      int found = 0;
+      for (const string_source& src : string_sources_of(assets, path))
+        if (src.language == language && ++found)
+          add_line("Source: " + src.file.lexically_relative(assets).generic_string());
+      if (!found)
+        add_line("No source asset (baked or generated file).");
     } else {
       add_line("No source asset (baked or generated file).");
     }
@@ -2910,6 +2921,10 @@ void inspector_window::build_file_preview_section(
       break;
     case file_preview::world:
       view = element("WorldPreview"_key);
+      break;
+    case file_preview::strings:
+      view = element("StringTableEditor"_key);
+      icon = "font";
       break;
     case file_preview::text:
       view = std::filesystem::file_size(file, ec) > kMaxTextPreviewBytes

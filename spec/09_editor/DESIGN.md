@@ -793,6 +793,7 @@ chooses it:
 | `.ogv` | `VideoPreview` | Rests on the first frame until played; Play/Pause, Restart, Mute. |
 | `.scene`, `.prefab` | wish's `Image` | The same thumbnail as in the Assets panel, requested if missing; until there is one, a label that `"on_asset_thumbnails_ready"` replaces. |
 | `.world` | `WorldPreview` | The whole map with the scenes' pictures, drawn by the World panel's own code. Read-only. |
+| `.strings`, `.languages` | `StringTableEditor` | Localization, the one preview that edits: search, change, add and remove strings of a language beside the default language's. An index has a language list. Read-only without `.lang` sources (a package). |
 | any other text file | wish's `TextEditor` | Read-only, highlighted by extension. Text is recognised by content, so `.meta`, notes and new formats need no list and binary files get no preview. Above 1 MiB a label replaces it. |
 
 - **State outlives the elements.** The Inspector rebuilds its elements on every
@@ -809,6 +810,11 @@ chooses it:
   frame it runs muted, then pauses.
 - **The wave is decoded on a worker thread**, cancelled when the sound is no
   longer shown (spec/10_audio "Asset preview").
+- **Strings are edited in their `.lang` source**, never in the baked file, with
+  the command of the MCP `set_string` tool (`make_set_string_command()`): it
+  rewrites one line, rebakes and reloads the tables, so the Scene view shows the
+  new text at once. Each edit is one undo step, also "Remove from All Languages"
+  (a command group). It does not make the scene unsaved.
 - The editor draws only when something changes, so previews ask for frames
   while they load or play.
 

@@ -105,8 +105,8 @@ neighbours around the open scene, and convert positions between them.
 
 **Editor.** A docked Unity/Godot-style workspace: layers, hierarchy, reflection-based
 inspector, gizmos, assets with previews (fonts, text, sound, video, scenes,
-worlds), undo history, play mode, sketch layers for level design and a
-performance panel.
+worlds, localization strings), undo history, play mode, sketch layers for level
+design and a performance panel.
 [Editor](spec/09_editor/DESIGN.md), [UX](spec/21_editor_ux/DESIGN.md),
 [sketches](docs/sketch.md), [performance](docs/performance.md)
 
