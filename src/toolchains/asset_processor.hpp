@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/toolchains/import_pipeline.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
 #include <cstddef>
@@ -45,6 +46,10 @@ struct asset_processor_options {
 
   /// When non-empty, only `.meta` files naming this toolchain are processed.
   std::string only_toolchain;
+
+  /// The imports to run before baking (spec/65_import_pipeline). Off by
+  /// default: an in-process bake only bakes what the editor just wrote.
+  import_options imports;
 };
 
 /// @brief Whether @p path names a package declaration
@@ -65,12 +70,14 @@ std::vector<asset_cache_record> read_asset_cache(const std::filesystem::path& ou
 /// @brief Name of the asset cache file inside `output_dir`.
 inline constexpr const char* kAssetCacheFileName = ".genie_asset_cache.json";
 
-/// @brief Outcome of processing one `.meta` file.
+/// @brief Outcome of baking one `.meta` file, or of the import it declares.
 struct asset_process_result {
   std::filesystem::path meta_path;
   bool processed = false; // false => skipped, already up to date
   bool success = false;
   std::string error; // populated when !success
+  bool is_import = false; ///< The outcome of an `"import"` section.
+  std::vector<std::string> warnings; ///< Imports only.
 };
 
 /**
@@ -93,8 +100,9 @@ class asset_processor {
   /// @brief Runs one full scan/bake pass. Safe to call more than once on
   ///        the same instance (each call re-scans and re-derives
   ///        staleness from the cache the previous call persisted).
-  /// @return One result per discovered `.meta` file, in a stable
-  ///         (lexicographically sorted by path) order.
+  /// @return One result per import looked at, then one per discovered
+  ///         `.meta` file of an asset, each in a stable (lexicographically
+  ///         sorted by path) order.
   std::vector<asset_process_result> run();
 
  private:

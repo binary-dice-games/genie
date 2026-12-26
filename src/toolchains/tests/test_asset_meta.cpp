@@ -146,3 +146,36 @@ TEST_F(AssetMetaTest, InvalidJsonFails) {
   EXPECT_FALSE(meta.has_value());
   EXPECT_FALSE(error.empty());
 }
+
+TEST_F(AssetMetaTest, ImportSectionWithAndWithoutAToolchain) {
+  const std::string section = R"("import": {"importer": "aseprite", "sources": ["../art/a.ase"], "options": {"fps": 8}})";
+  std::string error;
+  auto meta = toolchains::parse_asset_meta(write("a.meta", "{" + section + "}"), error);
+  ASSERT_TRUE(meta.has_value()) << error;
+  ASSERT_TRUE(meta->import_section.has_value());
+  EXPECT_EQ(meta->import_section->importer, "aseprite");
+  EXPECT_EQ(meta->import_section->sources, std::vector<std::string>{"../art/a.ase"});
+  EXPECT_EQ(meta->import_section->options, R"({"fps":8})");
+  EXPECT_TRUE(meta->toolchain.empty());
+  EXPECT_TRUE(meta->sources.empty());
+
+  meta = toolchains::parse_asset_meta(
+      write("b.meta", R"({"toolchain": "copy", "sources": [{"role": "file", "path": "b"}], )" + section + "}"), error);
+  ASSERT_TRUE(meta.has_value()) << error;
+  EXPECT_TRUE(meta->import_section.has_value());
+  EXPECT_EQ(meta->toolchain, "copy");
+
+  // Half an asset is still a mistake.
+  EXPECT_FALSE(toolchains::parse_asset_meta(write("c.meta", R"({"toolchain": "copy", )" + section + "}"), error));
+}
+
+TEST_F(AssetMetaTest, MalformedImportSectionsFail) {
+  for (const char* section : {"1", "{}", R"({"importer": "x"})", R"({"importer": "x", "sources": []})",
+           R"({"importer": "x", "sources": [1]})", R"({"sources": ["a"]})",
+           R"({"importer": "x", "sources": ["a"], "options": []})", R"({"importer": "x", "sources": ["a"], "option": {}})"}) {
+    std::string error;
+    EXPECT_FALSE(toolchains::parse_asset_meta(write("bad.meta", std::string{R"({"import": )"} + section + "}"), error))
+        << section;
+    EXPECT_NE(error.find("import"), std::string::npos) << error;
+  }
+}

@@ -220,6 +220,43 @@ class ImportTest(unittest.TestCase):
         for baked in ("textures/my-hero.atlas", "prefabs/my-hero.prefab"):
             self.assertTrue(os.path.exists(os.path.join(resources, baked)), baked)
 
+    @unittest.skipUnless(os.environ.get("GENIE_ASSET_PROCESSOR"), "GENIE_ASSET_PROCESSOR not set")
+    def test_import_section(self):
+        """The asset pipeline imports by itself (spec/65_import_pipeline)."""
+        self.hero()
+        resources = os.path.join(self.dir, "resources")
+
+        def bake(*flags):
+            done = subprocess.run([os.environ["GENIE_ASSET_PROCESSOR"], f"--assets_dir={self.assets}",
+                                   f"--output_dir={resources}", f"--python={sys.executable}", *flags],
+                                  capture_output=True, text=True, check=False)
+            return done.returncode, done.stdout + done.stderr
+
+        aseprite_import.write_json(os.path.join(self.assets, "textures/hero.meta"), {
+            "import": {"importer": "aseprite", "sources": ["../../my_hero.aseprite"], "options": {"no_prefab": False}}})
+        self.assertEqual(bake("--imports=check")[0], 1)
+        code, output = bake()
+        self.assertEqual(code, 0, output)
+        self.assertIn("1 of 1 imports run", output)
+        for baked in ("textures/hero.atlas", "prefabs/my-hero.prefab"):
+            self.assertTrue(os.path.exists(os.path.join(resources, baked)), baked)
+        self.assertEqual(self.load("textures/hero.meta")["import"]["importer"], "aseprite")
+        self.assertEqual(bake("--imports=check")[0], 0)
+
+        # A pivot added in the editor survives new art, which moves the ground pivot.
+        meta = self.load("textures/hero.meta")
+        meta["pivots"].append({"image": "my-hero", "name": "fist", "pivot_px": [1.0, 1.0]})
+        aseprite_import.write_json(os.path.join(self.assets, "textures/hero.meta"), meta)
+        self.write("my_hero.aseprite", ase([(100, [layer("body"), cel(0, [BLUE] * 4),
+                                                   pivot_slice("pivot", 0, 0, 1, 1)])]))
+        code, output = bake()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.files("hero"), ["my-hero_color.png"])  # frames of the old art are gone
+        self.assertEqual(self.load("textures/hero.meta")["pivots"],
+                         [{"image": "my-hero", "pivot_px": [1.0, 1.0]},
+                          {"image": "my-hero", "name": "fist", "pivot_px": [1.0, 1.0]}])
+
+
 
 if __name__ == "__main__":
     unittest.main()

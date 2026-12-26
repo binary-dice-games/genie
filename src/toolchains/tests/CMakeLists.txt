@@ -5,6 +5,9 @@
 # reasoning for genie_math_tests.
 add_executable(genie_toolchains_tests
   test_asset_meta.cpp
+  test_import_lock.cpp
+  test_import_merge.cpp
+  test_import_pipeline.cpp
   test_thread_pool.cpp
   test_toolchain_registry.cpp
   test_asset_processor.cpp
