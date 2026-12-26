@@ -5678,13 +5678,17 @@ struct edit_plane {
 };
 
 /// @brief The active plane of @p scene_name: the selected tilemap's cells and
-///        level, else the active layer's with the editor grid's cells.
+///        level, else the active layer's with the editor grid's cells, on the
+///        ground from above.
 edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_2d& base) {
   edit_plane p;
   const editor_manager& em = *gs.editor_manager;
   auto target = selected_tilemap(gs);
   p.vertical = base.pitch == view_pitch::side;
-  p.level = em.tile_slice(slice_axis(base.pitch, base.heading));
+  // The floor level can only be changed with a map that has levels selected:
+  // without one, the plane from above is the ground.
+  const bool sliced = p.vertical || (target && target->map->takes_structure(target->ts));
+  p.level = sliced ? em.tile_slice(slice_axis(base.pitch, base.heading)) : 0;
   p.level_height = sc.cell_size();
   if (target) {
     p.view = object_view(base, *target->obj);
@@ -6826,7 +6830,7 @@ class tile_edge_lines {
   /// @param mirrored   Its image is mirrored, so its front runs the other way.
   template <typename VertexAt>
   void add(const VertexAt& vertex_at, bool mirrored = false) {
-    constexpr float kPixels = 1.0f;  // two where faces meet
+    constexpr float kPixels = 0.5f;  // one where faces meet
     constexpr float kMaxShare = 0.2f; // of a small face
     constexpr float kMinArea = 0.5f;
     if (!active())
@@ -6854,9 +6858,9 @@ class tile_edge_lines {
       for (const vec2 at : {b.min, vec2{b.max.x, b.min.y}, b.max, vec2{b.min.x, b.max.y}}) {
         geometry_vertex v = vertex_at(at);
         v.u = v.v = 0.5f;
-        v.r = 0.45f;
-        v.g = 0.95f;
-        v.b = 1.0f;
+        v.r = 0.2f;
+        v.g = 0.5f;
+        v.b = 0.6f;
         v.emissive = 1.0f;
         v.height = v.upright = 0.0f;
         pending_.push_back(v);
@@ -9735,8 +9739,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const edit_plane plane = make_edit_plane(mut_gs, *sc, scene_key, screen_view);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
-    if (in_3d || gs.editor_manager->show_grid() ||
-        (gs.editor_manager->show_tile_grid() && selected_tilemap(mut_gs)))
+    if (gs.editor_manager->show_grid() ||
+        (gs.editor_manager->show_tile_grid() && tile_tool_owns_clicks(mut_gs)))
       draw_plane_grid(dl, plane);
     draw_plane_cursor(dl, plane);
     dl->PopClipRect();

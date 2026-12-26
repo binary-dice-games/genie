@@ -618,7 +618,7 @@ gains a "Tiles" toggle; the View menu gains Tile Grid.
 the front-facing tiles of the selected map get their outline in the geometry
 pass, right after they are drawn, so the draw order that hides tiles hides
 their edges as well; there is no depth buffer to test an overlay against. The
-lines lie inside the face, one pixel wide, and are unlit. They need a white
+lines lie inside the face, half a pixel wide (one where faces meet), and are unlit. They need a white
 texture, which would end the batch at every tile, so `tile_edge_lines` holds
 the lines back until the plane of the faces changes: faces of one plane never
 cover each other. Only the Scene views draw them.
