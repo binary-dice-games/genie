@@ -231,6 +231,9 @@ class inspector_window : public wish::form {
   ///        Unpack buttons (spec/24_prefabs/DESIGN.md section 7.3).
   void build_prefab_section(context& gs, object& obj, bison::dynamic_ptr& section_children, int32_t& idx);
   /// @brief Run a prefab section button.
+  /// @brief A button of an imported asset: reimport, discard edits (asks
+  ///        first), detach.
+  void on_import_button(context& gs, const std::string& action);
   void on_prefab_button(context& gs, const std::string& action);
   /// @brief The `object_inspector` decorator marking the fields of @p obj
   ///        (its own, or component @p component_class's) that its prefab
@@ -622,6 +625,11 @@ class inspector_window : public wish::form {
   /// Package drop slot id -> linked entry index (-1: "Add Package").
   std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> package_drop_widgets_;
   bison::key_t package_confirm_button_{0U};    ///< "Unlink anyway"
+  /// Imported asset (spec/65_import_pipeline): button -> action, the import's
+  /// `.meta`, and whether discarding hand edits waits for confirmation.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> import_buttons_;
+  std::string import_owner_;
+  std::string pending_discard_; ///< owner whose edits are about to be discarded
   std::string pending_unlink_; ///< package whose unlink waits for confirmation
   std::string pending_replacement_; ///< package replacing it, or empty
 

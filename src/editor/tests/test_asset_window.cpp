@@ -33,8 +33,10 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <thread>
 
 using namespace bdg::bison;
 using namespace bdg::bison::rmi;
@@ -782,3 +784,108 @@ TEST_F(AssetWindowPackagesTest, PackageFoldersShowThePackageIcon) {
 
 }
 
+
+// ── Imports (spec/65_import_pipeline) ────────────────────────────────────────
+
+#ifndef _WIN32 // the stand-in processor is a shell script
+
+namespace {
+
+/// A project with an imported atlas "textures/hero" and a stand-in for the
+/// asset processor that writes down its arguments.
+class AssetWindowImportTest : public AssetWindowTest {
+ protected:
+  void SetUp() override {
+    AssetWindowTest::SetUp();
+    source_ = ctx_->resource_dir.parent_path() / (ctx_->resource_dir.filename().string() + "_src");
+    std::filesystem::create_directories(source_ / "textures");
+    std::ofstream(source_ / "textures/hero.meta")
+        << R"({"import": {"importer": "aseprite", "sources": ["hero.aseprite"]}, "toolchain": "texture_atlas",
+               "sources": [{"role": "images", "path": "hero"}]})";
+    std::ofstream(source_ / "textures/other.meta")
+        << R"({"toolchain": "texture_atlas", "sources": [{"role": "images", "path": "other"}]})";
+    const auto processor = source_ / "processor.sh";
+    std::ofstream(processor) << "#!/bin/sh\necho \"$@\" >> '" << (source_ / "calls").string() << "'\n";
+    std::filesystem::permissions(processor, std::filesystem::perms::owner_all);
+    ctx_->asset_manager->set_source_dir(source_);
+    ctx_->asset_manager->set_processor_path(processor);
+    write_file("textures/hero.png");
+    write_file("textures/other.png");
+  }
+  void TearDown() override {
+    AssetWindowTest::TearDown();
+    std::error_code ec;
+    std::filesystem::remove_all(source_, ec);
+  }
+
+  // The arguments of the one processor run, once it ended; "" if none did.
+  std::string call() {
+    for (int i = 0; i < 1000; ++i) {
+      std::ifstream in(source_ / "calls");
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      if (!text.empty() && text.back() == '\n') {
+        std::filesystem::remove(source_ / "calls");
+        return text;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return {};
+  }
+
+  void select(const std::string& file) {
+    fire("vbox.toolbar.search", "changed"_key, [&] {
+      dynamic p;
+      p["value"_key] = file;
+      return p;
+    }());
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (path.rfind(root_ + ".vbox.body.files.grid.t", 0) == 0 && elem->class_key() == "Selectable"_key) {
+        fire(path.substr(root_.size() + 1), "changed"_key);
+        return;
+      }
+    ADD_FAILURE() << "no tile for " << file;
+  }
+
+  std::filesystem::path source_;
+};
+
+} // namespace
+
+TEST_F(AssetWindowImportTest, StaleImportsRunOnceWhenTheEditorOpens) {
+  ctx_->asset_manager->set_import_on_open(true);
+  instantiate_window();
+  const std::string args = call();
+  EXPECT_NE(args.find("--assets_dir="), std::string::npos) << args;
+  EXPECT_EQ(args.find("--force"), std::string::npos) << "only what is stale: " << args;
+  EXPECT_FALSE(ctx_->asset_manager->take_import_on_open());
+}
+
+TEST_F(AssetWindowImportTest, ReimportSelectedForcesTheImportOfThatAsset) {
+  instantiate_window();
+  select("hero.png");
+  fire("vbox.toolbar.rebuild.reimport", "clicked"_key);
+  const std::string args = call();
+  EXPECT_NE(args.find("--force_imports --only_meta=textures/hero.meta"), std::string::npos) << args;
+  EXPECT_EQ(args.find("--overwrite_edits"), std::string::npos) << args;
+}
+
+TEST_F(AssetWindowImportTest, ReimportOfAnAssetThatWasNotImportedRunsNothing) {
+  instantiate_window();
+  select("other.png");
+  fire("vbox.toolbar.rebuild.reimport", "clicked"_key);
+  // The next run is accepted, and the only one.
+  fire("vbox.toolbar.rebuild.selected", "clicked"_key);
+  const std::string args = call();
+  EXPECT_NE(args.find("--force --only_meta=textures/other.meta"), std::string::npos) << args;
+  EXPECT_EQ(args.find("--force_imports"), std::string::npos) << args;
+}
+
+TEST_F(AssetWindowImportTest, DiscardingEditsPassesTheFlag) {
+  EXPECT_FALSE(genie::asset_window::reimport(*ctx_, "textures/hero.meta", true)) << "no panel is open";
+  instantiate_window();
+  EXPECT_TRUE(genie::asset_window::reimport(*ctx_, "textures/hero.meta", true));
+  const std::string args = call();
+  EXPECT_NE(args.find("--force_imports --only_meta=textures/hero.meta --overwrite_edits"), std::string::npos) << args;
+}
+
+#endif // _WIN32

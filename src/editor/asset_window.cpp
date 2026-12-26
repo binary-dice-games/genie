@@ -29,6 +29,8 @@
 #include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/toolchains/asset_meta.hpp"
+#include "src/toolchains/import_pipeline.hpp"
+#include "src/toolchains/importer.hpp"
 #include "src/events/event_manager.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -230,7 +232,9 @@ constexpr const char* kAssetWindowLayout = R"({
                            "selected": { "type": "MenuItem", "label": "Selected Asset", "order": 0 },
                            "folder": { "type": "MenuItem", "label": "Current Folder", "order": 1 },
                            "type": { "type": "MenuItem", "label": "All of the Selected Type", "order": 2 },
-                           "all": { "type": "MenuItem", "label": "All Assets", "order": 3 } } },
+                           "all": { "type": "MenuItem", "label": "All Assets", "order": 3 },
+                           "reimport": { "type": "MenuItem", "label": "Reimport Selected", "order": 4,
+                                         "tooltip": "Run the importer that made the selected asset again" } } },
             "btn_bake": { "type": "Button", "label": "Bake Changes", "visible": false, "order": 1,
                           "tooltip": "Bake the assets whose settings or pivots were edited, highlighted in the tree" },
             "btn_explorer": { "type": "Button", "label": "Show in Explorer", "order": 3,
@@ -281,6 +285,20 @@ struct asset_window::rebuild_job {
   wish::sync_context_ptr sync;
   size_t expected = 0;
   std::atomic<bool> done{false};
+
+  /// @brief Shows @p label and @p value in the panel's progress bar. Takes
+  ///        the session lock.
+  void show_progress(float value, const std::string& label) {
+    auto sess = wish::context_wlock{*sync};
+    dispatch_scope scope{*sess};
+    std::lock_guard<std::mutex> lock(mtx);
+    if (!window || !window->progress_ptr_)
+      return;
+    (*window->progress_ptr_)["value"_key] = value;
+    if (!label.empty())
+      (*window->progress_ptr_)["label"_key] = label;
+    (*window->progress_ptr_)["visible"_key] = true;
+  }
 };
 
 // ── asset_window ─────────────────────────────────────────────────────────────
@@ -324,7 +342,8 @@ void asset_window::on_init() {
     e->refresh_children_order();
   });
   for (auto [name, scope] : {std::pair{"selected", rebuild_scope::selected}, std::pair{"folder", rebuild_scope::folder},
-           std::pair{"type", rebuild_scope::type}, std::pair{"all", rebuild_scope::all}})
+           std::pair{"type", rebuild_scope::type}, std::pair{"all", rebuild_scope::all},
+           std::pair{"reimport", rebuild_scope::reimport}})
     tree.with(std::string("vbox.toolbar.rebuild.") + name, [&, scope = scope](const auto& e) {
       rebuild_items_[wish_id_of(e)] = scope;
     });
@@ -368,6 +387,8 @@ void asset_window::on_init() {
   }
 
   refresh_from_disk(init_gs);
+  if (init_gs.asset_manager && init_gs.asset_manager->take_import_on_open())
+    rebuild(init_gs, rebuild_scope::stale_imports);
 }
 
 // ── Disk scan -> tile grid ───────────────────────────────────────────────────
@@ -638,19 +659,26 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     return;
   }
 
-  // The .meta describing a baked file: "<dir>/<name up to the first '.'>.meta"
-  // (atlas images "textures/demo.atlas#x" -> "textures/demo.meta").
-  auto meta_of = [](const std::string& path) {
-    std::string file = path.substr(0, path.find('#'));
-    auto slash = file.rfind('/');
-    std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
-    std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);
-    return dir + name.substr(0, name.find('.')) + ".meta";
-  };
-
   std::vector<std::string> filters; // one processor run each
   std::string filter;
-  if (scope == rebuild_scope::modified) {
+  if (scope == rebuild_scope::reimport) {
+    const auto entry = selected_path_.empty() ? std::nullopt
+                                              : toolchains::find_import_of(source, meta_path_of(selected_path_));
+    if (!entry) {
+      log_warning(kLogAssets, "reimport: " + (selected_path_.empty() ? std::string{"no asset selected"}
+                                                                     : selected_path_ + " was not imported"));
+      return;
+    }
+    pending_meta_ = entry->owner;
+    scope = rebuild_scope::owner;
+  }
+  const bool imports_only =
+      scope == rebuild_scope::owner || scope == rebuild_scope::owner_discard || scope == rebuild_scope::stale_imports;
+  if (scope == rebuild_scope::owner || scope == rebuild_scope::owner_discard) {
+    filter = " --force_imports --only_meta=\"" + pending_meta_ + "\"";
+    if (scope == rebuild_scope::owner_discard)
+      filter += " --overwrite_edits";
+  } else if (scope == rebuild_scope::modified) {
     if (gs.editor_manager)
       for (const auto& e : gs.editor_manager->unbaked_assets().pending())
         filters.push_back(" --only_meta=\"" + e.meta.lexically_relative(source).generic_string() + "\"");
@@ -663,13 +691,13 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
       log_warning(kLogAssets, "rebuild: no asset selected (click an asset's name first)");
       return;
     }
-    const std::string meta_rel = meta_of(selected_path_);
+    const std::string meta_rel = meta_path_of(selected_path_);
     if (scope == rebuild_scope::selected) {
       filter = " --only_meta=\"" + meta_rel + "\"";
     } else {
       std::string error;
       auto meta = toolchains::parse_asset_meta(source / meta_rel, error);
-      if (!meta) {
+      if (!meta || meta->toolchain.empty()) {
         log_warning(kLogAssets, "rebuild: " + selected_path_ + " has no source asset (" + error + ")");
         return;
       }
@@ -696,7 +724,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
       expected = filters.size();
     } else if (scope == rebuild_scope::selected || scope == rebuild_scope::meta) {
       expected = 1;
-    } else if (scope != rebuild_scope::type) {
+    } else if (scope != rebuild_scope::type && !imports_only) {
       for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
         if (it->path().extension() == ".meta")
           ++expected;
@@ -705,10 +733,17 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
 
   if (filters.empty())
     filters.push_back(filter);
+  toolchains::import_options import_opts;
+  import_opts.importers_dir = toolchains::find_importers_dir(processor.parent_path());
+  std::string project_flag;
+  if (const auto project = gs.package_manager ? gs.package_manager->source_project() : std::nullopt) {
+    import_opts.project_dir = project->root;
+    project_flag = " --project_dir=\"" + project->root.string() + "\"";
+  }
   std::vector<std::string> cmds;
   for (const auto& f : filters) {
     std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
-        gs.resource_dir.string() + "\" --force" + f + " 2>&1";
+        gs.resource_dir.string() + "\"" + project_flag + (imports_only ? "" : " --force") + f + " 2>&1";
 #ifdef _WIN32
     cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
 #endif
@@ -722,14 +757,37 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   job->sync = sync_ctx_;
   job->expected = expected;
   job_ = job;
-  if (progress_ptr_) {
+  const bool only_if_stale = scope == rebuild_scope::stale_imports;
+  if (progress_ptr_ && !only_if_stale) {
     (*progress_ptr_)["value"_key] = 0.0f;
     (*progress_ptr_)["label"_key] = std::string{"Rebuilding assets..."};
     (*progress_ptr_)["visible"_key] = true;
   }
-  log_info(kLogAssets, "asset rebuild started");
+  if (!only_if_stale)
+    log_info(kLogAssets, "asset rebuild started");
 
-  std::thread([job, cmds]() {
+  std::thread([job, cmds, only_if_stale, import_opts, source, output = gs.resource_dir]() {
+    // On this thread: it may have to hash large art files.
+    if (only_if_stale) {
+      size_t stale = 0;
+      for (const auto& entry : toolchains::find_imports(source))
+        if (toolchains::import_status(entry, source, output, import_opts).stale)
+          ++stale;
+      if (stale == 0) {
+        auto sess = wish::context_wlock{*job->sync};
+        dispatch_scope scope{*sess};
+        std::lock_guard<std::mutex> lock(job->mtx);
+        if (auto& em = static_cast<context&>(*sess).editor_manager)
+          em->unbaked_assets().end_bake();
+        if (job->window)
+          job->window->job_.reset();
+        job->done = true;
+        return;
+      }
+      job->expected = stale;
+      log_info(kLogAssets, "importing " + std::to_string(stale) + " changed source(s) in the background");
+      job->show_progress(0.0f, "Importing changed sources...");
+    }
     bool ok = true;
     size_t baked = 0;
     for (const std::string& cmd : cmds) {
@@ -747,15 +805,19 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
             return;
           const bool failed = line.find("FAILED") != std::string::npos;
           (failed ? log_error : log_info)(kLogAssets, line);
-          if (line.find("] baked ") != std::string::npos)
+          if (line.find("] baked ") != std::string::npos || (only_if_stale && line.find("] imported ") != std::string::npos))
             ++baked;
+          // An import can take minutes: name the one running.
+          std::string label;
+          if (const auto at = line.find("] | importing "); at != std::string::npos)
+            label = "Importing " + line.substr(at + 14);
+          else if (line.find("] imported ") != std::string::npos)
+            label = "Rebuilding assets...";
           line.clear();
-          auto sess = wish::context_wlock{*job->sync};
-          dispatch_scope scope{*sess};
-          std::lock_guard<std::mutex> lock(job->mtx);
-          if (job->window && job->window->progress_ptr_ && job->expected > 0)
-            (*job->window->progress_ptr_)["value"_key] =
-                std::min(0.95f, static_cast<float>(baked) / static_cast<float>(job->expected));
+          const float value = job->expected == 0
+              ? 0.0f
+              : std::min(0.95f, static_cast<float>(baked) / static_cast<float>(job->expected));
+          job->show_progress(value, label);
         };
         while ((ch = std::fgetc(pipe)) != EOF) {
           if (ch == 10 || ch == 13)
@@ -799,6 +861,16 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     }
     job->done = true;
   }).detach();
+}
+
+bool asset_window::reimport(context& gs, const std::string& owner, bool discard_edits) {
+  for (const auto& [id, handler] : gs.top_level_handlers)
+    if (auto* window = dynamic_cast<asset_window*>(handler)) {
+      window->pending_meta_ = owner;
+      window->rebuild(gs, discard_edits ? rebuild_scope::owner_discard : rebuild_scope::owner);
+      return true;
+    }
+  return false;
 }
 
 bool asset_window::rebuild_running() const {

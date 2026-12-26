@@ -1,7 +1,100 @@
 # genie — Importing assets
 
-Importers under `tools/import/` convert other formats into genie asset
-**sources**; build or rebake the project afterwards as usual.
+Importers turn files of other tools (Aseprite, Tiled, 3D models) into genie
+asset **sources**. Describe an import once in a `.meta` file; from then on every
+build runs it again when the art changed.
+
+## Setting up an import
+
+1. Put the art inside the project but outside `assets/`, by convention in
+   `art/`: `my_game/art/hero.aseprite`.
+2. Write `assets/textures/<name>.meta`, where `<name>` is the asset to make:
+
+   ```json
+   {
+     "import": {
+       "importer": "aseprite",
+       "sources": ["../../art/hero.aseprite"],
+       "options": {"no_prefab": false}
+     }
+   }
+   ```
+
+3. Install what the importer needs (below) and open the project, or rebuild its
+   assets. The importer writes its images, `.meta`, `.info` and prefab files
+   under `assets/`, and they are baked in the same run.
+
+| Key | Meaning |
+|---|---|
+| `"importer"` | `aseprite`, `tiled` or `glb`. |
+| `"sources"` | The input files, relative to the `.meta`. |
+| `"options"` | Optional. The importer's options from the tables below, with `_` for `-`: `true` is a flag, an array gives several values (`"view": ["isometric", "top"]`). Options naming a file are relative to the `.meta`. Not `--name`, `--assets`, `--force` or `--device`. |
+
+One import may make several assets. All imports run before anything is baked.
+
+### When an import runs again
+
+When its section, the importer's version or the **content** of a file it read
+changed, including files the source refers to (a map's `.tsx` tilesets and
+images, a `.gltf`'s buffers and textures), or when a file it made is missing. Not
+because of a new timestamp, a forced rebuild or a deleted `resources/`.
+
+The state is in `<name>.import.lock` beside the `.meta`. **Commit it together
+with the files the import made**: whoever has them builds without Python, the
+importers' modules or the art.
+
+### Editing imported assets
+
+Edits of the generated files are kept. In a `.meta`, such as an atlas with
+colliders or named points added in the Inspector, they are merged with what a new
+import brings. Any other file that was both edited and changed by the import is
+a **conflict**: the import fails, changes nothing and names the file. Then
+revert the edit, discard it (*Reimport and Discard Edits*, or
+`--overwrite_edits`), or detach the import. Put gameplay components on
+instances, or on a prefab that nests the imported one.
+
+An imported asset cannot be renamed or deleted, since the next import would
+bring it back. *Detach* removes the import and leaves its files as ordinary
+assets.
+
+A `.meta` for files imported earlier by hand takes them over if they are
+identical to what the import makes; otherwise they are conflicts, and
+`--overwrite_edits` settles it once.
+
+### In the editor
+
+Changed imports run in the background after a project opens, with the Assets
+panel's progress bar, and whenever assets are rebuilt. Rebuild > *Reimport
+Selected* runs one even if nothing changed. The Inspector shows an imported
+asset's importer, sources and state, with *Reimport*, *Reimport and Discard
+Edits* and *Detach*.
+
+### On the command line and in CI
+
+`genie --build`, `genie --mode=game --rebake` and `genie_asset_processor` run
+changed imports. The processor's options:
+
+| Option | Meaning |
+|---|---|
+| `--imports=run\|skip\|check` | Run changed imports (default); skip them with a warning; or fail if there is one, for CI: it needs neither Python nor Blender. |
+| `--force_imports` | Import again even if nothing changed. |
+| `--overwrite_edits` | Discard edits of the generated files. |
+| `--only_meta=<file>` | Only this asset, or the import that makes it. |
+| `--project_dir` | The project, if not the folder above `--assets_dir`. |
+| `--python`, `--importers_dir` | The Python and the importer scripts to use. |
+
+Python is `--python`, else the environment variable `GENIE_PYTHON`, else
+`python3` or `python` on the `PATH`. Set `GENIE_PYTHON` for 3D models, whose
+`bpy` module wants a certain Python version. If Python, a module or the art is
+missing, a changed import is a warning and the files there are baked; it is an
+error if they do not exist yet.
+
+### Running an importer by hand
+
+Every importer is also a script, for a one-time conversion: the commands below.
+It writes no lock, and **replaces** the files it made before, edits included
+(existing `.info` files are kept); build or rebake the project afterwards. An
+engine release has the scripts in `tools/import/` too.
 
 ## Tiled maps and tilesets (`.tmx`, `.tsx`)
 
@@ -25,9 +118,6 @@ scene links.
 | `--name` | Asset name (default: the input file name). |
 | `--force` | Overwrite assets this tool did not create. |
 
-Re-importing replaces the generated files, so edits to them (or tiles
-painted into the prefab itself) are lost. Existing `.info` files are kept.
-
 ### How Tiled content maps
 
 | Tiled | genie |
@@ -48,8 +138,7 @@ uses them. Mirrored tiles are loose: they join no stamp or terrain.
 
 ### Using Tiled as the map editor
 
-Edit the map in Tiled, save, run the same command again and rebuild:
-instances of the prefab update with it. Group ids are positions, so adding
+Edit the map in Tiled, save and rebuild (or run the command again): instances of the prefab update with it. Group ids are positions, so adding
 terrains or tilesets can renumber the stamps scripts refer to.
 
 Layer data may be XML, CSV or base64 (uncompressed, zlib or gzip).
@@ -180,11 +269,9 @@ blend modes, user data and slice bounds are not imported.
 
 ### Using Aseprite as the sprite editor
 
-Edit the sprite, save, run the same command again and rebuild. Pass every file
-of the atlas each time: images of files left out are removed. Re-importing
-replaces the generated files, including prefabs, so put gameplay components on
-instances or on a prefab that nests the imported one. Existing `.info` files
-are kept. Prefabs of removed sprites are not deleted.
+Edit the sprite, save and rebuild. By hand, run the same command again with every
+file of the atlas: images of files left out are removed, their prefabs are not
+(an `"import"` section removes both).
 
 In a project that uses [packages](packages.md), put the new assets in one the
 scene links.

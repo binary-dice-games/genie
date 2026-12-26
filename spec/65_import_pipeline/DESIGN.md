@@ -8,8 +8,8 @@ Importer usage: [../../docs/importing.md](../../docs/importing.md).
 ## 1. Purpose and scope
 
 The importers in `tools/import/` (Tiled, Aseprite, GLB) turn a file of another
-tool into asset **sources**. Today they are run by hand, with options nobody
-records. Here a `.meta` gets an `"import"` section saying what to import and
+tool into asset **sources**. Run by hand, their options are recorded nowhere, so
+a `.meta` gets an `"import"` section saying what to import and
 how, and `genie_asset_processor` runs it before baking, when a file the import
 used has changed.
 
@@ -26,8 +26,8 @@ Not in scope: new formats, importers supplied by a project (section 9), an
 "Import file..." dialog, watching files while the editor is open, imports that
 read another import's output.
 
-Changes: `src/toolchains` (`asset_meta`, `asset_processor`, new `importer`,
-`import_lock`, `meta_merge`), `tools/asset_processor`, `tools/import`,
+Changes: `src/toolchains` (`asset_meta`, `asset_processor`, `import_pipeline`,
+`importer`, `import_lock`, `import_merge`, `meta_merge`, `file_hash`), `tools/asset_processor`, `tools/import`,
 `src/editor` (`asset_window`, `asset_files`, `inspector_window`),
 `src/packaging/package_builder`, `app/main.cpp`, `cmake/Release.cmake`.
 
@@ -130,7 +130,9 @@ JSON, sorted, one file per line, and is **committed with the generated files**:
   the declared ones. A `.tmx` reads `.tsx` files and their images, a `.gltf`
   its buffers and textures, `lights` a JSON file. The importer reports them,
   as a compiler writes a depfile.
-- `settings`: hash of the section, keys sorted.
+  An option may name a file that does not exist yet: its hash is empty, so the
+  import runs again once it does.
+- `settings`: hash of the section, keys sorted, and the asset's name.
 - `outputs`: relative to `assets/`, as the importer made them. A `.meta` is
   kept whole, as the base of the merge in section 7.
 - Hashes are the bake cache's FNV-1a over the bytes. In text formats CRLF
@@ -174,7 +176,7 @@ match, nothing is hashed. Losing this file costs one hashing pass, no import.
 it when the output changes, and every import made with it runs again. It is not
 a hash of the script, or fixing a typo would render every model again.
 
-**Call.** `<python> -u <script> --request <file>`, where the file holds:
+**Call.** `<python> -u -X utf8 <script> --request <file>`, where the file holds:
 
 ```json
 {"sources": ["<absolute path>"], "name": "hero", "options": {},
@@ -223,7 +225,8 @@ is in `assets/`, *new* what is in staging:
 - Files that no lock lists are never deleted, such as a hand-made image added
   to a generated folder.
 - `.info` files are written when missing and are otherwise the user's, as
-  today. They are not in the lock.
+  today. They are not in the lock, so the `.info` of an asset that is no longer
+  generated stays.
 - The lock is written last, each file by write-then-rename. After a crash in
   between, the next run finds *mine* = *new* and completes.
 
@@ -278,13 +281,13 @@ An import error does not stop the bake, but makes the exit code non-zero, so
 
 - **Opening a project in the editor** bakes before the window appears, so it
   uses `--imports=skip`, then starts the stale imports as a normal background
-  rebuild with its progress bar. Everything else that bakes (`--mode=game
+  rebuild with its progress bar, unless `--rebake=false`. Everything else that bakes (`--mode=game
   --rebake`, `--build`, File > Build, CMake) uses `run`.
 - **Rebuild menu:** each scope also runs its stale imports. New: *Reimport
   selected*, which forces the import behind the selected asset.
 - **Inspector**, for any asset an import owns: the importer, its sources, whether
   it is up to date, *Reimport*, *Reimport and discard edits* (asks first) and
-  *Detach*.
+  *Detach*. The Assets panel runs these, so it must be open.
 - **Detach** removes the section and the lock; the files become ordinary assets.
 - **Rename and delete** of a generated asset or its owner are refused, with a
   hint to detach: the next import would bring the old name back.

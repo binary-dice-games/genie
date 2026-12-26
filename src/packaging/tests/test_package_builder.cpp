@@ -462,3 +462,15 @@ TEST_F(PackageManagerBuildTest, APackagedSessionCannotBuild) {
   player_pm->configure(player);
   EXPECT_THROW(player_pm->build(false, false), std::runtime_error);
 }
+
+// ── bake_command ─────────────────────────────────────────────────────────────
+
+TEST(BakeCommand, NamesTheProjectAndTheImportMode) {
+  project p;
+  p.root = "dir a";
+  p.assets_dir = "dir a/assets";
+  p.resources_dir = "dir a/resources";
+  EXPECT_EQ(bake_command(p, "bin/baker", "skip"),
+      "\"bin/baker\" --assets_dir=\"dir a/assets\" --output_dir=\"dir a/resources\" --project_dir=\"dir a\" "
+      "--imports=skip");
+}

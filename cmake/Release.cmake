@@ -12,6 +12,7 @@
 #     projects/demo/                 the demo project, sources and baked
 #     tools/pack_project.py          packs a built game for the browser
 #     tools/serve.py                 serves the browser player locally
+#     tools/import/                  the importers the asset baker runs
 #     licenses/                      third-party licenses
 #     README.md, LICENSE
 #
@@ -37,6 +38,13 @@ endif()
 
 install(FILES ${CMAKE_SOURCE_DIR}/tools/wasm/pack_project.py ${CMAKE_SOURCE_DIR}/tools/wasm/serve.py
     DESTINATION tools)
+if(NOT GENIE_PLAYER_ONLY)
+  # Found beside genie_asset_processor (find_importers_dir()).
+  install(FILES ${CMAKE_SOURCE_DIR}/tools/import/importers.json ${CMAKE_SOURCE_DIR}/tools/import/import_request.py
+      ${CMAKE_SOURCE_DIR}/tools/import/aseprite_import.py ${CMAKE_SOURCE_DIR}/tools/import/glb_import.py
+      ${CMAKE_SOURCE_DIR}/tools/import/tmx_import.py
+      DESTINATION tools/import)
+endif()
 install(FILES ${CMAKE_SOURCE_DIR}/packaging/README.md ${CMAKE_SOURCE_DIR}/LICENSE DESTINATION ${genie_release_dest})
 
 # Every bundled library's license, from the submodules' top-level files.

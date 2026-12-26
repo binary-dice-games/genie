@@ -327,6 +327,7 @@ void server::on_session_created(wish::context& s) {
   if (auto& am = static_cast<context&>(s).asset_manager; am && !assets_dir_.empty()) {
     am->set_source_dir(assets_dir_);
     am->set_processor_path(processor_path_);
+    am->set_import_on_open(import_on_open_);
   }
   if (auto& pm = static_cast<context&>(s).package_manager; pm && project_) {
 #ifndef GENIE_PLAYER_ONLY

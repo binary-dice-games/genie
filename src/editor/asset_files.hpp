@@ -34,12 +34,19 @@ const std::vector<new_asset_type>& new_asset_types();
 std::optional<std::string> create_asset(const std::filesystem::path& source_dir, const std::string& folder,
     std::string_view type, std::string& error);
 
+/// @brief The `.meta` describing resource @p resource_path, relative to the
+///        source directory: `"<dir>/<name up to the first '.'>.meta"` (an atlas
+///        image "textures/demo.atlas#x" -> "textures/demo.meta").
+std::string meta_path_of(const std::string& resource_path);
+
 /**
  * @brief Rename the asset behind resource @p resource_path to @p new_name (no
  *        extension): its `.meta`, `.info` and the sources named after it.
  *        Its old baked files are removed from @p resource_dir; the caller
  *        bakes the returned meta. References from other assets are not
  *        rewritten.
+ *        An asset an import owns is refused: the next import would bring the
+ *        old name back (spec/65_import_pipeline section 8).
  * @return The new `.meta` path relative to @p source_dir, or nullopt with
  *         @p error set and nothing changed.
  */
@@ -50,7 +57,8 @@ std::optional<std::string> rename_asset(const std::filesystem::path& source_dir,
 /**
  * @brief Delete the asset behind @p resource_path: `.meta`, `.info`, the
  *        sources named after it (shared ones stay) and its baked files.
- * @return false with @p error set when the resource has no source asset.
+ * @return false with @p error set when the resource has no source asset or an
+ *         import owns it.
  */
 bool delete_asset(const std::filesystem::path& source_dir, const std::filesystem::path& resource_dir,
     const std::string& resource_path, std::string& error);

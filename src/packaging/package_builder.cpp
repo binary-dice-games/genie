@@ -669,6 +669,12 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
 
 // ── bake_project ─────────────────────────────────────────────────────────────
 
+std::string bake_command(const project& p, const std::filesystem::path& processor, const std::string& imports) {
+  auto quote = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
+  return quote(processor) + " --assets_dir=" + quote(p.assets_dir) + " --output_dir=" + quote(p.resources_dir) +
+      " --project_dir=" + quote(p.root) + " --imports=" + imports;
+}
+
 bool bake_project(const project& p, const std::filesystem::path& processor,
     const std::function<void(const std::string&)>& log, std::string& error) {
   std::error_code ec;
@@ -678,9 +684,7 @@ bool bake_project(const project& p, const std::filesystem::path& processor,
     error = "no genie_asset_processor in this build";
     return false;
   }
-  auto quote = [](const std::filesystem::path& path) { return "\"" + path.string() + "\""; };
-  std::string cmd = quote(processor) + " --assets_dir=" + quote(p.assets_dir) + " --output_dir=" +
-      quote(p.resources_dir) + " 2>&1";
+  std::string cmd = bake_command(p, processor, "run") + " 2>&1";
 #if defined(_WIN32)
   cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
   FILE* pipe = _popen(cmd.c_str(), "r");
