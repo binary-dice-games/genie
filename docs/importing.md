@@ -1,7 +1,32 @@
 # genie — Importing assets
 
 Importers under `tools/import/` convert other formats into genie asset
-**sources**; build or rebake the project afterwards as usual.
+**sources**; build or rebake the project afterwards as usual. Sounds need no
+importer.
+
+## Sounds (`.wav`, `.mp3`, `.flac`, `.ogg`)
+
+genie plays these files as they are, compressed ones included, on every
+platform. Put the file in `assets/` with a `.meta` that copies it:
+
+```json
+{"toolchain": "copy", "sources": [{"role": "file", "path": "theme.ogg"}]}
+```
+
+| Format | Use it for |
+|---|---|
+| Ogg Vorbis (`.ogg`) | Music and long ambience: a seventh to a tenth of the WAV's size, and it loops without a gap. |
+| WAV | Short, frequent effects: the cheapest to play. |
+| FLAC | Lossless; typically 15-50% smaller than the WAV. |
+| MP3 | Existing files. Encoders pad the ends, so loops may have a short gap. |
+
+An `.ogg` file must hold a single Vorbis stream. Convert anything else (Opus,
+AAC/M4A, WMA, ...) once with the ffmpeg CLI:
+
+```sh
+ffmpeg -i in.m4a -vn -c:a libvorbis -q:a 4 out.ogg
+ffmpeg -i in.m4a -vn -c:a pcm_s16le out.wav
+```
 
 ## Tiled maps and tilesets (`.tmx`, `.tsx`)
 
