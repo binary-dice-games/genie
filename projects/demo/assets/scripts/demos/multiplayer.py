@@ -35,22 +35,16 @@ class Game(ServerBehaviour):
 
 
 class Avatar(OwnerBehaviour):
-    """Owner only: walk from the Move action. The pose and the animation
+    """Owner only: walk from the Move action. The pose, its facing and the animation
     name replicate by themselves (the owner is their authority)."""
     speed: float = Param(90.0, 'Walk Speed', hint='World units per second.', range=(0, 500))
-
-    def on_start(self):
-        self.facing = 'down'
 
     def on_tick(self, dt):
         v = genie.input.action_value2d('Move')
         x, y = v.x, v.y
         moving = abs(x) > 0.01 or abs(y) > 0.01
         if moving:
-            if abs(x) > abs(y):
-                self.facing = 'right' if x > 0 else 'left'
-            else:
-                self.facing = 'down' if y > 0 else 'up'
+            self.object.pose.face(x, y)
             n = (x * x + y * y) ** 0.5
             x, y = x / n * self.speed, y / n * self.speed
         else:
@@ -58,7 +52,7 @@ class Avatar(OwnerBehaviour):
         body = self.object.get_component('RigidbodyComponent')
         if body:
             body.set_linear_velocity(x=x, y=y)
-        name = ('walk-' if moving else 'idle-') + self.facing
+        name = 'walk' if moving else 'idle'
         if self.object.anim.animation != name:
             self.object.anim.animation = name
 

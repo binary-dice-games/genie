@@ -282,18 +282,25 @@ class RequestTest(unittest.TestCase):
 class OutputTest(unittest.TestCase):
     def test_a_shadow_is_drawn_before_the_sprite(self):
         canvas = glb.Canvas(20, 30, (10, 28))
-        plain = glb.build_prefab("a", canvas, None, 0.5, "walk-down", 12, 0.0)["root"]
+        plain = glb.build_prefab("a", canvas, None, 0.5, "walk", 12, 0.0)["root"]
         self.assertEqual(plain["children"], [])
+        self.assertEqual(plain["components"][0]["fields"]["facing"], "South")
+        self.assertEqual(plain["components"][2]["fields"]["animation"], "walk")
         self.assertEqual(plain["components"][1]["fields"]["width"], 10.0)
         self.assertEqual(plain["components"][1]["fields"]["size_mode"], "Manual")  # or the width is ignored
         self.assertNotIn("emissive", plain["components"][1]["fields"])
         still = glb.build_prefab("a", canvas, None, 1, "", 12, 0.0)["root"]
         self.assertEqual(len(still["components"]), 2)  # an animated sprite without an animation is not drawn
         self.assertEqual(still["components"][1]["fields"]["image"], "textures/a.atlas#a")
-        shaded = glb.build_prefab("a", canvas, canvas, 1, "walk-down", 12, 1.0)["root"]
+        shaded = glb.build_prefab("a", canvas, canvas, 1, "walk", 12, 1.0)["root"]
         self.assertEqual([c["fields"]["name"] for c in shaded["children"]], ["Shadow", "Sprite"])
         self.assertEqual(len(shaded["components"]), 1)
         self.assertEqual(shaded["children"][1]["components"][1]["fields"]["emissive"], 1.0)
+
+    def test_every_animation_is_a_direction_set(self):
+        self.assertEqual(glb.direction_sets(["a", "a-shadow"], ["walk", "idle"]),
+                         [{"image": "a_walk"}, {"image": "a_idle"},
+                          {"image": "a-shadow_walk"}, {"image": "a-shadow_idle"}])
 
     def test_assets_of_others_are_not_overwritten(self):
         with tempfile.TemporaryDirectory() as assets:

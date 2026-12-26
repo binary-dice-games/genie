@@ -755,6 +755,29 @@ class Height(Behaviour):
   EXPECT_FLOAT_EQ(pose->z(), 9.0f);
 }
 
+// spec/64_directional_sprites/DESIGN.md section 7.
+TEST_F(ScriptManagerTest, PoseFacesTheNearestDirection) {
+  write("scripts/face.py", R"(
+from genie import Behaviour
+class Face(Behaviour):
+    def on_start(self):
+        pose = self.object.pose
+        self.first = str(pose.facing)
+        pose.face(5, 1)
+        self.east = str(pose.facing)
+        pose.face(0, 0)
+        self.kept = str(pose.facing)
+        pose.facing = 'NorthWest'
+)");
+  auto obj = add_object("Hero", 0.0f, 0.0f, {"scripts/face.py"});
+  frames(1);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_EQ(var<std::string>(*obj, "first"), "South");
+  EXPECT_EQ(var<std::string>(*obj, "east"), "East");
+  EXPECT_EQ(var<std::string>(*obj, "kept"), "East");
+  EXPECT_EQ(obj->pose()->facing(), genie::facing::north_west);
+}
+
 TEST_F(ScriptManagerTest, MethodsTakePositionalAndKeywordArguments) {
   write("scripts/calls.py", R"(
 from genie import Behaviour

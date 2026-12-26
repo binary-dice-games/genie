@@ -1,5 +1,6 @@
 """Moves an object from the Move action and plays the matching
-walk/run/idle animation (`<action>-<direction>`) of its AnimatedSprite.
+walk/run/idle animation of its AnimatedSprite. The pose's facing picks the
+direction, in any view (spec/64_directional_sprites).
 Demo scaffolding, not a player controller: no combat, no state machine.
 Uses the RigidbodyComponent when there is one, so walls block it. Passing
 in front of or behind props is the World layer's YSort
@@ -17,7 +18,6 @@ class Mover(Behaviour):
                                 hint='Up on the stick moves up the screen even when the camera is turned.')
 
     def on_start(self):
-        self.facing = 'down'
         self.anim_name = ''
 
     def on_tick(self, dt):
@@ -26,15 +26,12 @@ class Mover(Behaviour):
         moving = abs(x) > 0.01 or abs(y) > 0.01
         running = bool(genie.input.action_pressed('Run'))
         if moving:
-            if abs(x) > abs(y):
-                self.facing = 'right' if x > 0 else 'left'
-            else:
-                self.facing = 'down' if y > 0 else 'up'
             n = (x * x + y * y) ** 0.5
             speed = self.run_speed if running else self.speed
             x, y = x / n * speed, y / n * speed
             if self.view_relative:
                 x, y = genie.camera.view_to_world(x, y)
+            self.object.pose.face(x, y)
         else:
             x, y = 0.0, 0.0
         body = self.object.get_component('RigidbodyComponent')
@@ -43,7 +40,7 @@ class Mover(Behaviour):
         else:
             p = self.object.pose.position
             self.object.pose.position = vec2(p.x + x * dt, p.y + y * dt)
-        name = ('run' if running else 'walk') + '-' + self.facing if moving else 'idle-' + self.facing
+        name = ('run' if running else 'walk') if moving else 'idle'
         if name != self.anim_name:
             self.anim_name = name
             self.object.anim.animation = name

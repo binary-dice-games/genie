@@ -210,7 +210,7 @@ json paint_tiles(tool_context& tc, const json& a) {
   const std::vector<tile_coord> cells = parse_cells(a);
   // Paint on the asked page, leaving the shown one as it was.
   const std::string shown = map->page();
-  const std::string page = a.value("page", shown);
+  const std::string page = a.value("page", map->active_page());
   if (!map->has_page(page))
     throw tool_error("not_found", "the tilemap has no page '" + page + "'");
   struct page_guard {

@@ -76,7 +76,7 @@ object& group_root(object& obj);
 /// @brief The world-space point @p obj is sorted by: its world transform
 ///        applied to its pose `"sort_offset"` (the origin when it has no
 ///        `pose_component`).
-vec2 sort_point(object& obj);
+vec2 sort_point(object& obj, view_heading heading = view_heading::north);
 
 /// @brief Key of the group rooted at @p root under @p lyr's mode.
 /// @param hierarchy_index  @p root's position among the layer's top-level

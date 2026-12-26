@@ -59,6 +59,10 @@ TEST(NetReplication, FieldWriteReferenceWriteAndSetterAllArrive) {
   EXPECT_TRUE(near(position_of(jb), -3, 9));
   pose_of(hb)->set_rotation(1.25f);
   ASSERT_TRUE(w.step_until([&] { return std::abs(pose_of(jb)->get_as<float>("rotation"_key, 0) - 1.25f) < 1e-5f; }));
+  // The facing (spec/64_directional_sprites): what each side sees of it is
+  // its own view's business.
+  pose_of(hb)->set_facing(facing::north_west);
+  ASSERT_TRUE(w.step_until([&] { return pose_of(jb)->facing() == facing::north_west; }));
 }
 
 TEST(NetReplication, ScriptBridgeWritesArrive) {

@@ -105,9 +105,11 @@ void layer::insert_object_cells(object& obj) {
     auto& ids = object_entries_[&obj];
     // A volume map's chunk may hold walls only: index every surface's.
     std::set<std::pair<int, int>> chunks;
-    for (const face_ref& at : map->faces())
-      for (tile_coord chunk : map->chunk_coords(std::nullopt, at))
-        chunks.insert({chunk.x, chunk.y});
+    // Of a direction set, every page's: a turned view needs no new entries.
+    for (const std::string& page : map->shown_pages())
+      for (const face_ref& at : map->faces(page))
+        for (tile_coord chunk : map->chunk_coords(page, at))
+          chunks.insert({chunk.x, chunk.y});
     tilemap_entries& entries = tilemap_entries_[&obj];
     entries.rise_levels = tilemap_rise_levels(*map);
     entries.chunks.clear();
@@ -128,7 +130,7 @@ void layer::insert_object_cells(object& obj) {
   auto& ids = object_entries_[&obj];
   ids.reserve(static_cast<std::size_t>(count));
   for (int i = 0; i < count; ++i) {
-    rect world_aabb = world.transform_rect(mesh->local_cell_rect(i));
+    rect world_aabb = world.transform_rect(mesh->local_cull_rect(i));
     ids.push_back(quad_tree_.insert(world_aabb, mesh_cell_ref{&obj, static_cast<std::uint16_t>(i)}));
   }
 }
@@ -187,13 +189,14 @@ void layer::update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t,
     return;
   }
   auto& ids = object_entries_[&obj];
+  const std::vector<std::string> pages = map->shown_pages();
   for (const auto& [cx, cy] : chunks) {
     if (auto it = entries->second.chunks.find({cx, cy}); it != entries->second.chunks.end()) {
       quad_tree_.remove(it->second);
       ids.erase(std::find(ids.begin(), ids.end(), it->second));
       entries->second.chunks.erase(it);
     }
-    if (!map->has_chunk({cx, cy}))
+    if (std::none_of(pages.begin(), pages.end(), [&, &x = cx, &y = cy](const auto& p) { return map->has_chunk({x, y}, p); }))
       continue;
     const entry_id id = quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}, entries->second.rise_levels),
         mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});

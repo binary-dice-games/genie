@@ -14,6 +14,7 @@
 #include "src/math/view_2d.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/shadow_projection.hpp"
+#include "src/scene/shown_image.hpp"
 
 #include <imgui.h>
 
@@ -112,14 +113,17 @@ struct shadow_pass_result {
 ///        mesh does not cast (`cast_shadows` off, `Flat`, or no height).
 ///        @p uv_min/@p uv_max are the cell's uv rect in @p albedo.
 ///        @p floor_offset is the object's floor pivot (pose `"sort_offset"`):
-///        the card stands on that point instead of the origin.
+///        the card stands on that point instead of the origin. @p shown is
+///        what the view shows of a directional sprite.
 bool make_shadow_caster(const sprite_component& mesh, int cell_index, const transform2d& world, const void* owner,
-    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out, vec2 floor_offset = {});
+    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out, vec2 floor_offset = {},
+    const shown_sprite_image& shown = {});
 
 /// @brief Builds the receiver record of a drawn mesh cell.
-///        @p floor_offset as for `make_shadow_caster()`.
+///        @p floor_offset and @p shown as for `make_shadow_caster()`.
 shadow_receiver make_shadow_receiver(const sprite_component& mesh, int cell_index, const transform2d& world,
-    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo, vec2 floor_offset = {});
+    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo, vec2 floor_offset = {},
+    const shown_sprite_image& shown = {});
 
 /// @brief The `part` identity of the card of tile @p cell (never 0).
 uint64_t tile_shadow_part(tile_coord cell);

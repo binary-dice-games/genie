@@ -22,6 +22,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -166,6 +167,9 @@ struct tracked_body {
     bool fixed_rotation;
   };
   std::optional<applied_material> material;
+  /// The facing a `"Sprite"` shape was built for, or `std::nullopt` for any
+  /// other shape (`resync_facing()`).
+  std::optional<facing> shape_facing;
   /// `world_state::sync_pass` of the last `sync_pre_step()` that saw it.
   std::uint64_t seen_pass = 0;
   /// The object and component the body was last synced from by
@@ -383,6 +387,18 @@ b2WorldId world_of(world_state& state, int32_t slice) {
   return it->second.world;
 }
 
+/// @brief @p collider, a circle, scaled with its object (the body itself
+///        carries the rotation).
+b2Circle scaled_circle(const body_collider& collider, vec2 scale) {
+  return {{collider.centre.x * scale.x, collider.centre.y * scale.y}, collider.radius * std::max(scale.x, scale.y)};
+}
+
+/// @brief As `scaled_circle()`, for a box.
+b2Polygon scaled_box(const body_collider& collider, vec2 scale) {
+  return b2MakeOffsetBox(collider.half.x * scale.x, collider.half.y * scale.y,
+      {collider.centre.x * scale.x, collider.centre.y * scale.y}, b2MakeRot(0.0f));
+}
+
 /// @brief Builds @p obj's body and its shape in the world of @p slice;
 ///        null while a "Sprite" shape waits for its atlas.
 b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, key_t obj_id, int32_t slice,
@@ -424,14 +440,11 @@ b2BodyId build_body(world_state& state, object& obj, rigidbody_component& rb, ke
   shape_def.enableSensorEvents = true;
   shape_def.userData = pack_id(obj_id);
 
-  // Scaled with the object (the body itself carries the rotation).
-  const b2Vec2 center{collider.centre.x * scale.x, collider.centre.y * scale.y};
   if (collider.circle) {
-    b2Circle circle{center, collider.radius * std::max(scale.x, scale.y)};
+    const b2Circle circle = scaled_circle(collider, scale);
     shape = b2CreateCircleShape(body, &shape_def, &circle);
   } else {
-    b2Polygon box =
-        b2MakeOffsetBox(collider.half.x * scale.x, collider.half.y * scale.y, center, b2MakeRot(0.0f));
+    const b2Polygon box = scaled_box(collider, scale);
     shape = b2CreatePolygonShape(body, &shape_def, &box);
   }
   return body;
@@ -455,7 +468,42 @@ void create_body(world_state& state, object& obj, rigidbody_component& rb, key_t
   // (bumped after creation) triggers resync_body()'s apply-once branch.
   tb.last_velocity_request_id = rb.velocity_request_id();
   tb.last_impulse_request_id = rb.impulse_request_id();
+  if (rb.get_as<key_t>("shape"_key, "Box"_key) == "Sprite"_key)
+    tb.shape_facing = obj.world_facing();
   state.bodies.emplace(obj_id, tb);
+}
+
+/// @brief Gives @p tb the shape of the side its object turned to, when its
+///        direction set has a different one per direction
+///        (spec/64_directional_sprites/DESIGN.md section 4). The body stays,
+///        and with it its motion.
+void resync_facing(world_state& state, tracked_body& tb, object& obj, const rigidbody_component& rb) {
+  if (!tb.shape_facing)
+    return;
+  const facing now = obj.world_facing();
+  if (now == *tb.shape_facing)
+    return;
+  auto* sprite = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  const shown_sprite_image shown = sprite ? shown_image(obj, *sprite, state.assets) : shown_sprite_image{};
+  if (shown.set && !shown.set->same_collider) {
+    const body_collider collider = rigidbody_collider(obj, rb, state.assets);
+    if (collider.pending)
+      return; // reloading: tried again next step
+    const vec2 scale = extract_scale(plane_transform(state, obj));
+    if (collider.circle) {
+      const b2Circle circle = scaled_circle(collider, scale);
+      b2Shape_SetCircle(tb.shape, &circle);
+    } else {
+      const b2Polygon box = scaled_box(collider, scale);
+      b2Shape_SetPolygon(tb.shape, &box);
+    }
+    b2Body_ApplyMassFromShapes(tb.body);
+    // Built again, with the new shape, by sync_companions().
+    if (b2Body_IsValid(tb.companion))
+      b2DestroyBody(tb.companion);
+    tb.companion = b2_nullBodyId;
+  }
+  tb.shape_facing = now;
 }
 
 // Creates a trigger's dedicated static sensor body (spec/11_physics/DESIGN.md's
@@ -698,6 +746,7 @@ void sync_pre_step(scene& sc, world_state& state) {
         tb.seen_pass = pass;
         tb.obj = &obj;
         tb.rb = &rb;
+        resync_facing(state, tb, obj, rb);
         drive_remote_body(state, tb, obj, rb);
         // Only moving bodies are written back after a step
         // (sync_post_step()); a sleeping body whose pose someone moved is
@@ -767,6 +816,7 @@ void sync_step(world_state& state) {
       continue;
     if (!tb.remote)
       resync_body(tb, *tb.rb);
+    resync_facing(state, tb, *tb.obj, *tb.rb);
     drive_remote_body(state, tb, *tb.obj, *tb.rb);
   }
   for (auto& [id, tt] : state.triggers)
@@ -1529,25 +1579,25 @@ body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, ass
   if (shape.id != "Sprite"_key.id || !assets)
     return out;
   auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
-  if (!mesh || mesh->current_image().empty())
+  if (!mesh)
     return out;
-  atlas_asset* atlas = mesh->resolved_atlas(*assets);
-  if (!atlas)
+  const shown_sprite_image shown = shown_image(obj, *mesh, assets);
+  if (!shown.atlas)
     return out;
-  const key_t state = atlas->state();
+  const key_t state = shown.atlas->state();
   if (state != "loaded"_key) {
     out.pending = state != "failed"_key;
     return out;
   }
-  auto entry = atlas->find_image(mesh->current_image_name());
+  const atlas_image_entry* entry = shown.entry;
   if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
     return out;
   // The image's collider, mapped onto the mesh quad.
-  const vec2 pivot = mesh->uses_image_pivot() ? entry->pivot : mesh->field_pivot();
-  const vec2 size{mesh->width(), mesh->height()};
+  const vec2 pivot = shown.pivot;
+  const vec2 size = shown.size;
   const vec2 px = entry->pixel_size;
   auto local = [&](vec2 p) { return image_point_local({p.x / px.x, p.y / px.y}, pivot, size); };
-  const atlas_collider& c = *entry->collider;
+  const atlas_collider c = shown.mirrored ? mirrored_shape(*entry->collider, px.x) : *entry->collider;
   if (c.shape == atlas_collider::kind::Box) {
     const vec2 a = local(c.box.min);
     const vec2 b = local(c.box.max);

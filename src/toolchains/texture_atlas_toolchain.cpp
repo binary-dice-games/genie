@@ -17,6 +17,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -527,6 +528,44 @@ bool resolve_borders(const dynamic_ptr& meta, std::vector<logical_image>& images
   return true;
 }
 
+// ── Directions ──────────────────────────────────────────────────────────
+
+/// @brief Reads the `.meta`'s `"directions"` (spec/64_directional_sprites/
+///        DESIGN.md section 2.2).
+/// @return false (with @p error set) for a malformed or duplicate entry.
+bool read_directions(
+    const dynamic_ptr& meta, std::vector<baked::atlas_direction_rule>& rules, std::string& error) {
+  const field* list = meta ? meta->findField("directions"_key) : nullptr;
+  if (!list)
+    return true;
+  if (!list->is<dynamic_ptr>() || !list->as<dynamic_ptr>()) {
+    error = "texture_atlas toolchain: \"directions\" must be an array of {image, mirror} objects";
+    return false;
+  }
+  const dynamic& entries = *list->as<dynamic_ptr>();
+  for (size_t i = 0; i < entries.size(); ++i) {
+    const field& f = entries[i];
+    const dynamic* entry = f.is<dynamic_ptr>() ? f.as<dynamic_ptr>().get() : nullptr;
+    const field* mirror = entry ? entry->findField("mirror"_key) : nullptr;
+    baked::atlas_direction_rule rule;
+    if (entry)
+      rule.image = entry->get_as<std::string>("image"_key, std::string{});
+    if (rule.image.empty() || (mirror && !mirror->is<bool>())) {
+      error = "texture_atlas toolchain: a \"directions\" entry needs an \"image\", and \"mirror\" must be a "
+              "boolean";
+      return false;
+    }
+    for (const auto& other : rules)
+      if (other.image == rule.image) {
+        error = "texture_atlas toolchain: duplicate \"directions\" entry for \"" + rule.image + "\"";
+        return false;
+      }
+    rule.mirror = mirror && mirror->as<bool>();
+    rules.push_back(std::move(rule));
+  }
+  return true;
+}
+
 // ── Pixel loading ───────────────────────────────────────────────────────
 
 /// @brief Loads channel @p channel of @p img as tightly packed RGBA at the
@@ -1026,6 +1065,28 @@ bool texture_atlas_toolchain::process(
   const std::vector<int>& y_of = layout->y_of;
   const int num_pages = layout->num_pages;
 
+  // ── The manifest and its lookup tables ────────────────────────────────
+  baked::atlas_data manifest;
+  manifest.page_width = page_w;
+  manifest.page_height = page_h;
+  manifest.filter = filter;
+  manifest.albedo_pages = num_pages;
+  manifest.normal_pages = use_normal ? num_pages : 0;
+  manifest.images = image_records(images, page_of, x_of, y_of);
+  std::vector<baked::atlas_direction_rule> directions;
+  if (!read_directions(input.meta, directions, error))
+    return false;
+  std::vector<std::string> warnings;
+  try {
+    baked::build_atlas_tables(manifest, directions, &warnings);
+  } catch (const std::runtime_error& e) {
+    error = std::string{"texture_atlas toolchain: "} + e.what();
+    return false;
+  }
+  for (const std::string& warning : warnings)
+    std::cerr << (input.meta_path.empty() ? input.output_name : input.meta_path.string()) << ": warning: " << warning
+              << "\n";
+
   // ── Compose page buffers ──────────────────────────────────────────────
   size_t page_area = static_cast<size_t>(page_w) * static_cast<size_t>(page_h) * 4;
   std::vector<std::vector<uint8_t>> albedo_pages(static_cast<size_t>(num_pages), std::vector<uint8_t>(page_area, 0));
@@ -1111,13 +1172,6 @@ bool texture_atlas_toolchain::process(
   }
 
   // ── Write the binary .atlas manifest (spec/40_binary_baked_assets) ────
-  baked::atlas_data manifest;
-  manifest.page_width = page_w;
-  manifest.page_height = page_h;
-  manifest.filter = filter;
-  manifest.albedo_pages = num_pages;
-  manifest.normal_pages = use_normal ? num_pages : 0;
-  manifest.images = image_records(images, page_of, x_of, y_of);
   std::filesystem::path manifest_out = input.output_dir / (input.output_name + ".atlas");
   if (!baked::write_file(manifest_out, baked::encode_atlas(manifest), error)) {
     error = "texture_atlas toolchain: " + error;

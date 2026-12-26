@@ -603,7 +603,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 6.0,
                 "image": "textures/characters.atlas#sage",
                 "loop": true,
@@ -667,7 +667,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 8.0,
                 "image": "textures/characters.atlas#villager",
                 "loop": true,
@@ -735,7 +735,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 9.0,
                 "image": "textures/characters.atlas#hero",
                 "loop": true,

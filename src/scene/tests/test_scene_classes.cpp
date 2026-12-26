@@ -760,6 +760,44 @@ TEST_F(SceneClassesTest, ChildWorldTransformComposesParentAndChildPose) {
   EXPECT_FLOAT_EQ(actual.m11, expected.m11);
 }
 
+TEST_F(SceneClassesTest, FaceTurnsToTheNearestDirection) {
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  EXPECT_EQ(pose->facing(), genie::facing::south);
+  pose->face(3.0f, 0.5f);
+  EXPECT_EQ(pose->facing(), genie::facing::east);
+  EXPECT_EQ((*pose)["facing"_key].as<bdg::bison::key_t>(), "East"_key);
+  pose->face(0.0f, 0.0f); // stopped: keeps looking there
+  EXPECT_EQ(pose->facing(), genie::facing::east);
+
+  dynamic params;
+  params["x"_key] = -1.0f;
+  params["y"_key] = -1.0f;
+  pose->call("face"_key, params);
+  EXPECT_EQ(pose->facing(), genie::facing::north_west);
+  (*pose)["facing"_key] = "SouthWest"_key; // a raw write
+  EXPECT_EQ(pose->facing(), genie::facing::south_west);
+}
+
+TEST_F(SceneClassesTest, WorldFacingAddsUpTheParents) {
+  auto parent = genie::object::create("Horse");
+  auto child = genie::object::create("Rider");
+  auto grandchild = genie::object::create("Lamp"); // no pose of its own
+  auto parent_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  auto child_pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  parent->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent_pose)});
+  child->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child_pose)});
+  child->add_child("Lamp"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(grandchild)});
+  parent->add_child("Rider"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  genie::link_parents(*parent);
+
+  parent_pose->set_facing(genie::facing::east);
+  EXPECT_EQ(child->world_facing(), genie::facing::east);
+  child_pose->set_facing(genie::facing::north); // looks backwards
+  EXPECT_EQ(child->world_facing(), genie::facing::west);
+  EXPECT_EQ(grandchild->world_facing(), genie::facing::west);
+  EXPECT_EQ(parent->world_facing(), genie::facing::east);
+}
+
 TEST_F(SceneClassesTest, AddChildToALinkedObjectLinksTheChild) {
   // No explicit link_parents(): add_child() must link the child itself, so
   // a caller that can't run link_parents() (an RMI client) still gets a

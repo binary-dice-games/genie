@@ -93,9 +93,8 @@ void expand_tilemap_cells(
 ///        bottom-left.
 rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 image_px);
 
-/// @brief The atlas image to draw for @p tile at @p time_seconds: a frame
-///        of its `"animation"` (`floor(t * frame_rate) mod n`, or clamped to
-///        the last frame without @p loop), else its `"image"`.
+/// @brief `tileset_asset::image_at()` as a name, for a tile of no loaded
+///        tileset (one being edited). Looks the names up on every call.
 const std::string& tile_frame_image(
     const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop = true);
 
@@ -103,7 +102,7 @@ const std::string& tile_frame_image(
 struct tile_draw {
   tile_coord cell;
   int32_t tile_id = 0;
-  const std::string* image = nullptr;
+  int32_t image = -1; ///< Atlas image number (`atlas_asset::image()`).
   rect local;
 };
 
@@ -129,12 +128,15 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
 
 /// @brief The tile drawn at @p cell (for per-tile sort entries), or
 ///        nothing if the cell is empty or its tileset/atlas is not loaded.
-std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, double time_seconds);
+///        Of a direction set, on the page a view looking @p heading shows.
+std::vector<tile_draw> tile_at(
+    const tilemap_component& map, tile_coord cell, double time_seconds, view_heading heading = view_heading::north);
 
 /// @brief `tile_at()` for each of @p cells, in order: the tileset, grid
 ///        and tile images are resolved once for the run (a YSort layer
 ///        sends thousands of tile entries of one map in a row).
-std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<tile_coord>& cells, double time_seconds);
+std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<tile_coord>& cells,
+    double time_seconds, view_heading heading = view_heading::north);
 
 /// @brief How many cells below @p cell the floor of the tile standing there
 ///        is, under fake perspective (spec/49 DESIGN 3.4): within one stamp,
@@ -142,16 +144,20 @@ std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<
 ///        stacked in z (it stands where the pieces below stand), while a
 ///        piece with nothing below it stands on its own cell. 0 for every
 ///        other tile, for non-orthogonal grids and for mirrored maps.
-int tile_stack_rows(const tilemap_component& map, tile_coord cell);
+/// @param page  The page to look at (`tilemap_component::shown_page()`).
+int tile_stack_rows(
+    const tilemap_component& map, tile_coord cell, const tilemap_component::page_ref& page = std::nullopt);
 /// @overload With an explicit @p tileset (the map's own when null).
-int tile_stack_rows(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell);
+int tile_stack_rows(const tilemap_component& map, const tileset_asset* tileset, tile_coord cell,
+    const tilemap_component::page_ref& page = std::nullopt);
 
 /// @brief Local y of the floor line the tile at @p cell stands on: the bottom
 ///        edge of its cell (the top one when mirrored upside down), moved
 ///        down by `tile_stack_rows()` cells. A tile sprite with
 ///        `"sort_per_tile"` off stands every tile on the bottom edge of
 ///        all its tiles: one card (spec/56_scene_grid/DESIGN.md 3.5).
-float tile_floor_y(const tilemap_component& map, tile_coord cell);
+float tile_floor_y(
+    const tilemap_component& map, tile_coord cell, const tilemap_component::page_ref& page = std::nullopt);
 
 /// @brief Local point the billboard of the upright tile at @p cell stands on:
 ///        the middle of its cell on `tile_floor_y()`. In a turned view the
@@ -174,7 +180,7 @@ struct wall_draw {
   tile_coord cell;
   face_ref at;
   int32_t tile_id = 0;
-  const std::string* image = nullptr;
+  int32_t image = -1; ///< Atlas image number (`atlas_asset::image()`).
   vec2 left, right;       ///< Ground ends as seen from outside the block.
   float bottom = 0.0f;    ///< Height of the lower edge above the ground.
   float top = 0.0f;       ///< Height of the upper edge.
@@ -308,6 +314,7 @@ class tilemap_places {
   tile_grid grid_;
   transform2d world_;
   bool offsets_ = false; ///< The tileset declares `sort_offset`.
+  tilemap_component::page_ref page_; ///< The page this heading shows.
   mutable std::unordered_map<int32_t, vec2> offset_by_id_;
 };
 

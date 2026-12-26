@@ -37,7 +37,8 @@ std::optional<collision_polygon> sprite_collision(
   const tile_def* def = ts.tile(id);
   if (!atlas || atlas->state() != bison::key_t{"loaded"} || !def)
     return std::nullopt;
-  auto entry = atlas->find_image(tile_frame_image(*def, *atlas, 0.0));
+  const int32_t image = ts.image_at(*def, *atlas, 0.0);
+  const atlas_image_entry* entry = image >= 0 ? &atlas->image(image) : nullptr;
   if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
     return std::nullopt;
   const rect r = tile_image_rect(grid, ts.definition().grid.tile_size, cell, entry->pixel_size);

@@ -96,6 +96,42 @@ TEST_F(TilemapDraw, AnimatedTileAdvancesWithClock) {
   EXPECT_EQ(genie::tile_frame_image(t, *a, 5.0), "w_flow_01");
 }
 
+TEST_F(TilemapDraw, TileImagesAreCachedPerDefinitionAndAtlasLoad) {
+  auto a = atlas();
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "w.atlas";
+  def.next_tile_id = 4;
+  def.tiles = {tile(1, "a"), tile(2, "a"), tile(3, "missing")};
+  def.tiles[1].animation = "w_flow";
+  def.tiles[1].frame_rate = 2.0f;
+  ts->set_definition(def);
+  auto name = [&](int32_t id, double time) {
+    const int32_t image = ts->image_at(*ts->tile(id), *a, time);
+    return image < 0 ? std::string{} : a->image(image).name;
+  };
+  EXPECT_EQ(name(1, 5.0), "a");
+  EXPECT_EQ(name(2, 0.6), "w_flow_02");
+  EXPECT_EQ(name(2, -0.1), "w_flow_03");
+  EXPECT_EQ(name(3, 0.0), "");
+  EXPECT_EQ(ts->frame_count(*ts->tile(1), *a), 0);
+  EXPECT_EQ(ts->frame_count(*ts->tile(2), *a), 3);
+
+  def.tiles[0].image = "tall"; // an edited tileset
+  ts->set_definition(def);
+  EXPECT_EQ(name(1, 0.0), "tall");
+
+  // A rebaked atlas numbers its images anew.
+  auto p = temp(".atlas");
+  std::ofstream(p, std::ios::binary) << genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1},
+    "images": [{"name": "x", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8},
+               {"name": "tall", "page": 0, "x": 8, "y": 0, "w": 8, "h": 8}]})");
+  ASSERT_TRUE(a->load_contents(p));
+  std::filesystem::remove(p);
+  EXPECT_EQ(name(1, 0.0), "tall");
+  EXPECT_EQ(name(2, 0.6), "");
+}
+
 TEST_F(TilemapDraw, ChunksAreQuadTreeEntriesAndCollapseOnDepthLayers) {
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
@@ -146,7 +182,7 @@ TEST_F(TilemapDraw, VisibleTilesAreCulledAndOrdered) {
   EXPECT_EQ(tiles[0].cell, (tile_coord{0, 0}));
   EXPECT_EQ(tiles[1].cell, (tile_coord{1, 0}));
   EXPECT_EQ(tiles[2].cell, (tile_coord{2, 1}));
-  EXPECT_EQ(*tiles[2].image, "tall");
+  EXPECT_EQ(a->image(tiles[2].image).name, "tall");
   EXPECT_FLOAT_EQ(tiles[2].local.min.y, 0.0f);  // 32 px tall, bottom at y = 32
   // A view rect covering only cell (1, 0) culls the others.
   auto one = genie::visible_tiles(*map, {{0, 0}}, {{17, 1}, {30, 14}}, 0.0);
@@ -1118,7 +1154,7 @@ TEST_F(TilemapDraw, RunsOfCellsResolveAsOneCellAtATime) {
   EXPECT_EQ(tiles[1].cell.y, 0);
   const auto one = genie::tile_at(*f.map, {0, 3}, 0.0);
   ASSERT_EQ(one.size(), 1u);
-  EXPECT_EQ(*one[0].image, *tiles[0].image);
+  EXPECT_EQ(one[0].image, tiles[0].image);
   EXPECT_FLOAT_EQ(one[0].local.min.y, tiles[0].local.min.y);
 
   auto ts = one_tile_set();

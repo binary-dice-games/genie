@@ -923,6 +923,66 @@ TEST_F(PhysicsManagerTest, SpriteShapeUsesTheImagesColliderOnTheMeshQuad) {
   EXPECT_NEAR(hit->point.y, 184.0f, 0.05f);
 }
 
+// spec/64_directional_sprites/DESIGN.md section 4: the shape follows the
+// facing, on the same body.
+TEST_F(PhysicsManagerTest, SpriteShapeFollowsTheFacingKeepingTheMotion) {
+  static std::atomic<uint32_t> next_id{3000};
+  auto sync_sess = std::make_shared<bdg::wish::sync_context>(
+      std::in_place, std::make_unique<bdg::wish::context>(bison::key_t{next_id.fetch_add(1)}));
+  const auto resource_dir = bdg::wish::context_wlock{*sync_sess}->resource_dir;
+  auto assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  genie::test::write_baked_atlas(resource_dir / "textures/car.atlas", R"({"page_size": 64,
+      "channels": {"albedo": 1}, "images": [
+      {"name": "car-right", "page": 0, "x": 0, "y": 0, "w": 32, "h": 16,
+       "collider": {"shape": "box", "values": [0, 0, 32, 16]}},
+      {"name": "car-down", "page": 0, "x": 32, "y": 0, "w": 16, "h": 32,
+       "collider": {"shape": "circle", "values": [8, 16, 8]}}]})");
+  physics->set_asset_manager(assets);
+
+  auto [sc, lyr] = make_scene();
+  auto car = make_object_with_pose("Car", 100.0f, 200.0f);
+  auto sprite = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  sprite->set_image("textures/car.atlas#car");
+  (*sprite)["size_mode"_key] = "Manual"_key; // the shapes are fitted to the size
+  (*sprite)["width"_key] = 32.0f;
+  (*sprite)["height"_key] = 32.0f;
+  car->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(sprite)});
+  auto rb = add_rigidbody(*car, "Dynamic"_key);
+  (*rb)["shape"_key] = "Sprite"_key;
+  (*rb)["gravity_scale"_key] = 0.0f;
+  lyr->add_object("Car"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(car)});
+
+  // The left edge of the shape around the car, relative to it, on a ray
+  // above the middle.
+  const auto left_edge = [&]() -> std::optional<float> {
+    const genie::vec3 p = car->pose()->position();
+    const auto hit = physics->ray_cast(*sc, {p.x - 50.0f, p.y - 5.0f}, {p.x + 50.0f, p.y - 5.0f});
+    return hit ? std::optional<float>(hit->point.x - p.x) : std::nullopt;
+  };
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  std::optional<float> edge;
+  while (!edge && std::chrono::steady_clock::now() < deadline) {
+    physics->debug_step(*sc, kFixedDt);
+    edge = left_edge();
+    if (!edge)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  }
+  ASSERT_TRUE(edge) << "no Sprite-shaped body was built";
+  // Radius 8 on 16x32 pixels stretched to 32x32: 12, cut 5 above the middle.
+  EXPECT_NEAR(*edge, -std::sqrt(12.0f * 12.0f - 5.0f * 5.0f), 0.1f) << "facing south: the circle";
+
+  rb->set_linear_velocity(60.0f, 0.0f);
+  physics->debug_step(*sc, kFixedDt);
+  const float before = car->pose()->position().x;
+  car->pose()->set_facing(genie::facing::east);
+  physics->debug_step(*sc, kFixedDt);
+  edge = left_edge();
+  ASSERT_TRUE(edge);
+  EXPECT_NEAR(*edge, -16.0f, 0.1f) << "facing east: the box";
+  EXPECT_NEAR(car->pose()->position().x - before, 60.0f * kFixedDt, 0.05f);
+  EXPECT_FALSE(physics->ray_cast(*sc, {0.0f, 230.0f}, {300.0f, 230.0f})) << "nothing left behind";
+}
+
 // The physics overlay and the nav bake read the same shape the body gets.
 TEST_F(PhysicsManagerTest, RigidbodyColliderReportsTheSpriteShapeAndItsOffset) {
   static std::atomic<uint32_t> next_id{2000};

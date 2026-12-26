@@ -68,6 +68,7 @@
 #endif // GENIE_PLAYER_ONLY
 #include "src/math/field_vector_view.hpp"
 #include "src/math/letterbox.hpp"
+#include "src/math/facing.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/post_chain.hpp"
 #include "src/render/text_layout.hpp"
@@ -86,6 +87,7 @@
 #include "src/scene/pose_component.hpp"
 #include "src/scene/rigidbody_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/text_component.hpp"
 #include "src/scene/tilemap_collision.hpp"
@@ -235,64 +237,20 @@ struct resolved_surface_image {
   rect uv{};
 };
 
-/// @brief Resolves @p mesh's current image (`sprite_component::current_image()`:
-///        the playing animation frame, else `"image"`) end to end: the atlas, the image's page/UV rect,
-///        the albedo page and, when the atlas has one, the normal page
-///        (spec/42_sprite_surface/DESIGN.md section 4).
-/// @return `std::nullopt` if the image is empty/malformed, the atlas does
-///         not resolve, the atlas has no image with that name, or the
-///         albedo page fails to load.
-std::optional<resolved_surface_image> resolve_mesh_image(
-    wish::imgui_renderer& r, sprite_component& mesh, asset_manager& am, const wish::context& s) {
-  atlas_asset* atlas = mesh.resolved_atlas(am);
-  if (!atlas)
-    return std::nullopt;
-  auto entry = atlas->find_image(mesh.current_image_name());
-  if (!entry)
-    return std::nullopt;
-
-  const std::string atlas_path = mesh.current_atlas_path();
+/// @brief Resolves image @p entry of @p atlas to its pages' textures: the
+///        albedo page and, when the atlas has one, the normal page
+///        (spec/42_sprite_surface/DESIGN.md section 4). Sprites and particles
+///        are lit alike (spec/28_unified_deferred_rendering section 3.6).
+/// @return `std::nullopt` if the albedo page fails to load.
+std::optional<resolved_surface_image> resolve_atlas_image(wish::imgui_renderer& r, atlas_asset& atlas,
+    const std::string& atlas_path, const atlas_image_entry& entry, const wish::context& s) {
   resolved_surface_image result;
-  result.uv = entry->uv;
-  result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+  result.uv = entry.uv;
+  result.albedo = resolve_atlas_page_texture(r, atlas, atlas_path, atlas_channel::Albedo, entry.page, s);
   if (!result.albedo)
     return std::nullopt;
-  if (atlas->page_count(atlas_channel::Normal) > 0)
-    result.normal = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s);
-  return result;
-}
-
-/// @brief Resolves @p emitter's atlas image named @p image_name -- mirrors
-///        `resolve_mesh_image()`'s shape. @p image_name is an explicit
-///        parameter (not always `emitter.base_name()`) because milestone (c)
-///        resolves a *different* frame per particle when `"sprite_animation"`/
-///        `"frame_curve"` are set (`particle_manager::particle_draw_info::
-///        sprite_frame_name`, each live particle's own current age evaluated
-///        against the emitter's shared `frame_curve`) -- callers pass that
-///        per-particle name when non-empty, or `emitter.base_name()` as the
-///        milestones (a)/(b) fallback otherwise.
-/// @return `std::nullopt` if @p image_name is empty/malformed, the atlas
-///         doesn't resolve, the atlas has no image with that name, or the
-///         albedo page itself fails to load.
-std::optional<resolved_surface_image> resolve_particle_image(wish::imgui_renderer& r,
-    particle_emitter_component& emitter, const std::string& image_name, asset_manager& am, const wish::context& s) {
-  atlas_asset* atlas = emitter.resolved_atlas(am);
-  if (!atlas)
-    return std::nullopt;
-  auto entry = atlas->find_image(image_name);
-  if (!entry)
-    return std::nullopt;
-
-  const std::string atlas_path = emitter.atlas_path();
-  resolved_surface_image result;
-  result.uv = entry->uv;
-  result.albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
-  if (!result.albedo)
-    return std::nullopt;
-  // Particles are lit like sprites (spec/28_unified_deferred_rendering
-  // section 3.6), so they use the atlas' normal page when it has one.
-  if (atlas->page_count(atlas_channel::Normal) > 0)
-    result.normal = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s);
+  if (atlas.page_count(atlas_channel::Normal) > 0)
+    result.normal = resolve_atlas_page_texture(r, atlas, atlas_path, atlas_channel::Normal, entry.page, s);
   return result;
 }
 
@@ -326,7 +284,7 @@ ImTextureID resolve_video_channel_texture(deferred_capable_renderer& gpu, video_
 ///        `"channel_layout"` is `"Grid2x2"_key`, spec/16_video/DESIGN.md's
 ///        "Packed-channel compositing" section) via
 ///        `resolve_video_channel_texture()` -- mirrors
-///        `resolve_mesh_image()`'s shape, but the "atlas page" this
+///        `resolve_atlas_image()`'s shape, but the "atlas page" this
 ///        pulls from is runtime-decoded rather than baked; a video can
 ///        supply its own normal channel. Takes precedence over the mesh's
 ///        image (and an animated sprite's frame) when present (spec/16_video/DESIGN.md's
@@ -2073,25 +2031,21 @@ std::optional<float> sample_texture_alpha(const std::string& path, const wish::c
 ///        cell/point, samples the decoded texture's alpha there, multiplies by
 ///        the tint alpha (mirrors the draw loop's alpha blend: `final_alpha =
 ///        texture_alpha * tint_alpha`), and compares against
-///        `kAlphaPickThreshold`.
-bool object_passes_alpha_test(context& gs, object& /*obj*/, sprite_component& mesh, int cell_index, vec2 local_point) {
+///        `kAlphaPickThreshold`. @p view is the layer's.
+bool object_passes_alpha_test(
+    context& gs, object& obj, sprite_component& mesh, const view_2d& view, int cell_index, vec2 local_point) {
   if (!gs.asset_manager)
     return true;
 
   // The mesh's current image (an animation frame or its own "image"),
   // like the draw loop (resolve_surface() in render_viewport_deferred()) --
   // picking samples whatever is actually on screen this frame.
-  if (mesh.current_image().empty())
+  const shown_sprite_image shown = shown_image(obj, mesh, gs.asset_manager.get(), &view);
+  if (!shown)
     return true;
-  atlas_asset* atlas = mesh.resolved_atlas(*gs.asset_manager);
-  if (!atlas)
-    return true;
-  const std::optional<atlas_image_entry> entry = atlas->find_image(mesh.current_image_name());
-  const std::string atlas_path = mesh.current_atlas_path();
+  const atlas_image_entry* entry = shown.entry;
   const float tint_a = mesh.color().a;
-  if (!entry)
-    return true;
-  std::string path = atlas_page_relative_path(atlas_path, atlas_channel::Albedo, entry->page);
+  std::string path = atlas_page_relative_path(*shown.atlas_path, atlas_channel::Albedo, entry->page);
   if (path.empty())
     return true;
   if (mesh.uses_pieces())
@@ -2104,11 +2058,13 @@ bool object_passes_alpha_test(context& gs, object& /*obj*/, sprite_component& me
   int col = cell_index % cols;
   int row = cell_index / cols;
 
-  rect local = mesh.local_cell_rect(cell_index);
+  rect local = shown.place(mesh.local_cell_rect(cell_index));
   float cell_w = local.max.x - local.min.x;
   float cell_h = local.max.y - local.min.y;
   float t_x = cell_w != 0.0f ? std::clamp((local_point.x - local.min.x) / cell_w, 0.0f, 1.0f) : 0.0f;
   float t_y = cell_h != 0.0f ? std::clamp((local_point.y - local.min.y) / cell_h, 0.0f, 1.0f) : 0.0f;
+  if (shown.mirrored)
+    t_x = 1.0f - t_x;
   float cell_u = (static_cast<float>(col) + t_x) / static_cast<float>(cols);
   float cell_v = (static_cast<float>(row) + t_y) / static_cast<float>(rows);
   // Grid cells subdivide *within* the atlas image's own UV sub-rect, not
@@ -2128,14 +2084,14 @@ bool object_passes_alpha_test(context& gs, object& /*obj*/, sprite_component& me
 ///        (spec/30_tilemaps/DESIGN.md section 4.4). Undecodable pages count
 ///        as solid.
 bool tile_passes_alpha_test(
-    context& gs, tilemap_component& map, const std::string& image, const rect& local_rect, vec2 local_point) {
+    context& gs, tilemap_component& map, int32_t image, const rect& local_rect, vec2 local_point) {
   atlas_asset* atlas = map.cached_atlas();
   tileset_asset* ts = map.cached_tileset();
   if (!atlas || !ts)
     return true;
-  auto entry = atlas->find_image(image);
-  if (!entry)
+  if (image < 0 || image >= atlas->image_count())
     return true;
+  const atlas_image_entry* entry = &atlas->image(image);
   std::string path = atlas_page_relative_path(ts->definition().atlas, atlas_channel::Albedo, entry->page);
   float w = local_rect.max.x - local_rect.min.x;
   float h = local_rect.max.y - local_rect.min.y;
@@ -2196,8 +2152,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     int sub_pos = 0;      ///< Order among one entry's walls; 0 for the rest.
     bool is_wall = false; ///< A wall face: its drawn quad is solid.
     tilemap_component* map = nullptr; ///< A tile hit (spec/30_tilemaps).
-    std::string tile_image;           ///< The tile's atlas image.
+    int32_t tile_image = -1;          ///< The tile's atlas image.
     rect tile_rect{};                 ///< The tile's local image rect.
+    layer* lyr = nullptr;             ///< A sprite's layer.
   };
   std::vector<candidate> candidates;
   std::unordered_map<const layer*, int> layer_ranks;
@@ -2293,7 +2250,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         const rect tile_rect_query = tilted && map->flat_on_ground() ? rect{world_point, world_point} : point_rect;
         auto tiles = cell.cell_index == kTilemapCell
             ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0, face_view_of(lview))
-            : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0);
+            : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0, lview.heading);
         // Tiles later in draw order are in front: each is a candidate at
         // its own position, the frontmost tried first below.
         for (size_t t = 0; t < tiles.size(); ++t) {
@@ -2310,7 +2267,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
             continue;
           candidate c{obj, nullptr, 0, tile_point, false, world_point, layer_rank, static_cast<int>(pos)};
           c.map = map;
-          c.tile_image = *tiles[t].image;
+          c.tile_image = tiles[t].image;
           c.tile_rect = tiles[t].local;
           // Keep the in-map order below the next sort entry.
           c.sort_pos = static_cast<int>(pos);
@@ -2339,10 +2296,13 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       vec2 local_point = inv_turned.apply(view_point);
       if (lview.needs_upright() && !mesh->flat_on_ground())
         local_point = inv_turned.apply(north.to_world_upright(turned.apply(floor), screen_point));
-      if (!mesh->local_cell_rect(cell.cell_index).contains(local_point))
+      const shown_sprite_image shown = shown_image(*obj, *mesh, gs.asset_manager.get(), &lview);
+      if (!shown.place(mesh->local_cell_rect(cell.cell_index)).contains(local_point))
         continue;
 
-      candidates.push_back({obj, mesh, cell.cell_index, local_point, false, world_point, layer_rank, static_cast<int>(pos)});
+      candidate c{obj, mesh, cell.cell_index, local_point, false, world_point, layer_rank, static_cast<int>(pos)};
+      c.lyr = &lyr;
+      candidates.push_back(std::move(c));
     }
   });
 
@@ -2384,7 +2344,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       continue;
     const bool solid = c.is_text || c.is_wall ||
         (c.map ? tile_passes_alpha_test(gs, *c.map, c.tile_image, c.tile_rect, c.local_point)
-               : object_passes_alpha_test(gs, *c.obj, *c.mesh, c.cell_index, c.local_point));
+               : object_passes_alpha_test(
+                     gs, *c.obj, *c.mesh, layer_view(base, *c.lyr), c.cell_index, c.local_point));
     if (solid) {
       if (hit_layer_point)
         *hit_layer_point = c.layer_point;
@@ -2875,7 +2836,7 @@ void commit_tile_stroke(gizmo_drag_state& state, context& gs);
 
 /// @brief Writes wall slots live, remembering each one's first old value.
 void apply_wall_stroke(gizmo_drag_state& state, const tile_target& t, const std::vector<wall_write>& writes) {
-  state.tile_page = t.map->page();
+  state.tile_page = t.map->active_page();
   for (const wall_write& w : writes) {
     state.wall_old.try_emplace({w.at.level, static_cast<int32_t>(w.at.face), w.cell.x, w.cell.y},
         t.map->get_tile(w.cell, std::nullopt, w.at));
@@ -2936,12 +2897,12 @@ void commit_wall_stroke(gizmo_drag_state& state, context& gs) {
 /// @brief Writes @p r live, remembering each cell's first old id. A page
 ///        switch mid-stroke ends the stroke on the old page first.
 void apply_tile_stroke(gizmo_drag_state& state, context& gs, const tile_target& t, const paint_result& r) {
-  if (!state.tile_old.empty() && state.tile_page != t.map->page()) {
+  if (!state.tile_old.empty() && state.tile_page != t.map->active_page()) {
     const bool painting = state.tile_stroke;
     commit_tile_stroke(state, gs);
     state.tile_stroke = painting;
   }
-  state.tile_page = t.map->page();
+  state.tile_page = t.map->active_page();
   for (tile_coord c : r.cells)
     state.tile_old.try_emplace({c.x, c.y}, t.map->get_tile(c));
   apply_paint(*t.map, r);
@@ -3007,9 +2968,10 @@ void draw_tile_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
     const tile_def* def = t.ts->tile(result.ids[i]);
     if (!def || !t.atlas)
       continue;
-    auto entry = t.atlas->find_image(tile_frame_image(*def, *t.atlas, 0.0));
-    if (!entry)
+    const int32_t image = t.ts->image_at(*def, *t.atlas, 0.0);
+    if (image < 0)
       continue;
+    const atlas_image_entry* entry = &t.atlas->image(image);
     ImTextureID tex =
         resolve_atlas_page_texture(r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
     if (!tex)
@@ -3142,9 +3104,7 @@ void draw_wall_ghosts(wish::imgui_renderer& r, const wish::context& s, ImDrawLis
         dl->AddPolyline(quad, 4, color, ImDrawFlags_Closed, 1.5f);
       if (!image)
         continue;
-      auto entry = t.atlas->find_image(*w.image);
-      if (!entry)
-        continue;
+      const atlas_image_entry* entry = &t.atlas->image(w.image);
       ImTextureID tex = resolve_atlas_page_texture(
           r, *t.atlas, t.ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
       if (!tex)
@@ -4034,9 +3994,10 @@ void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, co
     const vec2 page = target->atlas->page_size();
     for (size_t i = 0; i < layout.size() && cols > 0; ++i) {
       const tile_def* def = layout[i] ? target->ts->tile(layout[i]) : nullptr;
-      auto entry = def ? target->atlas->find_image(tile_frame_image(*def, *target->atlas, 0.0)) : std::nullopt;
-      if (!entry)
+      const int32_t tile_image = def ? target->ts->image_at(*def, *target->atlas, 0.0) : -1;
+      if (tile_image < 0)
         continue;
+      const atlas_image_entry* entry = &target->atlas->image(tile_image);
       ImTextureID tex = resolve_atlas_page_texture(
           r, *target->atlas, target->ts->definition().atlas, atlas_channel::Albedo, entry->page, s);
       if (!tex)
@@ -4684,12 +4645,14 @@ void render_wireframe_overlay(scene& sc, const view_2d& base) {
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
     if (!lyr.visible())
       return;
-    for (const mesh_cell_ref& cell : lyr.query(layer_view(base, lyr).visible_rect())) {
+    const view_2d view = layer_view(base, lyr);
+    for (const mesh_cell_ref& cell : lyr.query(view.visible_rect())) {
       object* obj = cell.obj;
       auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
       if (!mesh)
         continue;
-      const auto p = drawn_corners(base, *obj, mesh->local_cell_rect(cell.cell_index));
+      const auto p = drawn_corners(
+          base, *obj, shown_image(*obj, *mesh, nullptr, &view).place(mesh->local_cell_rect(cell.cell_index)));
       dl->AddQuad(p[0], p[1], p[2], p[3], kWireframeLineColor, 1.5f);
     }
   });
@@ -5490,8 +5453,9 @@ game_camera resolve_game_camera(scene& sc, float width, float height, vec2 refer
 // the scene. Shared by both render modes.
 
 /// @brief Local-space bounds of @p obj's drawable components; `nullopt` if it
-///        has none (lights etc. get their icon ring instead).
-std::optional<rect> object_local_bounds(object& obj) {
+///        has none (lights etc. get their icon ring instead). @p view is its
+///        layer's view.
+std::optional<rect> object_local_bounds(object& obj, const view_2d& view) {
   std::optional<rect> out;
   auto grow = [&](const rect& r) {
     if (!out) {
@@ -5508,7 +5472,7 @@ std::optional<rect> object_local_bounds(object& obj) {
     float h = mesh->height();
     vec2 p = mesh->pivot();
     if (w > 0.0f && h > 0.0f)
-      grow(rect{{-w * p.x, -h * p.y}, {w * (1.0f - p.x), h * (1.0f - p.y)}});
+      grow(shown_image(obj, *mesh, nullptr, &view).place(rect{{-w * p.x, -h * p.y}, {w * (1.0f - p.x), h * (1.0f - p.y)}}));
   }
   if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
     rect r = text->local_rect();
@@ -5914,6 +5878,34 @@ void draw_view_compass(const view_2d& view) {
   dl->AddText(ImVec2(tip.x - 3.5f, tip.y - 6.5f), IM_COL32(255, 255, 255, 255), "N");
 }
 
+/// @brief Whether @p obj, or a child that follows its facing, shows another
+///        image per direction (spec/64_directional_sprites).
+bool shows_directions(const object& obj) {
+  if (auto* sprite = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+      sprite && sprite->last_source().handle().set >= 0)
+    return true;
+  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TileSpriteComponent"_key));
+      map && map->directional())
+    return true;
+  bool any = false;
+  if (const auto* children = obj.findField<dynamic_ptr>("children"_key); children && *children)
+    (*children)->forEachChild<object>([&](key_t, object& child) { any = any || shows_directions(child); });
+  return any;
+}
+
+/// @brief An arrow on the ground from @p obj's origin the way it faces.
+void draw_facing_arrow(ImDrawList& dl, const view_2d& view, const object& obj) {
+  constexpr float kLength = 36.0f, kHead = 9.0f;
+  constexpr ImU32 kColor = IM_COL32(255, 210, 60, 255);
+  const vec2 at = obj.draw_transform().apply({0.0f, 0.0f});
+  const vec2 along = safe_normalized(facing_vector(obj.world_facing()), {0.0f, 1.0f}) * (kLength / view.zoom);
+  const vec2 from = view.to_screen(at), tip = view.to_screen(at + along);
+  const vec2 back = safe_normalized(from - tip, {0.0f, -1.0f}) * kHead;
+  const vec2 side{-back.y * 0.6f, back.x * 0.6f};
+  dl.AddLine(to_im(from), to_im(tip + back), kColor, 2.5f);
+  dl.AddTriangleFilled(to_im(tip), to_im(tip + back + side), to_im(tip + back - side), kColor);
+}
+
 void render_selection_outline(const wish::context& s, const view_2d& base, scene& sc) {
   auto& gs = const_cast<context&>(static_cast<const context&>(s));
   if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
@@ -5933,9 +5925,11 @@ void render_selection_outline(const wish::context& s, const view_2d& base, scene
     layer* lyr = owning_layer_of(*obj);
     if (lyr) {
       const view_2d view = standing_view(object_view(base, *obj), *obj);
-      draw_sort_point_marker(*dl, to_im(view.to_screen(sort_point(group_root(*obj)))));
+      draw_sort_point_marker(*dl, to_im(view.to_screen(sort_point(group_root(*obj), view.heading))));
+      if (shows_directions(*obj))
+        draw_facing_arrow(*dl, view, *obj);
     }
-    auto bounds = object_local_bounds(*obj);
+    auto bounds = object_local_bounds(*obj, lyr ? layer_view(base, *lyr) : base);
     if (!bounds)
       continue;
     const auto pts = drawn_corners(base, *obj, *bounds);
@@ -6348,7 +6342,8 @@ color4 color4_of(const field* f, color4 fallback) {
 ///        than the sprite (a tree's trunk under its canopy). Judged column by
 ///        column, the canopy would fall in its own trunk's shadow. None: each
 ///        column is judged at its own x (a wall as wide as its art).
-std::optional<float> own_occluder_center(object& obj, const sprite_component& mesh, const view_2d& view) {
+/// @param width  The drawn sprite's local width.
+std::optional<float> own_occluder_center(object& obj, float width, const view_2d& view) {
   const auto* occ = dynamic_cast<const occluder_component*>(obj.find_component("OccluderComponent"_key));
   if (!occ || !occ->enabled())
     return std::nullopt;
@@ -6361,7 +6356,7 @@ std::optional<float> own_occluder_center(object& obj, const sprite_component& me
     lo = std::min({lo, a, b});
     hi = std::max({hi, a, b});
   }
-  if (hi - lo >= mesh.width() * std::abs(obj.draw_transform().apply_vector({1.0f, 0.0f}).x))
+  if (hi - lo >= width * std::abs(obj.draw_transform().apply_vector({1.0f, 0.0f}).x))
     return std::nullopt;
   return 0.5f * (lo + hi);
 }
@@ -6587,9 +6582,8 @@ std::optional<vec2> measure_ui_string(deferred_capable_renderer& gpu, const wish
 ///        older ones (spec/28_unified_deferred_rendering/DESIGN.md section
 ///        3.6). Called at the emitter's `kEmitterCell` place in
 ///        `sort_cells()` order, so the particles are drawn, blended and lit
-///        exactly like sprites. Resolves the atlas image **per particle**,
-///        as of milestone (c) -- see `resolve_particle_image()`'s doc
-///        comment.
+///        exactly like sprites. Each particle shows its own frame of
+///        `particle_emitter_component::source()`.
 /// @param view         The emitter's layer view (`layer_view()`).
 /// @param pipeline     The fixed geometry pipeline.
 /// @param flat_normal  Placeholder for an atlas without normal pages.
@@ -6611,9 +6605,12 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
   // ground point, not depth (spec/55_side_view 3.4).
   const bool standing = vertical && !emitter.flat_on_ground();
   const vec2 base = obj.world_transform().apply({0.0f, 0.0f});
+  const atlas_ref& source = emitter.source(am);
   for (const auto& p : particles) {
-    std::string image_name = p.sprite_frame_name.empty() ? emitter.base_name() : p.sprite_frame_name;
-    auto image = resolve_particle_image(r, emitter, image_name, am, s);
+    const atlas_image_entry* entry = source.image(p.frame);
+    if (!entry)
+      break; // no such image, or still loading
+    auto image = resolve_atlas_image(r, *source.atlas(), source.path(), *entry, s);
     if (!image)
       continue;
 
@@ -6908,6 +6905,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
   const tile_tint tint(map, *ts);
+  const tilemap_component::page_ref page = map.shown_page(view.heading);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
   const bool upright = facing_scale > 0.0f && !map.flat_on_ground() && map.receives_shadows();
@@ -6917,9 +6915,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const vec2 floor_pivot = map.owner() ? object_floor_offset(*map.owner()) : vec2{0.0f, 0.0f};
   tile_edge_lines edges(runs, map, view, pipeline, flat_normal);
   for (const tile_draw& tile : tiles) {
-    auto entry = atlas->find_image(*tile.image);
-    if (!entry)
-      continue;
+    const atlas_image_entry* entry = &atlas->image(tile.image);
     ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
     if (!albedo)
       continue;
@@ -7003,7 +6999,8 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
           {entry->uv.max.x, entry->uv.max.y}, {entry->uv.min.x, entry->uv.max.y}};
       // The floor: the tile's own cell bottom, or for a piece stacked in z on
       // other pieces of its stamp, the bottom of the stack (spec/49 3.4).
-      const float foot = map.flat_on_ground() ? (map.flip_y() ? l.min.y : l.max.y) : tile_floor_y(map, tile.cell);
+      const float foot = map.flat_on_ground() ? (map.flip_y() ? l.min.y : l.max.y)
+                                              : tile_floor_y(map, tile.cell, page);
       geometry_vertex tmpl{};
       tmpl.emissive = emissive;
       tmpl.r = t.r;
@@ -7087,9 +7084,7 @@ void append_wall_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
   tile_edge_lines edges(runs, map, view, pipeline, flat_normal);
   for (const wall_draw& w : walls) {
-    auto entry = atlas->find_image(*w.image);
-    if (!entry)
-      continue;
+    const atlas_image_entry* entry = &atlas->image(w.image);
     const vec2 a = view.turn(w.left), b = view.turn(w.right);
     // A face is seen only from outside its block.
     if (!w.flat() && !face_in_sight(view, a, b, w.bottom, w.top))
@@ -8853,9 +8848,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     std::optional<resolved_surface_image> image;
     color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
     float emissive = 0.0f;
+    shown_sprite_image shown; // what this view shows; empty for a video
     bool ok = false;
   };
-  auto resolve_surface = [&](object& obj, sprite_component& mesh) -> visual {
+  auto resolve_surface = [&](object& obj, sprite_component& mesh, const view_2d& view) -> visual {
     visual out;
     if (!am)
       return out;
@@ -8864,12 +8860,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     auto* video_comp = dynamic_cast<video_component*>(obj.find_component("VideoComponent"_key));
     if (video_comp && gs.video_manager) {
       out.image = resolve_video_image(gpu, *gs.video_manager, obj.id());
-    } else if (!mesh.current_image().empty()) {
-      out.image = resolve_mesh_image(r, mesh, *am, s);
+    } else {
+      out.shown = shown_image(obj, mesh, am, &view);
+      if (!out.shown.atlas)
+        return out;
+      if (out.shown)
+        out.image = resolve_atlas_image(r, *out.shown.atlas, *out.shown.atlas_path, *out.shown.entry, s);
       out.surface = &mesh;
       out.shader = mesh.resolved_shader(*am);
-    } else {
-      return out;
     }
     out.emissive = std::clamp(out.emissive, 0.0f, 1.0f);
     out.ok = out.image.has_value();
@@ -8988,7 +8986,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (lv.pitch == view_pitch::side &&
             !in_focus_row(lv, c.obj->draw_transform().apply(object_floor_offset(*c.obj)), level_height))
           continue;
-        visual cv = resolve_surface(*c.obj, *cm);
+        visual cv = resolve_surface(*c.obj, *cm, lv);
         if (!cv.ok)
           continue;
         const rect cuv = cell_uv_rect(*cm, c.cell_index, cv.image->uv);
@@ -8998,7 +8996,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             ? shadow_plane_transform(lv, *c.obj, lv.lift + placed_height(*c.obj))
             : lv.view_transform(c.obj->draw_transform(), true, object_floor_offset(*c.obj));
         if (make_shadow_caster(*cm, c.cell_index, cworld, c.obj, cuv.min, cuv.max, calbedo, caster,
-                object_floor_offset(*c.obj)))
+                object_floor_offset(*c.obj), cv.shown))
           shadow_rec->casters.push_back(caster);
       }
       for (auto& [obj, chunks] : caster_chunks) {
@@ -9025,9 +9023,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           for (const wall_draw& wall : built.walls) {
             if (wall.flat())
               continue;
-            auto entry = atlas->find_image(*wall.image);
-            if (!entry)
-              continue;
+            const atlas_image_entry* entry = &atlas->image(wall.image);
             ImTextureID calbedo =
                 resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
             if (!calbedo)
@@ -9042,13 +9038,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           }
           continue;
         }
-        for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time)) {
+        for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time, lv.heading)) {
           const transform2d tile_world = lv.heading == view_heading::north
               ? map_world
               : lv.view_transform(map_world, true, tile_floor_point(*map, tile.cell, lv.heading) + pivot);
-          auto entry = atlas->find_image(*tile.image);
-          if (!entry)
-            continue;
+          const atlas_image_entry* entry = &atlas->image(tile.image);
           ImTextureID calbedo =
               resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
           if (!calbedo)
@@ -9181,7 +9175,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
               ++ci;
               run.push_back({cells[ci].tile_x, cells[ci].tile_y});
             }
-            tiles = tiles_at(*map, run, tile_time);
+            tiles = tiles_at(*map, run, tile_time, lv.heading);
           }
           count(perf::counter_id::tiles_drawn, static_cast<double>(tiles.size()));
           const float facing_scale = sprite_backlight ? 0.5f * float(rh) / camera_zoom : 0.0f;
@@ -9258,7 +9252,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         continue;
 
       // The image source and the mesh's surface (see resolve_surface() above).
-      visual vis = resolve_surface(*obj, *mesh);
+      visual vis = resolve_surface(*obj, *mesh, lv);
       if (!vis.ok)
         continue;
       std::optional<resolved_surface_image>& image = vis.image;
@@ -9309,7 +9303,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       // The piece's corners and image UVs (sprite_component::cell_piece(): a
       // grid cell, or a sliced/tiled/filled piece, spec/44_game_ui 9.1),
       // its UVs lerped within the atlas image's own UV sub-rect.
-      const mesh_piece piece = mesh->cell_piece(cell.cell_index);
+      const mesh_piece piece = vis.shown.place(mesh->cell_piece(cell.cell_index));
       const view_2d draw = lv.facing_north();
       transform2d world =
           lv.view_transform(obj->draw_transform(), !mesh->flat_on_ground(), object_floor_offset(*obj));
@@ -9331,7 +9325,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
 
       // "emissive" (spec/26_genie_app_and_demos G3), from the surface.
       const float emissive = vis.emissive;
-      const std::optional<float> judged_x = own_occluder_center(*obj, *mesh, lv);
+      const float normal_x = vis.shown.mirrored ? -1.0f : 1.0f;
+      const std::optional<float> judged_x = own_occluder_center(*obj, vis.shown.set ? vis.shown.size.x : mesh->width(), lv);
 
       if (lv.needs_upright()) {
         const vec2 corners[4] = {world.apply(piece.p[0]), world.apply(piece.p[1]), world.apply(piece.p[2]),
@@ -9343,6 +9338,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         tmpl.g = tint.g;
         tmpl.b = tint.b;
         tmpl.a = tint.a;
+        tmpl.normal_x = normal_x;
         if (mesh->flat_on_ground())
           turn_normals(tmpl, lv.heading);
         append_perspective_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, draw,
@@ -9350,11 +9346,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             world.apply(object_floor_offset(*obj)), corners, uvs, tmpl, judged_x);
         if (shadow_rec && lv.pitch != view_pitch::side)
           shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
-              vec2{u1, v1}, albedo_tex, object_floor_offset(*obj)));
+              vec2{u1, v1}, albedo_tex, object_floor_offset(*obj), vis.shown));
         else if (shadow_rec && in_focus_row(lv, world.apply(object_floor_offset(*obj)), level_height))
           shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index,
               shadow_plane_transform(lv, *obj, lv.lift), obj, vec2{u0, v0}, vec2{u1, v1}, albedo_tex,
-              object_floor_offset(*obj)));
+              object_floor_offset(*obj), vis.shown));
         continue;
       }
       geometry_vertex verts[4] = {
@@ -9363,8 +9359,9 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           {c3.x, c3.y, t3.x, t3.y, emissive, tint.r, tint.g, tint.b, tint.a},
           {c4.x, c4.y, t4.x, t4.y, emissive, tint.r, tint.g, tint.b, tint.a},
       };
-      if (mesh->flat_on_ground()) {
-        for (geometry_vertex& vert : verts)
+      for (geometry_vertex& vert : verts) {
+        vert.normal_x = normal_x;
+        if (mesh->flat_on_ground())
           turn_normals(vert, lv.heading);
       }
       // Upright sprites record where they stand, so the lighting pass can tell
@@ -9381,11 +9378,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       append_geometry_quad(runs, geometry_batch_key{pipeline, std::move(textures), std::move(uniform_bytes)}, verts);
       if (shadow_rec && lv.pitch != view_pitch::side)
         shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
-            vec2{u1, v1}, albedo_tex, object_floor_offset(*obj)));
+            vec2{u1, v1}, albedo_tex, object_floor_offset(*obj), vis.shown));
       else if (shadow_rec && in_focus_row(lv, world.apply(object_floor_offset(*obj)), level_height))
         shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index,
             shadow_plane_transform(lv, *obj, lv.lift), obj, vec2{u0, v0}, vec2{u1, v1}, albedo_tex,
-            object_floor_offset(*obj)));
+            object_floor_offset(*obj), vis.shown));
     }
   });
 

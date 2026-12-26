@@ -10,6 +10,7 @@
 #pragma once
 
 #include "src/assets/asset.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/baked/tileset_definition.hpp"
 #include "src/math/tile_grid.hpp"
 #include "src/math/vec2.hpp"
@@ -87,6 +88,20 @@ class tileset_asset : public asset {
 
   /// @brief The tile with id @p id, or null.
   const tile_def* tile(int32_t id) const;
+
+  /**
+   * @brief The atlas image (its number, or -1) @p tile shows at
+   *        @p time_seconds: a frame of its `"animation"`
+   *        (`floor(t * frame_rate) mod n`, or clamped to the last frame
+   *        without @p loop), else its `"image"`. The names are looked up once
+   *        per definition and atlas load
+   *        (spec/64_directional_sprites/DESIGN.md section 5.2).
+   * @param tile  One of `definition()`'s tiles, as `tile()` returns them.
+   */
+  int32_t image_at(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop = true) const;
+
+  /// @brief Frames of @p tile's animation in @p atlas; 0 without one.
+  int32_t frame_count(const tile_def& tile, const atlas_asset& atlas) const;
 
   /// @brief The group with id @p id, or null.
   const tile_group* group(int32_t id) const;
@@ -193,6 +208,16 @@ class tileset_asset : public asset {
   void save_to(const std::filesystem::path& path) const;
 
  private:
+  /// @brief What a tile's names stand for in the atlas.
+  struct tile_images {
+    int32_t still = -1;
+    atlas_sequence frames;
+  };
+  const tile_images& images_of(const tile_def& tile, const atlas_asset& atlas) const;
+
+  mutable std::vector<tile_images> images_; ///< Per tile of `def_`.
+  mutable int32_t images_revision_ = -1;
+  mutable uint64_t images_generation_ = 0;
   void apply(tileset_definition def);
   void rebuild_index();
   void sync_fields();
@@ -207,6 +232,10 @@ class tileset_asset : public asset {
   std::vector<int32_t> corner_tiles_;
   std::set<std::pair<int32_t, int32_t>> transitions_;
 };
+
+/// @brief The frame, in `[0, count)`, the animation of @p tile shows at
+///        @p time_seconds (`tileset_asset::image_at()`).
+int32_t tile_frame_at(const tile_def& tile, int32_t count, double time_seconds, bool loop);
 
 /**
  * @brief Register `TilesetAsset` (parent `"Asset"`) and its read-only

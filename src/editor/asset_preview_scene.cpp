@@ -185,6 +185,7 @@ void install_preview_art(const std::filesystem::path& resource_dir) {
   atlas.albedo_pages = 1;
   atlas.normal_pages = 1;
   atlas.images = art_images();
+  baked::build_atlas_tables(atlas);
   const auto bytes = baked::encode_atlas(atlas);
   write("preview.atlas", bytes.data(), bytes.size());
 }

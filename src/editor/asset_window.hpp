@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -61,7 +62,9 @@ class context;
  * one tile per contained logical image, captioned `"<image name>
  * (<atlas name>)"`, carrying `"AtlasImage|<atlas path>#<image name>"`
  * (`atlas_asset.hpp`'s `split_atlas_reference()` reference form) -- dropped
- * onto a `SpriteComponent`'s `"image"` slot (spec/42_sprite_surface). The atlas's own packed
+ * onto a `SpriteComponent`'s `"image"` slot (spec/42_sprite_surface). A
+ * direction set (spec/64_directional_sprites) is one folder tile with its
+ * images inside; dragging the tile assigns the set. The atlas's own packed
  * pages (`<stem>.albedo.<n>.png`/...) and per-image thumbnail crops
  * (`<stem>.thumbnails/*.png`) are excluded from the flat listing -- they're
  * atlas-internal data, not their own browsable assets. Other, non-image,
@@ -106,6 +109,9 @@ class asset_window : public wish::form {
     /// file has no assignable asset kind yet -- see the class doc comment's
     /// "Drag payload" section.
     std::string drag_class;
+    /// The folder listing it, when that is not `folder_of(relative_path)`:
+    /// the direction set of an atlas image (`image_sets_`).
+    std::string folder{};
   };
 
   void refresh_from_disk(context& gs);
@@ -155,6 +161,19 @@ class asset_window : public wish::form {
   /// @brief Rescan, then bake the asset of @p meta (source-relative).
   void bake_new_meta(context& gs, const std::string& meta);
   static std::string folder_of(const std::string& relative_path);
+  /// @brief The folder @p entry is listed in.
+  static std::string folder_of(const asset_entry& entry) {
+    return entry.folder.empty() ? folder_of(entry.relative_path) : entry.folder;
+  }
+
+  /// @brief A direction set (spec/64_directional_sprites), listed as a folder
+  ///        `<atlas path>/<name>` with its members inside.
+  struct image_set {
+    std::string reference;     ///< `"<atlas path>#<name>"`; empty for animations.
+    std::string thumbnail_src; ///< Its first image's.
+    size_t members = 0;        ///< Images in it.
+  };
+  std::map<std::string, image_set> image_sets_; ///< By folder.
   /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
   ///        fresh `__wish_id` (registered in both `ctx().objects` and
   ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/

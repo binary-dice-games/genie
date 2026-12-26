@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/assets/atlas_ref.hpp"
 #include "src/math/rect.hpp"
 #include "src/scene/mesh_slicing.hpp"
 #include "src/math/color.hpp"
@@ -22,7 +23,6 @@
 namespace bdg::genie {
 
 class asset_manager;
-class atlas_asset;
 class shader_asset;
 
 /**
@@ -49,7 +49,7 @@ class shader_asset;
  *    `"image"` (`"<atlas path>#<image name>"`), `"color"` (the only tint),
  *    `"emissive"`, `"shader_name"` and the shader's `"shader_params"`/
  *    `"shader_textures"` (texture paths). An `animated_sprite_component`
- *    shows its current frame through `set_frame_image()`, a runtime-only
+ *    shows its current frame through `show_frame()`, a runtime-only
  *    override of `"image"`.
  *
  * `grid_cols()`/`grid_rows()`/`width()`/`height()` below are cached
@@ -123,6 +123,15 @@ class sprite_component : public component {
   ///        grid cell in `Simple` mode. An index past cell_count() (a stale
   ///        quad-tree entry) gives a zero-size piece.
   mesh_piece cell_piece(int cell_index) const;
+
+  /// @brief The bounds of a cell for culling: `local_cell_rect()`, or
+  ///        `shown_bounds()` when the views of a direction set show quads of
+  ///        different sizes, so that turning a view never re-indexes.
+  rect local_cull_rect(int cell_index) const { return view_bounds_ ? *view_bounds_ : local_cell_rect(cell_index); }
+
+  /// @brief Set by `sync_image_pivots()` to `shown_bounds()`; a change
+  ///        re-indexes the object.
+  void set_view_bounds(const std::optional<rect>& bounds);
   /// @brief The current inputs of build_mesh_pieces().
   mesh_slice_params slice_params() const;
   /// @brief The size (pixels) and nine-slice border of the image the mesh
@@ -210,9 +219,10 @@ class sprite_component : public component {
   ///        image the mesh shows changes (its pivot may follow the image).
   ///        Also the field's script/`AssetRef` setter.
   void set_image(const std::string& reference);
-  /// @brief The image the mesh shows now: the runtime frame override
-  ///        (`set_frame_image()`) when set, else the language's override of
-  ///        `"image"` (set_localized_image()), else `"image"`.
+  /// @brief The image the mesh shows now, as a reference: the runtime frame
+  ///        override (`show_frame()`) when set, else the language's override
+  ///        of `"image"` (set_localized_image()), else `"image"`. Builds a
+  ///        string: engine code asks `shown_image()` (shown_image.hpp).
   std::string current_image() const;
   /// @brief Runtime-only replacement of `"image"` for the current language
   ///        (spec/44_game_ui/DESIGN.md section 7.7), set by
@@ -221,14 +231,33 @@ class sprite_component : public component {
   void set_localized_image(std::optional<std::string> reference);
   /// @brief The localized image, if one applies to the current `"image"`.
   std::optional<std::string> localized_image() const;
-  /// @brief Runtime-only override of the shown image, set by
-  ///        `animation_manager` for the current animation frame. Never
-  ///        serialized, cloned, replicated or undone.
+  /// @brief Runtime-only override of the shown image: frame @p frame of
+  ///        @p source, set by `animation_manager` for the animation it plays.
+  ///        Never serialized, cloned, replicated or undone.
+  void show_frame(const atlas_ref& source, int32_t frame);
+  /// @brief As show_frame(), with an image reference.
   void set_frame_image(const std::string& reference);
   /// @brief Drop the runtime frame override (back to `"image"`).
   void clear_frame_image();
-  /// @brief The current frame override, if any.
-  const std::optional<std::string>& frame_image() const { return frame_image_; }
+  /// @brief Whether an animation's frame is shown (`show_frame()`).
+  bool shows_animation() const { return frame_ && frame_->reference.empty(); }
+  /// @brief Whether any frame override is set.
+  bool frame_image_set() const { return frame_.has_value(); }
+  /// @brief The current frame override as a reference, if any.
+  std::optional<std::string> frame_image() const;
+
+  /// @brief What the mesh shows now, resolved
+  ///        (spec/64_directional_sprites/DESIGN.md section 5.2): the frame
+  ///        override's source, else the image. The names are compared with
+  ///        the resolved ones on every call, so a raw write to `"image"` is
+  ///        picked up.
+  const atlas_ref& source(asset_manager& manager);
+  /// @brief What the last `source()` returned, without comparing the names
+  ///        again: for code without an asset manager, after the frame's
+  ///        `sync_image_pivots()`.
+  const atlas_ref& last_source() const { return frame_ ? frame_->source : image_ref_; }
+  /// @brief The frame of `source()` shown; 0 for an image.
+  int32_t frame() const { return frame_ ? frame_->frame : 0; }
 
   /// @brief `"emissive"` in [0, 1]: 0 lit, 1 unlit full albedo.
   float emissive() const;
@@ -239,11 +268,8 @@ class sprite_component : public component {
   void set_shader_name(const std::string& name);
 
   /**
-   * @brief The atlas of `current_image()`, loaded through @p manager on first
-   *        use (`asset_manager::load()`: nothing else primes an atlas) and
-   *        cached per atlas path, so frame changes within one atlas never
-   *        re-resolve. A raw write to `"image"` is picked up too: the cache is
-   *        checked against the current path on every call.
+   * @brief The atlas of `source()`, loaded through @p manager on first use
+   *        (`asset_manager::load()`: nothing else primes an atlas).
    * @return The atlas, or `nullptr` when the image is empty or malformed or
    *         the path is outside the sandbox.
    */
@@ -269,21 +295,30 @@ class sprite_component : public component {
   ///        quad-tree (no-op when not linked to a layer).
   void mark_owner_dirty() const;
 
+  /// @brief The own image: the language's override or `"image"`.
+  const std::string& own_image() const;
+
   /// @brief The cached pieces for the current slice_params().
   const std::vector<mesh_piece>& pieces() const;
 
   std::optional<vec2> image_pivot_;
+  std::optional<rect> view_bounds_;
   vec2 image_pixel_size_{0.0f, 0.0f};
   std::array<float, 4> image_border_{};
   mutable std::vector<mesh_piece> pieces_;
   mutable std::optional<mesh_slice_params> pieces_params_;
   // Surface caches (spec/42 section 3.1): runtime-only, never cloned; each
   // remembers what it was resolved for and is checked on every call.
-  std::optional<std::string> frame_image_;
+  /// The frame override. `reference` is empty for an animation's frame.
+  struct frame_override {
+    atlas_ref source;
+    int32_t frame = 0;
+    std::string reference;
+  };
+  std::optional<frame_override> frame_;
+  atlas_ref image_ref_; ///< The own image, resolved.
   std::optional<std::string> localized_image_;
   std::string localized_from_; ///< The `"image"` localized_image_ replaces.
-  std::shared_ptr<atlas_asset> resolved_atlas_;
-  std::string resolved_atlas_path_;
   std::shared_ptr<shader_asset> resolved_shader_;
   std::string resolved_shader_name_;
   shader_asset* last_bound_shader_ = nullptr;

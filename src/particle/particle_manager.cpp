@@ -129,16 +129,11 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
     }
   }
 
-  // Resolved once per emitter per tick (not per particle): the frame-name
-  // list a non-empty "sprite_animation" indexes into. Doesn't depend on any
+  // Resolved once per emitter per tick (not per particle): the number
+  // of frames "frame_curve" chooses from. Doesn't depend on any
   // particle's own age, only on the emitter's static config, so hoisting it
   // out of the aging loop below avoids a redundant atlas lookup per particle.
-  std::vector<std::string> frames;
-  const std::string& sprite_animation = emitter.sprite_animation();
-  if (!sprite_animation.empty() && assets_) {
-    if (atlas_asset* atlas = emitter.resolved_atlas(*assets_))
-      frames = atlas->animation_frame_names(emitter.base_name(), sprite_animation);
-  }
+  const int32_t frame_count = assets_ ? emitter.source(*assets_).frame_count() : 0;
   float_curve frame_curve(emitter.frame_curve(), curve_interpolation::step);
   color4_curve tint_curve(emitter.tint_curve(), curve_interpolation::linear);
 
@@ -224,13 +219,9 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
     }
 
     p.display_tint = p.base_tint * tint_curve.evaluate_or_identity(p.age);
-    if (frames.empty()) {
-      p.sprite_frame_name.clear();
-    } else {
-      auto frame_count = static_cast<int32_t>(frames.size());
-      int32_t idx = std::clamp(static_cast<int32_t>(std::floor(frame_curve.evaluate(p.age))), 0, frame_count - 1);
-      p.sprite_frame_name = frames[static_cast<size_t>(idx)];
-    }
+    p.frame = frame_count > 1
+        ? std::clamp(static_cast<int32_t>(std::floor(frame_curve.evaluate(p.age))), 0, frame_count - 1)
+        : 0;
     ++i;
   }
 
@@ -350,7 +341,7 @@ void particle_manager::for_each_live_particle(
   if (it == tracks_.end())
     return;
   for (const live_particle& p : it->second.particles)
-    fn(particle_draw_info{p.position, p.size, p.display_tint, p.sprite_frame_name, p.age});
+    fn(particle_draw_info{p.position, p.size, p.display_tint, p.frame, p.age});
 }
 
 std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id) const {

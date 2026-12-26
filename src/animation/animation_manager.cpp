@@ -12,6 +12,7 @@
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/tile_sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -71,22 +72,22 @@ std::shared_ptr<dynamic> mesh_of(object& obj) {
   return mesh ? std::shared_ptr<dynamic>{*mesh} : std::shared_ptr<dynamic>{};
 }
 
-/// @brief Point @p mesh (a SpriteComponent, possibly null) at atlas image
-///        @p frame, or back at its own "image" when @p frame is empty.
-void show_frame(const std::shared_ptr<dynamic>& mesh, const std::string& atlas_path, const std::string& frame) {
+/// @brief Show @p frame of @p source on @p mesh (a SpriteComponent, possibly
+///        null), or its own "image" again when @p source has no frames.
+void show_frame(const std::shared_ptr<dynamic>& mesh, const atlas_ref& source, int32_t frame) {
   auto* m = dynamic_cast<sprite_component*>(mesh.get());
   if (!m)
     return;
-  if (frame.empty())
+  if (source.frame_count() == 0)
     m->clear_frame_image();
   else
-    m->set_frame_image(atlas_path + "#" + frame);
+    m->show_frame(source, frame);
 }
 
 } // namespace
 
 void animation_manager::advance(key_t id, object& obj, animated_sprite_component& anim, float dt) {
-  std::string animation = anim.animation();
+  const std::string& animation = anim.animation();
 
   auto [it, inserted] = tracks_.try_emplace(id);
   anim_track& track = it->second;
@@ -103,18 +104,16 @@ void animation_manager::advance(key_t id, object& obj, animated_sprite_component
     track.animation = animation;
   }
 
-  atlas_asset* atlas = assets_ ? anim.resolved_atlas(*assets_) : nullptr;
-  std::vector<std::string> frames =
-      atlas ? atlas->animation_frame_names(anim.base_name(), animation) : std::vector<std::string>{};
-  auto frame_count = static_cast<int32_t>(frames.size());
+  if (assets_)
+    if (const atlas_ref& source = anim.source(*assets_); !track.source.same(source))
+      track.source = source;
+  const int32_t frame_count = track.frame_count = track.source.frame_count();
 
   if (restarted)
-    fire_event(obj, id, animation, /*is_start=*/true);
+    fire_event(obj, id, std::string{track.animation}, /*is_start=*/true);
 
-  if (frame_count == 0) {
-    track.current_frame_name.clear();
+  if (frame_count == 0)
     return; // Atlas not resolved yet, or the animation has no frames.
-  }
 
   bool playing = anim.playing();
   if (playing && !track.finished) {
@@ -140,7 +139,7 @@ void animation_manager::advance(key_t id, object& obj, animated_sprite_component
       if (track.iterations_completed >= iterations) {
         track.frame_index = frame_count - 1; // Hold the last frame.
         track.finished = true;
-        fire_event(obj, id, animation, /*is_start=*/false);
+        fire_event(obj, id, std::string{track.animation}, /*is_start=*/false);
       } else {
         track.frame_index = 0;
       }
@@ -148,7 +147,6 @@ void animation_manager::advance(key_t id, object& obj, animated_sprite_component
   }
 
   track.frame_index = std::clamp(track.frame_index, 0, frame_count - 1);
-  track.current_frame_name = frames[static_cast<size_t>(track.frame_index)];
 }
 
 void animation_manager::fire_points(object& obj, key_t id, dynamic_ptr params) {
@@ -158,30 +156,27 @@ void animation_manager::fire_points(object& obj, key_t id, dynamic_ptr params) {
     events_->send("sprite_points"_key, id, std::move(params));
 }
 
-void animation_manager::publish_sprite_points(
-    object& obj, key_t id, animated_sprite_component& anim, anim_track& track) {
-  if (track.current_frame_name == track.points_frame)
+void animation_manager::publish_sprite_points(object& obj, key_t id, anim_track& track) {
+  const int32_t frame = track.frame_count > 0 ? track.frame_index : -1;
+  if (frame == track.points_frame)
     return;
-  track.points_frame = track.current_frame_name;
-  atlas_asset* atlas = assets_ ? anim.resolved_atlas(*assets_) : nullptr;
+  track.points_frame = frame;
   auto* mesh = dynamic_cast<sprite_component*>(track.mesh.lock().get());
-  if (!atlas || !mesh || track.current_frame_name.empty())
+  if (!mesh || frame < 0)
     return;
-  auto entry = atlas->find_image(track.current_frame_name);
-  if (!entry || entry->points.empty())
+  const shown_sprite_image shown = shown_image(obj, *mesh, assets_.get());
+  if (!shown || shown.entry->points.empty())
     return;
-  // The point on the quad the mesh draws the frame on: its pivot is the
-  // frame's own when the mesh follows image pivots.
-  const vec2 pivot = mesh->uses_image_pivot() ? entry->pivot : mesh->field_pivot();
-  const vec2 size{mesh->width(), mesh->height()};
+  // The point on the quad the mesh draws the frame on.
   const transform2d world = obj.world_transform();
   auto points = dynamic_ptr{key_t{0U}, {}};
-  for (const atlas_point& pt : entry->points) {
-    const vec2 w = world.apply(image_point_local(pt.pos, pivot, size));
+  for (const atlas_point& pt : shown.entry->points) {
+    const vec2 at{shown.mirrored ? 1.0f - pt.pos.x : pt.pos.x, pt.pos.y};
+    const vec2 w = world.apply(image_point_local(at, shown.pivot, shown.size));
     (*points)[key_t{pt.name}] = std::vector<float>{w.x, w.y};
   }
   auto params = dynamic_ptr{key_t{0U}, {}};
-  (*params)["image"_rkey] = track.current_frame_name;
+  (*params)["image"_rkey] = shown.entry->name;
   (*params)["animation"_rkey] = track.animation;
   (*params)["points"_rkey] = points;
   fire_points(obj, id, std::move(params));
@@ -193,8 +188,26 @@ void animation_manager::publish_tile_points(object& obj, key_t id, tilemap_compo
   if (!ts || ts->state() != "loaded"_key || !atlas || atlas->state() != "loaded"_key)
     return;
   const double time = map.tile_time(map.drawn_time());
+  if (track.atlas_generation != atlas->generation()) {
+    track.atlas_generation = atlas->generation();
+    track.tile_frames.clear(); // the images were renumbered
+  }
+  // A turn shows other tiles in the same frame: that is no new frame, so the
+  // page is taken over as it stood the last time.
+  const std::string& page = map.active_page();
+  if (map.directional() && track.points_set == map.page() && track.points_page != page && !track.tile_frames.empty()) {
+    track.tile_frames.clear();
+    map.for_each_chunk([&](tile_coord, const int32_t* values) {
+      for (int32_t i = 0; i < kTileChunkCells; ++i)
+        if (const tile_def* tile = values[i] ? ts->tile(values[i]) : nullptr; tile && !tile->animation.empty())
+          track.tile_frames.try_emplace(values[i], ts->image_at(*tile, *atlas, track.points_time, map.loop()));
+    });
+  }
+  track.points_page = page;
+  track.points_set = map.page();
+  track.points_time = time;
   // Animated tiles whose frame changed to one with points.
-  std::unordered_map<int32_t, const std::string*> changed;
+  std::unordered_map<int32_t, const atlas_image_entry*> changed;
   std::unordered_set<int32_t> seen;
   map.for_each_chunk([&](tile_coord, const int32_t* values) {
     for (int32_t i = 0; i < kTileChunkCells; ++i) {
@@ -204,14 +217,13 @@ void animation_manager::publish_tile_points(object& obj, key_t id, tilemap_compo
       const tile_def* tile = ts->tile(tile_id);
       if (!tile || tile->animation.empty())
         continue;
-      const std::string& frame = tile_frame_image(*tile, *atlas, time, map.loop());
-      std::string& last = track.tile_frames[tile_id];
-      if (last == frame)
+      const int32_t image = ts->image_at(*tile, *atlas, time, map.loop());
+      int32_t& last = track.tile_frames.try_emplace(tile_id, -1).first->second;
+      if (last == image)
         continue;
-      last = frame;
-      auto entry = atlas->find_image(frame);
-      if (entry && !entry->points.empty())
-        changed.emplace(tile_id, &frame);
+      last = image;
+      if (image >= 0 && !atlas->image(image).points.empty())
+        changed.emplace(tile_id, &atlas->image(image));
     }
   });
   if (changed.empty())
@@ -225,7 +237,7 @@ void animation_manager::publish_tile_points(object& obj, key_t id, tilemap_compo
       if (it == changed.end())
         continue;
       const tile_coord cell{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
-      auto entry = atlas->find_image(*it->second);
+      const atlas_image_entry* entry = it->second;
       const rect local = tile_image_rect(grid, tile_size, cell, entry->pixel_size);
       auto points = dynamic_ptr{key_t{0U}, {}};
       for (const atlas_point& pt : entry->points) {
@@ -234,7 +246,7 @@ void animation_manager::publish_tile_points(object& obj, key_t id, tilemap_compo
         (*points)[key_t{pt.name}] = std::vector<float>{w.x, w.y};
       }
       auto params = dynamic_ptr{key_t{0U}, {}};
-      (*params)["image"_rkey] = *it->second;
+      (*params)["image"_rkey] = entry->name;
       (*params)["animation"_rkey] = ts->tile(values[i])->animation;
       (*params)["cell"_rkey] = std::vector<int32_t>{cell.x, cell.y};
       (*params)["points"_rkey] = points;
@@ -252,18 +264,21 @@ double animation_manager::page_duration(tilemap_component& map) {
   if (!ts || ts->state() != "loaded"_key || !atlas || atlas->state() != "loaded"_key)
     return 0.0;
   std::unordered_set<int32_t> ids;
-  map.for_each_chunk([&](tile_coord, const int32_t* values) {
-    for (int32_t i = 0; i < kTileChunkCells; ++i)
-      if (values[i])
-        ids.insert(values[i]);
-  });
+  for (const std::string& page : map.shown_pages())
+    map.for_each_chunk(
+        [&](tile_coord, const int32_t* values) {
+          for (int32_t i = 0; i < kTileChunkCells; ++i)
+            if (values[i])
+              ids.insert(values[i]);
+        },
+        page);
   double longest = 0.0;
   for (int32_t id : ids) {
     const tile_def* tile = ts->tile(id);
     if (!tile || tile->animation.empty())
       continue;
     const double rate = tile->frame_rate > 0 ? tile->frame_rate : 8.0;
-    longest = std::max(longest, static_cast<double>(atlas->animation_frames(tile->animation).size()) / rate);
+    longest = std::max(longest, static_cast<double>(ts->frame_count(*tile, *atlas)) / rate);
   }
   return longest;
 }
@@ -348,17 +363,20 @@ void animation_manager::step_scene(scene& sc, float dt) {
         key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, anim, dt);
-        if (auto t = tracks_.find(id); t != tracks_.end()) {
-          t->second.owner = &sc;
-          // The mesh shows the current frame as a runtime-only override
-          // (spec/42_sprite_surface/DESIGN.md section 3.3).
-          auto mesh = mesh_of(obj);
-          if (auto old = t->second.mesh.lock(); old && old != mesh)
-            show_frame(old, {}, {}); // the mesh was replaced
-          t->second.mesh = mesh;
-          show_frame(mesh, anim.atlas_path(), t->second.current_frame_name);
-          publish_sprite_points(obj, id, anim, t->second);
+        const auto it = tracks_.find(id);
+        if (it == tracks_.end())
+          return; // an event handler dropped it
+        anim_track& track = it->second;
+        track.owner = &sc;
+        // The mesh shows the current frame as a runtime-only override
+        // (spec/42_sprite_surface/DESIGN.md section 3.3).
+        auto mesh = mesh_of(obj);
+        if (auto old = track.mesh.lock(); old != mesh) {
+          show_frame(old, {}, 0); // the mesh was replaced
+          track.mesh = mesh;
         }
+        show_frame(mesh, track.source, track.frame_index);
+        publish_sprite_points(obj, id, track);
       });
 
   // Evict anything tracked from a previous tick that this tick's fresh walk
@@ -370,7 +388,7 @@ void animation_manager::step_scene(scene& sc, float dt) {
   for (auto it = tracks_.begin(); it != tracks_.end();) {
     if (it->second.owner == &sc && !seen_ids.count(it->first)) {
       // The animated sprite was detached: its mesh shows its own image again.
-      show_frame(it->second.mesh.lock(), {}, {});
+      show_frame(it->second.mesh.lock(), {}, 0);
       it = tracks_.erase(it);
     } else
       ++it;
@@ -441,7 +459,10 @@ void animation_manager::debug_step(scene& sc, float dt_seconds) {
 
 std::string animation_manager::current_frame_image_name(key_t object_id) const {
   auto it = tracks_.find(object_id);
-  return it == tracks_.end() ? std::string{} : it->second.current_frame_name;
+  if (it == tracks_.end())
+    return {};
+  const atlas_image_entry* image = it->second.source.image(it->second.frame_index);
+  return image ? image->name : std::string{};
 }
 
 int32_t animation_manager::debug_current_frame_index(key_t object_id) const {

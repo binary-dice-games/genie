@@ -639,6 +639,46 @@ TEST_F(TilemapRenderTest, TurnedViewsStandUprightTilesBackToFront) {
   }
 }
 
+// -- Direction pages (spec/64_directional_sprites/DESIGN.md section 6) ------
+
+TEST_F(TilemapRenderTest, ATileSpriteShowsThePageOfTheSideTheViewSees) {
+  write_assets();
+  camera_at_ = {24, 24};
+  tile_sprite_ = true;
+  // Down is one tile, right two (its own layout, in another chunk too), up
+  // and left are filled from them.
+  const auto paint = [](genie::tilemap_component& m) {
+    m.add_page("car-down");
+    m.add_page("car-right");
+    m.set_tiles({{1, 1}}, {1}, "car-down");
+    m.set_tiles({{1, 1}, {2, 1}, {-1, 1}}, {2, 2, 2}, "car-right");
+    m.set_page("car");
+  };
+  for (const bool per_tile : {false, true}) {
+    SCOPED_TRACE(per_tile);
+    const auto quads_of = [&](const char* direction) {
+      camera_direction_ = direction;
+      build_scene(
+          [&](genie::tilemap_component& m) {
+            m["sort_per_tile"_key] = per_tile;
+            paint(m);
+          },
+          "YSort");
+      return render({24, 24}).size();
+    };
+    EXPECT_EQ(quads_of("North"), 1u);
+    EXPECT_EQ(quads_of("East"), 3u) << "an object facing south, seen from the west";
+  }
+  // Without a page of that direction set nothing changes: a name that is a
+  // page is that page.
+  camera_direction_ = "East";
+  build_scene([&](genie::tilemap_component& m) {
+    paint(m);
+    m.set_page("car-down");
+  });
+  EXPECT_EQ(render({24, 24}).size(), 1u);
+}
+
 // -- Wall faces (spec/53_view_directions/DESIGN.md sections 3.5, 3.6) -------
 
 namespace {

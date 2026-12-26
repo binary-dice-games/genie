@@ -197,6 +197,37 @@ bool tileset_asset::has_occluders() const {
   return has_occluders_;
 }
 
+const tileset_asset::tile_images& tileset_asset::images_of(const tile_def& tile, const atlas_asset& atlas) const {
+  if (images_revision_ != revision_ || images_generation_ != atlas.generation() || images_.size() != def_.tiles.size()) {
+    images_generation_ = atlas.generation();
+    images_revision_ = revision_;
+    images_.clear();
+    images_.reserve(def_.tiles.size());
+    for (const tile_def& t : def_.tiles)
+      images_.push_back({atlas.image_index(t.image),
+          t.animation.empty() ? atlas_sequence{} : atlas.find_animation(t.animation).sequence});
+  }
+  return images_[static_cast<size_t>(&tile - def_.tiles.data())];
+}
+
+int32_t tileset_asset::image_at(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop) const {
+  const tile_images& images = images_of(tile, atlas);
+  if (images.frames.count == 0)
+    return images.still;
+  return images.frames.first + tile_frame_at(tile, images.frames.count, time_seconds, loop);
+}
+
+int32_t tileset_asset::frame_count(const tile_def& tile, const atlas_asset& atlas) const {
+  return images_of(tile, atlas).frames.count;
+}
+
+int32_t tile_frame_at(const tile_def& tile, int32_t count, double time_seconds, bool loop) {
+  const double rate = tile.frame_rate > 0 ? tile.frame_rate : 8.0;
+  const auto index = static_cast<int64_t>(std::floor(time_seconds * rate));
+  // A negative time (a negative "time_offset") loops backwards from 0.
+  return static_cast<int32_t>(loop ? (index % count + count) % count : std::clamp<int64_t>(index, 0, count - 1));
+}
+
 tile_collision tileset_asset::collision(int32_t tile_id) const {
   auto v = property(tile_id, "collision");
   return v && std::holds_alternative<std::string>(*v) ? parse_tile_collision(std::get<std::string>(*v))
@@ -219,9 +250,10 @@ std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
     return out;
   const vec2 page = atlas->page_size();
   for (const auto& t : def_.tiles) {
-    auto entry = atlas->find_image(t.image);
-    if (!entry)
+    const int32_t image = images_of(t, *atlas).still;
+    if (image < 0)
       continue;
+    const atlas_image_entry* entry = &atlas->image(image);
     float w = (entry->uv.max.x - entry->uv.min.x) * page.x;
     float h = (entry->uv.max.y - entry->uv.min.y) * page.y;
     float extra_w = std::max(0.0f, w - def_.grid.tile_size.x);

@@ -138,12 +138,10 @@ class particle_manager : public bison::dynamic {
     /// This tick's tint: the particle's sampled base tint (milestone (b))
     /// multiplied by `"tint_curve"`'s value at its current age.
     color4 tint{1.0f, 1.0f, 1.0f, 1.0f};
-    /// This tick's resolved atlas image name (from `"sprite_animation"` +
-    /// `"frame_curve"`, milestone (c)), or empty if the emitter has no
-    /// `"sprite_animation"` set -- in which case the renderer falls back to
-    /// the emitter's plain `"image"` base name (milestones (a)/(b)'s
-    /// behavior).
-    std::string sprite_frame_name;
+    /// This tick's frame of `particle_emitter_component::source()` (from
+    /// `"frame_curve"`, milestone (c)); 0 for an emitter without a
+    /// `"sprite_animation"`, whose source is its plain image.
+    int32_t frame = 0;
     /// Seconds since this particle spawned. The renderer draws an
     /// emitter's particles oldest first (largest age first), so newer ones
     /// cover older ones (spec/28_unified_deferred_rendering/DESIGN.md 3.6).
@@ -178,7 +176,7 @@ class particle_manager : public bison::dynamic {
     // tick as tint_curve is evaluated at the particle's current age.
     color4 base_tint{1.0f, 1.0f, 1.0f, 1.0f};
     color4 display_tint{1.0f, 1.0f, 1.0f, 1.0f};
-    std::string sprite_frame_name;
+    int32_t frame = 0;
   };
 
   struct emitter_track {

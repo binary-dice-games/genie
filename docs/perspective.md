@@ -106,6 +106,43 @@ Things placed in the world for the screen (texts parented to the camera) turn
 with it; put HUDs on a screen-space layer, or convert their offsets with
 `view_to_world`.
 
+## Directional sprites
+
+Upright art drawn from several sides is chosen by the engine: it shows the side
+each view sees, in every heading and pitch, also when two views show one scene.
+
+1. **Name the images by where they face on the screen**: `tree-down`,
+   `tree-right`, `tree-up`, `tree-left`, and for eight directions also
+   `down-right`, `up-right`, `up-left`, `down-left`. Animations likewise:
+   `knight_walk-right_03.png`. All directions of an animation need the same
+   frame numbers.
+2. **Use the name they share**: `"image": "props.atlas#tree"`,
+   `"animation": "walk"`. In the Assets panel such a set is one entry; drag it
+   onto the sprite. Naming one image (`tree-down`) shows that one in every view.
+3. **Turn the object, not the image**: `pose.facing` (`South` by default, eight
+   directions) is where it looks in the world. `pose.face(x, y)` takes the
+   direction of movement. Children turn with their parent. A selected
+   directional object shows its facing as an arrow in the Scene view.
+
+```python
+x, y = genie.camera.view_to_world(stick.x, stick.y)
+self.object.pose.face(x, y)             # keeps the facing for (0, 0)
+self.object.anim.animation = 'walk'     # no need to know the view
+```
+
+Directions that were not drawn show the nearest one that was; four are enough
+for every view. Art drawn for one side only can be mirrored, which the atlas's
+`.meta` asks for (also needed for a clip whose own name ends in a direction):
+
+```json
+"directions": [{"image": "knight_walk", "mirror": true}]
+```
+
+`"Flat"` sprites and screen-space layers do not turn. Colliders, occluders and
+sprite points follow the object's facing, never the camera. A
+[tile sprite](tilemaps.md#tile-sprites) does the same with pages. Design:
+[spec/64_directional_sprites/DESIGN.md](../spec/64_directional_sprites/DESIGN.md).
+
 ## Walls on both axes
 
 A tilemap holds the side faces of grid blocks as well as floor
@@ -130,7 +167,8 @@ turns the view).
   looking `North`), and floors of upper levels.
 - Heights are not foreshortened, and upright sprites stay upright at their full
   size, so characters need no other art than for a top-down view (diagonal
-  walking directions look better).
+  walking directions look better). [Directional sprites](#directional-sprites)
+  show `down-left` for an object facing `South`, or `down` without diagonal art.
 - Tile images are the square ones: the view turns and squashes them. Art
   already drawn as diamonds does not fit a tilemap.
 - Everything painted as *floor* lies in the ground: a house stamp drawn

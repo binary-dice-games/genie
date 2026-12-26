@@ -17,19 +17,22 @@ using namespace bdg::bison;
 
 void animated_sprite_component::set_image(const std::string& reference, asset_manager& manager) {
   *ensured_field(*this, image_field_, "image"_key) = reference;
-  resolved_atlas_.reset();
-  resolved_atlas(manager);
+  source(manager);
+}
+
+const std::string& animated_sprite_component::animation() const {
+  static const std::string kNone;
+  const field* f = cached_field(*this, animation_field_, "animation"_key);
+  return f && f->is<std::string>() ? f->as<std::string>() : kNone;
+}
+
+const atlas_ref& animated_sprite_component::source(asset_manager& manager) {
+  source_.update(manager, cached_field(*this, image_field_, "image"_key)->as<std::string>(), animation());
+  return source_;
 }
 
 atlas_asset* animated_sprite_component::resolved_atlas(asset_manager& manager) {
-  if (resolved_atlas_)
-    return resolved_atlas_.get();
-  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
-  auto split = split_atlas_reference(reference);
-  if (!split)
-    return nullptr;
-  resolved_atlas_ = std::dynamic_pointer_cast<atlas_asset>(manager.load(split->first, "AtlasAsset"_key));
-  return resolved_atlas_.get();
+  return source(manager).atlas();
 }
 
 std::string animated_sprite_component::base_name() const {

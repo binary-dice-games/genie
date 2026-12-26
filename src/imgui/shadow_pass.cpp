@@ -92,14 +92,18 @@ transform2d rebased_on_floor(const transform2d& world, vec2 floor_offset) {
 } // namespace
 
 bool make_shadow_caster(const sprite_component& mesh, int cell_index, const transform2d& world, const void* owner,
-    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out, vec2 floor_offset) {
+    vec2 uv_min, vec2 uv_max, ImTextureID albedo, shadow_caster& out, vec2 floor_offset,
+    const shown_sprite_image& shown) {
   if (!mesh.casts_shadows() || mesh.flat_on_ground())
     return false;
   // The card stands on the floor point: its rect and height are measured
   // from there (spec/49_fake_perspective DESIGN 3.9).
-  const rect cell = mesh.local_cell_rect(cell_index);
+  const rect cell = shown.place(mesh.local_cell_rect(cell_index));
+  const float above_pivot = shown.set ? shown.size.y * shown.pivot.y : mesh.height() * mesh.pivot().y;
+  if (shown.mirrored)
+    std::swap(uv_min.x, uv_max.x);
   return make_card_caster(rect{cell.min - floor_offset, cell.max - floor_offset},
-      mesh.height() * mesh.pivot().y + floor_offset.y, mesh.shadow_height_override(),
+      above_pivot + floor_offset.y, mesh.shadow_height_override(),
       rebased_on_floor(world, floor_offset), owner, 0, uv_min, uv_max, albedo, out);
 }
 
@@ -175,11 +179,14 @@ shadow_receiver make_tile_shadow_receiver(const tilemap_component& map, tile_coo
 }
 
 shadow_receiver make_shadow_receiver(const sprite_component& mesh, int cell_index, const transform2d& world,
-    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo, vec2 floor_offset) {
+    const void* owner, vec2 uv_min, vec2 uv_max, ImTextureID albedo, vec2 floor_offset,
+    const shown_sprite_image& shown) {
   shadow_receiver r;
   r.owner = owner;
   r.world = rebased_on_floor(world, floor_offset);
-  const rect cell = mesh.local_cell_rect(cell_index);
+  const rect cell = shown.place(mesh.local_cell_rect(cell_index));
+  if (shown.mirrored)
+    std::swap(uv_min.x, uv_max.x);
   r.local = rect{cell.min - floor_offset, cell.max - floor_offset};
   r.uv_min = uv_min;
   r.uv_max = uv_max;

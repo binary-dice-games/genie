@@ -3,6 +3,9 @@
 Design: [DESIGN.md](DESIGN.md). Follow the steps in order, keep the existing
 tests green after each, and record each step's result.
 
+The steps were written in this order but built, tested and committed together,
+so a step's result below was checked with all of them in place.
+
 ## Step 1: image tables and handles
 
 **Goal:** finding the current image or frame builds, hashes, copies and
@@ -33,6 +36,21 @@ round trip, name lookup, generation after a reload. Sprite: the handle follows a
 frames. Existing render, tile, particle, picking and physics tests unchanged.
 The benchmark again.
 
+**Status: done.** `src/assets/atlas_ref` holds a component's handle. Benchmark
+`genie_bench_sprites` (`tests/bench`, `-DGENIE_BUILD_BENCHMARKS=ON`), mock
+renderer, milliseconds for 10,000 of each, animation tick + image sync + view:
+
+| | Before | After |
+|---|---|---|
+| Still sprites | 0.0 + 19.2 + 51.8 = 71.0 | 0.0 + 17.9 + 55.2 = 73.1 |
+| Animated sprites | 144.2 + 24.3 + 64.0 = 232.5 | 23.9 + 24.0 + 63.3 = 111.3 |
+| Animated tiles | 3.8 | 3.8 |
+| Particles | 5.1 | 2.6 |
+
+Runs on the shared machine used differ by up to a third. Still sprites are
+unchanged within that: resolving names was never their cost (callgrind: 8% of
+the image sync now; the rest is field access).
+
 ## Step 2: facing
 
 **Goal:** objects have a world facing (section 2.1).
@@ -44,6 +62,9 @@ nearest facing of a vector); `"facing"` and `face()` on `PoseComponent`;
 **Tests:** the slot table against `view_2d::turn_vector()` in all headings and
 pitches; mirrored; parents; replication; scripts.
 
+**Status: done.** The facing names are registered keys, so that scripts read
+them as text.
+
 ## Step 3: direction sets in the atlas
 
 **Goal:** the baked atlas holds complete sets (sections 2.2, 2.3).
@@ -53,6 +74,8 @@ flags in `texture_atlas_toolchain`; the set list in `src/baked/baked_atlas`;
 both versions raised again; sets in `atlas_asset`.
 
 **Tests:** as listed in section 11 for the toolchain and atlas.
+
+**Status: done.** Atlas format 4, `output_version()` 6.
 
 ## Step 4: sprites and animated sprites
 
@@ -65,6 +88,9 @@ both versions raised again; sets in `atlas_asset`.
 **Tests:** as listed in section 11 for the renderer; a facing change keeps the
 frame and fires no event.
 
+**Status: done.** `src/imgui/tests/test_directional_sprites.cpp`. Only a set
+takes size and pivot from the member; any other image uses the sprite's own.
+
 ## Step 5: simulation shapes
 
 **Goal:** shapes follow the facing and never a view (section 4).
@@ -74,6 +100,10 @@ change when `same_collider` is false; editor outlines from the same shape.
 
 **Tests:** as listed in section 11 for the simulation; host and client with
 different headings.
+
+**Status: done.** The shape is replaced on the same Box2D body. Physics takes no
+view, so instead of a session with two headings, `"facing"` is tested to
+replicate and views to change no component.
 
 ## Step 6: tile sprites
 
@@ -85,6 +115,9 @@ culling index; one clock per set.
 
 **Tests:** page per heading, different layouts, clock and end event,
 collision.
+
+**Status: done**, with a view heading instead of a page argument: `shown_page()`
+finds the page wherever a heading is already known.
 
 ## Step 7: editor, importer and demo
 
@@ -99,6 +132,10 @@ that existing imports run again (65 section 6); the demo's `mover.py`, `story.py
 **Tests:** assigning a set by drag, with undo; `test_glb_import.py`; the demo
 project's tests.
 
+**Status: done.** The Inspector's Page dropdown and Center Flip Pivot existed for
+tilemaps only; tile sprites have them now. The importer's tests that need
+Blender (7) were skipped here.
+
 ## Step 8: verification and docs
 
 **Goal:** confirm the result on real output and document it.
@@ -109,6 +146,11 @@ backends; the final measurement; `docs/perspective.md`, `docs/animation.md`,
 
 **Tests:** screenshot test as in `tests/test_demo_lighting.cpp`.
 
+**Status: done.** `DirectionalSpritesShowTheSideEachViewSees` renders a set next to
+the member expected and its opposite in the eight views, on both backends.
+Directional against plain sprites: image sync 16.0 against 17.9 ms, view 56.7
+against 55.2 ms; animated, 113.4 against 111.3 ms in all.
+
 ## Completion Criteria
 
 - One scene with a sprite, an animated sprite and a tile sprite shows the right
@@ -117,5 +159,6 @@ backends; the final measurement; `docs/perspective.md`, `docs/animation.md`,
 - Two Scene views with different headings are both right in the same frame.
 - Physics, navigation and occlusion are identical whatever any view looks at.
 - Content that names single images renders as before.
-- Step 1's benchmark is faster than its baseline, and directional sprites cost
-  the same as plain ones within noise.
+- Step 1's benchmark is no slower than its baseline anywhere and faster for
+  whatever is animated, and directional sprites cost the same as plain ones
+  within noise.

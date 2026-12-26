@@ -451,15 +451,17 @@ TEST_F(ParticleManagerTest, FrameCurveSelectsSpriteFrameOverParticleAge) {
   particle_mgr->debug_step(*sc, 2.898f); // Age ~2.899s -- still before the t=3 keyframe.
   auto particles = live_particles(*particle_mgr, id);
   ASSERT_EQ(particles.size(), 1u);
-  EXPECT_EQ(particles[0].sprite_frame_name, "particle_life_01");
+  ASSERT_NE(comp->source(*assets).image(particles[0].frame), nullptr);
+  EXPECT_EQ(comp->source(*assets).image(particles[0].frame)->name, "particle_life_01");
 
   particle_mgr->debug_step(*sc, 0.2f); // Age ~3.099s -- past the t=3 keyframe.
   particles = live_particles(*particle_mgr, id);
   ASSERT_EQ(particles.size(), 1u);
-  EXPECT_EQ(particles[0].sprite_frame_name, "particle_life_02");
+  ASSERT_NE(comp->source(*assets).image(particles[0].frame), nullptr);
+  EXPECT_EQ(comp->source(*assets).image(particles[0].frame)->name, "particle_life_02");
 }
 
-TEST_F(ParticleManagerTest, NoSpriteAnimationLeavesFrameNameEmpty) {
+TEST_F(ParticleManagerTest, NoSpriteAnimationShowsFrameZero) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Emitter");
   add_emitter(*obj, /*spawn_rate=*/1.0f, /*life_min=*/5.0f, /*life_max=*/5.0f);
@@ -470,10 +472,8 @@ TEST_F(ParticleManagerTest, NoSpriteAnimationLeavesFrameNameEmpty) {
 
   auto particles = live_particles(*particle_mgr, id);
   ASSERT_FALSE(particles.empty());
-  // Empty means "fall back to the emitter's plain image" -- resolved by the
-  // renderer, not particle_manager (see resolve_particle_image()'s doc
-  // comment in genie_ui_renderer.cpp).
-  EXPECT_TRUE(particles[0].sprite_frame_name.empty());
+  // The emitter's source is its plain image: a sequence of one.
+  EXPECT_EQ(particles[0].frame, 0);
 }
 
 // ── particle_emitter_component cached accessors ──────────────────────────────

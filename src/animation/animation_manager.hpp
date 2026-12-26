@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_ref.hpp"
 #include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
 
@@ -137,9 +138,9 @@ class animation_manager : public bison::dynamic {
   /**
    * @brief The atlas image name of the frame currently being displayed for
    *        @p object_id's `animated_sprite_component` (e.g.
-   *        `"enemy_attack_03"`), refreshed by the most recent `tick()`/
-   *        `debug_step()` call. `render_viewport_deferred()` pass this to
-   *        `atlas_asset::find_image()` to resolve the quad's UV rect.
+   *        `"enemy_attack_03"`), as of the most recent `tick()`/
+   *        `debug_step()` call. For scripts, tools and tests: drawing uses
+   *        the frame number the mesh holds (`shown_image()`).
    * @return Empty if @p object_id isn't currently tracked, has no
    *         `"animation"` selected, or the selected animation resolves to
    *         no frames.
@@ -169,9 +170,10 @@ class animation_manager : public bison::dynamic {
     int32_t iterations_completed = 0;
     float elapsed = 0.0f;
     bool finished = false;
-    std::string current_frame_name;
-    /// Frame whose pivot points were last published ("" = none yet).
-    std::string points_frame;
+    atlas_ref source;       ///< The animation played; frameless while unresolved.
+    int32_t frame_count = 0; ///< Of `source`, at the last step.
+    /// Frame whose pivot points were last published (-1 = none yet).
+    int32_t points_frame = -1;
     /// The object's SpriteComponent, which shows the current frame
     /// (spec/42_sprite_surface/DESIGN.md section 3.3); weak, so a removed
     /// object is never touched.
@@ -201,6 +203,11 @@ class animation_manager : public bison::dynamic {
 
   struct tilemap_track {
     std::string page;
+    /// The page its pivot points were last published from: of a direction
+    /// set, another one after a turn.
+    std::string points_page;
+    std::string points_set; ///< `page()` then.
+    double points_time = 0.0; ///< Tile time of that.
     uint32_t restarts = 0;
     double elapsed = 0.0;   ///< Seconds into the current play-through.
     int32_t iterations_completed = 0; ///< Full play-throughs without "loop".
@@ -208,19 +215,22 @@ class animation_manager : public bison::dynamic {
     bool finished = false;  ///< A non-looping page played through.
     bool start_pending = false; ///< A tile sprite's page start not yet told.
     const scene* owner = nullptr;
-    /// Frame image last seen per animated tile id (pivot events).
-    std::unordered_map<int32_t, std::string> tile_frames;
+    /// Atlas image last seen per animated tile id (pivot events), of the
+    /// atlas load `atlas_generation`.
+    std::unordered_map<int32_t, int32_t> tile_frames;
+    uint64_t atlas_generation = 0;
   };
   std::unordered_map<bison::key_t, tilemap_track, bison::key_t, bison::key_t> tilemap_tracks_;
 
   void step_tilemap(bison::key_t id, object& obj, tilemap_component& map, float dt);
   /// @brief Seconds the longest tile animation of @p map's active page
-  ///        takes; 0 while unresolved or without one.
+  ///        takes, of a direction set that of all its pages, so that a turn
+  ///        never ends or restarts it; 0 while unresolved or without one.
   double page_duration(tilemap_component& map);
 
   /// @brief Publish the pivot points of the frame @p track shows, when it
   ///        changed (see the class comment).
-  void publish_sprite_points(object& obj, bison::key_t id, animated_sprite_component& anim, anim_track& track);
+  void publish_sprite_points(object& obj, bison::key_t id, anim_track& track);
   /// @brief Publish the pivot points of every cell of @p map whose animated
   ///        tile changed frame since the last tick.
   void publish_tile_points(object& obj, bison::key_t id, tilemap_component& map, tilemap_track& track);

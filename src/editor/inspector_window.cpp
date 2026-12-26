@@ -433,13 +433,17 @@ void inspector_window::build_tilemap_rows(context& gs, const std::string& base_p
   std::string items = "(default)";
   int32_t selected = 0;
   int32_t index = 1;
-  for (const std::string& name : map.page_names()) {
+  // Direction sets first, then the pages, like the Animation dropdown.
+  std::vector<std::string> names = map.page_sets();
+  const std::vector<std::string> pages = map.page_names();
+  names.insert(names.end(), pages.begin(), pages.end());
+  for (const std::string& name : names) {
     items += "\n" + name;
     if (name == map.page())
       selected = index;
     ++index;
   }
-  if (!map.has_page(map.page())) {
+  if (!map.has_page(map.page()) && !map.directional()) {
     items += "\n" + map.page();
     selected = index;
   }
@@ -451,13 +455,14 @@ void inspector_window::build_tilemap_rows(context& gs, const std::string& base_p
   (*button)["label"_key] = std::string{"Center Flip Pivot"};
   (*button)["tooltip"_key] = std::string{"Mirror around the centre of the painted tiles of all pages"};
   center_pivot_button_id_ = wish_id_of(button);
+  center_pivot_class_ = component_class;
   (*section_children)[static_cast<size_t>(idx++)] = dynamic_ptr{button};
 }
 
 void inspector_window::on_center_pivot_clicked(context& gs) {
   auto selection = inspected_selection(gs);
   object* obj = selection ? resolve_object(gs, *selection) : nullptr;
-  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component(center_pivot_class_)) : nullptr;
   if (!map)
     return;
   tileset_asset* ts = gs.asset_manager ? map->resolved_tileset(*gs.asset_manager) : map->cached_tileset();
@@ -469,7 +474,7 @@ void inspector_window::on_center_pivot_clicked(context& gs) {
   dynamic value;
   value["flip_pivot"_key] = std::vector<float>{centre.x, centre.y};
   gs.editor_manager->execute(gs,
-      std::make_unique<set_field_command>(*selection, "flip_pivot"_key, std::move(value), "TilemapComponent"_key));
+      std::make_unique<set_field_command>(*selection, "flip_pivot"_key, std::move(value), center_pivot_class_));
 }
 
 void inspector_window::build_clip_combo_row(context& gs, const std::string& base_path, int32_t& field_idx,
@@ -874,9 +879,8 @@ wish::ui_element_ptr inspector_window::build_component_section(
   // their own tables, each followed by its item's parameters.
   share_property_table(*oi, component_class);
   int32_t field_idx = 0;
-  if (component_class.id == "TilemapComponent"_key.id) {
-    if (auto* map = dynamic_cast<tilemap_component*>(&comp))
-      build_tilemap_rows(gs, base_path, field_idx, component_class, *map, section_children, idx);
+  if (auto* map = dynamic_cast<tilemap_component*>(&comp)) { // or a tile sprite
+    build_tilemap_rows(gs, base_path, field_idx, component_class, *map, section_children, idx);
   } else if (component_class.id == "AnimatedSpriteComponent"_key.id) {
     if (auto* anim_comp = dynamic_cast<animated_sprite_component*>(&comp))
       build_animation_combo_row(gs, base_path, field_idx, component_class, *anim_comp, section_children, idx);
@@ -1949,7 +1953,8 @@ void inspector_window::on_animation_combo_changed(context& gs, key_t widget_id, 
   if (it->second.field_name.id == "page"_key.id) {
     // Through set_page(), which also re-indexes the map.
     object* obj = resolve_object(gs, *selection);
-    auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+    const key_t map_class = it->second.component_class.value_or("TilemapComponent"_key);
+    auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component(map_class)) : nullptr;
     if (!map)
       return;
     dynamic redo, undo;
@@ -3258,6 +3263,12 @@ void inspector_window::build_sprite_section(
   std::optional<atlas_image_entry> entry;
   if (atlas && atlas->state() == "loaded"_key)
     entry = atlas->find_image(ref->second);
+  if (!entry && atlas && atlas->find_still(ref->second).set >= 0) {
+    label("directions", "A direction set: the engine shows the image of the side a view sees. Open one of its images "
+                        "to edit its pivots and shapes.");
+    finish();
+    return;
+  }
   if (!entry) {
     label("loading", atlas && atlas->state() == "loaded"_key ? "The atlas has no such image." : "Loading...");
     finish();

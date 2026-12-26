@@ -21,6 +21,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     test_transform_gizmo.cpp
     test_genie_ui_renderer_deferred.cpp
     test_tilemap_render.cpp
+    test_directional_sprites.cpp
     test_tile_tool.cpp
     test_perf_render.cpp
     test_occlusion_pass.cpp

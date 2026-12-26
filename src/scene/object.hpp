@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/facing.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
 
@@ -162,6 +163,10 @@ class object : public bison::cloneable_dynamic<object> {
   ///        `link_parents()` to have been called since the tree was last
   ///        structurally changed, or every object is treated as a root.
   transform2d world_transform() const;
+
+  /// @brief Where the object looks in the world: its pose's `"facing"` turned
+  ///        by every ancestor's (spec/64_directional_sprites section 2.1).
+  facing world_facing() const;
 
   /// @brief Where the object is drawn: `world_transform()` with every
   ///        `pose_component::draw_offset()` of the chain added. Only for

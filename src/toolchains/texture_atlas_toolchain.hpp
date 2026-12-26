@@ -130,6 +130,15 @@ std::string atlas_logical_image_name(const parsed_atlas_image_name& parsed);
  * bottom]}` (pixels, `<name>` matched like `"pivots"`) records nine-slice
  * borders, read by `SpriteComponent`'s `Sliced`/`Tiled` draw modes.
  *
+ * **Directions** (spec/64_directional_sprites/DESIGN.md section 2.2). Images
+ * or animations whose names differ only in a `-<direction>` ending
+ * (`tree-down`, `tree-right`) form a direction set, stored in the manifest
+ * under the name they share. An optional `"directions"` array of
+ * `{"image": <set name>, "mirror": <bool>}` names a set that would be read
+ * another way (a clip called `go-up`) or lets missing directions show their
+ * left-right opposite mirrored. `process()` fails on a malformed or duplicate
+ * entry or one matching no image.
+ *
  * **Slices** (spec/30_tilemaps/DESIGN.md section 3.5). An optional `.meta`
  * `"slices"` array of `{"image": <name>, "tile_size": [w, h]}` (`<name>`
  * matched like `"pivots"`) cuts each matched image -- every channel, so
@@ -155,9 +164,10 @@ class texture_atlas_toolchain : public toolchain {
   }
 
   /// 1: binary `.atlas` (spec/40_binary_baked_assets). 2: pages shrink to fit.
-  /// 3: rectangular pages.
+  /// 3: rectangular pages. 5: lookup tables, 6: direction sets
+  /// (spec/64_directional_sprites).
   uint32_t output_version() const override {
-    return 4;
+    return 6;
   }
 
   bool process(

@@ -15,10 +15,13 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -75,6 +78,7 @@ using atlas_occluder = atlas_collider;
 ///        page index and rect, see `texture_atlas_toolchain.hpp`) and its
 ///        normalized `[0,1]` UV sub-rect within that page.
 struct atlas_image_entry {
+  std::string name;
   int32_t page = -1;
   rect uv;
   /// `"<base_name>_<anim_name>"` (e.g. `"enemy_attack"`), or empty if this
@@ -104,6 +108,39 @@ struct atlas_image_entry {
   /// Light occluder polygon (the `.meta`'s `"occluders"`), if any.
   std::optional<atlas_occluder> occluder;
 };
+
+/// @brief Images in a row of an atlas: the frames of an animation in order,
+///        or one still image. Frame `f` is image `first + f`.
+struct atlas_sequence {
+  int32_t first = -1;
+  int32_t count = 0;
+  bool operator==(const atlas_sequence&) const = default;
+};
+
+/**
+ * @brief What an image or animation name of an atlas stands for, as numbers
+ *        (spec/64_directional_sprites/DESIGN.md section 5.2). Valid while the
+ *        atlas's `generation()` is the handle's: a reload may renumber the
+ *        images, so a handle is never saved.
+ */
+struct atlas_handle {
+  uint64_t generation = 0;
+  atlas_sequence sequence; ///< Of slot 0 for a direction set.
+  int32_t set = -1;        ///< The direction set, or -1 for one image or animation.
+  /// @brief Whether the name was found.
+  explicit operator bool() const { return sequence.count > 0; }
+  bool operator==(const atlas_handle&) const = default;
+};
+
+/// @brief @p shape of an image @p image_width pixels wide as it is when the
+///        image is drawn mirrored left to right.
+inline atlas_collider mirrored_shape(atlas_collider shape, float image_width) {
+  const float left = shape.box.min.x;
+  shape.box.min.x = image_width - shape.box.max.x;
+  shape.box.max.x = image_width - left;
+  shape.centre.x = image_width - shape.centre.x;
+  return shape;
+}
 
 /// @brief The local-space position of image point @p uv (normalized, +y
 ///        down) on a quad of @p size whose normalized pivot is @p pivot
@@ -169,11 +206,59 @@ class atlas_asset : public asset {
   ///        or no usable image.
   bool apply(const baked::atlas_data& manifest);
 
-  /// @return The page/UV entry for logical image @p name, or `std::nullopt`
-  ///         if this atlas has no image with that name.
+  // ── Images by number (spec/64_directional_sprites/DESIGN.md section 5) ──
+
+  /// @brief Changes on every load, never the same for two atlases; 0 before
+  ///        the first one. Handles and image numbers of another generation
+  ///        are stale.
+  uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
+
+  /// @brief Number of images.
+  int32_t image_count() const { return generation() ? static_cast<int32_t>(images_.size()) : 0; }
+
+  /// @brief Image @p index, in `[0, image_count())`; valid until a reload.
+  const atlas_image_entry& image(int32_t index) const { return images_[static_cast<size_t>(index)]; }
+
+  /// @brief The number of image @p name, or of the image a set of still
+  ///        images with that name shows at slot 0, or -1. A binary search: keep the
+  ///        result (with `generation()`) instead of asking every frame.
+  int32_t image_index(std::string_view name) const;
+
+  /// @brief The handle of still image @p name, a sequence of one, or of the
+  ///        direction set of still images with that name.
+  atlas_handle find_still(std::string_view name) const;
+
+  /// @brief The handle of animation @p full_anim (`"<base>_<anim>"`), or of
+  ///        the direction set of animations with that name.
+  atlas_handle find_animation(std::string_view full_anim) const;
+
+  /// @brief Frame @p frame (a position, clamped to the sequence) of
+  ///        @p handle, or null for a stale or empty one.
+  /// @param slot  The direction (`direction_slot()`) of a set to show;
+  ///              ignored for anything else.
+  const atlas_image_entry* image_of(const atlas_handle& handle, int32_t frame = 0, int slot = 0) const {
+    if (!handle || handle.generation != generation())
+      return nullptr;
+    const int32_t first =
+        handle.set < 0 ? handle.sequence.first : direction_set(handle.set).first[static_cast<size_t>(slot)];
+    return &image(first + std::clamp(frame, 0, handle.sequence.count - 1));
+  }
+
+  /// @brief Direction set @p index (`atlas_handle::set`); valid until a
+  ///        reload.
+  const baked::atlas_set_record& direction_set(int32_t index) const { return sets_[static_cast<size_t>(index)]; }
+
+  /// @brief Every direction set, by name.
+  const std::vector<baked::atlas_set_record>& direction_sets() const { return sets_; }
+
+  // ── Images by name, for tools and scripts ─────────────────────────────
+
+  /// @return The page/UV entry for logical image @p name (a copy), or
+  ///         `std::nullopt` if this atlas has no image with that name.
   std::optional<atlas_image_entry> find_image(const std::string& name) const;
 
-  /// @brief Every distinct animation name found for @p base_name -- i.e.
+  /// @brief The names of @p base_name's direction sets of animations, then
+  ///        every distinct animation name found for it -- i.e.
   ///        every image entry whose `anim` field is `"<base_name>_<X>"`,
   ///        with the `"<base_name>_"` prefix stripped, deduplicated and
   ///        sorted. Used by `animated_sprite_component`'s Inspector dropdown
@@ -242,7 +327,12 @@ class atlas_asset : public asset {
   texture_filter filter_ = texture_filter::Linear;
   int32_t albedo_pages_ = 0;
   int32_t normal_pages_ = 0;
-  std::unordered_map<std::string, atlas_image_entry> images_;
+  std::vector<atlas_image_entry> images_;
+  std::vector<int32_t> images_by_name_;
+  std::vector<baked::atlas_sequence_record> sequences_; ///< Sorted by name.
+  std::vector<baked::atlas_set_record> sets_;           ///< Sorted by name, stills first.
+  /// Written last by apply(), so a reader that sees it sees the tables.
+  std::atomic<uint64_t> generation_{0};
   // Per-renderer/per-session GPU handles -- like texture_asset::texture_id_,
   // deliberately not a bison field (never serialized/cloned; see clone_ptr()
   // above, which leaves this default-constructed empty on a clone).

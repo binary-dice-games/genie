@@ -31,6 +31,11 @@ vec2 read_or_coerce_vec2(field& f) {
   return static_cast<vec2>(vec2_field_view(f));
 }
 
+/// `"facing"`'s values, by facing; registered, so that scripts read names.
+const key_t kFacingKeys[] = {
+    "South"_rkey, "SouthEast"_rkey, "East"_rkey, "NorthEast"_rkey,
+    "North"_rkey, "NorthWest"_rkey, "West"_rkey, "SouthWest"_rkey};
+
 } // namespace
 
 transform2d pose_component::local_transform() {
@@ -82,6 +87,27 @@ std::vector<float>& position_floats(field& f) {
 
 vec2 pose_component::sort_offset() const {
   return read_vec2_or(cached_field(*this, sort_offset_field_, "sort_offset"_key), {0.0f, 0.0f});
+}
+
+facing pose_component::facing() const {
+  const field* f = cached_field(*this, facing_field_, "facing"_key);
+  if (f && f->is<key_t>()) {
+    const key_t value = f->as<key_t>();
+    for (int i = 0; i < kDirectionSlots; ++i)
+      if (kFacingKeys[i] == value)
+        return static_cast<genie::facing>(i);
+  }
+  return genie::facing::south;
+}
+
+void pose_component::set_facing(genie::facing value) {
+  *ensured_field(*this, facing_field_, "facing"_key) = kFacingKeys[static_cast<int>(value)];
+}
+
+void pose_component::face(float x, float y) {
+  const genie::facing current = facing();
+  if (const genie::facing nearest = nearest_facing({x, y}, current); nearest != current)
+    set_facing(nearest);
 }
 
 void pose_component::set_position(float x, float y) {
@@ -168,6 +194,19 @@ void register_pose_component() {
           attr<Order>(2),
           attr<ScriptSetter>("set_scale")});
   proto->addField(
+      "facing"_rkey,
+      field{
+          "South"_key,
+          attr<Replicated>(),
+          attr<DisplayName>("Facing"),
+          attr<Description>("Where the object looks, relative to its parent: South is world +y, East +x. A sprite "
+                            "that names a direction set (images ending in -down, -right, ...) shows the side each "
+                            "view sees (spec/64_directional_sprites). Does not depend on Rotation."),
+          attr<Enum>(Enum::table{{"South", 0}, {"SouthEast", 1}, {"East", 2}, {"NorthEast", 3}, {"North", 4},
+              {"NorthWest", 5}, {"West", 6}, {"SouthWest", 7}}),
+          attr<Category>("Transform"),
+          attr<Order>(3)});
+  proto->addField(
       "sort_order"_rkey,
       field{
           int32_t{0},
@@ -206,6 +245,18 @@ void register_pose_component() {
           attr<Description>("Set local position and mark the owning layer's affected mesh cells dirty. "
                             "Params: \"x\", \"y\" (float), optional \"z\" (float, height in world units; "
                             "kept when absent, so a vec2 moves the object on its floor).")});
+  proto->addMethod(
+      "face"_rkey,
+      method{
+          [](dynamic& self, const dynamic& p) -> dynamic {
+            static_cast<pose_component&>(self).face(p.as<float>("x"_key), p.as<float>("y"_key));
+            return dynamic{};
+          },
+          attr<DisplayName>("face"),
+          attr<ScriptArgs>(std::vector<std::string>{"x:float", "y:float"}),
+          attr<Description>("Look along a world vector (the parent's space for a child): sets \"facing\" to the "
+                            "nearest of the eight directions, or keeps it for a zero vector. Params: \"x\", "
+                            "\"y\" (float).")});
   proto->addMethod(
       "set_rotation"_rkey,
       method{

@@ -694,6 +694,37 @@ TEST_F(AnimationManagerTest, TileSpritePlaysItsIterationsThenEnds) {
   }
 }
 
+// spec/64_directional_sprites/DESIGN.md section 6.
+TEST_F(AnimationManagerTest, TurningATileSpriteKeepsItsPageRunning) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Car");
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(
+                                              dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  auto sprite = add_tile_sprite(*obj, *assets);
+  sprite->add_page("drive-down"); // has no animated tile: the set still takes 2 s
+  sprite->add_page("drive-right");
+  sprite->set_tiles({{0, 0}}, {1}, "drive-right");
+  lyr->add_object("Car"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  wait_for_atlas_loaded();
+  std::vector<std::string> starts, ends;
+  record_calls_on(*obj, "on_animation_start"_key, starts);
+  record_calls_on(*obj, "on_animation_end"_key, ends);
+
+  sprite->play("drive", /*loop=*/false);
+  EXPECT_EQ(sprite->page(), "drive");
+  anim_mgr->debug_step(*sc, 0.5f);
+  obj->pose()->set_facing(genie::facing::east);
+  EXPECT_EQ(sprite->active_page(), "drive-right");
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_DOUBLE_EQ(sprite->playback_time().value_or(-1.0), 1.5);
+  EXPECT_EQ(starts, std::vector<std::string>{"drive"});
+  EXPECT_TRUE(ends.empty());
+  obj->pose()->set_facing(genie::facing::south);
+  anim_mgr->debug_step(*sc, 1.0f);
+  anim_mgr->debug_step(*sc, 1.0f);
+  EXPECT_EQ(ends, std::vector<std::string>{"drive"});
+}
+
 TEST_F(AnimationManagerTest, TileSpriteWithoutAnimatedTilesSendsNoStart) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Prop");

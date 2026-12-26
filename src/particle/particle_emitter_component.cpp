@@ -15,19 +15,20 @@ using namespace bdg::bison;
 
 void particle_emitter_component::set_image(const std::string& reference, asset_manager& manager) {
   *ensured_field(*this, image_field_, "image"_key) = reference;
-  resolved_atlas_.reset();
-  resolved_atlas(manager);
+  source(manager);
+}
+
+const atlas_ref& particle_emitter_component::source(asset_manager& manager) {
+  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
+  source_.update(manager, reference, sprite_animation());
+  if (!source_.animated() || source_.frame_count() > 0)
+    return source_;
+  image_ref_.update(manager, reference);
+  return image_ref_;
 }
 
 atlas_asset* particle_emitter_component::resolved_atlas(asset_manager& manager) {
-  if (resolved_atlas_)
-    return resolved_atlas_.get();
-  const auto& reference = cached_field(*this, image_field_, "image"_key)->as<std::string>();
-  auto split = split_atlas_reference(reference);
-  if (!split)
-    return nullptr;
-  resolved_atlas_ = std::dynamic_pointer_cast<atlas_asset>(manager.load(split->first, "AtlasAsset"_key));
-  return resolved_atlas_.get();
+  return source(manager).atlas();
 }
 
 std::string particle_emitter_component::base_name() const {

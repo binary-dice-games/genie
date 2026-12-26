@@ -54,6 +54,13 @@ When two components drive the same field, the one nearest to it wins.
 Animating the pose of a Dynamic or Kinematic body has no lasting effect:
 physics overwrites it.
 
+## Sprite animations with directions
+
+An Animated Sprite's `animation` may name a set, `walk` for `walk-down`,
+`walk-right` and so on: the pose's `facing` and the view choose the member.
+Turning keeps the frame and sends no `animation_start`; events carry the set's
+name. See [perspective.md](perspective.md#directional-sprites).
+
 ## Editor
 
 1. Outside the editor, add an `.animation` source and its `.meta`

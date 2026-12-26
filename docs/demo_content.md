@@ -53,7 +53,8 @@ generated.
   units: 2× at 720p, 3× at 1080p.
 - **Names.** `<base>_<channel>[_<anim>_<frame>]` where `<anim>` is one
   token `<action>-<direction>` (`hero_color_walk-down_03.png`); frames count
-  from 01. Every animated base also has a still image `<base>` for previews.
+  from 01. Scenes and scripts use the set, `walk`
+  ([directional sprites](perspective.md#directional-sprites)). Every animated base also has a still image `<base>` for previews.
   Transition tiles are `edge-<a>-<b>-NN`,
   where bit *i* of `NN` marks corner *i* as `<b>` (top-left 1, top-right 2,
   bottom-right 4, bottom-left 8), the

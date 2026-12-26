@@ -395,6 +395,7 @@ void asset_window::on_init() {
 
 void asset_window::refresh_from_disk(context& gs) {
   entries_.clear();
+  image_sets_.clear();
 
   // First pass: every "*.atlas" manifest becomes, not a tile of its own,
   // but one tile per contained logical image (the "no collapse/expand"
@@ -429,8 +430,15 @@ void asset_window::refresh_from_disk(context& gs) {
       } catch (const std::exception&) {
         continue;
       }
-      for (const auto& image : manifest.images) {
-        const std::string& name = image.name;
+      // The set each image is a member of.
+      std::vector<const baked::atlas_set_record*> set_of(manifest.images.size());
+      for (const auto& set : manifest.sets)
+        for (const int32_t first : set.first)
+          for (int32_t i = 0; i < set.count; ++i)
+            if (const auto member = static_cast<size_t>(first + i); member < set_of.size())
+              set_of[member] = &set;
+      for (size_t i = 0; i < manifest.images.size(); ++i) {
+        const std::string& name = manifest.images[i].name;
         if (name.empty())
           continue;
 
@@ -443,6 +451,15 @@ void asset_window::refresh_from_disk(context& gs) {
         if (std::filesystem::exists(gs.resource_dir / thumb))
           entry.thumbnail_src = thumb;
         entry.drag_class = "AtlasImage";
+        if (const auto* set = set_of[i]) {
+          entry.folder = atlas_rel + "/" + set->name;
+          image_set& shown = image_sets_[entry.folder];
+          ++shown.members;
+          if (!set->animated)
+            shown.reference = atlas_rel + "#" + set->name;
+          if (static_cast<int32_t>(i) == set->first[0])
+            shown.thumbnail_src = entry.thumbnail_src;
+        }
         atlas_entries.push_back(std::move(entry));
       }
     }
@@ -529,7 +546,7 @@ void asset_window::refresh_from_disk(context& gs) {
   if (!current_folder_.empty()) {
     bool exists = false;
     for (const auto& e : entries_) {
-      const std::string folder = folder_of(e.relative_path);
+      const std::string folder = folder_of(e);
       if (folder == current_folder_ || folder.rfind(current_folder_ + "/", 0) == 0) {
         exists = true;
         break;
@@ -948,7 +965,7 @@ void asset_window::rebuild_view(context& gs) {
   std::set<std::string> folders{""};
   for (const auto* ep : shown) {
     const auto& e = *ep;
-    std::string f = folder_of(e.relative_path);
+    std::string f = folder_of(e);
     while (!f.empty()) {
       folders.insert(f);
       auto slash = f.rfind('/');
@@ -969,6 +986,8 @@ void asset_window::rebuild_view(context& gs) {
   auto folder_icon = [&](const std::string& f) {
     if (package_folders.count(f))
       return genie_icon("package");
+    if (image_sets_.count(f))
+      return wish_icon("folder_open");
     return is_atlas(f) ? genie_icon("atlas") : wish_icon("folder");
   };
   // A package folder shows its package name when it differs from the folder.
@@ -990,8 +1009,13 @@ void asset_window::rebuild_view(context& gs) {
   };
 
   // A package folder is the package's reference: drag it onto the Inspector's
-  // package list to link it.
+  // list to link it. A set of still images is its reference as well.
   auto set_package_drag = [&](wish::ui_element& w, const std::string& f) {
+    if (auto set = image_sets_.find(f); set != image_sets_.end() && !set->second.reference.empty()) {
+      w["drag_type"_key] = std::string{"GenieAsset"};
+      w["drag_payload"_key] = "AtlasImage|" + set->second.reference;
+      return;
+    }
     auto it = package_folders.find(f);
     if (it == package_folders.end())
       return;
@@ -1145,6 +1169,14 @@ void asset_window::rebuild_view(context& gs) {
       (*thumb)["width"_key] = tile;
       (*thumb)["height"_key] = tile;
       (*thumb)["tooltip"_key] = package_folders.count(f) ? f + "\nPackage \"" + package_folders[f] + "\"" : f;
+      if (auto set = image_sets_.find(f); set != image_sets_.end()) {
+        if (!set->second.thumbnail_src.empty()) {
+          (*thumb)["icon"_key] = set->second.thumbnail_src;
+          (*thumb)["icon_color"_key] = std::string{"#FFFFFF"}; // untinted
+        }
+        (*thumb)["tooltip"_key] = f + "\nDirection set, " + std::to_string(set->second.members) + " images" +
+            (set->second.reference.empty() ? "" : ". Drag it onto a sprite's Image to use the set.");
+      }
       folder_targets_[wish_id_of(thumb)] = f;
       set_package_drag(*thumb, f);
       add_tile(thumb, folder_label(f), f, tile_path, {});
@@ -1155,7 +1187,7 @@ void asset_window::rebuild_view(context& gs) {
   for (size_t si = 0; si < shown.size(); ++si) {
     const auto& entry = *shown[si];
     const std::string& package = shown_package[si];
-    if (needle.empty() ? folder_of(entry.relative_path) != current_folder_
+    if (needle.empty() ? folder_of(entry) != current_folder_
                        : !matches_search(gs, entry, needle))
       continue;
     std::string tile_path = grid_base + ".t" + std::to_string(ti);

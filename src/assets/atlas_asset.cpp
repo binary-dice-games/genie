@@ -12,7 +12,6 @@
 #include <cmath>
 #include <fstream>
 #include <iterator>
-#include <unordered_set>
 
 namespace bdg::genie {
 
@@ -72,13 +71,16 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
   if (manifest.page_width <= 0 || manifest.page_height <= 0 || manifest.albedo_pages <= 0)
     return false; // Every atlas has at least an albedo page set.
 
-  std::unordered_map<std::string, atlas_image_entry> images;
+  if (manifest.images.empty() || manifest.images_by_name.size() != manifest.images.size())
+    return false; // no usable image, or build_atlas_tables() was not called
+
+  std::vector<atlas_image_entry> images;
+  images.reserve(manifest.images.size());
   const float inv_w = 1.0f / static_cast<float>(manifest.page_width);
   const float inv_h = 1.0f / static_cast<float>(manifest.page_height);
   for (const auto& entry : manifest.images) {
-    if (entry.name.empty() || entry.page < 0 || entry.w <= 0 || entry.h <= 0)
-      continue;
     atlas_image_entry image;
+    image.name = entry.name;
     image.page = entry.page;
     image.uv = rect{
         {static_cast<float>(entry.x) * inv_w, static_cast<float>(entry.y) * inv_h},
@@ -129,10 +131,8 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
       image.collider = shape_of(*entry.collider);
     if (entry.occluder)
       image.occluder = shape_of(*entry.occluder);
-    images[entry.name] = image;
+    images.push_back(std::move(image));
   }
-  if (images.empty())
-    return false;
 
   filter_ = manifest.filter == "nearest" ? texture_filter::Nearest : texture_filter::Linear;
   page_size_ = {static_cast<float>(manifest.page_width), static_cast<float>(manifest.page_height)};
@@ -141,38 +141,84 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
   albedo_pages_ = manifest.albedo_pages;
   normal_pages_ = manifest.normal_pages;
   images_ = std::move(images);
+  images_by_name_ = manifest.images_by_name;
+  sequences_ = manifest.sequences;
+  sets_ = manifest.sets;
   animation_frames_cache_.clear();
+  static std::atomic<uint64_t> last_generation{0};
+  generation_.store(last_generation.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_release);
   return true;
 }
 
+namespace {
+
+/// The set of @p name among @p sets (sorted by name, stills first), or -1.
+int32_t find_set(const std::vector<baked::atlas_set_record>& sets, std::string_view name, bool animated) {
+  const auto it = std::lower_bound(sets.begin(), sets.end(), std::pair{name, animated},
+      [](const baked::atlas_set_record& s, const auto& key) {
+        return s.name != key.first ? s.name < key.first : s.animated < key.second;
+      });
+  return it != sets.end() && it->name == name && it->animated == animated ? static_cast<int32_t>(it - sets.begin())
+                                                                         : -1;
+}
+
+} // namespace
+
+int32_t atlas_asset::image_index(std::string_view name) const {
+  if (!generation())
+    return -1;
+  const auto it = std::lower_bound(images_by_name_.begin(), images_by_name_.end(), name,
+      [&](int32_t i, std::string_view n) { return image(i).name < n; });
+  if (it != images_by_name_.end() && image(*it).name == name)
+    return *it;
+  const int32_t set = find_set(sets_, name, false);
+  return set < 0 ? -1 : direction_set(set).first[0];
+}
+
+atlas_handle atlas_asset::find_still(std::string_view name) const {
+  const int32_t index = image_index(name);
+  if (index < 0)
+    return {generation(), {}};
+  return {generation(), {index, 1}, image(index).name == name ? -1 : find_set(sets_, name, false)};
+}
+
+atlas_handle atlas_asset::find_animation(std::string_view full_anim) const {
+  const uint64_t now = generation();
+  if (!now)
+    return {};
+  const auto it = std::lower_bound(sequences_.begin(), sequences_.end(), full_anim,
+      [](const baked::atlas_sequence_record& s, std::string_view n) { return s.name < n; });
+  if (it != sequences_.end() && it->name == full_anim)
+    return {now, {it->first, it->count}};
+  const int32_t set = find_set(sets_, full_anim, true);
+  if (set < 0)
+    return {now, {}};
+  return {now, {direction_set(set).first[0], direction_set(set).count}, set};
+}
+
 std::optional<atlas_image_entry> atlas_asset::find_image(const std::string& name) const {
-  auto it = images_.find(name);
-  if (it == images_.end())
+  const int32_t index = image_index(name);
+  if (index < 0)
     return std::nullopt;
-  return it->second;
+  return image(index);
 }
 
 const std::vector<std::string>& atlas_asset::animation_frames(const std::string& full_anim) const {
   auto it = animation_frames_cache_.find(full_anim);
   if (it != animation_frames_cache_.end())
     return it->second;
-  std::vector<std::pair<int32_t, std::string>> frames;
-  for (const auto& [name, entry] : images_)
-    if (entry.anim == full_anim)
-      frames.emplace_back(entry.frame, name);
-  std::sort(frames.begin(), frames.end());
   std::vector<std::string> names;
-  for (auto& [frame, name] : frames)
-    names.push_back(std::move(name));
+  const atlas_sequence frames = find_animation(full_anim).sequence;
+  for (int32_t i = 0; i < frames.count; ++i)
+    names.push_back(image(frames.first + i).name);
   return animation_frames_cache_.emplace(full_anim, std::move(names)).first->second;
 }
 
 std::vector<std::string> atlas_asset::image_names() const {
   std::vector<std::string> names;
-  names.reserve(images_.size());
-  for (const auto& [name, entry] : images_)
-    names.push_back(name);
-  std::sort(names.begin(), names.end());
+  names.reserve(images_by_name_.size());
+  for (int32_t i : images_by_name_)
+    names.push_back(image(i).name);
   return names;
 }
 
@@ -180,13 +226,13 @@ std::vector<std::pair<std::string, atlas_slice>> atlas_asset::slices_of(const st
   // One entry per piece position: the plain piece, or the lowest frame of an
   // animated one.
   std::map<std::pair<int32_t, int32_t>, std::pair<int32_t, std::pair<std::string, atlas_slice>>> pieces;
-  for (const auto& [name, entry] : images_) {
+  for (const atlas_image_entry& entry : images_) {
     if (!entry.slice || entry.slice->source != source)
       continue;
     auto key = std::make_pair(entry.slice->row, entry.slice->col);
     auto it = pieces.find(key);
     if (it == pieces.end() || entry.frame < it->second.first)
-      pieces[key] = {entry.frame, {name, *entry.slice}};
+      pieces[key] = {entry.frame, {entry.name, *entry.slice}};
   }
   std::vector<std::pair<std::string, atlas_slice>> result;
   result.reserve(pieces.size());
@@ -197,39 +243,27 @@ std::vector<std::pair<std::string, atlas_slice>> atlas_asset::slices_of(const st
 
 std::vector<std::string> atlas_asset::slice_sources() const {
   std::set<std::string> sources;
-  for (const auto& [name, entry] : images_)
+  for (const atlas_image_entry& entry : images_)
     if (entry.slice)
       sources.insert(entry.slice->source);
   return {sources.begin(), sources.end()};
 }
 
 std::vector<std::string> atlas_asset::animation_names(const std::string& base_name) const {
-  std::string prefix = base_name + "_";
-  std::unordered_set<std::string> seen;
-  for (const auto& [name, entry] : images_) {
-    if (entry.anim.empty() || entry.anim.compare(0, prefix.size(), prefix) != 0)
-      continue;
-    seen.insert(entry.anim.substr(prefix.size()));
-  }
-  std::vector<std::string> result(seen.begin(), seen.end());
-  std::sort(result.begin(), result.end());
+  const std::string prefix = base_name + "_";
+  std::vector<std::string> result;
+  for (const auto& set : sets_)
+    if (set.animated && set.name.compare(0, prefix.size(), prefix) == 0)
+      result.push_back(set.name.substr(prefix.size()));
+  for (const auto& sequence : sequences_) // sorted by name
+    if (sequence.name.compare(0, prefix.size(), prefix) == 0)
+      result.push_back(sequence.name.substr(prefix.size()));
   return result;
 }
 
 std::vector<std::string> atlas_asset::animation_frame_names(
     const std::string& base_name, const std::string& animation_name) const {
-  std::string full_anim = base_name + "_" + animation_name;
-  std::vector<std::pair<int32_t, std::string>> frames;
-  for (const auto& [name, entry] : images_) {
-    if (entry.anim == full_anim)
-      frames.emplace_back(entry.frame, name);
-  }
-  std::sort(frames.begin(), frames.end());
-  std::vector<std::string> result;
-  result.reserve(frames.size());
-  for (auto& [frame, name] : frames)
-    result.push_back(std::move(name));
-  return result;
+  return animation_frames(base_name + "_" + animation_name);
 }
 
 int32_t atlas_asset::page_count(atlas_channel channel) const {

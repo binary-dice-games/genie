@@ -730,3 +730,53 @@ TEST_F(TilemapComponentTest, ChunkTilesLooksUpOneChunkOfOneSurface) {
   tm->set_tiles({{17, 0}}, {0});
   EXPECT_EQ(tm->chunk_tiles({1, 0}), nullptr);
 }
+
+// ── Direction pages (spec/64_directional_sprites/DESIGN.md section 6) ───────
+
+TEST_F(TilemapComponentTest, ATileSpritesPageNamesASetOfDirections) {
+  auto obj = genie::object::create("Car");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto tm = dynamic::instantiate<genie::tile_sprite_component>("genie"_key, "TileSpriteComponent"_key);
+  tm->bind_owner(*obj);
+  tm->add_page("car-down");
+  EXPECT_TRUE(tm->page_sets().empty()) << "one page is no set";
+  tm->add_page("car-right");
+  tm->set_tiles({{0, 0}}, {1}, "car-down");
+  tm->set_tiles({{0, 0}, {1, 0}}, {2, 3}, "car-right");
+  EXPECT_EQ(tm->page_sets(), std::vector<std::string>{"car"});
+
+  tm->set_page("car");
+  ASSERT_TRUE(tm->directional());
+  EXPECT_EQ(tm->shown_pages(), (std::vector<std::string>{"car-down", "car-right"}));
+  // The simulation, and what names no page, uses the facing's page.
+  EXPECT_EQ(tm->active_page(), "car-down");
+  EXPECT_EQ(tm->get_tile({0, 0}), 1);
+  const uint64_t revision = tm->revision();
+  pose->set_facing(genie::facing::east);
+  EXPECT_GT(tm->revision(), revision) << "colliders are rebuilt";
+  EXPECT_EQ(tm->get_tile({0, 0}), 2);
+  EXPECT_EQ(tm->bounds(), (std::array<int32_t, 4>{0, 0, 1, 0}));
+  // Views look from their own side.
+  EXPECT_EQ(tm->shown_page(genie::view_heading::north), "car-right");
+  EXPECT_EQ(tm->shown_page(genie::view_heading::south), "car-down") << "left, filled with its neighbour";
+  EXPECT_EQ(tm->active_page(), "car-right");
+
+  // The table follows the list of pages.
+  tm->add_page("car-left");
+  EXPECT_EQ(tm->shown_page(genie::view_heading::south), "car-left");
+  tm->remove_page("car-left");
+  tm->add_page("car");
+  EXPECT_FALSE(tm->directional()) << "a page of that name wins";
+  EXPECT_EQ(tm->active_page(), "car");
+  EXPECT_FALSE(tm->shown_page(genie::view_heading::south));
+}
+
+TEST_F(TilemapComponentTest, AMapsPagesAreNoDirections) {
+  auto tm = make();
+  tm->add_page("sea-down");
+  tm->add_page("sea-right");
+  tm->set_page("sea");
+  EXPECT_FALSE(tm->directional());
+  EXPECT_TRUE(tm->page_sets().empty());
+}
