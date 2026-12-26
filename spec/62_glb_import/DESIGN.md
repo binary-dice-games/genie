@@ -26,7 +26,8 @@ Not in scope: realtime 3D, turning a painted object with the camera
 
 ## 2. Renderer
 
-Blender as a Python module (`bpy`, Cycles on the CPU), about 1 GB installed.
+Blender as a Python module (`bpy`, Cycles on a GPU when it finds one, else
+the CPU; `--device`), about 1 GB installed.
 
 | Considered | Why not |
 |---|---|

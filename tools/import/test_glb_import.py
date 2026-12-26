@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -93,6 +94,18 @@ def flat(shape, color, cover=1.0):
     normal[..., 2] = 1
     return glb.Frame(np.full((h, w, 1), cover), np.tile(np.array(color, float), (h, w, 1)), normal,
                      np.full((h, w, 1), 0.5))
+
+
+class QuietTest(unittest.TestCase):
+    def test_python_output_does_not_reach_the_console_stream(self):
+        # A Windows console stream cannot write while descriptor 1 is null.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with glb.quiet():
+                self.assertIsNot(sys.stdout, out)
+                print("noise")
+            self.assertIs(sys.stdout, out)
+        self.assertEqual(out.getvalue(), "")
 
 
 class PlanningTest(unittest.TestCase):
@@ -285,6 +298,16 @@ class RenderTest(unittest.TestCase):
     def pixels(self, relative):
         with Image.open(self.path(relative)) as image:
             return np.array(image)
+
+    def test_the_device_is_chosen_and_reported(self):
+        lines = []
+        self.run_import(device="cpu", log=lines.append)
+        self.assertIn("rendering on CPU", lines)
+        with mock.patch.object(glb.Model, "_use_gpu", return_value=None):
+            self.run_import(device="auto", log=lines.append, force=True)
+            self.assertEqual(lines.count("rendering on CPU"), 2)
+            with self.assertRaisesRegex(glb.ImportError_, "no GPU"):
+                self.run_import(device="gpu", force=True)
 
     def bake(self):
         processor = os.environ.get("GENIE_ASSET_PROCESSOR")

@@ -93,6 +93,7 @@ one animation clock.
 | `--match-grid` | Stretch heights so that one metre up is exactly one level at the same scale. Without it objects keep their natural proportions. |
 | `--center` | Stand the model on the middle of its bounds instead of its origin. |
 | `--filter`, `--supersample`, `--samples` | Atlas filter, edge quality, light quality. |
+| `--device auto\|gpu\|cpu` | What renders: a GPU if Blender finds one (`auto`, default; OptiX, CUDA, HIP, oneAPI or Metal), a GPU or fail, or the CPU. |
 | `--name`, `--force` | As for the other importers. |
 
 ### Light

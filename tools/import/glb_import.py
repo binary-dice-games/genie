@@ -46,6 +46,8 @@ DIRECTIONS = ["down", "down-right", "right", "up-right", "up", "up-left", "left"
 FAINT_SHADOW = 0.04  # darkness left out, or the sky's share would fill the canvas
 SUBTEXELS = 4  # samples per texel side when projecting onto a block
 ROOT_HALF = math.sqrt(0.5)
+DEVICES = ("auto", "gpu", "cpu")
+GPU_BACKENDS = ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL")  # the faster first
 
 
 class ImportError_(Exception):
@@ -321,15 +323,18 @@ def suns_of(rig):
 
 @contextlib.contextmanager
 def quiet():
-    """Hides what Blender prints on the standard output."""
+    """Hides what Blender prints on the standard output, from native code and
+    from Python."""
     sys.stdout.flush()
     saved = os.dup(1)
     with open(os.devnull, "w", encoding="utf-8") as null:
         os.dup2(null.fileno(), 1)
         try:
-            yield
+            # sys.stdout too: a Windows console stream fails to write (WinError
+            # 1) once its descriptor is the null device.
+            with contextlib.redirect_stdout(null):
+                yield
         finally:
-            sys.stdout.flush()
             os.dup2(saved, 1)
             os.close(saved)
 
@@ -350,7 +355,8 @@ class Model:
         self.bpy, self.exr = bpy, OpenEXR
         with quiet():
             bpy.ops.wm.read_factory_settings(use_empty=True)
-            addon_utils.enable("cycles")
+            # default_set: or the add-on has no preferences, where GPUs are.
+            addon_utils.enable("cycles", default_set=True)
             addon_utils.enable("io_scene_gltf2")
             try:
                 bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
@@ -466,13 +472,38 @@ class Model:
             else:
                 aov.inputs["Color"].default_value = found.default_value
 
-    def set_up(self, bake, samples, rig, size):
+    def _use_gpu(self):
+        """Enables the GPUs of the first backend that has any.
+        @return Their names with the backend's, or None."""
+        with quiet():  # backends without a driver complain
+            preferences = self.bpy.context.preferences.addons["cycles"].preferences
+            for backend in GPU_BACKENDS:
+                try:
+                    found = [d for d in preferences.get_devices_for_type(backend) if d.type == backend]
+                except (TypeError, ValueError):  # not in this build of Blender
+                    continue
+                if not found:
+                    continue
+                preferences.compute_device_type = backend
+                for d in preferences.devices:
+                    d.use = d.type == backend
+                return f"{', '.join(d.name for d in found)} ({backend})"
+        return None
+
+    def set_up(self, bake, samples, rig, size, device="auto"):
         """Prepares rendering. @p rig is None without lights; @p size is the
-        model's height, which sets how far creases darken."""
+        model's height, which sets how far creases darken; @p device is one of
+        DEVICES.
+        @return What renders: ``CPU``, or the GPU's name.
+        @raises ImportError_ if @p device is ``gpu`` and there is none."""
         bpy, scene = self.bpy, self.scene
         self.bake = bake
         scene.render.engine = "CYCLES"
         cycles = scene.cycles
+        gpu = None if device == "cpu" else self._use_gpu()
+        if device == "gpu" and not gpu:
+            raise ImportError_("--device gpu: Blender finds no GPU it can render on")
+        cycles.device = "GPU" if gpu else "CPU"
         cycles.samples = 1 if bake == "albedo" else samples
         cycles.use_adaptive_sampling = cycles.use_denoising = False
         cycles.max_bounces, cycles.diffuse_bounces = (3, 2) if rig else (0, 0)
@@ -508,6 +539,7 @@ class Model:
         scene.collection.objects.link(self.camera)
         scene.camera = self.camera
         data.type, data.sensor_fit = "ORTHO", "HORIZONTAL"
+        return gpu or "CPU"
 
     def _add_light(self, spec):
         from mathutils import Vector
@@ -749,12 +781,14 @@ class Stamps:
 def import_file(source, assets, *, name=None, views=("isometric",), directions=None, output="both", tile_size=32,
                 cell_size=32.0, height=None, cells_per_meter=1.0, fps=12.0, animations=None, bake="ao", lights="sun",
                 sun=(-50.0, 45.0), shadow=False, match_grid=False, center=False, filtering="nearest", supersample=4,
-                samples=8, force=False, log=print):
+                samples=8, device="auto", force=False, log=print):
     """Imports model @p source into the @p assets source tree; the options are
     those of the command line. @return The paths written, relative to
     @p assets.
     @raises ImportError_ on unsupported input, or an existing asset of the same
     name that this tool did not create (unless @p force)."""
+    if device not in DEVICES:
+        raise ImportError_(f"--device must be one of {', '.join(DEVICES)}")
     if tile_size < 8 or tile_size % 2:
         raise ImportError_("--tile-size must be even and at least 8")
     for value, option in ((fps, "--fps"), (cell_size, "--cell-size"), (cells_per_meter, "--cells-per-meter"),
@@ -829,7 +863,7 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
                                f"{tall:.4g} m tall: set --height to its height in cells")
         plans[view] = around, everything, canvas
 
-    model.set_up(bake, samples, rig, tall)
+    log(f"rendering on {model.set_up(bake, samples, rig, tall, device)}")
     writer = Writer(assets)
     file_name = os.path.basename(source)
     total = sum(len(t) for t in times.values()) * count
@@ -953,6 +987,8 @@ def main(argv=None):
     parser.add_argument("--filter", choices=("nearest", "linear"), default="nearest", help="atlas filter")
     parser.add_argument("--supersample", type=int, default=4, help="rendered pixels per side of a pixel (default: 4)")
     parser.add_argument("--samples", type=int, default=8, help="light samples per rendered pixel (default: 8)")
+    parser.add_argument("--device", choices=DEVICES, default="auto",
+                        help="what renders: a GPU if there is one (auto, default), a GPU or fail, the CPU")
     parser.add_argument("--force", action="store_true", help="overwrite assets this tool did not create")
     args = vars(parser.parse_args(argv))
     args["views"] = list(dict.fromkeys(args.pop("view")))
