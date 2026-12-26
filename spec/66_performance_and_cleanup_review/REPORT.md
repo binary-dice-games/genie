@@ -77,7 +77,7 @@ CPU-5).
 |---|---|
 | P0 | BUG-1 |
 | P1 | BUG-2, BUG-3, REN-1, REN-2, REN-3, GPU-1, GPU-2, CPU-1, CPU-2, CPU-3, CPU-4, CPU-5, LGT-1, LGT-2, CLN-4, DOC-1 |
-| P2 | BUG-4, REN-4, REN-5, REN-6, REN-9, GPU-3, GPU-4, GPU-5, CPU-6, CPU-7, CPU-8, LGT-3, LGT-4, AST-1, AST-2, AST-3, AST-4, CLN-1, CLN-3, CLN-5, CLN-6, DOC-2, DOC-3, DOC-4, DOC-7 |
+| P2 | BUG-4, BUG-5, REN-4, REN-5, REN-6, REN-9, GPU-3, GPU-4, GPU-5, CPU-6, CPU-7, CPU-8, LGT-3, LGT-4, AST-1, AST-2, AST-3, AST-4, CLN-1, CLN-3, CLN-5, CLN-6, DOC-2, DOC-3, DOC-4, DOC-7 |
 | P3 | REN-7, REN-8, CPU-9, LGT-5, AST-5, CLN-2, CLN-7, DOC-5, DOC-6, DOC-8 |
 
 ## 2. How this was measured
@@ -317,6 +317,25 @@ wish's `set_max_fps()` (`server.hpp:118-123`), which raises anything below 1 to 
 
 **Change:** in genie, pass a very large value for 0, or let wish accept 0.
 **Test:** the effective cap for 0, 1 and 60.
+
+### BUG-5 Thumbnails give up after 240 frames, however short the frames are
+
+**Priority:** P2 **Effort:** S
+
+**Where:** `kMaxFramesPerJob` (`src/imgui/thumbnail_generator.cpp:51`). A thumbnail
+whose assets are not loaded after 240 frames is marked as failed ("it does not
+load") and not tried again until its file changes. At a few hundred frames per
+second on a busy machine, 240 frames pass before the loading threads are done.
+
+**Evidence:** `AssetPreviewTest.EveryDemoEffectAndShaderHasItsOwnThumbnail/sdl3_gl`
+passes alone but failed in 4 of 6 runs started in parallel, with 1 or 2 of 45
+thumbnails missing. With the limit at 24,000 it failed in 0 of 12.
+
+**Change:** give up after a time (for example 10 s) without progress, not after a
+number of frames. Making frames faster, as this report proposes, makes the defect
+more frequent. Search for other limits counted in frames.
+**Test:** the test above under load, or an asset whose load is held back for 1,000
+quick frames.
 
 ## 5. Draw list, batching and geometry
 
@@ -1298,7 +1317,7 @@ same idle machine, the DESIGN and `docs/` files of the area updated.
 |---|---|---|---|---|
 | WP1 | Stop the `sdl3_gpu` growth and crash | BUG-1 | - | WP2, WP3 |
 | WP2 | No per-frame work for idle objects | CPU-1, CPU-2, CPU-3, CPU-4 | - | WP1 |
-| WP3 | Visible defects | BUG-2, BUG-3 with LGT-1, BUG-4 | D2 | WP1 |
+| WP3 | Visible defects | BUG-2, BUG-3 with LGT-1, BUG-4, BUG-5 | D2 | WP1 |
 | WP4 | Split `genie_ui_renderer.cpp` | CLN-4, CLN-5 | WP2, WP3 merged | WP1, WP10 |
 | WP5 | One source per shader | CLN-6 | - | WP2, WP3, WP10 |
 | WP6 | Batching | REN-1, GPU-1, GPU-2, REN-2, REN-4, GPU-3 | WP1, WP4, WP5, D1 | WP7 |
@@ -1367,5 +1386,9 @@ Profiles were taken with `perf record --call-graph dwarf` on the render thread.
 Stacks below `render_viewport_deferred()` are cut off at perf's default stack size
 because of its large frame: use `--call-graph dwarf,65528`.
 
-**Tests at `2b9df95` in this container:** pending; the test build had not finished when this version was written.
-
+**Tests at `2b9df95` in this container** (`ctest -j4`, unmodified code): of 3,615
+tests 3,609 pass, 5 are skipped and 1 failed:
+`AssetPreviewTest.EveryDemoEffectAndShaderHasItsOwnThumbnail/sdl3_gl`, which passes
+alone and is BUG-5. Skipped: two need `GENIE_POST_SCREENSHOT_DIR`, two would feed
+invalid SPIR-V to the Vulkan driver, and `demo_content_generators_are_deterministic`
+skipped itself. The run takes about 6 minutes on 4 cores.
