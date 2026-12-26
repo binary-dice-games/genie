@@ -55,6 +55,8 @@ TEST(PackageDeclaration, EditorOnlyFiles) {
   EXPECT_TRUE(is_editor_only_file("textures/.thumbnails/x.png"));
   EXPECT_TRUE(is_editor_only_file("textures/a.png.info"));
   EXPECT_TRUE(is_editor_only_file(".genie_asset_cache.json"));
+  EXPECT_TRUE(is_editor_only_file(".genie_import_cache.json"));
+  EXPECT_TRUE(is_editor_only_file(".genie_import/assets/textures/x.png"));
   EXPECT_TRUE(is_editor_only_file("private/x"));
   EXPECT_TRUE(is_editor_only_file("scenes/cave.scene.preview.png"));
   EXPECT_TRUE(is_editor_only_file("scenes/cave.scene.preview.4.png"));

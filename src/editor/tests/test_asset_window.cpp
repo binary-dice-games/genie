@@ -409,6 +409,15 @@ TEST_F(AssetWindowTest, ShowInExplorerTargetsTheSourceFileOrTheBakedFile) {
   fs::remove_all(src);
 }
 
+TEST_F(AssetWindowTest, TheAssetProcessorsOwnFilesAreNotListed) {
+  write_file("a.txt");
+  write_file(".genie_asset_cache.json");
+  write_file(".genie_import_cache.json");
+  write_file(".genie_import/assets/textures/staged.png");
+  instantiate_window();
+  EXPECT_EQ(tile_count(), 1u);
+}
+
 TEST_F(AssetWindowTest, RebuildWithoutASourceDirectoryDoesNothing) {
   write_file("a.txt", "x");
   instantiate_window();

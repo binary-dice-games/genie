@@ -460,6 +460,8 @@ void asset_window::refresh_from_disk(context& gs) {
     if (ec)
       continue;
     std::string rel_path = rel.generic_string();
+    if (rel_path.rfind(".genie_", 0) == 0)
+      continue; // the asset processor's caches and import staging folder
     if (has_suffix(rel_path, kThumbnailSuffix) || is_scene_preview_file(rel_path))
       continue; // a sidecar, not its own asset row
     if (under_embedded_resource_dir(rel_path))

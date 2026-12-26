@@ -6,7 +6,9 @@ Implements [DESIGN.md](DESIGN.md). Section numbers below refer to it.
 tests green. Nothing changes for a project without `"import"` sections. Update
 this plan before diverging from it and tag each step's result when done.
 
-## Step 1: importers take a request
+## Step 1: importers take a request [DONE]
+
+**Result:** The GLB tests also ran with a real `bpy` (5.3.1).
 
 **Goal:** the three importers can be driven by a request file and report what
 they read (section 6), and still work by hand.
@@ -26,7 +28,7 @@ they read (section 6), and still work by hand.
 as by hand; reported inputs; unknown and reserved options; exit codes. The
 `.gltf` input list is tested without `bpy`.
 
-## Step 2: the `"import"` section
+## Step 2: the `"import"` section [DONE]
 
 **Goal:** a `.meta` may hold an import, alone or with a toolchain (section 3).
 
@@ -41,7 +43,9 @@ as by hand; reported inputs; unknown and reserved options; exit codes. The
 malformed key, no toolchain and no import still an error.
 `test_asset_processor.cpp`: an import-only file is neither baked nor failed.
 
-## Step 3: lock file and change detection
+## Step 3: lock file and change detection [DONE]
+
+**Result:** `check_import()` is the function called `import_state()` below, which is its result type.
 
 **Goal:** decide whether an import is stale, without running anything
 (section 5).
@@ -59,7 +63,7 @@ malformed key, no toolchain and no import still an error.
 rule; touched file, CRLF change, edited output and lost cache are not stale;
 unknown format is stale; bad paths.
 
-## Step 4: merging
+## Step 4: merging [DONE]
 
 **Goal:** bring a staging folder into `assets/` without losing edits
 (section 7).
@@ -76,7 +80,9 @@ files; discarding edits keeps `"import"`. For `.meta`: a new pivot point does no
 freeze the ground pivot, a painted stamp property survives a new stamp, a
 deleted key stays deleted, entries that are not unique compare whole.
 
-## Step 5: the import phase
+## Step 5: the import phase [DONE]
+
+**Result:** The phase is a file of its own, `import_pipeline.hpp/.cpp`, tested in `test_import_pipeline.cpp`. The end-to-end Aseprite import is in `tools/import/test_aseprite_import.py` (`GENIE_ASSET_PROCESSOR` set), where the test art is made.
 
 **Goal:** `genie_asset_processor` runs stale imports, all of them before any
 toolchain (sections 4, 6).
@@ -100,7 +106,7 @@ a deleted `resources/` do not import; a failing importer changes nothing and the
 rest still bakes; paths with spaces. One end-to-end Aseprite import, skipped
 without Pillow.
 
-## Step 6: filters, modes and missing tools
+## Step 6: filters, modes and missing tools [DONE]
 
 **Goal:** the rest of the command line and the failure table (sections 4, 8).
 
@@ -112,7 +118,9 @@ but all its outputs exist.
 **Tests:** each filter; each mode, with its exit status; every row of the failure
 table; an up-to-date import with neither Python nor the art files.
 
-## Step 7: app, build and release
+## Step 7: app, build and release [DONE]
+
+**Result:** Checked with an unpacked `linux-x86_64` archive: `--imports=check`, `--mode=game --rebake` and `--build` after a change.
 
 **Goal:** every place that bakes uses the right mode (section 8), also in a
 release.
@@ -128,7 +136,9 @@ release.
 **Tests:** arguments passed for each way of baking; importer folder lookup in
 both layouts. By hand: a stale import in an unpacked release archive.
 
-## Step 8: editor
+## Step 8: editor [DONE]
+
+**Result:** Checked in the running editor with a new project. Without an open Assets panel, *Reimport* logs a warning. `.genie_*` files in `resources/` (caches, staging) are no longer listed in the Assets panel or packed.
 
 **Goal:** imports are visible and controllable in the editor (section 8).
 
@@ -145,7 +155,9 @@ both layouts. By hand: a stale import in an unpacked release archive.
 works. `test_asset_window.cpp` and `test_inspector_window.cpp`: the commands
 started, the section shown only for imported assets, the confirmation.
 
-## Step 9: documentation
+## Step 9: documentation [DONE]
+
+**Result:** The Aseprite steps were followed in a project made with `--new_project`.
 
 **Goal:** a user can set up an import from the docs alone.
 
@@ -168,3 +180,4 @@ files; `packaging/README.md`; one sentence in `README.md`; the importer and
   error, unless discarding was chosen.
 - Projects without imports bake as before, with the same cache.
 - All tests pass on Linux; MSVC and MSYS2 results are recorded here.
+  Linux (GCC, Debug): pass. MSVC and MSYS2: **not run yet**.
