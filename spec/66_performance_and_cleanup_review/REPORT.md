@@ -7,7 +7,7 @@ code disagree. No engine code was changed.
 It is written for the agents that will implement it. Every finding has a stable
 ID, the code it is about, the evidence, the change proposed, its risks and its
 tests. Section 11 groups them into work packages in the order to do them;
-section 12 lists the decisions that need an answer first.
+section 12 records the decisions taken: do not ask about them again.
 
 Line numbers are those of `2b9df95`. Search for the symbol when they have moved.
 
@@ -598,7 +598,7 @@ clicked, for ever: keep alpha only, one bit per pixel, and bound the cache.
 
 ### GPU-1 An interface for one upload and many draws
 
-**Priority:** P1 **Effort:** M **Risk:** medium **Decision needed:** D1
+**Priority:** P1 **Effort:** M **Risk:** medium **Decided:** D1, yes
 
 BUG-1's fix stays inside `sdl3_gpu_renderer.cpp`, because `draw_gpu()` takes
 vertex and index pointers per call. The lasting form belongs in
@@ -842,7 +842,7 @@ must not inherit the pointers.
 
 ### CPU-6 An object with a pose and a sprite takes about 22 KB
 
-**Priority:** P2 **Effort:** L **Risk:** high **Decision needed:** D3
+**Priority:** P2 **Effort:** L **Risk:** high **Decided:** D3, option 1 only
 
 **Evidence:** 19,000 more objects add 405 MB of anonymous memory: 21.9 KB each.
 `sizeof`: `dynamic` 232, `object` 304, `pose_component` 328, `sprite_component` 1,048,
@@ -855,9 +855,9 @@ normally shared from the prototype, **and** an entry in a second hash map
 1. genie only: store `position` and `scale` as plain floats behind the field adaptors;
    shrink `sprite_component` (1,048 bytes) by moving pieces, borders and direction
    sets, which most sprites do not use, behind one pointer.
-2. bison, **needs approval**: no `field_lookup_` below 16 fields (scan the keys);
+2. bison, **not approved (D3)**: no `field_lookup_` below 16 fields (scan the keys);
    attributes behind one shared pointer (72 to 56 bytes per field).
-3. bison, **needs approval**: an instance keeps only fields that differ from its
+3. bison, **not approved (D3)**: an instance keeps only fields that differ from its
    class prototype and reads the rest from it. The largest gain, and it changes
    semantics that `findField()` callers rely on.
 
@@ -905,7 +905,7 @@ the lock, release it, then build and submit. Do not start this before REN-3.
 
 ### LGT-1 Choose lights by relevance
 
-**Priority:** P1 **Effort:** S **Risk:** low **Decision needed:** D2
+**Priority:** P1 **Effort:** S **Risk:** low **Decided:** D2, drop the weakest
 
 Fixes BUG-3. **Where:** `genie_ui_renderer.cpp:8537-8685`.
 
@@ -984,7 +984,7 @@ and overlay.
 
 ### LGT-5 More than 16 lights
 
-**Priority:** P3 **Effort:** L **Decision needed:** D2
+**Priority:** P3 **Effort:** L **Decided:** D2, not now
 
 After LGT-1, a level with many visible lights still shows 16. Two known ways: light
 quads (one additive quad per light, clipped to its range, cheap where lights are
@@ -1008,14 +1008,15 @@ the background, as `scene_loader` does.
 
 ### AST-2 Textures are never released
 
-**Priority:** P2 **Effort:** M **Decision needed:** D6
+**Priority:** P2 **Effort:** M **Decided:** D6, yes
 
 `texture_cache_` in both backends only grows; an entry goes away when its file changes.
 `asset_manager::unload()` (178) drops the asset, not its texture. Over a game with many
 scenes, GPU memory becomes the sum of all. **Change:** record the frame of last use per
 texture, and release what the active and preloaded scenes do not list and nothing
 has used for some seconds, or when over a budget (`perf.texture_budget_mb` exists
-for advice). Never within a frame: runs hold texture ids.
+for advice). Never within a frame: runs hold texture ids. Add a setting that keeps
+all textures (D6).
 
 **Tests:** switch between two scenes with different atlases 10 times and check that
 resident texture memory stays bounded and that both draw correctly.
@@ -1111,7 +1112,7 @@ should move to the test files: `sprite_component::shadow_card_height()`,
 
 ### CLN-3 The SIMD batch math API has no production user
 
-**Priority:** P2 **Effort:** S **Decision needed:** D4
+**Priority:** P2 **Effort:** S **Decided:** D4, delete
 
 `add_batch`, `sub_batch`, `scale_batch`, `dot_batch`, `length_batch`,
 `normalize_batch` (`src/math/vec2.hpp:98-190`), `intersects_batch`,
@@ -1122,10 +1123,10 @@ should move to the test files: `sprite_component::shadow_card_height()`,
 comment in `genie_ui_renderer.cpp:2116` still says picking uses
 `contains_batch()`.
 
-**Recommendation:** delete them and spec 02's "SIMD policy" section. The hot
+**Change:** delete them and spec 02's "SIMD policy" section. The hot
 loops of this engine are dominated by hash lookups, allocations and API calls,
 not by arithmetic; once the render list of REN-3 is a flat array, compilers
-vectorize it without hand-written intrinsics. Keep them only if REN-3 uses them.
+vectorize it without hand-written intrinsics.
 
 ### CLN-4 Split `genie_ui_renderer.cpp`
 
@@ -1280,7 +1281,7 @@ Read by the code, absent from `docs/`: `editor.dpi_scaling`,
 
 ### DOC-7 `CLAUDE.md` and style rules that do not match the code
 
-**Priority:** P2 **Effort:** S **Decision needed:** D5
+**Priority:** P2 **Effort:** S **Decided:** D5, 120 columns
 
 - "Whish Coding Style Guide" and "Keep namespace style as `bdg::wish::...`"
   were copied from wish. genie's namespace is `bdg::genie`; only 2 files open
@@ -1288,10 +1289,11 @@ Read by the code, absent from `docs/`: `editor.dpi_scaling`,
 - The guide asks for about 80 columns and `.clang-format` has
   `ColumnLimit: 80`, but 19,946 lines of `src` are longer and 1,534 exceed 120.
   Every agent that obeys the rule and runs the formatter makes a noisy diff.
-  Either set the limit to 120 in both places (recommended: it matches most of
-  the code), or reformat once in a commit of its own.
+  Set the limit to 120 in both places (D5): it matches most of the code. Do not
+  reformat `src`.
 - "Use standard primitives (`std::mutex`...)" contradicts wish's and bison's
-  guides, which prefer `bison::synchronized<T>`. State which one genie uses.
+  guides, which prefer `bison::synchronized<T>`. State that new genie code uses
+  `synchronized<T>` (D5); existing code stays as it is.
 
 ### DOC-8 Small text errors
 
@@ -1317,16 +1319,16 @@ same idle machine, the DESIGN and `docs/` files of the area updated.
 |---|---|---|---|---|
 | WP1 | Stop the `sdl3_gpu` growth and crash | BUG-1 | - | WP2, WP3 |
 | WP2 | No per-frame work for idle objects | CPU-1, CPU-2, CPU-3, CPU-4 | - | WP1 |
-| WP3 | Visible defects | BUG-2, BUG-3 with LGT-1, BUG-4, BUG-5 | D2 | WP1 |
+| WP3 | Visible defects | BUG-2, BUG-3 with LGT-1, BUG-4, BUG-5 | - | WP1 |
 | WP4 | Split `genie_ui_renderer.cpp` | CLN-4, CLN-5 | WP2, WP3 merged | WP1, WP10 |
 | WP5 | One source per shader | CLN-6 | - | WP2, WP3, WP10 |
-| WP6 | Batching | REN-1, GPU-1, GPU-2, REN-2, REN-4, GPU-3 | WP1, WP4, WP5, D1 | WP7 |
+| WP6 | Batching | REN-1, GPU-1, GPU-2, REN-2, REN-4, GPU-3 | WP1, WP4, WP5 | WP7 |
 | WP7 | Fast component access | CPU-5, CPU-7, CPU-8 | WP2 | WP6 |
 | WP8 | Render list | REN-3, REN-5, REN-6, REN-7, REN-9 | WP6, WP7 | WP9 |
 | WP9 | Lights and shadows | LGT-2, LGT-3, LGT-4, GPU-4, GPU-5 | WP5, WP6 | WP8 |
-| WP10 | Assets and memory | AST-1 to AST-4 | D6 for AST-2 | WP4 to WP7 |
-| WP11 | Dead code and documents | CLN-1 to CLN-3, CLN-7, DOC-1 to DOC-8 | D4, D5 | any |
-| Later | Only if a game needs it | REN-8, LGT-5, AST-5, CPU-6, CPU-9 | D2, D3 | |
+| WP10 | Assets and memory | AST-1 to AST-4 | - | WP4 to WP7 |
+| WP11 | Dead code and documents | CLN-1 to CLN-3, CLN-7, DOC-1 to DOC-8 | - | any |
+| Later | Only if a game needs it | REN-8, LGT-5, AST-5, CPU-6 (option 1), CPU-9 | - | |
 
 DOC-1 is worth doing first of WP11, before WP6 starts: agents will read
 `spec/07_rendering/DESIGN.md` for that work.
@@ -1350,15 +1352,19 @@ not a measurement, except where marked.
 | `st_shadow4` | 46 ms of shadows | same | under 3 ms (WP9) |
 | Submits per frame on `sdl3_gpu` | 2 per draw | 3 or fewer | same |
 
-## 12. Decisions needed
+## 12. Decisions taken
 
-| ID | Question | Recommendation |
+The project owner accepted every recommendation of this review on 2026-12-26.
+Implement these without asking again. Anything that goes further, above all any
+change to bison, still needs their approval.
+
+| ID | Question | Decision |
 |---|---|---|
 | D1 | May `deferred_capable_renderer` gain `upload_geometry()` and `draw_quads()` (GPU-1)? Both backends and the test renderers change. | Yes. Keep `draw_gpu()` for full-screen passes. |
-| D2 | With more than 16 lights in view: drop the weakest, or support more (LGT-5)? | Drop the weakest now, with a warning in the performance panel. Light quads later if a game needs them. |
-| D3 | May bison change to shrink objects (CPU-6)? | Not yet. Do option 1 in genie, measure, then decide on options 2 and 3. |
+| D2 | With more than 16 lights in view: drop the weakest, or support more (LGT-5)? | Drop the weakest, with a warning in the performance panel. Light quads later if a game needs them. |
+| D3 | May bison change to shrink objects (CPU-6)? | Not yet. Do option 1 in genie and measure, then ask about options 2 and 3 with the numbers. |
 | D4 | Delete the SIMD batch math (CLN-3)? | Yes. |
-| D5 | Column limit: 120 in `CLAUDE.md` and `.clang-format`, or reformat all of `src` to 80 (DOC-7)? And which locking primitive is genie's rule? | 120. `synchronized<T>` for new code, as in wish and bison. |
+| D5 | Column limit and locking primitive (DOC-7)? | 120 columns in `CLAUDE.md` and `.clang-format`, without reformatting `src`. `synchronized<T>` for new code, as in wish and bison. |
 | D6 | May textures that no loaded scene lists be released (AST-2)? A script that shows one later gets a hitch or a placeholder. | Yes, after some seconds unused, with a setting to keep all. |
 
 ## 13. Reproducing the numbers
