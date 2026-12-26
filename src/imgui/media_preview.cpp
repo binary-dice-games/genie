@@ -368,7 +368,7 @@ void render_audio_preview(wish::imgui_renderer&, const wish::ui_element& node, c
   dl->AddRectFilled(at, {at.x + size.x, at.y + size.y}, kBackColor);
   if (preview.audio_state() != media_preview::wave_state::ready) {
     const bool loading = preview.audio_state() == media_preview::wave_state::loading;
-    centered_text(dl, at, size, loading ? "Loading..." : "This file cannot be decoded. Sounds are WAV, MP3 or FLAC.");
+    centered_text(dl, at, size, loading ? "Loading..." : "This file cannot be decoded. Sounds are WAV, MP3, FLAC or Ogg Vorbis.");
     if (loading)
       keep_drawing(gs);
     return;

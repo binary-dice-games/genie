@@ -765,8 +765,9 @@ endif()
 # miniaudio (spec/10_audio/DESIGN.md) -- private: audio_manager.hpp is pimpl'd
 # specifically so no miniaudio type/macro ever needs to be visible outside
 # audio/audio_manager.cpp, the only translation unit that includes
-# <miniaudio.h> directly.
-target_link_libraries(genie_core PRIVATE miniaudio)
+# <miniaudio.h> directly. miniaudio_libvorbis is its upstream Ogg Vorbis
+# decoder; WAV, MP3 and FLAC are built into miniaudio itself.
+target_link_libraries(genie_core PRIVATE miniaudio miniaudio_libvorbis Vorbis::vorbisfile)
 if(WIN32)
   # miniaudio's WASAPI/WinMM backends need these on native Windows (not
   # linked automatically the way extern/miniaudio/CMakeLists.txt's own

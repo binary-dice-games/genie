@@ -1,12 +1,13 @@
 # MIT License © 2026 Binary Dice Games
 #
-# Ogg, Vorbis and Theora (spec/16_video/DESIGN.md): the video backend's
-# decoders, vendored as git submodules and built on every platform, the
-# browser included.
+# Ogg, Vorbis and Theora: the decoders of video (spec/16_video/DESIGN.md) and
+# of Ogg Vorbis sounds (spec/10_audio/DESIGN.md), vendored as git submodules
+# and built on every platform, the browser included.
 #
 #   Ogg::ogg         extern/ogg, upstream CMake
 #   Vorbis::vorbis   extern/vorbis, upstream CMake (uses the Ogg::ogg target)
-#   Vorbis::vorbisenc
+#   Vorbis::vorbisenc   (tests only)
+#   Vorbis::vorbisfile  sounds, through extern/miniaudio's miniaudio_libvorbis
 #   genie_theora     extern/theora: no upstream CMake (autotools only), so its
 #                    lib/ sources are listed here. Decoder and encoder in one
 #                    static library -- the linker only pulls the encoder's

@@ -11,7 +11,7 @@
 namespace bdg::genie {
 
 /**
- * @brief An audio resource (WAV/MP3/FLAC) loaded from disk.
+ * @brief An audio resource (WAV/MP3/FLAC/Ogg Vorbis) loaded from disk.
  *
  * Field (registered by `register_sound_asset()`):
  *  - `"path"` (`std::string`) -- resource-relative file path, sandboxed the
@@ -49,11 +49,12 @@ class sound_asset : public asset {
   }
 
   /**
-   * @brief Validate that @p resolved_path looks like a real WAV/MP3/FLAC
-   *        file, by its leading magic bytes.
+   * @brief Validate that @p resolved_path looks like a real WAV, MP3, FLAC or
+   *        Ogg Vorbis file, by its leading magic bytes.
    *
    * Checks for the WAV `"RIFF"`/`"WAVE"` chunk headers, the FLAC `"fLaC"`
-   * signature, an ID3v2-tagged MP3 (`"ID3"`), or a bare MPEG frame sync
+   * signature, an Ogg page starting a Vorbis stream (not Opus or Theora, which
+   * share the container), an ID3v2-tagged MP3 (`"ID3"`), or a bare MPEG frame sync
    * (`0xFF` followed by a byte with its top 3 bits set) -- deliberately not
    * a real decode: see the class doc comment.
    */
