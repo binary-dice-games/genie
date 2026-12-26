@@ -3,6 +3,7 @@
 /// @brief Loads object creation templates from JSON and instantiates them as
 ///        undoable editor commands.
 #include "src/editor/object_templates.hpp"
+#include "src/assets/asset_ref.hpp"
 #include "src/extensions/extension_host.hpp"
 #include "src/server/scene_manager.hpp"
 
@@ -316,7 +317,85 @@ std::optional<object_ref> instantiate_ui_widget(context& gs, const object_templa
   return finish(ref);
 }
 
+std::optional<object_template> template_from_item(const dynamic_ptr& item) {
+  auto* name = item->findField<std::string>("name"_key);
+  if (!name || name->empty())
+    return std::nullopt;
+  object_template t;
+  t.name = *name;
+  if (auto* c = item->findField<std::string>("category"_key))
+    t.category = *c;
+  if (t.category.empty())
+    t.category = "General";
+  if (auto* ic = item->findField<std::string>("icon"_key))
+    t.icon = *ic;
+  t.object_class = "Object"_key;
+  if (auto* oc = item->findField<std::string>("object_class"_key))
+    t.object_class = key_t{*oc};
+  if (auto* pf = item->findField<std::string>("prefab"_key))
+    t.prefab = *pf;
+  t.spec = item;
+  return t;
+}
+
+/// @brief Sets field @p fkey of the @p klass component of @p ref to @p value.
+void set_template_field(context& gs, const object_ref& ref, key_t klass, key_t fkey, const field& value,
+    const std::string& what) {
+  const field* proto = find_proto_field(klass, fkey);
+  std::string why = "no such field";
+  dynamic wrapper;
+  if (!proto || !convert_value(*proto, value, fkey, wrapper, why)) {
+    log_warning(kLogEditor, what + " field (" + why + ")");
+    return;
+  }
+  auto* em = gs.editor_manager.get();
+  // An asset reference goes through its setter, which drops the cached asset.
+  const auto* asset = proto->findAttribute<AssetRef>();
+  if (!asset || asset->setter().empty() || !proto->is<std::string>()) {
+    em->execute(gs, std::make_unique<set_field_command>(ref, fkey, std::move(wrapper), klass));
+    return;
+  }
+  dynamic redo, undo;
+  redo["name"_key] = wrapper[fkey].as<std::string>();
+  undo["name"_key] = proto->as<std::string>();
+  const key_t setter{asset->setter()};
+  em->execute(gs, std::make_unique<call_method_command>(ref, setter, std::move(redo), setter, std::move(undo), klass));
+}
+
+/// @brief Runs the `"calls"` entry @p call on the @p klass component of @p ref.
+void run_template_call(
+    context& gs, const object_ref& ref, key_t klass, const dynamic_ptr& call, const std::string& what) {
+  auto* method = call->findField<std::string>("method"_key);
+  auto* undo_method = call->findField<std::string>("undo"_key);
+  if (!method || !undo_method) {
+    log_warning(kLogEditor, what + " call: it needs \"method\" and \"undo\"");
+    return;
+  }
+  const auto params = [&](key_t name) {
+    dynamic out;
+    if (auto* p = call->findField<dynamic_ptr>(name); p && *p)
+      (*p)->forEach([&](key_t k, const field& f) { static_cast<field_base&>(out[k]) = static_cast<const field_base&>(f); });
+    return out;
+  };
+  try {
+    gs.editor_manager->execute(gs, std::make_unique<call_method_command>(ref, key_t{*method}, params("params"_key),
+                                       key_t{*undo_method}, params("undo_params"_key), klass));
+  } catch (const std::exception& e) {
+    log_warning(kLogEditor, what + " call " + *method + " (" + e.what() + ")");
+  }
+}
+
 } // namespace
+
+std::optional<object_template> parse_object_template(const std::string& json_text) {
+  try {
+    if (dynamic_ptr root = extensions::from_json(json_text))
+      return template_from_item(root);
+  } catch (const std::exception& e) {
+    log_warning(kLogEditor, std::string("object template: invalid JSON: ") + e.what());
+  }
+  return std::nullopt;
+}
 
 const std::string& builtin_object_templates_json() {
   static const std::string json = kBuiltinJson;
@@ -342,25 +421,8 @@ std::vector<object_template> parse_object_templates(const std::string& json_text
     const field& item_f = (*list)[i];
     if (!item_f.is<dynamic_ptr>() || !item_f.as<dynamic_ptr>())
       continue;
-    dynamic_ptr item = item_f.as<dynamic_ptr>();
-    auto* name = item->findField<std::string>("name"_key);
-    if (!name || name->empty())
-      continue;
-    object_template t;
-    t.name = *name;
-    if (auto* c = item->findField<std::string>("category"_key))
-      t.category = *c;
-    if (t.category.empty())
-      t.category = "General";
-    if (auto* ic = item->findField<std::string>("icon"_key))
-      t.icon = *ic;
-    t.object_class = "Object"_key;
-    if (auto* oc = item->findField<std::string>("object_class"_key))
-      t.object_class = key_t{*oc};
-    if (auto* pf = item->findField<std::string>("prefab"_key))
-      t.prefab = *pf;
-    t.spec = item;
-    out.push_back(std::move(t));
+    if (auto t = template_from_item(item_f.as<dynamic_ptr>()))
+      out.push_back(std::move(*t));
   }
   return out;
 }
@@ -500,20 +562,19 @@ std::optional<object_ref> instantiate_object_template(context& gs, const object_
           continue;
         }
         em->execute(gs, std::make_unique<add_component_command>(ref, klass));
-        auto* fields_f = comp->findField<dynamic_ptr>("fields"_key);
-        if (!fields_f || !*fields_f)
+        const std::string what = "object template '" + tmpl.name + "': skipped " + *cls;
+        if (auto* fields_f = comp->findField<dynamic_ptr>("fields"_key); fields_f && *fields_f)
+          (*fields_f)->forEach(
+              [&](key_t fkey, const field& value) { set_template_field(gs, ref, klass, fkey, value, what); });
+        auto* calls_f = comp->findField<dynamic_ptr>("calls"_key);
+        if (!calls_f || !*calls_f)
           continue;
-        const dynamic_ptr& fields = *fields_f;
-        fields->forEach([&](key_t fkey, const field& value) {
-          const field* proto = find_proto_field(klass, fkey);
-          std::string why = "no such field";
-          dynamic wrapper;
-          if (!proto || !convert_value(*proto, value, fkey, wrapper, why)) {
-            log_warning(kLogEditor, "object template '" + tmpl.name + "': skipped " + *cls + " field (" + why + ")");
-            return;
-          }
-          em->execute(gs, std::make_unique<set_field_command>(ref, fkey, std::move(wrapper), klass));
-        });
+        const dynamic_ptr& calls = *calls_f;
+        for (size_t c = 0; c < calls->size(); ++c) {
+          const field& call = (*calls)[c];
+          if (call.is<dynamic_ptr>() && call.as<dynamic_ptr>())
+            run_template_call(gs, ref, klass, call.as<dynamic_ptr>(), what);
+        }
       }
     }
   }

@@ -77,7 +77,7 @@ constexpr const char* kHierarchyLayout = R"({
             "search": { "type": "InputText", "label": "##search", "hint": "Search", "width": -1, "order": 1 }
           }
         },
-        "tree": { "type": "VerticalLayout", "scroll": true, "height": -1, "order": 1 }
+        "tree": { "type": "VerticalLayout", "scroll": true, "height": -1, "order": 1, "drop_type": "GenieAsset" }
       }
     }
   }
@@ -134,7 +134,10 @@ void hierarchy_window::on_init() {
     search_ptr_ = e;
     search_id_ = element_id(e);
   });
-  tree.with("vbox.tree", [&](const auto& e) { tree_ptr_ = e; });
+  tree.with("vbox.tree", [&](const auto& e) { 
+    tree_ptr_ = e;
+    tree_id_ = element_id(e);
+  });
 
   sess().ui_objects.merge(std::move(tree), internal_root_key_);
 
@@ -532,7 +535,8 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     // Every row is a drag source and a drop target (beside or under it), but
     // not in a locked layer.
     if (!row.layer_locked) {
-      node["drop_type"_key] = std::string{kSceneRowDragType};
+      // Object rows move; Assets-panel tiles create (asset_drop.hpp).
+      node["drop_type"_key] = std::string{kSceneRowDragType} + ",GenieAsset";
       node["drop_zones"_key] = true; // insertion line vs box feedback
     }
     if (row.target) {
@@ -625,7 +629,11 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       refresh_from_scene(gs);
       return;
     }
-    if (auto it = row_id_to_index_.find(widget_id); it != row_id_to_index_.end()) {
+    if (widget_id == tree_id_ && event_name == "dropped"_key) {
+      // Below the rows: a new top-level object of the shown layer.
+      if (payload.get_as<std::string>("type"_key, std::string{}) == "GenieAsset")
+        create_from_dropped_asset(gs, {shown_layer_, std::nullopt, std::nullopt}, payload);
+    } else if (auto it = row_id_to_index_.find(widget_id); it != row_id_to_index_.end()) {
       const int32_t idx = it->second;
       if (event_name == "clicked"_key) {
         select_row(gs, idx, payload.get_as<bool>("ctrl"_key, false), payload.get_as<bool>("shift"_key, false));
@@ -708,20 +716,48 @@ void hierarchy_window::select_row(context& gs, int32_t idx, bool ctrl, bool shif
 
 void hierarchy_window::on_row_dropped(context& gs, int32_t target_idx, const dynamic& payload) {
   const hierarchy_row& target = rows_[static_cast<size_t>(target_idx)];
-  if (target.global || !target.target || payload.get_as<std::string>("type"_key, std::string{}) != kSceneRowDragType)
+  const std::string type = payload.get_as<std::string>("type"_key, std::string{});
+  if (target.global || !target.target || (type != kSceneRowDragType && type != "GenieAsset"))
     return;
-  const auto dragged = decode_dragged_object_id(payload.get_as<std::string>("payload"_key, std::string{}));
-  if (!dragged)
-    return; // e.g. a layer
   // The top/bottom quarter of the row places beside it, the middle nests.
   const float rel_y = payload.get_as<float>("rel_y"_key, 0.5f);
   const auto where = rel_y < 0.25f  ? object_drop::place::before
                      : rel_y > 0.75f ? object_drop::place::after
                                      : object_drop::place::inside;
+  if (type == "GenieAsset") {
+    const object_drop drop{target.layer_key, target.target, where};
+    const key_t key = target.key(); // the rows are rebuilt below
+    const bool inside = where == object_drop::place::inside;
+    asset_drop_target at{drop.layer_key, inside ? drop.object : std::nullopt, std::nullopt};
+    // One undo step: created, then moved beside the row.
+    const bool own_group = gs.editor_manager->begin_group("Add Asset");
+    if (create_from_dropped_asset(gs, at, payload, inside ? std::nullopt : std::optional{drop}) && inside)
+      collapsed_.erase(key);
+    if (own_group)
+      gs.editor_manager->end_group();
+    return;
+  }
+  const auto dragged = decode_dragged_object_id(payload.get_as<std::string>("payload"_key, std::string{}));
+  if (!dragged)
+    return; // e.g. a layer
   // Keep the moved objects visible under their new parent.
   if (move_dragged_objects(gs, scene_name_, *dragged, {target.layer_key, target.target, where}) &&
       where == object_drop::place::inside)
     collapsed_.erase(target.key());
+}
+
+bool hierarchy_window::create_from_dropped_asset(context& gs, const asset_drop_target& at, const dynamic& payload,
+    const std::optional<object_drop>& beside) {
+  const auto asset = parse_asset_payload(payload.get_as<std::string>("payload"_key, std::string{}));
+  if (!asset || !gs.editor_manager || at.layer_key.id == 0U)
+    return false;
+  const auto created = create_from_asset(gs, scene_name_, *asset, at);
+  if (!created)
+    return false;
+  if (beside)
+    move_dragged_objects(gs, scene_name_, created->object_id, *beside);
+  gs.editor_manager->select(*created);
+  return true;
 }
 
 void hierarchy_window::create_child(context& gs, size_t choice, const hierarchy_row& parent) {

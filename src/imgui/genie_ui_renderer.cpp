@@ -49,6 +49,7 @@
 #include "src/animation/property_animation_manager.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/editor/animation_session.hpp"
+#include "src/editor/asset_drop.hpp"
 #endif // GENIE_PLAYER_ONLY
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/font_asset.hpp"
@@ -4085,27 +4086,24 @@ void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, co
 }
 
 /// @brief Makes the Scene view's image (the last ImGui item) a drop target
-///        for prefabs dragged from the Assets panel ("GenieAsset" payloads
-///        `PrefabAsset|<path>`): a drop instantiates the prefab under the
-///        cursor, as a child of the selected object, keeping the selection
-///        (`drop_prefab_at()`, spec/24_prefabs/DESIGN.md section 7.3).
-void handle_prefab_drop(const wish::context& s, const view_2d& base, key_t scene_name) {
+///        for assets dragged from the Assets panel ("GenieAsset" payloads):
+///        a drop creates the asset's object under the cursor, as a child of
+///        the selected object, keeping the selection (`drop_asset_at()`,
+///        spec/21_editor_ux/DESIGN.md section 16).
+void handle_asset_drop(const wish::context& s, const view_2d& base, key_t scene_name) {
   if (!ImGui::BeginDragDropTarget())
     return;
-  // Peek first so other asset kinds show no drop highlight.
+  // Peek first so asset kinds that create nothing show no drop highlight.
+  const auto& gs = static_cast<const context&>(s);
   const ImGuiPayload* peek = ImGui::GetDragDropPayload();
-  static constexpr std::string_view kPrefabPrefix = "PrefabAsset|";
-  const bool is_prefab = peek && peek->IsDataType("GenieAsset") && peek->Data &&
-      std::string_view(static_cast<const char*>(peek->Data), static_cast<size_t>(peek->DataSize))
-              .substr(0, kPrefabPrefix.size()) == kPrefabPrefix;
-  if (is_prefab) {
-    if (const ImGuiPayload* accepted = ImGui::AcceptDragDropPayload("GenieAsset")) {
-      const std::string text(static_cast<const char*>(accepted->Data), static_cast<size_t>(accepted->DataSize));
-      // Same in-process mutation of the wlock'd session as
-      // draw_and_handle_gizmo() below.
-      auto& mut_gs = const_cast<context&>(static_cast<const context&>(s));
-      drop_prefab_at(mut_gs, scene_name, text.substr(kPrefabPrefix.size()), base, to_vec(ImGui::GetMousePos()));
-    }
+  std::optional<dropped_asset> asset;
+  if (peek && peek->IsDataType("GenieAsset") && peek->Data)
+    asset = parse_asset_payload({static_cast<const char*>(peek->Data), static_cast<size_t>(peek->DataSize)});
+  if (asset && accepts_asset_drop(gs.project_dir, asset->asset_class) &&
+      ImGui::AcceptDragDropPayload("GenieAsset")) {
+    // Same in-process mutation of the wlock'd session as
+    // draw_and_handle_gizmo() below.
+    drop_asset_at(const_cast<context&>(gs), scene_name, *asset, base, to_vec(ImGui::GetMousePos()));
   }
   ImGui::EndDragDropTarget();
 }
@@ -9796,7 +9794,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
   ImGui::PopClipRect();
   draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
-  handle_prefab_drop(s, screen_view, scene_key);
+  handle_asset_drop(s, screen_view, scene_key);
 #endif // GENIE_PLAYER_ONLY
 }
 

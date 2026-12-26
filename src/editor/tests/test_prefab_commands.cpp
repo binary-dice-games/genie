@@ -3,6 +3,7 @@
 // undoable prefab commands (spec/24_prefabs step 7).
 #include <gtest/gtest.h>
 
+#include "src/editor/asset_drop.hpp"
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/editor/prefab_commands.hpp"
@@ -298,11 +299,16 @@ std::vector<float> position_of(genie::object& o) {
   return pose ? pose->get_as<std::vector<float>>("position"_key) : std::vector<float>{};
 }
 
+std::optional<key_t> drop_enemy(genie::context& ctx, genie::vec2 screen_point) {
+  auto ref = genie::drop_asset_at(ctx, "Demo"_key, {"PrefabAsset", "enemy.prefab"}, drop_view(), screen_point);
+  return ref ? std::optional<key_t>{ref->object_id} : std::nullopt;
+}
+
 } // namespace
 
 TEST_F(PrefabCommandsTest, DropWithoutSelectionAddsATopLevelInstanceUnderTheCursor) {
   ctx_->editor_manager->clear_selection();
-  auto id = genie::drop_prefab_at(*ctx_, "Demo"_key, "enemy.prefab", drop_view(), {150.0f, 70.0f});
+  auto id = drop_enemy(*ctx_, {150.0f, 70.0f});
   ASSERT_TRUE(id);
   auto* dropped = demo().find_object(*id);
   ASSERT_NE(dropped, nullptr);
@@ -316,8 +322,8 @@ TEST_F(PrefabCommandsTest, DropWithoutSelectionAddsATopLevelInstanceUnderTheCurs
 TEST_F(PrefabCommandsTest, DropAddsChildrenOfTheSelectionAndKeepsItSelected) {
   static_cast<genie::pose_component*>(a_->find_component("PoseComponent"_key))->set_position(5.0f, 10.0f);
   ctx_->editor_manager->select(ref(*a_));
-  auto first = genie::drop_prefab_at(*ctx_, "Demo"_key, "enemy.prefab", drop_view(), {150.0f, 70.0f});
-  auto second = genie::drop_prefab_at(*ctx_, "Demo"_key, "enemy.prefab", drop_view(), {110.0f, 50.0f});
+  auto first = drop_enemy(*ctx_, {150.0f, 70.0f});
+  auto second = drop_enemy(*ctx_, {110.0f, 50.0f});
   ASSERT_TRUE(first);
   ASSERT_TRUE(second);
   auto sel = ctx_->editor_manager->current_selection();

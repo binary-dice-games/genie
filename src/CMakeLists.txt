@@ -527,6 +527,8 @@ add_library(genie_core STATIC
   editor/asset_files.cpp
   editor/object_templates.hpp
   editor/object_templates.cpp
+  editor/asset_drop.hpp
+  editor/asset_drop.cpp
   editor/editor_manager.hpp
   editor/command_text.cpp
   editor/editor_manager.cpp

@@ -75,7 +75,7 @@ class layers_window : public wish::form {
   void on_row_dropped(context& gs, const layer_row& target, const bison::dynamic& payload);
   /// @brief Move the layer @p dragged next to @p target.
   void reorder(context& gs, bison::key_t dragged, bison::key_t target, bool after);
-  void instantiate_dropped_prefab(context& gs, const bison::dynamic& payload);
+  void create_from_dropped_asset(context& gs, const bison::dynamic& payload);
 
   wish::ui_element_ptr list_ptr_;
   wish::ui_element_ptr scene_ptr_;
