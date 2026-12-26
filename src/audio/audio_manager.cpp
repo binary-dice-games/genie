@@ -11,6 +11,8 @@
 // MINIAUDIO_IMPLEMENTATION here too would double-define every symbol
 // against that library at link time.
 #include <miniaudio.h>
+#include <miniaudio_libvorbis.h>
+#include <vorbis/vorbisfile.h>
 #include "src/scripting/script_attributes.hpp"
 
 #include "src/audio/audio_manager.hpp"
@@ -205,7 +207,12 @@ constexpr ma_data_source_vtable kVideoPcmDataSourceVtable{
 // ── engine_impl ───────────────────────────────────────────────────────────────
 
 struct audio_manager::engine_impl {
+  // Opens and streams the sound files (init_resource_manager()); the engine
+  // uses it, so it goes last.
+  ma_resource_manager resources{};
   ma_engine engine{};
+  bool resources_initialized = false;
+  bool engine_initialized = false;
   bool has_real_device = false;
   // Set when the engine's device came from the default backend list, i.e.
   // possibly Web Audio in the browser build, created on the browser main
@@ -297,7 +304,10 @@ struct audio_manager::engine_impl {
       ma_sound_group_uninit(&music_bus);
       ma_sound_group_uninit(&master_bus);
     }
-    ma_engine_uninit(&engine);
+    if (engine_initialized)
+      ma_engine_uninit(&engine);
+    if (resources_initialized)
+      ma_resource_manager_uninit(&resources);
   }
 };
 
@@ -390,6 +400,69 @@ ma_vfs_callbacks g_genie_vfs{
     genie_vfs_tell,
     genie_vfs_info};
 
+// ── Ogg Vorbis ──────────────────────────────────────────────────────────────
+//
+// miniaudio decodes WAV, MP3 and FLAC by itself; Ogg Vorbis goes through its
+// upstream libvorbis backend (extern/miniaudio/extras/decoders/libvorbis).
+// miniaudio offers every file to a custom backend first, so this wrapper turns
+// away anything that is not Ogg before libvorbisfile searches it for a page.
+
+ma_result genie_vorbis_init(void* user, ma_read_proc on_read, ma_seek_proc on_seek, ma_tell_proc on_tell,
+    void* stream, const ma_decoding_backend_config* config, const ma_allocation_callbacks* allocation,
+    ma_data_source** out) {
+  char magic[4] = {};
+  size_t got = 0;
+  if (on_read(stream, magic, sizeof(magic), &got) != MA_SUCCESS || got != sizeof(magic) ||
+      std::memcmp(magic, "OggS", 4) != 0)
+    return MA_INVALID_FILE;
+  if (on_seek(stream, 0, ma_seek_origin_start) != MA_SUCCESS)
+    return MA_ERROR;
+  ma_data_source* source = nullptr;
+  const ma_result result =
+      ma_decoding_backend_libvorbis->onInit(user, on_read, on_seek, on_tell, stream, config, allocation, &source);
+  if (result != MA_SUCCESS)
+    return result;
+  // Chained streams may change their channel count midway, which the backend's
+  // read loop does not expect.
+  if (ov_streams(static_cast<OggVorbis_File*>(static_cast<ma_libvorbis*>(source)->vf)) != 1) {
+    ma_decoding_backend_libvorbis->onUninit(user, source, allocation);
+    return MA_INVALID_FILE;
+  }
+  *out = source;
+  return MA_SUCCESS;
+}
+
+void genie_vorbis_uninit(void* user, ma_data_source* source, const ma_allocation_callbacks* allocation) {
+  ma_decoding_backend_libvorbis->onUninit(user, source, allocation);
+}
+
+ma_decoding_backend_vtable g_genie_vorbis{genie_vorbis_init, nullptr, nullptr, nullptr, genie_vorbis_uninit};
+ma_decoding_backend_vtable* g_decoding_backends[] = {&g_genie_vorbis};
+
+// Opens @p file for decoding outside the engine, with the formats it plays.
+ma_result open_decoder(const std::filesystem::path& file, ma_format format, ma_decoder& out) {
+  ma_decoder_config config = ma_decoder_config_init(format, 0, 0); // the file's channels and rate
+  config.ppCustomBackendVTables = g_decoding_backends;
+  config.customBackendCount = static_cast<ma_uint32>(std::size(g_decoding_backends));
+  return ma_decoder_init_vfs(&g_genie_vfs, file.string().c_str(), &config, &out);
+}
+
+// The resource manager ma_engine_init() would create by itself, plus genie's
+// file system and decoding backends, which an engine config cannot pass on.
+// The caller sets config.decodedSampleRate once the engine's rate is known.
+ma_result init_resource_manager(ma_resource_manager& out) {
+  ma_resource_manager_config config = ma_resource_manager_config_init();
+  config.decodedFormat = ma_format_f32;
+  config.pVFS = &g_genie_vfs;
+  config.ppCustomDecodingBackendVTables = g_decoding_backends;
+  config.customDecodingBackendCount = static_cast<ma_uint32>(std::size(g_decoding_backends));
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+  config.jobThreadCount = 0;
+  config.flags |= MA_RESOURCE_MANAGER_FLAG_NO_THREADING;
+#endif
+  return ma_resource_manager_init(&config, &out);
+}
+
 } // namespace
 
 audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::filesystem::path resource_dir)
@@ -397,9 +470,12 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
       assets_(std::move(assets)),
       resource_dir_(std::move(resource_dir)),
       impl_(std::make_unique<engine_impl>()) {
+  ma_result result = init_resource_manager(impl_->resources);
+  if (result != MA_SUCCESS)
+    throw std::runtime_error("genie::audio_manager: failed to initialize the sound loader");
+  impl_->resources_initialized = true;
   ma_engine_config config = ma_engine_config_init();
-  config.pResourceManagerVFS = &g_genie_vfs;
-  ma_result result = MA_ERROR;
+  config.pResourceManager = &impl_->resources;
   run_on_browser_main_thread([&] { result = ma_engine_init(&config, &impl_->engine); });
   impl_->created_on_main_thread = result == MA_SUCCESS;
   if (result == MA_SUCCESS) {
@@ -412,7 +488,7 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
     // class doc comment's "Device-less degradation" section.
     ma_engine_config fallback = ma_engine_config_init();
     fallback.noDevice = MA_TRUE;
-    fallback.pResourceManagerVFS = &g_genie_vfs;
+    fallback.pResourceManager = &impl_->resources;
     fallback.channels = 2;
     fallback.sampleRate = 48000;
     result = ma_engine_init(&fallback, &impl_->engine);
@@ -420,6 +496,10 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   }
   if (result != MA_SUCCESS)
     throw std::runtime_error("genie::audio_manager: failed to initialize miniaudio engine");
+  impl_->engine_initialized = true;
+  // Sounds are resampled while decoding, not by the engine's cheaper pitch
+  // resampler. Nothing has been loaded yet, so no job reads this concurrently.
+  impl_->resources.config.decodedSampleRate = ma_engine_get_sample_rate(&impl_->engine);
   // Process-wide master volume (genie::config; the genie app's --mute sets
   // "audio.mute"). Applied to the engine's endpoint, so every source and
   // the music path follow it.
@@ -435,11 +515,9 @@ audio_manager::audio_manager(dynamic&& base, asset_manager_ptr assets, std::file
   ok = ok && ma_sound_group_init(&e.engine, 0, &e.sfx_bus, &e.spatial_group) == MA_SUCCESS;
   ok = ok && ma_sound_group_init(&e.engine, 0, &e.music_bus, &e.spatial_music_group) == MA_SUCCESS;
   ok = ok && ma_sound_group_init(&e.engine, 0, &e.music_bus, &e.music_group) == MA_SUCCESS;
-  if (!ok) {
-    // Groups are only uninitialized by ~engine_impl once all of them exist.
-    ma_engine_uninit(&impl_->engine);
+  // Groups are only uninitialized by ~engine_impl once all of them exist.
+  if (!ok)
     throw std::runtime_error("genie::audio_manager: failed to initialize sound groups");
-  }
   impl_->groups_initialized = true;
 }
 
@@ -890,7 +968,7 @@ bool audio_manager::start_preview(const std::filesystem::path& file, double seco
   // thread still counts the job in it, and the next stream at that address then
   // waits for its own job forever.
   ma_decoder probe;
-  if (ma_decoder_init_vfs(&g_genie_vfs, file.string().c_str(), nullptr, &probe) != MA_SUCCESS)
+  if (open_decoder(file, ma_format_unknown, probe) != MA_SUCCESS)
     return false;
   ma_decoder_uninit(&probe);
   // Not async: its format, which seeking needs, is known at once.
@@ -944,8 +1022,7 @@ std::optional<audio_manager::preview_position> audio_manager::preview() const {
 std::optional<waveform> read_waveform(
     const std::filesystem::path& file, std::size_t max_peaks, const std::atomic<bool>* cancel) {
   ma_decoder decoder;
-  const ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0); // the file's channels and rate
-  if (ma_decoder_init_vfs(&g_genie_vfs, file.string().c_str(), &config, &decoder) != MA_SUCCESS)
+  if (open_decoder(file, ma_format_f32, decoder) != MA_SUCCESS)
     return std::nullopt;
   max_peaks = std::max<std::size_t>(max_peaks & ~std::size_t{1}, 2);
 

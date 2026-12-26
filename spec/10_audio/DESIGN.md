@@ -18,7 +18,7 @@ limitations" below).
 Its high-level `ma_engine`/`ma_sound` API supplies everything genie needs
 directly: 3D spatialization (position, direction, attenuation model,
 distance range), a mixing graph with bus-style `ma_sound_group`s, built-in
-WAV/MP3/FLAC decoding (no extra codec dependency), and time-based volume
+WAV/MP3/FLAC decoding (see "Sound formats"), and time-based volume
 fades (`ma_sound_set_fade_in_milliseconds`) applied continuously by
 miniaudio's own internal mixing thread — genie's own code never manually
 interpolates a fade.
@@ -29,12 +29,39 @@ regardless of renderer, but is never wired to a browser client's own
 speakers — the device-less degradation described below happens to cover
 this case too, with no renderer-specific code anywhere.
 
+## Sound formats
+
+Compressed sounds are decoded at runtime, as they stream, on every platform
+including the browser. No codec is proprietary and none needs a system package.
+
+| Format | Decoder |
+|---|---|
+| WAV, MP3, FLAC | Built into miniaudio (public domain; the MP3 patents have expired). |
+| Ogg Vorbis (`.ogg`) | libvorbis/libvorbisfile (`extern/vorbis`, BSD), the video decoder's library, through miniaudio's own `miniaudio_libvorbis` backend. |
+
+- miniaudio ships no compiled-in Vorbis decoder: it is a *custom decoding
+  backend*, which `ma_engine_config` cannot pass on. `audio_manager` therefore
+  creates the `ma_resource_manager` itself, configured like the one the engine
+  would have made. Its `decodedSampleRate` is set after `ma_engine_init()`,
+  once the device's rate is known, so sounds are still resampled while
+  decoding.
+- miniaudio offers every file to a custom backend first. A thin wrapper checks
+  for `"OggS"` before libvorbisfile gets the file, and refuses chained Ogg
+  files, whose channel count may change midway.
+- `XiphVideo.cmake` is included before `extern/miniaudio`, so that
+  `miniaudio_libvorbis` links genie's `vorbisfile` and not a system one.
+- Not supported: Opus (free, but it would add two submodules, `opus` and
+  `opusfile`, for little over Vorbis at game bitrates) and AAC/WMA
+  (patent-encumbered). Convert them once when authoring
+  (docs/importing.md "Sounds"); there is no import tool.
+
 ## `sound_asset` (`src/assets/sound_asset.hpp/.cpp`)
 
 See [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for the generic
 `asset`/`asset_manager` contract. Field: `"path"` only. `load_contents()`
 does a **cheap magic-bytes validation only** (`"RIFF"`/`"WAVE"`, an MP3
-frame-sync/`"ID3"` tag, or `"fLaC"`) — never a real miniaudio decode: the
+frame-sync/`"ID3"` tag, `"fLaC"`, or an Ogg page starting a Vorbis stream,
+so Opus in an `.ogg` file fails to load instead of staying silent) — never a real miniaudio decode: the
 real, expensive resource (an actual `ma_sound`) is created later, lazily, by
 whichever thread actually plays it (`audio_manager`'s tick), never on
 `asset_manager`'s background worker. Deliberately **no** `is_music`/

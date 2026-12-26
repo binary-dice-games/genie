@@ -9,6 +9,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
+#include "src/audio/tests/sound_test_clips.hpp"
 #include "src/audio/tests/test_support.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/scene/audio_listener.hpp"
@@ -105,9 +106,12 @@ struct AudioManagerTest : public ::testing::Test {
   }
 
   std::string write_sandboxed_wav(const std::string& rel_path, std::uint32_t sample_rate, std::uint32_t frame_count) {
+    return write_sandboxed_bytes(rel_path, make_sine_wav(sample_rate, frame_count));
+  }
+
+  std::string write_sandboxed_bytes(const std::string& rel_path, const std::vector<std::uint8_t>& bytes) {
     auto full = resource_dir / rel_path;
     std::filesystem::create_directories(full.parent_path());
-    auto bytes = make_sine_wav(sample_rate, frame_count);
     std::ofstream out(full, std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return rel_path;
@@ -174,29 +178,37 @@ TEST_F(AudioManagerTest, AutoplaySourceStartsAndSelfStopsWhenFinished) {
   if (!audio->debug_has_real_device())
     GTEST_SKIP() << "no Web Audio device to drive the mixer";
 #endif
-  auto path = write_sandboxed_wav("sfx/short.wav", 48000, 48000 / 20); // 50ms clip
-  ASSERT_TRUE(load_sound(path));
+  const std::string paths[] = {
+      write_sandboxed_wav("sfx/short.wav", 48000, 48000 / 20), // 50ms clip
+      write_sandboxed_bytes("sfx/short.flac", genie_test::kFlacClip),
+      write_sandboxed_bytes("sfx/short.mp3", genie_test::kMp3Clip),
+      write_sandboxed_bytes("sfx/short.ogg", genie_test::make_vorbis_clip(48000, 1, 48000 / 20)),
+  };
+  for (const std::string& path : paths) {
+    SCOPED_TRACE(path);
+    ASSERT_TRUE(load_sound(path));
 
-  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
-  auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
-  auto& src = add_audio_source(*obj);
-  src.set_sound_name(path);
-  (*obj->find_component("AudioSourceComponent"_key))["autoplay"_key] = true;
-  lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto obj = make_object_with_pose("Source", 0.0f, 0.0f);
+    auto& src = add_audio_source(*obj);
+    src.set_sound_name(path);
+    (*obj->find_component("AudioSourceComponent"_key))["autoplay"_key] = true;
+    lyr->add_object("Source"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
 
-  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
-  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
 
-  audio->tick(*sc);
-  EXPECT_EQ(audio->debug_live_source_count(), 1u);
-  EXPECT_EQ((*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id, "playing"_key.id);
+    audio->tick(*sc);
+    EXPECT_EQ(audio->debug_live_source_count(), 1u);
+    EXPECT_EQ((*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id, "playing"_key.id);
 
-  tick_until(*sc, /*max_ticks=*/50, [&] {
-    return (*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id == "stopped"_key.id;
-  });
+    tick_until(*sc, /*max_ticks=*/50, [&] {
+      return (*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id == "stopped"_key.id;
+    });
 
-  EXPECT_EQ((*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id, "stopped"_key.id);
-  EXPECT_EQ(audio->debug_live_source_count(), 0u);
+    EXPECT_EQ((*obj->find_component("AudioSourceComponent"_key))["play_state"_key].as<bison::key_t>().id, "stopped"_key.id);
+    EXPECT_EQ(audio->debug_live_source_count(), 0u);
+  }
 }
 
 TEST_F(AudioManagerTest, ExplicitPlayPauseStopDriveTransitionsAcrossTicks) {
@@ -536,4 +548,55 @@ TEST_F(AudioManagerTest, AWaveformNeedsADecodableFileAndCanBeCancelled) {
   EXPECT_FALSE(genie::read_waveform(resource_dir / "missing.wav"));
   const std::atomic<bool> cancel{true};
   EXPECT_FALSE(genie::read_waveform(resource_dir / write_sandboxed_wav("sfx/c.wav", 8000, 8000), 100, &cancel));
+}
+
+// ── Compressed formats (spec/10_audio "Sound formats") ───────────────────────
+
+TEST_F(AudioManagerTest, CompressedSoundsDecode) {
+  const struct {
+    const char* file;
+    std::vector<std::uint8_t> bytes;
+    std::uint32_t sample_rate, channels;
+    double seconds, length_tolerance;
+    float amplitude;
+  } cases[] = {
+      {"sfx/clip.flac", genie_test::kFlacClip, 8000, 1, 0.25, 1e-6, 0.125f},
+      // An MP3 is padded to whole frames of 72 ms, plus the encoder's delay.
+      {"sfx/clip.mp3", genie_test::kMp3Clip, 8000, 1, 0.25, 0.25, 0.125f},
+      {"sfx/clip.ogg", genie_test::make_vorbis_clip(22050, 2, 11025), 22050, 2, 0.5, 1e-6, 0.25f},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.file);
+    ASSERT_FALSE(c.bytes.empty());
+    const std::string path = write_sandboxed_bytes(c.file, c.bytes);
+    EXPECT_TRUE(load_sound(path));
+    const auto wave = genie::read_waveform(resource_dir / path, 100);
+    ASSERT_TRUE(wave);
+    EXPECT_EQ(wave->sample_rate, c.sample_rate);
+    EXPECT_EQ(wave->channels, c.channels);
+    EXPECT_NEAR(wave->seconds, c.seconds, c.length_tolerance);
+    const auto& middle = wave->peaks[wave->peaks.size() / 2];
+    EXPECT_NEAR(middle.high, c.amplitude, 0.03f);
+    EXPECT_NEAR(middle.low, -c.amplitude, 0.03f);
+  }
+}
+
+TEST_F(AudioManagerTest, AnOggVorbisPreviewPlaysSeeksAndEnds) {
+  const auto file = resource_dir /
+      write_sandboxed_bytes("music/theme.ogg", genie_test::make_vorbis_clip(8000, 1, 8000 * 20));
+  ASSERT_TRUE(audio->start_preview(file, 5.0));
+  EXPECT_NEAR(audio->preview()->seconds, 5.0, 1.5);
+  audio->seek_preview(19.9);
+  for (int i = 0; i < 1000 && !audio->preview()->ended; ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  EXPECT_TRUE(audio->preview()->ended);
+}
+
+TEST_F(AudioManagerTest, BrokenOrChainedOggFilesDoNotDecode) {
+  auto clip = genie_test::make_vorbis_clip(8000, 1, 8000);
+  const std::vector<std::uint8_t> header(clip.begin(), clip.begin() + 100);
+  EXPECT_FALSE(genie::read_waveform(resource_dir / write_sandboxed_bytes("sfx/cut.ogg", header)));
+  const auto second = genie_test::make_vorbis_clip(8000, 2, 8000, /*serial=*/2);
+  clip.insert(clip.end(), second.begin(), second.end());
+  EXPECT_FALSE(genie::read_waveform(resource_dir / write_sandboxed_bytes("sfx/chained.ogg", clip)));
 }

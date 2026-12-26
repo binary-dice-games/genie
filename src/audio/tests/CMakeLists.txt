@@ -5,4 +5,5 @@ genie_add_test(genie_audio_tests test_miniaudio_smoke.cpp test_audio_classes.cpp
 # miniaudio is linked PRIVATE into genie_core (audio_manager.hpp is
 # pimpl'd, so no other consumer of genie_core needs the header) -- this
 # test needs its own explicit link to see miniaudio's include directory.
-target_link_libraries(genie_audio_tests PRIVATE miniaudio)
+# sound_test_clips.hpp encodes Ogg Vorbis clips with libvorbisenc.
+target_link_libraries(genie_audio_tests PRIVATE miniaudio Vorbis::vorbisenc Vorbis::vorbis Ogg::ogg)

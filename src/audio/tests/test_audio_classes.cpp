@@ -10,6 +10,7 @@
 
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/sound_asset.hpp"
+#include "src/audio/tests/sound_test_clips.hpp"
 #include "src/audio/tests/test_support.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/scene/audio_listener.hpp"
@@ -136,6 +137,24 @@ TEST_F(AudioClassesTest, LoadContentsAcceptsABareMpegFrameSyncMp3File) {
     out.write(reinterpret_cast<char*>(bytes), sizeof(bytes));
   }
   EXPECT_TRUE(sound->load_contents(path));
+  std::filesystem::remove(path);
+}
+
+TEST_F(AudioClassesTest, LoadContentsAcceptsOggOnlyWithVorbisInIt) {
+  auto sound = dynamic::instantiate<genie::sound_asset>("genie"_key, "SoundAsset"_key);
+  auto path = std::filesystem::temp_directory_path() / "genie_sound_asset_test.ogg";
+  std::vector<std::uint8_t> ogg = genie_test::make_vorbis_clip(8000, 1, 800);
+  ASSERT_GT(ogg.size(), 36u);
+  const auto write = [&] {
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(ogg.data()), static_cast<std::streamsize>(ogg.size()));
+  };
+  write();
+  EXPECT_TRUE(sound->load_contents(path));
+  const std::string opus = "OpusHead"; // Opus shares the container
+  std::copy(opus.begin(), opus.end(), ogg.begin() + 28);
+  write();
+  EXPECT_FALSE(sound->load_contents(path));
   std::filesystem::remove(path);
 }
 

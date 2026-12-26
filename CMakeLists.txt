@@ -156,6 +156,12 @@ set(CIVETWEB_THREAD_STACK_SIZE 4194304 CACHE STRING "civetweb thread stack size 
 # examples and bindings.
 add_subdirectory(extern/wish EXCLUDE_FROM_ALL)
 
+# Ogg/Vorbis/Theora (spec/16_video/DESIGN.md): the video decoders and the Ogg
+# Vorbis sound decoder, built on every platform including the browser. Before
+# miniaudio, which builds its miniaudio_libvorbis target on the `vorbisfile`
+# target when there is one (and looks for a system copy otherwise).
+include(cmake/XiphVideo.cmake)
+
 # miniaudio (spec/10_audio/DESIGN.md): genie's own submodule -- wish has no use
 # for it, so it is vendored directly here rather than through extern/wish,
 # unlike stb_image (reused from wish's own target). Unlike stb, miniaudio ships
@@ -167,8 +173,9 @@ set(MINIAUDIO_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(MINIAUDIO_INSTALL OFF CACHE BOOL "" FORCE)
+set(MINIAUDIO_NO_LIBVORBIS OFF CACHE BOOL "" FORCE)
 add_subdirectory(extern/miniaudio EXCLUDE_FROM_ALL)
-set_target_properties(miniaudio PROPERTIES FOLDER extern)
+set_target_properties(miniaudio miniaudio_libvorbis PROPERTIES FOLDER extern)
 
 # box2d (spec/11_physics/DESIGN.md): genie's own submodule, like miniaudio --
 # wish has no use for it either. Box2D ships a real upstream CMakeLists.txt
@@ -181,10 +188,6 @@ set_target_properties(miniaudio PROPERTIES FOLDER extern)
 # out of genie's build.
 add_subdirectory(extern/box2d EXCLUDE_FROM_ALL)
 set_target_properties(box2d PROPERTIES FOLDER extern)
-
-# Ogg/Vorbis/Theora (spec/16_video/DESIGN.md): the video decoders, built on
-# every platform including the browser.
-include(cmake/XiphVideo.cmake)
 
 # ENet (spec/39_networking/DESIGN.md section 5): the UDP network driver's
 # transport, MIT, pinned to a release. Its own CMakeLists only sets
