@@ -89,6 +89,25 @@ class ImportTest(unittest.TestCase):
         return (f'<layer name="{name}" width="16" height="16" {extra}><data encoding="csv">'
                 f'<chunk x="{x}" y="{y}" width="16" height="16">{",".join(map(str, data))}</chunk></data></layer>')
 
+    def request(self, source, **request):
+        """Runs the importer the way the asset pipeline does."""
+        report = os.path.join(self.dir, "report.json")
+        path = self.write("request.json", json.dumps({
+            "sources": [source], "name": "cave", "options": {}, "base_dir": self.dir, "assets": self.assets,
+            "report": report, **request}))
+        code = tmx_import.main(["--request", path])
+        if code:
+            return code, None
+        with open(report, encoding="utf-8") as f:
+            return code, [os.path.basename(p) for p in json.load(f)["inputs"]]
+
+    def test_request_reports_every_file_read(self):
+        self.write("tiles.tsx", f"<tileset {TSX_ATTRS}>{TSX_BODY}</tileset>")
+        level = self.write("level.tmx", '<map orientation="orthogonal" tilewidth="4" tileheight="4" infinite="1">'
+                           f'<tileset firstgid="1" source="tiles.tsx"/>{self.csv_layer("Floor", [1, 2])}</map>')
+        self.assertEqual(self.request(level), (0, ["level.tmx", "tiles.tsx", "sheet_color.png"]))
+        self.assertTrue(os.path.exists(os.path.join(self.assets, "prefabs/cave.prefab")))
+
     def test_images_tileset_and_sidecars(self):
         tmx_import.import_file(self.tmx(self.csv_layer("Floor", [1, 2, 3, 4])), self.assets)
         meta = self.load("textures/level.meta")

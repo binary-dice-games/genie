@@ -26,10 +26,19 @@ import math
 import os
 import re
 import sys
+import struct
 import tempfile
+import urllib.parse
 
-import numpy as np
-from PIL import Image
+import import_request
+
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError as error:
+    if __name__ != "__main__":
+        raise
+    import_request.missing_module(error, "bpy numpy Pillow OpenEXR")
 
 IMPORT_TAG = "imported:glb"
 CHANNEL_WORDS = ("color", "albedo", "normal", "depth")
@@ -52,6 +61,10 @@ GPU_BACKENDS = ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL")  # the faster first
 
 class ImportError_(Exception):
     """A malformed or unsupported input."""
+
+
+class MissingModule(ImportError_):
+    """Blender is not installed."""
 
 
 def warn(message):
@@ -297,6 +310,7 @@ def load_rig(lights, sun):
         rig = {"sky": sky, "lights": [{"type": "sun", "azimuth": sun[0], "elevation": sun[1], "strength": 3.0,
                                        "color": [1.0, 0.95, 0.85]}]}
     else:
+        import_request.note_input(lights)
         try:
             with open(lights, encoding="utf-8") as f:
                 rig = json.load(f)
@@ -317,6 +331,25 @@ def load_rig(lights, sun):
 
 def suns_of(rig):
     return [sun_vector(l.get("azimuth", 0), l["elevation"]) for l in rig["lights"] if l["type"] == "sun"]
+
+
+def referenced_files(source):
+    """The files model @p source names: a `.gltf` keeps its buffers and textures
+    beside it. Empty for a file that cannot be read; loading it reports that."""
+    try:
+        with open(source, "rb") as f:
+            data = f.read(20)
+            if data[:4] == b"glTF":
+                data = f.read(struct.unpack_from("<I", data, 12)[0])
+            else:
+                data += f.read()
+        document = json.loads(data)
+        entries = document.get("buffers", []) + document.get("images", [])
+        uris = [e["uri"] for e in entries if "uri" in e]
+    except (OSError, ValueError, struct.error, AttributeError, TypeError):
+        return []
+    folder = os.path.dirname(os.path.abspath(source))
+    return [os.path.normpath(os.path.join(folder, urllib.parse.unquote(u))) for u in uris if not u.startswith("data:")]
 
 
 # ── Rendering (Blender) ──────────────────────────────────────────────────────
@@ -351,7 +384,7 @@ class Model:
             import addon_utils
             import OpenEXR
         except ImportError as e:
-            raise ImportError_(f"{e}; run: pip install bpy numpy Pillow OpenEXR (bpy wants Python 3.13)") from e
+            raise MissingModule(f"{e}; run: pip install bpy numpy Pillow OpenEXR (bpy wants Python 3.13)") from e
         self.bpy, self.exr = bpy, OpenEXR
         with quiet():
             bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -798,6 +831,8 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
             raise ImportError_(f"{option} must be positive")
     if not os.path.isfile(source):
         raise ImportError_(f"{source}: no such file")
+    for path in [source, *referenced_files(source)]:
+        import_request.note_input(path)
     name = sanitize(name or os.path.splitext(os.path.basename(source))[0])
     if name.lower() in CHANNEL_WORDS:  # would be read as the channel token
         name += "-model"
@@ -958,7 +993,10 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Render 3D models into genie sprites and tilesets.")
+    argv = sys.argv[1:] if argv is None else argv
+    if len(argv) == 2 and argv[0] == "--request":
+        return import_request.run(argv[1], main, {"lights": ("sun", "model")})
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Render 3D models into genie sprites and tilesets.")
     parser.add_argument("input", help=".glb or .gltf file")
     parser.add_argument("--assets", required=True, help="the project's assets/ directory")
     parser.add_argument("--name", help="asset name (default: the file name)")
@@ -995,6 +1033,9 @@ def main(argv=None):
     args["filtering"] = args.pop("filter")
     try:
         written = import_file(args.pop("input"), args.pop("assets"), **args)
+    except MissingModule as e:
+        print(f"error: {e}", file=sys.stderr)
+        return import_request.EXIT_MISSING_MODULE
     except (ImportError_, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
