@@ -14,6 +14,7 @@
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/rmi/shared/ids.hpp"
 
@@ -186,4 +187,60 @@ TEST_F(ImagePivotSyncTest, UnresolvedImageKeepsLastPivot) {
   mesh_of(*obj).set_image("textures/demo.atlas#missing");
   genie::sync_image_pivots(*sc, *assets);
   EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.9375f);
+}
+
+TEST_F(ImagePivotSyncTest, RawFieldWritesChangeTheShownImage) {
+  auto obj = add_object("Hero");
+  auto& mesh = mesh_of(*obj);
+  mesh.set_image("textures/demo.atlas#tree");
+  link(obj, "Hero");
+  ASSERT_TRUE(sync_until_resolved(*obj));
+  ASSERT_TRUE(genie::shown_image(*obj, mesh, assets.get()));
+  EXPECT_EQ(genie::shown_image(*obj, mesh, assets.get()).entry->name, "tree");
+
+  mesh["image"_key] = std::string{"textures/demo.atlas#hero_walk_02"};
+  EXPECT_EQ(genie::shown_image(*obj, mesh, assets.get()).entry->name, "hero_walk_02");
+  mesh.set_localized_image(std::string{"textures/demo.atlas#tree"});
+  EXPECT_EQ(genie::shown_image(*obj, mesh, assets.get()).entry->name, "tree");
+  mesh["image"_key] = std::string{};
+  EXPECT_FALSE(genie::shown_image(*obj, mesh, assets.get()));
+}
+
+TEST_F(ImagePivotSyncTest, EditModeFollowsTheAnimationField) {
+  auto obj = add_object("Hero");
+  add_anim(*obj, "walk");
+  mesh_of(*obj).set_image("textures/demo.atlas#tree");
+  link(obj, "Hero");
+  ASSERT_TRUE(sync_until_resolved(*obj));
+  EXPECT_EQ(genie::shown_image(*obj, mesh_of(*obj), assets.get()).entry->name, "hero_walk_01");
+
+  auto& anim = *obj->find_component("AnimatedSpriteComponent"_key);
+  anim["animation"_key] = std::string{};
+  genie::sync_image_pivots(*sc, *assets);
+  EXPECT_EQ(genie::shown_image(*obj, mesh_of(*obj), assets.get()).entry->name, "tree");
+}
+
+TEST_F(ImagePivotSyncTest, AReloadedAtlasShowsTheSameNames) {
+  auto obj = add_object("Hero");
+  add_anim(*obj, "walk");
+  link(obj, "Hero");
+  ASSERT_TRUE(sync_until_resolved(*obj));
+  anim_mgr->debug_step(*sc, 0.0f);
+  anim_mgr->debug_step(*sc, 1.0f); // frame 02 at 1 fps
+  auto& mesh = mesh_of(*obj);
+  ASSERT_EQ(genie::shown_image(*obj, mesh, assets.get()).entry->name, "hero_walk_02");
+
+  // Rebaked with another image first, so every image number moves.
+  auto* atlas = mesh.resolved_atlas(*assets);
+  write("textures/demo.atlas", genie::test::baked_atlas(R"({
+    "page_size": 256, "channels": {"albedo": 1}, "images": [
+    {"name": "a", "page": 0, "x": 0, "y": 32, "w": 8, "h": 8},
+    {"name": "hero_walk_02", "page": 0, "x": 32, "y": 0, "w": 16, "h": 32, "anim": "hero_walk", "frame": 2},
+    {"name": "hero_walk_01", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32, "anim": "hero_walk", "frame": 1}
+  ]})"));
+  ASSERT_TRUE(atlas->load_contents(resource_dir / "textures/demo.atlas"));
+  const auto shown = genie::shown_image(*obj, mesh, assets.get());
+  ASSERT_TRUE(shown);
+  EXPECT_EQ(shown.entry->name, "hero_walk_02");
+  EXPECT_FLOAT_EQ(shown.entry->pixel_size.x, 16.0f);
 }

@@ -14,3 +14,8 @@ add_executable(genie_bench_physics bench_physics.cpp)
 target_include_directories(genie_bench_physics PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(genie_bench_physics PRIVATE genie_engine)
 set_target_properties(genie_bench_physics PROPERTIES FOLDER tests)
+
+add_executable(genie_bench_sprites bench_sprites.cpp)
+target_include_directories(genie_bench_sprites PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(genie_bench_sprites PRIVATE genie_engine genie_toolchains GTest::gtest)
+set_target_properties(genie_bench_sprites PROPERTIES FOLDER tests)

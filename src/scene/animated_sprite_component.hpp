@@ -8,7 +8,7 @@
 #pragma once
 
 #include "src/assets/asset_manager.hpp"
-#include "src/assets/atlas_asset.hpp"
+#include "src/assets/atlas_ref.hpp"
 #include "src/scene/component.hpp"
 
 #include <memory>
@@ -53,7 +53,7 @@ namespace bdg::genie {
  *
  * The frames are shown by the owning object's `SpriteComponent`:
  * `animation_manager` points the mesh at the current frame
- * (`sprite_component::set_frame_image()`), and the mesh's own tint, emissive
+ * (`sprite_component::show_frame()`), and the mesh's own tint, emissive
  * and shader apply to it (spec/42_sprite_surface/DESIGN.md section 3.2).
  *
  * **Holds zero live playback state** -- no current frame index or elapsed
@@ -77,7 +77,7 @@ class animated_sprite_component : public component {
 
   /// @brief Manual `clone_ptr()` override so an `animated_sprite_component`
   ///        clone stays an `animated_sprite_component` (see `component`'s doc
-  ///        comment). `resolved_atlas_` is intentionally not copied: it's a
+  ///        comment). `source_` is intentionally not copied: it's a
   ///        lazy cache, not part of the component's data.
   bison::dynamic_ptr clone_ptr() const override {
     bison::dynamic_ptr result{std::make_shared<animated_sprite_component>(bison::dynamic{})};
@@ -91,14 +91,17 @@ class animated_sprite_component : public component {
 
   /**
    * @brief The `atlas_asset` named by the part of `"image"` before `#`,
-   *        resolving and caching it via @p manager on first access (or
-   *        after `set_image()` changes `"image"`), using
-   *        `asset_manager::load()` rather than `find()` (a freshly-set
-   *        `"image"` reference has nothing else priming the cache).
+   *        loaded through @p manager on first use (`source()`).
    * @return The resolved asset, or `nullptr` if `"image"` is empty, has no
    *         `#`, or the atlas path doesn't resolve.
    */
   atlas_asset* resolved_atlas(asset_manager& manager);
+
+  /// @brief The selected animation, or the base image when none is selected,
+  ///        resolved (spec/64_directional_sprites/DESIGN.md section 5.2). The
+  ///        names are compared with the resolved ones on every call, so raw
+  ///        field writes are picked up.
+  const atlas_ref& source(asset_manager& manager);
 
   /// @brief The base image name (the part of `"image"` after `#`), e.g.
   ///        `"enemy"`. Empty if `"image"` is unset or malformed.
@@ -108,10 +111,8 @@ class animated_sprite_component : public component {
   ///        `"image"` is unset or malformed.
   std::string atlas_path() const;
 
-  /// @brief Cached `get_as<std::string>("animation"_key, "")`.
-  std::string animation() const {
-    return cached_field_or<std::string>(*this, animation_field_, bison::key_t{"animation"}, std::string{});
-  }
+  /// @brief The `"animation"` field, or an empty string.
+  const std::string& animation() const;
   /// @brief Cached `get_as<bool>("playing"_key, true)`.
   bool playing() const { return cached_field_or<bool>(*this, playing_field_, bison::key_t{"playing"}, true); }
   /// @brief Cached `get_as<bool>("loop"_key, true)`.
@@ -126,7 +127,7 @@ class animated_sprite_component : public component {
   }
 
  private:
-  std::shared_ptr<atlas_asset> resolved_atlas_;
+  atlas_ref source_;
 
   mutable bison::field* image_field_ = nullptr;
   mutable bison::field* animation_field_ = nullptr;

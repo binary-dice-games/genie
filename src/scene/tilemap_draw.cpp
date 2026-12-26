@@ -42,24 +42,18 @@ uint64_t float_bits(float f) {
   return u;
 }
 
-vec2 image_size_px(const atlas_asset& atlas, const atlas_image_entry& entry) {
-  const vec2 page = atlas.page_size();
-  return {(entry.uv.max.x - entry.uv.min.x) * page.x, (entry.uv.max.y - entry.uv.min.y) * page.y};
-}
-
 bool sorts_per_tile(object& obj) {
   auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
   return map && map->sort_per_tile();
 }
 
 /// @brief What each tile id of a map draws at one time, looked up once per
-///        id: many cells of a large map share a few ids, and the atlas lookup
-///        hashes an image name.
+///        id: many cells of a large map share a few ids.
 class tile_images {
  public:
   struct entry {
     const tile_def* tile = nullptr;
-    const std::string* image = nullptr; ///< Null: nothing to draw.
+    int32_t image = -1; ///< Negative: nothing to draw.
     vec2 size_px{};
   };
 
@@ -72,11 +66,9 @@ class tile_images {
       entry& e = it->second;
       e.tile = ts_.tile(id);
       if (e.tile) {
-        const std::string& image = tile_frame_image(*e.tile, atlas_, time_, loop_);
-        if (auto found = atlas_.find_image(image)) {
-          e.image = &image;
-          e.size_px = image_size_px(atlas_, *found);
-        }
+        e.image = ts_.image_at(*e.tile, atlas_, time_, loop_);
+        if (e.image >= 0)
+          e.size_px = atlas_.image(e.image).pixel_size;
       }
     }
     return it->second;
@@ -160,7 +152,7 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager) {
     stamp = mix(stamp, float_bits(cell.x));
     stamp = mix(stamp, float_bits(cell.y));
     // Page and mirror: a replicated write to them bypasses set_page().
-    stamp = mix(stamp, std::hash<std::string>{}(map.page()));
+    stamp = mix(stamp, std::hash<std::string>{}(map.active_page()));
     const vec2 pivot = map.flip_pivot();
     stamp = mix(stamp, (map.flip_x() ? 1u : 0u) | (map.flip_y() ? 2u : 0u));
     stamp = mix(stamp, float_bits(pivot.x));
@@ -233,14 +225,8 @@ rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 i
 const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop) {
   if (!tile.animation.empty()) {
     const auto& frames = atlas.animation_frames(tile.animation);
-    if (!frames.empty()) {
-      const double rate = tile.frame_rate > 0 ? tile.frame_rate : 8.0;
-      const auto index = static_cast<int64_t>(std::floor(time_seconds * rate));
-      const auto count = static_cast<int64_t>(frames.size());
-      // A negative time (a negative "time_offset") loops backwards from 0.
-      return frames[static_cast<size_t>(
-          loop ? (index % count + count) % count : std::clamp<int64_t>(index, 0, count - 1))];
-    }
+    if (!frames.empty())
+      return frames[static_cast<size_t>(tile_frame_at(tile, static_cast<int32_t>(frames.size()), time_seconds, loop))];
   }
   return tile.image;
 }
@@ -273,6 +259,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   const vec2 tile_size = ts->definition().grid.tile_size;
   const transform2d world = map.draw_transform();
   const std::optional<float> near_row = ground ? view.near_row : std::nullopt;
+  const tilemap_component::page_ref page = map.shown_page(view.heading);
   view_2d turned;
   turned.heading = view.heading;
   const auto oh = map.overhang();
@@ -285,7 +272,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   };
   std::vector<cell_entry> cells;
   for (tile_coord chunk : distinct_chunks(chunks)) {
-    const int32_t* ids = map.chunk_tiles(chunk);
+    const int32_t* ids = map.chunk_tiles(chunk, {}, page);
     if (!ids)
       continue;
     const rect bounds = grid.chunk_bounds(chunk);
@@ -320,7 +307,7 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   out.reserve(cells.size());
   for (const cell_entry& c : cells) {
     const tile_images::entry& e = images(c.id);
-    if (!e.image)
+    if (e.image < 0)
       continue;
     rect local = tile_image_rect(grid, tile_size, c.cell, e.size_px);
     if (c.test && !world.transform_rect(local).intersects(visible_world))
@@ -336,11 +323,13 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
   return out;
 }
 
-std::vector<tile_draw> tile_at(const tilemap_component& map, tile_coord cell, double time_seconds) {
-  return tiles_at(map, {cell}, time_seconds);
+std::vector<tile_draw> tile_at(
+    const tilemap_component& map, tile_coord cell, double time_seconds, view_heading heading) {
+  return tiles_at(map, {cell}, time_seconds, heading);
 }
 
-std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<tile_coord>& cells, double time_seconds) {
+std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<tile_coord>& cells,
+    double time_seconds, view_heading heading) {
   std::vector<tile_draw> out;
   const tileset_asset* ts = map.cached_tileset();
   const atlas_asset* atlas = map.cached_atlas();
@@ -351,30 +340,32 @@ std::vector<tile_draw> tiles_at(const tilemap_component& map, const std::vector<
   tile_images images(*ts, *atlas, map.tile_time(time_seconds), map.loop());
   const tile_grid grid = map.grid(ts);
   const vec2 tile_size = ts->definition().grid.tile_size;
+  const tilemap_component::page_ref page = map.shown_page(heading);
   out.reserve(cells.size());
   for (tile_coord cell : cells) {
-    const tile_images::entry& e = images(map.get_tile(cell));
-    if (e.image)
+    const tile_images::entry& e = images(map.get_tile(cell, page));
+    if (e.image >= 0)
       out.push_back({cell, e.tile->id, e.image, tile_image_rect(grid, tile_size, cell, e.size_px)});
   }
   return out;
 }
 
-int tile_stack_rows(const tilemap_component& map, tile_coord cell) {
+int tile_stack_rows(const tilemap_component& map, tile_coord cell, const tilemap_component::page_ref& page) {
   const tileset_asset* ts = map.cached_tileset();
-  return loaded(ts) ? tile_stack_rows(map, ts, cell) : 0;
+  return loaded(ts) ? tile_stack_rows(map, ts, cell, page) : 0;
 }
 
-int tile_stack_rows(const tilemap_component& map, const tileset_asset* ts, tile_coord cell) {
+int tile_stack_rows(const tilemap_component& map, const tileset_asset* ts, tile_coord cell,
+    const tilemap_component::page_ref& page) {
   if (!ts || map.flip_y())
     return 0;
-  const tile_def* t = ts->tile(map.get_tile(cell));
+  const tile_def* t = ts->tile(map.get_tile(cell, page));
   const tile_group* g = t ? ts->group(t->group) : nullptr;
   if (!g || g->kind != tile_group_kind::Stamp)
     return 0;
   int rows = 0;
   for (;;) {
-    const tile_def* below = ts->tile(map.get_tile({cell.x, cell.y + rows + 1}));
+    const tile_def* below = ts->tile(map.get_tile({cell.x, cell.y + rows + 1}, page));
     if (!below || below->group != t->group || below->stamp_cell[0] != t->stamp_cell[0] ||
         below->stamp_cell[1] != t->stamp_cell[1] + rows + 1)
       return rows;
@@ -382,18 +373,18 @@ int tile_stack_rows(const tilemap_component& map, const tileset_asset* ts, tile_
   }
 }
 
-float tile_floor_y(const tilemap_component& map, tile_coord cell) {
+float tile_floor_y(const tilemap_component& map, tile_coord cell, const tilemap_component::page_ref& page) {
   const tileset_asset* ts = map.cached_tileset();
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
   // A one-card tile sprite stands on the bottom edge of all its tiles
   // (spec/56_scene_grid/DESIGN.md 3.5).
   if (map.tile_sprite() && !map.sort_per_tile()) {
-    if (const auto b = map.bounds()) {
+    if (const auto b = map.bounds(page)) {
       const rect lower = grid.cell_bounds({(*b)[0], map.flip_y() ? (*b)[1] : (*b)[3]});
       return map.flip_y() ? lower.min.y : lower.max.y;
     }
   }
-  const rect bounds = grid.cell_bounds({cell.x, cell.y + tile_stack_rows(map, cell)});
+  const rect bounds = grid.cell_bounds({cell.x, cell.y + tile_stack_rows(map, cell, page)});
   return map.flip_y() ? bounds.min.y : bounds.max.y;
 }
 
@@ -401,22 +392,23 @@ vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_headin
   const tileset_asset* ts = map.cached_tileset();
   const tile_grid grid = map.grid(loaded(ts) ? ts : nullptr);
   const rect bounds = grid.cell_bounds(cell);
+  const tilemap_component::page_ref page = map.shown_page(heading);
   float x = (bounds.min.x + bounds.max.x) * 0.5f;
   // A one-card tile sprite turns as one billboard about the middle of its
   // floor line (spec/56_scene_grid/DESIGN.md 3.5).
   if (map.tile_sprite() && !map.sort_per_tile()) {
-    if (const auto b = map.bounds()) {
+    if (const auto b = map.bounds(page)) {
       x = (grid.cell_bounds({(*b)[0], (*b)[1]}).min.x + grid.cell_bounds({(*b)[2], (*b)[3]}).max.x) * 0.5f;
-      return {x, tile_floor_y(map, cell)};
+      return {x, tile_floor_y(map, cell, page)};
     }
   }
   if (heading != view_heading::north && loaded(ts)) {
-    const tile_def* t = ts->tile(map.get_tile(cell));
+    const tile_def* t = ts->tile(map.get_tile(cell, page));
     const tile_group* g = t ? ts->group(t->group) : nullptr;
     if (g && g->kind == tile_group_kind::Stamp)
       x += (static_cast<float>(g->size[0]) * 0.5f - 0.5f - static_cast<float>(t->stamp_cell[0])) * grid.cell_size().x;
   }
-  return {x, tile_floor_y(map, cell)};
+  return {x, tile_floor_y(map, cell, page)};
 }
 
 vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading heading) {
@@ -426,7 +418,7 @@ vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading
 tilemap_places::tilemap_places(const tilemap_component& map, view_heading heading)
     : map_(map), heading_(heading), tileset_(loaded(map.cached_tileset()) ? map.cached_tileset() : nullptr),
       grid_(map.grid(tileset_)), world_(map.world_transform()),
-      offsets_(tileset_ && tileset_->property_def("sort_offset")) {}
+      offsets_(tileset_ && tileset_->property_def("sort_offset")), page_(map.shown_page(heading)) {}
 
 vec2 tilemap_places::sort_point(tile_coord cell) const {
   if (heading_ != view_heading::north && !map_.flat_on_ground())
@@ -435,7 +427,7 @@ vec2 tilemap_places::sort_point(tile_coord cell) const {
   // The visual bottom edge: the local top one when mirrored upside down.
   vec2 local{(bounds.min.x + bounds.max.x) * 0.5f, map_.flip_y() ? bounds.min.y : bounds.max.y};
   if (offsets_) {
-    const int32_t id = map_.get_tile(cell);
+    const int32_t id = map_.get_tile(cell, page_);
     auto [it, inserted] = offset_by_id_.try_emplace(id, vec2{0.0f, 0.0f});
     if (inserted) {
       auto v = tileset_->property(id, "sort_offset");
@@ -496,7 +488,7 @@ wall_frame wall_frame_of(const tilemap_component& map, const tileset_asset& ts) 
 
 std::optional<wall_draw> make_wall(
     const tilemap_component& map, const wall_frame& frame, const tile_images::entry& image, tile_coord cell, face_ref at) {
-  if (!image.image)
+  if (image.image < 0)
     return std::nullopt;
   const tile_grid& grid = frame.grid;
   const rect box = tile_image_rect(grid, frame.tile_size, cell, image.size_px);

@@ -19,7 +19,7 @@ class Patrol(Behaviour):
         while True:
             target = self.points[(i + 1) % len(self.points)]
             yield self.move_to(target)
-            self.object.anim.animation = 'idle-down'
+            self.object.anim.animation = 'idle'
             yield genie.wait_seconds(1.0)
             i += 1
 
@@ -30,10 +30,8 @@ class Patrol(Behaviour):
             dist = (d.x * d.x + d.y * d.y) ** 0.5
             if dist < 1.0:
                 return
-            if abs(d.x) > abs(d.y):
-                self.object.anim.animation = 'walk-right' if d.x > 0 else 'walk-left'
-            else:
-                self.object.anim.animation = 'walk-down' if d.y > 0 else 'walk-up'
+            self.object.pose.face(d.x, d.y)
+            self.object.anim.animation = 'walk'
             step = min(dist, self.speed * genie.time.dt)
             self.object.pose.position = p + d * (step / dist)
             yield genie.next_frame()
@@ -79,7 +77,7 @@ class Sage(Behaviour):
         genie.storage.set('sage_visits', visits)
         genie.storage.save()
         show('Visits', 'Visits to the sage (saved): ' + str(visits))
-        self.object.anim.animation = 'idle-down'
+        self.object.anim.animation = 'idle'
         self.talking = False
 
 

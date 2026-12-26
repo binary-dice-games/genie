@@ -497,6 +497,95 @@ TEST(AtlasAssetAnimations, AnimationFrameNamesEmptyForUnknownAnimation) {
   EXPECT_TRUE(atlas->animation_frame_names("does_not_exist", "attack").empty());
 }
 
+// ── Image numbers and handles (spec/64_directional_sprites section 5) ──────
+
+TEST(AtlasAssetHandles, FramesOfAnAnimationAreConsecutiveImagesInFrameOrder) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  EXPECT_EQ(atlas->generation(), 0u); // nothing loaded yet
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kAnimatedManifest)));
+
+  const auto attack = atlas->find_animation("enemy_attack");
+  ASSERT_EQ(attack.sequence.count, 3);
+  EXPECT_EQ(attack.generation, atlas->generation());
+  for (int32_t frame = 0; frame < 3; ++frame) {
+    const auto* image = atlas->image_of(attack, frame);
+    ASSERT_NE(image, nullptr);
+    EXPECT_EQ(image->name, "enemy_attack_0" + std::to_string(frame + 1));
+  }
+  EXPECT_EQ(atlas->image_of(attack, 3), atlas->image_of(attack, 2)) << "clamped";
+  EXPECT_EQ(atlas->image_of(attack, -1), atlas->image_of(attack, 0));
+
+  const auto chair = atlas->find_still("chair");
+  EXPECT_EQ(chair.sequence.count, 1);
+  ASSERT_NE(atlas->image_of(chair, 0), nullptr);
+  EXPECT_EQ(atlas->image_of(chair, 0)->name, "chair");
+  // A frame is an image too, and an animation is not.
+  EXPECT_EQ(atlas->find_still("enemy_walk_02").sequence.count, 1);
+  EXPECT_EQ(atlas->find_still("enemy_walk").sequence.count, 0);
+  EXPECT_EQ(atlas->find_animation("chair").sequence.count, 0);
+}
+
+TEST(AtlasAssetHandles, EveryImageIsFoundByItsName) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kAnimatedManifest)));
+  ASSERT_EQ(atlas->image_count(), 6);
+  for (int32_t i = 0; i < atlas->image_count(); ++i)
+    EXPECT_EQ(atlas->image_index(atlas->image(i).name), i);
+  EXPECT_EQ(atlas->image_index(""), -1);
+  EXPECT_EQ(atlas->image_index("aaa"), -1);
+  EXPECT_EQ(atlas->image_index("zzz"), -1);
+}
+
+TEST(AtlasAssetHandles, HandlesOfAnOlderLoadShowNothing) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kAnimatedManifest)));
+  const auto old = atlas->find_still("chair");
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(kValidManifest)));
+  EXPECT_NE(old.generation, atlas->generation());
+  EXPECT_EQ(atlas->image_of(old, 0), nullptr);
+  EXPECT_NE(atlas->image_of(atlas->find_still("chair"), 0), nullptr);
+}
+
+TEST(AtlasAssetHandles, NamingADirectionSetGivesASlotPerDirection) {
+  auto atlas = dynamic::instantiate<genie::atlas_asset>("genie"_key, "AtlasAsset"_key);
+  ASSERT_TRUE(atlas->load_contents(write_temp_atlas(R"({
+    "page_size": 64, "channels": {"albedo": 1},
+    "directions": [{"image": "tree", "mirror": true}],
+    "images": [
+      {"name": "tree-down", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8},
+      {"name": "tree-right", "page": 0, "x": 8, "y": 0, "w": 8, "h": 8},
+      {"name": "hero_walk-up_01", "page": 0, "x": 0, "y": 8, "w": 8, "h": 8, "anim": "hero_walk-up", "frame": 1},
+      {"name": "hero_walk-up_02", "page": 0, "x": 8, "y": 8, "w": 8, "h": 8, "anim": "hero_walk-up", "frame": 2},
+      {"name": "hero_walk-down_01", "page": 0, "x": 16, "y": 8, "w": 8, "h": 8, "anim": "hero_walk-down", "frame": 1},
+      {"name": "hero_walk-down_02", "page": 0, "x": 24, "y": 8, "w": 8, "h": 8, "anim": "hero_walk-down", "frame": 2}
+    ]})")));
+  const auto tree = atlas->find_still("tree");
+  ASSERT_TRUE(tree);
+  ASSERT_GE(tree.set, 0);
+  EXPECT_EQ(atlas->image_of(tree, 0, 0)->name, "tree-down");
+  EXPECT_EQ(atlas->image_of(tree, 0, 6)->name, "tree-right");
+  EXPECT_EQ(atlas->direction_set(tree.set).mirrored, 1u << 5 | 1u << 6);
+
+  const auto walk = atlas->find_animation("hero_walk");
+  ASSERT_GE(walk.set, 0);
+  EXPECT_EQ(walk.sequence.count, 2);
+  EXPECT_EQ(atlas->image_of(walk, 1, 4)->name, "hero_walk-up_02");
+  EXPECT_EQ(atlas->image_of(walk, 1)->name, "hero_walk-down_02");
+
+  // A member is a single image or animation, whatever the slot.
+  const auto up = atlas->find_animation("hero_walk-up");
+  EXPECT_EQ(up.set, -1);
+  EXPECT_EQ(atlas->image_of(up, 0, 0)->name, "hero_walk-up_01");
+
+  // Users that know no directions get slot 0.
+  ASSERT_TRUE(atlas->find_image("tree"));
+  EXPECT_EQ(atlas->find_image("tree")->name, "tree-down");
+  EXPECT_EQ(atlas->animation_frame_names("hero", "walk"),
+      (std::vector<std::string>{"hero_walk-down_01", "hero_walk-down_02"}));
+  EXPECT_EQ(atlas->animation_names("hero"), (std::vector<std::string>{"walk", "walk-down", "walk-up"}));
+  EXPECT_FALSE(atlas->find_still("hero_walk"));
+}
+
 // ── sprite_component::resolved_atlas() end-to-end (spec/42_sprite_surface) ───
 
 namespace {

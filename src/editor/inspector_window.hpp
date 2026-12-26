@@ -372,6 +372,7 @@ class inspector_window : public wish::form {
   };
   std::unordered_map<bison::key_t, field_binding, bison::key_t, bison::key_t> animation_combo_widgets_;
   bison::key_t center_pivot_button_id_{};
+  bison::key_t center_pivot_class_{}; ///< The component that button is of.
   /// One component `AssetRef` drop slot: what it assigns and how.
   struct asset_ref_binding {
     bison::key_t component_class;

@@ -70,7 +70,8 @@ class tile_sprite_component : public tilemap_component {
   /**
    * @brief Plays page @p page from its first frame, also when it is already
    *        the one playing.
-   * @param page  The page to show; nullopt keeps the current one. An unknown
+   * @param page  The page (or direction set, `page_sets()`) to show;
+   *        nullopt keeps the current one. An unknown
    *        page changes nothing and logs a warning.
    * @param loop  Sets `"loop"`; nullopt leaves it.
    */

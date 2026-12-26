@@ -187,7 +187,7 @@ written as colour, normal map and depth (16 bit, not used by genie yet).
 | Output under `assets/` | Contents |
 |---|---|
 | `textures/<name>/`, `.meta`, `.info` | Atlas of upright sprite frames, all with one canvas and the model's origin as pivot. |
-| `prefabs/<name>.prefab`, `.meta`, `.info` | An object, animated if the model is. Animations are named `<clip>-<direction>` (`walk-down-left`). |
+| `prefabs/<name>.prefab`, `.meta`, `.info` | An object, animated if the model is. Its images are named `<clip>-<direction>` (`walk-down-left`); it plays the set `<clip>`, so the engine shows the side each view sees ([directional sprites](perspective.md#directional-sprites)). Turn it with its pose's `facing`. |
 | `textures/<name>-tiles/`, `.meta`, `.info` | The same frames cut into tiles. |
 | `tilesets/<name>.meta`, `.info` | A tileset with a [stamp](tilemaps.md#painting-a-map) per clip and direction, to paint in the Tiles panel. |
 

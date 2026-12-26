@@ -18,7 +18,7 @@
 namespace bdg::genie::baked {
 
 /// @brief Version of the baked `.atlas` format.
-inline constexpr uint32_t kAtlasFormatVersion = 2; // 2: pages may be rectangular
+inline constexpr uint32_t kAtlasFormatVersion = 4; // 3: lookup tables, 4: direction sets
 
 /// @brief One piece of a sliced source image (spec/30_tilemaps section 3.5).
 struct atlas_slice_record {
@@ -80,6 +80,37 @@ struct atlas_image_record {
   bool operator==(const atlas_image_record&) const = default;
 };
 
+/// @brief One animation (spec/64_directional_sprites/DESIGN.md section 5.1):
+///        its frames are `count` images in a row from `first`, in order.
+struct atlas_sequence_record {
+  std::string name; ///< The images' `anim`.
+  int32_t first = 0;
+  int32_t count = 0;
+  bool operator==(const atlas_sequence_record&) const = default;
+};
+
+/// @brief A direction set (spec/64_directional_sprites/DESIGN.md sections
+///        2.2, 5.1): one still image or animation drawn from several sides.
+struct atlas_set_record {
+  std::string name;      ///< What its members' names share.
+  bool animated = false; ///< Of animations rather than still images.
+  int32_t count = 1;     ///< Frames of every member.
+  /// First image of each slot (`kDirectionNames`), all filled.
+  std::array<int32_t, 8> first{};
+  uint8_t mirrored = 0;  ///< Bit `s`: slot `s` is drawn mirrored left to right.
+  /// In every frame all slots share size and pivot, as drawn.
+  bool same_box = false;
+  /// `same_box`, and all slots share the collider as well.
+  bool same_collider = false;
+  bool operator==(const atlas_set_record&) const = default;
+};
+
+/// @brief An entry of the `.meta`'s `"directions"`: a set named by hand.
+struct atlas_direction_rule {
+  std::string image;   ///< The set's name, `<base>` or `<base>_<animation>`.
+  bool mirror = false; ///< Missing directions take their mirrored opposite.
+};
+
 /// @brief The content of one atlas manifest.
 struct atlas_data {
   int32_t page_width = 0;  ///< Of every page.
@@ -87,11 +118,34 @@ struct atlas_data {
   std::string filter = "linear"; ///< "linear" or "nearest".
   int32_t albedo_pages = 0;
   int32_t normal_pages = 0;
-  std::vector<atlas_image_record> images; ///< In toolchain order.
+  /// The frames of an animation lie next to each other, in order.
+  std::vector<atlas_image_record> images;
+  // Lookup tables, made by build_atlas_tables().
+  std::vector<int32_t> images_by_name;          ///< Image numbers, sorted by image name.
+  std::vector<atlas_sequence_record> sequences; ///< Sorted by name.
+  std::vector<atlas_set_record> sets;           ///< Sorted by name, stills first.
   bool operator==(const atlas_data&) const = default;
 };
 
-/// @brief The baked `.atlas` bytes of @p data.
+/**
+ * @brief Make @p data ready to use: drops images that cannot be shown (no
+ *        name, page or size; of two with one name, the first), moves the
+ *        frames of each animation together, in frame order, to where its
+ *        first image is, and fills the lookup tables. Whoever builds an
+ *        `atlas_data` calls it once, so that loading computes nothing
+ *        (spec/64_directional_sprites/DESIGN.md section 5.1).
+ *
+ * Names that differ only in a `-<direction>` ending form a direction set. One
+ * that shares its name with a real image or animation, or whose animations
+ * have different frame numbers, is left out with a warning.
+ * @param rules     Declared sets. Their members join no other set.
+ * @param warnings  Appended to when given.
+ * @throws std::runtime_error for a rule that no image matches.
+ */
+void build_atlas_tables(atlas_data& data, const std::vector<atlas_direction_rule>& rules = {},
+    std::vector<std::string>* warnings = nullptr);
+
+/// @brief The baked `.atlas` bytes of @p data (after build_atlas_tables()).
 std::vector<uint8_t> encode_atlas(const atlas_data& data);
 
 /// @brief Inverse of encode_atlas().
@@ -104,9 +158,11 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size);
  *        `{albedo, normal}`, `images` `[{name, page, x, y, w, h, anim,
  *        frame, pivot, slice, border, points, collider, occluder}]`; `points` is an
  *        array of `{name, pivot: [x, y]}`, `collider` an object
- *        `{shape, values}`, `occluder` an object `{points, closed}`). Malformed images are skipped, as the
- *        engine always did.
- * @throws std::runtime_error on invalid JSON or a missing page size.
+ *        `{shape, values}`, `occluder` an object `{points, closed}`;
+ *        `directions` as in the `.meta`). Malformed images are skipped, as the
+ *        engine always did. The lookup tables are built.
+ * @throws std::runtime_error on invalid JSON, a missing page size or a
+ *         direction set without images.
  */
 atlas_data atlas_from_json(const std::string& text);
 

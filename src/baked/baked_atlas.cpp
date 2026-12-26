@@ -2,12 +2,19 @@
 /// @file baked_atlas.cpp
 #include "src/baked/baked_atlas.hpp"
 #include "src/baked/baked_tree.hpp"
+#include "src/math/direction_set.hpp"
 
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <iterator>
+#include <map>
+#include <numeric>
+#include <set>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace bdg::genie::baked {
 
@@ -18,7 +25,187 @@ namespace {
 
 constexpr format kAtlasFormat{{'G', 'A', 'T', 'L'}, kAtlasFormatVersion, "atlas"};
 
+/// Numbers stored per direction set: the flags, then eight first images.
+constexpr size_t kSetInts = 13;
+
+/// The members of a set being built, by their slot: an image range each.
+struct set_members {
+  std::array<atlas_sequence_record, 8> ranges{};
+  uint8_t slots = 0;
+  bool mirror = false;
+  bool declared = false;
+};
+
+/// (set name, animated) -> members; ordered, so the sets come out sorted.
+using set_map = std::map<std::pair<std::string, bool>, set_members>;
+
+/// An image's collider values as it is drawn, mirrored or not.
+std::optional<atlas_collider_record> drawn_collider(const atlas_image_record& img, bool mirrored) {
+  auto c = img.collider;
+  if (c && mirrored && !c->values.empty()) {
+    const float width = c->shape == "box" && c->values.size() == 4 ? c->values[2] : 0.0f;
+    c->values[0] = static_cast<float>(img.w) - c->values[0] - width;
+  }
+  return c;
+}
+
+/// Compares every slot with slot 0, frame by frame.
+void set_flags(const atlas_data& data, atlas_set_record& set) {
+  set.same_box = set.same_collider = true;
+  for (int32_t frame = 0; frame < set.count; ++frame) {
+    const auto shown = [&](size_t slot) -> const atlas_image_record& {
+      return data.images[static_cast<size_t>(set.first[slot] + frame)];
+    };
+    const auto mirrored = [&](size_t slot) { return (set.mirrored >> slot & 1) != 0; };
+    const auto pivot_x = [&](size_t slot) { return mirrored(slot) ? 1.0f - shown(slot).pivot_x : shown(slot).pivot_x; };
+    for (size_t slot = 1; slot < 8; ++slot) {
+      if (shown(slot).w != shown(0).w || shown(slot).h != shown(0).h || shown(slot).pivot_y != shown(0).pivot_y ||
+          pivot_x(slot) != pivot_x(0))
+        set.same_box = false;
+      if (drawn_collider(shown(slot), mirrored(slot)) != drawn_collider(shown(0), mirrored(0)))
+        set.same_collider = false;
+    }
+  }
+  set.same_collider = set.same_collider && set.same_box;
+}
+
+/// Groups the direction-named images and animations of @p data into sets.
+void build_sets(atlas_data& data, const std::vector<atlas_direction_rule>& rules, std::vector<std::string>* warnings) {
+  set_map sets;
+  std::map<std::string, bool> declared; // name -> has a member
+  for (const atlas_direction_rule& rule : rules)
+    declared[rule.image] = false;
+
+  const auto add = [&](const std::string& name, bool animated, int32_t first, int32_t count) {
+    // A declared set takes its members first, whatever else the name reads as.
+    for (int slot = 7; slot >= 0; --slot) {
+      const std::string ending = "-" + std::string{kDirectionNames[static_cast<size_t>(slot)]};
+      if (!name.ends_with(ending))
+        continue;
+      const auto rule = declared.find(name.substr(0, name.size() - ending.size()));
+      if (rule == declared.end())
+        continue;
+      rule->second = true;
+      set_members& set = sets[{rule->first, animated}];
+      set.declared = true;
+      set.slots = static_cast<uint8_t>(set.slots | 1u << slot);
+      set.ranges[static_cast<size_t>(slot)] = {name, first, count};
+      return;
+    }
+    if (const auto split = split_direction(name)) {
+      set_members& set = sets[{std::string{split->first}, animated}];
+      set.slots = static_cast<uint8_t>(set.slots | 1u << split->second);
+      set.ranges[static_cast<size_t>(split->second)] = {name, first, count};
+    }
+  };
+  std::set<std::string> stills, animations;
+  for (size_t i = 0; i < data.images.size(); ++i) {
+    if (data.images[i].frame >= 0)
+      continue; // a frame belongs to its animation
+    stills.insert(data.images[i].name);
+    add(data.images[i].name, false, static_cast<int32_t>(i), 1);
+  }
+  for (const atlas_sequence_record& s : data.sequences) {
+    animations.insert(s.name);
+    add(s.name, true, s.first, s.count);
+  }
+  for (const auto& [name, used] : declared)
+    if (!used)
+      throw std::runtime_error("\"directions\" entry \"" + name + "\" matches no image");
+  for (const atlas_direction_rule& rule : rules)
+    for (const bool animated : {false, true})
+      if (const auto it = sets.find({rule.image, animated}); it != sets.end())
+        it->second.mirror = rule.mirror;
+
+  const auto warn = [&](const std::string& text) {
+    if (warnings)
+      warnings->push_back(text);
+  };
+  data.sets.clear();
+  for (const auto& [key, members] : sets) {
+    const auto& [name, animated] = key;
+    const std::string what = std::string{animated ? "animation" : "image"} + " \"" + name + "\"";
+    if (!members.declared && std::popcount(members.slots) < 2)
+      continue;
+    if ((animated ? animations : stills).contains(name)) {
+      warn(what + " exists, so its -<direction> variants form no set: rename it or them");
+      continue;
+    }
+    const atlas_sequence_record* reference = nullptr;
+    bool same_frames = true;
+    for (const atlas_sequence_record& range : members.ranges) {
+      if (range.count == 0)
+        continue;
+      if (!reference)
+        reference = &range;
+      same_frames = same_frames && range.count == reference->count;
+      for (int32_t f = 0; same_frames && f < range.count; ++f)
+        same_frames = data.images[static_cast<size_t>(range.first + f)].frame ==
+            data.images[static_cast<size_t>(reference->first + f)].frame;
+    }
+    if (!same_frames) {
+      warn("the directions of " + what + " have different frame numbers and form no set");
+      continue;
+    }
+    atlas_set_record set;
+    set.name = name;
+    set.animated = animated;
+    set.count = reference->count;
+    const auto sources = fill_direction_slots(members.slots, members.mirror);
+    for (size_t slot = 0; slot < 8; ++slot) {
+      set.first[slot] = members.ranges[static_cast<size_t>(sources[slot].slot)].first;
+      if (sources[slot].mirrored)
+        set.mirrored = static_cast<uint8_t>(set.mirrored | 1u << slot);
+    }
+    set_flags(data, set);
+    data.sets.push_back(std::move(set));
+  }
+}
+
 } // namespace
+
+void build_atlas_tables(
+    atlas_data& data, const std::vector<atlas_direction_rule>& rules, std::vector<std::string>* warnings) {
+  // Of images with one name the last wins, as in a map.
+  std::unordered_map<std::string, size_t> last;
+  for (size_t i = 0; i < data.images.size(); ++i)
+    last[data.images[i].name] = i;
+  // Each animation goes where its first image is.
+  std::vector<std::vector<atlas_image_record>> groups;
+  std::unordered_map<std::string, size_t> group_of;
+  for (size_t i = 0; i < data.images.size(); ++i) {
+    atlas_image_record& img = data.images[i];
+    if (img.name.empty() || img.page < 0 || img.w <= 0 || img.h <= 0 || last[img.name] != i)
+      continue;
+    if (!img.anim.empty()) {
+      const auto [it, added] = group_of.try_emplace(img.anim, groups.size());
+      if (!added) {
+        groups[it->second].push_back(std::move(img));
+        continue;
+      }
+    }
+    groups.emplace_back().push_back(std::move(img));
+  }
+  data.images.clear();
+  data.sequences.clear();
+  for (auto& group : groups) {
+    std::sort(group.begin(), group.end(), [](const atlas_image_record& a, const atlas_image_record& b) {
+      return a.frame != b.frame ? a.frame < b.frame : a.name < b.name;
+    });
+    if (!group.front().anim.empty())
+      data.sequences.push_back(
+          {group.front().anim, static_cast<int32_t>(data.images.size()), static_cast<int32_t>(group.size())});
+    std::move(group.begin(), group.end(), std::back_inserter(data.images));
+  }
+  std::sort(data.sequences.begin(), data.sequences.end(),
+      [](const atlas_sequence_record& a, const atlas_sequence_record& b) { return a.name < b.name; });
+  data.images_by_name.resize(data.images.size());
+  std::iota(data.images_by_name.begin(), data.images_by_name.end(), 0);
+  std::sort(data.images_by_name.begin(), data.images_by_name.end(), [&](int32_t a, int32_t b) {
+    return data.images[static_cast<size_t>(a)].name < data.images[static_cast<size_t>(b)].name;
+  });
+  build_sets(data, rules, warnings);
+}
 
 std::vector<uint8_t> encode_atlas(const atlas_data& data) {
   auto root = node();
@@ -63,6 +250,24 @@ std::vector<uint8_t> encode_atlas(const atlas_data& data) {
     }
     return n;
   });
+  (*root)[key_t{"images_by_name"}] = data.images_by_name;
+  std::vector<std::string> names;
+  std::vector<int32_t> ranges; // first and count of each sequence
+  for (const atlas_sequence_record& s : data.sequences) {
+    names.push_back(s.name);
+    ranges.insert(ranges.end(), {s.first, s.count});
+  }
+  (*root)[key_t{"sequence_names"}] = make_string_list(names);
+  (*root)[key_t{"sequences"}] = ranges;
+  names.clear();
+  std::vector<int32_t> sets; // kSetInts per set
+  for (const atlas_set_record& s : data.sets) {
+    names.push_back(s.name);
+    sets.insert(sets.end(), {s.animated, s.count, s.mirrored, s.same_box, s.same_collider});
+    sets.insert(sets.end(), s.first.begin(), s.first.end());
+  }
+  (*root)[key_t{"set_names"}] = make_string_list(names);
+  (*root)[key_t{"sets"}] = sets;
   return write(kAtlasFormat, *root);
 }
 
@@ -138,6 +343,35 @@ atlas_data decode_atlas(const uint8_t* bytes, size_t size) {
       }
       data.images.push_back(std::move(img));
     });
+    // Readers index these tables without looking again.
+    const auto count = static_cast<int32_t>(data.images.size());
+    data.images_by_name = get<std::vector<int32_t>>(root, "images_by_name");
+    if (data.images_by_name.size() != data.images.size() ||
+        std::any_of(data.images_by_name.begin(), data.images_by_name.end(), [&](int32_t i) { return i < 0 || i >= count; }))
+      malformed("name table");
+    const std::vector<std::string> names = read_string_list(root, "sequence_names");
+    const auto ranges = get<std::vector<int32_t>>(root, "sequences");
+    if (ranges.size() != names.size() * 2)
+      malformed("sequences");
+    for (size_t i = 0; i < names.size(); ++i) {
+      const int32_t first = ranges[2 * i], frames = ranges[2 * i + 1];
+      if (first < 0 || frames <= 0 || first > count - frames)
+        malformed("sequence range");
+      data.sequences.push_back({names[i], first, frames});
+    }
+    const std::vector<std::string> set_names = read_string_list(root, "set_names");
+    const auto sets = get<std::vector<int32_t>>(root, "sets");
+    if (sets.size() != set_names.size() * kSetInts)
+      malformed("direction sets");
+    for (size_t i = 0; i < set_names.size(); ++i) {
+      const int32_t* v = &sets[i * kSetInts];
+      atlas_set_record set{set_names[i], v[0] != 0, v[1], {}, static_cast<uint8_t>(v[2]), v[3] != 0, v[4] != 0};
+      std::copy(v + 5, v + kSetInts, set.first.begin());
+      for (const int32_t first : set.first)
+        if (first < 0 || set.count <= 0 || first > count - set.count)
+          malformed("direction set range");
+      data.sets.push_back(std::move(set));
+    }
     return data;
   });
 }
@@ -209,6 +443,12 @@ atlas_data atlas_from_json(const std::string& text) {
       data.images.push_back(std::move(img));
     }
   }
+  std::vector<atlas_direction_rule> rules;
+  if (auto d = doc.find("directions"); d != doc.end() && d->is_array())
+    for (const auto& e : *d)
+      if (e.is_object())
+        rules.push_back({str_of(e, "image", ""), e.value("mirror", false)});
+  build_atlas_tables(data, rules);
   return data;
 }
 

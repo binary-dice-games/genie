@@ -29,6 +29,7 @@
 #include "demo_screenshot.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -428,5 +429,87 @@ TEST_P(DemoScreenshotTest, ViewDirectionsSceneShowsTheHouseFromEveryDirection) {
   }
   for (size_t i = 1; i < frames.size(); ++i)
     EXPECT_NE(frames[i].rgba, frames[0].rgba);
+  fs::remove_all(project);
+}
+
+// spec/64_directional_sprites: in every heading and pitch, a hero showing the
+// set "walk" and facing south looks like the one showing the member that view
+// should see (right of it), not like the opposite one (left of it).
+TEST_P(DemoScreenshotTest, DirectionalSpritesShowTheSideEachViewSees) {
+  namespace fs = std::filesystem;
+  const fs::path source = GENIE_DEMO_PROJECT_DIR;
+  const fs::path project = fs::temp_directory_path() / ("genie_demo_directions_" + std::string(GetParam()));
+  fs::remove_all(project);
+  fs::create_directories(project);
+  fs::copy(source / "genie.project", project / "genie.project");
+  fs::copy(source / "assets", project / "assets", fs::copy_options::recursive);
+  if (fs::exists(source / "resources"))
+    fs::copy(source / "resources", project / "resources", fs::copy_options::recursive);
+
+  // The hero is drawn in the four straight directions, so an isometric view
+  // shows the one an eighth further on.
+  struct heading_case {
+    const char* name;
+    int right_x, right_y; // the world direction to the right on the screen
+    int up_x, up_y;       // and up
+    const char* expected;
+    const char* opposite;
+  };
+  const heading_case headings[] = {{"North", 1, 0, 0, -1, "down", "up"}, {"East", 0, 1, 1, 0, "right", "left"},
+      {"South", -1, 0, 0, 1, "up", "down"}, {"West", 0, -1, -1, 0, "left", "right"}};
+  const auto hero = [](const std::string& name, int x, int y, const std::string& animation) {
+    return R"({"class": "Object", "key": ")" + name + R"(", "fields": {"name": ")" + name + R"("}, "children": [], "components": [
+      {"class": "PoseComponent", "fields": {"position": [)" +
+        std::to_string(x) + ".0, " + std::to_string(y) + R"(.0, 0.0], "facing": "South"}},
+      {"class": "SpriteComponent", "fields": {"image": "textures/characters.atlas#hero", "emissive": 1.0,
+        "pivot_source": "Image", "size_mode": "Sprite"}},
+      {"class": "AnimatedSpriteComponent", "fields": {"image": "textures/characters.atlas#hero",
+        "animation": ")" + animation + R"(", "frame_rate": 0.001, "loop": true, "playing": true}}]})";
+  };
+  const auto scene_name = [](const heading_case& h, const char* pitch) {
+    return std::string{"directions_"} + pitch + "_" + h.name;
+  };
+  for (const heading_case& h : headings)
+    for (const char* pitch : {"Top", "Isometric"}) {
+      const bool isometric = pitch == std::string{"Isometric"};
+      const int dx = 60 * (h.right_x + (isometric ? h.up_x : 0)), dy = 60 * (h.right_y + (isometric ? h.up_y : 0));
+      const std::string name = scene_name(h, pitch);
+      std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary)
+          << R"({"genie_scene": 1, "fields": {"name": ""}, "layers": [{"class": "Layer", "key": "World",
+              "fields": {"name": "World", "order": 0, "sort_mode": "YSort", "visible": true}, "objects": [)"
+          << hero("Set", 0, 0, "walk") << "," << hero("Expected", dx, dy, std::string{"walk-"} + h.expected) << ","
+          << hero("Opposite", -dx, -dy, std::string{"walk-"} + h.opposite)
+          << R"(, {"class": "Object", "key": "Camera", "fields": {"name": "Camera"}, "children": [], "components": [
+              {"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
+              {"class": "CameraComponent", "fields": {"orthographic_size": 90.0, "view_direction": ")"
+          << h.name << R"(", "view_pitch": ")" << pitch << R"("}}]}]}]})";
+      std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
+          << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
+    }
+
+  for (const heading_case& h : headings)
+    for (const char* pitch : {"Top", "Isometric"}) {
+      SCOPED_TRACE(scene_name(h, pitch));
+      auto r = render(GetParam(), scene_name(h, pitch), "", "", project.string(), true);
+      if (!r.available)
+        GTEST_SKIP() << r.why;
+      // 60 units on the screen; a diagonal of the ground is longer.
+      const double zoom = r.img.h / 180.0;
+      const int apart = static_cast<int>(std::lround(60.0 * zoom * (pitch == std::string{"Isometric"} ? std::sqrt(2.0) : 1.0)));
+      const int half = static_cast<int>(25 * zoom);
+      // Mean difference between the middle hero and the one @p dx beside it.
+      const auto difference = [&](int dx) {
+        double sum = 0;
+        int n = 0;
+        for (int y = r.img.h / 2 - 2 * half; y < r.img.h / 2 + half; ++y)
+          for (int x = r.img.w / 2 - half; x < r.img.w / 2 + half; ++x, ++n)
+            for (int c = 0; c < 3; ++c)
+              sum += std::abs(r.img.px(x, y)[c] - r.img.px(x + dx, y)[c]);
+        return sum / n;
+      };
+      const double same = difference(apart), other = difference(-apart);
+      EXPECT_GT(other, 3.0) << "nothing drawn?";
+      EXPECT_LT(same, 0.4 * other);
+    }
   fs::remove_all(project);
 }

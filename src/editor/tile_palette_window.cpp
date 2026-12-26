@@ -323,8 +323,12 @@ void tile_palette_window::refresh(context& gs) {
     return {};
   };
   const std::string& page = map->page();
-  page_names_ = map->page_names();
+  // The default page, the direction sets, then the pages. A set is painted on
+  // the page of the object's facing; the others are picked by name.
+  page_names_ = map->page_sets();
   page_names_.insert(page_names_.begin(), std::string{});
+  const std::vector<std::string> pages = map->page_names();
+  page_names_.insert(page_names_.end(), pages.begin(), pages.end());
   std::string page_items = kDefaultPageLabel;
   int32_t page_index = 0;
   for (size_t i = 1; i < page_names_.size(); ++i) {
@@ -332,7 +336,7 @@ void tile_palette_window::refresh(context& gs) {
     if (page_names_[i] == page)
       page_index = static_cast<int32_t>(i);
   }
-  if (!map->has_page(page)) {
+  if (!map->has_page(page) && !map->directional()) {
     // Set by a script or a stale scene: show it rather than pretend.
     page_index = static_cast<int32_t>(page_names_.size());
     page_items += "\n" + page + " (missing)";

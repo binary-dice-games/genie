@@ -4,6 +4,7 @@
 
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
@@ -41,6 +42,14 @@ vec2 as_viewed(vec2 p, view_heading heading) {
   view_2d view;
   view.heading = heading;
   return view.turn_vector(p);
+}
+
+/// @brief The local width of @p sprite as a view looking @p heading shows it.
+float drawn_width(const object& obj, sprite_component& sprite, view_heading heading) {
+  view_2d view;
+  view.heading = heading;
+  const shown_sprite_image shown = shown_image(obj, sprite, nullptr, &view);
+  return shown.set ? shown.size.x : sprite.width();
 }
 
 int32_t pose_sort_order(const object& obj) {
@@ -81,15 +90,15 @@ object& group_root(object& obj) {
   }
 }
 
-vec2 sort_point(object& obj) {
+vec2 sort_point(object& obj, view_heading heading) {
   auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
   vec2 offset = pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
   // A one-card tile sprite sorts by the middle of the floor line it stands
   // on (spec/56_scene_grid/DESIGN.md 3.5), plus the pose's offset.
   if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TileSpriteComponent"_key));
       map && !map->sort_per_tile()) {
-    if (const auto b = map->bounds())
-      offset = offset + tile_floor_point(*map, {(*b)[0], (*b)[1]});
+    if (const auto b = map->bounds(map->shown_page(heading)))
+      offset = offset + tile_floor_point(*map, {(*b)[0], (*b)[1]}, heading);
   }
   return obj.world_transform().apply(offset);
 }
@@ -103,13 +112,13 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index, view
       key.primary = static_cast<float>(hierarchy_index);
       break;
     case sort_mode::YSort: {
-      const vec2 p = as_viewed(sort_point(root), heading);
+      const vec2 p = as_viewed(sort_point(root, heading), heading);
       key.primary = p.y;
       key.secondary = p.x;
       break;
     }
     case sort_mode::Axis: {
-      const vec2 p = as_viewed(sort_point(root), heading);
+      const vec2 p = as_viewed(sort_point(root, heading), heading);
       const vec2 axis = lyr.sort_axis();
       key.primary = p.x * axis.x + p.y * axis.y;
       key.secondary = p.x;
@@ -278,12 +287,13 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
       v.point = it.own_key ? it.point
                            : as_viewed(places_of(*map).sort_point({it.cell.tile_x, it.cell.tile_y}), heading);
     } else {
-      v.point = as_viewed(sort_point(*it.root), heading);
+      v.point = as_viewed(sort_point(*it.root, heading), heading);
     }
     if (!v.wall) {
       v.z = placed_height(*it.root);
-      if (const auto* sprite = dynamic_cast<sprite_component*>(it.root->find_component("SpriteComponent"_key)))
-        v.half_width = 0.5f * sprite->width() * it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();
+      if (auto* sprite = dynamic_cast<sprite_component*>(it.root->find_component("SpriteComponent"_key)))
+        v.half_width = 0.5f * drawn_width(*it.root, *sprite, heading) *
+            it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();
     }
     const bool below = cellars && (it.cell.cell_index == kTilemapWallCell ? it.cell.level < 0 : v.z < -0.5f);
     (below ? by_order[order].below : by_order[order].above).push_back(i);

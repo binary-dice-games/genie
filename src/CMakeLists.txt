@@ -382,6 +382,8 @@ add_library(genie_core STATIC
   assets/shader_bindings.cpp
   assets/atlas_asset.hpp
   assets/atlas_asset.cpp
+  assets/atlas_ref.hpp
+  assets/atlas_ref.cpp
   assets/tileset_asset.hpp
   assets/tileset_asset.cpp
   assets/shader_asset.hpp
@@ -583,6 +585,8 @@ add_library(genie_core STATIC
   scene/pose_component.cpp
   scene/sprite_component.hpp
   scene/sprite_component.cpp
+  scene/shown_image.hpp
+  scene/shown_image.cpp
   scene/mesh_slicing.hpp
   scene/mesh_slicing.cpp
   scene/animated_sprite_component.hpp

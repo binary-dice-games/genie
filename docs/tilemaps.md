@@ -413,6 +413,13 @@ object.
 - **Sort Per Tile** on: each tile stands on its own row's bottom edge and
   sorts on its own, for a long wall a character walks in front of and behind.
 
+Pages named `car-down`, `car-right` and so on are the directions of `car`: with
+that name as its page, the tile sprite shows the page of the side each view
+sees ([directional sprites](perspective.md#directional-sprites)). Each page may
+have its own layout, all run on one clock, and collision uses the page of the
+object's facing. To paint one, choose it by its own name; while the set is
+chosen, the tools paint on the page of the object's facing.
+
 It animates on its own clock and has `play()`, `pause()`, `resume()` and
 `stop()`: see [pages](#pages-animated-characters-and-objects).
 

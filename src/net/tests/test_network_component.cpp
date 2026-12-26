@@ -141,6 +141,8 @@ TEST_F(NetworkComponentTest, DefaultSetPerClass) {
   EXPECT_TRUE(interp);
   EXPECT_TRUE(has_field(refs, "PoseComponent", "sort_order", &interp));
   EXPECT_FALSE(interp);
+  EXPECT_TRUE(has_field(refs, "PoseComponent", "facing", &interp));
+  EXPECT_FALSE(interp);
   EXPECT_FALSE(has_field(refs, "PoseComponent", "sort_offset"));
   EXPECT_TRUE(has_field(refs, "RigidbodyComponent", "velocity"));
   EXPECT_FALSE(has_field(refs, "RigidbodyComponent", "mass"));

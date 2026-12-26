@@ -11,6 +11,8 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/math/direction_set.hpp"
+#include "src/math/facing.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/net/net_attributes.hpp"
 #include "src/scene/layer.hpp"
@@ -219,6 +221,91 @@ const std::string& tilemap_component::page() const {
   return f && f->is<std::string>() ? f->as<std::string>() : kDefault;
 }
 
+const tilemap_component::page_directions& tilemap_component::directions() const {
+  const std::string& base = page();
+  field* f = cached_field(*this, pages_field_, "pages"_key);
+  const dynamic_ptr pages = f && f->is<dynamic_ptr>() ? f->as<dynamic_ptr>() : dynamic_ptr{};
+  page_directions& d = directions_;
+  if (d.valid && d.pages == pages && d.base == base)
+    return d;
+  d = {};
+  d.base = base;
+  d.pages = pages;
+  d.valid = true;
+  if (base.empty() || has_page(base))
+    return d; // a page of that name wins
+  uint8_t members = 0;
+  int count = 0;
+  for (const std::string& name : page_names()) {
+    const auto split = split_direction(name);
+    if (!split || split->first != base)
+      continue;
+    d.by_slot[static_cast<size_t>(split->second)] = name;
+    members = static_cast<uint8_t>(members | 1u << split->second);
+    ++count;
+  }
+  if (count < 2)
+    return d;
+  d.set = true;
+  const std::array<std::string, 8> own = d.by_slot;
+  const auto filled = fill_direction_slots(members, /*mirror=*/false);
+  for (size_t slot = 0; slot < filled.size(); ++slot)
+    d.by_slot[slot] = own[static_cast<size_t>(filled[slot].slot)];
+  return d;
+}
+
+std::vector<std::string> tilemap_component::page_sets() const {
+  std::vector<std::string> out;
+  if (!tile_sprite_)
+    return out;
+  std::map<std::string, int> members;
+  for (const std::string& name : page_names())
+    if (const auto split = split_direction(name))
+      if (std::string base{split->first}; ++members[base] == 2 && !has_page(base))
+        out.push_back(std::move(base));
+  return out;
+}
+
+bool tilemap_component::directional() const {
+  return tile_sprite_ && directions().set;
+}
+
+const std::string& tilemap_component::active_page() const {
+  if (!directional())
+    return page();
+  const object* obj = owner();
+  const facing f = obj ? obj->world_facing() : facing::south;
+  const std::string& shown = directions_.by_slot[static_cast<size_t>(direction_slot(f, 0))];
+  if (shown != last_active_) {
+    last_active_ = shown;
+    ++revision_;
+  }
+  return shown;
+}
+
+tilemap_component::page_ref tilemap_component::shown_page(view_heading heading) const {
+  if (!directional())
+    return std::nullopt;
+  const object* obj = owner();
+  const int turn = view_turn(heading);
+  bool mirrored = flip_x() != flip_y();
+  if (turn != 0 && obj) {
+    const transform2d world = obj->world_transform();
+    mirrored = mirrored != (world.m00 * world.m11 - world.m01 * world.m10 < 0.0f);
+  }
+  const facing f = obj ? obj->world_facing() : facing::south;
+  return directions_.by_slot[static_cast<size_t>(direction_slot(f, turn, mirrored))];
+}
+
+std::vector<std::string> tilemap_component::shown_pages() const {
+  if (!directional())
+    return {page()};
+  std::vector<std::string> out(directions_.by_slot.begin(), directions_.by_slot.end());
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
 bool tilemap_component::has_page(const std::string& name) const {
   return name.empty() || page_record(name) != nullptr;
 }
@@ -253,10 +340,10 @@ int32_t tilemap_component::page_position(const std::string& name) const {
 void tilemap_component::set_page(const std::string& name) {
   if (name == page())
     return;
-  if (!has_page(name))
-    log_warning(kLogScene, "tilemap: there is no page \"" + name + "\"");
   *ensured_field(*this, page_field_, "page"_key) = name;
-  warned_page_ = !has_page(name);
+  warned_page_ = !has_page(name) && !directional();
+  if (warned_page_)
+    log_warning(kLogScene, "tilemap: there is no page \"" + name + "\"");
   ++revision_;
   mark_owner_dirty();
 }
@@ -437,7 +524,8 @@ void tilemap_component::migrate_mirrored(const std::string& page) {
 }
 
 void tilemap_component::invalidate() {
-  const std::string active = page();
+  directions_.valid = false;
+  const std::string active = active_page();
   if (has_page(active))
     rebuild_index(active, states_[active], page_chunks(active));
   ++revision_;
@@ -555,9 +643,12 @@ std::vector<int32_t> tilemap_component::set_tiles(
     state->structure = static_cast<size_t>(std::count_if(
         state->index.begin(), state->index.end(), [](const auto& e) { return is_structure_key(e.first); }));
   }
-  if (changed && name == this->page()) {
+  if (changed && name == active_page())
     ++revision_;
-    mark_owner_chunks_dirty(changed_chunks);
+  if (changed) {
+    const std::vector<std::string> shown = shown_pages();
+    if (std::find(shown.begin(), shown.end(), name) != shown.end())
+      mark_owner_chunks_dirty(changed_chunks);
   }
   // A cell holds one floor or one ramp per level (spec/54 DESIGN 3.1). A
   // page with no structure has no ramp to clear.
@@ -689,7 +780,7 @@ std::vector<face_ref> tilemap_component::faces(const page_ref& page) const {
 }
 
 uint64_t tilemap_component::chunk_revision(tile_coord chunk, face_ref at) const {
-  const page_state* state = ensure_index(page());
+  const page_state* state = ensure_index(active_page());
   if (!state)
     return 0;
   auto it = state->index.find({chunk.x, chunk.y, static_cast<int32_t>(at.face), at.level});

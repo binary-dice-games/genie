@@ -546,6 +546,34 @@ TEST_F(AssetWindowTest, FoldersNavigateAndTheBreadcrumbLeadsBack) {
   EXPECT_TRUE(find_thumb_for("top.png"));
 }
 
+// spec/64_directional_sprites/DESIGN.md section 7.
+TEST_F(AssetWindowTest, ADirectionSetIsOneEntryWithItsImagesInside) {
+  genie::test::write_baked_atlas(ctx_->resource_dir / "art.atlas", R"({"page_size": 64, "channels": {"albedo": 1}, "images": [
+      {"name": "chair", "page": 0, "x": 0, "y": 0, "w": 8, "h": 8},
+      {"name": "tree-down", "page": 0, "x": 8, "y": 0, "w": 8, "h": 8},
+      {"name": "tree-right", "page": 0, "x": 16, "y": 0, "w": 8, "h": 8},
+      {"name": "hero_walk-down_01", "page": 0, "x": 0, "y": 8, "w": 8, "h": 8, "anim": "hero_walk-down", "frame": 1},
+      {"name": "hero_walk-up_01", "page": 0, "x": 8, "y": 8, "w": 8, "h": 8, "anim": "hero_walk-up", "frame": 1}]})");
+  instantiate_window();
+  open_folder("art.atlas");
+  EXPECT_EQ(tile_count(), 1u) << "only the chair is an image of its own";
+  auto tree = find_thumb_for("tree");
+  ASSERT_TRUE(tree);
+  EXPECT_EQ(tree["drag_type"_key].as<std::string>(), "GenieAsset");
+  EXPECT_EQ(tree["drag_payload"_key].as<std::string>(), "AtlasImage|art.atlas#tree");
+  auto walk = find_thumb_for("hero_walk");
+  ASSERT_TRUE(walk);
+  EXPECT_EQ(walk->get_as<std::string>("drag_payload"_key, ""), "") << "an animation is no sprite image";
+
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (elem == tree) {
+      fire(path.substr(root_.size() + 1), "clicked"_key);
+      break;
+    }
+  EXPECT_EQ(tile_count(), 2u);
+  EXPECT_TRUE(find_thumb_for("tree-right"));
+}
+
 TEST_F(AssetWindowTest, SearchListsMatchesFromEveryFolder) {
   write_file("a/hero.png");
   write_file("b/hero_back.png");

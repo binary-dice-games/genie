@@ -4657,7 +4657,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 9.0,
                 "image": "textures/characters.atlas#hero",
                 "loop": true,

@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/math/facing.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/math/vec3.hpp"
 #include "src/scene/component.hpp"
@@ -25,6 +26,11 @@ namespace bdg::genie {
  *  - `"rotation"` (`float`, default `0`) -- local rotation, radians.
  *  - `"scale"` (`vec2`, a single vector field, default `{1, 1}`) -- local
  *    scale.
+ *  - `"facing"` (key, `"South"` (default), `"SouthEast"`, `"East"`,
+ *    `"NorthEast"`, `"North"`, `"NorthWest"`, `"West"` or `"SouthWest"`) --
+ *    where the object looks, relative to its parent: directional sprites show
+ *    the matching image in every view (spec/64_directional_sprites). Does not
+ *    depend on `"rotation"`.
  *  - `"sort_order"` (`int32_t`, default `0`) -- primary sort key of the
  *    object's sorting group in its layer: higher is drawn in front.
  *    Among a group's children it orders them before hierarchy order
@@ -98,6 +104,17 @@ class pose_component : public component {
   /// @brief Same dirty-tracking contract as `set_position()`, for scale.
   void set_scale(float x, float y);
 
+  /// @brief `"facing"`, relative to the parent (`object::world_facing()`).
+  genie::facing facing() const;
+
+  /// @brief Sets `"facing"`. The culling index does not change with it.
+  void set_facing(genie::facing value);
+
+  /// @brief Look along the vector (@p x, @p y) in the parent's space: sets
+  ///        `"facing"` to the nearest of the eight directions. A zero vector
+  ///        keeps the current one, so a stopped mover does not turn.
+  void face(float x, float y);
+
   /// @brief `"position"` (default `{0, 0, 0}`), read without writing.
   vec3 position() const;
 
@@ -144,6 +161,7 @@ class pose_component : public component {
   mutable bison::field* position_field_ = nullptr;
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;
+  mutable bison::field* facing_field_ = nullptr;
   mutable bison::field* sort_order_field_ = nullptr;
   mutable bison::field* sort_offset_field_ = nullptr;
 };

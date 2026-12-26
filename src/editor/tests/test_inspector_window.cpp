@@ -1935,6 +1935,54 @@ TEST_F(InspectorWindowTest, TilemapPageDropdownAndCenterFlipPivot) {
   EXPECT_FLOAT_EQ(map()->flip_pivot().x, 0.0f);
 }
 
+// spec/64_directional_sprites/DESIGN.md section 7.
+TEST_F(InspectorWindowTest, DirectionSetsAreChosenLikeImagesAndPages) {
+  auto ref = create_object("Car");
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "SpriteComponent"_key));
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::add_component_command>(ref, "TileSpriteComponent"_key));
+  auto component = [&](bison::key_t klass) { return genie::resolve_object(*ctx_, ref)->find_component(klass); };
+  auto map = [&] { return dynamic_cast<genie::tilemap_component*>(component("TileSpriteComponent"_key)); };
+  ASSERT_NE(map(), nullptr);
+  map()->add_page("car-down");
+  map()->add_page("car-right");
+  ctx_->editor_manager->select(ref);
+  ctx_->event_manager->dispatch({"on_editor_select_object"_key});
+
+  // The Assets window drags a set as its name.
+  dynamic payload;
+  payload["payload"_key] = std::string{"AtlasImage|props.atlas#car"};
+  fire(mesh_slot_path([&](const std::string& p) { return find_element(p); }, "AtlasImage"), "dropped"_key,
+      std::move(payload));
+  auto image = [&] { return dynamic_cast<genie::sprite_component*>(component("SpriteComponent"_key))->image(); };
+  EXPECT_EQ(image(), "props.atlas#car");
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(image(), "");
+
+  // The Page dropdown lists the set before its pages.
+  const std::string rows =
+      root_ + ".vbox.sections.c" + std::to_string(bison::key_t{"TileSpriteComponent"}.id) + ".field";
+  wish::ui_element_ptr pages;
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (path.rfind(rows, 0) == 0 && elem && elem->findField<std::string>("items"_key))
+      pages = elem;
+  ASSERT_TRUE(pages);
+  EXPECT_EQ(pages->get_as<std::string>("items"_key), "(default)\ncar\ncar-down\ncar-right");
+  dynamic chosen;
+  chosen["text"_key] = std::string{"car"};
+  fire_on(pages, "changed"_key, chosen);
+  EXPECT_EQ(map()->page(), "car");
+  EXPECT_TRUE(map()->directional());
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  EXPECT_EQ(map()->page(), "");
+
+  // The other tilemap row works for tile sprites, too.
+  (*map())["cell_size"_key] = std::vector<float>{10.0f, 10.0f};
+  map()->set_tiles({{1, 0}}, {1});
+  ctx_->event_manager->dispatch({"on_editor_scene_changed"_key});
+  fire(rows.substr(root_.size() + 1, rows.size() - root_.size() - 7) + ".center_pivot", "clicked"_key);
+  EXPECT_FLOAT_EQ(map()->flip_pivot().x, 1.5f);
+}
+
 // ── Sprite pivots and collider of an atlas image (spec/27 section 3.8) ──────
 
 namespace {

@@ -43,18 +43,13 @@ vec2 get_vec2(const component& c, bison::key_t key, vec2 fallback) {
 }
 
 /// Show walking or standing, facing the way of the latest movement.
-void animate(object& obj, float x, float y) {
+void animate(object& obj, pose_component& pose, float x, float y) {
+  pose.face(x, y);
   component* anim = obj.find_component("AnimatedSpriteComponent"_key);
   if (!anim)
     return;
-  const std::string now = anim->get_as<std::string>("animation"_key, std::string{"idle-down"});
-  const size_t dash = now.find('-');
-  std::string facing = dash == std::string::npos ? "down" : now.substr(dash + 1);
-  const bool moving = x != 0.0f || y != 0.0f;
-  if (moving)
-    facing = std::abs(x) > std::abs(y) ? (x > 0 ? "right" : "left") : (y > 0 ? "down" : "up");
-  const std::string next = (moving ? "walk-" : "idle-") + facing;
-  if (next != now)
+  const std::string next = x != 0.0f || y != 0.0f ? "walk" : "idle";
+  if (anim->get_as<std::string>("animation"_key, std::string{}) != next)
     (*anim)["animation"_key] = next;
 }
 
@@ -119,7 +114,7 @@ void demo_mover_simulation::step(object& obj, std::span<const std::byte> command
   const vec2 hi = get_vec2(*mover, "bounds_max"_key, {300.0f, 150.0f});
   (*mover)["cooldown"_key] = cooldown;
   pose->set_position(std::clamp(at.x, lo.x, hi.x), std::clamp(at.y, lo.y, hi.y));
-  animate(obj, x, y);
+  animate(obj, *pose, x, y);
 }
 
 void demo_mover_simulation::save(const object& obj, std::vector<std::byte>& state) const {
@@ -153,7 +148,7 @@ float demo_mover_simulation::error(std::span<const std::byte> a, std::span<const
 }
 
 bool demo_mover_simulation::owns_field(bison::key_t component, bison::key_t field) const {
-  return (component == "PoseComponent"_key && field == "position"_key) ||
+  return (component == "PoseComponent"_key && (field == "position"_key || field == "facing"_key)) ||
          (component == "AnimatedSpriteComponent"_key && field == "animation"_key);
 }
 

@@ -238,6 +238,16 @@ void sprite_component::set_image_pivot(vec2 image_pivot) {
     mark_owner_dirty();
 }
 
+void sprite_component::set_view_bounds(const std::optional<rect>& bounds) {
+  const auto same = [](const rect& a, const rect& b) {
+    return a.min.x == b.min.x && a.min.y == b.min.y && a.max.x == b.max.x && a.max.y == b.max.y;
+  };
+  if (bounds.has_value() == view_bounds_.has_value() && (!bounds || same(*bounds, *view_bounds_)))
+    return;
+  view_bounds_ = bounds;
+  mark_owner_dirty();
+}
+
 void sprite_component::bind_owner(object& obj) {
   auto ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
   if (ud && ud->owner == &obj)
@@ -276,13 +286,15 @@ void sprite_component::set_image(const std::string& reference) {
     mark_owner_dirty();
 }
 
+const std::string& sprite_component::own_image() const {
+  static const std::string kNone;
+  const field* f = cached_field(*this, image_field_, "image"_key);
+  const std::string& base = f && f->is<std::string>() ? f->as<std::string>() : kNone;
+  return localized_image_ && base == localized_from_ ? *localized_image_ : base;
+}
+
 std::string sprite_component::current_image() const {
-  if (frame_image_)
-    return *frame_image_;
-  std::string base = image();
-  if (localized_image_ && base == localized_from_)
-    return *localized_image_;
-  return base;
+  return frame_ ? *frame_image() : own_image();
 }
 
 void sprite_component::set_localized_image(std::optional<std::string> reference) {
@@ -302,18 +314,45 @@ std::optional<std::string> sprite_component::localized_image() const {
   return std::nullopt;
 }
 
+void sprite_component::show_frame(const atlas_ref& source, int32_t frame) {
+  if (!shows_animation() || !frame_->source.same(source))
+    frame_ = frame_override{source, frame, {}};
+  frame_->frame = frame;
+  // Nothing to re-index: sync_image_pivots() does when the size or pivot
+  // changes with the frame.
+}
+
 void sprite_component::set_frame_image(const std::string& reference) {
-  if (frame_image_ && *frame_image_ == reference)
+  if (frame_ && frame_->reference == reference)
     return;
-  frame_image_ = reference;
+  frame_ = frame_override{{}, 0, reference};
   mark_owner_dirty();
 }
 
 void sprite_component::clear_frame_image() {
-  if (!frame_image_)
+  if (!frame_)
     return;
-  frame_image_.reset();
+  frame_.reset();
   mark_owner_dirty();
+}
+
+std::optional<std::string> sprite_component::frame_image() const {
+  if (!frame_)
+    return std::nullopt;
+  if (!frame_->reference.empty())
+    return frame_->reference;
+  const atlas_image_entry* image = frame_->source.image(frame_->frame);
+  return frame_->source.path() + "#" + (image ? image->name : frame_->source.name());
+}
+
+const atlas_ref& sprite_component::source(asset_manager& manager) {
+  if (!frame_) {
+    image_ref_.update(manager, own_image());
+    return image_ref_;
+  }
+  if (!frame_->reference.empty())
+    frame_->source.update(manager, frame_->reference);
+  return frame_->source;
 }
 
 float sprite_component::emissive() const {
@@ -330,21 +369,7 @@ void sprite_component::set_shader_name(const std::string& name) {
 }
 
 atlas_asset* sprite_component::resolved_atlas(asset_manager& manager) {
-  auto split = split_atlas_reference(current_image());
-  if (!split) {
-    resolved_atlas_.reset();
-    resolved_atlas_path_.clear();
-    return nullptr;
-  }
-  if (resolved_atlas_ && resolved_atlas_path_ == split->first)
-    return resolved_atlas_.get();
-  try {
-    resolved_atlas_ = std::dynamic_pointer_cast<atlas_asset>(manager.load(split->first, "AtlasAsset"_key));
-  } catch (const std::runtime_error&) {
-    resolved_atlas_.reset(); // empty or sandbox-escaping path
-  }
-  resolved_atlas_path_ = resolved_atlas_ ? split->first : std::string{};
-  return resolved_atlas_.get();
+  return source(manager).atlas();
 }
 
 std::string sprite_component::current_image_name() const {

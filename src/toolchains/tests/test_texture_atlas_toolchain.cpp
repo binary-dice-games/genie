@@ -225,6 +225,158 @@ TEST_F(TextureAtlasToolchainTest, PacksAlbedoOnlyImagesAndWritesManifest) {
   ASSERT_EQ((*images)->size(), 2u);
 }
 
+// ── Baked lookup tables (spec/64_directional_sprites section 5.1) ──────────
+
+TEST_F(TextureAtlasToolchainTest, AnimationFramesAreConsecutiveInFrameOrder) {
+  // Packed tallest first, so without ordering the frames would be scattered.
+  write_solid_png(images_dir / "hero_color_walk_10.png", 8, 24, 255, 0, 0, 255);
+  write_solid_png(images_dir / "hero_color_walk_2.png", 8, 8, 255, 0, 0, 255);
+  write_solid_png(images_dir / "hero_color_walk_4.png", 8, 16, 255, 0, 0, 255); // 3 is missing
+  write_solid_png(images_dir / "crate_color.png", 8, 20, 0, 255, 0, 255);
+  write_solid_png(images_dir / "apple_color.png", 8, 4, 0, 255, 0, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  const auto data = bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+
+  ASSERT_EQ(data.sequences.size(), 1u);
+  const auto& walk = data.sequences[0];
+  EXPECT_EQ(walk.name, "hero_walk");
+  ASSERT_EQ(walk.count, 3);
+  EXPECT_EQ(data.images[static_cast<size_t>(walk.first)].name, "hero_walk_02");
+  EXPECT_EQ(data.images[static_cast<size_t>(walk.first) + 1].name, "hero_walk_04");
+  EXPECT_EQ(data.images[static_cast<size_t>(walk.first) + 2].name, "hero_walk_10");
+
+  std::vector<std::string> names;
+  for (const int32_t i : data.images_by_name)
+    names.push_back(data.images[static_cast<size_t>(i)].name);
+  EXPECT_EQ(names, (std::vector<std::string>{"apple", "crate", "hero_walk_02", "hero_walk_04", "hero_walk_10"}));
+}
+
+// ── Direction sets (spec/64_directional_sprites sections 2.2, 2.3) ────────
+
+namespace {
+
+bdg::genie::baked::atlas_data read_atlas(const std::filesystem::path& output_dir) {
+  const auto bytes = bdg::genie::baked::read_file(output_dir / "atlas.atlas");
+  return bdg::genie::baked::decode_atlas(bytes.data(), bytes.size());
+}
+
+/// The names of the images the eight slots of @p set show at @p frame; a
+/// mirrored one starts with "~".
+std::vector<std::string> slots_of(
+    const bdg::genie::baked::atlas_data& data, const bdg::genie::baked::atlas_set_record& set, int32_t frame = 0) {
+  std::vector<std::string> names;
+  for (size_t slot = 0; slot < 8; ++slot)
+    names.push_back((set.mirrored >> slot & 1 ? "~" : "") + data.images[static_cast<size_t>(set.first[slot] + frame)].name);
+  return names;
+}
+
+} // namespace
+
+TEST_F(TextureAtlasToolchainTest, DirectionNamesFormSets) {
+  for (const char* direction : {"down", "right", "up", "left"}) {
+    write_solid_png(images_dir / (std::string{"tree-"} + direction + "_color.png"), 8, 16, 1, 2, 3, 255);
+    for (const char* frame : {"_01", "_02"})
+      write_solid_png(images_dir / (std::string{"hero_color_walk-"} + direction + frame + ".png"), 8, 8, 1, 2, 3, 255);
+  }
+  write_solid_png(images_dir / "sign-up_color.png", 8, 8, 1, 2, 3, 255); // alone: no set
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(), outputs, error)) << error;
+  const auto data = read_atlas(output_dir);
+  ASSERT_EQ(data.sets.size(), 2u);
+  const auto& walk = data.sets[0];
+  EXPECT_EQ(walk.name, "hero_walk");
+  EXPECT_TRUE(walk.animated);
+  EXPECT_EQ(walk.count, 2);
+  EXPECT_EQ(slots_of(data, walk, 1),
+      (std::vector<std::string>{"hero_walk-down_02", "hero_walk-right_02", "hero_walk-right_02", "hero_walk-up_02",
+          "hero_walk-up_02", "hero_walk-left_02", "hero_walk-left_02", "hero_walk-down_02"}));
+  EXPECT_EQ(data.sets[1].name, "tree");
+  EXPECT_FALSE(data.sets[1].animated);
+  EXPECT_TRUE(data.sets[1].same_box);
+  EXPECT_TRUE(data.sets[1].same_collider);
+}
+
+TEST_F(TextureAtlasToolchainTest, DeclaredSetsMirrorAndClaimTheirMembers) {
+  // "cube_go-up" is a clip with three directions of its own; its "up-left"
+  // must not read as "cube_go" facing up-left.
+  for (const char* name : {"go-up-down", "go-up-left", "go-up-up", "go-down"})
+    write_solid_png(images_dir / (std::string{"cube_color_"} + name + "_01.png"), 8, 8, 1, 2, 3, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(
+      make_input(256, R"(, "directions": [{"image": "cube_go-up", "mirror": true}])"), outputs, error))
+      << error;
+  const auto data = read_atlas(output_dir);
+  ASSERT_EQ(data.sets.size(), 1u);
+  EXPECT_EQ(data.sets[0].name, "cube_go-up");
+  EXPECT_EQ(slots_of(data, data.sets[0]),
+      (std::vector<std::string>{"cube_go-up-down_01", "~cube_go-up-left_01", "~cube_go-up-left_01", "cube_go-up-up_01",
+          "cube_go-up-up_01", "cube_go-up-left_01", "cube_go-up-left_01", "cube_go-up-down_01"}));
+}
+
+TEST_F(TextureAtlasToolchainTest, RealNamesAndUnequalFramesFormNoSet) {
+  write_solid_png(images_dir / "arrow_color.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "arrow-down_color.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "arrow-up_color.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "hero_color_run-down_01.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "hero_color_run-up_02.png", 8, 8, 1, 2, 3, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ::testing::internal::CaptureStderr();
+  const bool ok = toolchain.process(make_input(), outputs, error);
+  const std::string warnings = ::testing::internal::GetCapturedStderr();
+  ASSERT_TRUE(ok) << error;
+  EXPECT_TRUE(read_atlas(output_dir).sets.empty());
+  EXPECT_NE(warnings.find("image \"arrow\" exists"), std::string::npos) << warnings;
+  EXPECT_NE(warnings.find("\"hero_run\" have different frame numbers"), std::string::npos) << warnings;
+}
+
+TEST_F(TextureAtlasToolchainTest, SetFlagsCompareTheDrawnBoxAndCollider) {
+  write_solid_png(images_dir / "car-right_color.png", 12, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "car-down_color.png", 8, 12, 1, 2, 3, 255);
+  write_solid_png(images_dir / "lamp-right_color.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "post-right_color.png", 8, 8, 1, 2, 3, 255);
+  write_solid_png(images_dir / "post-left_color.png", 8, 8, 1, 2, 3, 255);
+
+  std::vector<std::filesystem::path> outputs;
+  std::string error;
+  ASSERT_TRUE(toolchain.process(make_input(256, R"(, "directions": [{"image": "lamp", "mirror": true}],
+      "pivots": [{"image": "lamp-right", "pivot": [0.25, 1.0]}],
+      "colliders": [{"image": "post-right", "box_px": [0, 0, 4, 4]}, {"image": "post-left", "box_px": [4, 0, 4, 4]}])"),
+      outputs, error))
+      << error;
+  const auto data = read_atlas(output_dir);
+  ASSERT_EQ(data.sets.size(), 3u);
+  EXPECT_EQ(data.sets[0].name, "car");
+  EXPECT_FALSE(data.sets[0].same_box);
+  EXPECT_FALSE(data.sets[0].same_collider);
+  EXPECT_EQ(data.sets[1].name, "lamp"); // mirrored: the pivot moves across
+  EXPECT_FALSE(data.sets[1].same_box);
+  EXPECT_EQ(data.sets[2].name, "post");
+  EXPECT_TRUE(data.sets[2].same_box);
+  EXPECT_FALSE(data.sets[2].same_collider);
+}
+
+TEST_F(TextureAtlasToolchainTest, BadDirectionsFail) {
+  write_solid_png(images_dir / "tree-down_color.png", 8, 8, 1, 2, 3, 255);
+  for (const char* entry : {R"([{"mirror": true}])", R"([{"image": "tree", "mirror": 1}])", R"([{"image": "bush"}])",
+           R"([{"image": "tree"}, {"image": "tree"}])", R"("tree")"}) {
+    std::vector<std::filesystem::path> outputs;
+    std::string error;
+    EXPECT_FALSE(toolchain.process(make_input(256, std::string{", \"directions\": "} + entry), outputs, error)) << entry;
+    EXPECT_NE(error.find("directions"), std::string::npos) << error;
+    EXPECT_FALSE(std::filesystem::exists(output_dir / "atlas.atlas"));
+  }
+}
+
 TEST_F(TextureAtlasToolchainTest, SharesLayoutAcrossAlbedoNormalChannels) {
   write_solid_png(images_dir / "chair_color.png", 8, 8, 255, 0, 0, 255);
   write_solid_png(images_dir / "chair_normal.png", 8, 8, 10, 20, 30, 255);

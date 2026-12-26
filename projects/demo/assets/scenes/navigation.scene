@@ -3437,7 +3437,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "walk-down",
+                "animation": "walk",
                 "frame_rate": 8.0,
                 "image": "textures/enemies.atlas#knight",
                 "loop": true,

@@ -738,16 +738,24 @@ class Writer:
         self.info(f"textures/{name}.info", description, "atlas")
 
 
+def direction_sets(sheets, labels):
+    """The atlas's ``"directions"``: one set per animation @p labels of each of
+    the sprites @p sheets, also with a single direction, so that playing
+    ``walk`` shows the side a view sees. Every direction is rendered on its
+    own, so none is mirrored."""
+    return [{"image": f"{sheet}_{label}"} for sheet in sheets for label in labels]
+
+
 def sprite_components(atlas, image, canvas, scale, animation, fps, emissive):
-    """@p animation "" makes a still sprite: genie shows an animated one only
-    while it has an animation."""
+    """@p animation, a direction set, "" makes a still sprite: genie shows an
+    animated one only while it has an animation."""
     reference = f"textures/{atlas}.atlas#{image}"
     # Manual, or the size would be the image's pixels whatever the scale.
     sprite = {"image": reference, "size_mode": "Manual", "width": canvas.width * scale,
               "height": canvas.height * scale, "pivot_source": "Image"}
     if emissive:
         sprite["emissive"] = emissive
-    components = [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0]}},
+    components = [{"class": "PoseComponent", "fields": {"position": [0.0, 0.0, 0.0], "facing": "South"}},
                   {"class": "SpriteComponent", "fields": sprite}]
     if animation:
         components.append({"class": "AnimatedSpriteComponent", "fields": {
@@ -927,7 +935,7 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
             stamps = Stamps(projection, tile_size, supersample, canvas, box, extent)
         log(f"{view}: {total} frames of {canvas.width}x{canvas.height} pixels")
 
-        images, played = {}, []
+        images, played, sets = {}, [], []
         for clip in clips or [None]:
             model.use_clip(clip)
             for direction in seen[view]:
@@ -936,6 +944,8 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
                 label = "still" if clip is None else clips[clip]
                 animation = f"{label}-{direction}"
                 if not still:
+                    if label not in sets:
+                        sets.append(label)
                     played.append(animation)
                     log(f"  {animation}: {len(times[clip])} frames")
                 stamp = own if still else f"{own}-{direction}" if clip is None else f"{own}-{animation}"
@@ -967,11 +977,16 @@ def import_file(source, assets, *, name=None, views=("isometric",), directions=N
         listed = ", ".join(played) or "none"
         if output != "tileset":
             pivots = [{"image": own, "pivot_px": [float(v) for v in canvas.pivot]}]
+            sheets = [own]
             if shade:
                 pivots.append({"image": f"{own}-shadow", "pivot_px": [float(v) for v in shade.pivot]})
-            writer.atlas(own, images, {"pivots": pivots}, filtering, f"Sprite rendered from {file_name}, {view} view.")
+                sheets.append(f"{own}-shadow")
+            extra = {"pivots": pivots}
+            if sets:
+                extra["directions"] = direction_sets(sheets, sets)
+            writer.atlas(own, images, extra, filtering, f"Sprite rendered from {file_name}, {view} view.")
             writer.json(f"prefabs/{own}.prefab",
-                        build_prefab(own, canvas, shade, scale, played[0] if played else "", fps, emissive))
+                        build_prefab(own, canvas, shade, scale, sets[0] if sets else "", fps, emissive))
             writer.json(f"prefabs/{own}.meta",
                         {"toolchain": "prefab", "sources": [{"role": "prefab", "path": f"{own}.prefab"}]})
             writer.info(f"prefabs/{own}.info", f"Sprite rendered from {file_name}, {view} view. Animations: {listed}; "

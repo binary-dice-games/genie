@@ -7,6 +7,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/shown_image.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/text_component.hpp"
@@ -115,7 +116,8 @@ std::optional<rect> scene_content_bounds(scene& sc, world_plane plane, view_head
       if (!cell.obj || cell.cell_index >= kTilemapWallCell)
         continue; // tilemaps and texts are added below
       if (auto* mesh = dynamic_cast<sprite_component*>(cell.obj->find_component("SpriteComponent"_key)))
-        add_card(out, *cell.obj, mesh->local_cell_rect(cell.cell_index), mesh->flat_on_ground(), picture);
+        add_card(out, *cell.obj, shown_image(*cell.obj, *mesh, nullptr, &picture.view).place(mesh->local_cell_rect(cell.cell_index)),
+            mesh->flat_on_ground(), picture);
     }
     lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
       add_card(out, obj, text.local_rect(), text.flat_on_ground(), picture);

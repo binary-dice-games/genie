@@ -434,7 +434,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 8.0,
                 "image": "textures/characters.atlas#hero",
                 "loop": true,
@@ -475,7 +475,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 8.0,
                 "image": "textures/enemies.atlas#knight",
                 "loop": true,
@@ -516,7 +516,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 8.0,
                 "image": "textures/characters.atlas#villager",
                 "loop": true,
@@ -557,7 +557,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 8.0,
                 "image": "textures/characters.atlas#merchant",
                 "loop": true,
@@ -598,7 +598,7 @@
             {
               "class": "AnimatedSpriteComponent",
               "fields": {
-                "animation": "idle-down",
+                "animation": "idle",
                 "frame_rate": 8.0,
                 "image": "textures/characters.atlas#sage",
                 "loop": true,

@@ -199,6 +199,14 @@ transform2d object::world_transform() const {
   return local;
 }
 
+facing object::world_facing() const {
+  facing total = facing::south;
+  for (const object* o = this; o; o = o->linked_parent())
+    if (const auto* p = o->pose())
+      total = total + p->facing();
+  return total;
+}
+
 transform2d object::draw_transform() const {
   transform2d local;
   if (auto* p = pose()) {

@@ -1,6 +1,6 @@
 # 64_directional_sprites -- sprites that follow the view direction
 
-Status: planned. Implementation steps: [PLAN.md](PLAN.md).
+Status: implemented. Implementation steps: [PLAN.md](PLAN.md).
 
 Builds on [../53_view_directions/DESIGN.md](../53_view_directions/DESIGN.md)
 (view headings), [../61_isometric_view/DESIGN.md](../61_isometric_view/DESIGN.md)
@@ -71,7 +71,8 @@ which also turns mirroring on:
 ```
 
 `"image"` is the set's name (`<base>` or `<base>_<animation>`); its members are
-the names made of it, `-` and a direction, and they join no other set. Being
+the names made of it, `-` and a direction, and they join no other set. One
+member is enough for a declared set. Being
 keyed by `"image"`, entries added by hand survive a re-import (65 section 7).
 
 ### 2.3 From facing and view to slot
@@ -91,14 +92,14 @@ slot = (world_facing + turn) & 7
 the left (61 section 2). Flat sprites, which turn with the ground, and
 screen-space layers use turn 0.
 
-A mirrored sprite (negative world x scale) uses `(world_facing - turn) & 7`,
+A mirrored sprite (a world transform of negative determinant) uses `(world_facing - turn) & 7`,
 since its image faces the other way.
 
 **Every slot of a set is filled at bake**, so drawing never meets a missing
 direction:
 
 1. With `"mirror"`, a missing direction takes its left-right opposite, drawn
-   mirrored.
+   mirrored, and from then on counts as a member.
 2. Any other takes the nearest member. An odd slot tries its neighbours in the
    order +1, -1, +2, -2, ...; an even one -1, +1, -2, +2, ...
 
@@ -141,7 +142,7 @@ describes one footprint in the world, and turn 0 places it exactly as today.
 Art whose footprints disagree is matched in the north view only; the
 collider outline in the editor shows it.
 
-- **Physics.** A `Sprite` body's shape is replaced, keeping its motion, when
+- **Physics.** A `Sprite` body's shape is replaced on the same body, keeping its motion, when
   its facing changes to a member with another collider. As today, animation
   frames do not change it.
 - **Occluders** are gathered per frame and need nothing new.
@@ -153,30 +154,75 @@ collider outline in the editor shows it.
 ## 5. Efficiency
 
 Today a drawn sprite builds its image name as a string several times and
-`atlas_asset::find_image()` copies the entry with its strings and vectors;
-`animation_frame_names()` walks the whole atlas per animated object and tick.
-A direction lookup on top would double that, so the lookup path changes first.
+`atlas_asset::find_image()` copies the entry with its strings and vectors.
+`animation_frame_names()` walks the whole atlas and builds a list of names per
+animated object and tick, and each animated particle holds its frame as a
+string. A direction lookup on top would add to that, so the lookup changes first,
+for everything that shows an atlas image.
 
-- **Bake.** `texture_atlas_toolchain` parses names and writes the sets. A set
-  holds its name, a table of eight slots per frame (image index and mirror
-  bit) and two flags: `same_box` (all slots share pixel size and drawn pivot)
-  and `same_collider`.
-- **Load.** `atlas_asset` keeps its images in one array, in manifest order, and
-  indexes names of images, animations and sets. `image(index)` returns a
-  reference. `generation()` changes on every load.
-- **When the reference, frame or atlas generation changes.** The sprite
-  resolves its name to a handle, `{generation, image or set, frame}`, and keeps
-  it. `animation_manager` sets the frame as a number, not a name.
+**Rule:** a name is resolved once, to a number. After that, finding the image of
+the current animation, frame and direction is arithmetic.
+
+### 5.1 Tables
+
+The toolchain computes all of them, and the `.atlas` stores them as arrays of
+numbers. Loading copies them: `atlas_asset` parses no names, sorts nothing and
+groups no frames or directions.
+
+| Table | Entry |
+|---|---|
+| Images | rectangle, page, pivot, size, points, shapes; the frames of an animation lie next to each other, in order |
+| Sequences | `first` image and `count` of an animation; a still image is a sequence of one |
+| Sets | first image and mirror bit of each of the eight slots, `count`, whether it is of animations, `same_box` (all slots share pixel size and drawn pivot, in every frame) and `same_collider` (`same_box`, and one drawn collider); sorted by name |
+| Names | images sorted by name; sequences are sorted by name themselves. A lookup is a binary search and loading builds no map |
+
+So the current image of anything is
+
+```
+first = directional ? sets[set].first[slot] : sequence.first
+image = images[first + frame]
+```
+
+`frame` is a position in the sequence, not the number in the file name. All
+members of a set have the same frame numbers (section 9), so one `frame` fits
+every slot. Frame count and duration come from `count`.
+
+`image(index)` returns a reference. `find_image()` and the lists of names stay
+for the editor, tools and scripts.
+
+### 5.2 Handles
+
+A handle is `{atlas generation, sequence or set}`, kept by whoever shows
+images; `generation()` changes on every load of the atlas. The frame is a
+separate number, so playback never touches the handle.
+
+| User | Resolves again when |
+|---|---|
+| Sprite, animated sprite | its image or animation name, the language's image or the atlas changes |
+| Particle emitter | the same; each particle holds only its frame |
+| Tileset tile | the tileset or the atlas loads; tiles hold a sequence |
+
+Numbers never leave the running program: scenes, prefabs, tilesets and saves
+store names, because a rebake that adds an image renumbers the atlas.
+
+Fields can be written directly, without a setter, so a sprite's names are
+compared with the resolved ones (`atlas_ref::update()`) wherever its image is
+asked for with an asset manager at hand. That is one comparison in place,
+without building, hashing or searching. Code without a manager (culling, the
+sort order) uses what was resolved last.
+
+### 5.3 Cost
+
 - **Per view and frame.** `turn`, once.
-- **Per sprite drawn.** Non-directional: one array index. Directional: the
-  facing (a walk up the parents, as for the transform), an add, a mask and two
-  array indices. No string, hash or allocation.
+- **Per animated object and tick.** Advancing a number.
+- **Per sprite drawn.** The array reads above. Directional ones add the facing
+  (a walk up the parents, as for the transform), an add and a mask.
 - **Culling.** With `same_box` the bounds are the sprite's own; otherwise the
   union over the eight slots, computed when the frame changes. Turning a view
   or an object never updates the quad-tree.
 
 Users that know no directions (particles, UI images, tileset tiles) show slot 0
-of a set: `find_image()` with a set's name returns that entry.
+of a set: `find_image()` with a set's name returns that slot's first image.
 
 ## 6. Tile sprites
 
@@ -185,7 +231,10 @@ A `TileSpriteComponent`'s directions are **pages** (`walk-down`,
 set, by the rules of section 2 without declarations or mirroring.
 
 The component keeps an eight-slot page table, rebuilt when its list of pages
-changes. Each view draws its own page; the culling index holds the chunks of
+or `"page"` changes. A page is asked for by view heading
+(`tilemap_component::shown_page()`), and wherever none is named the one at
+turn 0 is meant (`active_page()`): simulation, painting and scripts. Each view
+draws its own page; the culling index holds the chunks of
 every page of the set. Collision and occluders use the page at turn 0. All
 pages run on one clock, whose length is the longest page's, so a turn never
 restarts or ends an animation.
@@ -200,7 +249,7 @@ use tiles of that direction.
 | `PoseComponent` | `"facing"`; `face(x, y)`: the direction nearest to a world vector, unchanged for a zero one |
 | Atlas `.meta` | `"directions"` |
 | `animation_names()`, Inspector dropdowns | sets first, then their members |
-| Assets window | a set is one entry with its members under it; dragging it assigns the set |
+| Assets window | a set is one folder tile with its images inside; dragging it assigns the set (of still images: an animation is chosen by name) |
 | Scene view | an arrow on the ground shows a selected directional object's facing |
 | GLB importer | writes `"directions"`; prefabs use the set and a `South` facing |
 
@@ -236,7 +285,9 @@ restart and no start event fires.
 - **D5. Resolved on use, not written to the component.** Writing it would break
   several views and leak the view into saves.
 - **D6. Integer handles are part of this project.** The feature adds a lookup
-  per sprite and view, and the present one is by copied string.
+  per sprite and view, and the present one is by copied string. Sequences and
+  sets share one path, so stills, animations and directions are not three
+  kinds of lookup.
 
 ## 9. Limits
 
@@ -254,7 +305,8 @@ restart and no start event fires.
 `src/math` (facing and slots), `src/baked/baked_atlas`,
 `src/toolchains/texture_atlas_toolchain`, `src/assets/atlas_asset`,
 `src/scene` (pose, sprite, animated sprite, tile sprite, layer, sort order),
-`src/animation`, `src/physics`, `src/imgui`, `src/editor`,
+`src/animation`, `src/particle`, `src/assets/tileset_asset`, `src/physics`,
+`src/imgui`, `src/editor`,
 `tools/import/glb_import.py`, the demo's movers. No bison or wish change.
 
 ## 11. Testing

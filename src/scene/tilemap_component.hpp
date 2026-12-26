@@ -29,6 +29,8 @@
 
 namespace bdg::genie {
 
+enum class view_heading : unsigned char; // src/math/view_2d.hpp
+
 class scene;
 
 class asset_manager;
@@ -257,6 +259,8 @@ class tilemap_component : public component {
   /// @brief Increments on every tile change of the active page, on a page
   ///        switch and on `invalidate()`. Not serialized.
   uint64_t revision() const {
+    if (tile_sprite_)
+      active_page(); // counts a turn to another page
     return revision_;
   }
 
@@ -311,8 +315,33 @@ class tilemap_component : public component {
 
   // ── Pages ──────────────────────────────────────────────────────────────
 
-  /// @brief The active page's name (`"page"`).
+  /// @brief The `"page"` field: the active page's name, or on a tile sprite
+  ///        the name of a set of directional ones (`directional()`).
   const std::string& page() const;
+
+  /// @brief The direction sets `"page"` can name, in the
+  ///        order of their first pages. Empty on anything but a tile sprite.
+  std::vector<std::string> page_sets() const;
+
+  /**
+   * @brief Whether `"page"` names a direction set: a tile sprite without a
+   *        page of that name has at least two called `<page>-<direction>`
+   *        (`split_direction()`). Each view then shows the page of the side
+   *        it sees (spec/64_directional_sprites/DESIGN.md section 6).
+   */
+  bool directional() const;
+
+  /// @brief The page used where none is named: `page()`, or of a direction
+  ///        set the one for the object's facing that the simulation uses,
+  ///        whatever any view shows.
+  const std::string& active_page() const;
+
+  /// @brief The page a view looking @p heading draws, as the argument of the
+  ///        functions above: nullopt (the active one) unless `directional()`.
+  page_ref shown_page(view_heading heading) const;
+
+  /// @brief The pages some view may show, without repeats.
+  std::vector<std::string> shown_pages() const;
 
   /// @brief Makes @p name the active page. A name with no page is kept (it
   ///        draws nothing) and logs one warning.
@@ -689,9 +718,19 @@ class tilemap_component : public component {
     bool faces_valid = false;
   };
 
-  std::string resolve(const page_ref& page) const {
-    return page ? *page : this->page();
+  const std::string& resolve(const page_ref& page) const {
+    return page ? *page : active_page();
   }
+  /// @brief The pages of the set `"page"` names, by slot, found again when
+  ///        that name or the list of pages changes.
+  struct page_directions {
+    std::string base;
+    bison::dynamic_ptr pages; ///< The list they were found in (kept alive).
+    bool valid = false;
+    bool set = false;
+    std::array<std::string, 8> by_slot;
+  };
+  const page_directions& directions() const;
   page_state* ensure_index(const std::string& page) const;
   void check_face(face_ref at) const;
   /// @brief Moves `kTileMirrored` walls of @p page to their own face.
@@ -710,6 +749,8 @@ class tilemap_component : public component {
   mutable uint64_t next_chunk_revision_ = 0;
   mutable uint64_t revision_ = 0;
   mutable bool warned_page_ = false;
+  mutable page_directions directions_;
+  mutable std::string last_active_; ///< Of a direction set; for `revision()`.
   mutable bool warned_flip_ = false;
   mutable bool warned_walls_ = false;
   std::optional<double> playback_time_;

@@ -8,7 +8,7 @@
 #pragma once
 
 #include "src/assets/asset_manager.hpp"
-#include "src/assets/atlas_asset.hpp"
+#include "src/assets/atlas_ref.hpp"
 #include "src/math/color.hpp"
 #include "src/math/curve.hpp"
 #include "src/math/field_array_view.hpp"
@@ -199,6 +199,10 @@ class particle_emitter_component : public component {
   ///         `#`, or the atlas path doesn't resolve.
   atlas_asset* resolved_atlas(asset_manager& manager);
 
+  /// @brief `"image"`'s `"sprite_animation"`, or the image itself without
+  ///        one, resolved as `animated_sprite_component::source()`.
+  const atlas_ref& source(asset_manager& manager);
+
   /// @brief The base image name (the part of `"image"` after `#`).
   std::string base_name() const;
 
@@ -269,7 +273,8 @@ class particle_emitter_component : public component {
   }
 
  private:
-  std::shared_ptr<atlas_asset> resolved_atlas_;
+  atlas_ref source_;
+  atlas_ref image_ref_; ///< The plain image, while the animation has no frames.
 
   mutable bison::field* image_field_ = nullptr;
   mutable bison::field* ground_orientation_field_ = nullptr;

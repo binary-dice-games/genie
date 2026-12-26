@@ -294,10 +294,11 @@ walked on, ramps and per-level lighting remain project 54.
 
 ## 6. Limitations
 
-- Upright sprites show the same image from every direction; directional art is
-  the game's job.
-- Asymmetric footprints (colliders, occluders) of billboards turn with the
-  world while the image does not.
+- An upright sprite shows the same image from every direction, unless its art
+  has several: then the engine picks the side
+  ([../64_directional_sprites/DESIGN.md](../64_directional_sprites/DESIGN.md)).
+- Asymmetric footprints (colliders, occluders) of billboards with one image
+  turn with the world while the image does not.
 - A face-on wall in front of a character covers it.
 
 ## 7. Integration boundaries

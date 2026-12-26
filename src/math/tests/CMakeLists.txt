@@ -6,6 +6,8 @@ add_executable(genie_math_tests
   test_random.cpp
   test_curve.cpp
   test_view_2d.cpp
+  test_facing.cpp
+  test_direction_set.cpp
   test_tile_grid.cpp
   test_bone_ik.cpp
   test_letterbox.cpp
@@ -26,6 +28,8 @@ add_executable(genie_math_tests_scalar_fallback
   test_random.cpp
   test_curve.cpp
   test_view_2d.cpp
+  test_facing.cpp
+  test_direction_set.cpp
   test_tile_grid.cpp
   test_bone_ik.cpp
   test_letterbox.cpp

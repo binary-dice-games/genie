@@ -8,12 +8,15 @@
 #include "src/net/net_attributes.hpp"
 #include "src/scripting/script_attributes.hpp"
 
+#include <algorithm>
+
 namespace bdg::genie {
 
 using namespace bdg::bison;
 
 void tile_sprite_component::play(const page_ref& page, std::optional<bool> loop) {
-  if (page && !has_page(*page)) {
+  const std::vector<std::string> sets = page_sets();
+  if (page && !has_page(*page) && std::find(sets.begin(), sets.end(), *page) == sets.end()) {
     log_warning(kLogScene, "tile sprite: there is no page \"" + *page + "\" to play");
     return;
   }
