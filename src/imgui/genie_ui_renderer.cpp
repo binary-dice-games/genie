@@ -1093,7 +1093,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   };
 #ifndef GENIE_PLAYER_ONLY
   if (!game_view && !offscreen && gs.editor_manager) {
-    frame.focus = make_tile_focus(const_cast<context&>(gs), base_view);
+    frame.cut = make_slice_cut(const_cast<context&>(gs), *sc);
     if (gs.editor_manager->show_tile_edges())
       if (const auto target = selected_tilemap(const_cast<context&>(gs)))
         frame.edges = {target->map, white_tex};
@@ -1158,6 +1158,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (lv.pitch == view_pitch::side &&
             !in_focus_row(lv, c.obj->draw_transform().apply(object_floor_offset(*c.obj)), level_height))
           continue;
+        if (frame.cut && frame.cut->hides() && sliced_out(*frame.cut, *c.obj))
+          continue;
         visual cv = resolve_surface(*c.obj, *cm, lv);
         if (!cv.ok)
           continue;
@@ -1195,6 +1197,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           for (const wall_draw& wall : built.walls) {
             if (wall.flat())
               continue;
+            if (frame.cut && frame.cut->hides() && face_sliced_out(*frame.cut, *map, *ts, wall.cell, wall.at))
+              continue;
             const atlas_image_entry* entry = &atlas->image(wall.image);
             ImTextureID calbedo =
                 resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
@@ -1210,7 +1214,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           }
           continue;
         }
+        // A tile sprite is cut as one object.
+        if (frame.cut && frame.cut->hides() && sliced_out(*frame.cut, *obj))
+          continue;
         for (const tile_draw& tile : visible_tiles(*map, chunks, reach, tile_time, lv.heading)) {
+          if (frame.cut && frame.cut->hides() && face_sliced_out(*frame.cut, *map, *ts, tile.cell, {}))
+            continue;
           const transform2d tile_world = lv.heading == view_heading::north
               ? map_world
               : lv.view_transform(map_world, true, tile_floor_point(*map, tile.cell, lv.heading) + pivot);
@@ -1299,7 +1308,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       const float seen_alpha = game_view ? sight_alpha(*obj) : 1.0f;
       if (seen_alpha <= 0.0f)
         continue;
-      frame.set_fade(seen_alpha);
+      // Objects outside the sliced part of the grid (maps cull face by face).
+      const float cut_alpha = frame.cut && sliced_out(*frame.cut, *obj) ? frame.cut->alpha : 1.0f;
+      if (cut_alpha <= 0.0f)
+        continue;
+      frame.set_fade(seen_alpha * cut_alpha);
       // UI masks (spec/44_game_ui section 9.3): a cell under a mask draws
       // with its clip as a scissor; one wholly outside it is culled.
       std::optional<rect> cell_clip;
@@ -1897,21 +1910,27 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
   if (world_view)
     render_world_neighbours(r, s, *sc, screen_view, /*behind=*/false, ImGui::GetWindowDrawList());
-  // In 3D, and from the side, the grid lies on the plane being edited.
+  // The grid gizmo takes the pointer before anything else of the view.
+  gizmo_drag_state& view_state = gizmo_state_for(node);
+  if (!game_view && gs.editor_manager)
+    handle_grid_gizmo(view_state, const_cast<context&>(gs), screen_view);
+  // The grid lies on the plane being edited: the gizmo's floor or slice. In
+  // 3D, and from the side, with a cursor marking the pointer on it.
   const bool side_view = screen_view.pitch == view_pitch::side;
   const bool in_3d = !game_view && gs.editor_manager && gs.editor_manager->view_perspective(scene_view);
-  if (in_3d || (!game_view && gs.editor_manager && side_view)) {
+  if (!game_view && gs.editor_manager) {
     auto& mut_gs = const_cast<context&>(gs);
     const edit_plane plane = make_edit_plane(mut_gs, *sc, scene_key, screen_view);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
     if (gs.editor_manager->show_grid() ||
-        (gs.editor_manager->show_tile_grid() && tile_tool_owns_clicks(mut_gs)))
+        ((in_3d || side_view) && gs.editor_manager->show_tile_grid() && tile_tool_owns_clicks(mut_gs)))
       draw_plane_grid(dl, plane);
-    draw_plane_cursor(dl, plane);
+    if ((in_3d || side_view) && !view_state.grid_hovered)
+      draw_plane_cursor(dl, plane);
     dl->PopClipRect();
   } else if (debug_tools && gs.editor_manager->show_grid()) {
-    render_grid_overlay(grid_view(const_cast<context&>(gs), scene_key, screen_view));
+    render_grid_overlay(grid_view(const_cast<context&>(gs), scene_key, screen_view), sc->cell_size());
   }
   if (world_view)
     render_world_bounds(s, *sc, screen_view, ImGui::GetWindowDrawList());
@@ -1940,17 +1959,20 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     // Sketch mode: the sketch tools own the Scene view (no object picking,
     // gizmo or tile painting). Their state is the editor's, so only the
     // active view runs them.
-    if (active_view)
+    if (active_view && !view_state.grid_hovered)
       draw_and_handle_sketch_tool(node, s, screen_view);
+    draw_grid_gizmo(view_state, const_cast<context&>(gs), screen_view);
     return;
   }
   handle_view_direction_keys(gs, scene_view);
   draw_view_compass(screen_view);
+  const std::optional<slice_cut> cut =
+      gs.editor_manager ? make_slice_cut(const_cast<context&>(gs), *sc) : std::nullopt;
   if (debug_tools && gs.editor_manager->show_side_walls())
-    render_side_walls(*sc, screen_view);
+    render_side_walls(*sc, screen_view, cut ? &*cut : nullptr);
   // Ramps look like floors in a flat top view: mark their slope.
   if (!gs.editor_manager->view_perspective(scene_view) && screen_view.pitch == view_pitch::top)
-    render_ramp_arrows(*sc, screen_view);
+    render_ramp_arrows(*sc, screen_view, cut ? &*cut : nullptr);
   render_viewport_icons(r, s, screen_view, *sc);
   render_selection_outline(s, screen_view, *sc);
 
@@ -1960,10 +1982,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   if (gs.editor_manager) {
     auto& mut_gs = const_cast<context&>(gs);
     share_tile_guides(ImGui::GetWindowDrawList(), mut_gs, make_edit_plane(mut_gs, *sc, scene_key, screen_view), scene_view,
-        ImGui::IsItemHovered());
+        ImGui::IsItemHovered() && !view_state.grid_hovered);
   }
   ImGui::PopClipRect();
   draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
+  if (gs.editor_manager)
+    draw_grid_gizmo(view_state, const_cast<context&>(gs), screen_view);
   handle_asset_drop(s, screen_view, scene_key);
 #endif // GENIE_PLAYER_ONLY
 }

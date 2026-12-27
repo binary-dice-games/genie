@@ -430,6 +430,7 @@ std::string editor_shell::build_layout_json(context& gs) {
 
   children_builder view;
   view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
+      .add("snap", menu_item("Snap to Grid", {}, genie_icon("snap")))
       .add("post_fx", menu_item("&Preview Post-Processing", {}, genie_icon("camera")))
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
       .add("physics", menu_item("Show &Colliders && Occluders", {}, genie_icon("rigidbody")))
@@ -495,6 +496,7 @@ std::string editor_shell::build_layout_json(context& gs) {
           "world's (Global)\"")
       .add("sep2", "\"type\":\"Label\",\"text\":\" \"")
       .add("grid", icon_button(genie_icon("grid"), "Show Grid"))
+      .add("snap", icon_button(genie_icon("snap"), "Snap to Grid: moved objects snap to tile centres and corners"))
       .add("post_fx", icon_button(genie_icon("camera"), "Preview the camera's post-processing"))
       .add("nav", icon_button(genie_icon("navigation"), "Show Navigation Overlay"))
       .add("physics", icon_button(genie_icon("rigidbody"), "Show Colliders & Occluders"))
@@ -712,6 +714,7 @@ void editor_shell::on_init() {
   bind("menu.edit.bone", action::tool_bone);
   bind("menu.edit.rect_tool", action::tool_rect);
   bind("menu.view.grid", action::toggle_grid);
+  bind("menu.view.snap", action::toggle_snap);
   bind("menu.view.post_fx", action::toggle_post_preview);
   bind("menu.view.nav", action::toggle_nav_overlay);
   bind("menu.view.physics", action::toggle_physics_overlay);
@@ -756,6 +759,7 @@ void editor_shell::on_init() {
   bind("toolbar.rect_tool", action::tool_rect);
   bind("toolbar.space", action::toggle_gizmo_space);
   bind("toolbar.grid", action::toggle_grid);
+  bind("toolbar.snap", action::toggle_snap);
   for (size_t i = 0; i < std::size(kPivotItems); ++i)
     bind("toolbar.pivot.p" + std::to_string(i), action::pivot_mode, std::to_string(i));
   bind("toolbar.post_fx", action::toggle_post_preview);
@@ -989,6 +993,8 @@ void editor_shell::refresh_chrome(context& gs) {
 
   // View toggles and render mode.
   set("toolbar.grid", "checked"_key, em->show_grid());
+  set("toolbar.snap", "checked"_key, em->snap_to_grid());
+  set("menu.view.snap", "checked"_key, em->snap_to_grid());
   // The menus show the active view, each window's bar its own.
   set("menu.view.view3d", "checked"_key, em->view_perspective());
   set("menu.view.hide_nearer", "checked"_key, em->hide_nearer_slices());
@@ -1295,6 +1301,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_grid:
     em->set_show_grid(!em->show_grid());
+    break;
+  case action::toggle_snap:
+    em->set_snap_to_grid(!em->snap_to_grid());
     break;
   case action::toggle_post_preview:
     em->set_post_preview(!em->post_preview());

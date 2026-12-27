@@ -42,6 +42,13 @@ grid, so maps of a scene always agree on levels and rows. Design:
   **Cell Size** or the tileset's tile size (16 px tiles on a 32 px grid use
   2). A map with walls, ramps or upper levels always uses the scene cell.
 
+**Snap to Grid** (toolbar, or View > Snap to Grid) makes the Move tool put the
+object's **Floor Pivot** (its position when it has none) on this grid: at the
+nearest cell centre or corner on the floor, and at the nearest half cell when
+dragged along one axis, height included. A tilemap snaps to corners. Holding
+Ctrl while dragging does the same without the button. Assets dropped into a
+view land the same way.
+
 ## Making a tileset
 
 A tileset is a baked asset, like an atlas: the `tileset` toolchain generates
@@ -185,7 +192,7 @@ slider sets the size of the previews (64 px by default).
 
 Shift while painting a terrain places its full tiles without transitions.
 `[` and `]` cycle a stamp's variant (default random). View > Tile Grid
-toggles the grid overlay. Each stroke is one undo step.
+toggles the tile tools' guides. Each stroke is one undo step.
 
 **Show tile edges** in the Tiles panel outlines every tile of the selected map
 that faces the view, floors, walls and ramps alike. The lines are part of the
@@ -221,24 +228,40 @@ Walls marks them if you want).
 of a block. A wall with thickness is at least one cell: choose **Sides** to
 paint all four side faces of the blocks under the brush or rectangle (a
 stamp gives each face one of its columns), then **Top** to paint over them. Top paints the upper face of the blocks
-on the active **Floor (Z)** (Tiles panel, `PgUp`/`PgDn`), which is the floor of
+on the active **floor** (the grid gizmo below, `PgUp`/`PgDn`), which is the floor of
 the level above; hover where the top face is drawn, one cell up the screen.
 For a wall two levels tall, set the floor to 1. Raised floors do not collide;
 navigation walks on them (below).
 
-**Floors and slices.** The Tiles panel has one slider per grid axis, each from
--32 to 32, and every Scene window paints on the one its view cuts:
+**Floors and slices.** The grid gizmo in the bottom-left corner of each Scene
+view holds one selected index per grid axis, and every Scene window paints on
+the one its view cuts:
 
-| Slider | Painted from |
+| Knob | Painted from |
 |---|---|
-| **Floor (Z)** | `Top` and `Isometric` views |
-| **Front slice (Y)** | `Side` views looking north or south |
-| **Side slice (X)** | `Side` views looking east or west |
+| **Z** (floor, blue) | `Top` and `Isometric` views |
+| **Y** (depth row, green) | `Side` views looking north or south |
+| **X** (column, red) | `Side` views looking east or west |
 
-`PgUp`/`PgDn` move the slider of the view under the mouse. Floors below 0 are
-underground: the ground is drawn over them, so turn on **Highlight slice** (`H`)
-to see them. It fades every tile outside the floor or slice of each view.
-Navigation does not walk on underground floors.
+The gizmo shows while the toolbar's grid is on, a tile tool is selected or the
+scene is sliced, whether or not you are editing tiles. Its arms point the way
+each axis runs in that view, toward larger numbers, so they turn with the view
+direction, isometric and 3D. Drag a knob along its arm
+(or scroll over it) to select the floor, row or column; `PgUp`/`PgDn` move the
+one of the view under the mouse.
+
+**Slicing.** Click the lettered box at the end of an arm (`H` for the axis of
+the view under the mouse) to slice the scene there: only the selected floor,
+row or column stays solid. Drag the two bars beside the knob to show more
+before and after it, for example two floors below the selected one. The button
+in the gizmo's corner chooses what happens to the rest: **Fade** draws it
+faintly, **Hide** leaves it out, and it can then not be clicked either, so you
+can look into a building by hiding its upper floors. Several axes can be sliced
+at once. Slicing applies to tiles and objects in the Scene views, never to the
+Game view.
+
+Floors below 0 are underground: the ground is drawn over them, so slice the Z
+axis to see them. Navigation does not walk on underground floors.
 
 **Several views.** **Window > Scene 2**, **Scene 3** and **Scene 4** open more
 views of the same scene. They are ordinary windows that dock anywhere (by
@@ -549,7 +572,7 @@ Pitch** to `Side`. Scenes saved before the scene grid (with `"space"`,
 **Painting.** Pick **Side** in the Scene view's view mode menu (labelled **Top** at
 first). The tools paint
 columns and heights of one depth row, or of one column when looking east or
-west (the **Front slice** and **Side slice** sliders, `PgUp`/`PgDn`); `Wall` paints the face turned to you, with terrain transitions between
+west (the grid gizmo's **Y** and **X** knobs, `PgUp`/`PgDn`); `Wall` paints the face turned to you, with terrain transitions between
 neighbours (hold Shift for full tiles). The grid and a cursor marker lie on
 that row, and the Move gizmo changes x (red; y, green, looking east or west)
 and height (z, blue). Top and Isometric views have the blue height arm too.
@@ -558,8 +581,9 @@ hides the rows in front of it.
 
 **3D editing.** The **2D/3D** button (or **View > 3D View**) shows the Scene
 view in perspective, in either pitch, using the scene camera's **Perspective**
-when it has one. The grid is drawn on the plane being edited (the level in
-`Top`, or the ground with no such map selected; the depth row in `Side`) when the toolbar's grid button is on, or while
+when it has one. In 2D and 3D alike the grid is the scene's cell grid, drawn on
+the plane being edited (the gizmo's floor in `Top`, its depth row or column in
+`Side`) when the toolbar's grid button is on, or while
 a tile tool paints the selected map with **View > Show Tile Grid**; the cursor marks the cell and point under
 the mouse, with a line down to the floor and its coordinates. Painting,
 selection and gizmos work as in 2D.

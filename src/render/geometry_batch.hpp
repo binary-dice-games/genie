@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/math/slice_cut.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/math/color.hpp"
 #include "src/math/rect.hpp"
@@ -190,14 +191,6 @@ struct draw_stats {
   std::unordered_set<uint64_t> textures;
 };
 
-/// @brief The slice of the grid a Scene view paints on, while the tiles
-///        outside it are faded (`editor_manager::highlight_tile_slice()`).
-struct tile_focus {
-  tile_axis axis = tile_axis::level;
-  float lo = 0.0f, hi = 0.0f; ///< World units along the axis.
-  bool top = false;           ///< Floors at `hi` belong too (painting block tops).
-};
-
 /// @brief The map whose tile edges are drawn, while a Scene view draws it
 ///        (`editor_manager::show_tile_edges()`).
 struct tile_edge_overlay {
@@ -221,7 +214,7 @@ class frame_builder {
 
   aux_recorder aux;                ///< Read by append_quad() while aux data is on.
   draw_stats* stats = nullptr;     ///< Gathered into while set.
-  std::optional<tile_focus> focus; ///< Set while a Scene view draws its tiles with a focus.
+  std::optional<slice_cut> cut;    ///< Set while a Scene view slices the grid.
   tile_edge_overlay edges;         ///< Set while a Scene view draws tile edges.
 
   /// @brief Starts a frame: empties both lists (keeping their storage) and

@@ -37,6 +37,7 @@
 #include "src/editor/sketch_tool.hpp"
 #include "src/imgui/asset_preview.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
+#include "src/imgui/ui_scale.hpp"
 #endif
 
 #include <imgui.h>
@@ -288,6 +289,27 @@ gizmo_frame held_frame(const gizmo_drag_state& state, const view_2d& base, objec
   return out;
 }
 
+/// @brief What snapping needs of @p obj, the dragged object of @p t.
+void set_snap_anchor(gizmo_target& t, object& obj) {
+  t.pivot_offset = obj.world_transform().apply(object_floor_offset(obj)) - t.start_world;
+  t.start_height = height_of(obj);
+  const auto* map = obj.component_as<tilemap_component>();
+  t.corners_only = map && !map->tile_sprite();
+}
+
+/// @brief The edge of the scene grid's cell around @p obj.
+float grid_cell_of(object& obj) {
+  const layer* lyr = owning_layer_of(obj);
+  const scene* sc = lyr ? lyr->owning_scene() : nullptr;
+  return sc ? sc->cell_size() : 32.0f;
+}
+
+/// @brief A move begins at @p mouse: it snaps only once the mouse has left.
+void start_move(gizmo_drag_state& state, ImVec2 mouse) {
+  state.start_mouse_screen = to_vec(mouse);
+  state.dragged = false;
+}
+
 void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
     const std::vector<std::pair<object_ref, object*>>& targets, bool orbit, const view_2d& base,
     const shown_gizmo& shown, ImVec2 mouse, bool world_axes) {
@@ -335,6 +357,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
     t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
     t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
     t.start_z = pose->z();
+    set_snap_anchor(t, *obj);
     if (world_axes) {
       const vec2 own_x = obj->world_transform().apply_vector({1.0f, 0.0f});
       t.swap_scale_axes = std::abs(own_x.x) < std::abs(own_x.y);
@@ -349,6 +372,7 @@ void try_begin_gizmo_drag(gizmo_drag_state& state, transform_tool tool,
   vec2 d = mouse_world - pivot_world;
 
   state.handle = picked;
+  start_move(state, mouse);
   state.target = state.targets.front().ref;
   hold_frame(state, base, *targets.front().second, frame);
   state.orbit = orbit;
@@ -466,9 +490,11 @@ void begin_bone_drag(gizmo_drag_state& state, context& gs, key_t scene_name, con
     t.start_rotation = pose->get_as<float>("rotation"_key, 0.0f);
     t.start_scale = static_cast<vec2>(vec2_field_view((*pose)["scale"_key]));
     t.start_z = pose->z();
+    set_snap_anchor(t, *obj);
     state.targets.push_back(t);
   }
   state.handle = handle;
+  start_move(state, ImGui::GetMousePos());
   state.target = state.targets.front().ref;
   state.bone_child = object_ref{scene_name, child.id()};
   // The plane the joint is drawn in (`collect_bones()`).
@@ -479,7 +505,7 @@ void begin_bone_drag(gizmo_drag_state& state, context& gs, key_t scene_name, con
   state.start_mouse_world = frame.world(ImGui::GetMousePos());
 }
 
-void update_bone_drag(gizmo_drag_state& state, context& gs, vec2 mouse_world, bool snap) {
+void update_bone_drag(gizmo_drag_state& state, context& gs, vec2 mouse_world, bool snap, bool snap_move) {
   object* child = resolve_object(gs, state.bone_child);
   pose_component* child_pose = pose_of_object(child);
   object* first = resolve_object(gs, state.targets.front().ref);
@@ -500,8 +526,11 @@ void update_bone_drag(gizmo_drag_state& state, context& gs, vec2 mouse_world, bo
 
   if (state.handle == gizmo_handle::bone_move) {
     vec2 world = t.start_world + (mouse_world - state.start_mouse_world);
-    if (snap)
-      world = {snap_to_step(world.x, kGridSize), snap_to_step(world.y, kGridSize)};
+    if (snap_move) {
+      vec2 anchor = world + t.pivot_offset;
+      snap_center_or_corner(anchor.x, anchor.y, grid_cell_of(*first));
+      world = anchor - t.pivot_offset;
+    }
     const vec2 local = t.parent_world.inverse().apply(world);
     first_pose->set_position(local.x, local.y);
     return;
@@ -547,12 +576,16 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
   }
 
   // The primary object's own layer view: mouse motion converts into that
-  // layer's units, so snapping to kGridSize lands on the active layer's grid
+  // layer's units, so snapping lands on the grid of the object's layer
   // (spec/25_camera_parallax/DESIGN.md section 5).
   const gizmo_frame frame = held_frame(state, base, *obj);
   const view_2d& view = frame.view;
   vec2 mouse_world = frame.world(ImGui::GetMousePos());
   const bool snap = ImGui::GetIO().KeyCtrl;
+  // Moves also snap with the toolbar's "Snap to Grid".
+  state.dragged = state.dragged || (to_vec(ImGui::GetMousePos()) - state.start_mouse_screen).length() > ui_px(3.0f);
+  const bool snap_move = state.dragged && (snap || (gs.editor_manager && gs.editor_manager->snap_to_grid()));
+  const float cell = grid_cell_of(*obj);
   const gizmo_target& primary = state.targets.front();
   const bool single = state.targets.size() == 1;
   auto pose_of = [&](const gizmo_target& t) {
@@ -568,7 +601,7 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
     case gizmo_handle::bone_fk:
     case gizmo_handle::bone_ik:
     case gizmo_handle::bone_move:
-      update_bone_drag(state, gs, mouse_world, snap);
+      update_bone_drag(state, gs, mouse_world, snap, snap_move);
       break;
     case gizmo_handle::move_x:
     case gizmo_handle::move_y:
@@ -581,14 +614,20 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
         float rise = rises ? -total.y : 0.0f;
         vec2 across =
             state.handle == gizmo_handle::move_z ? vec2{0.0f, 0.0f} : view.unturn_vector({total.x, 0.0f});
-        if (snap) {
+        if (snap_move) {
+          // Each dragged coordinate on its own, so half cells.
+          auto snapped = [&](float value) {
+            return primary.corners_only ? snap_to_step(value, cell) : snap_half_cell(value, cell);
+          };
           if (rises)
-            rise = snap_to_step(primary.start_z + rise, view.level_height) - primary.start_z;
-          const vec2 to = primary.start_world + across;
-          if (across.x != 0.0f)
-            across.x = snap_to_step(to.x, kGridSize) - primary.start_world.x;
-          if (across.y != 0.0f)
-            across.y = snap_to_step(to.y, kGridSize) - primary.start_world.y;
+            rise = snapped(primary.start_height + rise) - primary.start_height;
+          if (state.handle != gizmo_handle::move_z) {
+            const vec2 anchor = primary.start_world + primary.pivot_offset;
+            if (std::abs(view.unturn_vector({1.0f, 0.0f}).x) > 0.5f)
+              across.x = snapped(anchor.x + across.x) - anchor.x;
+            else
+              across.y = snapped(anchor.y + across.y) - anchor.y;
+          }
         }
         for (const gizmo_target& t : state.targets)
           if (pose_component* pose = pose_of(t)) {
@@ -599,12 +638,28 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
       }
       vec2 delta =
           state.handle == gizmo_handle::move_free ? total : state.axis_dir_world * total.dot(state.axis_dir_world);
-      if (snap) {
-        // The primary object lands on the grid; the others keep their offsets.
-        vec2 snapped = primary.start_world + delta;
-        snapped.x = snap_to_step(snapped.x, kGridSize);
-        snapped.y = snap_to_step(snapped.y, kGridSize);
-        delta = snapped - primary.start_world;
+      if (snap_move) {
+        // The primary object's pivot lands on the grid; the others keep their
+        // offsets from it.
+        const vec2 anchor = primary.start_world + primary.pivot_offset;
+        const vec2 to = anchor + delta;
+        const vec2 axis = state.axis_dir_world;
+        const float step = primary.corners_only ? cell : cell * 0.5f;
+        if (state.handle == gizmo_handle::move_free) {
+          vec2 at = to;
+          if (primary.corners_only)
+            at = {snap_to_step(to.x, cell), snap_to_step(to.y, cell)};
+          else
+            snap_center_or_corner(at.x, at.y, cell);
+          delta = at - anchor;
+        } else if (std::abs(axis.x) > 0.999f) {
+          delta = {snap_to_step(to.x, step) - anchor.x, 0.0f};
+        } else if (std::abs(axis.y) > 0.999f) {
+          delta = {0.0f, snap_to_step(to.y, step) - anchor.y};
+        } else {
+          // A turned object's own axis: whole steps along it.
+          delta = axis * snap_to_step(delta.dot(axis), step);
+        }
       }
       for (const gizmo_target& t : state.targets)
         if (pose_component* pose = pose_of(t))

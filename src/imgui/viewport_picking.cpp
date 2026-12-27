@@ -215,7 +215,7 @@ bool tile_passes_alpha_test(
 
 object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
                              const std::function<bool(object&)>& accept,
-                             vec2* hit_layer_point, size_t* visited) {
+                             vec2* hit_layer_point, size_t* visited, const slice_cut* cut) {
   struct candidate {
     object* obj;
     sprite_component* mesh;
@@ -256,6 +256,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     int walls_found = 0;
     // A wall is hit where its quad is drawn (spec/53_view_directions 3.7).
     auto add_wall_candidate = [&](object& owner, tilemap_component& map, const wall_draw& w, int pos) {
+      if (cut && cut->hides() && map.cached_tileset() &&
+          face_sliced_out(*cut, map, *map.cached_tileset(), w.cell, w.at))
+        return;
       const vec2 a = lview.turn(w.left), b = lview.turn(w.right);
       if (!w.flat() && !face_in_sight(lview, a, b, w.bottom, w.top))
         return;
@@ -319,6 +322,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       // Before any costly test (spec/66 REN-9).
       if (accept && !accept(*obj))
         continue;
+      if (cut && cut->hides() && sliced_out(*cut, *obj))
+        continue;
       if (visited)
         ++*visited;
       if (lview.near_row && !obj->find_component("TilemapComponent"_key) &&
@@ -362,6 +367,9 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
             tile_point = turned.inverse().apply(north.to_world_upright(turned.apply(floor), screen_point));
           }
           if (!tiles[t].local.contains(tile_point))
+            continue;
+          if (cut && cut->hides() && map->cached_tileset() &&
+              face_sliced_out(*cut, *map, *map->cached_tileset(), tiles[t].cell, {}))
             continue;
           candidate c{obj, nullptr, 0, tile_point, false, world_point, layer_rank, static_cast<int>(pos)};
           c.map = map;
@@ -408,6 +416,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
   // text box directly against the point.
   sc.for_each_component<text_component>("TextComponent"_key, [&](layer& lyr, object& obj, text_component& text) {
     if (!lyr.visible() || text.text().empty() || !visible_in_tree(obj) || (accept && !accept(obj)))
+      return;
+    if (cut && cut->hides() && sliced_out(*cut, obj))
       return;
     transform2d world = obj.world_transform();
     float det = world.m00 * world.m11 - world.m01 * world.m10;

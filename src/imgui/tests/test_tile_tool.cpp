@@ -160,6 +160,8 @@ class TileToolTest : public test::GenieSessionTest {
     io.AddKeyEvent(ImGuiMod_Alt, alt);
     io.AddKeyEvent(ImGuiMod_Shift, shift);
     ImGui::NewFrame();
+    if (window_size_.x > 0.0f)
+      ImGui::SetNextWindowSize(window_size_);
     ImGui::Begin("W", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove);
     genie::render_viewport(renderer_, *vp_, *ctx_);
     item_min_ = ImGui::GetItemRectMin();
@@ -167,6 +169,14 @@ class TileToolTest : public test::GenieSessionTest {
     vertices_.assign(drawn.begin(), drawn.end());
     ImGui::End();
     ImGui::EndFrame();
+  }
+
+  /// A 400 x 400 view, large enough for the grid gizmo. The window, sized by
+  /// its first frame, has to grow with it.
+  void enlarge_view() {
+    (*vp_)["width"_key] = int32_t{400};
+    (*vp_)["height"_key] = int32_t{400};
+    window_size_ = ImVec2(440.0f, 440.0f);
   }
 
   /// Screen position of cell @p c's centre (orthogonal grid).
@@ -251,6 +261,7 @@ class TileToolTest : public test::GenieSessionTest {
   ImVec2 item_min_{};
   bison::key_t map_id_{};
   bison::key_t a_id_{};
+  ImVec2 window_size_{}; ///< Zero: as ImGui sizes it.
 };
 
 const genie::tile_brush kTile1{genie::tile_brush::kind_t::tile, 1, -1};
@@ -954,7 +965,8 @@ TEST_F(TileToolTest, PageKeysMoveTheSliceOfTheHoveredView) {
   EXPECT_EQ(em.tile_slice(genie::tile_axis::column), -1);
   EXPECT_EQ(em.tile_level(), -1);
   press(ImGuiKey_H);
-  EXPECT_TRUE(em.highlight_tile_slice());
+  EXPECT_TRUE(em.slice_range_of(genie::tile_axis::column).on);
+  EXPECT_FALSE(em.slice_range_of(genie::tile_axis::level).on);
 }
 
 TEST_F(TileToolTest, EachViewportHasItsOwnViewTargetsAndTool) {
@@ -979,7 +991,7 @@ TEST_F(TileToolTest, EachViewportHasItsOwnViewTargetsAndTool) {
   EXPECT_EQ(map().get_tile({2, 3}, std::nullopt, {genie::tile_face::south, 1}), 1);
 }
 
-TEST_F(TileToolTest, HighlightFadesTheTilesOutsideTheSlice) {
+TEST_F(TileToolTest, SlicingFadesOrHidesTheTilesOutsideTheSlice) {
   write_tileset();
   build_scene();
   map().set_tiles({{0, 0}}, {1});
@@ -1002,12 +1014,142 @@ TEST_F(TileToolTest, HighlightFadesTheTilesOutsideTheSlice) {
   auto& em = *ctx_->editor_manager;
   EXPECT_FLOAT_EQ(alpha_at(0), 1.0f);
   EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
-  em.set_highlight_tile_slice(true);
+  em.set_slice_range(genie::tile_axis::level, {true});
   EXPECT_FLOAT_EQ(alpha_at(0), 1.0f);
   EXPECT_LT(alpha_at(3), 0.5f);
   em.set_tile_level(-1);
   EXPECT_LT(alpha_at(0), 0.5f);
   EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
+  // One more level above the selected one is shown.
+  em.set_slice_range(genie::tile_axis::level, {true, 0, 1});
+  EXPECT_FLOAT_EQ(alpha_at(0), 1.0f);
+  EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
+  // Hiding drops what is outside; `alpha_at()` finds nothing there.
+  em.set_slice_range(genie::tile_axis::level, {true});
+  em.set_slice_mode(genie::slice_mode::hide);
+  EXPECT_FLOAT_EQ(alpha_at(0), -1.0f);
+  EXPECT_FLOAT_EQ(alpha_at(3), 1.0f);
+}
+
+TEST_F(TileToolTest, HiddenObjectsAreNotPicked) {
+  write_tileset();
+  build_scene();
+  auto& em = *ctx_->editor_manager;
+  const genie::object_ref a{"TileScene"_key, a_id_};
+  auto click_a = [&] {
+    const ImVec2 at(item_min_.x + 50.0f, item_min_.y + 50.0f);
+    frame(at);
+    frame(at, true);
+    frame(at);
+  };
+  em.set_tile_slice(genie::tile_axis::level, 2);
+  em.set_slice_range(genie::tile_axis::level, {true});
+  em.set_slice_mode(genie::slice_mode::hide);
+  click_a();
+  EXPECT_NE(em.current_selection(), a) << "A stands on level 0";
+  em.set_slice_range(genie::tile_axis::level, {true, 2, 0});
+  click_a();
+  EXPECT_EQ(em.current_selection(), a);
+}
+
+// ── Grid gizmo (spec/21_editor_ux 4.2) ──────────────────────────────────────
+
+namespace {
+
+/// The gizmo's places in a 400 x 400 view from above, facing north, from the
+/// view's top-left: +x is right, +y down the screen and +z up.
+constexpr ImVec2 kGizmoOrigin{25.0f, 284.0f};
+constexpr ImVec2 kLevelKnob{25.0f, 240.0f};
+constexpr ImVec2 kLevelToggle{25.0f, 184.0f};
+constexpr ImVec2 kLevelAbove{25.0f, 223.0f};
+constexpr ImVec2 kLevelBelow{25.0f, 257.0f};
+constexpr ImVec2 kRowKnob{25.0f, 328.0f};
+constexpr ImVec2 kColumnKnob{69.0f, 284.0f};
+
+} // namespace
+
+TEST_F(TileToolTest, GridGizmoPicksAndSlicesTheFloor) {
+  write_tileset();
+  build_scene();
+  enlarge_view();
+  auto& em = *ctx_->editor_manager;
+  auto at = [&](ImVec2 p, float dx = 0.0f, float dy = 0.0f) {
+    return ImVec2(item_min_.x + p.x + dx, item_min_.y + p.y + dy);
+  };
+  auto drag = [&](ImVec2 from, float dx, float dy) {
+    frame(at(from));
+    frame(at(from), true);
+    frame(at(from, dx, dy), true);
+    frame(at(from, dx, dy));
+  };
+  // Without the grid, a tile tool or slicing there is no gizmo.
+  em.set_show_grid(false);
+  drag(kLevelKnob, 0.0f, -27.0f);
+  EXPECT_EQ(em.tile_level(), 0);
+
+  em.set_show_grid(true);
+  drag(kLevelKnob, 0.0f, -27.0f);
+  EXPECT_EQ(em.tile_level(), 3);
+  drag(kColumnKnob, -18.0f, 0.0f);
+  EXPECT_EQ(em.tile_slice(genie::tile_axis::column), -2);
+  drag(kRowKnob, 0.0f, 18.0f);
+  EXPECT_EQ(em.tile_slice(genie::tile_axis::row), 2);
+
+  drag(kLevelToggle, 0.0f, 0.0f);
+  EXPECT_TRUE(em.slice_range_of(genie::tile_axis::level).on);
+  drag(kLevelAbove, 0.0f, -18.0f);
+  drag(kLevelBelow, 0.0f, 9.0f);
+  EXPECT_EQ(em.slice_range_of(genie::tile_axis::level).above, 2);
+  EXPECT_EQ(em.slice_range_of(genie::tile_axis::level).below, 1);
+  EXPECT_EQ(em.tile_level(), 3) << "the handles leave the selected floor";
+
+  EXPECT_EQ(em.current_slice_mode(), genie::slice_mode::fade);
+  drag(kGizmoOrigin, 0.0f, 0.0f);
+  EXPECT_EQ(em.current_slice_mode(), genie::slice_mode::hide);
+
+  // Slicing keeps the gizmo, so that it can be switched off again.
+  em.set_show_grid(false);
+  drag(kLevelToggle, 0.0f, 0.0f);
+  EXPECT_FALSE(em.slicing());
+}
+
+TEST_F(TileToolTest, GridGizmoArmsFollowTheViewsAxes) {
+  write_tileset();
+  build_scene();
+  enlarge_view();
+  auto& em = *ctx_->editor_manager;
+  em.set_show_grid(true);
+  auto drag = [&](float x, float y, float dx, float dy) {
+    frame(ImVec2(-1.0f, -1.0f)); // lays the view out
+    const ImVec2 from(item_min_.x + x, item_min_.y + y);
+    const ImVec2 to(from.x + dx, from.y + dy);
+    frame(from);
+    frame(from, true);
+    frame(to, true);
+    frame(to);
+  };
+  // Isometric: +x goes down to the right, by the 2:1 foreshortening.
+  em.set_view_pitch(genie::view_pitch::isometric);
+  drag(144.7f, 359.0f, 16.1f, 8.05f);
+  EXPECT_EQ(em.tile_slice(genie::tile_axis::column), 2);
+  // From the side looking south, +x is to the left.
+  em.set_view_pitch(genie::view_pitch::side);
+  em.set_view_direction(genie::view_heading::south);
+  drag(72.0f, 380.0f, -18.0f, 0.0f);
+  EXPECT_EQ(em.tile_slice(genie::tile_axis::column), 4);
+}
+
+TEST_F(TileToolTest, GridGizmoKeepsThePointerFromTheTileTool) {
+  write_tileset();
+  build_scene();
+  enlarge_view();
+  use(genie::tile_tool::brush, kTile1);
+  frame(ImVec2(-1.0f, -1.0f)); // lays the view out
+  const ImVec2 knob(item_min_.x + kLevelKnob.x, item_min_.y + kLevelKnob.y);
+  frame(knob);
+  frame(knob, true);
+  frame(knob);
+  EXPECT_EQ(painted(), 0);
 }
 
 // ── What the views show of each other (spec/21_editor_ux 4.1) ───────────────

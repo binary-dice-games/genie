@@ -37,8 +37,8 @@ class tileset_asset;
  *        and, filtered by group, per tile. Clicking sets
  *        `editor_manager`'s tile tool/brush. Rebuilds on selection and scene
  *        changes, and when the tileset's revision changes. A map that takes
- *        walls also shows the painted face, one slice slider per `tile_axis`
- *        and the toggle that fades the tiles outside the slice.
+ *        walls also shows the painted face. Floors and slices are picked with
+ *        the Scene view's grid gizmo.
  *
  * Without a tilemap selection the panel shows a hint and nothing else.
  */
@@ -74,8 +74,6 @@ class tile_palette_window : public wish::form {
   std::vector<std::string> page_names_;  ///< Page combo index -> page name.
   bison::key_t size_id_{};
   /// Slice sliders of maps that take walls, by `tile_axis`.
-  std::array<bison::key_t, 3> slice_ids_{};
-  bison::key_t highlight_id_{};
   bison::key_t edges_id_{};
   bison::key_t preview_size_id_{};
   bison::key_t filter_id_{};
@@ -104,8 +102,6 @@ class tile_palette_window : public wish::form {
   wish::ui_element_ptr ramp_ptr_;
   wish::ui_element_ptr ramp_rise_ptr_;
   wish::ui_element_ptr size_ptr_;
-  std::array<wish::ui_element_ptr, 3> slice_ptrs_;
-  wish::ui_element_ptr highlight_ptr_;
   wish::ui_element_ptr edges_ptr_;
   wish::ui_element_ptr picker_ptr_;
   wish::ui_element_ptr tiles_label_ptr_;

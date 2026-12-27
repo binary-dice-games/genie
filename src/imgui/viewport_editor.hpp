@@ -67,17 +67,9 @@ inline constexpr float kMinCameraZoom = 0.05f;
 
 inline constexpr float kMaxCameraZoom = 20.0f;
 
-// Grid overlay + gizmo Ctrl-snap (editor_manager::viewport_debug_view's
-// "show_grid" sibling, spec/09_editor/DESIGN.md): one constant shared by both
-// render_grid_overlay()'s drawn line spacing and update_gizmo_drag()'s move
-// snap increment below, so a moved object visibly lands on a drawn grid
-// line rather than the two drifting out of sync. Position is in world
-// units; rotation/scale have no "grid" of their own, so Ctrl-snap for those
-// two tools instead rounds to a fixed angle/ratio step -- the same
-// Unity/Blender convention ("hold Ctrl to snap") applied to the one gizmo
-// concept each tool actually has.
-inline constexpr float kGridSize = 50.0f;
-
+// The grid overlay and move snapping both use the scene grid's cells
+// (spec/56_scene_grid), so a snapped object lands where tiles are. Rotation
+// and scale have no grid: Ctrl-snap rounds them to a fixed angle or ratio.
 /// Smallest on-screen grid cell drawn; smaller cells are decimated by
 /// powers of two (`render_grid_overlay()`).
 inline constexpr float kMinGridPixels = 4.0f;
@@ -142,9 +134,22 @@ struct gizmo_target {
   vec2 start_scale{1.0f, 1.0f};
   float start_rotation = 0.0f;
   float start_z = 0.0f; ///< Local height `z`, in world units.
+  vec2 pivot_offset{};  ///< From the origin to the point snapping places, in world units.
+  float start_height = 0.0f; ///< Height above the ground, parents included.
+  bool corners_only = false; ///< A tilemap: its cells snap to the grid's corners.
   /// World space: the object's local y lies closer to the world x axis, so a
   /// scale along world x applies to its local y (scale cannot shear).
   bool swap_scale_axes = false;
+};
+
+/// @brief A part of the grid gizmo (grid_gizmo.cpp).
+enum class grid_knob {
+  none,
+  slice,  ///< An axis's selected floor, row or column.
+  above,  ///< The far end of its sliced range.
+  below,  ///< The near end.
+  toggle, ///< Slicing along the axis on or off.
+  mode,   ///< Fade or hide what is sliced away.
 };
 
 /// @brief Persists a Viewport's in-progress drag across frames.
@@ -223,6 +228,18 @@ class gizmo_drag_state : public bison::userdata {
   /// Distance from the pivot to the mouse at drag start -- the ratio basis
   /// for scale_free.
   float start_radial_dist = 0.0f;
+  /// Screen position of the mouse when a gizmo drag began, and whether it has
+  /// moved away from it: snapping never moves what was only clicked.
+  vec2 start_mouse_screen{};
+  bool dragged = false;
+  // The grid gizmo's drag, and whether the pointer is on the gizmo or drags
+  // it: nothing else of the view takes it then.
+  grid_knob grid_part = grid_knob::none;
+  tile_axis grid_axis = tile_axis::level;
+  int32_t grid_start = 0;
+  vec2 grid_press{};
+  vec2 grid_dir{}; ///< The dragged arm's direction on screen.
+  bool grid_hovered = false;
 };
 
 gizmo_drag_state& gizmo_state_for(const wish::ui_element& node);
@@ -327,17 +344,14 @@ void begin_bone_drag(gizmo_drag_state& state, context& gs, key_t scene_name, con
 ///        useless noise); `commit_gizmo_drag()` records exactly one
 ///        undo/redo step for the whole drag when the mouse is released.
 ///
-/// Holding Ctrl while dragging snaps the live result to a grid/step
-/// (`kGridSize`/`kRotationSnapDegrees`/`kScaleSnapStep` above) -- read
-/// directly off `ImGui::GetIO().KeyCtrl` each frame (no new event payload
-/// field needed; unlike the Hierarchy window's Table row clicks, this drag
-/// already polls raw ImGui mouse state every frame, so a modifier key reads
-/// exactly the same way). Move snaps `new_world_pos` (world space, matching
-/// `render_grid_overlay()`'s world-space grid lines) *before* converting to
-/// the object's local position, so a snapped child of a rotated/scaled
-/// parent still visibly lands on a drawn grid line -- snapping the already-
-/// converted local position instead would only line up for a top-level
-/// (unparented) object.
+/// Holding Ctrl while dragging snaps the live result to the grid/a step; with
+/// `editor_manager::snap_to_grid()` moves always do. A move places the primary
+/// object's pivot -- its pose position plus its "Floor Pivot" -- on the scene
+/// grid: on the floor plane at the nearest tile centre or corner, and along a
+/// single axis (an arm, or either screen axis of a side view) at the nearest
+/// half cell, a height included. It snaps in world space, *before* converting
+/// to the object's local position, so a child of a rotated or scaled parent
+/// lands on the drawn grid too.
 void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base);
 
 /// @brief Records one undo/redo step for the drag that just ended, via
@@ -347,6 +361,17 @@ void update_gizmo_drag(gizmo_drag_state& state, context& gs, const view_2d& base
 ///        from its pre-drag value (e.g. a click-release with no drag in
 ///        between), so a stray click doesn't add a useless undo entry.
 void commit_gizmo_drag(gizmo_drag_state& state, context& gs);
+
+/// @brief The grid gizmo's input for the Scene view showing @p view: drags of
+///        its knobs, and the view's slice keys. Call right after the view's
+///        image, before the other tools; `gizmo_drag_state::grid_hovered`
+///        then says the pointer is the gizmo's.
+void handle_grid_gizmo(gizmo_drag_state& state, context& gs, const view_2d& view);
+
+/// @brief Draws the grid gizmo in the view's bottom-left corner, when the grid
+///        is on, a tile tool is selected or the grid is sliced. Its arms point
+///        the way the view draws the axes.
+void draw_grid_gizmo(const gizmo_drag_state& state, context& gs, const view_2d& view);
 
 /// @brief The selected object the Rect tool edits: the primary selection,
 ///        when it has a `UiRectComponent`.
@@ -417,6 +442,12 @@ void click_select(context& gs, const object_ref& ref);
 ///        object's icons get a ring).
 void render_viewport_icons(wish::imgui_renderer& r, const wish::context& s, const view_2d& view, scene& sc);
 
+/// @brief The part of @p sc the grid gizmo slices the Scene views to
+///        (`editor_manager::set_slice_range()`), or nothing when no axis is
+///        sliced. Slices count in the selected map's cells when it has levels,
+///        else in the scene grid's.
+std::optional<slice_cut> make_slice_cut(context& gs, const scene& sc);
+
 /// @brief The view the editor grid is drawn with: the active layer's
 ///        `layer_view()` of @p base, or @p base without one.
 view_2d grid_view(context& gs, key_t scene_name, const view_2d& base);
@@ -480,17 +511,16 @@ void pan_view(wish::ui_element& node, const view_2d& base, float anchor_scale, v
 void draw_and_handle_gizmo(
     const wish::ui_element& node, const wish::context& s, const view_2d& base, scene& sc, key_t scene_name);
 
-/// @brief Draws reference grid lines, spaced `kGridSize` units of @p view's
-///        space apart -- the active layer's view (spec/25_camera_parallax/
+/// @brief Draws reference grid lines, spaced @p cell units of @p view's
+///        space apart (the scene grid, on the ground: the Game view's debug
+///        grid; Scene views draw their edited plane, `draw_plane_grid()`) -- the active layer's view (spec/25_camera_parallax/
 ///        DESIGN.md section 6.3), so a nearer layer gets bigger cells and a
 ///        farther one smaller -- across whatever of that space the viewport
 ///        sees. `editor_manager::show_grid()`'s visual half;
-///        `update_gizmo_drag()`'s Ctrl-held move-snap is the other half,
-///        snapping to the same `kGridSize` so a moved object visibly lands on
-///        a drawn line. When a cell would be smaller than `kMinGridPixels` on
-///        screen, only every 2^k-th line is drawn; snapped positions still
-///        lie on lines of the full grid.
-void render_grid_overlay(const view_2d& view);
+///        `update_gizmo_drag()`'s move snapping is the other half. When a cell
+///        would be smaller than `kMinGridPixels` on screen, only every 2^k-th
+///        line is drawn; snapped positions still lie on the full grid.
+void render_grid_overlay(const view_2d& view, float cell);
 
 /// @brief Dims the already-composited image, then draws every visible mesh
 ///        cell's outline on top -- `editor_manager::viewport_debug_view::wireframe`'s
@@ -546,11 +576,11 @@ void render_nav_overlay(const context& gs, scene& sc, const view_2d& view);
 /// @brief Draws an arrow pointing uphill over every ramp of the maps
 ///        (spec/54_tilemap_levels DESIGN 4), so a flat view tells ramps from
 ///        floors.
-void render_ramp_arrows(scene& sc, const view_2d& base);
+void render_ramp_arrows(scene& sc, const view_2d& base, const slice_cut* cut = nullptr);
 
 /// @brief Marks the walls seen edge on, which a flat view cannot draw. An
 ///        isometric view looks along the cells' diagonals and has none.
-void render_side_walls(scene& sc, const view_2d& base);
+void render_side_walls(scene& sc, const view_2d& base, const slice_cut* cut = nullptr);
 
 /// @brief `,` and `.` turn Scene view @p view left and right while hovered.
 void handle_view_direction_keys(const context& gs, int32_t view);

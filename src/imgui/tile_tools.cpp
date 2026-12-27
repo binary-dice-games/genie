@@ -1119,6 +1119,9 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
       commit_tile_stroke(state, gs);
     return;
   }
+  // On the grid gizmo the pointer paints nothing.
+  if (state.grid_hovered && !state.tile_stroke)
+    return;
   if (ImGui::IsItemHovered()) {
     handle_tile_tool_keys(gs, *target);
     if (target->map->takes_structure(target->ts) && !state.tile_stroke) {
@@ -1126,16 +1129,7 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
       const bool next_surface = ImGui::IsKeyPressed(ImGuiKey_T, false);
       if (next_surface) // Floor, Wall, Sides, Top, Ramp
         em.set_tile_surface(static_cast<tile_surface>((static_cast<int>(em.current_tile_surface()) + 1) % 5));
-      const bool highlight = ImGui::IsKeyPressed(ImGuiKey_H, false) && !ImGui::GetIO().KeyCtrl;
-      if (highlight)
-        em.set_highlight_tile_slice(!em.highlight_tile_slice());
-      const int rise = (ImGui::IsKeyPressed(ImGuiKey_PageUp, false) ? 1 : 0) -
-          (ImGui::IsKeyPressed(ImGuiKey_PageDown, false) ? 1 : 0);
-      // The slice this view paints on.
-      const tile_axis axis = slice_axis(base.pitch, base.heading);
-      if (rise)
-        em.set_tile_slice(axis, em.tile_slice(axis) + rise);
-      if (next_surface || highlight || rise)
+      if (next_surface)
         em.notify_view_changed();
     }
   }

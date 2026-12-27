@@ -1116,7 +1116,7 @@ TEST_F(RenderViewportTest, GridToggleAppliesToPerspectiveAndSideViews) {
   sa.stop();
 }
 
-TEST_F(RenderViewportTest, PerspectiveGridLiesOnTheGroundWithoutASelectedTilemap) {
+TEST_F(RenderViewportTest, GridFollowsTheSelectedFloorWithoutASelectedTilemap) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
   genie::context* gs = sa.ctx;
@@ -1141,7 +1141,7 @@ TEST_F(RenderViewportTest, PerspectiveGridLiesOnTheGroundWithoutASelectedTilemap
   };
 
   vertices(0); // lays the window out
-  EXPECT_EQ(vertices(0), vertices(3));
+  EXPECT_NE(vertices(0), vertices(3));
 
   sa.stop();
 }
@@ -1166,10 +1166,10 @@ TEST_F(RenderViewportTest, GridDecimatesBelowMinimumPixelSpacing) {
     return n;
   };
 
-  // At distance 12.5 a 50-unit cell is exactly 4 px; at distance 100 it would
-  // be 0.5 px (8x the lines) but is decimated back to >= 4 px.
-  const int at_min = total_vtx(12.5f);
-  const int far = total_vtx(100.0f);
+  // At distance 8 a 32-unit cell is exactly 4 px; at distance 64 it would be
+  // 0.5 px (8x the lines) but is decimated back to >= 4 px.
+  const int at_min = total_vtx(8.0f);
+  const int far = total_vtx(64.0f);
   EXPECT_LE(far, at_min + at_min / 10);
 
   sa.stop();

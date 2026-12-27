@@ -117,3 +117,15 @@ TEST_F(AssetDropTest, AKindWithoutATemplateCreatesNothing) {
   EXPECT_EQ(create("WorldAsset", "w.world"), nullptr);
   EXPECT_FALSE(ctx_->editor_manager->undo(*ctx_));
 }
+
+TEST_F(AssetDropTest, SnapToGridDropsOnATileCentreOrCorner) {
+  ctx_->editor_manager->set_snap_to_grid(true);
+  const genie::view_2d view{.size = {200.0f, 200.0f}};
+  // 18 and 14 units from the camera: the centre of the default 32 unit cell.
+  auto ref = genie::drop_asset_at(*ctx_, "Demo"_key, {"AtlasImage", "art.atlas#hero"}, view, {118.0f, 114.0f});
+  ASSERT_TRUE(ref);
+  auto* obj = genie::resolve_object(*ctx_, *ref);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_EQ(obj->find_component("PoseComponent"_key)->get_as<std::vector<float>>("position"_key),
+      (std::vector<float>{16.0f, 16.0f, 0.0f}));
+}

@@ -102,11 +102,14 @@ std::vector<viewport_icon_item> collect_viewport_icons(context& gs, scene& sc, c
   std::vector<viewport_icon_item> items;
   if (!gs.editor_manager || gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
     return items;
+  const std::optional<slice_cut> cut = make_slice_cut(gs, sc);
   for (const auto& cls : viewport_icon_classes()) {
     if (!gs.editor_manager->gizmo_category_visible(cls.category))
       continue;
     sc.for_each_component<component>(cls.klass, [&](layer& lyr, object& obj, component& comp) {
       if (!lyr.visible()) // a hidden layer hides its icons too
+        return;
+      if (cut && cut->hides() && sliced_out(*cut, obj))
         return;
       viewport_icon_item item;
       item.obj = &obj;
@@ -210,7 +213,10 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, const view_2
     return;
   // A locked layer's objects are not pickable: the click falls through to
   // whatever unlocked object is behind them.
-  object* obj = find_object_at_point(gs, sc, base, screen_point, [](object& o) { return !in_locked_layer(o); });
+  const std::optional<slice_cut> cut = make_slice_cut(gs, sc);
+  object* obj = find_object_at_point(
+      gs, sc, base, screen_point, [](object& o) { return !in_locked_layer(o); }, nullptr, nullptr,
+      cut ? &*cut : nullptr);
   if (!obj)
     return;
   click_select(gs, object_ref{scene_name, obj->id()});
@@ -338,9 +344,10 @@ void draw_and_handle_gizmo(
   // DragFloat's identical pattern in wish's own imgui_ui_renderer.cpp).
   auto& mut_gs = const_cast<context&>(gs);
 
-  viewport_create_menu(mut_gs, scene_name);
-
   gizmo_drag_state& state = gizmo_state_for(node);
+  if (!state.grid_hovered)
+    viewport_create_menu(mut_gs, scene_name);
+
   transform_tool tool = gs.editor_manager->current_tool();
   auto selection = gs.editor_manager->current_selection();
   const float camera_zoom = base.zoom;
@@ -351,7 +358,8 @@ void draw_and_handle_gizmo(
 
   // 0. Mouse-wheel zoom, any tool: keeps the active layer's point under the
   //    cursor fixed (zooms toward the pointer), clamped like the drag zoom.
-  if (state.handle == gizmo_handle::none && ImGui::IsItemHovered() && ImGui::GetIO().MouseWheel != 0.0f) {
+  if (state.handle == gizmo_handle::none && !state.grid_hovered && ImGui::IsItemHovered() &&
+      ImGui::GetIO().MouseWheel != 0.0f) {
     const float wheel = ImGui::GetIO().MouseWheel;
     const float new_zoom = std::clamp(camera_zoom * std::pow(1.15f, wheel), kMinCameraZoom, kMaxCameraZoom);
     const vec2 mouse = to_vec(ImGui::GetMousePos());
@@ -508,7 +516,7 @@ void draw_and_handle_gizmo(
   //    is being dragged, and only while hovering the viewport image itself
   //    (see IsItemHovered()'s doc comment on why step 1 above doesn't need
   //    this same check for an *ongoing* drag).
-  if (state.handle == gizmo_handle::none && ImGui::IsItemHovered()) {
+  if (state.handle == gizmo_handle::none && !state.grid_hovered && ImGui::IsItemHovered()) {
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tile_tool_owns_clicks(mut_gs)) {
       // The tile tool paints instead (draw_and_handle_tile_tool()).
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&

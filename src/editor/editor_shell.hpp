@@ -179,6 +179,7 @@ class editor_shell : public wish::form {
     pivot_mode, ///< `action_arg_` holds the pivot_mode index
     toggle_gizmo_space, ///< toolbar Local/Global
     toggle_grid,
+    toggle_snap, ///< toolbar Snap to Grid
     toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
     toggle_nav_overlay,
     toggle_physics_overlay,

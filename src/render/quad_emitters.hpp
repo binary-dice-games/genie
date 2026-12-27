@@ -104,11 +104,6 @@ void append_emitter_particle_quads(wish::imgui_renderer& r, object& obj, particl
     asset_manager& am, const wish::context& s, particle_manager& pm, const view_2d& view, frame_builder& frame,
     bool vertical);
 
-/// @brief The slice Scene view @p base paints on, for `frame_builder::focus`:
-///        nothing unless the editor highlights it and the selected map has
-///        slices.
-std::optional<tile_focus> make_tile_focus(context& gs, const view_2d& base);
-
 /// @brief Appends one quad per tile of @p tiles (already in draw order) of
 ///        tilemap @p map: atlas albedo/normal pages, the map's tint and
 ///        emissive (spec/30_tilemaps/DESIGN.md section 4.2). Called at the

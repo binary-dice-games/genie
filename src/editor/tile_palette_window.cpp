@@ -71,10 +71,6 @@ constexpr const char* kLayout = R"JSON({
           "ramp": { "type": "Button", "label": "", "tooltip": "Ramp: paint ramps from this level to the next, rising the way the view looks or toward the chosen side; click a ramp again to turn it clockwise (T)", "visible": false, "order": 9 }
         } },
         "ramp_rise": { "type": "Combo", "label": "Rises toward", "items": "View direction\nNorth\nEast\nSouth\nWest", "value": 0, "visible": false, "order": 2 },
-        "level": { "type": "SliderInt", "label": "Floor (Z)", "tooltip": "Floor painted in top and isometric views (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 3 },
-        "row": { "type": "SliderInt", "label": "Front slice (Y)", "tooltip": "Depth row painted in side views looking north or south (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 4 },
-        "column": { "type": "SliderInt", "label": "Side slice (X)", "tooltip": "Column painted in side views looking east or west (PgUp/PgDn over the view)", "value": 0, "min": -32, "max": 32, "visible": false, "order": 5 },
-        "highlight": { "type": "Checkbox", "label": "Highlight slice", "tooltip": "Fade the tiles outside the floor or slice each view paints on (H)", "value": false, "visible": false, "order": 6 },
         "edges": { "type": "Checkbox", "label": "Show tile edges", "tooltip": "Draw the edges of the map's tiles in the scene, hidden by the tiles in front of them", "value": false, "visible": false, "order": 7 },
         "size": { "type": "SliderInt", "label": "Brush size", "value": 1, "min": 1, "max": 9, "order": 8 },
         "preview_size": { "type": "SliderInt", "label": "Tile size", "value": 64, "min": 24, "max": 128, "order": 9 },
@@ -222,17 +218,6 @@ void tile_palette_window::on_init() {
   tree.with("vbox.body.page_name", [&](const auto& e) {
     page_name_id_ = wish_id_of(e);
     page_name_ptr_ = e;
-  });
-  const std::pair<const char*, tile_axis> slices[] = {
-      {"level", tile_axis::level}, {"row", tile_axis::row}, {"column", tile_axis::column}};
-  for (const auto& [name, axis] : slices)
-    tree.with(std::string{"vbox.body."} + name, [&](const auto& e) {
-      slice_ids_[static_cast<size_t>(axis)] = wish_id_of(e);
-      slice_ptrs_[static_cast<size_t>(axis)] = e;
-    });
-  tree.with("vbox.body.highlight", [&](const auto& e) {
-    highlight_id_ = wish_id_of(e);
-    highlight_ptr_ = e;
   });
   tree.with("vbox.body.edges", [&](const auto& e) {
     edges_id_ = wish_id_of(e);
@@ -449,12 +434,6 @@ void tile_palette_window::update_checked(context& gs) {
   (*wall_ptr_)["checked"_key] = surface == tile_surface::wall;
   (*sides_ptr_)["checked"_key] = surface == tile_surface::sides;
   (*top_ptr_)["checked"_key] = surface == tile_surface::top;
-  for (size_t axis = 0; axis < slice_ptrs_.size(); ++axis) {
-    (*slice_ptrs_[axis])["visible"_key] = volume;
-    (*slice_ptrs_[axis])["value"_key] = gs.editor_manager->tile_slice(static_cast<tile_axis>(axis));
-  }
-  (*highlight_ptr_)["visible"_key] = volume;
-  (*highlight_ptr_)["value"_key] = gs.editor_manager->highlight_tile_slice();
   (*edges_ptr_)["visible"_key] = map != nullptr;
   (*edges_ptr_)["value"_key] = gs.editor_manager->show_tile_edges();
   if (ts && brush.kind == tile_brush::kind_t::stamp)
@@ -577,11 +556,6 @@ void tile_palette_window::on_event(key_t widget_id, key_t event_name, const dyna
       for (const auto& [id, b] : brush_buttons_)
         if (auto it = buttons_.find(id); it != buttons_.end())
           size_preview(*it->second, preview_size_);
-    } else if (const auto slice = std::find(slice_ids_.begin(), slice_ids_.end(), widget_id);
-               slice != slice_ids_.end()) {
-      em.set_tile_slice(static_cast<tile_axis>(slice - slice_ids_.begin()), payload.get_as<int32_t>("value"_key, 0));
-    } else if (widget_id == highlight_id_) {
-      em.set_highlight_tile_slice(payload.get_as<bool>("value"_key, false));
     } else if (widget_id == edges_id_) {
       em.set_show_tile_edges(payload.get_as<bool>("value"_key, false));
     } else if (widget_id == ramp_rise_id_) {

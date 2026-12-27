@@ -208,7 +208,7 @@ bool sketch_tool::commit_new(context& ctx, editor_manager& em, const target& t, 
 vec2 sketch_tool::snap(vec2 p, const sketch_modifiers& mods) const {
   if (!mods.ctrl)
     return p;
-  return {snap_value(p.x, kGridSize), snap_value(p.y, kGridSize)};
+  return {snap_value(p.x, grid_cell_), snap_value(p.y, grid_cell_)};
 }
 
 sketch_element* sketch_tool::hit_test(const target& t, vec2 p, float tol) const {
@@ -278,6 +278,7 @@ void sketch_tool::pointer_down(context& ctx, editor_manager& em, vec2 world, flo
   if (mode_ == gesture_mode::poly)
     return;
   const float tol = kHitPixels / zoom_;
+  grid_cell_ = t->sc->cell_size();
   start_ = current_ = snap(world, mods);
   drag_moved_ = false;
 
@@ -366,7 +367,7 @@ void sketch_tool::pointer_move(context& ctx, editor_manager& em, vec2 world, flo
   case gesture_mode::move: {
     vec2 delta = world - start_;
     if (mods.ctrl)
-      delta = {snap_value(delta.x, kGridSize), snap_value(delta.y, kGridSize)};
+      delta = {snap_value(delta.x, grid_cell_), snap_value(delta.y, grid_cell_)};
     if (delta.length() * zoom_ > 2.0f)
       drag_moved_ = true;
     moved_total_ = delta;

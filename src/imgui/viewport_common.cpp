@@ -269,6 +269,30 @@ transform2d shadow_plane_transform(const view_2d& view, object& obj, float lift)
   return out;
 }
 
+bool sliced_out(const slice_cut& cut, object& obj) {
+  const layer* lyr = owning_layer_of(obj);
+  if (lyr && lyr->screen_space())
+    return false;
+  if (auto* map = obj.component_as<tilemap_component>(); map && !map->tile_sprite())
+    return false;
+  const vec2 at = obj.world_transform().apply({0.0f, 0.0f});
+  return !cut.contains(at.x, at.y, height_of(obj));
+}
+
+bool face_sliced_out(
+    const slice_cut& cut, const tilemap_component& map, const tileset_asset& ts, tile_coord cell, face_ref at) {
+  if (map.tile_sprite())
+    return false;
+  const vec2 centre = map.world_transform().apply(map.grid(&ts).cell_centre(cell));
+  const float base = map.owner() ? placed_height(*map.owner()) : 0.0f;
+  const float z = base + static_cast<float>(at.level) * map.level_unit();
+  if (!slice_cut::within(cut.x, centre.x) || !slice_cut::within(cut.y, centre.y))
+    return true;
+  if (slice_cut::within(cut.z, z))
+    return false;
+  return !(cut.top_floors && cut.z && at.face == tile_face::floor && std::abs(z - cut.z->y) < slice_cut::kSlack);
+}
+
 view_2d object_view(const view_2d& base, object& obj) {
   layer* lyr = owning_layer_of(obj);
   view_2d view = lyr ? layer_view(base, *lyr) : base;

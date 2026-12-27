@@ -8,8 +8,10 @@
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/math/scene_grid.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/scene.hpp"
 #include "src/server/genie_context.hpp"
 
 #include <fstream>
@@ -221,10 +223,17 @@ std::optional<object_ref> drop_asset_at(context& ctx, key_t scene_name, const dr
   vec2 position = view.to_world(screen_point);
   // From the side the pointer also gives a height, on the camera's depth row.
   float elevation = 0.0f;
+  // With "Snap to Grid", the new object lands on a tile centre or corner.
+  const scene* sc = lyr ? lyr->owning_scene() : nullptr;
+  const float cell = ctx.editor_manager->snap_to_grid() && sc ? sc->cell_size() : 0.0f;
   if (view.pitch == view_pitch::side && view.level_height > 0.0f) {
     const vec2 on_row = view.point_on_row(screen_point, view.turn(view.camera).y);
     position = view.unturn({on_row.x, view.turn(view.camera).y});
-    elevation = on_row.y - (parent ? height_of(*parent) : 0.0f);
+    // Each axis on its own here, as dragging does from the side: half cells.
+    position = {snap_half_cell(position.x, cell), snap_half_cell(position.y, cell)};
+    elevation = snap_half_cell(on_row.y, cell) - (parent ? height_of(*parent) : 0.0f);
+  } else {
+    snap_center_or_corner(position.x, position.y, cell);
   }
   if (parent)
     position = parent->world_transform().inverse().apply(position);

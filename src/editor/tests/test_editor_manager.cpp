@@ -1077,3 +1077,17 @@ TEST_F(EditorManagerTest, AClickRunsOnReleaseAndADragDropsIt) {
   EXPECT_FALSE(em.update_pointer(false, false));
   EXPECT_EQ(runs, 2);
 }
+
+// ── Grid slicing and snapping (spec/21_editor_ux 4.2) ────────────────────────
+
+TEST_F(EditorManagerTest, SliceRangesAreKeptPerAxisAndClamped) {
+  auto& em = *ctx_->editor_manager;
+  EXPECT_FALSE(em.slicing());
+  EXPECT_EQ(em.current_slice_mode(), genie::slice_mode::fade);
+  EXPECT_FALSE(em.snap_to_grid());
+
+  em.set_slice_range(genie::tile_axis::row, {true, -3, 1000});
+  EXPECT_TRUE(em.slicing());
+  EXPECT_EQ(em.slice_range_of(genie::tile_axis::row), (genie::slice_range{true, 0, 512}));
+  EXPECT_EQ(em.slice_range_of(genie::tile_axis::level), genie::slice_range{});
+}

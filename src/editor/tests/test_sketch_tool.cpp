@@ -90,9 +90,10 @@ TEST_F(SketchToolTest, CtrlSnapsToTheGrid) {
   drag({12, 8}, {97, 104}, {.ctrl = true});
   auto* e = last();
   EXPECT_EQ(e->kind(), genie::sketch_kind::Ellipse);
+  // The scene grid's cell, 32 unless the scene says otherwise.
   EXPECT_FLOAT_EQ(e->origin().x, 0);
-  EXPECT_FLOAT_EQ(e->size().x, 100);
-  EXPECT_FLOAT_EQ(e->size().y, 100);
+  EXPECT_FLOAT_EQ(e->size().x, 96);
+  EXPECT_FLOAT_EQ(e->size().y, 96);
 }
 
 TEST_F(SketchToolTest, TinyDragCreatesNothing) {

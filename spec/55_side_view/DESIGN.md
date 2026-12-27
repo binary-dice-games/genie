@@ -207,13 +207,14 @@ depth row, with jumps rising along z. Paths do not change rows.
   on every scene. The palette offers the faces for a flat orthogonal map
   too; picking one makes it a volume map. (Before 56 a flat scene first
   asked whether it was a side-scroller or top-down and converted it.)
-- **Slice controls:** the Tiles panel has one slider per grid axis (-32..32):
-  level for `Top` and `Isometric`, row for `Side` looking N/S, column for `Side`
-  looking E/W. `slice_axis()` maps a view to its axis; they are separate so
-  several Scene windows (21 section 4.1) keep their own planes. `PgUp`/`PgDn`
-  move the hovered view's. View > "Hide Nearer Slices" hides the rows in front.
-- **Highlight slice** (`H`): each view fades the tiles outside its own slice, by
-  tinting their vertices.
+- **Slice controls:** the grid gizmo (21 section 4.2) selects one index per
+  grid axis: level for `Top` and `Isometric`, row for `Side` looking N/S, column
+  for `Side` looking E/W. `slice_axis()` maps a view to its axis; they are
+  separate so several Scene windows (21 section 4.1) keep their own planes.
+  `PgUp`/`PgDn` move the hovered view's. View > "Hide Nearer Slices" hides the
+  rows in front.
+- **Slicing** (the gizmo's toggles, `H`) fades or hides what lies outside a
+  range around the selected index (21 section 4.2).
 - **2D / 3D:** transient, per Scene view. 3D applies ground perspective (the
   scene camera's strength, else 0.35) in either pitch. The grid lies on the
   edited plane (level or depth row), and a cursor marks the cell and point the
@@ -223,7 +224,8 @@ depth row, with jumps rising along z. Paths do not change rows.
   and marker in 2D as well. The grid obeys the same toggles as the flat 2D
   view (`show_grid()`, or `show_tile_grid()` while a tile tool paints); the
   marker is always shown under the pointer. From above, both lie on the ground
-  unless a selected map with levels gives the floor being edited.
+  at the gizmo's floor (the ground while a tile tool paints a map without
+  levels).
 - **Face buttons** (53 section 4) keep their meaning. `Wall` paints the facing
   face, the main platformer tile: brush, rectangle, fill and stamps work in
   the (x, z) plane, stamp rows going down the screen as drawn. `Floor` and

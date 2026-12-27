@@ -911,12 +911,11 @@ drag records nothing. `call_method_command`, not `set_field_command`, is
 used for the commit because a raw field write does not mark the owning
 `layer`'s quad-tree cells dirty — only `pose_component`'s own setters do.
 
-**Grid snap** (Ctrl held, read via `ImGui::GetIO().KeyCtrl` every frame):
-Move snaps the computed world-space position (before converting to local
-space) to the nearest grid multiple — matching the grid overlay being drawn
-in world space, since snapping an already-converted local position would
-only line up for an unparented object. Rotate/Scale have no grid of their
-own, so Ctrl instead rounds to a fixed step (15°, 0.1 respectively).
+**Grid snap** (Ctrl held, or the toolbar's Snap to Grid): Move places the
+object's floor pivot on the scene grid, in world space (before converting to
+local space, which would only line up for an unparented object); the rules are
+in 21 section 4.2. Rotate/Scale have no grid of their own, so Ctrl instead
+rounds to a fixed step (15°, 0.1 respectively).
 
 Hit-testing only runs to *start* a new drag; once in progress, continuation
 tracks `ImGui::IsMouseDown`/`IsMouseReleased` globally, independent of
@@ -1047,11 +1046,10 @@ The EditorShell's Scene panel bar and View menu carry a render-mode control
 `set_show_grid()`). Both are read every frame by
 `render_viewport_deferred()`, right after the scene's own composite:
 
-- **Grid**: `render_grid_overlay()` draws lines every `kGridSize` (50) units
-  of the editor's **active layer** across that layer's visible rect — the
-  same constant the gizmo's own move-snap reads (single source of truth,
-  `genie_ui_renderer.cpp`'s anonymous namespace). A nearer layer gets bigger
-  cells, a farther one smaller; cells under 4 px are decimated by powers of
+- **Grid**: Scene views draw the edited plane of the scene grid (21 section
+  4.2); `render_grid_overlay()` draws the Game view's debug grid, scene cells
+  of the editor's **active layer** across that layer's visible rect. A nearer
+  layer gets bigger cells, a farther one smaller; cells under 4 px are decimated by powers of
   two (spec/25_camera_parallax/DESIGN.md section 6.3).
 - **Wireframe**: outlines sprites where each view draws them (`drawn_corners()`,
   shared with the selection outline). Implemented as an overlay (`render_wireframe_overlay()`

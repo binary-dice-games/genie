@@ -78,8 +78,8 @@ struct sketch_symbol_choice {
 
 class sketch_tool {
  public:
-  /// Editor grid used for ctrl-snapping and as the default cell size.
-  static constexpr float kGridSize = 50.0f;
+  /// The default size of a painted cell (`set_cell_size()`).
+  static constexpr float kDefaultCellSize = 50.0f;
 
   // ── settings ───────────────────────────────────────────────────────────────
   sketch_tool_kind tool() const { return tool_; }
@@ -161,7 +161,8 @@ class sketch_tool {
   sketch_style_defaults style_;
   sketch_cell_mode cell_mode_ = sketch_cell_mode::brush;
   int brush_size_ = 1;
-  float cell_size_ = kGridSize;
+  float cell_size_ = kDefaultCellSize;
+  float grid_cell_ = 32.0f; ///< The scene grid's cell, which Ctrl snaps to.
   bool rounded_ = false;
   sketch_symbol_choice symbol_;
   std::string status_;

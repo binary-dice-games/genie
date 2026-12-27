@@ -249,8 +249,8 @@ The Scene window hosts a `ScenePanel` composition:
    a 2D/3D toggle `Button` and the view mode (Top, Side or Isometric:
    spec/55_side_view, spec/61_isometric_view), direction and Render Mode
    `MenuButton`s (each labelled with its current choice), "Frame
-   Selected" and "Reset Camera". (Snapping stays on Ctrl while dragging the
-   gizmo, 09 §5; the tool buttons live in the main toolbar.)
+   Selected" and "Reset Camera". (The tool buttons and Snap to Grid, section
+   4.2, live in the main toolbar.)
 2. **The `Viewport`**, filling the rest of the panel.
 
 - `Viewport` gains fill mode: `width`/`height` ≤ 0 means "fill the
@@ -307,6 +307,36 @@ takes no room.
   shell's bars and the Tiles panel follow.
 - **Render targets** are shared by pass shape (28), so each view uses its own
   range of target slots; equal-sized views would otherwise show one image.
+
+### 4.2 Grid, snapping and slicing
+
+- **One grid.** The Scene views' grid is the scene grid (spec/56_scene_grid),
+  drawn on the edited plane (`make_edit_plane()` + `draw_plane_grid()`) in
+  every pitch, 2D included, so what is drawn is what tiles and snapping use.
+- **Snapping** (`editor_manager::snap_to_grid()`, or Ctrl held) places the
+  dragged object's floor pivot, in world space: free floor moves at the nearest
+  cell centre or corner, single-axis moves, side views and heights at the
+  nearest half cell (a feet pivot then stands mid-tile too), tilemaps at
+  corners. It starts once the mouse has moved, so a click moves nothing. In a
+  group the primary object lands and the others keep their offsets.
+- **Grid gizmo** (`grid_gizmo.cpp`), screen-anchored in each Scene view while
+  the grid is on, a tile tool is selected or the grid is sliced: a knob per
+  axis for `tile_slice(axis)`, a toggle and two handles for its `slice_range`
+  (slices shown before and after), and the `slice_mode` (fade or hide). It
+  replaced the Tiles panel's sliders and "Highlight slice", so it works with
+  any tool and no tilemap. It takes the pointer before every other view tool.
+  Each arm points where the view draws +X, +Y or +Z (taken by projection near
+  the gizmo, so it follows heading, isometric and perspective), so the knob to
+  drag is the one along the scene's own axis. An axis into the screen is drawn
+  obliquely; arms that would overlap start side by side. A view too small for
+  it has none.
+- **Slice cut** (`slice_cut`, `src/math/slice_cut.hpp`): the sliced axes'
+  world bands, handed to the geometry walk (`geometry_frame::cut`), shadows,
+  picking and overlays. It counts in the selected map's cells and levels when
+  it has structure, else the scene grid's. Tilemaps are cut face by face,
+  other objects whole, by their position and height; screen-space layers never.
+  Game views and offscreen renders are never cut. State is shared by the views
+  and transient.
 
 ## 5. Hierarchy
 

@@ -202,7 +202,7 @@ void frame_builder::begin(gpu_pipeline_id geometry, ImTextureID white, int textu
   record_aux_ = false;
   aux = {};
   stats = nullptr;
-  focus.reset();
+  cut.reset();
   edges = {};
 }
 

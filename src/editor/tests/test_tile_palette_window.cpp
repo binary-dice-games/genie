@@ -297,7 +297,7 @@ TEST_F(TilePaletteWindowTest, AFlatOrthogonalMapOffersTheFacesUnlessSubdivided) 
   EXPECT_FALSE(widget("vbox.body.tools.wall")->get_as<bool>("visible"_key, true));
 }
 
-TEST_F(TilePaletteWindowTest, SliceSlidersRampDirectionAndHighlight) {
+TEST_F(TilePaletteWindowTest, RampDirectionAndEdges) {
   instantiate_window();
   select(map_id_);
   auto& em = *ctx_->editor_manager;
@@ -306,25 +306,12 @@ TEST_F(TilePaletteWindowTest, SliceSlidersRampDirectionAndHighlight) {
     payload["value"_key] = value;
     fire(path, "changed"_key, std::move(payload));
   };
-  const std::pair<const char*, genie::tile_axis> sliders[] = {{"vbox.body.level", genie::tile_axis::level},
-      {"vbox.body.row", genie::tile_axis::row}, {"vbox.body.column", genie::tile_axis::column}};
-  for (const auto& [path, axis] : sliders) {
-    EXPECT_TRUE(widget(path)->get_as<bool>("visible"_key, false)) << path;
-    EXPECT_EQ(widget(path)->get_as<int32_t>("min"_key, 0), -32) << path;
-    EXPECT_EQ(widget(path)->get_as<int32_t>("max"_key, 0), 32) << path;
-    change(path, int32_t{-5});
-    EXPECT_EQ(em.tile_slice(axis), -5) << path;
-    em.set_tile_slice(axis, 0);
-  }
 
   EXPECT_FALSE(em.tile_ramp_rise()) << "the view's direction";
   change("vbox.body.ramp_rise", int32_t{2});
   EXPECT_EQ(em.tile_ramp_rise(), genie::view_heading::east);
   change("vbox.body.ramp_rise", int32_t{0});
   EXPECT_FALSE(em.tile_ramp_rise());
-
-  change("vbox.body.highlight", true);
-  EXPECT_TRUE(em.highlight_tile_slice());
 
   EXPECT_FALSE(em.show_tile_edges());
   EXPECT_TRUE(widget("vbox.body.edges")->get_as<bool>("visible"_key, false));
@@ -333,8 +320,8 @@ TEST_F(TilePaletteWindowTest, SliceSlidersRampDirectionAndHighlight) {
   EXPECT_TRUE(widget("vbox.body.edges")->get_as<bool>("value"_key, false));
 
   // A key pressed over a view reaches the panel.
-  em.set_tile_slice(genie::tile_axis::row, 7);
+  em.set_tile_ramp_rise(genie::view_heading::east);
   em.notify_view_changed();
   ctx_->event_manager->dispatch({genie::editor_manager::kViewChannel});
-  EXPECT_EQ(widget("vbox.body.row")->get_as<int32_t>("value"_key, 0), 7);
+  EXPECT_EQ(widget("vbox.body.ramp_rise")->get_as<int32_t>("value"_key, 0), 2);
 }

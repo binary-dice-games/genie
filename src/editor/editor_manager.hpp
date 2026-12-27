@@ -78,6 +78,19 @@ constexpr tile_axis slice_axis(view_pitch pitch, view_heading heading) {
   return heading == view_heading::east || heading == view_heading::west ? tile_axis::column : tile_axis::row;
 }
 
+/// @brief What the Scene views do with what lies outside the sliced part of the
+///        grid: draw it see-through, or not at all.
+enum class slice_mode { fade, hide };
+
+/// @brief How much of one grid axis the Scene views show around its selected
+///        slice (`editor_manager::tile_slice()`), while `on`.
+struct slice_range {
+  bool on = false;
+  int32_t below = 0; ///< Slices shown below (before) the selected one.
+  int32_t above = 0; ///< Slices shown above (after) it.
+  friend bool operator==(const slice_range&, const slice_range&) = default;
+};
+
 /// @brief Scene views the editor has, each a dockable window
 ///        (spec/21_editor_ux/DESIGN.md section 4.1).
 inline constexpr int32_t kMaxSceneViews = 4;
@@ -693,10 +706,33 @@ class editor_manager : public bison::dynamic {
   void set_tile_level(int32_t level) { set_tile_slice(tile_axis::level, level); }
   int32_t tile_level() const { return tile_slice(tile_axis::level); }
 
-  /// @brief Whether the Scene views fade the tiles outside the slice they
-  ///        paint on (off initially). Transient.
-  void set_highlight_tile_slice(bool on) { highlight_tile_slice_.store(on, std::memory_order_relaxed); }
-  bool highlight_tile_slice() const { return highlight_tile_slice_.load(std::memory_order_relaxed); }
+  /// @brief Slices the Scene views along @p axis: what lies outside the range
+  ///        around `tile_slice(axis)` is faded or hidden (`set_slice_mode()`).
+  ///        Each side is clamped to 0..512. Off initially. Transient.
+  void set_slice_range(tile_axis axis, slice_range range) {
+    const auto a = static_cast<size_t>(axis);
+    slice_on_[a].store(range.on, std::memory_order_relaxed);
+    slice_below_[a].store(std::clamp(range.below, 0, 512), std::memory_order_relaxed);
+    slice_above_[a].store(std::clamp(range.above, 0, 512), std::memory_order_relaxed);
+  }
+  slice_range slice_range_of(tile_axis axis) const {
+    const auto a = static_cast<size_t>(axis);
+    return {slice_on_[a].load(std::memory_order_relaxed), slice_below_[a].load(std::memory_order_relaxed),
+        slice_above_[a].load(std::memory_order_relaxed)};
+  }
+  /// @brief Whether any axis is sliced.
+  bool slicing() const {
+    return std::any_of(slice_on_.begin(), slice_on_.end(), [](const auto& on) { return on.load(); });
+  }
+
+  /// @brief Fade (initially) or hide what the slicing leaves out. Transient.
+  void set_slice_mode(slice_mode mode) { slice_mode_.store(mode, std::memory_order_relaxed); }
+  slice_mode current_slice_mode() const { return slice_mode_.load(std::memory_order_relaxed); }
+
+  /// @brief Snap moved objects to tile centres and corners of the scene grid
+  ///        (toolbar "Snap to Grid"; off initially). Transient.
+  void set_snap_to_grid(bool on) { snap_to_grid_.store(on, std::memory_order_relaxed); }
+  bool snap_to_grid() const { return snap_to_grid_.load(std::memory_order_relaxed); }
 
   /// @brief Whether the Scene views draw the edges of the selected tilemap's
   ///        tiles, each with its tile so that nearer tiles hide them (off
@@ -1010,7 +1046,11 @@ class editor_manager : public bison::dynamic {
   std::atomic<bool> show_side_walls_{false};
   std::atomic<bool> show_world_{true};
   std::array<std::atomic<int32_t>, 3> tile_slices_{}; ///< By `tile_axis`.
-  std::atomic<bool> highlight_tile_slice_{false};
+  std::array<std::atomic<bool>, 3> slice_on_{};     ///< By `tile_axis`.
+  std::array<std::atomic<int32_t>, 3> slice_below_{}; ///< By `tile_axis`.
+  std::array<std::atomic<int32_t>, 3> slice_above_{}; ///< By `tile_axis`.
+  std::atomic<slice_mode> slice_mode_{slice_mode::fade};
+  std::atomic<bool> snap_to_grid_{false};
   std::atomic<bool> show_tile_edges_{false};
 };
 

@@ -365,7 +365,6 @@ constexpr float kPivotX = 100.0f; // viewport is 200x200, camera at origin, zoom
 constexpr float kPivotY = 100.0f;
 constexpr float kArmLen = 60.0f; // must match genie_ui_renderer.cpp's kGizmoArmLength
 constexpr float kRotateRadius = 46.0f; // must match kGizmoRotateRadius
-constexpr float kGridSize = 50.0f; // must match genie_ui_renderer.cpp's kGridSize
 constexpr float kRotationSnapDegrees = 15.0f; // must match kRotationSnapDegrees
 constexpr float kScaleSnapStep = 0.1f; // must match kScaleSnapStep
 
@@ -632,15 +631,61 @@ TEST_F(GizmoTest, ClickDragMoveFreeHandleWithCtrlHeldSnapsToGrid) {
   frame(ImVec2(-1.0f, -1.0f));
   frame(local_to_screen(kPivotX, kPivotY), false); // hover the center handle
   frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true); // click it
-  // Drag to world (37, 12) -- with Ctrl held, snaps to the nearest kGridSize
-  // (50) multiple: (50, 0).
+  // Drag to world (37, 12) -- with Ctrl held, snaps to the nearest tile
+  // centre or corner of the scene grid (20): the centre (30, 10).
   frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/true, /*right_down=*/false, /*ctrl=*/true);
-  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
-  EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
+  EXPECT_NEAR(pose_position().x, 30.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 10.0f, 0.01f);
 
   frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/false, /*right_down=*/false, /*ctrl=*/true);
-  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
+  EXPECT_NEAR(pose_position().x, 30.0f, 0.01f);
   EXPECT_TRUE(ctx_->editor_manager->can_undo());
+}
+
+TEST_F(GizmoTest, SnapToGridPlacesTheFloorPivotOnTheGrid) {
+  (*pose())["sort_offset"_key] = std::vector<float>{0.0f, 10.0f};
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  ctx_->editor_manager->set_snap_to_grid(true);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX, kPivotY), false);
+  frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
+  // The pivot, at (0, 10), is dragged to (37, 22): the corner (40, 20).
+  frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/true);
+  EXPECT_NEAR(pose_position().x, 40.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 10.0f, 0.01f);
+  frame(local_to_screen(kPivotX + 37.0f, kPivotY + 12.0f), /*left_down=*/false);
+}
+
+TEST_F(GizmoTest, SnapToGridAlongOneArmLeavesTheOtherAxis) {
+  pose()->set_position(3.0f, 4.0f);
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  ctx_->editor_manager->set_snap_to_grid(true);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 3.0f + kArmLen, kPivotY + 4.0f), false);
+  frame(local_to_screen(kPivotX + 3.0f + kArmLen, kPivotY + 4.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 3.0f + kArmLen + 23.0f, kPivotY + 4.0f), /*left_down=*/true);
+  EXPECT_NEAR(pose_position().x, 30.0f, 0.01f);
+  EXPECT_NEAR(pose_position().y, 4.0f, 0.01f);
+  frame(local_to_screen(kPivotX + 3.0f + kArmLen + 23.0f, kPivotY + 4.0f), /*left_down=*/false);
+}
+
+TEST_F(GizmoTest, SnapToGridDoesNotMoveAClickedObject) {
+  pose()->set_position(3.0f, 4.0f);
+  select_object();
+  ctx_->editor_manager->set_tool(genie::transform_tool::move);
+  ctx_->editor_manager->set_snap_to_grid(true);
+
+  frame(ImVec2(-1.0f, -1.0f));
+  frame(local_to_screen(kPivotX + 3.0f, kPivotY + 4.0f), false);
+  frame(local_to_screen(kPivotX + 3.0f, kPivotY + 4.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 3.0f, kPivotY + 4.0f), /*left_down=*/true);
+  frame(local_to_screen(kPivotX + 3.0f, kPivotY + 4.0f), /*left_down=*/false);
+  EXPECT_FLOAT_EQ(pose_position().x, 3.0f);
+  EXPECT_FLOAT_EQ(pose_position().y, 4.0f);
 }
 
 // ── Rotate ────────────────────────────────────────────────────────────────────
@@ -1085,10 +1130,10 @@ TEST_F(GizmoTest, SnapOnFarLayerSnapsToLayerGrid) {
   frame(ImVec2(-1.0f, -1.0f));
   frame(local_to_screen(kPivotX, kPivotY), false);
   frame(local_to_screen(kPivotX, kPivotY), /*left_down=*/true);
-  // 18 px = 36 layer units -> snaps to the layer grid's 50, not to 0 (which
+  // 18 px = 36 layer units -> snaps to the layer grid's 40, not to 20 (which
   // snapping 18 reference-plane units would give).
   frame(local_to_screen(kPivotX + 18.0f, kPivotY), /*left_down=*/true, false, /*ctrl=*/true);
-  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
+  EXPECT_NEAR(pose_position().x, 40.0f, 0.01f);
   EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
   frame(local_to_screen(kPivotX + 18.0f, kPivotY), /*left_down=*/false, false, /*ctrl=*/true);
 }
@@ -1427,17 +1472,17 @@ TEST_F(ViewGizmoTest, DraggingTheHeightArmMovesOnlyZInEveryView) {
   }
 }
 
-TEST_F(ViewGizmoTest, CtrlSnapsHeightToLevels) {
+TEST_F(ViewGizmoTest, CtrlSnapsHeightToHalfLevels) {
   show(kIsometric);
   drag(kPivotX, kPivotY - kArmLen, kPivotX, kPivotY - kArmLen - 33.0f, /*ctrl=*/true);
-  EXPECT_NEAR(pose()->z(), 40.0f, 0.01f); // levels of 20
+  EXPECT_NEAR(pose()->z(), 30.0f, 0.01f); // half levels of 20
 }
 
 TEST_F(ViewGizmoTest, HorizontalArmOfASideViewKeepsHeightAndDepth) {
   pose()->set_z(7.0f);
   show(kSideNorth);
-  drag(kPivotX + kArmLen, kPivotY - 7.0f, kPivotX + kArmLen + 30.0f, kPivotY + 20.0f, /*ctrl=*/true);
-  EXPECT_NEAR(pose_position().x, kGridSize, 0.01f);
+  drag(kPivotX + kArmLen, kPivotY - 7.0f, kPivotX + kArmLen + 33.0f, kPivotY + 20.0f, /*ctrl=*/true);
+  EXPECT_NEAR(pose_position().x, 30.0f, 0.01f);
   EXPECT_NEAR(pose_position().y, 0.0f, 0.01f);
   EXPECT_NEAR(pose()->z(), 7.0f, 0.01f);
 }

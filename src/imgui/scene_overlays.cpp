@@ -87,9 +87,11 @@ namespace wish = bdg::wish;
 // outlines read clearly against it, rather than competing with full-brightness
 // shading underneath.
 
-void render_grid_overlay(const view_2d& view) {
+void render_grid_overlay(const view_2d& view, float cell) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  float step = kGridSize;
+  if (cell <= 0.0f)
+    return;
+  float step = cell;
   while (step * view.zoom < kMinGridPixels)
     step *= 2.0f;
 
@@ -493,7 +495,7 @@ void draw_sort_point_marker(ImDrawList& dl, ImVec2 center) {
   dl.AddLine(ImVec2(center.x, center.y - k), ImVec2(center.x, center.y + k), col, 2.0f);
 }
 
-void render_ramp_arrows(scene& sc, const view_2d& base) {
+void render_ramp_arrows(scene& sc, const view_2d& base, const slice_cut* cut) {
   ImDrawList* dl = ImGui::GetWindowDrawList();
   dl->PushClipRect(to_im(base.origin), to_im(base.origin + base.size), true);
   sc.for_each_layer_ordered([&](key_t, layer& lyr) {
@@ -518,6 +520,9 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
       face_view ramps;
       ramps.faces = kRampFaces;
       for (const wall_draw& w : visible_walls(map, chunks, 0.0, ramps)) {
+        if (cut && cut->hides() && map.cached_tileset() &&
+            face_sliced_out(*cut, map, *map.cached_tileset(), w.cell, w.at))
+          continue;
         vec2 corner[4];
         for (int i = 0; i < 4; ++i) {
           const vec2 g = view.turn(w.ground[i]);
@@ -546,7 +551,7 @@ void render_ramp_arrows(scene& sc, const view_2d& base) {
   dl->PopClipRect();
 }
 
-void render_side_walls(scene& sc, const view_2d& base) {
+void render_side_walls(scene& sc, const view_2d& base, const slice_cut* cut) {
   if (base.pitch == view_pitch::isometric)
     return;
   ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -565,6 +570,9 @@ void render_side_walls(scene& sc, const view_2d& base) {
           if (std::find(chunks.begin(), chunks.end(), c) == chunks.end())
             chunks.push_back(c);
       for (const wall_draw& w : visible_walls(map, chunks, 0.0)) {
+        if (cut && cut->hides() && map.cached_tileset() &&
+            face_sliced_out(*cut, map, *map.cached_tileset(), w.cell, w.at))
+          continue;
         const vec2 a = view.turn(w.left), b = view.turn(w.right);
         if (w.flat() || std::abs(a.y - b.y) <= std::abs(a.x - b.x))
           continue;
@@ -599,10 +607,11 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
   const editor_manager& em = *gs.editor_manager;
   auto target = selected_tilemap(gs);
   p.vertical = base.pitch == view_pitch::side;
-  // The floor level can only be changed with a map that has levels selected:
-  // without one, the plane from above is the ground.
-  const bool sliced = p.vertical || (target && target->map->takes_structure(target->ts));
-  p.level = sliced ? em.tile_slice(slice_axis(base.pitch, base.heading)) : 0;
+  // The grid gizmo's floor or slice. A tile tool on a map without levels
+  // paints the ground.
+  const bool ground = !p.vertical && target && !target->map->takes_structure(target->ts) &&
+      em.current_tile_tool() != tile_tool::none;
+  p.level = ground ? 0 : em.tile_slice(slice_axis(base.pitch, base.heading));
   p.level_height = sc.cell_size();
   if (target) {
     p.view = object_view(base, *target->obj);

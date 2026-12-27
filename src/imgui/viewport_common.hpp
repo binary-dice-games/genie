@@ -9,6 +9,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/texture_asset.hpp"
+#include "src/math/slice_cut.hpp"
 #include "src/math/view_2d.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/scene/camera_component.hpp"
@@ -17,6 +18,7 @@
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/shown_image.hpp"
+#include "src/scene/tilemap_component.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/video/video_manager.hpp"
 #ifndef GENIE_PLAYER_ONLY
@@ -177,6 +179,16 @@ transform2d shadow_plane_transform(const view_2d& view, object& obj, float lift)
 
 view_2d object_view(const view_2d& base, object& obj);
 
+/// @brief Whether @p obj lies outside @p cut: its world position, by the scene
+///        grid's slice rule (spec/56_scene_grid 3.3). Tilemaps are cut face by
+///        face instead (`face_sliced_out()`), and screen-space layers never.
+bool sliced_out(const slice_cut& cut, object& obj);
+
+/// @brief Whether face @p at of cell @p cell of map @p map lies outside @p cut.
+///        A tile sprite's tiles never do: it is cut as one object.
+bool face_sliced_out(
+    const slice_cut& cut, const tilemap_component& map, const tileset_asset& ts, tile_coord cell, face_ref at);
+
 /// @brief @p view (an `object_view()` of @p obj) set to map points of @p obj as
 ///        it is drawn: as a billboard standing on its floor point when the view
 ///        tilts or looks from the side and @p obj is upright.
@@ -216,11 +228,13 @@ inline constexpr float kTurnedCullMargin = 256.0f;
 ///        the overlay on top, first).
 /// @p accept, if given, is asked before an object is tested at all.
 /// @p visited, if given, counts the cells looked at (tests).
+/// @p cut, if given and hiding, leaves out what it hides.
 /// @return The winning object, or `nullptr` if nothing solid is under the
 ///         point.
 object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
                              const std::function<bool(object&)>& accept = {},
-                             vec2* hit_layer_point = nullptr, size_t* visited = nullptr);
+                             vec2* hit_layer_point = nullptr, size_t* visited = nullptr,
+                             const slice_cut* cut = nullptr);
 
 /// @brief Publishes `pointer_enter`/`pointer_exit`/`pointer_click` for the
 ///        topmost object under the mouse whose scripts define a pointer

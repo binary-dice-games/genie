@@ -71,74 +71,63 @@ void append_ao_quads(frame_builder& frame, const quad_material& material, const 
     perf::count(perf::counter_id::ao_quads, static_cast<double>(count));
 }
 
-/// @brief The tint of the faces of one map: its colour, faded for those
-///        outside `frame_builder::focus`.
+/// @brief The tint of the faces of one map: its colour, faded (or see-through
+///        to nothing) for those outside `frame_builder::cut`.
 class tile_tint {
  public:
-  tile_tint(const tilemap_component& map, const tileset_asset& ts, const std::optional<tile_focus>& focus)
-      : color_(map.color()) {
-    if (!focus || map.tile_sprite())
-      return;
-    focus_ = &*focus;
-    grid_ = map.grid(&ts);
-    world_ = map.draw_transform();
-    base_ = map.owner() ? placed_height(*map.owner()) : 0.0f;
-    unit_ = map.level_unit();
-  }
+  tile_tint(const tilemap_component& map, const tileset_asset& ts, const std::optional<slice_cut>& cut)
+      : map_(map), ts_(ts), cut_(cut ? &*cut : nullptr) {}
 
   color4 operator()(tile_coord cell, face_ref at) const {
-    if (!focus_ || shows(cell, at))
-      return color_;
-    // See-through, so a floor does not hide the slice under it.
-    constexpr float kShade = 0.4f, kAlpha = 0.3f;
-    return {color_.r * kShade, color_.g * kShade, color_.b * kShade, color_.a * kAlpha};
+    const color4 color = map_.color();
+    if (!cut_ || !face_sliced_out(*cut_, map_, ts_, cell, at))
+      return color;
+    return {color.r * cut_->shade, color.g * cut_->shade, color.b * cut_->shade, color.a * cut_->alpha};
+  }
+
+  /// @brief Whether that face is left out altogether.
+  bool hidden(tile_coord cell, face_ref at) const {
+    return cut_ && cut_->hides() && face_sliced_out(*cut_, map_, ts_, cell, at);
   }
 
  private:
-  bool shows(tile_coord cell, face_ref at) const {
-    constexpr float kSlack = 0.01f;
-    if (focus_->axis != tile_axis::level) {
-      const vec2 centre = world_.apply(grid_.cell_centre(cell));
-      const float along = focus_->axis == tile_axis::row ? centre.y : centre.x;
-      return along > focus_->lo && along < focus_->hi;
-    }
-    const float z = base_ + static_cast<float>(at.level) * unit_;
-    return (z > focus_->lo - kSlack && z < focus_->hi - kSlack) ||
-        (focus_->top && at.face == tile_face::floor && std::abs(z - focus_->hi) < kSlack);
-  }
-
-  color4 color_;
-  const tile_focus* focus_ = nullptr;
-  tile_grid grid_;
-  transform2d world_;
-  float base_ = 0.0f, unit_ = 0.0f;
+  const tilemap_component& map_;
+  const tileset_asset& ts_;
+  const slice_cut* cut_;
 };
 
 #ifndef GENIE_PLAYER_ONLY
-std::optional<tile_focus> make_tile_focus(context& gs, const view_2d& base) {
+std::optional<slice_cut> make_slice_cut(context& gs, const scene& sc) {
   const editor_manager& em = *gs.editor_manager;
-  if (!em.highlight_tile_slice())
+  if (!em.slicing())
     return std::nullopt;
-  const auto target = selected_tilemap(gs);
-  if (!target || !target->map->takes_structure(target->ts))
-    return std::nullopt;
-  tile_focus f;
-  f.axis = slice_axis(base.pitch, base.heading);
-  const auto slice = static_cast<float>(em.tile_slice(f.axis));
-  if (f.axis == tile_axis::level) {
-    const float unit = target->map->level_unit();
-    f.lo = placed_height(*target->obj) + slice * unit;
-    f.hi = f.lo + unit;
-    f.top = em.current_tile_surface() == tile_surface::top;
-    return f;
+  // Columns, rows and levels of the scene grid, or of the map being painted.
+  vec2 origin{}, cell{sc.cell_size(), sc.cell_size()};
+  float base = 0.0f, unit = sc.cell_size();
+  if (const auto target = selected_tilemap(gs); target && target->map->takes_structure(target->ts)) {
+    const transform2d world = target->map->world_transform();
+    const vec2 size = target->map->grid(target->ts).cell_size();
+    origin = {world.tx, world.ty};
+    cell = {size.x * std::abs(world.m00), size.y * std::abs(world.m11)};
+    base = placed_height(*target->obj);
+    unit = target->map->level_unit();
   }
-  const transform2d world = target->map->world_transform();
-  const vec2 cell = target->map->grid(target->ts).cell_size();
-  const bool row = f.axis == tile_axis::row;
-  const float size = row ? cell.y * std::abs(world.m11) : cell.x * std::abs(world.m00);
-  f.lo = (row ? world.ty : world.tx) + slice * size;
-  f.hi = f.lo + size;
-  return f;
+  auto band = [&](tile_axis axis, float start, float size) -> std::optional<vec2> {
+    const slice_range range = em.slice_range_of(axis);
+    if (!range.on)
+      return std::nullopt;
+    const int32_t at = em.tile_slice(axis);
+    return vec2{start + static_cast<float>(at - range.below) * size,
+        start + static_cast<float>(at + range.above + 1) * size};
+  };
+  slice_cut cut;
+  cut.x = band(tile_axis::column, origin.x, cell.x);
+  cut.y = band(tile_axis::row, origin.y, cell.y);
+  cut.z = band(tile_axis::level, base, unit);
+  if (em.current_slice_mode() == slice_mode::hide)
+    cut.alpha = 0.0f;
+  cut.top_floors = em.current_tile_tool() != tile_tool::none && em.current_tile_surface() == tile_surface::top;
+  return cut;
 }
 #endif // GENIE_PLAYER_ONLY
 
@@ -251,7 +240,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   // A mirrored tile's normals are mirrored with it.
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
-  const tile_tint tint(map, *ts, frame.focus);
+  const tile_tint tint(map, *ts, frame.cut);
   const tilemap_component::page_ref page = map.shown_page(view.heading);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
@@ -262,6 +251,8 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   const vec2 floor_pivot = map.owner() ? object_floor_offset(*map.owner()) : vec2{0.0f, 0.0f};
   tile_edge_lines edges(frame, map, view);
   for (const tile_draw& tile : tiles) {
+    if (tint.hidden(tile.cell, {}))
+      continue;
     const atlas_image_entry* entry = &atlas->image(tile.image);
     ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
     if (!albedo)
@@ -428,11 +419,13 @@ void append_wall_quads(
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
-  const tile_tint tint(map, *ts, frame.focus);
+  const tile_tint tint(map, *ts, frame.cut);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
   tile_edge_lines edges(frame, map, view);
   for (const wall_draw& w : walls) {
+    if (tint.hidden(w.cell, w.at))
+      continue;
     const atlas_image_entry* entry = &atlas->image(w.image);
     const vec2 a = view.turn(w.left), b = view.turn(w.right);
     // A face is seen only from outside its block.
