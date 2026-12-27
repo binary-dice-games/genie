@@ -4,6 +4,7 @@
 ///        implements its quad-tree culling index (spec/07_rendering/DESIGN.md's
 ///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/scene/agent_info_component.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/math/field_vector_view.hpp"
@@ -162,7 +163,7 @@ void layer::insert_object_cells(object& obj) {
   // (spec/30_tilemaps/DESIGN.md section 4.2).
   if (auto* map = obj.component_as<tilemap_component>()) {
     map->bind_owner(obj);
-    auto& ids = object_entries_[&obj];
+    auto& ids = object_entries_[&obj].ids;
     // A volume map's chunk may hold walls only: index every surface's.
     std::set<std::pair<int, int>> chunks;
     // Of a direction set, every page's: a turned view needs no new entries.
@@ -187,18 +188,30 @@ void layer::insert_object_cells(object& obj) {
     return;
   mesh->bind_owner(obj); // so piece changes re-index it (mark_owner_dirty())
 
-  transform2d world = obj.draw_transform();
   int count = mesh->cell_count();
-  auto& ids = object_entries_[&obj];
-  ids.reserve(static_cast<std::size_t>(count));
-  const auto* pose = obj.pose();
-  const vec2 floor = world.apply(pose ? pose->sort_offset() : vec2{0.0f, 0.0f});
+  object_entry& entry = object_entries_[&obj];
+  auto& ids = entry.ids;
+  ids.reserve(ids.size() + static_cast<std::size_t>(count));
+  if (free_items_.empty()) {
+    entry.item = static_cast<std::uint32_t>(items_.size());
+    items_.emplace_back();
+  } else {
+    entry.item = free_items_.back();
+    free_items_.pop_back();
+  }
+  sprite_item& item = items_[entry.item];
+  item.at = read_placement(obj);
+  item.epoch = 0;
+  const transform2d& world = item.at.draw;
+  const vec2 floor = world.apply(item.at.floor);
   for (int i = 0; i < count; ++i) {
     rect world_aabb = world.transform_rect(mesh->local_cull_rect(i));
     widest_extent_ = std::max({widest_extent_, std::abs(world_aabb.min.x - floor.x),
         std::abs(world_aabb.max.x - floor.x), std::abs(world_aabb.min.y - floor.y),
         std::abs(world_aabb.max.y - floor.y)});
-    ids.push_back(quad_tree_.insert(world_aabb, mesh_cell_ref{&obj, static_cast<std::uint16_t>(i)}));
+    mesh_cell_ref cell{&obj, static_cast<std::uint16_t>(i)};
+    cell.item = entry.item;
+    ids.push_back(quad_tree_.insert(world_aabb, cell));
   }
 }
 
@@ -239,8 +252,12 @@ void layer::mark_tilemap_chunks_dirty(object& obj, const std::vector<tile_coord>
 
 void layer::forget_object_entries(object& obj) {
   if (auto it = object_entries_.find(&obj); it != object_entries_.end()) {
-    for (entry_id id : it->second)
+    for (entry_id id : it->second.ids)
       quad_tree_.remove(id);
+    if (it->second.item != kNoItem) {
+      items_[it->second.item] = {};
+      free_items_.push_back(it->second.item);
+    }
     object_entries_.erase(it);
   }
   tilemap_entries_.erase(&obj);
@@ -260,7 +277,7 @@ void layer::update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t,
     insert_object_cells(obj);
     return;
   }
-  auto& ids = object_entries_[&obj];
+  auto& ids = object_entries_[&obj].ids;
   const std::vector<std::string> pages = map->shown_pages();
   for (const auto& [cx, cy] : chunks) {
     if (auto it = entries->second.chunks.find({cx, cy}); it != entries->second.chunks.end()) {
@@ -283,6 +300,8 @@ void layer::rebuild_quad_tree() {
   if (!built_) {
     quad_tree_.clear();
     object_entries_.clear();
+    items_.clear();
+    free_items_.clear();
     tilemap_entries_.clear();
     dirty_chunks_.clear();
     dirty_objects_.clear();
@@ -407,6 +426,32 @@ void layer::query(const rect& world_rect, std::vector<mesh_cell_ref>& out) {
   quad_tree_.query(world_rect, out);
 }
 
+const sprite_item& layer::surfaced_item(std::uint32_t index, asset_manager& assets, const view_2d& view) {
+  if (const std::uint64_t loads = atlas_asset::load_count(); loads != atlas_loads_) {
+    atlas_loads_ = loads;
+    ++surface_epoch_;
+  }
+  sprite_item& kept = items_[index];
+  object& obj = *kept.at.obj;
+  const int turn = view_turn(view.heading);
+  if (kept.epoch != surface_epoch_ || (kept.surface.shown.set && !kept.surface.flat && kept.turn != turn)) {
+    kept.surface = read_surface(obj, assets, view);
+    kept.turn = turn;
+    // An image that is not there yet is looked for again.
+    const bool found = kept.surface.shown.entry || kept.surface.has_video || !kept.surface.sprite;
+    kept.epoch = found ? surface_epoch_ : 0;
+  }
+  if (checks_sprite_items()) {
+    std::string what = difference(kept.at, read_placement(obj));
+    if (what.empty())
+      what = difference(kept.surface, read_surface(obj, assets, view));
+    if (!what.empty())
+      throw std::logic_error("layer: the kept sprite of \"" + obj.get_as<std::string>("name"_key, "") +
+          "\" is out of date: " + what + " changed without component::note_field_write()");
+  }
+  return kept;
+}
+
 void layer::for_each_descendant(const std::function<void(object&)>& fn) const {
   auto* objects = findField<dynamic_ptr>("objects"_key);
   if (!objects || !*objects)
@@ -439,13 +484,16 @@ vec2 layer::sort_axis() const {
 vec2 layer::layer_to_view(vec2 point, vec2 camera) const {
   if (screen_space())
     return camera + point;
-  return camera + (point - camera) * parallax_scale();
+  const float scale = parallax_scale();
+  // Exact on the reference plane, so nothing there shifts as the camera pans.
+  return scale == 1.0f ? point : camera + (point - camera) * scale;
 }
 
 vec2 layer::view_to_layer(vec2 point, vec2 camera) const {
   if (screen_space())
     return point - camera;
-  return camera + (point - camera) / parallax_scale();
+  const float scale = parallax_scale();
+  return scale == 1.0f ? point : camera + (point - camera) / scale;
 }
 
 view_2d layer_view(const view_2d& base, const layer& lyr) {

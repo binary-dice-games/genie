@@ -66,6 +66,8 @@ void append_if_in_reach(const std::vector<occlusion::edge>& edges, const rect& s
 void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
   tileset_asset* ts = map.occludes() ? map.cached_tileset() : nullptr;
   if (!ts || ts->state() != "loaded"_key) {
+    if (entry.instance)
+      revision_ = next_revision();
     entry = {};
     return;
   }
@@ -86,6 +88,7 @@ void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
       same_transform(entry.world, world) && entry.chunks == chunks)
     return;
 
+  revision_ = next_revision();
   entry.instance = cache.instance;
   entry.tileset = stamp;
   entry.mask = mask;
@@ -143,6 +146,7 @@ void occluder_index::sync_components(layer& lyr) {
     entry.height = height_of(obj);
     if (entry.component == &comp && entry.outline == outline && entry.mask == mask && same_transform(entry.world, world))
       return;
+    revision_ = next_revision();
     entry.component = &comp;
     entry.outline = outline;
     entry.world = world;
@@ -159,6 +163,8 @@ void occluder_index::sync_components(layer& lyr) {
     entry.edges.bounds = edges_bounds(entry.edges.edges, 0);
     ++shapes_built_;
   });
+  if (components_.size() != count)
+    revision_ = next_revision();
   components_.resize(count);
 }
 
@@ -169,6 +175,8 @@ void occluder_index::sync_maps(layer& lyr) {
       maps_.emplace_back();
     sync_map(map, maps_[maps++]);
   });
+  if (maps_.size() != maps)
+    revision_ = next_revision();
   maps_.resize(maps);
 }
 
@@ -214,6 +222,12 @@ occluder_index& frame_occluders::synced(layer& lyr) {
   if (synced_.insert(&lyr).second)
     index.sync_components(lyr);
   return index;
+}
+
+uint64_t frame_occluders::revision(layer& lyr) {
+  occluder_index& index = synced(lyr);
+  index.sync_maps(lyr);
+  return index.revision();
 }
 
 int frame_occluders::gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) {

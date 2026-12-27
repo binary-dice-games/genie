@@ -35,9 +35,7 @@ using namespace tileset_json;
 dynamic_ptr tileset_asset::clone_ptr() const {
   auto result = std::make_shared<tileset_asset>(dynamic{});
   clone_into(*result);
-  result->def_ = def_;
-  result->revision_ = revision_;
-  result->rebuild_index();
+  result->content_.set(content(*content_));
   return dynamic_ptr{std::static_pointer_cast<dynamic>(result)};
 }
 
@@ -46,13 +44,11 @@ bool tileset_asset::load_contents(const std::filesystem::path& resolved_path) {
   if (!data)
     return false;
   try {
-    def_ = baked::decode_tileset(reinterpret_cast<const uint8_t*>(data->data()), data->size());
+    publish(baked::decode_tileset(reinterpret_cast<const uint8_t*>(data->data()), data->size()));
   } catch (const std::exception& e) {
     log_error(kLogAssets, resolved_path.string() + ": " + e.what());
     return false;
   }
-  ++revision_;
-  rebuild_index();
   sync_fields();
   return true;
 }
@@ -65,51 +61,63 @@ void tileset_asset::apply(tileset_definition def) {
   std::string error;
   if (!normalize(def, error) || !validate_tileset(def, error))
     throw std::runtime_error("genie::tileset_asset: " + error);
-  def_ = std::move(def);
-  ++revision_;
-  rebuild_index();
+  publish(std::move(def));
   sync_fields();
 }
 
 tile_grid tileset_asset::grid() const {
-  return tile_grid{def_.grid.tile_size};
+  return tile_grid{definition().grid.tile_size};
+}
+
+const tile_def* tileset_asset::content::tile(int32_t id) const {
+  auto it = tile_index.find(id);
+  return it == tile_index.end() ? nullptr : &def.tiles[it->second];
+}
+
+const tile_group* tileset_asset::content::group(int32_t id) const {
+  auto it = group_index.find(id);
+  return it == group_index.end() ? nullptr : &def.groups[it->second];
+}
+
+int32_t tileset_asset::content::index_of_group(int32_t id) const {
+  auto it = group_index.find(id);
+  return it == group_index.end() ? -1 : static_cast<int32_t>(it->second);
 }
 
 const tile_def* tileset_asset::tile(int32_t id) const {
-  auto it = tile_index_.find(id);
-  return it == tile_index_.end() ? nullptr : &def_.tiles[it->second];
+  return content_->tile(id);
 }
 
 const tile_group* tileset_asset::group(int32_t id) const {
-  auto it = group_index_.find(id);
-  return it == group_index_.end() ? nullptr : &def_.groups[it->second];
+  return content_->group(id);
 }
 
 int32_t tileset_asset::group_index(int32_t id) const {
-  auto it = group_index_.find(id);
-  return it == group_index_.end() ? -1 : static_cast<int32_t>(it->second);
+  return content_->index_of_group(id);
 }
 
 const std::vector<tile_candidate>& tileset_asset::candidates(const std::vector<int32_t>& corners) const {
   static const std::vector<tile_candidate> kNone;
-  auto it = candidates_.find(corners);
-  return it == candidates_.end() ? kNone : it->second;
+  const content& c = *content_;
+  auto it = c.candidates.find(corners);
+  return it == c.candidates.end() ? kNone : it->second;
 }
 
 bool tileset_asset::has_transition(int32_t a, int32_t b) const {
-  return a == b || transitions_.count({a, b}) != 0;
+  return a == b || content_->transitions.count({a, b}) != 0;
 }
 
 std::vector<int32_t> tileset_asset::transition_path(int32_t a, int32_t b) const {
   if (a == b)
     return {a};
+  const auto& transitions = content_->transitions;
   std::unordered_map<int32_t, int32_t> parent{{a, a}};
   std::deque<int32_t> queue{a};
   while (!queue.empty()) {
     int32_t cur = queue.front();
     queue.pop_front();
-    // transitions_ is ordered by first element: walk cur's neighbours.
-    for (auto it = transitions_.lower_bound({cur, INT32_MIN}); it != transitions_.end() && it->first == cur; ++it) {
+    // The set is ordered by first element: walk cur's neighbours.
+    for (auto it = transitions.lower_bound({cur, INT32_MIN}); it != transitions.end() && it->first == cur; ++it) {
       if (parent.count(it->second))
         continue;
       parent[it->second] = cur;
@@ -126,14 +134,14 @@ std::vector<int32_t> tileset_asset::transition_path(int32_t a, int32_t b) const 
   return {};
 }
 
-const tile_property_def* tileset_asset::property_def(const std::string& name) const {
-  for (const auto& p : def_.schema)
+const tile_property_def* tileset_asset::content::property_def(const std::string& name) const {
+  for (const auto& p : def.schema)
     if (p.name == name)
       return &p;
   return nullptr;
 }
 
-std::optional<tile_property_value> tileset_asset::property(int32_t tile_id, const std::string& name) const {
+std::optional<tile_property_value> tileset_asset::content::property(int32_t tile_id, const std::string& name) const {
   const tile_property_def* pd = property_def(name);
   if (!pd)
     return std::nullopt;
@@ -151,7 +159,7 @@ std::optional<tile_property_value> tileset_asset::property(int32_t tile_id, cons
     int best_count = -1;
     int32_t best_index = -1;
     for (const auto& [gid, count] : counts) {
-      int32_t index = group_index(gid);
+      int32_t index = index_of_group(gid);
       if (count > best_count || (count == best_count && index > best_index)) {
         best_count = count;
         best_index = index;
@@ -165,10 +173,22 @@ std::optional<tile_property_value> tileset_asset::property(int32_t tile_id, cons
   return pd->default_value;
 }
 
-tile_occluder tileset_asset::occluder(int32_t tile_id) const {
+tile_occluder tileset_asset::content::occluder(int32_t tile_id) const {
   auto v = property(tile_id, "occluder");
   return v && std::holds_alternative<std::string>(*v) ? parse_tile_occluder(std::get<std::string>(*v))
                                                       : tile_occluder::None;
+}
+
+const tile_property_def* tileset_asset::property_def(const std::string& name) const {
+  return content_->property_def(name);
+}
+
+std::optional<tile_property_value> tileset_asset::property(int32_t tile_id, const std::string& name) const {
+  return content_->property(tile_id, name);
+}
+
+tile_occluder tileset_asset::occluder(int32_t tile_id) const {
+  return content_->occluder(tile_id);
 }
 
 tile_ambient_occluder tileset_asset::ambient_occluder(int32_t tile_id) const {
@@ -184,30 +204,21 @@ bool tileset_asset::ambient_raised(int32_t tile_id) const {
 }
 
 bool tileset_asset::has_occluders() const {
-  if (occluders_revision_ != revision_) {
-    occluders_revision_ = revision_;
-    has_occluders_ = false;
-    for (const auto& tile : definition().tiles) {
-      if (occluder(tile.id) != tile_occluder::None) {
-        has_occluders_ = true;
-        break;
-      }
-    }
-  }
-  return has_occluders_;
+  return content_->has_occluders;
 }
 
 const tileset_asset::tile_images& tileset_asset::images_of(const tile_def& tile, const atlas_asset& atlas) const {
-  if (images_revision_ != revision_ || images_generation_ != atlas.generation() || images_.size() != def_.tiles.size()) {
+  const content& c = *content_;
+  if (images_revision_ != c.revision || images_generation_ != atlas.generation() || images_.size() != c.def.tiles.size()) {
     images_generation_ = atlas.generation();
-    images_revision_ = revision_;
+    images_revision_ = c.revision;
     images_.clear();
-    images_.reserve(def_.tiles.size());
-    for (const tile_def& t : def_.tiles)
+    images_.reserve(c.def.tiles.size());
+    for (const tile_def& t : c.def.tiles)
       images_.push_back({atlas.image_index(t.image),
           t.animation.empty() ? atlas_sequence{} : atlas.find_animation(t.animation).sequence});
   }
-  return images_[static_cast<size_t>(&tile - def_.tiles.data())];
+  return images_[static_cast<size_t>(&tile - c.def.tiles.data())];
 }
 
 int32_t tileset_asset::image_at(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop) const {
@@ -249,15 +260,15 @@ std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
   if (!atlas || atlas->page_size().x <= 0)
     return out;
   const vec2 page = atlas->page_size();
-  for (const auto& t : def_.tiles) {
+  for (const auto& t : definition().tiles) {
     const int32_t image = images_of(t, *atlas).still;
     if (image < 0)
       continue;
     const atlas_image_entry* entry = &atlas->image(image);
     float w = (entry->uv.max.x - entry->uv.min.x) * page.x;
     float h = (entry->uv.max.y - entry->uv.min.y) * page.y;
-    float extra_w = std::max(0.0f, w - def_.grid.tile_size.x);
-    out[1] = std::max(out[1], std::max(0.0f, h - def_.grid.tile_size.y));  // up
+    float extra_w = std::max(0.0f, w - definition().grid.tile_size.x);
+    out[1] = std::max(out[1], std::max(0.0f, h - definition().grid.tile_size.y));  // up
     out[2] = std::max(out[2], extra_w);  // right (anchored bottom-left)
   }
   return out;
@@ -266,7 +277,7 @@ std::array<float, 4> tileset_asset::overhang(const atlas_asset* atlas) const {
 // ── Editing ──────────────────────────────────────────────────────────────────
 
 int32_t tileset_asset::add_group(const std::string& name, tile_group_kind kind) {
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   tile_group g;
   g.id = def.next_group_id++;
   g.name = name;
@@ -279,7 +290,7 @@ int32_t tileset_asset::add_group(const std::string& name, tile_group_kind kind) 
 void tileset_asset::remove_group(int32_t id) {
   if (!group(id))
     throw std::runtime_error("genie::tileset_asset: no group " + std::to_string(id));
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   for (const auto& t : def.tiles)
     for (int32_t c : t.corners)
       if (c == id && t.group != id)
@@ -298,7 +309,7 @@ void tileset_asset::remove_group(int32_t id) {
 }
 
 void tileset_asset::set_group(int32_t id, tile_group value) {
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   auto it = std::find_if(def.groups.begin(), def.groups.end(), [&](const auto& g) { return g.id == id; });
   if (it == def.groups.end())
     throw std::runtime_error("genie::tileset_asset: no group " + std::to_string(id));
@@ -308,7 +319,7 @@ void tileset_asset::set_group(int32_t id, tile_group value) {
 }
 
 int32_t tileset_asset::add_tile(tile_def value) {
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   value.id = def.next_tile_id++;
   if (value.corners.empty())
     if (const tile_group* g = group(value.group); g && g->kind == tile_group_kind::Terrain)
@@ -322,7 +333,7 @@ int32_t tileset_asset::add_tile(tile_def value) {
 void tileset_asset::remove_tile(int32_t id) {
   if (!tile(id))
     throw std::runtime_error("genie::tileset_asset: no tile " + std::to_string(id));
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   def.tiles.erase(std::remove_if(def.tiles.begin(), def.tiles.end(), [&](const auto& t) { return t.id == id; }),
       def.tiles.end());
   for (auto& g : def.groups)
@@ -332,7 +343,7 @@ void tileset_asset::remove_tile(int32_t id) {
 }
 
 void tileset_asset::set_tile(int32_t id, tile_def value) {
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   auto it = std::find_if(def.tiles.begin(), def.tiles.end(), [&](const auto& t) { return t.id == id; });
   if (it == def.tiles.end())
     throw std::runtime_error("genie::tileset_asset: no tile " + std::to_string(id));
@@ -348,7 +359,7 @@ int32_t tileset_asset::add_stamp_from_slices(
     throw std::runtime_error("genie::tileset_asset: the atlas has no slices of \"" + source + "\"");
   const int32_t cols = pieces.front().second.cols;
   const int32_t rows = pieces.front().second.rows;
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   tile_group* g = nullptr;
   if (into_group) {
     auto it = std::find_if(def.groups.begin(), def.groups.end(), [&](const auto& x) { return x.id == into_group; });
@@ -388,7 +399,7 @@ int32_t tileset_asset::add_stamp_from_slices(
 }
 
 void tileset_asset::add_stamp_variant(int32_t group_id, std::vector<int32_t> layout, float weight) {
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   auto it = std::find_if(def.groups.begin(), def.groups.end(), [&](const auto& g) { return g.id == group_id; });
   if (it == def.groups.end() || it->kind != tile_group_kind::Stamp)
     throw std::runtime_error("genie::tileset_asset: no stamp group " + std::to_string(group_id));
@@ -415,7 +426,7 @@ void tileset_asset::set_property_schema(std::vector<tile_property_def> schema) {
       if (schema[j].name == schema[i].name)
         throw std::runtime_error("genie::tileset_asset: duplicate property \"" + schema[i].name + "\"");
   }
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   def.schema = std::move(schema);
   auto prune = [&](tile_property_map& props) {
     for (auto it = props.begin(); it != props.end();) {
@@ -445,7 +456,7 @@ void tileset_asset::set_property(
           "genie::tileset_asset: property \"" + name + "\" must be " + property_type_name(pd->type));
     value = c;
   }
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   tile_property_map* props = nullptr;
   if (on_group) {
     auto it = std::find_if(def.groups.begin(), def.groups.end(), [&](const auto& g) { return g.id == id; });
@@ -478,7 +489,7 @@ int32_t tileset_asset::fill_transitions_from_pattern(
       s.replace(pos, from.size(), to);
     return s;
   };
-  tileset_definition def = def_;
+  tileset_definition def = definition();
   int32_t added = 0;
   for (int bits = 1; bits < (1 << n) - 1; ++bits) {
     std::string padded = (bits < 10 ? "0" : "") + std::to_string(bits);
@@ -507,34 +518,35 @@ int32_t tileset_asset::fill_transitions_from_pattern(
 
 void tileset_asset::save_to(const std::filesystem::path& path) const {
   std::string error;
-  if (!baked::write_file(path, baked::encode_tileset(def_), error))
+  if (!baked::write_file(path, baked::encode_tileset(definition()), error))
     throw std::runtime_error("genie::tileset_asset: " + error);
 }
 
 // ── Index and field mirror ───────────────────────────────────────────────────
 
-void tileset_asset::rebuild_index() {
-  tile_index_.clear();
-  group_index_.clear();
-  candidates_.clear();
-  corner_tiles_.clear();
-  transitions_.clear();
-  for (size_t i = 0; i < def_.groups.size(); ++i)
-    group_index_[def_.groups[i].id] = i;
-  for (size_t i = 0; i < def_.tiles.size(); ++i) {
-    const tile_def& t = def_.tiles[i];
-    tile_index_[t.id] = i;
+void tileset_asset::publish(tileset_definition def) {
+  content c;
+  c.def = std::move(def);
+  c.revision = content_->revision + 1;
+  for (size_t i = 0; i < c.def.groups.size(); ++i)
+    c.group_index[c.def.groups[i].id] = i;
+  for (size_t i = 0; i < c.def.tiles.size(); ++i) {
+    const tile_def& t = c.def.tiles[i];
+    c.tile_index[t.id] = i;
     if (t.corners.empty())
       continue;
-    candidates_[t.corners].push_back({t.id, t.weight});
-    corner_tiles_.push_back(t.id);
+    c.candidates[t.corners].push_back({t.id, t.weight});
+    c.corner_tiles.push_back(t.id);
     for (int32_t x : t.corners)
       for (int32_t y : t.corners)
         if (x != y)
-          transitions_.insert({x, y});
+          c.transitions.insert({x, y});
   }
-  for (auto& [corners, list] : candidates_)
+  for (auto& [corners, list] : c.candidates)
     std::sort(list.begin(), list.end(), [](const auto& x, const auto& y) { return x.id < y.id; });
+  c.has_occluders = std::any_of(c.def.tiles.begin(), c.def.tiles.end(),
+      [&](const tile_def& t) { return c.occluder(t.id) != tile_occluder::None; });
+  content_.set(std::move(c));
 }
 
 namespace {
@@ -555,15 +567,16 @@ dynamic_ptr properties_dynamic(const tile_property_map& props) {
 } // namespace
 
 void tileset_asset::sync_fields() {
-  (*this)["atlas"_key] = def_.atlas;
+  const tileset_definition& def = definition();
+  (*this)["atlas"_key] = def.atlas;
   dynamic_ptr grid_d{key_t{0U}, {}};
-  (*grid_d)["tile_size"_key] = std::vector<float>{def_.grid.tile_size.x, def_.grid.tile_size.y};
+  (*grid_d)["tile_size"_key] = std::vector<float>{def.grid.tile_size.x, def.grid.tile_size.y};
   (*this)["grid"_key] = grid_d;
-  (*this)["next_tile_id"_key] = def_.next_tile_id;
+  (*this)["next_tile_id"_key] = def.next_tile_id;
 
   dynamic_ptr groups{key_t{0U}, {}};
-  for (size_t i = 0; i < def_.groups.size(); ++i) {
-    const tile_group& g = def_.groups[i];
+  for (size_t i = 0; i < def.groups.size(); ++i) {
+    const tile_group& g = def.groups[i];
     auto rec = dynamic::create_instance("genie"_key, "TileGroup"_key);
     (*rec)["id"_key] = g.id;
     (*rec)["name"_key] = g.name;
@@ -583,8 +596,8 @@ void tileset_asset::sync_fields() {
   (*this)["groups"_key] = groups;
 
   dynamic_ptr tiles{key_t{0U}, {}};
-  for (size_t i = 0; i < def_.tiles.size(); ++i) {
-    const tile_def& t = def_.tiles[i];
+  for (size_t i = 0; i < def.tiles.size(); ++i) {
+    const tile_def& t = def.tiles[i];
     auto rec = dynamic::create_instance("genie"_key, "Tile"_key);
     (*rec)["id"_key] = t.id;
     (*rec)["image"_key] = t.image;
@@ -600,8 +613,8 @@ void tileset_asset::sync_fields() {
   (*this)["tiles"_key] = tiles;
 
   dynamic_ptr schema{key_t{0U}, {}};
-  for (size_t i = 0; i < def_.schema.size(); ++i) {
-    const tile_property_def& p = def_.schema[i];
+  for (size_t i = 0; i < def.schema.size(); ++i) {
+    const tile_property_def& p = def.schema[i];
     auto rec = dynamic::create_instance("genie"_key, "TileProperty"_key);
     (*rec)["name"_key] = p.name;
     (*rec)["type"_key] = std::string{property_type_name(p.type)};
@@ -609,7 +622,7 @@ void tileset_asset::sync_fields() {
     (*schema)[i] = rec;
   }
   (*this)["properties"_key] = schema;
-  (*this)["revision"_key] = revision_;
+  (*this)["revision"_key] = revision();
 }
 
 // ── Registration ─────────────────────────────────────────────────────────────

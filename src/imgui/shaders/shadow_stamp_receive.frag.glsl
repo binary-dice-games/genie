@@ -11,13 +11,14 @@ VARYING(3) in vec4 v_color;
 
 layout(location = 0) out vec4 out_color;
 
-SAMPLER(0) uniform sampler2D caster_tex;
-SAMPLER(1) uniform sampler2D receiver_tex;
+VARYING(4) flat in uint v_slots; // caster (4) | receiver (4)
+
+#include "texture_slots.glsl"
 
 void main() {
-  float a = texture(caster_tex, v_caster_uv).a;
+  float a = slot_texel(v_slots & 15u, v_caster_uv).a;
   bool inside = v_local.x >= 0.0 && v_local.x <= 1.0 && v_local.y >= 0.0 && v_local.y <= 1.0;
   vec2 ruv = mix(v_rect.xy, v_rect.zw, clamp(v_local, 0.0, 1.0));
-  float r = inside ? texture(receiver_tex, ruv).a : 0.0;
+  float r = inside ? slot_texel(v_slots >> 4u, ruv).a : 0.0;
   out_color = v_color * (a * r);
 }

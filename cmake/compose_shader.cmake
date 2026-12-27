@@ -5,14 +5,25 @@
 # holding the text for sdl3_gl.
 #
 #   cmake -DPRELUDE=<dialect.glsl> -DBODY=<name.glsl> -DOUT=<file>
-#         -DVERSION=<450 | "330 core"> [-DNAMESPACE=<ns> -DNAME=<identifier>]
+#         -DVERSION=<450 | "330 core"> [-DDEFINE=<"NAME VALUE">]
+#         [-DNAMESPACE=<ns> -DNAME=<identifier>]
 #         -P compose_shader.cmake
 #
-# With NAME the output is a header defining
+# DEFINE makes a compile-time variant of the body. With NAME the output is a header defining
 # `inline constexpr std::string_view NAME` in NAMESPACE.
 file(READ "${PRELUDE}" prelude)
 file(READ "${BODY}" body)
-set(source "#version ${VERSION}\n${prelude}#line 1\n${body}")
+# The only file a body includes; glslc and the drivers see one text.
+if(body MATCHES "#include \"texture_slots.glsl\"")
+  get_filename_component(body_dir "${BODY}" DIRECTORY)
+  file(READ "${body_dir}/texture_slots.glsl" table)
+  string(REPLACE "#include \"texture_slots.glsl\"\n" "${table}" body "${body}")
+endif()
+set(define "")
+if(DEFINE)
+  set(define "#define ${DEFINE}\n")
+endif()
+set(source "#version ${VERSION}\n${define}${prelude}#line 1\n${body}")
 string(REPLACE "\r\n" "\n" source "${source}")
 
 if(NOT DEFINED NAME)

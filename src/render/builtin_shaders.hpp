@@ -18,7 +18,10 @@ enum class builtin_shader : uint8_t {
   geometry_vert,
   geometry_frag,
   lighting_vert,
-  lighting_frag,
+  lighting_frag,         ///< Every output and the debug views.
+  lighting_targets_frag, ///< Several targets, no debug views.
+  lighting_lit_frag,     ///< The lit image only.
+  lighting_ambient_frag, ///< The same with ambient lights only.
   aux_vert,
   aux_frag,
   compose_frag,

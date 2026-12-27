@@ -177,6 +177,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) override;
   gpu_dynamic_texture create_dynamic_texture(int width, int height) override;
   void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) override;
+  void update_dynamic_texture_rows(
+      gpu_dynamic_texture tex, const uint8_t* rgba_pixels, int first_row, int rows) override;
   ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override;
   void destroy_dynamic_texture(gpu_dynamic_texture tex) override;
 

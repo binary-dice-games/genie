@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/animation_asset.hpp"
+#include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/loading/asset_dependencies.hpp"
 #include "src/loading/scene_loader.hpp"
@@ -13,6 +14,7 @@
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <string>
@@ -203,6 +205,25 @@ TEST_F(SceneLoaderTest, BadRequestsThrow) {
   escaping.path = "../world.scene";
   EXPECT_THROW(ctx_->scene_loader->load_async(escaping), std::runtime_error);
   EXPECT_THROW(ctx_->scene_loader->status(999), std::runtime_error);
+}
+
+TEST_F(SceneLoaderTest, LoadsOnTheAssetManagersWorkers) {
+  // With every worker held, a load that needs an asset cannot end.
+  std::atomic<bool> hold{true};
+  for (int i = 0; i < 64; ++i)
+    ctx_->asset_manager->pool().submit([&hold]() -> genie::load_pool::finisher {
+      while (hold)
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+      return {};
+    });
+  const uint32_t id = ctx_->scene_loader->load_async(request("world"));
+  for (int i = 0; i < 50; ++i) {
+    frame();
+    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+  }
+  EXPECT_NE(ctx_->scene_loader->status(id).state, genie::scene_load_state::done);
+  hold = false;
+  EXPECT_EQ(finish(id).state, genie::scene_load_state::done);
 }
 
 TEST_F(SceneLoaderTest, DestroyingTheSessionMidLoadJoinsTheWorker) {

@@ -127,7 +127,9 @@ class sprite_component : public component {
   /// @brief The bounds of a cell for culling: `local_cell_rect()`, or
   ///        `shown_bounds()` when the views of a direction set show quads of
   ///        different sizes, so that turning a view never re-indexes.
-  rect local_cull_rect(int cell_index) const { return view_bounds_ ? *view_bounds_ : local_cell_rect(cell_index); }
+  rect local_cull_rect(int cell_index) const {
+    return extras_ && extras_->view_bounds ? *extras_->view_bounds : local_cell_rect(cell_index);
+  }
 
   /// @brief Set by `sync_image_pivots()` to `shown_bounds()`; a change
   ///        re-indexes the object.
@@ -158,6 +160,8 @@ class sprite_component : public component {
 
   /// @brief `"color"`: the sprite's tint and opacity, default white.
   color4 color() const;
+  /// @brief Sets `"color"`.
+  void set_color(const color4& value);
 
   /// @brief `"pivot_source"` (`"Mesh"` or `"Image"`), cached.
   bison::key_t pivot_source() const {
@@ -242,7 +246,7 @@ class sprite_component : public component {
   /// @brief Whether an animation's frame is shown (`show_frame()`).
   bool shows_animation() const { return frame_ && frame_->reference.empty(); }
   /// @brief Whether any frame override is set.
-  bool frame_image_set() const { return frame_.has_value(); }
+  bool frame_image_set() const { return frame_ != nullptr; }
   /// @brief The current frame override as a reference, if any.
   std::optional<std::string> frame_image() const;
 
@@ -297,12 +301,26 @@ class sprite_component : public component {
   /// @brief The cached pieces for the current slice_params().
   const std::vector<mesh_piece>& pieces() const;
 
+  /// What most sprites never use (spec/66 CPU-6): made on first use.
+  struct extras {
+    std::optional<rect> view_bounds;
+    std::array<float, 4> image_border{};
+    std::vector<mesh_piece> pieces;
+    std::optional<mesh_slice_params> pieces_params; ///< What `pieces` was made from.
+    std::optional<std::string> localized_image;
+    std::string localized_from; ///< The `"image"` localized_image replaces.
+    std::shared_ptr<shader_asset> shader;
+    std::string shader_name;
+    shader_asset* last_bound_shader = nullptr;
+  };
+  extras& ensure_extras() const {
+    if (!extras_)
+      extras_ = std::make_unique<extras>();
+    return *extras_;
+  }
+
   std::optional<vec2> image_pivot_;
-  std::optional<rect> view_bounds_;
   vec2 image_pixel_size_{0.0f, 0.0f};
-  std::array<float, 4> image_border_{};
-  mutable std::vector<mesh_piece> pieces_;
-  mutable std::optional<mesh_slice_params> pieces_params_;
   // Surface caches (spec/42 section 3.1): runtime-only, never cloned; each
   // remembers what it was resolved for and is checked on every call.
   /// The frame override. `reference` is empty for an animation's frame.
@@ -311,13 +329,9 @@ class sprite_component : public component {
     int32_t frame = 0;
     std::string reference;
   };
-  std::optional<frame_override> frame_;
+  std::unique_ptr<frame_override> frame_;
   atlas_ref image_ref_; ///< The own image, resolved.
-  std::optional<std::string> localized_image_;
-  std::string localized_from_; ///< The `"image"` localized_image_ replaces.
-  std::shared_ptr<shader_asset> resolved_shader_;
-  std::string resolved_shader_name_;
-  shader_asset* last_bound_shader_ = nullptr;
+  mutable std::unique_ptr<extras> extras_;
   mutable bison::field_cache image_field_;
   mutable bison::field_cache emissive_field_;
   mutable bison::field_cache shader_name_field_;

@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/assets/published.hpp"
 #include "src/assets/asset.hpp"
 #include "src/baked/baked_atlas.hpp"
 #include "src/math/rect.hpp"
@@ -17,7 +18,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -211,17 +211,18 @@ class atlas_asset : public asset {
   /// @brief Changes on every load, never the same for two atlases; 0 before
   ///        the first one. Handles and image numbers of another generation
   ///        are stale.
-  uint64_t generation() const { return generation_.load(std::memory_order_acquire); }
+  uint64_t generation() const { return content_->generation; }
 
   /// @brief Atlas loads of the whole process so far: unchanged means no
   ///        atlas gained or changed images.
   static uint64_t load_count();
 
   /// @brief Number of images.
-  int32_t image_count() const { return generation() ? static_cast<int32_t>(images_.size()) : 0; }
+  int32_t image_count() const { return static_cast<int32_t>(content_->images.size()); }
 
-  /// @brief Image @p index, in `[0, image_count())`; valid until a reload.
-  const atlas_image_entry& image(int32_t index) const { return images_[static_cast<size_t>(index)]; }
+  /// @brief Image @p index, in `[0, image_count())`. The reference outlives a
+  ///        reload by `published::kGrace`; the index does not (`generation()`).
+  const atlas_image_entry& image(int32_t index) const { return content_->images[static_cast<size_t>(index)]; }
 
   /// @brief The number of image @p name, or of the image a set of still
   ///        images with that name shows at slot 0, or -1. A binary search: keep the
@@ -241,16 +242,17 @@ class atlas_asset : public asset {
   /// @param slot  The direction (`direction_slot()`) of a set to show;
   ///              ignored for anything else.
   const atlas_image_entry* image_of(const atlas_handle& handle, int32_t frame = 0, int slot = 0) const {
-    if (!handle || handle.generation != generation())
+    const content& c = *content_;
+    if (!handle || handle.generation != c.generation)
       return nullptr;
-    const int32_t first =
-        handle.set < 0 ? handle.sequence.first : direction_set(handle.set).first[static_cast<size_t>(slot)];
-    return &image(first + std::clamp(frame, 0, handle.sequence.count - 1));
+    const int32_t first = handle.set < 0 ? handle.sequence.first
+                                         : c.sets[static_cast<size_t>(handle.set)].first[static_cast<size_t>(slot)];
+    return &c.images[static_cast<size_t>(first + std::clamp(frame, 0, handle.sequence.count - 1))];
   }
 
   /// @brief Direction set @p index (`atlas_handle::set`); valid until a
   ///        reload.
-  const baked::atlas_set_record& direction_set(int32_t index) const { return sets_[static_cast<size_t>(index)]; }
+  const baked::atlas_set_record& direction_set(int32_t index) const { return content_->sets[static_cast<size_t>(index)]; }
 
   // ── Images by name, for tools and scripts ─────────────────────────────
 
@@ -277,9 +279,9 @@ class atlas_asset : public asset {
   std::vector<std::string> animation_frame_names(const std::string& base_name, const std::string& animation_name) const;
 
   /// @brief Frames of animation @p full_anim (an entry's `anim` value,
-  ///        `"<base>_<anim>"`), sorted by frame number; cached per name.
-  ///        Empty if no image has that animation.
-  const std::vector<std::string>& animation_frames(const std::string& full_anim) const;
+  ///        `"<base>_<anim>"`), sorted by frame number. Empty if no image
+  ///        has that animation.
+  std::vector<std::string> animation_frames(const std::string& full_anim) const;
 
   /// @brief Every image name in this atlas, sorted.
   std::vector<std::string> image_names() const;
@@ -297,13 +299,13 @@ class atlas_asset : public asset {
   /// @brief Every page's width and height in pixels, or zero if this atlas
   ///        hasn't loaded successfully.
   vec2 page_size() const {
-    return page_size_;
+    return content_->page_size;
   }
 
   /// @brief How this atlas's pages are sampled: the manifest's `"filter"`
   ///        (`"nearest"` for pixel art, `"linear"` otherwise and by default).
   texture_filter filter() const {
-    return filter_;
+    return content_->filter;
   }
 
   /// @brief Number of pages @p channel has (0 if no source image in this
@@ -333,22 +335,28 @@ class atlas_asset : public asset {
   }
 
  private:
-  vec2 page_size_{0, 0};
-  texture_filter filter_ = texture_filter::Linear;
-  int32_t albedo_pages_ = 0;
-  int32_t normal_pages_ = 0;
-  std::vector<atlas_image_entry> images_;
-  std::vector<int32_t> images_by_name_;
-  std::vector<baked::atlas_sequence_record> sequences_; ///< Sorted by name.
-  std::vector<baked::atlas_set_record> sets_;           ///< Sorted by name, stills first.
-  /// Written last by apply(), so a reader that sees it sees the tables.
-  std::atomic<uint64_t> generation_{0};
+  /// What one load read. Never changed after it is published.
+  struct content {
+    uint64_t generation = 0;
+    vec2 page_size{0, 0};
+    texture_filter filter = texture_filter::Linear;
+    int32_t albedo_pages = 0;
+    int32_t normal_pages = 0;
+    std::vector<atlas_image_entry> images;
+    std::vector<int32_t> images_by_name;
+    std::vector<baked::atlas_sequence_record> sequences; ///< Sorted by name.
+    std::vector<baked::atlas_set_record> sets;           ///< Sorted by name, stills first.
+
+    int32_t image_index(std::string_view name) const;
+  };
+  published<content> content_;
   // Per-renderer/per-session GPU handles -- like texture_asset::texture_id_,
   // deliberately not a bison field (never serialized/cloned; see clone_ptr()
   // above, which leaves this default-constructed empty on a clone).
+  // Render thread only; of the load `page_texture_generation_`.
   std::unordered_map<uint64_t, ImTextureID> page_texture_cache_;
   uint64_t page_texture_epoch_ = 0;
-  mutable std::unordered_map<std::string, std::vector<std::string>> animation_frames_cache_;
+  uint64_t page_texture_generation_ = 0;
 };
 
 /**

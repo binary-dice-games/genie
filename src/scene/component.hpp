@@ -108,10 +108,12 @@ class component : public bison::cloneable_dynamic<component> {
   ///        unattached.
   void mark_owner_dirty() const;
 
-  /// @brief For a generic writer (scripts, replication) that just set field
-  ///        @p key by itself: marks the owner dirty when the field places or
-  ///        sizes what is drawn (a pose's transform and "sort_offset",
-  ///        "width", "height", "pivot").
+  /// @brief For a writer that just set field @p key by itself, without a
+  ///        setter: the layer keeps what it draws (`sprite_item`) and has to
+  ///        be told. Marks the owner dirty when the field places, orders or
+  ///        sizes what is drawn (a pose's transform, "sort_offset" and
+  ///        "sort_order", "width", "height", "pivot"), and has the sprite
+  ///        read again for any other.
   void note_field_write(bison::key_t key) const;
 
  protected:

@@ -65,8 +65,10 @@ void component::mark_owner_dirty() const {
 
 void component::note_field_write(key_t key) const {
   if (key == "position"_key || key == "rotation"_key || key == "scale"_key || key == "sort_offset"_key ||
-      key == "width"_key || key == "height"_key || key == "pivot"_key)
+      key == "sort_order"_key || key == "width"_key || key == "height"_key || key == "pivot"_key)
     mark_owner_dirty();
+  else
+    queue_sprite_sync();
 }
 
 void register_component() {

@@ -12,6 +12,7 @@
  */
 #pragma once
 
+#include "src/core/revision.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/transform2d.hpp"
 #include "src/render/occlusion_map.hpp"
@@ -59,6 +60,10 @@ class occluder_index {
   int gather_slice_shapes(int32_t row, float level_height, vec2 offset, const rect& bounds,
       std::vector<occlusion::edge>& out, int first_polygon_id) const;
 
+  /// @brief Changes with every synchronization that changed the edges, and
+  ///        never the same for two layers.
+  uint64_t revision() const { return revision_; }
+
   /// @brief Shapes whose edges have been built so far.
   uint64_t shapes_built() const { return shapes_built_; }
 
@@ -88,6 +93,7 @@ class occluder_index {
   std::vector<component_entry> components_; ///< In component order.
   std::vector<map_entry> maps_;             ///< In component order.
   uint64_t shapes_built_ = 0;
+  uint64_t revision_ = next_revision();
 };
 
 /// @brief The index of @p lyr, made on first use. Not synchronized.
@@ -101,6 +107,10 @@ occluder_index& occluders_of_layer(layer& lyr);
  */
 class frame_occluders {
  public:
+  /// @brief `occluder_index::revision()` of @p lyr, brought up to date:
+  ///        while it stays, `gather()` with the same bounds gives the same.
+  uint64_t revision(layer& lyr);
+
   /// @brief As `gather_occluder_edges()`, with the same result.
   int gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
 

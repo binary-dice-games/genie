@@ -83,8 +83,10 @@ key it by the scene's `"name"` field cannot mix two scenes up.
 ### `scene_loader`
 
 Per-session manager on `genie::context`, registered
-`"__GenieSceneLoader"`. It owns load jobs and a bounded worker pool. Jobs run
-one at a time in request order; the files of one job decode in parallel.
+`"__GenieSceneLoader"`. It owns load jobs and one thread that runs them in
+request order. The files of one job load in parallel on the asset manager's
+pool (`asset_manager::pool()`, spec/66 AST-4), at most `loading.workers` at a
+time; the job's thread waits, never a pool worker.
 
 | State | Thread | Work |
 |---|---|---|
@@ -119,7 +121,7 @@ item; large textures upload in row bands.
 
 Uploading does not wait for the workers to finish: the same budgeted step runs
 while they decode, and decoded images waiting for it are limited to 64 MB
-(spec/66 AST-1), where the workers wait. A texture asset checks its file's
+(spec/66 AST-1): above that no further image is started. A texture asset checks its file's
 header only, so each image is decoded once.
 
 Asset cache entries are created in `asset_manager` when a job starts them, in

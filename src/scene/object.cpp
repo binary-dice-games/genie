@@ -111,13 +111,10 @@ void object::set_component(key_t class_key, dynamic_ptr comp) {
     owner_ud->owner = this;
     comp->setUserdata(std::move(owner_ud));
   }
-  const bool had_text = component_as<text_component>() != nullptr;
   set_collection_entry(*this, "components"_key, class_key, std::move(comp));
   if (auto* owning_layer = find_owning_layer(*this)) {
     owning_layer->invalidate_component_index(/*resync_sprites=*/false);
-    owning_layer->queue_sprite_sync(*this);
-    if (had_text || component_as<text_component>())
-      owning_layer->mark_dirty(*this); // the text culling index
+    owning_layer->mark_dirty(*this);
   }
 }
 
@@ -182,16 +179,15 @@ void object::forget_hot() const {
 
 void object::components_changed() {
   forget_hot();
+  if (layer* owning = owning_layer())
+    owning->forget_surface(*this);
 }
 
 void object::remove_component(key_t class_key) {
-  const bool had_text = component_as<text_component>() != nullptr;
   remove_collection_entry(*this, "components"_key, class_key);
   if (auto* owning_layer = find_owning_layer(*this)) {
     owning_layer->invalidate_component_index(/*resync_sprites=*/false);
-    owning_layer->queue_sprite_sync(*this);
-    if (had_text)
-      owning_layer->mark_dirty(*this);
+    owning_layer->mark_dirty(*this);
   }
 }
 
@@ -244,6 +240,11 @@ const object_parent* object::parent_data() const {
 object* object::linked_parent() const {
   const object_parent* data = parent_data();
   return data ? data->parent : nullptr;
+}
+
+key_t object::collection_entry() const {
+  const object_parent* data = parent_data();
+  return data ? data->entry : key_t{0U};
 }
 
 layer* object::owning_layer() const {

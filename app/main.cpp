@@ -33,6 +33,7 @@
 #include "src/persistence/save_directory.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
+#include "src/render/texture_streamer.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/packaging/package_builder.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -129,7 +130,7 @@ struct renderer_pair {
 
 // Only genie's own deferred backends are offered
 // (spec/01_core_architecture/DESIGN.md's "Architectural decisions").
-renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
+renderer_pair make_backend(const app::app_options& o, const std::string& title) {
   wish::render_fn_map render_fns{{"Viewport"_key.id, genie::render_viewport}};
 #ifndef GENIE_PLAYER_ONLY
   // The editor's own widgets.
@@ -169,6 +170,14 @@ renderer_pair make_renderer(const app::app_options& o, const std::string& title)
 #endif
   }
   throw app::app_error(app::kExitRenderer, "--renderer=" + o.renderer + " is not available in this build");
+}
+
+renderer_pair make_renderer(const app::app_options& o, const std::string& title) {
+  renderer_pair out = make_backend(o, title);
+  // Automated runs need every image in their first frames.
+  out.gpu->state<genie::texture_streamer>().set_enabled(
+      o.exit_after_frames == 0 && genie::config::get_as<bool>("render.stream_textures", true));
+  return out;
 }
 
 #ifndef GENIE_PLAYER_ONLY

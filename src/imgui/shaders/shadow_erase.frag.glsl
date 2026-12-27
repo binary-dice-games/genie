@@ -12,8 +12,10 @@ VARYING(3) in vec4 v_color;
 
 layout(location = 0) out vec4 out_color;
 
-SAMPLER(0) uniform sampler2D sprite_tex;
+VARYING(4) flat in uint v_slots; // sprite (4)
+
+#include "texture_slots.glsl"
 
 void main() {
-  out_color = vec4(0.0, 0.0, 0.0, texture(sprite_tex, v_caster_uv).a * v_color.a);
+  out_color = vec4(0.0, 0.0, 0.0, slot_texel(v_slots & 15u, v_caster_uv).a * v_color.a);
 }

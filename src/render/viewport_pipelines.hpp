@@ -58,14 +58,16 @@ struct gpu_lighting_uniforms {
   int32_t light_count;
   int32_t occlusion_samples; ///< Row length of the occlusion map.
   int32_t occlusion_taps;    ///< Soft-edge filter taps (1, 5 or 13).
-  /// 1: the pass writes one target, so a pixel with nothing to light skips
-  /// the lights (spec/66 GPU-4).
-  int32_t single_target;
+  int32_t _count_pad;
   float ground_squash; ///< `view_2d::ground_squash()` (spec/61_isometric_view).
   float _ground_pad[3];
   gpu_light_uniform lights[kMaxLights];
   gpu_sight_uniforms sight; ///< Spec 52: the third output.
 };
+
+/// @brief Declares the `kTextureSlots` samplers of texture_slots.glsl in
+///        @p shader.
+void texture_table(gpu_shader_desc& shader);
 
 // Populates whichever of gpu_shader_desc::bytecode (SPIR-V, sdl3_gpu_renderer)
 // / glsl_desktop_source (sdl3_gl_renderer) each enabled GPU backend needs, so
@@ -118,7 +120,19 @@ std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader
     const dynamic& surface, asset_manager& am, const wish::context& s, ImTextureID albedo_tex,
     ImTextureID normal_tex, ImTextureID white_tex);
 
-gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format = gpu_target_format::RGBA8, int targets = 1);
+/// @brief The compile-time forms of the lighting shader (spec/66 GPU-4). All
+///        give the same image where more than one can draw it.
+enum class lighting_variant : uint8_t {
+  Full,    ///< Every target and the debug views.
+  Targets, ///< Every target (illumination, sight).
+  Lit,     ///< One target: pixels with nothing to light skip the lights.
+  Ambient, ///< One target, and only ambient lights (or none).
+};
+
+/// @brief The cheapest form that draws @p uniforms into @p targets targets.
+lighting_variant lighting_variant_for(const gpu_lighting_uniforms& uniforms, int targets);
+
+gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format, int targets, lighting_variant variant);
 
 /// @brief The post-processing aux pass (aux_pass.vert/frag.glsl): two blended
 ///        targets, motion/depth and mask (spec/34 DESIGN 3.5).

@@ -5,6 +5,8 @@
 #include "src/imgui/shadow_pass.hpp"
 #include "src/render/builtin_shaders.hpp"
 #include "src/render/fullscreen_quad.hpp"
+#include "src/render/geometry_batch.hpp"
+#include "src/render/viewport_pipelines.hpp"
 
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -211,8 +213,9 @@ struct shadow_vertex {
   float lx, ly;         // receiver-local coordinates, 0..1 inside its quad
   float ru0, rv0, ru1, rv1; // receiver uv rect
   float r, g, b, a;     // one-hot channel * fade; an erase: a = the cell's opacity
+  uint32_t slots;       // texture slots: caster or erased sprite (4 bits) | receiver (4)
 };
-static_assert(sizeof(shadow_vertex) == 15 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
+static_assert(sizeof(shadow_vertex) == 16 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
 
 /// Mirrors shadow_blur.frag.glsl's uniform block.
 struct gpu_blur_uniforms {
@@ -234,20 +237,10 @@ gpu_pipeline_desc stamp_pipeline_desc(stamp_kind kind) {
           {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, lx))},
           {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, ru0))},
           {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, r))},
+          {gpu_vertex_attr::format::uint1, static_cast<uint32_t>(offsetof(shadow_vertex, slots))},
       },
       sizeof(shadow_vertex));
-  switch (kind) {
-    case stamp_kind::Ground:
-      desc.fragment_shader.glsl_sampler_names = {"caster_tex"};
-      break;
-    case stamp_kind::Receive:
-      desc.fragment_shader.glsl_sampler_names = {"caster_tex", "receiver_tex"};
-      break;
-    case stamp_kind::Erase:
-      desc.fragment_shader.glsl_sampler_names = {"sprite_tex"};
-      break;
-  }
-  desc.fragment_shader.sampler_count = static_cast<uint32_t>(desc.fragment_shader.glsl_sampler_names.size());
+  viewport::texture_table(desc.fragment_shader);
   desc.blend_mode = kind == stamp_kind::Erase ? gpu_blend_mode::Erase : gpu_blend_mode::Max;
   return desc;
 }
@@ -274,31 +267,33 @@ gpu_pass_desc pass_in_slot(int width, int height, int slot) {
 }
 
 /// Accumulates quads, then uploads them once and draws one batch per run of
-/// identical state.
+/// one pipeline whose textures fit the texture table.
 class stamp_writer {
  public:
-  explicit stamp_writer(deferred_capable_renderer& gpu) : gpu_(gpu) {}
+  stamp_writer(deferred_capable_renderer& gpu, int texture_slots)
+      : gpu_(gpu), texture_slots_(std::clamp(texture_slots, 2, viewport::kTextureSlots)) {}
 
   /// @p second is empty for the stamps that sample one texture.
   void add_quad(gpu_pipeline_id pipeline, ImTextureID first, std::optional<ImTextureID> second,
-      const shadow_vertex (&v)[4]) {
-    const std::array<ImTextureID, 2> textures{first, second.value_or(ImTextureID{})};
-    const uint32_t count = second ? 2 : 1;
-    if (runs_.empty() || pipeline != runs_.back().pipeline || textures != runs_.back().textures ||
-        count != runs_.back().texture_count) {
-      runs_.push_back({pipeline, textures, count, static_cast<uint32_t>(vertices_.size() / 4), 0});
-    }
-    ++runs_.back().quad_count;
-    vertices_.insert(vertices_.end(), std::begin(v), std::end(v));
+      const std::array<shadow_vertex, 4>& v) {
+    if (runs_.empty() || pipeline != runs_.back().pipeline || !fits(runs_.back(), first, second))
+      runs_.push_back({pipeline, {}, 0, static_cast<uint32_t>(vertices_.size() / 4), 0});
+    run& into = runs_.back();
+    ++into.quad_count;
+    const uint32_t slots = slot_of(into, first) | (second ? slot_of(into, *second) << 4 : 0u);
+    for (const shadow_vertex& corner : v)
+      vertices_.emplace_back(corner).slots = slots;
   }
 
   /// Submits what is pending.
   void flush() {
     const geometry_buffer buffer = gpu_.upload_geometry(std::as_bytes(std::span(vertices_)));
     if (buffer) {
-      for (const run& r : runs_)
-        gpu_.draw_quads({r.pipeline, buffer, {}, r.first_quad, r.quad_count,
-            std::span(r.textures.data(), r.texture_count), {}});
+      for (run& r : runs_) {
+        // Every slot needs a texture; the unused ones are never sampled.
+        std::fill(r.textures.begin() + r.texture_count, r.textures.end(), r.textures[0]);
+        gpu_.draw_quads({r.pipeline, buffer, {}, r.first_quad, r.quad_count, r.textures, {}});
+      }
       draws_ += static_cast<int>(runs_.size());
     }
     vertices_.clear();
@@ -311,13 +306,31 @@ class stamp_writer {
  private:
   struct run {
     gpu_pipeline_id pipeline;
-    std::array<ImTextureID, 2> textures;
-    uint32_t texture_count;
+    std::array<ImTextureID, viewport::kTextureSlots> textures;
+    int texture_count;
     uint32_t first_quad;
     uint32_t quad_count;
   };
 
+  static bool holds(const run& r, ImTextureID texture) {
+    const auto end = r.textures.begin() + r.texture_count;
+    return std::find(r.textures.begin(), end, texture) != end;
+  }
+  bool fits(const run& r, ImTextureID first, const std::optional<ImTextureID>& second) const {
+    const int added = (holds(r, first) ? 0 : 1) + (second && *second != first && !holds(r, *second) ? 1 : 0);
+    return r.texture_count + added <= texture_slots_;
+  }
+  /// The slot of @p texture, added when it is new.
+  static uint32_t slot_of(run& r, ImTextureID texture) {
+    const auto end = r.textures.begin() + r.texture_count;
+    const auto at = std::find(r.textures.begin(), end, texture);
+    if (at == end)
+      r.textures[static_cast<size_t>(r.texture_count++)] = texture;
+    return static_cast<uint32_t>(at - r.textures.begin());
+  }
+
   deferred_capable_renderer& gpu_;
+  int texture_slots_;
   std::vector<run> runs_;
   std::vector<shadow_vertex> vertices_;
   int draws_ = 0;
@@ -488,7 +501,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
   const gpu_pipeline_id recv_pipe = stamp_pipeline(gpu, stamp_kind::Receive);
   const gpu_pipeline_id erase_pipe = stamp_pipeline(gpu, stamp_kind::Erase);
 
-  stamp_writer writer(gpu);
+  stamp_writer writer(gpu, params.texture_slots);
   int stamps = 0;
   int erases = 0;
   rect stamp_bounds{};
@@ -513,19 +526,10 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
   std::vector<rect> group; // the clip-space area of each pending cell
   constexpr size_t kGroupCells = 64;
   auto draw_group = [&] {
-    for (const pending_erase& e : pending_erases) {
-      const shadow_vertex quad[4] = {e.quad[0], e.quad[1], e.quad[2], e.quad[3]};
-      writer.add_quad(erase_pipe, e.sprite, std::nullopt, quad);
-    }
-    // By texture pair, so equal ones share a draw; "max" blending does not
-    // care about the order.
-    std::stable_sort(pending_stamps.begin(), pending_stamps.end(), [](const pending_stamp& a, const pending_stamp& b) {
-      return a.caster != b.caster ? a.caster < b.caster : a.receiver < b.receiver;
-    });
-    for (const pending_stamp& p : pending_stamps) {
-      const shadow_vertex quad[4] = {p.quad[0], p.quad[1], p.quad[2], p.quad[3]};
-      writer.add_quad(recv_pipe, p.caster, p.receiver, quad);
-    }
+    for (const pending_erase& e : pending_erases)
+      writer.add_quad(erase_pipe, e.sprite, std::nullopt, e.quad);
+    for (const pending_stamp& p : pending_stamps)
+      writer.add_quad(recv_pipe, p.caster, p.receiver, p.quad);
     pending_erases.clear();
     pending_stamps.clear();
     group.clear();
@@ -658,14 +662,14 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       const stamp_row& r1 = rows[static_cast<size_t>(k) + 1];
       if (!r0.valid || !r1.valid)
         continue;
-      const shadow_vertex quad[4] = {
+      const std::array<shadow_vertex, 4> quad{
           make_vertex(r0.p0, r0.a0, c.uv_u0, r0.v),
           make_vertex(r0.p1, r0.a1, c.uv_u1, r0.v),
           make_vertex(r1.p1, r1.a1, c.uv_u1, r1.v),
           make_vertex(r1.p0, r1.a0, c.uv_u0, r1.v),
       };
       if (receiver)
-        pending_stamps.push_back({c.albedo, *second, {quad[0], quad[1], quad[2], quad[3]}});
+        pending_stamps.push_back({c.albedo, *second, quad});
       else
         writer.add_quad(ground_pipe, c.albedo, std::nullopt, quad);
     }

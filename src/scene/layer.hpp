@@ -10,6 +10,7 @@
 #include "src/math/view_2d.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/object.hpp"
+#include "src/scene/sprite_item.hpp"
 #include "src/spatial/quad_tree.hpp"
 
 #include <cstdint>
@@ -32,6 +33,8 @@ class scene;
 ///        non-owning back-pointer, valid as long as the object is still
 ///        attached to this layer's tree.
 struct mesh_cell_ref {
+  static constexpr std::uint32_t kNoItem = 0xFFFFFFFFu;
+
   object* obj = nullptr;
   std::uint16_t cell_index = 0;
   /// Tile or chunk coordinates for tilemap entries (`kTilemapTileCell`,
@@ -41,6 +44,9 @@ struct mesh_cell_ref {
   /// The surface of a `kTilemapWallCell` entry (`tile_face`, level).
   std::uint8_t face = 0;
   std::int16_t level = 0;
+  /// A sprite cell's `layer::item()`, valid until the layer is next indexed;
+  /// `kNoItem` for every other cell.
+  std::uint32_t item = kNoItem;
 };
 
 /**
@@ -355,11 +361,13 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        shows (`sync_changed_image_pivots()`). Every `mark_dirty()`
   ///        queues its subtree; structural changes queue what they touch.
   void queue_sprite_sync(object& obj) {
+    forget_surface(obj);
     if (!sprite_sync_all_)
       sprite_sync_.insert(&obj);
   }
   /// @brief Queues every sprite of the layer.
   void queue_all_sprite_sync() {
+    ++surface_epoch_;
     sprite_sync_all_ = true;
     sprite_sync_.clear();
   }
@@ -370,6 +378,34 @@ class layer : public bison::cloneable_dynamic<layer> {
     out.assign(sprite_sync_.begin(), sprite_sync_.end());
     sprite_sync_.clear();
     return std::exchange(sprite_sync_all_, false);
+  }
+
+  // ── Kept sprites (spec/66_performance_and_cleanup_review REN-3) ────────
+
+  /// @brief The kept sprite @p index (`mesh_cell_ref::item`). Its placement
+  ///        is as of the last `rebuild_quad_tree()`; its surface may be out
+  ///        of date, see `surfaced_item()`.
+  const sprite_item& item(std::uint32_t index) const { return items_[index]; }
+
+  /// @brief Sprite @p index with its surface as @p view shows it, read again
+  ///        only when something changed it. With `checks_sprite_items()` both
+  ///        halves are compared with the object's fields.
+  /// @throws std::logic_error when that check fails.
+  const sprite_item& surfaced_item(std::uint32_t index, asset_manager& assets, const view_2d& view);
+
+  /// @brief The next `surfaced_item()` of @p obj's sprite reads it again.
+  ///        `queue_sprite_sync()` and `mark_dirty()` do this.
+  void forget_surface(object& obj) {
+    if (const auto it = object_entries_.find(&obj); it != object_entries_.end() && it->second.item != kNoItem)
+      items_[it->second.item].epoch = 0;
+  }
+
+  /// @brief Whether some component of class @p class_key is attached in this
+  ///        layer.
+  bool has_component(bison::key_t class_key) {
+    rebuild_component_index();
+    const auto it = component_index_.find(class_key);
+    return it != component_index_.end() && !it->second.empty();
   }
 
   /// @brief Changes whenever the set of components `for_each_component()`
@@ -407,7 +443,16 @@ class layer : public bison::cloneable_dynamic<layer> {
   static constexpr float kWorldExtent = 1'000'000.0f;
 
   quad_tree<mesh_cell_ref> quad_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
-  std::unordered_map<object*, std::vector<entry_id>> object_entries_;
+  static constexpr std::uint32_t kNoItem = mesh_cell_ref::kNoItem;
+  struct object_entry {
+    std::vector<entry_id> ids;
+    std::uint32_t item = kNoItem; ///< Of its sprite.
+  };
+  std::unordered_map<object*, object_entry> object_entries_;
+  std::vector<sprite_item> items_;
+  std::vector<std::uint32_t> free_items_;
+  std::uint64_t surface_epoch_ = 1; ///< Surfaces read under an older one are out of date.
+  std::uint64_t atlas_loads_ = 0;   ///< `atlas_asset::load_count()` when last asked.
   quad_tree<object*> text_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
   std::unordered_map<object*, quad_tree<object*>::id_t> text_entries_;
   bool texts_stale_ = false; ///< Components were written over: index every text again.

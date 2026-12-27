@@ -68,7 +68,7 @@ loads.
 | Key | Default | Meaning |
 |---|---|---|
 | `loading.budget_ms` | 4 | Render-thread time per frame for uploads. |
-| `loading.workers` | hardware threads - 2 (at most 8) | Decode threads. |
+| `loading.workers` | hardware threads - 2 (at most 8) | Files loaded at a time, on the asset manager's threads. |
 
-Decoded images waiting for upload are limited to 64 MB; the decode threads
-wait there, and uploading runs while they work.
+Above 64 MB of decoded images waiting for upload no further image is started;
+uploading runs while others are decoded.

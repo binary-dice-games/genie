@@ -199,7 +199,8 @@ The map values reach the shader as a small **ground window texture**: the CPU
 resamples the vision map over the view's ground bounds on a world-aligned
 grid (spacing half a cell, at most 512 x 512), so the shader needs no
 grid math. It is uploaded only when the map or the window's
-origin changes.
+origin changes. A viewer's edges are gathered only when its row is out of date,
+as a light's (spec/50 section 3.6).
 
 Overlay (HUD) layers are never part of it.
 

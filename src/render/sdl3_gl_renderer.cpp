@@ -1155,6 +1155,22 @@ void sdl3_gl_renderer::update_dynamic_texture(gpu_dynamic_texture tex, const uin
   upload_pixels_to_texture(gl_tex, it->second.first, it->second.second, rgba_pixels);
 }
 
+void sdl3_gl_renderer::update_dynamic_texture_rows(
+    gpu_dynamic_texture tex, const uint8_t* rgba_pixels, int first_row, int rows) {
+  auto gl_tex = static_cast<GLuint>(reinterpret_cast<uintptr_t>(tex));
+  auto it = dynamic_texture_dims_.find(gl_tex);
+  if (!gl_tex || it == dynamic_texture_dims_.end())
+    return;
+  const auto [width, height] = it->second;
+  if (first_row < 0 || rows <= 0 || static_cast<uint32_t>(first_row + rows) > height)
+    return;
+  forget_gl_state();
+  glBindTexture(GL_TEXTURE_2D, gl_tex);
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, first_row, static_cast<GLsizei>(width), rows, GL_RGBA, GL_UNSIGNED_BYTE,
+      rgba_pixels + static_cast<size_t>(first_row) * width * 4u);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 ImTextureID sdl3_gl_renderer::dynamic_texture_handle(gpu_dynamic_texture tex) {
   // Pointer/id-stable from the moment it's created -- see gpu_dynamic_texture's
   // doc comment (mirrors sdl3_gpu_renderer's identical contract).

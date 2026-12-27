@@ -35,7 +35,9 @@ render_viewport()       -> render_viewport_deferred()
   overlays              grid, wireframe, nav, icons, selection, gizmo
 ```
 
-The code: `frame_builder` (`src/render/geometry_batch.*`) collects a frame's
+The code: `render_viewport_deferred()` (`src/imgui/genie_ui_renderer.cpp`)
+fills in a `viewport_frame` (see "One frame"). `frame_builder`
+(`src/render/geometry_batch.*`) collects a frame's
 quads, `quad_emitters.hpp` with `text_quads.cpp`, `particle_quads.cpp` and
 `tile_quads.cpp` produce them, `viewport_pipelines.*` describes the
 pipelines, and `shadow_pass`, `occlusion_pass`, `sight_pass` and
@@ -43,6 +45,23 @@ pipelines, and `shadow_pass`, `occlusion_pass`, `sight_pass` and
 Viewport is in `src/imgui/scene_overlays.cpp`, `scene_gizmos.cpp`,
 `viewport_interact.cpp`, `tile_tools.cpp`, `viewport_picking.cpp` and
 their neighbours.
+
+### One frame
+
+`viewport_frame` (`src/imgui/viewport_frame.hpp`) holds what the steps of one
+view share: the view, settings, render size, post plan, lights, geometry and
+statistics. Each step reads what the earlier ones filled in:
+
+| Step | File | Gives |
+|---|---|---|
+| Camera, chain, game UI layout, view | `genie_ui_renderer.cpp` | the view and the plan |
+| `collect_frame_lights()` | `frame_lights.cpp` | `frame_lights`: the uniform block, shadow lights, occlusion lights |
+| `build_scene_geometry()` | `scene_geometry.cpp` | the layers' quads, shadow casters and receivers |
+| `run_viewport_passes()` | `viewport_passes.cpp` | the GPU passes; `viewport_images` to composite |
+| Composite, overlays | `genie_ui_renderer.cpp` | the ImGui draw list |
+
+No GPU pass is open while the geometry is built. The post plan is kept per view
+and made again only when its slots, size, camera values or a shader changed.
 
 Overlap is decided **only by draw order**: layers back to front by
 `"order"`, and inside a layer by `sort_cells()` (spec/27_sprite_sorting,
@@ -229,6 +248,12 @@ both the pixel's surface point and its ground point (they differ on an upright
 sprite) are out of its range, before any shadow or occlusion lookup. When the
 pass writes a single target (no `light` or `sight` output) and no debug view is
 on, a pixel with nothing drawn or a fully emissive one skips the lights.
+
+**Variants.** The lighting shader is compiled three times, chosen by
+`lighting_variant_for()`: *full* (debug views, light and sight outputs), *lit*
+(one target, no debug view) and *ambient* (as *lit*, with ambient lights only:
+no loop, no light lookups). A view of a menu or a plainly lit scene pays for
+none of what it does not use.
 
 **Texture filtering.** `deferred_capable_renderer::set_texture_filter(tex,
 Nearest)` marks a texture for point sampling; `resolve_atlas_page_texture()`
@@ -525,8 +550,8 @@ Rebuild is lazy and **incremental**:
   for every object and component of a subtree -- also for components
   deserialized with a scene, which `object::set_component()` never saw.
 - **Texts** have a second tree (`layer::query_texts()`, one box per text,
-  spec/66 REN-5), kept current by the same dirty objects. A writer that sets a
-  pose's transform, or a `width`, `height` or `pivot`, as a plain field calls
+  spec/66 REN-5), kept current by the same dirty objects. A writer that
+  sets a component's field without its setter calls
   `component::note_field_write()`, as scripts and replication do.
 - **Rebuild pass** runs lazily on next query: walk the dirty set, remove-
   and-reinsert each cell at its current AABB, then clear the dirty set. A
@@ -537,6 +562,31 @@ Because the quad tree is a plain `layer` member (not `userdata`),
 empty/dirty like any freshly-constructed one and rebuilds from the clone's
 own (already deep-cloned) objects on first query, with no aliasing hazard
 and no custom `clone_ptr()` override needed.
+
+## Kept sprites (`src/scene/sprite_item.hpp`)
+
+A layer keeps one `sprite_item` per sprite it has indexed (spec/66 REN-3), and
+a sprite's quad-tree entries name it (`mesh_cell_ref::item`). Sorting, shadow
+casters and the draw loop read it instead of the object's fields: a sprite that
+did not change costs a transform and four vertices.
+
+- **Placement** (transform, floor point, height, the sort key's parts) is read
+  when the object is indexed, so after every `layer::mark_dirty()`.
+- **Surface** (shown image, tint, emissive, piece, shadow flags) is read when
+  the sprite is next drawn after `layer::queue_sprite_sync()`, which
+  `mark_dirty()` includes, after any atlas (re)load, and when a view looks from
+  another side at a direction set. Off-screen sprites cost nothing.
+
+**Contract:** whoever writes a drawn field of a component tells the layer: by a
+setter, `mark_owner_dirty()`, or `component::note_field_write(key)` after a
+plain write. Scripts, animation, replication, remote sets and editor commands
+do. A plain C++ write such as `(*sprite)["color"_key] = ...` on a sprite
+already drawn is not seen until something else marks it. An object's
+`"visible"` and `"sibling_order"` are read live and need no notice.
+
+With `GENIE_CHECK_SPRITE_ITEMS=1` (set for the tests by CTest) every kept
+item is compared with one read anew as it is drawn, and a difference throws,
+naming the object and the field. Use it when a sprite does not follow a change.
 
 ## Text
 

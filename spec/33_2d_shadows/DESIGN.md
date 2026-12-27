@@ -190,7 +190,9 @@ at the wall's own height; floor behind the wall gets none.
 The order only matters between cells that overlap on screen, so the pass
 collects cells whose cards do not overlap and draws all their erases, then all
 their receiver stamps (spec/66 LGT-2): a few draws instead of two per cell.
-Within the stamps the order is free (`max` blending).
+Within the stamps the order is free (`max` blending). One draw holds up to 16
+textures (`render.batch_textures`): each quad names the slots of its caster and
+receiver, as sprites do (`src/imgui/shaders/texture_slots.glsl`).
 
 Cells that do not erase: floor-class cells (`"Flat"` sprites and tilemaps),
 particles, text. A `Flat` tilemap receives floor stamps (its tiles are the

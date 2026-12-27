@@ -31,6 +31,9 @@ constexpr named_shader kShaders[] = {
     {"geometry.frag", shaders::kGeometryFragSrc},
     {"lighting.vert", shaders::kLightingVertSrc},
     {"lighting.frag", shaders::kLightingFragSrc},
+    {"lighting_targets.frag", shaders::kLightingTargetsFragSrc},
+    {"lighting_lit.frag", shaders::kLightingLitFragSrc},
+    {"lighting_ambient.frag", shaders::kLightingAmbientFragSrc},
 };
 
 bool have_glslang() {

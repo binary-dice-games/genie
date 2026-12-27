@@ -189,15 +189,21 @@ set(genie_shader_source_dir ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders)
 set(genie_shader_text_dir ${CMAKE_CURRENT_BINARY_DIR}/shader_text)
 set(genie_compose_shader ${CMAKE_SOURCE_DIR}/cmake/compose_shader.cmake)
 
-# genie_gl_shader(<body name> <namespace> <constant>)
+# genie_gl_shader(<body name> <namespace> <constant> [<variant> <define>])
 function(genie_gl_shader name namespace constant)
   set(out ${genie_shader_text_dir}/genie_shader_text/${name}.hpp)
+  set(define "")
+  if(ARGC GREATER 3)
+    set(out ${genie_shader_text_dir}/genie_shader_text/${ARGV3}.hpp)
+    set(define ${ARGV4})
+  endif()
   add_custom_command(
     OUTPUT "${out}"
     COMMAND "${CMAKE_COMMAND}" -DPRELUDE=${genie_shader_source_dir}/dialect.glsl
-            -DBODY=${genie_shader_source_dir}/${name}.glsl -DOUT=${out} "-DVERSION=330 core"
+            -DBODY=${genie_shader_source_dir}/${name}.glsl -DOUT=${out} "-DVERSION=330 core" "-DDEFINE=${define}"
             -DNAMESPACE=bdg::genie::${namespace} -DNAME=${constant} -P ${genie_compose_shader}
     DEPENDS ${genie_shader_source_dir}/dialect.glsl ${genie_shader_source_dir}/${name}.glsl
+            ${genie_shader_source_dir}/texture_slots.glsl
             ${genie_compose_shader}
     VERBATIM)
   set_property(GLOBAL APPEND PROPERTY genie_gl_shader_headers "${out}")
@@ -206,7 +212,11 @@ endfunction()
 genie_gl_shader(geometry.vert gl_gbuffer_shaders kGeometryVertSrc)
 genie_gl_shader(geometry.frag gl_gbuffer_shaders kGeometryFragSrc)
 genie_gl_shader(lighting.vert gl_gbuffer_shaders kLightingVertSrc)
+# The variants of the lighting pass, numbered as in lighting.frag.glsl.
 genie_gl_shader(lighting.frag gl_gbuffer_shaders kLightingFragSrc)
+genie_gl_shader(lighting.frag gl_gbuffer_shaders kLightingTargetsFragSrc lighting_targets.frag "LIGHTING_VARIANT 1")
+genie_gl_shader(lighting.frag gl_gbuffer_shaders kLightingLitFragSrc lighting_lit.frag "LIGHTING_VARIANT 2")
+genie_gl_shader(lighting.frag gl_gbuffer_shaders kLightingAmbientFragSrc lighting_ambient.frag "LIGHTING_VARIANT 3")
 genie_gl_shader(shadow_stamp.vert gl_gbuffer_shaders kShadowStampVertSrc)
 genie_gl_shader(shadow_stamp_ground.frag gl_gbuffer_shaders kShadowStampGroundFragSrc)
 genie_gl_shader(shadow_stamp_receive.frag gl_gbuffer_shaders kShadowStampReceiveFragSrc)
@@ -423,6 +433,7 @@ add_library(genie_core STATIC
   server/new_project.cpp
   assets/asset.hpp
   assets/asset.cpp
+  assets/published.hpp
   assets/load_pool.hpp
   assets/load_pool.cpp
   assets/prefab_asset.hpp
@@ -445,6 +456,8 @@ add_library(genie_core STATIC
   assets/post_effect_library.cpp
   render/post_chain.hpp
   render/post_chain.cpp
+  render/texture_streamer.hpp
+  render/texture_streamer.cpp
   render/text_layout.hpp
   render/text_layout.cpp
   assets/font_asset.hpp
@@ -722,6 +735,7 @@ add_library(genie_core STATIC
   scene/layer.cpp
   scene/sort_order.hpp
   scene/sort_order.cpp
+  scene/sprite_item.cpp
   scene/scene.hpp
   scene/scene.cpp
   scene/ref_param.hpp
@@ -733,6 +747,11 @@ add_library(genie_core STATIC
   render/video_settings.cpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
+  imgui/viewport_frame.hpp
+  imgui/frame_lights.hpp
+  imgui/frame_lights.cpp
+  imgui/scene_geometry.cpp
+  imgui/viewport_passes.cpp
   imgui/viewport_common.hpp
   imgui/viewport_common.cpp
   imgui/viewport_editor.hpp
@@ -924,21 +943,33 @@ if(GENIE_ENABLE_SDL3_GPU)
   file(MAKE_DIRECTORY ${genie_shader_gen_dir})
 
   # Each body behind the dialect prelude, as glslc reads it (spec/66 CLN-6).
+  # name:stage, or name:stage:body:define for a variant of another body.
   foreach(shader
       geometry:vert geometry:frag lighting:vert lighting:frag
+      "lighting_targets:frag:lighting:LIGHTING_VARIANT 1"
+      "lighting_lit:frag:lighting:LIGHTING_VARIANT 2"
+      "lighting_ambient:frag:lighting:LIGHTING_VARIANT 3"
       shadow_stamp:vert shadow_stamp_ground:frag shadow_stamp_receive:frag
       shadow_erase:frag shadow_blur:frag aux_pass:vert aux_pass:frag
       post_compose:frag post_resolve:frag post_present:frag post_region:frag)
-    string(REPLACE ":" ";" shader_parts ${shader})
+    string(REPLACE ":" ";" shader_parts "${shader}")
     list(GET shader_parts 0 name)
     list(GET shader_parts 1 stage)
     set(body ${genie_shader_source_dir}/${name}.${stage}.glsl)
+    set(define "")
+    list(LENGTH shader_parts part_count)
+    if(part_count EQUAL 4)
+      list(GET shader_parts 2 body_name)
+      list(GET shader_parts 3 define)
+      set(body ${genie_shader_source_dir}/${body_name}.${stage}.glsl)
+    endif()
     set(composed ${genie_shader_gen_dir}/${name}.${stage}.glsl)
     add_custom_command(
       OUTPUT "${composed}"
       COMMAND "${CMAKE_COMMAND}" -DPRELUDE=${genie_shader_source_dir}/dialect.glsl
-              -DBODY=${body} -DOUT=${composed} -DVERSION=450 -P ${genie_compose_shader}
-      DEPENDS ${genie_shader_source_dir}/dialect.glsl ${body} ${genie_compose_shader}
+              -DBODY=${body} -DOUT=${composed} -DVERSION=450 "-DDEFINE=${define}" -P ${genie_compose_shader}
+      DEPENDS ${genie_shader_source_dir}/dialect.glsl ${genie_shader_source_dir}/texture_slots.glsl ${body}
+              ${genie_compose_shader}
       VERBATIM)
     set(variable ${name}_${stage})
     if(name STREQUAL "aux_pass")
@@ -977,6 +1008,9 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/geometry_frag_spv.h
     ${genie_shader_gen_dir}/lighting_vert_spv.h
     ${genie_shader_gen_dir}/lighting_frag_spv.h
+    ${genie_shader_gen_dir}/lighting_targets_frag_spv.h
+    ${genie_shader_gen_dir}/lighting_lit_frag_spv.h
+    ${genie_shader_gen_dir}/lighting_ambient_frag_spv.h
     ${genie_shader_gen_dir}/shadow_stamp_vert_spv.h
     ${genie_shader_gen_dir}/shadow_stamp_ground_frag_spv.h
     ${genie_shader_gen_dir}/shadow_stamp_receive_frag_spv.h

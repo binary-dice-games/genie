@@ -8,7 +8,10 @@
 
 #include "geometry_frag_spv.h"
 #include "geometry_vert_spv.h"
+#include "lighting_ambient_frag_spv.h"
 #include "lighting_frag_spv.h"
+#include "lighting_lit_frag_spv.h"
+#include "lighting_targets_frag_spv.h"
 #include "lighting_vert_spv.h"
 #include "shadow_blur_frag_spv.h"
 #include "shadow_erase_frag_spv.h"
@@ -41,6 +44,21 @@ const std::vector<uint8_t>& lighting_vert_spv() {
 
 const std::vector<uint8_t>& lighting_frag_spv() {
   static const std::vector<uint8_t> kBytes(lighting_frag_spv_bytes, lighting_frag_spv_bytes + lighting_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& lighting_targets_frag_spv() {
+  static const std::vector<uint8_t> kBytes(lighting_targets_frag_spv_bytes, lighting_targets_frag_spv_bytes + lighting_targets_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& lighting_lit_frag_spv() {
+  static const std::vector<uint8_t> kBytes(lighting_lit_frag_spv_bytes, lighting_lit_frag_spv_bytes + lighting_lit_frag_spv_bytes_size);
+  return kBytes;
+}
+
+const std::vector<uint8_t>& lighting_ambient_frag_spv() {
+  static const std::vector<uint8_t> kBytes(lighting_ambient_frag_spv_bytes, lighting_ambient_frag_spv_bytes + lighting_ambient_frag_spv_bytes_size);
   return kBytes;
 }
 

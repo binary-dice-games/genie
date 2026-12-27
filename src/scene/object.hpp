@@ -266,10 +266,20 @@ class object : public bison::cloneable_dynamic<object> {
   /// @brief This object's own `"visible"` field (see visible_in_tree()).
   bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
 
+  /// @brief The key it was attached under in its layer's `"objects"`, or a
+  ///        zero key (`object_parent::entry`).
+  bison::key_t collection_entry() const;
+
+  /// @brief `"sibling_order"`: its place among its siblings in the Hierarchy.
+  int32_t sibling_order() const {
+    return cached_field_or<int32_t>(*this, sibling_order_field_, bison::key_t{"sibling_order"}, 0);
+  }
+
  private:
   mutable bison::field_cache id_field_;
   mutable bison::field_cache components_field_;
   mutable bison::field_cache visible_field_;
+  mutable bison::field_cache sibling_order_field_;
 
   /// One remembered component. `held` keeps it alive, so a write that went
   /// around the object leaves a stale pointer, never a dangling one.

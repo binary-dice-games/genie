@@ -22,36 +22,62 @@
 #include <imgui.h>
 
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <new>
 #include <string>
 
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#else
+#include <malloc.h>
+#endif
+
 namespace {
 
 std::atomic<size_t> g_allocations{0};
+std::atomic<size_t> g_live_bytes{0}; ///< Allocated and not freed, with the allocator's rounding.
+
+size_t block_size(void* p) {
+#if defined(_WIN32)
+  return _msize(p);
+#elif defined(__APPLE__)
+  return malloc_size(p);
+#else
+  return malloc_usable_size(p);
+#endif
+}
+
+void release(void* p) noexcept {
+  if (p)
+    g_live_bytes.fetch_sub(block_size(p), std::memory_order_relaxed);
+  std::free(p);
+}
 
 } // namespace
 
 void* operator new(std::size_t size) {
   g_allocations.fetch_add(1, std::memory_order_relaxed);
-  if (void* p = std::malloc(size ? size : 1))
+  if (void* p = std::malloc(size ? size : 1)) {
+    g_live_bytes.fetch_add(block_size(p), std::memory_order_relaxed);
     return p;
+  }
   throw std::bad_alloc{};
 }
 void* operator new[](std::size_t size) {
   return ::operator new(size);
 }
 void operator delete(void* p) noexcept {
-  std::free(p);
+  release(p);
 }
 void operator delete[](void* p) noexcept {
-  std::free(p);
+  release(p);
 }
 void operator delete(void* p, std::size_t) noexcept {
-  std::free(p);
+  release(p);
 }
 void operator delete[](void* p, std::size_t) noexcept {
-  std::free(p);
+  release(p);
 }
 
 using namespace bdg::bison;
@@ -166,4 +192,34 @@ TEST(FrameCountTest, IdleObjectsAddNothingToAFrame) {
   EXPECT_EQ(many.pipelines, 0);
   // A few more for the culling tree's depth, none per object.
   EXPECT_LE(many.allocations, few.allocations + 50) << few.allocations << " -> " << many.allocations;
+}
+
+// The number spec/66 CPU-6 tracks: what one object with a pose and a sprite
+// takes, its place in its layer included.
+TEST(MemoryPerObjectTest, AnObjectWithAPoseAndASpriteStaysWithinItsBudget) {
+  genie::register_engine_classes();
+  constexpr int kObjects = 10000;
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  const size_t before = g_live_bytes.load();
+  for (int i = 0; i < kObjects; ++i) {
+    const std::string name = "s" + std::to_string(i);
+    auto obj = genie::object::create(name);
+    auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+    pose->set_position(static_cast<float>(i % 100) * 16.0f, static_cast<float>(i / 100) * 16.0f);
+    obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+    obj->set_component("SpriteComponent"_key,
+        dynamic_ptr{std::static_pointer_cast<dynamic>(
+            dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key))});
+    lyr->add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  }
+  (void)lyr->query(genie::rect{{0.0f, 0.0f}, {10.0f, 10.0f}}); // indexed for culling
+  const size_t each = (g_live_bytes.load() - before) / kObjects;
+  RecordProperty("bytes_per_object", static_cast<int>(each));
+  RecordProperty("sizeof_sprite_component", static_cast<int>(sizeof(genie::sprite_component)));
+  std::printf("%zu bytes per object; sprite_component %zu, pose_component %zu\n", each,
+      sizeof(genie::sprite_component), sizeof(genie::pose_component));
+#if defined(__GLIBCXX__) && !defined(_GLIBCXX_DEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+  EXPECT_LE(each, size_t{1048576}); // of this standard library; others differ
+  EXPECT_LE(sizeof(genie::sprite_component), size_t{4096});
+#endif
 }

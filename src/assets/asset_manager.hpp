@@ -224,6 +224,12 @@ class asset_manager : public bison::dynamic {
   ///        finished (offscreen rendering waits for this to reach 0).
   size_t loading_count() const;
 
+  /// @brief The workers `load()` runs on, shared with `scene_loader` and the
+  ///        texture streaming, so all loading together is bounded (spec/66 AST-4).
+  load_pool& pool() {
+    return pool_;
+  }
+
   /// @brief Number of background `load_contents()` calls started so far.
   ///        Test-only hook confirming concurrent `load()` calls for the same
   ///        (class, path) only ever start one.

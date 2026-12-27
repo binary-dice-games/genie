@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace bdg::genie {
@@ -55,6 +56,9 @@ struct sight_rows {
  *        appends to @p lights one entry per viewer that has occluders.
  *
  * Positions are in the reference-plane view space of @p base, like lights.
+ * @param row_kept  Asked with a viewer's entry before its edges are gathered:
+ *                  true when its row is still the one built (its edges then
+ *                  stay empty). Empty: always gather.
  */
 sight_rows gather_sight_viewers(
     scene& sc,
@@ -63,7 +67,8 @@ sight_rows gather_sight_viewers(
     uint32_t mask,
     std::vector<occlusion_light>& lights,
     gpu_sight_uniforms& out,
-    frame_occluders& occluders);
+    frame_occluders& occluders,
+    const std::function<bool(const occlusion_light&)>& row_kept = {});
 
 /// @brief Writes the rows built for the appended lights into @p out.
 void apply_sight_rows(
