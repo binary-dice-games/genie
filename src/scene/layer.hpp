@@ -14,6 +14,7 @@
 #include "src/spatial/quad_tree.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -44,7 +45,7 @@ struct mesh_cell_ref {
   /// The surface of a `kTilemapWallCell` entry (`tile_face`, level).
   std::uint8_t face = 0;
   std::int16_t level = 0;
-  /// A sprite cell's `layer::item()`, valid until the layer is next indexed;
+  /// A sprite cell's `layer::placement()`, valid until the layer is next indexed;
   /// `kNoItem` for every other cell.
   std::uint32_t item = kNoItem;
 };
@@ -382,22 +383,22 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   // ── Kept sprites (spec/66_performance_and_cleanup_review REN-3) ────────
 
-  /// @brief The kept sprite @p index (`mesh_cell_ref::item`). Its placement
-  ///        is as of the last `rebuild_quad_tree()`; its surface may be out
-  ///        of date, see `surfaced_item()`.
-  const sprite_item& item(std::uint32_t index) const { return items_[index]; }
+  /// @brief Where the sprite @p index (`mesh_cell_ref::item`) stands, as of
+  ///        the last `rebuild_quad_tree()`.
+  const item_placement& placement(std::uint32_t index) const { return placements_[index].at; }
 
   /// @brief Sprite @p index with its surface as @p view shows it, read again
   ///        only when something changed it. With `checks_sprite_items()` both
   ///        halves are compared with the object's fields.
   /// @throws std::logic_error when that check fails.
-  const sprite_item& surfaced_item(std::uint32_t index, asset_manager& assets, const view_2d& view);
+  sprite_item surfaced_item(std::uint32_t index, asset_manager& assets, const view_2d& view);
 
   /// @brief The next `surfaced_item()` of @p obj's sprite reads it again.
   ///        `queue_sprite_sync()` and `mark_dirty()` do this.
   void forget_surface(object& obj) {
     if (const auto it = object_entries_.find(&obj); it != object_entries_.end() && it->second.item != kNoItem)
-      items_[it->second.item].epoch = 0;
+      if (const std::uint32_t surface = placements_[it->second.item].surface; surface != kNoItem)
+        surfaces_[surface].epoch = 0;
   }
 
   /// @brief Whether some component of class @p class_key is attached in this
@@ -449,8 +450,19 @@ class layer : public bison::cloneable_dynamic<layer> {
     std::uint32_t item = kNoItem; ///< Of its sprite.
   };
   std::unordered_map<object*, object_entry> object_entries_;
-  std::vector<sprite_item> items_;
-  std::vector<std::uint32_t> free_items_;
+  struct kept_placement {
+    item_placement at;
+    std::uint32_t surface = kNoItem; ///< In `surfaces_`, once it was drawn.
+  };
+  struct kept_surface {
+    item_surface value;
+    std::uint64_t epoch = 0; ///< `surface_epoch_` when it was read; 0: never, or changed since.
+    int turn = -1;           ///< The view turn it was read for.
+  };
+  std::vector<kept_placement> placements_;
+  std::vector<std::uint32_t> free_placements_;
+  std::deque<kept_surface> surfaces_; ///< Only of sprites that were drawn: they are large.
+  std::vector<std::uint32_t> free_surfaces_;
   std::uint64_t surface_epoch_ = 1; ///< Surfaces read under an older one are out of date.
   std::uint64_t atlas_loads_ = 0;   ///< `atlas_asset::load_count()` when last asked.
   quad_tree<object*> text_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};

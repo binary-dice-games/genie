@@ -252,7 +252,9 @@ class atlas_asset : public asset {
 
   /// @brief Direction set @p index (`atlas_handle::set`); valid until a
   ///        reload.
-  const baked::atlas_set_record& direction_set(int32_t index) const { return content_->sets[static_cast<size_t>(index)]; }
+  const baked::atlas_set_record& direction_set(int32_t index) const {
+    return content_->sets[static_cast<size_t>(index)];
+  }
 
   // ── Images by name, for tools and scripts ─────────────────────────────
 

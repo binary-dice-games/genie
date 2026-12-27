@@ -192,18 +192,17 @@ void layer::insert_object_cells(object& obj) {
   object_entry& entry = object_entries_[&obj];
   auto& ids = entry.ids;
   ids.reserve(ids.size() + static_cast<std::size_t>(count));
-  if (free_items_.empty()) {
-    entry.item = static_cast<std::uint32_t>(items_.size());
-    items_.emplace_back();
+  if (free_placements_.empty()) {
+    entry.item = static_cast<std::uint32_t>(placements_.size());
+    placements_.emplace_back();
   } else {
-    entry.item = free_items_.back();
-    free_items_.pop_back();
+    entry.item = free_placements_.back();
+    free_placements_.pop_back();
   }
-  sprite_item& item = items_[entry.item];
-  item.at = read_placement(obj);
-  item.epoch = 0;
-  const transform2d& world = item.at.draw;
-  const vec2 floor = world.apply(item.at.floor);
+  item_placement& at = placements_[entry.item].at;
+  at = read_placement(obj);
+  const transform2d& world = at.draw;
+  const vec2 floor = world.apply(at.floor);
   for (int i = 0; i < count; ++i) {
     rect world_aabb = world.transform_rect(mesh->local_cull_rect(i));
     widest_extent_ = std::max({widest_extent_, std::abs(world_aabb.min.x - floor.x),
@@ -255,8 +254,13 @@ void layer::forget_object_entries(object& obj) {
     for (entry_id id : it->second.ids)
       quad_tree_.remove(id);
     if (it->second.item != kNoItem) {
-      items_[it->second.item] = {};
-      free_items_.push_back(it->second.item);
+      kept_placement& kept = placements_[it->second.item];
+      if (kept.surface != kNoItem) {
+        surfaces_[kept.surface] = {};
+        free_surfaces_.push_back(kept.surface);
+      }
+      kept = {};
+      free_placements_.push_back(it->second.item);
     }
     object_entries_.erase(it);
   }
@@ -300,8 +304,10 @@ void layer::rebuild_quad_tree() {
   if (!built_) {
     quad_tree_.clear();
     object_entries_.clear();
-    items_.clear();
-    free_items_.clear();
+    placements_.clear();
+    free_placements_.clear();
+    surfaces_.clear();
+    free_surfaces_.clear();
     tilemap_entries_.clear();
     dirty_chunks_.clear();
     dirty_objects_.clear();
@@ -313,6 +319,7 @@ void layer::rebuild_quad_tree() {
     auto* objects = findField<dynamic_ptr>("objects"_key);
     if (objects && *objects)
       (*objects)->forEachChild<object>([this](key_t, object& root_obj) { insert_subtree(root_obj); });
+    placements_.shrink_to_fit();
     built_ = true;
     return;
   }
@@ -426,30 +433,41 @@ void layer::query(const rect& world_rect, std::vector<mesh_cell_ref>& out) {
   quad_tree_.query(world_rect, out);
 }
 
-const sprite_item& layer::surfaced_item(std::uint32_t index, asset_manager& assets, const view_2d& view) {
+sprite_item layer::surfaced_item(std::uint32_t index, asset_manager& assets, const view_2d& view) {
   if (const std::uint64_t loads = atlas_asset::load_count(); loads != atlas_loads_) {
     atlas_loads_ = loads;
     ++surface_epoch_;
   }
-  sprite_item& kept = items_[index];
-  object& obj = *kept.at.obj;
+  kept_placement& place = placements_[index];
+  if (place.surface == kNoItem) {
+    if (free_surfaces_.empty()) {
+      place.surface = static_cast<std::uint32_t>(surfaces_.size());
+      surfaces_.emplace_back();
+    } else {
+      place.surface = free_surfaces_.back();
+      free_surfaces_.pop_back();
+    }
+  }
+  kept_surface& kept = surfaces_[place.surface];
+  item_surface& surface = kept.value;
+  object& obj = *place.at.obj;
   const int turn = view_turn(view.heading);
-  if (kept.epoch != surface_epoch_ || (kept.surface.shown.set && !kept.surface.flat && kept.turn != turn)) {
-    kept.surface = read_surface(obj, assets, view);
+  if (kept.epoch != surface_epoch_ || (surface.shown.set && !surface.flat && kept.turn != turn)) {
+    surface = read_surface(obj, assets, view);
     kept.turn = turn;
     // An image that is not there yet is looked for again.
-    const bool found = kept.surface.shown.entry || kept.surface.has_video || !kept.surface.sprite;
+    const bool found = surface.shown.entry || surface.has_video || !surface.sprite;
     kept.epoch = found ? surface_epoch_ : 0;
   }
   if (checks_sprite_items()) {
-    std::string what = difference(kept.at, read_placement(obj));
+    std::string what = difference(place.at, read_placement(obj));
     if (what.empty())
-      what = difference(kept.surface, read_surface(obj, assets, view));
+      what = difference(surface, read_surface(obj, assets, view));
     if (!what.empty())
       throw std::logic_error("layer: the kept sprite of \"" + obj.get_as<std::string>("name"_key, "") +
           "\" is out of date: " + what + " changed without component::note_field_write()");
   }
-  return kept;
+  return {place.at, surface};
 }
 
 void layer::for_each_descendant(const std::function<void(object&)>& fn) const {

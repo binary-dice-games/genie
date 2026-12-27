@@ -565,8 +565,8 @@ and no custom `clone_ptr()` override needed.
 
 ## Kept sprites (`src/scene/sprite_item.hpp`)
 
-A layer keeps one `sprite_item` per sprite it has indexed (spec/66 REN-3), and
-a sprite's quad-tree entries name it (`mesh_cell_ref::item`). Sorting, shadow
+A layer keeps what drawing needs of each sprite (spec/66 REN-3), and a sprite's
+quad-tree entries name it (`mesh_cell_ref::item`). Sorting, shadow
 casters and the draw loop read it instead of the object's fields: a sprite that
 did not change costs a transform and four vertices.
 
@@ -575,7 +575,8 @@ did not change costs a transform and four vertices.
 - **Surface** (shown image, tint, emissive, piece, shadow flags) is read when
   the sprite is next drawn after `layer::queue_sprite_sync()`, which
   `mark_dirty()` includes, after any atlas (re)load, and when a view looks from
-  another side at a direction set. Off-screen sprites cost nothing.
+  another side at a direction set. Only sprites that were drawn have one: it is
+  184 bytes, the placement 72.
 
 **Contract:** whoever writes a drawn field of a component tells the layer: by a
 setter, `mark_owner_dirty()`, or `component::note_field_write(key)` after a

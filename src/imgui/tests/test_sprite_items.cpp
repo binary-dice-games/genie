@@ -89,7 +89,7 @@ class SpriteItemsTest : public ::testing::Test {
   genie::sprite_component& sprite() { return *sprite_object_->component_as<genie::sprite_component>(); }
 
   /// The kept sprite as drawing gets it; throws when it is out of date.
-  const genie::sprite_item& item() {
+  genie::sprite_item item() {
     const auto cells = layer_->query({{-1e5f, -1e5f}, {1e5f, 1e5f}});
     EXPECT_EQ(cells.size(), 1u);
     return layer_->surfaced_item(cells.at(0).item, *assets_, genie::view_2d{});

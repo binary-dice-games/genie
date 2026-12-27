@@ -226,9 +226,13 @@ TEST_F(DirectionalSpriteTest, AMemberIsTheSameInEveryView) {
 TEST_F(DirectionalSpriteTest, FlatAndScreenSpaceSpritesIgnoreTheView) {
   build("tree");
   pose().set_facing(facing::east);
-  (*sprite_)["ground_orientation"_key] = "Flat"_key;
+  const auto stand = [&](bison::key_t how) {
+    (*sprite_)["ground_orientation"_key] = how;
+    sprite_->note_field_write("ground_orientation"_key);
+  };
+  stand("Flat"_key);
   EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 2);
-  (*sprite_)["ground_orientation"_key] = "Upright"_key;
+  stand("Upright"_key);
   EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 6);
   (*layer_)["screen_space"_key] = true;
   EXPECT_EQ(slot_of(render(view_heading::south).at(0)), 2);

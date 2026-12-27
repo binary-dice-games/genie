@@ -408,7 +408,7 @@ void scene_walk::collect_casters(const cull_volume_set& volumes) {
 
 void scene_walk::add_sprite_caster(const mesh_cell_ref& c) {
   object& obj = *c.obj;
-  const sprite_item& item = layer_->surfaced_item(c.item, am_, lv_);
+  const sprite_item item = layer_->surfaced_item(c.item, am_, lv_);
   const item_surface& surface = item.surface;
   if (!surface.sprite || !surface.casts || surface.flat || !visible_in_tree(obj))
     return;
@@ -571,7 +571,7 @@ void scene_walk::add_cells(const std::vector<mesh_cell_ref>& cells) {
     // This object's view: raised by its height.
     view_2d lv = lv_;
     if (lv.level_height > 0.0f)
-      lv.lift += cell.item == mesh_cell_ref::kNoItem ? placed_height(obj) : layer_->item(cell.item).at.height;
+      lv.lift += cell.item == mesh_cell_ref::kNoItem ? placed_height(obj) : layer_->placement(cell.item).height;
     if (!begin_cell(cell, lv))
       continue;
     const size_t quads = f_.stats.quads;
@@ -725,7 +725,7 @@ void scene_walk::receive_shadow(const sprite_item& item, int cell_index, const t
 /// Everything about the sprite comes from its kept item: a sprite that did not
 /// change costs a transform and four vertices (spec/66 REN-3).
 void scene_walk::add_sprite(const mesh_cell_ref& cell, const view_2d& lv) {
-  const sprite_item& item = layer_->surfaced_item(cell.item, am_, lv_);
+  const sprite_item item = layer_->surfaced_item(cell.item, am_, lv_);
   const item_surface& surface = item.surface;
   if (!surface.sprite)
     return;

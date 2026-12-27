@@ -58,14 +58,11 @@ struct item_surface {
   bool has_occluder = false;
 };
 
-/// @brief One sprite of a layer (`layer::item()`).
+/// @brief One sprite to draw (`layer::surfaced_item()`): what its layer keeps
+///        of it, valid until the layer changes.
 struct sprite_item {
-  item_placement at;
-  item_surface surface;
-  /// When `surface` was read (`layer::surface_epoch()`); 0: never, or changed
-  /// since.
-  std::uint64_t epoch = 0;
-  int turn = -1; ///< The view turn `surface` is for; -1: every one.
+  const item_placement& at;
+  const item_surface& surface;
 };
 
 /// @brief Reads @p obj's placement from its fields.
@@ -80,8 +77,9 @@ std::string difference(const item_surface& kept, const item_surface& now);
 
 /// @brief Whether drawing compares every kept item with one read anew and
 ///        throws `std::logic_error` when they differ: something was written
-///        without telling the layer (`component::note_field_write()`). Slow; on in the tests. Starts as the
-///        environment variable `GENIE_CHECK_SPRITE_ITEMS` says.
+///        without telling the layer (`component::note_field_write()`). Slow;
+///        on in the tests. Starts as the environment variable
+///        `GENIE_CHECK_SPRITE_ITEMS` says.
 bool checks_sprite_items();
 void set_checks_sprite_items(bool on);
 

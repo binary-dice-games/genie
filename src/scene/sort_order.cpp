@@ -150,7 +150,7 @@ sort_key kept_group_key(const layer& lyr, sort_mode mode, vec2 axis, const item_
 /// layers, with nothing to look up. False: they are not.
 bool sort_single_sprites(const layer& lyr, sort_mode mode, std::vector<mesh_cell_ref>& cells, view_heading heading) {
   for (const mesh_cell_ref& c : cells)
-    if (c.item == mesh_cell_ref::kNoItem || lyr.item(c.item).at.root != c.obj)
+    if (c.item == mesh_cell_ref::kNoItem || lyr.placement(c.item).root != c.obj)
       return false;
   struct entry {
     sort_key key;
@@ -160,7 +160,7 @@ bool sort_single_sprites(const layer& lyr, sort_mode mode, std::vector<mesh_cell
   std::vector<entry> order;
   order.reserve(cells.size());
   for (const mesh_cell_ref& c : cells)
-    order.push_back({kept_group_key(lyr, mode, axis, lyr.item(c.item).at, 0, heading),
+    order.push_back({kept_group_key(lyr, mode, axis, lyr.placement(c.item), 0, heading),
         static_cast<uint32_t>(order.size())});
   if (mode == sort_mode::Index) {
     // By Hierarchy order: its number and, among equals, the collection key.
@@ -202,7 +202,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
 
   const vec2 kept_axis = mode == sort_mode::Axis ? lyr.sort_axis() : vec2{};
   const auto root_of = [&](const mesh_cell_ref& c) -> object& {
-    return c.item == mesh_cell_ref::kNoItem ? group_root(*c.obj) : *lyr.item(c.item).at.root;
+    return c.item == mesh_cell_ref::kNoItem ? group_root(*c.obj) : *lyr.placement(c.item).root;
   };
 
   // Top-level hierarchy index, only Index mode needs it.
@@ -263,7 +263,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
       const int32_t rank = idx == top_index.end() ? 0 : idx->second;
       it->second.key = cell.item == mesh_cell_ref::kNoItem
           ? group_key(lyr, root, rank, heading)
-          : kept_group_key(lyr, mode, kept_axis, lyr.item(cell.item).at, rank, heading);
+          : kept_group_key(lyr, mode, kept_axis, lyr.placement(cell.item), rank, heading);
     }
     item entry{cell, &root, 0};
     entry.key = it->second.key;

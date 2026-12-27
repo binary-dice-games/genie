@@ -209,7 +209,8 @@ bool tileset_asset::has_occluders() const {
 
 const tileset_asset::tile_images& tileset_asset::images_of(const tile_def& tile, const atlas_asset& atlas) const {
   const content& c = *content_;
-  if (images_revision_ != c.revision || images_generation_ != atlas.generation() || images_.size() != c.def.tiles.size()) {
+  if (images_revision_ != c.revision || images_generation_ != atlas.generation() ||
+      images_.size() != c.def.tiles.size()) {
     images_generation_ = atlas.generation();
     images_revision_ = c.revision;
     images_.clear();

@@ -72,7 +72,8 @@ std::filesystem::path write_atlas(int variant) {
   for (int i = 0; i < variant * 20; ++i)
     images += R"(, {"name": "b)" + std::to_string(i) + R"(", "page": 0, "x": 0, "y": 0, "w": 1, "h": 1})";
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
-  out << genie::test::baked_atlas(R"({"page_size": 64, "channels": {"albedo": 1, "normal": 0}, "images": [)" + images + "]}");
+  out << genie::test::baked_atlas(
+      R"({"page_size": 64, "channels": {"albedo": 1, "normal": 0}, "images": [)" + images + "]}");
   return path;
 }
 

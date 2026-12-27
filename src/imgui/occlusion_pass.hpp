@@ -96,12 +96,12 @@ bool occlusion_row_kept(deferred_capable_renderer& gpu, uint64_t state_key, cons
 
 /**
  * @brief Builds (or reuses) the row of every light of @p lights and uploads
- *        the map when any row changed.
+ *        those that changed.
  *
  * Rows whose edges, pose and mask are unchanged since the last call with the
  * same @p state_key are kept, so a static scene costs one hash per light and
- * no upload; otherwise only the rows that changed are uploaded. At most `kMaxOcclusionRows` lights get a row; the rest come back
- * with `row == -1`.
+ * no upload; otherwise only the rows that changed are uploaded. At most
+ * `kMaxOcclusionRows` lights get a row; the rest come back with `row == -1`.
  * @param state_key  Identifies the viewport (one map texture each).
  */
 occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t state_key,

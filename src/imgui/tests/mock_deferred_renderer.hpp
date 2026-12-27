@@ -59,6 +59,11 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     bool text = false;           ///< Glyph quads of a text_component.
   };
 
+  /// @brief Whether @p desc draws shadows on a receiver, clipped to its image.
+  static bool stamps_receivers(const gpu_pipeline_desc& desc) {
+    return desc.fragment_shader.glsl_desktop_source.find("v_slots >> 4u") != std::string::npos;
+  }
+
   /// @brief One `draw_quads()` call.
   struct batch_record {
     int pass_index;

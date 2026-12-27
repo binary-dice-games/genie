@@ -216,7 +216,9 @@ TEST_F(SceneLoaderTest, LoadsOnTheAssetManagersWorkers) {
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
       return {};
     });
-  const uint32_t id = ctx_->scene_loader->load_async(request("world"));
+  auto wanted = request("world");
+  wanted.preload = {"missing.png"}; // an atlas is read while discovering
+  const uint32_t id = ctx_->scene_loader->load_async(wanted);
   for (int i = 0; i < 50; ++i) {
     frame();
     std::this_thread::sleep_for(std::chrono::milliseconds{1});

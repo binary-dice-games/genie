@@ -372,6 +372,7 @@ std::string sprite_component::shader_name() const {
 
 void sprite_component::set_shader_name(const std::string& name) {
   *ensured_field(*this, shader_name_field_, "shader_name"_key) = name;
+  queue_sprite_sync();
 }
 
 atlas_asset* sprite_component::resolved_atlas(asset_manager& manager) {
