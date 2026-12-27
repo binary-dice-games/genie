@@ -177,6 +177,17 @@ class HierarchyWindowTest : public test::GenieSessionTest {
         widget_id("vbox.tree.rows." + std::to_string(target_row_idx)), "dropped"_key, std::move(payload));
   }
 
+  /// An Assets-panel tile dropped on the widget at @p path.
+  void drop_asset(const std::string& path, const std::string& tile, float rel_y = 0.5f) {
+    dynamic payload;
+    payload["rel_y"_key] = rel_y;
+    payload["type"_key] = std::string{"GenieAsset"};
+    payload["payload"_key] = tile;
+    auto h = ctx_->top_level_handlers.find(root_);
+    ASSERT_NE(h, ctx_->top_level_handlers.end());
+    h->second->on_event(widget_id(path), "dropped"_key, std::move(payload));
+  }
+
   /// Adds a second game layer "M" and a sketch layer "Plan" to the scene, then rebuilds the rows.
   void add_layers() {
     auto scene = ctx_->scene_manager->find("Demo"_key);
@@ -1002,3 +1013,27 @@ TEST_F(HierarchyWindowTest, RefreshKeepsTheRowsUnlessTheTreeChanged) {
   click_create();
   EXPECT_EQ(table_row_count(), 2u);
 }
+
+// ── Asset drops (asset_drop.hpp) ─────────────────────────────────────────────
+
+TEST_F(HierarchyWindowTest, AnAssetDroppedBelowTheRowsOrOnOneCreatesAnObject) {
+  auto* em = ctx_->editor_manager.get();
+  drop_asset("vbox.tree", "SoundAsset|sfx/hit.wav");
+  const auto top = em->current_selection();
+  ASSERT_TRUE(top) << "the new object is selected";
+  auto* first = genie::resolve_object(*ctx_, *top);
+  ASSERT_NE(first, nullptr);
+  EXPECT_NE(first->find_component("AudioSourceComponent"_key), nullptr);
+
+  drop_asset("vbox.tree.rows.0", "AtlasImage|art.atlas#hero"); // nests under the row
+  const auto nested = em->current_selection();
+  ASSERT_TRUE(nested);
+  const auto location = genie::locate_object(*ctx_, *nested);
+  ASSERT_TRUE(location);
+  EXPECT_TRUE(location->parent_object);
+
+  EXPECT_TRUE(em->undo(*ctx_));
+  EXPECT_EQ(genie::resolve_object(*ctx_, *nested), nullptr);
+  EXPECT_NE(genie::resolve_object(*ctx_, *top), nullptr) << "one drop, one undo step";
+}
+

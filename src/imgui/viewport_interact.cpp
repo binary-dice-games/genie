@@ -233,23 +233,20 @@ view_2d grid_view(context& gs, key_t scene_name, const view_2d& base) {
 
 // ── Tile tool (spec/30_tilemaps/DESIGN.md sections 4.5, 6.1) ────────────────
 
-void handle_prefab_drop(const wish::context& s, const view_2d& base, key_t scene_name) {
+void handle_asset_drop(const wish::context& s, const view_2d& base, key_t scene_name) {
   if (!ImGui::BeginDragDropTarget())
     return;
-  // Peek first so other asset kinds show no drop highlight.
+  // Peek first so asset kinds that create nothing show no drop highlight.
+  const auto& gs = static_cast<const context&>(s);
   const ImGuiPayload* peek = ImGui::GetDragDropPayload();
-  static constexpr std::string_view kPrefabPrefix = "PrefabAsset|";
-  const bool is_prefab = peek && peek->IsDataType("GenieAsset") && peek->Data &&
-      std::string_view(static_cast<const char*>(peek->Data), static_cast<size_t>(peek->DataSize))
-              .substr(0, kPrefabPrefix.size()) == kPrefabPrefix;
-  if (is_prefab) {
-    if (const ImGuiPayload* accepted = ImGui::AcceptDragDropPayload("GenieAsset")) {
-      const std::string text(static_cast<const char*>(accepted->Data), static_cast<size_t>(accepted->DataSize));
-      // Same in-process mutation of the wlock'd session as
-      // draw_and_handle_gizmo() below.
-      auto& mut_gs = const_cast<context&>(static_cast<const context&>(s));
-      drop_prefab_at(mut_gs, scene_name, text.substr(kPrefabPrefix.size()), base, to_vec(ImGui::GetMousePos()));
-    }
+  std::optional<dropped_asset> asset;
+  if (peek && peek->IsDataType("GenieAsset") && peek->Data)
+    asset = parse_asset_payload({static_cast<const char*>(peek->Data), static_cast<size_t>(peek->DataSize)});
+  if (asset && accepts_asset_drop(gs.project_dir, asset->asset_class) &&
+      ImGui::AcceptDragDropPayload("GenieAsset")) {
+    // Same in-process mutation of the wlock'd session as
+    // draw_and_handle_gizmo() below.
+    drop_asset_at(const_cast<context&>(gs), scene_name, *asset, base, to_vec(ImGui::GetMousePos()));
   }
   ImGui::EndDragDropTarget();
 }

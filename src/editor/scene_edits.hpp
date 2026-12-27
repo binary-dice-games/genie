@@ -22,8 +22,7 @@ class context;
 class object;
 
 /// @brief wish `drag_type`/`drop_type` of an object row (Hierarchy) or a
-///        layer row (Layers panel). wish elements take one `drop_type`, and a
-///        layer row takes both.
+///        layer row (Layers panel). A layer row takes both.
 inline constexpr const char* kSceneRowDragType = "HierarchyObject";
 
 /// @brief The objects of an `"objects"`/`"children"` collection with their

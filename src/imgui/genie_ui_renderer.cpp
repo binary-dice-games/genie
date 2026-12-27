@@ -1905,8 +1905,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const edit_plane plane = make_edit_plane(mut_gs, *sc, scene_key, screen_view);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
-    if (in_3d || gs.editor_manager->show_grid() ||
-        (gs.editor_manager->show_tile_grid() && selected_tilemap(mut_gs)))
+    if (gs.editor_manager->show_grid() ||
+        (gs.editor_manager->show_tile_grid() && tile_tool_owns_clicks(mut_gs)))
       draw_plane_grid(dl, plane);
     draw_plane_cursor(dl, plane);
     dl->PopClipRect();
@@ -1964,7 +1964,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   }
   ImGui::PopClipRect();
   draw_and_handle_gizmo(node, s, screen_view, *sc, scene_key);
-  handle_prefab_drop(s, screen_view, scene_key);
+  handle_asset_drop(s, screen_view, scene_key);
 #endif // GENIE_PLAYER_ONLY
 }
 

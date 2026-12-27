@@ -182,7 +182,7 @@ class tile_edge_lines {
   /// @param mirrored   Its image is mirrored, so its front runs the other way.
   template <typename VertexAt>
   void add(const VertexAt& vertex_at, bool mirrored = false) {
-    constexpr float kPixels = 1.0f;  // two where faces meet
+    constexpr float kPixels = 0.5f;  // one where faces meet
     constexpr float kMaxShare = 0.2f; // of a small face
     constexpr float kMinArea = 0.5f;
     if (!active())
@@ -210,9 +210,9 @@ class tile_edge_lines {
       for (const vec2 at : {b.min, vec2{b.max.x, b.min.y}, b.max, vec2{b.min.x, b.max.y}}) {
         geometry_vertex v = vertex_at(at);
         v.u = v.v = 0.5f;
-        v.r = 0.45f;
-        v.g = 0.95f;
-        v.b = 1.0f;
+        v.r = 0.2f;
+        v.g = 0.5f;
+        v.b = 0.6f;
         v.emissive = 1.0f;
         v.height = v.upright = 0.0f;
         pending_.push_back(v);

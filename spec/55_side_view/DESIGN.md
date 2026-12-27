@@ -220,7 +220,10 @@ depth row, with jumps rising along z. Paths do not change rows.
   pointer meets on it, with a drop line to the floor and its coordinates.
   `view_2d::point_on_floor()` and `point_on_row()` are the inverse projections
   that painting, the marker and the gizmos share. A side view draws the grid
-  and marker in 2D as well.
+  and marker in 2D as well. The grid obeys the same toggles as the flat 2D
+  view (`show_grid()`, or `show_tile_grid()` while a tile tool paints); the
+  marker is always shown under the pointer. From above, both lie on the ground
+  unless a selected map with levels gives the floor being edited.
 - **Face buttons** (53 section 4) keep their meaning. `Wall` paints the facing
   face, the main platformer tile: brush, rectangle, fill and stamps work in
   the (x, z) plane, stamp rows going down the screen as drawn. `Floor` and

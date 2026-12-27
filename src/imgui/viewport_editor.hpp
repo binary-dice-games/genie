@@ -28,6 +28,7 @@
 #include "src/server/genie_context.hpp"
 #include "src/vision/vision_manager.hpp"
 #ifndef GENIE_PLAYER_ONLY
+#include "src/editor/asset_drop.hpp"
 #include "src/editor/prefab_commands.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/editor/sketch_tool.hpp"
@@ -184,6 +185,9 @@ class gizmo_drag_state : public bison::userdata {
   view_heading tile_heading = view_heading::north; ///< The side walls are painted from.
   tile_face tile_ramp = tile_face::ramp_north;     ///< The ramp face a stroke paints.
   std::vector<tile_coord> tile_last_stamp;
+  /// Set when a stroke ends, until the pointer leaves `tile_last`: the ghost
+  /// of the next roll would hide what was just painted.
+  bool tile_fresh = false;
   std::vector<tile_coord> tile_unresolved;
   // Rect tool drag (spec/44_game_ui/DESIGN.md section 11): the dragged part,
   // the element's rect spec at drag start and its parent's inverse world
@@ -426,6 +430,9 @@ struct tile_target {
   tileset_asset* ts = nullptr;
   atlas_asset* atlas = nullptr;
   object_ref ref{};
+  /// Picks random tiles and stamp variants: the map's seed for the current
+  /// stroke (`editor_manager::tile_roll()`).
+  int32_t seed = 0;
 };
 
 std::optional<tile_target> selected_tilemap(context& gs);
@@ -453,11 +460,11 @@ void draw_and_handle_tile_tool(wish::imgui_renderer& r, const wish::ui_element& 
 void draw_stamp_picker(wish::imgui_renderer& r, const wish::ui_element& node, const wish::context& s);
 
 /// @brief Makes the Scene view's image (the last ImGui item) a drop target
-///        for prefabs dragged from the Assets panel ("GenieAsset" payloads
-///        `PrefabAsset|<path>`): a drop instantiates the prefab under the
-///        cursor, as a child of the selected object, keeping the selection
-///        (`drop_prefab_at()`, spec/24_prefabs/DESIGN.md section 7.3).
-void handle_prefab_drop(const wish::context& s, const view_2d& base, key_t scene_name);
+///        for assets dragged from the Assets panel ("GenieAsset" payloads):
+///        a drop creates the asset's object under the cursor, as a child of
+///        the selected object, keeping the selection (`drop_asset_at()`,
+///        spec/21_editor_ux/DESIGN.md section 16).
+void handle_asset_drop(const wish::context& s, const view_2d& base, key_t scene_name);
 
 /// @brief Sets the zoom of the Scene view @p node, showing @p base, to
 ///        @p new_zoom, keeping what a layer of scale @p anchor_scale shows
@@ -592,7 +599,8 @@ struct edit_plane {
 };
 
 /// @brief The active plane of @p scene_name: the selected tilemap's cells and
-///        level, else the active layer's with the editor grid's cells.
+///        level, else the active layer's with the editor grid's cells, on the
+///        ground from above.
 edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_2d& base);
 
 void draw_plane_grid(ImDrawList* dl, const edit_plane& p);

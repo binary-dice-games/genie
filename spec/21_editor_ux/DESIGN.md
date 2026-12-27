@@ -799,3 +799,29 @@ first appears and wish renders top-level windows in no fixed order.
   (`src/render/ui_font.hpp`), at `--font_size` times the display scale. It is
   read from the archive in the binary, not from a session's `res/` folder,
   because the renderer starts before any session exists.
+
+## 16. Dropping assets to create objects
+
+Dragging an Assets-panel tile onto the Scene view, the Hierarchy or the
+Layers panel's scene row creates an object for it (`src/editor/asset_drop.*`).
+
+- **One template per asset kind.** The kind is the tile's drag class. A
+  template is one create-template entry (section 15) with the placeholders
+  `{path}` (the asset's reference) and `{name}` (image name or file stem),
+  substituted as JSON-escaped text before parsing. Built-in templates are
+  compiled in, like the create templates; a project's
+  `editor/asset_templates/<drag class>.json` replaces or adds one.
+- **Prefabs** need no template: they become linked instances (spec/24).
+- **Built-in kinds:** `AtlasImage`, `SoundAsset`, `VideoAsset`, `FontAsset`,
+  `ScriptAsset`, `TilesetAsset`, `AnimationAsset`, `ShaderAsset`. A loose
+  image file (`TextureAsset`) has none, because a sprite shows atlas images
+  only; post effects belong to a camera's slots.
+- **Asset fields** are set through the component's setter named by
+  `AssetRef`, as the Inspector does. State that no field value expresses
+  (a script slot) is a `"calls"` entry with an explicit undo method.
+- **Placement.** The Scene view puts the object under the cursor, as a child
+  of the selected object (the selection is kept). The Hierarchy places it on,
+  before or after a row, or at the end of the shown layer below the rows, and
+  selects it. One drop is one undo step, including a package link (spec/36).
+- **Two drop types.** Hierarchy rows move objects and accept assets, so
+  wish's `"drop_type"` takes a comma-separated list.

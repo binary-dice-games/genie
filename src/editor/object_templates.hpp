@@ -20,7 +20,19 @@
  * which creates a linked instance (spec/24_prefabs).
  * Field values follow each field's registered type: numbers, booleans,
  * strings, arrays of numbers, enum labels (`"Point"`), key names and
- * `"#RRGGBB[AA]"` colors. Unknown classes/fields are skipped with a warning.
+ * `"#RRGGBB[AA]"` colors. A field naming an asset is set through its
+ * component's setter, as the Inspector does. Unknown classes/fields are
+ * skipped with a warning.
+ *
+ * A component may also list method calls, for state no field value can
+ * express (`"params"` and `"undo_params"` are passed as they are):
+ * @code
+ * { "class": "ScriptComponent",
+ *   "calls": [ { "method": "add_slot", "params": { "script": "a.py", "class_name": "" },
+ *                "undo": "remove_slot", "undo_params": { "index": 0 } } ] }
+ * @endcode
+ *
+ * Asset templates (asset_drop.hpp) use the same entry format.
  */
 #pragma once
 
@@ -59,6 +71,10 @@ const std::string& builtin_object_templates_json();
 /// @brief Parse @p json_text into templates.
 /// @return The templates; empty (and a logged warning) if it is malformed.
 std::vector<object_template> parse_object_templates(const std::string& json_text);
+
+/// @brief Parse @p json_text, one entry of the format above, into a template.
+/// @return nullopt (and a logged warning) if it is malformed or has no name.
+std::optional<object_template> parse_object_template(const std::string& json_text);
 
 /// @brief Load `<project_dir>/editor/object_templates.json` if it exists and
 ///        parses to at least one template, else the built-in set.

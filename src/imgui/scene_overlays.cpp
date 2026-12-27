@@ -599,7 +599,10 @@ edit_plane make_edit_plane(context& gs, scene& sc, key_t scene_name, const view_
   const editor_manager& em = *gs.editor_manager;
   auto target = selected_tilemap(gs);
   p.vertical = base.pitch == view_pitch::side;
-  p.level = em.tile_slice(slice_axis(base.pitch, base.heading));
+  // The floor level can only be changed with a map that has levels selected:
+  // without one, the plane from above is the ground.
+  const bool sliced = p.vertical || (target && target->map->takes_structure(target->ts));
+  p.level = sliced ? em.tile_slice(slice_axis(base.pitch, base.heading)) : 0;
   p.level_height = sc.cell_size();
   if (target) {
     p.view = object_view(base, *target->obj);

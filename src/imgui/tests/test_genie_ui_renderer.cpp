@@ -1087,6 +1087,65 @@ TEST_F(RenderViewportTest, GridSpacingScalesWithActiveLayerDistance) {
   sa.stop();
 }
 
+TEST_F(RenderViewportTest, GridToggleAppliesToPerspectiveAndSideViews) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+
+  auto grid_vtx = [&] {
+    int without = 0, with = 0;
+    for (const bool show : {false, true}) {
+      gs->editor_manager->set_show_grid(show);
+      in_frame([&] {
+        genie::render_viewport(renderer, *vp, *gs);
+        (show ? with : without) = ImGui::GetWindowDrawList()->VtxBuffer.Size;
+      });
+    }
+    return with - without;
+  };
+
+  gs->editor_manager->set_view_perspective(true);
+  EXPECT_GT(grid_vtx(), 0);
+  gs->editor_manager->set_view_perspective(false);
+  gs->editor_manager->set_view_pitch(genie::view_pitch::side);
+  EXPECT_GT(grid_vtx(), 0);
+
+  sa.stop();
+}
+
+TEST_F(RenderViewportTest, PerspectiveGridLiesOnTheGroundWithoutASelectedTilemap) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_test_scene(*gs);
+  auto vp = make_viewport();
+  mock_scene_renderer renderer;
+  gs->editor_manager->set_show_grid(true);
+  gs->editor_manager->set_view_perspective(true);
+
+  auto vertices = [&](int32_t level) {
+    gs->editor_manager->set_tile_level(level);
+    std::vector<std::pair<float, float>> verts;
+    in_frame([&] {
+      auto* dl = ImGui::GetWindowDrawList();
+      const int start = dl->VtxBuffer.Size;
+      genie::render_viewport(renderer, *vp, *gs);
+      const ImVec2 origin = ImGui::GetItemRectMin();
+      for (int i = start; i < dl->VtxBuffer.Size; ++i)
+        verts.emplace_back(dl->VtxBuffer[i].pos.x - origin.x, dl->VtxBuffer[i].pos.y - origin.y);
+    });
+    return verts;
+  };
+
+  vertices(0); // lays the window out
+  EXPECT_EQ(vertices(0), vertices(3));
+
+  sa.stop();
+}
+
 TEST_F(RenderViewportTest, GridDecimatesBelowMinimumPixelSpacing) {
   test::session_host sa{std::make_unique<wish::null_renderer>()};
   sa.start();
