@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 #ifdef WISH_IMGUI_ENABLED
 
@@ -36,8 +37,7 @@ constexpr float kToggleAt = 100.0f;
 constexpr float kToggleHalf = 8.0f;
 constexpr float kModeHalfWidth = 17.0f;
 constexpr float kModeHalfHeight = 9.0f;
-constexpr float kSameWay = 0.82f;   ///< cos 35: arms closer than this would overlap,
-constexpr float kBesideBy = 28.0f;  ///< so the later one starts this far beside the origin.
+constexpr float kSameWay = 0.82f;   ///< cos 35: arms closer than this would overlap.
 constexpr float kProbeAt = 100.0f;  ///< From the corner to where the directions are taken.
 
 struct axis_style {
@@ -90,9 +90,27 @@ std::array<vec2, 3> axis_directions(const view_2d& view) {
       direction(screen(floor + vec2{kStep, 0.0f}, height), {1.0f, 0.0f})};
 }
 
+/// @brief @p dir, or when it would overlap the arm along @p a or @p b, the
+///        direction 45 degrees from that arm: on the side @p dir already is,
+///        else away from the other arm. All are unit vectors.
+vec2 clear_of(vec2 dir, vec2 a, vec2 b) {
+  if (dir.dot(b) > dir.dot(a))
+    std::swap(a, b);
+  if (dir.dot(a) <= kSameWay)
+    return dir;
+  const vec2 across{-a.y, a.x};
+  float side = dir.dot(across);
+  if (std::abs(side) < 0.1f)
+    side = -b.dot(across);
+  auto leaning = [&](float sign) { return (a + across * sign) * 0.70710678f; };
+  const float sign = side < 0.0f ? -1.0f : 1.0f;
+  const vec2 out = leaning(sign);
+  return out.dot(b) > kSameWay ? leaning(-sign) : out;
+}
+
 /// @brief One axis of a view's gizmo on screen.
 struct arm {
-  vec2 base{};
+  vec2 base{}; ///< The gizmo's origin, where all arms meet.
   vec2 dir{};
 
   vec2 along(float distance) const { return base + dir * ui_px(distance); }
@@ -121,25 +139,13 @@ std::optional<layout> gizmo_layout(const editor_manager& em, const view_2d& view
     return std::nullopt;
   // Arms about an origin at (0, 0) first, then into the view's corner.
   layout out;
-  const auto directions = axis_directions(view);
-  for (size_t i = 0; i < out.arms.size(); ++i) {
-    arm& a = out.arms[i];
-    a.dir = directions[i];
-    bool overlaps = false;
-    vec2 others{};
-    for (size_t j = 0; j < out.arms.size(); ++j) {
-      if (j == i)
-        continue;
-      others = others + directions[j];
-      overlaps = overlaps || (j < i && a.dir.dot(directions[j]) > kSameWay);
-    }
-    if (overlaps) {
-      vec2 beside{-a.dir.y, a.dir.x};
-      if (beside.dot(others) > 0.0f)
-        beside = beside * -1.0f;
-      a.base = beside * ui_px(kBesideBy);
-    }
-  }
+  auto directions = axis_directions(view);
+  // The axis out of the view's plane has no direction of its own on screen (a
+  // floor's height is drawn up, as is +X or +Y in some headings): it gives way.
+  const auto depth = static_cast<size_t>(slice_axis(view.pitch, view.heading));
+  directions[depth] = clear_of(directions[depth], directions[(depth + 1) % 3], directions[(depth + 2) % 3]);
+  for (size_t i = 0; i < out.arms.size(); ++i)
+    out.arms[i].dir = directions[i];
   vec2 lo{-ui_px(kModeHalfWidth), -ui_px(kModeHalfHeight)};
   vec2 hi = lo * -1.0f;
   auto include = [&](vec2 at, float radius) {
@@ -156,7 +162,7 @@ std::optional<layout> gizmo_layout(const editor_manager& em, const view_2d& view
     return std::nullopt;
   out.origin = view.origin + vec2{margin - lo.x, view.size.y - margin - hi.y};
   for (arm& a : out.arms)
-    a.base = a.base + out.origin;
+    a.base = out.origin;
   return out;
 }
 

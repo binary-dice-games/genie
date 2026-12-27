@@ -328,8 +328,9 @@ takes no room.
   Each arm points where the view draws +X, +Y or +Z (taken by projection near
   the gizmo, so it follows heading, isometric and perspective), so the knob to
   drag is the one along the scene's own axis. An axis into the screen is drawn
-  obliquely; arms that would overlap start side by side. A view too small for
-  it has none.
+  obliquely. All arms start at one origin: when the axis out of the view's plane
+  would overlap another (height and +X or +Y both run up in `Top` looking east
+  or south), it leans 45 degrees away. A view too small for it has none.
 - **Slice cut** (`slice_cut`, `src/math/slice_cut.hpp`): the sliced axes'
   world bands, handed to the geometry walk (`geometry_frame::cut`), shadows,
   picking and overlays. It counts in the selected map's cells and levels when

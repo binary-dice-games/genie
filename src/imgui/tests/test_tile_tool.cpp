@@ -27,6 +27,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -1385,4 +1386,47 @@ TEST_F(TileToolTest, TileEdgesAreDrawnWithTheirTiles) {
   // Only the selected map's.
   em.clear_selection();
   EXPECT_EQ(draw(), 0);
+}
+
+TEST_F(TileToolTest, GridGizmoArmsMeetAtTheOriginInEveryHeading) {
+  write_tileset();
+  build_scene();
+  enlarge_view();
+  auto& em = *ctx_->editor_manager;
+  em.set_show_grid(true);
+  constexpr float d = 0.70710678f;
+  // The arms of the level, row and column, from above. The level's leans aside
+  // where +x (looking east) or +y (looking south) runs up the screen too.
+  struct {
+    genie::view_heading heading;
+    genie::vec2 arms[3];
+  } const cases[] = {
+      {genie::view_heading::north, {{0.0f, -1.0f}, {0.0f, 1.0f}, {1.0f, 0.0f}}},
+      {genie::view_heading::east, {{-d, -d}, {1.0f, 0.0f}, {0.0f, -1.0f}}},
+      {genie::view_heading::south, {{d, -d}, {0.0f, -1.0f}, {-1.0f, 0.0f}}},
+      {genie::view_heading::west, {{0.0f, -1.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}}},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(genie::view_heading_name(c.heading));
+    em.set_view_direction(c.heading);
+    frame(ImVec2(-1.0f, -1.0f)); // lays the view out
+    // The gizmo's bounds about its origin (button, knobs, toggles), put 8 px
+    // from the view's bottom-left corner.
+    float left = 17.0f, bottom = 9.0f;
+    for (const genie::vec2 arm : c.arms) {
+      left = std::max({left, 12.0f - arm.x * 44.0f, 8.0f - arm.x * 100.0f});
+      bottom = std::max({bottom, 12.0f + arm.y * 44.0f, 8.0f + arm.y * 100.0f});
+    }
+    const genie::vec2 origin{item_min_.x + 8.0f + left, item_min_.y + 392.0f - bottom};
+    for (int axis = 0; axis < 3; ++axis) {
+      em.set_tile_slice(static_cast<genie::tile_axis>(axis), 0);
+      const genie::vec2 knob = origin + c.arms[axis] * 44.0f;
+      const genie::vec2 to = knob + c.arms[axis] * 18.0f;
+      frame(ImVec2(knob.x, knob.y));
+      frame(ImVec2(knob.x, knob.y), true);
+      frame(ImVec2(to.x, to.y), true);
+      frame(ImVec2(to.x, to.y));
+      EXPECT_EQ(em.tile_slice(static_cast<genie::tile_axis>(axis)), 2) << "axis " << axis;
+    }
+  }
 }
