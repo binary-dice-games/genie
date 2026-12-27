@@ -7,6 +7,7 @@
 #pragma once
 
 #include "src/assets/asset.hpp"
+#include "src/assets/load_pool.hpp"
 
 #include <context/context.hpp>
 
@@ -16,7 +17,6 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
-#include <future>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -49,7 +49,7 @@ using asset_manager_ptr = std::shared_ptr<asset_manager>;
  * @p klass via its registered factory (`dynamic::create_instance(ns, klass)`,
  * so the object comes back as its concrete registered C++ subtype), sets
  * `state = "loading"_key`, hands it back, and dispatches a background task
- * (`std::async(std::launch::async, ...)`) that calls the new instance's own
+ * (on a `load_pool` worker) that calls the new instance's own
  * `asset::load_contents()` -- each concrete asset kind knows how to load
  * itself; `asset_manager` only orchestrates caching, scheduling, and session
  * state, never per-type decode logic. Once that call returns, the task flips
@@ -135,6 +135,10 @@ class asset_manager : public bison::dynamic {
    * loaded).
    */
   void unload(const std::string& name, bison::key_t klass);
+
+  /// @brief Changes whenever `unload()` or `add()` may have replaced what a
+  ///        path loads. A caller keeping an `asset_ptr` asks again then.
+  uint64_t entries_epoch() const { return entries_epoch_.load(std::memory_order_acquire); }
 
   /**
    * @brief Register an already-built asset under @p path, replacing any
@@ -241,44 +245,35 @@ class asset_manager : public bison::dynamic {
   /// entries, even if two different classes happen to be requested for the
   /// same underlying path.
   using asset_collection = std::unordered_map<std::string, asset_ptr>;
-  mutable bison::synchronized<std::unordered_map<bison::key_t, asset_collection, bison::key_t, bison::key_t>>
-      assets_;
+  using asset_table = std::unordered_map<bison::key_t, asset_collection, bison::key_t, bison::key_t>;
+  mutable bison::synchronized<asset_table> assets_;
+  /// `assets_` entries by the path `load()` was given, so asking again for a
+  /// cached asset neither resolves the path nor takes a write lock (spec/66
+  /// CPU-8). Filled and cleared only while `assets_` is write locked;
+  /// cleared whenever `assets_` loses or replaces an entry.
+  mutable bison::synchronized<asset_table> by_path_;
+  std::atomic<uint64_t> entries_epoch_{0};
 
   /// In-flight guard, keyed by (class, resolved sandbox path): prevents a
   /// second decode task from starting for an asset that was `unload()`-ed
   /// and immediately re-`load()`-ed (same class and path) while its first
   /// decode is still running.
   ///
-  /// Held via `shared_ptr` (constructed once, independent of `*this`) rather
-  /// than as a plain member: the background task captures this shared_ptr
-  /// directly (not `asset_manager` itself) so it never needs a strong
-  /// reference back to the manager. Without this, a background task's own
-  /// temporary `asset_manager_ptr` could -- in a race with the caller
-  /// dropping its own reference -- end up being the *last* owner, making
-  /// that same task's thread run `~asset_manager()`, which would destroy
-  /// `pending_futures_` including this task's own still-running future --
-  /// a future destructor blocks until its task finishes, so a task
-  /// destroying its own future is a guaranteed self-join deadlock.
+  /// Held via `shared_ptr`: a load captures it, never `asset_manager` itself,
+  /// so no load can be the last owner of the manager and run its destructor
+  /// (which waits for every load) from a load thread.
   using in_flight_map = std::unordered_map<bison::key_t, std::unordered_set<std::string>, bison::key_t, bison::key_t>;
   std::shared_ptr<bison::synchronized<in_flight_map>> in_flight_ =
       std::make_shared<bison::synchronized<in_flight_map>>();
-
-  /// Retains every `std::async`-dispatched task's future: a `std::future`
-  /// returned by `std::async(std::launch::async, ...)` blocks in its own
-  /// destructor until the task finishes if it's the future's last owner, so
-  /// discarding the return value immediately (rather than keeping it alive
-  /// somewhere) would make `load()` synchronous again, defeating the whole
-  /// point. `load()` opportunistically prunes already-finished entries each
-  /// time it appends a new one, so this doesn't grow unbounded across a
-  /// session's lifetime. Only ever touched by the calling thread (`load()`),
-  /// never by the background task itself -- see `in_flight_`'s comment on
-  /// why the task must never reach back into `asset_manager`.
-  bison::synchronized<std::vector<std::future<void>>> pending_futures_;
 
   /// Same independent-lifetime reasoning as `in_flight_`: the background
   /// task increments this directly, so it must not require a strong
   /// reference back to `asset_manager`.
   std::shared_ptr<std::atomic<int>> decode_count_ = std::make_shared<std::atomic<int>>(0);
+
+  /// Runs the `load()` calls (spec/66 AST-4). Last, so that it is destroyed
+  /// (and has finished every load) before the members a load reads.
+  load_pool pool_;
 
   /// @brief Resolve @p path against `resource_dir_`, sandboxed exactly like
   ///        `wish::file_service`.

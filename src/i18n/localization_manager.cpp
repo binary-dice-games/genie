@@ -51,11 +51,6 @@ localization_manager_ptr localization_manager::instantiate(
 
 localization_manager::localization_manager(dynamic&& base) : dynamic(std::move(base)) {}
 
-void localization_manager::set_index_path(std::string path) {
-  index_path_ = std::move(path);
-  loaded_ = false;
-}
-
 std::shared_ptr<const localization_manager::tables> localization_manager::snapshot() const {
   if (!loaded_.load(std::memory_order_acquire)) {
     loaded_.store(true, std::memory_order_release);
@@ -347,26 +342,23 @@ bool localization_manager::has_asset_overrides() const {
   return !snapshot()->assets.empty();
 }
 
-void localize_mesh_images(scene& sc, const localization_manager& l10n) {
-  const bool overrides = l10n.has_asset_overrides();
-  sc.for_each_component<sprite_component>("SpriteComponent"_key, [&](layer&, object&, sprite_component& mesh) {
-    if (!overrides) {
-      if (mesh.localized_image())
-        mesh.set_localized_image(std::nullopt);
-      return;
-    }
-    const std::string& image = mesh.image();
-    if (image.empty()) {
-      if (mesh.localized_image())
-        mesh.set_localized_image(std::nullopt);
-      return;
-    }
-    std::string localized = l10n.resolve_asset(image);
-    if (localized == image)
+void localize_mesh_image(sprite_component& mesh, const localization_manager& l10n) {
+  const std::string& image = mesh.image();
+  if (!l10n.has_asset_overrides() || image.empty()) {
+    if (mesh.localized_image())
       mesh.set_localized_image(std::nullopt);
-    else
-      mesh.set_localized_image(std::move(localized));
-  });
+    return;
+  }
+  std::string localized = l10n.resolve_asset(image);
+  if (localized == image)
+    mesh.set_localized_image(std::nullopt);
+  else
+    mesh.set_localized_image(std::move(localized));
+}
+
+void localize_mesh_images(scene& sc, const localization_manager& l10n) {
+  sc.for_each_component<sprite_component>(
+      "SpriteComponent"_key, [&](layer&, object&, sprite_component& mesh) { localize_mesh_image(mesh, l10n); });
 }
 
 std::string localization_manager::resolve_asset(const std::string& path) const {

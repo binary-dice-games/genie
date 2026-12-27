@@ -178,6 +178,53 @@ target_include_directories(genie_baked PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE
 target_include_directories(genie_baked PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
 target_link_libraries(genie_baked PUBLIC bison genie_math)
 
+# ── Built-in shaders (spec/66 CLN-6) ─────────────────────────────────────────
+#
+# One body per shader in imgui/shaders/, written with the macros of
+# imgui/shaders/dialect.glsl. The GLSL 3.30 form sdl3_gl compiles at run time
+# is composed here into headers that gl_gbuffer_shaders.hpp and
+# post_builtin_shaders.hpp include; the SPIR-V form is composed and compiled by
+# glslc further down.
+set(genie_shader_source_dir ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders)
+set(genie_shader_text_dir ${CMAKE_CURRENT_BINARY_DIR}/shader_text)
+set(genie_compose_shader ${CMAKE_SOURCE_DIR}/cmake/compose_shader.cmake)
+
+# genie_gl_shader(<body name> <namespace> <constant>)
+function(genie_gl_shader name namespace constant)
+  set(out ${genie_shader_text_dir}/genie_shader_text/${name}.hpp)
+  add_custom_command(
+    OUTPUT "${out}"
+    COMMAND "${CMAKE_COMMAND}" -DPRELUDE=${genie_shader_source_dir}/dialect.glsl
+            -DBODY=${genie_shader_source_dir}/${name}.glsl -DOUT=${out} "-DVERSION=330 core"
+            -DNAMESPACE=bdg::genie::${namespace} -DNAME=${constant} -P ${genie_compose_shader}
+    DEPENDS ${genie_shader_source_dir}/dialect.glsl ${genie_shader_source_dir}/${name}.glsl
+            ${genie_compose_shader}
+    VERBATIM)
+  set_property(GLOBAL APPEND PROPERTY genie_gl_shader_headers "${out}")
+endfunction()
+
+genie_gl_shader(geometry.vert gl_gbuffer_shaders kGeometryVertSrc)
+genie_gl_shader(geometry.frag gl_gbuffer_shaders kGeometryFragSrc)
+genie_gl_shader(lighting.vert gl_gbuffer_shaders kLightingVertSrc)
+genie_gl_shader(lighting.frag gl_gbuffer_shaders kLightingFragSrc)
+genie_gl_shader(shadow_stamp.vert gl_gbuffer_shaders kShadowStampVertSrc)
+genie_gl_shader(shadow_stamp_ground.frag gl_gbuffer_shaders kShadowStampGroundFragSrc)
+genie_gl_shader(shadow_stamp_receive.frag gl_gbuffer_shaders kShadowStampReceiveFragSrc)
+genie_gl_shader(shadow_erase.frag gl_gbuffer_shaders kShadowEraseFragSrc)
+genie_gl_shader(shadow_blur.frag gl_gbuffer_shaders kShadowBlurFragSrc)
+genie_gl_shader(post_compose.frag post_builtin_shaders kComposeFragSrc)
+genie_gl_shader(post_region.frag post_builtin_shaders kRegionFragSrc)
+genie_gl_shader(post_resolve.frag post_builtin_shaders kResolveFragSrc)
+genie_gl_shader(post_present.frag post_builtin_shaders kPresentFragSrc)
+genie_gl_shader(aux_pass.vert post_builtin_shaders kAuxVertSrc)
+genie_gl_shader(aux_pass.frag post_builtin_shaders kAuxFragSrc)
+
+get_property(genie_gl_shader_headers GLOBAL PROPERTY genie_gl_shader_headers)
+add_custom_target(genie_shader_text_headers DEPENDS ${genie_gl_shader_headers})
+add_library(genie_shader_text INTERFACE)
+target_include_directories(genie_shader_text INTERFACE ${genie_shader_text_dir})
+add_dependencies(genie_shader_text genie_shader_text_headers)
+
 if(NOT GENIE_PLAYER_ONLY)
 # Build-time asset baking pipeline (spec/13_asset_toolchains/DESIGN.md): scans a
 # source-asset tree (assets/) for .meta files and bakes each stale one via a
@@ -275,7 +322,7 @@ if(NOT GENIE_RELOCATABLE)
   set_source_files_properties(toolchains/importer.cpp PROPERTIES
     COMPILE_DEFINITIONS GENIE_IMPORTERS_DIR="${CMAKE_SOURCE_DIR}/tools/import")
 endif()
-target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n)
+target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n genie_shader_text)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
 # packing, thumbnail downscale respectively) to pack source images into
@@ -374,6 +421,8 @@ add_library(genie_core STATIC
   server/new_project.cpp
   assets/asset.hpp
   assets/asset.cpp
+  assets/load_pool.hpp
+  assets/load_pool.cpp
   assets/prefab_asset.hpp
   assets/prefab_asset.cpp
   assets/texture_asset.hpp
@@ -678,11 +727,38 @@ add_library(genie_core STATIC
   render/video_settings.cpp
   imgui/genie_ui_renderer.hpp
   imgui/genie_ui_renderer.cpp
+  imgui/viewport_common.hpp
+  imgui/viewport_common.cpp
+  imgui/viewport_editor.hpp
+  imgui/viewport_picking.cpp
+  imgui/viewport_input.cpp
+  imgui/viewport_interact.cpp
+  imgui/scene_gizmos.cpp
+  imgui/scene_overlays.cpp
+  imgui/tile_tools.cpp
+  imgui/sketch_overlay.cpp
+  imgui/curve_overlay.cpp
+  render/geometry_batch.hpp
+  core/hash.hpp
+  core/revision.hpp
+  render/builtin_shaders.hpp
+  render/builtin_shaders.cpp
+  render/fullscreen_quad.hpp
+  render/geometry_batch.cpp
+  render/quad_emitters.hpp
+  render/text_quads.cpp
+  render/particle_quads.cpp
+  render/tile_quads.cpp
+  render/viewport_pipelines.hpp
+  render/viewport_pipelines.cpp
+  server/session_tick.cpp
   imgui/shadow_pass.hpp
   imgui/shadow_pass.cpp
   imgui/occlusion_pass.hpp
   imgui/occlusion_pass.cpp
   imgui/pipeline_guard.hpp
+  imgui/pipeline_library.hpp
+  imgui/render_settings.hpp
   imgui/pipeline_guard.cpp
   imgui/post_processing.hpp
   imgui/post_processing.cpp
@@ -731,7 +807,7 @@ add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf)
+target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf genie_shader_text)
 # Script debugger endpoint (spec/58_script_debugger): the per-process
 # service script_manager registers every scripted session with.
 if(GENIE_ENABLE_SCRIPT_DEBUGGER)
@@ -838,55 +914,35 @@ if(GENIE_ENABLE_SDL3_GPU)
   set(genie_shader_gen_dir ${CMAKE_CURRENT_BINARY_DIR}/genie_shaders)
   file(MAKE_DIRECTORY ${genie_shader_gen_dir})
 
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/geometry.vert.glsl vertex
-    geometry_vert_spv_bytes ${genie_shader_gen_dir}/geometry_vert_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/geometry.frag.glsl fragment
-    geometry_frag_spv_bytes ${genie_shader_gen_dir}/geometry_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.vert.glsl vertex
-    lighting_vert_spv_bytes ${genie_shader_gen_dir}/lighting_vert_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/lighting.frag.glsl fragment
-    lighting_frag_spv_bytes ${genie_shader_gen_dir}/lighting_frag_spv.h)
-  # Shadow pass (spec/33_2d_shadows/DESIGN.md).
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_stamp.vert.glsl vertex
-    shadow_stamp_vert_spv_bytes ${genie_shader_gen_dir}/shadow_stamp_vert_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_stamp_ground.frag.glsl fragment
-    shadow_stamp_ground_frag_spv_bytes ${genie_shader_gen_dir}/shadow_stamp_ground_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_stamp_receive.frag.glsl fragment
-    shadow_stamp_receive_frag_spv_bytes ${genie_shader_gen_dir}/shadow_stamp_receive_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_erase.frag.glsl fragment
-    shadow_erase_frag_spv_bytes ${genie_shader_gen_dir}/shadow_erase_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/shadow_blur.frag.glsl fragment
-    shadow_blur_frag_spv_bytes ${genie_shader_gen_dir}/shadow_blur_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/text.frag.glsl fragment
-    text_frag_spv_bytes ${genie_shader_gen_dir}/text_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux_pass.vert.glsl vertex
-    aux_vert_spv_bytes ${genie_shader_gen_dir}/aux_vert_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/aux_pass.frag.glsl fragment
-    aux_frag_spv_bytes ${genie_shader_gen_dir}/aux_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_compose.frag.glsl fragment
-    post_compose_frag_spv_bytes ${genie_shader_gen_dir}/post_compose_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_resolve.frag.glsl fragment
-    post_resolve_frag_spv_bytes ${genie_shader_gen_dir}/post_resolve_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_present.frag.glsl fragment
-    post_present_frag_spv_bytes ${genie_shader_gen_dir}/post_present_frag_spv.h)
-  genie_compile_shader_to_header(
-    ${CMAKE_CURRENT_SOURCE_DIR}/imgui/shaders/post_region.frag.glsl fragment
-    post_region_frag_spv_bytes ${genie_shader_gen_dir}/post_region_frag_spv.h)
+  # Each body behind the dialect prelude, as glslc reads it (spec/66 CLN-6).
+  foreach(shader
+      geometry:vert geometry:frag lighting:vert lighting:frag
+      shadow_stamp:vert shadow_stamp_ground:frag shadow_stamp_receive:frag
+      shadow_erase:frag shadow_blur:frag aux_pass:vert aux_pass:frag
+      post_compose:frag post_resolve:frag post_present:frag post_region:frag)
+    string(REPLACE ":" ";" shader_parts ${shader})
+    list(GET shader_parts 0 name)
+    list(GET shader_parts 1 stage)
+    set(body ${genie_shader_source_dir}/${name}.${stage}.glsl)
+    set(composed ${genie_shader_gen_dir}/${name}.${stage}.glsl)
+    add_custom_command(
+      OUTPUT "${composed}"
+      COMMAND "${CMAKE_COMMAND}" -DPRELUDE=${genie_shader_source_dir}/dialect.glsl
+              -DBODY=${body} -DOUT=${composed} -DVERSION=450 -P ${genie_compose_shader}
+      DEPENDS ${genie_shader_source_dir}/dialect.glsl ${body} ${genie_compose_shader}
+      VERBATIM)
+    set(variable ${name}_${stage})
+    if(name STREQUAL "aux_pass")
+      set(variable aux_${stage})
+    endif()
+    if(stage STREQUAL "vert")
+      set(stage_name vertex)
+    else()
+      set(stage_name fragment)
+    endif()
+    genie_compile_shader_to_header(
+      ${composed} ${stage_name} ${variable}_spv_bytes ${genie_shader_gen_dir}/${variable}_spv.h)
+  endforeach()
 
   # wish's own imgui_core target only compiles imgui_impl_sdl3.cpp/
   # imgui_impl_sdlrenderer3.cpp (extern/wish/CMakeLists.txt) -- the vendored
@@ -917,7 +973,6 @@ if(GENIE_ENABLE_SDL3_GPU)
     ${genie_shader_gen_dir}/shadow_stamp_receive_frag_spv.h
     ${genie_shader_gen_dir}/shadow_erase_frag_spv.h
     ${genie_shader_gen_dir}/shadow_blur_frag_spv.h
-    ${genie_shader_gen_dir}/text_frag_spv.h
     ${genie_shader_gen_dir}/aux_vert_spv.h
     ${genie_shader_gen_dir}/aux_frag_spv.h
     ${genie_shader_gen_dir}/post_compose_frag_spv.h
@@ -933,9 +988,8 @@ endif()
 # "`sdl3_gl_renderer`" section) -- a sibling to sdl3_gpu_renderer above for
 # environments with a working OpenGL stack but no Vulkan driver (e.g. WSL), ON
 # by default (GENIE_ENABLE_SDL3_GL, top-level CMakeLists.txt). Unlike
-# GENIE_ENABLE_SDL3_GPU, no shader-compile step is needed: its GLSL
-# (src/render/gl_gbuffer_shaders.hpp) is hand-authored text compiled at runtime,
-# so this block needs no glslc dependency.
+# GENIE_ENABLE_SDL3_GPU, its GLSL is compiled at run time, from the text
+# composed above ("Built-in shaders"), so this block needs no glslc.
 if(GENIE_ENABLE_SDL3_GL)
   find_package(OpenGL REQUIRED)
 
@@ -1029,7 +1083,7 @@ target_link_libraries(genie_core PRIVATE genie_theora Vorbis::vorbis Ogg::ogg)
 if(GENIE_PLAYER_ONLY)
   get_target_property(genie_player_sources genie_core SOURCES)
   list(FILTER genie_player_sources EXCLUDE REGEX
-      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/media_preview|imgui/string_table_editor|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|particle/curve_editor_element|packaging/package_builder\\.")
+      "editor/|imgui/thumbnail_generator|imgui/timeline_renderer|imgui/memory_bar|imgui/asset_preview|imgui/media_preview|imgui/string_table_editor|imgui/sprite_pivot_editor|imgui/atlas_coverage_map|imgui/tileset_editor|imgui/scene_preview_cache|imgui/world_view|imgui/viewport_editor|imgui/viewport_interact|imgui/scene_gizmos|imgui/scene_overlays|imgui/tile_tools|imgui/sketch_overlay|imgui/curve_overlay|particle/curve_editor_element|packaging/package_builder\\.")
   set_property(TARGET genie_core PROPERTY SOURCES ${genie_player_sources})
   target_sources(genie_core PRIVATE
     editor/editor_icons.cpp

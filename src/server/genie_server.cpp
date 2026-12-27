@@ -47,7 +47,7 @@ void server::start(
   register_engine_classes();
   init_extensions(); // before any session is accepted
   // Render rate cap (config "render.fps", default 60).
-  set_max_fps(config::get_as<int32_t>("render.fps", 60));
+  set_max_fps(effective_fps_cap(config::get_as<int32_t>("render.fps", 60)));
   {
     std::lock_guard<std::mutex> lk{pump_mtx_};
     pump_stop_ = false;

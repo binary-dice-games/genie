@@ -40,25 +40,32 @@ class texture_asset : public asset {
   }
 
   /// @brief Set the resolved GPU texture handle once uploaded.
-  void set_texture_id(ImTextureID id) { texture_id_ = id; }
+  /// @param epoch  `deferred_capable_renderer::texture_epoch()` it was got at.
+  void set_texture_id(ImTextureID id, uint64_t epoch = 0) {
+    texture_id_ = id;
+    texture_epoch_ = epoch;
+  }
+
+  /// @brief The epoch `texture_id()` was got at; a later one means the
+  ///        handle may be released.
+  uint64_t texture_epoch() const { return texture_epoch_; }
 
   /// @brief The resolved GPU texture handle, or `0` if not yet uploaded.
   ImTextureID texture_id() const { return texture_id_; }
 
   /**
-   * @brief Validate that @p resolved_path decodes as an image via `stb_image`.
+   * @brief Validate that @p resolved_path is an image `stb_image` knows.
    *
-   * Mirrors `web_renderer::get_or_load_texture()`'s own read-then-decode
-   * step: reads the whole file into memory, decodes it, then immediately
-   * frees the decoded pixels. GPU upload happens later, synchronously on the
-   * render thread, via that same `get_or_load_texture()`-style cache, which
-   * re-decodes from this same sandboxed path -- this method's only job is to
-   * determine whether the file is a valid, decodable image.
+   * Reads the header only (`stbi_info_from_memory()`): the pixels are decoded
+   * once, by the scene loader or by the renderer's `get_or_load_texture()`,
+   * which reads this same sandboxed path. A file damaged past its header
+   * therefore loads here and fails at upload.
    */
   bool load_contents(const std::filesystem::path& resolved_path) override;
 
  private:
   ImTextureID texture_id_ = 0;
+  uint64_t texture_epoch_ = 0;
 };
 
 /**

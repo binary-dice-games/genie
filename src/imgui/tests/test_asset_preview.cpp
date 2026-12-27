@@ -6,7 +6,9 @@
 // preview, and the thumbnails of the demo's whole library.
 #include "src/imgui/tests/render_backend_fixture.hpp"
 
+#include "src/baked/baked_file.hpp"
 #include "src/baked/baked_postfx.hpp"
+#include "src/editor/asset_preview_scene.hpp"
 #include "src/imgui/asset_preview.hpp"
 #include "src/imgui/post_processing.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
@@ -16,6 +18,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 
@@ -513,6 +517,23 @@ TEST_P(AssetPreviewTest, EveryDemoEffectAndShaderHasItsOwnThumbnail) {
   for (auto a = pictures.begin(); a != pictures.end(); ++a)
     for (auto b = std::next(a); b != pictures.end(); ++b)
       EXPECT_GT(difference(a->second, b->second), 0.3) << a->first << " looks like " << b->first;
+}
+
+// A build writes the preview's art into the project once; a later build may
+// read another format, and the preview is empty if the old file stays.
+TEST(AssetPreviewArt, AFileLeftByAnEarlierBuildIsRewritten) {
+  const std::filesystem::path dir = std::filesystem::temp_directory_path() / "genie_preview_art_test";
+  std::filesystem::remove_all(dir);
+  genie::install_preview_art(dir);
+  const std::filesystem::path atlas = dir / "genie" / "preview_v1" / "preview.atlas";
+  const std::vector<uint8_t> current = bdg::genie::baked::read_file(atlas);
+  std::vector<uint8_t> old = current;
+  old[4] = 2; // the format version
+  std::ofstream(atlas, std::ios::binary).write(reinterpret_cast<const char*>(old.data()), old.size());
+
+  genie::install_preview_art(dir);
+  EXPECT_EQ(bdg::genie::baked::read_file(atlas), current);
+  std::filesystem::remove_all(dir);
 }
 
 INSTANTIATE_TEST_SUITE_P(Backends, AssetPreviewTest, ::testing::ValuesIn(test::kBackends), test::backend_name);

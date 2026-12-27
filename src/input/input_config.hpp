@@ -22,14 +22,6 @@ namespace bdg::genie {
 input_action_map_ptr build_action_map(const baked::input_map_record& record);
 
 /**
- * @brief Parse one already-parsed bison `dynamic` (an `{"name": ...,
- * "actions": [...]}` object) into an `input_action_map`.
- * @throws std::runtime_error naming the offending map/action/binding and
- *         field (see `baked::input_map_from_dynamic()`).
- */
-input_action_map_ptr parse_action_map(const bison::dynamic& raw);
-
-/**
  * @brief Parse a JSON document shaped `{"action_maps": [ {...}, ... ]}`
  * into one `input_action_map` per element (tests and tools; the engine
  * loads baked `.inputmap` files).

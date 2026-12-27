@@ -10,7 +10,6 @@
 #include <cstddef>
 
 #include "src/math/rect.hpp"
-#include "src/math/simd_config.hpp"
 #include "src/math/vec2.hpp"
 
 namespace bdg::genie {
@@ -75,23 +74,6 @@ struct transform2d {
     return {m00 * dir.x + m01 * dir.y, m10 * dir.x + m11 * dir.y};
   }
 
-  /// @brief Applies this transform to `count` points — the common case
-  /// when transforming every vertex of a mesh by one world matrix. Two
-  /// points (4 floats: x0,y0,x1,y1) fit in one SSE2 register, so on x86-64
-  /// this processes points in pairs instead of one at a time; falls back
-  /// to a scalar loop where SSE2 isn't available. `in` and `out` may be
-  /// the same pointer (in-place); partial overlap is not supported.
-  void apply_batch(const vec2* in, vec2* out, std::size_t count) const {
-    apply_batch_impl(in, out, count, /*apply_translation=*/true);
-  }
-
-  /// @brief Same as `apply_batch`, but ignores translation (for
-  /// direction/normal vectors rather than points).
-  void apply_vector_batch(const vec2* in, vec2* out,
-                           std::size_t count) const {
-    apply_batch_impl(in, out, count, /*apply_translation=*/false);
-  }
-
   /// @brief The world-space AABB of `r` transformed by this transform
   /// (rotation-aware: transforms `r`'s center and half-extent rather than
   /// naively re-wrapping the transformed min/max corners, which would be
@@ -105,47 +87,15 @@ struct transform2d {
     return {new_center - new_half, new_center + new_half};
   }
 
-  /// @brief `transform_rect` applied to `count` rects — used when
-  /// rebuilding a layer's quad-tree, where every mesh cell's world AABB is
-  /// recomputed from the same world matrix. Each rect's center and
-  /// half-extent (4 floats total) fill one SSE2 register, so the matrix
-  /// multiply-add is vectorized per rect the same way `apply_batch`
-  /// vectorizes it per point pair; falls back to a scalar loop otherwise.
-  void transform_rect_batch(const rect* in, rect* out,
-                             std::size_t count) const {
-#if defined(GENIE_MATH_SSE2)
-    // Lanes 0,1 carry the center (needs translation); lanes 2,3 carry the
-    // half-extent (needs the matrix's absolute value, no translation) —
-    // both by construction below.
-    __m128 row0 = _mm_setr_ps(m00, m10, std::abs(m00), std::abs(m10));
-    __m128 row1 = _mm_setr_ps(m01, m11, std::abs(m01), std::abs(m11));
-    __m128 trans = _mm_setr_ps(tx, ty, 0.0f, 0.0f);
-
-    for (std::size_t i = 0; i < count; ++i) {
-      vec2 center = (in[i].min + in[i].max) * 0.5f;
-      vec2 half = (in[i].max - in[i].min) * 0.5f;
-      __m128 p = _mm_setr_ps(center.x, center.y, half.x, half.y);
-      __m128 xx = _mm_shuffle_ps(p, p, _MM_SHUFFLE(2, 2, 0, 0));
-      __m128 yy = _mm_shuffle_ps(p, p, _MM_SHUFFLE(3, 3, 1, 1));
-      __m128 result = _mm_add_ps(
-          _mm_add_ps(_mm_mul_ps(xx, row0), _mm_mul_ps(yy, row1)), trans);
-      alignas(16) float r_out[4];
-      _mm_store_ps(r_out, result);
-      out[i] = {{r_out[0] - r_out[2], r_out[1] - r_out[3]},
-                {r_out[0] + r_out[2], r_out[1] + r_out[3]}};
-    }
-#else
-    for (std::size_t i = 0; i < count; ++i) out[i] = transform_rect(in[i]);
-#endif
-  }
-
-  /// @brief The inverse transform. Undefined if the linear part is
+  /// @brief The inverse transform. The identity if the linear part is
   /// singular (zero determinant).
   transform2d inverse() const {
     float det = m00 * m11 - m01 * m10;
+    transform2d result;
+    if (det < 1e-12f && det > -1e-12f)
+      return result;
     float inv_det = 1.0f / det;
 
-    transform2d result;
     result.m00 = m11 * inv_det;
     result.m01 = -m01 * inv_det;
     result.m10 = -m10 * inv_det;
@@ -155,37 +105,6 @@ struct transform2d {
     return result;
   }
 
- private:
-  void apply_batch_impl(const vec2* in, vec2* out, std::size_t count,
-                         bool apply_translation) const {
-#if defined(GENIE_MATH_SSE2)
-    // p holds two interleaved points (x0,y0,x1,y1) per load, matching
-    // vec2's in-memory layout. xx/yy deinterleave each point's x and y
-    // into their own lanes so the whole pair can be transformed with one
-    // multiply-add per matrix row instead of two.
-    __m128 row0 = _mm_setr_ps(m00, m10, m00, m10);
-    __m128 row1 = _mm_setr_ps(m01, m11, m01, m11);
-    __m128 trans = apply_translation ? _mm_setr_ps(tx, ty, tx, ty)
-                                      : _mm_setzero_ps();
-
-    std::size_t i = 0;
-    for (; i + 2 <= count; i += 2) {
-      __m128 p = _mm_loadu_ps(reinterpret_cast<const float*>(in + i));
-      __m128 xx = _mm_shuffle_ps(p, p, _MM_SHUFFLE(2, 2, 0, 0));
-      __m128 yy = _mm_shuffle_ps(p, p, _MM_SHUFFLE(3, 3, 1, 1));
-      __m128 result = _mm_add_ps(
-          _mm_add_ps(_mm_mul_ps(xx, row0), _mm_mul_ps(yy, row1)), trans);
-      _mm_storeu_ps(reinterpret_cast<float*>(out + i), result);
-    }
-    for (; i < count; ++i) {
-      out[i] = apply_translation ? apply(in[i]) : apply_vector(in[i]);
-    }
-#else
-    for (std::size_t i = 0; i < count; ++i) {
-      out[i] = apply_translation ? apply(in[i]) : apply_vector(in[i]);
-    }
-#endif
-  }
 };
 
 } // namespace bdg::genie

@@ -34,7 +34,13 @@ subscription_id event_manager::subscribe(key_t channel, key_t source_id, event_h
 subscription_id event_manager::subscribe_impl(key_t channel, std::optional<key_t> source_filter,
                                                 event_handler handler) {
   subscription_id id = next_id_.fetch_add(1, std::memory_order_relaxed);
-  (*subscribers_.wlock())[channel].push_back(subscriber{id, source_filter, std::move(handler)});
+  {
+    auto lk = subscribers_.wlock();
+    subscriber_list& list = (*lk)[channel];
+    auto next = list ? std::make_shared<std::vector<subscriber>>(*list) : std::make_shared<std::vector<subscriber>>();
+    next->push_back(subscriber{id, source_filter, std::move(handler)});
+    list = std::move(next);
+  }
   (*channel_of_.wlock())[id] = channel;
   return id;
 }
@@ -52,9 +58,11 @@ void event_manager::unsubscribe(subscription_id id) {
 
   auto lk = subscribers_.wlock();
   auto it = lk->find(channel);
-  if (it == lk->end())
+  if (it == lk->end() || !it->second)
     return;
-  std::erase_if(it->second, [id](const subscriber& s) { return s.id == id; });
+  auto next = std::make_shared<std::vector<subscriber>>(*it->second);
+  std::erase_if(*next, [id](const subscriber& s) { return s.id == id; });
+  it->second = std::move(next);
 }
 
 bool event_manager::is_subscribed(subscription_id id) const {
@@ -81,22 +89,23 @@ void event_manager::dispatch(const channel_set& channels) {
   if (matched.empty())
     return;
 
-  // Snapshot the subscriber table outside the pending-event lock, then
-  // release this lock too before invoking any handler -- so a handler is
-  // free to call send()/subscribe()/unsubscribe() (which each take one of
-  // these two locks) without deadlocking on a lock this thread already
-  // holds.
-  subscriber_map snapshot;
+  // Take each event's subscriber list before any handler runs, then release
+  // the lock: a handler is free to call send()/subscribe()/unsubscribe(), and
+  // what it subscribes is not part of this batch.
+  std::vector<subscriber_list> lists(matched.size());
   {
     auto lk = subscribers_.rlock();
-    snapshot = *lk;
+    for (size_t i = 0; i < matched.size(); ++i) {
+      if (auto it = lk->find(matched[i].channel); it != lk->end())
+        lists[i] = it->second;
+    }
   }
 
-  for (const auto& e : matched) {
-    auto it = snapshot.find(e.channel);
-    if (it == snapshot.end())
+  for (size_t i = 0; i < matched.size(); ++i) {
+    if (!lists[i])
       continue;
-    for (const auto& sub : it->second) {
+    const event& e = matched[i];
+    for (const auto& sub : *lists[i]) {
       if (!sub.source_filter.has_value() || sub.source_filter->id == e.source_id.id)
         sub.handler(e);
     }

@@ -17,6 +17,7 @@ using namespace bdg::bison;
 
 void animated_sprite_component::set_image(const std::string& reference, asset_manager& manager) {
   *ensured_field(*this, image_field_, "image"_key) = reference;
+  queue_sprite_sync();
   source(manager);
 }
 

@@ -34,7 +34,7 @@ network_component* net_of(object& obj) {
 }
 
 pose_component* pose_of(const object& obj) {
-  return dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  return obj.component_as<pose_component>();
 }
 
 vec2 position_of(const object& obj) {

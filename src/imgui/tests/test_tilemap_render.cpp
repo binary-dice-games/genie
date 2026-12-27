@@ -338,9 +338,9 @@ shadow_draw_counts count_shadow_draws(const mock_deferred_renderer& r) {
     const genie::gpu_pipeline_desc* desc = r.pipeline_desc(d.pipeline);
     if (!desc)
       continue;
-    if (desc->effective_blend() == genie::gpu_blend_mode::Erase)
+    if (desc->blend_mode == genie::gpu_blend_mode::Erase)
       ++n.erase;
-    else if (desc->effective_blend() == genie::gpu_blend_mode::Max)
+    else if (desc->blend_mode == genie::gpu_blend_mode::Max)
       ++(d.textures.size() == 2 ? n.receive : n.ground);
   }
   return n;
@@ -1051,8 +1051,8 @@ TEST_F(TilemapRenderTest, AmbientOcclusionCarriesTheMapsAlphaAndSkipsGlowingMaps
         strongest = std::max(strongest, q.v0.a);
     return strongest;
   };
-  EXPECT_NEAR(bands(1.0f, 0.0f), 0.75f, 1e-5f); // the inner corner at strength 0.5
-  EXPECT_NEAR(bands(0.5f, 0.0f), 0.375f, 1e-5f);
+  EXPECT_NEAR(bands(1.0f, 0.0f), 0.75f, 1.0f / 255.0f); // the inner corner at strength 0.5
+  EXPECT_NEAR(bands(0.5f, 0.0f), 0.375f, 1.0f / 255.0f); // 8-bit alpha
   EXPECT_NEAR(bands(1.0f, 1.0f), 0.0f, 1e-5f);
 }
 
@@ -1077,7 +1077,7 @@ TEST_F(TilemapRenderTest, AmbientOcclusionFollowsTheFloorInTurnedAndPerspectiveV
       int found = 0;
       for (const auto& q : render({24, 24}))
         found += is_band(q) && std::abs(q.p1.x - corner.x) < 0.05f && std::abs(q.p1.y - corner.y) < 0.05f &&
-            std::abs(q.v0.a - 0.75f) < 1e-4f;
+            std::abs(q.v0.a - 0.75f) < 1.0f / 255.0f;
       EXPECT_GE(found, 1) << direction << " " << perspective;
     }
 }
@@ -1094,7 +1094,9 @@ TEST_F(TilemapRenderTest, AmbientOcclusionStaysOnTheCellOfAnOversizedImage) {
   });
   const auto quads = render({24, 24});
   ASSERT_EQ(quads.size(), 4u); // each with one band along the shared line
-  const auto wall = std::find_if(quads.begin(), quads.end(), [](const auto& q) { return !is_band(q) && q.v0.v == 0.0f && q.uv1.x == 0.5f; });
+  const auto wall = std::find_if(quads.begin(), quads.end(), [](const auto& q) {
+    return !is_band(q) && q.v0.v == 0.0f && std::abs(q.uv1.x - 0.5f) < 1e-4f;
+  });
   ASSERT_NE(wall, quads.end());
   const auto& band = *(wall + 1);
   ASSERT_TRUE(is_band(band));

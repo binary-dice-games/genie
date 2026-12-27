@@ -9,6 +9,8 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -98,6 +100,24 @@ class asset : public bison::cloneable_dynamic<asset> {
     return std::unique_lock<std::shared_mutex>{mutex_};
   }
 
+  /**
+   * @brief How often the contents have been read: 0 before the first load,
+   *        then one more after every load and reload (spec/66 AST-3).
+   *
+   * Whoever caches something derived from an asset compares this to know when
+   * to make it again. Reloads run under the session's write lock, so a reader
+   * on the render thread never sees one half done; a reader on another thread
+   * takes `read_lock()`.
+   */
+  uint64_t content_generation() const {
+    return content_generation_.load(std::memory_order_acquire);
+  }
+
+  /// @brief Count a load. Called after `load_contents()`, under `write_lock()`.
+  void mark_content_changed() {
+    content_generation_.fetch_add(1, std::memory_order_acq_rel);
+  }
+
   /// @brief Read the `"state"` field under `read_lock()` -- see this
   ///        class's "Thread safety" doc comment. Prefer this over reading
   ///        `"state"_key` directly whenever the asset may still be loading.
@@ -108,6 +128,7 @@ class asset : public bison::cloneable_dynamic<asset> {
 
  private:
   mutable std::shared_mutex mutex_;
+  std::atomic<uint64_t> content_generation_{0};
 };
 
 /// @brief Convenience alias, mirroring `file_service_ptr`/`style_service_ptr`.

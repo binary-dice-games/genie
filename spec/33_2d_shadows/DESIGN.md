@@ -187,6 +187,11 @@ standing at the foot of a tree's shadow is shadowed exactly at the texels whose
 ray to the light crosses the tree card; a wall behind it carries the shadow
 at the wall's own height; floor behind the wall gets none.
 
+The order only matters between cells that overlap on screen, so the pass
+collects cells whose cards do not overlap and draws all their erases, then all
+their receiver stamps (spec/66 LGT-2): a few draws instead of two per cell.
+Within the stamps the order is free (`max` blending).
+
 Cells that do not erase: floor-class cells (`"Flat"` sprites and tilemaps),
 particles, text. A `Flat` tilemap receives floor stamps (its tiles are the
 floor) and casts nothing. Every tile of an `Upright` tilemap is an upright
@@ -369,7 +374,7 @@ shadow, like a non-receiving sprite).
 
 | Surface | Change |
 |---|---|
-| `gpu_pipeline_desc` | `blend_enabled` stays ("over", spec 28 3.3). New `blend_mode` enum `{None, Over, Max, Erase}`; `blend_enabled == true` equals `Over`. |
+| `gpu_pipeline_desc` | `blend_mode` enum `{None, Over, Max, Erase}` (`Over` is spec 28 3.3's). |
 | `gpu_pass_desc` | New `slot` (default 0): passes of one shape with different slots get separate targets (mask = 1, blur = 2 and 3). |
 | `gpu_light_uniform` | `pos.w` = shadow channel, `dir.w` = shadow strength (no size change). |
 | lighting shader | Third sampler (set 2 binding 2): the shadow mask. |
@@ -415,9 +420,16 @@ degenerate case (light parallel to the sprite) is handled by fading.
 Computing one flat floor shadow and drawing it over everything was the
 rejected "flat look". Computing per surface, in draw order, means the shadow
 mask has the same occlusion rules as the picture. The costs are one erase quad
-per upright cell touched by a shadow and one stamp draw per `(caster, receiver)`
-pair. Both are bounded by culling (section 7) and the pair count by
-`render.shadow_max_casters`.
+per upright cell touched by a shadow and one stamp per `(caster, receiver)`
+pair, batched into draws as above. Both are bounded by culling (section 7)
+and the pair count by `render.shadow_max_casters`.
+
+Most pairs cast nothing, so they are rejected before the caster is projected
+strip by strip. A grid per light holds, for each caster, the ground its
+shadow can cross a card's feet line on; a receiver looks only at the casters
+of the cells along its own line. For each of those, the direction and the four
+corners of the card shadow decide: behind the card, faded out, or outside the
+card. These tests are exact, so the mask is the same as without them.
 
 ### 6.4 Mask per channel, half resolution
 
@@ -489,7 +501,7 @@ property stays future work (section 9).
   `Flat` map never casts; an `Upright` casting map adds the pass with ground,
   erase and tile-on-tile receive stamps and writes the upright facing flag; a
   single tile never receives its own shadow.
-- **Screenshot tests** (`tests/test_demo_shadows.cpp`, both backends, via the
+- **Screenshot tests** (`tests/test_demo_lighting.cpp`, both backends, via the
   automation readback; `GENIE_DEMO_SCREENSHOT_DIR` keeps PNGs): lit versus
   shadowed pixel behind a caster; shadow shorter under a higher light;
   shadow on a wall at the wall's height and **absent** from the floor behind

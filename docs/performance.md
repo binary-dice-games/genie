@@ -68,7 +68,7 @@ usually comes from the last page of a multi-page atlas.
 |---|---|
 | Advice | Problems found over the window, most severe first, each with the number behind it. Needs 30 frames. |
 | Scene | Objects, drawable and visible after culling (approximate for drawable), tiles, glyphs, per-layer counts. |
-| Draw | Draw calls (full-screen, shadow and post passes included), render passes, triangles, batch breaks by cause, overdraw (1 = each pixel once), GPU time (`sdl3_gl` desktop only). |
+| Draw | Draw calls (full-screen, shadow and post passes included), GPU submits (`sdl3_gpu`; a handful per frame), render passes, triangles, batch breaks by cause, overdraw (1 = each pixel once), GPU time (`sdl3_gl` desktop only). |
 | Textures & memory | Textures bound and resident, texture and render-target memory, assets loading, process memory (Windows, Linux). |
 | Particles, physics & logic | Emitters, particles, bodies, contacts, substeps, nav tasks pending (path requests and bakes waiting on the navigation thread: a growing number means requests outpace it), scripts, coroutines, sounds, videos. |
 | Lights & post | Lights, shadow lights and casters, lights dropped by the shadow limit, post passes. |
@@ -86,6 +86,9 @@ Project settings or the `--config` file:
 | `perf.texture_budget_mb` | `512` | Texture memory that triggers advice. |
 | `perf.memory_budget_mb` | `0` | System memory budget of the usage bar (0: none). |
 | `perf.gpu_memory_budget_mb` | `0` | GPU memory budget of the usage bar (0: none). |
+| `render.batch_textures` | `16` | Textures one draw of the geometry pass may sample (2-16). 1 draws once per change of texture, to compare against. |
+| `render.keep_textures` | `false` | Keep every texture once loaded. |
+| `render.texture_idle_seconds` | `10` | A texture nothing drew for this long, and no loaded scene lists, is released; it is loaded again when used. |
 | `physics.workers` | `1` | Threads that solve each physics step, the main one included (0: min(cores - 1, 4)). Pays only for worlds of many thousands of awake bodies; results are identical with any count. |
 | `perf.advice.*` | | `draw_calls` 200, `batch_breaks` 50, `overdraw` 4, `particles` 5000, `top_cost_share` 0.2, `script_ms` 2, `hitch_ratio` 2, `hitch_min_ms` 4, `present_share` 0.5. |
 

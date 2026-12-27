@@ -306,7 +306,7 @@ reachable via a jump edge within the scene's own configured
 `jump_height`/`jump_distance`).
 
 `test_nav_mesh_editor_window.cpp` (in `genie_editor_tests`; mirroring
-`test_hierarchy_window.cpp`/`test_transform_toolbar.cpp`; built on the
+`test_hierarchy_window.cpp`; built on the
 shared `GenieSessionTest` fixture, `src/server/tests/genie_server_test_fixture.hpp`:
 a headless `genie::server` driven by a `genie::client`): widget tree construction,
 Bake using the

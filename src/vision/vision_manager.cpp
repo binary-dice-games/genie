@@ -53,8 +53,7 @@ size_t config_max_edges() {
 }
 
 vec2 footprint_center(object& obj) {
-  const auto* pose = dynamic_cast<const pose_component*>(
-      obj.find_component("PoseComponent"_key));
+  const auto* pose = obj.component_as<pose_component>();
   return pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
 }
 
@@ -66,14 +65,12 @@ vec2 floor_point(object& obj) {
 std::vector<vec2> sample_points(object& obj) {
   float width = 0.0f;
   float depth = 8.0f;
-  if (const auto* occ = dynamic_cast<const occluder_component*>(
-          obj.find_component("OccluderComponent"_key))) {
+  if (const auto* occ = obj.component_as<occluder_component>()) {
     width = occ->footprint_width();
     depth = occ->footprint_depth();
   }
   if (width <= 0.0f) {
-    if (const auto* sprite = dynamic_cast<const sprite_component*>(
-            obj.find_component("SpriteComponent"_key)))
+    if (const auto* sprite = obj.component_as<sprite_component>())
       width = sprite->width();
   }
   const vec2 c = footprint_center(obj);
@@ -214,12 +211,13 @@ void vision_manager::resolve_tilesets(layer& lyr) {
 }
 
 bool vision_manager::occluders_of(
+    frame_occluders& occluders,
     layer& lyr,
     const rect& bounds,
     std::vector<occlusion::edge>& out) {
   if (!layer_has_occluders(lyr))
     return false;
-  gather_occluder_edges(lyr, bounds, out);
+  occluders.gather(lyr, bounds, out);
   return !out.empty();
 }
 
@@ -257,7 +255,7 @@ const std::vector<occlusion::texel>& vision_manager::row_for(
   return it->second;
 }
 
-std::vector<sight::eye> vision_manager::gather_eyes(scene& sc) {
+std::vector<sight::eye> vision_manager::gather_eyes(scene& sc, frame_occluders& occluders) {
   std::vector<sight::eye> eyes;
   const float bias = config_bias();
   const size_t max_viewers = static_cast<size_t>(
@@ -303,7 +301,7 @@ std::vector<sight::eye> vision_manager::gather_eyes(scene& sc) {
           const rect bounds{
               {e.position.x - r, e.position.y - r},
               {e.position.x + r, e.position.y + r}};
-          if (occluders_of(lyr, bounds, edges))
+          if (occluders_of(occluders, lyr, bounds, edges))
             e.row = row_for(edges, e.position, r, e.mask, bias);
           eyes.push_back(std::move(e));
         });
@@ -311,7 +309,7 @@ std::vector<sight::eye> vision_manager::gather_eyes(scene& sc) {
   return eyes;
 }
 
-std::vector<sight::light> vision_manager::gather_lights(scene& sc) {
+std::vector<sight::light> vision_manager::gather_lights(scene& sc, frame_occluders& occluders) {
   std::vector<sight::light> lights;
   const float bias = config_bias();
   const bool occlusion_on =
@@ -364,9 +362,9 @@ std::vector<sight::light> vision_manager::gather_lights(scene& sc) {
             const rect bounds{
                 {out.position.x - r, out.position.y - r},
                 {out.position.x + r, out.position.y + r}};
-            if (occluders_of(lyr, bounds, edges))
+            if (occluders_of(occluders, lyr, bounds, edges))
               out.row = row_for(edges, out.position, r, out.mask, bias);
-          } else if (occluders_of(lyr, {{-1e9f, -1e9f}, {1e9f, 1e9f}}, edges)) {
+          } else if (occluders_of(occluders, lyr, {{-1e9f, -1e9f}, {1e9f, 1e9f}}, edges)) {
             out.edges = std::move(edges);
           }
         }
@@ -377,12 +375,13 @@ std::vector<sight::light> vision_manager::gather_lights(scene& sc) {
 
 vision_manager::world vision_manager::gather(scene& sc, bool need_lights) {
   world w;
-  w.eyes = gather_eyes(sc);
+  frame_occluders occluders; // each layer's occluders read once for eyes and lights
+  w.eyes = gather_eyes(sc, occluders);
   if (need_lights ||
       std::any_of(w.eyes.begin(), w.eyes.end(), [](const sight::eye& e) {
         return e.requires_light;
       }))
-    w.lights = gather_lights(sc);
+    w.lights = gather_lights(sc, occluders);
   return w;
 }
 
@@ -435,7 +434,8 @@ bool vision_manager::line_of_sight(scene& sc, vec2 a, vec2 b, uint32_t mask) {
 }
 
 float vision_manager::light_level(scene& sc, vec2 p) {
-  return sight::light_level(gather_lights(sc), p);
+  frame_occluders occluders;
+  return sight::light_level(gather_lights(sc, occluders), p);
 }
 
 std::shared_ptr<vision_memory> vision_manager::memory_of(
@@ -565,8 +565,7 @@ void vision_manager::update_maps(scene& sc, const world& w) {
             return;
           vision_memory& mem = *comp.memory();
           if (assets_) {
-            if (auto* map = dynamic_cast<tilemap_component*>(
-                    obj.find_component("TilemapComponent"_key)))
+            if (auto* map = obj.component_as<tilemap_component>())
               map->resolved_tileset(*assets_);
           }
           const vision_grid grid = vision_map_grid(comp, obj);

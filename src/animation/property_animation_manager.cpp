@@ -103,10 +103,22 @@ void property_animation_manager::advance(object& obj, animation_component& comp,
   const std::string path = comp.asset_path();
   asset_ptr loaded;
   if (!path.empty() && assets_) {
-    try {
-      loaded = assets_->load(path, "AnimationAsset"_key);
-    } catch (const std::runtime_error&) {
-      // Empty or sandbox-escaping path: nothing to play.
+    const uint64_t epoch = assets_->entries_epoch();
+    if (st.asset && st.asset_path == path && st.asset_epoch == epoch) {
+      loaded = st.asset;
+    } else {
+      st.asset.reset();
+      try {
+        loaded = assets_->load(path, "AnimationAsset"_key);
+      } catch (const std::runtime_error&) {
+        // Empty or sandbox-escaping path: nothing to play.
+      }
+      // Until it has content, ask again: a failed load may be retried.
+      if (const auto* ready = dynamic_cast<animation_asset*>(loaded.get()); ready && ready->revision() != 0) {
+        st.asset = loaded;
+        st.asset_path = path;
+        st.asset_epoch = epoch;
+      }
     }
   }
   auto* asset = dynamic_cast<animation_asset*>(loaded.get());

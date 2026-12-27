@@ -21,16 +21,28 @@ the result.
 update_session()        managers tick once per frame (see "Renderer backends")
 render_viewport()       -> render_viewport_deferred()
   camera + post plan    game view: active camera, its post-processing plan
-  lights -> uniforms    every LightComponent, projected into the base view
-  geometry pass         2 blended targets; quads (sprites, tiles, particles,
-                        text glyphs) in sort order, as runs
-  [aux pass]            motion/depth/mask targets, if an effect needs them
+  lights -> uniforms    every LightComponent, projected into the base view;
+                        occlusion rows built on the CPU (spec/50)
+  [sight]               what the viewers see (spec/57)
+  geometry pass         3 blended targets; quads (sprites, tiles, particles,
+                        text glyphs) in sort order, uploaded once, as runs
+  [aux pass]            the same runs: motion/depth/mask, if an effect asks
+  [shadow pass]         half-resolution mask, plus 2 blur passes
   lighting pass         full-screen quad -> 1 lit target (+ light output)
   [overlay layers]      their own geometry + lighting (after post-processing)
   [post chain]          compose, effects, resolve, present (spec/34)
   composite             ImageWithBg(final, lit or debug target, gamma tint)
   overlays              grid, wireframe, nav, icons, selection, gizmo
 ```
+
+The code: `frame_builder` (`src/render/geometry_batch.*`) collects a frame's
+quads, `quad_emitters.hpp` with `text_quads.cpp`, `particle_quads.cpp` and
+`tile_quads.cpp` produce them, `viewport_pipelines.*` describes the
+pipelines, and `shadow_pass`, `occlusion_pass`, `sight_pass` and
+`post_processing` (`src/imgui`) run their passes. The editor's part of a
+Viewport is in `src/imgui/scene_overlays.cpp`, `scene_gizmos.cpp`,
+`viewport_interact.cpp`, `tile_tools.cpp`, `viewport_picking.cpp` and
+their neighbours.
 
 Overlap is decided **only by draw order**: layers back to front by
 `"order"`, and inside a layer by `sort_cells()` (spec/27_sprite_sorting,
@@ -48,30 +60,54 @@ public-virtual abstract base, so a backend is an ordinary subclass.
 using gpu_target_group = void*;   // opaque: a bound set of color attachments
 using gpu_pipeline_id  = void*;   // opaque: a compiled graphics pipeline
 
-struct gpu_pass_desc { int width, height, color_count; };
+struct gpu_pass_desc {
+  int width, height, color_count;
+  gpu_target_format format;   // RGBA8 or RGBA16F, all targets of the group
+  uint64_t target_id;         // 0: shared by shape; else persistent, this id's
+  int slot;                   // same shape, must not share targets
+};
 struct gpu_pipeline_desc {
   gpu_shader_desc vertex_shader, fragment_shader;   // SPIR-V and/or GLSL 3.30
-  std::vector<gpu_vertex_attr> vertex_layout;
-  uint32_t vertex_stride;
-  int color_target_count;
-  bool blend_enabled;   // "over": colour by src_alpha, alpha by (1, 1 - src_alpha)
+  std::vector<gpu_vertex_attr> vertex_layout;       // stream 0 or 1
+  uint32_t vertex_stride, second_stride;
+  int color_target_count, written_color_targets;
+  gpu_blend_mode blend_mode;  // None, Over (colour by src_alpha, alpha by (1, 1 - src_alpha)), Max, Erase
+  gpu_target_format target_format;
+};
+struct quad_batch {           // four vertices per quad, one shared index buffer
+  gpu_pipeline_id pipeline;
+  geometry_buffer vertices, second;
+  uint32_t first_quad, quad_count;
+  std::span<const ImTextureID> textures;
+  std::span<const uint8_t> uniforms;
 };
 
 class deferred_capable_renderer {
  public:
   virtual gpu_target_group begin_gpu_pass(const gpu_pass_desc&) = 0;
   virtual void end_gpu_pass() = 0;
+  virtual void set_gpu_scissor(const std::optional<rect>&);
   virtual gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc&) = 0;
-  virtual void draw_gpu(gpu_pipeline_id, const void* vertex_data, int vertex_count,
+  virtual geometry_buffer upload_geometry(std::span<const std::byte> vertices) = 0;
+  virtual void draw_quads(const quad_batch&) = 0;
+  virtual void draw_gpu(gpu_pipeline_id, const void* vertex_data, int vertex_count,   // full-screen passes
       const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures,
       const void* uniform_data = nullptr, size_t uniform_bytes = 0) = 0;
   virtual ImTextureID gpu_target_texture(gpu_target_group, int color_index) = 0;
+  virtual bool read_gpu_target(gpu_target_group, int color_index, std::vector<uint8_t>& rgba);
+  virtual void release_gpu_targets(uint64_t target_id) = 0;
   virtual ImTextureID create_solid_texture(uint8_t r, uint8_t g, uint8_t b, uint8_t a) = 0;
-  // + set_texture_filter()/filter_of(), dynamic textures (video)
+  // + set_texture_filter()/filter_of(), dynamic textures (video),
+  //   state<T>(): per-renderer caches that go away with the renderer
 };
 ```
 
-`blend_enabled` applies the same state to every colour target because GLES
+An uploaded `geometry_buffer` is valid until the frame ends. State that
+belongs to one renderer (compiled pipelines, post-processing targets,
+occlusion and sight windows, glyph pages) lives in `state<T>()`, not in
+process-wide maps.
+
+`blend_mode` applies the same state to every colour target because GLES
 3.0 (the browser profile) has no per-target blend functions. Every pass
 clears its targets to `(0, 0, 0, 0)`. A small dynamic-texture extension
 (`create_dynamic_texture()`/`update_dynamic_texture()`/
@@ -115,33 +151,45 @@ camera. See [../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
 
 ### Geometry pass
 
-`begin_gpu_pass({width, height, color_count=2})`. For each visible layer, in
+`begin_gpu_pass({width, height, color_count=3})`. For each visible layer, in
 order: query the quad tree for visible mesh cells, add one `kEmitterCell`
 per particle emitter, `sort_cells()`, then walk the cells. A mesh cell
 resolves its image (see "Per-cell image resolution order"), builds four
 vertices and appends them to the frame's **draw list**; an emitter cell
 appends one quad per live particle, oldest first. A tile of a map with ambient
 occlusion appends up to eight more quads, black parts of its own quad with the
-same batch key, right after it: `spec/60_tilemap_ambient_occlusion/DESIGN.md`
-section 3.5.
+same textures, right after it: `spec/60_tilemap_ambient_occlusion/DESIGN.md`
+section 3.5. The list is uploaded once and drawn run by run (see "Draw-call
+batching").
 
-**Vertex** `(x, y, u, v, emissive, r, g, b, a)`: clip-space position
-(`view_2d::to_clip()`), `u`/`v` lerped within the atlas image's sub-rect for
-the cell's `(col, row)` of a gridded mesh, emissive (the mesh's `"emissive"`
-or the emitter's; video 0), and the tint (the mesh's `"color"`, a
-particle's sampled colour, video white).
+**Vertex.** Callers fill a `geometry_vertex` (14 floats): clip-space position
+and clip w (`view_2d::to_clip()`), `u`/`v` within the atlas image's sub-rect,
+emissive (the mesh's `"emissive"` or the emitter's; video 0), tint (the mesh's
+`"color"`, a particle's sampled colour, video white), height above the sprite's
+base, the upright code and the normal signs. `pack_vertex()` stores it in 28
+bytes (spec/66 REN-4):
 
-**G-buffer** (`RGBA8`, both targets blended "over" the cleared target):
+| Bytes | Field |
+|---|---|
+| 0 | x, y, w as floats |
+| 12 | u, v in steps of 1/32768, so a power-of-two page's texel boundaries are exact |
+| 16 | tint RGBA8, times 1, 2, 4 or 8 (a flash tints above 1) |
+| 20 | height in 1/16 units (16 bits), emissive (8), albedo slot (4), normal slot (4) |
+| 24 | upright kind, text, flat normal, normal signs and turn, text style, tint scale, card offset |
+
+**G-buffer** (`RGBA8`, every target blended "over" the cleared target):
 
 | Target | R | G | B | A |
 |---|---|---|---|---|
 | 0 albedo | tint × texel | | | coverage |
 | 1 normal | normal.x | normal.y | emissive | coverage |
+| 2 facing | height, coarse | upright code | height, remainder | coverage |
 
 Normal x/y are stored as in the normal map (`[0, 1]` encoding); z is rebuilt
-by the lighting pass. Texels with alpha below 0.001 are discarded. Because
-the targets are blended over a cleared target, their colour channels hold
-coverage-weighted values: the lighting pass divides by coverage.
+by the lighting pass. A quad without a normal map is flagged flat: the shader
+writes (128, 128) without a texture. Texels with alpha below 0.001 are
+discarded. Because the targets are blended over a cleared target, their colour
+channels hold coverage-weighted values: the lighting pass divides by coverage.
 
 **Conventions** (verified on `sdl3_gpu`, spec/26_genie_app_and_demos/DESIGN.md
 section 5.2): world +y points down the screen; normals use image axes (+x
@@ -157,7 +205,8 @@ texture and sampled as a fifth sampler at each pixel's ground position;
 `begin_gpu_pass({width, height, color_count=1})`. Collected lights are
 packed into `gpu_lighting_uniforms` with the camera position/zoom and
 viewport size (so the shader reconstructs each pixel's world XY from its
-UV), and a full-screen quad samples both G-buffer targets. Per pixel:
+UV), and a full-screen quad samples the three G-buffer targets (plus the
+shadow mask, occlusion rows and sight). Per pixel:
 `albedo = albedo.rgb / coverage`, `normal.xy = normal.rg / coverage * 2 - 1`,
 `normal.z = sqrt(1 - x² - y²)`, `emissive = normal.b / coverage`. The scene
 is the plane z = 0 and a point light sits at its height (its floor pivot,
@@ -173,12 +222,17 @@ so a zeroed light struct is a round light. A directional light's `dir.xy` is its
 `color * intensity`. Output: `(mix(albedo * lit, albedo, emissive),
 coverage)`.
 
+**Skipped work (spec/66 GPU-4).** A point light is skipped for a pixel when
+both the pixel's surface point and its ground point (they differ on an upright
+sprite) are out of its range, before any shadow or occlusion lookup. When the
+pass writes a single target (no `light` or `sight` output) and no debug view is
+on, a pixel with nothing drawn or a fully emissive one skips the lights.
+
 **Texture filtering.** `deferred_capable_renderer::set_texture_filter(tex,
 Nearest)` marks a texture for point sampling; `resolve_atlas_page_texture()`
 registers every page of an atlas whose manifest says `"filter": "nearest"`.
-`sdl3_gpu_renderer::draw_gpu()` binds a second, nearest `SDL_GPUSampler` for
-such textures; `sdl3_gl_renderer::draw_gpu()` sets `GL_NEAREST` on the
-texture object at bind.
+`sdl3_gpu_renderer` binds a second, nearest `SDL_GPUSampler` for such
+textures, `sdl3_gl_renderer` a nearest sampler object.
 
 **Rebaked pages.** Both the atlas asset and the renderer cache page textures,
 the renderer by path. A reload clears the asset's handles, and
@@ -229,17 +283,23 @@ both once per `Viewport` per frame.
 
 ### Shaders
 
-Four GLSL `#version 450` sources (`src/imgui/shaders/*.glsl`):
-`geometry.vert/frag.glsl`, `lighting.vert/frag.glsl`, compiled to SPIR-V at
-build time via `glslc` and embedded as byte arrays
-(`cmake/CompileShader.cmake`/`cmake/bin2header.cmake`, wrapped by
-`genie_shaders.hpp/.cpp`) for `sdl3_gpu_renderer`. `gl_gbuffer_shaders.hpp`
-hand-ports the same four as `#version 330 core` text for
-`sdl3_gl_renderer`. Uniform structs (`gpu_light_uniform`, etc.) are packed to
-each shader's `std140` layout by construction (`static_assert` on size).
-There is no automated cross-check between the two shader copies; keep them
-in sync by hand. `tests/test_demo_lighting.cpp` renders demo scenes on both
-backends and fails when either crashes.
+One source per shader (`src/imgui/shaders/*.glsl`, spec/66 CLN-6), written
+without `#version`. `dialect.glsl` supplies what differs between the dialects
+(`VARYING`, `SAMPLER`, `UNIFORM_BLOCK`, `CLIP_Y`), and
+`cmake/compose_shader.cmake` composes each source twice at build time: with
+`#version 450` for `glslc` (SPIR-V embedded as byte arrays,
+`genie_shaders.hpp/.cpp`) and with `#version 330 core` as C++ string constants
+(`gl_gbuffer_shaders.hpp`, `post_builtin_shaders.hpp`). `builtin_shaders.hpp`
+names them and builds their pipeline descriptions. Uniform structs
+(`gpu_light_uniform`, etc.) are packed to each shader's `std140` layout by
+construction (`static_assert` on size).
+
+**Pipelines** (`src/imgui/pipeline_library.hpp`, spec/66 GPU-2). A renderer
+keeps the pipelines it built by key (kind plus the parameters the description
+depends on: format, effect definition revision, sprite shader revision), so a
+description, which copies shader code, is built only the first time. A failure
+is remembered and reported once. The backends' own caches hash a description
+and compare it whole on a hit.
 
 ### Clip-space orientation
 
@@ -255,7 +315,7 @@ this orientation.
 | Backend | NDC / texture origin | Vertex shader Y |
 |---|---|---|
 | `sdl3_gl_renderer` | Y-up / bottom-left (GL, WebGL2) | as-is |
-| `sdl3_gpu_renderer` | Y-up / top-left (SDL_GPU) | negated (`src/imgui/shaders/*.vert.glsl`) |
+| `sdl3_gpu_renderer` | Y-up / top-left (SDL_GPU) | negated (`CLIP_Y`, `dialect.glsl`) |
 
 Getting this wrong does not show up in the composited quads: the lighting
 pass's full-screen quad flips the image a second time, so the quads look
@@ -267,7 +327,7 @@ Regression test: `tests/test_demo_lighting.cpp` (`sdl3_gl`/`sdl3_gpu`).
 **Per-frame manager tick.** Both backends override
 `wish::renderer::render_server_frame()` (called once per frame by
 `wish::standalone::render_loop()`, before any session's UI tree renders) to
-call `genie::update_session()` (`src/imgui/genie_ui_renderer.cpp`) once per
+call `genie::update_session()` (`src/server/session_tick.cpp`) once per
 session, under that session's write lock. This is what ticks every
 session-scoped manager exactly once per frame -- `render_viewport_deferred()`
 only draws whatever state `update_session()` left the scene in, so a scene
@@ -299,6 +359,19 @@ cached objects instead of recreating them. G-buffer color targets use
 `flush_draw_list()` (wish's forward-only virtuals) are left at the base
 no-op. Gated behind `GENIE_ENABLE_SDL3_GPU` (default `ON`).
 
+**Geometry upload** (spec/66 BUG-1, GPU-1). `upload_geometry()` (and
+`draw_gpu()`, for its vertices and indices) appends to CPU-side 4 MB chunks.
+All chunks of a submission are copied to the GPU in one copy pass, in a command
+buffer submitted just before the drawing one, whose fence is kept with the set
+of chunks ("slot"). A slot is reused once its fence has signalled; with 8 slots
+in flight the renderer waits. So the memory is bounded and a frame needs at
+most three submits, however many draws it has. `draw_quads()` draws from a
+shared 32-bit quad index buffer, grown when a longer run appears, and binds
+pipeline and buffers only when they change. Texture uploads are recorded into
+the open drawing command buffer where possible; they are not deferred to the
+geometry's copy pass, because a cycling upload would change the backing of
+draws already recorded.
+
 **Automation.** Implements `wish::automation::automation_backend` (same
 `#ifdef WISH_AUTOMATION_ENABLED`-gated interface `wish::sdl3_renderer`
 implements) so the `genie` app (`--screenshot`) and in-process C++ tests can
@@ -329,7 +402,16 @@ instead). Same structural shape as `sdl3_gpu_renderer`: an FNV-1a
 content-hash-cached `target_groups_` (one GL FBO + N `RGBA8` color textures
 per shape) and
 `pipeline_cache_` (one linked GL program + VAO/VBO/EBO per compiled
-`gpu_pipeline_desc`, cache-keyed by GLSL source text instead of bytecode). A
+`gpu_pipeline_desc`, cache-keyed by GLSL source text instead of bytecode).
+
+**Geometry and state** (spec/66 GPU-1, GPU-3). `upload_geometry()` respecifies
+one of a ring of streamed buffers, so the driver keeps the old storage for
+pending draws; `draw_quads()` uses one VAO, re-described only when pipeline or
+buffers change, and a static 32-bit index buffer. Program, VAO, textures and
+blend are set only when they differ from the last draw, which
+`begin_gpu_pass()` and every function that binds a texture reset. Filtering
+and wrapping come from four sampler objects, unbound again at
+`end_gpu_pass()`; sampler uniforms are set once after linking. A
 small self-contained set of GL 3.3-core function pointers
 (`sdl3_gl_renderer::gl_functions`), loaded once via `SDL_GL_GetProcAddress()`
 in `setup()`, covers everything beyond what a system GL 1.1 header declares
@@ -337,19 +419,12 @@ directly (FBO/VAO/VBO/shader/UBO calls) — deliberately *not* reusing
 `imgui_impl_opengl3`'s own bundled loader (`imgui_impl_opengl3_loader.h`),
 whose own header comment says not to include it a second time elsewhere.
 
-**Shaders.** Unlike `sdl3_gpu_renderer`'s build-time SPIR-V compile,
-`src/render/gl_gbuffer_shaders.hpp` hand-authors the four geometry/lighting
-shaders as `#version 330 core` string constants, compiled at runtime via
-`glCompileShader()`/`glLinkProgram()` and populated into
-`gpu_shader_desc::glsl_desktop_source` alongside `bytecode`. One
-deliberate deviation from `src/imgui/shaders/lighting.frag.glsl`: the
-`LightingUniforms` block's `range`/`light_type` pair is declared as separate
-`float`/`int` scalars, not a single `vec4` with `.y` reinterpreted as a
-float — `gpu_light_uniform::light_type` is written as a raw `int32_t`
-(`genie_ui_renderer.cpp`), so reading it back as a `vec4` component would
-reinterpret its bit pattern as a near-zero subnormal float instead of the
-intended 0/1 value; declaring it `int` reads the same raw bytes correctly,
-at identical std140 offsets/size.
+**Shaders.** The same sources as `sdl3_gpu_renderer`, composed for GLSL 3.30
+(see "Shaders") and compiled at runtime via
+`glCompileShader()`/`glLinkProgram()`; `gpu_shader_desc` carries both forms.
+`gpu_light_uniform::light_type` is written as a raw `int32_t`, so the
+`LightingUniforms` block declares `range`/`light_type` as separate
+`float`/`int` scalars, not a `vec4`.
 
 **Sprite shaders** run here from `shader_asset::fragment_glsl()`; see "Sprite
 shaders" below.
@@ -365,14 +440,14 @@ spec/20_webassembly/DESIGN.md), and natively with `-DGENIE_SDL3_GL_ES=ON`.
 The profile only changes three things: ES 3.0 context attributes,
 `ImGui_ImplOpenGL3_Init("#version 300 es")`, and every shader passing through
 `gl_gbuffer_shaders::to_gles300()`, which swaps the `#version 330 core` line
-for `#version 300 es` plus default precisions. There is no second copy of
-the shaders: the four sources are kept in the common subset of GLSL 3.30
-core and GLSL ES 3.00 (explicit float literals, no implicit int-to-float
-conversions), which `src/render/tests/test_gl_gbuffer_shaders.cpp` checks
-with `glslangValidator`. Everything else this backend uses -- MRT FBOs,
-`RGBA8` textures, VAOs, UBOs, `glReadPixels` -- is already in WebGL2 (one
-blend function for all draw buffers, which is why the G-buffer blend is the
-same on every target). In the browser the swap interval is 1, which makes
+for `#version 300 es` plus default precisions. The sources are kept in the
+common subset of GLSL 3.30 core and GLSL ES 3.00 (explicit float literals, no
+implicit int-to-float conversions), which
+`src/render/tests/test_gl_gbuffer_shaders.cpp` checks with
+`glslangValidator`. Everything else this backend uses -- MRT FBOs, `RGBA8`
+textures, VAOs, UBOs, sampler objects, `glReadPixels` -- is already in WebGL2
+(one blend function for all draw buffers, which is why the G-buffer blend is
+the same on every target). In the browser the swap interval is 1, which makes
 Emscripten pace the main loop with `requestAnimationFrame`.
 
 **Automation.** Same `automation::automation_backend` implementation as
@@ -381,6 +456,23 @@ frame capture's readback, a plain `glReadPixels()` against the
 default framebuffer right after `ImGui_ImplOpenGL3_RenderDrawData()`, with a
 manual row flip (GL's bottom-left origin vs. PNG's top-down), no GPU
 copy-pass/fence round trip needed.
+
+**Raised objects** (spec/66 BUG-2). The index holds floor boxes, but an object
+with a height is drawn that far up the screen. `layer::cull_rect()` grows a
+query rectangle by the range of `placed_height()` over the layer's indexed
+objects (`view_2d::raised_reach()`, correct in turned and isometric views);
+drawing, shadow casters and picking query through it, and text checks its own
+height. The range only grows until the index is rebuilt. Code that changes a
+height must mark the object dirty (`pose_component::set_z()` does).
+
+**Light limit** (spec/66 BUG-3, LGT-1). The lighting pass takes 16 lights.
+While the scene's visible lights fit, all are used. Above that, Point lights
+whose range misses the view are left out; if still too many, the ambient lights
+are summed into one slot, then Directional lights come first and Point lights
+by intensity x luminance x covered view area, the ones used last frame favoured
+by 10% so the choice does not flicker (`light_selection.hpp`). Occlusion and
+shadows are prepared for the chosen lights only; the rest are counted
+(`lights_dropped`) and reported by the performance panel.
 
 ## Per-cell image resolution order
 
@@ -430,6 +522,10 @@ Rebuild is lazy and **incremental**:
   `component_owner`/`object_parent` userdata, which `link_parents()` sets
   for every object and component of a subtree -- also for components
   deserialized with a scene, which `object::set_component()` never saw.
+- **Texts** have a second tree (`layer::query_texts()`, one box per text,
+  spec/66 REN-5), kept current by the same dirty objects. A writer that sets a
+  pose's transform, or a `width`, `height` or `pivot`, as a plain field calls
+  `component::note_field_write()`, as scripts and replication do.
 - **Rebuild pass** runs lazily on next query: walk the dirty set, remove-
   and-reinsert each cell at its current AABB, then clear the dirty set. A
   layer with no dirty cells since its last query is a no-op.
@@ -445,8 +541,10 @@ and no custom `clone_ptr()` override needed.
 `text_component`s are geometry since spec/34: each visible one adds a
 `kTextCell` cell after its object's own cells in `sort_cells()`, and its
 glyph quads (genie's own SDF or bitmap glyph atlas, `src/render/
-text_layout.*`) are drawn by the font shader (`text.frag.glsl`) into the
-G-buffer, so text sorts, blends, lights (when `"lit"`) and post-processes
+text_layout.*`) are drawn into the G-buffer by the geometry shader's text
+branch, chosen per vertex. Outline colour, SDF flag and outline width are a
+table of up to 64 styles per run, so differently styled labels and the sprites
+between them share a draw. So text sorts, blends, lights (when `"lit"`) and post-processes
 like sprites. See
 [../34_post_processing/DESIGN.md](../34_post_processing/DESIGN.md) section
 3.8. The former post-composite ImGui overlay and its "unlit, unsorted"
@@ -459,8 +557,8 @@ See [../03_assets/DESIGN.md](../03_assets/DESIGN.md) for `shader_asset`/
 mesh cell in the geometry pass: `sprite_component::resolved_shader()`
 resolves the mesh's shader (`nullptr` keeps the built-in pipeline). If
 present, `surface_geometry_pipeline_desc()` swaps the geometry pipeline's
-fragment stage for the shader's SPIR-V; `create_gpu_pipeline()`
-content-hashes shader source for its cache key. Texture bindings are albedo
+fragment stage for the shader's, once per loaded revision of the shader
+(`shader_asset::revision()`). A shaded sprite starts its own run. Texture bindings are albedo
 and normal first (0-1, always, identical to the no-shader path), then one
 entry per declared shader texture (2+). Declared params are packed into a
 std140 uniform buffer — `Custom` reads the mesh's `"shader_params"`;
@@ -481,13 +579,22 @@ of the older form, which has no GLSL.
 
 ## Draw-call batching
 
-`draw_gpu()` takes any vertex/index count. The geometry pass appends every
-quad, in draw order, to a list of **runs**: a quad whose
-`geometry_batch_key` (pipeline + texture ids + uniform bytes) equals the
-last run's extends it, any other key (or a full run: 16-bit indices,
-`kMaxQuadsPerBatch = 16000`) starts a new one. Runs are submitted in
-order, one `draw_gpu()` each, so batching never reorders anything.
-Atlases keep most neighbouring sprites on one texture page, and an
-emitter's particles form one run. Merging non-adjacent quads (which the
-depth buffer used to allow) is no longer possible; measured on the demo,
-spec 28 PLAN step 3 records the per-scene draw-call counts.
+The geometry pass appends every quad, in draw order, to a `geometry_list` of
+**runs** (`frame_builder`, `src/render/geometry_batch.hpp`), each one
+`draw_quads()` call over the frame's single upload. A run holds a table of up
+to 16 textures (the built-in shader's samplers); a quad names its albedo and
+normal slots in its vertices and adds what is not in the table yet (spec/66
+REN-2). GLSL 3.30 and ES 3.00 cannot index samplers by a varying, so the
+shader switches on the slot and samples level 0. A new run starts when
+
+- the table is full,
+- the pipeline changes (a sprite shader), or its textures or uniform block,
+- the UI scissor changes,
+- or a run already has 64 text styles.
+
+Nothing is reordered. The aux pass draws the same runs with the same slots
+and a second vertex stream (velocity, depth, mask). The setting
+`render.batch_textures` (default 16) limits the table; 1 gives one draw per
+change of texture pair, which is what the pixel tests compare against
+(`src/render/tests/test_batching_backends.cpp`). The performance panel counts
+why runs broke (`breaks_shader`, `breaks_texture`, `breaks_params`).

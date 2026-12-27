@@ -144,14 +144,16 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
   bool collide_with_geometry = emitter.collide_with_geometry();
   float collision_bounce = emitter.collision_bounce();
 
-  for (size_t i = 0; i < track.particles.size();) {
+  // The survivors are moved down, not swapped with the last: they stay in the
+  // order they were born, which is the order they are drawn in (spec/66
+  // REN-7).
+  size_t kept = 0;
+  std::optional<rect> drawn;
+  for (size_t i = 0; i < track.particles.size(); ++i) {
     live_particle& p = track.particles[i];
     p.age += dt;
-    if (p.age >= p.life) {
-      track.particles[i] = track.particles.back();
-      track.particles.pop_back();
+    if (p.age >= p.life)
       continue;
-    }
     // Attractor/wind forces (spec/19_particles/DESIGN.md's "Force application"
     // section): summed into one acceleration, then integrated into velocity
     // before position, exactly the semi-implicit Euler order
@@ -194,11 +196,8 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
     }
 
     if (bounds_mode.id == "Kill"_key.id) {
-      if (!bounds.contains(p.position)) {
-        track.particles[i] = track.particles.back();
-        track.particles.pop_back();
+      if (!bounds.contains(p.position))
         continue;
-      }
     } else { // "Clamp"_key
       if (p.position.x < bounds.min.x) {
         p.position.x = bounds.min.x;
@@ -222,8 +221,18 @@ void particle_manager::advance(key_t id, object& obj, particle_emitter_component
     p.frame = frame_count > 1
         ? std::clamp(static_cast<int32_t>(std::floor(frame_curve.evaluate(p.age))), 0, frame_count - 1)
         : 0;
-    ++i;
+    const float half = p.size * 0.5f;
+    const rect quad{{p.position.x - half, p.position.y - half}, {p.position.x + half, p.position.y + half}};
+    if (!drawn)
+      drawn = quad;
+    drawn->min = {std::min(drawn->min.x, quad.min.x), std::min(drawn->min.y, quad.min.y)};
+    drawn->max = {std::max(drawn->max.x, quad.max.x), std::max(drawn->max.y, quad.max.y)};
+    if (kept != i)
+      track.particles[kept] = p;
+    ++kept;
   }
+  track.particles.resize(kept);
+  track.drawn = drawn;
 
   if (!playing && track.particles.empty() && !track.drained_event_fired) {
     track.drained_event_fired = true;
@@ -271,14 +280,16 @@ void particle_manager::step_scene(scene& sc, float dt) {
         key_t id = obj.id();
         seen_ids.insert(id);
         advance(id, obj, emitter, dt, sc, attractors, winds);
+        if (const auto it = tracks_.find(id); it != tracks_.end())
+          it->second.owner = &sc;
       });
 
-  // Evict anything tracked from a previous tick that this tick's fresh walk
+  // Evict anything of this scene tracked from a previous tick that this tick's fresh walk
   // didn't visit (object removed from the scene, or its
   // ParticleEmitterComponent detached) -- mirrors
   // animation_manager::step_scene()'s identical self-healing eviction.
   for (auto it = tracks_.begin(); it != tracks_.end();) {
-    if (!seen_ids.count(it->first))
+    if (it->second.owner == &sc && !seen_ids.count(it->first))
       it = tracks_.erase(it);
     else
       ++it;
@@ -342,6 +353,11 @@ void particle_manager::for_each_live_particle(
     return;
   for (const live_particle& p : it->second.particles)
     fn(particle_draw_info{p.position, p.size, p.display_tint, p.frame, p.age});
+}
+
+std::optional<rect> particle_manager::live_bounds(key_t emitter_object_id) const {
+  auto it = tracks_.find(emitter_object_id);
+  return it == tracks_.end() ? std::nullopt : it->second.drawn;
 }
 
 std::size_t particle_manager::debug_live_particle_count(key_t emitter_object_id) const {

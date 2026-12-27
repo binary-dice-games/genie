@@ -5,6 +5,13 @@ Point, Directional or Ambient. Create them from the Create menu (Lighting):
 Point Light, Spot Light, Directional Light. Shadows are in
 [shadows.md](shadows.md).
 
+## How many lights
+
+A view draws with up to 16 lights. More may be in a scene: lights whose range
+misses the view give way first, then the weakest (small, dim or barely on
+screen); all ambient lights count as one. The performance panel reports how
+many were dropped.
+
 ## Point and spot lights
 
 A Point light follows Unity's 2D point light model: a round light with an inner

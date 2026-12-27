@@ -5,6 +5,7 @@
 ///        "Quad-tree culling" section).
 #include "src/scene/layer.hpp"
 #include "src/scene/agent_info_component.hpp"
+#include "src/scene/pose_component.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
@@ -12,14 +13,16 @@
 
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/sort_order.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/scene.hpp"
 
-#include <set>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
+#include <set>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -42,20 +45,57 @@ void layer::add_object(key_t name, dynamic_ptr obj) {
   const bool fresh = !subtree_linked_to_a_layer(*root);
   auto ud = std::make_shared<object_parent>();
   ud->owning_layer = this;
+  ud->entry = name;
   root->setUserdata(std::move(ud));
   link_parents(*root);
   // A subtree that was in a layer may still be indexed where it was:
   // rebuild the index as before (spec/59_main_loop_performance section 3.4).
   if (fresh)
     attach_subtree(*root);
-  else
+  else {
     invalidate_component_index();
+    if (scene* sc = const_cast<scene*>(owning_scene_))
+      sc->index_subtree(*root);
+  }
+}
+
+namespace {
+
+template <typename Fn>
+void for_each_subtree(object& root, const Fn& fn) {
+  fn(root);
+  auto* children = root.findField<dynamic_ptr>("children"_key);
+  if (children && *children)
+    (*children)->forEachChild<object>([&fn](key_t, object& child) { for_each_subtree(child, fn); });
+}
+
+} // namespace
+
+std::uint64_t layer::next_component_generation() {
+  static std::atomic<std::uint64_t> counter{0};
+  return counter.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
+template <typename Fn>
+void layer::change_structure(Fn index_change) {
+  scene* sc = const_cast<scene*>(owning_scene_);
+  const bool current = sc && sc->object_index_current();
+  component_generation_ = next_component_generation();
+  if (!sc)
+    return;
+  index_change(*sc);
+  if (current)
+    sc->mark_object_index_current();
 }
 
 void layer::attach_subtree(object& root) {
-  ++component_generation_;
-  if (component_index_built_)
+  change_structure([&root](scene& sc) { sc.index_subtree(root); });
+  for_each_subtree(root, [this](object& obj) { queue_sprite_sync(obj); });
+  if (component_index_built_) {
+    // A subtree removed earlier may be the one coming back.
+    drop_removed_components();
     append_subtree_components(root);
+  }
 }
 
 void layer::append_subtree_components(object& obj) {
@@ -82,10 +122,11 @@ void layer::link_objects() {
   auto* objects = findField<dynamic_ptr>("objects"_key);
   if (!objects || !*objects)
     return;
-  (*objects)->forEachChild<object>([this](key_t, object& root_obj) {
+  (*objects)->forEachChild<object>([this](key_t key, object& root_obj) {
     auto ud = std::make_shared<object_parent>();
     ud->parent = nullptr;
     ud->owning_layer = this;
+    ud->entry = key;
     root_obj.setUserdata(std::move(ud));
     link_parents(root_obj);
   });
@@ -97,10 +138,29 @@ void layer::link_objects() {
   invalidate_component_index();
 }
 
+rect layer::cull_rect(const view_2d& view, const rect& world_rect) {
+  rebuild_quad_tree();
+  // From the side the ground rows are depth, not screen height.
+  if (view.level_height <= 0.0f || view.pitch == view_pitch::side)
+    return world_rect;
+  return view.raised_reach(world_rect, lowest_height_, highest_height_);
+}
+
+void layer::insert_text(object& obj) {
+  if (auto* text = obj.component_as<text_component>()) {
+    const rect box = obj.draw_transform().transform_rect(text->local_rect());
+    text_entries_[&obj] = text_tree_.insert(box, &obj);
+  }
+}
+
 void layer::insert_object_cells(object& obj) {
+  const float height = placed_height(obj);
+  lowest_height_ = std::min(lowest_height_, height);
+  highest_height_ = std::max(highest_height_, height);
+  insert_text(obj);
   // A tilemap indexes one entry per stored chunk
   // (spec/30_tilemaps/DESIGN.md section 4.2).
-  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
+  if (auto* map = obj.component_as<tilemap_component>()) {
     map->bind_owner(obj);
     auto& ids = object_entries_[&obj];
     // A volume map's chunk may hold walls only: index every surface's.
@@ -114,13 +174,15 @@ void layer::insert_object_cells(object& obj) {
     entries.rise_levels = tilemap_rise_levels(*map);
     entries.chunks.clear();
     for (const auto& [cx, cy] : chunks) {
-      const entry_id id = quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}, entries.rise_levels),
-          mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});
+      const rect box = tilemap_chunk_world_rect(*map, {cx, cy}, entries.rise_levels);
+      widest_extent_ = std::max({widest_extent_, box.max.x - box.min.x, box.max.y - box.min.y});
+      const entry_id id = quad_tree_.insert(
+          box, mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});
       ids.push_back(id);
       entries.chunks.emplace(std::pair{cx, cy}, id);
     }
   }
-  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  auto* mesh = obj.component_as<sprite_component>();
   if (!mesh)
     return;
   mesh->bind_owner(obj); // so piece changes re-index it (mark_owner_dirty())
@@ -129,8 +191,13 @@ void layer::insert_object_cells(object& obj) {
   int count = mesh->cell_count();
   auto& ids = object_entries_[&obj];
   ids.reserve(static_cast<std::size_t>(count));
+  const auto* pose = obj.pose();
+  const vec2 floor = world.apply(pose ? pose->sort_offset() : vec2{0.0f, 0.0f});
   for (int i = 0; i < count; ++i) {
     rect world_aabb = world.transform_rect(mesh->local_cull_rect(i));
+    widest_extent_ = std::max({widest_extent_, std::abs(world_aabb.min.x - floor.x),
+        std::abs(world_aabb.max.x - floor.x), std::abs(world_aabb.min.y - floor.y),
+        std::abs(world_aabb.max.y - floor.y)});
     ids.push_back(quad_tree_.insert(world_aabb, mesh_cell_ref{&obj, static_cast<std::uint16_t>(i)}));
   }
 }
@@ -145,6 +212,7 @@ void layer::insert_subtree(object& obj) {
 
 void layer::mark_subtree_dirty(object& obj) {
   dirty_objects_.insert(&obj);
+  queue_sprite_sync(obj);
   auto* children = obj.findField<dynamic_ptr>("children"_key);
   if (!children || !*children)
     return;
@@ -177,10 +245,14 @@ void layer::forget_object_entries(object& obj) {
   }
   tilemap_entries_.erase(&obj);
   dirty_chunks_.erase(&obj);
+  if (auto it = text_entries_.find(&obj); it != text_entries_.end()) {
+    text_tree_.remove(it->second);
+    text_entries_.erase(it);
+  }
 }
 
 void layer::update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t, int32_t>>& chunks) {
-  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  auto* map = obj.component_as<tilemap_component>();
   auto entries = tilemap_entries_.find(&obj);
   if (!map || entries == tilemap_entries_.end() || tilemap_rise_levels(*map) != entries->second.rise_levels) {
     // Every chunk's entry changes: re-insert the map.
@@ -198,8 +270,10 @@ void layer::update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t,
     }
     if (std::none_of(pages.begin(), pages.end(), [&, &x = cx, &y = cy](const auto& p) { return map->has_chunk({x, y}, p); }))
       continue;
-    const entry_id id = quad_tree_.insert(tilemap_chunk_world_rect(*map, {cx, cy}, entries->second.rise_levels),
-        mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});
+    const rect box = tilemap_chunk_world_rect(*map, {cx, cy}, entries->second.rise_levels);
+    widest_extent_ = std::max({widest_extent_, box.max.x - box.min.x, box.max.y - box.min.y});
+    const entry_id id = quad_tree_.insert(
+        box, mesh_cell_ref{&obj, kTilemapChunkCell, static_cast<std::int16_t>(cx), static_cast<std::int16_t>(cy)});
     ids.push_back(id);
     entries->second.chunks.emplace(std::pair{cx, cy}, id);
   }
@@ -212,6 +286,11 @@ void layer::rebuild_quad_tree() {
     tilemap_entries_.clear();
     dirty_chunks_.clear();
     dirty_objects_.clear();
+    text_tree_.clear();
+    text_entries_.clear();
+    texts_stale_ = false;
+    lowest_height_ = highest_height_ = 0.0f;
+    widest_extent_ = 0.0f;
     auto* objects = findField<dynamic_ptr>("objects"_key);
     if (objects && *objects)
       (*objects)->forEachChild<object>([this](key_t, object& root_obj) { insert_subtree(root_obj); });
@@ -236,6 +315,7 @@ void layer::rebuild_quad_tree() {
 void layer::remove_subtree_cells(object& obj) {
   forget_object_entries(obj);
   dirty_objects_.erase(&obj);
+  sprite_sync_.erase(&obj);
   auto* children = obj.findField<dynamic_ptr>("children"_key);
   if (!children || !*children)
     return;
@@ -243,7 +323,7 @@ void layer::remove_subtree_cells(object& obj) {
 }
 
 void layer::remove_subtree(object& obj) {
-  ++component_generation_;
+  change_structure([&obj](scene& sc) { sc.unindex_subtree(obj); });
   remove_subtree_cells(obj);
   remove_subtree_components(obj);
 }
@@ -259,20 +339,11 @@ void layer::remove_subtree_components(object& obj) {
 
   auto* comps = obj.findField<dynamic_ptr>("components"_key);
   if (comps && *comps) {
-    (*comps)->forEach([this](key_t class_key, const field& f) {
+    (*comps)->forEach([this](key_t, const field& f) {
       if (!f.is<dynamic_ptr>())
         return;
-      auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get());
-      if (!c)
-        return;
-      for (key_t k : {class_key, c->alias_class()}) {
-        auto it = component_index_.find(k);
-        if (it == component_index_.end())
-          continue;
-        auto& vec = it->second;
-        vec.erase(std::remove_if(vec.begin(), vec.end(), [c](const component_entry& e) { return e.comp == c; }),
-            vec.end());
-      }
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()))
+        removed_components_.insert(c);
     });
   }
 
@@ -282,19 +353,46 @@ void layer::remove_subtree_components(object& obj) {
   (*children)->forEachChild<object>([this](key_t, object& child) { remove_subtree_components(child); });
 }
 
-void layer::invalidate_component_index() {
+void layer::invalidate_component_index(bool resync_sprites) {
   component_index_built_ = false;
-  ++component_generation_;
+  // No object came or went, so the id index stays right.
+  change_structure([](scene&) {});
+  if (resync_sprites) {
+    queue_all_sprite_sync();
+    texts_stale_ = true;
+  }
+}
+
+void layer::drop_removed_components() {
+  if (removed_components_.empty())
+    return;
+  for (auto& [class_key, entries] : component_index_)
+    std::erase_if(entries, [this](const component_entry& e) { return removed_components_.count(e.comp) != 0; });
+  removed_components_.clear();
 }
 
 void layer::rebuild_component_index() {
-  if (component_index_built_)
+  if (component_index_built_) {
+    drop_removed_components();
     return;
+  }
+  removed_components_.clear();
   component_index_.clear();
   object_count_ = 0;
   if (auto* objects = findField<dynamic_ptr>("objects"_key); objects && *objects)
     (*objects)->forEachChild<object>([this](key_t, object& root_obj) { append_subtree_components(root_obj); });
   component_index_built_ = true;
+}
+
+void layer::query_texts(const rect& world_rect, std::vector<object*>& out) {
+  rebuild_quad_tree();
+  if (texts_stale_) {
+    texts_stale_ = false;
+    text_tree_.clear();
+    text_entries_.clear();
+    for_each_component<text_component>("TextComponent"_key, [this](object& obj, text_component&) { insert_text(obj); });
+  }
+  text_tree_.query(world_rect, out);
 }
 
 std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {

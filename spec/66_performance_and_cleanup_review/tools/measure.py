@@ -27,7 +27,8 @@ COUNTERS = ('objects_total', 'objects_visible', 'draw_calls', 'breaks_texture', 
 
 
 def start(scene, *extra):
-    env = dict(os.environ, SDL_VIDEODRIVER='offscreen', SDL_AUDIODRIVER='dummy')
+    # Headless unless the caller names a video driver (Windows needs 'windows').
+    env = dict({'SDL_VIDEODRIVER': 'offscreen', 'SDL_AUDIODRIVER': 'dummy'}, **os.environ)
     return subprocess.Popen(
         [a.binary, '--mode=game', '--project=' + os.path.abspath(a.project), '--scene=scenes/%s.scene' % scene,
          '--renderer=' + a.renderer, '--mute=true', '--rebake=false', *extra],

@@ -15,9 +15,11 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
@@ -248,10 +250,34 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        rebuilds the index first (see `rebuild_quad_tree()`).
   std::vector<mesh_cell_ref> query(const rect& world_rect);
 
+  /// @brief Appends the objects whose text box (`TextComponent`) may meet
+  ///        @p world_rect to @p out, from a culling index of their own. A box
+  ///        is rebuilt by `mark_dirty()`, like a sprite's: after writing its
+  ///        `"width"`, `"height"` or `"pivot"` call
+  ///        `component::mark_owner_dirty()`.
+  void query_texts(const rect& world_rect, std::vector<object*>& out);
+
+  /// @brief Where `occluders_of_layer()` keeps this layer's occluder edges.
+  std::shared_ptr<class occluder_index>& occluder_cache() { return occluder_cache_; }
+
   /// @brief `query()` into @p out (cleared first), so a per-frame caller can
   ///        reuse its storage. Results come in index order, not hierarchy
   ///        order: callers sort them (`sort_order.hpp`).
   void query(const rect& world_rect, std::vector<mesh_cell_ref>& out);
+
+  /// @brief @p world_rect grown so that `query()` also finds what is raised
+  ///        into it on screen (`view_2d::raised_reach()` over the heights of
+  ///        the indexed objects). Unchanged when @p view does not draw heights.
+  rect cull_rect(const view_2d& view, const rect& world_rect);
+
+  /// @brief How far the largest box in the culling index reaches from the
+  ///        floor point of its object, in world units: what a point query
+  ///        has to look around (spec/66 REN-9). Never shrinks until the
+  ///        index is built again.
+  float widest_extent() {
+    rebuild_quad_tree();
+    return widest_extent_;
+  }
 
   /// @brief Number of objects in this layer's subtree, maintained with the
   ///        component index (no walk while the structure is unchanged).
@@ -301,6 +327,9 @@ class layer : public bison::cloneable_dynamic<layer> {
     if (it == component_index_.end())
       return;
     for (const component_entry& entry : it->second) {
+      // Removed while this loop runs: the entry is still listed.
+      if (!removed_components_.empty() && removed_components_.count(entry.comp) != 0)
+        continue;
       if (auto* typed = dynamic_cast<Comp*>(entry.comp))
         fn(*entry.obj, *typed);
     }
@@ -315,14 +344,41 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        spec/04_scene_graph/DESIGN.md's "Component index" section for why
   ///        attach-side invalidation doesn't try to be precise the way
   ///        `remove_subtree()` is.
-  void invalidate_component_index();
+  /// @param resync_sprites  Every sprite of the layer is synchronized again
+  ///        (queue_all_sprite_sync()). False when the caller knows the one
+  ///        object that changed and queues it itself.
+  void invalidate_component_index(bool resync_sprites = true);
 
-  /// @brief Increments whenever the set of components `for_each_component()`
+  // ── Sprite synchronization (spec/27_sprite_sorting DESIGN 6.5) ─────────
+
+  /// @brief Objects whose sprite must be synchronized again with what it
+  ///        shows (`sync_changed_image_pivots()`). Every `mark_dirty()`
+  ///        queues its subtree; structural changes queue what they touch.
+  void queue_sprite_sync(object& obj) {
+    if (!sprite_sync_all_)
+      sprite_sync_.insert(&obj);
+  }
+  /// @brief Queues every sprite of the layer.
+  void queue_all_sprite_sync() {
+    sprite_sync_all_ = true;
+    sprite_sync_.clear();
+  }
+  /// @brief Empties the queue into @p out (cleared first).
+  /// @return True when every sprite of the layer is queued; @p out is then
+  ///         empty.
+  bool take_sprite_sync(std::vector<object*>& out) {
+    out.assign(sprite_sync_.begin(), sprite_sync_.end());
+    sprite_sync_.clear();
+    return std::exchange(sprite_sync_all_, false);
+  }
+
+  /// @brief Changes whenever the set of components `for_each_component()`
   ///        visits may have changed: on every `invalidate_component_index()`
   ///        and on every `remove_subtree()` (spec/59_main_loop_performance/
   ///        DESIGN.md section 3.1). A consumer that keeps a list built from
   ///        `for_each_component()` rebuilds it only when this changed. Never
-  ///        serialized; starts at 1 on a fresh or cloned layer.
+  ///        serialized. Values come from one process-wide counter, so no two
+  ///        layers, even at one address, ever show the same one.
   std::uint64_t component_generation() const { return component_generation_; }
 
  private:
@@ -334,7 +390,13 @@ class layer : public bison::cloneable_dynamic<layer> {
   void remove_subtree_cells(object& obj);
   void rebuild_component_index();
   void remove_subtree_components(object& obj);
+  void drop_removed_components();
   void append_subtree_components(object& obj);
+  static std::uint64_t next_component_generation();
+  /// Bumps the generation around a change that leaves the owning scene's id
+  /// index right once @p index_change has run.
+  template <typename Fn>
+  void change_structure(Fn index_change);
 
   using entry_id = quad_tree<mesh_cell_ref>::id_t;
 
@@ -346,7 +408,14 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   quad_tree<mesh_cell_ref> quad_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
   std::unordered_map<object*, std::vector<entry_id>> object_entries_;
+  quad_tree<object*> text_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
+  std::unordered_map<object*, quad_tree<object*>::id_t> text_entries_;
+  bool texts_stale_ = false; ///< Components were written over: index every text again.
+  void insert_text(object& obj);
+  std::shared_ptr<class occluder_index> occluder_cache_;
   std::unordered_set<object*> dirty_objects_;
+  std::unordered_set<object*> sprite_sync_;
+  bool sprite_sync_all_ = true;
   /// A tilemap object's chunk entries, by chunk, and the rise they were
   /// grown by (`tilemap_rise_levels()`).
   struct tilemap_entries {
@@ -358,6 +427,11 @@ class layer : public bison::cloneable_dynamic<layer> {
   void forget_object_entries(object& obj);
   void update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t, int32_t>>& chunks);
   bool built_ = false;
+  /// Range of `placed_height()` over the indexed objects, always holding 0.
+  /// It only grows between full rebuilds.
+  float lowest_height_ = 0.0f;
+  float widest_extent_ = 0.0f;
+  float highest_height_ = 0.0f;
 
   mutable bison::field* visible_field_ = nullptr;
   mutable bison::field* locked_field_ = nullptr;
@@ -385,7 +459,11 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
   size_t object_count_ = 0;
   bool component_index_built_ = false;
-  std::uint64_t component_generation_ = 1;
+  /// Components of removed subtrees whose entries are still in
+  /// `component_index_`: dropped together, keeping the order, before the
+  /// index is next read or added to (spec/66 CPU-8).
+  std::unordered_set<const component*> removed_components_;
+  std::uint64_t component_generation_ = next_component_generation();
 };
 
 /**

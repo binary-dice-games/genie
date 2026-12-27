@@ -197,8 +197,6 @@ class network_manager : public bison::dynamic {
   ///        back than `net.lag_compensation_ms`; its current position when it
   ///        is not a hit target. A simulation passes `sim_step::view_time`.
   vec2 position_at(const object& obj, int64_t host_ms) const;
-  /// @brief Number of fixed steps run in this session.
-  uint32_t sim_tick() const { return sim_tick_; }
   /// @brief Times a predicted object was rewound and replayed (statistics).
   uint64_t corrections() const { return corrections_; }
   /// @brief Rewinds of the last second, and their average size.

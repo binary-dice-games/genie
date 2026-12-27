@@ -152,7 +152,7 @@ void main() { out_a = v_color; out_b = v_color; }
       {genie::gpu_vertex_attr::format::float4, 2 * sizeof(float)}};
   desc.vertex_stride = 6 * sizeof(float);
   desc.color_target_count = 2;
-  desc.blend_enabled = true;
+  desc.blend_mode = genie::gpu_blend_mode::Over;
   genie::gpu_pipeline_id pipeline = nullptr;
   try {
     pipeline = renderer.create_gpu_pipeline(desc);

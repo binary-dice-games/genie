@@ -31,6 +31,13 @@ namespace bdg::genie {
 
 class deferred_capable_renderer;
 
+/// @brief The render rate cap `set_max_fps()` gets for `render.fps` = @p fps:
+///        0 (and below) means uncapped, which wish expresses as a rate too
+///        high to hold any frame back (it raises values below 1 to 1).
+constexpr int effective_fps_cap(int fps) {
+  return fps <= 0 ? 1000000 : fps;
+}
+
 /**
  * @brief Hosts genie sessions behind a bison RMI transport, on top of
  *        `wish::server`.

@@ -19,6 +19,7 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,13 @@ bison::dynamic_ptr read_file(const std::string& path);
 void load_layers(const std::vector<bison::dynamic_ptr>& layers);
 
 const bison::dynamic& root();
+
+/**
+ * @brief How many times the process-wide tree has been replaced, plus one.
+ *        Code that reads values every frame reads them again only when this
+ *        changes (spec/66 CPU-7). Never 0.
+ */
+uint64_t revision();
 
 /**
  * @brief Read one config value by dotted key path (e.g. "video.width"),

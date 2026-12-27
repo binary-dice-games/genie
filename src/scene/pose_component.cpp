@@ -101,7 +101,10 @@ facing pose_component::facing() const {
 }
 
 void pose_component::set_facing(genie::facing value) {
+  if (value == facing())
+    return;
   *ensured_field(*this, facing_field_, "facing"_key) = kFacingKeys[static_cast<int>(value)];
+  mark_owner_dirty();
 }
 
 void pose_component::face(float x, float y) {
@@ -126,7 +129,11 @@ void pose_component::set_position(float x, float y, float z) {
 }
 
 void pose_component::set_z(float z) {
-  position_floats(*ensured_field(*this, position_field_, "position"_key))[2] = z;
+  auto& v = position_floats(*ensured_field(*this, position_field_, "position"_key));
+  if (v[2] == z)
+    return;
+  v[2] = z;
+  mark_owner_dirty();
 }
 
 void pose_component::set_position_rotation(float x, float y, float radians) {
@@ -145,16 +152,6 @@ void pose_component::set_rotation(float radians) {
 void pose_component::set_scale(float x, float y) {
   vec2_field_view(*ensured_field(*this, scale_field_, "scale"_key)) = vec2{x, y};
   mark_owner_dirty();
-}
-
-void pose_component::mark_owner_dirty() const {
-  auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
-  if (!owner_ud || !owner_ud->owner)
-    return;
-  object& obj = *owner_ud->owner;
-  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
-  if (parent_ud && parent_ud->owning_layer)
-    parent_ud->owning_layer->mark_dirty(obj);
 }
 
 void register_pose_component() {
@@ -214,7 +211,7 @@ void register_pose_component() {
           attr<DisplayName>("Sort Order"),
           attr<Description>("In a layer sorted by Index, YSort or Axis: compared before position, higher "
                             "is drawn in front. Among an object's children, orders them before hierarchy "
-                            "order. Ignored in Depth mode."),
+                            "order."),
           attr<Category>("Sorting"),
           attr<Order>(4)});
   proto->addField(

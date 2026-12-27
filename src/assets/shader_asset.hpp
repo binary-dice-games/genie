@@ -10,6 +10,7 @@
  */
 #pragma once
 
+#include "src/core/revision.hpp"
 #include "src/assets/asset.hpp"
 
 #include <cstdint>
@@ -129,8 +130,8 @@ class shader_texture_desc : public bison::cloneable_dynamic<shader_texture_desc>
  *
  * Customizes only the deferred geometry pass's **fragment** stage --
  * spec/07_rendering/DESIGN.md's "Geometry pass" section's vertex shader/vertex
- * layout and 2-color-target output contract (albedo = rgb + coverage,
- * normal = x, y, emissive, coverage; no depth output --
+ * layout and 3-color-target output contract (albedo = rgb + coverage,
+ * normal = x, y, emissive, coverage; facing; no depth output --
  * spec/28_unified_deferred_rendering/DESIGN.md sections 3.2 and 3.7) stay
  * fixed and shared. The author writes the body; the generated prelude
  * (`src/render/sprite_shader_prelude.hpp`) declares the interface. Has no effect on the shared lighting
@@ -206,6 +207,12 @@ class shader_asset : public asset {
     return fragment_glsl_;
   }
 
+  /// @brief Changes whenever the contents are loaded (pipeline cache key).
+  uint64_t revision() const {
+    auto lk = read_lock();
+    return revision_;
+  }
+
   /// @brief Number of declared parameter slots in `"params"`.
   size_t param_count() const;
 
@@ -225,6 +232,7 @@ class shader_asset : public asset {
  private:
   std::vector<uint8_t> fragment_spv_;
   std::string fragment_glsl_;
+  uint64_t revision_ = next_revision();
 };
 
 /**

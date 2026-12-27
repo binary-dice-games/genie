@@ -1,6 +1,7 @@
 # 37_animation_system — property animation, timeline editor and bone tool
 
-Status: proposed. Implementation steps: [PLAN.md](PLAN.md).
+Status: implemented, except the demo character scene. Implementation steps:
+[PLAN.md](PLAN.md).
 
 Builds on [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md).
 Related: [../04_scene_graph/DESIGN.md](../04_scene_graph/DESIGN.md) (components),

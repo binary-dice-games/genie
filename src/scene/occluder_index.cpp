@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file occluder_index.cpp
 #include "src/scene/occluder_index.hpp"
+#include "src/core/revision.hpp"
 #include "src/math/scene_grid.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <set>
 
 namespace bdg::genie {
@@ -43,15 +45,30 @@ bool keep_if_in_reach(std::vector<occlusion::edge>& out, size_t first, const rec
   return false;
 }
 
-/// Appends a tilemap's chunk outlines (cached per chunk revision). Loops of
-/// one chunk share an id and keep their winding so holes stay holes.
-int gather_tilemap_edges(
-    tilemap_component& map, const object& owner, const rect& bounds, std::vector<occlusion::edge>& out, int next) {
-  if (!map.occludes())
-    return next;
-  tileset_asset* ts = map.cached_tileset();
-  if (!ts || ts->state() != "loaded"_key)
-    return next;
+bool same_transform(const transform2d& a, const transform2d& b) {
+  return a.m00 == b.m00 && a.m01 == b.m01 && a.m10 == b.m10 && a.m11 == b.m11 && a.tx == b.tx && a.ty == b.ty;
+}
+
+/// Appends a kept shape under its own polygon id when it is within @p bounds.
+void append_if_in_reach(const std::vector<occlusion::edge>& edges, const rect& shape_bounds, const rect& bounds,
+    std::vector<occlusion::edge>& out, int& next) {
+  if (edges.empty() || !shape_bounds.intersects(bounds))
+    return;
+  for (const occlusion::edge& e : edges) {
+    out.push_back(e);
+    out.back().polygon = next;
+  }
+  ++next;
+}
+
+} // namespace
+
+void occluder_index::sync_map(tilemap_component& map, map_entry& entry) {
+  tileset_asset* ts = map.occludes() ? map.cached_tileset() : nullptr;
+  if (!ts || ts->state() != "loaded"_key) {
+    entry = {};
+    return;
+  }
   const transform2d world = map.world_transform(ts);
   const uint32_t mask = map.occluder_light_mask();
   auto& cache = map.occluders();
@@ -60,82 +77,164 @@ int gather_tilemap_edges(
     cache.chunks.clear();
     cache.stamp = stamp;
   }
+  if (!cache.instance)
+    cache.instance = next_revision();
+  std::vector<std::pair<std::pair<int32_t, int32_t>, uint64_t>> chunks;
+  for (tile_coord chunk : tilemap_collision_chunks(map))
+    chunks.push_back({{chunk.x, chunk.y}, tilemap_collision_revision(map, chunk)});
+  if (entry.instance == cache.instance && entry.tileset == stamp && entry.mask == mask &&
+      same_transform(entry.world, world) && entry.chunks == chunks)
+    return;
+
+  entry.instance = cache.instance;
+  entry.tileset = stamp;
+  entry.mask = mask;
+  entry.world = world;
+  entry.chunks = std::move(chunks);
+  entry.shapes.clear();
+  const auto keep = [&](std::vector<occlusion::edge>&& edges) {
+    if (edges.empty())
+      return;
+    const rect around = edges_bounds(edges, 0);
+    entry.shapes.push_back({around, std::move(edges)});
+    ++shapes_built_;
+  };
   std::set<std::pair<int32_t, int32_t>> present;
-  for (tile_coord chunk : tilemap_collision_chunks(map)) {
-    const std::pair<int32_t, int32_t> key{chunk.x, chunk.y};
+  for (const auto& [key, rev] : entry.chunks) {
     present.insert(key);
-    const uint64_t rev = tilemap_collision_revision(map, chunk);
     auto it = cache.chunks.find(key);
-    if (it == cache.chunks.end() || it->second.first != rev)
+    if (it == cache.chunks.end() || it->second.first != rev) {
+      const tile_coord chunk{key.first, key.second};
       it = cache.chunks.insert_or_assign(key, std::make_pair(rev, tilemap_chunk_occluders(map, *ts, chunk))).first;
+    }
     const tile_occluder_outline& outline = it->second.second;
 
-    if (!outline.loops.empty()) {
-      const size_t first = out.size();
-      for (const collision_polygon& loop : outline.loops)
-        for (size_t i = 0; i < loop.size(); ++i)
-          out.push_back({world.apply(loop[i]), world.apply(loop[(i + 1) % loop.size()]), next, true,
-              occlusion::cull_mode::disabled, mask});
-      if (keep_if_in_reach(out, first, bounds))
-        ++next;
-    }
-    for (const std::array<vec2, 2>& wall : outline.walls) {
-      const size_t first = out.size();
-      out.push_back({world.apply(wall[0]), world.apply(wall[1]), next, false, occlusion::cull_mode::disabled, mask});
-      if (keep_if_in_reach(out, first, bounds))
-        ++next;
-    }
+    std::vector<occlusion::edge> loops;
+    for (const collision_polygon& loop : outline.loops)
+      for (size_t i = 0; i < loop.size(); ++i)
+        loops.push_back({world.apply(loop[i]), world.apply(loop[(i + 1) % loop.size()]), 0, true,
+            occlusion::cull_mode::disabled, mask});
+    keep(std::move(loops));
+    for (const std::array<vec2, 2>& wall : outline.walls)
+      keep({{world.apply(wall[0]), world.apply(wall[1]), 0, false, occlusion::cull_mode::disabled, mask}});
     for (const collision_polygon& shape : outline.shapes) {
       std::vector<vec2> pts;
       pts.reserve(shape.size());
       for (const vec2& p : shape)
         pts.push_back(world.apply(p));
-      const size_t first = out.size();
-      occlusion::append_closed(out, std::move(pts), next, mask);
-      if (keep_if_in_reach(out, first, bounds))
-        ++next;
+      std::vector<occlusion::edge> closed;
+      occlusion::append_closed(closed, std::move(pts), 0, mask);
+      keep(std::move(closed));
     }
   }
   for (auto it = cache.chunks.begin(); it != cache.chunks.end();)
     it = present.count(it->first) ? std::next(it) : cache.chunks.erase(it);
-  (void)owner;
+}
+
+void occluder_index::sync_components(layer& lyr) {
+  size_t count = 0;
+  lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object& obj, occluder_component& comp) {
+    if (count == components_.size())
+      components_.emplace_back();
+    component_entry& entry = components_[count++];
+    const occluder_outline_inputs outline = comp.enabled() ? comp.outline_inputs(obj) : occluder_outline_inputs{};
+    const transform2d world = obj.world_transform();
+    const uint32_t mask = comp.light_mask();
+    entry.height = height_of(obj);
+    if (entry.component == &comp && entry.outline == outline && entry.mask == mask && same_transform(entry.world, world))
+      return;
+    entry.component = &comp;
+    entry.outline = outline;
+    entry.world = world;
+    entry.mask = mask;
+    entry.edges.edges.clear();
+    std::vector<vec2> pts = occluder_outline(outline);
+    if (pts.size() < 3)
+      return;
+    for (vec2& p : pts)
+      p = world.apply(p);
+    occlusion::append_closed(entry.edges.edges, std::move(pts), 0, mask);
+    if (entry.edges.edges.empty())
+      return;
+    entry.edges.bounds = edges_bounds(entry.edges.edges, 0);
+    ++shapes_built_;
+  });
+  components_.resize(count);
+}
+
+void occluder_index::sync_maps(layer& lyr) {
+  size_t maps = 0;
+  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
+    if (maps == maps_.size())
+      maps_.emplace_back();
+    sync_map(map, maps_[maps++]);
+  });
+  maps_.resize(maps);
+}
+
+int occluder_index::gather(const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) const {
+  int next = first_polygon_id;
+  for (const component_entry& entry : components_)
+    append_if_in_reach(entry.edges.edges, entry.edges.bounds, bounds, out, next);
+  for (const map_entry& entry : maps_)
+    for (const shape& s : entry.shapes)
+      append_if_in_reach(s.edges, s.bounds, bounds, out, next);
   return next;
 }
 
-} // namespace
+int occluder_index::gather_slice_shapes(int32_t row, float level_height, vec2 offset, const rect& bounds,
+    std::vector<occlusion::edge>& out, int first_polygon_id) const {
+  int next = first_polygon_id;
+  for (const component_entry& entry : components_) {
+    if (entry.edges.edges.empty() || grid_index(entry.world.ty, level_height) != row)
+      continue;
+    const float rise = offset.y - entry.height - entry.world.ty;
+    const size_t first = out.size();
+    for (const occlusion::edge& e : entry.edges.edges) {
+      out.push_back(e);
+      out.back().a = {e.a.x + offset.x, e.a.y + rise};
+      out.back().b = {e.b.x + offset.x, e.b.y + rise};
+      out.back().polygon = next;
+    }
+    if (keep_if_in_reach(out, first, bounds))
+      ++next;
+  }
+  return next;
+}
+
+occluder_index& occluders_of_layer(layer& lyr) {
+  std::shared_ptr<occluder_index>& index = lyr.occluder_cache();
+  if (!index)
+    index = std::make_shared<occluder_index>();
+  return *index;
+}
+
+occluder_index& frame_occluders::synced(layer& lyr) {
+  occluder_index& index = occluders_of_layer(lyr);
+  if (synced_.insert(&lyr).second)
+    index.sync_components(lyr);
+  return index;
+}
+
+int frame_occluders::gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) {
+  occluder_index& index = synced(lyr);
+  index.sync_maps(lyr);
+  return index.gather(bounds, out, first_polygon_id);
+}
 
 int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) {
-  int next = first_polygon_id;
-  lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object& obj, occluder_component& comp) {
-    const size_t first = out.size();
-    if (comp.append_edges(obj, next, out) && keep_if_in_reach(out, first, bounds))
-      ++next;
-  });
-  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
-    next = gather_tilemap_edges(map, obj, bounds, out, next);
-  });
-  return next;
+  return frame_occluders{}.gather(lyr, bounds, out, first_polygon_id);
 }
 
 int gather_slice_occluder_edges(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,
     std::vector<occlusion::edge>& out, int first_polygon_id) {
-  int next = first_polygon_id;
+  return frame_occluders{}.gather_slice(lyr, row, level_height, offset, bounds, out, first_polygon_id);
+}
+
+int frame_occluders::gather_slice(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,
+    std::vector<occlusion::edge>& out, int first_polygon_id) {
   // Occluder shapes stand on their object's floor point, drawn upward.
-  lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object& obj, occluder_component& comp) {
-    const transform2d world = obj.world_transform();
-    if (grid_index(world.ty, level_height) != row)
-      return;
-    const size_t first = out.size();
-    if (!comp.append_edges(obj, next, out))
-      return;
-    const float rise = offset.y - height_of(obj) - world.ty;
-    for (size_t i = first; i < out.size(); ++i) {
-      out[i].a = {out[i].a.x + offset.x, out[i].a.y + rise};
-      out[i].b = {out[i].b.x + offset.x, out[i].b.y + rise};
-    }
-    if (keep_if_in_reach(out, first, bounds))
-      ++next;
-  });
+  int next = synced(lyr).gather_slice_shapes(row, level_height, offset, bounds, out, first_polygon_id);
   lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
     const tileset_asset* ts = map.cached_tileset();
     if (!map.occludes() || !ts || ts->state() != "loaded"_key || !ts->has_occluders())

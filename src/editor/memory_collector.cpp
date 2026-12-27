@@ -34,7 +34,7 @@ void collect_session_memory(context& gs, std::vector<perf::memory_item>& out) {
       sc.for_each_layer_ordered([&](key_t, layer& lyr) {
         lyr.for_each_descendant([&](object& obj) {
           object_names[obj.get_as<key_t>("id"_key, key_t{}).id] = name_of(obj);
-          auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+          auto* map = obj.component_as<tilemap_component>();
           if (!map)
             return;
           if (const uint64_t bytes = map->memory_bytes())

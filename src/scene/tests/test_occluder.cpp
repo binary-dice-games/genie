@@ -253,6 +253,27 @@ TEST_F(OccluderTest, GatherFindsShapesInReachAndSkipsFarOnes) {
   EXPECT_NE(edges.front().polygon, edges.back().polygon);
 }
 
+// spec/66 LGT-3: components read once give what gathering per asker gives.
+TEST_F(OccluderTest, FrameOccludersGiveTheSameEdgesToEveryAsker) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  for (const auto& [name, at] : {std::pair{"a"_key, genie::vec2{0, 0}}, {"b"_key, genie::vec2{100, 0}},
+           {"c"_key, genie::vec2{1000, 1000}}}) {
+    auto obj = make_object(at);
+    add_box(*obj);
+    lyr->add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  }
+  genie::frame_occluders frame;
+  for (const genie::rect& bounds : {genie::rect{{-50, -50}, {50, 50}}, genie::rect{{-500, -500}, {500, 500}},
+           genie::rect{{2000, 2000}, {2001, 2001}}}) {
+    std::vector<oc::edge> direct, shared;
+    EXPECT_EQ(frame.gather(*lyr, bounds, shared, 7), genie::gather_occluder_edges(*lyr, bounds, direct, 7));
+    ASSERT_EQ(shared.size(), direct.size());
+    EXPECT_EQ(genie::hash_edges(shared), genie::hash_edges(direct));
+    for (size_t i = 0; i < shared.size(); ++i)
+      EXPECT_EQ(shared[i].polygon, direct[i].polygon) << i;
+  }
+}
+
 TEST_F(OccluderTest, HashChangesWhenAnOccluderMoves) {
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object({0, 0});
@@ -315,4 +336,79 @@ TEST_F(OccluderTest, ImageCircleBecomesAPolygonAndAFrameChangeSwapsTheShape) {
   occ->set_image_occluder(std::nullopt, {16, 16});
   edges.clear();
   EXPECT_TRUE(occ->append_edges(*obj, 1, edges)); // Auto falls back to the sprite footprint
+}
+
+// ── The kept index (spec/66 LGT-3) ──────────────────────────────────────────
+
+namespace {
+
+/// The layer's edges from its index, and from an index made now.
+void expect_current(genie::layer& lyr, const char* after) {
+  const genie::rect all{{-5000, -5000}, {5000, 5000}};
+  std::vector<oc::edge> kept, fresh;
+  genie::gather_occluder_edges(lyr, all, kept);
+  lyr.occluder_cache().reset();
+  genie::gather_occluder_edges(lyr, all, fresh);
+  EXPECT_EQ(genie::hash_edges(kept), genie::hash_edges(fresh)) << after;
+}
+
+} // namespace
+
+// Fields are written without notice, so the index compares what it was made
+// from: every input of an outline.
+TEST_F(OccluderTest, TheKeptEdgesFollowEveryInput) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto parent = make_object({0, 0});
+  auto obj = make_object({20, 0});
+  auto* occ = add_box(*obj);
+  (*occ)["footprint_width"_key] = 0.0f; // the sprite's width
+  auto* sprite = add_sprite(*obj, /*flat=*/false);
+  parent->add_child("o"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  lyr->add_object("p"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(parent)});
+  expect_current(*lyr, "nothing");
+
+  const auto pose_of = [](genie::object& o) {
+    return dynamic_cast<genie::pose_component*>(o.find_component("PoseComponent"_key));
+  };
+  (*pose_of(*obj))["position"_key] = std::vector<float>{30.0f, 4.0f};
+  expect_current(*lyr, "a move");
+  (*pose_of(*parent))["position"_key] = std::vector<float>{-7.0f, 0.0f};
+  expect_current(*lyr, "a move of the parent");
+  (*pose_of(*obj))["sort_offset"_key] = std::vector<float>{0.0f, 6.0f};
+  expect_current(*lyr, "the sort offset");
+  (*sprite)["width"_key] = 64.0f;
+  expect_current(*lyr, "the sprite's width");
+  (*occ)["footprint_depth"_key] = 3.0f;
+  expect_current(*lyr, "the depth");
+  (*occ)["light_mask"_key] = int32_t{2};
+  expect_current(*lyr, "the light mask");
+  occ->set_image_occluder(genie::atlas_occluder{genie::atlas_collider::kind::Box, {{0, 0}, {8, 8}}}, {16, 16});
+  expect_current(*lyr, "an image occluder");
+  (*occ)["enabled"_key] = false;
+  expect_current(*lyr, "disabling");
+  (*occ)["enabled"_key] = true;
+  obj->remove_component("OccluderComponent"_key);
+  expect_current(*lyr, "removal");
+  add_box(*parent);
+  expect_current(*lyr, "another component");
+}
+
+TEST_F(OccluderTest, OnlyAChangedOccluderIsRebuilt) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto first = make_object({0, 0});
+  auto second = make_object({100, 0});
+  add_box(*first);
+  add_box(*second);
+  lyr->add_object("a"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(first)});
+  lyr->add_object("b"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(second)});
+  const genie::rect all{{-500, -500}, {500, 500}};
+  std::vector<oc::edge> edges;
+  genie::gather_occluder_edges(*lyr, all, edges);
+  genie::gather_occluder_edges(*lyr, all, edges);
+  EXPECT_EQ(genie::occluders_of_layer(*lyr).shapes_built(), 2u);
+
+  auto* pose = dynamic_cast<genie::pose_component*>(second->find_component("PoseComponent"_key));
+  (*pose)["position"_key] = std::vector<float>{120.0f, 0.0f};
+  genie::gather_occluder_edges(*lyr, all, edges);
+  EXPECT_EQ(genie::occluders_of_layer(*lyr).shapes_built(), 3u);
 }

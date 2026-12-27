@@ -196,7 +196,7 @@ json paint_tiles(tool_context& tc, const json& a) {
     throw tool_error("invalid_argument", "'object' is required");
   auto ref = parse_object_ref(tc, a["object"], sc);
   object& obj = require_object(tc, ref);
-  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  auto* map = obj.component_as<tilemap_component>();
   if (!map)
     throw tool_error("invalid_argument", "the object has no TilemapComponent");
   if (!tc.ctx.asset_manager || map->tileset_path().empty())

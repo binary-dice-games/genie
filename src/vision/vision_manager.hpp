@@ -33,6 +33,7 @@ class object;
 class scene;
 class scene_manager;
 
+class frame_occluders;
 class vision_manager;
 using vision_manager_ptr = std::shared_ptr<vision_manager>;
 
@@ -131,8 +132,8 @@ class vision_manager : public bison::dynamic, public save_participant {
   using map_key = std::pair<uint32_t, uint32_t>; ///< Scene name, object id.
 
   world gather(scene& sc, bool need_lights);
-  std::vector<sight::eye> gather_eyes(scene& sc);
-  std::vector<sight::light> gather_lights(scene& sc);
+  std::vector<sight::eye> gather_eyes(scene& sc, frame_occluders& occluders);
+  std::vector<sight::light> gather_lights(scene& sc, frame_occluders& occluders);
   const std::vector<occlusion::texel>& row_for(
       std::vector<occlusion::edge>& edges,
       vec2 origin,
@@ -141,6 +142,7 @@ class vision_manager : public bison::dynamic, public save_participant {
       float bias);
   void resolve_tilesets(layer& lyr);
   bool occluders_of(
+      frame_occluders& occluders,
       layer& lyr,
       const rect& bounds,
       std::vector<occlusion::edge>& out);

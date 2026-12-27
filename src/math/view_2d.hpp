@@ -197,6 +197,19 @@ struct view_2d {
   ///        foreshortening, then the turn.
   vec2 ground_vector(vec2 d) const { return unturn_vector({d.x, d.y / ground_squash()}); }
 
+  /// @brief @p r (world ground) grown to also hold the floor points of what
+  ///        stands between @p lowest and @p highest above or below the ground
+  ///        and is drawn inside @p r: heights are screen up in every view.
+  rect raised_reach(rect r, float lowest, float highest) const {
+    const rect base = r;
+    for (const float height : {std::min(lowest, 0.0f), std::max(highest, 0.0f)}) {
+      const vec2 shift = ground_vector({0.0f, height});
+      r.min = {std::min(r.min.x, base.min.x + shift.x), std::min(r.min.y, base.min.y + shift.y)};
+      r.max = {std::max(r.max.x, base.max.x + shift.x), std::max(r.max.y, base.max.y + shift.y)};
+    }
+    return r;
+  }
+
   /// @brief The world point @p p in view space (turned about `camera`).
   vec2 turn(vec2 p) const {
     if (heading == view_heading::north)

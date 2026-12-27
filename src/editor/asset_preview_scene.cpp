@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iterator>
 
 namespace bdg::genie {
 
@@ -168,10 +169,16 @@ void install_preview_art(const std::filesystem::path& resource_dir) {
   std::error_code ec;
   const fs::path dir = resource_dir / art_dir();
   fs::create_directories(dir, ec);
+  // Rewritten whenever it differs: a file left by an earlier build may be in a
+  // format this one cannot read, and the preview would stay empty.
   const auto write = [&](const std::string& name, const void* data, size_t size) {
     const fs::path file = dir / name;
-    if (fs::exists(file, ec))
-      return;
+    if (fs::file_size(file, ec) == size && !ec) {
+      std::ifstream in(file, std::ios::binary);
+      if (std::equal(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>(),
+              static_cast<const char*>(data), static_cast<const char*>(data) + size))
+        return;
+    }
     std::ofstream out(file, std::ios::binary);
     out.write(static_cast<const char*>(data), static_cast<std::streamsize>(size));
     if (!out)

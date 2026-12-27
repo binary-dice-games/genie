@@ -419,11 +419,6 @@ double save_manager::play_time() const {
   return play_time_.load();
 }
 
-void save_manager::add_play_time(double seconds) {
-  std::lock_guard lock(mutex_);
-  play_time_.store(play_time_.load() + seconds);
-}
-
 // ── requests
 // ──────────────────────────────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file occlusion_pass.cpp
 #include "src/imgui/occlusion_pass.hpp"
+#include "src/core/hash.hpp"
 
 #include "src/imgui/post_processing.hpp"
 #include "src/scene/occluder_index.hpp"
@@ -21,30 +22,14 @@ struct occlusion_state {
   int samples = 0;
   std::vector<uint8_t> pixels;               ///< `samples * kMaxOcclusionRows * 4`.
   uint64_t keys[kMaxOcclusionRows] = {};     ///< Row cache keys; 0 = empty row.
+  uint64_t ids[kMaxOcclusionRows] = {}; ///< Whose row each is.
   occlusion_row rows[kMaxOcclusionRows] = {};///< The row info that goes with each key.
 };
 
-using state_key = std::pair<const deferred_capable_renderer*, uint64_t>;
-
-std::map<state_key, occlusion_state>& states() {
-  static std::map<state_key, occlusion_state> all;
-  return all;
-}
-
-void forget_occlusion_states(const deferred_capable_renderer* gpu) {
-  auto& all = states();
-  for (auto it = all.begin(); it != all.end();)
-    it = it->first.first == gpu ? all.erase(it) : std::next(it);
-}
-
-uint64_t mix(uint64_t h, const void* data, size_t n) {
-  const auto* p = static_cast<const unsigned char*>(data);
-  for (size_t i = 0; i < n; ++i) {
-    h ^= p[i];
-    h *= 1099511628211ull;
-  }
-  return h;
-}
+/// The occlusion maps of one renderer, by viewport state key.
+struct occlusion_states {
+  std::map<uint64_t, occlusion_state> by_view;
+};
 
 /// @brief The reach, frame and filtered edges of @p light, and the key of
 ///        everything its row depends on.
@@ -55,10 +40,10 @@ struct prepared {
 
 prepared prepare(occlusion_light& light, size_t max_edges) {
   prepared out;
-  uint64_t key = 1469598103934665603ull;
+  uint64_t key = kHashSeed;
   const int32_t flags = (light.directional ? 1 : 0) | 2;
-  key = mix(key, &flags, sizeof flags);
-  key = mix(key, &light.mask, sizeof light.mask);
+  key = hash_bytes(&flags, sizeof flags, key);
+  key = hash_bytes(&light.mask, sizeof light.mask, key);
   if (light.directional) {
     occlusion::directional_frame fr;
     const float len = std::sqrt(light.travel.x * light.travel.x + light.travel.y * light.travel.y);
@@ -92,8 +77,8 @@ prepared prepare(occlusion_light& light, size_t max_edges) {
                 }),
         e.end());
     const float fk[6] = {fr.origin.x, fr.origin.y, fr.travel.x, fr.travel.y, fr.s_min, fr.s_max};
-    key = mix(key, fk, sizeof fk);
-    key = mix(key, &out.info.reach, sizeof out.info.reach);
+    key = hash_bytes(fk, sizeof fk, key);
+    key = hash_bytes(&out.info.reach, sizeof out.info.reach, key);
     out.info.dropped_edges = occlusion::cap_edges_nearest(e, fr.origin, max_edges);
   } else {
     out.info.reach = std::max(light.range, 1.0f);
@@ -109,12 +94,12 @@ prepared prepare(occlusion_light& light, size_t max_edges) {
                 }),
         e.end());
     const float pk[3] = {light.position.x, light.position.y, out.info.reach};
-    key = mix(key, pk, sizeof pk);
+    key = hash_bytes(pk, sizeof pk, key);
     out.info.dropped_edges = occlusion::cap_edges_nearest(e, light.position, max_edges);
   }
   out.info.edge_count = light.edges.size();
   const size_t edge_count = light.edges.size();
-  key = mix(key, &edge_count, sizeof edge_count);
+  key = hash_bytes(&edge_count, sizeof edge_count, key);
   key ^= hash_edges(light.edges) * 0x9E3779B97F4A7C15ull;
   out.key = key | 1ull; // never 0
   return out;
@@ -145,16 +130,13 @@ int occlusion_taps(occlusion_quality q) {
 
 occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t state_key_value,
     std::vector<occlusion_light>& lights, int samples, float bias, size_t max_edges) {
-  static const bool hooked = (add_renderer_forget_hook(&forget_occlusion_states), true);
-  (void)hooked;
-  (void)bias;
   occlusion_result result;
   result.rows.resize(lights.size());
   if (lights.empty())
     return result;
   samples = std::clamp(samples, 64, 4096);
 
-  occlusion_state& state = states()[state_key{&gpu, state_key_value}];
+  occlusion_state& state = gpu.state<occlusion_states>().by_view[state_key_value];
   if (state.samples != samples) {
     if (state.texture)
       gpu.destroy_dynamic_texture(state.texture);
@@ -165,14 +147,39 @@ occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t s
   if (!state.texture)
     state.texture = gpu.create_dynamic_texture(samples, kMaxOcclusionRows);
 
+  // Rows go with their lights: one that had a row last time keeps it, the
+  // others take a free one.
+  const size_t count = std::min<size_t>(lights.size(), kMaxOcclusionRows);
+  uint64_t ids[kMaxOcclusionRows] = {};
+  int assigned[kMaxOcclusionRows];
+  bool taken[kMaxOcclusionRows] = {};
+  for (size_t i = 0; i < count; ++i) {
+    ids[i] = lights[i].id != 0 ? lights[i].id : ~static_cast<uint64_t>(i);
+    assigned[i] = -1;
+    for (int r = 0; r < kMaxOcclusionRows; ++r) {
+      if (!taken[r] && state.keys[r] != 0 && state.ids[r] == ids[i]) {
+        assigned[i] = r;
+        taken[r] = true;
+        break;
+      }
+    }
+  }
+  for (size_t i = 0, free_row = 0; i < count; ++i) {
+    if (assigned[i] >= 0)
+      continue;
+    while (taken[free_row])
+      ++free_row;
+    assigned[i] = static_cast<int>(free_row);
+    taken[free_row] = true;
+  }
+
   bool changed = false;
-  int row = 0;
-  uint64_t seen_keys[kMaxOcclusionRows] = {};
-  for (size_t i = 0; i < lights.size() && row < kMaxOcclusionRows; ++i) {
+  for (size_t i = 0; i < count; ++i) {
+    const int row = assigned[i];
     prepared prep = prepare(lights[i], max_edges);
     occlusion_row info = prep.info;
     info.row = row;
-    // Rows are reused when the same key already sits in the same row.
+    // A row is rebuilt only when what it depends on changed.
     if (state.keys[row] != prep.key) {
       std::vector<occlusion::texel> texels =
           lights[i].directional ? occlusion::build_directional_row(lights[i].edges, info.frame, lights[i].mask, samples)
@@ -189,28 +196,23 @@ occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t s
       info = state.rows[row];
       info.row = row;
     }
-    seen_keys[row] = prep.key;
+    state.ids[row] = ids[i];
     result.rows[i] = info;
-    ++row;
   }
   // Rows that went unused keep their pixels but must not match a later key.
-  for (int r = row; r < kMaxOcclusionRows; ++r)
-    if (state.keys[r] != 0) {
+  for (int r = 0; r < kMaxOcclusionRows; ++r)
+    if (!taken[r] && state.keys[r] != 0) {
       state.keys[r] = 0;
+      state.ids[r] = 0;
       std::fill_n(state.pixels.begin() + static_cast<ptrdiff_t>(r) * samples * 4, samples * 4, uint8_t{255});
       changed = true;
     }
-  (void)seen_keys;
   if (changed || !state.texture) {
     gpu.update_dynamic_texture(state.texture, state.pixels.data());
     result.uploaded = true;
   }
   result.texture = gpu.dynamic_texture_handle(state.texture);
   return result;
-}
-
-size_t occlusion_state_count() {
-  return states().size();
 }
 
 } // namespace bdg::genie

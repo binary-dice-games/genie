@@ -40,12 +40,4 @@ bool is_valid_axis_role(const std::string& axis_role);
 ///        (`"button"`, `"axis1d"`, `"axis2d"`, `"gesture"`).
 bool is_valid_action_kind(const std::string& kind);
 
-/// @brief Whether @p gesture_type is one of the recognized gesture control
-///        names for the `"gesture"` device (`"tap"`, `"long_press"`,
-///        `"pan"`, `"swipe"`, `"pinch"`, `"rotate"`) -- a convenience
-///        wrapper over `is_valid_control("gesture", gesture_type)`, named
-///        separately since a `"gesture"`-kind action's single binding reads
-///        more clearly as "gesture type" than "control".
-bool is_valid_gesture_type(const std::string& gesture_type);
-
 } // namespace bdg::genie::input_controls

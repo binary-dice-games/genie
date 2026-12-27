@@ -311,7 +311,7 @@ together).
 `input_manager::tick()` — unlike `physics_manager::tick(scene&)`/
 `audio_manager::tick(scene&)` — takes **no `scene&`**: device input isn't
 scoped to any one scene, it's session-global. It is called once per frame by
-`update_session()` (`src/imgui/genie_ui_renderer.cpp`), the only per-frame
+`update_session()` (`src/server/session_tick.cpp`), the only per-frame
 hook genie has today, **before** every scene-scoped manager's own `tick()`
 (not after, unlike audio) — `input_manager::tick()`'s `dispatch()` runs
 subscriber handlers *synchronously*, so a script reacting to input this

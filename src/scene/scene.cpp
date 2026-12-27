@@ -3,6 +3,7 @@
 /// @brief Registers the Scene prototype and implements scene's layer
 ///        collection and render-order cache.
 #include "src/scene/scene.hpp"
+#include "src/core/hash.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_scene.hpp"
@@ -107,6 +108,18 @@ void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   }
   set_collection_entry(*this, "layers"_key, name, std::move(child_layer));
   refresh_layers_order();
+}
+
+void scene::remove_layer(key_t name) {
+  if (auto* layers = findField<dynamic_ptr>("layers"_key); layers && *layers) {
+    if (auto* entry = (*layers)->findField<dynamic_ptr>(name); entry && *entry) {
+      if (auto* l = dynamic_cast<layer*>(entry->get()))
+        l->set_owning_scene(nullptr);
+    }
+  }
+  remove_collection_entry(*this, "layers"_key, name);
+  refresh_layers_order();
+  reindex_objects();
 }
 
 void scene::refresh_layers_order() {
@@ -215,8 +228,8 @@ int32_t scene::slice_of(const object& obj) const {
 }
 
 std::uint64_t scene::component_generation() const {
-  std::uint64_t h = 1469598103934665603ull;
-  const auto mix = [&h](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+  std::uint64_t h = kHashSeed;
+  const auto mix = [&h](std::uint64_t v) { h = hash_combine(h, v); };
   for_each_layer_ordered([&](key_t, layer& lyr) {
     mix(reinterpret_cast<std::uintptr_t>(&lyr));
     mix(lyr.component_generation());
@@ -225,7 +238,18 @@ std::uint64_t scene::component_generation() const {
   return h;
 }
 
+scene::~scene() {
+  auto* layers = findField<dynamic_ptr>("layers"_key);
+  if (!layers || !*layers)
+    return;
+  (*layers)->forEachChild<layer>([this](key_t, layer& l) {
+    if (l.owning_scene() == this)
+      l.set_owning_scene(nullptr);
+  });
+}
+
 void scene::reindex_objects() {
+  ++index_rebuilds_;
   object_index_.clear();
   for_each_layer_ordered([this](key_t, layer& lyr) {
     lyr.for_each_descendant([this](object& obj) {
@@ -234,6 +258,7 @@ void scene::reindex_objects() {
         object_index_[id] = &obj;
     });
   });
+  mark_object_index_current();
 }
 
 namespace {

@@ -66,6 +66,10 @@ class property_animation_manager {
   };
 
   struct state {
+    /// The asset of the component's path, kept once it has content.
+    std::string asset_path;
+    asset_ptr asset;
+    uint64_t asset_epoch = 0;
     std::optional<source> current;
     /// The animation fading out. Empty while `frozen` is the source.
     std::optional<source> outgoing;

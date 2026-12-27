@@ -40,6 +40,19 @@ enum class occluder_source : uint8_t {
  * One component holds one shape; an object holds one component of a class,
  * so several shapes are child objects.
  */
+/// @brief Everything an occluder's object-local outline is made from: equal
+///        values give equal outlines (spec/66 LGT-3).
+struct occluder_outline_inputs {
+  enum class kind : uint8_t { None, Footprint, ImageBox, ImageCircle };
+  kind shape = kind::None;
+  float at[10] = {}; ///< Read by `occluder_outline()` only.
+  bool operator==(const occluder_outline_inputs&) const = default;
+};
+
+/// @brief The object-local outline for @p in: a rectangle's four corners, or
+///        a circle as a polygon. Empty when there is no shape.
+std::vector<vec2> occluder_outline(const occluder_outline_inputs& in);
+
 class occluder_component : public component {
  public:
   explicit occluder_component(bison::dynamic&& base) : component(std::move(base)) {}
@@ -71,13 +84,12 @@ class occluder_component : public component {
   ///        entry's box or circle in image pixels (none when the image has
   ///        none) and @p pixel_size its size. Runtime state, not serialized.
   void set_image_occluder(std::optional<atlas_occluder> image, vec2 pixel_size);
-  /// @brief The shape last given to `set_image_occluder()`.
-  const std::optional<atlas_occluder>& image_occluder() const { return image_occluder_; }
 
-  /// @brief The object-local outline of the shape (`Footprint`: the
-  ///        rectangle's four corners; `Image`: the box's corners or the
-  ///        circle as a polygon). Empty when there is no shape.
-  std::vector<vec2> local_points(const object& owner) const;
+  /// @brief What the outline is made from now. Ignores `"enabled"`.
+  occluder_outline_inputs outline_inputs(const object& owner) const;
+
+  /// @brief `occluder_outline(outline_inputs(owner))`.
+  std::vector<vec2> local_points(const object& owner) const { return occluder_outline(outline_inputs(owner)); }
 
   /**
    * @brief Appends the shape's edges, in world space, to @p out.

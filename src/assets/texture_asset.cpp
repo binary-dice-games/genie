@@ -23,11 +23,9 @@ bool texture_asset::load_contents(const std::filesystem::path& resolved_path) {
   const auto& bytes = *data;
 
   int w = 0, h = 0, channels = 0;
-  unsigned char* pixels = stbi_load_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()), &w, &h, &channels, 4);
-  if (!pixels)
-    return false;
-  stbi_image_free(pixels);
-  return true;
+  // The header only: the pixels are decoded once, by whoever uploads them.
+  return stbi_info_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()), &w,
+             &h, &channels) != 0;
 }
 
 void register_texture_asset() {

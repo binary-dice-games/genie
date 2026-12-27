@@ -17,16 +17,23 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
-#include <vector>
+#include <typeindex>
+#include <typeinfo>
+#include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace bdg::genie {
 
@@ -77,13 +84,18 @@ enum class gpu_target_format : uint8_t { RGBA8, RGBA16F };
 struct gpu_sampler_state {
   texture_filter filter = texture_filter::Linear;
   texture_wrap wrap = texture_wrap::Clamp;
+  bool operator==(const gpu_sampler_state&) const = default;
 };
 
 /// @brief One vertex attribute's shape within a `gpu_pipeline_desc`'s vertex
 ///        layout.
 struct gpu_vertex_attr {
-  enum class format { float2, float3, float4 } fmt;
+  /// `*_norm` attributes read as floats in [0, 1]; `uint1` as a `uint`.
+  enum class format { float2, float3, float4, ushort2_norm, ubyte4_norm, uint1 } fmt;
   uint32_t offset = 0; ///< Byte offset within one vertex.
+  /// The vertex stream: 0, or 1 for `quad_batch::second`.
+  uint32_t buffer = 0;
+  bool operator==(const gpu_vertex_attr&) const = default;
 };
 
 /// @brief One shader stage's bytecode and resource counts.
@@ -108,18 +120,20 @@ struct gpu_shader_desc {
   /// the texture's registered `filter_of()` and clamp-to-edge.
   std::vector<gpu_sampler_state> samplers;
   /// `sdl3_gl_renderer` only: the sampler uniform names in binding order.
-  /// Empty means the built-in names (`uAlbedo`, `uNormal`, `uShadow`,
-  /// `uFacing`).
+  /// Empty means the lighting pass's names (`albedo_tex`, `normal_tex`,
+  /// `shadow_tex`, `facing_tex`, `occlusion_tex`, `sight_tex`), of which the
+  /// geometry pass uses the first two.
   std::vector<std::string> glsl_sampler_names;
   /// `sdl3_gl_renderer` only: the uniform block bound to the uniform
   /// buffer. Empty means the lighting pass's `LightingUniforms`.
   std::string glsl_uniform_block;
+  bool operator==(const gpu_shader_desc&) const = default;
 };
 
 /// @brief Blend state of a pipeline's color targets (the same on every target;
 ///        GLES 3.0 has no per-target blend functions).
 ///        `Over` is the geometry pass's coverage blend (see
-///        `gpu_pipeline_desc::blend_enabled`); `Max` keeps the larger of source
+///        `gpu_pipeline_desc::blend_mode`); `Max` keeps the larger of source
 ///        and destination per channel (shadow stamps accumulate without
 ///        double-darkening); `Erase` multiplies the destination by
 ///        `1 - src_alpha` in every channel (an opaque sprite hides the shadow
@@ -133,27 +147,44 @@ struct gpu_pipeline_desc {
   gpu_shader_desc fragment_shader;
   std::vector<gpu_vertex_attr> vertex_layout;
   uint32_t vertex_stride = 0;
+  uint32_t second_stride = 0; ///< Of stream 1; 0 = the pipeline has one stream.
   int color_target_count = 1;
   /// Targets the fragment shader writes, from the first; 0 = all. The others
   /// are masked off (a sprite shader without the third G-buffer output).
   int written_color_targets = 0;
-  /// "Over" blending with the same state on every color target: colour
-  /// `src * src_alpha + dst * (1 - src_alpha)`, alpha
-  /// `src_alpha + dst_alpha * (1 - src_alpha)` (coverage). Set by the
-  /// geometry pass (both G-buffer targets). One state
-  /// for all targets because GLES 3.0 has no per-target blend functions.
-  /// There is no depth test or depth attachment at all: overlap is decided
-  /// by draw order (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
-  bool blend_enabled = false;
-  /// Blend state used when `blend_enabled` is false; `blend_enabled == true`
-  /// is the same as `gpu_blend_mode::Over`.
+  /// How every color target is blended; one state for all of them, because
+  /// GLES 3.0 has no per-target blend functions. `Over` is the geometry pass's
+  /// coverage blend: colour `src * src_alpha + dst * (1 - src_alpha)`, alpha
+  /// `src_alpha + dst_alpha * (1 - src_alpha)`. There is no depth test or depth
+  /// attachment at all: overlap is decided by draw order
+  /// (spec/28_unified_deferred_rendering/DESIGN.md 3.3).
   gpu_blend_mode blend_mode = gpu_blend_mode::None;
-
-  /// @brief The blend state this pipeline resolves to.
-  gpu_blend_mode effective_blend() const { return blend_enabled ? gpu_blend_mode::Over : blend_mode; }
   /// Format of every colour target this pipeline draws into; must match
   /// the `gpu_pass_desc::format` of the passes it is used in.
   gpu_target_format target_format = gpu_target_format::RGBA8;
+  /// @brief Every field: what a pipeline cache compares on a hash hit.
+  bool operator==(const gpu_pipeline_desc&) const = default;
+};
+
+/// @brief Vertex data uploaded by `upload_geometry()`, valid until the
+///        frame ends. Opaque; a null `buffer` is a failed or empty upload.
+struct geometry_buffer {
+  uintptr_t buffer = 0;
+  uint32_t offset = 0;
+  explicit operator bool() const { return buffer != 0; }
+};
+
+/// @brief A run of quads of uploaded geometry: four vertices each, drawn as
+///        the triangles (0 1 2) and (0 2 3).
+struct quad_batch {
+  gpu_pipeline_id pipeline = nullptr;
+  geometry_buffer vertices;
+  geometry_buffer second; ///< Stream 1, for a pipeline with `second_stride`.
+  uint32_t first_quad = 0;
+  uint32_t quad_count = 0;
+  /// Every sampler the pipeline declares, in order.
+  std::span<const ImTextureID> textures;
+  std::span<const uint8_t> uniforms; ///< The fragment uniform block, if any.
 };
 
 /// @brief Describes the render targets a `begin_gpu_pass()` call should
@@ -178,7 +209,7 @@ struct gpu_pass_desc {
 
 /**
  * @brief Implemented by any genie renderer backend capable of a
- * multi-render-target GPU pass (v1: only `sdl3_gpu_renderer`).
+ * multi-render-target GPU pass (`sdl3_gpu_renderer`, `sdl3_gl_renderer`).
  *
  * `render_viewport_deferred()` (`genie_ui_renderer.cpp`) `dynamic_cast`s the
  * `wish::imgui_renderer&` it's given to this interface and treats a null
@@ -200,11 +231,6 @@ struct gpu_pass_desc {
  */
 class deferred_capable_renderer;
 
-/// @brief Drops the post-processing chain states that hold @p gpu's target
-///        handles (`src/imgui/post_processing.cpp`); called when a renderer
-///        is destroyed so a later renderer never sees stale handles.
-void forget_post_states(const deferred_capable_renderer* gpu);
-
 /// @brief The last write time of @p file, or the clock's minimum if it has
 ///        none (missing, or inside a package).
 inline std::filesystem::file_time_type write_time_of(const std::filesystem::path& file) {
@@ -215,7 +241,21 @@ inline std::filesystem::file_time_type write_time_of(const std::filesystem::path
 
 class deferred_capable_renderer {
  public:
-  virtual ~deferred_capable_renderer() { forget_post_states(this); }
+  virtual ~deferred_capable_renderer() = default;
+
+  /**
+   * @brief State a caller keeps for this renderer between frames: one object
+   *        per type @p T, default-constructed on first use and destroyed with
+   *        the renderer (after the backend, so it must not call into it).
+   *        Render thread only.
+   */
+  template <class T>
+  T& state() {
+    std::shared_ptr<void>& slot = states_[std::type_index(typeid(T))];
+    if (!slot)
+      slot = std::make_shared<T>();
+    return *static_cast<T*>(slot.get());
+  }
 
   // ── Window (spec/44_game_ui section 8.2) ─────────────────────────────────
 
@@ -267,8 +307,16 @@ class deferred_capable_renderer {
       const uint16_t* indices, int index_count, const std::vector<ImTextureID>& textures,
       const void* uniform_data = nullptr, size_t uniform_bytes = 0) = 0;
 
+  /// @brief Uploads vertex data for draw_quads(); one upload serves many
+  ///        draws. Valid until the frame ends.
+  virtual geometry_buffer upload_geometry(std::span<const std::byte> vertices) = 0;
+
+  /// @brief Draws @p batch into the current pass, with the backend's shared
+  ///        quad index buffer (32-bit, so a batch has no size limit).
+  virtual void draw_quads(const quad_batch& batch) = 0;
+
   /**
-   * @brief Restricts the next draw_gpu() calls of the current pass to the
+   * @brief Restricts the next draw_gpu() and draw_quads() calls of the current pass to the
    *        clip-space rectangle @p clip (x and y in [-1, 1], the space
    *        vertex positions are written in; y = -1 is the target's first
    *        row on every backend), or lifts the
@@ -369,6 +417,52 @@ class deferred_capable_renderer {
    */
   virtual void release_stale_texture(const std::string& src) {
     (void)src;
+  }
+
+  // ── releasing idle textures (spec/66 AST-2) ───────────────────────────────
+
+  /**
+   * @brief Release the path textures that no draw used for @p idle_seconds,
+   *        nor in the last presented frame.
+   *
+   * Call between frames, before anything is resolved: a released handle is
+   * invalid. `texture_epoch()` then changes, and whoever caches handles of
+   * `get_or_load_texture()` must ask again. A released image that is used
+   * again is loaded again, on the spot.
+   *
+   * @param keep  Asked only when something is idle: the paths to keep
+   *              whatever their age (what the loaded scenes list). A kept
+   *              texture is looked at again after another @p idle_seconds.
+   * @return How many textures were released.
+   */
+  size_t release_idle_textures(
+      double idle_seconds, const std::function<std::unordered_set<std::string>()>& keep = {}) {
+    const auto now = std::chrono::steady_clock::now();
+    const uint64_t frame = frames_presented();
+    std::vector<std::string> idle;
+    for (const auto& [id, use] : texture_uses_)
+      if (use.frame + 2 <= frame && std::chrono::duration<double>(now - use.time).count() >= idle_seconds)
+        idle.push_back(use.src);
+    if (idle.empty())
+      return 0;
+    const std::unordered_set<std::string> kept = keep ? keep() : std::unordered_set<std::string>{};
+    size_t released = 0;
+    for (const std::string& src : idle) {
+      if (kept.count(src)) {
+        for (auto& [id, use] : texture_uses_)
+          if (use.src == src)
+            use = {src, frame, now};
+        continue;
+      }
+      release_texture(src);
+      ++released;
+    }
+    return released;
+  }
+
+  /// @brief Changes whenever a path texture is released (idle, or rebaked).
+  uint64_t texture_epoch() const {
+    return texture_epoch_;
   }
 
   /**
@@ -518,6 +612,40 @@ class deferred_capable_renderer {
   void count_presented_frame() { frames_presented_.fetch_add(1, std::memory_order_acq_rel); }
 
  protected:
+  /// @brief Drop the cached texture of @p src. Backends call
+  ///        `note_texture_released()` with its handle.
+  virtual void release_texture(const std::string& src) {
+    (void)src;
+  }
+
+  /// @brief Backends report every path texture they cache,
+  void note_texture(ImTextureID id, const std::string& src) {
+    if (id)
+      texture_uses_[id] = {src, frames_presented(), std::chrono::steady_clock::now()};
+  }
+
+  /// every use of one (a lookup or a draw; other handles are ignored),
+  void note_texture_used(ImTextureID id) {
+    if (const auto it = texture_uses_.find(id); it != texture_uses_.end()) {
+      it->second.frame = frames_presented();
+      it->second.time = std::chrono::steady_clock::now();
+    }
+  }
+
+  /// the textures ImGui draws,
+  void note_textures_used(const ImDrawData& draw_data) {
+    for (const ImDrawList* list : draw_data.CmdLists)
+      for (const ImDrawCmd& cmd : list->CmdBuffer)
+        if (!cmd.TexRef._TexData)
+          note_texture_used(cmd.TexRef._TexID);
+  }
+
+  /// and every release.
+  void note_texture_released(ImTextureID id) {
+    if (texture_uses_.erase(id))
+      ++texture_epoch_;
+  }
+
   /// @brief The backend saw its window's close button. @return true to quit
   ///        now, false when the host will ask first.
   bool on_window_close() {
@@ -528,6 +656,7 @@ class deferred_capable_renderer {
   }
 
  private:
+  std::unordered_map<std::type_index, std::shared_ptr<void>> states_; ///< `state()`.
   std::atomic<bool> close_requested_{false};
   std::atomic<bool> confirm_close_{false};
   std::atomic<bool> window_close_{false};
@@ -539,6 +668,13 @@ class deferred_capable_renderer {
   std::optional<std::pair<uint64_t, view_region>> game_region_;
   bool force_rgba8_ = false;
   std::unordered_set<ImTextureID> nearest_textures_;
+  struct texture_use {
+    std::string src;
+    uint64_t frame = 0; ///< `frames_presented()` at the last use.
+    std::chrono::steady_clock::time_point time;
+  };
+  std::unordered_map<ImTextureID, texture_use> texture_uses_;
+  uint64_t texture_epoch_ = 0;
 };
 
 } // namespace bdg::genie

@@ -196,9 +196,6 @@ class audio_manager : public bison::dynamic {
   /// @brief The preview's position, or nullopt without one.
   std::optional<preview_position> preview() const;
 
-  /// @brief UI sounds still playing (test-only introspection).
-  std::size_t debug_ui_sound_count() const;
-
   /// @brief Set a bus volume (clamped to 0..4); applied at once on the
   ///        mixing thread. Thread-safe. The `audio.*_volume` settings call
   ///        this (spec/44_game_ui section 8.2).

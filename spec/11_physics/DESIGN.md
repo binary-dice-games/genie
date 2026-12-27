@@ -82,7 +82,7 @@ that scene name. A volume scene splits further: one world per level, or per
 depth row in the vertical plane, created as bodies need them
 (spec/54_tilemap_levels/DESIGN.md section 3.4, D4). Every scene `scene_manager` currently has loaded is
 simulated exactly once per frame — see `update_session()`'s doc comment
-(`src/imgui/genie_ui_renderer.cpp`) — regardless of whether zero, one, or
+(`src/server/session_tick.cpp`) — regardless of whether zero, one, or
 several `Viewport`s currently display it.
 
 **Fixed timestep, decoupled from the render framerate.** `physics_manager`
@@ -92,7 +92,7 @@ matching [hello.html](https://box2d.org/documentation/hello.html)'s own
 recommended `timeStep`/`subStepCount`), capped at 5 steps per `tick()` call to
 avoid a stall turning into a catch-up spiral. `tick()` is the real per-frame
 hook, called once per loaded scene from `update_session()`
-(`src/imgui/genie_ui_renderer.cpp`), right before `audio_manager->tick()` (so
+(`src/server/session_tick.cpp`), right before `audio_manager->tick()` (so
 a body that moved this frame is already at its post-step position by the time
 audio reads `world_transform()` for spatialization) — `update_session()` is
 called once per frame regardless of render mode, so every scene-scoped
@@ -190,7 +190,6 @@ the tilemap object.
 ### Test-only introspection
 
 `debug_live_body_count(scene&)`, `debug_live_trigger_count(scene&)`,
-`debug_body_position(scene&, key_t)`, `debug_body_rotation(scene&, key_t)`,
 `debug_tilemap_shape_count(scene&, key_t)`, `debug_tilemap_chunk_builds(scene&)`,
 `debug_tilemap_skips(scene&)`, `debug_bodies_written(scene&)` —
 mirror `audio_manager`'s `debug_*` hooks exactly, same "test-only, not part

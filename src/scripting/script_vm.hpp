@@ -99,7 +99,6 @@ class script_vm {
     return limits_;
   }
 
-  void set_import_resolver(import_resolver resolver);
   void set_print_sink(print_sink sink);
 
   /**

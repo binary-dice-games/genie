@@ -38,6 +38,9 @@ inline constexpr int kMaxOcclusionRows = 20;
 /// @brief One light that wants occluders, in the reference-plane view space
 ///        the lighting pass works in (edges already mapped there).
 struct occlusion_light {
+  /// Whose row this is, so that it keeps its row (and the cached one) when
+  /// others come and go (spec/66 LGT-4); 0: by position in the list.
+  uint64_t id = 0;
   bool directional = false;
   vec2 position{};           ///< Point: the floor point.
   float range = 0.0f;        ///< Point: reach (the light's outer radius).
@@ -79,8 +82,5 @@ struct occlusion_result {
  */
 occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t state_key,
     std::vector<occlusion_light>& lights, int samples, float bias, size_t max_edges);
-
-/// @brief Number of maps alive (tests).
-size_t occlusion_state_count();
 
 } // namespace bdg::genie

@@ -3,16 +3,13 @@
 /// @brief Implements the post-processing chain runtime
 ///        (spec/34_post_processing/DESIGN.md section 4).
 #include "src/imgui/post_processing.hpp"
+#include "src/core/hash.hpp"
+#include "src/render/builtin_shaders.hpp"
+#include "src/render/fullscreen_quad.hpp"
 
-#include "src/imgui/pipeline_guard.hpp"
+#include "src/imgui/pipeline_library.hpp"
 #include "src/perf/perf_monitor.hpp"
-#include "src/render/gl_gbuffer_shaders.hpp"
-#include "src/render/post_builtin_shaders.hpp"
 #include "src/render/post_shader_prelude.hpp"
-
-#ifdef GENIE_SDL3_GPU_ENABLED
-#include "src/imgui/genie_shaders.hpp"
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -27,20 +24,6 @@ namespace {
 
 // ── Full-screen draws ───────────────────────────────────────────────────────
 
-struct fullscreen_vertex {
-  float x, y, u, v;
-};
-
-// The lighting pass's quad: v = 0 is the screen's top row on every backend
-// (spec/07_rendering/DESIGN.md "Clip-space orientation").
-constexpr fullscreen_vertex kQuad[4] = {
-    {-1.0f, -1.0f, 0.0f, 0.0f},
-    {1.0f, -1.0f, 1.0f, 0.0f},
-    {1.0f, 1.0f, 1.0f, 1.0f},
-    {-1.0f, 1.0f, 0.0f, 1.0f},
-};
-constexpr uint16_t kQuadIndices[6] = {0, 1, 2, 0, 2, 3};
-
 /// @brief Uniform block of the built-in compose/resolve/present passes.
 struct builtin_uniforms {
   float u0[4];
@@ -48,75 +31,38 @@ struct builtin_uniforms {
   float u2[4];
 };
 
-uint64_t fnv1a(const void* data, size_t size, uint64_t hash = 1469598103934665603ull) {
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < size; ++i) {
-    hash ^= bytes[i];
-    hash *= 1099511628211ull;
-  }
-  return hash;
-}
-
 template <typename T>
 uint64_t mix(uint64_t hash, const T& value) {
-  return fnv1a(&value, sizeof(value), hash);
+  return hash_bytes(&value, sizeof(value), hash);
 }
 
 /// @brief Target roles of one chain state; with an index they make a
 ///        persistent target id unique to the state.
 enum class target_role : uint32_t { compose = 1, pass, resolve, history, feedback, present, reserved };
 
-gpu_pipeline_desc fullscreen_desc() {
-  gpu_pipeline_desc desc;
-  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
-  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
-#ifdef GENIE_SDL3_GPU_ENABLED
-  desc.vertex_shader.bytecode = lighting_vert_spv();
-#endif
-  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
-  desc.vertex_layout = {
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, u))},
-  };
-  desc.vertex_stride = sizeof(fullscreen_vertex);
-  desc.color_target_count = 1;
-  return desc;
-}
-
 enum class builtin_pass { compose, resolve, present, region };
 
 gpu_pipeline_desc builtin_desc(builtin_pass pass, gpu_target_format format, texture_filter filter) {
-  gpu_pipeline_desc desc = fullscreen_desc();
+  builtin_shader fragment = builtin_shader::compose_frag;
+  std::vector<std::string> samplers = {"lit_tex"};
   switch (pass) {
     case builtin_pass::compose:
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = post_compose_frag_spv();
-#endif
-      desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kComposeFragSrc);
-      desc.fragment_shader.glsl_sampler_names = {"lit_tex"};
       break;
     case builtin_pass::resolve:
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = post_resolve_frag_spv();
-#endif
-      desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kResolveFragSrc);
-      desc.fragment_shader.glsl_sampler_names = {"source_tex"};
+      fragment = builtin_shader::resolve_frag;
+      samplers = {"source_tex"};
       break;
     case builtin_pass::present:
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = post_present_frag_spv();
-#endif
-      desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kPresentFragSrc);
-      desc.fragment_shader.glsl_sampler_names = {"source_tex", "overlay_tex"};
+      fragment = builtin_shader::present_frag;
+      samplers = {"source_tex", "overlay_tex"};
       break;
     case builtin_pass::region:
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = post_region_frag_spv();
-#endif
-      desc.fragment_shader.glsl_desktop_source = std::string(post_builtin_shaders::kRegionFragSrc);
-      desc.fragment_shader.glsl_sampler_names = {"before_tex", "after_tex", "sight_tex"};
+      fragment = builtin_shader::region_frag;
+      samplers = {"before_tex", "after_tex", "sight_tex"};
       break;
   }
+  gpu_pipeline_desc desc = fullscreen_pipeline_desc(fragment);
+  desc.fragment_shader.glsl_sampler_names = std::move(samplers);
   desc.fragment_shader.sampler_count = static_cast<uint32_t>(desc.fragment_shader.glsl_sampler_names.size());
   desc.fragment_shader.samplers.assign(desc.fragment_shader.sampler_count, gpu_sampler_state{filter, texture_wrap::Clamp});
   desc.fragment_shader.glsl_uniform_block = "BuiltinPostUniforms";
@@ -125,9 +71,32 @@ gpu_pipeline_desc builtin_desc(builtin_pass pass, gpu_target_format format, text
   return desc;
 }
 
+/// @brief The built-in pass @p pass writing @p format, from the renderer's library.
+gpu_pipeline_id builtin_pipeline(deferred_capable_renderer& gpu, builtin_pass pass, gpu_target_format format,
+    texture_filter filter, const char* label) {
+  return pipeline_library::get(
+      gpu,
+      pipeline_key(pipeline_kind::post_builtin,
+          {static_cast<uint64_t>(pass), static_cast<uint64_t>(format), static_cast<uint64_t>(filter)}),
+      [=] { return builtin_desc(pass, format, filter); }, [=] { return std::string(label); });
+}
+
+/// @brief The key of an effect pass: what effect_pass_desc() reads.
+uint64_t effect_pass_key(const post::effect_definition& def, const post::planned_pass& planned) {
+  uint64_t key = pipeline_key(pipeline_kind::post_effect,
+      {def.revision, static_cast<uint64_t>(planned.pass_index), static_cast<uint64_t>(planned.format)});
+  for (const auto& input : planned.inputs) {
+    if (input.kind == post::input_kind::texture) {
+      key = hash_combine(key, static_cast<uint64_t>(input.sampler.filter));
+      key = hash_combine(key, static_cast<uint64_t>(input.sampler.wrap));
+    }
+  }
+  return key;
+}
+
 gpu_pipeline_desc effect_pass_desc(const post::effect_definition& def, const post::pass_def& pass,
     const post::planned_pass& planned) {
-  gpu_pipeline_desc desc = fullscreen_desc();
+  gpu_pipeline_desc desc = fullscreen_pipeline_desc(builtin_shader::compose_frag);
   desc.fragment_shader.bytecode = pass.fragment_spv;
   desc.fragment_shader.glsl_desktop_source = pass.fragment_glsl;
   desc.fragment_shader.sampler_count = static_cast<uint32_t>(pass.inputs.size());
@@ -152,7 +121,6 @@ struct feedback_state {
 
 /// @brief One (Viewport, camera) pair's targets, history and feedback.
 struct post_state {
-  const deferred_capable_renderer* gpu = nullptr;
   uint64_t key = 0;
   uint64_t signature = 0;
   uint64_t generation = 0;
@@ -169,13 +137,17 @@ struct post_state {
   post_motion_history motion;
 };
 
-std::unordered_map<uint64_t, post_state>& states() {
-  static std::unordered_map<uint64_t, post_state> map;
-  return map;
+/// The chain states of one renderer, by state key.
+struct post_states {
+  std::unordered_map<uint64_t, post_state> map;
+};
+
+std::unordered_map<uint64_t, post_state>& states(deferred_capable_renderer& gpu) {
+  return gpu.state<post_states>().map;
 }
 
 uint64_t target_id(const post_state& state, target_role role, uint64_t index) {
-  uint64_t id = mix(mix(mix(1469598103934665603ull, state.key), static_cast<uint32_t>(role)), index);
+  uint64_t id = mix(mix(mix(kHashSeed, state.key), static_cast<uint32_t>(role)), index);
   return id ? id : 1;
 }
 
@@ -186,7 +158,7 @@ void release_state(deferred_capable_renderer& gpu, post_state& state) {
 }
 
 uint64_t plan_signature(const post::post_plan& plan, const post_frame_inputs& in) {
-  uint64_t hash = mix(mix(1469598103934665603ull, in.viewport_width), in.viewport_height);
+  uint64_t hash = mix(mix(kHashSeed, in.viewport_width), in.viewport_height);
   hash = mix(mix(mix(hash, plan.scene_width), plan.scene_height), plan.scene_format);
   hash = mix(hash, plan.history_depth);
   for (const post::planned_pass& p : plan.passes) {
@@ -214,10 +186,8 @@ void set_size(float (&out)[4], int w, int h) {
 namespace {
 
 post_state& state_for(deferred_capable_renderer& gpu, uint64_t state_key) {
-  const uint64_t full_key = mix(state_key, static_cast<const void*>(&gpu));
-  post_state& state = states()[full_key];
-  state.gpu = &gpu;
-  state.key = full_key;
+  post_state& state = states(gpu)[state_key];
+  state.key = state_key;
   return state;
 }
 
@@ -233,7 +203,6 @@ uint64_t reserve_post_target(deferred_capable_renderer& gpu, uint64_t state_key,
 void reset_post_state(deferred_capable_renderer& gpu, uint64_t state_key) {
   post_state& state = state_for(gpu, state_key);
   post_state fresh;
-  fresh.gpu = state.gpu;
   fresh.key = state.key;
   fresh.last_frame = state.last_frame;
   fresh.target_ids = std::move(state.target_ids); // reused
@@ -241,20 +210,20 @@ void reset_post_state(deferred_capable_renderer& gpu, uint64_t state_key) {
 }
 
 void release_post_state(deferred_capable_renderer& gpu, uint64_t state_key) {
-  const auto it = states().find(mix(state_key, static_cast<const void*>(&gpu)));
-  if (it == states().end())
+  const auto it = states(gpu).find(state_key);
+  if (it == states(gpu).end())
     return;
   release_state(gpu, it->second);
-  states().erase(it);
+  states(gpu).erase(it);
 }
 
 gpu_target_group copy_to_target(
     deferred_capable_renderer& gpu, ImTextureID source, uint64_t target_id, int width, int height) {
   builtin_uniforms u{};
-  const gpu_pipeline_id pipeline = try_create_pipeline(
-      gpu, builtin_desc(builtin_pass::present, gpu_target_format::RGBA8, texture_filter::Nearest), "copy pass");
+  const gpu_pipeline_id pipeline =
+      builtin_pipeline(gpu, builtin_pass::present, gpu_target_format::RGBA8, texture_filter::Nearest, "copy pass");
   const gpu_target_group group = gpu.begin_gpu_pass({width, height, 1, gpu_target_format::RGBA8, target_id});
-  gpu.draw_gpu(pipeline, kQuad, 4, kQuadIndices, 6, {source, source}, &u, sizeof(u));
+  gpu.draw_gpu(pipeline, kFullscreenQuad, 4, kFullscreenIndices, 6, {source, source}, &u, sizeof(u));
   gpu.end_gpu_pass();
   return group;
 }
@@ -293,7 +262,7 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
     state.target_ids.insert(id);
     gpu_pass_desc desc{w, h, 1, format, id};
     gpu_target_group group = gpu.begin_gpu_pass(desc);
-    gpu.draw_gpu(pipeline, kQuad, 4, kQuadIndices, 6, textures, uniforms, uniform_bytes);
+    gpu.draw_gpu(pipeline, kFullscreenQuad, 4, kFullscreenIndices, 6, textures, uniforms, uniform_bytes);
     gpu.end_gpu_pass();
     ++result.passes_run;
     return group;
@@ -305,8 +274,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
     builtin_uniforms u{};
     std::copy(in.background.begin(), in.background.end(), u.u0);
     u.u1[0] = in.clears ? 1.0f : 0.0f;
-    gpu_pipeline_id pipeline =
-        try_create_pipeline(gpu, builtin_desc(builtin_pass::compose, plan.scene_format, texture_filter::Nearest), "post-processing compose pass");
+    gpu_pipeline_id pipeline = builtin_pipeline(
+        gpu, builtin_pass::compose, plan.scene_format, texture_filter::Nearest, "post-processing compose pass");
     scene_group = run_pass(target_id(state, target_role::compose, 0), plan.scene_width, plan.scene_height,
         plan.scene_format, pipeline, {in.lit ? in.lit : black}, &u, sizeof(u));
   }
@@ -372,8 +341,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
       // The slot's output inside the region, its input elsewhere (spec/52).
       builtin_uniforms u{};
       u.u0[0] = static_cast<float>(first.region);
-      gpu_pipeline_id pipeline =
-          try_create_pipeline(gpu, builtin_desc(builtin_pass::region, first.format, texture_filter::Linear), "post-processing region pass");
+      gpu_pipeline_id pipeline = builtin_pipeline(
+          gpu, builtin_pass::region, first.format, texture_filter::Linear, "post-processing region pass");
       if (pipeline) {
         // Without a sight buffer everything counts as seen and explored.
         current_group = run_pass(target_id(state, target_role::pass, i), first.width, first.height, first.format,
@@ -390,8 +359,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
       u.u0[0] = in.exposure;
       u.u0[1] = static_cast<float>(in.tone);
       std::copy(in.tint.begin(), in.tint.end(), u.u1);
-      gpu_pipeline_id pipeline =
-          try_create_pipeline(gpu, builtin_desc(builtin_pass::resolve, first.format, texture_filter::Nearest), "post-processing resolve pass");
+      gpu_pipeline_id pipeline = builtin_pipeline(
+          gpu, builtin_pass::resolve, first.format, texture_filter::Nearest, "post-processing resolve pass");
       current_group = run_pass(target_id(state, target_role::resolve, 0), first.width, first.height, first.format,
           pipeline, {current}, &u, sizeof(u));
       current = gpu.gpu_target_texture(current_group, 0);
@@ -412,10 +381,13 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
     bool ok = true;
     for (size_t p = i; p <= end && ok; ++p) {
       const post::planned_pass& planned = plan.passes[p];
-      gpu_pipeline_id pipeline = try_create_pipeline(gpu,
-          effect_pass_desc(def, def.passes[static_cast<size_t>(planned.pass_index)], planned),
-          "post effect \"" + def.display_name + "\" is passed through, its pass \"" +
-              def.passes[static_cast<size_t>(planned.pass_index)].name + "\" failed to build",
+      const post::pass_def& pass = def.passes[static_cast<size_t>(planned.pass_index)];
+      gpu_pipeline_id pipeline = pipeline_library::get(
+          gpu, effect_pass_key(def, planned), [&] { return effect_pass_desc(def, pass, planned); },
+          [&] {
+            return "post effect \"" + def.display_name + "\" is passed through, its pass \"" + pass.name +
+                "\" failed to build";
+          },
           &result.error);
       ok = pipeline != nullptr;
       pipelines.push_back(pipeline);
@@ -522,9 +494,8 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   // ── History: copy the chain output into the ring ───────────────────────────
   if (depth > 0) {
     builtin_uniforms u{};
-    gpu_pipeline_id pipeline =
-        try_create_pipeline(gpu, builtin_desc(builtin_pass::present, gpu_target_format::RGBA8, texture_filter::Nearest),
-            "post-processing history copy pass");
+    gpu_pipeline_id pipeline = builtin_pipeline(gpu, builtin_pass::present, gpu_target_format::RGBA8,
+        texture_filter::Nearest, "post-processing history copy pass");
     state.history[static_cast<size_t>(state.head)] =
         run_pass(target_id(state, target_role::history, static_cast<uint64_t>(state.head)), current_w, current_h,
             gpu_target_format::RGBA8, pipeline, {current, current}, &u, sizeof(u));
@@ -536,11 +507,9 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
   const bool resize = current_w != in.viewport_width || current_h != in.viewport_height;
   if (in.overlay_lit || resize) {
     builtin_uniforms u{};
-    u.u0[0] = in.overlay_lit ? 1.0f : 0.0f;
-    gpu_pipeline_id pipeline = try_create_pipeline(gpu,
-        builtin_desc(builtin_pass::present, gpu_target_format::RGBA8,
-            in.upscale_nearest ? texture_filter::Nearest : texture_filter::Linear),
-        "post-processing present pass");
+    u.u0[0] = !in.overlay_lit ? 0.0f : in.overlay_premultiplied ? 2.0f : 1.0f;
+    gpu_pipeline_id pipeline = builtin_pipeline(gpu, builtin_pass::present, gpu_target_format::RGBA8,
+        in.upscale_nearest ? texture_filter::Nearest : texture_filter::Linear, "post-processing present pass");
     const int w = std::max(1, in.viewport_width);
     const int h = std::max(1, in.viewport_height);
     current_group = run_pass(target_id(state, target_role::present, 0), w, h, gpu_target_format::RGBA8, pipeline,
@@ -558,45 +527,14 @@ post_frame_result run_post_chain(deferred_capable_renderer& gpu, uint64_t state_
 }
 
 void release_idle_post_states(deferred_capable_renderer& gpu, uint64_t frame_index, uint64_t max_idle_frames) {
-  auto& map = states();
+  auto& map = states(gpu);
   for (auto it = map.begin(); it != map.end();) {
-    if (it->second.gpu == &gpu && it->second.last_frame + max_idle_frames < frame_index) {
+    if (it->second.last_frame + max_idle_frames < frame_index) {
       release_state(gpu, it->second);
       it = map.erase(it);
     } else {
       ++it;
     }
-  }
-}
-
-size_t post_state_count() {
-  return states().size();
-}
-
-namespace {
-
-std::vector<renderer_forget_hook>& forget_hooks() {
-  static std::vector<renderer_forget_hook> hooks;
-  return hooks;
-}
-
-} // namespace
-
-void add_renderer_forget_hook(renderer_forget_hook hook) {
-  auto& hooks = forget_hooks();
-  if (std::find(hooks.begin(), hooks.end(), hook) == hooks.end())
-    hooks.push_back(hook);
-}
-
-void forget_post_states(const deferred_capable_renderer* gpu) {
-  for (renderer_forget_hook hook : forget_hooks())
-    hook(gpu);
-  auto& map = states();
-  for (auto it = map.begin(); it != map.end();) {
-    if (it->second.gpu == gpu)
-      it = map.erase(it);
-    else
-      ++it;
   }
 }
 

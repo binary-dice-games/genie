@@ -231,6 +231,9 @@ struct script_runtime::impl
     std::int64_t handle = 0; ///< retained class object
     std::string name;
     std::set<std::string> callbacks;
+    /// Membership of the two callbacks looked up every tick.
+    bool ticks = false;
+    bool late_ticks = false;
     std::vector<param_desc> params;
     /// Where instances exist (spec/39_networking section 12.1).
     script_role role = script_role::any;
@@ -317,6 +320,17 @@ struct script_runtime::impl
       by_object;
   std::unordered_map<std::uint32_t, object_entry> objects;
   std::vector<std::uint32_t> object_order;
+  /// The objects of the walked scenes that have a ScriptComponent, so a tick
+  /// costs only the scripts while the structure is unchanged.
+  struct script_holder {
+    std::weak_ptr<dynamic> obj;
+    key_t scene{0U};
+    std::uint32_t id = 0;
+  };
+  std::vector<script_holder> holders;
+  std::uint64_t walked_stamp = 0; ///< walk_stamp() of the last walk
+  bool walk_stale = true; ///< `objects` was edited since the last walk
+  std::uint64_t walks = 0; ///< full walks, for tests
   std::uint32_t next_inst_key = 1;
   std::int64_t next_handle = 1;
 
@@ -1214,6 +1228,8 @@ struct script_runtime::impl
     } else {
       e.take_error();
     }
+    rec->ticks = rec->callbacks.count("on_tick") != 0;
+    rec->late_ticks = rec->callbacks.count("on_late_tick") != 0;
     // Parameter schema.
     py_Ref schema_fn = py_getdict(api, py_name("_param_schema"));
     if (py_call(schema_fn, 1, cls_tmp)) {
@@ -1383,10 +1399,7 @@ struct script_runtime::impl
 
   // ── reconcile instances with the scene tree (DESIGN 8.1) ──────────────────
 
-  void walk_object(
-      const dynamic_ptr& o,
-      key_t scene_name,
-      std::vector<desired_slot>& desired) {
+  void walk_object(const dynamic_ptr& o, key_t scene_name) {
     auto* obj = dynamic_cast<object*>(o.get());
     if (obj == nullptr)
       return;
@@ -1394,35 +1407,44 @@ struct script_runtime::impl
     if (id != 0) {
       objects[id] = object_entry{std::weak_ptr<dynamic>(o), scene_name};
       object_order.push_back(id);
-      if (auto* sc = dynamic_cast<script_component*>(
-              obj->find_component(key_t{"ScriptComponent"}))) {
-        for (int32_t i = 0; i < sc->slot_count(); ++i) {
-          if (auto s = sc->slot(i))
-            desired.push_back(
-                {inst_key{scene_name.id, id, i},
-                 scene_name,
-                 id,
-                 obj->get_as<std::string>("name"_key),
-                 i,
-                 s});
-        }
-      }
+      // Kept with no slots too: adding one does not change the structure.
+      if (obj->find_component(key_t{"ScriptComponent"}) != nullptr)
+        holders.push_back({std::weak_ptr<dynamic>(o), scene_name, id});
     }
     if (auto* children = obj->findField<dynamic_ptr>("children"_key);
         children && *children) {
       (*children)->forEach([&](key_t, const field& f) {
         if (f.is<dynamic_ptr>())
-          walk_object(f.as<dynamic_ptr>(), scene_name, desired);
+          walk_object(f.as<dynamic_ptr>(), scene_name);
       });
     }
   }
 
-  std::vector<desired_slot> walk_scenes() {
+  /// @brief Changes when the objects of the walked scenes may have changed.
+  std::uint64_t walk_stamp() const {
+    std::uint64_t stamp = 1;
+    const auto mix = [&stamp](std::uint64_t value) { stamp = (stamp ^ value) * 0x100000001b3ull; };
+    if (scene_ptr global = svc.scenes->global_scene())
+      mix(global->component_generation());
+    if (scene_ptr sc = svc.scenes->active_scene()) {
+      mix(svc.scenes->active().id);
+      mix(sc->component_generation());
+    }
+    return stamp;
+  }
+
+  void walk_scenes() {
+    const std::uint64_t stamp = svc.scenes ? walk_stamp() : 0;
+    if (!walk_stale && stamp == walked_stamp)
+      return;
+    walk_stale = false;
+    walked_stamp = stamp;
+    ++walks;
     objects.clear();
     object_order.clear();
-    std::vector<desired_slot> desired;
+    holders.clear();
     if (!svc.scenes)
-      return desired;
+      return;
     // Only the active scene's scripts run (spec/35_async_loading section 4),
     // plus the global tree's (spec/43_persistence section 6.4), outside its
     // stash.
@@ -1435,7 +1457,7 @@ struct script_runtime::impl
           return;
         (*objs)->forEach([&](key_t, const field& f) {
           if (f.is<dynamic_ptr>())
-            walk_object(f.as<dynamic_ptr>(), name, desired);
+            walk_object(f.as<dynamic_ptr>(), name);
         });
       });
     };
@@ -1443,11 +1465,31 @@ struct script_runtime::impl
       walk_scene(*global, scene_manager::global_key());
     if (scene_ptr sc = svc.scenes->active_scene())
       walk_scene(*sc, svc.scenes->active());
+  }
+
+  /// @brief The script slots there are now, in walk order. Read every tick:
+  ///        slots are added and edited without a structural change.
+  std::vector<desired_slot> desired_slots() {
+    walk_scenes();
+    std::vector<desired_slot> desired;
+    for (const script_holder& h : holders) {
+      const auto locked = h.obj.lock();
+      auto* obj = dynamic_cast<object*>(locked.get());
+      if (obj == nullptr)
+        continue;
+      auto* sc = dynamic_cast<script_component*>(obj->find_component(key_t{"ScriptComponent"}));
+      if (sc == nullptr)
+        continue;
+      for (int32_t i = 0; i < sc->slot_count(); ++i) {
+        if (auto s = sc->slot(i))
+          desired.push_back({inst_key{h.scene.id, h.id, i}, h.scene, h.id, obj->get_as<std::string>("name"_key), i, s});
+      }
+    }
     return desired;
   }
 
   void reconcile() {
-    std::vector<desired_slot> desired = walk_scenes();
+    std::vector<desired_slot> desired = desired_slots();
     if (desired.empty() && instances.empty())
       return;
     if (!ensure_vm())
@@ -1792,12 +1834,14 @@ struct script_runtime::impl
       }
       objects.erase(id);
     }
+    walk_stale = true;
     rebuild_object_index();
   }
 
   /// @brief Destroy the instances of one scene's objects (all but the global
   ///        tree's when @p keep is true, else only the global tree's).
   void destroy_scene_instances(bool global_only) {
+    walk_stale = true;
     const key_t global = scene_manager::global_key();
     std::vector<inst_key> gone;
     for (auto& [k, inst] : instances)
@@ -1834,21 +1878,22 @@ struct script_runtime::impl
       return;
     detect_net_changes();
     // Pointer events the Viewport queued last frame (DESIGN 8.6).
+    static const channel_set kQueuedInput{
+        key_t{"pointer_exit"},
+        key_t{"pointer_enter"},
+        key_t{"pointer_click"},
+        key_t{"ui_state_changed"},
+        key_t{"ui_click"},
+        key_t{"ui_focus_changed"},
+        key_t{"ui_panel_opened"},
+        key_t{"ui_panel_closed"},
+        key_t{"ui_value_changed"},
+        key_t{"ui_value_committed"},
+        key_t{"ui_submit"},
+        key_t{"ui_toggle"},
+        key_t{"ui_scrolled"}};
     if (svc.events)
-      svc.events->dispatch(
-          {key_t{"pointer_exit"},
-           key_t{"pointer_enter"},
-           key_t{"pointer_click"},
-           key_t{"ui_state_changed"},
-           key_t{"ui_click"},
-           key_t{"ui_focus_changed"},
-           key_t{"ui_panel_opened"},
-           key_t{"ui_panel_closed"},
-           key_t{"ui_value_changed"},
-           key_t{"ui_value_committed"},
-           key_t{"ui_submit"},
-           key_t{"ui_toggle"},
-           key_t{"ui_scrolled"}});
+      svc.events->dispatch(kQueuedInput);
     std::vector<std::shared_ptr<instance_rec>> live;
     for (auto& [k, inst] : instances) {
       if (inst->state == inst_state::ok && inst->enabled)
@@ -1867,7 +1912,7 @@ struct script_runtime::impl
       pending_restore.clear();
     }
     for (auto& inst : live) {
-      if (inst->cls && inst->cls->callbacks.count("on_tick"))
+      if (inst->cls && inst->cls->ticks)
         invoke(*inst, "on_tick", [&] {
           py_newfloat(py_pushtmp(), step);
           return 1;
@@ -1879,8 +1924,7 @@ struct script_runtime::impl
     if (!vm)
       return;
     for (auto& [k, inst] : instances) {
-      if (inst->state == inst_state::ok && inst->enabled && inst->started &&
-          inst->cls && inst->cls->callbacks.count("on_late_tick"))
+      if (inst->state == inst_state::ok && inst->enabled && inst->started && inst->cls && inst->cls->late_ticks)
         invoke(*inst, "on_late_tick", [&] {
           py_newfloat(py_pushtmp(), step);
           return 1;
@@ -3452,8 +3496,7 @@ struct script_runtime::impl
       lyr->add_object(entry, as_dyn);
       lyr->mark_dirty(*obj);
     }
-    std::vector<desired_slot> ignored;
-    walk_object(as_dyn, scene_name, ignored);
+    walk_object(as_dyn, scene_name);
     if (svc.scenes)
       if (auto sc = svc.scenes->find(scene_name))
         sc->index_subtree(*obj);
@@ -3739,6 +3782,11 @@ script_runtime::~script_runtime() {
 int64_t script_runtime::heap_bytes() const {
   std::lock_guard lock(impl_->mutex);
   return impl_->vm ? impl_->vm->heap_bytes() : 0;
+}
+
+std::uint64_t script_runtime::scene_walks() {
+  std::lock_guard<std::recursive_mutex> lock{impl_->mutex};
+  return impl_->walks;
 }
 
 void script_runtime::tick(float dt) {

@@ -228,7 +228,7 @@ std::optional<rect> selection_world_bounds(context& ctx, const std::vector<objec
     if (!obj)
       continue;
     transform2d world = obj->world_transform();
-    auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key));
+    auto* mesh = obj->component_as<sprite_component>();
     if (mesh && mesh->cell_count() > 0) {
       for (int i = 0; i < mesh->cell_count(); ++i) {
         rect local = mesh->local_cell_rect(i);

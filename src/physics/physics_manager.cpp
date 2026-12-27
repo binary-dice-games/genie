@@ -483,7 +483,7 @@ void resync_facing(world_state& state, tracked_body& tb, object& obj, const rigi
   const facing now = obj.world_facing();
   if (now == *tb.shape_facing)
     return;
-  auto* sprite = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  auto* sprite = obj.component_as<sprite_component>();
   const shown_sprite_image shown = sprite ? shown_image(obj, *sprite, state.assets) : shown_sprite_image{};
   if (shown.set && !shown.set->same_collider) {
     const body_collider collider = rigidbody_collider(obj, rb, state.assets);
@@ -1433,7 +1433,7 @@ void follow_floors(scene& sc, world_state& state, float dt) {
   std::unordered_map<key_t, world_state::fall, key_t, key_t> still_falling;
   sc.for_each_component<floor_agent_component>(
       "FloorAgentComponent"_key, [&](layer&, object& obj, floor_agent_component&) {
-        auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+        auto* pose = obj.component_as<pose_component>();
         if (!pose)
           return;
         const transform2d world = obj.world_transform();
@@ -1578,7 +1578,7 @@ body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, ass
   out.half = {0.5f * rb.get_as<float>("width"_key, 1.0f), 0.5f * rb.get_as<float>("height"_key, 1.0f)};
   if (shape.id != "Sprite"_key.id || !assets)
     return out;
-  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  auto* mesh = obj.component_as<sprite_component>();
   if (!mesh)
     return out;
   const shown_sprite_image shown = shown_image(obj, *mesh, assets);
@@ -1837,27 +1837,6 @@ std::size_t physics_manager::debug_bodies_written(scene& sc) const {
 std::size_t physics_manager::debug_tilemap_skips(scene& sc) const {
   auto world_it = impl_->worlds.find(scene_key(sc));
   return world_it == impl_->worlds.end() ? 0 : world_it->second.tilemap_skips;
-}
-
-vec2 physics_manager::debug_body_position(scene& sc, key_t object_id) const {
-  auto world_it = impl_->worlds.find(scene_key(sc));
-  if (world_it == impl_->worlds.end())
-    return {};
-  auto body_it = world_it->second.bodies.find(object_id);
-  if (body_it == world_it->second.bodies.end())
-    return {};
-  b2Vec2 p = b2Body_GetPosition(body_it->second.body);
-  return {p.x, p.y};
-}
-
-float physics_manager::debug_body_rotation(scene& sc, key_t object_id) const {
-  auto world_it = impl_->worlds.find(scene_key(sc));
-  if (world_it == impl_->worlds.end())
-    return 0.0f;
-  auto body_it = world_it->second.bodies.find(object_id);
-  if (body_it == world_it->second.bodies.end())
-    return 0.0f;
-  return b2Rot_GetAngle(b2Body_GetRotation(body_it->second.body));
 }
 
 std::optional<ray_cast_hit> physics_manager::ray_cast(

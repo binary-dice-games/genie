@@ -483,7 +483,7 @@ void reparent_object_command::keep_world_transform(
     context& ctx, object& obj, const transform2d& world, float world_height) {
   old_pose_.reset();
   recorded_pose_overrides_.clear();
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.component_as<pose_component>();
   object* parent = new_parent_object_ ? resolve_object(ctx, *new_parent_object_) : nullptr;
   const transform2d parent_world = parent ? parent->world_transform() : transform2d{};
   const float parent_det = parent_world.m00 * parent_world.m11 - parent_world.m01 * parent_world.m10;
@@ -542,7 +542,7 @@ void reparent_object_command::undo(context& ctx) {
       if (auto* f = col->findField<dynamic_ptr>(k); f && *f)
         (**f)["sibling_order"_key] = order;
   (*obj)["sibling_order"_key] = target_old_order_;
-  if (auto* pose = dynamic_cast<pose_component*>(obj->find_component("PoseComponent"_key)); pose && old_pose_) {
+  if (auto* pose = obj->component_as<pose_component>(); pose && old_pose_) {
     pose->set_position(old_pose_->position.x, old_pose_->position.y, old_pose_->z);
     pose->set_rotation(old_pose_->rotation);
     pose->set_scale(old_pose_->scale.x, old_pose_->scale.y);

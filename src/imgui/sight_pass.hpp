@@ -21,6 +21,7 @@
 namespace bdg::genie {
 
 class asset_manager;
+class frame_occluders;
 class scene;
 
 /// @brief Most viewers that feed the picture, nearest the camera first.
@@ -61,7 +62,8 @@ sight_rows gather_sight_viewers(
     const view_2d& base,
     uint32_t mask,
     std::vector<occlusion_light>& lights,
-    gpu_sight_uniforms& out);
+    gpu_sight_uniforms& out,
+    frame_occluders& occluders);
 
 /// @brief Writes the rows built for the appended lights into @p out.
 void apply_sight_rows(

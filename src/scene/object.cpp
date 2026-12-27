@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/net/net_attributes.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -49,9 +50,23 @@ class collection_owner : public userdata {
   const dynamic* owner;
 };
 
+/// The class of each `hot_component`, in its order.
+constexpr key_t kHotClasses[kHotComponents] = {"PoseComponent"_key, "SpriteComponent"_key,
+    "AnimatedSpriteComponent"_key, "TextComponent"_key, "TilemapComponent"_key, "ParticleEmitterComponent"_key,
+    "OccluderComponent"_key, "VideoComponent"_key, "LightComponent"_key, "TileSpriteComponent"_key};
+
+/// Tells an object its components collection changed.
+void note_change(dynamic& owner, key_t field_name) {
+  if (field_name != "components"_key)
+    return;
+  if (auto* obj = dynamic_cast<object*>(&owner))
+    obj->components_changed();
+}
+
 } // namespace
 
 void set_collection_entry(dynamic& owner, key_t field_name, key_t entry_key, dynamic_ptr entry) {
+  note_change(owner, field_name);
   auto* existing = owner.findField<dynamic_ptr>(field_name);
   if (existing && *existing) {
     const auto ud = (*existing)->getUserdata();
@@ -76,6 +91,7 @@ dynamic_ptr remove_collection_entry(dynamic& owner, key_t field_name, key_t entr
   auto* existing = owner.findField<dynamic_ptr>(field_name);
   if (!existing || !*existing)
     return {};
+  note_change(owner, field_name);
   auto* entry_field = (*existing)->findField<dynamic_ptr>(entry_key);
   dynamic_ptr removed = entry_field ? *entry_field : dynamic_ptr{};
   (*existing)->erase(entry_key);
@@ -95,35 +111,88 @@ void object::set_component(key_t class_key, dynamic_ptr comp) {
     owner_ud->owner = this;
     comp->setUserdata(std::move(owner_ud));
   }
+  const bool had_text = component_as<text_component>() != nullptr;
   set_collection_entry(*this, "components"_key, class_key, std::move(comp));
-  if (auto* owning_layer = find_owning_layer(*this))
-    owning_layer->invalidate_component_index();
+  if (auto* owning_layer = find_owning_layer(*this)) {
+    owning_layer->invalidate_component_index(/*resync_sprites=*/false);
+    owning_layer->queue_sprite_sync(*this);
+    if (had_text || component_as<text_component>())
+      owning_layer->mark_dirty(*this); // the text culling index
+  }
 }
 
 component* object::find_component(key_t class_key) const {
+  for (size_t slot = 0; slot < kHotComponents; ++slot) {
+    if (kHotClasses[slot] == class_key)
+      return hot(slot);
+  }
+  return lookup_component(class_key, nullptr);
+}
+
+component* object::hot(size_t slot) const {
+  field* comps_field = cached_field(*this, components_field_, "components"_key);
+  const dynamic_ptr* comps =
+      comps_field && comps_field->is<dynamic_ptr>() ? &comps_field->as<dynamic_ptr>() : nullptr;
+  // A whole new collection written over the field.
+  if ((comps ? comps->get() : nullptr) != hot_collection_.get()) {
+    forget_hot();
+    if (comps)
+      hot_collection_ = *comps;
+  }
+  hot_entry& entry = hot_[slot];
+  if (!(hot_known_ & (1u << slot))) {
+    entry.found = lookup_component(kHotClasses[slot], &entry.held);
+    hot_known_ |= static_cast<uint16_t>(1u << slot);
+  }
+  return entry.found;
+}
+
+component* object::lookup_component(key_t class_key, std::shared_ptr<dynamic>* held) const {
   field* comps_field = cached_field(*this, components_field_, "components"_key);
   auto* comps = (comps_field && comps_field->is<dynamic_ptr>()) ? &comps_field->as<dynamic_ptr>() : nullptr;
   if (!comps || !*comps)
     return nullptr;
   auto* comp_field = (*comps)->findField<dynamic_ptr>(class_key);
-  if (comp_field && *comp_field)
+  if (comp_field && *comp_field) {
+    if (held)
+      *held = *comp_field;
     return dynamic_cast<component*>(comp_field->get());
+  }
   // A subclass registered as also being @p class_key (component::alias_class()).
   if (!has_component_alias(class_key))
     return nullptr;
   component* found = nullptr;
   (*comps)->forEach([&](key_t, const field& f) {
     if (!found && f.is<dynamic_ptr>())
-      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()); c && c->alias_class() == class_key)
+      if (auto* c = dynamic_cast<component*>(f.as<dynamic_ptr>().get()); c && c->alias_class() == class_key) {
         found = c;
+        if (held)
+          *held = f.as<dynamic_ptr>();
+      }
   });
   return found;
 }
 
+void object::forget_hot() const {
+  hot_.fill(hot_entry{});
+  hot_collection_.reset();
+  hot_known_ = 0;
+  hot_typed_ = 0;
+}
+
+void object::components_changed() {
+  forget_hot();
+}
+
 void object::remove_component(key_t class_key) {
+  const bool had_text = component_as<text_component>() != nullptr;
   remove_collection_entry(*this, "components"_key, class_key);
-  if (auto* owning_layer = find_owning_layer(*this))
-    owning_layer->invalidate_component_index();
+  if (auto* owning_layer = find_owning_layer(*this)) {
+    owning_layer->invalidate_component_index(/*resync_sprites=*/false);
+    owning_layer->queue_sprite_sync(*this);
+    if (had_text)
+      owning_layer->mark_dirty(*this);
+  }
 }
 
 void object::add_child(key_t name, dynamic_ptr child) {
@@ -160,33 +229,26 @@ void object::add_child(key_t name, dynamic_ptr child) {
 }
 
 pose_component* object::pose() const {
-  field* comps_field = cached_field(*this, components_field_, "components"_key);
-  if (comps_field && comps_field->is<dynamic_ptr>()) {
-    const auto& comps = comps_field->as<dynamic_ptr>();
-    if (comps) {
-      if (auto* entry = comps->findField<dynamic_ptr>("PoseComponent"_key); entry && *entry) {
-        if (entry->get() != pose_held_.get()) {
-          pose_held_ = *entry;
-          pose_ = dynamic_cast<pose_component*>(entry->get());
-        }
-        return pose_;
-      }
-    }
-  }
-  pose_held_.reset();
-  pose_ = nullptr;
-  // No direct entry: a subclass registered as also being a pose
-  // (component::alias_class()), resolved the slow way.
-  return dynamic_cast<pose_component*>(find_component("PoseComponent"_key));
+  return component_as<pose_component>();
 }
 
-object* object::linked_parent() const {
+const object_parent* object::parent_data() const {
   auto ud = getUserdata();
   if (ud.get() != parent_ud_held_.get()) {
     parent_ud_ = dynamic_cast<const object_parent*>(ud.get());
     parent_ud_held_ = std::move(ud);
   }
-  return parent_ud_ ? parent_ud_->parent : nullptr;
+  return parent_ud_;
+}
+
+object* object::linked_parent() const {
+  const object_parent* data = parent_data();
+  return data ? data->parent : nullptr;
+}
+
+layer* object::owning_layer() const {
+  const object_parent* data = parent_data();
+  return data ? data->owning_layer : nullptr;
 }
 
 transform2d object::world_transform() const {
@@ -262,6 +324,7 @@ void link_parents(object& root) {
 
   // Components deserialized with a scene have no owner link yet.
   auto link_components = [](object& node) {
+    node.components_changed();
     auto* comps = node.findField<dynamic_ptr>("components"_key);
     if (!comps || !*comps)
       return;

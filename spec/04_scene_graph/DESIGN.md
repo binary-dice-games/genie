@@ -304,6 +304,17 @@ freshly-built `object` appear as its own descendant, infinite-looping
 convention for `"children"`-style fields, rather than mutating a fetched
 `dynamic_ptr` collection in place.
 
+## Component lookup on an object
+
+`object::find_component()` remembers its answer, "none" included, for the
+classes asked about every frame (`hot_component`: pose, sprite, animated
+sprite, text, tilemap, tile sprite, particle emitter, occluder, video,
+light), and `object::component_as<T>()` also remembers the typed pointer, so
+the `dynamic_cast` is made once (spec/66 CPU-5). `set_component()`,
+`remove_component()`, the collection helpers, `link_parents()` and replacing
+the whole `"components"` field are seen by the object. Code that writes an
+entry into the collection by hand calls `components_changed()`.
+
 ## Component index
 
 Per-frame subsystems (physics, audio, particle, animation, video,
@@ -331,6 +342,12 @@ happen. Recovering the owner from userdata at query time would silently
 skip every such component; storing it in the index entry instead sidesteps
 the whole issue.
 
+Removing a subtree does not search the index once per component. The
+removed components are noted and their entries are dropped in one pass,
+keeping the order of the rest (the light order relies on it), before the
+index is next read or added to; a visit in progress skips them (spec/66
+CPU-8).
+
 It lives on `layer`, not `scene`, for the same reason the quad tree does:
 `"visible"` is a per-layer field, and `layer` is already the granularity
 every manager's visibility check operates at. `scene::for_each_component()`
@@ -338,7 +355,28 @@ is a thin wrapper that walks layers in render order (same as
 `for_each_layer_ordered()`), skips invisible ones, and delegates into each
 visited layer's own index — so a manager migrated from the old walk to this
 API sees identical results, computed over each layer's pre-filtered index
-instead of its whole object subtree. A full rebuild visits in tree order; a
+instead of its whole object subtree.
+
+**Idle objects cost nothing per frame** (spec/66 WP2). Three answers derived
+from the tree are kept and refreshed only when it changes:
+
+- *Id index* (`scene::find_object()`). `layer` adds and removes entries as it
+  attaches and removes subtrees; `scene::ensure_object_index()` rebuilds only
+  when `component_generation()` shows a change nobody applied (a layer added or
+  removed, a raw collection write followed by `invalidate_component_index()`).
+  Generations come from one process-wide counter, so equal values never refer
+  to different structures.
+- *Sprite queue* (`layer::queue_sprite_sync()`, spec/27 section 6.5):
+  `mark_dirty()` and structural changes queue what they touch. Code that writes
+  a sprite's inputs raw must call `mark_dirty()` or
+  `component::queue_sprite_sync()`; an RMI `set` does it through bison's
+  `__setter` hook on `Component`.
+- *Index sort order*: ranks are computed for the visible groups only.
+
+Keep such caches as members of the scene or layer, never in a map keyed by
+pointer (a new scene can take a destroyed one's address).
+
+A full rebuild of the component index visits in tree order; a
 precise attach (below) appends, so a spawned object's components come last
 until the next rebuild. No consumer depends on that order: the renderer
 sorts what it draws.

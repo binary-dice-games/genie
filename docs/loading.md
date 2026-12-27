@@ -69,3 +69,6 @@ loads.
 |---|---|---|
 | `loading.budget_ms` | 4 | Render-thread time per frame for uploads. |
 | `loading.workers` | hardware threads - 2 (at most 8) | Decode threads. |
+
+Decoded images waiting for upload are limited to 64 MB; the decode threads
+wait there, and uploading runs while they work.

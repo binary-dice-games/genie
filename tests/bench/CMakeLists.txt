@@ -1,6 +1,7 @@
 # Standalone benchmarks (spec/59_main_loop_performance/DESIGN.md section 6).
 # Built only with -DGENIE_BUILD_BENCHMARKS=ON and never registered with ctest:
-# their output is timing, not pass/fail.
+# their output is timing, not pass/fail. (test_frame_counts.cpp here is the
+# exception: counts, registered with ctest by tests/CMakeLists.txt.)
 add_executable(genie_bench_spatial_nav bench_spatial_nav.cpp)
 target_link_libraries(genie_bench_spatial_nav PRIVATE genie_navigation genie_spatial)
 set_target_properties(genie_bench_spatial_nav PROPERTIES FOLDER tests)

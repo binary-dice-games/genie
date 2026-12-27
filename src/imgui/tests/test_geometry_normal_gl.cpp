@@ -8,8 +8,9 @@
 ///        OpenGL context can be created.
 #include <gtest/gtest.h>
 
-#include "src/render/gl_gbuffer_shaders.hpp"
+#include "src/render/geometry_batch.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
+#include "src/render/viewport_pipelines.hpp"
 
 #include <memory>
 #include <string>
@@ -21,44 +22,27 @@ namespace {
 
 constexpr int kSize = 8;
 
-/// The geometry pass's vertex layout (genie_ui_renderer.cpp).
-struct vertex {
-  float x, y, u, v, emissive, r, g, b, a, height, upright, normal_x, normal_y, w;
-};
+using vertex = genie::viewport::geometry_vertex;
 
 /// The normal target's centre texel after a full-target quad whose normal map
 /// is (200, 60), drawn with signs (@p sign_x, @p sign_y).
 std::vector<uint8_t> drawn_normal(genie::sdl3_gl_renderer& r, float sign_x, float sign_y) {
-  genie::gpu_pipeline_desc desc;
-  desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kGeometryVertSrc);
-  desc.fragment_shader.stage = genie::gpu_shader_desc::shader_stage::fragment;
-  desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kGeometryFragSrc);
-  desc.fragment_shader.sampler_count = 2;
-  using format = genie::gpu_vertex_attr::format;
-  desc.vertex_layout = {
-      {format::float2, static_cast<uint32_t>(offsetof(vertex, x))},
-      {format::float3, static_cast<uint32_t>(offsetof(vertex, u))},
-      {format::float4, static_cast<uint32_t>(offsetof(vertex, r))},
-      {format::float2, static_cast<uint32_t>(offsetof(vertex, height))},
-      {format::float3, static_cast<uint32_t>(offsetof(vertex, normal_x))}, // + clip w
-  };
-  desc.vertex_stride = sizeof(vertex);
-  desc.color_target_count = 3;
-
   const ImTextureID albedo = r.create_solid_texture(255, 255, 255, 255);
   const ImTextureID normal = r.create_solid_texture(200, 60, 255, 255);
   const auto at = [&](float x, float y) {
     return vertex{x, y, 0.5f, 0.5f, 0, 1, 1, 1, 1, 0, 0, sign_x, sign_y, 1.0f};
   };
   const vertex quad[4] = {at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)};
-  const uint16_t indices[6] = {0, 1, 2, 0, 2, 3};
+  genie::viewport::frame_builder frame;
+  frame.begin(r.create_gpu_pipeline(genie::viewport::geometry_pipeline_desc()), albedo);
+  frame.append_quad({albedo, normal}, quad);
 
   genie::gpu_pass_desc pass;
   pass.width = kSize;
   pass.height = kSize;
   pass.color_count = 3;
   const genie::gpu_target_group group = r.begin_gpu_pass(pass);
-  r.draw_gpu(r.create_gpu_pipeline(desc), quad, 4, indices, 6, {albedo, normal});
+  genie::viewport::draw_geometry(r, frame.main);
   r.end_gpu_pass();
   std::vector<uint8_t> rgba;
   EXPECT_TRUE(r.read_gpu_target(group, 1, rgba));

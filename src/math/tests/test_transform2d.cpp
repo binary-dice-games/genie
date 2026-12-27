@@ -51,55 +51,6 @@ std::vector<vec2> MakePoints(int count) {
 }
 } // namespace
 
-class Transform2DBatchTest : public ::testing::TestWithParam<int> {};
-
-TEST_P(Transform2DBatchTest, ApplyBatchMatchesScalarApply) {
-  transform2d t = transform2d::from_trs({3.0f, -1.0f}, 0.6f, {1.5f, 0.7f});
-  std::vector<vec2> points = MakePoints(GetParam());
-  std::vector<vec2> batch_result(points.size());
-
-  t.apply_batch(points.data(), batch_result.data(), points.size());
-
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    vec2 expected = t.apply(points[i]);
-    EXPECT_FLOAT_EQ(batch_result[i].x, expected.x) << "index " << i;
-    EXPECT_FLOAT_EQ(batch_result[i].y, expected.y) << "index " << i;
-  }
-}
-
-TEST_P(Transform2DBatchTest, ApplyVectorBatchMatchesScalarApplyVector) {
-  transform2d t = transform2d::from_trs({3.0f, -1.0f}, 0.6f, {1.5f, 0.7f});
-  std::vector<vec2> points = MakePoints(GetParam());
-  std::vector<vec2> batch_result(points.size());
-
-  t.apply_vector_batch(points.data(), batch_result.data(), points.size());
-
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    vec2 expected = t.apply_vector(points[i]);
-    EXPECT_FLOAT_EQ(batch_result[i].x, expected.x) << "index " << i;
-    EXPECT_FLOAT_EQ(batch_result[i].y, expected.y) << "index " << i;
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(VariousCounts, Transform2DBatchTest,
-                          ::testing::Values(0, 1, 2, 3, 4, 5, 7, 16));
-
-TEST(Transform2DTest, ApplyBatchInPlace) {
-  transform2d t = transform2d::from_trs({2.0f, 4.0f}, 0.3f, {1.0f, 1.0f});
-  std::vector<vec2> points = MakePoints(5);
-  std::vector<vec2> expected(points.size());
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    expected[i] = t.apply(points[i]);
-  }
-
-  t.apply_batch(points.data(), points.data(), points.size());
-
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    EXPECT_FLOAT_EQ(points[i].x, expected[i].x) << "index " << i;
-    EXPECT_FLOAT_EQ(points[i].y, expected[i].y) << "index " << i;
-  }
-}
-
 TEST(Transform2DTest, TransformRectMatchesCornerAABB) {
   transform2d t = transform2d::from_trs({4.0f, -2.0f}, 0.5f, {2.0f, 1.5f});
   rect r{{-3.0f, -1.0f}, {5.0f, 2.0f}};
@@ -140,27 +91,6 @@ std::vector<rect> MakeRects(int count) {
   return rects;
 }
 } // namespace
-
-class Transform2DRectBatchTest : public ::testing::TestWithParam<int> {};
-
-TEST_P(Transform2DRectBatchTest, TransformRectBatchMatchesScalar) {
-  transform2d t = transform2d::from_trs({-1.0f, 2.0f}, 0.9f, {0.8f, 1.3f});
-  std::vector<rect> rects = MakeRects(GetParam());
-  std::vector<rect> batch_result(rects.size());
-
-  t.transform_rect_batch(rects.data(), batch_result.data(), rects.size());
-
-  for (std::size_t i = 0; i < rects.size(); ++i) {
-    rect expected = t.transform_rect(rects[i]);
-    EXPECT_NEAR(batch_result[i].min.x, expected.min.x, kEps) << "index " << i;
-    EXPECT_NEAR(batch_result[i].min.y, expected.min.y, kEps) << "index " << i;
-    EXPECT_NEAR(batch_result[i].max.x, expected.max.x, kEps) << "index " << i;
-    EXPECT_NEAR(batch_result[i].max.y, expected.max.y, kEps) << "index " << i;
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(VariousCounts, Transform2DRectBatchTest,
-                          ::testing::Values(0, 1, 2, 3, 5, 8));
 
 TEST(Transform2DTest, InverseRoundTripsAPoint) {
   transform2d t =

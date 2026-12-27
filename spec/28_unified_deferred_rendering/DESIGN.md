@@ -109,7 +109,7 @@ on both targets:
 - colour: `src * src_alpha + dst * (1 - src_alpha)`
 - alpha: `src_alpha * 1 + dst_alpha * (1 - src_alpha)` (coverage "over")
 
-`gpu_pipeline_desc::blend_enabled` becomes this mode (its only other user,
+`gpu_blend_mode::Over` is this mode (its only other user,
 the particle pipeline, is removed). One blend state for all targets is
 required: GLES 3.0 (the wasm profile) has no per-target blend functions.
 The fragment shader still `discard`s texels with alpha below 0.001.
@@ -180,7 +180,7 @@ including `Depth`, so what is drawn on top is what is picked.
 | `web_deferred_renderer`, `web_gbuffer_protocol`, `web_gbuffer_shaders.hpp`, `web_input_source`, `resources/embedded/web_deferred/`, `GENIE_ENABLE_WEB_DEFERRED`, `--renderer web_deferred`, `--web_port` | Removed. |
 | `input_manager::ingest_web_touch_samples()` | Removed; wasm touch input comes from SDL events like desktop. |
 | `gpu_pass_desc` | `depth_stencil`, `load_existing_color`, `depth_source` removed. |
-| `gpu_pipeline_desc` | `depth_test`, `depth_write` removed; `blend_enabled` means section 3.3. |
+| `gpu_pipeline_desc` | `depth_test`, `depth_write` removed; `blend_mode` `Over` means section 3.3. |
 | Material `"depth_texture"`, atlas `Depth` channel, `.depth.<n>.png` pages, `*_depth.png` sources | Removed. A material or `.meta` that still names a depth texture loads; the field is ignored with one warning per asset. |
 | Editor debug view `depth_buffer`, "Lit" menu's render-mode entries | Removed. `color_buffer`/`normal_buffer` show targets 0/1 (normal view decodes to RGB). |
 | `sort_order.hpp` | `rank_depth()`, `depth_slice`, `layer_depth_slice()` removed; `sort_cells()` orders `Depth` layers. |

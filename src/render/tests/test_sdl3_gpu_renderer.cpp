@@ -13,6 +13,7 @@
 // Only built when GENIE_ENABLE_SDL3_GPU is ON (src/render/tests/CMakeLists.txt).
 #include <gtest/gtest.h>
 
+#include "src/perf/perf_monitor.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
 
 #include <stdexcept>
@@ -276,4 +277,141 @@ TEST_F(Sdl3GpuPostPrimitivesTest, Rgba16fTargetHoldsValuesAboveOne) {
 
 TEST_F(Sdl3GpuPostPrimitivesTest, SamplerWrapOverrideRepeatsOrClamps) {
   genie::test::check_sampler_wrap(renderer_, gpu_test_pipeline);
+}
+
+// ── Geometry upload (spec/66 BUG-1) ─────────────────────────────────────────
+
+namespace {
+
+/// @brief A grid of kColumns x kRows solid quads over the whole target, one
+///        draw call each, colored by its cell.
+constexpr int kColumns = 25;
+constexpr int kRows = 20;
+constexpr int kCellPixels = 4;
+
+genie::test::test_uniforms cell_color(int i) {
+  return {{static_cast<float>(i % 256) / 255.0f, static_cast<float>(i / 256) / 255.0f, 1.0f, 1.0f}, {0, 0, 1, 0}};
+}
+
+/// @brief Appends the four vertices of cell @p i to @p out.
+void push_cell(std::vector<float>& out, int i) {
+  const float x0 = -1.0f + 2.0f * static_cast<float>(i % kColumns) / kColumns;
+  const float y0 = -1.0f + 2.0f * static_cast<float>(i / kColumns) / kRows;
+  const float x1 = x0 + 2.0f / kColumns;
+  const float y1 = y0 + 2.0f / kRows;
+  out.insert(out.end(), {x0, y0, 0, 0, x1, y0, 0, 0, x1, y1, 0, 0, x0, y1, 0, 0});
+}
+
+void expect_cells(const std::vector<uint8_t>& rgba) {
+  const int width = kColumns * kCellPixels;
+  ASSERT_EQ(rgba.size(), static_cast<size_t>(width) * kRows * kCellPixels * 4);
+  for (int i = 0; i < kColumns * kRows; ++i) {
+    const int x = (i % kColumns) * kCellPixels + kCellPixels / 2;
+    const int y = (i / kColumns) * kCellPixels + kCellPixels / 2;
+    const size_t at = static_cast<size_t>(y * width + x) * 4;
+    ASSERT_EQ(rgba[at], i % 256) << "cell " << i;
+    ASSERT_EQ(rgba[at + 1], i / 256) << "cell " << i;
+    ASSERT_EQ(rgba[at + 2], 255) << "cell " << i;
+  }
+}
+
+} // namespace
+
+TEST_F(Sdl3GpuPostPrimitivesTest, ManyDrawsNeedFewSubmitsAndKeepTheirGeometry) {
+  auto& monitor = genie::perf::monitor::instance();
+  monitor.acquire();
+  genie::gpu_pass_desc desc{kColumns * kCellPixels, kRows * kCellPixels, 1};
+  desc.target_id = 4001;
+  genie::gpu_target_group targets = nullptr;
+  next_frame(); // the fixture's frame opened before collection started
+  for (int frame = 0; frame < 30; ++frame) {
+    targets = renderer_.begin_gpu_pass(desc);
+    genie::gpu_pipeline_id color =
+        renderer_.create_gpu_pipeline(gpu_test_pipeline(genie::test::test_pipeline::color, desc.format, {}));
+    ASSERT_NE(color, nullptr);
+    const uint16_t indices[] = {0, 1, 2, 0, 2, 3};
+    for (int i = 0; i < kColumns * kRows; ++i) {
+      std::vector<float> quad;
+      push_cell(quad, i);
+      const auto u = cell_color(i);
+      renderer_.draw_gpu(color, quad.data(), 4, indices, 6, {}, &u, sizeof(u));
+    }
+    renderer_.end_gpu_pass();
+    next_frame();
+  }
+  const auto snapshot = monitor.take_snapshot(31);
+  monitor.release();
+  ASSERT_GE(snapshot.frames.size(), 2u);
+  for (const auto& frame : snapshot.frames) {
+    const double submits = frame.counters[static_cast<size_t>(genie::perf::counter_id::gpu_submits)];
+    EXPECT_LE(submits, 3.0);
+  }
+
+  std::vector<uint8_t> rgba;
+  ASSERT_TRUE(renderer_.read_gpu_target(targets, 0, rgba));
+  expect_cells(rgba);
+}
+
+// Geometry of one frame spread over several upload chunks, with a mid-frame
+// submit (read_gpu_target) between two passes.
+TEST_F(Sdl3GpuPostPrimitivesTest, GeometryLargerThanOneChunkDraws) {
+  genie::gpu_pass_desc desc{kColumns * kCellPixels, kRows * kCellPixels, 1};
+  desc.target_id = 4002;
+  genie::gpu_pipeline_id color =
+      renderer_.create_gpu_pipeline(gpu_test_pipeline(genie::test::test_pipeline::color, desc.format, {}));
+  ASSERT_NE(color, nullptr);
+  const uint16_t indices[] = {0, 1, 2, 0, 2, 3};
+  for (int round = 0; round < 3; ++round) {
+    genie::gpu_target_group targets = renderer_.begin_gpu_pass(desc);
+    for (int i = 0; i < kColumns * kRows; ++i) {
+      // Only the first quad is indexed; the rest is weight: ~32 KB a draw,
+      // ~16 MB in all.
+      std::vector<float> vertices;
+      vertices.reserve(8192);
+      push_cell(vertices, i);
+      vertices.resize(8192, 0.0f);
+      const auto u = cell_color(i);
+      renderer_.draw_gpu(color, vertices.data(), 2048, indices, 6, {}, &u, sizeof(u));
+    }
+    renderer_.end_gpu_pass();
+    std::vector<uint8_t> rgba;
+    ASSERT_TRUE(renderer_.read_gpu_target(targets, 0, rgba));
+    expect_cells(rgba);
+    next_frame();
+  }
+}
+
+// A dynamic texture rewritten between two draws of one frame: each draw sees
+// the contents of its own time.
+TEST_F(Sdl3GpuPostPrimitivesTest, DynamicTextureUpdateIsOrderedWithDraws) {
+  genie::gpu_dynamic_texture tex = renderer_.create_dynamic_texture(1, 1);
+  const uint8_t red[] = {255, 0, 0, 255};
+  const uint8_t green[] = {0, 255, 0, 255};
+  genie::gpu_pipeline_id sample = renderer_.create_gpu_pipeline(
+      gpu_test_pipeline(genie::test::test_pipeline::sample, genie::gpu_target_format::RGBA8, {}));
+  ASSERT_NE(sample, nullptr);
+
+  genie::gpu_pass_desc first{4, 4, 1};
+  first.target_id = 4003;
+  genie::gpu_pass_desc second{4, 4, 1};
+  second.target_id = 4004;
+  const genie::test::test_uniforms u{{0, 0, 0, 0}, {0, 0, 1, 0}};
+
+  renderer_.update_dynamic_texture(tex, red);
+  genie::gpu_target_group a = renderer_.begin_gpu_pass(first);
+  genie::test::draw_fullscreen(renderer_, sample, {renderer_.dynamic_texture_handle(tex)}, u);
+  renderer_.end_gpu_pass();
+  renderer_.update_dynamic_texture(tex, green);
+  genie::gpu_target_group b = renderer_.begin_gpu_pass(second);
+  genie::test::draw_fullscreen(renderer_, sample, {renderer_.dynamic_texture_handle(tex)}, u);
+  renderer_.end_gpu_pass();
+
+  std::vector<uint8_t> rgba;
+  ASSERT_TRUE(renderer_.read_gpu_target(a, 0, rgba));
+  EXPECT_EQ(rgba[0], 255);
+  EXPECT_EQ(rgba[1], 0);
+  ASSERT_TRUE(renderer_.read_gpu_target(b, 0, rgba));
+  EXPECT_EQ(rgba[0], 0);
+  EXPECT_EQ(rgba[1], 255);
+  renderer_.destroy_dynamic_texture(tex);
 }

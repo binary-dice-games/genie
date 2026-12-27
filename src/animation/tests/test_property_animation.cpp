@@ -315,3 +315,22 @@ TEST_F(PropertyAnimationTest, AnImageTrackSwapsTheSprite) {
   EXPECT_EQ(mesh->current_image(), "b.atlas#two");
   EXPECT_NEAR(mesh->emissive(), 0.6f, 1e-4f);
 }
+
+// spec/66 CPU-8: the asset is kept between frames, until the manager's entry
+// is replaced.
+TEST_F(PropertyAnimationTest, AReplacedAssetIsPickedUp) {
+  animation().play("move");
+  step(0.0f);
+  step(0.5f);
+  ASSERT_FLOAT_EQ(x_of(*hero), 5.0f);
+
+  genie::animation_data data = test_animations();
+  data.set_key("move", {}, "PoseComponent", "position", genie::anim_type::Vector,
+      key_at(10, genie::anim_value{std::vector<float>{40.0f, 0.0f}}));
+  const auto dir = wish::context_wlock{*sync}->resource_dir;
+  ASSERT_TRUE(genie::save_animation_binary(data, dir / "hero.anim"));
+  assets->unload("hero.anim", "AnimationAsset"_key);
+  assets->load_sync("hero.anim", "AnimationAsset"_key);
+  step(0.0f);
+  EXPECT_FLOAT_EQ(x_of(*hero), 20.0f);
+}

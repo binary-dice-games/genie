@@ -140,9 +140,6 @@ class asset_window : public wish::form {
   /// @brief Reveals `asset_source_location()` of the selected asset (or the current
   ///        folder when none is selected) in the OS file manager.
   void show_in_explorer(context& gs);
-  /// @brief Whether `show_in_explorer()` launches the OS file manager
-  ///        (default true); tests turn it off to only record the location.
-  static void set_reveal_enabled(bool enabled);
   /// @brief Rebuilds the folder tree, breadcrumb and tile view from
   ///        `entries_`, `current_folder_`, `filter_` and `tile_size_`.
   void rebuild_view(context& gs);
@@ -247,7 +244,6 @@ class asset_window : public wish::form {
   subscription_id thumbnails_sub_{0};
   /// "Show in Explorer" toolbar button.
   bison::key_t btn_explorer_id_;
-  static inline std::atomic<bool> reveal_enabled_{true};
   /// Packages: "Linked Packages" / "All Packages" dropdown, buttons.
   bison::key_t packages_combo_id_;
   bison::key_t btn_link_package_id_;

@@ -11,6 +11,10 @@ genie_add_test(genie_render_tests
   test_post_chain.cpp
   test_text_layout.cpp
   test_target_cache.cpp
+  # frame_builder's batching rules (spec/28 section 3.1).
+  test_geometry_batch.cpp
+  # The same frame on both backends with 1 and 16 texture slots (spec/66 REN-2).
+  test_batching_backends.cpp
 )
 target_compile_definitions(genie_render_tests PRIVATE
   GENIE_TEST_FONT="${CMAKE_SOURCE_DIR}/extern/wish/extern/imgui/misc/fonts/Cousine-Regular.ttf"

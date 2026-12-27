@@ -4,21 +4,29 @@
  * @brief Collects the occluder edges of a layer for a light
  *        (spec/50_light_occlusion/DESIGN.md section 3.6).
  *
- * There is no persistent index: the layer's component index already finds
- * every `OccluderComponent` and `TilemapComponent` in O(matches), tile
- * outlines are cached per chunk, and the renderer skips rebuilding a light's
- * row when the hash of its edges is unchanged. See PLAN step 2.
+ * Each layer keeps an `occluder_index`: the world edges of every occluder,
+ * rebuilt only for those whose inputs changed. Lights, sight and the editor
+ * overlay all read it. The inputs are compared, not reported, because a field
+ * can be written without notice. The renderer skips rebuilding a light's row
+ * when the hash of its edges is unchanged. See PLAN step 2.
  */
 #pragma once
 
 #include "src/math/rect.hpp"
+#include "src/math/transform2d.hpp"
 #include "src/render/occlusion_map.hpp"
+#include "src/scene/occluder_component.hpp"
 
+#include <cstddef>
+#include <cstdint>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace bdg::genie {
 
 class layer;
+class tilemap_component;
 
 /**
  * @brief Appends, in world space, the edges of every enabled occluder of
@@ -29,6 +37,82 @@ class layer;
  * @return The next unused polygon id.
  */
 int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+/**
+ * @brief The world edges of one layer's occluders, kept between frames
+ *        (spec/66 LGT-3). The `sync` calls bring it up to date; the queries
+ *        read it.
+ */
+class occluder_index {
+ public:
+  /// @brief Rebuilds the edges of the `OccluderComponent`s of @p lyr (the
+  ///        layer that owns this index) whose inputs changed.
+  void sync_components(layer& lyr);
+
+  /// @brief The same for the outlines of its tilemaps.
+  void sync_maps(layer& lyr);
+
+  /// @brief As `gather_occluder_edges()`, from the last synchronization.
+  int gather(const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) const;
+
+  /// @brief The `OccluderComponent` part of `gather_slice_occluder_edges()`.
+  int gather_slice_shapes(int32_t row, float level_height, vec2 offset, const rect& bounds,
+      std::vector<occlusion::edge>& out, int first_polygon_id) const;
+
+  /// @brief Shapes whose edges have been built so far.
+  uint64_t shapes_built() const { return shapes_built_; }
+
+ private:
+  struct shape {
+    rect bounds;
+    std::vector<occlusion::edge> edges; ///< Empty: no shape.
+  };
+  struct component_entry {
+    const occluder_component* component = nullptr; ///< Identity only.
+    occluder_outline_inputs outline;
+    transform2d world;
+    uint32_t mask = 0;
+    float height = 0.0f;
+    shape edges;
+  };
+  struct map_entry {
+    uint64_t instance = 0; ///< Of the map's own cache: unique per map.
+    uint64_t tileset = 0;
+    uint32_t mask = 0;
+    transform2d world;
+    std::vector<std::pair<std::pair<int32_t, int32_t>, uint64_t>> chunks; ///< Chunk and revision.
+    std::vector<shape> shapes;
+  };
+  void sync_map(tilemap_component& map, map_entry& entry);
+
+  std::vector<component_entry> components_; ///< In component order.
+  std::vector<map_entry> maps_;             ///< In component order.
+  uint64_t shapes_built_ = 0;
+};
+
+/// @brief The index of @p lyr, made on first use. Not synchronized.
+occluder_index& occluders_of_layer(layer& lyr);
+
+/**
+ * @brief Several askers at one moment (the lights of a frame, the viewers of a
+ *        tick): each layer's `OccluderComponent`s are compared once for all of
+ *        them, so none may change while one of these is in use. Tilemaps are
+ *        compared on every ask.
+ */
+class frame_occluders {
+ public:
+  /// @brief As `gather_occluder_edges()`, with the same result.
+  int gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+  /// @brief As `gather_slice_occluder_edges()`, with the same result.
+  int gather_slice(layer& lyr, int32_t row, float level_height, vec2 offset, const rect& bounds,
+      std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+ private:
+  occluder_index& synced(layer& lyr);
+
+  std::unordered_set<const layer*> synced_;
+};
 
 /**
  * @brief The side-view counterpart of `gather_occluder_edges()`: the edges,

@@ -1,11 +1,13 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/net/replicator.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <algorithm>
@@ -387,4 +389,195 @@ TEST_F(ComponentIndexTest, IndexAndUnindexSubtreeKeepFindObjectCurrent) {
   sc->unindex_subtree(*root);
   EXPECT_EQ(sc->find_object(root->id()), nullptr);
   EXPECT_EQ(sc->find_object(child->id()), impostor.get());
+}
+
+// ── The scene's id index (spec/66 CPU-1) ────────────────────────────────────
+
+namespace {
+
+std::shared_ptr<genie::object> plain_object(const std::string& name) {
+  return genie::object::create(name);
+}
+
+dynamic_ptr as_dynamic(const std::shared_ptr<genie::object>& obj) {
+  return dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
+}
+
+} // namespace
+
+TEST_F(ComponentIndexTest, IdIndexFollowsChangesWithoutRebuilding) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->ensure_object_index();
+  const auto rebuilds = sc->debug_index_rebuilds();
+
+  auto parent = plain_object("parent");
+  lyr->add_object("parent"_key, as_dynamic(parent));
+  auto child = plain_object("child");
+  parent->add_child("child"_key, as_dynamic(child));
+  sc->ensure_object_index();
+  EXPECT_EQ(sc->find_object(parent->id()), parent.get());
+  EXPECT_EQ(sc->find_object(child->id()), child.get());
+
+  const auto child_id = child->id();
+  lyr->remove_subtree(*child);
+  genie::remove_collection_entry(*parent, "children"_key, "child"_key);
+  sc->ensure_object_index();
+  EXPECT_EQ(sc->find_object(child_id), nullptr);
+  EXPECT_EQ(sc->debug_index_rebuilds(), rebuilds);
+}
+
+TEST_F(ComponentIndexTest, IdIndexIsRebuiltAfterALayerChange) {
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = plain_object("obj");
+  lyr->add_object("obj"_key, as_dynamic(obj));
+  sc->ensure_object_index();
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->ensure_object_index();
+  EXPECT_EQ(sc->find_object(obj->id()), obj.get());
+
+  sc->remove_layer("L"_key);
+  EXPECT_EQ(sc->find_object(obj->id()), nullptr);
+  EXPECT_EQ(lyr->owning_scene(), nullptr);
+}
+
+TEST_F(ComponentIndexTest, ALayerOutlivingItsSceneForgetsIt) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  {
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  }
+  EXPECT_EQ(lyr->owning_scene(), nullptr);
+  lyr->add_object("obj"_key, as_dynamic(plain_object("obj")));
+}
+
+// ── Culling of raised objects (spec/66 BUG-2) ───────────────────────────────
+
+TEST_F(ComponentIndexTest, RaisedObjectsAreFoundWhereTheyAreDrawn) {
+  for (const auto& [pitch, heading] :
+       {std::pair{genie::view_pitch::top, genie::view_heading::north},
+        std::pair{genie::view_pitch::isometric, genie::view_heading::north},
+        std::pair{genie::view_pitch::top, genie::view_heading::east}}) {
+    genie::view_2d view;
+    view.pitch = pitch;
+    view.heading = heading;
+    view.level_height = 32.0f;
+    const genie::rect seen{{-50.0f, -50.0f}, {50.0f, 50.0f}};
+
+    auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    auto obj = make_object_with_pose();
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+    // Its floor point is outside the view; 100 up, it is drawn inside.
+    const genie::vec2 floor = view.ground_vector({0.0f, 90.0f});
+    pose->set_position(floor.x, floor.y);
+    lyr->add_object("obj"_key, as_dynamic(obj));
+    EXPECT_TRUE(lyr->query(lyr->cull_rect(view, seen)).empty());
+
+    pose->set_z(100.0f); // must report the change itself
+    EXPECT_FALSE(lyr->query(lyr->cull_rect(view, seen)).empty()) << static_cast<int>(heading);
+    EXPECT_TRUE(lyr->query(seen).empty());
+  }
+}
+
+TEST_F(ComponentIndexTest, RemovingSubtreesKeepsTheOrderOfTheRest) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  std::vector<std::shared_ptr<genie::object>> objects;
+  const key_t names[] = {"a"_key, "b"_key, "c"_key, "d"_key, "e"_key};
+  for (const key_t name : names) {
+    objects.push_back(make_object_with_pose());
+    game_layer->add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(objects.back())});
+  }
+  const auto visited = [&] {
+    std::vector<genie::object*> order;
+    game_layer->for_each_component<genie::pose_component>(
+        "PoseComponent"_key, [&](genie::object& o, genie::pose_component&) { order.push_back(&o); });
+    return order;
+  };
+  const std::vector<genie::object*> before = visited();
+  ASSERT_EQ(before.size(), 5u);
+
+  game_layer->remove_subtree(*before[1]);
+  game_layer->remove_subtree(*before[3]);
+  EXPECT_EQ(visited(), (std::vector<genie::object*>{before[0], before[2], before[4]}));
+
+  // Removing one while visiting: it is not visited afterwards.
+  std::vector<genie::object*> order;
+  game_layer->for_each_component<genie::pose_component>(
+      "PoseComponent"_key, [&](genie::object& o, genie::pose_component&) {
+        order.push_back(&o);
+        if (&o == before[0])
+          game_layer->remove_subtree(*before[2]);
+      });
+  EXPECT_EQ(order, (std::vector<genie::object*>{before[0], before[4]}));
+}
+
+// ── Text culling index (spec/66 REN-5) ──────────────────────────────────────
+
+namespace {
+
+size_t texts_near(genie::layer& lyr, float x) {
+  std::vector<genie::object*> out;
+  lyr.query_texts({{x - 1.0f, -1.0f}, {x + 1.0f, 1.0f}}, out);
+  return out.size();
+}
+
+genie::text_component* add_text(genie::object& obj) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  auto* raw = text.get();
+  (*text)["width"_key] = 20.0f;
+  (*text)["height"_key] = 10.0f;
+  obj.set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+  return raw;
+}
+
+} // namespace
+
+TEST_F(ComponentIndexTest, TheTextIndexFollowsItsTexts) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  lyr->add_object("t"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+
+  auto* text = add_text(*obj); // added after the first build
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 1u);
+  EXPECT_EQ(texts_near(*lyr, 100.0f), 0u);
+
+  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  pose->set_position(100.0f, 0.0f);
+  EXPECT_EQ(texts_near(*lyr, 100.0f), 1u);
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+
+  text->set_box_size(300.0f, 10.0f);
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 1u);
+  ASSERT_TRUE(text->set_pivot({0.0f, 0.5f})); // the box now starts at the object
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+
+  obj->remove_component("TextComponent"_key);
+  EXPECT_EQ(texts_near(*lyr, 200.0f), 0u);
+}
+
+TEST_F(ComponentIndexTest, ARemovedObjectLeavesTheTextIndex) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  add_text(*obj);
+  lyr->add_object("t"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 1u);
+  lyr->remove_subtree(*obj);
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+}
+
+// Replication writes component fields directly, and then reports them.
+TEST_F(ComponentIndexTest, AReplicatedTextSizeReachesTheTextIndex) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  add_text(*obj);
+  lyr->add_object("t"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  ASSERT_EQ(texts_near(*lyr, 100.0f), 0u);
+  genie::replicator::write_value(
+      *obj, genie::replicated_field_ref{"TextComponent"_key, "width"_key, false}, bdg::bison::field{300.0f});
+  EXPECT_EQ(texts_near(*lyr, 100.0f), 1u);
 }

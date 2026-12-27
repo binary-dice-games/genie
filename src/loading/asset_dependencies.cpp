@@ -2,11 +2,15 @@
 /// @file asset_dependencies.cpp
 #include "src/loading/asset_dependencies.hpp"
 
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/post_effect_asset.hpp"
 #include "src/assets/animation_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/object.hpp"
+#include "src/server/scene_manager.hpp"
+
+#include <context/file_service.hpp>
 
 #include <filesystem>
 #include <set>
@@ -178,6 +182,41 @@ key_t asset_class_for_path(const std::string& path) {
     if (extension == ext)
       return key_t{std::string{klass}};
   return key_t{0U};
+}
+
+std::unordered_set<std::string> collect_texture_files(
+    const scene_manager& scenes,
+    asset_manager& assets,
+    const std::filesystem::path& resource_dir) {
+  std::vector<asset_dependency> pending;
+  auto add_scene = [&](scene& sc) {
+    const std::vector<asset_dependency> found = collect_scene_dependencies(sc);
+    pending.insert(pending.end(), found.begin(), found.end());
+  };
+  scenes.for_each_scene([&](bison::key_t, scene& sc) { add_scene(sc); });
+  if (const auto global = scenes.find(scene_manager::global_key()))
+    add_scene(*global);
+
+  std::unordered_set<std::string> files;
+  std::set<std::pair<uint32_t, std::string>> seen;
+  for (size_t i = 0; i < pending.size(); ++i) {
+    const asset_dependency dep = pending[i];
+    const auto klass = static_cast<uint32_t>(dep.klass.id);
+    if (!seen.emplace(klass, dep.path).second)
+      continue;
+    if (dep.klass.id != 0U) {
+      if (const asset_ptr found = assets.find(dep.path, dep.klass)) {
+        const auto lock = found->read_lock();
+        collect_asset_dependencies(*found, dep.path, pending);
+      }
+      if (dep.klass != bison::key_t{"TextureAsset"})
+        continue;
+    }
+    const auto file = bdg::wish::file_service::resolve_path(dep.path, resource_dir, /*allow_absolute=*/false);
+    if (!file.empty())
+      files.insert(file.string());
+  }
+  return files;
 }
 
 } // namespace bdg::genie

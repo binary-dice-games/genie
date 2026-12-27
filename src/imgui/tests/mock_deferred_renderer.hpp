@@ -8,14 +8,17 @@
 #pragma once
 
 #include "src/render/deferred_renderer.hpp"
+#include "src/render/geometry_batch.hpp"
 
 #include <imgui.h>
+#include <imgui/imgui_renderer.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -23,10 +26,8 @@
 
 namespace bdg::genie::test {
 
-/// @brief Mirrors genie_ui_renderer.cpp's anonymous-namespace
-///        `geometry_vertex` byte for byte (that struct is private to its
-///        translation unit), so a captured draw's raw vertex bytes can be
-///        decoded. Keep in sync if the production layout changes.
+/// @brief Mirrors `viewport::geometry_vertex`: a captured quad's packed
+///        vertices are decoded back into this form (to packing precision).
 struct captured_geometry_vertex {
   float x, y;
   float u, v;
@@ -37,20 +38,102 @@ struct captured_geometry_vertex {
   float w;                  ///< Clip w: 1, or the depth factor of a ground-perspective flat quad.
 };
 
-/// @brief Captures every `begin_gpu_pass()`/`draw_gpu()` call instead of
-///        requiring a real GPU backend.
+static_assert(sizeof(captured_geometry_vertex) == sizeof(viewport::geometry_vertex));
+
+/// @brief Captures every `begin_gpu_pass()`/draw call instead of requiring a
+///        real GPU backend. A `draw_quads()` of the built-in geometry shader is
+///        recorded in `draws` once per stretch of quads with the same textures
+///        and text style, as if each were its own draw call with that albedo
+///        and normal (or that glyph page); `batches` holds the calls made.
 class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred_capable_renderer {
  public:
   struct draw_record {
-    int pass_index;
-    gpu_pipeline_id pipeline;
+    int pass_index = 0;
+    gpu_pipeline_id pipeline = nullptr;
     std::vector<uint8_t> vertex_bytes;
-    int vertex_count;
+    int vertex_count = 0;
     std::vector<uint16_t> indices;
     std::vector<ImTextureID> textures;
     std::vector<uint8_t> uniform_bytes;
     std::optional<rect> scissor; ///< set_gpu_scissor() in force (clip space).
+    bool text = false;           ///< Glyph quads of a text_component.
   };
+
+  /// @brief One `draw_quads()` call.
+  struct batch_record {
+    int pass_index;
+    gpu_pipeline_id pipeline;
+    uint32_t first_quad;
+    uint32_t quad_count;
+    std::vector<ImTextureID> textures;
+    std::vector<uint8_t> uniform_bytes;
+    bool second_stream;
+  };
+
+  geometry_buffer upload_geometry(std::span<const std::byte> vertices) override {
+    if (vertices.empty())
+      return {};
+    uploads.emplace_back(vertices.begin(), vertices.end());
+    return {uploads.size(), 0};
+  }
+
+  void draw_quads(const quad_batch& batch) override {
+    const gpu_pipeline_desc* desc = pipeline_desc(batch.pipeline);
+    ASSERT_NE(desc, nullptr);
+    ASSERT_GE(batch.vertices.buffer, 1u);
+    ASSERT_LE(batch.vertices.buffer, uploads.size());
+    ASSERT_EQ(batch.textures.size(), desc->fragment_shader.sampler_count);
+    batches.push_back({current_pass_, batch.pipeline, batch.first_quad, batch.quad_count,
+        {batch.textures.begin(), batch.textures.end()}, {batch.uniforms.begin(), batch.uniforms.end()},
+        static_cast<bool>(batch.second)});
+
+    const std::vector<std::byte>& bytes = uploads[batch.vertices.buffer - 1];
+    const size_t stride = desc->vertex_stride;
+    ASSERT_LE(stride * 4 * (batch.first_quad + batch.quad_count), bytes.size());
+    const std::byte* first = bytes.data() + stride * 4 * batch.first_quad;
+
+    draw_record rec;
+    rec.pass_index = current_pass_;
+    rec.pipeline = batch.pipeline;
+    rec.scissor = scissor_;
+    rec.textures.assign(batch.textures.begin(), batch.textures.end());
+    rec.uniform_bytes.assign(batch.uniforms.begin(), batch.uniforms.end());
+
+    if (desc->vertex_layout.size() < 5 || desc->vertex_layout[3].fmt != gpu_vertex_attr::format::uint1) {
+      // Another vertex format (shadow stamps): the bytes as uploaded.
+      const auto* raw = reinterpret_cast<const uint8_t*>(first);
+      append(rec, raw, stride * 4 * batch.quad_count, batch.quad_count);
+      draws.push_back(std::move(rec));
+      return;
+    }
+
+    const bool builtin = desc->fragment_shader.glsl_uniform_block == "GeometryUniforms";
+    viewport::vertex_material material;
+    for (uint32_t quad = 0; quad < batch.quad_count; ++quad) {
+      captured_geometry_vertex decoded[4];
+      viewport::vertex_material next;
+      for (int i = 0; i < 4; ++i) {
+        viewport::packed_vertex packed;
+        std::memcpy(&packed, first + stride * (size_t{quad} * 4 + static_cast<size_t>(i)), sizeof(packed));
+        const viewport::geometry_vertex v = viewport::unpack_vertex(packed, &next);
+        std::memcpy(&decoded[i], &v, sizeof(v));
+      }
+      const bool changed = builtin && quad != 0 &&
+          (next.albedo_slot != material.albedo_slot || next.normal_slot != material.normal_slot ||
+              next.flat_normal != material.flat_normal || next.text != material.text || next.style != material.style);
+      if (changed) {
+        draws.push_back(rec);
+        rec.vertex_bytes.clear();
+        rec.indices.clear();
+        rec.vertex_count = 0;
+      }
+      material = next;
+      if (builtin)
+        set_material(rec, batch, material);
+      append(rec, reinterpret_cast<const uint8_t*>(decoded), sizeof(decoded), 1);
+    }
+    draws.push_back(std::move(rec));
+  }
 
   gpu_target_group begin_gpu_pass(const gpu_pass_desc& desc) override {
     pass_descs.push_back(desc);
@@ -85,6 +168,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   }
 
   gpu_pipeline_id create_gpu_pipeline(const gpu_pipeline_desc& desc) override {
+    ++pipeline_requests;
     std::string key;
     key.append(desc.vertex_shader.bytecode.begin(), desc.vertex_shader.bytecode.end());
     key.push_back('|');
@@ -181,13 +265,12 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     return fonts.empty() ? nullptr : fonts[0];
   }
 
-  /// @brief Vertices drawn with the font shader (spec/34_post_processing
+  /// @brief Glyph vertices of text_components (spec/34_post_processing
   ///        section 3.8) in pass @p pass_index.
   int text_vertex_count(int pass_index = 0) const {
     int n = 0;
     for (const draw_record& d : draws) {
-      const gpu_pipeline_desc* desc = pipeline_desc(d.pipeline);
-      if (d.pass_index == pass_index && desc && desc->fragment_shader.glsl_uniform_block == "TextUniforms")
+      if (d.pass_index == pass_index && d.text)
         n += d.vertex_count;
     }
     return n;
@@ -206,6 +289,9 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   int scissor_calls = 0;
   bool fail_readback = false;
   std::vector<draw_record> draws;
+  std::vector<batch_record> batches;
+  std::vector<std::vector<std::byte>> uploads;
+  int pipeline_requests = 0; ///< `create_gpu_pipeline()` calls.
   int dynamic_texture_updates = 0; ///< `update_dynamic_texture()` calls.
   std::unordered_map<std::string, ImTextureID> texture_ids;
   uint64_t next_texture_id = 1;
@@ -214,6 +300,36 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   bool backend_supports_target_format(gpu_target_format) const override { return hdr_supported; }
 
  private:
+  static void append(draw_record& rec, const uint8_t* bytes, size_t size, uint32_t quads) {
+    for (uint32_t i = 0; i < quads; ++i) {
+      const auto base = static_cast<uint16_t>(rec.vertex_count);
+      for (const int corner : {0, 1, 2, 0, 2, 3})
+        rec.indices.push_back(static_cast<uint16_t>(base + corner));
+      rec.vertex_count += 4;
+    }
+    rec.vertex_bytes.insert(rec.vertex_bytes.end(), bytes, bytes + size);
+  }
+
+  /// @brief Makes @p rec look like a draw of @p material's own textures.
+  void set_material(draw_record& rec, const quad_batch& batch, const viewport::vertex_material& material) {
+    rec.text = material.text;
+    rec.textures = {batch.textures[material.albedo_slot]};
+    rec.uniform_bytes.clear();
+    if (material.text) {
+      viewport::geometry_uniforms block{};
+      std::memcpy(&block, batch.uniforms.data(), std::min(batch.uniforms.size(), sizeof(block)));
+      viewport::text_style style;
+      std::copy_n(block.outline_color[material.style], 4, style.outline_color);
+      style.sdf = block.text_params[material.style][0];
+      style.outline_width = block.text_params[material.style][1];
+      const auto* raw = reinterpret_cast<const uint8_t*>(&style);
+      rec.uniform_bytes.assign(raw, raw + sizeof(style));
+      return;
+    }
+    rec.textures.push_back(
+        material.flat_normal ? create_solid_texture(128, 128, 255, 255) : batch.textures[material.normal_slot]);
+  }
+
   int current_pass_ = -1;
   std::optional<rect> scissor_;
   std::unordered_map<std::string, gpu_pipeline_id> pipeline_ids_by_key;

@@ -202,3 +202,20 @@ TEST_F(SortOrderTest, EmitterCellSortsAfterItsObjectsCells) {
   EXPECT_EQ(cells[1].obj, fire.get());
   EXPECT_EQ(cells[1].cell_index, genie::kEmitterCell);
 }
+
+// Index mode ranks only the visible roots (spec/66 CPU-4).
+TEST_F(SortOrderTest, IndexModeBreaksTiesByEntryAndSeesLateObjects) {
+  (*lyr)["sort_mode"_key] = "Index"_key;
+  std::vector<std::shared_ptr<genie::object>> objects;
+  for (const char* name : {"a", "b", "c", "d"})
+    objects.push_back(make(name, 0.0f, 0.0f));
+  const names tied = sorted_names();
+  (*objects[2])["sibling_order"_key] = int32_t{-1};
+  names expected = tied;
+  expected.erase(std::find(expected.begin(), expected.end(), "c"));
+  expected.insert(expected.begin(), "c");
+  EXPECT_EQ(sorted_names(), expected);
+  make("e", 0.0f, 0.0f);
+  (*objects[2])["sibling_order"_key] = int32_t{1};
+  EXPECT_EQ(sorted_names().back(), "c");
+}

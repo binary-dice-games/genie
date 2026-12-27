@@ -16,7 +16,8 @@ Today ordering within a layer is "no particular guaranteed order"
 (`spec/04_scene_graph/DESIGN.md`) beyond `pose_component::"depth"`, and the
 demo fakes y-sorting by writing depth from y in content
 (`world_depth()` in `tools/demo_content/scenes/genie_scene.py`, the
-`depth_from_y` branch of `scripts/common/mover.py`). That fails in three
+`depth_from_y` branch of `scripts/common/mover.py`; the scene scripts have
+since been removed). That fails in three
 ways (screenshot of `scenes/camera.scene`, spec 26):
 
 - Objects outside the hard-coded y range `[-400, 400]` clamp to one depth
@@ -73,7 +74,7 @@ Source files owned or changed:
 | `src/editor/sprite_meta.*`, `src/editor/inspector_window.*`, `src/imgui/sprite_pivot_editor.*` | Sprite section of the Inspector (section 3.8). |
 | `src/imgui/image_pivot_sync.hpp/.cpp` (new) | `sync_image_pivots()` (section 6.5). |
 | `src/imgui/genie_ui_renderer.cpp` | Calls `sync_image_pivots()`; Forward/Deferred/transparent/picking use `sort_cells()`; Deferred rank depth; selection sort-point marker. |
-| `src/imgui/shaders/geometry.{vert,frag}.glsl`, `src/render/gl_gbuffer_shaders.hpp`, `src/render/web_gbuffer_shaders.hpp`, `src/render/web_gbuffer_protocol.hpp/.cpp`, `src/render/*_renderer.cpp` | Geometry vertex gains `sort_depth`; fragment depth output uses it when set. |
+| `src/imgui/shaders/geometry.{vert,frag}.glsl`, `src/render/gl_gbuffer_shaders.hpp`, `src/render/web_gbuffer_shaders.hpp`, `src/render/web_gbuffer_protocol.hpp/.cpp` (both removed by 28), `src/render/*_renderer.cpp` | Geometry vertex gains `sort_depth`; fragment depth output uses it when set. |
 | `projects/demo/assets/shaders/demo_tint.frag.glsl` | Adopts the `sort_depth` contract (section 6.3). |
 | `projects/demo/assets/textures/*.meta`, `tools/demo_content/` | Pivots, feet-based placement, World layer `YSort`, `world_depth()`/`depth_from_y` removed. |
 
@@ -477,6 +478,13 @@ the renderer resolves images. So the image pivot is resolved earlier, by
   resolved pivot; before the first resolution use `"pivot"`. The quad-tree
   is marked dirty only when the value changes, so a steady scene pays a
   compare per `Image`-mode mesh per frame.
+
+The frame loop runs `sync_changed_image_pivots()` (spec/66 CPU-2), which does
+this (and the sprite's `@` image override, spec/44 section 7.7) only for the
+sprites queued on their layer since the last pass. Every sprite is queued again
+after any atlas loads or the language changes; one whose image does not resolve
+stays queued; hidden layers keep their queue. An idle scene costs O(layers).
+`sync_image_pivots()` remains the full pass.
 
 It lives with the renderer (`src/imgui/`) because it needs scene, assets
 and animation, and that target already links all three; the scene library

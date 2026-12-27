@@ -12,6 +12,7 @@
  */
 #pragma once
 
+#include "src/core/revision.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/post_shader_prelude.hpp"
 
@@ -76,6 +77,8 @@ struct pass_def {
  *        (`apply_preset()`).
  */
 struct effect_definition {
+  /// Identifies the pass code (pipeline cache key); a preset's copy keeps it.
+  uint64_t revision = next_revision();
   std::string display_name;
   std::string description;
   std::string category;

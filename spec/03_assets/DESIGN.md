@@ -60,25 +60,37 @@ Every asset class has its own independent cache, keyed by resolved path
 within that class — the same path requested under two different classes
 yields two unrelated entries. Loading uses a
 `bison::synchronized<std::unordered_set<path>>` in-flight guard (keyed by
-`(class, path)`) plus one `std::async` task per load, which calls the new
-asset's `load_contents()` and then atomically flips its `state` field under
-the session's `context_wlock` and marks `context::dirty` so the render loop
-picks up the result next frame. GPU upload itself stays synchronous, on the
-render thread, via the renderer's own texture/font cache.
+`(class, path)`) and a `load_pool` (spec/66 AST-4): 2 to 8 worker threads that
+run `load_contents()` and flip the `state` field under the asset's write lock,
+and one finisher thread that then marks `context::dirty` under the session's
+`context_wlock` and calls `on_complete`. The split matters: a worker never
+waits for the session lock, so code holding it may wait for loads to settle
+however many there are. GPU upload itself stays synchronous, on the render
+thread, via the renderer's own texture/font cache.
 
-**Lifetime hazard this design specifically avoids:** the in-flight guard and
-retained `std::future`s are held via their own `shared_ptr`s, independent of
-the `asset_manager` instance, and async tasks capture those directly instead
-of a `shared_ptr`/`weak_ptr` back to `asset_manager` itself. `load()` must
-retain every dispatched task's future (an `std::async` future blocks in its
-destructor until the task finishes if discarded, which would make `load()`
-synchronous again). If the async task's own thread ever took the *last*
-strong reference to `asset_manager` (e.g. via a member reached through
-`weak_from_this().lock()`), dropping that reference at the end of the task
-would run `~asset_manager()` **on that same worker thread**, destroying the
-future vector — including the current task's own still-running future. A
-future's destructor blocking on its own task is a guaranteed self-join
-deadlock; this was hit and reproduced during implementation before the fix.
+**Lifetime.** A load captures the in-flight guard (its own `shared_ptr`), never
+the `asset_manager`, so no load can hold the last reference to the manager and
+run its destructor, which joins the pool, from a pool thread. The pool is the
+last member: it is destroyed, finishing every submitted load, before what a
+load reads.
+
+**Content generation (spec/66 AST-3).** `asset::content_generation()` counts
+the loads and reloads of an asset. Consumers that cache something derived from
+one compare it (the renderer's glyph atlases, for a rebaked font). Reloads run
+under the session's write lock, so readers on the render and tick path never
+see a reload half done; a reader on another thread takes `read_lock()`.
+Swapping immutable content objects per frame, as the review proposed, was not
+built: that lock already serialises the readers there are.
+
+## Releasing textures (spec/66 AST-2)
+
+The GPU backends record when each texture loaded from a file was last looked
+up or drawn. Once a second, before the frame draws anything, the tick releases
+those unused for `render.texture_idle_seconds` (default 10) that no loaded
+scene lists (`collect_texture_files()`); `render.keep_textures` turns this off.
+`deferred_capable_renderer::texture_epoch()` changes with every release, and
+`texture_asset` and `atlas_asset` drop their cached handles when it has. A
+released image used again is loaded again on the render thread.
 
 ## Concrete asset classes
 

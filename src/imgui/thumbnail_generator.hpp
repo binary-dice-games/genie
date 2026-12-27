@@ -16,6 +16,7 @@
 #include "src/editor/asset_preview_scene.hpp"
 #include "src/editor/scene_preview.hpp"
 
+#include <chrono>
 #include <deque>
 #include <filesystem>
 #include <future>
@@ -85,6 +86,12 @@ class thumbnail_generator {
   /// Whether anything is queued, in flight or being written.
   bool busy() const;
 
+  /// How long a job waits with no asset load finishing before giving up
+  /// (default 10 s). For tests.
+  void set_stall_limit(std::chrono::steady_clock::duration limit) {
+    stall_limit_ = limit;
+  }
+
   /// Whether request() would ignore @p path (tests).
   bool requested(const std::string& path) const { return known_.count(path) != 0; }
 
@@ -97,6 +104,8 @@ class thumbnail_generator {
     std::string path;
     std::shared_ptr<scene> scene_ptr;
     int frames = 0;   ///< pump() calls since the job started
+    size_t loading = 0; ///< asset loads pending when last looked at
+    std::chrono::steady_clock::time_point progressed = std::chrono::steady_clock::now(); ///< that last changed
     int renders = 0;  ///< offscreen renders done
     bool whole = false; ///< the last render shows the whole scene: a preview
     scene_preview_info info; ///< what that render shows
@@ -112,6 +121,11 @@ class thumbnail_generator {
     std::optional<scene_preview_info> info; ///< stored in the files of a scene
     bool asset = false; ///< twice the thumbnail's size, tagged by tag_asset_thumbnail()
   };
+  /// Whether the job in flight has waited stall_limit_ with no asset load
+  /// finishing: a time, not a frame count, as quick frames outrun the loads.
+  bool stalled(const context& gs);
+  std::chrono::steady_clock::duration stall_limit_ = std::chrono::seconds{10};
+
   struct write_result {
     std::string path;
     bool ok = false;

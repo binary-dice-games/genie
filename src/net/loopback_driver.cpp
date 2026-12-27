@@ -77,11 +77,6 @@ uint64_t loopback_hub::unreliable_sent() const {
   return unreliable_sent_;
 }
 
-uint64_t loopback_hub::unreliable_delivered() const {
-  std::lock_guard<std::mutex> lk(mtx_);
-  return unreliable_delivered_;
-}
-
 uint32_t loopback_hub::add_driver(const std::string& name) {
   std::lock_guard<std::mutex> lk(mtx_);
   const uint32_t id = next_driver_++;
@@ -254,8 +249,6 @@ void loopback_hub::poll(uint32_t driver, std::vector<net_driver_event>& out) {
         if (lit == links.end())
           continue; // closed meanwhile
         lit->second.bytes_received += p.event.payload.size();
-        if (p.event.channel == net_channel::unreliable)
-          ++unreliable_delivered_;
         break;
       case net_driver_event::kind::connected:
         if (lit == links.end())

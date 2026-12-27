@@ -171,7 +171,12 @@ class text_component : public component {
   /// @return Whether it changed.
   bool set_size_scale(float scale);
 
+  /// @brief A slot for whoever lays this text out to keep its glyphs in
+  ///        (spec/66 REN-5); not cloned, and opaque to the scene.
+  std::shared_ptr<void>& layout_cache() { return layout_cache_; }
+
  private:
+  std::shared_ptr<void> layout_cache_;
   mutable bison::field* font_size_field_ = nullptr;
   mutable bison::field* ground_orientation_field_ = nullptr;
   float size_scale_ = 1.0f;

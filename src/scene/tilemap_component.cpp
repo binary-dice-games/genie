@@ -1075,7 +1075,7 @@ float tilemap_component::grid_elevation(const tileset_asset* tileset) const {
 }
 
 float placed_height(const object& obj) {
-  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
+  if (auto* map = obj.component_as<tilemap_component>()) {
     map->bind_owner(const_cast<object&>(obj));
     return map->grid_elevation() * map->level_unit();
   }
@@ -1120,15 +1120,6 @@ vec2 tilemap_component::cell_to_world(const tileset_asset* tileset, tile_coord c
 color4 tilemap_component::color() const {
   field* f = cached_field(*this, color_field_, "color"_key);
   return f ? static_cast<color4>(color4_field_view(*f)) : color4{1.0f, 1.0f, 1.0f, 1.0f};
-}
-
-void tilemap_component::mark_owner_dirty() const {
-  object* obj = owner();
-  if (!obj)
-    return;
-  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
-  if (parent_ud && parent_ud->owning_layer)
-    parent_ud->owning_layer->mark_dirty(*obj);
 }
 
 void tilemap_component::mark_owner_chunks_dirty(const std::vector<tile_coord>& chunks) const {

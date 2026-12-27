@@ -47,7 +47,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -167,6 +169,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   void draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count, const uint16_t* indices,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
       size_t uniform_bytes = 0) override;
+  geometry_buffer upload_geometry(std::span<const std::byte> vertices) override;
+  void draw_quads(const quad_batch& batch) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
   void release_gpu_targets(uint64_t target_id) override;
   /// @brief Shared (shape-keyed) target groups held now; for tests.
@@ -182,6 +186,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     return texture_cache_.count(src) != 0;
   }
   void release_stale_texture(const std::string& src) override;
+  void release_texture(const std::string& src) override;
   void upload_texture_rows(
       const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) override;
 
@@ -197,9 +202,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     uint64_t last_used = 0; ///< target_frame_ of the last pass into it
   };
   struct compiled_pipeline {
+    gpu_pipeline_desc desc; ///< Compared on a hash hit.
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
-    uint32_t vertex_stride = 0;
-    std::vector<gpu_sampler_state> samplers; ///< Per-binding overrides (gpu_shader_desc::samplers).
   };
   /// @brief Mirrors `wish::sdl3_renderer::FontKey` -- (path, size) cache key.
   struct FontKey {
@@ -210,11 +214,47 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     }
   };
 
+  /// @brief One staging transfer buffer and the GPU buffer it fills; holds
+  ///        vertices and indices of many draws.
+  struct geometry_chunk {
+    SDL_GPUTransferBuffer* staging = nullptr;
+    SDL_GPUBuffer* buffer = nullptr;
+    uint8_t* mapped = nullptr; ///< non-null while draws are being appended
+    uint32_t size = 0;
+    uint32_t used = 0;
+  };
+  /// @brief The geometry of the draws recorded between two submits. Reused
+  ///        only once `fence` (of the submit that drew it) has signaled.
+  struct geometry_slot {
+    std::vector<geometry_chunk> chunks;
+    size_t at = 0; ///< chunk being appended to
+    SDL_GPUFence* fence = nullptr;
+    uint64_t order = 0; ///< submit number, to wait for the oldest
+  };
+
   target_group_state& target_group_for(const gpu_pass_desc& desc);
   void upload_pixels_to_texture(SDL_GPUTexture* tex, uint32_t width, uint32_t height, const void* pixels);
-  SDL_GPUBuffer* upload_scratch_buffer(
-      SDL_GPUBufferUsageFlags usage, const void* data, uint32_t size_bytes, SDL_GPUBuffer*& scratch,
-      uint32_t& scratch_capacity);
+  /// @brief Copies @p pixels into a region of @p tex. Recorded into the
+  ///        frame's command buffer when one is open outside a render pass, so
+  ///        it costs no submit and stays ordered with the draws around it.
+  void
+  upload_texture_region(SDL_GPUTexture* tex, uint32_t width, uint32_t y, uint32_t rows, const void* pixels, bool cycle);
+  /// @brief Copies @p size bytes into the current geometry slot's staging
+  ///        memory and returns where the GPU will find them.
+  SDL_GPUBufferBinding push_geometry(const void* data, uint32_t size);
+  /// @brief Grows the shared quad index buffer to hold @p quads quads.
+  bool reserve_quad_indices(uint32_t quads);
+  void bind_samplers(const compiled_pipeline& compiled, std::span<const ImTextureID> textures);
+  /// @brief Drops what draw_quads() remembers as bound.
+  void forget_bindings();
+  /// @brief Submits @p cmd_, preceded by the one copy pass that uploads the
+  ///        geometry its draws use.
+  /// @param wait Block until the GPU has finished @p cmd_.
+  /// @return False when submitting failed.
+  bool submit_frame_commands(bool wait);
+  void submit(SDL_GPUCommandBuffer* cmd);
+  void release_geometry();
+  uint64_t geometry_bytes() const;
   void destroy_target_group(target_group_state& group);
 
   std::string title_;
@@ -266,7 +306,15 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   /// Persistent groups (gpu_pass_desc::target_id), keyed by that id.
   std::unordered_map<uint64_t, target_group_state> persistent_groups_;
 
-  std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
+  std::unordered_multimap<uint64_t, compiled_pipeline> pipeline_cache_;
+
+  SDL_GPUBuffer* quad_indices_ = nullptr; ///< 0 1 2 0 2 3, per quad.
+  uint32_t quad_capacity_ = 0;
+  std::vector<SDL_GPUTextureSamplerBinding> sampler_bindings_; ///< Reused per draw.
+  // What the current pass has bound through draw_quads().
+  SDL_GPUGraphicsPipeline* bound_pipeline_ = nullptr;
+  SDL_GPUBufferBinding bound_vertices_[2] = {};
+  bool bound_quad_indices_ = false;
   /// Performance monitor (spec/38_performance_panel): UI time between
   /// render_server_frame() and end_frame(), and resident texture totals.
   std::optional<perf::scope> perf_ui_;
@@ -288,17 +336,12 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   // than re-queried from SDL (SDL_GPU has no "get texture info" query).
   std::unordered_map<SDL_GPUTexture*, std::pair<uint32_t, uint32_t>> dynamic_texture_dims_;
 
-  // Reused, grown-on-demand scratch buffers for draw_gpu()'s per-call
-  // vertex/index/upload data -- created once and re-uploaded with
-  // cycle=true (letting SDL_GPU internally version the backing memory
-  // instead of stalling on in-flight GPU work from a previous draw), not
-  // allocated/destroyed per draw call.
-  SDL_GPUBuffer* vertex_scratch_ = nullptr;
-  uint32_t vertex_scratch_capacity_ = 0;
-  SDL_GPUBuffer* index_scratch_ = nullptr;
-  uint32_t index_scratch_capacity_ = 0;
-  SDL_GPUTransferBuffer* upload_transfer_ = nullptr;
-  uint32_t upload_transfer_capacity_ = 0;
+  // draw_gpu()'s vertices and indices (spec/07_rendering/DESIGN.md's
+  // "Geometry upload"): appended to the current slot, uploaded by one copy
+  // pass before the frame's commands are submitted.
+  std::vector<std::unique_ptr<geometry_slot>> geometry_slots_;
+  geometry_slot* geometry_ = nullptr; ///< null until the first draw after a submit
+  uint64_t geometry_order_ = 0;
 
 #ifdef WISH_AUTOMATION_ENABLED
   // ── automation ────────────────────────────────────────────────────────────

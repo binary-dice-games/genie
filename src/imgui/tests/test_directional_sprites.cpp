@@ -28,6 +28,7 @@
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
+#include "src/imgui/viewport_common.hpp"
 
 #include <imgui.h>
 
@@ -303,6 +304,45 @@ TEST_F(DirectionalSpriteTest, ViewsOfDifferentSizesAreDrawnPickedAndCulledAtThei
   EXPECT_TRUE(click(view_heading::north, 100.0f, 113.0f));
   EXPECT_TRUE(click(view_heading::east, 113.0f, 100.0f));
   EXPECT_FALSE(click(view_heading::east, 100.0f, 113.0f));
+}
+
+// spec/66 REN-9: a pick looks around the pointer, and far enough below it for
+// a tall upright card whose feet are there.
+TEST_F(DirectionalSpriteTest, PickingLooksOnlyNearThePointer) {
+  build("tree");
+  const auto add = [&](const std::string& name, float x, float y, float w, float h) {
+    auto obj = genie::object::create(name);
+    attach<genie::pose_component>(*obj, "PoseComponent")->set_position(x, y);
+    auto sprite = attach<genie::sprite_component>(*obj, "SpriteComponent");
+    (*sprite)["size_mode"_key] = bison::key_t{"Manual"};
+    (*sprite)["width"_key] = w;
+    (*sprite)["height"_key] = h;
+    (*sprite)["pivot"_key] = std::vector<float>{0.5f, 1.0f};
+    genie::object* raw = obj.get();
+    layer_->add_object(bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    return raw;
+  };
+  genie::object* tall = add("Tall", 0.0f, 40.0f, 16.0f, 64.0f);
+  for (int i = 0; i < 400; ++i)
+    add("Far" + std::to_string(i), static_cast<float>(i % 20 - 10) * 90.0f + 45.0f,
+        static_cast<float>(i / 20 - 10) * 90.0f + 45.0f, 8.0f, 8.0f);
+
+  genie::view_2d view{{0.0f, 0.0f}, 1.0f, {2000.0f, 2000.0f}, {0.0f, 0.0f}};
+  view.pitch = view_pitch::isometric;
+  // Near the top of the card: 60 units above its feet on screen.
+  const genie::vec2 feet = view.to_screen({0.0f, 40.0f});
+  size_t visited = 0;
+  EXPECT_EQ(genie::viewport::find_object_at_point(
+                *gs_, *scene_, view, {feet.x, feet.y - 60.0f}, {}, nullptr, &visited),
+      tall);
+  EXPECT_LT(visited, 20u);
+
+  // An object refused is not tested at all.
+  visited = 0;
+  EXPECT_EQ(genie::viewport::find_object_at_point(
+                *gs_, *scene_, view, {feet.x, feet.y - 60.0f}, [](genie::object&) { return false; }, nullptr, &visited),
+      nullptr);
+  EXPECT_EQ(visited, 0u);
 }
 
 TEST_F(DirectionalSpriteTest, TurningKeepsTheAnimationRunning) {

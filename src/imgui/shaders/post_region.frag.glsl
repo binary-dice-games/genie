@@ -1,18 +1,16 @@
-#version 450
 // MIT License © 2026 Binary Dice Games
 //
 // Post-processing: keeps a slot's output only inside its effect region
-// (spec/52_visibility/DESIGN.md section 3.7), from the `sight` buffer. GL
-// port: post_builtin_shaders.hpp (kRegionFragSrc).
+// (spec/52_visibility/DESIGN.md section 3.7), from the `sight` buffer.
 
-layout(location = 0) in vec2 v_uv;
+VARYING(0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 2, binding = 0) uniform sampler2D before_tex;
-layout(set = 2, binding = 1) uniform sampler2D after_tex;
-layout(set = 2, binding = 2) uniform sampler2D sight_tex;
+SAMPLER(0) uniform sampler2D before_tex;
+SAMPLER(1) uniform sampler2D after_tex;
+SAMPLER(2) uniform sampler2D sight_tex;
 
-layout(set = 3, binding = 0, std140) uniform BuiltinPostUniforms {
+UNIFORM_BLOCK uniform BuiltinPostUniforms {
   vec4 u0; // x: region (1 visible, 2 hidden, 3 remembered, 4 unexplored)
   vec4 u1;
   vec4 u2;

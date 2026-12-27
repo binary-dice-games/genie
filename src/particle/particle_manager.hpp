@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/math/rect.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/config/game_time.hpp"
 #include "src/events/event_manager.hpp"
@@ -22,6 +23,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -156,6 +158,11 @@ class particle_manager : public bison::dynamic {
   void for_each_live_particle(bison::key_t emitter_object_id,
       const std::function<void(const particle_draw_info&)>& fn) const;
 
+  /// @brief The rectangle the live particles of @p emitter_object_id cover,
+  ///        as of the last tick; `std::nullopt` with none. The renderer culls
+  ///        the whole emitter with it (spec/66 REN-7).
+  std::optional<rect> live_bounds(bison::key_t emitter_object_id) const;
+
   /// @brief Number of particles currently live for @p emitter_object_id.
   ///        Test-only introspection hook.
   std::size_t debug_live_particle_count(bison::key_t emitter_object_id) const;
@@ -180,7 +187,10 @@ class particle_manager : public bison::dynamic {
   };
 
   struct emitter_track {
-    std::vector<live_particle> particles;
+    std::vector<live_particle> particles; ///< In the order they were born.
+    std::optional<rect> drawn;            ///< What they cover (live_bounds()).
+    /// The scene whose tick advanced it last: only that scene's tick evicts it.
+    const scene* owner = nullptr;
     float spawn_accumulator = 0.0f;
     // Set once "playing" goes false and the pool fully drains, so the
     // drain event fires exactly once per drain rather than every tick the

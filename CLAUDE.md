@@ -81,7 +81,7 @@ converted: `spec/40_binary_baked_assets/`.
 
 Always write automated tests validating any new or modified behavior. Maintain and update tests alongside code changes; tests should be concise, deterministic, and focused on public behavior.
 
-# Whish Coding Style Guide for Claude Code Assist
+# genie Coding Style Guide for Claude Code Assist
 
 Use this guide when generating or editing code in this repository.
 
@@ -99,7 +99,7 @@ Use this guide when generating or editing code in this repository.
 
 - Follow `.clang-format` exactly.
 - Use 2-space indentation, never tabs.
-- Keep line length around 80 columns.
+- Keep lines within 120 columns.
 - Use attached braces (`if (...) {`, `class X {`, `namespace N {`).
 - Use one space before control statement parentheses (`if (...)`, `for (...)`).
 - Use pointer alignment on the left (`Type* ptr`).
@@ -118,7 +118,7 @@ Use this guide when generating or editing code in this repository.
 
 ### Naming
 
-- Keep namespace style as `bdg::wish::...` and close with a namespace comment.
+- Keep namespace style as `bdg::genie::...` and close with a namespace comment.
 - Follow existing naming in each subsystem
 - Use trailing underscores for private member fields (`running_`, `mtx_`).
 - Use descriptive local names (`payload_bytes`, `request_id`, `workers_mutex_`).
@@ -131,7 +131,9 @@ Use this guide when generating or editing code in this repository.
 
 ### Concurrency
 
-- Use standard primitives (`std::mutex`, `std::lock_guard`, `std::shared_mutex`, atomics).
+- In new code, guard shared data with `bison::synchronized<T>`; existing code
+  that uses standard primitives (`std::mutex`, `std::shared_mutex`) stays as it is.
+  Atomics are fine for single values.
 - Keep lock scope tight.
 - Use condition variables with explicit shutdown/stop flags.
 

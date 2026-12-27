@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file pipeline_guard.cpp
 #include "src/imgui/pipeline_guard.hpp"
+#include "src/core/hash.hpp"
 
 #include "src/logging/genie_log.hpp"
 
@@ -11,23 +12,14 @@ namespace bdg::genie {
 
 namespace {
 
-uint64_t fnv1a(const void* data, size_t size, uint64_t hash) {
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < size; ++i) {
-    hash ^= bytes[i];
-    hash *= 1099511628211ull;
-  }
-  return hash;
-}
-
 /// @brief The parts that decide whether @p desc builds on a backend.
 uint64_t desc_hash(const deferred_capable_renderer& gpu, const gpu_pipeline_desc& desc) {
   const gpu_shader_desc& f = desc.fragment_shader;
-  uint64_t hash = fnv1a(f.bytecode.data(), f.bytecode.size(), 1469598103934665603ull);
-  hash = fnv1a(f.glsl_desktop_source.data(), f.glsl_desktop_source.size(), hash);
-  hash = fnv1a(&desc.target_format, sizeof(desc.target_format), hash);
+  uint64_t hash = hash_bytes(f.bytecode.data(), f.bytecode.size());
+  hash = hash_bytes(f.glsl_desktop_source.data(), f.glsl_desktop_source.size(), hash);
+  hash = hash_bytes(&desc.target_format, sizeof(desc.target_format), hash);
   const bool glsl = gpu.uses_glsl();
-  return fnv1a(&glsl, sizeof(glsl), hash);
+  return hash_bytes(&glsl, sizeof(glsl), hash);
 }
 
 /// @brief Pipelines that failed to build, with the reason.

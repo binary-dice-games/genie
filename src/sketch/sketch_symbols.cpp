@@ -82,12 +82,6 @@ void sketch_set_symbol_paths(std::map<std::string, std::filesystem::path> paths)
   s.cache.clear();
 }
 
-std::vector<std::filesystem::path> sketch_symbol_roots() {
-  auto& s = state();
-  std::lock_guard<std::mutex> lock(s.mtx);
-  return s.roots;
-}
-
 const svg_document* sketch_symbol_document(const std::string& symbol) {
   if (symbol.empty())
     return nullptr;
@@ -137,12 +131,6 @@ std::filesystem::path sketch_builtin_dir() {
 void sketch_set_builtin_dir(std::filesystem::path dir) {
   std::lock_guard<std::mutex> lock(builtin_mtx());
   builtin_dir_ref() = std::move(dir);
-}
-
-void sketch_symbols_clear() {
-  auto& s = state();
-  std::lock_guard<std::mutex> lock(s.mtx);
-  s.cache.clear();
 }
 
 } // namespace bdg::genie

@@ -930,6 +930,7 @@ TEST_F(SceneClassesTest, PoseLookupSeesEveryChangeToTheComponents) {
   EXPECT_FLOAT_EQ(obj->world_transform().tx, 1.0f);
   auto third = make_pose(3.0f, 0.0f);
   (*(*obj)["components"_key].as<dynamic_ptr>())["PoseComponent"_key] = dynamic_ptr{std::static_pointer_cast<dynamic>(third)};
+  obj->components_changed(); // such a write is not seen by itself (spec/66 CPU-5)
   EXPECT_EQ(obj->pose(), third.get());
   EXPECT_FLOAT_EQ(obj->world_transform().tx, 3.0f);
 

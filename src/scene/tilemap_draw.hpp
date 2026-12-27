@@ -167,12 +167,6 @@ float tile_floor_y(
 ///        floor line, in every view (spec/56_scene_grid/DESIGN.md 3.5).
 vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_heading heading = view_heading::north);
 
-/// @brief World sort point of the tile at @p cell: its cell's bounding-box
-///        bottom-centre plus the tile's `sort_offset` property (DESIGN 4.4).
-/// In a turned view an upright tile sorts where its billboard stands
-/// (`tile_floor_point()`).
-vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading heading = view_heading::north);
-
 // ── Wall faces (spec/53_view_directions/DESIGN.md sections 3.5, 3.6) ─────────
 
 /// @brief One wall face to draw, in world units.
@@ -293,7 +287,7 @@ size_t order_walls(
 volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face_ref at, view_heading heading);
 
 /**
- * @brief Places many tiles and walls of one map: `tile_sort_point()` and
+ * @brief Places many tiles and walls of one map: the tile sort points and
  *        `wall_volume_item()` with the map's grid, world transform and
  *        tileset resolved once instead of per cell (the per-tile sort of a
  *        large map visits thousands). Holds pointers into @p map: use it
@@ -302,7 +296,10 @@ volume_item wall_volume_item(const tilemap_component& map, tile_coord cell, face
 class tilemap_places {
  public:
   tilemap_places(const tilemap_component& map, view_heading heading);
-  /// @brief `tile_sort_point(map, cell, heading)`.
+  /// @brief World sort point of the tile at @p cell: its cell's bounding-box
+  ///        bottom-centre plus the tile's `sort_offset` property (spec/30
+  ///        DESIGN 4.4). In a turned view an upright tile sorts where its
+  ///        billboard stands (`tile_floor_point()`).
   vec2 sort_point(tile_coord cell) const;
   /// @brief `wall_volume_item(map, cell, at, heading)`.
   volume_item wall_item(tile_coord cell, face_ref at) const;

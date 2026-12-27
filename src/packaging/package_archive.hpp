@@ -142,8 +142,6 @@ class package_writer {
   ///        cancelled or failed build replaces nothing.
   /// @throws std::runtime_error if not finished or the rename fails.
   void commit();
-  /// @brief Path of the temporary file (valid until commit()).
-  const std::filesystem::path& temp_file() const;
 
   /// @brief Compressed bytes written so far (for progress reporting).
   std::uint64_t bytes_written() const;

@@ -100,8 +100,4 @@ bool is_valid_action_kind(const std::string& kind) {
   return kind == "button" || kind == "axis1d" || kind == "axis2d" || kind == "gesture";
 }
 
-bool is_valid_gesture_type(const std::string& gesture_type) {
-  return gesture_controls().count(gesture_type) > 0;
-}
-
 } // namespace bdg::genie::input_controls

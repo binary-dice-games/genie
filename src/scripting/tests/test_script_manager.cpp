@@ -21,6 +21,7 @@
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/tile_sprite_component.hpp"
@@ -1936,4 +1937,102 @@ class Gate(Behaviour):
   EXPECT_EQ(var<std::string>(*obj, "done"), "next:Main:");
   EXPECT_FLOAT_EQ(var<float>(*obj, "progress"), 1.0f);
   EXPECT_EQ(scenes_->active(), "Main"_key); // until the script calls set_active
+}
+
+// ── The script walk (spec/66 CPU-3) ─────────────────────────────────────────
+
+TEST_F(ScriptManagerTest, TheSceneIsWalkedOnlyWhenItsStructureChanges) {
+  write("scripts/walk.py", R"(
+from genie import Behaviour
+class Walk(Behaviour):
+    def on_create(self):
+        self.ticks = 0
+    def on_tick(self, dt):
+        self.ticks += 1
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/walk.py"});
+  frames(3);
+  const auto walks = scripts_->runtime()->scene_walks();
+  frames(5);
+  EXPECT_EQ(scripts_->runtime()->scene_walks(), walks);
+  EXPECT_EQ(var<int32_t>(*obj, "ticks"), 8);
+  auto late = add_object("B", 0, 0, {"scripts/walk.py"});
+  frames(2);
+  EXPECT_GT(scripts_->runtime()->scene_walks(), walks);
+  EXPECT_EQ(var<int32_t>(*late, "ticks"), 2);
+}
+
+TEST_F(ScriptManagerTest, SlotsAddedAndReplacedAtRunTimeRun) {
+  write("scripts/one.py", R"(
+from genie import Behaviour
+class One(Behaviour):
+    def on_create(self):
+        self.tag = 1
+)");
+  write("scripts/two.py", R"(
+from genie import Behaviour
+class Two(Behaviour):
+    def on_create(self):
+        self.tag = 2
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/one.py"});
+  frames(2);
+  auto* sc = dynamic_cast<genie::script_component*>(obj->find_component("ScriptComponent"_key));
+  ASSERT_NE(sc, nullptr);
+  sc->add_slot("scripts/two.py");
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*obj, "tag", 0, 1), 2) << slot_error(*obj, 1);
+  (*sc->slot(0))["script"_key] = std::string{"scripts/two.py"};
+  frames(2);
+  EXPECT_EQ(var<int32_t>(*obj, "tag"), 2) << slot_error(*obj);
+}
+
+// spec/66 REN-5: a plain field write reaches the text culling index.
+TEST_F(ScriptManagerTest, ResizingATextFromAScriptRecullsIt) {
+  write("scripts/grow.py", R"(
+from genie import Behaviour
+class Grow(Behaviour):
+    def on_start(self):
+        self.object.text.width = 400.0
+)");
+  auto obj = add_object("sign", 0.0f, 0.0f, {"scripts/grow.py"});
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["width"_key] = 20.0f;
+  (*text)["height"_key] = 10.0f;
+  obj->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+  std::vector<genie::object*> found;
+  layer_->query_texts({{150.0f, -1.0f}, {151.0f, 1.0f}}, found);
+  ASSERT_TRUE(found.empty());
+
+  frames(2);
+  EXPECT_EQ(slot_error(*obj), "");
+  layer_->query_texts({{150.0f, -1.0f}, {151.0f, 1.0f}}, found);
+  EXPECT_EQ(found.size(), 1u);
+}
+
+// The camera of a demo scene: texts ride on an object a script moves.
+TEST_F(ScriptManagerTest, MovingAParentFromAScriptRecullsItsChildTexts) {
+  write("scripts/walk.py", R"(
+from genie import Behaviour, vec2
+class Walk(Behaviour):
+    def on_start(self):
+        self.object.pose.position = vec2(500.0, 0.0)
+)");
+  auto obj = add_object("camera", 0.0f, 0.0f, {"scripts/walk.py"});
+  auto title = genie::object::create("title");
+  title->set_component("PoseComponent"_key, dynamic::create_instance("genie"_key, "PoseComponent"_key));
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  (*text)["width"_key] = 20.0f;
+  (*text)["height"_key] = 10.0f;
+  title->set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+  obj->add_child("title"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(title)});
+  std::vector<genie::object*> found;
+  layer_->query_texts({{-1.0f, -1.0f}, {1.0f, 1.0f}}, found);
+  ASSERT_EQ(found.size(), 1u);
+
+  frames(2);
+  EXPECT_EQ(slot_error(*obj), "");
+  found.clear();
+  layer_->query_texts({{499.0f, -1.0f}, {501.0f, 1.0f}}, found);
+  EXPECT_EQ(found.size(), 1u);
 }

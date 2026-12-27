@@ -64,7 +64,7 @@ float axis_of(vec2 v, int axis) {
 
 /// Writes @p pos/@p scale to the pose when they differ; returns the writes.
 int write_pose(object& obj, std::optional<vec2> pos, std::optional<vec2> scale) {
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.component_as<pose_component>();
   if (!pose)
     return 0;
   int writes = 0;
@@ -130,7 +130,7 @@ struct ui_manager::pass {
           items.push_back(item_of(*child, *crc));
       return ui::preferred_size(lc->spec(), items);
     }
-    if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key)); text && measure) {
+    if (auto* text = obj.component_as<text_component>(); text && measure) {
       const float wrap = rc.size_mode(0) == ui_size_mode::content ? 0.0f : offset_size(rc).x;
       if (auto measured = measure(*text, wrap)) {
         vec2 out = *measured;
@@ -139,7 +139,7 @@ struct ui_manager::pass {
         return out;
       }
     }
-    if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key))) {
+    if (auto* mesh = obj.component_as<sprite_component>()) {
       const vec2 px = mesh->image_pixel_size(); // zero until an image is known
       if (px.x > 0.0f && px.y > 0.0f)
         return px;
@@ -183,9 +183,9 @@ struct ui_manager::pass {
         pos = pos + it->second;
       }
     stats.writes += write_pose(obj, pos, std::nullopt);
-    if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key)))
+    if (auto* mesh = obj.component_as<sprite_component>())
       stats.writes += mesh->set_box(size.x, size.y, pivot);
-    if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
+    if (auto* text = obj.component_as<text_component>()) {
       const rect before = text->local_rect();
       if (text->set_size_scale(text_scale))
         ++stats.writes;
@@ -396,7 +396,7 @@ bool same(const color4& a, const color4& b) {
 
 /// Shows @p w's state on its object's mesh (DESIGN 6.1).
 void apply_transition(object& obj, ui_interactable& w, float dt) {
-  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  auto* mesh = obj.component_as<sprite_component>();
   if (!mesh)
     return;
   const ui_transition t = w.transition();
@@ -471,10 +471,28 @@ void ui_manager::set_binding_services(ui_binding_services services) {
   binding_services_ = std::move(services);
 }
 
+namespace {
+
+/// Whether @p sc holds any canvas or panel (bindings live under canvases).
+bool has_ui(scene& sc) {
+  bool found = false;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    lyr.for_each_component<ui_canvas_component>(
+        "UiCanvasComponent"_key, [&](object&, ui_canvas_component&) { found = true; });
+    lyr.for_each_component<ui_panel_component>(
+        "UiPanelComponent"_key, [&](object&, ui_panel_component&) { found = true; });
+  });
+  return found;
+}
+
+} // namespace
+
 int ui_manager::update_bindings(scene& sc, float dt) {
-  sc.reindex_objects();
   if (dt > 0.0f) // smoothed frame rate for engine:fps
     fps_ = fps_ <= 0.0f ? 1.0f / dt : fps_ + (1.0f / dt - fps_) * 0.1f;
+  if (!has_ui(sc) && !bindings_.count(&sc))
+    return 0;
+  sc.ensure_object_index();
   std::vector<object*> elements;
   std::function<void(object&)> walk = [&](object& obj) {
     elements.push_back(&obj);
@@ -578,13 +596,16 @@ void ui_manager::publish(key_t channel, std::uint32_t source, dynamic_ptr params
 }
 
 void ui_manager::sync_panels(scene& sc) {
-  // References between UI objects are ids: index the objects as they are now
-  // (created or removed since the scene loaded).
-  sc.reindex_objects();
   auto& slot = panels_[&sc];
   if (!slot)
     slot = std::make_unique<scene_panels>();
   scene_panels& ps = *slot;
+  // A scene without UI (and none left to forget) costs nothing per frame.
+  if (ps.objects.empty() && ps.stacks.empty() && !has_ui(sc))
+    return;
+  // References between UI objects are ids: index the objects as they are now
+  // (created or removed since the scene loaded).
+  sc.ensure_object_index();
   collect_objects(sc, ps.objects, ps.ordered);
   for (auto& [canvas, stack] : ps.stacks)
     std::erase_if(stack, [&](std::uint32_t id) { return !ps.objects.count(id); });
@@ -647,7 +668,7 @@ void ui_manager::apply_anim(object& panel, panel_anim& anim) {
       set_alpha(*comp, base * a);
     break;
   case ui_panel_transition::scale: {
-    auto* pose = dynamic_cast<pose_component*>(panel.find_component("PoseComponent"_key));
+    auto* pose = panel.component_as<pose_component>();
     if (!pose)
       break;
     if (!anim.base_scale)
@@ -735,7 +756,7 @@ void ui_manager::animate_panels(scene& sc, float dt) {
 }
 
 bool ui_manager::open_panel(scene& sc, object& panel) {
-  sc.reindex_objects();
+  sc.ensure_object_index();
   auto* comp = panel_of(panel);
   object* canvas = root_canvas_of(panel);
   if (!comp || !canvas)
@@ -783,7 +804,7 @@ bool ui_manager::open_panel(scene& sc, object& panel) {
 }
 
 bool ui_manager::close_panel(scene& sc, object& panel) {
-  sc.reindex_objects();
+  sc.ensure_object_index();
   object* canvas = root_canvas_of(panel);
   auto slot = panels_.find(&sc);
   if (!canvas || slot == panels_.end() || !slot->second)
@@ -983,8 +1004,10 @@ void show_fill(object& fill, float t, ui_fill_direction d) {
   t = std::clamp(t, 0.0f, 1.0f);
   if (auto* mesh = comp_of<sprite_component>(fill, "SpriteComponent"_key);
       mesh && mesh->get_as<key_t>("fill_method"_key, "None"_key).id != "None"_key.id) {
-    if (std::fabs(mesh->get_as<float>("fill_amount"_key, 1.0f) - t) > 1e-5f)
+    if (std::fabs(mesh->get_as<float>("fill_amount"_key, 1.0f) - t) > 1e-5f) {
       (*mesh)["fill_amount"_key] = t;
+      mesh->queue_sprite_sync();
+    }
     return;
   }
   auto* rc = comp_of<ui_rect_component>(fill, "UiRectComponent"_key);

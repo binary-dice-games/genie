@@ -30,32 +30,6 @@ these headers.
   (`spec/07_rendering/DESIGN.md`), plus `intersect_ray(origin, dir) -> ray_hit`
   (slab-method segment/rect intersection for line-of-sight checks).
 
-## SIMD policy
-
-`simd_config.hpp` centralizes SIMD availability detection: on x86-64, SSE2
-is part of the baseline ABI (GCC/Clang via `__SSE2__`, MSVC via
-`_M_X64`/`_M_AMD64`) and used with no extra build flags; every other target
-(ARM, wasm, 32-bit x86) falls back to a plain scalar loop, selected entirely
-at **compile time** — there is no runtime CPU dispatch. Defining
-`GENIE_MATH_FORCE_SCALAR` forces the fallback path even on x86-64, which is
-how the `genie_math_tests_scalar_fallback` CMake target exercises it from
-ordinary dev/CI machines without real ARM/wasm hardware.
-
-Only **batch** operations (many `vec2`/`rect` at once — `add_batch`,
-`transform_rect_batch`, `intersects_batch`, `intersect_ray_batch`, ...) use
-SIMD; single-value operations stay plain scalar code, since intrinsic
-load/shuffle overhead is more likely to lose to scalar code than beat it at
-2-4 floats per call. The batch functions exist because genie's actual hot
-paths — transforming every vertex of a mesh by one world matrix, computing
-world AABBs for every mesh cell when a layer's quad-tree rebuilds,
-broad-phase culling one query rect against many candidates — operate on
-*lists* against one shared value, not on isolated pairs. Each batch function
-matches the actual query shape (one fixed value against a list) rather than
-zipping two arbitrary lists together; e.g. "one point against many rects"
-(mouse-click hit-testing) is implemented by reusing the "one rect against
-many rects" kernel with the point as a zero-size rect, instead of a second
-hand-written SIMD kernel.
-
 ## Bridging to `bison::dynamic` fields
 
 `bison::dynamic` has no native `vec2`/`vec3`/`vec4`/`rect`/`transform2d`/
@@ -72,8 +46,7 @@ in `src/math/tests_dynamic/` (kept separate from the bison-free
 For a field that logically holds a *list* of points, AABBs, or transforms,
 the underlying `std::vector<float>` is reinterpreted as `T*` with zero
 copy, since every genie math type is a standard-layout, padding-free struct
-of `float`s (the same layout the SIMD batch helpers above already
-reinterpret-cast to/from):
+of `float`s:
 
 - `field_array_view<T>` (`T` = `vec2`/`rect`/`transform2d`) binds to a
   `bison::field&`, coercing an unset field to an empty vector, and exposes
@@ -127,9 +100,5 @@ is `color3`; `text_component`/`sprite_component`/`animated_sprite_component`'s
 
 `genie_math_tests` (GoogleTest): transform composition of a parent+child
 chain against hand-computed expected points; rect intersection/containment
-edge cases; every batch function's output matches its scalar-loop
-equivalent across a range of counts (0, odd, even, in-place where
-applicable); `transform_rect` checked against the brute-force corner-
-transform AABB. `genie_math_tests_scalar_fallback` builds the identical
-sources with `GENIE_MATH_FORCE_SCALAR` defined, verifying the non-SIMD path
-in the same CI run.
+edge cases; `transform_rect` checked against the brute-force corner-
+transform AABB.

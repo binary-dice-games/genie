@@ -74,6 +74,36 @@ TEST(OcclusionPass, AStaticSceneUploadsOnceAndAMovingWallRebuildsOnlyItsRows) {
   EXPECT_EQ(gpu.dynamic_texture_updates, 2);
 }
 
+// spec/66 LGT-4: a row belongs to its light, not to its place in the list.
+TEST(OcclusionPass, ALightKeepsItsRowWhenOthersComeAndGo) {
+  mock_deferred_renderer gpu;
+  const auto light = [](uint64_t id, float x) {
+    std::vector<oc::edge> e;
+    add_wall(e, x + 20.0f, 0, 5);
+    genie::occlusion_light l = point_light(x, 0, 100, e);
+    l.id = id;
+    return l;
+  };
+  std::vector<genie::occlusion_light> lights{light(1, 0), light(2, 300), light(3, 600)};
+  auto first = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  EXPECT_EQ(first.rows_built, 3);
+
+  // The first one is gone: the others are where they were, not rebuilt.
+  lights = {light(3, 600), light(2, 300)};
+  auto without = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  EXPECT_EQ(without.rows_built, 0);
+  EXPECT_EQ(without.rows[0].row, 2);
+  EXPECT_EQ(without.rows[1].row, 1);
+
+  // A new one takes the free row.
+  lights = {light(4, 900), light(2, 300), light(3, 600)};
+  auto added = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  EXPECT_EQ(added.rows_built, 1);
+  EXPECT_EQ(added.rows[0].row, 0);
+  EXPECT_EQ(added.rows[1].row, 1);
+  EXPECT_EQ(added.rows[2].row, 2);
+}
+
 TEST(OcclusionPass, RowsEncodeTheWallDistanceNormalisedByTheReach) {
   mock_deferred_renderer gpu;
   std::vector<oc::edge> e;

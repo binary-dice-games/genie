@@ -116,23 +116,6 @@ bool render_text_thumbnail(const std::filesystem::path& font_path, const std::st
   return true;
 }
 
-void render_color_thumbnail(const float rgba[4], thumbnail_image& out) {
-  fill_background(out);
-  constexpr int kCell = 16;
-  const float alpha = std::clamp(rgba[3], 0.0f, 1.0f);
-  for (int y = 0; y < out.height; ++y) {
-    for (int x = 0; x < out.width; ++x) {
-      const unsigned char checker = (((x / kCell) + (y / kCell)) & 1) ? 150 : 205;
-      unsigned char* dst = &out.rgba[(static_cast<size_t>(y) * out.width + x) * 4];
-      for (int ch = 0; ch < 3; ++ch) {
-        const float c = std::clamp(rgba[ch], 0.0f, 1.0f) * 255.0f;
-        dst[ch] = static_cast<unsigned char>(std::lround(c * alpha + static_cast<float>(checker) * (1.0f - alpha)));
-      }
-      dst[3] = 255;
-    }
-  }
-}
-
 bool write_thumbnail_png(const std::filesystem::path& path, const thumbnail_image& image) {
   if (image.width <= 0 || image.height <= 0 ||
       image.rgba.size() != static_cast<size_t>(image.width) * static_cast<size_t>(image.height) * 4)

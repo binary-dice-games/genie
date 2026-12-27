@@ -9,14 +9,15 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
+#include "src/rmi/shared/constants.hpp"
+#include "src/rmi/shared/ids.hpp"
 #include "src/scene/animated_sprite_component.hpp"
 #include "src/scene/layer.hpp"
-#include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
 #include "src/scene/shown_image.hpp"
+#include "src/scene/sprite_component.hpp"
 #include "src/server/genie_registry.hpp"
-#include "src/rmi/shared/ids.hpp"
 
 #include <context/context.hpp>
 
@@ -243,4 +244,109 @@ TEST_F(ImagePivotSyncTest, AReloadedAtlasShowsTheSameNames) {
   ASSERT_TRUE(shown);
   EXPECT_EQ(shown.entry->name, "hero_walk_02");
   EXPECT_FLOAT_EQ(shown.entry->pixel_size.x, 16.0f);
+}
+
+// ── sync_changed_image_pivots() (spec/66 CPU-2) ─────────────────────────────
+
+namespace {
+
+struct ChangedPivotSyncTest : public ImagePivotSyncTest {
+  size_t sync_changed() {
+    return genie::sync_changed_image_pivots(*sc, *assets, nullptr);
+  }
+
+  /// Syncs until a pass has nothing left to do (assets load asynchronously).
+  bool settle() {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (sync_changed() == 0)
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return false;
+  }
+
+  std::shared_ptr<genie::object> add_tree(const std::string& name) {
+    auto obj = add_object(name);
+    add_tree_image(*obj);
+    link(obj, name);
+    return obj;
+  }
+};
+
+} // namespace
+
+TEST_F(ChangedPivotSyncTest, AnIdleSceneSynchronizesNothing) {
+  auto obj = add_tree("Tree");
+  ASSERT_TRUE(settle());
+  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.9375f);
+  EXPECT_EQ(sync_changed(), 0u);
+}
+
+TEST_F(ChangedPivotSyncTest, AChangedImageSynchronizesOnlyThatSprite) {
+  auto obj = add_tree("Tree");
+  add_tree("Other");
+  ASSERT_TRUE(settle());
+  mesh_of(*obj).set_image("textures/demo.atlas#hero_walk_02");
+  EXPECT_EQ(sync_changed(), 1u);
+  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.75f);
+  ASSERT_TRUE(settle());
+}
+
+TEST_F(ChangedPivotSyncTest, AComponentAddedLaterIsSynchronized) {
+  auto obj = add_object("Hero");
+  link(obj, "Hero");
+  ASSERT_TRUE(settle());
+  add_anim(*obj, "walk");
+  ASSERT_TRUE(settle());
+  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.875f);
+}
+
+TEST_F(ChangedPivotSyncTest, AChildAddedLaterIsSynchronized) {
+  auto parent = add_tree("Parent");
+  ASSERT_TRUE(settle());
+  auto child = add_object("Child");
+  add_tree_image(*child);
+  parent->add_child("Child"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(child)});
+  ASSERT_TRUE(settle());
+  EXPECT_FLOAT_EQ(mesh_of(*child).pivot().y, 0.9375f);
+}
+
+TEST_F(ChangedPivotSyncTest, ARawWriteReportedToTheLayerIsSynchronized) {
+  auto obj = add_tree("Tree");
+  ASSERT_TRUE(settle());
+  mesh_of(*obj)["image"_key] = std::string{"textures/demo.atlas#hero_walk_02"};
+  lyr->mark_dirty(*obj);
+  ASSERT_TRUE(settle());
+  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.75f);
+}
+
+TEST_F(ChangedPivotSyncTest, ARemoteSetIsSynchronized) {
+  auto obj = add_tree("Tree");
+  ASSERT_TRUE(settle());
+  dynamic patch;
+  patch["image"_key] = std::string{"textures/demo.atlas#hero_walk_02"};
+  auto& mesh = mesh_of(*obj);
+  // What an RMI server does with a "set" (bison's __setter hook).
+  const dynamic applied = mesh.call(bdg::bison::rmi::shared::constants::HOOK_SETTER, patch);
+  mesh["image"_key] = applied["image"_key];
+  ASSERT_TRUE(settle());
+  EXPECT_FLOAT_EQ(mesh.pivot().y, 0.75f);
+}
+
+TEST_F(ChangedPivotSyncTest, AHiddenLayerIsSynchronizedWhenShown) {
+  auto obj = add_tree("Tree");
+  (*lyr)["visible"_key] = false;
+  EXPECT_EQ(sync_changed(), 0u);
+  (*lyr)["visible"_key] = true;
+  ASSERT_TRUE(settle());
+  EXPECT_FLOAT_EQ(mesh_of(*obj).pivot().y, 0.9375f);
+}
+
+TEST_F(ChangedPivotSyncTest, ARemovedObjectLeavesTheQueue) {
+  auto obj = add_tree("Tree");
+  lyr->remove_subtree(*obj);
+  genie::remove_collection_entry(*lyr, "objects"_key, "Tree"_key);
+  obj.reset();
+  EXPECT_EQ(sync_changed(), 0u);
 }

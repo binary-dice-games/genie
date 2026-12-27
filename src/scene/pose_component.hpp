@@ -139,12 +139,6 @@ class pose_component : public component {
   vec2 sort_offset() const;
 
  private:
-  /// @brief Looks up this component's owning object (via `component_owner`
-  ///        userdata) and its owning layer (via `object_parent` userdata),
-  ///        then calls `layer::mark_dirty()`. No-op if either link is
-  ///        missing.
-  void mark_owner_dirty() const;
-
   vec2 draw_offset_{0.0f, 0.0f};
 
   // local_transform()'s memo: the linear part of the last

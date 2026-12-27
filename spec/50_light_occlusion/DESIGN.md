@@ -219,9 +219,10 @@ samples it spans (computed once per edge from its end angles), so the cost is
 `sum(span of edge in samples)`, not `N x E`. A wall 100 units away spanning
 50 units costs ~100 samples. A 256-edge scene is about 10^4-10^5 operations
 per light, and a **static scene costs nothing**: a row is rebuilt only when
-its cache key changes (light pose and range, `"occlusion_mask"`, and the
-occluder revision counter of the layer's occluder index, 3.6); the texture is
-uploaded only when a row changed.
+its cache key changes (light pose and range, `"occlusion_mask"`, and the hash
+of its edges, 3.6); the texture is uploaded only when a row changed. A row
+belongs to its light (`occlusion_light::id`): it keeps it while other lights
+come, go or are reordered, so their rows are not rebuilt (spec/66 LGT-4).
 
 **Directional light.** Rays are parallel. Row `k` is indexed by the
 perpendicular offset `s_k` across the view's ground-plane bounds (spec 49
@@ -308,9 +309,10 @@ The spec 33 screen-space blur is unaffected.
 
 ### 3.6 Gathering occluders and what a light queries
 
-**Implemented as a per-frame gather, not a persistent index** (the plan's
-quad-tree and revision counter were dropped: a layer holds few occluders and
-the row cache already skips unchanged work).
+**Implemented as a kept list of shapes per layer, without a spatial
+structure** (the plan's quad-tree and revision counter were dropped: a layer
+holds few occluders, a query only tests each shape's bounds, and re-sorting a
+tree for moving occluders would cost more than it saves).
 `gather_occluder_edges(layer, bounds, out, first_id)`
 (`src/scene/occluder_index.{hpp,cpp}`) walks the layer's `OccluderComponent`s
 and tilemaps and appends the edges of every shape whose bounds intersect
@@ -324,6 +326,14 @@ and tilemaps and appends the edges of every shape whose bounds intersect
   cache key (3.3): nothing changed means no row build and no upload;
 - `render.occlusion_max_edges` (default 4096) bounds the edges one light
   processes: nearest first (`cap_edges_nearest()`).
+
+`occluder_index` (spec/66 LGT-3), one per layer and held by it, keeps the
+world edges of every occluder. Fields can be written without notice, so it
+keeps no dirty flags: it compares what each shape was made from
+(`occluder_outline_inputs`, world transform, mask; for a map, its chunk
+revisions) and rebuilds only what differs. Lights, sight and the editor
+overlay read the same index. A frame with several askers uses
+`frame_occluders`, which compares the components once per layer.
 
 The gather belongs to the scene, not to rendering, so scripts, physics-style
 queries and later line-of-sight checks (section 9) can use it.
@@ -499,7 +509,7 @@ count keeps the CPU rows cheap.
   `update_dynamic_texture` call and the 1x1 binding; a static scene uploads
   once, a moved occluder or light uploads again, an unrelated object does
   not; light uniforms carry the row and softness.
-- **Screenshot tests** (`tests/test_demo_occlusion.cpp`, both backends via
+- **Screenshot tests** (`tests/test_demo_lighting.cpp`, both backends via
   the automation readback; `GENIE_DEMO_SCREENSHOT_DIR` keeps the PNGs): a torch
   and a wall tile: pixel behind the wall dark, same pixel with `occlusion` off
   lit; a pixel beside the wall (past its end) lit; the wall's near face lit;

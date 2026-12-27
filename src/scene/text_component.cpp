@@ -29,10 +29,11 @@ rect text_component::local_rect() const {
 void text_component::set_box_size(float width, float height) {
   field* w = ensured_field(*this, width_field_, "width"_key);
   field* h = ensured_field(*this, height_field_, "height"_key);
-  if (w->get_as<float>() != width)
-    *w = width;
-  if (h->get_as<float>() != height)
-    *h = height;
+  if (w->get_as<float>() == width && h->get_as<float>() == height)
+    return;
+  *w = width;
+  *h = height;
+  mark_owner_dirty();
 }
 
 bool text_component::set_size_scale(float scale) {
@@ -51,6 +52,7 @@ bool text_component::set_pivot(vec2 pivot) {
   if (before.x == pivot.x && before.y == pivot.y)
     return false;
   f = std::vector<float>{pivot.x, pivot.y};
+  mark_owner_dirty();
   return true;
 }
 

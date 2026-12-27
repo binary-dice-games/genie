@@ -390,3 +390,10 @@ TEST_F(GenieServerClientTest, EditorEventsAreDeliveredWithoutAWidgetEvent) {
     std::this_thread::sleep_for(std::chrono::milliseconds{5});
   EXPECT_EQ(delivered.load(), 1);
 }
+
+// render.fps 0 is uncapped, not 1 (spec/66 BUG-4).
+TEST(GenieServerFpsCapTest, ZeroIsUncapped) {
+  EXPECT_GT(bdg::genie::effective_fps_cap(0), 100000);
+  EXPECT_EQ(bdg::genie::effective_fps_cap(1), 1);
+  EXPECT_EQ(bdg::genie::effective_fps_cap(60), 60);
+}

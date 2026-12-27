@@ -2,12 +2,15 @@
 /// @file config.cpp
 #include "src/config/config.hpp"
 
+#include <atomic>
 #include <fstream>
 #include <sstream>
 
 namespace bdg::genie::config {
 
 namespace {
+
+std::atomic<uint64_t> g_revision{1};
 
 // Function-local static: value-initialised to a real, empty `dynamic`
 // (`dynamic_ptr`'s own default-argument constructor, not a null
@@ -66,6 +69,7 @@ void load_layers(const std::vector<bison::dynamic_ptr>& layers) {
     if (layer)
       merge_into(*merged, *layer);
   storage() = merged;
+  ++g_revision;
 }
 
 void load(const std::string& path) {
@@ -74,6 +78,10 @@ void load(const std::string& path) {
 
 const bison::dynamic& root() {
   return *storage();
+}
+
+uint64_t revision() {
+  return g_revision.load(std::memory_order_relaxed);
 }
 
 } // namespace bdg::genie::config
