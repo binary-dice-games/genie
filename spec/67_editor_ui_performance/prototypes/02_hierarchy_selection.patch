@@ -1,0 +1,113 @@
+--- a/src/editor/hierarchy_window.cpp
++++ b/src/editor/hierarchy_window.cpp
+@@ -1,6 +1,7 @@
+ // MIT License © 2026 Binary Dice Games
+ /// @file hierarchy_window.cpp
+ /// @brief Implementation of the HierarchyWindow form.
++#include "edp.hpp"
+ #include "src/imgui/ui_scale.hpp"
+ #include "src/editor/hierarchy_window.hpp"
+ #include "src/editor/editor_ui_util.hpp"
+@@ -231,9 +232,12 @@
+   }
+ }
+ 
++static size_t stamped_ = 0;
+ void hierarchy_window::refresh_from_scene(context& gs) {
+   if (!tree_ptr_)
+     return;
++  const size_t& count = menu_items_.size() ? (stamped_ = menu_items_.size()) : stamped_;
++  ed_timer timer{"hierarchy", &count};
+ 
+   std::vector<hierarchy_row> rows;
+   rows_scene_ = scene_name_;
+@@ -287,11 +291,17 @@
+   // Rebuilding costs a tree of widgets and a menu per row, far too much for
+   // every scene edit (each keystroke in a text field is one): only when what
+   // the tree shows changed. A rename alone just relabels its row.
+-  std::string signature = tree_signature(selected);
++  // 64: selection is a field update, not a rebuild.
++  std::string signature = tree_signature((edp() & 64) ? std::vector<object_ref>{} : selected);
+   if (signature == built_signature_ && previous.size() == rows_.size()) {
+     bool renamed_under_filter = false;
+     for (size_t i = 0; i < rows_.size(); ++i) {
+       rows_[i].node = previous[i].node;
++      if ((edp() & 64) && rows_[i].node && rows_[i].target) {
++        const bool now = std::find(selected.begin(), selected.end(), *rows_[i].target) != selected.end();
++        if (rows_[i].node->get_as<bool>("selected"_key, false) != now)
++          (*rows_[i].node)["selected"_key] = now;
++      }
+       if (rows_[i].name == previous[i].name)
+         continue;
+       renamed_under_filter = renamed_under_filter || !filter_.empty();
+@@ -376,7 +386,7 @@
+   };
+ 
+   const auto& menu_row = rows_[static_cast<size_t>(row)];
+-  if (menu_row.global) { // not drawn, not structurally editable
++  if (menu_row.global || (edp() & 128)) { // 128: menu filled on demand // not drawn, not structurally editable
+     menu["children"_key] = items;
+     menu->refresh_children_order();
+     return menu;
+--- a/src/editor/log_window.cpp
++++ b/src/editor/log_window.cpp
+@@ -2,6 +2,7 @@
+ /// @file log_window.cpp
+ /// @brief Implementation of the editor's Log panel.
+ 
++#include "edp.hpp"
+ #include "src/imgui/ui_scale.hpp"
+ #include "src/editor/log_window.hpp"
+ #include "src/events/event_manager.hpp"
+@@ -213,6 +214,7 @@
+     return;
+   shown_seq_ = seq;
+   dirty_filter_ = false;
++  ed_timer timer{"log", nullptr};
+ 
+   auto& c = ctx();
+   for (key_t old_id : row_ids_)
+--- a/src/editor/inspector_window.cpp
++++ b/src/editor/inspector_window.cpp
+@@ -1,6 +1,7 @@
+ // MIT License © 2026 Binary Dice Games
+ /// @file inspector_window.cpp
+ /// @brief Implementation of the InspectorWindow form.
++#include "edp.hpp"
+ #include "src/imgui/ui_scale.hpp"
+ #include "src/assets/animation_asset.hpp"
+ #include "src/editor/inspector_window.hpp"
+@@ -1462,6 +1463,7 @@
+ }
+ 
+ void inspector_window::refresh_from_selection(context& gs) {
++  ed_timer timer{"inspector", nullptr};
+   // A lock ends with its object (deleted, or its scene closed).
+   if (locked_ && !resolve_object(gs, *locked_))
+     locked_.reset();
+--- a/src/editor/asset_window.cpp
++++ b/src/editor/asset_window.cpp
+@@ -1,6 +1,7 @@
+ // MIT License © 2026 Binary Dice Games
+ /// @file asset_window.cpp
+ /// @brief Implementation of the AssetWindow form.
++#include "edp.hpp"
+ #include "src/imgui/ui_scale.hpp"
+ #include "src/editor/asset_window.hpp"
+ #include "src/editor/string_sources.hpp"
+@@ -394,6 +395,7 @@
+ // ── Disk scan -> tile grid ───────────────────────────────────────────────────
+ 
+ void asset_window::refresh_from_disk(context& gs) {
++  ed_timer timer_refresh_from_disk{"assets_refresh_from_disk", nullptr};
+   entries_.clear();
+   image_sets_.clear();
+ 
+@@ -916,6 +918,7 @@
+ }
+ 
+ void asset_window::rebuild_view(context& gs) {
++  ed_timer timer_rebuild_view{"assets_rebuild_view", nullptr};
+   auto& c = ctx();
+   for (key_t old_id : dynamic_widget_ids_)
+     c.objects.erase(old_id.id);

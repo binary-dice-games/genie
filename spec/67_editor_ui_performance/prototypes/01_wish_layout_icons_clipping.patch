@@ -1,0 +1,148 @@
+--- a/src/imgui/imgui_layout.cpp
++++ b/src/imgui/imgui_layout.cpp
+@@ -5,6 +5,7 @@
+ /// See imgui_layout.hpp and src/imgui/DESIGN.md for the architecture. This
+ /// file is pure geometry computation -- no `Begin`/`BeginChild`, no widget
+ /// drawing.
++#include "edp.hpp"
+ #include "imgui_layout.hpp"
+ 
+ #include "src/rmi/shared/profiling.hpp"
+@@ -411,7 +412,8 @@
+     // very next frame once it has. Still recurse so any nested Layout gets
+     // a fresh stash for its own self-heal regardless.
+     sz = node.last_rendered_size();
+-    node.for_each_child_ordered([&](key_t, ui_element& child) { measure_node(r, child, s); });
++    if (!(edp() & 1)) // 1: nested layouts measure themselves in ensure_arranged()
++      node.for_each_child_ordered([&](key_t, ui_element& child) { measure_node(r, child, s); });
+   }
+ 
+   ImGui::PopFont();
+--- a/src/imgui/imgui_renderer.cpp
++++ b/src/imgui/imgui_renderer.cpp
+@@ -1,6 +1,7 @@
+ ﻿// MIT License © 2025 Binary Dice Games
+ /// @file imgui_renderer.cpp
+ /// @brief Dear ImGui concrete renderer — element dispatch.
++#include "edp.hpp"
+ #include <context/file_service.hpp>
+ #include <imgui/imgui_renderer.hpp>
+ #include <server/renderer.hpp>
+@@ -558,6 +559,20 @@
+   if (!node.visible())
+     return;
+ 
++  // 4: a closed or leaf tree row outside the clip rect only reserves its size.
++  if ((edp() & 4) && node.class_key() == "TreeNode"_key) {
++    const vec2f sz = node.last_rendered_size();
++    const ImGuiWindow* w = ImGui::GetCurrentWindowRead();
++    const float y = w->DC.CursorPos.y;
++    if (sz.y > 0.0f && (y + sz.y < w->ClipRect.Min.y || y > w->ClipRect.Max.y)) {
++      const auto& tn = static_cast<const ui_tree_node&>(node);
++      if ((tn.leaf(false) || !tn.open(false)) && !tn.selected(false)) {
++        ImGui::ItemSize(ImVec2(sz.x, sz.y));
++        return;
++      }
++    }
++  }
++
+   const std::string* profiler_marker = node.profiler_marker();
+   BISON_TRACE_SCOPE(profiler_marker ? profiler_marker->c_str() : nullptr);
+ 
+--- a/src/imgui/imgui_ui_renderer.cpp
++++ b/src/imgui/imgui_ui_renderer.cpp
+@@ -6,6 +6,8 @@
+ /// All functions share the signature:
+ ///   void(imgui_renderer&, const ui_element&, const context&)
+ /// matching the render_fn typedef in imgui_renderer.cpp.
++#include "edp.hpp"
++#include <imgui_internal.h>
+ #include "imgui_ui_renderer.hpp"
+ 
+ #include "imgui_dock_layout.hpp"
+@@ -1088,6 +1090,15 @@
+ /// the session sandbox (file_service::resolve_or_fetch()) or fails to load.
+ static ImTextureID load_image_texture(imgui_renderer& r, const context& s, const std::string& src) {
+   static const std::vector<std::string> kImageExtensions{"png", "jpg", "jpeg", "bmp", "gif", "webp", "tga"};
++  if (edp() & 2) { // 2: remember the resolved path per (resource_dir, src)
++    static std::unordered_map<std::string, std::unordered_map<std::string, std::string>> cache;
++    auto& m = cache[s.resource_dir.native()];
++    auto it = m.find(src);
++    if (it == m.end())
++      it = m.emplace(src, file_service::resolve_or_fetch(src, s.resource_dir, s.allow_absolute_paths,
++                                                         s.allow_url_fetch, kImageExtensions).string()).first;
++    return it->second.empty() ? ImTextureID{} : r.get_or_load_texture(it->second, s.resource_dir, &s.embedded_crc32s);
++  }
+   auto full_path = file_service::resolve_or_fetch(
+       src, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, kImageExtensions);
+   if (full_path.empty())
+@@ -2137,7 +2148,9 @@
+           ImGui::GetStyleColorVec4(ImGuiCol_Text));
+       ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+     }
+-    const bool clip = !buttons.empty();
++    // 16: clip only a label that does not fit (one draw call less per row).
++    const bool clip = !buttons.empty() &&
++        (!(edp() & 16) || ImGui::GetCursorScreenPos().x + ImGui::CalcTextSize(label.c_str()).x > buttons_x - button_gap);
+     if (clip)
+       ImGui::PushClipRect(row_min, ImVec2(buttons_x - button_gap, row_max.y), true);
+     ImGui::TextUnformatted(label.c_str());
+@@ -2533,12 +2546,21 @@
+       // A tile: its children stacked in a plain group. A nested layout pass
+       // (measure/arrange + a sized child window) would size the tile from
+       // whatever ambient region it happened to inherit, not its cell.
++      const vec2f known = child.last_rendered_size();
++      const ImGuiWindow* win = ImGui::GetCurrentWindowRead();
++      if ((edp() & 32) && known.y > 0.0f && // 32: an off-screen tile only reserves its size
++          (win->DC.CursorPos.y + known.y < win->ClipRect.Min.y || win->DC.CursorPos.y > win->ClipRect.Max.y)) {
++        ImGui::Dummy(ImVec2(known.x, known.y));
++        return;
++      }
+       ImGui::BeginGroup();
+       child.for_each_child_ordered([&](bison::key_t, ui_element& cell) {
+         if (cell.visible())
+           r.render_node(cell, s);
+       });
+       ImGui::EndGroup();
++      if (edp() & 32)
++        child.set_last_rendered_size({ImGui::GetItemRectSize().x, ImGui::GetItemRectSize().y});
+     } else {
+       r.render_node(child, s);
+     }
+@@ -3099,6 +3121,10 @@
+   }
+ 
+   int32_t row_idx = 0;
++  float last_row_h = 0.0f, last_y1 = FLT_MAX;
++  const ui_element* last_child = nullptr;
++  if (edp() & 8)
++    node.for_each_child_ordered([&](bison::key_t, ui_element& child) { last_child = &child; });
+   key_t pending_event{};
+   int32_t pending_index = -1;
+   bool pending_ctrl = false;
+@@ -3128,7 +3154,25 @@
+ 
+         int32_t row_flags = child.flags(0);
+         float min_h = child.min_height(0.0f);
++        // 8: a row outside the clip rect only advances the cursor.
++        // The last row is always submitted: "auto_scroll" targets the cursor after it.
++        if ((edp() & 8) && (flags & ImGuiTableFlags_ScrollY) && &child0 != last_child && row_idx > 0 && last_row_h > 0.0f) {
++          const ImGuiTable* tb = ImGui::GetCurrentTable();
++          const float y = tb->RowPosY2;
++          if (y + 2.0f * last_row_h < tb->InnerClipRect.Min.y || y > tb->InnerClipRect.Max.y + last_row_h) {
++            ImGui::TableNextRow(ImGuiTableRowFlags(row_flags), std::max(min_h, last_row_h));
++            last_y1 = FLT_MAX;
++            ++row_idx;
++            return;
++          }
++        }
+         ImGui::TableNextRow(ImGuiTableRowFlags(row_flags), min_h);
++        if (edp() & 8) {
++          const float y1 = ImGui::GetCurrentTable()->RowPosY1;
++          if (last_y1 != FLT_MAX)
++            last_row_h = y1 - last_y1;
++          last_y1 = y1;
++        }
+         // "background_color": RowBg1 sits over the alternating RowBg0 stripe
+         // and under the selection/hover highlight drawn below.
+         const std::string row_bg =
