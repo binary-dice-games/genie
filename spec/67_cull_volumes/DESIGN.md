@@ -70,9 +70,10 @@ category Rendering.
 - The box is centred on the object in x and y and **stands on it** in z: it
   spans `[z, z + size.z]`, `z` being `height_of(object)` plus the offset. An
   object placed on level `k` thus holds a volume starting at that floor.
-- The object's world position, rotation and scale apply in `(x, y)`; z only
-  translates (56 section 3.2). A volume that moves with its object works.
-- A size of 0 or less on any axis, or an object scaled to 0, contains nothing.
+- The box is **always aligned with the world axes**: only the object's world
+  position matters, its rotation and scale (and its parents') are ignored, and
+  `"size"` and `"offset"` are world units. A volume may move with its object.
+- A size of 0 or less on any axis contains nothing.
 - The volume counts as enabled only while its object is `visible_in_tree()`,
   like a light or a viewer. Its layer's `"visible"` does not matter.
 - Its **weight** (0 to 1, how far its effect has faded in) is a plain C++
@@ -80,23 +81,39 @@ category Rendering.
 
 ### 3.2 What is inside
 
-Each drawn thing is tested as one point, never clipped by the box.
+Each drawn thing is tested by **one centre point**. Touching the box is not
+enough, and nothing is clipped by it.
 
-| Thing | Point |
+| Thing | `(x, y)` | z |
+|---|---|---|
+| Floor face or ramp of a `TilemapComponent` | centre of its cell | its level's floor |
+| Wall face (any side of a block) | centre of its cell | **half a level above** its level's floor |
+| Upright sprite or text, video, particle emitter (all its particles), `TileSpriteComponent` (all its tiles) | the object's world position | `height_of()` plus half a scene cell |
+| `Flat` sprite or text (a rug, a decal) | the object's world position | `height_of()` |
+
+So a floor and what stands on it differ by half a cell in height, and the
+bottom and top of the box choose between them. With 32-unit cells and a
+three-level house (floor on level 0, walls on 0-2, roof on level 3):
+
+| Box z range, in cells | Holds |
 |---|---|
-| Tile or face of a `TilemapComponent` | centre of its cell in `(x, y)`, height of its level's floor |
-| Sprite, text, video, particle emitter (all its particles), `TileSpriteComponent` (all its tiles) | the object's world position and `height_of()` |
+| 0 to 3 | the floor, the walls and what stands in the rooms, not the roof |
+| 0.25 to 3 | the walls and what stands in the rooms, **not the floor** |
+| 0 to 0.25 | the floor only |
+| 3 to 5 | the roof and what stands on it |
 
-These are the points `face_sliced_out()` and `sliced_out()` use for the
-editor's slice cut; the point computation is shared, not copied. Bounds are
-half-open with the slice cut's slack (`slice_cut::kSlack`): a point on the
-lower bound is inside, one on the upper bound is outside. So for a house with
-its floor on level 0, walls on levels 0-2 and a roof on level 3, a volume
-standing at `3 * cell_size` holds the roof and no wall, and one standing at 0
-and three cells tall holds the rooms and not the roof.
+This separates a wall from a floor that shares its cell. A room's back wall is
+often the south face of cells whose floor is the ground outside: an include
+volume over the room's cells from 0, plus one over the whole footprint from
+0.25, shows the rooms and every wall but no ground outside.
 
-A wall face belongs to the cell of its block, and a ramp to its lower level. A
-stamp is cut face by face: the author chose the box.
+A wall's `(x, y)` is its cell's centre, not the edge it stands on. That edge
+is where grid-aligned boxes end, so testing it would make the north and south
+walls of a room behave differently; with the cell's centre the sides of a
+block also stay together. Bounds are half-open: a point on the lower bound is
+inside, one on the upper bound outside, with a slack of 0.01 units
+(`slice_cut::kSlack`) so that rounding cannot move a floor lying on a bound.
+A stamp is cut face by face: the author chose the box.
 
 **Which layers.** Screen-space layers are never affected. A volume of scope
 `Scene` affects all others; on a parallax layer world positions are compared,
@@ -147,16 +164,20 @@ exempts it.
 ### 3.5 `cull_volume_set`
 
 A plain value, no bison, unit-tested alone: the volumes of one scene with a
-weight above 0, each as an inverse `(x, y)` transform, half extents, z band,
-mode, weight and layer (or none).
+weight above 0, each as a min and max corner, mode, weight and layer (or none).
+A test is six comparisons.
 
 - `gather_cull_volumes(scene, settled)`: reads the component index;
   `settled` uses `"enabled"` instead of the weight (editor preview).
 - `for_layer(layer)`: the subset that applies, empty for screen-space layers.
 - `alpha_at(x, y, z)`: section 3.3.
-- `alpha_over(box)`: the one alpha of a whole axis-aligned box when every
-  volume either contains it or misses it, else nothing ("mixed"). It may
-  report mixed for a box that is not; never the reverse.
+- `for_map(map)`: the same volumes as **ranges of the map's cells and levels**,
+  one level range for floors and one for walls. Map cells are on the scene
+  lattice (56 section 3.4) and the boxes are axis-aligned, so the conversion is
+  exact and done once per map and frame; a face is then tested with integer
+  comparisons and its centre is never computed.
+- `alpha_over(chunk)`, on that form: the one alpha of a whole chunk when every
+  volume contains or misses all of it, else nothing ("mixed").
 
 ## 4. Data flow
 
@@ -176,7 +197,7 @@ mode, weight and layer (or none).
    views with the preview on; never offscreen renders). When it is empty the
    steps below are skipped.
 4. **Per layer, before `sort_cells()`:** drop entries with alpha 0. Tilemap
-   chunks are tested first with `alpha_over()` on their box (cells by levels):
+   chunks are tested first with `alpha_over()`:
    a hidden chunk is not expanded, a chunk with one alpha needs no test per
    tile, only a mixed one tests each face.
 5. **Per cell:** objects multiply their alpha into `frame_builder::set_fade()`;
@@ -226,8 +247,10 @@ depends on where each peer's own player stands.
 - Create > Rendering > Cull Volume; viewport icon category "Cull Volumes".
 - Gizmo of the selected volume: the box's edges as the view projects them,
   with a handle on each face that changes `"size"` and `"offset"` together so
-  the opposite face stays put. It snaps to scene-grid cells with the usual
-  snapping. One drag is one undo step.
+  the opposite face stays put. With the usual snapping, x and y snap to
+  scene-grid cells and z to quarter cells, so a bound can fall between a floor
+  and the walls standing on it. The floor and wall tiles the box holds are
+  outlined while it is selected. One drag is one undo step.
 - The Scene view never hides anything by itself, also while playing, so hidden
   parts stay editable. View > **Preview Cull Volumes** (off by default,
   transient) applies the enabled volumes there without fades, to drawing and
@@ -239,9 +262,13 @@ depends on where each peer's own player stands.
   tells a roof from the room under it. Rejected: a list of tile layers or
   objects to hide, which needs no box but splits a house over several maps and
   must be maintained by hand; objects that move in or out would not follow.
-- **D2. One point per thing,** no clipping at the box. It matches the slice rule and
-  the slice cut, costs one test, and never leaves half a tile. A clip in the
-  shader would need a world position per pixel and cut sprites in two.
+- **D2. One centre point per thing,** with walls and standing objects half a
+  cell above floors. Rejected: everything that touches the box, which cannot
+  take a wall without the floor beside it; testing walls at their level's
+  floor, as the slice cut does, which cannot tell them from the floor of their
+  cell; and clipping in the shader, which needs a world position per pixel and
+  cuts sprites in two. The half cell is fixed rather than taken from the art,
+  so the image an object shows never decides whether it is hidden.
 - **D3. Each object by its own position,** not by its top-level object. A
   "House" object is typically the parent of roof, walls and furniture, which
   must hide separately. `Together` covers what must stay in one piece.
@@ -262,8 +289,12 @@ depends on where each peer's own player stands.
 - **D8. A fader, not a bison manager.** It has no public surface of its own;
   everything callable is on the component (01, "Every public capability").
 - **D9. Not an extension of the slice cut.** That is one box of grid bands
-  shared by the editor's views; this is many boxes in scene data. They share
-  the point computation and the place where tiles take their tint.
+  shared by the editor's views, with whole levels as its unit; this is many
+  boxes in scene data. They share only the place where tiles take their tint.
+- **D10. No rotation.** Everything is built on the grid, and an aligned box
+  becomes cell ranges, so a tile costs a few integer comparisons and most
+  chunks none per tile. Views turn the picture, not the world, so an aligned
+  box suits the isometric view too. Other outlines are several boxes.
 
 ## 7. Constraints and invariants
 
@@ -312,10 +343,13 @@ depends on where each peer's own player stands.
 ## 10. Testing
 
 - **Pure set** (`src/scene/tests`): each mode alone; two includes (union), two
-  excludes, include and exclude overlapping; bounds and slack; rotated and
-  scaled boxes; zero size; scope and screen-space layers; the hand-over sums
-  (a point in both, in neither, in each) at several weights; `alpha_over()`
-  agrees with `alpha_at()` at every cell of random boxes.
+  excludes, include and exclude overlapping; bounds and slack; the object's
+  rotation and scale ignored; zero size; scope and screen-space layers; the hand-over sums
+  (a point in both, in neither, in each) at several weights; `for_map()` and
+  `alpha_over()` agree with `alpha_at()` at every face of random boxes, on
+  offset and subdivided maps too.
+- **Centres:** each row of the z table in 3.2; a wall without the floor of its
+  cell; the four walls of a room alike; upright and `Flat` sprites on a floor.
 - **Fader:** linear fade over `fade_time`; 0 is instant; first sight is
   settled; reversing halfway continues from the current weight; the
   `set_enabled()` override applies once; time scale 0 holds; Stop resets.
