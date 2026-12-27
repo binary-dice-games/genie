@@ -71,6 +71,10 @@ const char* const kBuiltinJson = R"JSON({
         { "class": "PoseComponent" },
         { "class": "OccluderComponent",
           "fields": { "source": "Footprint", "footprint_width": 64, "footprint_depth": 16 } } ] },
+    { "name": "Cull Volume", "category": "Rendering", "icon": "cull_volume",
+      "components": [
+        { "class": "PoseComponent" },
+        { "class": "CullVolumeComponent" } ] },
     { "name": "Viewer", "category": "Gameplay", "icon": "camera",
       "components": [
         { "class": "PoseComponent" },

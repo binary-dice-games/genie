@@ -333,7 +333,7 @@ except names and the selection, which are written to the existing nodes. A
 selection event does not even read the scene again, unless the selection
 opened a collapsed row, moved to another layer, or the game plays
 (`refresh_selection()`). Rebuilding on every click took 0.4 s with 500
-objects (spec/67_editor_ui_performance). The tree has one nested
+objects (spec/68_editor_ui_performance). The tree has one nested
 `TreeNode` per object of the active layer, each with its type icon
 (`editor_icons.hpp`'s `object_icon()`), `open_on_arrow` (a label click
 selects, only the arrow toggles) and `double_click_toggles: false` (a double

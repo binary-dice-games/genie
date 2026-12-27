@@ -299,9 +299,9 @@ std::vector<float> position_of(genie::object& o) {
   return pose ? pose->get_as<std::vector<float>>("position"_key) : std::vector<float>{};
 }
 
-std::optional<bdg::bison::key_t> drop_enemy(genie::context& ctx, genie::vec2 screen_point) {
+std::optional<bison::key_t> drop_enemy(genie::context& ctx, genie::vec2 screen_point) {
   auto ref = genie::drop_asset_at(ctx, "Demo"_key, {"PrefabAsset", "enemy.prefab"}, drop_view(), screen_point);
-  return ref ? std::optional<bdg::bison::key_t>{ref->object_id} : std::nullopt;
+  return ref ? std::optional<bison::key_t>{ref->object_id} : std::nullopt;
 }
 
 } // namespace

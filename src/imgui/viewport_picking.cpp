@@ -15,6 +15,7 @@
 #include "src/math/view_2d.hpp"
 #include "src/packaging/vfs.hpp"
 #include "src/render/post_chain.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
@@ -215,7 +216,8 @@ bool tile_passes_alpha_test(
 
 object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
                              const std::function<bool(object&)>& accept,
-                             vec2* hit_layer_point, size_t* visited, const slice_cut* cut) {
+                             vec2* hit_layer_point, size_t* visited, const slice_cut* cut,
+                             const cull_volume_set* volumes) {
   struct candidate {
     object* obj;
     sprite_component* mesh;
@@ -242,6 +244,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       return;
     const int layer_rank = static_cast<int>(layer_ranks.size());
     layer_ranks.emplace(&lyr, layer_rank);
+    const cull_volume_set culled = volumes ? volumes->for_layer(lyr) : cull_volume_set{};
     view_2d lview = layer_view(base, lyr);
     const float layer_lift = lview.lift;
     const vec2 world_point = lview.to_world(screen_point);
@@ -309,7 +312,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     point_rect = lyr.cull_rect(lview, point_rect);
     std::vector<mesh_cell_ref> cells = lyr.query(point_rect);
     tilemap_visibility tile_vis;
-    expand_tilemap_cells(lyr, cells, point_rect, tile_vis, face_view_of(lview));
+    expand_tilemap_cells(lyr, cells, point_rect, tile_vis, face_view_of(lview), &culled);
     // sort_cells() is a total order, so sorting only the hit cells gives
     // their relative draw order.
     std::optional<float> side_eye;
@@ -323,6 +326,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
       if (accept && !accept(*obj))
         continue;
       if (cut && cut->hides() && sliced_out(*cut, *obj))
+        continue;
+      if (culled.alpha_of(*obj) <= 0.0f)
         continue;
       if (visited)
         ++*visited;
@@ -349,10 +354,14 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         if (std::abs(det) < 1e-8f)
           continue;
         const vec2 local_point = lview.view_transform(world, false).inverse().apply(view_point);
+        face_view shown = face_view_of(lview);
+        std::optional<map_cull> cull;
+        if (!culled.empty() && cell.cell_index == kTilemapCell)
+          shown.cull = &cull.emplace(culled.for_map(*map));
         // A flat map is ground: its tiles are found at the ground point.
         const rect tile_rect_query = tilted && map->flat_on_ground() ? rect{world_point, world_point} : point_rect;
         auto tiles = cell.cell_index == kTilemapCell
-            ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0, face_view_of(lview))
+            ? visible_tiles(*map, tile_vis[obj], tile_rect_query, 0.0, shown)
             : tile_at(*map, {cell.tile_x, cell.tile_y}, 0.0, lview.heading);
         // Tiles later in draw order are in front: each is a candidate at
         // its own position, the frontmost tried first below.
@@ -381,7 +390,7 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
         }
         // A map with one sort entry draws its walls over its floor.
         if (cell.cell_index == kTilemapCell && map->has_structure()) {
-          std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], 0.0, face_view_of(lview));
+          std::vector<wall_draw> walls = visible_walls(*map, tile_vis[obj], 0.0, shown);
           order_walls(*map, walls, lview.heading, lview.camera);
           for (const wall_draw& w : walls)
             add_wall_candidate(*obj, *map, w, static_cast<int>(pos));
@@ -418,6 +427,8 @@ object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 s
     if (!lyr.visible() || text.text().empty() || !visible_in_tree(obj) || (accept && !accept(obj)))
       return;
     if (cut && cut->hides() && sliced_out(*cut, obj))
+      return;
+    if (volumes && volumes->for_layer(lyr).alpha_of(obj) <= 0.0f)
       return;
     transform2d world = obj.world_transform();
     float det = world.m00 * world.m11 - world.m01 * world.m10;
@@ -481,8 +492,11 @@ void publish_pointer_events(deferred_capable_renderer& gpu, const wish::ui_eleme
   if (ImGui::IsItemHovered() && !ui_consumed) {
     const vec2 mouse = to_vec(ImGui::GetMousePos());
     world = base.to_world(mouse);
+    // What cull volumes hide is not in the way (spec/67_cull_volumes).
+    const cull_volume_set volumes = gather_cull_volumes(sc);
     if (object* obj = find_object_at_point(mut_gs, sc, base, mouse,
-                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id) && sight_alpha(o) > 0.0f; }, &world))
+                                           [rt](object& o) { return rt->wants_pointer_events(o.id().id) && sight_alpha(o) > 0.0f; }, &world,
+                                           nullptr, nullptr, &volumes))
       hovered = obj->id().id;
   }
   auto params = [&](int32_t button) {

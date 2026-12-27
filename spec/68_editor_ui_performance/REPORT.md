@@ -338,15 +338,15 @@ bring it to the front; a second call does.
 Work in a copy of the repository and of `projects/demo`.
 
 ```sh
-git -C extern/wish apply ../../spec/67_editor_ui_performance/prototypes/01_wish_layout_icons_clipping.patch
-git apply spec/67_editor_ui_performance/prototypes/02_hierarchy_selection.patch
+git -C extern/wish apply ../../spec/68_editor_ui_performance/prototypes/01_wish_layout_icons_clipping.patch
+git apply spec/68_editor_ui_performance/prototypes/02_hierarchy_selection.patch
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DWISH_ENABLE_AUTOMATION=ON \
-    -DCMAKE_CXX_FLAGS=-I$PWD/spec/67_editor_ui_performance/prototypes
+    -DCMAKE_CXX_FLAGS=-I$PWD/spec/68_editor_ui_performance/prototypes
 cmake --build build --target genie genie_asset_processor
 
-python3 spec/67_editor_ui_performance/tools/editor_scenes.py <demo copy>
+python3 spec/68_editor_ui_performance/tools/editor_scenes.py <demo copy>
 (cd <demo copy> && <repo>/build/tools/asset_processor/genie_asset_processor assets resources)
-GALLIUM_NOOP=true EDT=1 WISH_EDP=0 python3 spec/67_editor_ui_performance/tools/measure_editor.py \
+GALLIUM_NOOP=true EDT=1 WISH_EDP=0 python3 spec/68_editor_ui_performance/tools/measure_editor.py \
     --binary build/app/genie --project <demo copy> ed_500:play ed_500:reselect hub:play
 ```
 

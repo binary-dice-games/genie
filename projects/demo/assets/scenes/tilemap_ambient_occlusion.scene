@@ -256,7 +256,7 @@
                                 "params": {
                                   "$obj": {
                                     "fields": {
-                                      "next_scene": "scenes/tilemap_ambient_occlusion.scene"
+                                      "next_scene": "scenes/cull_volumes.scene"
                                     }
                                   }
                                 },

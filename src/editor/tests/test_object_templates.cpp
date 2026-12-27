@@ -207,6 +207,17 @@ TEST(ObjectTemplatesParse, BuiltInSetHasATilemap) {
   EXPECT_NE(genie::builtin_object_templates_json().find("TilemapComponent"), std::string::npos);
 }
 
+TEST_F(ObjectTemplatesTest, CullVolumeTemplateMakesAVolume) {
+  auto all = genie::parse_object_templates(genie::builtin_object_templates_json());
+  EXPECT_EQ(find(all, "Cull Volume").category, "Rendering");
+  auto ref = genie::instantiate_object_template(*ctx_, find(all, "Cull Volume"), "Demo"_key, "L"_key, std::nullopt);
+  ASSERT_TRUE(ref.has_value());
+  auto* obj = genie::resolve_object(*ctx_, *ref);
+  ASSERT_NE(obj, nullptr);
+  EXPECT_NE(obj->find_component("CullVolumeComponent"_key), nullptr);
+  EXPECT_NE(obj->find_component("PoseComponent"_key), nullptr);
+}
+
 // ── Create > UI (spec/44_game_ui step 12) ───────────────────────────────────
 
 namespace {

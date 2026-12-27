@@ -203,6 +203,7 @@ void frame_builder::begin(gpu_pipeline_id geometry, ImTextureID white, int textu
   aux = {};
   stats = nullptr;
   cut.reset();
+  volumes = nullptr;
   edges = {};
 }
 

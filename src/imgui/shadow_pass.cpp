@@ -210,7 +210,7 @@ struct shadow_vertex {
   float cu, cv;         // caster (or erased sprite) uv
   float lx, ly;         // receiver-local coordinates, 0..1 inside its quad
   float ru0, rv0, ru1, rv1; // receiver uv rect
-  float r, g, b, a;     // one-hot channel * fade
+  float r, g, b, a;     // one-hot channel * fade; an erase: a = the cell's opacity
 };
 static_assert(sizeof(shadow_vertex) == 15 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
 
@@ -645,10 +645,11 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         v.ru1 = receiver->uv_max.x;
         v.rv1 = receiver->uv_max.y;
       }
-      v.r = onehot[0] * fade;
-      v.g = onehot[1] * fade;
-      v.b = onehot[2] * fade;
-      v.a = onehot[3] * fade;
+      const float strength = fade * c.alpha * (receiver ? receiver->alpha : 1.0f);
+      v.r = onehot[0] * strength;
+      v.g = onehot[1] * strength;
+      v.b = onehot[2] * strength;
+      v.a = onehot[3] * strength;
       return v;
     };
 
@@ -752,6 +753,7 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
           v.w = cell.quad ? cell.quad_w[i] : cell.flat ? layer.view.depth(corners[i].y) : 1.0f;
           v.cu = uvs[i].x;
           v.cv = uvs[i].y;
+          v.a = cell.alpha;
         }
         pending_erases.push_back(e);
         ++erases;

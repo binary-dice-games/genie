@@ -129,7 +129,9 @@ Runtime state, not serialized, read through methods: `is_visible()`,
 last is what an AI or a "ghost marker" needs.
 
 **Hiding is drawing only.** The renderer multiplies the subtree's alpha by the
-fade and skips its sprites, text, particles, shadows and click picking at 0.
+fade and skips its sprites, text, particles, shadows and click picking at 0. Its
+shadow fades along (67 DESIGN D6). Cull volumes (67) multiply theirs into the
+same alpha.
 Physics, scripts, audio, navigation and lights keep running. The editor Scene
 view never hides.
 

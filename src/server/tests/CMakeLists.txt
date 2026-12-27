@@ -1,4 +1,5 @@
 genie_add_test(genie_server_tests
+  test_cull_volume_fader.cpp
   test_genie_context.cpp
   test_genie_server.cpp
   test_prefab_manager.cpp
