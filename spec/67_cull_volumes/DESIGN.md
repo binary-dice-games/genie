@@ -1,6 +1,6 @@
 # 67_cull_volumes — boxes that show or hide part of the scene
 
-Status: design, not started. Builds on
+Status: designed, not started; implementation steps: [PLAN.md](PLAN.md). Builds on
 [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) (geometry walk, culling),
 [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) (`(x, y, z)` positions,
 the scene grid), [../52_visibility/DESIGN.md](../52_visibility/DESIGN.md)
