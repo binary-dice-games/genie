@@ -42,6 +42,7 @@
 #include "src/render/post_chain.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
@@ -1099,6 +1100,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         frame.edges = {target->map, white_tex};
   }
 #endif
+  // What the cull volumes hide (spec/67_cull_volumes): in the game's own
+  // views, and in Scene views that preview them.
+  cull_volume_set scene_volumes;
+  if (!offscreen && (game_view || (gs.editor_manager && gs.editor_manager->cull_preview())))
+    scene_volumes = gather_cull_volumes(*sc, /*settled=*/!game_view);
   sc->for_each_layer_ordered([&](key_t layer_name, layer& lyr) {
     if (!lyr.visible() || !am || (offscreen && offscreen->skip_screen_space && lyr.screen_space())) {
       if (measured) {
@@ -1111,6 +1117,22 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     const bool overlay_layer = split_overlay && lyr.after_post_processing();
     // Overlay layers are not in the aux targets (DESIGN 3.9).
     frame.set_overlay(overlay_layer);
+
+    const cull_volume_set volumes = scene_volumes.for_layer(lyr);
+    frame.volumes = volumes.empty() ? nullptr : &volumes;
+    // How opaque sight tracking and the volumes leave an object. A sprite's
+    // cells come in a row, so the last answer is kept.
+    const object* faded = nullptr;
+    float faded_alpha = 1.0f;
+    const auto object_alpha = [&](const object& obj) {
+      if (!game_view)
+        return volumes.alpha_of(obj);
+      if (faded != &obj) {
+        faded = &obj;
+        faded_alpha = sight_alpha(obj) * volumes.alpha_of(obj);
+      }
+      return faded_alpha;
+    };
 
     const view_2d lv = layer_view(base_view, lyr);
     // Tilemap geometry first: both the shadow casters and the draw list
@@ -1152,8 +1174,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         if (c.cell_index >= kTilemapTileCell)
           continue;
         auto* cm = c.obj->component_as<sprite_component>();
-        if (!cm || !cm->casts_shadows() || cm->flat_on_ground() || !visible_in_tree(*c.obj) ||
-            (game_view && sight_alpha(*c.obj) <= 0.0f))
+        if (!cm || !cm->casts_shadows() || cm->flat_on_ground() || !visible_in_tree(*c.obj))
+          continue;
+        const float alpha = object_alpha(*c.obj);
+        if (alpha <= 0.0f)
           continue;
         if (lv.pitch == view_pitch::side &&
             !in_focus_row(lv, c.obj->draw_transform().apply(object_floor_offset(*c.obj)), level_height))
@@ -1170,15 +1194,19 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             ? shadow_plane_transform(lv, *c.obj, lv.lift + placed_height(*c.obj))
             : lv.view_transform(c.obj->draw_transform(), true, object_floor_offset(*c.obj));
         if (make_shadow_caster(*cm, c.cell_index, cworld, c.obj, cuv.min, cuv.max, calbedo, caster,
-                object_floor_offset(*c.obj), cv.shown))
+                object_floor_offset(*c.obj), cv.shown)) {
+          caster.alpha = alpha;
           shadow_rec->casters.push_back(caster);
+        }
       }
       for (auto& [obj, chunks] : caster_chunks) {
         auto* map = obj->component_as<tilemap_component>();
         // A map's floor is flat; only its wall faces cast. From the
         // side its faces are the ground the game stands on, not casters.
-        if (lv.pitch == view_pitch::side || !map || !map->casts_shadows() || (map->flat_on_ground() && !map->has_structure()) || !visible_in_tree(*obj) ||
-            (game_view && sight_alpha(*obj) <= 0.0f))
+        if (lv.pitch == view_pitch::side || !map || !map->casts_shadows() || (map->flat_on_ground() && !map->has_structure()) || !visible_in_tree(*obj))
+          continue;
+        const float alpha = object_alpha(*obj);
+        if (alpha <= 0.0f)
           continue;
         auto* atlas = map->cached_atlas();
         auto* ts = map->cached_tileset();
@@ -1194,8 +1222,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           std::sort(built.chunks.begin(), built.chunks.end(),
               [](tile_coord a, tile_coord b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
           built.walls = visible_walls(*map, chunks, tile_time);
+          const map_cull cull = volumes.for_map(*map);
           for (const wall_draw& wall : built.walls) {
             if (wall.flat())
+              continue;
+            const float shown = cull.alpha(wall.cell, wall.at);
+            if (shown <= 0.0f)
               continue;
             if (frame.cut && frame.cut->hides() && face_sliced_out(*frame.cut, *map, *ts, wall.cell, wall.at))
               continue;
@@ -1209,8 +1241,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             shadow_caster caster;
             if (make_wall_shadow_caster(lv.turn(wall.left), lv.turn(wall.right), wall.bottom, wall.top, obj, part,
                     entry->uv.min.x, entry->uv.max.x, entry->uv.max.y, entry->uv.min.y, calbedo,
-                    caster))
+                    caster)) {
+              caster.alpha = alpha * shown;
               shadow_rec->casters.push_back(caster);
+            }
           }
           continue;
         }
@@ -1230,8 +1264,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             continue;
           shadow_caster caster;
           if (make_tile_shadow_caster(
-                  *map, tile.cell, tile.local, tile_world, obj, entry->uv.min, entry->uv.max, calbedo, caster))
+                  *map, tile.cell, tile.local, tile_world, obj, entry->uv.min, entry->uv.max, calbedo, caster)) {
+            caster.alpha = alpha;
             shadow_rec->casters.push_back(caster);
+          }
         }
       }
     }
@@ -1263,10 +1299,13 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
     view_rect = lyr.cull_rect(lv, view_rect);
     std::vector<mesh_cell_ref> cells = lyr.query(view_rect);
     tilemap_visibility tile_vis;
-    expand_tilemap_cells(lyr, cells, view_rect, tile_vis, face_view_of(lv));
+    expand_tilemap_cells(lyr, cells, view_rect, tile_vis, face_view_of(lv), &volumes);
     if (gs.particle_manager)
       add_emitter_cells(lyr, *gs.particle_manager, lv, cells, sc->vertical_physics());
     add_text_cells(lyr, lv, seen_rect, cells);
+    // Before sorting: what is hidden costs nothing further on.
+    if (!volumes.empty())
+      std::erase_if(cells, [&](const mesh_cell_ref& c) { return object_alpha(*c.obj) <= 0.0f; });
     // A side view under perspective sorts floors by the eye's height.
     std::optional<float> side_eye;
     if (lv.pitch == view_pitch::side && level_height > 0.0f)
@@ -1305,9 +1344,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
         continue;
       auto to_clip = [&](vec2 world) { return to_im(lv.facing_north().to_clip(world)); };
       // Objects unseen by their viewers fade out in the game's own view.
-      const float seen_alpha = game_view ? sight_alpha(*obj) : 1.0f;
+      // Those the cull volumes hide are gone from the list already.
+      const float seen_alpha = object_alpha(*obj);
       if (seen_alpha <= 0.0f)
         continue;
+      if (shadow_rec)
+        shadow_rec->object_alpha = seen_alpha;
       // Objects outside the sliced part of the grid (maps cull face by face).
       const float cut_alpha = frame.cut && sliced_out(*frame.cut, *obj) ? frame.cut->alpha : 1.0f;
       if (cut_alpha <= 0.0f)
@@ -1346,8 +1388,12 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       if (cell.cell_index == kTilemapCell || cell.cell_index == kTilemapTileCell) {
         if (auto* map = obj->component_as<tilemap_component>()) {
           std::vector<tile_draw> tiles;
+          face_view shown = face_view_of(lv);
+          std::optional<map_cull> cull;
+          if (!volumes.empty() && cell.cell_index == kTilemapCell)
+            shown.cull = &cull.emplace(volumes.for_map(*map));
           if (cell.cell_index == kTilemapCell) {
-            tiles = visible_tiles(*map, tile_vis[obj], view_rect, tile_time, face_view_of(lv));
+            tiles = visible_tiles(*map, tile_vis[obj], view_rect, tile_time, shown);
           } else {
             // The tiles of one map sorted next to each other draw in one
             // call: a floor of a YSort layer is a run of thousands.
@@ -1375,8 +1421,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
                 std::all_of(seen.begin(), seen.end(), [&](tile_coord c) {
                   return std::binary_search(built->second.chunks.begin(), built->second.chunks.end(), c, by_xy);
                 });
-            std::vector<wall_draw> walls = covered ? filter_walls(built->second.walls, seen, face_view_of(lv))
-                                                   : visible_walls(*map, seen, tile_time, face_view_of(lv));
+            std::vector<wall_draw> walls = covered ? filter_walls(built->second.walls, seen, shown)
+                                                   : visible_walls(*map, seen, tile_time, shown);
             const size_t under = order_walls(*map, walls, lv.heading, lv.camera, side_eye);
             count(perf::counter_id::tiles_drawn, static_cast<double>(walls.size()));
             const auto split = walls.begin() + static_cast<std::ptrdiff_t>(under);
@@ -1538,10 +1584,10 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
             tmpl,
             judged_x);
         if (shadow_rec && lv.pitch != view_pitch::side)
-          shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
+          shadow_rec->receive(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
               vec2{u1, v1}, albedo_tex, object_floor_offset(*obj), vis.shown));
         else if (shadow_rec && in_focus_row(lv, world.apply(object_floor_offset(*obj)), level_height))
-          shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index,
+          shadow_rec->receive(make_shadow_receiver(*mesh, cell.cell_index,
               shadow_plane_transform(lv, *obj, lv.lift), obj, vec2{u0, v0}, vec2{u1, v1}, albedo_tex,
               object_floor_offset(*obj), vis.shown));
         continue;
@@ -1570,13 +1616,14 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
       }
       frame.append_quad(material, verts);
       if (shadow_rec && lv.pitch != view_pitch::side)
-        shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
+        shadow_rec->receive(make_shadow_receiver(*mesh, cell.cell_index, world, obj, vec2{u0, v0},
             vec2{u1, v1}, albedo_tex, object_floor_offset(*obj), vis.shown));
       else if (shadow_rec && in_focus_row(lv, world.apply(object_floor_offset(*obj)), level_height))
-        shadow_rec->cells.push_back(make_shadow_receiver(*mesh, cell.cell_index,
+        shadow_rec->receive(make_shadow_receiver(*mesh, cell.cell_index,
             shadow_plane_transform(lv, *obj, lv.lift), obj, vec2{u0, v0}, vec2{u1, v1}, albedo_tex,
             object_floor_offset(*obj), vis.shown));
     }
+    frame.volumes = nullptr;
   });
 
   if (measured) {

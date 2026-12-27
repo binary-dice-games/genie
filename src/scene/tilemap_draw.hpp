@@ -23,6 +23,8 @@ namespace bdg::genie {
 
 class asset_manager;
 class atlas_asset;
+class cull_volume_set;
+class map_cull;
 class tilemap_component;
 class tileset_asset;
 struct tile_def;
@@ -52,6 +54,9 @@ struct face_view {
   /// Side view: faces reaching nearer than this turned depth are hidden
   /// (`view_2d::near_row`).
   std::optional<float> near_row{};
+  /// What the cull volumes leave of the map (spec/67_cull_volumes): faces of
+  /// opacity 0 are left out. Null: everything.
+  const map_cull* cull = nullptr;
 };
 
 /// @brief World AABB of chunk @p chunk of @p map, grown by the map's
@@ -81,11 +86,12 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager);
  *        one `kTilemapTileCell` per visible non-empty tile on `YSort`/`Axis`
  *        layers (tiles whose image rect
  *        misses @p visible_world are dropped). The chunks found per object
- *        go to @p visibility.
+ *        go to @p visibility. Faces that @p volumes hide get no entry of
+ *        their own.
  */
 void expand_tilemap_cells(
     layer& lyr, std::vector<mesh_cell_ref>& cells, const rect& visible_world, tilemap_visibility& visibility,
-    const face_view& faces = {});
+    const face_view& faces = {}, const cull_volume_set* volumes = nullptr);
 
 /// @brief Local-space rectangle tile image @p image_px (atlas pixels)
 ///        covers at cell @p c (DESIGN 6.5): scaled by

@@ -34,6 +34,10 @@
 #include <unordered_map>
 #include <vector>
 
+namespace bdg::genie {
+class cull_volume_set;
+} // namespace bdg::genie
+
 namespace bdg::genie::viewport {
 
 using namespace bdg::bison;
@@ -228,13 +232,14 @@ inline constexpr float kTurnedCullMargin = 256.0f;
 ///        the overlay on top, first).
 /// @p accept, if given, is asked before an object is tested at all.
 /// @p visited, if given, counts the cells looked at (tests).
-/// @p cut, if given and hiding, leaves out what it hides.
+/// @p cut, if given and hiding, leaves out what it hides, as do the cull
+/// volumes @p volumes (spec/67_cull_volumes).
 /// @return The winning object, or `nullptr` if nothing solid is under the
 ///         point.
 object* find_object_at_point(context& gs, scene& sc, const view_2d& base, vec2 screen_point,
                              const std::function<bool(object&)>& accept = {},
                              vec2* hit_layer_point = nullptr, size_t* visited = nullptr,
-                             const slice_cut* cut = nullptr);
+                             const slice_cut* cut = nullptr, const cull_volume_set* volumes = nullptr);
 
 /// @brief Publishes `pointer_enter`/`pointer_exit`/`pointer_click` for the
 ///        topmost object under the mouse whose scripts define a pointer

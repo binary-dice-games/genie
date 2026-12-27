@@ -50,6 +50,7 @@ struct shadow_caster {
   float uv_u0 = 0, uv_u1 = 1;  ///< Texture u at `u0` / `u1`.
   float uv_v_bottom = 1, uv_v_top = 0; ///< Texture v at `z_bottom` / `z_top`.
   ImTextureID albedo{};        ///< Image whose alpha is the silhouette.
+  float alpha = 1.0f;          ///< How opaque the card is drawn: a fading one casts a fading shadow.
 };
 
 /// @brief A drawn sprite cell, recorded in draw order. Upright cells hide the
@@ -73,6 +74,8 @@ struct shadow_receiver {
   /// front (view space). Anything but (1, 0) is a wall of an isometric view:
   /// @p world and @p local are then in the wall's own plane, x along the axis.
   vec2 axis{1.0f, 0.0f};
+  /// How opaque the cell is drawn: scales what it hides and what falls on it.
+  float alpha = 1.0f;
 };
 
 /// @brief Everything recorded for one layer, in that layer's draw order.
@@ -80,6 +83,13 @@ struct shadow_layer {
   view_2d view;                       ///< The layer's view (world -> clip).
   std::vector<shadow_caster> casters; ///< Casters in reach of the viewport.
   std::vector<shadow_receiver> cells; ///< Drawn cells, back to front.
+  float object_alpha = 1.0f;          ///< Opacity of the object being recorded.
+
+  /// @brief Records @p cell of the current object, itself drawn at @p alpha.
+  void receive(shadow_receiver cell, float alpha = 1.0f) {
+    cell.alpha = object_alpha * alpha;
+    cells.push_back(cell);
+  }
 };
 
 /// @brief A selected shadow light.

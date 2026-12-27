@@ -29,6 +29,7 @@
 #if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
 
 namespace bdg::genie {
+class cull_volume_set;
 class tilemap_component;
 } // namespace bdg::genie
 
@@ -215,6 +216,9 @@ class frame_builder {
   aux_recorder aux;                ///< Read by append_quad() while aux data is on.
   draw_stats* stats = nullptr;     ///< Gathered into while set.
   std::optional<slice_cut> cut;    ///< Set while a Scene view slices the grid.
+  /// The cull volumes of the layer being drawn (spec/67_cull_volumes), for
+  /// the faces of maps; objects fade through set_fade(). Null: none.
+  const cull_volume_set* volumes = nullptr;
   tile_edge_overlay edges;         ///< Set while a Scene view draws tile edges.
 
   /// @brief Starts a frame: empties both lists (keeping their storage) and

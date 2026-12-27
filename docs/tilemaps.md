@@ -495,7 +495,8 @@ everywhere, for a low quality setting. The performance window counts the
 
 With a **Vision Map** on the map object, `tile_property(x, y, name)` also
 answers `visible`, `explored` and `illuminated` for any cell. See
-[visibility.md](visibility.md).
+[visibility.md](visibility.md). To open a building the player walks into, see
+[cull_volumes.md](cull_volumes.md).
 
 ## Scripts and MCP
 

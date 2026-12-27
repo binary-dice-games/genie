@@ -937,6 +937,14 @@ bool editor_manager::post_preview() const {
   return post_preview_.load(std::memory_order_relaxed);
 }
 
+void editor_manager::set_cull_preview(bool on) {
+  cull_preview_.store(on, std::memory_order_relaxed);
+}
+
+bool editor_manager::cull_preview() const {
+  return cull_preview_.load(std::memory_order_relaxed);
+}
+
 void editor_manager::set_post_solo_slot(int32_t slot) {
   post_solo_slot_.store(slot, std::memory_order_relaxed);
 }

@@ -180,6 +180,7 @@ class editor_shell : public wish::form {
     toggle_gizmo_space, ///< toolbar Local/Global
     toggle_grid,
     toggle_snap, ///< toolbar Snap to Grid
+    toggle_cull_preview, ///< View > Preview Cull Volumes (spec/67_cull_volumes)
     toggle_post_preview, ///< View > Preview Post-Processing (spec/34_post_processing)
     toggle_nav_overlay,
     toggle_physics_overlay,

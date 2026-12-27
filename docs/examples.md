@@ -21,6 +21,7 @@ The app has no content of its own. With no `--project`, it opens a
 ./build/app/genie --renderer sdl3_gl               # OpenGL instead of Vulkan
 ./build/app/genie --list_scenes                    # print the project's scenes
 ./build/app/genie --mode game --scene scenes/persistence.scene   # save/load demo
+./build/app/genie --mode game --scene scenes/cull_volumes.scene  # a house that opens (T: one room only)
 ```
 
 In editor mode the app first bakes any stale source assets of the project

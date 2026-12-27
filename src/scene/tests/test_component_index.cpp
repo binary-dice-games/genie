@@ -486,8 +486,8 @@ TEST_F(ComponentIndexTest, RaisedObjectsAreFoundWhereTheyAreDrawn) {
 TEST_F(ComponentIndexTest, RemovingSubtreesKeepsTheOrderOfTheRest) {
   auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   std::vector<std::shared_ptr<genie::object>> objects;
-  const key_t names[] = {"a"_key, "b"_key, "c"_key, "d"_key, "e"_key};
-  for (const key_t name : names) {
+  const bison::key_t names[] = {"a"_key, "b"_key, "c"_key, "d"_key, "e"_key};
+  for (const bison::key_t name : names) {
     objects.push_back(make_object_with_pose());
     game_layer->add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(objects.back())});
   }

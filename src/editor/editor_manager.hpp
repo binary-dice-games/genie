@@ -832,6 +832,11 @@ class editor_manager : public bison::dynamic {
   void set_post_preview(bool on);
   bool post_preview() const;
 
+  /// @brief Whether Scene views hide what the cull volumes in effect hide,
+  ///        without fades (spec/67_cull_volumes). Not saved; off by default.
+  void set_cull_preview(bool on);
+  bool cull_preview() const;
+
   /// @brief Debug view "solo up to here": cameras run only their effect
   ///        slots `0..slot` (-1, the default, runs them all). Transient.
   void set_post_solo_slot(int32_t slot);
@@ -1014,6 +1019,7 @@ class editor_manager : public bison::dynamic {
   std::array<scene_view_state, kMaxSceneViews> views_;
   std::atomic<int32_t> active_view_{0};
   std::atomic<bool> post_preview_{false};
+  std::atomic<bool> cull_preview_{false};
   std::atomic<bool> game_debug_tools_{false};
   std::atomic<int32_t> post_solo_slot_{-1};
   /// Explicitly initialized in the constructor, same reasoning as

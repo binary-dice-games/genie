@@ -29,6 +29,7 @@
   "step": "skip_next",
   "shader": "gradient",
   "atlas": "grid_view",
+  "cull_volume": "visibility_off",
   "font": "font_download",
   "component": "extension",
   "navigation": "route",

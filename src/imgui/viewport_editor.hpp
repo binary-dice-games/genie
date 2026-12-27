@@ -14,6 +14,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_layout.hpp"
+#include "src/imgui/cull_volume_gizmo.hpp"
 #include "src/imgui/light_gizmo.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/math/view_2d.hpp"
@@ -122,6 +123,7 @@ enum class gizmo_handle {
   bone_move, ///< Move the joint itself.
   rect_edit, ///< Rect tool: a UI element's edge, corner or body.
   light_edit, ///< Light gizmo: a radius, angle, aim or elevation handle.
+  cull_volume_edit, ///< Cull volume gizmo: a face of the box.
 };
 
 /// @brief One object a gizmo drag transforms, with its pre-drag pose.
@@ -211,6 +213,13 @@ class gizmo_drag_state : public bison::userdata {
   sun_shape sun_start{};
   float light_start_raw[5]{}; ///< range, inner_range, outer_angle, inner_angle, elevation.
   float light_start_rotation = 0.0f;
+  // Cull volume gizmo drag: the dragged face, how far it moves on screen per
+  // world unit, and the box and its fields when it began.
+  box_face box_part = box_face::none;
+  vec2 box_travel{};
+  cull_box box_start{};
+  vec3 box_start_size{};
+  vec3 box_start_offset{};
   /// World position under the cursor at the moment the drag began.
   vec2 start_mouse_world{};
   /// Where the gizmo was when the drag began (the pivot for move/rotate/
@@ -399,6 +408,22 @@ void commit_rect_drag(gizmo_drag_state& state, context& gs);
 ///        when it has a Point or Directional `LightComponent` on an unlocked
 ///        layer, the "Lights" gizmos are shown and the editor is not playing.
 object* light_gizmo_target(context& gs, light_component** light_out = nullptr);
+
+/// @brief The selected object, when it has a `CullVolumeComponent` the gizmo
+///        may edit (unlocked layer, "Cull Volumes" gizmos shown, not playing).
+object* cull_volume_gizmo_target(context& gs, cull_volume_component** volume_out = nullptr);
+
+/// @brief Draws the box of @p volume, a handle on each face and an outline of
+///        every tile face it holds.
+void draw_cull_volume_gizmo(ImDrawList* dl, const view_2d& base, scene& sc, object& obj,
+    const cull_volume_component& volume, box_face active);
+
+/// @brief Starts dragging the face whose handle is under @p mouse, if any.
+bool try_begin_cull_volume_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse);
+/// @brief Applies the drag to the component live (no undo yet).
+void update_cull_volume_drag(gizmo_drag_state& state, context& gs);
+/// @brief Ends the drag: `"size"` and `"offset"` become one undo step.
+void commit_cull_volume_drag(gizmo_drag_state& state, context& gs);
 
 /// @brief The view the light gizmo of @p obj is drawn and dragged in: the
 ///        floor, or from the side the view plane. There a Point light's stands

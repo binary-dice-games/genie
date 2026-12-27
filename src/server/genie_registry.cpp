@@ -75,6 +75,7 @@
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/cull_volume_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/light_component.hpp"
@@ -151,6 +152,7 @@ void register_engine_classes() {
   register_occluder_component();
   register_vision_components();
   register_vision_map_component();
+  register_cull_volume_components();
   register_camera_component();
   register_text_component();
   register_ui_components();

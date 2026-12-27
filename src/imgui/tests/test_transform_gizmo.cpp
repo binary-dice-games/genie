@@ -26,6 +26,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/scene/cull_volume_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/sprite_component.hpp"
@@ -1578,6 +1579,73 @@ TEST_F(ViewGizmoTest, DraggingARaisedLightsAngleFollowsTheMouse) {
   show(kTop, genie::transform_tool::none);
   drag(kPivotX + 42.4f, kPivotY - 42.4f, kPivotX + 60.0f, kPivotY);
   EXPECT_NEAR(light->get_as<float>("outer_angle"_key, 0.0f), 180.0f, 1.0f);
+}
+
+// ── Cull volumes (spec/67_cull_volumes DESIGN section 5) ─────────────────────
+
+TEST_F(ViewGizmoTest, DraggingACullVolumesFaceIsOneUndoStepAndSnaps) {
+  auto volume = dynamic::instantiate<genie::cull_volume_component>("genie"_key, "CullVolumeComponent"_key);
+  (*volume)["size"_key] = std::vector<float>{80.0f, 40.0f, 60.0f};
+  object_a().set_component("CullVolumeComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(volume)});
+  ctx_->editor_manager->enter_edit_mode(*ctx_);
+  show(kTop, genie::transform_tool::none);
+  // The box as drawn: 80 wide, its floor 40 deep, 60 up. The
+  // handles of the x faces reach over the sides.
+  expect_box(drawn(IM_COL32(255, 110, 110, 255)), 53, 20, 147, 120, 3.0f);
+
+  const auto near_vec = [](const genie::vec3& got, genie::vec3 want) {
+    EXPECT_NEAR(got.x, want.x, 0.01f);
+    EXPECT_NEAR(got.y, want.y, 0.01f);
+    EXPECT_NEAR(got.z, want.z, 0.01f);
+  };
+  // The +x face's handle, half way up.
+  drag(140.0f, 70.0f, 157.0f, 70.0f);
+  near_vec(volume->size(), {97.0f, 40.0f, 60.0f});
+  near_vec(volume->offset(), {8.5f, 0.0f, 0.0f});
+  EXPECT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  near_vec(volume->size(), {80.0f, 40.0f, 60.0f});
+  near_vec(volume->offset(), {});
+  EXPECT_FALSE(ctx_->editor_manager->can_undo());
+
+  // Heights snap to quarters of the 20 px cell.
+  ctx_->editor_manager->set_snap_to_grid(true);
+  drag(100.0f, 40.0f, 100.0f, 33.0f);
+  near_vec(volume->size(), {80.0f, 40.0f, 65.0f});
+  near_vec(volume->offset(), {});
+  // A click does not snap.
+  drag(140.0f, 67.5f, 140.0f, 67.5f);
+  near_vec(volume->size(), {80.0f, 40.0f, 65.0f});
+
+  // Hidden with its category, and while playing.
+  ctx_->editor_manager->set_gizmo_category_visible("Cull Volumes", false);
+  show(kTop, genie::transform_tool::none);
+  EXPECT_FALSE(drawn(IM_COL32(255, 110, 110, 255)));
+}
+
+TEST_F(GizmoTest, TheCullVolumePreviewHidesFromDrawingAndClicks) {
+  auto holder = genie::object::create("Volume");
+  auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
+  holder->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
+  auto volume = dynamic::instantiate<genie::cull_volume_component>("genie"_key, "CullVolumeComponent"_key);
+  holder->set_component("CullVolumeComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(volume)});
+  ctx_->scene_manager->find("GizmoScene"_key)->for_each_layer_ordered([&](bison::key_t, genie::layer& l) {
+    l.add_object("Volume"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(holder)});
+  });
+  ctx_->editor_manager->set_gizmo_category_visible("Cull Volumes", false); // no icon in the way
+  const auto click = [&] {
+    ctx_->editor_manager->clear_selection();
+    frame(local_to_screen(kPivotX, kPivotY), false);
+    frame(local_to_screen(kPivotX, kPivotY), true);
+    frame(local_to_screen(kPivotX, kPivotY), false);
+    return ctx_->editor_manager->current_selection().has_value();
+  };
+  frame(ImVec2(-1.0f, -1.0f));
+  EXPECT_FALSE(ctx_->editor_manager->cull_preview());
+  EXPECT_TRUE(click());
+  ctx_->editor_manager->set_cull_preview(true);
+  EXPECT_FALSE(click());
+  (*volume)["enabled"_key] = false; // at once: the preview has no fades
+  EXPECT_TRUE(click());
 }
 
 TEST_F(ViewGizmoTest, TheNearRadiusOfAViewerLiesOnTheGround) {

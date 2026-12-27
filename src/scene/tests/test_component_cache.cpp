@@ -20,7 +20,7 @@ namespace {
 
 template <class T>
 std::shared_ptr<T> make(const char* klass) {
-  return std::static_pointer_cast<T>(dynamic::instantiate<T>("genie"_key, key_t{klass}));
+  return std::static_pointer_cast<T>(dynamic::instantiate<T>("genie"_key, bdg::bison::key_t{klass}));
 }
 
 dynamic_ptr erased(const std::shared_ptr<genie::component>& c) {
