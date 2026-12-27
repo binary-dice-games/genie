@@ -26,6 +26,18 @@ Priorities: **P0** fix now, **P1** limits scenes of about 1,000 visible or
 Effort: **S** under a day, **M** a few days, **L** more than a week, for a
 person who knows the code.
 
+## Status
+
+As of 2026-12-27: 36 findings are done, 1 is discarded (REN-6, D7) and 16 are
+left. Each finding's heading is tagged `[DONE]`, `[DISCARDED]` or `[TODO]`, and
+a `[TODO]` one starts with what is left of it.
+
+| Priority | Left to do |
+|---|---|
+| P1 | REN-3, LGT-2, CLN-4 |
+| P2 | GPU-4, GPU-5, CPU-6, CPU-8, LGT-4, AST-1, AST-3, AST-4 |
+| P3 | REN-8, CPU-9, LGT-5, AST-5, CLN-2 |
+
 ## 1. Summary
 
 The deferred pipeline is sound and small demo scenes run well. Three things
@@ -199,7 +211,7 @@ A *run* is a sequence of quads with an equal `geometry_batch_key`
 
 ## 4. Defects
 
-### BUG-1 `sdl3_gpu` submits two command buffers per draw; memory grows until it crashes
+### BUG-1 `sdl3_gpu` submits two command buffers per draw; memory grows until it crashes [DONE]
 
 **Priority:** P0 **Effort:** S **Risk:** low
 
@@ -266,7 +278,7 @@ frames, read the target back, and check the pixels and that a new counter
 `gpu_submits` stays at or below 3 per frame. Add that counter to the performance
 panel: it would have shown this at once.
 
-### BUG-2 Raised objects are culled at their floor position
+### BUG-2 Raised objects are culled at their floor position [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -293,7 +305,7 @@ is. Put it in one function that all four callers use. `pose_component::set_z()`
 **Tests:** a layer test for the range, and a render test like the scene above, in
 the top-down, isometric and turned views.
 
-### BUG-3 Only 16 lights are used, and which 16 ignores the view
+### BUG-3 Only 16 lights are used, and which 16 ignores the view [DONE]
 
 **Priority:** P1 **Effort:** S. See LGT-1 for the change.
 
@@ -307,7 +319,7 @@ nothing. The order is that of the object map's keys, not of the Hierarchy: with
 16 far lights the near one happened to survive, with 40 it did not. Nothing is logged:
 `st_lights64` drops 49 lights silently.
 
-### BUG-4 `--max_fps=0` runs at 1 frame per second
+### BUG-4 `--max_fps=0` runs at 1 frame per second [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -318,7 +330,7 @@ wish's `set_max_fps()` (`server.hpp:118-123`), which raises anything below 1 to 
 **Change:** in genie, pass a very large value for 0, or let wish accept 0.
 **Test:** the effective cap for 0, 1 and 60.
 
-### BUG-5 Thumbnails give up after 240 frames, however short the frames are
+### BUG-5 Thumbnails give up after 240 frames, however short the frames are [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -358,7 +370,7 @@ batch[] {state id, first quad, quad count, texture slots, scissor}     REN-1, RE
 backend
 ```
 
-### REN-1 A batch key allocates twice per quad
+### REN-1 A batch key allocates twice per quad [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -387,7 +399,7 @@ sprites with labels (driver included).
 each kind of difference breaks; order is kept; no allocation in the second of
 two equal frames.
 
-### REN-2 Several textures per batch, and text in the sprite batch
+### REN-2 Several textures per batch, and text in the sprite batch [DONE]
 
 **Priority:** P1 **Effort:** M **Risk:** medium (shaders on every backend)
 **Needs:** GPU-1; better after REN-1 and CLN-6
@@ -449,7 +461,9 @@ with the setting at 1 and 16, and check the draw counts; sprites and two
 differently outlined labels interleaved; a motion-blur camera over two atlases
 (the aux pass). `tests/test_demo_lighting.cpp` must not change.
 
-### REN-3 Keep a flat render list; stop reading objects per frame
+### REN-3 Keep a flat render list; stop reading objects per frame [TODO]
+
+**Left:** all of it.
 
 **Priority:** P1 **Effort:** L **Risk:** medium **Needs:** CPU-5 first (cheaper,
 gives much of the gain)
@@ -503,7 +517,7 @@ struct render_item {
 with a build of the list from nothing. Add a debug check that rebuilds all items
 and asserts equality, on in tests. `genie_bench_sprites` for the numbers.
 
-### REN-4 Vertices of 56 bytes, 14 floats
+### REN-4 Vertices of 56 bytes, 14 floats [DONE]
 
 **Priority:** P2 **Effort:** S **Risk:** low **Needs:** REN-2 (same shaders)
 
@@ -518,7 +532,7 @@ needs `ushort2_norm`, `ubyte4_norm` and `uint1`; all exist in SDL_GPU and GLES 3
 `aux_vertex` (6031) repeats position, uv and alpha: bind the geometry vertices plus
 a second stream with only velocity, depth and mask.
 
-### REN-5 Every visible text is laid out every frame
+### REN-5 Every visible text is laid out every frame [DONE]
 
 **Priority:** P2 **Effort:** M **Risk:** low
 
@@ -536,7 +550,7 @@ insert texts in the quad tree like sprites.
 **Tests:** a counter of layouts: zero in the second frame of an unchanged text, one
 after changing each key part; glyph atlas rebuild.
 
-### REN-6 Tilemaps rebuild their visible tiles every frame
+### REN-6 Tilemaps rebuild their visible tiles every frame [DISCARDED]
 
 **Priority:** P2 **Effort:** M **Risk:** medium
 
@@ -558,7 +572,7 @@ the per-tile result there, not the order.
 Not measured with a large map: the demo maps draw at most 83 cells. **Add a stress
 scene first** (a 256 x 256 map, zoomed out).
 
-### REN-7 Particles are copied and sorted per emitter per frame
+### REN-7 Particles are copied and sorted per emitter per frame [DONE]
 
 **Priority:** P3 **Effort:** S
 
@@ -569,7 +583,9 @@ a ring so they are sorted already, resolve each image once per frame number, and
 write vertices directly. `add_emitter_cells()` (324) adds every emitter of the layer,
 wherever it is: keep a bounds rect per emitter while simulating, and cull with it.
 
-### REN-8 Look back for a compatible run
+### REN-8 Look back for a compatible run [TODO]
+
+**Left:** all of it, if measurements of a real game ask for it.
 
 **Priority:** P3 **Effort:** S **Needs:** REN-2
 
@@ -578,7 +594,7 @@ none of the quads drawn since. After REN-2 only custom shaders, UI masks and mor
 than 16 textures still break runs, so do this only if measurements of a real game
 ask for it. Bound the search (4 runs, one bounding box each).
 
-### REN-9 Picking tests the whole screen
+### REN-9 Picking tests the whole screen [DONE]
 
 **Priority:** P2 **Effort:** S **Risk:** low
 
@@ -600,7 +616,7 @@ clicked, for ever: keep alpha only, one bit per pixel, and bound the cache.
 
 ## 6. Render backends, shaders and passes
 
-### GPU-1 An interface for one upload and many draws
+### GPU-1 An interface for one upload and many draws [DONE]
 
 **Priority:** P1 **Effort:** M **Risk:** medium **Decided:** D1, yes
 
@@ -628,7 +644,7 @@ first quad and the count. `draw_gpu()` stays for full-screen passes and tests.
   respecifies the vertex, index and uniform buffers on every draw.
 - Shadow stamps (`shadow_pass.cpp`) and the aux pass use the same calls.
 
-### GPU-2 Pipeline descriptions are rebuilt and hashed byte by byte
+### GPU-2 Pipeline descriptions are rebuilt and hashed byte by byte [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -652,7 +668,7 @@ builder replaces about 8 copies of the `#if GPU / GL` block (CLN-5).
 **Tests:** `create_gpu_pipeline()` calls per frame are zero after the first frame;
 a shader reload makes a new pipeline; a failing one is reported once.
 
-### GPU-3 GL state is set again for every draw
+### GPU-3 GL state is set again for every draw [DONE]
 
 **Priority:** P2 **Effort:** S **Risk:** low
 
@@ -667,7 +683,9 @@ instead of changing texture parameters. Set sampler uniforms once after linking.
 rebinds pipeline and buffers each time. After REN-2 this matters for few draws,
 which is why it is P2.
 
-### GPU-4 The lighting shader does all its work for every pixel
+### GPU-4 The lighting shader does all its work for every pixel [TODO]
+
+**Left:** the early returns are in. Not done: the shader variants of steps 2 and 3. Step 4 (light tiles) is part of LGT-5.
 
 **Priority:** P2 **Effort:** M **Risk:** medium **Needs:** CLN-6
 
@@ -694,7 +712,9 @@ the time, carries over).
 **Tests:** the lighting demos on both backends must stay pixel-identical; a scene
 with one tall sprite at the edge of a light's range for the two-point rule.
 
-### GPU-5 Passes that can shrink or merge
+### GPU-5 Passes that can shrink or merge [TODO]
+
+**Left:** unlit overlays are drawn straight into the lit target. Not done: packing the aux pass (optional), a lighting variant without lights, keeping the post chain plan, the allocations in `sdl3_gpu`'s `begin_gpu_pass()`.
 
 **Priority:** P2 **Effort:** M
 
@@ -721,7 +741,7 @@ already knows when the answer can change: `scene::component_generation()`
 (`src/scene/scene.cpp:217`) changes when an object or component is added, removed or
 moved to another layer.
 
-### CPU-1 The id index is rebuilt three times per frame
+### CPU-1 The id index is rebuilt three times per frame [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -749,7 +769,7 @@ generation.
 **Tests:** find by id after spawn, destroy, reparent, layer move, undo and redo,
 prefab update, scene reload; a counter shows no rebuild in an idle frame.
 
-### CPU-2 Every sprite of every scene is synchronized each frame
+### CPU-2 Every sprite of every scene is synchronized each frame [DONE]
 
 **Priority:** P1 **Effort:** M **Risk:** medium
 
@@ -775,7 +795,7 @@ It only measures the cost.
 **Tests:** one per trigger above, comparing pivot, metrics and occluder with a full
 synchronization; an idle scene processes no sprites.
 
-### CPU-3 The scene is walked for scripts every tick
+### CPU-3 The scene is walked for scripts every tick [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -801,7 +821,7 @@ per instance when the class loads.
 **Tests:** the scripting suite, plus: slot added at run time, slot replaced, object
 spawned and destroyed inside a callback, scene switch, script reload.
 
-### CPU-4 Index order sorts all top-level objects each frame
+### CPU-4 Index order sorts all top-level objects each frame [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -822,7 +842,7 @@ editor and that test write the field directly today). `sort_cells()` also uses t
 **Tests:** reorder siblings in the Hierarchy, undo, spawn, and compare with a full
 sort; `genie_bench_sprites`.
 
-### CPU-5 `find_component()` is a hash lookup and a cast on the hot path
+### CPU-5 `find_component()` is a hash lookup and a cast on the hot path [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low
 
@@ -844,7 +864,9 @@ instead of 12% of the frame.
 **Tests:** add, replace, remove and load each kind; an alias subclass; a copied object
 must not inherit the pointers.
 
-### CPU-6 An object with a pose and a sprite takes about 22 KB
+### CPU-6 An object with a pose and a sprite takes about 22 KB [TODO]
+
+**Left:** option 1, with its memory check. Options 2 and 3 are not approved (D3).
 
 **Priority:** P2 **Effort:** L **Risk:** high **Decided:** D3, option 1 only
 
@@ -870,7 +892,7 @@ Any bison change must keep `field*` stable: wish and genie cache these pointers.
 **Tests:** a memory check in `tests/bench` (bytes per object for 10,000 sprites), so
 the number is tracked.
 
-### CPU-7 Configuration is read by string while rendering
+### CPU-7 Configuration is read by string while rendering [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -880,7 +902,9 @@ the number is tracked.
 `loading.budget_ms`. Read them into a `render_settings` struct, refreshed when the
 configuration changes (add a revision counter to `config`).
 
-### CPU-8 Smaller per-frame costs
+### CPU-8 Smaller per-frame costs [TODO]
+
+**Left:** only the stack frame of `render_viewport_deferred()` (13 KB), which goes away with CLN-4. The other rows are done.
 
 **Priority:** P2 **Effort:** S each
 
@@ -896,7 +920,9 @@ configuration changes (add a revision counter to `config`).
 `remove_subtree_components()` must keep the component order if anything relies on it:
 the light order (BUG-3) does today.
 
-### CPU-9 The session is locked while it renders
+### CPU-9 The session is locked while it renders [TODO]
+
+**Left:** all of it; it needs REN-3.
 
 **Priority:** P3 **Effort:** L
 
@@ -907,7 +933,7 @@ the lock, release it, then build and submit. Do not start this before REN-3.
 
 ## 8. Lights and shadows; assets and memory
 
-### LGT-1 Choose lights by relevance
+### LGT-1 Choose lights by relevance [DONE]
 
 **Priority:** P1 **Effort:** S **Risk:** low **Decided:** D2, drop the weakest
 
@@ -929,7 +955,9 @@ Fixes BUG-3. **Where:** `genie_ui_renderer.cpp:8537-8685`.
 by pixel; 20 lights in view keep the 16 strongest; the selection is stable while
 the camera moves slowly.
 
-### LGT-2 Shadow stamps cost casters x lights x receivers
+### LGT-2 Shadow stamps cost casters x lights x receivers [TODO]
+
+**Left:** rejection before projecting, the reused rows, the batching of erases and stamps, the smaller vertex and the draw counter are in. Not done: texture slots for the stamps (step 3) and ground stamps kept between frames (step 4). `st_shadow4` takes 3.8 ms against a target of 3.
 
 **Priority:** P1 **Effort:** M **Risk:** medium
 
@@ -958,7 +986,7 @@ projects the caster strip by strip, and only then compares bounds.
 **Target:** under 3 ms of CPU for `st_shadow4`.
 **Tests:** pixel-identical shadow demos, `st_shadow4` compared before and after.
 
-### LGT-3 Occluders are scanned per light
+### LGT-3 Occluders are scanned per light [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -970,7 +998,9 @@ row cache of its own. **Change:** a real index: world edges per occluder, cached
 it moves, in a quad tree or a grid; one instance per layer shared by lights, sight
 and overlay.
 
-### LGT-4 The occlusion map and the sight window
+### LGT-4 The occlusion map and the sight window [TODO]
+
+**Left:** rows are keyed by light id, and the sight window is kept while nothing changes (it already was before this review). Not done: uploading only the changed rows, using the occluder index's state instead of gathering and hashing edges each frame, measuring the sight window.
 
 **Priority:** P2 **Effort:** S
 
@@ -986,7 +1016,9 @@ and overlay.
   measure in a fog-of-war scene; keep the last result while viewers, map and camera
   stand still.
 
-### LGT-5 More than 16 lights
+### LGT-5 More than 16 lights [TODO]
+
+**Left:** all of it, when a game needs it (D2).
 
 **Priority:** P3 **Effort:** L **Decided:** D2, not now
 
@@ -996,7 +1028,9 @@ small) or screen tiles with a list of lights each (keeps one pass). Light quads 
 this renderer: they use the batching of REN-2, and the G-buffer has all they need.
 Occlusion and the 4 shadow channels keep their limits. Decide when a game needs it.
 
-### AST-1 Textures are decoded twice when a scene loads
+### AST-1 Textures are decoded twice when a scene loads [TODO]
+
+**Left:** the header-only check and the 64 MB bound are in. Not done: an image first used on the render thread is still decoded there.
 
 **Priority:** P2 **Effort:** S
 
@@ -1010,7 +1044,7 @@ The render thread still decodes on first use (`sdl3_gpu_renderer.cpp:474`), for 
 set by scripts and spawned prefabs: a hitch. Return the white texture and load in
 the background, as `scene_loader` does.
 
-### AST-2 Textures are never released
+### AST-2 Textures are never released [DONE]
 
 **Priority:** P2 **Effort:** M **Decided:** D6, yes
 
@@ -1025,7 +1059,9 @@ all textures (D6).
 **Tests:** switch between two scenes with different atlases 10 times and check that
 resident texture memory stays bounded and that both draw correctly.
 
-### AST-3 Reading an asset while it reloads
+### AST-3 Reading an asset while it reloads [TODO]
+
+**Left:** the content generation is in. Not done: swapping immutable content objects, and a run under ThreadSanitizer.
 
 **Priority:** P2 **Effort:** M **Risk:** medium
 
@@ -1039,7 +1075,9 @@ REN-5 and CPU-2 need that generation to know when to refresh.
 
 **Tests:** under ThreadSanitizer: reload an atlas and a font in a loop while drawing.
 
-### AST-4 One thread per asset
+### AST-4 One thread per asset [TODO]
+
+**Left:** `asset_manager` uses a shared pool. Not done: `scene_loader` keeps its own threads.
 
 **Priority:** P2 **Effort:** S
 
@@ -1047,7 +1085,9 @@ REN-5 and CPU-2 need that generation to know when to refresh.
 (`asset_manager.cpp:90`): a scene that names 500 sounds starts 500 threads.
 `scene_loader` has bounded workers: share one pool.
 
-### AST-5 Compressed textures and mip levels
+### AST-5 Compressed textures and mip levels [TODO]
+
+**Left:** all of it, not before a game runs out of memory.
 
 **Priority:** P3 **Effort:** L
 
@@ -1063,7 +1103,7 @@ before a game runs out of memory. If mip levels are added, revisit the explicit
 "No caller" below means: no use in `src`, `app`, `tools`, `projects` or any
 test, checked by name and then by hand (declaration and definition only).
 
-### CLN-1 Remove members and functions with no caller
+### CLN-1 Remove members and functions with no caller [DONE]
 
 **Priority:** P2 **Effort:** S **Risk:** low
 
@@ -1100,7 +1140,9 @@ Unused parameters and leftovers: `(void)owner` in
 missing feature (`add_play_time()`, `set_index_path()`) is worth a look at its
 spec before deleting: the spec may promise it.
 
-### CLN-2 Functions only tests call
+### CLN-2 Functions only tests call [TODO]
+
+**Left:** all of it; the functions are kept for now.
 
 **Priority:** P3 **Effort:** S
 
@@ -1114,7 +1156,7 @@ should move to the test files: `sprite_component::shadow_card_height()`,
 `parse_action_maps_json()` / `_yaml()`, `atlas_from_json()`,
 `shader_from_json()`.
 
-### CLN-3 The SIMD batch math API has no production user
+### CLN-3 The SIMD batch math API has no production user [DONE]
 
 **Priority:** P2 **Effort:** S **Decided:** D4, delete
 
@@ -1132,7 +1174,9 @@ loops of this engine are dominated by hash lookups, allocations and API calls,
 not by arithmetic; once the render list of REN-3 is a flat array, compilers
 vectorize it without hand-written intrinsics.
 
-### CLN-4 Split `genie_ui_renderer.cpp`
+### CLN-4 Split `genie_ui_renderer.cpp` [TODO]
+
+**Left:** the file is split and the draw globals are gone. Not done: dividing `render_viewport_deferred()` (about 1,700 lines) into light collection and passes.
 
 **Priority:** P1 (do it before the REN work) **Effort:** M **Risk:** low if moved verbatim
 
@@ -1155,7 +1199,7 @@ Replace the mutable draw globals (`g_offscreen`, `g_clip`, `g_sight_alpha`,
 object passed by reference. They are set and cleared by scope guards today,
 which hides the data flow and blocks building layers in parallel.
 
-### CLN-5 One implementation of each repeated helper
+### CLN-5 One implementation of each repeated helper [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -1171,7 +1215,7 @@ which hides the data flow and blocks building layers in parallel.
   of one `viewport_render_state` owned by the renderer. Raw-pointer keys then
   disappear with their owner.
 
-### CLN-6 Hand-copied shaders
+### CLN-6 Hand-copied shaders [DONE]
 
 **Priority:** P2 **Effort:** M
 
@@ -1186,7 +1230,7 @@ REN-2, which edit these shaders.
 **Tests:** `tests/test_demo_lighting.cpp` on both backends, plus a screenshot
 comparison between the backends for one scene per shader.
 
-### CLN-7 State kept for several running scenes when one runs
+### CLN-7 State kept for several running scenes when one runs [DONE]
 
 **Priority:** P3 **Effort:** S
 
@@ -1204,7 +1248,7 @@ PLAN files are history and need no rewriting. DESIGN files, `docs/`,
 `README.md`, `CLAUDE.md` and code comments are read as the truth, so these
 mislead agents today.
 
-### DOC-1 `spec/07_rendering/DESIGN.md` describes an older renderer
+### DOC-1 `spec/07_rendering/DESIGN.md` describes an older renderer [DONE]
 
 **Priority:** P1 **Effort:** S. This is the document an agent reads first
 before the REN and GPU work.
@@ -1224,14 +1268,14 @@ contract); `lighting.frag.glsl:7` and `gl_gbuffer_shaders.hpp:127` ("two
 G-buffers"); `gpu_light_uniform` and its shader copy ("four 16-byte groups":
 it is seven, 112 bytes).
 
-### DOC-2 `gpu_pipeline_desc` has two fields for one thing
+### DOC-2 `gpu_pipeline_desc` has two fields for one thing [DONE]
 
 **Priority:** P2 **Effort:** S
 
 `blend_enabled` and `blend_mode` both say how a pipeline blends. Keep
 `blend_mode` with a `none` value, delete `blend_enabled`.
 
-### DOC-3 `spec/INDEX.md` statuses
+### DOC-3 `spec/INDEX.md` statuses [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -1246,7 +1290,7 @@ it is seven, 112 bytes).
   `render_mode` (a legacy field the renderer ignores), row 27 lists the
   `Depth` mode (removed by 56).
 
-### DOC-4 `docs/known-issues.md`
+### DOC-4 `docs/known-issues.md` [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -1260,7 +1304,7 @@ replaces its image table under readers; `font_asset`, `sound_asset` and
 resolved log into a spec or delete it, and leave one entry for the open race.
 Fixing it is AST-3.
 
-### DOC-5 Removed files that living documents still cite
+### DOC-5 Removed files that living documents still cite [DONE]
 
 **Priority:** P3 **Effort:** S
 
@@ -1274,7 +1318,7 @@ Fixing it is AST-3.
 `tilesets.py`. The living documents to fix: DESIGN of 05, 26, 27, 28, 30, 33,
 39, 42 and 50, and `docs/known-issues.md`.
 
-### DOC-6 Undocumented settings
+### DOC-6 Undocumented settings [DONE]
 
 **Priority:** P3 **Effort:** S
 
@@ -1283,7 +1327,7 @@ Read by the code, absent from `docs/`: `editor.dpi_scaling`,
 `scripting.callback_ms`, `scripting.frame_ms`, `scripting.heap_mb`,
 `scripting.max_coroutines`, `scripting.storage_kb`, `vision.max_viewers`.
 
-### DOC-7 `CLAUDE.md` and style rules that do not match the code
+### DOC-7 `CLAUDE.md` and style rules that do not match the code [DONE]
 
 **Priority:** P2 **Effort:** S **Decided:** D5, 120 columns
 
@@ -1299,7 +1343,7 @@ Read by the code, absent from `docs/`: `editor.dpi_scaling`,
   guides, which prefer `bison::synchronized<T>`. State that new genie code uses
   `synchronized<T>` (D5); existing code stays as it is.
 
-### DOC-8 Small text errors
+### DOC-8 Small text errors [DONE]
 
 **Priority:** P3 **Effort:** S
 
@@ -1481,7 +1525,7 @@ Not done:
   missed one draws stale without an error.
 - LGT-2: ground stamps are still rebuilt every frame, and the stamp batches
   have no texture slots (step 3).
-- LGT-4: the occlusion map is uploaded whole and the sight window is not cached.
+- LGT-4: the occlusion map is uploaded whole.
 - GPU-4: the single-light early return is a uniform flag, not a shader variant,
   and the debug views share the shader.
 - GPU-5: no aux-pass packing, no variant without lights, the post chain plan is
@@ -1496,6 +1540,9 @@ Not done:
   and passes. Its stack frame is still 13 KB (CPU-8).
 
 Discarded: REN-6 (D7).
+
+The list above leaves out CPU-6 and the P3 findings. The "Status" section at the
+top has them all.
 
 How it differs from the text above:
 
