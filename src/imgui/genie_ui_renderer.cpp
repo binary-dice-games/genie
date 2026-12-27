@@ -840,7 +840,7 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
           const float r = directional ? ol.max_distance + base_view.visible_rect().max.x - camera.x
                                       : std::max(light.range(), 1.0f);
           const vec2 at = directional ? camera : light_pos;
-          gather_slice_occluder_edges(light_layer,
+          occluders.gather_slice(light_layer,
               grid_index(obj.world_transform().ty, level_height), level_height,
               {0.0f, camera_y + camera_height}, rect{{at.x - r, at.y - r}, {at.x + r, at.y + r}}, ol.edges);
         }
@@ -969,9 +969,11 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   count(perf::counter_id::shadow_lights, static_cast<double>(shadow_lights.size()));
   count(perf::counter_id::shadow_lights_dropped,
       static_cast<double>(shadow_candidates.size() - shadow_lights.size()));
-  // Offscreen thumbnails: a scene with no lights would render black, so give it
-  // a white ambient light.
-  if (offscreen && uniforms.light_count == 0) {
+  // Offscreen thumbnails and prefab editing: neither shows a game scene, and
+  // with no lights it would render black, so give it a white ambient light.
+  const auto* prefab_path = sc->findField<std::string>("prefab_path"_key);
+  const bool prefab_stage = prefab_path && !prefab_path->empty();
+  if ((offscreen || prefab_stage) && uniforms.light_count == 0) {
     gpu_light_uniform& u = uniforms.lights[0];
     u = gpu_light_uniform{};
     u.color_r = u.color_g = u.color_b = 1.0f;

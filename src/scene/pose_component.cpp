@@ -154,20 +154,6 @@ void pose_component::set_scale(float x, float y) {
   mark_owner_dirty();
 }
 
-void pose_component::mark_owner_dirty() const {
-  // The cast is made once per userdata: this runs for every moved object.
-  auto ud = getUserdata();
-  if (ud.get() != owner_ud_held_.get()) {
-    owner_ud_ = dynamic_cast<const component_owner*>(ud.get());
-    owner_ud_held_ = std::move(ud);
-  }
-  if (!owner_ud_ || !owner_ud_->owner)
-    return;
-  object& obj = *owner_ud_->owner;
-  if (layer* owning = obj.owning_layer())
-    owning->mark_dirty(obj);
-}
-
 void register_pose_component() {
   auto proto = dynamic_ptr{"PoseComponent"_rkey, {}};
   (*proto)[dynamic::CLASS].addAttribute(attr<ScriptAlias>("pose"));

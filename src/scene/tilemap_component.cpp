@@ -1122,15 +1122,6 @@ color4 tilemap_component::color() const {
   return f ? static_cast<color4>(color4_field_view(*f)) : color4{1.0f, 1.0f, 1.0f, 1.0f};
 }
 
-void tilemap_component::mark_owner_dirty() const {
-  object* obj = owner();
-  if (!obj)
-    return;
-  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj->getUserdata());
-  if (parent_ud && parent_ud->owning_layer)
-    parent_ud->owning_layer->mark_dirty(*obj);
-}
-
 void tilemap_component::mark_owner_chunks_dirty(const std::vector<tile_coord>& chunks) const {
   object* obj = owner();
   if (!obj)

@@ -1,11 +1,13 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/net/replicator.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/server/genie_registry.hpp"
 
 #include <algorithm>
@@ -511,4 +513,71 @@ TEST_F(ComponentIndexTest, RemovingSubtreesKeepsTheOrderOfTheRest) {
           game_layer->remove_subtree(*before[2]);
       });
   EXPECT_EQ(order, (std::vector<genie::object*>{before[0], before[4]}));
+}
+
+// ── Text culling index (spec/66 REN-5) ──────────────────────────────────────
+
+namespace {
+
+size_t texts_near(genie::layer& lyr, float x) {
+  std::vector<genie::object*> out;
+  lyr.query_texts({{x - 1.0f, -1.0f}, {x + 1.0f, 1.0f}}, out);
+  return out.size();
+}
+
+genie::text_component* add_text(genie::object& obj) {
+  auto text = dynamic::instantiate<genie::text_component>("genie"_key, "TextComponent"_key);
+  auto* raw = text.get();
+  (*text)["width"_key] = 20.0f;
+  (*text)["height"_key] = 10.0f;
+  obj.set_component("TextComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(text)});
+  return raw;
+}
+
+} // namespace
+
+TEST_F(ComponentIndexTest, TheTextIndexFollowsItsTexts) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  lyr->add_object("t"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+
+  auto* text = add_text(*obj); // added after the first build
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 1u);
+  EXPECT_EQ(texts_near(*lyr, 100.0f), 0u);
+
+  auto* pose = dynamic_cast<genie::pose_component*>(obj->find_component("PoseComponent"_key));
+  pose->set_position(100.0f, 0.0f);
+  EXPECT_EQ(texts_near(*lyr, 100.0f), 1u);
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+
+  text->set_box_size(300.0f, 10.0f);
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 1u);
+  ASSERT_TRUE(text->set_pivot({0.0f, 0.5f})); // the box now starts at the object
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+
+  obj->remove_component("TextComponent"_key);
+  EXPECT_EQ(texts_near(*lyr, 200.0f), 0u);
+}
+
+TEST_F(ComponentIndexTest, ARemovedObjectLeavesTheTextIndex) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  add_text(*obj);
+  lyr->add_object("t"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 1u);
+  lyr->remove_subtree(*obj);
+  EXPECT_EQ(texts_near(*lyr, 0.0f), 0u);
+}
+
+// Replication writes component fields directly, and then reports them.
+TEST_F(ComponentIndexTest, AReplicatedTextSizeReachesTheTextIndex) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object_with_pose();
+  add_text(*obj);
+  lyr->add_object("t"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  ASSERT_EQ(texts_near(*lyr, 100.0f), 0u);
+  genie::replicator::write_value(
+      *obj, genie::replicated_field_ref{"TextComponent"_key, "width"_key, false}, bdg::bison::field{300.0f});
+  EXPECT_EQ(texts_near(*lyr, 100.0f), 1u);
 }

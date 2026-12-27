@@ -665,6 +665,7 @@ class tilemap_component : public component {
   ///        cached by `gather_occluder_edges()`. `stamp` identifies the
   ///        tileset state the entries were built for.
   struct occluder_cache {
+    uint64_t instance = 0; ///< Set on first use; tells one map's cache from another's.
     uint64_t stamp = 0;
     std::map<std::pair<int32_t, int32_t>, std::pair<uint64_t, tile_occluder_outline>> chunks;
   };
@@ -741,7 +742,6 @@ class tilemap_component : public component {
   bison::dynamic_ptr page_chunks(const std::string& page) const;
   void store_chunks(const std::string& page, const bison::dynamic_ptr& chunks) const;
   static std::vector<int32_t>* chunk_values(const page_state& state, size_t index);
-  void mark_owner_dirty() const;
   /// @brief Re-indexes only chunks @p chunks of the owner in its layer.
   void mark_owner_chunks_dirty(const std::vector<tile_coord>& chunks) const;
 

@@ -522,6 +522,10 @@ Rebuild is lazy and **incremental**:
   `component_owner`/`object_parent` userdata, which `link_parents()` sets
   for every object and component of a subtree -- also for components
   deserialized with a scene, which `object::set_component()` never saw.
+- **Texts** have a second tree (`layer::query_texts()`, one box per text,
+  spec/66 REN-5), kept current by the same dirty objects. A writer that sets a
+  pose's transform, or a `width`, `height` or `pivot`, as a plain field calls
+  `component::note_field_write()`, as scripts and replication do.
 - **Rebuild pass** runs lazily on next query: walk the dirty set, remove-
   and-reinsert each cell at its current AABB, then clear the dirty set. A
   layer with no dirty cells since its last query is a no-op.

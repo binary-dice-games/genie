@@ -3,6 +3,7 @@
 /// @brief Registers the Object prototype and implements object's
 ///        component/child helpers, world_transform(), and link_parents().
 #include "src/scene/object.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/net/net_attributes.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/scripting/script_attributes.hpp"
@@ -110,10 +111,13 @@ void object::set_component(key_t class_key, dynamic_ptr comp) {
     owner_ud->owner = this;
     comp->setUserdata(std::move(owner_ud));
   }
+  const bool had_text = component_as<text_component>() != nullptr;
   set_collection_entry(*this, "components"_key, class_key, std::move(comp));
   if (auto* owning_layer = find_owning_layer(*this)) {
     owning_layer->invalidate_component_index(/*resync_sprites=*/false);
     owning_layer->queue_sprite_sync(*this);
+    if (had_text || component_as<text_component>())
+      owning_layer->mark_dirty(*this); // the text culling index
   }
 }
 
@@ -181,10 +185,13 @@ void object::components_changed() {
 }
 
 void object::remove_component(key_t class_key) {
+  const bool had_text = component_as<text_component>() != nullptr;
   remove_collection_entry(*this, "components"_key, class_key);
   if (auto* owning_layer = find_owning_layer(*this)) {
     owning_layer->invalidate_component_index(/*resync_sprites=*/false);
     owning_layer->queue_sprite_sync(*this);
+    if (had_text)
+      owning_layer->mark_dirty(*this);
   }
 }
 

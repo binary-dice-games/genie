@@ -13,6 +13,7 @@
 
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/sort_order.hpp"
+#include "src/scene/text_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/scene/tilemap_draw.hpp"
 #include "src/scene/scene.hpp"
@@ -145,10 +146,18 @@ rect layer::cull_rect(const view_2d& view, const rect& world_rect) {
   return view.raised_reach(world_rect, lowest_height_, highest_height_);
 }
 
+void layer::insert_text(object& obj) {
+  if (auto* text = obj.component_as<text_component>()) {
+    const rect box = obj.draw_transform().transform_rect(text->local_rect());
+    text_entries_[&obj] = text_tree_.insert(box, &obj);
+  }
+}
+
 void layer::insert_object_cells(object& obj) {
   const float height = placed_height(obj);
   lowest_height_ = std::min(lowest_height_, height);
   highest_height_ = std::max(highest_height_, height);
+  insert_text(obj);
   // A tilemap indexes one entry per stored chunk
   // (spec/30_tilemaps/DESIGN.md section 4.2).
   if (auto* map = obj.component_as<tilemap_component>()) {
@@ -236,6 +245,10 @@ void layer::forget_object_entries(object& obj) {
   }
   tilemap_entries_.erase(&obj);
   dirty_chunks_.erase(&obj);
+  if (auto it = text_entries_.find(&obj); it != text_entries_.end()) {
+    text_tree_.remove(it->second);
+    text_entries_.erase(it);
+  }
 }
 
 void layer::update_tilemap_chunks(object& obj, const std::set<std::pair<int32_t, int32_t>>& chunks) {
@@ -273,6 +286,9 @@ void layer::rebuild_quad_tree() {
     tilemap_entries_.clear();
     dirty_chunks_.clear();
     dirty_objects_.clear();
+    text_tree_.clear();
+    text_entries_.clear();
+    texts_stale_ = false;
     lowest_height_ = highest_height_ = 0.0f;
     widest_extent_ = 0.0f;
     auto* objects = findField<dynamic_ptr>("objects"_key);
@@ -341,8 +357,10 @@ void layer::invalidate_component_index(bool resync_sprites) {
   component_index_built_ = false;
   // No object came or went, so the id index stays right.
   change_structure([](scene&) {});
-  if (resync_sprites)
+  if (resync_sprites) {
     queue_all_sprite_sync();
+    texts_stale_ = true;
+  }
 }
 
 void layer::drop_removed_components() {
@@ -364,6 +382,17 @@ void layer::rebuild_component_index() {
   if (auto* objects = findField<dynamic_ptr>("objects"_key); objects && *objects)
     (*objects)->forEachChild<object>([this](key_t, object& root_obj) { append_subtree_components(root_obj); });
   component_index_built_ = true;
+}
+
+void layer::query_texts(const rect& world_rect, std::vector<object*>& out) {
+  rebuild_quad_tree();
+  if (texts_stale_) {
+    texts_stale_ = false;
+    text_tree_.clear();
+    text_entries_.clear();
+    for_each_component<text_component>("TextComponent"_key, [this](object& obj, text_component&) { insert_text(obj); });
+  }
+  text_tree_.query(world_rect, out);
 }
 
 std::vector<mesh_cell_ref> layer::query(const rect& world_rect) {

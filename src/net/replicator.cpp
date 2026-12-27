@@ -5,6 +5,7 @@
 #include "src/net/replicator.hpp"
 
 #include "src/logging/genie_log.hpp"
+#include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -634,6 +635,8 @@ void replicator::write_value(object& obj, const replicated_field_ref& ref, const
     }
   }
   (*h)[ref.field] = value;
+  if (auto* comp = dynamic_cast<component*>(h))
+    comp->note_field_write(ref.field);
 }
 
 } // namespace bdg::genie

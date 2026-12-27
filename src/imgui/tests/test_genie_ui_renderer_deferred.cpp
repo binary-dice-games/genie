@@ -1244,16 +1244,8 @@ TEST_F(RenderViewportDeferredTest, LightingPassUniformReflectsLightComponentColo
 
 namespace {
 
-/// Renders build_test_scene() after @p tweak edits its one LightComponent;
-/// returns the lighting pass's decoded uniforms.
-captured_lighting_uniforms render_with_light(
-    genie::context& gs, const std::function<void(genie::light_component&)>& tweak) {
-  build_test_scene(gs);
-  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
-  EXPECT_NE(sc, nullptr);
-  sc->for_each_component<genie::light_component>(
-      "LightComponent"_key, [&](genie::layer&, genie::object&, genie::light_component& l) { tweak(l); });
-
+/// Renders @p gs's test scene; returns the lighting pass's decoded uniforms.
+captured_lighting_uniforms render_lighting(genie::context& gs) {
   auto vp = make_deferred_viewport();
   mock_deferred_renderer renderer;
   ImGui::NewFrame();
@@ -1268,6 +1260,19 @@ captured_lighting_uniforms render_with_light(
   return uniforms;
 }
 
+/// Renders build_test_scene() after @p tweak edits its one LightComponent;
+/// returns the lighting pass's decoded uniforms.
+captured_lighting_uniforms render_with_light(
+    genie::context& gs, const std::function<void(genie::light_component&)>& tweak) {
+  build_test_scene(gs);
+  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
+  EXPECT_NE(sc, nullptr);
+  sc->for_each_component<genie::light_component>(
+      "LightComponent"_key, [&](genie::layer&, genie::object&, genie::light_component& l) { tweak(l); });
+
+  return render_lighting(gs);
+}
+
 } // namespace
 
 TEST_F(RenderViewportDeferredTest, AmbientLightPacksLightTypeTwo) {
@@ -1277,6 +1282,28 @@ TEST_F(RenderViewportDeferredTest, AmbientLightPacksLightTypeTwo) {
   ASSERT_EQ(u.light_count, 1);
   EXPECT_EQ(u.lights[0].light_type, 2);
   EXPECT_NEAR(u.lights[0].intensity, 2.5f, 1e-4f);
+  sa.stop();
+}
+
+// The editor's prefab edit mode: the temporary scene holds the prefab alone.
+TEST_F(RenderViewportDeferredTest, APrefabStageWithoutLightsGetsAWhiteAmbientLight) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context& gs = *sa.ctx;
+  build_test_scene(gs);
+  auto sc = gs.scene_manager->find("DeferredTestScene"_key);
+  genie::object* lamp = nullptr;
+  sc->for_each_component<genie::light_component>(
+      "LightComponent"_key, [&](genie::layer&, genie::object& o, genie::light_component&) { lamp = &o; });
+  ASSERT_NE(lamp, nullptr);
+  lamp->remove_component("LightComponent"_key);
+  EXPECT_EQ(render_lighting(gs).light_count, 0); // a game scene stays dark
+
+  (*sc)["prefab_path"_key] = std::string{"prefabs/hero.prefab"};
+  const auto u = render_lighting(gs);
+  ASSERT_EQ(u.light_count, 1);
+  EXPECT_EQ(u.lights[0].light_type, 2);
+  EXPECT_FLOAT_EQ(u.lights[0].intensity, 1.0f);
   sa.stop();
 }
 

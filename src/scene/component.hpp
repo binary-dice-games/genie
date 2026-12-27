@@ -8,6 +8,8 @@
 
 #include "src/bison/bison_object.hpp"
 
+#include <memory>
+
 namespace bdg::genie {
 
 class object;
@@ -114,6 +116,28 @@ class component : public bison::cloneable_dynamic<component> {
   ///        (`layer::queue_sprite_sync()`), without re-culling it. For a
   ///        write that changes what its sprite shows. No-op when unattached.
   void queue_sprite_sync() const;
+
+  /// @brief Marks the owning object dirty in its layer (`layer::mark_dirty()`),
+  ///        for a write that moves or resizes what it draws: its culling boxes
+  ///        are rebuilt. A plain field write does not do this. No-op when
+  ///        unattached.
+  void mark_owner_dirty() const;
+
+  /// @brief For a generic writer (scripts, replication) that just set field
+  ///        @p key by itself: marks the owner dirty when the field places or
+  ///        sizes what is drawn (a pose's transform and "sort_offset",
+  ///        "width", "height", "pivot").
+  void note_field_write(bison::key_t key) const;
+
+ protected:
+  /// @brief The object this component is attached to, or null. Cheap: the
+  ///        userdata is cast once.
+  object* owner_object() const;
+
+ private:
+  // owner_object()'s memo of the current userdata's cast.
+  mutable std::shared_ptr<bison::userdata> owner_ud_held_;
+  mutable const component_owner* owner_ud_ = nullptr;
 };
 
 /// @brief Marks @p base as a class some component reports as its

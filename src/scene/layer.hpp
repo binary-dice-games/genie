@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -249,6 +250,16 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        rebuilds the index first (see `rebuild_quad_tree()`).
   std::vector<mesh_cell_ref> query(const rect& world_rect);
 
+  /// @brief Appends the objects whose text box (`TextComponent`) may meet
+  ///        @p world_rect to @p out, from a culling index of their own. A box
+  ///        is rebuilt by `mark_dirty()`, like a sprite's: after writing its
+  ///        `"width"`, `"height"` or `"pivot"` call
+  ///        `component::mark_owner_dirty()`.
+  void query_texts(const rect& world_rect, std::vector<object*>& out);
+
+  /// @brief Where `occluders_of_layer()` keeps this layer's occluder edges.
+  std::shared_ptr<class occluder_index>& occluder_cache() { return occluder_cache_; }
+
   /// @brief `query()` into @p out (cleared first), so a per-frame caller can
   ///        reuse its storage. Results come in index order, not hierarchy
   ///        order: callers sort them (`sort_order.hpp`).
@@ -397,6 +408,11 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   quad_tree<mesh_cell_ref> quad_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
   std::unordered_map<object*, std::vector<entry_id>> object_entries_;
+  quad_tree<object*> text_tree_{rect{{-kWorldExtent, -kWorldExtent}, {kWorldExtent, kWorldExtent}}};
+  std::unordered_map<object*, quad_tree<object*>::id_t> text_entries_;
+  bool texts_stale_ = false; ///< Components were written over: index every text again.
+  void insert_text(object& obj);
+  std::shared_ptr<class occluder_index> occluder_cache_;
   std::unordered_set<object*> dirty_objects_;
   std::unordered_set<object*> sprite_sync_;
   bool sprite_sync_all_ = true;

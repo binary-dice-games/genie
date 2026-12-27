@@ -196,6 +196,7 @@ void asset_manager::unload(const std::string& name, key_t klass) {
   if (auto it = lk->find(klass); it != lk->end())
     it->second.erase(key);
   (*by_path_.wlock())[klass].clear();
+  entries_epoch_.fetch_add(1, std::memory_order_acq_rel);
 }
 
 asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
@@ -214,6 +215,7 @@ asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
   auto lk = assets_.wlock();
   (*lk)[klass][key] = a;
   (*by_path_.wlock())[klass].clear();
+  entries_epoch_.fetch_add(1, std::memory_order_acq_rel);
   return a;
 }
 

@@ -309,9 +309,10 @@ The spec 33 screen-space blur is unaffected.
 
 ### 3.6 Gathering occluders and what a light queries
 
-**Implemented as a per-frame gather, not a persistent index** (the plan's
-quad-tree and revision counter were dropped: a layer holds few occluders and
-the row cache already skips unchanged work).
+**Implemented as a kept list of shapes per layer, without a spatial
+structure** (the plan's quad-tree and revision counter were dropped: a layer
+holds few occluders, a query only tests each shape's bounds, and re-sorting a
+tree for moving occluders would cost more than it saves).
 `gather_occluder_edges(layer, bounds, out, first_id)`
 (`src/scene/occluder_index.{hpp,cpp}`) walks the layer's `OccluderComponent`s
 and tilemaps and appends the edges of every shape whose bounds intersect
@@ -326,10 +327,13 @@ and tilemaps and appends the edges of every shape whose bounds intersect
 - `render.occlusion_max_edges` (default 4096) bounds the edges one light
   processes: nearest first (`cap_edges_nearest()`).
 
-A frame with several askers (lights and sight viewers) uses
-`frame_occluders`, which turns each layer's `OccluderComponent`s into edges
-once and filters them per asker (spec/66 LGT-3). It holds world positions, so
-it lives for one frame; tilemap outlines keep their per-chunk cache.
+`occluder_index` (spec/66 LGT-3), one per layer and held by it, keeps the
+world edges of every occluder. Fields can be written without notice, so it
+keeps no dirty flags: it compares what each shape was made from
+(`occluder_outline_inputs`, world transform, mask; for a map, its chunk
+revisions) and rebuilds only what differs. Lights, sight and the editor
+overlay read the same index. A frame with several askers uses
+`frame_occluders`, which compares the components once per layer.
 
 The gather belongs to the scene, not to rendering, so scripts, physics-style
 queries and later line-of-sight checks (section 9) can use it.

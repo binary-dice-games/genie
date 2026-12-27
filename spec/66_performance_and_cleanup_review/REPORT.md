@@ -540,6 +540,10 @@ after changing each key part; glyph atlas rebuild.
 
 **Priority:** P2 **Effort:** M **Risk:** medium
 
+**Discarded** (2026-12-27, D7): about 1,000 visible tiles cost 0.35 ms of
+geometry build, and the cache adds a key that every change to a tile's picture
+would have to reach. The finding is kept below.
+
 `visible_tiles()` (`src/scene/tilemap_draw.cpp:242`) collects, places and sorts all
 visible tiles of a map each frame, and `append_tile_quads()` turns them into quads
 one by one. A full screen of 16-pixel tiles is some 3,600 tiles per layer. The
@@ -1356,7 +1360,7 @@ not a measurement, except where marked.
 
 The project owner accepted every recommendation of this review on 2026-12-26.
 Implement these without asking again. Anything that goes further, above all any
-change to bison, still needs their approval.
+change to bison, still needs their approval. D7 was taken on 2026-12-27.
 
 | ID | Question | Decision |
 |---|---|---|
@@ -1366,6 +1370,7 @@ change to bison, still needs their approval.
 | D4 | Delete the SIMD batch math (CLN-3)? | Yes. |
 | D5 | Column limit and locking primitive (DOC-7)? | 120 columns in `CLAUDE.md` and `.clang-format`, without reformatting `src`. `synchronized<T>` for new code, as in wish and bison. |
 | D6 | May textures that no loaded scene lists be released (AST-2)? A script that shows one later gets a hitch or a placeholder. | Yes, after some seconds unused, with a setting to keep all. |
+| D7 | Implement the per-chunk quad cache (REN-6)? | No, discarded: the measured cost does not justify it. |
 
 ## 13. Reproducing the numbers
 
@@ -1474,9 +1479,8 @@ Not done:
   (REN-3 aims under 0.5 us), which is why the first two targets are missed.
   Every write that changes a sprite's picture would have to be observed, and a
   missed one draws stale without an error.
-- REN-6, the per-chunk quad cache. About 1,000 visible tiles cost 0.35 ms of
-  geometry build.
-- LGT-2: ground stamps are still rebuilt every frame.
+- LGT-2: ground stamps are still rebuilt every frame, and the stamp batches
+  have no texture slots (step 3).
 - LGT-4: the occlusion map is uploaded whole and the sight window is not cached.
 - GPU-4: the single-light early return is a uniform flag, not a shader variant,
   and the debug views share the shader.
@@ -1489,10 +1493,24 @@ Not done:
 - AST-4: the scene loader keeps its own threads.
 - CLN-2: the functions only tests call are kept.
 - CLN-4: `render_viewport_deferred()` is not yet divided into light collection
-  and passes.
+  and passes. Its stack frame is still 13 KB (CPU-8).
+
+Discarded: REN-6 (D7).
 
 How it differs from the text above:
 
 - WP6: tile quads cost about 80 ns more each, because vertices are now packed on
   the CPU. The tile scenes' frame work did not change.
 - CLN-1: the `bias` of the occlusion rows has a caller and stays.
+
+### LGT-3, REN-5 and CPU-8 (implemented 2026-12-27)
+
+Finished after WP4 to WP11, where they were partly done and not listed above.
+
+- LGT-3: `occluder_index` keeps each layer's occluder shapes and rebuilds the
+  ones whose inputs changed. There is no quad tree or grid: a query tests the
+  bounds of every shape.
+- REN-5: texts have their own quad tree, so a frame visits those near the view.
+- CPU-8: moved objects are marked without `dynamic_pointer_cast`s, and the
+  animation manager keeps the asset between frames. The stack frame row waits
+  for CLN-4.

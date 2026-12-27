@@ -434,6 +434,9 @@ bool ref_setattr(py_Ref self, py_Name pname, py_Ref value) {
             "' holds an engine object: use the owner's methods to change it");
   }
   static_cast<field_base&>(*f) = static_cast<field_base&&>(converted);
+  // A plain write is not reported: re-cull what moves or changes size.
+  if (auto* comp = dynamic_cast<component*>(target.get()))
+    comp->note_field_write(k);
   return true;
 }
 

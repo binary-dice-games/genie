@@ -16,7 +16,7 @@ every instance, except for the values that instance **overrides**. Design:
 | Override | Edit any field, add or remove a component, or add a child object. The instance records it: overridden fields show in the accent colour in the Inspector (right-click the row for **Revert** / **Apply to Prefab** of that field), and an added component's header says "(added to instance)". |
 | Apply / Revert | Inspector **Prefab** section or Hierarchy → **Prefab** menu: **Apply All Overrides** writes them into the prefab (every instance updates), **Revert All Overrides** drops them (objects you added are removed too). |
 | Unpack | Hierarchy → **Prefab** → **Unpack** (or the Inspector button): the objects stay, the link goes. **Unpack Completely** also unpacks nested instances. |
-| Edit the prefab itself | **Open** (Inspector, Hierarchy menu, or the **Open Prefab** button on a picked `.prefab` asset) opens it in its own scene. **File → Save Prefab** (Ctrl+S) writes it and updates every instance; **File → Close Prefab** returns. |
+| Edit the prefab itself | **Open** (Inspector, Hierarchy menu, or the **Open Prefab** button on a picked `.prefab` asset) opens it in its own scene. **File → Save Prefab** (Ctrl+S) writes it and updates every instance; **File → Close Prefab** returns. A prefab with no light of its own is shown in white ambient light. |
 
 Every action is one undo step; undoing apply or create restores the file's
 exact previous bytes.

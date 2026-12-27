@@ -257,16 +257,6 @@ void sprite_component::bind_owner(object& obj) {
   setUserdata(std::move(owner));
 }
 
-void sprite_component::mark_owner_dirty() const {
-  auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
-  if (!owner_ud || !owner_ud->owner)
-    return;
-  object& obj = *owner_ud->owner;
-  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
-  if (parent_ud && parent_ud->owning_layer)
-    parent_ud->owning_layer->mark_dirty(obj);
-}
-
 color4 sprite_component::color() const {
   field* f = cached_field(*this, color_field_, "color"_key);
   return f ? static_cast<color4>(color4_field_view(*f)) : color4{1.0f, 1.0f, 1.0f, 1.0f};

@@ -42,13 +42,31 @@ bool has_component_alias(key_t base) {
   return false;
 }
 
+object* component::owner_object() const {
+  auto ud = getUserdata();
+  if (ud.get() != owner_ud_held_.get()) {
+    owner_ud_ = dynamic_cast<const component_owner*>(ud.get());
+    owner_ud_held_ = std::move(ud);
+  }
+  return owner_ud_ ? owner_ud_->owner : nullptr;
+}
+
 void component::queue_sprite_sync() const {
-  auto owner = std::dynamic_pointer_cast<component_owner>(getUserdata());
-  if (!owner || !owner->owner)
-    return;
-  auto ud = std::dynamic_pointer_cast<object_parent>(owner->owner->getUserdata());
-  if (ud && ud->owning_layer)
-    ud->owning_layer->queue_sprite_sync(*owner->owner);
+  if (object* owner = owner_object())
+    if (layer* owning = owner->owning_layer())
+      owning->queue_sprite_sync(*owner);
+}
+
+void component::mark_owner_dirty() const {
+  if (object* owner = owner_object())
+    if (layer* owning = owner->owning_layer())
+      owning->mark_dirty(*owner);
+}
+
+void component::note_field_write(key_t key) const {
+  if (key == "position"_key || key == "rotation"_key || key == "scale"_key || key == "sort_offset"_key ||
+      key == "width"_key || key == "height"_key || key == "pivot"_key)
+    mark_owner_dirty();
 }
 
 void register_component() {

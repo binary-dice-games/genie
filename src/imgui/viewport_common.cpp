@@ -173,15 +173,22 @@ const std::vector<std::string>& font_extensions() {
 }
 
 void add_text_cells(layer& lyr, const view_2d& view, const rect& visible, std::vector<mesh_cell_ref>& cells) {
-  lyr.for_each_component<text_component>("TextComponent"_key, [&](object& obj, text_component& text) {
-    if (text.text().empty())
-      return;
-    const rect box = obj.draw_transform().transform_rect(text.local_rect());
-    // Text is often not in the culling index: allow for its own height.
-    const float height = view.level_height > 0.0f && view.pitch != view_pitch::side ? placed_height(obj) : 0.0f;
+  // The index holds ground boxes: ask for every height the layer has, then
+  // test each text at its own.
+  rect reach = lyr.cull_rect(view, visible);
+  reach.min = {std::min(reach.min.x, visible.min.x) - 1.0f, std::min(reach.min.y, visible.min.y) - 1.0f};
+  reach.max = {std::max(reach.max.x, visible.max.x) + 1.0f, std::max(reach.max.y, visible.max.y) + 1.0f};
+  std::vector<object*> near_view;
+  lyr.query_texts(reach, near_view);
+  for (object* obj : near_view) {
+    const auto* text = obj->component_as<text_component>();
+    if (!text || text->text().empty())
+      continue;
+    const rect box = obj->draw_transform().transform_rect(text->local_rect());
+    const float height = view.level_height > 0.0f && view.pitch != view_pitch::side ? placed_height(*obj) : 0.0f;
     if (view.raised_reach(visible, height, height).intersects(box))
-      cells.push_back({&obj, kTextCell});
-  });
+      cells.push_back({obj, kTextCell});
+  }
 }
 
 bool face_in_sight(const view_2d& view, vec2 a, vec2 b, float bottom, float top) {

@@ -291,10 +291,6 @@ class sprite_component : public component {
   shader_asset* resolved_shader(asset_manager& manager);
 
  private:
-  /// @brief Marks this component's owning object dirty in its layer's
-  ///        quad-tree (no-op when not linked to a layer).
-  void mark_owner_dirty() const;
-
   /// @brief The own image: the language's override or `"image"`.
   const std::string& own_image() const;
 

@@ -139,12 +139,6 @@ class pose_component : public component {
   vec2 sort_offset() const;
 
  private:
-  /// @brief Looks up this component's owning object (via `component_owner`
-  ///        userdata) and its owning layer (via `object_parent` userdata),
-  ///        then calls `layer::mark_dirty()`. No-op if either link is
-  ///        missing.
-  void mark_owner_dirty() const;
-
   vec2 draw_offset_{0.0f, 0.0f};
 
   // local_transform()'s memo: the linear part of the last
@@ -158,10 +152,6 @@ class pose_component : public component {
   // Hot field pointer cache (component.hpp) for local_transform() and
   // the set_*() setters -- position/rotation/scale are read or
   // written on (nearly) every frame for every object in the scene.
-  // mark_owner_dirty()'s memo of the current userdata's cast.
-  mutable std::shared_ptr<bison::userdata> owner_ud_held_;
-  mutable const component_owner* owner_ud_ = nullptr;
-
   mutable bison::field* position_field_ = nullptr;
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;

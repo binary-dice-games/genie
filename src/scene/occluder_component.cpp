@@ -40,10 +40,12 @@ occluder_source occluder_component::resolved_source(const object& owner) const {
   return sibling_sprite(owner) && image_occluder_ ? occluder_source::Image : occluder_source::Footprint;
 }
 
-std::vector<vec2> occluder_component::local_points(const object& owner) const {
+occluder_outline_inputs occluder_component::outline_inputs(const object& owner) const {
+  using kind = occluder_outline_inputs::kind;
+  occluder_outline_inputs in;
   switch (resolved_source(owner)) {
   case occluder_source::Auto:
-    return {};
+    break;
   case occluder_source::Footprint: {
     float width = footprint_width();
     if (width <= 0.0f) {
@@ -52,42 +54,61 @@ std::vector<vec2> occluder_component::local_points(const object& owner) const {
     }
     const float depth = footprint_depth();
     if (!(width > 0.0f) || !(depth > 0.0f))
-      return {};
+      break;
     vec2 c{0.0f, 0.0f};
     if (const auto* pose = owner.component_as<pose_component>())
       c = pose->sort_offset();
-    const float hw = width * 0.5f;
-    const float hd = depth * 0.5f;
-    return {{c.x - hw, c.y - hd}, {c.x + hw, c.y - hd}, {c.x + hw, c.y + hd}, {c.x - hw, c.y + hd}};
+    in = {kind::Footprint, {c.x, c.y, width * 0.5f, depth * 0.5f}};
+    break;
   }
   case occluder_source::Image: {
     const sprite_component* sprite = sibling_sprite(owner);
     if (!sprite || !image_occluder_ || image_pixel_size_.x <= 0.0f || image_pixel_size_.y <= 0.0f)
-      return {};
-    // Image pixels -> the drawn quad's local space, like any image point.
+      break;
     const vec2 pivot = sprite->pivot();
-    const vec2 size{sprite->width(), sprite->height()};
-    std::vector<vec2> px;
+    const vec2 image = image_pixel_size_;
+    const float width = sprite->width(), height = sprite->height();
     if (image_occluder_->shape == atlas_collider::kind::Box) {
       const rect& b = image_occluder_->box;
-      px = {{b.min.x, b.min.y}, {b.max.x, b.min.y}, {b.max.x, b.max.y}, {b.min.x, b.max.y}};
+      in = {kind::ImageBox, {b.min.x, b.min.y, b.max.x, b.max.y, image.x, image.y, pivot.x, pivot.y, width, height}};
     } else {
-      // A circle is a polygon in image pixels, so a stretched sprite stretches it.
-      constexpr int kSides = 24;
-      for (int i = 0; i < kSides; ++i) {
-        const float a = 6.28318530718f * static_cast<float>(i) / kSides;
-        px.push_back({image_occluder_->centre.x + std::cos(a) * image_occluder_->radius,
-            image_occluder_->centre.y + std::sin(a) * image_occluder_->radius});
-      }
+      const vec2 c = image_occluder_->centre;
+      in = {kind::ImageCircle,
+          {c.x, c.y, image_occluder_->radius, 0.0f, image.x, image.y, pivot.x, pivot.y, width, height}};
     }
-    std::vector<vec2> out;
-    out.reserve(px.size());
-    for (const vec2& p : px)
-      out.push_back(image_point_local({p.x / image_pixel_size_.x, p.y / image_pixel_size_.y}, pivot, size));
-    return out;
+    break;
   }
   }
-  return {};
+  return in;
+}
+
+std::vector<vec2> occluder_outline(const occluder_outline_inputs& in) {
+  using kind = occluder_outline_inputs::kind;
+  const float* v = in.at;
+  if (in.shape == kind::None)
+    return {};
+  if (in.shape == kind::Footprint) {
+    const float cx = v[0], cy = v[1], hw = v[2], hd = v[3];
+    return {{cx - hw, cy - hd}, {cx + hw, cy - hd}, {cx + hw, cy + hd}, {cx - hw, cy + hd}};
+  }
+  // Image pixels -> the drawn quad's local space, like any image point.
+  std::vector<vec2> px;
+  if (in.shape == kind::ImageBox) {
+    px = {{v[0], v[1]}, {v[2], v[1]}, {v[2], v[3]}, {v[0], v[3]}};
+  } else {
+    // A circle is a polygon in image pixels, so a stretched sprite stretches it.
+    constexpr int kSides = 24;
+    for (int i = 0; i < kSides; ++i) {
+      const float a = 6.28318530718f * static_cast<float>(i) / kSides;
+      px.push_back({v[0] + std::cos(a) * v[2], v[1] + std::sin(a) * v[2]});
+    }
+  }
+  const vec2 image{v[4], v[5]}, pivot{v[6], v[7]}, size{v[8], v[9]};
+  std::vector<vec2> out;
+  out.reserve(px.size());
+  for (const vec2& p : px)
+    out.push_back(image_point_local({p.x / image.x, p.y / image.y}, pivot, size));
+  return out;
 }
 
 void occluder_component::set_image_occluder(std::optional<atlas_occluder> image, vec2 pixel_size) {

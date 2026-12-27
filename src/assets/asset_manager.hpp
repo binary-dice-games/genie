@@ -136,6 +136,10 @@ class asset_manager : public bison::dynamic {
    */
   void unload(const std::string& name, bison::key_t klass);
 
+  /// @brief Changes whenever `unload()` or `add()` may have replaced what a
+  ///        path loads. A caller keeping an `asset_ptr` asks again then.
+  uint64_t entries_epoch() const { return entries_epoch_.load(std::memory_order_acquire); }
+
   /**
    * @brief Register an already-built asset under @p path, replacing any
    *        asset of the same class cached there.
@@ -248,6 +252,7 @@ class asset_manager : public bison::dynamic {
   /// CPU-8). Filled and cleared only while `assets_` is write locked;
   /// cleared whenever `assets_` loses or replaces an entry.
   mutable bison::synchronized<asset_table> by_path_;
+  std::atomic<uint64_t> entries_epoch_{0};
 
   /// In-flight guard, keyed by (class, resolved sandbox path): prevents a
   /// second decode task from starting for an asset that was `unload()`-ed
