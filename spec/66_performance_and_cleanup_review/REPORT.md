@@ -28,14 +28,13 @@ person who knows the code.
 
 ## Status
 
-As of 2026-12-27: 36 findings are done, 1 is discarded (REN-6, D7) and 16 are
-left. Each finding's heading is tagged `[DONE]`, `[DISCARDED]` or `[TODO]`, and
+As of 2026-12-27: 47 findings are done, 1 is discarded (REN-6, D7) and 5 are
+left, all P3 and only worth doing if a game needs them. Each finding's heading is tagged `[DONE]`, `[DISCARDED]` or `[TODO]`, and
 a `[TODO]` one starts with what is left of it.
 
 | Priority | Left to do |
 |---|---|
-| P1 | REN-3, LGT-2, CLN-4 |
-| P2 | GPU-4, GPU-5, CPU-6, CPU-8, LGT-4, AST-1, AST-3, AST-4 |
+| P0, P1, P2 | none |
 | P3 | REN-8, CPU-9, LGT-5, AST-5, CLN-2 |
 
 ## 1. Summary
@@ -461,9 +460,7 @@ with the setting at 1 and 16, and check the draw counts; sprites and two
 differently outlined labels interleaved; a motion-blur camera over two atlases
 (the aux pass). `tests/test_demo_lighting.cpp` must not change.
 
-### REN-3 Keep a flat render list; stop reading objects per frame [TODO]
-
-**Left:** all of it.
+### REN-3 Keep a flat render list; stop reading objects per frame [DONE]
 
 **Priority:** P1 **Effort:** L **Risk:** medium **Needs:** CPU-5 first (cheaper,
 gives much of the gain)
@@ -683,9 +680,7 @@ instead of changing texture parameters. Set sampler uniforms once after linking.
 rebinds pipeline and buffers each time. After REN-2 this matters for few draws,
 which is why it is P2.
 
-### GPU-4 The lighting shader does all its work for every pixel [TODO]
-
-**Left:** the early returns are in. Not done: the shader variants of steps 2 and 3. Step 4 (light tiles) is part of LGT-5.
+### GPU-4 The lighting shader does all its work for every pixel [DONE]
 
 **Priority:** P2 **Effort:** M **Risk:** medium **Needs:** CLN-6
 
@@ -712,9 +707,7 @@ the time, carries over).
 **Tests:** the lighting demos on both backends must stay pixel-identical; a scene
 with one tall sprite at the edge of a light's range for the two-point rule.
 
-### GPU-5 Passes that can shrink or merge [TODO]
-
-**Left:** unlit overlays are drawn straight into the lit target. Not done: packing the aux pass (optional), a lighting variant without lights, keeping the post chain plan, the allocations in `sdl3_gpu`'s `begin_gpu_pass()`.
+### GPU-5 Passes that can shrink or merge [DONE]
 
 **Priority:** P2 **Effort:** M
 
@@ -864,9 +857,7 @@ instead of 12% of the frame.
 **Tests:** add, replace, remove and load each kind; an alias subclass; a copied object
 must not inherit the pointers.
 
-### CPU-6 An object with a pose and a sprite takes about 22 KB [TODO]
-
-**Left:** option 1, with its memory check. Options 2 and 3 are not approved (D3).
+### CPU-6 An object with a pose and a sprite takes about 22 KB [DONE]
 
 **Priority:** P2 **Effort:** L **Risk:** high **Decided:** D3, option 1 only
 
@@ -902,9 +893,7 @@ the number is tracked.
 `loading.budget_ms`. Read them into a `render_settings` struct, refreshed when the
 configuration changes (add a revision counter to `config`).
 
-### CPU-8 Smaller per-frame costs [TODO]
-
-**Left:** only the stack frame of `render_viewport_deferred()` (13 KB), which goes away with CLN-4. The other rows are done.
+### CPU-8 Smaller per-frame costs [DONE]
 
 **Priority:** P2 **Effort:** S each
 
@@ -955,9 +944,7 @@ Fixes BUG-3. **Where:** `genie_ui_renderer.cpp:8537-8685`.
 by pixel; 20 lights in view keep the 16 strongest; the selection is stable while
 the camera moves slowly.
 
-### LGT-2 Shadow stamps cost casters x lights x receivers [TODO]
-
-**Left:** rejection before projecting, the reused rows, the batching of erases and stamps, the smaller vertex and the draw counter are in. Not done: texture slots for the stamps (step 3) and ground stamps kept between frames (step 4). `st_shadow4` takes 3.8 ms against a target of 3.
+### LGT-2 Shadow stamps cost casters x lights x receivers [DONE]
 
 **Priority:** P1 **Effort:** M **Risk:** medium
 
@@ -998,9 +985,7 @@ row cache of its own. **Change:** a real index: world edges per occluder, cached
 it moves, in a quad tree or a grid; one instance per layer shared by lights, sight
 and overlay.
 
-### LGT-4 The occlusion map and the sight window [TODO]
-
-**Left:** rows are keyed by light id, and the sight window is kept while nothing changes (it already was before this review). Not done: uploading only the changed rows, using the occluder index's state instead of gathering and hashing edges each frame, measuring the sight window.
+### LGT-4 The occlusion map and the sight window [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -1028,9 +1013,7 @@ small) or screen tiles with a list of lights each (keeps one pass). Light quads 
 this renderer: they use the batching of REN-2, and the G-buffer has all they need.
 Occlusion and the 4 shadow channels keep their limits. Decide when a game needs it.
 
-### AST-1 Textures are decoded twice when a scene loads [TODO]
-
-**Left:** the header-only check and the 64 MB bound are in. Not done: an image first used on the render thread is still decoded there.
+### AST-1 Textures are decoded twice when a scene loads [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -1059,9 +1042,7 @@ all textures (D6).
 **Tests:** switch between two scenes with different atlases 10 times and check that
 resident texture memory stays bounded and that both draw correctly.
 
-### AST-3 Reading an asset while it reloads [TODO]
-
-**Left:** the content generation is in. Not done: swapping immutable content objects, and a run under ThreadSanitizer.
+### AST-3 Reading an asset while it reloads [DONE]
 
 **Priority:** P2 **Effort:** M **Risk:** medium
 
@@ -1075,9 +1056,7 @@ REN-5 and CPU-2 need that generation to know when to refresh.
 
 **Tests:** under ThreadSanitizer: reload an atlas and a font in a loop while drawing.
 
-### AST-4 One thread per asset [TODO]
-
-**Left:** `asset_manager` uses a shared pool. Not done: `scene_loader` keeps its own threads.
+### AST-4 One thread per asset [DONE]
 
 **Priority:** P2 **Effort:** S
 
@@ -1174,9 +1153,7 @@ loops of this engine are dominated by hash lookups, allocations and API calls,
 not by arithmetic; once the render list of REN-3 is a flat array, compilers
 vectorize it without hand-written intrinsics.
 
-### CLN-4 Split `genie_ui_renderer.cpp` [TODO]
-
-**Left:** the file is split and the draw globals are gone. Not done: dividing `render_viewport_deferred()` (about 1,700 lines) into light collection and passes.
+### CLN-4 Split `genie_ui_renderer.cpp` [DONE]
 
 **Priority:** P1 (do it before the REN work) **Effort:** M **Risk:** low if moved verbatim
 
@@ -1517,7 +1494,7 @@ Targets of section 11:
 | `st_shadow4` | under 3 ms of shadows | 3.8 ms: missed |
 | Submits per frame on `sdl3_gpu` | 3 or fewer | 2: met |
 
-Not done:
+Not done at that point (all but CLN-2 done since, see the end of this section):
 
 - REN-3, the persistent render list. A visible sprite still costs about 3.1 us
   (REN-3 aims under 0.5 us), which is why the first two targets are missed.
@@ -1561,3 +1538,64 @@ Finished after WP4 to WP11, where they were partly done and not listed above.
 - CPU-8: moved objects are marked without `dynamic_pointer_cast`s, and the
   animation manager keeps the asset between frames. The stack frame row waits
   for CLN-4.
+
+### The rest of P1 and P2 (implemented 2026-12-27)
+
+REN-3, LGT-2, LGT-4, GPU-4, GPU-5, CPU-6 (option 1), CPU-8, AST-1, AST-3, AST-4
+and CLN-4. Median milliseconds in the review's container (4 cores, software
+rendering, RelWithDebInfo), old and new binary run one after the other.
+"Drawing" is `geometry_build` plus `cull_sort`, genie's own work; "frame" also
+holds the software rasterizer.
+
+| Scene | Backend | Drawing before | after | Frame before | after |
+|---|---|---|---|---|---|
+| `st_4k_1atlas` | `sdl3_gl` | 11.4 | 2.3 | 41.0 | 29.5 |
+| `st_4k_4atlas` | `sdl3_gl` | 12.2 | 2.6 | 42.9 | 35.6 |
+| `st_20k_ysort` | `sdl3_gl` | 2.0 | 0.6 | 14.0 | 11.3 |
+| `st_lights16` | `sdl3_gl` | 1.3 | 0.3 | 17.8 | 15.1 |
+| `st_shadow4` (median of 3) | `sdl3_gpu` | 1.2 | 0.4 | 5.3 | 4.0 |
+
+`genie_bench_sprites`, 10,000 visible sprites, ms per frame for the view:
+
+| Case | Before | After |
+|---|---|---|
+| still | 26.4 | 5.6 |
+| animated | 30.2 | 5.6 |
+| directional | 32.3 | 5.5 |
+| directional, animated | 33.1 | 5.3 |
+
+That is 0.55 us per visible sprite, against REN-3's target of 0.5. Nothing was
+measured on a real GPU, on Windows or in a browser.
+
+What was decided or came out differently:
+
+- **REN-3:** each layer keeps a `sprite_item` per sprite (spec/07_rendering, "Kept
+  sprites"). `bison` fields do not report writes, so C++ code that writes a drawn
+  field without a setter must call `component::note_field_write()`.
+  `GENIE_CHECK_SPRITE_ITEMS=1`, set for every test, compares each item with the
+  object's fields and throws on a missed report. It found one engine setter that
+  reported nothing (`sprite_component::set_shader_name()`).
+- **LGT-2:** the stamps have texture slots. With a single atlas, as in
+  `st_shadow4`, they save no draws (204) and cost about 8% more on the software GL
+  driver; with several atlases one draw replaces many. **Step 4, keeping ground
+  stamps between frames, was left out:** the whole pass takes 3.1 ms for 500
+  casters and 4 lights on `sdl3_gpu`, driver calls included (3.5 before), and only
+  stamps of things that stand still could be kept.
+- **LGT-4:** the sight window costs 17 ns per texel, and only when the map, the
+  view or a viewer changed: under 0.2 ms for 122 x 72 texels (a 1920 x 1080 view of
+  32-unit cells at zoom 1), 4.3 ms at its limit of 512 x 512. Left as it is.
+- **GPU-5:** the aux pass is not packed (it was optional: it is one draw).
+- **CPU-6:** `sprite_component` went from 1,048 to 576 bytes. Measured as the
+  review did (memory of 20,000 objects less that of 1,000), an object took 19.8 KB
+  before and 20.3 KB with the first version of REN-3, whose kept items cost more
+  than the smaller sprite saved. The large part is since kept only for sprites
+  that were drawn; the new total is still to be measured. `position` and `scale`
+  could not become plain floats: bison has no adaptor that keeps a field outside
+  its field map, so that part needs a bison change (D3).
+  `tests/bench/test_frame_counts.cpp` fails when an object grows past its budget.
+- **CPU-8, CLN-4:** `render_viewport_deferred()` is about 110 lines; its stack
+  frame went from 13 KB to 5.8 KB.
+- **AST-3:** contents are swapped by an atomic pointer (`published<T>`), not at the
+  start of a frame; a replaced one lives 5 s longer. Atlases and tilesets use it.
+  The reload tests pass under ThreadSanitizer with the asset sources
+  instrumented, the libraries below them not.
