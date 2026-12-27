@@ -75,43 +75,6 @@ std::vector<vec2> MakePointsForContains(int count) {
 }
 } // namespace
 
-class RectIntersectsBatchTest : public ::testing::TestWithParam<int> {};
-
-TEST_P(RectIntersectsBatchTest, MatchesScalarLoop) {
-  rect query{{0.0f, 0.0f}, {10.0f, 10.0f}};
-  std::vector<rect> rects = MakeRects(GetParam());
-  // std::vector<bool> is bit-packed and has no contiguous data(), so it
-  // can't back a bool* API — use a plain heap array instead.
-  auto result = std::make_unique<bool[]>(rects.size() > 0 ? rects.size() : 1);
-
-  bdg::genie::intersects_batch(query, rects.data(), result.get(),
-                                rects.size());
-
-  for (std::size_t i = 0; i < rects.size(); ++i) {
-    EXPECT_EQ(result[i], query.intersects(rects[i])) << "index " << i;
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(VariousCounts, RectIntersectsBatchTest,
-                          ::testing::Values(0, 1, 2, 3, 5, 8));
-
-class RectContainsBatchTest : public ::testing::TestWithParam<int> {};
-
-TEST_P(RectContainsBatchTest, MatchesScalarLoop) {
-  rect r{{0.0f, 0.0f}, {10.0f, 10.0f}};
-  std::vector<vec2> points = MakePointsForContains(GetParam());
-  auto result = std::make_unique<bool[]>(points.size() > 0 ? points.size() : 1);
-
-  bdg::genie::contains_batch(r, points.data(), result.get(), points.size());
-
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    EXPECT_EQ(result[i], r.contains(points[i])) << "index " << i;
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(VariousCounts, RectContainsBatchTest,
-                          ::testing::Values(0, 1, 2, 3, 5, 8));
-
 TEST(RectTest, IntersectRayHitsThrough) {
   rect r{{5.0f, 0.0f}, {10.0f, 10.0f}};
   // Horizontal segment from x=0 to x=20 at y=5, passing straight through.
@@ -177,36 +140,6 @@ std::vector<rect> MakeRayRects(int count) {
 }
 } // namespace
 
-class RectIntersectRayBatchTest : public ::testing::TestWithParam<int> {};
-
-TEST_P(RectIntersectRayBatchTest, MatchesScalarLoop) {
-  vec2 origin{-1.0f, -1.0f};
-  vec2 dir{15.0f, 15.0f};
-  std::vector<rect> rects = MakeRayRects(GetParam());
-  std::vector<ray_hit> result(rects.size());
-
-  bdg::genie::intersect_ray_batch(origin, dir, rects.data(), result.data(),
-                                   rects.size());
-
-  for (std::size_t i = 0; i < rects.size(); ++i) {
-    ray_hit expected = rects[i].intersect_ray(origin, dir);
-    EXPECT_EQ(result[i].hit, expected.hit) << "index " << i;
-    if (expected.hit) {
-      EXPECT_NEAR(result[i].in_point.x, expected.in_point.x, kEps)
-          << "index " << i;
-      EXPECT_NEAR(result[i].in_point.y, expected.in_point.y, kEps)
-          << "index " << i;
-      EXPECT_NEAR(result[i].out_point.x, expected.out_point.x, kEps)
-          << "index " << i;
-      EXPECT_NEAR(result[i].out_point.y, expected.out_point.y, kEps)
-          << "index " << i;
-    }
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(VariousCounts, RectIntersectRayBatchTest,
-                          ::testing::Values(0, 1, 2, 3, 5, 8));
-
 namespace {
 std::vector<rect> MakeRectsForPointContains(int count) {
   // Overlapping rects of growing size, all centered near the query point
@@ -219,20 +152,3 @@ std::vector<rect> MakeRectsForPointContains(int count) {
   return rects;
 }
 } // namespace
-
-class RectContainsPointBatchTest : public ::testing::TestWithParam<int> {};
-
-TEST_P(RectContainsPointBatchTest, MatchesScalarLoop) {
-  vec2 point{4.5f, 5.5f};
-  std::vector<rect> rects = MakeRectsForPointContains(GetParam());
-  auto result = std::make_unique<bool[]>(rects.size() > 0 ? rects.size() : 1);
-
-  bdg::genie::contains_batch(rects.data(), point, result.get(), rects.size());
-
-  for (std::size_t i = 0; i < rects.size(); ++i) {
-    EXPECT_EQ(result[i], rects[i].contains(point)) << "index " << i;
-  }
-}
-
-INSTANTIATE_TEST_SUITE_P(VariousCounts, RectContainsPointBatchTest,
-                          ::testing::Values(0, 1, 2, 3, 5, 8));

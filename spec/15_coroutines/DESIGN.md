@@ -108,7 +108,7 @@ immediately" contract for the top-level case: `co_await move_to(...)`
 should start moving the same tick the outer coroutine reaches that line,
 not one tick later.
 
-**Tick ordering** (`update_session()`, `src/imgui/genie_ui_renderer.cpp`):
+**Tick ordering** (`update_session()`, `src/server/session_tick.cpp`):
 session-global, not per-scene (`tick()` takes no `scene&`), mirroring
 `input_manager`'s own "not inherently tied to any one scene" reasoning.
 Ticked once per frame, after

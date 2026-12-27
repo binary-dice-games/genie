@@ -147,7 +147,7 @@ void for_each_baked_tilemap(scene& sc, asset_manager* assets,
     if (!lyr.visible())
       return;
     lyr.for_each_descendant([&](object& obj) {
-      auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+      auto* map = obj.component_as<tilemap_component>();
       if (!map)
         return;
       // A tile sprite on a moving body does not bake into the nav grid
@@ -195,7 +195,7 @@ void dilate(nav_grid& grid, const std::vector<nav_cell_coord>& blocked, const na
 
 /// @brief A map's own level on the scene grid (spec/56_scene_grid 3.4).
 std::int32_t map_level_of(const object& obj) {
-  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  auto* map = obj.component_as<tilemap_component>();
   return map ? map->grid_level() : 0;
 }
 

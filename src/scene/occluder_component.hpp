@@ -71,8 +71,6 @@ class occluder_component : public component {
   ///        entry's box or circle in image pixels (none when the image has
   ///        none) and @p pixel_size its size. Runtime state, not serialized.
   void set_image_occluder(std::optional<atlas_occluder> image, vec2 pixel_size);
-  /// @brief The shape last given to `set_image_occluder()`.
-  const std::optional<atlas_occluder>& image_occluder() const { return image_occluder_; }
 
   /// @brief The object-local outline of the shape (`Footprint`: the
   ///        rectangle's four corners; `Image`: the box's corners or the

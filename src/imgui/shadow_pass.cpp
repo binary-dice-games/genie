@@ -1,20 +1,23 @@
 // MIT License © 2026 Binary Dice Games
 /// @file shadow_pass.cpp
 /// @brief The shadow pass (spec/33_2d_shadows/DESIGN.md sections 3.2-3.5).
+#include "src/imgui/pipeline_library.hpp"
 #include "src/imgui/shadow_pass.hpp"
+#include "src/render/builtin_shaders.hpp"
+#include "src/render/fullscreen_quad.hpp"
 
-#include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/scene/sprite_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 
-#if defined(GENIE_SDL3_GPU_ENABLED)
-#include "src/imgui/genie_shaders.hpp"
-#endif
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <optional>
+#include <span>
 #include <string>
+#include <utility>
 
 namespace bdg::genie {
 
@@ -203,18 +206,13 @@ namespace {
 /// Mirrors the shadow_stamp vertex shader's inputs, field for field.
 struct shadow_vertex {
   float x, y;           // clip space
+  float w = 1.0f;       // clip w: depth factor of a ground vertex under perspective, else 1
   float cu, cv;         // caster (or erased sprite) uv
   float lx, ly;         // receiver-local coordinates, 0..1 inside its quad
   float ru0, rv0, ru1, rv1; // receiver uv rect
   float r, g, b, a;     // one-hot channel * fade
-  float w = 1.0f;       // clip w: depth factor of a ground vertex under perspective, else 1
-  float pad_w = 0.0f;
 };
-static_assert(sizeof(shadow_vertex) == 16 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
-
-struct fullscreen_vertex {
-  float x, y, u, v;
-};
+static_assert(sizeof(shadow_vertex) == 15 * sizeof(float), "mirrors shadow_stamp.vert.glsl");
 
 /// Mirrors shadow_blur.frag.glsl's uniform block.
 struct gpu_blur_uniforms {
@@ -223,83 +221,48 @@ struct gpu_blur_uniforms {
 };
 static_assert(sizeof(gpu_blur_uniforms) == 32, "keep a whole number of std140 groups");
 
-gpu_pipeline_desc stamp_pipeline_desc(
-    const std::vector<uint8_t>* /*spv_frag*/, std::string_view gl_frag, uint32_t samplers, gpu_blend_mode blend) {
-  gpu_pipeline_desc desc;
-  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
-  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
-#ifdef GENIE_SDL3_GL_ENABLED
-  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kShadowStampVertSrc);
-  desc.fragment_shader.glsl_desktop_source = std::string(gl_frag);
-#else
-  (void)gl_frag;
-#endif
-  desc.fragment_shader.sampler_count = samplers;
-  desc.vertex_layout = {
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, x))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, cu))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, lx))},
-      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, ru0))},
-      {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, r))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, w))},
-  };
-  desc.vertex_stride = sizeof(shadow_vertex);
-  desc.color_target_count = 1;
-  desc.blend_mode = blend;
-  return desc;
-}
-
 enum class stamp_kind { Ground, Receive, Erase };
 
 gpu_pipeline_desc stamp_pipeline_desc(stamp_kind kind) {
-  gpu_pipeline_desc desc;
+  const builtin_shader fragment = kind == stamp_kind::Ground ? builtin_shader::shadow_ground_frag
+      : kind == stamp_kind::Receive                          ? builtin_shader::shadow_receive_frag
+                                                             : builtin_shader::shadow_erase_frag;
+  gpu_pipeline_desc desc = builtin_pipeline_desc(builtin_shader::shadow_stamp_vert, fragment,
+      {
+          {gpu_vertex_attr::format::float3, static_cast<uint32_t>(offsetof(shadow_vertex, x))},
+          {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, cu))},
+          {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(shadow_vertex, lx))},
+          {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, ru0))},
+          {gpu_vertex_attr::format::float4, static_cast<uint32_t>(offsetof(shadow_vertex, r))},
+      },
+      sizeof(shadow_vertex));
   switch (kind) {
     case stamp_kind::Ground:
-      desc = stamp_pipeline_desc(nullptr, gl_gbuffer_shaders::kShadowStampGroundFragSrc, 1, gpu_blend_mode::Max);
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = shadow_stamp_ground_frag_spv();
-#endif
+      desc.fragment_shader.glsl_sampler_names = {"caster_tex"};
       break;
     case stamp_kind::Receive:
-      desc = stamp_pipeline_desc(nullptr, gl_gbuffer_shaders::kShadowStampReceiveFragSrc, 2, gpu_blend_mode::Max);
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = shadow_stamp_receive_frag_spv();
-#endif
+      desc.fragment_shader.glsl_sampler_names = {"caster_tex", "receiver_tex"};
       break;
     case stamp_kind::Erase:
-      desc = stamp_pipeline_desc(nullptr, gl_gbuffer_shaders::kShadowEraseFragSrc, 1, gpu_blend_mode::Erase);
-#ifdef GENIE_SDL3_GPU_ENABLED
-      desc.fragment_shader.bytecode = shadow_erase_frag_spv();
-#endif
+      desc.fragment_shader.glsl_sampler_names = {"sprite_tex"};
       break;
   }
-#ifdef GENIE_SDL3_GPU_ENABLED
-  desc.vertex_shader.bytecode = shadow_stamp_vert_spv();
-#endif
+  desc.fragment_shader.sampler_count = static_cast<uint32_t>(desc.fragment_shader.glsl_sampler_names.size());
+  desc.blend_mode = kind == stamp_kind::Erase ? gpu_blend_mode::Erase : gpu_blend_mode::Max;
   return desc;
 }
 
+gpu_pipeline_id stamp_pipeline(deferred_capable_renderer& gpu, stamp_kind kind) {
+  return pipeline_library::builtin(gpu, pipeline_key(pipeline_kind::shadow_stamp, {static_cast<uint64_t>(kind)}),
+      [kind] { return stamp_pipeline_desc(kind); });
+}
+
 gpu_pipeline_desc blur_pipeline_desc() {
-  gpu_pipeline_desc desc;
-  desc.vertex_shader.stage = gpu_shader_desc::shader_stage::vertex;
-  desc.fragment_shader.stage = gpu_shader_desc::shader_stage::fragment;
-#ifdef GENIE_SDL3_GPU_ENABLED
-  desc.vertex_shader.bytecode = lighting_vert_spv();
-  desc.fragment_shader.bytecode = shadow_blur_frag_spv();
-#endif
-#ifdef GENIE_SDL3_GL_ENABLED
-  desc.vertex_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kLightingVertSrc);
-  desc.fragment_shader.glsl_desktop_source = std::string(gl_gbuffer_shaders::kShadowBlurFragSrc);
-#endif
+  gpu_pipeline_desc desc = fullscreen_pipeline_desc(builtin_shader::shadow_blur_frag);
   desc.fragment_shader.sampler_count = 1;
+  desc.fragment_shader.glsl_sampler_names = {"mask_tex"};
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_blur_uniforms);
   desc.fragment_shader.glsl_uniform_block = "ShaderUniforms";
-  desc.vertex_layout = {
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, x))},
-      {gpu_vertex_attr::format::float2, static_cast<uint32_t>(offsetof(fullscreen_vertex, u))},
-  };
-  desc.vertex_stride = sizeof(fullscreen_vertex);
-  desc.color_target_count = 1;
   return desc;
 }
 
@@ -310,42 +273,53 @@ gpu_pass_desc pass_in_slot(int width, int height, int slot) {
   return desc;
 }
 
-/// Accumulates quads and submits one draw per run of identical state.
+/// Accumulates quads, then uploads them once and draws one batch per run of
+/// identical state.
 class stamp_writer {
  public:
   explicit stamp_writer(deferred_capable_renderer& gpu) : gpu_(gpu) {}
 
-  void add_quad(gpu_pipeline_id pipeline, const std::vector<ImTextureID>& textures, const shadow_vertex (&v)[4]) {
-    if (pipeline != pipeline_ || textures != textures_ || vertices_.size() + 4 > 60000) {
-      flush();
-      pipeline_ = pipeline;
-      textures_ = textures;
+  /// @p second is empty for the stamps that sample one texture.
+  void add_quad(gpu_pipeline_id pipeline, ImTextureID first, std::optional<ImTextureID> second,
+      const shadow_vertex (&v)[4]) {
+    const std::array<ImTextureID, 2> textures{first, second.value_or(ImTextureID{})};
+    const uint32_t count = second ? 2 : 1;
+    if (runs_.empty() || pipeline != runs_.back().pipeline || textures != runs_.back().textures ||
+        count != runs_.back().texture_count) {
+      runs_.push_back({pipeline, textures, count, static_cast<uint32_t>(vertices_.size() / 4), 0});
     }
-    const auto base = static_cast<uint16_t>(vertices_.size());
+    ++runs_.back().quad_count;
     vertices_.insert(vertices_.end(), std::begin(v), std::end(v));
-    for (uint16_t o : {0, 1, 2, 0, 2, 3})
-      indices_.push_back(static_cast<uint16_t>(base + o));
   }
 
-  /// Submits what is pending; returns the number of draws issued so far.
+  /// Submits what is pending.
   void flush() {
-    if (vertices_.empty())
-      return;
-    gpu_.draw_gpu(pipeline_, vertices_.data(), static_cast<int>(vertices_.size()), indices_.data(),
-        static_cast<int>(indices_.size()), textures_);
-    ++draws_;
+    const geometry_buffer buffer = gpu_.upload_geometry(std::as_bytes(std::span(vertices_)));
+    if (buffer) {
+      for (const run& r : runs_)
+        gpu_.draw_quads({r.pipeline, buffer, {}, r.first_quad, r.quad_count,
+            std::span(r.textures.data(), r.texture_count), {}});
+      draws_ += static_cast<int>(runs_.size());
+    }
     vertices_.clear();
-    indices_.clear();
+    runs_.clear();
   }
 
+  /// The number of draws issued so far.
   int draws() const { return draws_; }
 
  private:
+  struct run {
+    gpu_pipeline_id pipeline;
+    std::array<ImTextureID, 2> textures;
+    uint32_t texture_count;
+    uint32_t first_quad;
+    uint32_t quad_count;
+  };
+
   deferred_capable_renderer& gpu_;
-  gpu_pipeline_id pipeline_ = nullptr;
-  std::vector<ImTextureID> textures_;
+  std::vector<run> runs_;
   std::vector<shadow_vertex> vertices_;
-  std::vector<uint16_t> indices_;
   int draws_ = 0;
 };
 
@@ -370,27 +344,105 @@ void grow(rect& r, vec2 p, bool& empty) {
   r.max = {std::max(r.max.x, p.x), std::max(r.max.y, p.y)};
 }
 
-transform2d inverse_of(const transform2d& t) {
-  const float det = t.m00 * t.m11 - t.m01 * t.m10;
-  transform2d inv;
-  if (std::fabs(det) < 1e-12f)
-    return inv;
-  const float id = 1.0f / det;
-  inv.m00 = t.m11 * id;
-  inv.m01 = -t.m01 * id;
-  inv.m10 = -t.m10 * id;
-  inv.m11 = t.m00 * id;
-  inv.tx = -(inv.m00 * t.tx + inv.m01 * t.ty);
-  inv.ty = -(inv.m10 * t.tx + inv.m11 * t.ty);
-  return inv;
-}
-
 /// One projected row of a caster card: both ends and their fade.
 struct stamp_row {
   vec2 p0, p1;
   float a0 = 0, a1 = 0;
   float v = 0;
   bool valid = false;
+};
+
+/// `cot` of the light's elevation as seen by a caster at @p base: horizontal
+/// travel per unit of height (shadow::project_to_card_plane()).
+float travel_per_height(const shadow::light_desc& light, vec2 base) {
+  if (light.directional) {
+    const float e = std::clamp(light.elevation, shadow::kMinElevation, 1.5707964f);
+    return std::cos(e) / std::sin(e);
+  }
+  return (base - light.position).length() / shadow::point_height(light);
+}
+
+/// The casters of one light by where their shadows can reach a receiver's
+/// card, so a receiver looks at those near its feet line instead of at all of
+/// them (spec/66 LGT-2). A caster whose base line is not along x is returned
+/// for every receiver.
+class caster_grid {
+ public:
+  /// @p below is how far any receiver of the layer reaches under its feet line.
+  void build(const std::vector<const shadow_caster*>& casters, const shadow::light_desc& light, float below) {
+    casters_ = &casters;
+    seen_.assign(casters.size(), 0);
+    query_ = 0;
+    always_.clear();
+    boxes_.clear();
+    const float max_len = std::max(light.max_length, 1e-3f);
+    rect all{};
+    bool empty = true;
+    for (uint32_t i = 0; i < casters.size(); ++i) {
+      const shadow_caster& c = *casters[i];
+      if (c.axis.y != 0.0f) {
+        always_.push_back(i);
+        continue;
+      }
+      // Beyond max_len the shadow has faded out; below the card there is
+      // nothing to receive it.
+      const vec2 a = shadow::light_facing_axis(light, c.base);
+      const float reach =
+          std::min(max_len, std::max(c.z_top + below, 0.0f) * travel_per_height(light, c.base));
+      const float x0 = c.base.x + c.axis.x * c.u0, x1 = c.base.x + c.axis.x * c.u1;
+      const rect box{{std::min(x0, x1) + std::min(0.0f, a.x * reach), c.base.y + std::min(0.0f, a.y * reach)},
+          {std::max(x0, x1) + std::max(0.0f, a.x * reach), c.base.y + std::max(0.0f, a.y * reach)}};
+      boxes_.push_back({i, box});
+      grow(all, box.min, empty);
+      grow(all, box.max, empty);
+    }
+    origin_ = all.min;
+    cell_ = std::max({64.0f, max_len * 0.5f, (all.max.x - all.min.x) / kSide, (all.max.y - all.min.y) / kSide});
+    cols_ = empty ? 0 : static_cast<int>((all.max.x - all.min.x) / cell_) + 1;
+    rows_ = empty ? 0 : static_cast<int>((all.max.y - all.min.y) / cell_) + 1;
+    cells_.assign(static_cast<size_t>(cols_) * static_cast<size_t>(rows_), {});
+    for (const auto& [index, box] : boxes_) {
+      for (int y = row_of(box.min.y); y <= row_of(box.max.y); ++y)
+        for (int x = col_of(box.min.x); x <= col_of(box.max.x); ++x)
+          cells_[static_cast<size_t>(y * cols_ + x)].push_back(index);
+    }
+  }
+
+  /// Calls @p fn once for every caster that may shadow a card with its feet
+  /// on the line `y = plane_y` between @p x0 and @p x1.
+  template <class Fn>
+  void for_each(float x0, float x1, float plane_y, Fn&& fn) {
+    for (const uint32_t i : always_)
+      fn(*(*casters_)[i]);
+    if (cols_ == 0 || x1 < origin_.x || plane_y < origin_.y || x0 > origin_.x + cell_ * static_cast<float>(cols_) ||
+        plane_y > origin_.y + cell_ * static_cast<float>(rows_))
+      return;
+    ++query_;
+    const int row = row_of(plane_y);
+    for (int x = col_of(x0); x <= col_of(x1); ++x) {
+      for (const uint32_t i : cells_[static_cast<size_t>(row * cols_ + x)]) {
+        if (seen_[i] == query_)
+          continue;
+        seen_[i] = query_;
+        fn(*(*casters_)[i]);
+      }
+    }
+  }
+
+ private:
+  static constexpr float kSide = 64.0f;
+  int col_of(float x) const { return std::clamp(static_cast<int>((x - origin_.x) / cell_), 0, cols_ - 1); }
+  int row_of(float y) const { return std::clamp(static_cast<int>((y - origin_.y) / cell_), 0, rows_ - 1); }
+
+  const std::vector<const shadow_caster*>* casters_ = nullptr;
+  std::vector<std::pair<uint32_t, rect>> boxes_;
+  std::vector<std::vector<uint32_t>> cells_;
+  std::vector<uint32_t> always_;
+  std::vector<uint32_t> seen_;
+  uint32_t query_ = 0;
+  vec2 origin_{};
+  float cell_ = 64.0f;
+  int cols_ = 0, rows_ = 0;
 };
 
 } // namespace
@@ -432,22 +484,57 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
 
   gpu_target_group mask_group = gpu.begin_gpu_pass(pass_in_slot(mask_w, mask_h, 1));
   result.passes = 1;
-  const gpu_pipeline_id ground_pipe = gpu.create_gpu_pipeline(stamp_pipeline_desc(stamp_kind::Ground));
-  const gpu_pipeline_id recv_pipe = gpu.create_gpu_pipeline(stamp_pipeline_desc(stamp_kind::Receive));
-  const gpu_pipeline_id erase_pipe = gpu.create_gpu_pipeline(stamp_pipeline_desc(stamp_kind::Erase));
+  const gpu_pipeline_id ground_pipe = stamp_pipeline(gpu, stamp_kind::Ground);
+  const gpu_pipeline_id recv_pipe = stamp_pipeline(gpu, stamp_kind::Receive);
+  const gpu_pipeline_id erase_pipe = stamp_pipeline(gpu, stamp_kind::Erase);
 
   stamp_writer writer(gpu);
   int stamps = 0;
   int erases = 0;
   rect stamp_bounds{};
   bool stamp_bounds_empty = true;
+  std::vector<stamp_row> rows; // one caster's, reused
+
+  // Receiver stamps and erases alternate from one cell to the next, and each
+  // only touches its own cell. So those of cells that do not overlap are
+  // drawn together, all erases before all stamps: a few draws, not two per
+  // cell (spec/66 LGT-2).
+  struct pending_stamp {
+    ImTextureID caster;
+    ImTextureID receiver;
+    std::array<shadow_vertex, 4> quad;
+  };
+  struct pending_erase {
+    ImTextureID sprite;
+    std::array<shadow_vertex, 4> quad;
+  };
+  std::vector<pending_stamp> pending_stamps;
+  std::vector<pending_erase> pending_erases;
+  std::vector<rect> group; // the clip-space area of each pending cell
+  constexpr size_t kGroupCells = 64;
+  auto draw_group = [&] {
+    for (const pending_erase& e : pending_erases) {
+      const shadow_vertex quad[4] = {e.quad[0], e.quad[1], e.quad[2], e.quad[3]};
+      writer.add_quad(erase_pipe, e.sprite, std::nullopt, quad);
+    }
+    // By texture pair, so equal ones share a draw; "max" blending does not
+    // care about the order.
+    std::stable_sort(pending_stamps.begin(), pending_stamps.end(), [](const pending_stamp& a, const pending_stamp& b) {
+      return a.caster != b.caster ? a.caster < b.caster : a.receiver < b.receiver;
+    });
+    for (const pending_stamp& p : pending_stamps) {
+      const shadow_vertex quad[4] = {p.quad[0], p.quad[1], p.quad[2], p.quad[3]};
+      writer.add_quad(recv_pipe, p.caster, p.receiver, quad);
+    }
+    pending_erases.clear();
+    pending_stamps.clear();
+    group.clear();
+  };
 
   // Projects a caster card from a light onto the floor (receiver == nullptr)
   // or onto a receiver's card plane, and appends its strips to the writer.
   auto emit_caster = [&](const shadow_layer& layer, const shadow_light& light, const shadow_caster& c,
                          const shadow_receiver* receiver, const rect* receiver_bounds) {
-    int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
-    std::vector<stamp_row> rows(static_cast<size_t>(n) + 1);
     const float plane_y = receiver ? receiver->world.ty : 0.0f;
     // A wall standing along another direction: the light and the caster are
     // turned about its base so that it lies along x like a sprite's card.
@@ -463,6 +550,30 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       caster_base = feet + turn(c.base - feet);
       caster_axis = turn(c.axis);
     }
+    if (receiver) {
+      // Rejected before anything is projected (spec/66 LGT-2). The rows of a
+      // card shadow need both ends ahead of the caster, and their bounds
+      // follow from the four corners alone.
+      const vec2 a = shadow::light_facing_axis(desc, caster_base);
+      const float cot = travel_per_height(desc, caster_base);
+      if (std::fabs(a.y) < 1e-3f || cot < 1e-4f || shadow::parallel_fade(a, caster_axis) <= 0.0f)
+        return;
+      const vec2 f0 = caster_base + caster_axis * c.u0;
+      const vec2 f1 = caster_base + caster_axis * c.u1;
+      const float t0 = (plane_y - f0.y) / a.y;
+      const float t1 = (plane_y - f1.y) / a.y;
+      // Behind the plane, or faded out at both ends.
+      if (t0 <= 0.0f || t1 <= 0.0f || std::min(t0, t1) >= std::max(desc.max_length, 1e-3f))
+        return;
+      const float x0 = f0.x + a.x * t0, x1 = f1.x + a.x * t1;
+      const rect reach{{std::min(x0, x1), plane_y - c.z_top + std::min(t0, t1) / cot},
+          {std::max(x0, x1), plane_y - c.z_bottom + std::max(t0, t1) / cot}};
+      if (!reach.intersects(*receiver_bounds))
+        return;
+    }
+
+    const int n = shadow::strip_count(light.desc, c.z_top, receiver == nullptr);
+    rows.assign(static_cast<size_t>(n) + 1, stamp_row{});
     rect bounds{};
     bool bounds_empty = true;
     for (int k = 0; k <= n; ++k) {
@@ -499,13 +610,13 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     transform2d inv_recv;
     vec2 rsize{1.0f, 1.0f};
     if (receiver) {
-      inv_recv = inverse_of(receiver->world);
+      inv_recv = receiver->world.inverse();
       rsize = receiver->local.max - receiver->local.min;
       if (std::fabs(rsize.x) < 1e-6f || std::fabs(rsize.y) < 1e-6f)
         return;
     }
-    const std::vector<ImTextureID> textures =
-        receiver ? std::vector<ImTextureID>{c.albedo, receiver->albedo} : std::vector<ImTextureID>{c.albedo};
+    const std::optional<ImTextureID> second =
+        receiver ? std::optional<ImTextureID>{receiver->albedo} : std::nullopt;
     float onehot[4] = {0, 0, 0, 0};
     onehot[std::clamp(light.channel, 0, 3)] = 1.0f;
 
@@ -552,7 +663,10 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
           make_vertex(r1.p1, r1.a1, c.uv_u1, r1.v),
           make_vertex(r1.p0, r1.a0, c.uv_u0, r1.v),
       };
-      writer.add_quad(receiver ? recv_pipe : ground_pipe, textures, quad);
+      if (receiver)
+        pending_stamps.push_back({c.albedo, *second, {quad[0], quad[1], quad[2], quad[3]}});
+      else
+        writer.add_quad(ground_pipe, c.albedo, std::nullopt, quad);
     }
     ++stamps;
     if (!receiver) {
@@ -575,8 +689,21 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
   }
 
   // 2. Upright cells in draw order: erase, then the shadows falling on them.
+  std::vector<caster_grid> grids(lights.size());
   for (size_t li = 0; li < layers.size(); ++li) {
     const shadow_layer& layer = layers[li];
+    float below = 0.0f;
+    bool any_receiver = false;
+    for (const shadow_receiver& cell : layer.cells) {
+      if (cell.flat || !cell.receives)
+        continue;
+      any_receiver = true;
+      below = std::max(below, transformed_bounds(cell.world, cell.local).max.y - cell.world.ty);
+    }
+    if (any_receiver) {
+      for (size_t k = 0; k < lights.size(); ++k)
+        grids[k].build(active[li][k], lights[k].desc, below);
+    }
     for (const shadow_receiver& cell : layer.cells) {
       const rect cell_bounds = transformed_bounds(cell.world, cell.local);
       const bool hides_floor = !cell.flat || !cell.receives;
@@ -588,42 +715,72 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
         hidden.max = {cell.world.tx + half, cell.world.ty + half};
       }
       hidden.min.y = hidden.max.y - (hidden.max.y - hidden.min.y) / layer.view.ground_squash();
-      if (hides_floor && !stamp_bounds_empty && hidden.intersects(stamp_bounds)) {
-        const vec2 corners[4] = {cell.world.apply({cell.local.min.x, cell.local.min.y}),
-            cell.world.apply({cell.local.max.x, cell.local.min.y}),
-            cell.world.apply({cell.local.max.x, cell.local.max.y}),
-            cell.world.apply({cell.local.min.x, cell.local.max.y})};
+      const bool erases_floor = hides_floor && !stamp_bounds_empty && hidden.intersects(stamp_bounds);
+      const bool gets_shadows = !cell.flat && cell.receives;
+      if (!erases_floor && !gets_shadows)
+        continue;
+
+      // The cell's card on screen: what its erase and its stamps may touch.
+      const vec2 corners[4] = {cell.world.apply({cell.local.min.x, cell.local.min.y}),
+          cell.world.apply({cell.local.max.x, cell.local.min.y}),
+          cell.world.apply({cell.local.max.x, cell.local.max.y}),
+          cell.world.apply({cell.local.min.x, cell.local.max.y})};
+      const vec2 feet{cell.world.tx, cell.world.ty};
+      vec2 card[4];
+      for (int i = 0; i < 4; ++i) {
+        const vec2 clip = cell.flat ? layer.view.to_clip(corners[i]) : layer.view.to_clip_upright(feet, corners[i]);
+        card[i] = cell.quad ? vec2{cell.quad_clip[i].x, cell.quad_clip[i].y} : clip;
+      }
+      rect area{card[0], card[0]};
+      for (const vec2& p : card) {
+        area.min = {std::min(area.min.x, p.x), std::min(area.min.y, p.y)};
+        area.max = {std::max(area.max.x, p.x), std::max(area.max.y, p.y)};
+      }
+      if (group.size() >= kGroupCells ||
+          std::any_of(group.begin(), group.end(), [&](const rect& other) { return other.intersects(area); }))
+        draw_group();
+      group.push_back(area);
+
+      if (erases_floor) {
         const vec2 uvs[4] = {{cell.uv_min.x, cell.uv_min.y}, {cell.uv_max.x, cell.uv_min.y},
             {cell.uv_max.x, cell.uv_max.y}, {cell.uv_min.x, cell.uv_max.y}};
-        shadow_vertex quad[4]{};
-        const vec2 feet{cell.world.tx, cell.world.ty};
+        pending_erase e{cell.albedo, {}};
         for (int i = 0; i < 4; ++i) {
-          const vec2 clip = cell.flat ? layer.view.to_clip(corners[i]) : layer.view.to_clip_upright(feet, corners[i]);
-          quad[i].x = cell.quad ? cell.quad_clip[i].x : clip.x;
-          quad[i].y = cell.quad ? cell.quad_clip[i].y : clip.y;
-          quad[i].w = cell.quad ? cell.quad_w[i] : cell.flat ? layer.view.depth(corners[i].y) : 1.0f;
-          quad[i].cu = uvs[i].x;
-          quad[i].cv = uvs[i].y;
+          shadow_vertex& v = e.quad[static_cast<size_t>(i)];
+          v.x = card[i].x;
+          v.y = card[i].y;
+          v.w = cell.quad ? cell.quad_w[i] : cell.flat ? layer.view.depth(corners[i].y) : 1.0f;
+          v.cu = uvs[i].x;
+          v.cv = uvs[i].y;
         }
-        writer.add_quad(erase_pipe, {cell.albedo}, quad);
+        pending_erases.push_back(e);
         ++erases;
       }
-      if (cell.flat || !cell.receives)
+      if (!gets_shadows)
         continue;
       for (size_t k = 0; k < lights.size(); ++k) {
-        for (const shadow_caster* c : active[li][k]) {
-          if (c->owner == cell.owner && c->part == cell.part)
-            continue;
-          emit_caster(layer, lights[k], *c, &cell, &cell_bounds);
+        const auto emit = [&](const shadow_caster& c) {
+          if (c.owner != cell.owner || c.part != cell.part)
+            emit_caster(layer, lights[k], c, &cell, &cell_bounds);
+        };
+        // A wall along another direction is projected in turned coordinates:
+        // try every caster.
+        if (cell.axis.y != 0.0f) {
+          for (const shadow_caster* c : active[li][k])
+            emit(*c);
+        } else {
+          grids[k].for_each(cell_bounds.min.x, cell_bounds.max.x, cell.world.ty, emit);
         }
       }
     }
+    draw_group();
   }
   writer.flush();
   gpu.end_gpu_pass();
 
   result.stamps = stamps;
   result.erases = erases;
+  result.draws = writer.draws();
   result.mask = gpu.gpu_target_texture(mask_group, 0);
   result.mask_group = mask_group;
   result.rendered = true;
@@ -639,10 +796,8 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
     }
   }
   if (soft) {
-    const gpu_pipeline_id blur_pipe = gpu.create_gpu_pipeline(blur_pipeline_desc());
-    static constexpr fullscreen_vertex kQuad[4] = {
-        {-1.0f, -1.0f, 0.0f, 0.0f}, {1.0f, -1.0f, 1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, {-1.0f, 1.0f, 0.0f, 1.0f}};
-    static constexpr uint16_t kIndices[6] = {0, 1, 2, 0, 2, 3};
+    const gpu_pipeline_id blur_pipe =
+        pipeline_library::builtin(gpu, pipeline_key(pipeline_kind::shadow_blur), blur_pipeline_desc);
     ImTextureID source = result.mask;
     for (int axis = 0; axis < 2; ++axis) {
       gpu_target_group target = gpu.begin_gpu_pass(pass_in_slot(mask_w, mask_h, 2 + axis));
@@ -650,7 +805,8 @@ shadow_pass_result render_shadow_pass(deferred_capable_renderer& gpu, const std:
       u.step_u = axis == 0 ? 1.0f / static_cast<float>(mask_w) : 0.0f;
       u.step_v = axis == 1 ? 1.0f / static_cast<float>(mask_h) : 0.0f;
       std::copy(std::begin(radius_px), std::end(radius_px), u.radius_px);
-      gpu.draw_gpu(blur_pipe, kQuad, 4, kIndices, 6, {source}, &u, sizeof(u));
+      gpu.draw_gpu(blur_pipe, kFullscreenQuad, 4, kFullscreenIndices, 6, {source}, &u, sizeof(u));
+      ++result.draws;
       gpu.end_gpu_pass();
       source = gpu.gpu_target_texture(target, 0);
       result.mask_group = target;

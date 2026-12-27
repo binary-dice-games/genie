@@ -87,7 +87,7 @@ singleton, taking the session's
 thread per its `"play_state"`/`"play_request_id"` (mirroring
 `audio_manager`'s own "create on first playing observation" logic), and is
 called once per loaded scene per frame by `update_session()`
-(`src/imgui/genie_ui_renderer.cpp`), before any `Viewport` draws that frame
+(`src/server/session_tick.cpp`), before any `Viewport` draws that frame
 (see [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md)) -- same reasoning as
 `animation_manager::tick()`: this tick's chosen frame must be visible this
 same frame.

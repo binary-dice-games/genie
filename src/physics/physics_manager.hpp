@@ -239,16 +239,6 @@ class physics_manager : public bison::dynamic {
     assets_ = std::move(assets);
   }
 
-  /// @brief The engine-reported world position of the live body tracked
-  ///        for @p object_id in @p sc, or `{0, 0}` if none exists.
-  ///        Test-only introspection hook.
-  vec2 debug_body_position(scene& sc, bison::key_t object_id) const;
-
-  /// @brief The engine-reported world rotation (radians) of the live body
-  ///        tracked for @p object_id in @p sc, or `0` if none exists.
-  ///        Test-only introspection hook.
-  float debug_body_rotation(scene& sc, bison::key_t object_id) const;
-
   /**
    * @brief The closest shape on the segment @p from - @p to: rigidbodies,
    *        tilemap collision and, on request, triggers

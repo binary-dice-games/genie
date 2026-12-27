@@ -46,7 +46,7 @@ bool keep_if_in_reach(std::vector<occlusion::edge>& out, size_t first, const rec
 /// Appends a tilemap's chunk outlines (cached per chunk revision). Loops of
 /// one chunk share an id and keep their winding so holes stay holes.
 int gather_tilemap_edges(
-    tilemap_component& map, const object& owner, const rect& bounds, std::vector<occlusion::edge>& out, int next) {
+    tilemap_component& map, const rect& bounds, std::vector<occlusion::edge>& out, int next) {
   if (!map.occludes())
     return next;
   tileset_asset* ts = map.cached_tileset();
@@ -98,7 +98,6 @@ int gather_tilemap_edges(
   }
   for (auto it = cache.chunks.begin(); it != cache.chunks.end();)
     it = present.count(it->first) ? std::next(it) : cache.chunks.erase(it);
-  (void)owner;
   return next;
 }
 
@@ -111,8 +110,34 @@ int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion:
     if (comp.append_edges(obj, next, out) && keep_if_in_reach(out, first, bounds))
       ++next;
   });
-  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& obj, tilemap_component& map) {
-    next = gather_tilemap_edges(map, obj, bounds, out, next);
+  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
+    next = gather_tilemap_edges(map, bounds, out, next);
+  });
+  return next;
+}
+
+int frame_occluders::gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id) {
+  auto [it, added] = layers_.try_emplace(&lyr);
+  per_layer& made = it->second;
+  if (added) {
+    lyr.for_each_component<occluder_component>("OccluderComponent"_key, [&](object& obj, occluder_component& comp) {
+      const size_t first = made.edges.size();
+      if (comp.append_edges(obj, 0, made.edges) && made.edges.size() > first)
+        made.shapes.push_back({edges_bounds(made.edges, first), first, made.edges.size() - first});
+    });
+  }
+  int next = first_polygon_id;
+  for (const shape& s : made.shapes) {
+    if (!s.bounds.intersects(bounds))
+      continue;
+    for (size_t i = s.first; i < s.first + s.count; ++i) {
+      out.push_back(made.edges[i]);
+      out.back().polygon = next;
+    }
+    ++next;
+  }
+  lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object&, tilemap_component& map) {
+    next = gather_tilemap_edges(map, bounds, out, next);
   });
   return next;
 }

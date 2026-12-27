@@ -220,7 +220,7 @@ TEST_P(DemoScreenshotTest, AmbientOcclusionSceneDarkensCreasesOnly) {
     std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary) << text;
     std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
         << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
-    return render(GetParam(), name, "", "", project, true);
+    return render(GetParam(), name, "", "", project.string(), true);
   };
   for (const std::string direction : {"North", "East", "South", "West"}) {
     const auto on = variant(direction, true);
@@ -410,7 +410,7 @@ TEST_P(DemoScreenshotTest, ViewDirectionsSceneShowsTheHouseFromEveryDirection) {
     std::ofstream(project / "assets/scenes" / (name + ".scene"), std::ios::binary) << variant;
     std::ofstream(project / "assets/scenes" / (name + ".meta"), std::ios::binary)
         << "{\"toolchain\": \"scene\", \"sources\": [{\"role\": \"scene\", \"path\": \"" << name << ".scene\"}]}";
-    auto r = render(GetParam(), name, "", "", project, true);
+    auto r = render(GetParam(), name, "", "", project.string(), true);
     if (!r.available)
       GTEST_SKIP() << r.why;
     // Grey stone (the walls) and brown dirt (the floor) are both on screen.

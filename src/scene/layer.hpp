@@ -259,6 +259,15 @@ class layer : public bison::cloneable_dynamic<layer> {
   ///        the indexed objects). Unchanged when @p view does not draw heights.
   rect cull_rect(const view_2d& view, const rect& world_rect);
 
+  /// @brief How far the largest box in the culling index reaches from the
+  ///        floor point of its object, in world units: what a point query
+  ///        has to look around (spec/66 REN-9). Never shrinks until the
+  ///        index is built again.
+  float widest_extent() {
+    rebuild_quad_tree();
+    return widest_extent_;
+  }
+
   /// @brief Number of objects in this layer's subtree, maintained with the
   ///        component index (no walk while the structure is unchanged).
   std::size_t object_count() {
@@ -307,6 +316,9 @@ class layer : public bison::cloneable_dynamic<layer> {
     if (it == component_index_.end())
       return;
     for (const component_entry& entry : it->second) {
+      // Removed while this loop runs: the entry is still listed.
+      if (!removed_components_.empty() && removed_components_.count(entry.comp) != 0)
+        continue;
       if (auto* typed = dynamic_cast<Comp*>(entry.comp))
         fn(*entry.obj, *typed);
     }
@@ -367,6 +379,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   void remove_subtree_cells(object& obj);
   void rebuild_component_index();
   void remove_subtree_components(object& obj);
+  void drop_removed_components();
   void append_subtree_components(object& obj);
   static std::uint64_t next_component_generation();
   /// Bumps the generation around a change that leaves the owning scene's id
@@ -401,6 +414,7 @@ class layer : public bison::cloneable_dynamic<layer> {
   /// Range of `placed_height()` over the indexed objects, always holding 0.
   /// It only grows between full rebuilds.
   float lowest_height_ = 0.0f;
+  float widest_extent_ = 0.0f;
   float highest_height_ = 0.0f;
 
   mutable bison::field* visible_field_ = nullptr;
@@ -429,6 +443,10 @@ class layer : public bison::cloneable_dynamic<layer> {
   std::unordered_map<bison::key_t, std::vector<component_entry>, bison::key_t, bison::key_t> component_index_;
   size_t object_count_ = 0;
   bool component_index_built_ = false;
+  /// Components of removed subtrees whose entries are still in
+  /// `component_index_`: dropped together, keeping the order, before the
+  /// index is next read or added to (spec/66 CPU-8).
+  std::unordered_set<const component*> removed_components_;
   std::uint64_t component_generation_ = next_component_generation();
 };
 

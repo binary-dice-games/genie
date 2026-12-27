@@ -43,7 +43,7 @@ uint64_t float_bits(float f) {
 }
 
 bool sorts_per_tile(object& obj) {
-  auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key));
+  auto* map = obj.component_as<tilemap_component>();
   return map && map->sort_per_tile();
 }
 
@@ -194,7 +194,7 @@ void expand_tilemap_cells(
   }
   if (per_tile) {
     for (auto& [obj, chunks] : visibility) {
-      auto* map = dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key));
+      auto* map = obj->component_as<tilemap_component>();
       if (!map || !map->sort_per_tile())
         continue;
       for (const tile_draw& t : visible_tiles(*map, chunks, visible_world, 0.0, faces))
@@ -409,10 +409,6 @@ vec2 tile_floor_point(const tilemap_component& map, tile_coord cell, view_headin
       x += (static_cast<float>(g->size[0]) * 0.5f - 0.5f - static_cast<float>(t->stamp_cell[0])) * grid.cell_size().x;
   }
   return {x, tile_floor_y(map, cell, page)};
-}
-
-vec2 tile_sort_point(const tilemap_component& map, tile_coord cell, view_heading heading) {
-  return tilemap_places(map, heading).sort_point(cell);
 }
 
 tilemap_places::tilemap_places(const tilemap_component& map, view_heading heading)

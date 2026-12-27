@@ -1433,3 +1433,66 @@ How it differs from the text above:
 Not covered by a test: BUG-2 as a rendered image (the layer query is tested in
 the three views), CPU-1 after reparent, undo, prefab update and reload, and CPU-2
 after an atlas reload or a language change.
+
+### WP4 to WP11 (implemented 2026-12-27)
+
+Median frame work in ms on Windows 11, a real GPU, `sdl3_gpu`, Release, two
+runs each on the same machine. "Before" is the WP1 to WP3 commit (`76a05e7`).
+
+| Scene | Before | After | Draws |
+|---|---|---|---|
+| `st_1k_1atlas` | 3.2 | 2.3 | 2 |
+| `st_1k_4atlas` | 3.9 | 2.5 | 752 to 2 |
+| `st_4k_1atlas` | 19.3 | 13.0 | 2 |
+| `st_4k_4atlas` | 22.1 | 12.8 | 3,038 to 2 |
+| `st_20k_ysort` | 3.7 | 2.7 | 2 |
+| `st_20k_index` | 3.9 | 3.0 | 2 |
+| `st_500_labels` | 11.1 | 4.2 | 1,001 to 2 |
+| `st_lights0`, `16`, `64` | 1.6 | 1.2 | 2 |
+| `st_particles` | 2.4 | 1.6 | 2 |
+| `st_shadow4` | 52.0 | 5.1 | 1,580 to 204 |
+| `st_tiles_index`, about 1,000 tiles | 0.83 | 0.80 | 2 |
+| `st_tiles_ysort`, about 1,000 tiles | 1.02 | 1.02 | 2 |
+
+Screenshots of 16 demo scenes on both backends show no rendering change: each
+difference from `76a05e7` is animation timing or randomness that `76a05e7` also
+shows against itself.
+
+Targets of section 11:
+
+| Scene | Target | Now |
+|---|---|---|
+| `st_20k_ysort`, `st_20k_index` | under 1 ms | 2.7, 3.0 ms: missed |
+| `st_4k_4atlas` | under 4 ms, 2 draws | 12.8 ms, 2 draws: time missed |
+| `st_500_labels` | 2 draws, no layouts | met |
+| `st_shadow4` | under 3 ms of shadows | 3.8 ms: missed |
+| Submits per frame on `sdl3_gpu` | 3 or fewer | 2: met |
+
+Not done:
+
+- REN-3, the persistent render list. A visible sprite still costs about 3.1 us
+  (REN-3 aims under 0.5 us), which is why the first two targets are missed.
+  Every write that changes a sprite's picture would have to be observed, and a
+  missed one draws stale without an error.
+- REN-6, the per-chunk quad cache. About 1,000 visible tiles cost 0.35 ms of
+  geometry build.
+- LGT-2: ground stamps are still rebuilt every frame.
+- LGT-4: the occlusion map is uploaded whole and the sight window is not cached.
+- GPU-4: the single-light early return is a uniform flag, not a shader variant,
+  and the debug views share the shader.
+- GPU-5: no aux-pass packing, no variant without lights, the post chain plan is
+  not cached and `sdl3_gpu` still allocates in `begin_gpu_pass()`.
+- AST-1: an image first used on the render thread is still decoded there.
+- AST-3: asset contents are not swapped as immutable objects (the session write
+  lock already keeps a reload from readers); only the content generation was
+  added. Not checked under a thread sanitizer.
+- AST-4: the scene loader keeps its own threads.
+- CLN-2: the functions only tests call are kept.
+- CLN-4: `render_viewport_deferred()` is not yet divided into light collection
+  and passes.
+
+How it differs from the text above:
+
+- WP6: tile quads cost about 80 ns more each, because vertices are now packed on
+  the CPU. The tile scenes' frame work did not change.
+- CLN-1: the `bias` of the occlusion rows has a caller and stays.

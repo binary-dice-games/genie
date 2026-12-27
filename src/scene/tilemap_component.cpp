@@ -1075,7 +1075,7 @@ float tilemap_component::grid_elevation(const tileset_asset* tileset) const {
 }
 
 float placed_height(const object& obj) {
-  if (auto* map = dynamic_cast<tilemap_component*>(obj.find_component("TilemapComponent"_key))) {
+  if (auto* map = obj.component_as<tilemap_component>()) {
     map->bind_owner(const_cast<object&>(obj));
     return map->grid_elevation() * map->level_unit();
   }

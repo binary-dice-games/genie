@@ -53,7 +53,7 @@ float drawn_width(const object& obj, sprite_component& sprite, view_heading head
 }
 
 int32_t pose_sort_order(const object& obj) {
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.component_as<pose_component>();
   return pose ? pose->sort_order() : 0;
 }
 
@@ -91,7 +91,7 @@ object& group_root(object& obj) {
 }
 
 vec2 sort_point(object& obj, view_heading heading) {
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.component_as<pose_component>();
   vec2 offset = pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
   // A one-card tile sprite sorts by the middle of the floor line it stands
   // on (spec/56_scene_grid/DESIGN.md 3.5), plus the pose's offset.
@@ -197,7 +197,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     item entry{cell, &root, 0};
     entry.key = it->second.key;
     if (cell.cell_index == kTilemapTileCell || cell.cell_index == kTilemapWallCell)
-      entry.map = dynamic_cast<tilemap_component*>(cell.obj->find_component("TilemapComponent"_key));
+      entry.map = cell.obj->component_as<tilemap_component>();
     // A tile of a tilemap on a YSort/Axis layer is its own group at its
     // own sort point (spec/30_tilemaps/DESIGN.md section 4.4).
     if (cell.cell_index == kTilemapTileCell) {
@@ -310,7 +310,7 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     }
     if (!v.wall) {
       v.z = placed_height(*it.root);
-      if (auto* sprite = dynamic_cast<sprite_component*>(it.root->find_component("SpriteComponent"_key)))
+      if (auto* sprite = it.root->component_as<sprite_component>())
         v.half_width = 0.5f * drawn_width(*it.root, *sprite, heading) *
             it.root->draw_transform().apply_vector({1.0f, 0.0f}).length();
     }

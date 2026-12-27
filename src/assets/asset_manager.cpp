@@ -18,7 +18,6 @@
 
 #include <chrono>
 #include <fstream>
-#include <future>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -48,14 +47,23 @@ std::string asset_manager::resolve_or_throw(const std::string& path) const {
 }
 
 asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callback on_complete) {
+  {
+    auto lk = by_path_.rlock();
+    if (auto collection = lk->find(klass); collection != lk->end()) {
+      if (auto it = collection->second.find(path); it != collection->second.end())
+        return it->second;
+    }
+  }
   std::string key = resolve_or_throw(path);
 
   asset_ptr obj;
   {
     auto lk = assets_.wlock();
     auto& collection = (*lk)[klass];
-    if (auto it = collection.find(key); it != collection.end())
+    if (auto it = collection.find(key); it != collection.end()) {
+      (*by_path_.wlock())[klass][path] = it->second;
       return it->second;
+    }
 
     // create_instance() dispatches through klass's registered factory, so
     // `obj` comes back as its concrete C++ subtype (texture_asset, and
@@ -86,57 +94,58 @@ asset_ptr asset_manager::load(const std::string& path, key_t klass, load_callbac
     asset_ptr asset_to_update = obj;
     std::filesystem::path resolved_path{key};
 
-    auto future = std::async(
-        std::launch::async,
-        [in_flight, decode_count, weak_session, klass, key, asset_to_update, resolved_path,
-         on_complete = std::move(on_complete)] {
-          perf::background_scope perf_scope(perf::background_id::asset_decode);
-          decode_count->fetch_add(1, std::memory_order_relaxed);
+    pool_.submit([in_flight, decode_count, weak_session, klass, key, asset_to_update, resolved_path,
+                     on_complete = std::move(on_complete)]() -> load_pool::finisher {
+      perf::background_scope perf_scope(perf::background_id::asset_decode);
+      decode_count->fetch_add(1, std::memory_order_relaxed);
 
-          // asset_to_update->write_lock() covers load_contents() (asset_to_update
-          // knows how to load its own kind of content -- image decode for
-          // texture_asset, ...; asset_manager only orchestrates caching,
-          // scheduling, and session state) and the "state" flip below: the
-          // calling thread that got this asset back from load() is free to
-          // read its fields/members (e.g. sprite_component::resolved_shader()
-          // reading a still-loading shader's "state") at any point, so every
-          // write here must run under the same lock those reads take -- see
-          // asset::write_lock()'s doc comment.
-          bool ok;
-          key_t new_state;
-          {
-            auto asset_lock = asset_to_update->write_lock();
-            ok = asset_to_update->load_contents(resolved_path);
-            new_state = ok ? "loaded"_key : "failed"_key;
-            (*asset_to_update)["state"_key] = new_state;
-          }
-          if (ok)
-            log_debug(kLogAssets, "loaded " + resolved_path.string());
-          else
-            log_error(kLogAssets, "failed to load " + resolved_path.string() + vfs::describe_missing(resolved_path));
-          if (auto sess = weak_session.lock()) {
-            auto lock = wish::context_wlock{*sess};
-            lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
-          }
+      // asset_to_update->write_lock() covers load_contents() (asset_to_update
+      // knows how to load its own kind of content -- image decode for
+      // texture_asset, ...; asset_manager only orchestrates caching,
+      // scheduling, and session state) and the "state" flip below: the
+      // calling thread that got this asset back from load() is free to
+      // read its fields/members (e.g. sprite_component::resolved_shader()
+      // reading a still-loading shader's "state") at any point, so every
+      // write here must run under the same lock those reads take -- see
+      // asset::write_lock()'s doc comment.
+      bool ok = false;
+      {
+        auto asset_lock = asset_to_update->write_lock();
+        try {
+          ok = asset_to_update->load_contents(resolved_path);
+        } catch (const std::exception& e) {
+          log_error(kLogAssets, resolved_path.string() + ": " + e.what());
+        }
+        asset_to_update->mark_content_changed();
+        (*asset_to_update)["state"_key] = ok ? "loaded"_key : "failed"_key;
+      }
+      if (ok)
+        log_debug(kLogAssets, "loaded " + resolved_path.string());
+      else
+        log_error(kLogAssets, "failed to load " + resolved_path.string() + vfs::describe_missing(resolved_path));
 
-          // Invoked from this background worker, after `state` has settled
-          // and outside of both locks above -- never on the thread that
-          // called load().
-          if (on_complete)
+      // What takes the session's lock, or is the caller's code, runs on the
+      // finisher thread (see load_pool).
+      return [in_flight, weak_session, klass, key, asset_to_update, ok, on_complete] {
+        if (auto sess = weak_session.lock()) {
+          auto lock = wish::context_wlock{*sess};
+          lock->dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+        }
+
+        // Invoked from a background thread, after `state` has settled and
+        // outside of both locks above -- never on the thread that called
+        // load().
+        if (on_complete) {
+          try {
             on_complete(asset_to_update, ok);
+          } catch (const std::exception& e) {
+            log_error(kLogAssets, std::string{"load callback failed: "} + e.what());
+          }
+        }
 
-          (*in_flight->wlock())[klass].erase(key);
-        });
-
-    // std::async's returned future blocks in its destructor until the task
-    // finishes if this is its last owner -- discarding it here would make
-    // load() synchronous again. Retain it (pruning already-finished entries
-    // first, so this doesn't grow unbounded across the session's lifetime).
-    auto futures = pending_futures_.wlock();
-    std::erase_if(*futures, [](std::future<void>& f) {
-      return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+        (*in_flight->wlock())[klass].erase(key);
+      };
     });
-    futures->push_back(std::move(future));
   }
 
   return obj;
@@ -167,6 +176,7 @@ asset_ptr asset_manager::load_sync(const std::string& path, key_t klass) {
     return obj;
   decode_count_->fetch_add(1, std::memory_order_relaxed);
   const bool ok = obj->load_contents(std::filesystem::path{key});
+  obj->mark_content_changed();
   (*obj)["state"_key] = ok ? "loaded"_key : "failed"_key;
   if (ok)
     log_debug(kLogAssets, "loaded " + key);
@@ -185,6 +195,7 @@ void asset_manager::unload(const std::string& name, key_t klass) {
   auto lk = assets_.wlock();
   if (auto it = lk->find(klass); it != lk->end())
     it->second.erase(key);
+  (*by_path_.wlock())[klass].clear();
 }
 
 asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
@@ -200,7 +211,9 @@ asset_ptr asset_manager::add(const std::string& path, asset_ptr a) {
     if (a->get_as<key_t>("state"_key, key_t{0U}) == "unloaded"_key)
       (*a)["state"_key] = "loaded"_key;
   }
-  (*assets_.wlock())[klass][key] = a;
+  auto lk = assets_.wlock();
+  (*lk)[klass][key] = a;
+  (*by_path_.wlock())[klass].clear();
   return a;
 }
 
@@ -226,6 +239,7 @@ size_t asset_manager::reload_all() {
       continue;
     auto asset_lock = a->write_lock();
     const bool ok = a->load_contents(key);
+    a->mark_content_changed();
     (*a)["state"_key] = ok ? "loaded"_key : "failed"_key;
     ++count;
   }
@@ -246,6 +260,7 @@ void asset_manager::reload(const std::filesystem::path& file) {
       continue;
     auto asset_lock = a->write_lock();
     const bool ok = a->load_contents(key);
+    a->mark_content_changed();
     (*a)["state"_key] = ok ? "loaded"_key : "failed"_key;
   }
 }

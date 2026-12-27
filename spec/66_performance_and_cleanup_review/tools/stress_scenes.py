@@ -100,3 +100,30 @@ row = [obj('S%d' % i, [pose(-150.0 + 30 * i, 0.0), sprite(A[2], 32.0, 32.0)]) fo
 for count in (0, 40):
     far = [obj('Far%d' % i, [light('Point', r=50.0), pose(5000.0 + 100 * i, 5000.0)]) for i in range(count)]
     save('pr_far%d' % count, [layer('World', 1, 'YSort', [camera()] + far + near + row)])
+
+# REN-6: a 256 x 256 tilemap, zoomed out to about 1000 visible tiles. The tiles
+# are the three most used ones of the demo's shadow map.
+def tilemap_of(o):
+    if isinstance(o, dict):
+        for c in o.get('components', []):
+            if c['class'] == 'TilemapComponent':
+                return c['fields']
+        o = list(o.values())
+    if isinstance(o, list):
+        for v in o:
+            r = tilemap_of(v)
+            if r:
+                return r
+    return None
+
+with open(os.path.join(out, 'tilemap_shadows.scene'), encoding='utf-8') as f:
+    source = tilemap_of(json.load(f))
+ids = [i for chunk in source['chunks']['$list'] for i in chunk['$ints'][4:] if i > 0]
+common = sorted(set(ids), key=lambda i: (-ids.count(i), i))[:3]
+rng = random.Random(1)
+chunks = [{'$ints': [cx, cy, 0, 0] + [rng.choice(common) for _ in range(256)]} for cy in range(-8, 8) for cx in range(-8, 8)]
+for name, mode in (('st_tiles_index', 'Index'), ('st_tiles_ysort', 'YSort')):
+    view = camera()
+    view['components'][0]['fields']['orthographic_size'] = 360.0
+    tiles = dict(source, chunks={'$list': chunks}, cast_shadows=False)
+    save(name, [layer('World', 1, mode, [view, obj('Map', [{'class': 'TilemapComponent', 'fields': tiles}, pose(0.0, 0.0)])])])

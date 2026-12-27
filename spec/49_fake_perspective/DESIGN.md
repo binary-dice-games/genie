@@ -238,10 +238,15 @@ so it is exact:
 - An **upright** sprite: `view_2d::to_world_upright(feet, screen)` inverts the
   billboard about the object's origin, then the local rect and alpha are
   tested. An **upright tile** does the same about its own cell's bottom edge.
-- Because an upright object is drawn away from its ground point, the culling
-  query for a tilted layer is the layer's whole `visible_rect()` rather than
-  the ground point's cell; a flat tilemap still looks up tiles at the ground
-  point. Picking runs only while pointer listeners exist.
+- An upright object is drawn away from its ground point, so the culling
+  query of a tilted layer covers the ground around the pointer as far as the
+  layer's largest box reaches (`layer::widest_extent()`), and twice that
+  downwards, where the feet of a tall card are (spec/66 REN-9). Under
+  perspective and from the side it is still the layer's whole
+  `visible_rect()`. A flat tilemap looks up tiles at the ground point.
+  Picking runs only while pointer listeners exist.
+- Only the cells the caller accepts are tested. Transparency comes from a
+  one-bit mask of each atlas page, in a cache of bounded size.
 - A pointer event's `x`/`y` stay the **ground point under the pointer**
   (reference-plane coordinates, as before): what a click on the floor means.
 
@@ -309,7 +314,8 @@ share their row's bottom line; adjacent tiles share vertices).
 ## 7. Limitations and future work
 
 - Shadow softness (blur radius) is constant on screen, not scaled by depth.
-- Picking in a tilted layer scans all visible objects of the layer (3.8).
+- Picking under perspective or from the side scans all visible objects of the
+  layer (3.8).
 - **Scene view** stays orthographic; a "preview perspective" toggle is future
   work, and needs perspective-aware picking, gizmos and grid first.
 - Per-tile height is not supported. Cameras turn only in quarter turns:

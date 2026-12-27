@@ -5,7 +5,7 @@ GameShell, docking, play mode), [../07_rendering/DESIGN.md](../07_rendering/DESI
 (pipeline, backends, batching, culling) and
 [../01_core_architecture/DESIGN.md](../01_core_architecture/DESIGN.md)
 (client/server, every capability a bison field or method).
-**Status: proposed.** Implementation steps: [PLAN.md](PLAN.md).
+**Status: implemented.** Implementation steps: [PLAN.md](PLAN.md).
 
 ## 1. Purpose and scope
 

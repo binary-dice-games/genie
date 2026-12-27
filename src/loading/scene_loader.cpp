@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <set>
 #include <stdexcept>
 #include <thread>
@@ -36,6 +38,9 @@ constexpr float kDownloadShare = 0.5f;
 /// Rows uploaded per step: 256 rows of a 4096 px page are 4 MiB.
 constexpr int kBandRows = 256;
 constexpr size_t kFinishedKept = 32;
+/// Decoded pixels that may wait for upload (spec/66 AST-1). The workers stop
+/// there, so the bound is overshot by one image at most.
+constexpr uint64_t kMaxDecodedBytes = 64u << 20;
 
 struct pixels_deleter {
   void operator()(uint8_t* p) const {
@@ -50,6 +55,10 @@ struct decoded_image {
   int height = 0;
   int next_row = 0;
   std::unique_ptr<uint8_t, pixels_deleter> rgba;
+
+  uint64_t bytes() const {
+    return static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4u;
+  }
 };
 
 /// @brief Cheap to read, and they name further dependencies.
@@ -85,13 +94,14 @@ struct scene_loader::job {
   // Written by the worker; read by others only once thread_done is set.
   scene_ptr loaded;
   std::string error;
-  std::vector<decoded_image> images;
+  std::deque<decoded_image> images; ///< waiting for upload, oldest first
+  uint64_t queued_bytes = 0;        ///< of `images`
+  std::condition_variable room;     ///< an upload made room
   std::vector<std::string> failed_assets;
-  std::mutex results_mutex; ///< images / failed_assets while workers run
+  std::mutex results_mutex; ///< images / queued_bytes / failed_assets
+  std::atomic<uint64_t> upload_total{0}; ///< rows decoded
 
   // Render thread only.
-  size_t next_image = 0;
-  uint64_t upload_total = 0;
   uint64_t upload_done = 0;
   float progress = 0.0f;
   float sent_progress = -1.0f;
@@ -202,7 +212,12 @@ void run_job(
                   static_cast<int>(data->size()), &image.width,
                   &image.height, &channels, 4));
             if (image.rgba) {
-              std::lock_guard lock(j.results_mutex);
+              std::unique_lock lock(j.results_mutex);
+              // Polls `cancel`, which nothing notifies.
+              while (!j.cancel.load() && j.queued_bytes != 0 && j.queued_bytes + image.bytes() > kMaxDecodedBytes)
+                j.room.wait_for(lock, std::chrono::milliseconds(20));
+              j.queued_bytes += image.bytes();
+              j.upload_total += static_cast<uint64_t>(image.height);
               j.images.push_back(std::move(image));
             } else {
               fail(it.dep.path);
@@ -534,17 +549,21 @@ void scene_loader::finalize(
     job& j,
     deferred_capable_renderer* gpu,
     float budget_ms) {
-  if (j.upload_total == 0)
-    for (const decoded_image& image : j.images)
-      j.upload_total += static_cast<uint64_t>(image.height);
-  if (!gpu) {
-    j.next_image = j.images.size();
-    return;
-  }
   const auto start_time = std::chrono::steady_clock::now();
-  while (j.next_image < j.images.size()) {
-    decoded_image& image = j.images[j.next_image];
-    if (image.next_row == 0 && gpu->has_cached_texture(image.file)) {
+  for (;;) {
+    decoded_image* front = nullptr;
+    {
+      std::lock_guard lock(j.results_mutex);
+      // A reference to the front stays valid while workers push behind it.
+      if (!j.images.empty())
+        front = &j.images.front();
+    }
+    if (!front)
+      return;
+    decoded_image& image = *front;
+    if (!gpu) {
+      image.next_row = image.height;
+    } else if (image.next_row == 0 && gpu->has_cached_texture(image.file)) {
       j.upload_done += static_cast<uint64_t>(image.height);
       image.next_row = image.height;
     } else {
@@ -560,12 +579,14 @@ void scene_loader::finalize(
       j.upload_done += static_cast<uint64_t>(rows);
     }
     if (image.next_row >= image.height) {
-      image.rgba.reset();
-      ++j.next_image;
+      std::lock_guard lock(j.results_mutex);
+      j.queued_bytes -= image.bytes();
+      j.images.pop_front();
+      j.room.notify_all();
     }
     const std::chrono::duration<float, std::milli> spent =
         std::chrono::steady_clock::now() - start_time;
-    if (spent.count() >= budget_ms)
+    if (gpu && spent.count() >= budget_ms)
       break;
   }
 }
@@ -665,11 +686,15 @@ bool scene_loader::pump(deferred_capable_renderer* gpu, float budget_ms) {
           } else {
             finalize(*j, gpu, budget_ms);
             report_progress(*j);
-            if (j->next_image >= j->images.size()) {
+            if (j->images.empty()) {
               complete(*j);
               over = true;
             }
           }
+        }
+        if (!worker_done) {
+          // Upload while the workers decode, so they are not held back.
+          finalize(*j, gpu, budget_ms);
         }
         if (over) {
           j->images.clear();

@@ -205,13 +205,6 @@ bool sketch_tool::commit_new(context& ctx, editor_manager& em, const target& t, 
   return true;
 }
 
-void sketch_tool::finish_use(editor_manager&) {
-  if (keep_tool_)
-    return;
-  if (tool_ != sketch_tool_kind::cells && tool_ != sketch_tool_kind::eraser && tool_ != sketch_tool_kind::hand)
-    tool_ = sketch_tool_kind::select;
-}
-
 vec2 sketch_tool::snap(vec2 p, const sketch_modifiers& mods) const {
   if (!mods.ctrl)
     return p;
@@ -429,8 +422,7 @@ void sketch_tool::pointer_up(context& ctx, editor_manager& em, vec2 world, float
       rel.push_back(p - pts[0]);
     e->set_points(rel);
     (*e)["closed"_key] = closed;
-    if (commit_new(ctx, em, *t, e, label))
-      finish_use(em);
+    commit_new(ctx, em, *t, e, label);
   };
 
   switch (mode) {
@@ -490,8 +482,7 @@ void sketch_tool::pointer_up(context& ctx, editor_manager& em, vec2 world, float
       rel.push_back(p - kept[0]);
     e->set_points(rel);
     (*e)["closed"_key] = closed;
-    if (commit_new(ctx, em, *t, e, "Sketch: draw freehand"))
-      finish_use(em);
+    commit_new(ctx, em, *t, e, "Sketch: draw freehand");
     break;
   }
   case gesture_mode::drag_shape: {
@@ -513,8 +504,7 @@ void sketch_tool::pointer_up(context& ctx, editor_manager& em, vec2 world, float
       (*e)["text"_key] = std::string{"Text"};
       (*e)["font_size"_key] = 24.0f;
       e->set_size(text_box("Text", 24.0f));
-      if (commit_new(ctx, em, *t, e, "Sketch: add text"))
-        finish_use(em);
+      commit_new(ctx, em, *t, e, "Sketch: add text");
       break;
     }
     if (tool_ == sketch_tool_kind::line || tool_ == sketch_tool_kind::arrow) {
@@ -527,8 +517,7 @@ void sketch_tool::pointer_up(context& ctx, editor_manager& em, vec2 world, float
       auto e = make_element(*t, tool_ == sketch_tool_kind::line ? sketch_kind::Line : sketch_kind::Arrow);
       e->set_origin(start_);
       e->set_points({{0, 0}, d});
-      if (commit_new(ctx, em, *t, e, tool_ == sketch_tool_kind::line ? "Sketch: draw line" : "Sketch: draw arrow"))
-        finish_use(em);
+      commit_new(ctx, em, *t, e, tool_ == sketch_tool_kind::line ? "Sketch: draw line" : "Sketch: draw arrow");
       break;
     }
     if (tool_ == sketch_tool_kind::symbol) {
@@ -551,8 +540,12 @@ void sketch_tool::pointer_up(context& ctx, editor_manager& em, vec2 world, float
       (*e)["role"_key] = symbol_.role;
       (*e)["tags"_key] = symbol_.tags;
       (*e)["description"_key] = symbol_.description;
-      if (commit_new(ctx, em, *t, e, "Sketch: place " + (symbol_.name.empty() ? std::string{"symbol"} : "\"" + symbol_.name + "\"")))
-        finish_use(em);
+      commit_new(
+          ctx,
+          em,
+          *t,
+          e,
+          "Sketch: place " + (symbol_.name.empty() ? std::string{"symbol"} : "\"" + symbol_.name + "\""));
       break;
     }
     // Rectangle / Ellipse.
@@ -568,8 +561,7 @@ void sketch_tool::pointer_up(context& ctx, editor_manager& em, vec2 world, float
     auto e = make_element(*t, tool_ == sketch_tool_kind::ellipse ? sketch_kind::Ellipse : sketch_kind::Rectangle);
     e->set_origin(r.min);
     e->set_size(r.max - r.min);
-    if (commit_new(ctx, em, *t, e, tool_ == sketch_tool_kind::ellipse ? "Sketch: draw ellipse" : "Sketch: draw rectangle"))
-      finish_use(em);
+    commit_new(ctx, em, *t, e, tool_ == sketch_tool_kind::ellipse ? "Sketch: draw ellipse" : "Sketch: draw rectangle");
     break;
   }
   case gesture_mode::poly: {
@@ -663,9 +655,13 @@ void sketch_tool::double_click(context& ctx, editor_manager& em, vec2 world, flo
       rel.push_back(p - pts[0]);
     e->set_points(rel);
     (*e)["closed"_key] = polygon;
-    if (commit_new(ctx, em, *t, e,
-            polygon ? "Sketch: draw polygon" : (tool_ == sketch_tool_kind::arrow ? "Sketch: draw arrow" : "Sketch: draw line")))
-      finish_use(em);
+    commit_new(
+        ctx,
+        em,
+        *t,
+        e,
+        polygon ? "Sketch: draw polygon"
+                : (tool_ == sketch_tool_kind::arrow ? "Sketch: draw arrow" : "Sketch: draw line"));
     return;
   }
   // Double-click on a text element in Select mode keeps it selected (the

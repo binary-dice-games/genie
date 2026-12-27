@@ -71,7 +71,7 @@ bool scene_bounds(scene& sc, rect& out) {
       if (!cell.obj)
         continue;
       const transform2d world = cell.obj->world_transform();
-      auto* mesh = dynamic_cast<sprite_component*>(cell.obj->find_component("SpriteComponent"_key));
+      auto* mesh = cell.obj->component_as<sprite_component>();
       if (cell.cell_index >= kTilemapCell || !mesh) {
         grow(world.apply({0.0f, 0.0f}));
         continue;

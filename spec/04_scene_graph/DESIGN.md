@@ -304,6 +304,17 @@ freshly-built `object` appear as its own descendant, infinite-looping
 convention for `"children"`-style fields, rather than mutating a fetched
 `dynamic_ptr` collection in place.
 
+## Component lookup on an object
+
+`object::find_component()` remembers its answer, "none" included, for the
+classes asked about every frame (`hot_component`: pose, sprite, animated
+sprite, text, tilemap, tile sprite, particle emitter, occluder, video,
+light), and `object::component_as<T>()` also remembers the typed pointer, so
+the `dynamic_cast` is made once (spec/66 CPU-5). `set_component()`,
+`remove_component()`, the collection helpers, `link_parents()` and replacing
+the whole `"components"` field are seen by the object. Code that writes an
+entry into the collection by hand calls `components_changed()`.
+
 ## Component index
 
 Per-frame subsystems (physics, audio, particle, animation, video,
@@ -330,6 +341,12 @@ calls `set_component()` on it again — which, for a loaded scene, may never
 happen. Recovering the owner from userdata at query time would silently
 skip every such component; storing it in the index entry instead sidesteps
 the whole issue.
+
+Removing a subtree does not search the index once per component. The
+removed components are noted and their entries are dropped in one pass,
+keeping the order of the rest (the light order relies on it), before the
+index is next read or added to; a visit in progress skips them (spec/66
+CPU-8).
 
 It lives on `layer`, not `scene`, for the same reason the quad tree does:
 `"visible"` is a per-layer field, and `layer` is already the granularity

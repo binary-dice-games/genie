@@ -36,10 +36,8 @@ concept float_packed_type = std::is_standard_layout_v<T> &&
  *
  * `bison::dynamic` has no native `vec2`/`rect`/`transform2d` field type --
  * only flat numeric arrays (`std::vector<float>`). Every genie math type is
- * a standard-layout struct of `float`s with no padding, the same layout
- * genie's SIMD batch helpers already reinterpret-cast to/from raw `float*`
- * (see e.g. vec2.hpp's `add_batch`), so viewing the backing float vector as
- * `T*` is safe and needs no copy.
+ * a standard-layout struct of `float`s with no padding, so viewing the
+ * backing float vector as `T*` is safe and needs no copy.
  *
  * Binds to `f` on construction, coercing an unset field to an empty
  * `std::vector<float>` (via `field::as`). The view stores a reference to

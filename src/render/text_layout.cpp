@@ -5,6 +5,7 @@
 #include "src/render/text_layout.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 
@@ -373,7 +374,16 @@ bool can_break_between(uint32_t prev, uint32_t next) {
   return true;
 }
 
+namespace {
+std::atomic<uint64_t> g_layouts{0};
+} // namespace
+
+uint64_t debug_layout_count() {
+  return g_layouts.load(std::memory_order_relaxed);
+}
+
 layout_result measure_text(font_face& face, const std::string& utf8, const layout_options& options) {
+  g_layouts.fetch_add(1, std::memory_order_relaxed);
   const metrics m = metrics_for(face, options.font_size, options.pixel_size, options.line_spacing);
   const float wrap = options.overflow == text_overflow::clip ? 0.0f : std::max(options.box_width, 0.0f);
   const std::vector<line_t> lines = break_lines(face, decode_utf8(utf8), m.px, m.scale, wrap);
@@ -387,6 +397,7 @@ layout_result measure_text(font_face& face, const std::string& utf8, const layou
 
 std::vector<laid_glyph> layout_text(
     font_face& face, const std::string& utf8, const layout_options& in, layout_result* result) {
+  g_layouts.fetch_add(1, std::memory_order_relaxed);
   layout_options options = in;
   const std::vector<uint32_t> cps = decode_utf8(utf8);
   const bool has_box = options.box_height > 0.0f;

@@ -643,10 +643,6 @@ std::filesystem::path asset_source_location(context& gs, const std::string& rela
   return fs::exists(folder, ec) ? folder : fs::path{};
 }
 
-void asset_window::set_reveal_enabled(bool enabled) {
-  reveal_enabled_ = enabled;
-}
-
 void asset_window::show_in_explorer(context& gs) {
   const auto target = asset_source_location(gs, selected_path_, current_folder_);
   if (target.empty()) {
@@ -664,8 +660,7 @@ void asset_window::show_in_explorer(context& gs) {
 #else
   std::string cmd = "xdg-open \"" + (is_dir ? target : target.parent_path()).string() + "\"";
 #endif
-  if (reveal_enabled_)
-    (void)std::system(cmd.c_str()); // explorer.exe reports failure even on success
+  (void)std::system(cmd.c_str()); // explorer.exe reports failure even on success
 }
 
 void asset_window::rebuild(context& gs, rebuild_scope scope) {

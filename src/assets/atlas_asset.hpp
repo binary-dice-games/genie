@@ -252,9 +252,6 @@ class atlas_asset : public asset {
   ///        reload.
   const baked::atlas_set_record& direction_set(int32_t index) const { return sets_[static_cast<size_t>(index)]; }
 
-  /// @brief Every direction set, by name.
-  const std::vector<baked::atlas_set_record>& direction_sets() const { return sets_; }
-
   // ── Images by name, for tools and scripts ─────────────────────────────
 
   /// @return The page/UV entry for logical image @p name (a copy), or
@@ -326,6 +323,15 @@ class atlas_asset : public asset {
   ///        @p page_index).
   void set_cached_page_texture(atlas_channel channel, int32_t page_index, ImTextureID id);
 
+  /// @brief Forget the cached page handles if they were got at another
+  ///        `deferred_capable_renderer::texture_epoch()` than @p epoch.
+  void sync_page_textures(uint64_t epoch) {
+    if (epoch != page_texture_epoch_) {
+      page_texture_cache_.clear();
+      page_texture_epoch_ = epoch;
+    }
+  }
+
  private:
   vec2 page_size_{0, 0};
   texture_filter filter_ = texture_filter::Linear;
@@ -341,6 +347,7 @@ class atlas_asset : public asset {
   // deliberately not a bison field (never serialized/cloned; see clone_ptr()
   // above, which leaves this default-constructed empty on a clone).
   std::unordered_map<uint64_t, ImTextureID> page_texture_cache_;
+  uint64_t page_texture_epoch_ = 0;
   mutable std::unordered_map<std::string, std::vector<std::string>> animation_frames_cache_;
 };
 

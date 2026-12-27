@@ -144,12 +144,8 @@ class inspector_window : public wish::form {
   void on_event(bison::key_t widget_id, bison::key_t event_name, const bison::dynamic& payload) override;
 
  public:
-  /// @brief Replace what "Open Externally" launches files with (tests); an
-  ///        empty function restores the system's association.
-  static void set_external_opener(std::function<bool(const std::string&)> opener);
 
  private:
-  static std::function<bool(const std::string&)> external_opener_;
   bison::key_t external_open_id_{0U};
   std::string external_open_asset_; ///< The asset that button opens.
 

@@ -1,0 +1,571 @@
+// MIT License © 2026 Binary Dice Games
+/**
+ * @file tile_quads.cpp
+ * @brief Tile and wall quads.
+ */
+#include "src/imgui/viewport_common.hpp"
+#include "src/imgui/viewport_editor.hpp"
+#include "src/render/quad_emitters.hpp"
+#include "src/assets/atlas_asset.hpp"
+#include "src/assets/tileset_asset.hpp"
+#include "src/editor/editor_manager.hpp"
+#include "src/imgui/shadow_pass.hpp"
+#include "src/math/facing.hpp"
+#include "src/math/view_2d.hpp"
+#include "src/net/network_manager.hpp"
+#include "src/perf/perf_monitor.hpp"
+#include "src/persistence/settings_store.hpp"
+#include "src/render/deferred_renderer.hpp"
+#include "src/scene/object.hpp"
+#include "src/scene/occluder_component.hpp"
+#include "src/scene/tilemap_ao.hpp"
+#include "src/scene/tilemap_component.hpp"
+#include "src/scene/tilemap_draw.hpp"
+#include "src/server/genie_context.hpp"
+#include "src/server/scene_manager.hpp"
+#include "src/vision/vision_manager.hpp"
+#ifndef GENIE_PLAYER_ONLY
+#include "src/editor/animation_session.hpp"
+#include "src/editor/prefab_commands.hpp"
+#include "src/editor/sketch_tool.hpp"
+#include "src/imgui/asset_preview.hpp"
+#endif
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#ifdef WISH_IMGUI_ENABLED
+
+#if defined(GENIE_SDL3_GPU_ENABLED) || defined(GENIE_SDL3_GL_ENABLED)
+
+namespace bdg::genie::viewport {
+
+using namespace bdg::bison;
+namespace wish = bdg::wish;
+
+template <typename VertexAt>
+void append_ao_quads(frame_builder& frame, const quad_material& material, const tilemap_component& map, ao_mask mask,
+    const VertexAt& vertex_at) {
+  std::array<ao_band, 8> bands;
+  const size_t count = ao_bands(mask, map.ao_radius(), map.ao_strength(), bands);
+  for (size_t b = 0; b < count; ++b) {
+    geometry_vertex verts[4];
+    for (size_t i = 0; i < 4; ++i) {
+      verts[i] = vertex_at(bands[b].at[i]);
+      verts[i].r = verts[i].g = verts[i].b = 0.0f;
+      // A glowing surface is not darkened.
+      verts[i].a *= bands[b].occlusion[i] * (1.0f - verts[i].emissive);
+    }
+    frame.append_quad(material, verts);
+  }
+  if (frame.stats)
+    perf::count(perf::counter_id::ao_quads, static_cast<double>(count));
+}
+
+/// @brief The tint of the faces of one map: its colour, faded for those
+///        outside `frame_builder::focus`.
+class tile_tint {
+ public:
+  tile_tint(const tilemap_component& map, const tileset_asset& ts, const std::optional<tile_focus>& focus)
+      : color_(map.color()) {
+    if (!focus || map.tile_sprite())
+      return;
+    focus_ = &*focus;
+    grid_ = map.grid(&ts);
+    world_ = map.draw_transform();
+    base_ = map.owner() ? placed_height(*map.owner()) : 0.0f;
+    unit_ = map.level_unit();
+  }
+
+  color4 operator()(tile_coord cell, face_ref at) const {
+    if (!focus_ || shows(cell, at))
+      return color_;
+    // See-through, so a floor does not hide the slice under it.
+    constexpr float kShade = 0.4f, kAlpha = 0.3f;
+    return {color_.r * kShade, color_.g * kShade, color_.b * kShade, color_.a * kAlpha};
+  }
+
+ private:
+  bool shows(tile_coord cell, face_ref at) const {
+    constexpr float kSlack = 0.01f;
+    if (focus_->axis != tile_axis::level) {
+      const vec2 centre = world_.apply(grid_.cell_centre(cell));
+      const float along = focus_->axis == tile_axis::row ? centre.y : centre.x;
+      return along > focus_->lo && along < focus_->hi;
+    }
+    const float z = base_ + static_cast<float>(at.level) * unit_;
+    return (z > focus_->lo - kSlack && z < focus_->hi - kSlack) ||
+        (focus_->top && at.face == tile_face::floor && std::abs(z - focus_->hi) < kSlack);
+  }
+
+  color4 color_;
+  const tile_focus* focus_ = nullptr;
+  tile_grid grid_;
+  transform2d world_;
+  float base_ = 0.0f, unit_ = 0.0f;
+};
+
+#ifndef GENIE_PLAYER_ONLY
+std::optional<tile_focus> make_tile_focus(context& gs, const view_2d& base) {
+  const editor_manager& em = *gs.editor_manager;
+  if (!em.highlight_tile_slice())
+    return std::nullopt;
+  const auto target = selected_tilemap(gs);
+  if (!target || !target->map->takes_structure(target->ts))
+    return std::nullopt;
+  tile_focus f;
+  f.axis = slice_axis(base.pitch, base.heading);
+  const auto slice = static_cast<float>(em.tile_slice(f.axis));
+  if (f.axis == tile_axis::level) {
+    const float unit = target->map->level_unit();
+    f.lo = placed_height(*target->obj) + slice * unit;
+    f.hi = f.lo + unit;
+    f.top = em.current_tile_surface() == tile_surface::top;
+    return f;
+  }
+  const transform2d world = target->map->world_transform();
+  const vec2 cell = target->map->grid(target->ts).cell_size();
+  const bool row = f.axis == tile_axis::row;
+  const float size = row ? cell.y * std::abs(world.m11) : cell.x * std::abs(world.m00);
+  f.lo = (row ? world.ty : world.tx) + slice * size;
+  f.hi = f.lo + size;
+  return f;
+}
+#endif // GENIE_PLAYER_ONLY
+
+/**
+ * @brief Draws the edges of a map's faces as unlit lines among its quads, so
+ *        that whatever is drawn over a face hides them too
+ *        (spec/30_tilemaps/DESIGN.md section 6.1).
+ *
+ * Lines need a texture of their own, which would end the batch at every tile.
+ * Faces of one plane never cover each other, so their lines wait until the
+ * plane changes. Does nothing unless `frame_builder::edges` names the map.
+ */
+class tile_edge_lines {
+ public:
+  /// The plane a face lies in: its direction, level and ground line.
+  using plane = std::tuple<tile_face, int32_t, float>;
+
+  tile_edge_lines(frame_builder& frame, const tilemap_component& map, const view_2d& view)
+      : frame_(frame), size_(view.size) {
+    if (frame.edges.map == &map)
+      material_.albedo = frame.edges.white;
+  }
+  ~tile_edge_lines() { flush(); }
+  tile_edge_lines(const tile_edge_lines&) = delete;
+  tile_edge_lines& operator=(const tile_edge_lines&) = delete;
+
+  bool active() const { return material_.albedo != ImTextureID{}; }
+
+  /// @brief Call before appending a face of @p next: draws the lines of the
+  ///        former plane, which that face may cover.
+  void enter(const plane& next) {
+    if (plane_ != next)
+      flush();
+    plane_ = next;
+  }
+
+  /// @brief Adds the outline of a face, inside its edges so that it never
+  ///        shows past the face. A face turned away or edge on has none.
+  /// @param vertex_at  The face's vertex at a point of its unit square ((0, 0)
+  ///                   the image's top left).
+  /// @param mirrored   Its image is mirrored, so its front runs the other way.
+  template <typename VertexAt>
+  void add(const VertexAt& vertex_at, bool mirrored = false) {
+    constexpr float kPixels = 1.0f;  // two where faces meet
+    constexpr float kMaxShare = 0.2f; // of a small face
+    constexpr float kMinArea = 0.5f;
+    if (!active())
+      return;
+    vec2 p[4];
+    const vec2 square[4] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
+    for (int i = 0; i < 4; ++i) {
+      const geometry_vertex v = vertex_at(square[i]);
+      p[i] = {v.x * 0.5f * size_.x, v.y * 0.5f * size_.y};
+    }
+    float area = 0.0f;
+    for (int i = 0; i < 4; ++i)
+      area += 0.5f * (p[i].x * p[(i + 1) % 4].y - p[(i + 1) % 4].x * p[i].y);
+    if (mirrored)
+      area = -area;
+    if (area < kMinArea)
+      return;
+    const float across = 0.5f * ((p[1] - p[0]).length() + (p[2] - p[3]).length());
+    const float down = 0.5f * ((p[3] - p[0]).length() + (p[2] - p[1]).length());
+    const float du = std::min(kPixels * down / area, kMaxShare);
+    const float dv = std::min(kPixels * across / area, kMaxShare);
+    const rect bands[4] = {{{0.0f, 0.0f}, {1.0f, dv}}, {{0.0f, 1.0f - dv}, {1.0f, 1.0f}},
+        {{0.0f, dv}, {du, 1.0f - dv}}, {{1.0f - du, dv}, {1.0f, 1.0f - dv}}};
+    for (const rect& b : bands)
+      for (const vec2 at : {b.min, vec2{b.max.x, b.min.y}, b.max, vec2{b.min.x, b.max.y}}) {
+        geometry_vertex v = vertex_at(at);
+        v.u = v.v = 0.5f;
+        v.r = 0.45f;
+        v.g = 0.95f;
+        v.b = 1.0f;
+        v.emissive = 1.0f;
+        v.height = v.upright = 0.0f;
+        pending_.push_back(v);
+      }
+  }
+
+  void flush() {
+    for (size_t i = 0; i + 3 < pending_.size(); i += 4) {
+      const geometry_vertex quad[4] = {pending_[i], pending_[i + 1], pending_[i + 2], pending_[i + 3]};
+      frame_.append_quad(material_, quad);
+    }
+    pending_.clear();
+  }
+
+ private:
+  frame_builder& frame_;
+  vec2 size_;
+  quad_material material_;
+  std::optional<plane> plane_;
+  std::vector<geometry_vertex> pending_; ///< Four per line.
+};
+
+void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const std::vector<tile_draw>& tiles,
+    const wish::context& s, const view_2d& view, frame_builder& frame, shadow_layer* shadow_rec,
+    float facing_scale, bool ambient_occlusion) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts || tiles.empty())
+    return;
+  tilemap_ao_cache* ao = prepare_tilemap_ao(map, *ts, ambient_occlusion);
+  const tile_grid grid = map.grid(ts);
+  const std::string& atlas_path = ts->definition().atlas;
+  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const view_2d draw = view.facing_north();
+  const transform2d map_world = map.draw_transform();
+  // A mirrored tile's normals are mirrored with it.
+  const float normal_x = map.flip_x() ? -1.0f : 1.0f;
+  const float normal_y = map.flip_y() ? -1.0f : 1.0f;
+  const tile_tint tint(map, *ts, frame.focus);
+  const tilemap_component::page_ref page = map.shown_page(view.heading);
+  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
+  const bool upright = facing_scale > 0.0f && !map.flat_on_ground() && map.receives_shadows();
+  const object* owner = map.owner();
+  // The owner's Floor Pivot shifts where every upright tile stands: a tilemap
+  // drawn as the upper boxes of a stack shares the bottom box's floor.
+  const vec2 floor_pivot = map.owner() ? object_floor_offset(*map.owner()) : vec2{0.0f, 0.0f};
+  tile_edge_lines edges(frame, map, view);
+  for (const tile_draw& tile : tiles) {
+    const atlas_image_entry* entry = &atlas->image(tile.image);
+    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    if (!albedo)
+      continue;
+    ImTextureID normal = has_normal
+        ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
+        : ImTextureID{};
+    const color4 t = tint(tile.cell, {});
+    const rect& l = tile.local;
+    // In view space: the ground turns; a billboard moves to its turned feet.
+    const transform2d world = view.heading == view_heading::north ? map_world
+        : map.flat_on_ground()
+        ? view.view_transform(map_world, false)
+        : view.view_transform(map_world, true, tile_floor_point(map, tile.cell, view.heading) + floor_pivot);
+    // The outline of the tile just appended: a floor's cell, or an upright
+    // tile's card, which the next one may cover.
+    auto append_edges = [&] {
+      if (!edges.active())
+        return;
+      if (!map.flat_on_ground()) {
+        const geometry_vertex* card = frame.last_quad();
+        const geometry_vertex c[4] = {card[0], card[1], card[2], card[3]};
+        edges.add([&](vec2 at) {
+          geometry_vertex v = c[0];
+          v.x += (c[1].x - c[0].x) * at.x + (c[3].x - c[0].x) * at.y;
+          v.y += (c[1].y - c[0].y) * at.x + (c[3].y - c[0].y) * at.y;
+          return v;
+        }, map.flip_x() != map.flip_y());
+        edges.flush();
+        return;
+      }
+      const tile_polygon poly = grid.cell_polygon(tile.cell); // top left, top right, bottom right, bottom left
+      edges.add([&](vec2 at) {
+        const vec2 ground = world.apply(poly[0] + (poly[1] - poly[0]) * at.x + (poly[3] - poly[0]) * at.y);
+        const vec2 clip = draw.to_clip(ground);
+        geometry_vertex v{};
+        v.x = clip.x;
+        v.y = clip.y;
+        v.a = t.a;
+        if (view.needs_upright())
+          v.w = draw.depth(ground.y);
+        return v;
+      }, world.m00 * world.m11 - world.m01 * world.m10 < 0.0f);
+    };
+    // The cell's part of the image, darkened along its creases. Only floors get
+    // here with a cache, so every point lies on the ground. An image smaller
+    // than its cell has no texels to redraw there.
+    auto append_ao = [&](const geometry_vertex& tmpl) {
+      const ao_mask mask = ao ? ao->mask(tile.cell, {}) : ao_mask{0};
+      if (!mask)
+        return;
+      const rect cell = grid.cell_bounds(tile.cell);
+      const vec2 size = l.max - l.min;
+      constexpr float kSlack = 1e-2f;
+      if (cell.min.x < l.min.x - kSlack || cell.min.y < l.min.y - kSlack || cell.max.x > l.max.x + kSlack ||
+          cell.max.y > l.max.y + kSlack)
+        return;
+      const tile_polygon poly = grid.cell_polygon(tile.cell); // top left, top right, bottom right, bottom left
+      const vec2 origin = poly[0], across = poly[1] - origin, down = poly[3] - origin;
+      append_ao_quads(frame, {albedo, normal}, map, mask, [&](vec2 at) {
+        const vec2 local = origin + across * at.x + down * at.y;
+        const vec2 ground = world.apply(local);
+        const vec2 clip = draw.to_clip(ground);
+        geometry_vertex v = tmpl;
+        v.x = clip.x;
+        v.y = clip.y;
+        v.u = entry->uv.min.x + (entry->uv.max.x - entry->uv.min.x) * (local.x - l.min.x) / size.x;
+        v.v = entry->uv.min.y + (entry->uv.max.y - entry->uv.min.y) * (local.y - l.min.y) / size.y;
+        if (view.needs_upright())
+          v.w = draw.depth(ground.y);
+        return v;
+      });
+    };
+    if (view.needs_upright()) {
+      // Flat tiles are ground; upright tiles stand on their cell's bottom
+      // edge (spec/49 DESIGN 3.4).
+      const vec2 corners[4] = {world.apply({l.min.x, l.min.y}), world.apply({l.max.x, l.min.y}),
+          world.apply({l.max.x, l.max.y}), world.apply({l.min.x, l.max.y})};
+      const vec2 uvs[4] = {{entry->uv.min.x, entry->uv.min.y}, {entry->uv.max.x, entry->uv.min.y},
+          {entry->uv.max.x, entry->uv.max.y}, {entry->uv.min.x, entry->uv.max.y}};
+      // The floor: the tile's own cell bottom, or for a piece stacked in z on
+      // other pieces of its stamp, the bottom of the stack (spec/49 3.4).
+      const float foot = map.flat_on_ground() ? (map.flip_y() ? l.min.y : l.max.y)
+                                              : tile_floor_y(map, tile.cell, page);
+      geometry_vertex tmpl{};
+      tmpl.emissive = emissive;
+      tmpl.r = t.r;
+      tmpl.g = t.g;
+      tmpl.b = t.b;
+      tmpl.a = t.a;
+      tmpl.normal_x = normal_x;
+      tmpl.normal_y = normal_y;
+      if (map.flat_on_ground())
+        turn_normals(tmpl, view.heading);
+      append_perspective_quad(frame, {albedo, normal}, draw,
+          !map.flat_on_ground(), facing_scale > 0.0f && map.receives_shadows(),
+          world.apply({(l.min.x + l.max.x) * 0.5f + floor_pivot.x, foot + floor_pivot.y}), corners, uvs, tmpl);
+      append_ao(tmpl);
+      append_edges();
+      if (shadow_rec) {
+        shadow_receiver rec =
+            make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
+        if (shadow_receiver_matters(rec))
+          shadow_rec->cells.push_back(rec);
+      }
+      continue;
+    }
+    ImVec2 c1 = to_clip(world.apply({l.min.x, l.min.y}));
+    ImVec2 c2 = to_clip(world.apply({l.max.x, l.min.y}));
+    ImVec2 c3 = to_clip(world.apply({l.max.x, l.max.y}));
+    ImVec2 c4 = to_clip(world.apply({l.min.x, l.max.y}));
+    geometry_vertex verts[4] = {
+        {c1.x, c1.y, entry->uv.min.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c2.x, c2.y, entry->uv.max.x, entry->uv.min.y, emissive, t.r, t.g, t.b, t.a},
+        {c3.x, c3.y, entry->uv.max.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+        {c4.x, c4.y, entry->uv.min.x, entry->uv.max.y, emissive, t.r, t.g, t.b, t.a},
+    };
+    for (geometry_vertex& vert : verts) {
+      vert.normal_x = normal_x;
+      vert.normal_y = normal_y;
+      if (map.flat_on_ground())
+        turn_normals(vert, view.heading);
+    }
+    if (upright) {
+      const float foot = map.flip_y() ? l.min.y : l.max.y;
+      const float base_y = draw.to_clip(world.apply({(l.min.x + l.max.x) * 0.5f, foot})).y;
+      for (geometry_vertex& vert : verts) {
+        vert.height = (base_y - vert.y) * facing_scale;
+        vert.upright = 1.0f;
+      }
+    }
+    frame.append_quad({albedo, normal}, verts);
+    append_ao(verts[0]);
+    append_edges();
+    if (shadow_rec) {
+      shadow_receiver rec =
+          make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
+      if (shadow_receiver_matters(rec))
+        shadow_rec->cells.push_back(rec);
+    }
+  }
+}
+
+void append_wall_quads(
+    wish::imgui_renderer& r,
+    tilemap_component& map,
+    const std::vector<wall_draw>& walls,
+    const wish::context& s,
+    const view_2d& view,
+    frame_builder& frame,
+    float facing_scale,
+    shadow_layer* shadow_rec,
+    const void* owner,
+    bool ambient_occlusion) {
+  atlas_asset* atlas = map.cached_atlas();
+  tileset_asset* ts = map.cached_tileset();
+  if (!atlas || !ts || walls.empty())
+    return;
+  tilemap_ao_cache* ao = prepare_tilemap_ao(map, *ts, ambient_occlusion);
+  // The world size of a cell; a level is as tall as a cell is deep.
+  const vec2 cell_size = map.grid(ts).cell_size();
+  const transform2d map_world = map.draw_transform();
+  const vec2 cell_world{cell_size.x * map_world.m00, cell_size.y * map_world.m11};
+  const std::string& atlas_path = ts->definition().atlas;
+  const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
+  const view_2d draw = view.facing_north();
+  const tile_tint tint(map, *ts, frame.focus);
+  const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
+  const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
+  tile_edge_lines edges(frame, map, view);
+  for (const wall_draw& w : walls) {
+    const atlas_image_entry* entry = &atlas->image(w.image);
+    const vec2 a = view.turn(w.left), b = view.turn(w.right);
+    // A face is seen only from outside its block.
+    if (!w.flat() && !face_in_sight(view, a, b, w.bottom, w.top))
+      continue;
+    ImTextureID albedo = resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Albedo, entry->page, s);
+    if (!albedo)
+      continue;
+    ImTextureID normal = has_normal
+        ? resolve_atlas_page_texture(r, *atlas, atlas_path, atlas_channel::Normal, entry->page, s)
+        : ImTextureID{};
+    const color4 t = tint(w.cell, w.at);
+    const float u0 = entry->uv.min.x, u1 = entry->uv.max.x;
+    struct corner {
+      vec2 ground;
+      float height, u, v;
+    };
+    std::array<corner, 4> corners{{{a, w.top, u0, entry->uv.min.y}, {b, w.top, u1, entry->uv.min.y},
+        {b, w.bottom, u1, entry->uv.max.y}, {a, w.bottom, u0, entry->uv.max.y}}};
+    if (w.flat()) {
+      const float u[4] = {u0, u1, u1, u0};
+      const float v[4] = {entry->uv.min.y, entry->uv.min.y, entry->uv.max.y, entry->uv.max.y};
+      for (int i = 0; i < 4; ++i)
+        corners[i] = {view.turn(w.ground[i]), w.heights[i], u[i], v[i]};
+    }
+    // Along the diagonal every wall stands at an angle: the lighting pass is
+    // told which way it faces (lighting.frag.glsl).
+    const bool angled = is_diagonal(view.heading) && !w.flat();
+    const float facing = !angled ? 1.0f : a.y > b.y ? kFacesRight : kFacesLeft;
+    auto vertex_of = [&](const corner& c) {
+      const vec2 p = draw.to_clip_raised(c.ground, {c.ground.x, c.ground.y - c.height});
+      geometry_vertex v{};
+      v.x = p.x;
+      v.y = p.y;
+      v.u = c.u;
+      v.v = c.v;
+      v.emissive = emissive;
+      v.r = t.r;
+      v.g = t.g;
+      v.b = t.b;
+      v.a = t.a;
+      v.normal_x = 1.0f;
+      v.w = draw.depth(c.ground.y);
+      // A raised floor is lit as ground at its screen position (DESIGN 4.1).
+      if (lit_upright && !w.flat()) {
+        v.height = (draw.to_clip(c.ground).y - p.y) * facing_scale;
+        v.upright = facing;
+      }
+      return v;
+    };
+    const geometry_vertex verts[4] = {
+        vertex_of(corners[0]), vertex_of(corners[1]), vertex_of(corners[2]), vertex_of(corners[3])};
+    const bool along_x = w.at.face == tile_face::south || w.at.face == tile_face::north;
+    edges.enter({w.at.face, w.at.level * (w.flat() ? 1 : 0), w.flat() ? 0.0f : along_x ? w.left.y : w.left.x});
+    frame.append_quad({albedo, normal}, verts);
+    const ao_mask mask = ao ? ao->mask(w.cell, w.at) : ao_mask{0};
+    if (mask || edges.active()) {
+      // The cell's share of the image, from its bottom left: a floor's image
+      // is fitted to the cell, a wall's may reach past it.
+      vec2 share{1.0f, 1.0f};
+      if (!w.flat()) {
+        const float width = std::abs(w.right.x - w.left.x) + std::abs(w.right.y - w.left.y);
+        share = {(along_x ? cell_world.x : cell_world.y) / std::max(width, 1e-4f),
+            cell_world.y / std::max(w.top - w.bottom, 1e-4f)};
+      }
+      const auto vertex_at = [&](vec2 at) {
+        const float x = at.x * share.x, y = 1.0f - (1.0f - at.y) * share.y;
+        const auto mix = [&](auto field) {
+          return (corners[0].*field * (1.0f - x) + corners[1].*field * x) * (1.0f - y) +
+              (corners[3].*field * (1.0f - x) + corners[2].*field * x) * y;
+        };
+        return vertex_of({mix(&corner::ground), mix(&corner::height), mix(&corner::u), mix(&corner::v)});
+      };
+      if (mask && share.x < 1.001f && share.y < 1.001f)
+        append_ao_quads(frame, {albedo, normal}, map, mask, vertex_at);
+      edges.add(vertex_at);
+      if (w.ramp()) // each ramp is a plane of its own
+        edges.flush();
+    }
+    // A raised floor hides the floor shadows behind it.
+    if (shadow_rec && w.flat()) {
+      shadow_receiver rec;
+      rec.owner = owner;
+      rec.receives = false;
+      rec.albedo = albedo;
+      rec.uv_min = {u0, entry->uv.min.y};
+      rec.uv_max = {u1, entry->uv.max.y};
+      rec.quad = true;
+      rect bounds;
+      for (int i = 0; i < 4; ++i) {
+        const vec2 shown{corners[i].ground.x, corners[i].ground.y - corners[i].height};
+        bounds.min = i ? vec2{std::min(bounds.min.x, shown.x), std::min(bounds.min.y, shown.y)} : shown;
+        bounds.max = i ? vec2{std::max(bounds.max.x, shown.x), std::max(bounds.max.y, shown.y)} : shown;
+        rec.quad_clip[i] = {verts[i].x, verts[i].y};
+        rec.quad_w[i] = verts[i].w;
+      }
+      rec.local = bounds;
+      shadow_rec->cells.push_back(rec);
+      continue;
+    }
+    // A face-on wall hides the floor shadows behind it and receives its own,
+    // as do an isometric view's. Side walls (perspective only) are not shadow
+    // receivers.
+    if (shadow_rec && (angled || std::abs(a.y - b.y) < 1e-3f)) {
+      shadow_receiver rec;
+      rec.owner = owner;
+      rec.part = tile_shadow_part(w.cell) ^ (static_cast<uint64_t>(w.at.face) << 34) ^
+          (static_cast<uint64_t>(static_cast<uint8_t>(w.at.level)) << 40);
+      rec.world.tx = (a.x + b.x) * 0.5f;
+      rec.world.ty = (a.y + b.y) * 0.5f;
+      const float half = (b - a).length() * 0.5f;
+      // A wall is no billboard: the floor behind it is erased where it is
+      // drawn.
+      rec.quad = true;
+      for (int i = 0; i < 4; ++i) {
+        rec.quad_clip[i] = {verts[i].x, verts[i].y};
+        rec.quad_w[i] = verts[i].w;
+      }
+      if (angled) {
+        rec.axis = (b - a) / (2.0f * half);
+      }
+      rec.local = rect{{-half, -w.top}, {half, -w.bottom}};
+      rec.uv_min = {u0, entry->uv.min.y};
+      rec.uv_max = {u1, entry->uv.max.y};
+      rec.albedo = albedo;
+      rec.receives = map.receives_shadows();
+      shadow_rec->cells.push_back(rec);
+    }
+  }
+}
+
+} // namespace bdg::genie::viewport
+
+#endif // GENIE_SDL3_GPU_ENABLED || GENIE_SDL3_GL_ENABLED
+
+#endif // WISH_IMGUI_ENABLED

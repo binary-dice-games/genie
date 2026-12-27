@@ -253,6 +253,27 @@ TEST_F(OccluderTest, GatherFindsShapesInReachAndSkipsFarOnes) {
   EXPECT_NE(edges.front().polygon, edges.back().polygon);
 }
 
+// spec/66 LGT-3: components read once give what gathering per asker gives.
+TEST_F(OccluderTest, FrameOccludersGiveTheSameEdgesToEveryAsker) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  for (const auto& [name, at] : {std::pair{"a"_key, genie::vec2{0, 0}}, {"b"_key, genie::vec2{100, 0}},
+           {"c"_key, genie::vec2{1000, 1000}}}) {
+    auto obj = make_object(at);
+    add_box(*obj);
+    lyr->add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  }
+  genie::frame_occluders frame;
+  for (const genie::rect& bounds : {genie::rect{{-50, -50}, {50, 50}}, genie::rect{{-500, -500}, {500, 500}},
+           genie::rect{{2000, 2000}, {2001, 2001}}}) {
+    std::vector<oc::edge> direct, shared;
+    EXPECT_EQ(frame.gather(*lyr, bounds, shared, 7), genie::gather_occluder_edges(*lyr, bounds, direct, 7));
+    ASSERT_EQ(shared.size(), direct.size());
+    EXPECT_EQ(genie::hash_edges(shared), genie::hash_edges(direct));
+    for (size_t i = 0; i < shared.size(); ++i)
+      EXPECT_EQ(shared[i].polygon, direct[i].polygon) << i;
+  }
+}
+
 TEST_F(OccluderTest, HashChangesWhenAnOccluderMoves) {
   auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
   auto obj = make_object({0, 0});

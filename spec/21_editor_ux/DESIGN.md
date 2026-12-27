@@ -588,7 +588,7 @@ shipped.
 
 - `genie::context::simulation` (`running` by default, `paused`, `stopped`)
   plus `pending_steps` and `simulation_clock_reset` atomics. The render
-  thread's `update_session()` (`genie_ui_renderer.cpp`), the one place
+  thread's `update_session()` (`src/server/session_tick.cpp`), the one place
   every manager is ticked, advances input, coroutines, animation,
   particles, video, physics and navigation only while `running` or for one
   pending Step frame; audio always ticks. Apps without the shell never
@@ -782,7 +782,7 @@ first appears and wish renders top-level windows in no fixed order.
   buttons. A locked Inspector keeps showing its object whatever is selected
   elsewhere. Multiline fields wrap.
 - **Selected asset:** "Open Externally" hands the source file to the system's
-  file association (`inspector_window::set_external_opener` for tests).
+  file association.
 - **Assets panel:** "+" creates an asset (source, `.meta`, `.info`) in the
   current folder; a tile's context menu renames (with its `.meta`/`.info`;
   references are not rewritten) or deletes it (`src/editor/asset_files`).

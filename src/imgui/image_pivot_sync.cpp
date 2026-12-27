@@ -26,7 +26,7 @@ namespace {
 /// Synchronizes one sprite. @return False when it names an image that did not
 /// resolve (an atlas still loading): it must be tried again.
 bool sync_sprite(object& obj, sprite_component& mesh, asset_manager& am) {
-  auto* anim = dynamic_cast<animated_sprite_component*>(obj.find_component("AnimatedSpriteComponent"_key));
+  auto* anim = obj.component_as<animated_sprite_component>();
   std::optional<atlas_image_entry> base; // of an animated sprite with nothing to play
   if (anim && (!mesh.frame_image_set() || mesh.shows_animation())) {
     // An animation nothing has played yet (edit mode, a freshly loaded
@@ -48,7 +48,7 @@ bool sync_sprite(object& obj, sprite_component& mesh, asset_manager& am) {
   const atlas_image_entry* entry = shown.entry ? shown.entry : base ? &*base : nullptr;
   // The shown image's light occluder polygon (spec/50_light_occlusion
   // DESIGN 3.2.1) for the sibling OccluderComponent's Image source.
-  if (auto* occluder = dynamic_cast<occluder_component*>(obj.find_component("OccluderComponent"_key)))
+  if (auto* occluder = obj.component_as<occluder_component>())
     occluder->set_image_occluder(
         entry && entry->occluder && shown.mirrored
             ? std::optional{mirrored_shape(*entry->occluder, entry->pixel_size.x)}
@@ -97,7 +97,7 @@ size_t sync_changed_image_pivots(scene& sc, asset_manager& am, const localizatio
       return;
     }
     for (object* obj : queued) {
-      if (auto* mesh = dynamic_cast<sprite_component*>(obj->find_component("SpriteComponent"_key)))
+      if (auto* mesh = obj->component_as<sprite_component>())
         visit(*obj, *mesh);
     }
   });

@@ -105,8 +105,9 @@ struct shadow_pass_result {
   gpu_target_group mask_group{}; ///< The target holding @p mask (for `read_gpu_target()` in tests).
   bool rendered = false;
   int passes = 0;      ///< GPU passes issued (mask + blur).
-  int stamps = 0;      ///< Ground and receiver stamp draws.
-  int erases = 0;      ///< Erase draws.
+  int stamps = 0;      ///< Caster shadows stamped, on the floor or on a receiver.
+  int erases = 0;      ///< Cells erased from the floor shadow.
+  int draws = 0;       ///< Draw calls issued, blur passes included.
 };
 
 /// @brief Builds the caster record of a drawn mesh cell, or false when the

@@ -43,10 +43,6 @@ input_action_map_ptr build_action_map(const baked::input_map_record& record) {
   return map;
 }
 
-input_action_map_ptr parse_action_map(const dynamic& raw) {
-  return build_action_map(baked::input_map_from_dynamic(raw));
-}
-
 std::vector<input_action_map_ptr> parse_action_maps_json(const std::string& json_text) {
   return build_all(baked::input_maps_from_json(json_text));
 }

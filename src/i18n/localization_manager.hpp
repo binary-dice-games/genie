@@ -149,9 +149,6 @@ class localization_manager : public bison::dynamic {
   /// @brief Bumped by every language or table change; caches compare it.
   uint64_t revision() const;
 
-  /// @brief Override the index path (tests, projects with another layout).
-  void set_index_path(std::string path);
-
  private:
   struct tables {
     baked::language_index_record index;

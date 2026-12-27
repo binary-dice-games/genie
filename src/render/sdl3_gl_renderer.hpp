@@ -46,6 +46,8 @@
 #include "src/bison/bison_sync.hpp"
 #endif
 
+#include <array>
+#include <span>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -165,6 +167,8 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   void draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count, const uint16_t* indices,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
       size_t uniform_bytes = 0) override;
+  geometry_buffer upload_geometry(std::span<const std::byte> vertices) override;
+  void draw_quads(const quad_batch& batch) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
   void release_gpu_targets(uint64_t target_id) override;
   /// @brief Shared (shape-keyed) target groups held now; for tests.
@@ -180,6 +184,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     return texture_cache_.count(src) != 0;
   }
   void release_stale_texture(const std::string& src) override;
+  void release_texture(const std::string& src) override;
   void upload_texture_rows(
       const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) override;
 
@@ -196,15 +201,26 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     uint64_t last_used = 0; ///< target_frame_ of the last pass into it
   };
   struct compiled_pipeline {
+    gpu_pipeline_desc desc; ///< Compared on a hash hit; stages keep no source.
     GLuint program = 0;
-    GLuint vao = 0;
+    GLuint vao = 0; ///< With `vbo` and `ebo`, for draw_gpu().
     GLuint vbo = 0;
     GLuint ebo = 0;
-    uint32_t vertex_stride = 0;
-    std::vector<GLint> sampler_locations;
+    size_t samplers = 0; ///< Texture units the program reads.
     GLuint uniform_block_index = GL_INVALID_INDEX;
-    gpu_blend_mode blend = gpu_blend_mode::None;
-    std::vector<gpu_sampler_state> samplers; ///< Per-binding overrides (gpu_shader_desc::samplers).
+  };
+
+  static constexpr size_t kMaxUnits = 32;
+  static constexpr GLuint kUnknown = ~0u;
+  /// GL state the draw calls set, to skip setting it again.
+  struct bound_state {
+    GLuint program = kUnknown;
+    GLuint vao = kUnknown;
+    std::array<GLuint, kMaxUnits> textures{};
+    std::optional<gpu_blend_mode> blend;
+    // What the quad VAO's attributes point at.
+    const compiled_pipeline* quad_pipeline = nullptr;
+    geometry_buffer quad_vertices, quad_second;
   };
   /// @brief Mirrors `sdl3_gpu_renderer::FontKey` -- (path, size) cache key.
   struct FontKey {
@@ -262,9 +278,25 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
     PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate = nullptr;
     PFNGLBLENDEQUATIONPROC BlendEquation = nullptr;
     PFNGLGETSTRINGIPROC GetStringi = nullptr;
+    PFNGLVERTEXATTRIBIPOINTERPROC VertexAttribIPointer = nullptr;
+    PFNGLDISABLEVERTEXATTRIBARRAYPROC DisableVertexAttribArray = nullptr;
+    PFNGLGENSAMPLERSPROC GenSamplers = nullptr;
+    PFNGLDELETESAMPLERSPROC DeleteSamplers = nullptr;
+    PFNGLBINDSAMPLERPROC BindSampler = nullptr;
+    PFNGLSAMPLERPARAMETERIPROC SamplerParameteri = nullptr;
   };
 
   void load_gl_functions();
+
+  /// @brief Forgets what is bound, after other code used the context.
+  void forget_gl_state();
+  void use_program(GLuint program);
+  void bind_vertex_array(GLuint vao);
+  void bind_textures(const compiled_pipeline& compiled, std::span<const ImTextureID> textures);
+  /// @brief Sets blend state and the uniform block for a draw with @p compiled.
+  void apply_draw_state(const compiled_pipeline& compiled, const void* uniform_data, size_t uniform_bytes);
+  /// @brief Describes stream @p stream of @p desc, read from @p buffer at @p offset.
+  void set_attributes(const gpu_pipeline_desc& desc, uint32_t stream, GLuint buffer, uint32_t offset);
 
   target_group_state& target_group_for(const gpu_pass_desc& desc);
   void destroy_target_group(target_group_state& group);
@@ -300,7 +332,20 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   bool float_targets_supported_ = false;
   target_group_state* current_group_ = nullptr;
 
-  std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
+  std::unordered_multimap<uint64_t, compiled_pipeline> pipeline_cache_;
+  bound_state bound_;
+  std::array<GLuint, kMaxUnits> bound_samplers_{};
+  GLuint sampler_objects_[4]{}; ///< Index: nearest + 2 * repeat.
+
+  // Geometry of draw_quads(): a ring of streamed buffers, one VAO, and the
+  // indices of every quad.
+  static constexpr size_t kStreamBuffers = 64;
+  std::array<GLuint, kStreamBuffers> stream_buffers_{};
+  size_t stream_at_ = 0;
+  GLuint quad_vao_ = 0;
+  GLuint quad_indices_ = 0;
+  uint32_t quad_capacity_ = 0;
+  uint32_t quad_attributes_ = 0; ///< Arrays enabled on `quad_vao_`.
   /// Performance monitor (spec/38_performance_panel): UI time between
   /// render_server_frame() and end_frame(), and resident texture totals.
   std::optional<perf::scope> perf_ui_;

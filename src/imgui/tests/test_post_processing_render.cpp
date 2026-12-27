@@ -676,11 +676,12 @@ genie::layer* layer_named(genie::context& gs, const std::string& name) {
 
 /// A red label on a screen-space layer "Hud", optionally drawn after
 /// post-processing.
-void add_hud_label(genie::context& gs, bool after_post_processing, bool screen_space = true) {
-  add_label(gs, "Hud", 100, {1.0f, 0.0f, 0.0f, 1.0f});
+genie::text_component* add_hud_label(genie::context& gs, bool after_post_processing, bool screen_space = true) {
+  genie::text_component* label = add_label(gs, "Hud", 100, {1.0f, 0.0f, 0.0f, 1.0f});
   genie::layer* hud = layer_named(gs, "Hud");
   (*hud)["screen_space"_key] = screen_space;
   (*hud)["after_post_processing"_key] = after_post_processing;
+  return label;
 }
 
 } // namespace
@@ -697,6 +698,30 @@ TEST_P(PostProcessingRenderTest, AfterPostProcessingLayerIsNotInverted) {
   frame(16);
   EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
   EXPECT_GT(count_color(0.0f, 1.0f, 1.0f), 4);
+}
+
+// An unlit HUD skips the overlay lighting pass (the tests around this one); a
+// lit one still gets it.
+TEST_P(PostProcessingRenderTest, ALitAfterPostProcessingLayerIsLit) {
+  genie::text_component* label = add_hud_label(*gs_, true);
+  (*label)["lit"_key] = true;
+  (*cam_)["orthographic_size"_key] = 8.0f;
+  cam_->add_effect(fx("passthrough"));
+  frame(16);
+  EXPECT_GT(count_color(1.0f, 0.0f, 0.0f), 4); // a scene without lights is fully lit
+  auto light_obj = dynamic::instantiate<genie::object>("genie"_key, "Object"_key);
+  auto light = dynamic::instantiate<genie::light_component>("genie"_key, "LightComponent"_key);
+  (*light)["light_type"_key] = "Ambient"_key;
+  (*light)["color"_key] = std::vector<float>{0.2f, 0.2f, 0.2f};
+  (*light)["intensity"_key] = 1.0f;
+  light_obj->set_component("LightComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light)});
+  light_obj->set_component("PoseComponent"_key,
+      dynamic_ptr{std::static_pointer_cast<dynamic>(
+          dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key))});
+  layer_named(*gs_, "Hud")->add_object("Light"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(light_obj)});
+  frame(16);
+  EXPECT_EQ(count_color(1.0f, 0.0f, 0.0f, 60), 0);
+  EXPECT_GT(count_color(0.2f, 0.0f, 0.0f), 4);
 }
 
 TEST_P(PostProcessingRenderTest, AfterPostProcessingIsIgnoredOnWorldLayers) {

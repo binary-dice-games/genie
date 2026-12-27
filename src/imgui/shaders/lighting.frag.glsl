@@ -1,10 +1,9 @@
-#version 450
 // MIT License © 2026 Binary Dice Games
 //
 // Deferred rendering lighting pass -- fragment shader
 // (spec/07_rendering/DESIGN.md's "Lighting pass" section).
 //
-// Samples the geometry pass's two G-buffers and combines them with the
+// Samples the geometry pass's three G-buffer targets and combines them with the
 // scene's light_components (packed into the uniform block below by
 // render_viewport_deferred()). The fragment's world position is
 // reconstructed from screen UV + the camera uniforms below (the inverse of
@@ -13,14 +12,15 @@
 // pseudo-3D falloff (spec/28_unified_deferred_rendering/DESIGN.md 3.4).
 //
 // The uniform block's std140 layout mirrors gpu_light_uniform/
-// gpu_lighting_uniforms in genie_ui_renderer.cpp -- keep both in sync.
+// gpu_lighting_uniforms in src/render/viewport_pipelines.hpp -- keep both in
+// sync.
 
 #define MAX_LIGHTS 16
 #define LIGHT_TYPE_POINT 0
 #define LIGHT_TYPE_DIRECTIONAL 1
 #define LIGHT_TYPE_AMBIENT 2
 
-layout(location = 0) in vec2 v_uv;
+VARYING(0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 // Illumination only (the post-processing `light` input, spec/34 DESIGN 3.3);
 // discarded when the pass binds a single target.
@@ -29,18 +29,18 @@ layout(location = 1) out vec4 out_light;
 // recency, illuminated. Discarded unless the pass binds a third target.
 layout(location = 2) out vec4 out_sight;
 
-layout(set = 2, binding = 0) uniform sampler2D albedo_tex;
-layout(set = 2, binding = 1) uniform sampler2D normal_tex;
+SAMPLER(0) uniform sampler2D albedo_tex;
+SAMPLER(1) uniform sampler2D normal_tex;
 // Shadow mask (spec/33_2d_shadows/DESIGN.md section 3.4): one channel per
 // shadow-casting light, 0 = lit, 1 = fully shadowed.
-layout(set = 2, binding = 2) uniform sampler2D shadow_tex;
+SAMPLER(2) uniform sampler2D shadow_tex;
 // Third G-buffer: (height above the sprite base as (h + 64) / 512, upright).
-layout(set = 2, binding = 3) uniform sampler2D facing_tex;
+SAMPLER(3) uniform sampler2D facing_tex;
 // Light occlusion map (spec/50_light_occlusion): one row per occluded light.
-layout(set = 2, binding = 4) uniform sampler2D occlusion_tex;
+SAMPLER(4) uniform sampler2D occlusion_tex;
 #define OCC_TEX occlusion_tex
 // Ground window of the vision map: red explored, green recency.
-layout(set = 2, binding = 5) uniform sampler2D sight_tex;
+SAMPLER(5) uniform sampler2D sight_tex;
 
 // Mirrors gpu_sight_viewer (sight_pass.hpp).
 struct sight_viewer {
@@ -49,8 +49,8 @@ struct sight_viewer {
   vec4 occ;    // row + 1 (0 = none), softness, reach, light threshold
 };
 
-// One entry's layout mirrors gpu_light_uniform exactly (four vec4-sized
-// 16-byte groups, so no implicit std140 padding surprises):
+// One entry's layout mirrors gpu_light_uniform exactly (seven vec4-sized
+// 16-byte groups, 112 bytes, so no implicit std140 padding surprises):
 //   pos.xyz = world position (z = the light's pose depth: its height
 //             above the z = 0 scene plane), pos.w = shadow mask channel
 //             (0-3, or -1 for a light that casts no shadow)
@@ -79,10 +79,10 @@ struct gpu_light {
   vec4 occ_b; // directional: s_min, s_max
 };
 
-layout(set = 3, binding = 0) uniform LightingUniforms {
+UNIFORM_BLOCK uniform LightingUniforms {
   vec4 camera; // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size; // width, height, debug view (1 = normals), occlusion bias
-  ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps
+  ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps, w = one target
   vec4 ground;       // x = screen height of a unit of ground depth (spec/61; 1 = none)
   gpu_light lights[MAX_LIGHTS];
   ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
@@ -247,6 +247,15 @@ void main() {
     emissive = 0.0;
   }
 
+  // With one target, a pixel with nothing drawn or an unlit one needs no
+  // light at all (spec/66 GPU-4); the other targets are written for every
+  // pixel. albedo is zero where nothing is drawn.
+  if (u.light_count.w != 0 && u.viewport_size.z < 0.5 && (coverage == 0.0 || emissive >= 1.0)) {
+    out_color = vec4(albedo, coverage);
+    out_light = vec4(0.0, 0.0, 0.0, coverage);
+    return;
+  }
+
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
   vec2 screen_px = v_uv * u.viewport_size.xy;
@@ -306,6 +315,17 @@ void main() {
       lit += light.color_intensity.rgb * light.color_intensity.a;
       illumination += dot(light.color_intensity.rgb, vec3(0.2126, 0.7152, 0.0722)) * light.color_intensity.a;
       continue;
+    }
+
+    // Out of range adds nothing: neither the surface (frag_pos) nor its place
+    // on the ground, which differ on an upright sprite, is inside. The
+    // occlusion view counts every light.
+    if (light_type == LIGHT_TYPE_POINT && u.viewport_size.z < 3.5) {
+      float reach = max(light.range, 0.0001) + 0.001;
+      vec3 to_surface = light.pos.xyz - frag_pos;
+      vec3 to_ground = vec3(ground_point - light.pos.xy, light.pos.z);
+      if (dot(to_surface, to_surface) >= reach * reach && dot(to_ground, to_ground) >= reach * reach)
+        continue;
     }
 
     vec3 light_dir;

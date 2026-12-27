@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 /// @file sight_pass.cpp
 #include "src/imgui/sight_pass.hpp"
+#include "src/core/hash.hpp"
 
 #include "src/assets/asset_manager.hpp"
 #include "src/config/config.hpp"
@@ -39,18 +40,10 @@ struct window_state {
   uint64_t key = 0;
 };
 
-using window_key = std::pair<const deferred_capable_renderer*, uint64_t>;
-
-std::map<window_key, window_state>& windows() {
-  static std::map<window_key, window_state> all;
-  return all;
-}
-
-void forget_windows(const deferred_capable_renderer* gpu) {
-  auto& all = windows();
-  for (auto it = all.begin(); it != all.end();)
-    it = it->first.first == gpu ? all.erase(it) : std::next(it);
-}
+/// The ground windows of one renderer, by viewport state key.
+struct sight_windows {
+  std::map<uint64_t, window_state> by_view;
+};
 
 struct found_viewer {
   layer* lyr;
@@ -68,7 +61,8 @@ sight_rows gather_sight_viewers(
     const view_2d& base,
     uint32_t mask,
     std::vector<occlusion_light>& lights,
-    gpu_sight_uniforms& out) {
+    gpu_sight_uniforms& out,
+    frame_occluders& occluders) {
   std::vector<found_viewer> found;
   sc.for_each_component<vision_component>(
       "VisionComponent"_key,
@@ -76,8 +70,7 @@ sight_rows gather_sight_viewers(
         if (!v.enabled() || (v.channel() & mask) == 0 || !visible_in_tree(obj))
           return;
         vec2 offset{0.0f, 0.0f};
-        if (const auto* pose = dynamic_cast<const pose_component*>(
-                obj.find_component("PoseComponent"_key)))
+        if (const auto* pose = obj.component_as<pose_component>())
           offset = pose->sort_offset();
         const vec2 floor = obj.draw_transform().apply(offset);
         const vec2 d = lyr.layer_to_view(floor, base.camera) - base.camera;
@@ -128,10 +121,12 @@ sight_rows gather_sight_viewers(
     if (!layer_has_occluders(*f.lyr))
       continue; // no row: range and field of view only (DESIGN 3.9)
     occlusion_light ol;
+    // A viewer's own row; the high bit keeps it apart from a light on the same object.
+    ol.id = static_cast<uint64_t>(f.obj->id().id) | (uint64_t{1} << 40);
     ol.position = at;
     ol.range = u.range;
     ol.mask = v.occlusion_mask();
-    gather_occluder_edges(
+    occluders.gather(
         *f.lyr,
         rect{
             {f.floor.x - range, f.floor.y - range},
@@ -190,13 +185,8 @@ ImTextureID update_sight_window(
   if (!comp)
     return {};
 
-  static const bool hooked =
-      (add_renderer_forget_hook(&forget_windows), true);
-  (void)hooked;
-
   if (assets) {
-    if (auto* map = dynamic_cast<tilemap_component*>(
-            map_object->find_component("TilemapComponent"_key)))
+    if (auto* map = map_object->component_as<tilemap_component>())
       map->resolved_tileset(*assets);
   }
   const vision_grid grid = vision_map_grid(*comp, *map_object);
@@ -228,7 +218,7 @@ ImTextureID update_sight_window(
   out.window_w = spacing * static_cast<float>(width);
   out.window_h = spacing * static_cast<float>(height);
 
-  window_state& state = windows()[window_key{&gpu, state_key}];
+  window_state& state = gpu.state<sight_windows>().by_view[state_key];
   if (state.width != width || state.height != height) {
     if (state.texture)
       gpu.destroy_dynamic_texture(state.texture);
@@ -245,11 +235,8 @@ ImTextureID update_sight_window(
   // Recency moves with the clock: sample it in 1/64 steps of the memory time.
   const double step =
       std::max(static_cast<double>(mem.memory_time) / 64.0, 1.0 / 30.0);
-  uint64_t key = 1469598103934665603ull;
-  auto mix = [&key](uint64_t v) {
-    key ^= v;
-    key *= 1099511628211ull;
-  };
+  uint64_t key = kHashSeed;
+  auto mix = [&key](uint64_t v) { key = hash_combine(key, v); };
   mix(reinterpret_cast<uintptr_t>(&mem));
   mix(mem.revision());
   mix(static_cast<uint64_t>(mem.clock / step));

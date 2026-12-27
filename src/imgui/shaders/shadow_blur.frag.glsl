@@ -1,4 +1,3 @@
-#version 450
 // MIT License © 2026 Binary Dice Games
 //
 // Shadow pass -- separable 9-tap blur of the shadow mask, one radius per light
@@ -6,12 +5,12 @@
 // once vertically; the uniform block mirrors gpu_blur_uniforms in
 // genie_ui_renderer.cpp.
 
-layout(location = 0) in vec2 v_uv;
+VARYING(0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
 
-layout(set = 2, binding = 0) uniform sampler2D mask_tex;
+SAMPLER(0) uniform sampler2D mask_tex;
 
-layout(set = 3, binding = 0) uniform ShaderUniforms {
+UNIFORM_BLOCK uniform ShaderUniforms {
   vec4 step_uv; // xy = uv step of one mask pixel along the blur axis
   vec4 radius_px; // per channel (rgba): blur half-width in mask pixels
 } u;

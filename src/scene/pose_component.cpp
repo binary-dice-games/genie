@@ -155,13 +155,17 @@ void pose_component::set_scale(float x, float y) {
 }
 
 void pose_component::mark_owner_dirty() const {
-  auto owner_ud = std::dynamic_pointer_cast<component_owner>(getUserdata());
-  if (!owner_ud || !owner_ud->owner)
+  // The cast is made once per userdata: this runs for every moved object.
+  auto ud = getUserdata();
+  if (ud.get() != owner_ud_held_.get()) {
+    owner_ud_ = dynamic_cast<const component_owner*>(ud.get());
+    owner_ud_held_ = std::move(ud);
+  }
+  if (!owner_ud_ || !owner_ud_->owner)
     return;
-  object& obj = *owner_ud->owner;
-  auto parent_ud = std::dynamic_pointer_cast<object_parent>(obj.getUserdata());
-  if (parent_ud && parent_ud->owning_layer)
-    parent_ud->owning_layer->mark_dirty(obj);
+  object& obj = *owner_ud_->owner;
+  if (layer* owning = obj.owning_layer())
+    owning->mark_dirty(obj);
 }
 
 void register_pose_component() {
@@ -221,7 +225,7 @@ void register_pose_component() {
           attr<DisplayName>("Sort Order"),
           attr<Description>("In a layer sorted by Index, YSort or Axis: compared before position, higher "
                             "is drawn in front. Among an object's children, orders them before hierarchy "
-                            "order. Ignored in Depth mode."),
+                            "order."),
           attr<Category>("Sorting"),
           attr<Order>(4)});
   proto->addField(

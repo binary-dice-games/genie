@@ -793,10 +793,9 @@ collision or must sort separately against characters.
 - `tileset` toolchain: tiles from image names, stable ids, failures on
   missing images (`src/toolchains/tests/test_tileset_toolchain.cpp`).
 - Render: `TilemapRenderTest.*` on a mock renderer; demo scene
-  screenshots on both backends (`tests/test_demo_lighting.cpp`); the demo
-  scene builder (`tools/demo_content/scenes/genie_scene.py`) fails on
-  unresolved cells or a broken stamp, and `DemoContentTilesets.*` check
-  the demo tilesets against their atlas sources.
+  screenshots on both backends (`tests/test_demo_lighting.cpp`);
+  `DemoContentTilesets.*` (`tests/demo_content/`) check the demo tilesets
+  against their atlas sources.
 
 ## 11. Future Work
 

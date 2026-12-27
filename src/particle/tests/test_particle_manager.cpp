@@ -156,6 +156,26 @@ TEST_F(ParticleManagerTest, NoSpawnWhenNotPlaying) {
   EXPECT_EQ(particle_mgr->debug_live_particle_count(id), 0u);
 }
 
+// A tick evicts what left the scene it ticks, not another scene's emitters.
+TEST_F(ParticleManagerTest, TickingOneSceneKeepsAnothersParticles) {
+  auto [first, first_layer] = make_scene();
+  auto [second, second_layer] = make_scene();
+  auto a = genie::object::create("A");
+  auto b = genie::object::create("B");
+  add_emitter(*a, /*spawn_rate=*/5.0f);
+  add_emitter(*b, /*spawn_rate=*/5.0f);
+  first_layer->add_object("A"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(a)});
+  second_layer->add_object("B"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(b)});
+
+  particle_mgr->debug_step(*first, 1.0f);
+  particle_mgr->debug_step(*second, 1.0f);
+  EXPECT_EQ(particle_mgr->debug_live_particle_count(a->get_as<bdg::bison::key_t>("id"_key)), 5u);
+  a->remove_component("ParticleEmitterComponent"_key);
+  particle_mgr->debug_step(*first, 0.1f);
+  EXPECT_EQ(particle_mgr->debug_live_particle_count(a->get_as<bdg::bison::key_t>("id"_key)), 0u);
+  EXPECT_EQ(particle_mgr->debug_live_particle_count(b->get_as<bdg::bison::key_t>("id"_key)), 5u);
+}
+
 TEST_F(ParticleManagerTest, SpawnRespectsMaxParticles) {
   auto [sc, lyr] = make_scene();
   auto obj = genie::object::create("Emitter");
@@ -598,4 +618,33 @@ TEST_F(ParticleManagerTest, AttractorAndForceFieldCachedAccessorsSurviveWritesAf
   EXPECT_FLOAT_EQ(wind->direction().y, 1.0f);
   EXPECT_FLOAT_EQ(wind->strength(), 5.0f);
   EXPECT_FLOAT_EQ(wind->turbulence(), 2.0f);
+}
+
+// spec/66 REN-7: the drawing order is the birth order, and the emitter is
+// culled by what its particles cover.
+TEST_F(ParticleManagerTest, SurvivorsStayOldestFirstAndHaveBounds) {
+  auto [sc, lyr] = make_scene();
+  auto obj = genie::object::create("Emitter");
+  // Lives of one to three seconds: particles die out of birth order.
+  add_emitter(*obj, /*spawn_rate=*/10.0f, /*life_min=*/1.0f, /*life_max=*/3.0f, /*speed_min=*/10.0f,
+      /*speed_max=*/20.0f);
+  lyr->add_object("Emitter"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  const bdg::bison::key_t id = obj->get_as<bdg::bison::key_t>("id"_key);
+  EXPECT_FALSE(particle_mgr->live_bounds(id).has_value());
+
+  for (int i = 0; i < 30; ++i)
+    particle_mgr->debug_step(*sc, 0.1f);
+
+  const auto particles = live_particles(*particle_mgr, id);
+  ASSERT_GT(particles.size(), 1u);
+  const auto bounds = particle_mgr->live_bounds(id);
+  ASSERT_TRUE(bounds.has_value());
+  for (size_t i = 0; i < particles.size(); ++i) {
+    if (i > 0)
+      EXPECT_GE(particles[i - 1].age, particles[i].age) << i;
+    EXPECT_GE(particles[i].world_position.x - particles[i].size * 0.5f, bounds->min.x);
+    EXPECT_LE(particles[i].world_position.x + particles[i].size * 0.5f, bounds->max.x);
+    EXPECT_GE(particles[i].world_position.y - particles[i].size * 0.5f, bounds->min.y);
+    EXPECT_LE(particles[i].world_position.y + particles[i].size * 0.5f, bounds->max.y);
+  }
 }

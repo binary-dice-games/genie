@@ -480,3 +480,35 @@ TEST_F(ComponentIndexTest, RaisedObjectsAreFoundWhereTheyAreDrawn) {
     EXPECT_TRUE(lyr->query(seen).empty());
   }
 }
+
+TEST_F(ComponentIndexTest, RemovingSubtreesKeepsTheOrderOfTheRest) {
+  auto game_layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  std::vector<std::shared_ptr<genie::object>> objects;
+  const key_t names[] = {"a"_key, "b"_key, "c"_key, "d"_key, "e"_key};
+  for (const key_t name : names) {
+    objects.push_back(make_object_with_pose());
+    game_layer->add_object(name, dynamic_ptr{std::static_pointer_cast<dynamic>(objects.back())});
+  }
+  const auto visited = [&] {
+    std::vector<genie::object*> order;
+    game_layer->for_each_component<genie::pose_component>(
+        "PoseComponent"_key, [&](genie::object& o, genie::pose_component&) { order.push_back(&o); });
+    return order;
+  };
+  const std::vector<genie::object*> before = visited();
+  ASSERT_EQ(before.size(), 5u);
+
+  game_layer->remove_subtree(*before[1]);
+  game_layer->remove_subtree(*before[3]);
+  EXPECT_EQ(visited(), (std::vector<genie::object*>{before[0], before[2], before[4]}));
+
+  // Removing one while visiting: it is not visited afterwards.
+  std::vector<genie::object*> order;
+  game_layer->for_each_component<genie::pose_component>(
+      "PoseComponent"_key, [&](genie::object& o, genie::pose_component&) {
+        order.push_back(&o);
+        if (&o == before[0])
+          game_layer->remove_subtree(*before[2]);
+      });
+  EXPECT_EQ(order, (std::vector<genie::object*>{before[0], before[4]}));
+}

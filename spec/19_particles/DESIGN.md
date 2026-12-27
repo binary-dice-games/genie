@@ -223,8 +223,8 @@ still gets clamped/killed rather than surviving one extra tick outside
   one-frame lag `physics_manager`'s own class doc comment already calls out
   for cross-manager reads, not a new problem this milestone introduces.
 - **Bounds**: `"bounds_mode" == "Kill"_key` removes the particle
-  (`rect::contains()` false) via the same swap-with-back removal the
-  lifetime-expiry check above it already uses. `"Clamp"_key` instead clamps
+  (`rect::contains()` false), the same way the lifetime-expiry check above
+  it does: the survivors are moved down, keeping their order. `"Clamp"_key` instead clamps
   each axis independently to `"bounds"`'s edge and zeroes only the *outward*
   component of velocity on that axis (`std::max`/`std::min` against `0`, not
   a full zero) — so a particle sliding along a clamped edge under an
@@ -238,7 +238,7 @@ them depend on any individual particle's state.
 
 `physics_manager::query_static_overlap()` (`src/physics/physics_manager.hpp/
 .cpp`) is a new, `const`, read-only introspection method mirroring
-`debug_live_body_count()`/`debug_body_position()`'s exact
+`debug_live_body_count()`'s exact
 `impl_->worlds.find(scene_key(sc))` lookup shape, implemented via Box2D's
 `b2World_OverlapAABB()` against a small AABB (`point +/- radius` per axis).
 It matches *any* body — static or dynamic, not filtered to `Static` only —
@@ -410,7 +410,7 @@ dependency in this engine already uses.
   per-emitter via `emitter_track::drained_event_fired`, reset as soon as
   `"playing"` becomes true again so a later drain can refire.
 - **Tick placement**: `tick(scene&)` is called once per loaded scene per
-  frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
+  frame by `update_session()` (`src/server/session_tick.cpp`),
   immediately after `animation_manager::tick()` and *before* any `Viewport`
   draws that frame — a particle's position/size/tint/sprite frame must be
   current the very same frame it is drawn, the same reasoning
@@ -426,12 +426,14 @@ section 3.6). Each `ParticleEmitterComponent` object joins its layer's
 `sort_cells()` as an extra `kEmitterCell` cell, right after its own mesh
 cells (spec/27_sprite_sorting section 6.4), on every layer mode. At that
 place `render_viewport_deferred()` appends one geometry quad per live
-particle (`append_emitter_particle_quads()`, `src/imgui/genie_ui_renderer.cpp`):
+particle (`append_emitter_particle_quads()`, `src/render/particle_quads.cpp`):
 
-- **Order:** oldest first (`particle_draw_info::age`, largest first), so
-  newer particles cover older ones. `particle_manager` stores particles in
-  no particular order (removal swaps with the last), so the renderer sorts
-  each emitter's particles by age.
+- **Order:** oldest first, so newer particles cover older ones.
+  `particle_manager` keeps each emitter's particles in the order they were
+  born, so the renderer draws them as stored.
+- **Culling:** an emitter gets its cell only when the rectangle its live
+  particles cover (`particle_manager::live_bounds()`, computed by the tick)
+  is in the view; inside it each particle is tested as well.
 - **Vertex:** the geometry vertex (`x, y, u, v, emissive, r, g, b, a`), tint
   = the particle's sampled colour (alpha included), emissive = the
   emitter's `"emissive"` field.
@@ -442,8 +444,8 @@ particle (`append_emitter_particle_quads()`, `src/imgui/genie_ui_renderer.cpp`):
   targets like any translucent sprite; the lighting pass then lights
   particles like sprites unless they are emissive.
 
-An emitter's particles share one texture, so they form one run (one
-`draw_gpu()` call) between their neighbours in draw order.
+An emitter's particles share one texture, so they take one texture slot of
+the batch they are drawn in (spec/07_rendering/DESIGN.md).
 
 **Known limitation:** every particle sorts at its emitter's place. A
 world-space particle that drifts far from its emitter (smoke drifting below

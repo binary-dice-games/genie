@@ -97,8 +97,7 @@ std::vector<uint8_t> pack_params(const effect_definition& def, const slot_state&
   return bytes;
 }
 
-input_binding bind_input(const std::string& name, const effect_definition& def, const slot_state& state,
-    const pass_def& pass) {
+input_binding bind_input(const std::string& name, const effect_definition& def, const slot_state& state) {
   input_binding b;
   if (name == "source") {
     b.kind = input_kind::source;
@@ -140,7 +139,6 @@ input_binding bind_input(const std::string& name, const effect_definition& def, 
       b.sampler = gpu_sampler_state{tex.filter, tex.wrap};
     }
   }
-  (void)pass;
   return b;
 }
 
@@ -220,7 +218,7 @@ post_plan plan_post_chain(const std::vector<resolved_slot>& slots, const plan_se
       pp.weight = weight;
       pp.param_bytes = params;
       for (const std::string& name : pass.inputs) {
-        input_binding b = bind_input(name, def, slot.state, pass);
+        input_binding b = bind_input(name, def, slot.state);
         switch (b.kind) {
           case input_kind::light:
             plan.needs_light = true;

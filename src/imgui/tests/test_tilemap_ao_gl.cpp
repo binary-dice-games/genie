@@ -7,13 +7,13 @@
 ///        Skipped when no OpenGL context can be created.
 #include <gtest/gtest.h>
 
-#include "src/render/gl_gbuffer_shaders.hpp"
+#include "src/render/geometry_batch.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
+#include "src/render/viewport_pipelines.hpp"
 #include "src/scene/tilemap_ao.hpp"
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -24,41 +24,22 @@ namespace {
 
 constexpr int kSize = 32;
 
-/// The geometry pass's vertex layout (genie_ui_renderer.cpp).
-struct vertex {
-  float x, y, u, v, emissive, r, g, b, a, height, upright, normal_x, normal_y, w;
-};
+using vertex = genie::viewport::geometry_vertex;
 
 using targets = std::vector<std::vector<uint8_t>>;
 
 /// The three G-buffer targets after a full-target tile of @p albedo_alpha,
 /// darkened along the edges of @p mask at strength 0.5 and radius 0.5.
 targets draw(genie::sdl3_gl_renderer& r, uint8_t albedo_alpha, genie::ao_mask mask) {
-  genie::gpu_pipeline_desc desc;
-  desc.vertex_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kGeometryVertSrc);
-  desc.fragment_shader.stage = genie::gpu_shader_desc::shader_stage::fragment;
-  desc.fragment_shader.glsl_desktop_source = std::string(genie::gl_gbuffer_shaders::kGeometryFragSrc);
-  desc.fragment_shader.sampler_count = 2;
-  using format = genie::gpu_vertex_attr::format;
-  desc.vertex_layout = {
-      {format::float2, static_cast<uint32_t>(offsetof(vertex, x))},
-      {format::float3, static_cast<uint32_t>(offsetof(vertex, u))},
-      {format::float4, static_cast<uint32_t>(offsetof(vertex, r))},
-      {format::float2, static_cast<uint32_t>(offsetof(vertex, height))},
-      {format::float3, static_cast<uint32_t>(offsetof(vertex, normal_x))}, // + clip w
-  };
-  desc.vertex_stride = sizeof(vertex);
-  desc.color_target_count = 3;
-  desc.blend_enabled = true;
-
-  std::vector<vertex> verts;
-  std::vector<uint16_t> indices;
+  const ImTextureID albedo = r.create_solid_texture(200, 100, 200, albedo_alpha);
+  const ImTextureID normal = r.create_solid_texture(200, 60, 255, 255);
+  genie::viewport::frame_builder frame;
+  frame.begin(r.create_gpu_pipeline(genie::viewport::geometry_pipeline_desc()), albedo);
   const auto quad = [&](const std::array<genie::vec2, 4>& at, const std::array<float, 4>& alpha, float tint) {
-    const auto base = static_cast<uint16_t>(verts.size());
+    vertex verts[4];
     for (size_t i = 0; i < 4; ++i)
-      verts.push_back({at[i].x * 2 - 1, at[i].y * 2 - 1, at[i].x, at[i].y, 0, tint, tint, tint, alpha[i], 0, 0, 1, 1, 1});
-    for (const uint16_t i : {0, 1, 2, 0, 2, 3})
-      indices.push_back(static_cast<uint16_t>(base + i));
+      verts[i] = {at[i].x * 2 - 1, at[i].y * 2 - 1, at[i].x, at[i].y, 0, tint, tint, tint, alpha[i], 0, 0, 1, 1, 1};
+    frame.append_quad({albedo, normal}, verts);
   };
   quad({{{0, 0}, {1, 0}, {1, 1}, {0, 1}}}, {1, 1, 1, 1}, 1.0f);
   std::array<genie::ao_band, 8> bands;
@@ -66,15 +47,12 @@ targets draw(genie::sdl3_gl_renderer& r, uint8_t albedo_alpha, genie::ao_mask ma
   for (size_t b = 0; b < count; ++b)
     quad(bands[b].at, bands[b].occlusion, 0.0f);
 
-  const ImTextureID albedo = r.create_solid_texture(200, 100, 200, albedo_alpha);
-  const ImTextureID normal = r.create_solid_texture(200, 60, 255, 255);
   genie::gpu_pass_desc pass;
   pass.width = kSize;
   pass.height = kSize;
   pass.color_count = 3;
   const genie::gpu_target_group group = r.begin_gpu_pass(pass);
-  r.draw_gpu(r.create_gpu_pipeline(desc), verts.data(), static_cast<int>(verts.size()), indices.data(),
-      static_cast<int>(indices.size()), {albedo, normal});
+  genie::viewport::draw_geometry(r, frame.main);
   r.end_gpu_pass();
   targets out(3);
   for (int i = 0; i < 3; ++i) {

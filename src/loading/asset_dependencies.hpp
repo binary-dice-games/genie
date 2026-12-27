@@ -9,10 +9,15 @@
 #include "src/assets/asset.hpp"
 #include "src/scene/scene.hpp"
 
+#include <filesystem>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace bdg::genie {
+
+class asset_manager;
+class scene_manager;
 
 /// @brief One asset (`klass` is its class in the "genie" namespace) or, with
 ///        a zero `klass`, one image file to decode. `path` is
@@ -35,6 +40,17 @@ void collect_asset_dependencies(
     asset& a,
     const std::string& path,
     std::vector<asset_dependency>& out);
+
+/**
+ * @brief The image files the loaded scenes of @p scenes list, as the paths a
+ *        renderer caches them by: what `release_idle_textures()` must keep
+ *        (spec/66 AST-2). Follows the assets @p assets holds; what is not
+ *        loaded yet names nothing further.
+ */
+std::unordered_set<std::string> collect_texture_files(
+    const scene_manager& scenes,
+    asset_manager& assets,
+    const std::filesystem::path& resource_dir);
 
 /// @brief Guess the asset class of a `"preload"` path from its extension.
 /// @return The class, or a zero key for an image or an unknown extension.

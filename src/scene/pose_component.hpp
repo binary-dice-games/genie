@@ -158,6 +158,10 @@ class pose_component : public component {
   // Hot field pointer cache (component.hpp) for local_transform() and
   // the set_*() setters -- position/rotation/scale are read or
   // written on (nearly) every frame for every object in the scene.
+  // mark_owner_dirty()'s memo of the current userdata's cast.
+  mutable std::shared_ptr<bison::userdata> owner_ud_held_;
+  mutable const component_owner* owner_ud_ = nullptr;
+
   mutable bison::field* position_field_ = nullptr;
   mutable bison::field* rotation_field_ = nullptr;
   mutable bison::field* scale_field_ = nullptr;

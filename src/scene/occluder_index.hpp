@@ -4,16 +4,20 @@
  * @brief Collects the occluder edges of a layer for a light
  *        (spec/50_light_occlusion/DESIGN.md section 3.6).
  *
- * There is no persistent index: the layer's component index already finds
- * every `OccluderComponent` and `TilemapComponent` in O(matches), tile
- * outlines are cached per chunk, and the renderer skips rebuilding a light's
- * row when the hash of its edges is unchanged. See PLAN step 2.
+ * Nothing is kept between frames but the tile outlines, cached per chunk: the
+ * layer's component index already finds every `OccluderComponent` and
+ * `TilemapComponent` in O(matches), and the renderer skips rebuilding a
+ * light's row when the hash of its edges is unchanged. Within a frame,
+ * `frame_occluders` reads each layer's object occluders once for every light
+ * and viewer that asks. See PLAN step 2.
  */
 #pragma once
 
 #include "src/math/rect.hpp"
 #include "src/render/occlusion_map.hpp"
 
+#include <cstddef>
+#include <unordered_map>
 #include <vector>
 
 namespace bdg::genie {
@@ -29,6 +33,31 @@ class layer;
  * @return The next unused polygon id.
  */
 int gather_occluder_edges(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+/**
+ * @brief `gather_occluder_edges()` for one frame with several askers: each
+ *        layer's `OccluderComponent`s are turned into world edges once and
+ *        then handed to every light and viewer that asks (spec/66 LGT-3).
+ *        Tilemap outlines are cached per chunk already and are read per call.
+ *
+ * Holds world positions: make a new one every frame.
+ */
+class frame_occluders {
+ public:
+  /// @brief As `gather_occluder_edges()`, with the same result.
+  int gather(layer& lyr, const rect& bounds, std::vector<occlusion::edge>& out, int first_polygon_id = 1);
+
+ private:
+  struct shape {
+    rect bounds;
+    size_t first = 0, count = 0;
+  };
+  struct per_layer {
+    std::vector<occlusion::edge> edges;
+    std::vector<shape> shapes;
+  };
+  std::unordered_map<const layer*, per_layer> layers_;
+};
 
 /**
  * @brief The side-view counterpart of `gather_occluder_edges()`: the edges,

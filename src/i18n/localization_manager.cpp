@@ -51,11 +51,6 @@ localization_manager_ptr localization_manager::instantiate(
 
 localization_manager::localization_manager(dynamic&& base) : dynamic(std::move(base)) {}
 
-void localization_manager::set_index_path(std::string path) {
-  index_path_ = std::move(path);
-  loaded_ = false;
-}
-
 std::shared_ptr<const localization_manager::tables> localization_manager::snapshot() const {
   if (!loaded_.load(std::memory_order_acquire)) {
     loaded_.store(true, std::memory_order_release);

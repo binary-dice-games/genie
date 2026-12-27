@@ -273,12 +273,6 @@ inspector_window::~inspector_window() {
   }
 }
 
-std::function<bool(const std::string&)> inspector_window::external_opener_ = &wish::open_in_host_shell;
-
-void inspector_window::set_external_opener(std::function<bool(const std::string&)> opener) {
-  external_opener_ = opener ? std::move(opener) : &wish::open_in_host_shell;
-}
-
 // ── on_init ───────────────────────────────────────────────────────────────────
 
 void inspector_window::on_init() {
@@ -2100,7 +2094,7 @@ void inspector_window::on_event(key_t widget_id, key_t event_name, const dynamic
       std::error_code ec;
       if (!std::filesystem::is_regular_file(file, ec))
         log_warning(kLogEditor, "no file on disk for " + external_open_asset_);
-      else if (!external_opener_(file.string()))
+      else if (!wish::open_in_host_shell(file.string()))
         log_warning(kLogEditor, "the system could not open " + file.string());
     } else if (event_name == "clicked"_key && add_menu_items_.count(widget_id)) {
       on_add_component_clicked(gs, widget_id);

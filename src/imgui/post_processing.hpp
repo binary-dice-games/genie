@@ -37,6 +37,9 @@ struct post_frame_inputs {
   ImTextureID aux_motion{};   ///< Aux target 0 (velocity, depth), or null.
   ImTextureID aux_mask{};     ///< Aux target 1 (mask), or null.
   ImTextureID overlay_lit{};  ///< Layers drawn after post-processing (section 3.9), or null.
+  /// `overlay_lit` holds coverage-weighted colours: it is the overlay
+  /// G-buffer's albedo, taken as it is when nothing there is lit.
+  bool overlay_premultiplied = false;
   bool clears = true;         ///< Camera "SolidColor": compose paints the background.
   std::array<float, 4> background{0, 0, 0, 0};
   float exposure = 1.0f;
@@ -131,14 +134,5 @@ inline constexpr uint32_t kPostTargetOverlayLit = 4;
 /// @brief Releases the persistent targets of every chain state not used
 ///        during the last @p max_idle_frames frames before @p frame_index.
 void release_idle_post_states(deferred_capable_renderer& gpu, uint64_t frame_index, uint64_t max_idle_frames = 120);
-
-/// @brief Called with a renderer that is being destroyed (from
-///        `forget_post_states()`), so other per-renderer caches -- the glyph
-///        atlas of text rendering -- drop their handles too.
-using renderer_forget_hook = void (*)(const deferred_capable_renderer*);
-void add_renderer_forget_hook(renderer_forget_hook hook);
-
-/// @brief Number of live chain states (tests).
-size_t post_state_count();
 
 } // namespace bdg::genie

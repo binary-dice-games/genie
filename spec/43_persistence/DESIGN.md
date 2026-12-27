@@ -56,7 +56,7 @@ Owns `src/persistence/` (new). Changes `src/server` (scene_manager,
 genie_context, genie_registry), `src/loading` (restore jobs),
 `src/scene/script_component`, `src/scripting` (`genie.save`,
 `genie.globals`, `genie.Saved`, callbacks, `genie.storage` location),
-`src/imgui/genie_ui_renderer` (`update_session()` order), `src/editor` (play
+`src/server/session_tick` (`update_session()` order), `src/editor` (play
 mode, Hierarchy), `src/config` keys, `app/`, `projects/demo`, `docs/`.
 
 ## 2. Design goals

@@ -140,7 +140,11 @@ class event_manager : public bison::dynamic {
     event_handler handler;
   };
 
-  using subscriber_map = std::unordered_map<bison::key_t, std::vector<subscriber>, bison::key_t, bison::key_t>;
+  /// One channel's subscribers, never changed once published:
+  /// `subscribe()`/`unsubscribe()` replace the list, so `dispatch()` holds on
+  /// to it without copying a handler (spec/66 CPU-8).
+  using subscriber_list = std::shared_ptr<const std::vector<subscriber>>;
+  using subscriber_map = std::unordered_map<bison::key_t, subscriber_list, bison::key_t, bison::key_t>;
 
   subscription_id subscribe_impl(bison::key_t channel, std::optional<bison::key_t> source_filter,
                                   event_handler handler);

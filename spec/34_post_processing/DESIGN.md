@@ -57,7 +57,7 @@ Source directories this project owns or changes:
 | `src/toolchains/postfx_toolchain.*` | New `"postfx"` toolchain. |
 | `src/scene/text_component.*`, `src/scene/sort_order.*` | Text fields (lit, outline, shadow); `kTextCell` sort entry. |
 | `src/assets/font_asset.*`, `src/render/glyph_atlas.*`, `src/render/text_layout.*` | New: glyph atlas (SDF or bitmap) and text layout; `font_asset` drops its `ImFont*`. |
-| `src/imgui/shaders/text.frag.glsl` (+ GL port) | New: the font shader (geometry-pass outputs). `render_text_overlay()` is removed. |
+| `src/imgui/shaders/geometry.frag.glsl` | Text branch with geometry-pass outputs (section 3.8). `render_text_overlay()` is removed. |
 | `projects/demo/assets/postfx/` | New: built-in effect library (sources; baked at build time). |
 | `src/editor/` | Inspector effect-slot editor, library picker, Scene-view preview toggle, solo-slot debug view. |
 | `src/mcp/tools_postfx.cpp` | New: list effects, describe one. |
@@ -281,24 +281,28 @@ a label on a HUD panel sits on it, and the chain sees both.
 - **Layout** (`text_layout`, pure, CPU): UTF-8 decoding, advances and
   kerning from `stb_truetype`, `'\n'` breaks, word wrap at the box width,
   lines beyond the box height dropped, glyph quads in the component's local
-  space (box-centred, as today). Cached per component and rebuilt when the
-  text, font, size or box changes. Glyph corners go through the object's
+  space (box-centred, as today). Cached per component
+  (`text_component::layout_cache()`, spec/66 REN-5): kept while the shown
+  string, the font face and the layout options (size, box, alignment,
+  overflow, spacing, pixel size) are the same, a few per text so that two
+  views at different zooms and the UI's measuring do not undo each other.
+  Glyph atlases only grow, so a kept layout stays good. Glyph corners go
+  through the object's
   world transform and `layer_view()` like mesh-cell corners, so rotation
   and scale need no special case.
-- **Font shader** (`text.frag.glsl`, built-in, GLSL 450 + hand-ported
-  330 like the other built-ins): same vertex shader and layout as the
-  geometry pass; coverage from the SDF with `fwidth()` anti-aliasing
-  (`Sdf`) or the texel (`Bitmap`), then optional outline and drop shadow
-  from the same sample. Outputs follow the G-buffer contract:
+- **Text branch** of the geometry fragment shader (spec/07_rendering
+  "Geometry pass"), chosen per vertex: coverage from the SDF with `fwidth()`
+  anti-aliasing (`Sdf`) or the texel (`Bitmap`), then optional outline and
+  drop shadow from the same sample. Outputs follow the G-buffer contract:
   `out_albedo = (color.rgb, color.a * coverage)`, `out_normal = (0.5, 0.5,
   emissive, color.a * coverage)` (flat normal). `emissive` is 1 unless the
   component is `"lit"`, which keeps today's unlit look by default through
   the existing emissive path instead of a separate overlay.
-- **Batching**: text quads join the draw runs (spec/07 "Draw-call
-  batching"); consecutive labels on one atlas page with the same
-  outline/shadow settings form one run.
-- **Aux pass**: text runs use a text variant of the aux pipeline that takes
-  coverage from the SDF, so masks and motion match the glyphs.
+- **Batching**: text quads join the sprites' draw runs (spec/07 "Draw-call
+  batching"): the glyph page takes a texture slot, and outline settings go to
+  the run's style table, so differently styled labels share a draw.
+- **Aux pass**: glyph quads are drawn like sprites, with the glyph page's
+  alpha as coverage.
 - **Picking**: click-to-select keeps using the text box (`object_local_bounds()`),
   now tried in the same front-to-back order as the drawing.
 
@@ -317,6 +321,10 @@ the HUD.
   lights and internal resolution as the main pass, into a separate
   G-buffer and `overlay_lit` target. Only allocated when an overlay layer
   is visible.
+- **Unlit HUD (spec/66 GPU-5).** When every quad of the overlay layers is
+  drawn by the built-in shader and fully emissive, there is no lighting pass:
+  the present pass takes the overlay G-buffer's albedo, whose colours are
+  coverage-weighted, in place of `overlay_lit`.
 - **Present pass.** One more target, `present`: a copy of the chain output,
   then `overlay_lit` blended "over" it. It is what the composite shows and
   what the offscreen capture reads, so screenshots contain the HUD. The
@@ -538,9 +546,9 @@ Additive, genie-owned (no wish change):
 - `create_gpu_pipeline()` returns null on a failed compile on
   `sdl3_gpu_renderer` (`sdl3_gl_renderer` throws); the chain treats both as
   "pass this slot through".
-- `~deferred_capable_renderer()` calls `forget_post_states()` (and the
-  registered `renderer_forget_hook`s, e.g. the glyph atlas), so no cached
-  target or texture handle outlives its renderer.
+- Every per-viewport cache (chain states, occlusion and sight maps, glyph
+  atlases) is owned by the renderer (`deferred_capable_renderer::state<T>()`),
+  so no cached target or texture handle outlives it.
 - `force_rgba8_targets()`: a test hook for the HDR fallback.
 
 ### 5.6 Editor and MCP

@@ -64,7 +64,7 @@ float axis_of(vec2 v, int axis) {
 
 /// Writes @p pos/@p scale to the pose when they differ; returns the writes.
 int write_pose(object& obj, std::optional<vec2> pos, std::optional<vec2> scale) {
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.component_as<pose_component>();
   if (!pose)
     return 0;
   int writes = 0;
@@ -130,7 +130,7 @@ struct ui_manager::pass {
           items.push_back(item_of(*child, *crc));
       return ui::preferred_size(lc->spec(), items);
     }
-    if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key)); text && measure) {
+    if (auto* text = obj.component_as<text_component>(); text && measure) {
       const float wrap = rc.size_mode(0) == ui_size_mode::content ? 0.0f : offset_size(rc).x;
       if (auto measured = measure(*text, wrap)) {
         vec2 out = *measured;
@@ -139,7 +139,7 @@ struct ui_manager::pass {
         return out;
       }
     }
-    if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key))) {
+    if (auto* mesh = obj.component_as<sprite_component>()) {
       const vec2 px = mesh->image_pixel_size(); // zero until an image is known
       if (px.x > 0.0f && px.y > 0.0f)
         return px;
@@ -183,9 +183,9 @@ struct ui_manager::pass {
         pos = pos + it->second;
       }
     stats.writes += write_pose(obj, pos, std::nullopt);
-    if (auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key)))
+    if (auto* mesh = obj.component_as<sprite_component>())
       stats.writes += mesh->set_box(size.x, size.y, pivot);
-    if (auto* text = dynamic_cast<text_component*>(obj.find_component("TextComponent"_key))) {
+    if (auto* text = obj.component_as<text_component>()) {
       const rect before = text->local_rect();
       if (text->set_size_scale(text_scale))
         ++stats.writes;
@@ -396,7 +396,7 @@ bool same(const color4& a, const color4& b) {
 
 /// Shows @p w's state on its object's mesh (DESIGN 6.1).
 void apply_transition(object& obj, ui_interactable& w, float dt) {
-  auto* mesh = dynamic_cast<sprite_component*>(obj.find_component("SpriteComponent"_key));
+  auto* mesh = obj.component_as<sprite_component>();
   if (!mesh)
     return;
   const ui_transition t = w.transition();
@@ -668,7 +668,7 @@ void ui_manager::apply_anim(object& panel, panel_anim& anim) {
       set_alpha(*comp, base * a);
     break;
   case ui_panel_transition::scale: {
-    auto* pose = dynamic_cast<pose_component*>(panel.find_component("PoseComponent"_key));
+    auto* pose = panel.component_as<pose_component>();
     if (!pose)
       break;
     if (!anim.base_scale)

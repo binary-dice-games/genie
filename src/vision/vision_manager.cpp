@@ -53,8 +53,7 @@ size_t config_max_edges() {
 }
 
 vec2 footprint_center(object& obj) {
-  const auto* pose = dynamic_cast<const pose_component*>(
-      obj.find_component("PoseComponent"_key));
+  const auto* pose = obj.component_as<pose_component>();
   return pose ? pose->sort_offset() : vec2{0.0f, 0.0f};
 }
 
@@ -66,14 +65,12 @@ vec2 floor_point(object& obj) {
 std::vector<vec2> sample_points(object& obj) {
   float width = 0.0f;
   float depth = 8.0f;
-  if (const auto* occ = dynamic_cast<const occluder_component*>(
-          obj.find_component("OccluderComponent"_key))) {
+  if (const auto* occ = obj.component_as<occluder_component>()) {
     width = occ->footprint_width();
     depth = occ->footprint_depth();
   }
   if (width <= 0.0f) {
-    if (const auto* sprite = dynamic_cast<const sprite_component*>(
-            obj.find_component("SpriteComponent"_key)))
+    if (const auto* sprite = obj.component_as<sprite_component>())
       width = sprite->width();
   }
   const vec2 c = footprint_center(obj);
@@ -565,8 +562,7 @@ void vision_manager::update_maps(scene& sc, const world& w) {
             return;
           vision_memory& mem = *comp.memory();
           if (assets_) {
-            if (auto* map = dynamic_cast<tilemap_component*>(
-                    obj.find_component("TilemapComponent"_key)))
+            if (auto* map = obj.component_as<tilemap_component>())
               map->resolved_tileset(*assets_);
           }
           const vision_grid grid = vision_map_grid(comp, obj);

@@ -108,7 +108,7 @@ std::pair<tilemap_component*, tileset_asset*> selected_map(context& gs) {
     return {nullptr, nullptr};
   auto sel = gs.editor_manager->current_selection();
   object* obj = sel ? resolve_object(gs, *sel) : nullptr;
-  auto* map = obj ? dynamic_cast<tilemap_component*>(obj->find_component("TilemapComponent"_key)) : nullptr;
+  auto* map = obj ? obj->component_as<tilemap_component>() : nullptr;
   if (!map)
     return {nullptr, nullptr};
   tileset_asset* ts = map->resolved_tileset(*gs.asset_manager);

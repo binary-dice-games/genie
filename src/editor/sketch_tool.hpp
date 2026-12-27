@@ -94,9 +94,6 @@ class sketch_tool {
   float cell_size() const { return cell_size_; }
   void set_cell_size(float s) { cell_size_ = s < 1.0f ? 1.0f : s; }
   bool rounded_corners() const { return rounded_; }
-  void set_rounded_corners(bool on) { rounded_ = on; }
-  bool keep_tool() const { return keep_tool_; }
-  void set_keep_tool(bool on) { keep_tool_ = on; }
   sketch_symbol_choice& symbol() { return symbol_; }
 
   // ── pointer input (world coordinates; zoom = pixels per world unit) ────────
@@ -153,7 +150,6 @@ class sketch_tool {
   void mutate_style(sketch_element* e, const sketch_style_change& c);
   bool commit_new(context& ctx, editor_manager& em, const target& t, std::shared_ptr<sketch_element> e,
       const std::string& label);
-  void finish_use(editor_manager& em);
   vec2 snap(vec2 p, const sketch_modifiers& mods) const;
   sketch_element* hit_test(const target& t, vec2 p, float tol) const;
   bool paint_cells(sketch_element& e, vec2 world, bool erase);
@@ -167,7 +163,6 @@ class sketch_tool {
   int brush_size_ = 1;
   float cell_size_ = kGridSize;
   bool rounded_ = false;
-  bool keep_tool_ = true; ///< The drawing tool stays armed after each shape (Esc / V to leave).
   sketch_symbol_choice symbol_;
   std::string status_;
 

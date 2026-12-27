@@ -600,7 +600,7 @@ every manager.
 
 ### 8.2 Tick order
 
-`update_session()` (`src/imgui/genie_ui_renderer.cpp`) already orders
+`update_session()` (`src/server/session_tick.cpp`) already orders
 input → coroutines → animation → particles → video → physics → navigation
 → audio. Scripting slots in like this:
 

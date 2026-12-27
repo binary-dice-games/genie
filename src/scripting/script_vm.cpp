@@ -383,11 +383,6 @@ script_vm::~script_vm() {
   g_vms[index_] = nullptr;
 }
 
-void script_vm::set_import_resolver(import_resolver resolver) {
-  std::lock_guard lock(vm_mutex());
-  resolver_ = std::move(resolver);
-}
-
 void script_vm::set_print_sink(print_sink sink) {
   std::lock_guard lock(vm_mutex());
   print_ = std::move(sink);

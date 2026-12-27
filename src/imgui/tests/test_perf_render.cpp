@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/config/config.hpp"
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/perf/perf_stats.hpp"
@@ -148,9 +149,10 @@ TEST_F(PerfRenderTest, CountsObjectsDrawCallsBreaksAndOverdraw) {
   EXPECT_EQ(s.counter(counter_id::objects_total), 3);
   EXPECT_EQ(s.counter(counter_id::objects_drawable), 3);
   EXPECT_EQ(s.counter(counter_id::objects_visible), 2);
-  EXPECT_EQ(s.counter(counter_id::breaks_texture), 1);
+  // Both images share one batch (spec/66 REN-1).
+  EXPECT_EQ(s.counter(counter_id::breaks_texture), 0);
   EXPECT_EQ(s.counter(counter_id::breaks_shader), 0);
-  EXPECT_EQ(s.counter(counter_id::draw_calls), 3); // two runs + lighting
+  EXPECT_EQ(s.counter(counter_id::draw_calls), 2); // one run + lighting
   EXPECT_EQ(s.counter(counter_id::render_passes), 2);
   EXPECT_EQ(s.counter(counter_id::triangles), 4);
   EXPECT_NEAR(s.counter(counter_id::overdraw), 2.0, 1e-3);
@@ -159,6 +161,22 @@ TEST_F(PerfRenderTest, CountsObjectsDrawCallsBreaksAndOverdraw) {
   EXPECT_EQ(s.layers[0].visible, 2);
   EXPECT_GT(s.system(perf::system_id::geometry_build).last, 0.0);
   EXPECT_GT(s.system(perf::system_id::cull_sort).last, 0.0);
+}
+
+TEST_F(PerfRenderTest, CountsABreakWhenTheTextureSlotsRunOut) {
+  const auto config_path = std::filesystem::temp_directory_path() / "genie_perf_render_slots.json";
+  std::ofstream(config_path) << R"({"render": {"batch_textures": 1}})";
+  genie::config::load(config_path.string());
+  make_scene();
+  add_sprite("Full1", 0.0f, 200.0f, atlas_image("a"));
+  add_sprite("Full2", 0.0f, 200.0f, atlas_image("b"));
+  frame();
+  std::filesystem::remove(config_path);
+  genie::config::load(config_path.string()); // missing: back to the defaults
+  const perf::summary s = latest();
+  using perf::counter_id;
+  EXPECT_EQ(s.counter(counter_id::breaks_texture), 1);
+  EXPECT_EQ(s.counter(counter_id::draw_calls), 3); // two runs + lighting
 }
 
 TEST_F(PerfRenderTest, CountsLightsAndDroppedShadowLights) {

@@ -27,6 +27,10 @@ Builds without the debugger reject the `--script_debug_*` flags as unknown.
 build/app/genie --project=projects/demo --mode=game --script_debug_port=6110
 ```
 
+Two `genie.json` keys bound what a paused script may cost: `script_debug.eval_ms`
+(default 100), the time limit of each expression the debugger evaluates, and
+`script_debug.max_value_chars` (default 256), where a value's text is cut.
+
 Only one debugger client can attach at a time. Attaching costs nothing until
 then: with no client, scripts run at full speed.
 

@@ -116,6 +116,7 @@ bool shader_asset::load_contents(const std::filesystem::path& resolved_path) {
   (*this)["fragment_spv_path"_key] = manifest.fragment_spv;
   populate_params(*this, manifest.params);
   populate_textures(*this, manifest.textures);
+  revision_ = next_revision();
   return true;
 }
 

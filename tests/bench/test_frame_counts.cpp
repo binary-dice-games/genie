@@ -69,6 +69,9 @@ struct frame_counts {
   size_t synced = 0;
   uint64_t index_rebuilds = 0;
   size_t allocations = 0;
+  size_t batches = 0;    ///< draw_quads() calls
+  size_t uploads = 0;    ///< upload_geometry() calls
+  int pipelines = 0;     ///< create_gpu_pipeline() calls
 };
 
 /// A scene with a light and @p idle sprites far outside the view.
@@ -103,6 +106,8 @@ frame_counts idle_frame(int idle) {
   frame_counts counts;
   const auto frame = [&] {
     renderer.draws.clear();
+    renderer.batches.clear();
+    renderer.uploads.clear();
     renderer.pass_descs.clear();
     ImGui::NewFrame();
     ImGui::Begin("TestWindow");
@@ -118,7 +123,11 @@ frame_counts idle_frame(int idle) {
   for (int i = 0; i < 3; ++i)
     frame();
   const uint64_t rebuilds = sc->debug_index_rebuilds();
+  const int pipelines = renderer.pipeline_requests;
   frame();
+  counts.batches = renderer.batches.size();
+  counts.uploads = renderer.uploads.size();
+  counts.pipelines = renderer.pipeline_requests - pipelines;
   counts.draws = renderer.draws.size();
   counts.passes = renderer.pass_descs.size();
   counts.index_rebuilds = sc->debug_index_rebuilds() - rebuilds;
@@ -150,6 +159,11 @@ TEST(FrameCountTest, IdleObjectsAddNothingToAFrame) {
   EXPECT_EQ(few.synced, 0u);
   EXPECT_EQ(many.synced, 0u);
   EXPECT_EQ(many.index_rebuilds, 0u);
+  // Geometry is uploaded in one piece and pipelines are looked up once
+  // (spec/66 GPU-1, GPU-2).
+  EXPECT_EQ(many.batches, few.batches);
+  EXPECT_LE(many.uploads, 2u);
+  EXPECT_EQ(many.pipelines, 0);
   // A few more for the culling tree's depth, none per object.
   EXPECT_LE(many.allocations, few.allocations + 50) << few.allocations << " -> " << many.allocations;
 }

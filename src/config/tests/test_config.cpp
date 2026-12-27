@@ -152,3 +152,10 @@ TEST(ConfigLayersTest, ReadFileOfMissingPathIsAnEmptyLayer) {
   genie::config::load_layers({layer_from(R"({"video": {"width": 640}})"), missing});
   EXPECT_EQ(genie::config::get_as<int32_t>("video.width", 0), 640);
 }
+
+TEST(ConfigTest, EveryLoadChangesTheRevision) {
+  const uint64_t before = genie::config::revision();
+  EXPECT_NE(before, 0u);
+  genie::config::load("genie_config_test_no_such_file.json");
+  EXPECT_NE(genie::config::revision(), before);
+}

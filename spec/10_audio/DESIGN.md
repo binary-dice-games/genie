@@ -172,7 +172,7 @@ one mechanism is deliberately both genie's headless-CI test fixture and its
 inspects which renderer is active, it just degrades automatically whenever
 no real device is available.
 
-**Per-frame tick.** `update_session()` (`src/imgui/genie_ui_renderer.cpp`)
+**Per-frame tick.** `update_session()` (`src/server/session_tick.cpp`)
 calls `gs.audio_manager->tick(sc)` once for every scene `scene_manager`
 currently has loaded, before any `Viewport` renders — genie's only real
 per-frame hook outside rendering itself. Ticking lives in `update_session()`

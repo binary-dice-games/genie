@@ -252,9 +252,4 @@ std::string build_pass_shader(dialect target, const pass_options& options, const
   return prelude_text(target, options) + "#line 1\n" + author_source;
 }
 
-int prelude_line_count(dialect target, const pass_options& options) {
-  const std::string text = prelude_text(target, options);
-  return static_cast<int>(std::count(text.begin(), text.end(), '\n')) + 1;
-}
-
 } // namespace bdg::genie::post

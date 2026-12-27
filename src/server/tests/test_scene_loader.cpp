@@ -246,6 +246,28 @@ TEST_F(SceneLoaderTest, AMeshSurfaceNeedsItsAtlasShaderAndTextures) {
   EXPECT_EQ(deps.size(), 3u);
 }
 
+// What releasing idle textures keeps (spec/66 AST-2): the image files the
+// loaded scenes list.
+TEST_F(SceneLoaderTest, TheTexturesOfTheLoadedScenesAreListedByFile) {
+  ASSERT_NE(ctx_->scene_manager->load("world.scene", bdg::bison::key_t{"w"}), nullptr);
+  auto obj = genie::object::create("sprite");
+  auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+  mesh->set_shader_name("shaders/toon.shader");
+  dynamic_ptr textures{std::make_shared<dynamic>()};
+  (*textures)["mask"_key] = std::string{"textures/mask.png"};
+  (*mesh)["shader_textures"_key] = textures;
+  obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+  auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  layer->add_object("Object"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  ctx_->scene_manager->find(bdg::bison::key_t{"w"})
+      ->add_layer("Extra"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer)});
+
+  const auto files =
+      genie::collect_texture_files(*ctx_->scene_manager, *ctx_->asset_manager, ctx_->resource_dir);
+  EXPECT_EQ(files.size(), 1u);
+  EXPECT_TRUE(files.count(ctx_->asset_manager->file_path("textures/mask.png").string()));
+}
+
 TEST_F(SceneLoaderTest, AnImageTrackNeedsItsAtlases) {
   genie::animation_data data;
   data.add_clip("swap");

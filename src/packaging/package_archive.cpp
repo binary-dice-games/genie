@@ -480,10 +480,6 @@ void package_writer::commit() {
   impl_->committed = true;
 }
 
-const std::filesystem::path& package_writer::temp_file() const {
-  return impl_->temp;
-}
-
 std::uint64_t package_writer::bytes_written() const {
   return impl_->open ? impl_->zip.m_archive_size : 0;
 }

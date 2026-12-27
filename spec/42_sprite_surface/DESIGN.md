@@ -12,7 +12,7 @@ exactly the same surface path as a static one and gains normal maps and
 custom shaders.
 
 Why: in practice a material is a 1:1 wrapper around one atlas image. The
-demo generator (`tools/demo_content/scenes/genie_scene.py`) writes one
+demo generator of the time (`tools/demo_content/scenes/`, since removed) wrote one
 `.material` per atlas image (39 files, one with a shader); objects share the
 *image*, which the atlas reference already shares. The intermediate asset
 costs a second tint (`SpriteComponent::"color"` x the material's), a
@@ -155,9 +155,9 @@ Per frame, unchanged order (spec/14 "Tick ordering"):
      atlas images only, `resolved_shader()`. Video keeps the built-in
      shader; it now honours the mesh's tint and emissive (defaults give
      today's untinted, lit video).
-4. Batching is unchanged: `geometry_batch_key` (pipeline + textures +
-   uniform bytes) never depended on material identity. Sprites with equal
-   shader params still batch.
+4. Batching never depended on material identity: sprites with a shader
+   share a run while pipeline, textures and uniform bytes are equal (spec/07
+   "Draw-call batching").
 
 Asset loading (spec/35): `asset_dependencies` lists, per mesh, the
 `"image"` atlas and the `"shader_name"` shader; per animated sprite, its

@@ -49,6 +49,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -168,6 +169,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   void draw_gpu(gpu_pipeline_id pipeline, const void* vertex_data, int vertex_count, const uint16_t* indices,
       int index_count, const std::vector<ImTextureID>& textures, const void* uniform_data = nullptr,
       size_t uniform_bytes = 0) override;
+  geometry_buffer upload_geometry(std::span<const std::byte> vertices) override;
+  void draw_quads(const quad_batch& batch) override;
   ImTextureID gpu_target_texture(gpu_target_group targets, int color_index) override;
   void release_gpu_targets(uint64_t target_id) override;
   /// @brief Shared (shape-keyed) target groups held now; for tests.
@@ -183,6 +186,7 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     return texture_cache_.count(src) != 0;
   }
   void release_stale_texture(const std::string& src) override;
+  void release_texture(const std::string& src) override;
   void upload_texture_rows(
       const std::string& src, int width, int height, const uint8_t* rgba, int first_row, int rows) override;
 
@@ -198,9 +202,8 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
     uint64_t last_used = 0; ///< target_frame_ of the last pass into it
   };
   struct compiled_pipeline {
+    gpu_pipeline_desc desc; ///< Compared on a hash hit.
     SDL_GPUGraphicsPipeline* pipeline = nullptr;
-    uint32_t vertex_stride = 0;
-    std::vector<gpu_sampler_state> samplers; ///< Per-binding overrides (gpu_shader_desc::samplers).
   };
   /// @brief Mirrors `wish::sdl3_renderer::FontKey` -- (path, size) cache key.
   struct FontKey {
@@ -239,6 +242,11 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   /// @brief Copies @p size bytes into the current geometry slot's staging
   ///        memory and returns where the GPU will find them.
   SDL_GPUBufferBinding push_geometry(const void* data, uint32_t size);
+  /// @brief Grows the shared quad index buffer to hold @p quads quads.
+  bool reserve_quad_indices(uint32_t quads);
+  void bind_samplers(const compiled_pipeline& compiled, std::span<const ImTextureID> textures);
+  /// @brief Drops what draw_quads() remembers as bound.
+  void forget_bindings();
   /// @brief Submits @p cmd_, preceded by the one copy pass that uploads the
   ///        geometry its draws use.
   /// @param wait Block until the GPU has finished @p cmd_.
@@ -298,7 +306,15 @@ class sdl3_gpu_renderer : public bdg::wish::imgui_renderer,
   /// Persistent groups (gpu_pass_desc::target_id), keyed by that id.
   std::unordered_map<uint64_t, target_group_state> persistent_groups_;
 
-  std::unordered_map<uint64_t, compiled_pipeline> pipeline_cache_;
+  std::unordered_multimap<uint64_t, compiled_pipeline> pipeline_cache_;
+
+  SDL_GPUBuffer* quad_indices_ = nullptr; ///< 0 1 2 0 2 3, per quad.
+  uint32_t quad_capacity_ = 0;
+  std::vector<SDL_GPUTextureSamplerBinding> sampler_bindings_; ///< Reused per draw.
+  // What the current pass has bound through draw_quads().
+  SDL_GPUGraphicsPipeline* bound_pipeline_ = nullptr;
+  SDL_GPUBufferBinding bound_vertices_[2] = {};
+  bool bound_quad_indices_ = false;
   /// Performance monitor (spec/38_performance_panel): UI time between
   /// render_server_frame() and end_frame(), and resident texture totals.
   std::optional<perf::scope> perf_ui_;

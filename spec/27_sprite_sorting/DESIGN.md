@@ -16,7 +16,8 @@ Today ordering within a layer is "no particular guaranteed order"
 (`spec/04_scene_graph/DESIGN.md`) beyond `pose_component::"depth"`, and the
 demo fakes y-sorting by writing depth from y in content
 (`world_depth()` in `tools/demo_content/scenes/genie_scene.py`, the
-`depth_from_y` branch of `scripts/common/mover.py`). That fails in three
+`depth_from_y` branch of `scripts/common/mover.py`; the scene scripts have
+since been removed). That fails in three
 ways (screenshot of `scenes/camera.scene`, spec 26):
 
 - Objects outside the hard-coded y range `[-400, 400]` clamp to one depth
@@ -73,7 +74,7 @@ Source files owned or changed:
 | `src/editor/sprite_meta.*`, `src/editor/inspector_window.*`, `src/imgui/sprite_pivot_editor.*` | Sprite section of the Inspector (section 3.8). |
 | `src/imgui/image_pivot_sync.hpp/.cpp` (new) | `sync_image_pivots()` (section 6.5). |
 | `src/imgui/genie_ui_renderer.cpp` | Calls `sync_image_pivots()`; Forward/Deferred/transparent/picking use `sort_cells()`; Deferred rank depth; selection sort-point marker. |
-| `src/imgui/shaders/geometry.{vert,frag}.glsl`, `src/render/gl_gbuffer_shaders.hpp`, `src/render/web_gbuffer_shaders.hpp`, `src/render/web_gbuffer_protocol.hpp/.cpp`, `src/render/*_renderer.cpp` | Geometry vertex gains `sort_depth`; fragment depth output uses it when set. |
+| `src/imgui/shaders/geometry.{vert,frag}.glsl`, `src/render/gl_gbuffer_shaders.hpp`, `src/render/web_gbuffer_shaders.hpp`, `src/render/web_gbuffer_protocol.hpp/.cpp` (both removed by 28), `src/render/*_renderer.cpp` | Geometry vertex gains `sort_depth`; fragment depth output uses it when set. |
 | `projects/demo/assets/shaders/demo_tint.frag.glsl` | Adopts the `sort_depth` contract (section 6.3). |
 | `projects/demo/assets/textures/*.meta`, `tools/demo_content/` | Pivots, feet-based placement, World layer `YSort`, `world_depth()`/`depth_from_y` removed. |
 

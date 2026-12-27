@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "src/imgui/sight_pass.hpp"
+#include "src/render/text_layout.hpp"
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -24,6 +25,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/imgui/thumbnail_generator.hpp"
 #include "src/editor/scene_preview.hpp"
+#include "src/imgui/pipeline_library.hpp"
 #include "src/imgui/tests/mock_deferred_renderer.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/particle/particle_emitter_component.hpp"
@@ -59,6 +61,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -73,6 +76,8 @@ namespace test = bdg::genie::test;
 namespace {
 
 using bdg::genie::test::captured_geometry_vertex;
+/// One step of the 8-bit colour and emissive of a packed vertex.
+constexpr float kPackedStep = 1.0f / 255.0f;
 using bdg::genie::test::mock_deferred_renderer;
 
 // Mirrors genie_ui_renderer.cpp's `gpu_light_uniform`/`gpu_lighting_uniforms`
@@ -92,7 +97,7 @@ struct captured_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
   float viewport_width, viewport_height, debug_view, occlusion_bias;
   int32_t light_count;
-  int32_t occlusion_samples, occlusion_taps, _pad2b;
+  int32_t occlusion_samples, occlusion_taps, single_target;
   float ground_squash, _ground_pad[3];
   captured_light lights[16];
   genie::gpu_sight_uniforms sight;
@@ -403,7 +408,9 @@ TEST_F(RenderViewportDeferredTest, GeometryPassUsesTwoColorTargetsWithoutDepthTh
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
     EXPECT_EQ(desc->color_target_count, draw.pass_index == 0 ? 3 : 1);
-    EXPECT_EQ(desc->fragment_shader.sampler_count, draw.pass_index == 0 ? 2u : 6u); // albedo, normal (+ mask, facing, occlusion, sight)
+    EXPECT_EQ(
+        desc->fragment_shader.sampler_count,
+        draw.pass_index == 0 ? 16u : 6u); // the texture table; albedo, normal, mask, facing, occlusion, sight
   }
 
   sa.stop();
@@ -426,7 +433,7 @@ TEST_F(RenderViewportDeferredTest, GeometryPipelineUsesCoverageBlend) {
   for (const auto& draw : renderer.draws) {
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
-    EXPECT_EQ(desc->blend_enabled, draw.pass_index == 0);
+    EXPECT_EQ(desc->blend_mode == genie::gpu_blend_mode::Over, draw.pass_index == 0);
     saw_geometry = saw_geometry || draw.pass_index == 0;
   }
   EXPECT_TRUE(saw_geometry);
@@ -560,9 +567,9 @@ TEST_F(RenderViewportDeferredTest, GeometryVertexCarriesMeshColorAndEmissive) {
   ASSERT_EQ(quads.size(), 2u);
   for (const auto& q : quads) {
     const auto& v = q.v0;
-    EXPECT_FLOAT_EQ(v.r, 0.5f);
-    EXPECT_FLOAT_EQ(v.g, 0.25f);
-    EXPECT_FLOAT_EQ(v.b, 0.75f);
+    EXPECT_NEAR(v.r, 0.5f, kPackedStep);
+    EXPECT_NEAR(v.g, 0.25f, kPackedStep);
+    EXPECT_NEAR(v.b, 0.75f, kPackedStep);
     EXPECT_FLOAT_EQ(v.a, 1.0f);
     EXPECT_FLOAT_EQ(v.emissive, 0.4f);
   }
@@ -593,8 +600,8 @@ TEST_F(RenderViewportDeferredTest, MeshColorMultipliesTintAndHiddenObjectsAreNot
 
   auto quads = genie::test::geometry_quads(renderer, 200.0f, 200.0f);
   ASSERT_EQ(quads.size(), 1u);
-  EXPECT_FLOAT_EQ(quads[0].v0.r, 0.5f);
-  EXPECT_FLOAT_EQ(quads[0].v0.a, 0.25f);
+  EXPECT_NEAR(quads[0].v0.r, 0.5f, kPackedStep);
+  EXPECT_NEAR(quads[0].v0.a, 0.25f, kPackedStep);
 
   sa.stop();
 }
@@ -959,7 +966,7 @@ TEST_F(RenderViewportDeferredTest, ParticleEmissiveReachesVertex) {
   auto positions = particle_quad_positions(quads, quads[1].albedo);
   ASSERT_FALSE(positions.empty());
   for (size_t i : positions)
-    EXPECT_FLOAT_EQ(quads[i].v0.emissive, 0.7f);
+    EXPECT_NEAR(quads[i].v0.emissive, 0.7f, kPackedStep);
   EXPECT_FLOAT_EQ(quads.front().v0.emissive, 0.0f); // the sprites stay lit
   sa.stop();
 }
@@ -1132,6 +1139,42 @@ TEST_F(RenderViewportDeferredTest, LinearAtlasPagesStayLinear) {
   sa.stop();
 }
 
+TEST(PipelineLibraryTest, BuildsAPipelineOnceAndRemembersItsFailure) {
+  mock_deferred_renderer renderer;
+  int built = 0;
+  const auto make = [&] {
+    ++built;
+    return genie::gpu_pipeline_desc{};
+  };
+  const uint64_t key = genie::pipeline_key(genie::pipeline_kind::sprite, {1});
+  const genie::gpu_pipeline_id first = genie::pipeline_library::builtin(renderer, key, make);
+  EXPECT_NE(first, nullptr);
+  EXPECT_EQ(genie::pipeline_library::builtin(renderer, key, make), first);
+  EXPECT_EQ(built, 1);
+  EXPECT_EQ(renderer.pipeline_requests, 1);
+  // Another revision of a shader is another pipeline.
+  genie::pipeline_library::builtin(renderer, genie::pipeline_key(genie::pipeline_kind::sprite, {2}), make);
+  EXPECT_EQ(built, 2);
+
+  const uint64_t broken = genie::pipeline_key(genie::pipeline_kind::sprite, {3});
+  const auto fail = [&]() -> genie::gpu_pipeline_desc {
+    ++built;
+    genie::gpu_pipeline_desc desc;
+    desc.vertex_stride = 4321; // the failing renderer below rejects it
+    return desc;
+  };
+  struct rejecting : mock_deferred_renderer {
+    genie::gpu_pipeline_id create_gpu_pipeline(const genie::gpu_pipeline_desc&) override { return nullptr; }
+  } none;
+  built = 0;
+  for (int i = 0; i < 2; ++i) {
+    std::string error;
+    EXPECT_EQ(genie::pipeline_library::get(none, broken, fail, [] { return std::string("test"); }, &error), nullptr);
+    EXPECT_FALSE(error.empty());
+  }
+  EXPECT_EQ(built, 1);
+}
+
 TEST(DeferredCapableRendererFilter, SetAndResetTextureFilter) {
   struct filter_only : genie::deferred_capable_renderer {
     genie::gpu_target_group begin_gpu_pass(const genie::gpu_pass_desc&) override { return nullptr; }
@@ -1139,6 +1182,8 @@ TEST(DeferredCapableRendererFilter, SetAndResetTextureFilter) {
     genie::gpu_pipeline_id create_gpu_pipeline(const genie::gpu_pipeline_desc&) override { return nullptr; }
     void draw_gpu(genie::gpu_pipeline_id, const void*, int, const uint16_t*, int, const std::vector<ImTextureID>&,
         const void*, size_t) override {}
+    genie::geometry_buffer upload_geometry(std::span<const std::byte>) override { return {}; }
+    void draw_quads(const genie::quad_batch&) override {}
     ImTextureID gpu_target_texture(genie::gpu_target_group, int) override { return ImTextureID{}; }
     ImTextureID create_solid_texture(uint8_t, uint8_t, uint8_t, uint8_t) override { return ImTextureID{}; }
     genie::gpu_dynamic_texture create_dynamic_texture(int, int) override { return nullptr; }
@@ -1407,7 +1452,7 @@ TEST_F(RenderViewportDeferredTest, MeshEmissiveReachesEveryGeometryVertex) {
       std::vector<captured_geometry_vertex> verts(draw.vertex_bytes.size() / sizeof(captured_geometry_vertex));
       std::memcpy(verts.data(), draw.vertex_bytes.data(), verts.size() * sizeof(captured_geometry_vertex));
       for (const auto& v : verts) {
-        EXPECT_FLOAT_EQ(v.emissive, emissive);
+        EXPECT_NEAR(v.emissive, emissive, kPackedStep);
         ++checked;
       }
     }
@@ -1549,12 +1594,51 @@ TEST_F(RenderViewportDeferredTest, TextRendersAsGeometryInTheGbuffer) {
   EXPECT_EQ(renderer.text_vertex_count() % 4, 0);
   for (const auto& d : renderer.draws) {
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(d.pipeline);
-    if (desc && desc->fragment_shader.glsl_uniform_block == "TextUniforms") {
+    if (d.text) {
       EXPECT_EQ(d.textures.size(), 1u);
       EXPECT_EQ(desc->color_target_count, 3); // the G-buffer contract
     }
   }
 
+  sa.stop();
+}
+
+// spec/66 REN-5: a text that did not change is not laid out again.
+TEST_F(RenderViewportDeferredTest, TextIsLaidOutOncePerChange) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  build_text_test_scene(*gs);
+  mock_deferred_renderer renderer;
+  auto vp = make_text_viewport();
+  const auto frame = [&] { in_frame([&] { genie::render_viewport(renderer, *vp, *gs); }); };
+  const auto layouts = [] { return genie::text::debug_layout_count(); };
+
+  frame();
+  const uint64_t after_first = layouts();
+  frame();
+  EXPECT_EQ(layouts(), after_first);
+
+  auto sc = gs->scene_manager->find("TextScene"_key);
+  genie::text_component* text = nullptr;
+  sc->for_each_component<genie::text_component>(
+      "TextComponent"_key, [&](genie::layer&, genie::object&, genie::text_component& t) { text = &t; });
+  ASSERT_NE(text, nullptr);
+  for (const char* key : {"text", "width", "line_spacing", "align"}) {
+    if (std::string_view(key) == "text")
+      (*text)["text"_key] = std::string{"Bye"};
+    else if (std::string_view(key) == "width")
+      (*text)["width"_key] = 80.0f;
+    else if (std::string_view(key) == "line_spacing")
+      (*text)["line_spacing"_key] = 1.5f;
+    else
+      (*text)["align"_key] = "Right"_key;
+    const uint64_t before = layouts();
+    frame();
+    EXPECT_EQ(layouts(), before + 1) << key;
+    frame();
+    EXPECT_EQ(layouts(), before + 1) << key;
+  }
   sa.stop();
 }
 
@@ -2185,7 +2269,7 @@ TEST_F(RenderViewportDeferredTest, ShadowLightAddsAHalfResolutionMaskPassBeforeL
     const genie::gpu_pipeline_desc* desc = renderer.pipeline_desc(draw.pipeline);
     ASSERT_NE(desc, nullptr);
     EXPECT_EQ(desc->color_target_count, 1);
-    saw_max = saw_max || desc->effective_blend() == genie::gpu_blend_mode::Max;
+    saw_max = saw_max || desc->blend_mode == genie::gpu_blend_mode::Max;
   }
   EXPECT_TRUE(saw_max);
 
@@ -2522,9 +2606,9 @@ TEST_F(RenderViewportDeferredTest, AnimatedSpriteDrawsItsFrameWithTheMeshSurface
   captured_geometry_vertex v{};
   ASSERT_GE(animated[0].vertex_bytes.size(), sizeof(v));
   std::memcpy(&v, animated[0].vertex_bytes.data(), sizeof(v));
-  EXPECT_FLOAT_EQ(v.r, 0.5f);
-  EXPECT_FLOAT_EQ(v.g, 0.25f);
-  EXPECT_FLOAT_EQ(v.emissive, 0.6f);
+  EXPECT_NEAR(v.r, 0.5f, kPackedStep);
+  EXPECT_NEAR(v.g, 0.25f, kPackedStep);
+  EXPECT_NEAR(v.emissive, 0.6f, kPackedStep);
   // The first frame's uv rect (left half of the 64 px page).
   EXPECT_LT(v.u, 0.51f);
   sa.stop();

@@ -28,7 +28,7 @@ occluder_source occluder_component::source() const {
 namespace {
 
 const sprite_component* sibling_sprite(const object& owner) {
-  return dynamic_cast<const sprite_component*>(owner.find_component("SpriteComponent"_key));
+  return owner.component_as<sprite_component>();
 }
 
 } // namespace
@@ -54,7 +54,7 @@ std::vector<vec2> occluder_component::local_points(const object& owner) const {
     if (!(width > 0.0f) || !(depth > 0.0f))
       return {};
     vec2 c{0.0f, 0.0f};
-    if (const auto* pose = dynamic_cast<const pose_component*>(owner.find_component("PoseComponent"_key)))
+    if (const auto* pose = owner.component_as<pose_component>())
       c = pose->sort_offset();
     const float hw = width * 0.5f;
     const float hd = depth * 0.5f;

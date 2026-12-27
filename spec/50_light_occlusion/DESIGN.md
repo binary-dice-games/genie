@@ -219,9 +219,10 @@ samples it spans (computed once per edge from its end angles), so the cost is
 `sum(span of edge in samples)`, not `N x E`. A wall 100 units away spanning
 50 units costs ~100 samples. A 256-edge scene is about 10^4-10^5 operations
 per light, and a **static scene costs nothing**: a row is rebuilt only when
-its cache key changes (light pose and range, `"occlusion_mask"`, and the
-occluder revision counter of the layer's occluder index, 3.6); the texture is
-uploaded only when a row changed.
+its cache key changes (light pose and range, `"occlusion_mask"`, and the hash
+of its edges, 3.6); the texture is uploaded only when a row changed. A row
+belongs to its light (`occlusion_light::id`): it keeps it while other lights
+come, go or are reordered, so their rows are not rebuilt (spec/66 LGT-4).
 
 **Directional light.** Rays are parallel. Row `k` is indexed by the
 perpendicular offset `s_k` across the view's ground-plane bounds (spec 49
@@ -324,6 +325,11 @@ and tilemaps and appends the edges of every shape whose bounds intersect
   cache key (3.3): nothing changed means no row build and no upload;
 - `render.occlusion_max_edges` (default 4096) bounds the edges one light
   processes: nearest first (`cap_edges_nearest()`).
+
+A frame with several askers (lights and sight viewers) uses
+`frame_occluders`, which turns each layer's `OccluderComponent`s into edges
+once and filters them per asker (spec/66 LGT-3). It holds world positions, so
+it lives for one frame; tilemap outlines keep their per-chunk cache.
 
 The gather belongs to the scene, not to rendering, so scripts, physics-style
 queries and later line-of-sight checks (section 9) can use it.
@@ -499,7 +505,7 @@ count keeps the CPU rows cheap.
   `update_dynamic_texture` call and the 1x1 binding; a static scene uploads
   once, a moved occluder or light uploads again, an unrelated object does
   not; light uniforms carry the row and softness.
-- **Screenshot tests** (`tests/test_demo_occlusion.cpp`, both backends via
+- **Screenshot tests** (`tests/test_demo_lighting.cpp`, both backends via
   the automation readback; `GENIE_DEMO_SCREENSHOT_DIR` keeps the PNGs): a torch
   and a wall tile: pixel behind the wall dark, same pixel with `occlusion` off
   lit; a pixel beside the wall (past its end) lit; the wall's near face lit;

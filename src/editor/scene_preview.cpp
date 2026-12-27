@@ -72,7 +72,7 @@ void add_card(bounds_builder& out, object& obj, const rect& local, bool flat, co
     return;
   }
   // It stands on its floor point and keeps its shape however the view turns.
-  auto* pose = dynamic_cast<pose_component*>(obj.find_component("PoseComponent"_key));
+  auto* pose = obj.component_as<pose_component>();
   const vec2 floor = obj.draw_transform().apply(pose ? pose->sort_offset() : vec2{});
   const vec2 base = picture.point(floor, height);
   out.add(base + (drawn.min - floor));
@@ -115,7 +115,7 @@ std::optional<rect> scene_content_bounds(scene& sc, world_plane plane, view_head
     for (const mesh_cell_ref& cell : lyr.query(rect{{-1e7f, -1e7f}, {1e7f, 1e7f}})) {
       if (!cell.obj || cell.cell_index >= kTilemapWallCell)
         continue; // tilemaps and texts are added below
-      if (auto* mesh = dynamic_cast<sprite_component*>(cell.obj->find_component("SpriteComponent"_key)))
+      if (auto* mesh = cell.obj->component_as<sprite_component>())
         add_card(out, *cell.obj, shown_image(*cell.obj, *mesh, nullptr, &picture.view).place(mesh->local_cell_rect(cell.cell_index)),
             mesh->flat_on_ground(), picture);
     }

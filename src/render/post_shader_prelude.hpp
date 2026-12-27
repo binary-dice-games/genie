@@ -126,8 +126,4 @@ std::vector<std::string> with_required_inputs(std::vector<std::string> inputs, b
 ///        @p target, a `#line 1` reset, then @p author_source.
 std::string build_pass_shader(dialect target, const pass_options& options, const std::string& author_source);
 
-/// @brief Number of lines the prelude adds before @p author_source in
-///        `build_pass_shader()` (diagnostics). Includes the `#line` line.
-int prelude_line_count(dialect target, const pass_options& options);
-
 } // namespace bdg::genie::post

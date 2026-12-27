@@ -66,7 +66,6 @@ class loopback_hub : public std::enable_shared_from_this<loopback_hub> {
 
   /// @brief Unreliable packets handed to the hub / delivered (statistics).
   uint64_t unreliable_sent() const;
-  uint64_t unreliable_delivered() const;
 
  private:
   friend class loopback_driver;
@@ -117,7 +116,6 @@ class loopback_hub : public std::enable_shared_from_this<loopback_hub> {
   uint64_t order_ = 0;
   std::set<std::pair<std::string, std::string>> blocked_;
   uint64_t unreliable_sent_ = 0;
-  uint64_t unreliable_delivered_ = 0;
 };
 
 using loopback_hub_ptr = std::shared_ptr<loopback_hub>;

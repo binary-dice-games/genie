@@ -215,7 +215,7 @@ physics, audio) for one feature.
    localization_manager  current language, StringTables, fonts/asset overrides
 ```
 
-Frame order inside `genie_ui_renderer::update_session()` (spec 23 section
+Frame order inside `genie::update_session()` (`src/server/session_tick.cpp`) (spec 23 section
 8.2), additions in bold:
 
 1. Input sampling (`input_manager`), **`ui_manager::process_input()`**

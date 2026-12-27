@@ -100,7 +100,7 @@ mirroring `trigger_component`'s `on_enter`/`on_exit` +
 `spec/08_events/DESIGN.md` for the generic pub/sub mechanism.
 
 **Tick ordering.** `animation_manager::tick()` is called once per loaded
-scene per frame by `update_session()` (`src/imgui/genie_ui_renderer.cpp`),
+scene per frame by `update_session()` (`src/server/session_tick.cpp`),
 *before* any `Viewport` draws that frame: the current frame
 (`current_frame_image_name()`) is read back the very same frame it's
 computed, so it must already be current by the time

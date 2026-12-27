@@ -137,6 +137,8 @@ struct layout_options {
   text_overflow overflow = text_overflow::wrap;
   float min_font_size = 0.0f; ///< `shrink`'s smallest size; 0 = half of `font_size`.
   float line_spacing = 1.0f;  ///< Line height multiplier.
+
+  bool operator==(const layout_options&) const = default;
 };
 
 /// @brief What layout_text() produced besides its glyphs.
@@ -162,6 +164,10 @@ layout_result measure_text(font_face& face, const std::string& utf8, const layou
  */
 std::vector<laid_glyph> layout_text(
     font_face& face, const std::string& utf8, const layout_options& options, layout_result* result = nullptr);
+
+/// @brief `layout_text()` and `measure_text()` calls so far, in this process
+///        (tests: a text that did not change is not laid out again).
+uint64_t debug_layout_count();
 
 /// @brief Whether a line may break before @p next after @p prev without a
 ///        space: around CJK ideographs, kana and Hangul, except before

@@ -95,7 +95,7 @@ sort_key group_key(
  *        Hierarchy window's order), then cell index.
  *
  * A `kTilemapTileCell` entry (YSort/Axis layers) is its own group, keyed
- * by its tile's sort point (`tile_sort_point()`) with its tilemap root's
+ * by its tile's sort point (`tilemap_places::sort_point()`) with its tilemap root's
  * `"sort_order"`; at equal keys an object draws before a tile.
  *
  * A `YSort`/`Axis` layer holding a volume map draws its floors first (only

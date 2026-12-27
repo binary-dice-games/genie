@@ -27,7 +27,7 @@ object* vision_map_component::owner() const {
 }
 
 vision_grid vision_map_grid(const vision_map_component& comp, const object& owner) {
-  if (auto* map = dynamic_cast<tilemap_component*>(owner.find_component("TilemapComponent"_key))) {
+  if (auto* map = owner.component_as<tilemap_component>()) {
     const tileset_asset* ts = map->cached_tileset();
     // A map loaded from a file has no back-pointer until it is bound.
     if (!map->owner())

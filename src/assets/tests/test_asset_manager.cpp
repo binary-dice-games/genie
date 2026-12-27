@@ -174,6 +174,26 @@ TEST_F(asset_manager_fixture, OnCompleteCallbackFiresWithSuccessForAValidImage) 
   EXPECT_EQ(state_of(callback_asset).id, "loaded"_key.id);
 }
 
+// More loads than the pool has workers, started while the session is locked: the
+// loads must all settle, since only the finisher thread waits for that lock.
+TEST_F(asset_manager_fixture, ManyLoadsSettleWhileTheSessionIsLocked) {
+  std::vector<std::string> paths;
+  for (int i = 0; i < 40; ++i)
+    paths.push_back(write_sandboxed_file("sprites/many" + std::to_string(i) + ".ppm", make_ppm(4, 4)));
+  std::vector<genie::asset_ptr> assets;
+  {
+    auto lock = wish::context_wlock{*sync_sess};
+    for (const std::string& path : paths)
+      assets.push_back(manager->load(path, kTextureAsset));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    for (const genie::asset_ptr& a : assets) {
+      while (a->state() == "loading"_key && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      EXPECT_EQ(a->state(), "loaded"_key);
+    }
+  }
+}
+
 TEST_F(asset_manager_fixture, LoadOutsideSandboxThrows) {
   EXPECT_THROW(manager->load("../outside.ppm", kTextureAsset), std::runtime_error);
 }
@@ -203,6 +223,32 @@ TEST_F(asset_manager_fixture, UnloadRemovesAssetFromFind) {
   ASSERT_NE(manager->find(path, kTextureAsset), nullptr);
   manager->unload(path, kTextureAsset);
   EXPECT_EQ(manager->find(path, kTextureAsset), nullptr);
+}
+
+TEST_F(asset_manager_fixture, ARepeatedLoadFollowsUnloadAndAdd) {
+  auto path = write_sandboxed_file("sprites/hero.ppm", make_ppm(4, 4));
+  const auto first = manager->load(path, kTextureAsset);
+  EXPECT_EQ(manager->load(path, kTextureAsset), first);
+  EXPECT_EQ(manager->load(path, kTextureAsset), first);
+
+  wait_until_settled(path, std::chrono::seconds(5));
+  manager->unload(path, kTextureAsset);
+  const auto second = manager->load(path, kTextureAsset);
+  EXPECT_NE(second, first);
+
+  const auto replacement = std::static_pointer_cast<genie::asset>(
+      bison::dynamic::create_instance("genie"_key, kTextureAsset));
+  manager->add(path, replacement);
+  EXPECT_EQ(manager->load(path, kTextureAsset), replacement);
+}
+
+TEST_F(asset_manager_fixture, EveryLoadAndReloadCountsAContentGeneration) {
+  auto path = write_sandboxed_file("sprites/hero.ppm", make_ppm(4, 4));
+  const auto a = manager->load(path, kTextureAsset);
+  wait_until_settled(path, std::chrono::seconds(5));
+  EXPECT_EQ(a->content_generation(), 1u);
+  EXPECT_EQ(manager->reload_all(), 1u);
+  EXPECT_EQ(a->content_generation(), 2u);
 }
 
 // ── per-class collections ────────────────────────────────────────────────────

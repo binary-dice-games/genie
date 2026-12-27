@@ -111,5 +111,6 @@ illuminated in blue.
 | Key | Default | Meaning |
 |---|---|---|
 | `vision.map_update_hz` | 30 | How often vision maps update. |
+| `vision.max_viewers` | 16 | Viewers computed per scene; the rest see nothing. |
 
 `render.occlusion_*` settings ([occlusion.md](occlusion.md)) also apply.

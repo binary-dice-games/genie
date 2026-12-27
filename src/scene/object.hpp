@@ -10,13 +10,81 @@
 #include "src/math/transform2d.hpp"
 #include "src/scene/component.hpp"
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 
 namespace bdg::genie {
 
+class layer;
 class object_parent;
+class animated_sprite_component;
+class light_component;
+class occluder_component;
+class particle_emitter_component;
 class pose_component;
+class sprite_component;
+class text_component;
+class tilemap_component;
+class video_component;
+
+/// @brief The components an object remembers once looked up, absent ones
+///        included (spec/66 CPU-5): the ones asked for every frame.
+enum class hot_component : uint8_t {
+  pose,
+  sprite,
+  animated_sprite,
+  text,
+  tilemap,
+  emitter,
+  occluder,
+  video,
+  light,
+  tile_sprite,
+};
+inline constexpr size_t kHotComponents = 10;
+
+/// @brief The slot of a component type `object::component_as<T>()` can return.
+template <class T>
+struct hot_slot_of;
+template <>
+struct hot_slot_of<pose_component> {
+  static constexpr hot_component value = hot_component::pose;
+};
+template <>
+struct hot_slot_of<sprite_component> {
+  static constexpr hot_component value = hot_component::sprite;
+};
+template <>
+struct hot_slot_of<animated_sprite_component> {
+  static constexpr hot_component value = hot_component::animated_sprite;
+};
+template <>
+struct hot_slot_of<text_component> {
+  static constexpr hot_component value = hot_component::text;
+};
+template <>
+struct hot_slot_of<tilemap_component> {
+  static constexpr hot_component value = hot_component::tilemap;
+};
+template <>
+struct hot_slot_of<particle_emitter_component> {
+  static constexpr hot_component value = hot_component::emitter;
+};
+template <>
+struct hot_slot_of<occluder_component> {
+  static constexpr hot_component value = hot_component::occluder;
+};
+template <>
+struct hot_slot_of<video_component> {
+  static constexpr hot_component value = hot_component::video;
+};
+template <>
+struct hot_slot_of<light_component> {
+  static constexpr hot_component value = hot_component::light;
+};
 
 /**
  * @brief The scene graph's entity: a named node holding components and
@@ -120,15 +188,31 @@ class object : public bison::cloneable_dynamic<object> {
   void set_component(bison::key_t class_key, bison::dynamic_ptr comp);
 
   /// @brief Look up a previously attached component by its registered
-  ///        class. Caches this object's own `"components"` field pointer
-  ///        (`component.hpp`'s "Hot field pointer cache" section) -- called
-  ///        at least once per ancestor per object per frame via
-  ///        `world_transform()`'s recursive walk, on top of every direct
-  ///        `find_component()` call site across the render passes and
-  ///        per-frame managers.
+  ///        class. For the `hot_component` classes the answer, also "none",
+  ///        is remembered until the components change.
   /// @return The component, or `nullptr` if none is attached under
   ///         @p class_key.
   component* find_component(bison::key_t class_key) const;
+
+  /// @brief `find_component()` of a hot class, cast to @p T; the cast too is
+  ///        made once. The caller includes @p T's header.
+  template <class T>
+  T* component_as() const {
+    constexpr auto slot = static_cast<size_t>(hot_slot_of<T>::value);
+    component* found = hot(slot);
+    hot_entry& entry = hot_[slot];
+    if (!(hot_typed_ & (1u << slot))) {
+      entry.typed = dynamic_cast<T*>(found);
+      hot_typed_ |= static_cast<uint16_t>(1u << slot);
+    }
+    return static_cast<T*>(entry.typed);
+  }
+
+  /// @brief Forgets the remembered components. `set_component()`,
+  ///        `remove_component()`, the collection helpers, `link_parents()` and
+  ///        replacing the `"components"` field are seen without it; call it
+  ///        after writing an entry into the collection by hand.
+  void components_changed();
 
   /// @brief Detach a previously attached component, keyed by its own
   ///        registered class. No-op if none is attached under
@@ -144,18 +228,17 @@ class object : public bison::cloneable_dynamic<object> {
   ///        invalidating the owning layer's component index.
   void add_child(bison::key_t name, bison::dynamic_ptr child);
 
-  /// @brief This object's `pose_component` (`find_component()` of
-  ///        `"PoseComponent"_key`, cast), or `nullptr`. Memoized: the
-  ///        component entry last resolved is held, so a repeat call is one
-  ///        field lookup and a pointer compare instead of two
-  ///        `dynamic_cast`s. Any change to `"components"` (setter, raw write,
-  ///        removal) is seen at the next call.
+  /// @brief This object's `pose_component`, or `nullptr`.
   pose_component* pose() const;
 
   /// @brief The parent set by `link_parents()`, or `nullptr` for a root or
   ///        an unlinked object. Memoizes the `object_parent` cast of the
   ///        current userdata; a new userdata is seen at the next call.
   object* linked_parent() const;
+
+  /// @brief The layer this object is linked into, or `nullptr`; memoized
+  ///        with `linked_parent()`.
+  layer* owning_layer() const;
 
   /// @brief This object's world transform: its own `pose_component`'s
   ///        `local_transform()` (identity if it has none) composed with its
@@ -188,17 +271,30 @@ class object : public bison::cloneable_dynamic<object> {
   mutable bison::field* components_field_ = nullptr;
   mutable bison::field* visible_field_ = nullptr;
 
-  // pose() and linked_parent() memos (spec/59_main_loop_performance/
-  // DESIGN.md section 3.3). The held pointers keep the cached entry and
-  // userdata alive, so an address compare cannot match a different object
-  // that reused the memory.
-  mutable std::shared_ptr<bison::dynamic> pose_held_;
-  mutable pose_component* pose_ = nullptr;
+  /// One remembered component. `held` keeps it alive, so a write that went
+  /// around the object leaves a stale pointer, never a dangling one.
+  struct hot_entry {
+    std::shared_ptr<bison::dynamic> held;
+    component* found = nullptr;
+    void* typed = nullptr; ///< `found` as the slot's type, once asked for.
+  };
+  component* hot(size_t slot) const;
+  component* lookup_component(bison::key_t class_key, std::shared_ptr<bison::dynamic>* held) const;
+  void forget_hot() const;
+
+  mutable std::array<hot_entry, kHotComponents> hot_{};
+  mutable std::shared_ptr<bison::dynamic> hot_collection_; ///< What `hot_` was read from.
+  mutable uint16_t hot_known_ = 0;
+  mutable uint16_t hot_typed_ = 0;
+
+  // linked_parent() memo (spec/59_main_loop_performance/DESIGN.md section
+  // 3.3). The held pointer keeps the userdata alive, so an address compare
+  // cannot match a different object that reused the memory.
+  const object_parent* parent_data() const;
+
   mutable std::shared_ptr<bison::userdata> parent_ud_held_;
   mutable const object_parent* parent_ud_ = nullptr;
 };
-
-class layer;
 
 /**
  * @brief `bison::userdata` payload holding a non-owning parent

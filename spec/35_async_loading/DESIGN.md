@@ -117,6 +117,11 @@ the scene switches, and keeps the session dirty while a job is active. In
 `finalizing` it takes work until the budget is spent, always at least one
 item; large textures upload in row bands.
 
+Uploading does not wait for the workers to finish: the same budgeted step runs
+while they decode, and decoded images waiting for it are limited to 64 MB
+(spec/66 AST-1), where the workers wait. A texture asset checks its file's
+header only, so each image is decoded once.
+
 Asset cache entries are created in `asset_manager` when a job starts them, in
 `loading` state, so other requests for the same path share one instance. The
 cache is synchronized; only GPU upload and scene registration need the render

@@ -669,20 +669,15 @@ void audio_manager::tick(scene& sc) {
   }
   object* listener_obj = nullptr;
   audio_listener* listener_comp = nullptr;
-  int listener_count = 0;
+  // With several listeners the first one found (in layer/traversal order)
+  // wins; extras are silently ignored -- see spec/10_audio/DESIGN.md's
+  // "`audio_listener`" section.
   sc.for_each_component<audio_listener>("AudioListenerComponent"_key, [&](layer&, object& obj, audio_listener& al) {
-    ++listener_count;
     if (!listener_obj) {
       listener_obj = &obj;
       listener_comp = &al;
     }
   });
-  // listener_count > 1: the first one found (in layer/traversal order --
-  // scene::for_each_component() preserves the same order the old
-  // for_each_layer_ordered()/for_each_descendant() walk produced) wins;
-  // extras are silently ignored -- see spec/10_audio/DESIGN.md's
-  // "`audio_listener`" section.
-  (void)listener_count;
 
   // In a vertical-plane scene panning and distance are measured there:
   // (x, -height), whatever the depth (spec/55_side_view 3.6).
@@ -1156,10 +1151,6 @@ float audio_manager::debug_bus_gain(audio_bus bus) const {
       : bus == audio_bus::music                    ? &impl_->music_bus
                                                    : &impl_->sfx_bus;
   return ma_sound_group_get_volume(group);
-}
-
-std::size_t audio_manager::debug_ui_sound_count() const {
-  return impl_->ui_sounds.size();
 }
 
 void audio_manager::play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms) {

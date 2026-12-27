@@ -236,9 +236,6 @@ class save_manager : public bison::dynamic {
   /// @brief Seconds of play since the global tree was seeded (a participant).
   double play_time() const;
 
-  /// @brief Advance play_time() (called with each simulated frame's dt).
-  void add_play_time(double seconds);
-
   // ── synchronous variants for tests and tools ─────────────────────────
 
   /// @brief save() with every stage on the calling thread (session lock held).
