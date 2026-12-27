@@ -29,6 +29,9 @@ drawn frames are sampled: an idle editor adds none.
     scripts only.
   - **Work** is the CPU time of the frame; **Present** is time spent handing
     the frame to the GPU or waiting for it; **Idle** is the frame cap's sleep.
+  - **Work without UI and editor** is what the exported game would still
+    cost: the editor's own interface is in the "UI and editor" group (and so
+    is a game's own UI).
   - **Other** is work no system claims.
 - **Pause** freezes the display to inspect a spike.
 - **View** limits render times and counters to the Scene or Game viewport.
@@ -64,15 +67,17 @@ usually comes from the last page of a multi-page atlas.
 
 ## Sections
 
+A section is updated while it is open.
+
 | Section | What to watch |
 |---|---|
-| Advice | Problems found over the window, most severe first, each with the number behind it. Needs 30 frames. |
+| Advice | Problems found over the window, most severe first, each with the number behind it. Needs 30 frames. In the editor, the game is judged without the editor's own interface. |
 | Scene | Objects, drawable and visible after culling (approximate for drawable), tiles, glyphs, per-layer counts. |
 | Draw | Draw calls (full-screen, shadow and post passes included), GPU submits (`sdl3_gpu`; a handful per frame), render passes, triangles, batch breaks by cause, overdraw (1 = each pixel once), GPU time (`sdl3_gl` desktop only). |
 | Textures & memory | Textures bound and resident, texture and render-target memory, assets loading, process memory (Windows, Linux). |
 | Particles, physics & logic | Emitters, particles, bodies, contacts, substeps, nav tasks pending (path requests and bakes waiting on the navigation thread: a growing number means requests outpace it), scripts, coroutines, sounds, videos. |
 | Lights & post | Lights, shadow lights and casters, lights dropped by the shadow limit, post passes. |
-| Scripts, effects & background | The costliest scripts and post effects by name; asset and video decode time on other threads. |
+| Scripts, effects & background | The costliest scripts and post effects by name; work on other threads per frame: asset and video decoding, and editor panels updating (a long update also makes the next frame wait). |
 
 ## Configuration
 

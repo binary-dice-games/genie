@@ -19,6 +19,7 @@
 #include "src/rmi/rmi.hpp"
 
 #include <chrono>
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <thread>
@@ -170,6 +171,45 @@ TEST_F(PerformanceWindowTest, WindowViewAndBudgetControls) {
 
   change("vbox.toolbar.budget", 5.0f);
   EXPECT_EQ(series("budget"), (std::vector<float>{5.0f, 5.0f}));
+}
+
+TEST_F(PerformanceWindowTest, AClosedSectionIsFilledWhenItOpens) {
+  sample(7);
+  notify();
+  (*widget("vbox.draw"))["open"_key] = false;
+  sample(9);
+  notify();
+  EXPECT_NE(text("vbox.draw.text").find("Draw calls: 7"), std::string::npos);
+  (*widget("vbox.draw"))["open"_key] = true;
+  fire("vbox.draw", "toggled"_key);
+  EXPECT_NE(text("vbox.draw.text").find("Draw calls: 9"), std::string::npos);
+}
+
+TEST_F(PerformanceWindowTest, ALongWindowIsPlottedWithFewerPointsAndKeepsSpikes) {
+  for (int i = 0; i < 1500; ++i) {
+    perf::monitor::instance().begin_frame();
+    perf::monitor::instance().end_frame();
+  }
+  sample(3); // the only costly frame
+  for (int i = 0; i < 1000; ++i) {
+    perf::monitor::instance().begin_frame();
+    perf::monitor::instance().end_frame();
+  }
+  change("vbox.toolbar.window", int32_t{2});
+  notify();
+  const auto render = series("render");
+  EXPECT_GT(render.size(), 100u);
+  EXPECT_LE(render.size(), 600u);
+  EXPECT_GT(*std::max_element(render.begin(), render.end()), 1.0f);
+}
+
+TEST_F(PerformanceWindowTest, PanelUpdatesAreListedAsBackgroundWork) {
+  sample(7);
+  notify(); // this refresh is background work of the next frame
+  sample(7);
+  const auto snap = perf::monitor::instance().take_snapshot(1);
+  ASSERT_EQ(snap.frames.size(), 1u);
+  EXPECT_GT(snap.frames[0].background[static_cast<size_t>(perf::background_id::editor_panels)], 0.0f);
 }
 
 TEST_F(PerformanceWindowTest, NoRefreshWithoutNewFrames) {

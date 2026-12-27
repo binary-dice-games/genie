@@ -39,7 +39,9 @@ class context;
  *
  * ## Tree model
  *
- * `refresh_from_scene()` rebuilds the whole tree from the live scene: one
+ * `refresh_from_scene()` reads the rows from the live scene and rebuilds the
+ * widgets if anything but names and the selection changed (those are written
+ * to the existing nodes, `refresh_selection()`): one
  * nested `TreeNode` per object of `editor_manager::active_layer()` (icon from
  * `object_icon()`), all with `open_on_arrow` so a label click selects and only
  * the arrow expands. Selecting an object anywhere makes its layer active, so
@@ -60,7 +62,8 @@ class context;
  * `activated` (double click) selects and asks the Scene view to frame it
  * (`editor_manager::request_frame()`), `dropped` reparents, and each object
  * node's `ContextMenu` offers Create Child, Rename, Duplicate, Delete and
- * Frame Selected.
+ * Frame Selected. The menus are `lazy`: a row's items are only built when the
+ * user opens its menu (`opening`), since every row has the whole Create list.
  *
  * ## Visibility and locked layers
  *
@@ -118,8 +121,10 @@ class hierarchy_window : public wish::form {
     /// The play-mode `Globals` root and its objects (spec/43_persistence
     /// section 8): selectable and inspectable, no structural edits.
     bool global = false;
-    /// The row's TreeNode element (rebuilt every refresh).
+    /// The row's TreeNode element and its context menu (null: none), kept
+    /// until the tree is rebuilt.
     wish::ui_element_ptr node;
+    wish::ui_element_ptr menu;
 
     /// @brief What `collapsed_` knows this row by.
     bison::key_t key() const { return target ? target->object_id : own_key; }
@@ -127,8 +132,9 @@ class hierarchy_window : public wish::form {
 
   /// @brief A row's tree label.
   static std::string row_label(const hierarchy_row& row);
-  /// @brief Everything rebuild_tree() shows except the row names.
-  std::string tree_signature(const std::vector<object_ref>& selected) const;
+  /// @brief Everything rebuild_tree() shows except the row names and the
+  /// selection, which change on the existing nodes.
+  std::string tree_signature() const;
   std::string built_signature_; ///< tree_signature() of the built tree.
 
   /// What a context-menu item does.
@@ -160,12 +166,23 @@ class hierarchy_window : public wish::form {
   /// @brief A Hierarchy prefab menu action on @p target (spec/24_prefabs).
   void run_prefab_action(context& gs, row_action action, const object_ref& target);
   void refresh_from_scene(context& gs);
+  /// @brief After a selection change: marks the rows, without reading the
+  /// scene again when it cannot have changed what they show.
+  void refresh_selection(context& gs);
+  /// @brief Which of `rows_` are selected; expands the ancestors of those.
+  /// @return Whether the tree must be read again: that opened a collapsed row,
+  /// or a selected object has no row (it may be new).
+  bool reveal_selection(const context& gs, std::vector<bool>& selected);
+  /// @brief Writes `selected` to the nodes whose state differs.
+  void mark_selected(const std::vector<bool>& selected);
   void collect_rows(std::vector<hierarchy_row>& rows, object& obj, bison::key_t own_key, bison::key_t layer_key,
                     std::optional<object_ref> parent_object, int depth);
   /// @brief Append the global tree's rows under a `Globals` root (play mode).
   void collect_global_rows(context& gs, std::vector<hierarchy_row>& rows);
-  void rebuild_tree(context& gs, const std::vector<object_ref>& selected);
-  wish::ui_element_ptr build_context_menu(context& gs, const std::string& path, int32_t row);
+  void rebuild_tree(context& gs, const std::vector<bool>& selected);
+  /// @brief Fills row @p row's context menu, which was just asked for, and
+  /// empties the one filled before.
+  void fill_context_menu(context& gs, int32_t row);
   /// @brief Builds the `+` button's Menu/MenuItem children (class picker).
   void populate_create_choices(context& gs);
   /// @brief Rows matching the search filter (plus their ancestors), or
@@ -196,10 +213,16 @@ class hierarchy_window : public wish::form {
   std::vector<create_choice> create_choices_;
   std::vector<std::pair<std::string, std::vector<size_t>>> create_groups_;
   stamped_elements create_menu_elements_;
-  /// Elements of the last rebuild_tree() (nodes, context menus).
+  /// Elements of the last rebuild_tree() (nodes, empty context menus).
   stamped_elements tree_elements_;
+  /// Items of the one filled context menu, and that menu.
+  stamped_elements menu_elements_;
+  wish::ui_element_ptr filled_menu_;
+  bison::key_t filled_menu_row_{}; ///< hierarchy_row::key() it belongs to.
   /// TreeNode wish id -> rows_ index (clicked/activated/toggled/dropped).
   std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> row_id_to_index_;
+  /// Context menu wish id -> rows_ index ("opening").
+  std::unordered_map<bison::key_t, int32_t, bison::key_t, bison::key_t> menu_id_to_row_;
   /// Context-menu item wish id -> what it does.
   std::unordered_map<bison::key_t, menu_binding, bison::key_t, bison::key_t> menu_items_;
   /// Object row eye button wish id -> its object.

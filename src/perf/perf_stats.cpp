@@ -138,6 +138,9 @@ summary summarize(const snapshot& snap, double budget_ms, uint64_t view) {
     }
     out.systems[s] = compute_series(values);
   }
+  for (size_t i = 0; i < n; ++i)
+    values[i] = std::max(0.0f, snap.frames[i].work_ms - groups[static_cast<size_t>(group_id::ui_editor)][i]);
+  out.game_work = compute_series(values);
   for (size_t g = 0; g < kGroupCount; ++g)
     out.groups[g] = compute_series(std::move(groups[g]));
 

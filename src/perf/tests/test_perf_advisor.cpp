@@ -66,6 +66,42 @@ TEST(PerfAdvisorTest, OverBudgetNamesTheLargestGroupFirst) {
   EXPECT_NE(list[0].message.find("Logic"), std::string::npos);
 }
 
+TEST(PerfAdvisorTest, TheEditorsOwnCostIsNotBlamedOnTheGame) {
+  summary s = healthy();
+  s.work.p50 = s.work.p90 = s.work.p99 = 21.0;
+  s.game_work.p90 = 4.0;
+  s.groups[static_cast<size_t>(group_id::ui_editor)].p90 = 17.0;
+  s.groups[static_cast<size_t>(group_id::logic)].p90 = 3.0;
+  const auto list = advise(s, {}, false, true);
+  ASSERT_EQ(list.size(), 1u);
+  EXPECT_EQ(list[0].level, severity::info);
+  EXPECT_NE(list[0].message.find("editor's own interface"), std::string::npos);
+  EXPECT_NE(list[0].message.find("Logic"), std::string::npos);
+  EXPECT_NE(list[0].evidence.find("4.0 ms without the editor"), std::string::npos);
+
+  // The game alone over budget is still critical, and names a game cost.
+  s.game_work.p90 = 12.0;
+  const auto both = advise(s, {}, false, true);
+  ASSERT_EQ(both.size(), 2u);
+  EXPECT_EQ(both[0].level, severity::critical);
+  EXPECT_NE(both[0].message.find("Logic"), std::string::npos);
+
+  // In a player there is no editor: the interface is the game's.
+  EXPECT_NE(advise(s)[0].message.find("UI and editor"), std::string::npos);
+}
+
+TEST(PerfAdvisorTest, GameWorkIsTheFrameWithoutTheEditorGroup) {
+  snapshot snap;
+  for (int i = 0; i < 100; ++i) {
+    frame_sample f;
+    f.work_ms = 10.0f;
+    f.systems[static_cast<size_t>(system_id::ui_widgets)] = 6.0f;
+    f.systems[static_cast<size_t>(system_id::overlays)] = 1.0f;
+    snap.frames.push_back(f);
+  }
+  EXPECT_FLOAT_EQ(static_cast<float>(summarize(snap, 10.0).game_work.p90), 3.0f);
+}
+
 TEST(PerfAdvisorTest, EachRuleHasAThreshold) {
   expect_rule("hitches", [](summary& s, bool over) { s.work.p99 = over ? 7.5 : 7.0; });
   expect_rule("different textures", [](summary& s, bool over) {

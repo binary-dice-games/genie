@@ -42,8 +42,11 @@ struct advice_thresholds {
  *
  * Every rule reads percentiles or averages over the window, so a single bad
  * frame fires nothing.
- * @param vsync  Vertical sync is on (a long present may then be vsync).
+ * @param vsync      Vertical sync is on (a long present may then be vsync).
+ * @param in_editor  Measured inside the editor: the "UI and editor" group is
+ *                   then the editor's own cost, not the game's.
  */
-std::vector<advice> advise(const summary& s, const advice_thresholds& t = {}, bool vsync = false);
+std::vector<advice> advise(
+    const summary& s, const advice_thresholds& t = {}, bool vsync = false, bool in_editor = false);
 
 } // namespace bdg::genie::perf

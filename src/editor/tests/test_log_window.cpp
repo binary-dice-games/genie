@@ -184,6 +184,45 @@ TEST_F(LogWindowTest, OnlyTheNewestRowsAreKept) {
 
 // ── Saving ───────────────────────────────────────────────────────────────────
 
+TEST_F(LogWindowTest, NewEntriesKeepTheExistingRows) {
+  for (size_t i = 0; i < genie::log_window::kMaxRows; ++i)
+    genie::log_info("test", "line " + std::to_string(i));
+  instantiate_window();
+  auto row_of = [&](const std::string& message) -> wish::ui_element* {
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (elem && path.rfind(root_ + ".vbox.table.r", 0) == 0 && elem->get_as<std::string>("text"_key, "") == message)
+        return elem.get();
+    return nullptr;
+  };
+  auto* kept = row_of("line 5");
+  ASSERT_NE(kept, nullptr);
+  const size_t objects = ctx_->ui_objects.size();
+  for (int i = 0; i < 3; ++i)
+    genie::log_info("test", "late " + std::to_string(i));
+  notify_log();
+  EXPECT_EQ(row_of("line 5"), kept);
+  EXPECT_EQ(row_of("line 2"), nullptr); // fell off the top
+  EXPECT_EQ(ctx_->ui_objects.size(), objects);
+  const auto shown = shown_messages();
+  ASSERT_EQ(shown.size(), genie::log_window::kMaxRows);
+  EXPECT_EQ(shown.front(), "line 3");
+  EXPECT_EQ(shown.back(), "late 2");
+  EXPECT_EQ(ctx_->ui_objects.at(root_ + ".vbox.table")->resolved_child_count(), genie::log_window::kMaxRows + 4);
+}
+
+TEST_F(LogWindowTest, AHiddenPanelWaitsUntilItIsShown) {
+  genie::log_info("test", "before");
+  instantiate_window();
+  auto window = ctx_->ui_objects.at(root_);
+  (*window)["visible"_key] = false;
+  genie::log_info("test", "while hidden");
+  notify_log();
+  EXPECT_EQ(shown_messages().back(), "before");
+  (*window)["visible"_key] = true;
+  notify_log(); // the shell sends this when it shows the panel
+  EXPECT_EQ(shown_messages().back(), "while hidden");
+}
+
 TEST(SaveLogFileTest, WritesEveryEntryToANewFile) {
   genie::log_clear();
   genie::log_debug("scene", "first");

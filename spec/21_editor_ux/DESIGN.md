@@ -369,10 +369,10 @@ levels until they moved to the Layers panel (09 §3, "Layers panel"):
   struct, plus the `TreeNode`'s wish id). Shift-range selection, the
   reparent descendant guard and multi-remove's ancestor skip keep using
   its contiguity property unchanged (09 §3).
-- **Rebuild cost.** A full rebuild per `on_editor_scene_changed` is kept,
-  matching today's behavior. Lazy child creation on `toggled` (wish's
-  documented large-tree pattern) is a later optimization if profiling
-  needs it.
+- **Rebuild cost.** The tree is rebuilt only when what it shows changed, and
+  its context menus are filled on demand (09 §3). Lazy child creation on
+  `toggled` (wish's documented large-tree pattern) is a later optimization if
+  profiling needs it.
 
 ### 5.2 Interaction (needs wish `TreeNode` additions, §12 W1)
 

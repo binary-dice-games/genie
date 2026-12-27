@@ -153,6 +153,7 @@ void log_window::on_init() {
     scale_ui_sizes(*elem);
   }
   window_id_ = (*tree[""])["__wish_id"_key].as<key_t>();
+  window_ptr_ = tree[""];
 
   tree.with("vbox.toolbar.btn_clear", [&](const auto& e) {
     btn_clear_id_ = wish_id_of(e);
@@ -207,64 +208,71 @@ void log_window::rebuild_component_items() {
   (*component_ptr_)["value"_key] = selected;
 }
 
-void log_window::refresh(context& gs, bool force) {
-  const std::uint64_t seq = log_sequence();
-  if (!force && !dirty_filter_ && seq == shown_seq_)
-    return;
-  shown_seq_ = seq;
-  dirty_filter_ = false;
-
+void log_window::append_row(context& gs, const dynamic_ptr& children, const log_entry& e) {
   auto& c = ctx();
-  for (key_t old_id : row_ids_)
-    c.objects.erase(old_id.id);
-  row_ids_.clear();
-  for (const auto& old_path : row_paths_)
-    gs.ui_objects.erase(old_path);
-  row_paths_.clear();
-
-  rebuild_component_items();
-
-  auto stamp = [&](const char* klass, const std::string& path) {
+  log_row shown{e.seq, {}, {}};
+  auto stamp = [&](key_t klass, const std::string& path) {
     // ui_element_ptr::create() so the node has its registered C++ type.
-    wish::ui_element_ptr elem =
-        wish::ui_element_ptr::create("wish"_key, key_t{hash(klass)});
+    wish::ui_element_ptr elem = wish::ui_element_ptr::create("wish"_key, klass);
     key_t id = rmi::shared::generate_id();
     c.put_object(id, elem);
     elem["__wish_id"_key] = id;
     scale_ui_sizes(*elem);
-    row_ids_.push_back(id);
+    shown.ids.push_back(id);
     gs.ui_objects[path] = elem;
-    row_paths_.push_back(path);
+    shown.paths.push_back(path);
     return elem;
   };
+  const std::string row_path = internal_root_key_ + ".vbox.table.r" + std::to_string(e.seq);
+  auto row = stamp("TableRow"_key, row_path);
+  auto cells = dynamic_ptr{key_t{0U}, {}};
+  const std::string texts[4] = {format_time(e.time_ms), log_level_name(e.level), e.component, e.message};
+  for (size_t col = 0; col < 4; ++col) {
+    auto cell = stamp("Label"_key, row_path + ".c" + std::to_string(col));
+    (*cell)["text"_key] = texts[col];
+    (*cell)["text_color"_key] = std::string{level_color(e.level)};
+    (*cell)["order"_key] = static_cast<int32_t>(col);
+    (*cells)[col] = dynamic_ptr{cell};
+  }
+  (*row)["children"_key] = cells;
+  row->refresh_children_order();
+  (*children)[static_cast<size_t>(e.seq)] = dynamic_ptr{row};
+  rows_.push_back(std::move(shown));
+}
 
+void log_window::remove_front_row(context& gs, const dynamic_ptr& children) {
+  auto& c = ctx();
+  const log_row& row = rows_.front();
+  for (key_t id : row.ids)
+    c.objects.erase(id.id);
+  for (const auto& path : row.paths)
+    gs.ui_objects.erase(path);
+  children->erase(static_cast<size_t>(row.seq));
+  rows_.pop_front();
+}
+
+void log_window::refresh(context& gs, bool force) {
+  const std::uint64_t seq = log_sequence();
+  if (!force && !dirty_filter_ && seq == shown_seq_)
+    return;
+  if (!window_ptr_->get_as<bool>("visible"_key, true))
+    return; // catches up when shown: shown_seq_ and dirty_filter_ still say so
   auto* children_p = table_ptr_->findField<dynamic_ptr>("children"_key);
   if (!children_p || !*children_p)
     return;
-  dynamic_ptr children = *children_p;
-  children->clear(); // numeric (row) children only; columns stay.
+  const dynamic_ptr children = *children_p;
+  const bool rebuild = dirty_filter_;
+  shown_seq_ = seq;
+  dirty_filter_ = false;
+  rebuild_component_items();
 
-  const std::string base = internal_root_key_ + ".vbox.table";
-  auto entries = log_snapshot(filter_, kMaxRows);
-  for (size_t i = 0; i < entries.size(); ++i) {
-    const log_entry& e = entries[i];
-    const std::string row_path = base + ".r" + std::to_string(i);
-    auto row = stamp("TableRow", row_path);
-    auto cells = dynamic_ptr{key_t{0U}, {}};
-    const std::string texts[4] = {format_time(e.time_ms),
-                                  log_level_name(e.level), e.component,
-                                  e.message};
-    for (size_t col = 0; col < 4; ++col) {
-      auto cell = stamp("Label", row_path + ".c" + std::to_string(col));
-      (*cell)["text"_key] = texts[col];
-      (*cell)["text_color"_key] = std::string{level_color(e.level)};
-      (*cell)["order"_key] = static_cast<int32_t>(col);
-      (*cells)[col] = dynamic_ptr{cell};
-    }
-    (*row)["children"_key] = cells;
-    row->refresh_children_order();
-    (*children)[i] = dynamic_ptr{row};
-  }
+  // The rows still wanted are a run at the start of the entries: older ones
+  // were dropped or cleared, newer ones follow.
+  const auto entries = log_snapshot(filter_, kMaxRows);
+  while (!rows_.empty() && (rebuild || entries.empty() || rows_.front().seq < entries.front().seq))
+    remove_front_row(gs, children);
+  for (size_t i = rows_.size(); i < entries.size(); ++i)
+    append_row(gs, children, entries[i]);
   table_ptr_->refresh_children_order();
 }
 

@@ -42,6 +42,7 @@ struct summary {
   double fps_1pct_low = 0;  ///< FPS of the slowest 1% of intervals.
   double over_budget = 0;   ///< Share of frames whose work exceeds the budget.
   series_stats work, present, idle, interval;
+  series_stats game_work; ///< `work` without the "UI and editor" group.
   std::array<series_stats, kSystemCount> systems{};
   std::array<series_stats, kGroupCount> groups{};
   std::array<double, kCounterCount> counters{};     ///< Latest frame.

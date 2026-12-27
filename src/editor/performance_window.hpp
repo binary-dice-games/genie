@@ -62,7 +62,9 @@ class performance_window : public wish::form {
   void refresh(bool force);
   void fill_graph(const perf::snapshot& snap, uint64_t view);
   void fill_table(const perf::summary& s);
+  /// @brief Writes the text sections that are open.
   void fill_sections(const perf::summary& s);
+  bool section_open(const std::string& name);
   void set_text(const std::string& path, const std::string& text);
   /// @brief Read the project's atlases and list them (on open and "Rescan").
   void fill_atlases();
@@ -116,6 +118,7 @@ class performance_window : public wish::form {
   size_t window_ = 600;
   uint64_t view_ = 0;
   double budget_ms_ = 16.7;
+  perf::summary shown_summary_; ///< What the panel shows, for a section opened later.
   uint64_t shown_seq_ = 0;
   subscription_id perf_sub_{0};
 };

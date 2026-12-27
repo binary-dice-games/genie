@@ -31,6 +31,7 @@
 #include <cctype>
 #include <charconv>
 #include <string>
+#include <unordered_set>
 #include <utility>
 
 namespace bdg::genie {
@@ -153,7 +154,8 @@ void hierarchy_window::on_init() {
   if (gs.event_manager) {
     auto on_change = [this](context& gs, const event&) { refresh_from_scene(gs); };
     scene_changed_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_scene_changed"_key, on_change);
-    select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key, on_change);
+    select_sub_ = subscribe_locked(gs, sync_ctx_, "on_editor_select_object"_key,
+                                   [this](context& gs, const event&) { refresh_selection(gs); });
   }
 
   refresh_from_scene(gs);
@@ -265,44 +267,77 @@ void hierarchy_window::refresh_from_scene(context& gs) {
   const std::vector<hierarchy_row> previous = std::move(rows_);
   rows_ = std::move(rows);
 
-  std::vector<object_ref> selected;
-  if (gs.editor_manager)
-    selected = gs.editor_manager->selected_objects();
+  std::vector<bool> selected;
+  reveal_selection(gs, selected);
 
-  // Reveal the selection: expand every ancestor of a selected row (rows_ is
-  // DFS pre-order, so a row's ancestors are the nearest preceding rows of
-  // each smaller depth).
-  for (size_t i = 0; i < rows_.size(); ++i) {
-    if (!rows_[i].target || std::find(selected.begin(), selected.end(), *rows_[i].target) == selected.end())
-      continue;
-    int depth = rows_[i].depth;
-    for (size_t j = i; j-- > 0 && depth > 0;) {
-      if (rows_[j].depth < depth) {
-        collapsed_.erase(rows_[j].key());
-        depth = rows_[j].depth;
-      }
-    }
-  }
-
-  // Rebuilding costs a tree of widgets and a menu per row, far too much for
-  // every scene edit (each keystroke in a text field is one): only when what
-  // the tree shows changed. A rename alone just relabels its row.
-  std::string signature = tree_signature(selected);
+  // Rebuilding costs a tree of widgets, far too much for every scene edit
+  // (each keystroke in a text field is one): only when what the tree shows
+  // changed. A rename or another selection just updates its rows.
+  std::string signature = tree_signature();
   if (signature == built_signature_ && previous.size() == rows_.size()) {
     bool renamed_under_filter = false;
     for (size_t i = 0; i < rows_.size(); ++i) {
       rows_[i].node = previous[i].node;
+      rows_[i].menu = previous[i].menu;
       if (rows_[i].name == previous[i].name)
         continue;
       renamed_under_filter = renamed_under_filter || !filter_.empty();
       if (rows_[i].node)
         (*rows_[i].node)["label"_key] = row_label(rows_[i]);
     }
-    if (!renamed_under_filter)
+    if (!renamed_under_filter) {
+      mark_selected(selected);
       return;
+    }
   }
   built_signature_ = std::move(signature);
   rebuild_tree(gs, selected);
+}
+
+bool hierarchy_window::reveal_selection(const context& gs, std::vector<bool>& selected) {
+  std::unordered_set<uint64_t> refs;
+  auto ref_key = [](const object_ref& ref) { return uint64_t{ref.scene_name.id} << 32 | ref.object_id.id; };
+  if (gs.editor_manager)
+    for (const auto& ref : gs.editor_manager->selected_objects())
+      refs.insert(ref_key(ref));
+  selected.assign(rows_.size(), false);
+  // rows_ is DFS pre-order, so a row's ancestors are the nearest preceding
+  // rows of each smaller depth.
+  bool stale = false;
+  size_t found = 0;
+  for (size_t i = 0; i < rows_.size() && found < refs.size(); ++i) {
+    if (!rows_[i].target || !refs.count(ref_key(*rows_[i].target)))
+      continue;
+    selected[i] = true;
+    ++found;
+    int depth = rows_[i].depth;
+    for (size_t j = i; j-- > 0 && depth > 0;) {
+      if (rows_[j].depth < depth) {
+        stale = collapsed_.erase(rows_[j].key()) > 0 || stale;
+        depth = rows_[j].depth;
+      }
+    }
+  }
+  return stale || found < refs.size();
+}
+
+void hierarchy_window::mark_selected(const std::vector<bool>& selected) {
+  for (size_t i = 0; i < rows_.size(); ++i)
+    if (rows_[i].node && rows_[i].node->get_as<bool>("selected"_key, false) != selected[i])
+      (*rows_[i].node)["selected"_key] = static_cast<bool>(selected[i]);
+}
+
+void hierarchy_window::refresh_selection(context& gs) {
+  // While playing, scripts change the scene without an event: read it again.
+  // Selecting an object of another layer shows that layer.
+  const auto& em = gs.editor_manager;
+  const auto active = em ? em->active_layer(gs, scene_name_) : std::nullopt;
+  std::vector<bool> selected;
+  if (!tree_ptr_ || !active || active->id != shown_layer_.id ||
+      em->current_play_state(gs) != editor_manager::play_state::editing || reveal_selection(gs, selected))
+    refresh_from_scene(gs);
+  else
+    mark_selected(selected);
 }
 
 std::string hierarchy_window::row_label(const hierarchy_row& row) {
@@ -312,15 +347,13 @@ std::string hierarchy_window::row_label(const hierarchy_row& row) {
   return label;
 }
 
-std::string hierarchy_window::tree_signature(const std::vector<object_ref>& selected) const {
+std::string hierarchy_window::tree_signature() const {
   std::string out;
   auto add = [&](const auto&... values) { ((out += std::to_string(values) + ","), ...); };
   auto text = [&](const std::string& value) { out += std::to_string(value.size()) + ":" + value; };
   add(scene_name_.id, create_choices_.size());
   text(filter_);
   add(shown_layer_.id);
-  for (const auto& ref : selected)
-    add(ref.scene_name.id, ref.object_id.id);
   for (const auto& row : rows_) {
     add(row.heading, row.layer_key.id, row.own_key.id, row.depth, row.has_children,
         row.prefab_locked, row.agent_read_only, row.layer_locked, row.object_visible, row.global,
@@ -365,9 +398,22 @@ bool hierarchy_window::hidden_by_collapse(size_t row) const {
   return false;
 }
 
-wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std::string& path, int32_t row) {
+void hierarchy_window::fill_context_menu(context& gs, int32_t row) {
   auto& c = ctx();
-  auto menu = tree_elements_.stamp(c, gs, "ContextMenu"_key, path);
+  const auto& menu_row = rows_[static_cast<size_t>(row)];
+  wish::ui_element_ptr menu = menu_row.menu;
+  if (!menu)
+    return;
+  if (filled_menu_ && filled_menu_ != menu) {
+    (*filled_menu_)["children"_key] = dynamic_ptr{key_t{0U}, {}};
+    filled_menu_->refresh_children_order();
+  }
+  menu_elements_.clear(c, gs);
+  menu_items_.clear();
+  filled_menu_ = menu;
+  filled_menu_row_ = menu_row.key();
+
+  const std::string path = menu->as<std::string>("__path__"_key);
   auto items = dynamic_ptr{key_t{0U}, {}};
   int32_t order = 0;
   auto add = [&](wish::ui_element_ptr e) {
@@ -375,16 +421,10 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
     (*items)[static_cast<size_t>(order++)] = dynamic_ptr{e};
   };
 
-  const auto& menu_row = rows_[static_cast<size_t>(row)];
-  if (menu_row.global) { // not drawn, not structurally editable
-    menu["children"_key] = items;
-    menu->refresh_children_order();
-    return menu;
-  }
   // A locked layer's rows only offer Frame Selected (nothing that edits).
   if (menu_row.layer_locked) {
     if (menu_row.target) {
-      auto e = tree_elements_.stamp(c, gs, "MenuItem"_key, path + ".frame");
+      auto e = menu_elements_.stamp(c, gs, "MenuItem"_key, path + ".frame");
       e["label"_key] = std::string{"Frame Selected"};
       e["icon"_key] = genie_icon("frame");
       e["shortcut"_key] = std::string{"F"};
@@ -393,23 +433,23 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
     }
     menu["children"_key] = items;
     menu->refresh_children_order();
-    return menu;
+    return;
   }
 
   // Create Child > <category> > <class>
-  auto create = tree_elements_.stamp(c, gs, "Menu"_key, path + ".create");
+  auto create = menu_elements_.stamp(c, gs, "Menu"_key, path + ".create");
   create["label"_key] = std::string{"Create Child"};
   auto cats = dynamic_ptr{key_t{0U}, {}};
   int32_t ci = 0;
   for (auto& [category, indices] : create_groups_) {
-    auto cat = tree_elements_.stamp(c, gs, "Menu"_key, path + ".create.c" + std::to_string(ci));
+    auto cat = menu_elements_.stamp(c, gs, "Menu"_key, path + ".create.c" + std::to_string(ci));
     cat["label"_key] = category;
     cat["order"_key] = ci;
     auto cat_items = dynamic_ptr{key_t{0U}, {}};
     int32_t ii = 0;
     for (size_t idx : indices) {
       const auto& choice = create_choices_[idx];
-      auto item = tree_elements_.stamp(
+      auto item = menu_elements_.stamp(
           c, gs, "MenuItem"_key, path + ".create.c" + std::to_string(ci) + ".i" + std::to_string(ii));
       item["label"_key] = choice.label;
       item["icon"_key] = choice.icon;
@@ -426,7 +466,7 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
   add(create);
 
   auto item = [&](const char* key, const char* label, const char* shortcut, const std::string& icon, row_action a) {
-    auto e = tree_elements_.stamp(c, gs, "MenuItem"_key, path + "." + key);
+    auto e = menu_elements_.stamp(c, gs, "MenuItem"_key, path + "." + key);
     e["label"_key] = std::string{label};
     e["icon"_key] = icon;
     // Display only: a ContextMenu binds no shortcuts (only MenuBar and
@@ -440,13 +480,13 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
     // Prefab actions (spec/24_prefabs/DESIGN.md section 7.3).
     const auto& r = rows_[static_cast<size_t>(row)];
     if (!r.prefab_path.empty() || r.prefab_locked) {
-      auto prefab = tree_elements_.stamp(c, gs, "Menu"_key, path + ".prefab");
+      auto prefab = menu_elements_.stamp(c, gs, "Menu"_key, path + ".prefab");
       prefab["label"_key] = std::string{"Prefab"};
       prefab["icon"_key] = genie_icon("prefab");
       auto prefab_items = dynamic_ptr{key_t{0U}, {}};
       int32_t pi = 0;
       auto sub = [&](const char* key, const char* label, row_action a) {
-        auto e = tree_elements_.stamp(c, gs, "MenuItem"_key, path + ".prefab." + key);
+        auto e = menu_elements_.stamp(c, gs, "MenuItem"_key, path + ".prefab." + key);
         e["label"_key] = std::string{label};
         e["order"_key] = pi;
         menu_items_[element_id(e)] = menu_binding{a, row, 0};
@@ -478,13 +518,15 @@ wish::ui_element_ptr hierarchy_window::build_context_menu(context& gs, const std
   }
   menu["children"_key] = items;
   menu->refresh_children_order();
-  return menu;
 }
 
-void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& selected) {
+void hierarchy_window::rebuild_tree(context& gs, const std::vector<bool>& selected) {
   auto& c = ctx();
   tree_elements_.clear(c, gs);
+  menu_elements_.clear(c, gs);
+  filled_menu_ = wish::ui_element_ptr{};
   row_id_to_index_.clear();
+  menu_id_to_row_.clear();
   menu_items_.clear();
   visibility_buttons_.clear();
 
@@ -529,8 +571,7 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     node["double_click_toggles"_key] = false;
     node["leaf"_key] = !row.has_children;
     node["open"_key] = filtering || !collapsed_.count(row.key());
-    node["selected"_key] =
-        row.target && std::find(selected.begin(), selected.end(), *row.target) != selected.end();
+    node["selected"_key] = static_cast<bool>(selected[i]);
     any_object = any_object || !row.global;
     // Every row is a drag source and a drop target (beside or under it), but
     // not in a locked layer.
@@ -553,9 +594,14 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
     row_id_to_index_[element_id(node)] = static_cast<int32_t>(i);
 
     auto node_children = dynamic_ptr{key_t{0U}, {}};
-    auto menu = build_context_menu(gs, path + ".menu", static_cast<int32_t>(i));
-    menu["order"_key] = -1;
-    (*node_children)[size_t{0}] = dynamic_ptr{menu};
+    if (!row.global && row.target) { // the play-mode Globals are not structurally editable
+      auto menu = tree_elements_.stamp(c, gs, "ContextMenu"_key, path + ".menu");
+      menu["lazy"_key] = true;
+      menu["order"_key] = -1;
+      menu_id_to_row_[element_id(menu)] = static_cast<int32_t>(i);
+      row.menu = menu;
+      (*node_children)[size_t{0}] = dynamic_ptr{menu};
+    }
     const int32_t first_child_order = row.global ? 1 : 2; // after the eye
     if (!row.global)
       add_object_buttons(gs, path, row, node_children);
@@ -584,6 +630,14 @@ void hierarchy_window::rebuild_tree(context& gs, const std::vector<object_ref>& 
   }
   tree_ptr_["children"_key] = root_children;
   tree_ptr_->refresh_children_order();
+
+  // A menu that is open stays open.
+  for (size_t i = 0; filled_menu_row_.id != 0U && i < rows_.size(); ++i) {
+    if (rows_[i].menu && rows_[i].key().id == filled_menu_row_.id) {
+      fill_context_menu(gs, static_cast<int32_t>(i));
+      break;
+    }
+  }
 }
 
 void hierarchy_window::add_object_buttons(context& gs, const std::string& path, const hierarchy_row& row,
@@ -659,8 +713,14 @@ void hierarchy_window::on_event(key_t widget_id, key_t event_name, const dynamic
       } else {
         return;
       }
+    } else if (auto menu = menu_id_to_row_.find(widget_id); menu != menu_id_to_row_.end()) {
+      if (event_name == "opening"_key) {
+        fill_context_menu(gs, menu->second);
+        gs.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+      }
+      return;
     } else if (auto mi = menu_items_.find(widget_id); mi != menu_items_.end() && event_name == "clicked"_key) {
-      run_row_action(gs, mi->second);
+      run_row_action(gs, menu_binding{mi->second});
     } else if (auto eye = visibility_buttons_.find(widget_id);
                eye != visibility_buttons_.end() && event_name == "clicked"_key) {
       toggle_visible(gs, object_ref{eye->second});

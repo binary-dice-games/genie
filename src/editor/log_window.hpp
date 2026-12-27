@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <string>
+#include <deque>
 #include <vector>
 
 namespace bdg::genie {
@@ -41,6 +42,10 @@ std::filesystem::path save_log_file(const std::filesystem::path& dir, std::strin
  * polls it: the server's editor pump sends `"on_editor_log"` when the log
  * sequence advanced (`kLogEventChannel`), and a filter change refreshes
  * directly. Only the newest `kMaxRows` matching entries are shown.
+ *
+ * New entries are appended and the oldest rows removed; the rows are built
+ * anew only for another filter. A hidden panel is left alone: the shell sends
+ * `kLogEventChannel` when it shows it again.
  */
 class log_window : public wish::form {
  public:
@@ -58,13 +63,23 @@ class log_window : public wish::form {
                 const bison::dynamic& payload) override;
 
  private:
-  /// Rebuilds the table rows (and component list) from the log. Skipped
-  /// when neither the log nor the filter changed since the last build.
+  /// The table row of one log entry.
+  struct log_row {
+    std::uint64_t seq = 0;
+    std::vector<bison::key_t> ids;  ///< Row and cells, in the object table.
+    std::vector<std::string> paths; ///< The same in `ui_objects`.
+  };
+
+  /// Brings the table rows (and component list) up to date with the log.
+  /// Skipped when neither the log nor the filter changed since the last
+  /// time, or while the panel is hidden.
   void refresh(context& gs, bool force);
   void rebuild_component_items();
+  void append_row(context& gs, const bison::dynamic_ptr& children, const log_entry& e);
+  /// Removes the oldest row.
+  void remove_front_row(context& gs, const bison::dynamic_ptr& children);
 
-  std::vector<bison::key_t> row_ids_;
-  std::vector<std::string> row_paths_;
+  std::deque<log_row> rows_; ///< Oldest first, like the table.
 
   bison::key_t window_id_{};
   bison::key_t btn_clear_id_{};
@@ -73,6 +88,7 @@ class log_window : public wish::form {
   bison::key_t component_id_{};
   bison::key_t search_id_{};
   bison::key_t follow_id_{};
+  wish::ui_element_ptr window_ptr_;
   wish::ui_element_ptr table_ptr_;
   wish::ui_element_ptr component_ptr_;
 

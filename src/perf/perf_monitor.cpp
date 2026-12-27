@@ -102,7 +102,7 @@ constexpr const char* kCounterNames[kCounterCount] = {
     "ao_quads",
     "gpu_ms"};
 
-constexpr const char* kBackgroundNames[kBackgroundCount] = {"asset_decode", "video_decode"};
+constexpr const char* kBackgroundNames[kBackgroundCount] = {"asset_decode", "video_decode", "editor_panels"};
 
 } // namespace
 

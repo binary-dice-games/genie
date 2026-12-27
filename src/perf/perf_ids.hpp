@@ -106,7 +106,12 @@ enum class counter_id : uint8_t {
 };
 
 /// @brief Work on threads other than the frame thread.
-enum class background_id : uint8_t { asset_decode, video_decode, count };
+enum class background_id : uint8_t {
+  asset_decode,
+  video_decode,
+  editor_panels, ///< Editor panels handling events, with the session locked.
+  count
+};
 
 /// @brief What an attributed cost belongs to.
 enum class attribution_kind : uint8_t { script, post_effect };

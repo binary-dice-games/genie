@@ -10,6 +10,7 @@
 #pragma once
 
 #include "src/events/event_manager.hpp"
+#include "src/perf/perf_monitor.hpp"
 #include "src/server/genie_context.hpp"
 
 #include "src/rmi/shared/ids.hpp"
@@ -20,6 +21,7 @@
 #include "src/bison/bison_object.hpp"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,11 +33,16 @@ namespace bdg::genie {
  *        `request_close_at()`) work from an event handler or event-manager
  *        subscription that already holds the session's write lock (they
  *        would otherwise try to take it again and self-deadlock).
+ *
+ * The time it lives is reported as `perf::background_id::editor_panels`: a
+ * frame that needs the lock meanwhile waits for it. Nested scopes count once.
  */
 class dispatch_scope {
  public:
   explicit dispatch_scope(wish::context& s) : prior_(wish::detail::current_context) {
     wish::detail::current_context = &s;
+    if (!prior_)
+      time_.emplace(perf::background_id::editor_panels);
   }
   ~dispatch_scope() {
     wish::detail::current_context = prior_;
@@ -45,6 +52,7 @@ class dispatch_scope {
 
  private:
   wish::context* prior_;
+  std::optional<perf::background_scope> time_;
 };
 
 /**

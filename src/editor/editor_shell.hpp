@@ -234,6 +234,8 @@ class editor_shell : public wish::form {
   void run(context& gs, const bound_action& a);
   /// The Performance panel collects only while it is shown.
   void sync_performance_collection(context& gs);
+  /// @brief Call after showing or hiding panels: some only work while visible.
+  void on_panel_visibility_changed(context& gs);
   void refresh_chrome(context& gs);
   void create_object(context& gs, size_t choice);
   void frame_selection(context& gs);

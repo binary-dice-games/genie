@@ -1,9 +1,12 @@
 # Editor UI performance report
 
 Why the Performance panel shows "UI and editor" as the largest CPU cost, and
-what to do about it. Measured at commit `6c31c5c` (wish `d45825f`). No engine
-code was changed; the numbers for the proposed changes come from prototypes in
-`prototypes/`.
+what to do about it.
+
+**Status: implemented**, except UI-5 (mostly), UI-9 and part of UI-11; section
+10 has the results and the reasons. Sections 1 to 9 are the analysis as it was
+written, before the changes: measured at commit `6c31c5c` (wish `d45825f`), with
+the numbers for the proposed changes from the prototypes in `prototypes/`.
 
 Priorities: **P1** makes the editor slow in scenes of a few hundred objects,
 **P2** worth doing, **P3** when the file is open anyway. Effort: **S** under a
@@ -366,3 +369,45 @@ With all changes on, screenshots of the editor with 500 objects are identical to
 the current ones. In the `hub` scene a menu cursor in the game picture differs
 between runs, with or without the changes; one run in three with the changes on
 also differed in a single pixel of the Inspector, which was not explained.
+
+## 10. Implementation and results
+
+Measured like section 2, with the finished code. "Before" is section 1.
+
+| Case | Before | After |
+|---|---|---|
+| Frame, 10 objects | 1.26 ms | 0.8 to 0.9 ms |
+| Frame, 100 objects | 2.75 ms | 0.9 to 1.1 ms |
+| Frame, 500 objects | 19.5 ms | 1.4 to 1.5 ms |
+| Frame, 2,000 objects | 78 ms | 3.4 to 3.5 ms |
+| Frame, `hub` demo scene | 1.73 ms | 1.5 to 1.8 ms |
+| Frame, Assets folder with 600 files | 8.6 ms | 0.9 ms |
+| Frame, Log panel with 500 lines | 4.3 to 7.0 ms | 1.1 ms |
+| Performance panel, per frame while open | 0.63 ms | 0.35 ms |
+| One click on an object, 500 / 2,000 objects | 368 / 1,263 ms (Hierarchy alone) | about 2 ms (all panels) |
+| Log refresh, a script printing every tick at 60 fps | 24 to 33 ms | 1.7 ms |
+| Assets panel, one Refresh, demo project | 36 ms | 18 ms |
+| Assets panel, one Refresh, 600 files in the folder | 110 ms | 97 ms |
+
+Screenshots of the 500 object scene and of `hub` are identical to those of the
+unmodified editor.
+
+| Finding | Status |
+|---|---|
+| UI-1, UI-2, UI-3, UI-6 | Done in wish (`src/imgui/DESIGN.md`, "Clipping" and "Image paths"). Table rows are skipped in any table, not only one that scrolls by itself. |
+| UI-4 | Done. A selection only marks rows. |
+| UI-5 | **Open.** Only genie's own per-widget reads were changed. The explanation above is partly wrong: `Element` gives most of these fields a default, so they are found and cached. What is left are optional layout fields, about 5% of a 1.4 ms frame. Remembering that a field is absent needs a change counter in bison's `dynamic`, a bison change to be approved first. |
+| UI-7 | Done for the Hierarchy, with wish's new `ContextMenu.lazy`. |
+| UI-8 | Done. New lines are appended; a hidden panel waits. |
+| UI-9 | **Not done, not worth it.** All panels together take 2 ms per click, 2.8 ms with the components of `hub`. |
+| UI-10, UI-12, UI-13 | Done. `editor_panels` covers every panel event, not only refreshes. |
+| UI-11 | **Partly.** One scan instead of two, and one pass to find the folders with children. The scan still runs under the lock: it is about a quarter of the time in a large folder, the rest is creating tiles. Creating their menus on demand (as in UI-7) or only the tiles that changed would save more. |
+
+`show_panel` and the Window menu now bring a panel to the front that was never
+shown before.
+
+**Not verified:** a real GPU, `sdl3_gpu` with a window, and Windows.
+
+Section 8's regression tests are in wish's `tests/test_imgui_clip.cpp` (the
+number of rows drawn does not depend on the length of a list) and in genie's
+panel tests (selecting, and new log lines, keep the existing widgets).

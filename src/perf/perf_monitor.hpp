@@ -218,7 +218,7 @@ class attributed_scope {
   bool active_ = false;
 };
 
-/// @brief Times work on a non-frame thread (asset and video decode).
+/// @brief Times work on a non-frame thread (see `background_id`).
 class background_scope {
  public:
   explicit background_scope(background_id id);

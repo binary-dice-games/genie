@@ -408,24 +408,33 @@ void asset_window::refresh_from_disk(context& gs) {
   // atlas-internal data, not their own browsable assets.
   std::vector<asset_entry> atlas_entries;
   std::unordered_set<std::string> atlas_stems;
+  // The files, listed once for both passes.
+  struct found_file {
+    std::filesystem::path path;
+    std::string relative;
+  };
+  std::vector<found_file> files;
   {
     std::error_code ec;
     auto it = std::filesystem::recursive_directory_iterator(
         gs.resource_dir, std::filesystem::directory_options::skip_permission_denied, ec);
     const auto end = std::filesystem::recursive_directory_iterator();
     for (; !ec && it != end; it.increment(ec)) {
-      if (!it->is_regular_file(ec) || it->path().extension() != ".atlas")
+      if (!it->is_regular_file(ec))
         continue;
-      auto rel = std::filesystem::relative(it->path(), gs.resource_dir, ec);
-      if (ec)
+      // The iterator's paths start with resource_dir as given: no need to ask
+      // the file system, as std::filesystem::relative() does for every file.
+      files.push_back({it->path(), it->path().lexically_relative(gs.resource_dir).generic_string()});
+    }
+    for (const auto& [path, atlas_rel] : files) {
+      if (path.extension() != ".atlas")
         continue;
-      std::string atlas_rel = rel.generic_string();
       std::string stem = atlas_rel.substr(0, atlas_rel.size() - std::string(".atlas").size());
       atlas_stems.insert(stem);
 
       baked::atlas_data manifest;
       try {
-        const auto bytes = baked::read_file(it->path());
+        const auto bytes = baked::read_file(path);
         manifest = baked::decode_atlas(bytes.data(), bytes.size());
       } catch (const std::exception&) {
         continue;
@@ -465,37 +474,26 @@ void asset_window::refresh_from_disk(context& gs) {
     }
   }
 
-  std::error_code ec;
-  auto it = std::filesystem::recursive_directory_iterator(
-      gs.resource_dir, std::filesystem::directory_options::skip_permission_denied, ec);
-  const auto end = std::filesystem::recursive_directory_iterator();
-  for (; !ec && it != end; it.increment(ec)) {
-    if (!it->is_regular_file(ec))
-      continue;
-
-    auto rel = std::filesystem::relative(it->path(), gs.resource_dir, ec);
-    if (ec)
-      continue;
-    std::string rel_path = rel.generic_string();
+  for (const auto& [path, rel_path] : files) {
     if (rel_path.rfind(".genie_", 0) == 0)
       continue; // the asset processor's caches and import staging folder
     if (has_suffix(rel_path, kThumbnailSuffix) || is_scene_preview_file(rel_path))
       continue; // a sidecar, not its own asset row
     if (under_embedded_resource_dir(rel_path))
       continue; // wish's own embedded icons/fonts/web assets, not a user asset
-    if (it->path().extension() == ".atlas")
+    if (path.extension() == ".atlas")
       continue; // replaced by its own images' tiles, gathered above
     if (under_thumbnails_dir(rel_path))
       continue; // an atlas's per-image thumbnail crop, not its own asset
     if (!atlas_owning_stem(rel_path, atlas_stems).empty())
       continue; // a packed atlas page, not its own asset
 
-    if (is_compiled_shader(it->path()))
+    if (is_compiled_shader(path))
       continue; // part of an effect or sprite shader, not their own assets
 
     asset_entry entry;
     entry.relative_path = rel_path;
-    entry.filename = it->path().filename().string();
+    entry.filename = path.filename().string();
 
     std::string ext = lowercase(extension_of(entry.filename));
     bool is_image = std::find(image_extensions().begin(), image_extensions().end(), ext) != image_extensions().end();
@@ -1040,14 +1038,12 @@ void asset_window::rebuild_view(context& gs) {
     nodes[f] = node;
     node_children[f] = dynamic_ptr{key_t{0U}, {}};
   }
+  std::set<std::string> parents;
+  for (const auto& f : folders)
+    if (!f.empty())
+      parents.insert(parent_of(f));
   for (const auto& f : folders) {
-    bool leaf = true;
-    for (const auto& other : folders)
-      if (!other.empty() && other != f && parent_of(other) == f) {
-        leaf = false;
-        break;
-      }
-    (*nodes[f])["leaf"_key] = leaf;
+    (*nodes[f])["leaf"_key] = parents.count(f) == 0;
     if (f.empty())
       continue;
     auto& siblings = node_children[parent_of(f)];

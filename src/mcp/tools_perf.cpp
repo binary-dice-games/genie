@@ -22,7 +22,8 @@ json get_performance_stats(tool_context& tc, const json& a) {
     throw std::runtime_error("\"window\" must be positive");
   const bool started = !perf->collecting();
   perf->start();
-  json result = perf->report(static_cast<size_t>(window));
+  const auto& em = tc.ctx.editor_manager;
+  json result = perf->report(static_cast<size_t>(window), em && em->ui_attached());
   if (started || result["frame"]["frames"] == 0)
     result["note"] =
         "Frames are sampled while collection is on and the game draws. Play the game (an idle editor draws "

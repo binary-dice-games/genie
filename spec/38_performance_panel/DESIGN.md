@@ -77,7 +77,9 @@ Rules:
 - **Frame thread only** for the table. Work on other threads (asset decode,
   video decode) does
   not add to `work_ms`; it is listed separately as **Background**, in ms of
-  that thread's time per frame.
+  that thread's time per frame. So is the time editor panels take to
+  handle events (`editor_panels`, measured by `dispatch_scope`): they hold the
+  session lock, so a long one stalls the frame thread.
 - **Several viewports** (Scene and Game) add up. A view selector limits render
   rows and render counters to one of them.
 - The panel's own cost is a row of its own and is never hidden or subtracted.
@@ -127,7 +129,7 @@ as a whole (percentiles), not for one frame.
 
 | Trigger | Advice |
 |---|---|
-| P90 work over budget | names the largest group, then its specific rule |
+| P90 work over budget | names the largest group, then its specific rule. In the editor (`in_editor`), the work and the groups are those without "UI and editor"; if that group is what exceeds the budget, an informational entry says so and names the game's largest group |
 | P99 above 2 x P50 | hitches: check loading, spawn bursts, script spikes; capture a trace |
 | draw calls high, batch breaks mostly texture | pack those images into one atlas |
 | batch breaks mostly shader or parameters | share shaders and atlases; give grouped sprites the same sort position |
@@ -249,9 +251,12 @@ an error from `start_capture`; everything else works.
 - Graph: `Plot` with one `PlotShaded` per group, fed cumulative values and
   drawn from the top of the stack down; the budget is a reference line.
   Group colors are fixed and shared with the table.
-- Table: one row per system plus group subtotals and totals (work, present,
-  idle, interval), sorted within a group by P90.
-- Sections are `CollapsingHeader`s. **Advice** is open by default.
+- The graph has at most 600 points. A longer window shows the costliest frame
+  of each run of frames, so spikes stay visible.
+- Table: one row per system plus group subtotals and totals (work, work
+  without the UI group, present, idle, interval), sorted within a group by P90.
+- Sections are `CollapsingHeader`s. **Advice** is open by default. Only open
+  sections are updated; one that opens is filled from the summary on display.
 - **Pause** freezes the display (collection continues) to inspect a spike.
 - Refresh is 4 Hz, driven like the Log panel by the server's pump with an
   `on_editor_perf` event. A refresh must not create frames in an idle editor

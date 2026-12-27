@@ -108,6 +108,10 @@ class PrefabUiTest : public test::GenieSessionTest {
     auto it = ctx_->ui_objects.find(root_ + "." + path);
     return it != ctx_->ui_objects.end() ? it->second : wish::ui_element_ptr{};
   }
+  // A right click on the row of `name`: its menu asks for its items.
+  void open_menu(const std::string& name) {
+    fire("vbox.tree.rows." + std::to_string(row_of(name)) + ".menu", "opening"_key);
+  }
   void fire(
       const std::string& path,
       bison::key_t event_name,
@@ -161,10 +165,12 @@ TEST_F(PrefabUiTest, HierarchyMarksInstancesAndLocksPrefabNodes) {
       << "a prefab node cannot be dragged";
   const std::string wmenu =
       "vbox.tree.rows." + std::to_string(weapon_row) + ".menu.";
+  open_menu("Weapon");
   EXPECT_FALSE(element(wmenu + "delete")) << "no Delete on a prefab node";
   EXPECT_TRUE(element(wmenu + "prefab.apply"));
   EXPECT_FALSE(element(wmenu + "prefab.unpack"))
       << "unpack only on the instance root";
+  open_menu("Enemy");
   EXPECT_TRUE(element(
       "vbox.tree.rows." + std::to_string(enemy_row) + ".menu.prefab.unpack"));
 }
@@ -177,6 +183,7 @@ TEST_F(PrefabUiTest, HierarchyCreatePrefabSavesAndLinks) {
   open_form("HierarchyWindow", "Demo");
   const int row = row_of("Crate");
   ASSERT_GE(row, 0);
+  open_menu("Crate");
   fire(
       "vbox.tree.rows." + std::to_string(row) + ".menu.create_prefab",
       "clicked"_key);
@@ -205,6 +212,7 @@ TEST_F(PrefabUiTest, DroppingAPrefabOnTheSceneRowInstantiatesIt) {
 
 TEST_F(PrefabUiTest, HierarchyUnpackRemovesTheLink) {
   open_form("HierarchyWindow", "Demo");
+  open_menu("Enemy");
   fire(
       "vbox.tree.rows." + std::to_string(row_of("Enemy")) +
           ".menu.prefab.unpack",

@@ -44,8 +44,9 @@ class performance_manager : public bison::dynamic {
    * @brief The report over the newest @p window frames: `frame`, `systems`,
    *        `groups`, `counters`, `background`, `layers`, `attribution` and
    *        `advice`.
+   * @param in_editor  See `perf::advise()`.
    */
-  nlohmann::json report(size_t window) const;
+  nlohmann::json report(size_t window, bool in_editor = false) const;
 
   /// @throws std::runtime_error when profiling is not enabled or the trace
   ///         file cannot be opened.

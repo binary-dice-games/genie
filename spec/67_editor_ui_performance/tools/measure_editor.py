@@ -9,9 +9,9 @@ CASE is scene[:opt,opt..], options:
   sel             select the first object
   reselect        edit mode, alternate the selection 10 times a second
   move            with sel: set_transform 10 times a second
-  panels=a+b      show panels (name a hidden one twice: the first request
-                  only makes it visible)
+  panels=a+b      show panels
 
+"panels" is the average time per frame of panel refreshes (editor_panels).
 GALLIUM_NOOP=true makes Mesa skip rasterization: without a GPU, ui_submit is
 otherwise mostly llvmpipe drawing pixels. Leave it out for --shot.
 With a binary built from prototypes/, WISH_EDP=<mask> switches the changes on
@@ -79,7 +79,7 @@ def run(case):
                 if c.get('type')=='image': open(a.shot,'wb').write(base64.b64decode(c['data']))
         f=d['frame']; w=f['work']['p50']; g=d['groups']; s=d['systems']
         ui=g['ui_editor']['p50'] if 'ui_editor' in g else 0
-        print('%-34s work %6.2f  UI&editor %6.2f (%.0f%%)  widgets %6.2f p99 %.2f panel %.2f submit %.2f overlays %.2f thumbs %.2f other %.2f  n=%d uidraws=%s'%(case,w,ui,100*ui/max(w,1e-9),s['ui_widgets']['p50'],s['ui_widgets']['p99'],s['perf_panel']['p50'],s['ui_submit']['p50'],s['overlays']['p50'],s['thumbnails']['p50'],s['other']['p50'],f['frames'],d['counters']['ui_draw_calls']['last']),flush=True)
+        print('%-34s work %6.2f  UI&editor %6.2f (%.0f%%)  widgets %6.2f p99 %.2f panel %.2f submit %.2f overlays %.2f thumbs %.2f other %.2f  panels %.2f n=%d uidraws=%s'%(case,w,ui,100*ui/max(w,1e-9),s['ui_widgets']['p50'],s['ui_widgets']['p99'],s['perf_panel']['p50'],s['ui_submit']['p50'],s['overlays']['p50'],s['thumbnails']['p50'],s['other']['p50'],d.get('background',{}).get('editor_panels',0),f['frames'],d['counters']['ui_draw_calls']['last']),flush=True)
         if a.out: os.makedirs(a.out,exist_ok=True); json.dump(d,open(os.path.join(a.out,case.replace(':','_').replace(',','_')+'.json'),'w'),indent=1)
     finally:
         p.terminate()

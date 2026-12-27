@@ -656,7 +656,7 @@ void editor_shell::on_init() {
   performance_ = make_panel<performance_window>("PerformanceWindow"_key, "performance");
   if (auto it = gs.ui_objects.find(panel_paths_["performance"]); it != gs.ui_objects.end() && it->second)
     (*it->second)["visible"_key] = false;
-  sync_performance_collection(gs);
+  on_panel_visibility_changed(gs);
   tiles_ = make_panel<tile_palette_window>("TilePaletteWindow"_key, "tiles");
   sketch_ = make_panel<sketch_panel>("SketchPanel"_key, "sketch");
   history_ = make_panel<history_window>("HistoryWindow"_key, "history");
@@ -816,6 +816,13 @@ void editor_shell::sync_performance_collection(context& gs) {
     performance_->set_collecting(it->second->get_as<bool>("visible"_key, true));
 }
 
+void editor_shell::on_panel_visibility_changed(context& gs) {
+  sync_performance_collection(gs);
+  // A hidden Log panel does not follow the log; let it catch up.
+  if (gs.event_manager)
+    gs.event_manager->send(log_window::kLogEventChannel, key_t{0U}, nullptr);
+}
+
 void editor_shell::destruct_panels() {
   for (dynamic* panel : {static_cast<dynamic*>(layers_.get()), static_cast<dynamic*>(hierarchy_.get()),
                          static_cast<dynamic*>(inspector_.get()),
@@ -928,7 +935,7 @@ void editor_shell::refresh_chrome(context& gs) {
     if (auto shown = panel(name)) {
       (*shown)["visible"_key] = true;
       (*shown)["focus_request"_key] = shown->get_as<int32_t>("focus_request"_key, 0) + 1;
-      sync_performance_collection(gs);
+      on_panel_visibility_changed(gs);
     }
   }
 
@@ -1377,7 +1384,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
       if (!visible) // bring a re-shown panel to the front
         (*window)["focus_request"_key] = window->get_as<int32_t>("focus_request"_key, 0) + 1;
     }
-    sync_performance_collection(gs);
+    on_panel_visibility_changed(gs);
     break;
   }
   case action::reset_layout:
@@ -1390,7 +1397,7 @@ void editor_shell::run(context& gs, const bound_action& a) {
     // The Performance panel stays opt-in: showing it starts collection.
     if (auto it = gs.ui_objects.find(panel_paths_["performance"]); it != gs.ui_objects.end() && it->second)
       (*it->second)["visible"_key] = false;
-    sync_performance_collection(gs);
+    on_panel_visibility_changed(gs);
     break;
   case action::create_object:
     create_object(gs, static_cast<size_t>(std::stoull(a.arg)));

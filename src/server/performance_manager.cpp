@@ -7,6 +7,10 @@
 
 #include "src/config/config.hpp"
 #include "src/perf/perf_stats.hpp"
+#include "src/server/genie_context.hpp"
+#ifndef GENIE_PLAYER_ONLY
+#include "src/editor/editor_manager.hpp"
+#endif
 
 
 #include <cstdint>
@@ -76,7 +80,7 @@ void performance_manager::stop() {
   collecting_ = false;
 }
 
-json performance_manager::report(size_t window) const {
+json performance_manager::report(size_t window, bool in_editor) const {
   const auto s = perf::summarize(perf::monitor::instance().take_snapshot(window), performance_budget_ms());
 
   json systems = json::object();
@@ -105,13 +109,14 @@ json performance_manager::report(size_t window) const {
     attribution.push_back({{"kind", a.kind == perf::attribution_kind::script ? "script" : "post_effect"},
         {"name", a.name}, {"avg_ms", a.avg_ms}, {"max_ms", a.max_ms}});
   json advice = json::array();
-  for (const auto& a : perf::advise(s, performance_thresholds(), config::get_as<bool>("video.vsync", false)))
+  for (const auto& a : perf::advise(s, performance_thresholds(), config::get_as<bool>("video.vsync", false), in_editor))
     advice.push_back({{"severity", perf::severity_name(a.level)}, {"message", a.message}, {"evidence", a.evidence}});
 
   return {{"collecting", perf::monitor::instance().enabled()},
       {"frame",
           {{"frames", s.frames}, {"budget_ms", s.budget_ms}, {"fps", s.fps}, {"fps_1pct_low", s.fps_1pct_low},
-              {"over_budget", s.over_budget}, {"work", series_json(s.work)}, {"present", series_json(s.present)},
+              {"over_budget", s.over_budget}, {"work", series_json(s.work)},
+              {"game_work", series_json(s.game_work)}, {"present", series_json(s.present)},
               {"idle", series_json(s.idle)}, {"interval", series_json(s.interval)}}},
       {"systems", std::move(systems)}, {"groups", std::move(groups)}, {"counters", std::move(counters)},
       {"background", std::move(background)}, {"layers", std::move(layers)},
@@ -150,7 +155,12 @@ void register_performance_manager() {
                const auto window = p.get_as<int32_t>("window"_key, static_cast<int32_t>(kDefaultWindow));
                if (window <= 0)
                  throw std::runtime_error("\"window\" must be positive");
-               const auto text = self_of(self).report(static_cast<size_t>(window)).dump();
+               bool in_editor = false;
+#ifndef GENIE_PLAYER_ONLY
+               if (const auto* gs = static_cast<const context*>(wish::detail::current_context))
+                 in_editor = gs->editor_manager && gs->editor_manager->ui_attached();
+#endif
+               const auto text = self_of(self).report(static_cast<size_t>(window), in_editor).dump();
                return std::move(*extensions::from_json(text));
              },
           attr<DisplayName>("get_stats"),

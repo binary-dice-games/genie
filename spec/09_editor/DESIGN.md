@@ -327,7 +327,13 @@ transport between "editor" and "engine".
 
 ### Row model and rebuild flow
 
-`refresh_from_scene()` rebuilds the whole tree from the live scene: one nested
+`refresh_from_scene()` reads `rows_` from the live scene and rebuilds the
+widgets only if `tree_signature()` changed, that is, anything the tree shows
+except names and the selection, which are written to the existing nodes. A
+selection event does not even read the scene again, unless the selection
+opened a collapsed row, moved to another layer, or the game plays
+(`refresh_selection()`). Rebuilding on every click took 0.4 s with 500
+objects (spec/67_editor_ui_performance). The tree has one nested
 `TreeNode` per object of the active layer, each with its type icon
 (`editor_icons.hpp`'s `object_icon()`), `open_on_arrow` (a label click
 selects, only the arrow toggles) and `double_click_toggles: false` (a double
@@ -425,7 +431,9 @@ A layer row of the Layers panel makes it a top-level object of that layer.
 locked layers, a self-drop and a drop onto the dragged object's own
 descendant before executing any `reparent_object_command`.
 
-**Context menu.** Each node's `ContextMenu` child offers Create Child (the
+**Context menu.** Each node's `ContextMenu` is empty and `lazy`: the items of
+the one menu the user asked for are built on its `opening` event
+(`fill_context_menu()`), since the class menu alone has some 40 of them. It offers Create Child (the
 category-grouped class menu, creating under that node), Rename (asks the
 Inspector to focus its name field via `editor_manager::request_rename()`),
 Duplicate (`duplicate_object_command`), Delete and Frame Selected
@@ -1223,7 +1231,9 @@ minimum level, component and message text, a Clear button and a Follow
 (auto-scroll) checkbox. The log is outside any session, so the panel polls:
 `server::pump_editor_events()` sends `"on_editor_log"` to every session when
 `log_sequence()` advanced, at most every `kLogRefreshInterval` (100 ms), and
-the panel rebuilds its rows. Filter changes rebuild directly.
+the panel appends the new rows and removes those over the limit. Only a
+filter change rebuilds the table. A hidden panel does nothing; the shell sends
+the same event when it shows a panel, so that it catches up.
 
 ## 7. wish-level UI primitives added for the editor
 

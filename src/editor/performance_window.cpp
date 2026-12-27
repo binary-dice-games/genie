@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <numeric>
 
 namespace bdg::genie {
 
@@ -32,10 +31,13 @@ namespace wish = bdg::wish;
 namespace {
 
 constexpr size_t kColumns = 10;
-/// Group subtotal and system rows, then work, present, idle and interval.
-constexpr size_t kTableRows = perf::kGroupCount + perf::kSystemCount + 4;
+/// Group subtotal and system rows, then work, work without the UI, present,
+/// idle and interval.
+constexpr size_t kTableRows = perf::kGroupCount + perf::kSystemCount + 5;
 constexpr const char* kSections[] = {"advice", "scene", "draw", "memory", "simulation", "lights", "costs"};
 constexpr size_t kMemoryColumns = 3;
+/// Most points per graph series; about the graph's width in pixels.
+constexpr size_t kPlotPoints = 600;
 
 constexpr const char* kLayout = R"({
   "type": "Window", "title": "Performance", "width": 720, "height": 520,
@@ -354,8 +356,11 @@ void performance_window::refresh(bool force) {
     (*graph_ptr_)["y_max"_key] = static_cast<float>(std::max(budget_ms_ * 1.25, s.work.p99 * 1.25));
   fill_table(s);
   fill_sections(s);
-  collect_memory();
-  fill_memory();
+  shown_summary_ = s;
+  if (section_open("usage")) {
+    collect_memory();
+    fill_memory();
+  }
 }
 
 // ── Atlas coverage ───────────────────────────────────────────────────────────
@@ -477,14 +482,25 @@ void performance_window::fill_memory() {
 }
 
 void performance_window::fill_graph(const perf::snapshot& snap, uint64_t view) {
-  const size_t n = snap.frames.size();
-  std::vector<float> xs(n);
-  std::iota(xs.begin(), xs.end(), 0.0f);
+  const size_t frames = snap.frames.size();
+  // One point per frame, or per run of frames when there are more than the
+  // plot has room for: then the run's costliest frame, so spikes stay visible.
+  const size_t run = (frames + kPlotPoints - 1) / kPlotPoints;
+  std::vector<size_t> shown;
+  for (size_t begin = 0; begin < frames; begin += run) {
+    size_t worst = begin;
+    for (size_t f = begin + 1; f < std::min(begin + run, frames); ++f)
+      if (snap.frames[f].work_ms > snap.frames[worst].work_ms)
+        worst = f;
+    shown.push_back(worst);
+  }
+  const size_t n = shown.size();
+  const std::vector<float> xs(shown.begin(), shown.end());
   std::array<std::vector<float>, perf::kGroupCount> ys;
   for (auto& y : ys)
     y.assign(n, 0.0f);
   for (size_t f = 0; f < n; ++f) {
-    const perf::frame_sample& frame = snap.frames[f];
+    const perf::frame_sample& frame = snap.frames[shown[f]];
     const perf::view_sample* only = nullptr;
     for (const auto& v : frame.views)
       if (view != 0 && v.key == view)
@@ -505,7 +521,7 @@ void performance_window::fill_graph(const perf::snapshot& snap, uint64_t view) {
     (*series_[g])["xs"_key] = xs;
     (*series_[g])["ys"_key] = ys[g];
   }
-  const float last = n > 1 ? static_cast<float>(n - 1) : 1.0f;
+  const float last = frames > 1 ? static_cast<float>(frames - 1) : 1.0f;
   const float budget = static_cast<float>(budget_ms_);
   (*series_[perf::kGroupCount])["xs"_key] = std::vector<float>{0.0f, last};
   (*series_[perf::kGroupCount])["ys"_key] = std::vector<float>{budget, budget};
@@ -536,6 +552,7 @@ void performance_window::fill_table(const perf::summary& s) {
       write(std::string("  ") + perf::system_label(static_cast<perf::system_id>(i)), s.systems[i], "#C8CCD4");
   }
   write("Work", s.work, "#FFFFFF");
+  write("Work without UI and editor", s.game_work, "#FFFFFF");
   write("Present", s.present, "#FFFFFF");
   write("Idle", s.idle, "#FFFFFF");
   write("Interval", s.interval, "#FFFFFF");
@@ -547,12 +564,14 @@ void performance_window::fill_sections(const perf::summary& s) {
   auto mb = [&](counter_id id) { return number(s.counter(id) / (1024.0 * 1024.0), 1) + " MB"; };
   std::array<std::string, std::size(kSections)> text;
 
-  for (const auto& a : perf::advise(s, performance_thresholds(), config::get_as<bool>("video.vsync", false)))
+  const auto& em = static_cast<context&>(sess()).editor_manager;
+  const bool in_editor = em && em->ui_attached();
+  for (const auto& a : perf::advise(s, performance_thresholds(), config::get_as<bool>("video.vsync", false), in_editor))
     text[0] += std::string("[") + perf::severity_name(a.level) + "] " + a.message + "\n    " + a.evidence + "\n";
   if (text[0].empty())
     text[0] = s.frames < 30 ? "Collecting frames." : "No problems found.";
 
-  if (auto& em = static_cast<context&>(sess()).editor_manager; em && em->ui_attached())
+  if (in_editor)
     text[0] += "\nMeasured in the editor, which adds its own cost: confirm in the player.";
 
   text[1] = line("Objects", value(counter_id::objects_total)) +
@@ -609,8 +628,16 @@ void performance_window::fill_sections(const perf::summary& s) {
     text[6] += line(std::string("Background ") + perf::background_name(static_cast<perf::background_id>(i)),
         number(s.background_avg[i]) + " ms per frame");
 
+  // A closed section is filled when it opens (on_event()).
   for (size_t i = 0; i < std::size(kSections); ++i)
-    set_text(std::string("vbox.") + kSections[i] + ".text", text[i]);
+    if (section_open(kSections[i]))
+      set_text(std::string("vbox.") + kSections[i] + ".text", text[i]);
+}
+
+bool performance_window::section_open(const std::string& name) {
+  auto& objects = sess().ui_objects;
+  auto it = objects.find(internal_root_key_ + ".vbox." + name);
+  return it != objects.end() && it->second && it->second->get_as<bool>("open"_key, true);
 }
 
 // ── Event routing ────────────────────────────────────────────────────────────
@@ -627,6 +654,14 @@ void performance_window::on_event(key_t widget_id, key_t event_name, const dynam
   }
   if (widget_id == rescan_id_ && event_name == "clicked"_key) {
     fill_atlases();
+    return;
+  }
+  if (event_name == "toggled"_key) { // a section opened or closed: fill it from what is shown
+    fill_sections(shown_summary_);
+    if (section_open("usage")) {
+      collect_memory();
+      fill_memory();
+    }
     return;
   }
   if (const auto at = std::find(atlas_ids_.begin(), atlas_ids_.end(), widget_id);

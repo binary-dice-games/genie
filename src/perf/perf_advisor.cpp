@@ -23,28 +23,38 @@ const char* severity_name(severity s) {
   return s == severity::critical ? "critical" : s == severity::warning ? "warning" : "info";
 }
 
-std::vector<advice> advise(const summary& s, const advice_thresholds& t, bool vsync) {
+std::vector<advice> advise(const summary& s, const advice_thresholds& t, bool vsync, bool in_editor) {
   std::vector<advice> out;
   if (s.frames < kMinFrames || s.budget_ms <= 0.0)
     return out;
   auto add = [&](severity level, std::string message, std::string evidence) {
     out.push_back({level, std::move(message), std::move(evidence)});
   };
-  const bool over_budget = s.work.p90 > s.budget_ms;
+  // Inside the editor, the game is judged without the editor's own interface.
+  constexpr size_t kEditorGroup = static_cast<size_t>(group_id::ui_editor);
+  const double game_ms = in_editor ? s.game_work.p90 : s.work.p90;
+  const bool over_budget = game_ms > s.budget_ms;
   const severity cost_level = over_budget ? severity::warning : severity::info;
   const double top = t.top_cost_share * s.budget_ms;
 
+  size_t worst = 0;
+  for (size_t g = 1; g < kGroupCount; ++g) {
+    if ((!in_editor || g != kEditorGroup) && s.groups[g].p90 > s.groups[worst].p90)
+      worst = g;
+  }
+  const std::string worst_name = group_label(static_cast<group_id>(worst));
+  const std::string worst_ms = worst_name + " P90 " + num(s.groups[worst].p90) + " ms";
   if (over_budget) {
-    size_t worst = 0;
-    for (size_t g = 1; g < kGroupCount; ++g) {
-      if (s.groups[g].p90 > s.groups[worst].p90)
-        worst = g;
-    }
-    add(severity::critical,
-        std::string{"The game misses its frame budget. Start with the largest cost: "} +
-            group_label(static_cast<group_id>(worst)) + ".",
-        "P90 frame work " + num(s.work.p90) + " ms, budget " + num(s.budget_ms) + " ms, " +
-            group_label(static_cast<group_id>(worst)) + " P90 " + num(s.groups[worst].p90) + " ms");
+    add(severity::critical, "The game misses its frame budget. Start with the largest cost: " + worst_name + ".",
+        std::string{in_editor ? "P90 frame work without the editor " : "P90 frame work "} + num(game_ms) +
+            " ms, budget " + num(s.budget_ms) + " ms, " + worst_ms);
+  }
+  if (in_editor && s.work.p90 > s.budget_ms && s.groups[kEditorGroup].p90 > s.groups[worst].p90) {
+    add(severity::info,
+        "Most of the frame is the editor's own interface, which the exported game does not have. The game's largest "
+        "cost is " + worst_name + ".",
+        "P90 frame work " + num(s.work.p90) + " ms, " + num(game_ms) + " ms without the editor, budget " +
+            num(s.budget_ms) + " ms, " + worst_ms);
   }
   if (s.work.p99 > t.hitch_ratio * s.work.p50 && s.work.p99 - s.work.p50 > t.hitch_min_ms) {
     add(severity::warning,

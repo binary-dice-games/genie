@@ -140,8 +140,22 @@ class HierarchyWindowTest : public test::GenieSessionTest {
     fire("vbox.tree.rows." + std::to_string(idx), "toggled"_key, std::move(payload));
   }
 
+  // A right click on a row: its menu asks for its items.
+  void open_menu(int32_t idx) {
+    fire("vbox.tree.rows." + std::to_string(idx) + ".menu", "opening"_key);
+  }
+
+  /// Menu items in the tree, whatever row they belong to.
+  size_t menu_item_count() const {
+    size_t n = 0;
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      n += path.rfind(root_ + ".vbox.tree.rows.", 0) == 0 && elem && elem->class_key() == "MenuItem"_key;
+    return n;
+  }
+
   // Context-menu action on a row ("rename", "duplicate", "delete", "frame").
   void row_menu(int32_t idx, const std::string& item) {
+    open_menu(idx);
     fire("vbox.tree.rows." + std::to_string(idx) + ".menu." + item, "clicked"_key);
   }
 
@@ -346,7 +360,7 @@ TEST_F(HierarchyWindowTest, ContextMenuDuplicateAndCreateChild) {
   ASSERT_EQ(table_row_count(), 2u);
   EXPECT_TRUE(row_label(0) == "Empty (1)" || row_label(1) == "Empty (1)");
   select_row(0); // whichever: create a child under row 0
-  fire("vbox.tree.rows.0.menu.create.c0.i0", "clicked"_key);
+  row_menu(0, "create.c0.i0");
   ASSERT_EQ(table_row_count(), 3u);
   auto loc = genie::locate_object(*ctx_, *ctx_->editor_manager->current_selection());
   ASSERT_TRUE(loc && loc->parent_object);
@@ -863,6 +877,7 @@ TEST_F(HierarchyWindowTest, ALockedLayersRowsTakeNoDragDropOrEditingActions) {
   refresh_tree();
   EXPECT_TRUE(row_node(0)->get_as<std::string>("drop_type"_key, std::string{}).empty());
   EXPECT_TRUE(row_node(0)->get_as<std::string>("drag_type"_key, std::string{}).empty());
+  open_menu(0);
   EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.delete"));
   EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.duplicate"));
   EXPECT_TRUE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.frame"));
@@ -1003,7 +1018,6 @@ TEST_F(HierarchyWindowTest, RefreshKeepsTheRowsUnlessTheTreeChanged) {
   select_row(0);
   auto* created = genie::resolve_object(*ctx_, *ctx_->editor_manager->current_selection());
   refresh_tree();
-  node = row_node(0); // selecting marks the row, which rebuilds once
   ASSERT_TRUE(created);
   (*created)["name"_key] = std::string{"Renamed"};
   refresh_tree();
@@ -1012,6 +1026,53 @@ TEST_F(HierarchyWindowTest, RefreshKeepsTheRowsUnlessTheTreeChanged) {
 
   click_create();
   EXPECT_EQ(table_row_count(), 2u);
+}
+
+// Clicking through the rows of a large scene must not rebuild them.
+TEST_F(HierarchyWindowTest, SelectingKeepsTheRowsAndMarksThem) {
+  for (int i = 0; i < 3; ++i) {
+    deselect();
+    click_create();
+  }
+  server_->pump_editor_events();
+  const wish::ui_element_ptr nodes[] = {row_node(0), row_node(1), row_node(2)};
+  auto selected = [&](size_t i) { return nodes[i]->get_as<bool>("selected"_key, false); };
+  select_row(1);
+  server_->pump_editor_events();
+  EXPECT_FALSE(selected(0));
+  EXPECT_TRUE(selected(1));
+  EXPECT_FALSE(selected(2));
+  select_row_with_mods(2, true, false);
+  server_->pump_editor_events();
+  EXPECT_TRUE(selected(1));
+  EXPECT_TRUE(selected(2));
+  ctx_->editor_manager->clear_selection();
+  server_->pump_editor_events();
+  EXPECT_FALSE(selected(1) || selected(2));
+  for (size_t i = 0; i < 3; ++i)
+    EXPECT_EQ(row_node(i), nodes[i]);
+}
+
+TEST_F(HierarchyWindowTest, ContextMenusAreFilledOneAtATimeWhenAsked) {
+  for (int i = 0; i < 3; ++i) {
+    deselect();
+    click_create();
+  }
+  EXPECT_EQ(menu_item_count(), 0u);
+  open_menu(0);
+  const size_t one = menu_item_count();
+  EXPECT_GT(one, 3u);
+  open_menu(2);
+  EXPECT_EQ(menu_item_count(), one);
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + ".vbox.tree.rows.0.menu.delete"));
+  EXPECT_FALSE(ctx_->ui_objects.at(root_ + ".vbox.tree.rows.0.menu")->has_children());
+  EXPECT_TRUE(ctx_->ui_objects.at(root_ + ".vbox.tree.rows.2.menu")->has_children());
+
+  // The tree being rebuilt under an open menu does not empty it.
+  deselect();
+  click_create();
+  EXPECT_EQ(table_row_count(), 4u);
+  EXPECT_EQ(menu_item_count(), one);
 }
 
 // ── Asset drops (asset_drop.hpp) ─────────────────────────────────────────────
