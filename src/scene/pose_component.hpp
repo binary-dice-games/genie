@@ -152,12 +152,12 @@ class pose_component : public component {
   // Hot field pointer cache (component.hpp) for local_transform() and
   // the set_*() setters -- position/rotation/scale are read or
   // written on (nearly) every frame for every object in the scene.
-  mutable bison::field* position_field_ = nullptr;
-  mutable bison::field* rotation_field_ = nullptr;
-  mutable bison::field* scale_field_ = nullptr;
-  mutable bison::field* facing_field_ = nullptr;
-  mutable bison::field* sort_order_field_ = nullptr;
-  mutable bison::field* sort_offset_field_ = nullptr;
+  mutable bison::field_cache position_field_;
+  mutable bison::field_cache rotation_field_;
+  mutable bison::field_cache scale_field_;
+  mutable bison::field_cache facing_field_;
+  mutable bison::field_cache sort_order_field_;
+  mutable bison::field_cache sort_offset_field_;
 };
 
 /**

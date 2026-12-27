@@ -91,8 +91,8 @@ class tile_sprite_component : public tilemap_component {
   bool is_playing() const { return playing() && !playback_finished(); }
 
  private:
-  mutable bison::field* speed_field_ = nullptr;
-  mutable bison::field* iterations_field_ = nullptr;
+  mutable bison::field_cache speed_field_;
+  mutable bison::field_cache iterations_field_;
 };
 
 /// @brief Registers `"TileSpriteComponent"` (parent `"TilemapComponent"`) in

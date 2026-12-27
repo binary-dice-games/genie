@@ -69,10 +69,10 @@ class particle_attractor_component : public component {
   float length() const { return cached_field_or<float>(*this, length_field_, bison::key_t{"length"}, 200.0f); }
 
  private:
-  mutable bison::field* shape_field_ = nullptr;
-  mutable bison::field* strength_field_ = nullptr;
-  mutable bison::field* falloff_radius_field_ = nullptr;
-  mutable bison::field* length_field_ = nullptr;
+  mutable bison::field_cache shape_field_;
+  mutable bison::field_cache strength_field_;
+  mutable bison::field_cache falloff_radius_field_;
+  mutable bison::field_cache length_field_;
 };
 
 /**

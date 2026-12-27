@@ -177,8 +177,8 @@ class text_component : public component {
 
  private:
   std::shared_ptr<void> layout_cache_;
-  mutable bison::field* font_size_field_ = nullptr;
-  mutable bison::field* ground_orientation_field_ = nullptr;
+  mutable bison::field_cache font_size_field_;
+  mutable bison::field_cache ground_orientation_field_;
   float size_scale_ = 1.0f;
   std::shared_ptr<font_asset> resolved_font_;
   std::string resolved_font_name_; ///< The name resolved_font_ was loaded for.
@@ -197,11 +197,11 @@ class text_component : public component {
   bool display_valid_ = false;
   uint64_t display_revision_ = 0;
 
-  mutable bison::field* font_name_field_ = nullptr;
-  mutable bison::field* width_field_ = nullptr;
-  mutable bison::field* height_field_ = nullptr;
-  mutable bison::field* text_field_ = nullptr;
-  mutable bison::field* color_field_ = nullptr;
+  mutable bison::field_cache font_name_field_;
+  mutable bison::field_cache width_field_;
+  mutable bison::field_cache height_field_;
+  mutable bison::field_cache text_field_;
+  mutable bison::field_cache color_field_;
 };
 
 /**

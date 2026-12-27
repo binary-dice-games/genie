@@ -63,9 +63,9 @@ class particle_force_field_component : public component {
   }
 
  private:
-  mutable bison::field* direction_field_ = nullptr;
-  mutable bison::field* strength_field_ = nullptr;
-  mutable bison::field* turbulence_field_ = nullptr;
+  mutable bison::field_cache direction_field_;
+  mutable bison::field_cache strength_field_;
+  mutable bison::field_cache turbulence_field_;
 };
 
 /**

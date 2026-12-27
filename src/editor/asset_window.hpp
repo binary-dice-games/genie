@@ -6,8 +6,8 @@
  */
 #pragma once
 
+#include "src/editor/editor_ui_util.hpp"
 #include "src/events/event.hpp"
-#include "src/metadata/asset_info.hpp"
 
 #include <ui/forms/form.hpp>
 #include <ui/ui_element.hpp>
@@ -42,7 +42,10 @@ class context;
  * enqueue-then-dispatch event flow (spec/09_editor/DESIGN.md's "Event delivery
  * is enqueue-only" section) is relevant here. A "Refresh" button re-scans
  * `resource_dir` on demand (there is no filesystem-watch mechanism), mirroring
- * `hierarchy_window`'s own manual-trigger Create/Remove buttons.
+ * `hierarchy_window`'s own manual-trigger Create/Remove buttons. The scan
+ * runs on a worker thread without the session lock; only the first one, in
+ * `on_init()`, is waited for. A rebuild of the view keeps the widgets of the
+ * files and folders that are still listed.
  *
  * ## Thumbnail resolution
  *
@@ -87,6 +90,9 @@ class asset_window : public wish::form {
    */
   static bool reimport(context& gs, const std::string& owner, bool discard_edits);
 
+  /// @brief Whether the disk is being scanned in the background (tests).
+  bool scanning() const;
+
   explicit asset_window(bison::dynamic&& base);
   ~asset_window() override;
 
@@ -112,8 +118,23 @@ class asset_window : public wish::form {
     /// The folder listing it, when that is not `folder_of(relative_path)`:
     /// the direction set of an atlas image (`image_sets_`).
     std::string folder{};
+    /// Tooltip lines with the description and tags of its `.info` (spec/31).
+    std::string info_tip{};
+    /// Its description and tags in lower case, for the search.
+    std::string info_search{};
   };
+  struct disk_state;
+  struct background_scan;
 
+  /// @brief Lists the assets under @p resource_dir, with their `.info` from
+  ///        @p source_dir (may be empty). Takes time, but no lock.
+  /// @return nullopt if the file system failed (logged).
+  static std::optional<disk_state> scan_disk(
+      const std::filesystem::path& resource_dir, const std::filesystem::path& source_dir);
+  /// @brief Show what scan_disk() found, and request its missing thumbnails.
+  void show_disk(context& gs, disk_state&& found);
+  /// @brief Scan the disk on a worker thread, then show it. During a scan,
+  ///        another one follows it.
   void refresh_from_disk(context& gs);
   /// What a "Rebuild" menu entry reruns the asset toolchains on; `modified`
   /// is the "Bake Changes" button (`editor_manager::unbaked_assets()`).
@@ -140,8 +161,9 @@ class asset_window : public wish::form {
   /// @brief Reveals `asset_source_location()` of the selected asset (or the current
   ///        folder when none is selected) in the OS file manager.
   void show_in_explorer(context& gs);
-  /// @brief Rebuilds the folder tree, breadcrumb and tile view from
-  ///        `entries_`, `current_folder_`, `filter_` and `tile_size_`.
+  /// @brief Updates the folder tree, breadcrumb and tile view to `entries_`,
+  ///        `current_folder_`, `filter_` and `tile_size_`. What is still
+  ///        listed keeps its widgets.
   void rebuild_view(context& gs);
   /// @brief Folder an entry is listed in: its parent directory, or for an
   ///        atlas image (`"<atlas>#<name>"`) the atlas itself, shown as a
@@ -149,12 +171,13 @@ class asset_window : public wish::form {
   /// @brief Save the Hierarchy object a drop @p payload names as a new
   ///        prefab in @p folder (spec/24_prefabs).
   void create_prefab_from_drop(context& gs, const std::string& folder, const bison::dynamic& payload);
-  /// @brief Give @p entry's tile its right-click Rename/Delete menu.
-  void add_tile_menu(context& gs, const asset_entry& entry, const std::string& tile_path);
+  /// @brief Fill the right-click Rename/Delete menu of file @p path's tile,
+  ///        which is opening.
+  void fill_tile_menu(context& gs, const std::string& path);
   /// @brief The "+" menu and the tile menu's actions (asset_files.hpp).
   void create_new_asset(context& gs, const std::string& type);
-  void rename_file(context& gs, const std::string& path, const std::string& name);
-  void delete_file(context& gs, const std::string& path);
+  void rename_file(context& gs, std::string path, const std::string& name);
+  void delete_file(context& gs, std::string path);
   /// @brief Rescan, then bake the asset of @p meta (source-relative).
   void bake_new_meta(context& gs, const std::string& meta);
   static std::string folder_of(const std::string& relative_path);
@@ -171,18 +194,17 @@ class asset_window : public wish::form {
     size_t members = 0;        ///< Images in it.
   };
   std::map<std::string, image_set> image_sets_; ///< By folder.
-  /// @brief Instantiate @p klass in the `"wish"` namespace, stamp it with a
-  ///        fresh `__wish_id` (registered in both `ctx().objects` and
-  ///        `context::ui_objects`, tracked in `dynamic_widget_ids_`/
-  ///        `dynamic_widget_paths_`), and return it. Same helper shape as
-  ///        `inspector_window::stamp_widget()`.
-  wish::ui_element_ptr stamp_widget(context& gs, bison::key_t klass, const std::string& path);
+  /// @brief Instantiate @p klass in the `"wish"` namespace with a fresh
+  ///        `__wish_id` registered in `ctx().objects`. The caller registers
+  ///        its path in `context::ui_objects`.
+  wish::ui_element_ptr make_widget(bison::key_t klass);
+  /// @brief Undo make_widget() for @p widget (may be null), and drop what its
+  ///        events act on.
+  void forget_widget(const wish::ui_element_ptr& widget);
   /// @brief Resize the existing tiles to `tile_size_` in place. The size
   ///        slider fires `changed` on every drag step; rebuilding every
   ///        widget per step made the thumbnails flicker.
   void resize_tiles();
-  /// @brief The asset's `.info` record (empty when it has none, spec/31).
-  metadata::asset_info asset_info_for(context& gs, const std::string& relative_path) const;
   // ── Packages (spec/36_asset_packages section 6.6) ─────────────────────────
   /// @brief Edited scene and its visible set, as one string: the view is
   ///        rebuilt when it changes (a link, another scene).
@@ -193,31 +215,46 @@ class asset_window : public wish::form {
 
   /// @brief Whether @p entry matches the lower-case search @p needle by file
   ///        name, description or tag.
-  bool matches_search(context& gs, const asset_entry& entry, const std::string& needle) const;
+  static bool matches_search(const asset_entry& entry, const std::string& needle);
 
   /// Shared state of the running rebuild worker (see rebuild()).
   struct rebuild_job;
   std::shared_ptr<rebuild_job> job_;
   wish::ui_element_ptr progress_ptr_;
 
-  /// One tile of the grid, kept so `resize_tiles()` can restyle it.
+  std::shared_ptr<background_scan> scan_;
+
+  /// One tile of the grid: of the subfolder or the file @ref target.
   struct tile_widgets {
+    std::string target;
+    bool is_folder = false;
+    std::string path; ///< Where the widgets are in `context::ui_objects`.
     wish::ui_element_ptr box;
     wish::ui_element_ptr thumb;
     wish::ui_element_ptr caption;
-    std::string caption_text; ///< Untruncated caption.
-    std::string select_path;  ///< File path for a selectable caption, else empty.
+    wish::ui_element_ptr menu;   ///< Null if the file cannot be renamed or deleted.
+    std::string caption_text;    ///< Untruncated caption.
   };
   std::vector<tile_widgets> tiles_;
+  tile_widgets make_tile(const std::string& target, bool is_folder);
+  void forget_tile(context& gs, const tile_widgets& tile);
+  /// @brief Apply @p tile_px (ui pixels) to @p tile and shorten its caption.
+  static void size_tile(const tile_widgets& tile, int32_t tile_px);
+  int32_t tile_pixels() const;
+
+  /// One node of the folder tree.
+  struct folder_node {
+    std::string path; ///< Where it is in `context::ui_objects`.
+    wish::ui_element_ptr node;
+  };
+  std::map<std::string, folder_node> folder_nodes_; ///< By folder.
 
   wish::ui_element_ptr grid_ptr_; ///< WrapLayout of tiles
   wish::ui_element_ptr folders_ptr_; ///< folder tree pane
   wish::ui_element_ptr crumbs_ptr_; ///< breadcrumb HorizontalLayout
   /// The breadcrumb's widgets, rebuilt only when the folder changes.
   std::optional<std::string> crumb_folder_;
-  std::vector<bison::key_t> crumb_ids_;
-  std::vector<std::string> crumb_paths_;
-  std::vector<std::pair<bison::key_t, std::string>> crumb_targets_; ///< Button -> folder.
+  std::vector<std::pair<std::string, wish::ui_element_ptr>> crumbs_; ///< Path in `context::ui_objects`, widget.
   bison::key_t window_id_;
   bison::key_t btn_refresh_id_;
   bison::key_t search_id_;
@@ -242,6 +279,8 @@ class asset_window : public wish::form {
   /// "on_asset_thumbnails_ready" subscription (a lazily rendered scene/prefab
   /// thumbnail was written): rescans so the tile shows it.
   subscription_id thumbnails_sub_{0};
+  /// `set_asset_info_command::kInfoChannel`: a description or tags changed.
+  subscription_id info_sub_{0};
   /// "Show in Explorer" toolbar button.
   bison::key_t btn_explorer_id_;
   /// Packages: "Linked Packages" / "All Packages" dropdown, buttons.
@@ -263,17 +302,17 @@ class asset_window : public wish::form {
   subscription_id scene_changed_sub_{0};
   /// "+" menu entries -> new_asset_type id.
   std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> create_items_;
-  /// A tile menu's name box / delete item -> the resource it acts on.
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> rename_targets_;
-  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> delete_targets_;
+  /// Tile menu -> its file.
+  std::unordered_map<bison::key_t, std::string, bison::key_t, bison::key_t> menu_targets_;
+  /// The items of the tile menu last opened, and the file they act on.
+  stamped_elements menu_items_;
+  wish::ui_element_ptr filled_menu_;
+  std::string menu_file_;
+  bison::key_t rename_id_;
+  bison::key_t delete_id_;
   std::string pending_meta_; ///< What rebuild_scope::meta bakes and rebuild_scope::owner imports.
   /// "Rebuild" menu entries -> scope.
   std::unordered_map<bison::key_t, rebuild_scope, bison::key_t, bison::key_t> rebuild_items_;
-
-  /// See `inspector_window::dynamic_widget_ids_`/`dynamic_widget_paths_`'s
-  /// doc comment -- same erase-then-repopulate lifecycle, every refresh.
-  std::vector<bison::key_t> dynamic_widget_ids_;
-  std::vector<std::string> dynamic_widget_paths_;
 };
 
 /// @brief The file "Show in Explorer" reveals for @p relative_path: the

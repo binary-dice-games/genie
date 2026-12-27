@@ -152,20 +152,20 @@ class rigidbody_component : public component {
   vec2 pending_impulse() const;
 
  private:
-  mutable bison::field* offset_field_ = nullptr;
-  mutable bison::field* body_type_field_ = nullptr;
-  mutable bison::field* density_field_ = nullptr;
-  mutable bison::field* friction_field_ = nullptr;
-  mutable bison::field* restitution_field_ = nullptr;
-  mutable bison::field* gravity_scale_field_ = nullptr;
-  mutable bison::field* linear_damping_field_ = nullptr;
-  mutable bison::field* angular_damping_field_ = nullptr;
-  mutable bison::field* fixed_rotation_field_ = nullptr;
-  mutable bison::field* velocity_field_ = nullptr;
-  mutable bison::field* pending_velocity_field_ = nullptr;
-  mutable bison::field* velocity_request_id_field_ = nullptr;
-  mutable bison::field* pending_impulse_field_ = nullptr;
-  mutable bison::field* impulse_request_id_field_ = nullptr;
+  mutable bison::field_cache offset_field_;
+  mutable bison::field_cache body_type_field_;
+  mutable bison::field_cache density_field_;
+  mutable bison::field_cache friction_field_;
+  mutable bison::field_cache restitution_field_;
+  mutable bison::field_cache gravity_scale_field_;
+  mutable bison::field_cache linear_damping_field_;
+  mutable bison::field_cache angular_damping_field_;
+  mutable bison::field_cache fixed_rotation_field_;
+  mutable bison::field_cache velocity_field_;
+  mutable bison::field_cache pending_velocity_field_;
+  mutable bison::field_cache velocity_request_id_field_;
+  mutable bison::field_cache pending_impulse_field_;
+  mutable bison::field_cache impulse_request_id_field_;
 };
 
 /**

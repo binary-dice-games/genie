@@ -102,10 +102,10 @@ class occluder_component : public component {
  private:
   std::optional<atlas_occluder> image_occluder_;
   vec2 image_pixel_size_{};
-  mutable bison::field* enabled_field_ = nullptr;
-  mutable bison::field* light_mask_field_ = nullptr;
-  mutable bison::field* footprint_width_field_ = nullptr;
-  mutable bison::field* footprint_depth_field_ = nullptr;
+  mutable bison::field_cache enabled_field_;
+  mutable bison::field_cache light_mask_field_;
+  mutable bison::field_cache footprint_width_field_;
+  mutable bison::field_cache footprint_depth_field_;
 };
 
 /// @brief Registers `occluder_component` as `"OccluderComponent"`; safe to call more than once.

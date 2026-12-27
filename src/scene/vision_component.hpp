@@ -50,15 +50,15 @@ class vision_component : public component {
   }
 
  private:
-  mutable bison::field* enabled_field_ = nullptr;
-  mutable bison::field* range_field_ = nullptr;
-  mutable bison::field* fov_field_ = nullptr;
-  mutable bison::field* near_field_ = nullptr;
-  mutable bison::field* softness_field_ = nullptr;
-  mutable bison::field* mask_field_ = nullptr;
-  mutable bison::field* channel_field_ = nullptr;
-  mutable bison::field* requires_light_field_ = nullptr;
-  mutable bison::field* threshold_field_ = nullptr;
+  mutable bison::field_cache enabled_field_;
+  mutable bison::field_cache range_field_;
+  mutable bison::field_cache fov_field_;
+  mutable bison::field_cache near_field_;
+  mutable bison::field_cache softness_field_;
+  mutable bison::field_cache mask_field_;
+  mutable bison::field_cache channel_field_;
+  mutable bison::field_cache requires_light_field_;
+  mutable bison::field_cache threshold_field_;
 };
 
 /// @brief What `vision_manager` knows about a tracked object. Runtime only.
@@ -102,10 +102,10 @@ class sight_target_component : public component {
 
  private:
   sight_state state_;
-  mutable bison::field* channel_field_ = nullptr;
-  mutable bison::field* hide_field_ = nullptr;
-  mutable bison::field* fade_field_ = nullptr;
-  mutable bison::field* grace_field_ = nullptr;
+  mutable bison::field_cache channel_field_;
+  mutable bison::field_cache hide_field_;
+  mutable bison::field_cache fade_field_;
+  mutable bison::field_cache grace_field_;
 };
 
 class object;

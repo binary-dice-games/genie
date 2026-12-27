@@ -169,17 +169,17 @@ class video_component : public component {
  private:
   std::shared_ptr<video_asset> resolved_video_;
 
-  mutable bison::field* video_name_field_ = nullptr;
-  mutable bison::field* play_state_field_ = nullptr;
-  mutable bison::field* play_request_id_field_ = nullptr;
-  mutable bison::field* autoplay_field_ = nullptr;
-  mutable bison::field* loop_field_ = nullptr;
-  mutable bison::field* volume_field_ = nullptr;
-  mutable bison::field* muted_field_ = nullptr;
-  mutable bison::field* attenuation_model_field_ = nullptr;
-  mutable bison::field* min_distance_field_ = nullptr;
-  mutable bison::field* max_distance_field_ = nullptr;
-  mutable bison::field* channel_layout_field_ = nullptr;
+  mutable bison::field_cache video_name_field_;
+  mutable bison::field_cache play_state_field_;
+  mutable bison::field_cache play_request_id_field_;
+  mutable bison::field_cache autoplay_field_;
+  mutable bison::field_cache loop_field_;
+  mutable bison::field_cache volume_field_;
+  mutable bison::field_cache muted_field_;
+  mutable bison::field_cache attenuation_model_field_;
+  mutable bison::field_cache min_distance_field_;
+  mutable bison::field_cache max_distance_field_;
+  mutable bison::field_cache channel_layout_field_;
 };
 
 /**

@@ -267,9 +267,9 @@ class object : public bison::cloneable_dynamic<object> {
   bool visible() const { return cached_field_or<bool>(*this, visible_field_, bison::key_t{"visible"}, true); }
 
  private:
-  mutable bison::field* id_field_ = nullptr;
-  mutable bison::field* components_field_ = nullptr;
-  mutable bison::field* visible_field_ = nullptr;
+  mutable bison::field_cache id_field_;
+  mutable bison::field_cache components_field_;
+  mutable bison::field_cache visible_field_;
 
   /// One remembered component. `held` keeps it alive, so a write that went
   /// around the object leaves a stale pointer, never a dangling one.

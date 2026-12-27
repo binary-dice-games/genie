@@ -191,8 +191,8 @@ render passes and the per-frame managers (`physics_manager`, `audio_manager`,
 `animation_manager`, `video_manager`, `particle_manager`, `nav_manager`).
 Fields read on (nearly) every visit go through `cached_field()`/
 `cached_field_or<T>()`/`ensured_field()` (`src/scene/component.hpp`), which
-cache the resolved `field*` in a `mutable bison::field*` member instead of
-re-resolving it via `findField()`/`get_as()`/`operator[]` on every call.
+remember where the field is, or that it is missing, in a `mutable
+bison::field_cache` member instead of re-resolving it via `findField()`/`get_as()`/`operator[]` on every call.
 Covered so far: `object::"id"` and its `"components"` collection field (the
 latter cached inside `find_component()`, called at least once per ancestor
 per object per frame via `world_transform()`'s recursive walk);

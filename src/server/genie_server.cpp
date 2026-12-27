@@ -17,6 +17,7 @@
 #include "src/logging/genie_log.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/info_commands.hpp"
 #include "src/editor/log_window.hpp"
 #include "src/editor/performance_window.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -247,7 +248,9 @@ void server::pump_editor_events() {
                   "package_build_progress"_key,
                   "package_build_finished"_key,
                   // Sent by the thumbnail generator on the render thread.
-                  "on_asset_thumbnails_ready"_key});
+                  "on_asset_thumbnails_ready"_key,
+                  // Also sent by the MCP tools' commands.
+                  set_asset_info_command::kInfoChannel});
   }
 #endif // GENIE_PLAYER_ONLY
 }

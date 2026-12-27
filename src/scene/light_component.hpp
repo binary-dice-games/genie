@@ -172,25 +172,25 @@ class light_component : public component {
 
  private:
   bool chosen_ = false;
-  mutable bison::field* light_type_field_ = nullptr;
-  mutable bison::field* color_field_ = nullptr;
-  mutable bison::field* intensity_field_ = nullptr;
-  mutable bison::field* range_field_ = nullptr;
-  mutable bison::field* elevation_field_ = nullptr;
-  mutable bison::field* inner_range_field_ = nullptr;
-  mutable bison::field* inner_angle_field_ = nullptr;
-  mutable bison::field* outer_angle_field_ = nullptr;
-  mutable bison::field* floor_pivot_field_ = nullptr;
-  mutable bison::field* cast_shadows_field_ = nullptr;
-  mutable bison::field* shadow_range_field_ = nullptr;
-  mutable bison::field* shadow_max_length_field_ = nullptr;
-  mutable bison::field* shadow_strength_field_ = nullptr;
-  mutable bison::field* shadow_softness_field_ = nullptr;
-  mutable bison::field* occlusion_field_ = nullptr;
-  mutable bison::field* occlusion_mask_field_ = nullptr;
-  mutable bison::field* occlusion_strength_field_ = nullptr;
-  mutable bison::field* occlusion_softness_field_ = nullptr;
-  mutable bison::field* occlusion_max_distance_field_ = nullptr;
+  mutable bison::field_cache light_type_field_;
+  mutable bison::field_cache color_field_;
+  mutable bison::field_cache intensity_field_;
+  mutable bison::field_cache range_field_;
+  mutable bison::field_cache elevation_field_;
+  mutable bison::field_cache inner_range_field_;
+  mutable bison::field_cache inner_angle_field_;
+  mutable bison::field_cache outer_angle_field_;
+  mutable bison::field_cache floor_pivot_field_;
+  mutable bison::field_cache cast_shadows_field_;
+  mutable bison::field_cache shadow_range_field_;
+  mutable bison::field_cache shadow_max_length_field_;
+  mutable bison::field_cache shadow_strength_field_;
+  mutable bison::field_cache shadow_softness_field_;
+  mutable bison::field_cache occlusion_field_;
+  mutable bison::field_cache occlusion_mask_field_;
+  mutable bison::field_cache occlusion_strength_field_;
+  mutable bison::field_cache occlusion_softness_field_;
+  mutable bison::field_cache occlusion_max_distance_field_;
 };
 
 /**

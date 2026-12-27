@@ -276,25 +276,25 @@ class particle_emitter_component : public component {
   atlas_ref source_;
   atlas_ref image_ref_; ///< The plain image, while the animation has no frames.
 
-  mutable bison::field* image_field_ = nullptr;
-  mutable bison::field* ground_orientation_field_ = nullptr;
-  mutable bison::field* playing_field_ = nullptr;
-  mutable bison::field* spawn_rate_field_ = nullptr;
-  mutable bison::field* max_particles_field_ = nullptr;
-  mutable bison::field* initial_direction_spread_degrees_field_ = nullptr;
-  mutable bison::field* initial_speed_field_ = nullptr;
-  mutable bison::field* life_field_ = nullptr;
-  mutable bison::field* size_field_ = nullptr;
-  mutable bison::field* tint_min_field_ = nullptr;
-  mutable bison::field* tint_max_field_ = nullptr;
-  mutable bison::field* sprite_animation_field_ = nullptr;
-  mutable bison::field* frame_curve_field_ = nullptr;
-  mutable bison::field* tint_curve_field_ = nullptr;
-  mutable bison::field* bounds_field_ = nullptr;
-  mutable bison::field* bounds_mode_field_ = nullptr;
-  mutable bison::field* collide_with_geometry_field_ = nullptr;
-  mutable bison::field* collision_bounce_field_ = nullptr;
-  mutable bison::field* emissive_field_ = nullptr;
+  mutable bison::field_cache image_field_;
+  mutable bison::field_cache ground_orientation_field_;
+  mutable bison::field_cache playing_field_;
+  mutable bison::field_cache spawn_rate_field_;
+  mutable bison::field_cache max_particles_field_;
+  mutable bison::field_cache initial_direction_spread_degrees_field_;
+  mutable bison::field_cache initial_speed_field_;
+  mutable bison::field_cache life_field_;
+  mutable bison::field_cache size_field_;
+  mutable bison::field_cache tint_min_field_;
+  mutable bison::field_cache tint_max_field_;
+  mutable bison::field_cache sprite_animation_field_;
+  mutable bison::field_cache frame_curve_field_;
+  mutable bison::field_cache tint_curve_field_;
+  mutable bison::field_cache bounds_field_;
+  mutable bison::field_cache bounds_mode_field_;
+  mutable bison::field_cache collide_with_geometry_field_;
+  mutable bison::field_cache collision_bounce_field_;
+  mutable bison::field_cache emissive_field_;
 };
 
 /**

@@ -148,16 +148,16 @@ class audio_source : public component {
  private:
   std::shared_ptr<sound_asset> resolved_sound_;
 
-  mutable bison::field* sound_name_field_ = nullptr;
-  mutable bison::field* play_state_field_ = nullptr;
-  mutable bison::field* play_request_id_field_ = nullptr;
-  mutable bison::field* autoplay_field_ = nullptr;
-  mutable bison::field* loop_field_ = nullptr;
-  mutable bison::field* volume_field_ = nullptr;
-  mutable bison::field* attenuation_model_field_ = nullptr;
-  mutable bison::field* min_distance_field_ = nullptr;
-  mutable bison::field* bus_field_ = nullptr;
-  mutable bison::field* max_distance_field_ = nullptr;
+  mutable bison::field_cache sound_name_field_;
+  mutable bison::field_cache play_state_field_;
+  mutable bison::field_cache play_request_id_field_;
+  mutable bison::field_cache autoplay_field_;
+  mutable bison::field_cache loop_field_;
+  mutable bison::field_cache volume_field_;
+  mutable bison::field_cache attenuation_model_field_;
+  mutable bison::field_cache min_distance_field_;
+  mutable bison::field_cache bus_field_;
+  mutable bison::field_cache max_distance_field_;
 };
 
 /**

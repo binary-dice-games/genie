@@ -433,13 +433,13 @@ class layer : public bison::cloneable_dynamic<layer> {
   float widest_extent_ = 0.0f;
   float highest_height_ = 0.0f;
 
-  mutable bison::field* visible_field_ = nullptr;
-  mutable bison::field* locked_field_ = nullptr;
-  mutable bison::field* camera_distance_field_ = nullptr;
-  mutable bison::field* screen_space_field_ = nullptr;
-  mutable bison::field* perspective_field_ = nullptr;
-  mutable bison::field* sort_mode_field_ = nullptr;
-  mutable bison::field* sort_axis_field_ = nullptr;
+  mutable bison::field_cache visible_field_;
+  mutable bison::field_cache locked_field_;
+  mutable bison::field_cache camera_distance_field_;
+  mutable bison::field_cache screen_space_field_;
+  mutable bison::field_cache perspective_field_;
+  mutable bison::field_cache sort_mode_field_;
+  mutable bison::field_cache sort_axis_field_;
 
   // One component_index_ entry: the component instance plus its owning
   // object, captured together at rebuild_component_index() time -- not

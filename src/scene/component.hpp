@@ -21,22 +21,10 @@ class object;
 // `particle_manager`, etc., and read a handful of their own fields on
 // (nearly) every visit -- e.g. `pose_component::"position"/"rotation"/
 // "scale"` via `local_transform()`, called for every
-// object every frame. Even though `bison::dynamic::findField()` is already
-// O(1) via its own pointer cache, a warm `unordered_map` lookup still costs
-// more than a plain member read at that call volume.
-//
-// `bison::dynamic` never erases a *named*-key field once created (the only
-// erase paths operate strictly on the numeric/array-index range -- see
-// `extern/wish/CLAUDE.md`'s "Performance: hot-path bison::dynamic field
-// access" section, which this mirrors), and its `fields_` map never
-// invalidates pointers/references to existing elements on insert/erase of
-// other keys. So once a named field exists on an instance, its `field*` is
-// stable for that instance's
-// lifetime, and caching the pointer (not the field's value) is always safe:
-// reading through it observes the live value with no invalidation logic
-// needed, regardless of which of `dynamic`'s independent write paths
-// (`operator[]`, `as<T>()`, `addField()`, a direct `field*` mutation)
-// touched the field.
+// object every frame. A member read is cheaper than `findField()`'s lookup at
+// that call volume, so each of those fields has a `bison::field_cache`. It
+// holds where the field is, not its value, or that it is missing, so it needs
+// no invalidation, whichever of `dynamic`'s write paths touches the field.
 //
 // These are free functions (rather than members, as wish's `ui_element`
 // uses -- see its own identical doc comment) because more than one
@@ -44,13 +32,10 @@ class object;
 // `object` both cache hot fields, but `object` does not derive from
 // `component`.
 
-/// @brief Resolve and cache `self.findField(key)` in `*cache`, reusing it on
-///        every later call. `*cache` must be a `mutable bison::field*`
-///        member dedicated to this one field.
-inline bison::field* cached_field(const bison::dynamic& self, bison::field*& cache, bison::key_t key) {
-  if (!cache)
-    cache = self.findField(key);
-  return cache;
+/// @brief `self.findField(key)` through @p cache, which must be a `mutable
+///        bison::field_cache` member of @p self dedicated to this one field.
+inline bison::field* cached_field(const bison::dynamic& self, bison::field_cache& cache, bison::key_t key) {
+  return self.findField(key, cache);
 }
 
 /// @brief Like `cached_field()`, but returns the field's value as `T` (via
@@ -59,7 +44,7 @@ inline bison::field* cached_field(const bison::dynamic& self, bison::field*& cac
 ///        `dynamic::get_as<T>(key, default_value)`'s semantics exactly, so
 ///        callers migrating from `get_as()` see no behavior change.
 template <typename T>
-T cached_field_or(const bison::dynamic& self, bison::field*& cache, bison::key_t key, T default_value) {
+T cached_field_or(const bison::dynamic& self, bison::field_cache& cache, bison::key_t key, T default_value) {
   bison::field* f = cached_field(self, cache, key);
   return f ? f->get_as<T>() : default_value;
 }
@@ -69,10 +54,10 @@ T cached_field_or(const bison::dynamic& self, bison::field*& cache, bison::key_t
 ///        empty entry) via `operator[]` and cached. For a field that a hot
 ///        *write* path needs to mutate through a `field&` (e.g.
 ///        `field_vector_view`), not just read.
-inline bison::field* ensured_field(bison::dynamic& self, bison::field*& cache, bison::key_t key) {
-  if (!cache)
-    cache = &self[key];
-  return cache;
+inline bison::field* ensured_field(bison::dynamic& self, bison::field_cache& cache, bison::key_t key) {
+  if (bison::field* f = self.findField(key, cache))
+    return f;
+  return &self[key];
 }
 
 /**

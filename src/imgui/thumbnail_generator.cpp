@@ -161,10 +161,15 @@ thumbnail_generator::write_result thumbnail_generator::write_outputs(
 }
 
 bool thumbnail_wanted(const context& gs, const std::string& path) {
+  return thumbnail_wanted(
+      gs.asset_manager ? std::filesystem::path(gs.asset_manager->source_dir()) : std::filesystem::path{}, path);
+}
+
+bool thumbnail_wanted(const std::filesystem::path& source_dir, const std::string& path) {
   namespace fs = std::filesystem;
-  if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
+  if (source_dir.empty())
     return true; // no source tree: nothing opts out
-  const fs::path stem = (fs::path(gs.asset_manager->source_dir()) / path).replace_extension();
+  const fs::path stem = (source_dir / path).replace_extension();
   std::error_code ec;
   if (fs::exists(fs::path(stem.string() + ".thumbnail.png"), ec))
     return false;

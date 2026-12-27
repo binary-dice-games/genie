@@ -60,7 +60,7 @@ class audio_listener : public component {
   }
 
  private:
-  mutable bison::field* master_volume_field_ = nullptr;
+  mutable bison::field_cache master_volume_field_;
 };
 
 /**

@@ -129,12 +129,12 @@ class animated_sprite_component : public component {
  private:
   atlas_ref source_;
 
-  mutable bison::field* image_field_ = nullptr;
-  mutable bison::field* animation_field_ = nullptr;
-  mutable bison::field* playing_field_ = nullptr;
-  mutable bison::field* loop_field_ = nullptr;
-  mutable bison::field* iterations_field_ = nullptr;
-  mutable bison::field* frame_rate_field_ = nullptr;
+  mutable bison::field_cache image_field_;
+  mutable bison::field_cache animation_field_;
+  mutable bison::field_cache playing_field_;
+  mutable bison::field_cache loop_field_;
+  mutable bison::field_cache iterations_field_;
+  mutable bison::field_cache frame_rate_field_;
 };
 
 /**

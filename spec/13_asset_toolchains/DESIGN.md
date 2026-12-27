@@ -388,7 +388,7 @@ section 3.5.
 ## Thumbnails (`thumbnail.hpp/.cpp`)
 
 The asset panel shows `<baked file>.thumbnail.png` next to a baked file in
-place of its type icon (`asset_window::refresh_from_disk()`). `asset_processor`
+place of its type icon (`asset_window::scan_disk()`). `asset_processor`
 writes that sidecar after a successful `process()`, for the toolchain's first
 output, in this priority order:
 
@@ -418,7 +418,7 @@ They need a real render, which `genie_toolchains` must not link, so
 `thumbnail_generator` (`src/imgui/`, owned by `context::thumbnails`) renders
 them instead:
 
-- `asset_window::refresh_from_disk()` calls `request_thumbnail()` for each
+- `asset_window`'s disk scan requests one for each
   `.scene`/`.prefab` whose `.thumbnail.png` is missing or older than the file
   (or, for a scene, was not made from its preview, see below), unless the `.meta` sets `"thumbnail": false` or a hand-made
   `<meta stem>.thumbnail.png` exists in the source tree. Until the sidecar

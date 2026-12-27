@@ -69,7 +69,7 @@ class nav_blocking_component : public component {
   bool blocking() const { return cached_field_or<bool>(*this, blocking_field_, bison::key_t{"blocking"}, true); }
 
  private:
-  mutable bison::field* blocking_field_ = nullptr;
+  mutable bison::field_cache blocking_field_;
 };
 
 /**

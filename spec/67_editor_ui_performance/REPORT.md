@@ -3,8 +3,8 @@
 Why the Performance panel shows "UI and editor" as the largest CPU cost, and
 what to do about it.
 
-**Status: implemented**, except UI-5 (mostly), UI-9 and part of UI-11; section
-10 has the results and the reasons. Sections 1 to 9 are the analysis as it was
+**Status: implemented**, except UI-9; section 10 has the results and the
+reasons. Sections 1 to 9 are the analysis as it was
 written, before the changes: measured at commit `6c31c5c` (wish `d45825f`), with
 the numbers for the proposed changes from the prototypes in `prototypes/`.
 
@@ -376,18 +376,21 @@ Measured like section 2, with the finished code. "Before" is section 1.
 
 | Case | Before | After |
 |---|---|---|
-| Frame, 10 objects | 1.26 ms | 0.8 to 0.9 ms |
-| Frame, 100 objects | 2.75 ms | 0.9 to 1.1 ms |
-| Frame, 500 objects | 19.5 ms | 1.4 to 1.5 ms |
-| Frame, 2,000 objects | 78 ms | 3.4 to 3.5 ms |
+| Frame, 10 objects | 1.26 ms | 0.8 to 1.0 ms |
+| Frame, 100 objects | 2.75 ms | 1.0 ms |
+| Frame, 500 objects | 19.5 ms | 1.4 ms |
+| Frame, 2,000 objects | 78 ms | 2.9 to 3.2 ms |
 | Frame, `hub` demo scene | 1.73 ms | 1.5 to 1.8 ms |
 | Frame, Assets folder with 600 files | 8.6 ms | 0.9 ms |
 | Frame, Log panel with 500 lines | 4.3 to 7.0 ms | 1.1 ms |
 | Performance panel, per frame while open | 0.63 ms | 0.35 ms |
 | One click on an object, 500 / 2,000 objects | 368 / 1,263 ms (Hierarchy alone) | about 2 ms (all panels) |
 | Log refresh, a script printing every tick at 60 fps | 24 to 33 ms | 1.7 ms |
-| Assets panel, one Refresh, demo project | 36 ms | 18 ms |
-| Assets panel, one Refresh, 600 files in the folder | 110 ms | 97 ms |
+| Assets panel, one Refresh, demo project | 36 ms | 2 ms |
+| Assets panel, one Refresh, 600 files in the folder | 110 ms | 5 ms |
+
+The two Refresh rows count the time under the session lock, which is what can
+hold up a frame. The disk scan runs on a worker thread besides that.
 
 Screenshots of the 500 object scene and of `hub` are identical to those of the
 unmodified editor.
@@ -396,12 +399,12 @@ unmodified editor.
 |---|---|
 | UI-1, UI-2, UI-3, UI-6 | Done in wish (`src/imgui/DESIGN.md`, "Clipping" and "Image paths"). Table rows are skipped in any table, not only one that scrolls by itself. |
 | UI-4 | Done. A selection only marks rows. |
-| UI-5 | **Open.** Only genie's own per-widget reads were changed. The explanation above is partly wrong: `Element` gives most of these fields a default, so they are found and cached. What is left are optional layout fields, about 5% of a 1.4 ms frame. Remembering that a field is absent needs a change counter in bison's `dynamic`, a bison change to be approved first. |
+| UI-5 | Done, in bison. The explanation above is partly wrong: `Element` gives most of these fields a default, so they are found and cached. The optional ones that no class declares were looked up again on every read, 20% of a frame with 2,000 objects. bison's new `field_cache` remembers that a field is missing until the object may have gained it, and wish and genie use it for all their cached fields. bison's own lookup table is also two to three times as fast. |
 | UI-7 | Done for the Hierarchy, with wish's new `ContextMenu.lazy`. |
 | UI-8 | Done. New lines are appended; a hidden panel waits. |
 | UI-9 | **Not done, not worth it.** All panels together take 2 ms per click, 2.8 ms with the components of `hub`. |
 | UI-10, UI-12, UI-13 | Done. `editor_panels` covers every panel event, not only refreshes. |
-| UI-11 | **Partly.** One scan instead of two, and one pass to find the folders with children. The scan still runs under the lock: it is about a quarter of the time in a large folder, the rest is creating tiles. Creating their menus on demand (as in UI-7) or only the tiles that changed would save more. |
+| UI-11 | Done. The scan runs on a worker thread without the lock. Tiles and folders that are still listed keep their widgets, and a tile's menu is built when it is opened (`spec/09_editor/DESIGN.md` section 6). Entering a folder still creates its tiles: 16 ms on average over the folder with 600 files and `scenes`. |
 
 `show_panel` and the Window menu now bring a panel to the front that was never
 shown before.

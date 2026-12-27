@@ -71,12 +71,12 @@ class vision_map_component : public component {
 
  private:
   std::shared_ptr<vision_memory> memory_;
-  mutable bison::field* cell_size_field_ = nullptr;
-  mutable bison::field* channel_field_ = nullptr;
-  mutable bison::field* memory_field_ = nullptr;
-  mutable bison::field* explore_field_ = nullptr;
-  mutable bison::field* persist_field_ = nullptr;
-  mutable bison::field* threshold_field_ = nullptr;
+  mutable bison::field_cache cell_size_field_;
+  mutable bison::field_cache channel_field_;
+  mutable bison::field_cache memory_field_;
+  mutable bison::field_cache explore_field_;
+  mutable bison::field_cache persist_field_;
+  mutable bison::field_cache threshold_field_;
 };
 
 /// @brief The grid of a vision map: local cell geometry, local-to-world and

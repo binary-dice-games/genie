@@ -1158,17 +1158,32 @@ with no editor panel. See
 and a toolbar (refresh, breadcrumb, tile-size slider, search) over a
 `WrapLayout` of tiles for the current folder -- subfolders first, then files;
 a non-empty search lists matching files from every folder. A file without a
-thumbnail shows its type icon (`type_icon()`). No `editor_manager`
-subscriptions, since what's on disk isn't scene state; Refresh re-scans on
-demand (no filesystem watch).
+thumbnail shows its type icon (`type_icon()`). Refresh re-scans on demand (no
+filesystem watch), as do a finished thumbnail, a bake and an edited `.info`
+(`set_asset_info_command::kInfoChannel`).
 
 genie has no persistent "project directory" concept — only the per-session
 `resource_dir` sandbox every other file-accessing feature already uses.
-`refresh_from_disk()` walks it directly with
+`scan_disk()` walks it directly with
 `std::filesystem::recursive_directory_iterator`, excluding wish's own
 embedded-resource subdirectory and genie's icon/play-snapshot directory
 `genie/` (`under_embedded_resource_dir()`) so engine-internal files never
 appear as spurious tiles.
+
+### Scan and view
+
+- **The scan holds no lock.** `refresh_from_disk()` runs `scan_disk()` (the
+  directories, atlas manifests, `.info` records, stale thumbnails) on a worker
+  thread and takes the session lock only for `show_disk()`. One scan runs at a
+  time; a request during it starts another after it. Only the first scan, when
+  the panel opens, is waited for. The worker holds a `background_scan` whose
+  back-pointer the destructor cuts, as `rebuild_job` does.
+- **The view is updated, not rebuilt.** `rebuild_view()` keeps the widgets of
+  every folder and file that is still listed, matched by path, and sets their
+  fields; only new entries get widgets. So an open menu, a drag and the folders
+  the user expanded survive a refresh. A widget's path in `ui_objects` follows
+  its position (`grid.t<n>`, `folders.n<n>`).
+- **Tile menus** are filled when they open (wish's `ContextMenu.lazy`).
 
 ### Thumbnails and drag payload
 
@@ -1192,7 +1207,7 @@ other files carry their asset class (`"FontAsset"`, `"ShaderAsset"`,
 ### Texture atlas tile expansion
 
 A `*.atlas` manifest (`src/toolchains/texture_atlas_toolchain.hpp`) is never
-shown as a row of its own — `refresh_from_disk()` parses its JSON manifest
+shown as a row of its own — `scan_disk()` decodes the manifest
 and appends one tile per contained logical image, captioned `"<image name>
 (<atlas name>)"`, carrying `drag_class = "AtlasImage"` and
 `relative_path = "<atlas path>#<image name>"` (`atlas_asset.hpp`'s
@@ -1205,8 +1220,7 @@ independently browsable assets.
 
 The size slider fires `changed` on every drag step. `on_event()` calls
 `resize_tiles()`, which restyles the existing tile widgets (kept in
-`tiles_`); it does not call `rebuild_view()`. Recreating every Image per
-step made the thumbnails flicker and the slider hard to drag.
+`tiles_`); it does not call `rebuild_view()`.
 
 ### Drag source on an Image
 

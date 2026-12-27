@@ -10,6 +10,7 @@
 #include "src/editor/asset_window.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/editor/editor_manager.hpp"
+#include "src/editor/info_commands.hpp"
 #include "src/editor/package_commands.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
@@ -92,6 +93,29 @@ class AssetWindowTest : public test::GenieSessionTest {
     auto h = ctx_->top_level_handlers.find(root_);
     ASSERT_NE(h, ctx_->top_level_handlers.end());
     h->second->on_event(id, event_name, std::move(payload));
+  }
+
+  // The disk is scanned on a worker thread: waits until the panel shows it.
+  void wait_for_scan() {
+    auto* window = dynamic_cast<genie::asset_window*>(ctx_->top_level_handlers.at(root_));
+    ASSERT_NE(window, nullptr);
+    for (int i = 0; i < 1000 && window->scanning(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    ASSERT_FALSE(window->scanning());
+  }
+
+  void refresh() {
+    fire("vbox.toolbar.btn_refresh", "clicked"_key);
+    wait_for_scan();
+  }
+
+  // Path of the widget next to the thumbnail of @p filename, e.g. ".menu".
+  std::string beside_thumb(const std::string& filename, const std::string& name) const {
+    const auto thumb = find_thumb_for(filename);
+    for (const auto& [path, elem] : ctx_->ui_objects)
+      if (thumb && elem == thumb)
+        return path.substr(root_.size() + 1, path.size() - root_.size() - 1 - std::string(".thumb").size()) + name;
+    return {};
   }
 
   // Number of file tiles in the current view -- every ".thumb" under the
@@ -187,7 +211,7 @@ TEST_F(AssetWindowTest, RefreshButtonRescansAfterAFileIsAddedLater) {
   ASSERT_EQ(tile_count(), 0u);
 
   write_file("late.png");
-  fire("vbox.toolbar.btn_refresh", "clicked"_key);
+  refresh();
   EXPECT_EQ(tile_count(), 1u);
 }
 
@@ -436,7 +460,7 @@ TEST_F(AssetWindowTest, AssetsAwaitingABakeAreMarkedAndOfferBakeChanges) {
   std::filesystem::last_write_time(
       ctx_->resource_dir / "fx/glow.shader", std::filesystem::last_write_time(meta) - std::chrono::hours{1});
   ctx_->editor_manager->unbaked_assets().note_edit({"fx/glow.shader", meta, ctx_->resource_dir / "fx/glow.shader"}, "v1");
-  fire("vbox.toolbar.btn_refresh", "clicked"_key);
+  refresh();
   EXPECT_TRUE(button()->get_as<bool>("visible"_key, false));
   open_folder("fx");
   auto marked = [&] {
@@ -672,6 +696,109 @@ TEST_F(AssetWindowTest, StampedTileIsARealVerticalLayoutWithAWidth) {
   EXPECT_GT(it->second->get_as<float>("width"_key, 0.0f), 0.0f) << "WrapLayout needs each tile's width";
 }
 
+// ── Rebuilding the view ──────────────────────────────────────────────────────
+
+TEST_F(AssetWindowTest, RefreshKeepsTheWidgetsOfWhatIsStillListed) {
+  write_file("b.png");
+  write_file("d.bin");
+  write_file("gone.png");
+  write_file("sub/x.png");
+  instantiate_window();
+  const auto b = find_thumb_for("b.png");
+  const auto d = find_thumb_for("d.bin");
+  const auto gone = widget_id(beside_thumb("gone.png", ".thumb"));
+  const auto folder = ctx_->ui_objects.at(root_ + ".vbox.body.folders.n1");
+
+  write_file("a.png"); // before the others, so they move
+  write_file("early/y.png");
+  write_file("d.bin.thumbnail.png");
+  std::filesystem::remove(ctx_->resource_dir / "gone.png");
+  refresh();
+  EXPECT_EQ(tile_count(), 3u);
+  EXPECT_TRUE(find_thumb_for("a.png"));
+  EXPECT_FALSE(find_thumb_for("gone.png"));
+  EXPECT_EQ(find_thumb_for("b.png").get(), b.get());
+  EXPECT_EQ(find_thumb_for("d.bin").get(), d.get());
+  EXPECT_EQ(d->get_as<std::string>("icon"_key, ""), "d.bin.thumbnail.png") << "kept, but brought up to date";
+  EXPECT_EQ(ctx_->ui_objects.at(root_ + ".vbox.body.folders.n2").get(), folder.get()) << "\"early\" is before it";
+  EXPECT_EQ(folder->get_as<std::string>("label"_key, ""), "sub");
+  EXPECT_EQ(ctx_->objects.count(gone.id), 0u);
+
+  // The grid shows two folders and three files, in this order.
+  std::vector<std::string> names;
+  const auto& grid = ctx_->ui_objects.at(root_ + ".vbox.body.files.grid");
+  grid->for_each_child_ordered([&](bison::key_t, wish::ui_element& box) {
+    box.for_each_child_ordered([&](bison::key_t, wish::ui_element& child) {
+      if (child.class_key() == "Label"_key || child.class_key() == "Selectable"_key)
+        names.push_back(child.get_as<std::string>("text"_key, ""));
+    });
+  });
+  EXPECT_EQ(names, (std::vector<std::string>{"early", "sub", "a.png", "b.png", "d.bin"}));
+}
+
+TEST_F(AssetWindowTest, LeavingAFolderDropsItsTiles) {
+  write_file("sub/x.png");
+  write_file("top.png");
+  instantiate_window();
+  const size_t widgets = ctx_->ui_objects.size();
+  const size_t objects = ctx_->objects.size();
+  for (int i = 0; i < 3; ++i) {
+    open_folder("sub");
+    fire("vbox.toolbar.crumbs.c0", "clicked"_key);
+  }
+  EXPECT_EQ(ctx_->ui_objects.size(), widgets);
+  EXPECT_EQ(ctx_->objects.size(), objects);
+}
+
+TEST_F(AssetWindowTest, FoldersTheUserOpenedStayOpen) {
+  write_file("a/deep/x.png");
+  write_file("b/y.png");
+  instantiate_window();
+  auto a = ctx_->ui_objects.at(root_ + ".vbox.body.folders.n1");
+  ASSERT_EQ(a->get_as<std::string>("label"_key, ""), "a");
+  EXPECT_FALSE(a->get_as<bool>("open"_key, true));
+  (*a)["open"_key] = true; // as the renderer does for a click on the arrow
+  open_folder("b");
+  EXPECT_TRUE(a->get_as<bool>("open"_key, false));
+  refresh();
+  EXPECT_TRUE(a->get_as<bool>("open"_key, false));
+}
+
+TEST_F(AssetWindowTest, ATileMenuIsFilledWhenItOpens) {
+  namespace fs = std::filesystem;
+  const auto src = fs::temp_directory_path() / "genie_tile_menu_src";
+  fs::remove_all(src);
+  fs::create_directories(src);
+  std::ofstream(src / "one.meta") << R"({"toolchain": "copy", "sources": [{"role": "file", "path": "one.png"}]})";
+  std::ofstream(src / "one.png") << "x";
+  ctx_->asset_manager->set_source_dir(src);
+  write_file("one.png");
+  write_file("two.png");
+  instantiate_window();
+  const std::string one = beside_thumb("one.png", ".menu");
+  const std::string two = beside_thumb("two.png", ".menu");
+  EXPECT_TRUE(ctx_->ui_objects.at(root_ + "." + one)->get_as<bool>("lazy"_key, false));
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + "." + one + ".rename.name"));
+
+  fire(one, "opening"_key);
+  const auto name = ctx_->ui_objects.at(root_ + "." + one + ".rename.name");
+  EXPECT_EQ(name->get_as<std::string>("value"_key, ""), "one");
+  refresh(); // e.g. a thumbnail was finished
+  EXPECT_EQ(ctx_->ui_objects.at(root_ + "." + one + ".rename.name").get(), name.get()) << "the open menu is kept";
+
+  fire(two, "opening"_key);
+  EXPECT_FALSE(ctx_->ui_objects.count(root_ + "." + one + ".rename.name")) << "one menu at a time";
+  EXPECT_FALSE(ctx_->ui_objects.at(root_ + "." + one)->has_children());
+
+  fire(one, "opening"_key);
+  fire(one + ".delete.confirm", "clicked"_key);
+  wait_for_scan();
+  EXPECT_FALSE(fs::exists(ctx_->resource_dir / "one.png"));
+  EXPECT_FALSE(find_thumb_for("one.png"));
+  EXPECT_TRUE(find_thumb_for("two.png"));
+  fs::remove_all(src);
+}
+
 // ── Agent info (spec/31): tooltip and search ─────────────────────────────────
 
 TEST_F(AssetWindowTest, DescribedAssetsShowTheirInfoInTheTooltipAndAreFoundBySearch) {
@@ -703,6 +830,17 @@ TEST_F(AssetWindowTest, DescribedAssetsShowTheirInfoInTheTooltipAndAreFoundBySea
   dynamic tag;
   tag["value"_key] = std::string{"pirate"}; // by tag
   fire("vbox.toolbar.search", "changed"_key, std::move(tag));
+  EXPECT_TRUE(find_thumb_for("ship.png"));
+
+  // An edited description (the Inspector's command, or its undo) is shown.
+  ctx_->editor_manager->execute(*ctx_, std::make_unique<genie::set_asset_info_command>(
+      src / "ship.info", R"({"format":1,"description":"A sloop","authored_by":"human"})", "ship.png"));
+  ctx_->event_manager->dispatch({genie::set_asset_info_command::kInfoChannel});
+  wait_for_scan();
+  EXPECT_FALSE(find_thumb_for("ship.png")) << "no longer tagged as searched for";
+  ASSERT_TRUE(ctx_->editor_manager->undo(*ctx_));
+  ctx_->event_manager->dispatch({genie::set_asset_info_command::kInfoChannel});
+  wait_for_scan();
   EXPECT_TRUE(find_thumb_for("ship.png"));
   fs::remove_all(src);
 }

@@ -18,6 +18,9 @@ namespace bdg::genie {
 ///        previous bytes, or deletes a file the command created.
 class set_asset_info_command : public editor_command {
  public:
+  /// Event channel: a sidecar was written, undone or removed.
+  static constexpr bison::key_t kInfoChannel{"on_asset_info_changed"};
+
   /// @param file     The sidecar path (see `metadata::resolve_info_path`).
   /// @param new_text New file contents; an empty string removes the file.
   /// @param label    The asset address shown in the history label.
@@ -30,7 +33,7 @@ class set_asset_info_command : public editor_command {
   bool try_merge(editor_command& next) override;
 
  private:
-  void write(const std::optional<std::string>& text);
+  void write(context& ctx, const std::optional<std::string>& text);
   std::filesystem::path file_;
   std::string new_text_;
   std::string label_text_;
