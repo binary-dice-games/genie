@@ -291,6 +291,10 @@ TEST_F(EditorShellTest, ViewTogglesAndRenderMode) {
   EXPECT_TRUE(widget("menu.view.snap")->get_as<bool>("checked"_key, false));
   fire("menu.view.snap");
   EXPECT_FALSE(ctx_->editor_manager->snap_to_grid());
+  EXPECT_FALSE(ctx_->editor_manager->cull_preview());
+  fire("menu.view.cull");
+  EXPECT_TRUE(ctx_->editor_manager->cull_preview());
+  EXPECT_TRUE(widget("menu.view.cull")->get_as<bool>("checked"_key, false));
   EXPECT_FALSE(widget("toolbar.snap")->get_as<bool>("checked"_key, true));
   fire("scene.bar.mode.m1");
   EXPECT_EQ(ctx_->editor_manager->current_debug_view(), genie::viewport_debug_view::wireframe);

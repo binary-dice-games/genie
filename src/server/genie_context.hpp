@@ -32,6 +32,7 @@ class animation_session;
 class asset_manager;
 class audio_manager;
 class coroutine_manager;
+class cull_volume_fader;
 class editor_manager;
 class event_manager;
 class extension_host;
@@ -72,6 +73,7 @@ using input_manager_ptr = std::shared_ptr<input_manager>;
 using localization_manager_ptr = std::shared_ptr<localization_manager>;
 using nav_manager_ptr = std::shared_ptr<nav_manager>;
 using vision_manager_ptr = std::shared_ptr<vision_manager>;
+using cull_volume_fader_ptr = std::shared_ptr<cull_volume_fader>;
 using network_manager_ptr = std::shared_ptr<network_manager>;
 using package_manager_ptr = std::shared_ptr<package_manager>;
 using particle_manager_ptr = std::shared_ptr<particle_manager>;
@@ -208,6 +210,10 @@ class context : public wish::context {
   /// Session-scoped sight service: what viewers see, vision maps and tracked
   /// objects -- see spec/52_visibility/DESIGN.md.
   vision_manager_ptr vision_manager;
+
+  /// Fades cull volumes in and out -- see spec/67_cull_volumes/DESIGN.md
+  /// section 4. No bison service: scripts use the component.
+  cull_volume_fader_ptr cull_volume_fader;
 
   /// Session-scoped singleton, mirrors `asset_manager`/`scene_manager`/
   /// `event_manager`/`editor_manager`/`audio_manager`/`physics_manager`/

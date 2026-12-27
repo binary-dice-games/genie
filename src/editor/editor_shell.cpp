@@ -432,6 +432,7 @@ std::string editor_shell::build_layout_json(context& gs) {
   view.add("grid", menu_item("Show &Grid", {}, genie_icon("grid")))
       .add("snap", menu_item("Snap to Grid", {}, genie_icon("snap")))
       .add("post_fx", menu_item("&Preview Post-Processing", {}, genie_icon("camera")))
+      .add("cull", menu_item("Preview Cull &Volumes", {}, genie_icon("cull_volume")))
       .add("nav", menu_item("Show &Navigation Overlay", {}, genie_icon("navigation")))
       .add("physics", menu_item("Show &Colliders && Occluders", {}, genie_icon("rigidbody")))
       .add("tile_grid", menu_item("Show &Tile Grid", {}, genie_icon("tilemap")))
@@ -716,6 +717,7 @@ void editor_shell::on_init() {
   bind("menu.view.grid", action::toggle_grid);
   bind("menu.view.snap", action::toggle_snap);
   bind("menu.view.post_fx", action::toggle_post_preview);
+  bind("menu.view.cull", action::toggle_cull_preview);
   bind("menu.view.nav", action::toggle_nav_overlay);
   bind("menu.view.physics", action::toggle_physics_overlay);
   bind("menu.view.tile_grid", action::toggle_tile_grid);
@@ -1000,6 +1002,7 @@ void editor_shell::refresh_chrome(context& gs) {
   set("menu.view.hide_nearer", "checked"_key, em->hide_nearer_slices());
   set("toolbar.post_fx", "checked"_key, em->post_preview());
   set("menu.view.post_fx", "checked"_key, em->post_preview());
+  set("menu.view.cull", "checked"_key, em->cull_preview());
   set("toolbar.nav", "checked"_key, em->show_nav_overlay());
   set("menu.view.grid", "checked"_key, em->show_grid());
   set("menu.view.nav", "checked"_key, em->show_nav_overlay());
@@ -1307,6 +1310,9 @@ void editor_shell::run(context& gs, const bound_action& a) {
     break;
   case action::toggle_post_preview:
     em->set_post_preview(!em->post_preview());
+    break;
+  case action::toggle_cull_preview:
+    em->set_cull_preview(!em->cull_preview());
     break;
   case action::toggle_nav_overlay:
     em->set_show_nav_overlay(!em->show_nav_overlay());

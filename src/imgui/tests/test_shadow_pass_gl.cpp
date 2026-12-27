@@ -161,6 +161,32 @@ TEST_F(ShadowPassGlTest, AnUprightSpriteHidesTheFloorShadowBehindIt) {
   EXPECT_GT(mask_at(r, 0, 9), 200); // and visible again past it
 }
 
+// spec/67_cull_volumes DESIGN D6: what fades out takes its shadow along.
+TEST_F(ShadowPassGlTest, AFadingCasterAndCoverWorkInProportion) {
+  int caster_owner = 0, wall_owner = 1;
+  const auto draw = [&](float caster_alpha, float wall_alpha) {
+    genie::shadow_layer layer;
+    layer.view = test_view();
+    layer.casters.push_back(caster_at({0, 0}, &caster_owner));
+    layer.casters.back().alpha = caster_alpha;
+    genie::shadow_receiver wall;
+    wall.owner = &wall_owner;
+    wall.world.ty = 6.0f;
+    wall.local = {{-2, -2}, {2, 2}};
+    wall.uv_max = {1, 1};
+    wall.albedo = white_;
+    wall.receives = false;
+    layer.receive(wall, wall_alpha);
+    return genie::render_shadow_pass(*renderer_, {layer}, {sun()}, params());
+  };
+  EXPECT_NEAR(mask_at(draw(0.5f, 0.0f), 0, 2), 128, 3);
+  EXPECT_NEAR(mask_at(draw(0.0f, 0.0f), 0, 2), 0, 1);
+  // The floor shadow under a cover comes back as the cover goes.
+  EXPECT_NEAR(mask_at(draw(1.0f, 1.0f), 0, 6), 0, 1);
+  EXPECT_NEAR(mask_at(draw(1.0f, 0.5f), 0, 6), 128, 3);
+  EXPECT_GT(mask_at(draw(1.0f, 0.0f), 0, 6), 250);
+}
+
 TEST_F(ShadowPassGlTest, ShadowFallsOnAnUprightReceiverClippedToItsShape) {
   int caster_owner = 0, wall_owner = 1;
   genie::shadow_layer layer;

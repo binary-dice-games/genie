@@ -87,8 +87,8 @@ frame_counts idle_frame(int idle) {
     auto pose = dynamic::instantiate<genie::pose_component>("genie"_key, "PoseComponent"_key);
     pose->set_position(x, 0.0f);
     obj->set_component("PoseComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(pose)});
-    obj->set_component(key_t{class_name}, comp);
-    lyr->add_object(key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    obj->set_component(bdg::bison::key_t{class_name}, comp);
+    lyr->add_object(bdg::bison::key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
   };
   add("light", 0.0f, "LightComponent",
       dynamic_ptr{std::static_pointer_cast<dynamic>(

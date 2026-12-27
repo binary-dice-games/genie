@@ -381,6 +381,8 @@ add_library(genie_core STATIC
   extensions/extension_host.cpp
   server/genie_registry.hpp
   server/genie_registry.cpp
+  server/cull_volume_fader.hpp
+  server/cull_volume_fader.cpp
   server/genie_context.hpp
   server/genie_context.cpp
   server/scene_manager.hpp
@@ -652,6 +654,10 @@ add_library(genie_core STATIC
   scene/occluder_index.cpp
   scene/vision_component.hpp
   scene/vision_component.cpp
+  scene/cull_volume_component.hpp
+  scene/cull_volume_component.cpp
+  scene/cull_volumes.hpp
+  scene/cull_volumes.cpp
   scene/vision_map_component.hpp
   scene/vision_map_component.cpp
   vision/sight.hpp
@@ -791,6 +797,8 @@ add_library(genie_core STATIC
   imgui/genie_theme.cpp
   imgui/image_pivot_sync.hpp
   imgui/image_pivot_sync.cpp
+  imgui/cull_volume_gizmo.hpp
+  imgui/cull_volume_gizmo.cpp
   imgui/light_gizmo.hpp
   imgui/light_gizmo.cpp
   editor/prefab_commands.hpp

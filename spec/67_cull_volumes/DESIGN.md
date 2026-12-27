@@ -1,6 +1,6 @@
 # 67_cull_volumes — boxes that show or hide part of the scene
 
-Status: designed, not started; implementation steps: [PLAN.md](PLAN.md). Builds on
+Status: implemented (see [PLAN.md](PLAN.md)). Builds on
 [../07_rendering/DESIGN.md](../07_rendering/DESIGN.md) (geometry walk, culling),
 [../56_scene_grid/DESIGN.md](../56_scene_grid/DESIGN.md) (`(x, y, z)` positions,
 the scene grid), [../52_visibility/DESIGN.md](../52_visibility/DESIGN.md)
@@ -176,8 +176,10 @@ A test is six comparisons.
   lattice (56 section 3.4) and the boxes are axis-aligned, so the conversion is
   exact and done once per map and frame; a face is then tested with integer
   comparisons and its centre is never computed.
-- `alpha_over(chunk)`, on that form: the one alpha of a whole chunk when every
-  volume contains or misses all of it, else nothing ("mixed").
+- `alpha_over(chunk, face)`, on that form: the one alpha of a whole chunk's
+  faces of one kind and level when every volume contains or misses all of them,
+  else nothing ("mixed"). Per face kind and level, because the walk takes a
+  chunk one such plane at a time, and a roof is usually a plane of its own.
 
 ## 4. Data flow
 

@@ -153,7 +153,9 @@ camera. See [../25_camera_parallax/DESIGN.md](../25_camera_parallax/DESIGN.md).
 
 `begin_gpu_pass({width, height, color_count=3})`. For each visible layer, in
 order: query the quad tree for visible mesh cells, add one `kEmitterCell`
-per particle emitter, `sort_cells()`, then walk the cells. A mesh cell
+per particle emitter, `sort_cells()`, then walk the cells. In a game view, what
+the scene's cull volumes hide is dropped before sorting, and what they fade
+gets their alpha in its tint (spec/67_cull_volumes/DESIGN.md section 4). A mesh cell
 resolves its image (see "Per-cell image resolution order"), builds four
 vertices and appends them to the frame's **draw list**; an emitter cell
 appends one quad per live particle, oldest first. A tile of a map with ambient

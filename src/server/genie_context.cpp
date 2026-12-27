@@ -29,6 +29,7 @@
 #include "src/server/genie_context.hpp"
 #include "src/logging/genie_log.hpp"
 #include "src/config/config.hpp"
+#include "src/server/cull_volume_fader.hpp"
 #include "src/server/package_manager.hpp"
 #include "src/server/performance_manager.hpp"
 #include "src/server/prefab_manager.hpp"
@@ -166,6 +167,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   vision_manager = vision_manager::instantiate(event_manager);
   vision_manager->set_asset_manager(asset_manager);
   vision_manager->set_scene_manager(scene_manager);
+  cull_volume_fader = std::make_shared<genie::cull_volume_fader>();
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
   ui_manager->set_input_manager(input_manager);    // input prompts (spec/44_game_ui 6.12)
@@ -183,6 +185,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   // One game time scale for every simulation clock (spec/44_game_ui 9.5).
   physics_manager->set_game_time(game_time);
   vision_manager->set_game_time(game_time);
+  cull_volume_fader->set_game_time(game_time);
   animation_manager->set_game_time(game_time);
   property_animation_manager->set_game_time(game_time);
   particle_manager->set_game_time(game_time);
@@ -361,6 +364,8 @@ scene_ptr context::begin_scene_frame() {
       nav_manager->release_scene_state();
     if (vision_manager)
       vision_manager->reset_clock();
+    if (cull_volume_fader)
+      cull_volume_fader->reset_clock();
     if (animation_manager)
       animation_manager->release_scene_state();
     if (property_animation_manager)

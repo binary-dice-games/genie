@@ -133,7 +133,9 @@ It is set per tile or per group in the Tileset editor (51), usually on a whole
 stamp group: trees, towers, cliffs, the facade of a house that must show its
 upper storeys in 2D. It changes drawing and picking only. An `Always` tile is
 also drawn when the camera is indoors below it, so it does not suit roofs or
-upper floors that should open up on entering.
+upper floors that should open up on entering. Cull volumes (67) hide or fade
+any face, whatever this says; a floor whose alpha is below 1 does not cover what
+is under it.
 
 **Draw order** extends 53 section 3.6. Level 0 floors are the ground, drawn
 first. Then row by row from far to near. The floors above level 0 and the ramps

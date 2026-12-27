@@ -16,6 +16,7 @@
 #include "src/perf/perf_monitor.hpp"
 #include "src/persistence/settings_store.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/occluder_component.hpp"
 #include "src/scene/tilemap_ao.hpp"
@@ -72,14 +73,23 @@ void append_ao_quads(frame_builder& frame, const quad_material& material, const 
 }
 
 /// @brief The tint of the faces of one map: its colour, faded (or see-through
-///        to nothing) for those outside `frame_builder::cut`.
+///        to nothing) for those outside `frame_builder::cut` or in part hidden
+///        by `frame_builder::volumes`.
 class tile_tint {
  public:
-  tile_tint(const tilemap_component& map, const tileset_asset& ts, const std::optional<slice_cut>& cut)
-      : map_(map), ts_(ts), cut_(cut ? &*cut : nullptr) {}
+  tile_tint(const tilemap_component& map, const tileset_asset& ts, const frame_builder& frame)
+      : map_(map), ts_(ts), cut_(frame.cut ? &*frame.cut : nullptr) {
+    // A tile sprite fades as one object (`frame_builder::set_fade()`).
+    if (frame.volumes && !frame.volumes->empty() && !map.tile_sprite())
+      cull_ = frame.volumes->for_map(map);
+  }
+
+  /// @brief The opacity cull volumes leave that face.
+  float shown(tile_coord cell, face_ref at) const { return cull_ ? cull_->alpha(cell, at) : 1.0f; }
 
   color4 operator()(tile_coord cell, face_ref at) const {
-    const color4 color = map_.color();
+    color4 color = map_.color();
+    color.a *= shown(cell, at);
     if (!cut_ || !face_sliced_out(*cut_, map_, ts_, cell, at))
       return color;
     return {color.r * cut_->shade, color.g * cut_->shade, color.b * cut_->shade, color.a * cut_->alpha};
@@ -87,13 +97,14 @@ class tile_tint {
 
   /// @brief Whether that face is left out altogether.
   bool hidden(tile_coord cell, face_ref at) const {
-    return cut_ && cut_->hides() && face_sliced_out(*cut_, map_, ts_, cell, at);
+    return (cut_ && cut_->hides() && face_sliced_out(*cut_, map_, ts_, cell, at)) || shown(cell, at) <= 0.0f;
   }
 
  private:
   const tilemap_component& map_;
   const tileset_asset& ts_;
   const slice_cut* cut_;
+  std::optional<map_cull> cull_;
 };
 
 #ifndef GENIE_PLAYER_ONLY
@@ -240,7 +251,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
   // A mirrored tile's normals are mirrored with it.
   const float normal_x = map.flip_x() ? -1.0f : 1.0f;
   const float normal_y = map.flip_y() ? -1.0f : 1.0f;
-  const tile_tint tint(map, *ts, frame.cut);
+  const tile_tint tint(map, *ts, frame);
   const tilemap_component::page_ref page = map.shown_page(view.heading);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   auto to_clip = [&](vec2 w) { return to_im(draw.to_clip(w)); };
@@ -356,7 +367,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
         shadow_receiver rec =
             make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
         if (shadow_receiver_matters(rec))
-          shadow_rec->cells.push_back(rec);
+          shadow_rec->receive(rec, tint.shown(tile.cell, {}));
       }
       continue;
     }
@@ -391,7 +402,7 @@ void append_tile_quads(wish::imgui_renderer& r, tilemap_component& map, const st
       shadow_receiver rec =
           make_tile_shadow_receiver(map, tile.cell, l, world, owner, entry->uv.min, entry->uv.max, albedo);
       if (shadow_receiver_matters(rec))
-        shadow_rec->cells.push_back(rec);
+        shadow_rec->receive(rec, tint.shown(tile.cell, {}));
     }
   }
 }
@@ -419,7 +430,7 @@ void append_wall_quads(
   const std::string& atlas_path = ts->definition().atlas;
   const bool has_normal = atlas->page_count(atlas_channel::Normal) > 0;
   const view_2d draw = view.facing_north();
-  const tile_tint tint(map, *ts, frame.cut);
+  const tile_tint tint(map, *ts, frame);
   const float emissive = std::clamp(map.emissive(), 0.0f, 1.0f);
   const bool lit_upright = facing_scale > 0.0f && map.receives_shadows();
   tile_edge_lines edges(frame, map, view);
@@ -523,7 +534,7 @@ void append_wall_quads(
         rec.quad_w[i] = verts[i].w;
       }
       rec.local = bounds;
-      shadow_rec->cells.push_back(rec);
+      shadow_rec->receive(rec, tint.shown(w.cell, w.at));
       continue;
     }
     // A face-on wall hides the floor shadows behind it and receives its own,
@@ -552,7 +563,7 @@ void append_wall_quads(
       rec.uv_max = {u1, entry->uv.max.y};
       rec.albedo = albedo;
       rec.receives = map.receives_shadows();
-      shadow_rec->cells.push_back(rec);
+      shadow_rec->receive(rec, tint.shown(w.cell, w.at));
     }
   }
 }

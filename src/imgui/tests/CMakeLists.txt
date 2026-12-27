@@ -1,6 +1,7 @@
 genie_add_test(genie_imgui_tests
   test_curve_editor_render.cpp
   test_image_pivot_sync.cpp
+  test_cull_volume_gizmo.cpp
   test_light_gizmo.cpp
   test_light_selection.cpp
   test_sprite_pivot_editor.cpp
@@ -23,6 +24,7 @@ if(GENIE_ENABLE_SDL3_GPU OR GENIE_ENABLE_SDL3_GL)
     test_genie_ui_renderer_deferred.cpp
     test_tilemap_render.cpp
     test_directional_sprites.cpp
+    test_cull_volumes_render.cpp
     test_tile_tool.cpp
     test_perf_render.cpp
     test_occlusion_pass.cpp

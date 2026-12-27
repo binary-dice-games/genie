@@ -18,6 +18,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/render/post_chain.hpp"
 #include "src/scene/component.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
@@ -214,9 +215,12 @@ void try_select_object_at(context& gs, scene& sc, key_t scene_name, const view_2
   // A locked layer's objects are not pickable: the click falls through to
   // whatever unlocked object is behind them.
   const std::optional<slice_cut> cut = make_slice_cut(gs, sc);
+  // Nor is what the cull volume preview hides.
+  const cull_volume_set volumes =
+      gs.editor_manager->cull_preview() ? gather_cull_volumes(sc, /*settled=*/true) : cull_volume_set{};
   object* obj = find_object_at_point(
       gs, sc, base, screen_point, [](object& o) { return !in_locked_layer(o); }, nullptr, nullptr,
-      cut ? &*cut : nullptr);
+      cut ? &*cut : nullptr, &volumes);
   if (!obj)
     return;
   click_select(gs, object_ref{scene_name, obj->id()});
@@ -396,6 +400,10 @@ void draw_and_handle_gizmo(
     update_light_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
       commit_light_drag(state, mut_gs);
+  } else if (state.handle == gizmo_handle::cull_volume_edit) {
+    update_cull_volume_drag(state, mut_gs);
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+      commit_cull_volume_drag(state, mut_gs);
   } else if (state.handle != gizmo_handle::none) {
     update_gizmo_drag(state, mut_gs, base);
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
@@ -430,6 +438,16 @@ void draw_and_handle_gizmo(
         draw_sun_gizmo(dl, light_view, sun_shape_of(light_view, *obj, *light), active);
       else
         draw_spot_gizmo(dl, light_view, spot_shape_of(light_view, *obj, *light), active);
+      dl->PopClipRect();
+    }
+  }
+  {
+    cull_volume_component* volume = nullptr;
+    if (object* obj = cull_volume_gizmo_target(mut_gs, &volume)) {
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+      dl->PushClipRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), true);
+      draw_cull_volume_gizmo(dl, base, sc, *obj, *volume,
+          state.handle == gizmo_handle::cull_volume_edit ? state.box_part : box_face::none);
       dl->PopClipRect();
     }
   }
@@ -522,6 +540,9 @@ void draw_and_handle_gizmo(
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
         try_begin_light_drag(state, mut_gs, base, ImGui::GetMousePos())) {
       // Grabbed a handle of the selected light's gizmo; no click-to-select.
+    } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+        try_begin_cull_volume_drag(state, mut_gs, base, ImGui::GetMousePos())) {
+      // Grabbed a face of the selected cull volume; no click-to-select.
     } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && tool == transform_tool::rect &&
         try_begin_rect_drag(state, mut_gs, base, ImGui::GetMousePos())) {
       // Grabbed the selected UI element's rect; no click-to-select.

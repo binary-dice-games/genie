@@ -42,6 +42,10 @@ point, with no rendering (sections 3.1-3.5).
   seeded random boxes, on plain, offset and subdivided maps and with levels
   below 0.
 
+**Status: done.** `cull_volume_component` answers `cull_volume_set::alpha_at()`
+through the set; `map_cull::alpha_over()` takes a chunk and a face, since the
+faces of one chunk have different heights.
+
 ## Step 2: fades
 
 **Goal:** weights follow `"enabled"` over time (section 4, item 2).
@@ -57,6 +61,8 @@ a volume enabled one tick after it spawned disabled fades; reversing halfway;
 the `set_enabled()` override applies to one change; time scale 0 holds; Stop
 resets. One test through `update_session()`: a script that writes `"enabled"`
 in `on_late_tick` moves the weight in the same frame.
+
+**Status: done**, as planned.
 
 ## Step 3: objects
 
@@ -74,6 +80,8 @@ an unaffected frame has the same draw list as one without volumes (vertices
 and runs); each kind of object absent, present and at half alpha; alpha
 multiplies with a sight fade; `Together` and `Ignore`; the remaining quads
 keep their order; the Scene view is unaffected.
+
+**Status: done**, as planned.
 
 ## Step 4: tilemaps
 
@@ -103,6 +111,22 @@ small ones, using `tests/bench`. Record the numbers here. No volume must be
 within noise of the build before step 3, and hiding half must be faster than
 hiding none.
 
+**Status: done.** The face filter sits in `face_view::cull`, beside the view's
+own cuts. In isometric views the order of faces apart on the screen may differ
+once others are hidden (`lattice_draw_order()` leaves it free there); the test
+checks that whatever overlaps keeps its order.
+
+Measured with `genie_bench_cull_volumes` (256 x 256 cells, 5 tiles per cell, 4 cores,
+no GPU, CPU time of `render_viewport()`; two runs each, "none" more):
+
+| Volumes | Frame | Quads |
+| --- | --- | --- |
+| none, before this work | 504-527 ms | 327680 |
+| none | 478-527 ms | 327680 |
+| one hiding half the map | 115-117 ms | 81920 |
+| the same, half faded | 525-538 ms | 327680 |
+| ten small ones | 485-500 ms | 324080 |
+
 ## Step 5: shadows and picking
 
 **Goal:** hidden things cast no shadow and take no pointer events (section 4,
@@ -126,6 +150,8 @@ items 6-7, and D6).
 event and under a shown one does not differ from before. Note in 52 section
 3.4 that shadows now fade with sight.
 
+**Status: done**, as planned, with the GL mask test beside the recorded one.
+
 ## Step 6: editor
 
 **Goal:** volumes can be placed and checked without playing (section 5,
@@ -142,6 +168,8 @@ Scene views, for drawing and click selection.
 drag keeps the opposite face, snapping, minimum size, top, side and isometric
 views); template and menu entry in the editor tests; one drag is one undo
 step; preview on and off changes the Scene view's draw list and picking.
+
+**Status: done**, as planned. The outlined tiles are capped per selection.
 
 ## Step 7: demo, screenshots and documents
 
@@ -166,6 +194,11 @@ step; preview on and off changes the Scene view's draw list and picking.
 hidden, in top, isometric and perspective views; pixels where the roof was
 show the room. Look at the PNGs (`GENIE_DEMO_SCREENSHOT_DIR`), not only at the
 assertions.
+
+**Status: done.** The roof's trigger and volume share one object, which stands on
+the floor (a trigger only sees its own level) with the box raised by `"offset"`.
+Demo scenes without volumes look the same as before on both backends. Only the
+Linux build was verified; `wasm`, MSYS2 and MSVC were not.
 
 ## Completion Criteria
 

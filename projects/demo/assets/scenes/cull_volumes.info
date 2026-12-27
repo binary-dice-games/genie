@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Cull volumes: a two-room house whose roof and upper walls fade out while the hero is inside. T shows only the room the hero is in, with its walls but not the ground they stand on.",
+  "tags": [
+    "kind:scene",
+    "topic:tilemaps"
+  ],
+  "authored_by": "ai"
+}

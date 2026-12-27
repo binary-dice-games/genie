@@ -8,6 +8,7 @@
 #include "src/scene/scene.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -212,6 +213,48 @@ TEST_F(TilemapDraw, OverhangGrowsChunkEntries) {
   lyr->mark_dirty(*obj);
   // A point 8 units above the chunk still finds it.
   EXPECT_EQ(lyr->query({{4, -8}, {4, -8}}).size(), 1u);
+}
+
+// spec/67_cull_volumes: a hidden chunk is skipped whole, a mixed one tile by
+// tile, and one out of a volume's reach keeps everything.
+TEST_F(TilemapDraw, CullVolumesLeaveOutHiddenChunksAndTiles) {
+  auto a = atlas();
+  auto ts = dynamic::instantiate<genie::tileset_asset>("genie"_key, "TilesetAsset"_key);
+  genie::tileset_definition def;
+  def.atlas = "a.atlas";
+  def.grid.tile_size = {16, 16};
+  def.tiles = {tile(1, "a")};
+  def.next_tile_id = 2;
+  ts->set_definition(def);
+  (*ts)["state"_key] = "loaded"_key;
+  auto map = dynamic::instantiate<genie::tilemap_component>("genie"_key, "TilemapComponent"_key);
+  std::vector<genie::tile_coord> cells;
+  for (int32_t y = 0; y < 16; ++y)
+    for (int32_t x = 0; x < 48; ++x)
+      cells.push_back({x, y});
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1));
+  map->set_tiles(cells, std::vector<int32_t>(cells.size(), 1), std::nullopt, {genie::tile_face::south, 0});
+  map->use_assets(ts, a);
+
+  // Floors of cells 0..19: chunk (0, 0) and a part of (1, 0).
+  genie::cull_volume_set set{16.0f};
+  set.add({{{0.0f, 0.0f, -1.0f}, {320.0f, 256.0f, 4.0f}}});
+  const genie::map_cull cull = set.for_map(*map);
+  EXPECT_EQ(cull.alpha_over({0, 0}, {}), 0.0f);
+  EXPECT_FALSE(cull.alpha_over({1, 0}, {}).has_value());
+  EXPECT_EQ(cull.alpha_over({2, 0}, {}), 1.0f);
+  EXPECT_EQ(cull.alpha_over({0, 0}, {genie::tile_face::south, 0}), 1.0f);
+
+  const genie::rect everything{{-1000, -1000}, {1000, 1000}};
+  const std::vector<genie::tile_coord> chunks{{0, 0}, {1, 0}, {2, 0}};
+  genie::face_view view;
+  view.cull = &cull;
+  const auto tiles = genie::visible_tiles(*map, chunks, everything, 0.0, view);
+  EXPECT_EQ(tiles.size(), size_t{28 * 16});
+  for (const auto& t : tiles)
+    EXPECT_GE(t.cell.x, 20);
+  const auto all = genie::visible_walls(*map, chunks, 0.0);
+  EXPECT_EQ(genie::visible_walls(*map, chunks, 0.0, view).size(), all.size());
 }
 
 TEST_F(TilemapDraw, YSortLayerExpandsToTiles) {

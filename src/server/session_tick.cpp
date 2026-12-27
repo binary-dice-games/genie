@@ -44,6 +44,7 @@
 #include "src/scene/vision_component.hpp"
 #include "src/scripting/coroutine_manager.hpp"
 #include "src/scripting/script_manager.hpp"
+#include "src/server/cull_volume_fader.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/video/video_manager.hpp"
@@ -264,6 +265,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       gs.coroutine_manager->reset_clock(seconds);
     if (gs.vision_manager)
       gs.vision_manager->reset_clock(seconds);
+    if (gs.cull_volume_fader)
+      gs.cull_volume_fader->reset_clock(seconds);
     if (gs.network_manager)
       gs.network_manager->reset_sim_clock(seconds);
     if (gs.script_manager && include_scripts)
@@ -307,6 +310,9 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     // Edit mode draws everything: tracked objects are not evaluated.
     if (active && gs.vision_manager && gs.simulation_now() == context::simulation_state::stopped)
       gs.vision_manager->reset_targets(*active);
+    // Play starts with every cull volume settled.
+    if (active && gs.cull_volume_fader && gs.simulation_now() == context::simulation_state::stopped)
+      gs.cull_volume_fader->reset(*active);
     if (active && gs.audio_manager) {
       GENIE_PERF_SCOPE(audio);
       gs.audio_manager->tick(*active);
@@ -483,6 +489,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(scripts);
     gs.script_manager->late_tick();
   }
+
+  // Cull volumes (spec/67_cull_volumes section 4): after every script phase,
+  // so a volume switched this frame starts to fade this frame.
+  if (active && gs.cull_volume_fader)
+    gs.cull_volume_fader->tick(*active);
 
   // Network send: last, so everything this frame changed goes out now
   // (spec/39_networking/DESIGN.md section 13.1).

@@ -9,7 +9,7 @@ layout(location = 0) in vec3 in_position; // clip-space (NDC) x, y; z = clip w (
 layout(location = 1) in vec2 in_caster_uv; // caster silhouette (or erased sprite) uv
 layout(location = 2) in vec2 in_local; // receiver-local coordinates, 0..1 inside the receiver quad
 layout(location = 3) in vec4 in_rect; // receiver uv rect (u0, v0, u1, v1)
-layout(location = 4) in vec4 in_color; // one-hot light channel * fade
+layout(location = 4) in vec4 in_color; // one-hot light channel * fade; an erase: a = opacity
 
 VARYING(0) out vec2 v_caster_uv;
 VARYING(1) out vec2 v_local;

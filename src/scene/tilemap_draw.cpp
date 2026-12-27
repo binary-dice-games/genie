@@ -6,6 +6,7 @@
 #include "src/assets/atlas_asset.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/logging/genie_log.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/sort_order.hpp"
 #include "src/scene/tilemap_component.hpp"
@@ -172,7 +173,7 @@ void sync_tilemap_geometry(layer& lyr, asset_manager& manager) {
 
 void expand_tilemap_cells(
     layer& lyr, std::vector<mesh_cell_ref>& cells, const rect& visible_world, tilemap_visibility& visibility,
-    const face_view& faces) {
+    const face_view& faces, const cull_volume_set* volumes) {
   bool any = false;
   for (const auto& c : cells)
     any = any || c.cell_index == kTilemapChunkCell;
@@ -197,9 +198,13 @@ void expand_tilemap_cells(
       auto* map = obj->component_as<tilemap_component>();
       if (!map || !map->sort_per_tile())
         continue;
-      for (const tile_draw& t : visible_tiles(*map, chunks, visible_world, 0.0, faces))
+      face_view view = faces;
+      std::optional<map_cull> cull;
+      if (volumes && !volumes->empty())
+        view.cull = &cull.emplace(volumes->for_map(*map));
+      for (const tile_draw& t : visible_tiles(*map, chunks, visible_world, 0.0, view))
         out.push_back({obj, kTilemapTileCell, static_cast<int16_t>(t.cell.x), static_cast<int16_t>(t.cell.y)});
-      for (const wall_draw& w : visible_walls(*map, chunks, 0.0, faces))
+      for (const wall_draw& w : visible_walls(*map, chunks, 0.0, view))
         out.push_back({obj, kTilemapWallCell, static_cast<int16_t>(w.cell.x), static_cast<int16_t>(w.cell.y),
             static_cast<uint8_t>(w.at.face), static_cast<int16_t>(w.at.level)});
     }
@@ -278,16 +283,22 @@ std::vector<tile_draw> visible_tiles(const tilemap_component& map, const std::ve
     const rect bounds = grid.chunk_bounds(chunk);
     if (wholly_in_front(world.transform_rect(bounds), view.heading, near_row))
       continue;
+    const std::optional<float> chunk_alpha = view.cull ? view.cull->alpha_over(chunk, {}) : 1.0f;
+    if (chunk_alpha && *chunk_alpha <= 0.0f)
+      continue;
     // A chunk inside the view, images and all, needs no test per tile.
     const rect reach = world.transform_rect(
         rect{{bounds.min.x - oh[0], bounds.min.y - oh[1]}, {bounds.max.x + oh[2], bounds.max.y + oh[3]}});
     const bool test = !(reach.min.x >= visible_world.min.x && reach.min.y >= visible_world.min.y &&
         reach.max.x <= visible_world.max.x && reach.max.y <= visible_world.max.y);
-    for (int32_t i = 0; i < kTileChunkCells; ++i)
-      if (ids[i])
-        cells.push_back(
-            {{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize}, ids[i],
-                test, {}});
+    for (int32_t i = 0; i < kTileChunkCells; ++i) {
+      if (!ids[i])
+        continue;
+      const tile_coord cell{chunk.x * kTileChunkSize + i % kTileChunkSize, chunk.y * kTileChunkSize + i / kTileChunkSize};
+      if (!chunk_alpha && view.cull->alpha(cell, {}) <= 0.0f)
+        continue;
+      cells.push_back({cell, ids[i], test, {}});
+    }
   }
   if (view.heading == view_heading::north) {
     std::sort(cells.begin(), cells.end(), [&](const auto& a, const auto& b) { return grid.render_before(a.cell, b.cell); });
@@ -640,11 +651,16 @@ std::vector<wall_draw> visible_walls(const tilemap_component& map, const std::ve
       const int32_t* ids = map.chunk_tiles(c.chunk, at);
       if (!ids)
         continue;
+      const std::optional<float> chunk_alpha = view.cull ? view.cull->alpha_over(c.chunk, at) : 1.0f;
+      if (chunk_alpha && *chunk_alpha <= 0.0f)
+        continue;
       for (int32_t i = 0; i < kTileChunkCells; ++i) {
         if (!ids[i])
           continue;
         const tile_coord cell{
             c.chunk.x * kTileChunkSize + i % kTileChunkSize, c.chunk.y * kTileChunkSize + i / kTileChunkSize};
+        if (!chunk_alpha && view.cull->alpha(cell, at) <= 0.0f)
+          continue;
         if (side) {
           // The same test face by face, before the face is built.
           const auto ends = tile_face_segment(frame.grid.cell_bounds(cell), at.face);
@@ -674,7 +690,8 @@ std::vector<wall_draw> filter_walls(const std::vector<wall_draw>& all, const std
   const float eye_x = turned.turn_vector(view.eye).x;
   std::vector<wall_draw> out;
   for (const wall_draw& w : all)
-    if ((view.faces & face_bit(w.at.face)) && in_chunks(w.cell) && !face_hidden(w, view, turned, eye_x))
+    if ((view.faces & face_bit(w.at.face)) && in_chunks(w.cell) && !face_hidden(w, view, turned, eye_x) &&
+        !(view.cull && view.cull->alpha(w.cell, w.at) <= 0.0f))
       out.push_back(w);
   return out;
 }

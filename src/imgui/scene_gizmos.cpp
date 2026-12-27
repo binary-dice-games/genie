@@ -10,6 +10,7 @@
 #include "src/editor/editor_manager.hpp"
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_layout.hpp"
+#include "src/imgui/cull_volume_gizmo.hpp"
 #include "src/imgui/light_gizmo.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/logging/genie_log.hpp"
@@ -19,6 +20,7 @@
 #include "src/navigation/nav_manager.hpp"
 #include "src/persistence/save_manager.hpp"
 #include "src/render/post_chain.hpp"
+#include "src/scene/cull_volumes.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/light_component.hpp"
 #include "src/scene/object.hpp"
@@ -1311,6 +1313,194 @@ void commit_light_drag(gizmo_drag_state& state, context& gs) {
     em.execute(gs,
         std::make_unique<set_field_command>(state.target, key_t{kLightRawFields[i]}, std::move(value), "LightComponent"_key));
   }
+  if (grouped)
+    em.end_group();
+}
+
+// ── Cull volume gizmo (spec/67_cull_volumes/DESIGN.md section 5) ────────────
+
+constexpr ImU32 kCullExcludeColor = IM_COL32(255, 110, 110, 255);
+constexpr ImU32 kCullIncludeColor = IM_COL32(110, 230, 140, 255);
+/// The faces outlined at most, so that a box over a whole world stays cheap.
+constexpr int kMaxHeldFaces = 4096;
+
+cull_volume_component* cull_volume_of(object& obj) {
+  return dynamic_cast<cull_volume_component*>(obj.find_component("CullVolumeComponent"_key));
+}
+
+object* cull_volume_gizmo_target(context& gs, cull_volume_component** volume_out) {
+  if (volume_out)
+    *volume_out = nullptr;
+  if (!gs.editor_manager || !gs.editor_manager->gizmo_category_visible("Cull Volumes") ||
+      gs.editor_manager->current_play_state(gs) == editor_manager::play_state::playing)
+    return nullptr;
+  auto selection = gs.editor_manager->current_selection();
+  object* obj = selection ? resolve_object(gs, *selection) : nullptr;
+  auto* volume = obj && !in_locked_layer(*obj) ? cull_volume_of(*obj) : nullptr;
+  if (!volume)
+    return nullptr;
+  if (volume_out)
+    *volume_out = volume;
+  return obj;
+}
+
+/// @brief The view a volume's box is drawn and dragged in: its layer's.
+view_2d cull_volume_view(const view_2d& base, object& obj) {
+  const layer* lyr = owning_layer_of(obj);
+  return lyr ? layer_view(base, *lyr) : base;
+}
+
+/// @brief Outlines the faces of @p sc's maps that @p volume holds.
+void draw_held_faces(
+    ImDrawList* dl, const view_2d& base, scene& sc, object& obj, const cull_volume_component& volume, ImU32 color) {
+  cull_volume_set held{sc.cell_size()};
+  held.add({volume.box(), false, 1.0f, volume.layer_only() ? owning_layer_of(obj) : nullptr});
+  int left = kMaxHeldFaces;
+  sc.for_each_layer_ordered([&](key_t, layer& lyr) {
+    const cull_volume_set volumes = held.for_layer(lyr);
+    if (volumes.empty() || !lyr.visible())
+      return;
+    const view_2d view = layer_view(base, lyr);
+    lyr.for_each_component<tilemap_component>("TilemapComponent"_key, [&](object& owner, tilemap_component& map) {
+      if (map.tile_sprite())
+        return;
+      const map_cull cull = volumes.for_map(map);
+      const tile_grid grid = map.grid(map.cached_tileset());
+      const transform2d world = map.world_transform();
+      const float unit = map.level_unit(), floor = placed_height(owner);
+      const auto at = [&](vec2 local, float z) {
+        const vec2 g = world.apply(local);
+        return to_im(box_point_on_screen(view, {g.x, g.y, z}));
+      };
+      for (const face_ref face : map.faces()) {
+        const float z = floor + static_cast<float>(face.level) * unit;
+        for (const tile_coord chunk : map.chunk_coords(std::nullopt, face)) {
+          const int32_t* ids = left > 0 && cull.alpha_over(chunk, face) != 1.0f ? map.chunk_tiles(chunk, face) : nullptr;
+          for (int32_t i = 0; ids && i < kTileChunkCells && left > 0; ++i) {
+            const tile_coord cell{chunk.x * kTileChunkSize + i % kTileChunkSize,
+                chunk.y * kTileChunkSize + i / kTileChunkSize};
+            if (!ids[i] || cull.alpha(cell, face) == 1.0f)
+              continue;
+            --left;
+            const rect r = grid.cell_bounds(cell);
+            ImVec2 quad[4] = {at(r.min, z), at({r.max.x, r.min.y}, z), at(r.max, z), at({r.min.x, r.max.y}, z)};
+            if (!is_floor_like(face.face)) {
+              const auto [from, to] = tile_face_segment(r, face.face);
+              quad[0] = at(from, z + unit);
+              quad[1] = at(to, z + unit);
+              quad[2] = at(to, z);
+              quad[3] = at(from, z);
+            }
+            dl->AddPolyline(quad, 4, color, ImDrawFlags_Closed, 1.0f);
+          }
+        }
+      }
+    });
+  });
+}
+
+void draw_cull_volume_gizmo(ImDrawList* dl, const view_2d& base, scene& sc, object& obj,
+    const cull_volume_component& volume, box_face active) {
+  const ImU32 color = volume.includes() ? kCullIncludeColor : kCullExcludeColor;
+  const cull_box box = volume.box();
+  const view_2d view = cull_volume_view(base, obj);
+  draw_held_faces(dl, base, sc, obj, volume, (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 90));
+  for (const auto& [from, to] : box_edges_on_screen(view, box))
+    dl->AddLine(to_im(from), to_im(to), color, 2.0f);
+  for (const box_face face : kBoxFaces)
+    if (box_face_travel(view, box, face))
+      draw_light_handle(dl, to_im(box_point_on_screen(view, box_face_centre(box, face))), color, active == face);
+}
+
+namespace {
+
+std::vector<float> as_floats(const vec3& v) {
+  return {v.x, v.y, v.z};
+}
+
+} // namespace
+
+bool try_begin_cull_volume_drag(gizmo_drag_state& state, context& gs, const view_2d& base, ImVec2 mouse) {
+  cull_volume_component* volume = nullptr;
+  object* obj = cull_volume_gizmo_target(gs, &volume);
+  if (!obj)
+    return false;
+  const view_2d view = cull_volume_view(base, *obj);
+  const cull_box box = volume->box();
+  float nearest = kLightHandleHitRadius;
+  state.box_part = box_face::none;
+  for (const box_face face : kBoxFaces) {
+    const auto travel = box_face_travel(view, box, face);
+    if (!travel)
+      continue;
+    const vec2 at = box_point_on_screen(view, box_face_centre(box, face));
+    const float distance = std::hypot(at.x - mouse.x, at.y - mouse.y);
+    if (distance < nearest) {
+      nearest = distance;
+      state.box_part = face;
+      state.box_travel = *travel;
+    }
+  }
+  if (state.box_part == box_face::none)
+    return false;
+  state.handle = gizmo_handle::cull_volume_edit;
+  state.target = *gs.editor_manager->current_selection();
+  state.box_start = box;
+  state.box_start_size = volume->size();
+  state.box_start_offset = volume->offset();
+  state.start_mouse_screen = to_vec(mouse);
+  return true;
+}
+
+void update_cull_volume_drag(gizmo_drag_state& state, context& gs) {
+  object* obj = resolve_object(gs, state.target);
+  auto* volume = obj ? cull_volume_of(*obj) : nullptr;
+  if (!volume) {
+    state.handle = gizmo_handle::none;
+    return;
+  }
+  const vec2 moved = to_vec(ImGui::GetMousePos()) - state.start_mouse_screen;
+  // What was only clicked never snaps.
+  if (moved.x == 0.0f && moved.y == 0.0f)
+    return;
+  const bool snap = ImGui::GetIO().KeyCtrl || (gs.editor_manager && gs.editor_manager->snap_to_grid());
+  const cull_box now = drag_box_face(
+      state.box_start, state.box_part, box_drag_amount(state.box_travel, moved), snap ? grid_cell_of(*obj) : 0.0f);
+  // The box is centred on the object in x and y and stands on it in z.
+  const vec3 from = state.box_start_offset;
+  const cull_box& was = state.box_start;
+  (*volume)["size"_key] = as_floats(now.max - now.min);
+  (*volume)["offset"_key] = as_floats({from.x + (now.min.x + now.max.x - was.min.x - was.max.x) * 0.5f,
+      from.y + (now.min.y + now.max.y - was.min.y - was.max.y) * 0.5f, from.z + now.min.z - was.min.z});
+}
+
+void commit_cull_volume_drag(gizmo_drag_state& state, context& gs) {
+  state.handle = gizmo_handle::none;
+  object* obj = resolve_object(gs, state.target);
+  auto* volume = obj ? cull_volume_of(*obj) : nullptr;
+  if (!volume || !gs.editor_manager)
+    return;
+  editor_manager& em = *gs.editor_manager;
+  const vec3 size = volume->size(), offset = volume->offset();
+  const auto differs = [](const vec3& a, const vec3& b) {
+    return changed(a.x, b.x) || changed(a.y, b.y) || changed(a.z, b.z);
+  };
+  const bool resized = differs(size, state.box_start_size), moved = differs(offset, state.box_start_offset);
+  // The commands record the pre-drag values as their undo state.
+  (*volume)["size"_key] = as_floats(state.box_start_size);
+  (*volume)["offset"_key] = as_floats(state.box_start_offset);
+  if (!resized && !moved)
+    return;
+  const bool grouped = em.begin_group("Edit cull volume");
+  const auto set = [&](key_t name, const vec3& v) {
+    dynamic value;
+    value[name] = as_floats(v);
+    em.execute(gs, std::make_unique<set_field_command>(state.target, name, std::move(value), "CullVolumeComponent"_key));
+  };
+  if (resized)
+    set("size"_key, size);
+  if (moved)
+    set("offset"_key, offset);
   if (grouped)
     em.end_group();
 }
