@@ -1585,14 +1585,18 @@ What was decided or came out differently:
   view or a viewer changed: under 0.2 ms for 122 x 72 texels (a 1920 x 1080 view of
   32-unit cells at zoom 1), 4.3 ms at its limit of 512 x 512. Left as it is.
 - **GPU-5:** the aux pass is not packed (it was optional: it is one draw).
-- **CPU-6:** `sprite_component` went from 1,048 to 576 bytes. Measured as the
-  review did (memory of 20,000 objects less that of 1,000), an object took 19.8 KB
-  before and 20.3 KB with the first version of REN-3, whose kept items cost more
-  than the smaller sprite saved. The large part is since kept only for sprites
-  that were drawn; the new total is still to be measured. `position` and `scale`
-  could not become plain floats: bison has no adaptor that keeps a field outside
-  its field map, so that part needs a bison change (D3).
-  `tests/bench/test_frame_counts.cpp` fails when an object grows past its budget.
+- **CPU-6:** `sprite_component` went from 1,048 to 576 bytes. With what REN-3
+  keeps (72 bytes per sprite, 184 more once it was drawn), an object has 434 bytes
+  less on the heap: 264.8 to 256.2 MB in all for `st_20k_ysort`. The process does
+  not shrink with it: measured as the review did it stays at 19.8 to 19.9 KB per
+  object, since the allocator keeps what loading the scene freed. `position` and
+  `scale` could not become plain floats: bison has no adaptor that keeps a field
+  outside its field map, so that part needs a bison change (D3).
+  A trap found on the way: `findField()` stores a class's default in the
+  object the first time a field that was never set is read, about 200 bytes. Do
+  not read a field of every object when only the visible ones need it.
+  `tests/bench/test_frame_counts.cpp` fails when an object grows past 8,000 bytes
+  (7,864 now; the test counts less than a loaded scene has).
 - **CPU-8, CLN-4:** `render_viewport_deferred()` is about 110 lines; its stack
   frame went from 13 KB to 5.8 KB.
 - **AST-3:** contents are swapped by an atomic pointer (`published<T>`), not at the

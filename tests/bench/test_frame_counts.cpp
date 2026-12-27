@@ -219,7 +219,7 @@ TEST(MemoryPerObjectTest, AnObjectWithAPoseAndASpriteStaysWithinItsBudget) {
   std::printf("%zu bytes per object; sprite_component %zu, pose_component %zu\n", each,
       sizeof(genie::sprite_component), sizeof(genie::pose_component));
 #if defined(__GLIBCXX__) && !defined(_GLIBCXX_DEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-  EXPECT_LE(each, size_t{8800}); // of this standard library; others differ
+  EXPECT_LE(each, size_t{8000}); // 7,864 with this standard library; others differ
   EXPECT_LE(sizeof(genie::sprite_component), size_t{600});
 #endif
 }
