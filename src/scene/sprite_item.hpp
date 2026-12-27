@@ -32,11 +32,12 @@ struct item_placement {
   vec2 floor{0.0f, 0.0f};      ///< The pose's `"sort_offset"`.
   float height = 0.0f;         ///< `placed_height()`.
   vec2 root_point{0.0f, 0.0f}; ///< The root's `sort_point()`.
-  std::int32_t root_order = 0; ///< The root pose's `"sort_order"`.
+  std::int32_t root_order = 0; ///< The root pose's `"sort_order"`; see `read_order()`.
   std::uint32_t root_id = 0;
   /// The root's sort point depends on the view (a tile sprite): ask
   /// `group_key()`.
   bool root_turns = false;
+  bool ordered = false; ///< `root_order` was read.
 };
 
 /// @brief What the sprite shows: read when it is drawn and something changed
@@ -65,8 +66,12 @@ struct sprite_item {
   const item_surface& surface;
 };
 
-/// @brief Reads @p obj's placement from its fields.
+/// @brief Reads @p obj's placement from its fields, all but `root_order`.
 item_placement read_placement(object& obj);
+
+/// @brief Reads `root_order`, for sprites in view only: reading a field that
+///        was never set stores its default in the object, about 200 bytes.
+void read_order(item_placement& at);
 
 /// @brief Reads what the sprite of @p obj shows in @p view.
 item_surface read_surface(object& obj, asset_manager& assets, const view_2d& view);

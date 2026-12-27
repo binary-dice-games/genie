@@ -385,7 +385,12 @@ class layer : public bison::cloneable_dynamic<layer> {
 
   /// @brief Where the sprite @p index (`mesh_cell_ref::item`) stands, as of
   ///        the last `rebuild_quad_tree()`.
-  const item_placement& placement(std::uint32_t index) const { return placements_[index].at; }
+  const item_placement& placement(std::uint32_t index) const {
+    item_placement& at = placements_[index].at;
+    if (!at.ordered)
+      read_order(at);
+    return at;
+  }
 
   /// @brief Sprite @p index with its surface as @p view shows it, read again
   ///        only when something changed it. With `checks_sprite_items()` both
@@ -459,7 +464,7 @@ class layer : public bison::cloneable_dynamic<layer> {
     std::uint64_t epoch = 0; ///< `surface_epoch_` when it was read; 0: never, or changed since.
     int turn = -1;           ///< The view turn it was read for.
   };
-  std::vector<kept_placement> placements_;
+  mutable std::vector<kept_placement> placements_;
   std::vector<std::uint32_t> free_placements_;
   std::deque<kept_surface> surfaces_; ///< Only of sprites that were drawn: they are large.
   std::vector<std::uint32_t> free_surfaces_;

@@ -460,7 +460,9 @@ sprite_item layer::surfaced_item(std::uint32_t index, asset_manager& assets, con
     kept.epoch = found ? surface_epoch_ : 0;
   }
   if (checks_sprite_items()) {
-    std::string what = difference(place.at, read_placement(obj));
+    item_placement now = read_placement(obj);
+    read_order(now);
+    std::string what = difference(placement(index), now);
     if (what.empty())
       what = difference(surface, read_surface(obj, assets, view));
     if (!what.empty())

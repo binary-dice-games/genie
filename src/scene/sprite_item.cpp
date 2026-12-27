@@ -27,12 +27,16 @@ item_placement read_placement(object& obj) {
     out.floor = pose->sort_offset();
   out.height = placed_height(obj);
   out.root_id = out.root->id().id;
-  if (const auto* pose = out.root->pose())
-    out.root_order = pose->sort_order();
   out.root_turns = out.root->component_as<tilemap_component>() != nullptr;
   if (!out.root_turns)
     out.root_point = sort_point(*out.root);
   return out;
+}
+
+void read_order(item_placement& at) {
+  const auto* pose = at.root->pose();
+  at.root_order = pose ? pose->sort_order() : 0;
+  at.ordered = true;
 }
 
 item_surface read_surface(object& obj, asset_manager& assets, const view_2d& view) {
