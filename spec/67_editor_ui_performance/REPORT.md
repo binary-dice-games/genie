@@ -50,7 +50,9 @@ A built game does not run the editor panels at all (UI-10).
 - The editor ran headless in a 4-core container without a GPU, `sdl3_gl`
   backend, RelWithDebInfo, 1600x900 window, default panel layout.
 - `GALLIUM_NOOP=true` makes the software GL driver skip drawing pixels. Without
-  it `ui_submit` takes about 15 ms of pixel work that a GPU would do.
+  it `ui_submit` takes about 15 ms of pixel work that a GPU would do. Only use
+  it on a copy of a project: the editor saves the thumbnails it renders, and
+  these are garbage in this mode.
 - Frame numbers are the median `work` of the Performance panel's own data
   (`get_performance_stats`) in play mode. Repeated runs differ by about 10%;
   the Log case, which changes while it is measured, varies more.

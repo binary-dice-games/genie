@@ -14,6 +14,8 @@ CASE is scene[:opt,opt..], options:
 "panels" is the average time per frame of panel refreshes (editor_panels).
 GALLIUM_NOOP=true makes Mesa skip rasterization: without a GPU, ui_submit is
 otherwise mostly llvmpipe drawing pixels. Leave it out for --shot.
+Use a copy of the project: thumbnails the editor renders in that mode are
+garbage (striped tiles in the Assets panel), and they are saved in resources/.
 With a binary built from prototypes/, WISH_EDP=<mask> switches the changes on
 and EDT=1 also prints how long the panel refreshes took.
 --perf <perf binary> --perfout F records a profile (CG=1: with call graphs).
