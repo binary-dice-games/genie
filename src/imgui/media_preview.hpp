@@ -49,7 +49,7 @@ void render_audio_preview(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
 /// @brief Draws a `VideoPreview`: the video, still on its first frame until
-///        played, and its controls.
+///        played, a slider of the position in it and its controls.
 void render_video_preview(
     bdg::wish::imgui_renderer& r, const bdg::wish::ui_element& node, const bdg::wish::context& s);
 
@@ -94,6 +94,20 @@ class media_preview {
   void set_video_muted(bool muted) { video_muted_ = muted; }
   bool video_muted() const { return video_muted_; }
   bool video_playing() const;
+  /// @brief Length of the video in seconds; 0 while it is being measured.
+  double video_duration() const { return video_duration_; }
+  /// @brief Where the video is, in seconds: the position sought, else that of
+  ///        the frame shown.
+  double video_position() const { return video_seek_ ? *video_seek_ : video_position_; }
+  /**
+   * @brief Goes to @p seconds. A playing video plays on from there, a paused
+   *        one shows that frame.
+   * @param held  More positions follow (a slider being dragged): the video
+   *              stands still until end_video_seek().
+   */
+  void seek_video(double seconds, bool held = false);
+  /// @brief The last seek_video() with `held` was the final position.
+  void end_video_seek() { video_scrubbing_ = false; }
   /// @brief The current frame; null until there is one.
   ImTextureID video_picture() const { return video_picture_; }
   /// @brief Size of the current frame in pixels; 0 until there is one.
@@ -121,6 +135,14 @@ class media_preview {
 
   std::string video_path_;
   int video_frame_ = -1;
+  double video_duration_ = 0.0;
+  std::shared_ptr<std::atomic<bool>> duration_cancel_;
+  std::future<double> duration_job_;
+  double video_position_ = 0.0;
+  std::optional<double> video_seek_; ///< Not yet started.
+  double video_last_seek_ = -1.0;    ///< Latest position asked for while dragging.
+  bool video_scrubbing_ = false;
+  bool video_resume_ = false; ///< Play on when the frame sought is there.
   std::unique_ptr<video_player> video_;
   bool video_muted_ = false;
   bool video_failed_ = false;

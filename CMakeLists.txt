@@ -209,7 +209,11 @@ enable_language(C)
 if(TRUE)
   file(GLOB_RECURSE genie_pocketpy_sources CONFIGURE_DEPENDS
       ${CMAKE_SOURCE_DIR}/extern/pocketpy/src/*.c)
+  # Replaced by pocketpy_heap.c, which includes both.
+  list(FILTER genie_pocketpy_sources
+      EXCLUDE REGEX "interpreter/(heap|objectpool)\\.c$")
   set(genie_pocketpy_genie_sources
+      ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_heap.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_sandbox.c
       ${CMAKE_SOURCE_DIR}/src/scripting/pocketpy_alloc.cpp)
   if(GENIE_ENABLE_SCRIPT_DEBUGGER)

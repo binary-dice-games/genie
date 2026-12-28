@@ -45,7 +45,7 @@ namespace fs = std::filesystem;
 json asset_info_summary(tool_context& tc, const std::string& rel) {
   if (!tc.ctx.asset_manager || tc.ctx.asset_manager->source_dir().empty())
     return nullptr;
-  auto file = md::resolve_info_path(tc.ctx.asset_manager->source_dir(), md::split_address(rel).path);
+  auto file = md::resolve_info_path(tc.ctx.asset_manager->sources(), md::split_address(rel).path);
   if (!file)
     return nullptr;
   try {
@@ -61,7 +61,7 @@ json asset_info_summary(tool_context& tc, const std::string& rel) {
 json folder_info_summary(tool_context& tc, const std::string& folder) {
   if (!tc.ctx.asset_manager || tc.ctx.asset_manager->source_dir().empty())
     return nullptr;
-  auto file = md::folder_info_path(tc.ctx.asset_manager->source_dir(), folder);
+  auto file = md::folder_info_path(tc.ctx.asset_manager->sources(), folder);
   if (!file)
     return nullptr;
   try {
@@ -131,6 +131,11 @@ std::string lower(std::string s) {
 
 fs::path source_dir_of(tool_context& tc) {
   return tc.ctx.asset_manager ? tc.ctx.asset_manager->source_dir() : fs::path{};
+}
+
+/// The source assets with the project's external folders.
+source_tree sources_of(tool_context& tc) {
+  return tc.ctx.asset_manager ? tc.ctx.asset_manager->sources() : source_tree{};
 }
 
 // ── object / layer / scene info ──────────────────────────────────────────────
@@ -259,7 +264,7 @@ json get_info(tool_context& tc, const json& a) {
   switch (t.kind) {
   case target_kind::asset: {
     auto addr = md::split_address(t.asset);
-    auto file = md::resolve_info_path(source_dir_of(tc), addr.path);
+    auto file = md::resolve_info_path(sources_of(tc), addr.path);
     json out = {{"address", t.asset}, {"writable", file.has_value()}};
     if (!file) {
       out["hint"] = "this asset has no .meta file, so it cannot hold info";
@@ -332,7 +337,7 @@ json set_info_for(tool_context& tc, const target& t, const json& patch) {
     switch (t.kind) {
     case target_kind::asset: {
       auto addr = md::split_address(t.asset);
-      auto file = md::resolve_info_path(source_dir_of(tc), addr.path);
+      auto file = md::resolve_info_path(sources_of(tc), addr.path);
       if (!file)
         throw tool_error("not_supported", "'" + addr.path + "' has no .meta file, so it cannot hold info",
             "add a .meta for it in the project's assets folder");
@@ -498,22 +503,17 @@ struct entity {
 };
 
 void collect_assets(tool_context& tc, std::vector<entity>& out) {
-  fs::path root = source_dir_of(tc);
-  std::error_code ec;
-  if (root.empty() || !fs::is_directory(root, ec))
-    return;
-  for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
-       !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-    if (!it->is_regular_file(ec) || it->path().extension() != ".meta")
-      continue;
-    fs::path rel = fs::relative(it->path(), root, ec);
+  sources_of(tc).for_each_file([&](const fs::path& file, const std::string& file_rel) {
+    if (file.extension() != ".meta")
+      return;
+    fs::path rel{file_rel};
     rel.replace_extension();
     entity e;
     e.kind = "asset";
     e.path = rel.generic_string();
     e.address = e.path;
     e.name = rel.stem().string();
-    fs::path info_file = it->path();
+    fs::path info_file = file;
     info_file.replace_extension(".info");
     std::string err;
     md::asset_info info = read_sidecar(info_file, &err);
@@ -527,7 +527,7 @@ void collect_assets(tool_context& tc, std::vector<entity>& out) {
       e.tags.insert(e.tags.end(), p.tags.begin(), p.tags.end());
     }
     out.push_back(std::move(e));
-  }
+  });
 }
 
 void collect_scene(tool_context& tc, const scene_handle& sc, std::vector<entity>& out) {

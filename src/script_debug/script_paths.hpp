@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/scripting/script_debugger.hpp"
 
 #include <nlohmann/json.hpp>
@@ -29,12 +30,12 @@ namespace bdg::genie {
  */
 class project_script_paths : public script_debug_paths {
  public:
-  /// @param source_dir   The project's `assets/` folder (may be empty).
+  /// @param sources      The project's source assets (may be empty).
   /// @param resource_dir The session's baked resource folder (may be empty).
   /// @param read_source  Returns a script's text by asset path (for
   ///                     sources with no file).
   project_script_paths(
-      std::filesystem::path source_dir,
+      source_tree sources,
       std::filesystem::path resource_dir,
       std::function<std::optional<std::string>(const std::string&)> read_source);
 
@@ -51,7 +52,7 @@ class project_script_paths : public script_debug_paths {
                                          const std::string& path) const;
 
   std::mutex mutex_;
-  std::filesystem::path source_dir_;
+  source_tree sources_;
   std::filesystem::path resource_dir_;
   std::filesystem::path client_assets_;
   std::function<std::optional<std::string>(const std::string&)> read_source_;

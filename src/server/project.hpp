@@ -8,6 +8,7 @@
 #pragma once
 
 #include "src/bison/bison_object.hpp"
+#include "src/source_tree/source_tree.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -41,6 +42,9 @@ struct project {
   std::string startup_scene;           ///< `"startup_scene"`, resource-relative.
   std::filesystem::path assets_dir;    ///< `"assets_dir"` (default `assets`).
   std::filesystem::path resources_dir; ///< `"resources_dir"` (default `resources`).
+  /// `"folders"`: external source folders, each mounted as a top-level folder
+  /// of the assets (empty for a packaged project).
+  std::vector<source_folder> folders;
   std::vector<std::string> input_maps; ///< `"input_maps"`, resource-relative.
   bison::dynamic_ptr settings;         ///< `"settings"`, a `genie::config` layer (never null).
   /// `"startup_package"`: package mounted at launch (spec/36_asset_packages
@@ -52,6 +56,9 @@ struct project {
   /// `"packages_url"` (or `--packages_url`): where a built player downloads
   /// packages missing from @ref packages_dir; empty: none are downloaded.
   std::string packages_url;
+
+  /// @brief The source assets: @ref assets_dir with @ref folders.
+  source_tree sources() const { return {assets_dir, folders}; }
 
   /// @brief The build's catalog file, `packages_dir / "catalog.json"`.
   std::filesystem::path catalog_file() const { return packages_dir / "catalog.json"; }
@@ -66,7 +73,8 @@ struct project {
    * @throws std::runtime_error naming the file (and key, where one is at
    *         fault) when the manifest is missing or not a JSON object, a
    *         key has the wrong type, `"format"` is newer than
-   *         `kProjectFormat`, `"startup_scene"` is missing, or the startup
+   *         `kProjectFormat`, `"startup_scene"` is missing, a `"folders"`
+   *         entry is invalid (see parse_source_folders()), or the startup
    *         scene exists neither as a source asset nor as a baked resource
    *         (for a `"packaged"` project: when its catalog is missing).
    */

@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/extensions/extension.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/mcp/mcp_service.hpp"
@@ -85,8 +86,8 @@ class server : public wish::server {
   /// @brief Directory of source assets (`assets/`) the editor rewrites and
   ///        rebakes when a baked asset is edited (see
   ///        `asset_manager::set_source_dir()`). Call before sessions start.
-  void set_assets_dir(std::filesystem::path dir, std::filesystem::path processor = {}) {
-    assets_dir_ = std::move(dir);
+  void set_assets_dir(source_tree sources, std::filesystem::path processor = {}) {
+    assets_ = std::move(sources);
     processor_path_ = std::move(processor);
   }
 
@@ -239,7 +240,7 @@ class server : public wish::server {
   void on_session_destroyed(wish::context& s) override;
 
  private:
-  std::filesystem::path assets_dir_;
+  source_tree assets_;
   std::filesystem::path processor_path_;
   bool import_on_open_ = false;
   std::optional<genie::project> project_;

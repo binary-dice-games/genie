@@ -84,6 +84,12 @@ struct ogg_video_decoder::impl {
   int video_headers_to_skip = 0;
   int audio_headers_to_skip = 0;
 
+  // Left by seek(): the picture the decoder holds is the next frame, and
+  // `held_audio` the start of the next audio block.
+  bool frame_held = false;
+  double held_pts = 0.0;
+  std::vector<float> held_audio;
+
   impl() {
     ogg_sync_init(&sync);
     th_info_init(&theora_info);
@@ -239,6 +245,11 @@ struct ogg_video_decoder::impl {
   bool buffered_audio(std::vector<float>& pcm) {
     if (!vorbis_ready)
       return false;
+    if (!held_audio.empty()) {
+      pcm = std::move(held_audio);
+      held_audio.clear();
+      return true;
+    }
     ogg_packet packet;
     for (;;) {
       float** planes = nullptr;
@@ -266,6 +277,12 @@ struct ogg_video_decoder::impl {
 
   /// The next video frame from the packets already buffered, if any.
   bool buffered_video(video_frame& frame) {
+    if (frame_held) {
+      frame_held = false;
+      convert_frame(frame);
+      frame.pts_seconds = held_pts;
+      return true;
+    }
     ogg_packet packet;
     for (;;) {
       const int r = ogg_stream_packetout(&video_stream, &packet);
@@ -286,6 +303,21 @@ struct ogg_video_decoder::impl {
       const ogg_int64_t index = th_granule_frame(theora_dec, granule);
       frame.pts_seconds = index >= 0 ? static_cast<double>(index) * frame_duration() : 0.0;
       return true;
+    }
+  }
+
+  /// The next video data packet, reading pages as needed; false at the end.
+  bool next_video_packet(ogg_packet& packet) {
+    for (;;) {
+      const int r = ogg_stream_packetout(&video_stream, &packet);
+      if (r == 0) {
+        if (!next_page())
+          return false;
+      } else if (r > 0) {
+        if (video_headers_to_skip == 0)
+          return true;
+        --video_headers_to_skip;
+      }
     }
   }
 
@@ -391,6 +423,7 @@ ogg_video_decoder::result ogg_video_decoder::read_video(video_frame& frame) {
 void ogg_video_decoder::discard_audio() {
   impl& d = *impl_;
   ogg_packet packet;
+  d.held_audio.clear();
   if (d.audio_active)
     while (ogg_stream_packetout(&d.audio_stream, &packet) != 0) {
       if (d.audio_headers_to_skip > 0)
@@ -402,6 +435,8 @@ bool ogg_video_decoder::rewind() {
   impl& d = *impl_;
   if (!d.theora_dec || !d.reader->seek(0))
     return false;
+  d.frame_held = false;
+  d.held_audio.clear();
   ogg_sync_reset(&d.sync);
   ogg_stream_reset(&d.video_stream);
   d.video_headers_to_skip = kHeaderPackets;
@@ -413,6 +448,83 @@ bool ogg_video_decoder::rewind() {
     vorbis_synthesis_restart(&d.vorbis_dsp);
   }
   return d.theora_dec != nullptr;
+}
+
+bool ogg_video_decoder::seek(double seconds, const std::atomic<bool>* cancel) {
+  if (!rewind())
+    return false;
+  impl& d = *impl_;
+  const auto cancelled = [cancel] { return cancel && cancel->load(std::memory_order_relaxed); };
+  seconds = std::max(seconds, 0.0);
+  const auto target = static_cast<std::int64_t>(seconds / d.frame_duration() + 1e-6);
+
+  // Audio before the target is decoded and thrown away as it is met, so it
+  // does not pile up while the video packets are walked.
+  const std::size_t channels = audio_channels();
+  const auto audio_target = static_cast<std::int64_t>(seconds * audio_sample_rate());
+  std::int64_t audio_at = 0;
+  std::vector<float> pcm;
+  const auto skip_audio = [&] {
+    while (audio_at < audio_target && d.buffered_audio(pcm)) {
+      const auto n = static_cast<std::int64_t>(pcm.size() / channels);
+      if (audio_at + n > audio_target)
+        d.held_audio.assign(pcm.begin() + static_cast<std::ptrdiff_t>((audio_target - audio_at) * channels), pcm.end());
+      audio_at += n;
+    }
+  };
+
+  // The packets from the last keyframe on: what the target is built from.
+  std::vector<std::vector<unsigned char>> group;
+  std::int64_t group_start = 0;
+  std::int64_t index = 0;
+  ogg_packet packet;
+  for (; index <= target && d.next_video_packet(packet); ++index) {
+    if (cancelled())
+      return false;
+    if (th_packet_iskeyframe(&packet) == 1) {
+      group.clear();
+      group_start = index;
+    }
+    group.emplace_back(packet.packet, packet.packet + packet.bytes);
+    skip_audio();
+  }
+  while (d.vorbis_ready && audio_at < audio_target && !cancelled() && d.next_page())
+    skip_audio();
+
+  if (!group.empty()) {
+    // Tell the decoder which frame comes next, so later timestamps are right.
+    // Streams of 3.2.1 and later count frames from 1 in the granule position.
+    const ogg_int64_t bias = -th_granule_frame(d.theora_dec, 0);
+    ogg_int64_t granule = (group_start + bias) << d.theora_info.keyframe_granule_shift;
+    th_decode_ctl(d.theora_dec, TH_DECCTL_SET_GRANPOS, &granule, sizeof(granule));
+    for (auto& bytes : group) {
+      if (cancelled())
+        return false;
+      ogg_packet copy{};
+      copy.packet = bytes.data();
+      copy.bytes = static_cast<long>(bytes.size());
+      copy.granulepos = -1;
+      th_decode_packetin(d.theora_dec, &copy, nullptr);
+    }
+    d.frame_held = true;
+    d.held_pts = static_cast<double>(index - 1) * d.frame_duration();
+  }
+  return !cancelled();
+}
+
+double ogg_video_decoder::scan_duration(const std::atomic<bool>* cancel) {
+  impl& d = *impl_;
+  if (!d.theora_dec)
+    return 0.0;
+  std::int64_t frames = 0;
+  ogg_packet packet;
+  while (d.next_video_packet(packet)) {
+    if (cancel && cancel->load(std::memory_order_relaxed))
+      return 0.0;
+    ++frames;
+    discard_audio();
+  }
+  return static_cast<double>(frames) * d.frame_duration();
 }
 
 } // namespace bdg::genie

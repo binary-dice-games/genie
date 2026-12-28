@@ -23,10 +23,10 @@ namespace bdg::genie::mcp {
 
 namespace {
 
-std::filesystem::path assets_dir_of(tool_context& tc) {
+source_tree assets_of(tool_context& tc) {
   if (!tc.ctx.asset_manager || tc.ctx.asset_manager->source_dir().empty())
     throw tool_error("not_supported", "this session has no asset source directory");
-  return tc.ctx.asset_manager->source_dir();
+  return tc.ctx.asset_manager->sources();
 }
 
 /// The bare key of "$$KEY" or "KEY".
@@ -51,7 +51,7 @@ std::string default_language(tool_context& tc) {
 }
 
 json list_strings(tool_context& tc, const json& a) {
-  const auto sources = find_string_sources(assets_dir_of(tc));
+  const auto sources = find_string_sources(assets_of(tc));
   const std::string def = default_language(tc);
   const std::string language = a.value("language", def);
   const std::string prefix = a.value("prefix", std::string{});
@@ -78,14 +78,14 @@ json list_strings(tool_context& tc, const json& a) {
   }
   json sources_json = json::array();
   for (const auto& s : sources)
-    sources_json.push_back({{"language", s.language}, {"file", s.file.lexically_relative(assets_dir_of(tc)).generic_string()}});
+    sources_json.push_back({{"language", s.language}, {"file", assets_of(tc).relative(s.file).generic_string()}});
   return {{"language", language}, {"default_language", def}, {"languages", languages_of(sources)},
       {"strings", entries}, {"sources", sources_json}};
 }
 
 json get_string(tool_context& tc, const json& a) {
   const std::string key = bare_key(a);
-  const auto sources = find_string_sources(assets_dir_of(tc));
+  const auto sources = find_string_sources(assets_of(tc));
   json values = json::object();
   for (const auto& language : languages_of(sources)) {
     const auto strings = read_language_strings(sources, language);
@@ -109,7 +109,7 @@ json set_string(tool_context& tc, const json& a) {
     value = a["value"].get<std::string>();
   std::unique_ptr<editor_command> cmd;
   try {
-    cmd = make_set_string_command(assets_dir_of(tc), language, key, value);
+    cmd = make_set_string_command(assets_of(tc), language, key, value);
   } catch (const std::runtime_error& e) {
     throw tool_error("not_found", e.what(), "Add the language's .lang file to the strings .meta sources first.");
   }

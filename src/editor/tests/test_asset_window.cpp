@@ -68,7 +68,7 @@ class AssetWindowTest : public test::GenieSessionTest {
   void write_file(const std::string& relative_path, const std::string& content = "x") {
     auto full = ctx_->resource_dir / relative_path;
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream(full) << content;
+    std::ofstream(full, std::ios::binary) << content;  // some fixtures are PNGs
   }
 
   // Instantiates AssetWindow (on_init() runs its first refresh_from_disk()
@@ -147,7 +147,7 @@ class AssetWindowTest : public test::GenieSessionTest {
         continue;
       if (path.compare(path.size() - caption_suffix.size(), caption_suffix.size(), caption_suffix) != 0)
         continue;
-      // Long captions are ellipsized; the tooltip keeps the full path
+      // The renderer ellipsizes long captions; the tooltip has the full path
       // (first line: a described asset adds its description below).
       std::string tip = elem->get_as<std::string>("tooltip"_key, "");
       tip = tip.substr(0, tip.find('\n'));
@@ -365,6 +365,25 @@ TEST_F(AssetWindowTest, ClickingAnAnimTileSelectsItForTheInspector) {
   ASSERT_TRUE(picked.has_value());
   EXPECT_EQ(picked->first, "AnimationAsset");
   EXPECT_EQ(picked->second, "animations/Hero.anim");
+}
+
+// The renderer cuts a caption by its measured width, so the window hands it
+// the whole name and the cell's width.
+TEST_F(AssetWindowTest, CaptionsKeepTheWholeNameForTheRendererToEllipsize) {
+  const std::string name = "a_very_long_font_file_name_indeed.ttf";
+  write_file("fonts/" + name, "x");
+  instantiate_window();
+  open_folder("fonts");
+
+  wish::ui_element_ptr caption;
+  for (const auto& [path, elem] : ctx_->ui_objects)
+    if (elem && path.size() > 8 && path.compare(path.size() - 8, 8, ".caption") == 0 &&
+        elem->get_as<std::string>("tooltip"_key, "") == "fonts/" + name)
+      caption = elem;
+  ASSERT_TRUE(caption);
+  EXPECT_EQ(caption->get_as<std::string>("label"_key, ""), name);
+  EXPECT_TRUE(caption->get_as<bool>("ellipsis"_key, false));
+  EXPECT_GT(caption->get_as<float>("width"_key, 0.0f), 0.0f);
 }
 
 TEST_F(AssetWindowTest, ClickingACaptionSelectsTheFileAndFontsAreDraggable) {

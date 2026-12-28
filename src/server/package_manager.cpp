@@ -42,10 +42,10 @@ package_manager::~package_manager() {
 void package_manager::configure(const project& p) {
   if (!p.packaged) {
     package_lookup lookup;
-    lookup.refresh(p.assets_dir, p.resources_dir);
+    lookup.refresh(p.sources(), p.resources_dir);
     auto s = state_.wlock();
     s->lookup = std::move(lookup);
-    s->assets_dir = p.assets_dir;
+    s->assets = p.sources();
     s->resources_dir = p.resources_dir;
     s->startup_package = p.startup_package;
     if (!p.assets_dir.empty() && !p.root.empty())
@@ -344,12 +344,13 @@ std::vector<std::string> package_manager::visible_set_of(
 }
 
 void package_manager::refresh_declarations() {
-  std::filesystem::path assets, resources;
+  source_tree assets;
+  std::filesystem::path resources;
   {
     auto s = state_.rlock();
     if (s->packaged || !s->lookup)
       return;
-    assets = s->assets_dir;
+    assets = s->assets;
     resources = s->resources_dir;
   }
   package_lookup lookup;

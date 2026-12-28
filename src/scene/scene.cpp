@@ -21,6 +21,7 @@
 #include <context/file_service.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <set>
 #include <stdexcept>
@@ -28,6 +29,11 @@
 #include <vector>
 
 namespace bdg::genie {
+
+std::uint64_t scene::next_serial() {
+  static std::atomic<std::uint64_t> next{1};
+  return next.fetch_add(1, std::memory_order_relaxed);
+}
 
 using namespace bdg::bison;
 

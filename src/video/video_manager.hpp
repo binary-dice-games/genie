@@ -123,6 +123,7 @@ class video_manager : public bison::dynamic {
     /// normal-map channel, sharing `width`/`height` with `rgba_pixels`
     /// (every channel_layout's grid cells are equal-sized).
     const std::uint8_t* normal_pixels = nullptr;
+    double pts_seconds = 0.0; ///< Where in the video `rgba_pixels` is.
   };
 
   /// @brief The frame most recently selected by `tick()`'s AV-sync
@@ -131,6 +132,11 @@ class video_manager : public bison::dynamic {
   ///         currently tracked, or its decode thread hasn't produced a
   ///         first frame yet.
   frame_view current_frame(bison::key_t object_id) const;
+
+  /// @brief Makes the next start or restart of @p object_id's track (a
+  ///        `play()` of its component) begin at @p seconds instead of 0. Used
+  ///        once.
+  void set_start_time(bison::key_t object_id, double seconds);
 
   /// @brief Appends each playing video's decoded frames (queued and shown),
   ///        for the performance panel's memory report.

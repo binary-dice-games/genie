@@ -366,6 +366,9 @@ confirmation dialog). The `ui_manager` keeps a **panel stack** per canvas.
 | `"pause_game"` | `bool` | `false` | While open, the session's game time scale is 0 (section 9.5; UI runs on unscaled time). |
 | `"open_sound"`, `"close_sound"` | asset path | `""` | |
 
+The stacks, like all of `ui_manager`'s state about a scene, are kept while that
+scene is loaded and dropped (resuming a paused game) once it is unloaded.
+
 Methods (`Scriptable`): `open()`, `close()`, `is_open()`. Events:
 `ui_panel_opened`, `ui_panel_closed`. Opening a panel that is already in the
 stack pops back to it.

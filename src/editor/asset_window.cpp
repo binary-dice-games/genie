@@ -115,13 +115,6 @@ void show_world_of(editor_manager& em, const std::string& asset_class, const std
     em.set_world_path(path);
 }
 
-/// @brief @p text cut to about @p max_chars with an ellipsis.
-std::string ellipsize(const std::string& text, size_t max_chars) {
-  if (text.size() <= max_chars || max_chars < 4)
-    return text;
-  return text.substr(0, max_chars - 3) + "...";
-}
-
 // Mirrors wish's context.cpp: `populate_resource_dir()` always extracts
 // wish's own embedded assets (icons, fonts, the web renderer's static
 // files) to `resource_dir / "res"`, for every session, regardless of
@@ -373,15 +366,11 @@ std::string without_extensions(const std::string& path) {
 /// @brief The `.info` records of a source directory (spec/31).
 class info_reader {
  public:
-  explicit info_reader(std::filesystem::path source_dir) : source_dir_(std::move(source_dir)) {
-    if (source_dir_.empty())
-      return;
-    std::error_code ec;
-    std::filesystem::recursive_directory_iterator it(
-        source_dir_, std::filesystem::directory_options::skip_permission_denied, ec);
-    for (const std::filesystem::recursive_directory_iterator end; !ec && it != end; it.increment(ec))
-      if (it->path().extension() == ".info")
-        described_.insert(without_extensions(it->path().lexically_relative(source_dir_).generic_string()));
+  explicit info_reader(source_tree sources) : sources_(std::move(sources)) {
+    sources_.for_each_file([this](const std::filesystem::path& file, const std::string& rel) {
+      if (file.extension() == ".info")
+        described_.insert(without_extensions(rel));
+    });
   }
 
   /// @brief The record of @p resource, empty when it has none.
@@ -389,7 +378,7 @@ class info_reader {
     // Most assets have none: do not look for each one's source.
     if (!described_.count(without_extensions(resource)))
       return {};
-    const auto file = metadata::resolve_info_path(source_dir_, resource);
+    const auto file = metadata::resolve_info_path(sources_, resource);
     if (!file)
       return {};
     try {
@@ -400,12 +389,12 @@ class info_reader {
   }
 
  private:
-  std::filesystem::path source_dir_;
+  source_tree sources_;
   std::unordered_set<std::string> described_; ///< Sources with an `.info`, without extensions.
 };
 
-std::filesystem::path source_dir_of(const context& gs) {
-  return gs.asset_manager ? std::filesystem::path(gs.asset_manager->source_dir()) : std::filesystem::path{};
+source_tree sources_of(const context& gs) {
+  return gs.asset_manager ? gs.asset_manager->sources() : source_tree{};
 }
 
 } // namespace
@@ -500,7 +489,7 @@ void asset_window::on_init() {
   scan_ = std::make_shared<background_scan>();
   *scan_->window.wlock() = this;
   scan_->sync = sync_ctx_;
-  if (auto found = scan_disk(init_gs.resource_dir, source_dir_of(init_gs)))
+  if (auto found = scan_disk(init_gs.resource_dir, sources_of(init_gs)))
     show_disk(init_gs, std::move(*found));
   if (init_gs.asset_manager && init_gs.asset_manager->take_import_on_open())
     rebuild(init_gs, rebuild_scope::stale_imports);
@@ -518,9 +507,9 @@ void asset_window::refresh_from_disk(context& gs) {
     return;
   }
   scan_->running = true;
-  std::thread([scan = scan_, resource_dir = gs.resource_dir, source_dir = source_dir_of(gs)] {
+  std::thread([scan = scan_, resource_dir = gs.resource_dir, sources = sources_of(gs)] {
     for (bool again = true; again;) {
-      auto found = scan_disk(resource_dir, source_dir);
+      auto found = scan_disk(resource_dir, sources);
       auto sess = wish::context_wlock{*scan->sync};
       dispatch_scope scope{*sess};
       auto window = scan->window.wlock();
@@ -533,9 +522,9 @@ void asset_window::refresh_from_disk(context& gs) {
 }
 
 std::optional<asset_window::disk_state> asset_window::scan_disk(
-    const std::filesystem::path& resource_dir, const std::filesystem::path& source_dir) try {
+    const std::filesystem::path& resource_dir, const source_tree& sources) try {
   disk_state found;
-  const info_reader infos(source_dir);
+  const info_reader infos(sources);
   const auto describe = [&](asset_entry& entry, const metadata::asset_info& info) {
     if (!info.description.empty())
       entry.info_tip = "\n\n" + info.description;
@@ -678,7 +667,7 @@ std::optional<asset_window::disk_state> asset_window::scan_disk(
       if (paths.count(sidecar))
         entry.thumbnail_src = sidecar;
       if ((ext == "scene" || ext == "prefab" || ext == "ttf" || ext == "otf" || ext == "ogv" || ext == "postfx" ||
-           ext == "shader") && thumbnail_is_stale(resource_dir, rel_path) && thumbnail_wanted(source_dir, rel_path))
+           ext == "shader") && thumbnail_is_stale(resource_dir, rel_path) && thumbnail_wanted(sources, rel_path))
         found.stale_thumbnails.push_back(rel_path);
       // No assignable asset kind for a non-image file this iteration --
       // entry.drag_class stays empty (see the class doc comment).
@@ -760,7 +749,7 @@ std::filesystem::path asset_source_location(context& gs, const std::string& rela
   namespace fs = std::filesystem;
   std::error_code ec;
   if (gs.asset_manager && !gs.asset_manager->source_dir().empty() && !relative_path.empty()) {
-    const fs::path source = gs.asset_manager->source_dir();
+    const source_tree& source = gs.asset_manager->sources();
     std::string file = relative_path.substr(0, relative_path.find('#'));
     // A language's table is baked by the .meta of all languages.
     if (has_suffix(file, ".strings"))
@@ -770,7 +759,7 @@ std::filesystem::path asset_source_location(context& gs, const std::string& rela
     auto slash = file.rfind('/');
     std::string dir = slash == std::string::npos ? std::string{} : file.substr(0, slash + 1);
     std::string name = file.substr(slash == std::string::npos ? 0 : slash + 1);
-    const fs::path meta_path = source / (dir + name.substr(0, name.find('.')) + ".meta");
+    const fs::path meta_path = source.resolve(dir + name.substr(0, name.find('.')) + ".meta");
     std::string error;
     if (auto meta = toolchains::parse_asset_meta(meta_path, error); meta && !meta->sources.empty()) {
       fs::path src = meta_path.parent_path() / meta->sources.front().relative_path;
@@ -811,7 +800,7 @@ void asset_window::show_in_explorer(context& gs) {
 void asset_window::rebuild(context& gs, rebuild_scope scope) {
   if (!gs.asset_manager)
     return;
-  const auto source = gs.asset_manager->source_dir();
+  const source_tree source = gs.asset_manager->sources();
   const auto processor = gs.asset_manager->processor_path();
   if (source.empty() || processor.empty()) {
     log_warning(kLogAssets, "rebuild unavailable: no source asset directory / asset processor in this session");
@@ -840,7 +829,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   } else if (scope == rebuild_scope::modified) {
     if (gs.editor_manager)
       for (const auto& e : gs.editor_manager->unbaked_assets().pending())
-        filters.push_back(" --only_meta=\"" + e.meta.lexically_relative(source).generic_string() + "\"");
+        filters.push_back(" --only_meta=\"" + source.relative(e.meta).generic_string() + "\"");
     if (filters.empty())
       return;
   } else if (scope == rebuild_scope::meta) {
@@ -855,7 +844,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
       filter = " --only_meta=\"" + meta_rel + "\"";
     } else {
       std::string error;
-      auto meta = toolchains::parse_asset_meta(source / meta_rel, error);
+      auto meta = toolchains::parse_asset_meta(source.resolve(meta_rel), error);
       if (!meta || meta->toolchain.empty()) {
         log_warning(kLogAssets, "rebuild: " + selected_path_ + " has no source asset (" + error + ")");
         return;
@@ -876,17 +865,14 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   size_t expected = 0;
   {
     std::error_code ec;
-    std::filesystem::path root = source;
-    if (scope == rebuild_scope::folder && !current_folder_.empty())
-      root = source / current_folder_;
     if (scope == rebuild_scope::modified) {
       expected = filters.size();
     } else if (scope == rebuild_scope::selected || scope == rebuild_scope::meta) {
       expected = 1;
     } else if (scope != rebuild_scope::type && !imports_only) {
-      for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
-        if (it->path().extension() == ".meta")
-          ++expected;
+      source.for_each_file(
+          [&](const std::filesystem::path& file, const std::string&) { expected += file.extension() == ".meta"; },
+          scope == rebuild_scope::folder ? current_folder_ : std::string{});
     }
   }
 
@@ -901,7 +887,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   }
   std::vector<std::string> cmds;
   for (const auto& f : filters) {
-    std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.string() + "\" --output_dir=\"" +
+    std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.root().string() + "\" --output_dir=\"" +
         gs.resource_dir.string() + "\"" + project_flag + (imports_only ? "" : " --force") + f + " 2>&1";
 #ifdef _WIN32
     cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
@@ -1256,7 +1242,7 @@ void asset_window::rebuild_view(context& gs) {
   tiles_.clear();
   std::vector<wish::ui_element_ptr> boxes;
   const int32_t tile = tile_pixels();
-  const bool can_edit_files = !source_dir_of(gs).empty();
+  const bool can_edit_files = !sources_of(gs).empty();
   // The next tile: of a file or folder shown before, or a new one. The caller
   // sets every field that depends on more than its target.
   const auto next_tile = [&](const std::string& target, bool is_folder, const std::string& caption) -> tile_widgets& {
@@ -1385,6 +1371,8 @@ asset_window::tile_widgets asset_window::make_tile(const std::string& target, bo
   // Rebuild menu and the Inspector).
   t.caption = make_widget(is_folder ? "Label"_key : "Selectable"_key);
   (*t.caption)["tooltip"_key] = target;
+  // The renderer cuts a long name to the cell, by its measured width.
+  (*t.caption)["ellipsis"_key] = true;
   if (is_folder)
     folder_targets_[wish_id_of(t.thumb)] = target;
   else
@@ -1450,21 +1438,15 @@ int32_t asset_window::tile_pixels() const {
 }
 
 void asset_window::size_tile(const tile_widgets& t, int32_t tile) {
-  // ~9 px per glyph at the default font size keeps a caption inside its cell.
-  const auto caption_chars =
-      static_cast<size_t>(std::max(5, static_cast<int32_t>(static_cast<float>(tile + 4) / ui_px(9.0f))));
   (*t.box)["width"_key] = static_cast<float>(tile + 12);
   (*t.thumb)["width"_key] = tile;
   (*t.thumb)["height"_key] = tile;
   // Thumbnails, type icons and folder icons all fill the button.
   (*t.thumb)["icon_size"_key] = static_cast<float>(tile - 8);
-  const std::string caption = ellipsize(t.caption_text, caption_chars);
-  (*t.caption)["text"_key] = caption;
-  if (!t.is_folder) {
-    (*t.caption)["label"_key] = caption;
-    // An explicit width clips a long name to the cell.
-    (*t.caption)["width"_key] = static_cast<float>(tile + 8);
-  }
+  (*t.caption)["text"_key] = t.caption_text;
+  if (!t.is_folder)
+    (*t.caption)["label"_key] = t.caption_text;
+  (*t.caption)["width"_key] = static_cast<float>(tile + 8);
 }
 
 void asset_window::resize_tiles() {
@@ -1600,7 +1582,7 @@ void asset_window::create_new_asset(context& gs, const std::string& type) {
     return;
   }
   std::string error;
-  const auto meta = create_asset(gs.asset_manager->source_dir(), current_folder_, type, error);
+  const auto meta = create_asset(gs.asset_manager->sources(), current_folder_, type, error);
   if (!meta) {
     log_warning(kLogAssets, "new asset: " + error);
     return;
@@ -1614,7 +1596,7 @@ void asset_window::rename_file(context& gs, std::string path, const std::string&
   if (!gs.asset_manager)
     return;
   std::string error;
-  const auto meta = rename_asset(gs.asset_manager->source_dir(), gs.resource_dir, path, name, error);
+  const auto meta = rename_asset(gs.asset_manager->sources(), gs.resource_dir, path, name, error);
   if (!meta) {
     log_warning(kLogAssets, "rename " + path + ": " + error);
     return;
@@ -1630,7 +1612,7 @@ void asset_window::delete_file(context& gs, std::string path) {
   if (!gs.asset_manager)
     return;
   std::string error;
-  if (!delete_asset(gs.asset_manager->source_dir(), gs.resource_dir, path, error)) {
+  if (!delete_asset(gs.asset_manager->sources(), gs.resource_dir, path, error)) {
     log_warning(kLogAssets, "delete " + path + ": " + error);
     return;
   }

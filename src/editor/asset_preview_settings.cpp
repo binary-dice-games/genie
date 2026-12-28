@@ -109,7 +109,7 @@ asset_preview_settings parse_asset_preview(const std::string& meta_json, const s
 std::filesystem::path asset_preview_meta(const context& gs, const std::string& path) {
   if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
     return {};
-  return (std::filesystem::path(gs.asset_manager->source_dir()) / path).replace_extension(".meta");
+  return gs.asset_manager->sources().resolve(path).replace_extension(".meta");
 }
 
 asset_preview_settings read_asset_preview(const context& gs, const std::string& path, const std::string& base) {

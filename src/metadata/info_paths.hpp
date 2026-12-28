@@ -6,6 +6,8 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -29,9 +31,9 @@ asset_address split_address(const std::string& address);
  * returns `<stem>.info`. Absolute paths and `..` are rejected (nullopt).
  */
 std::optional<std::filesystem::path> resolve_info_path(
-    const std::filesystem::path& source_dir, const std::string& resource_path);
+    const source_tree& sources, const std::string& resource_path);
 
 /// @brief `<source_dir>/<folder>/_folder.info`, or nullopt for an unsafe folder.
-std::optional<std::filesystem::path> folder_info_path(const std::filesystem::path& source_dir, const std::string& folder);
+std::optional<std::filesystem::path> folder_info_path(const source_tree& sources, const std::string& folder);
 
 } // namespace bdg::genie::metadata

@@ -62,4 +62,6 @@ TEST(MemoryMonitor, RemembersWhatAHandleHolds) {
   EXPECT_TRUE(monitor.label_of(&handle).second.empty());
   monitor.label(&handle, memory_category::video, "intro.ogv");
   EXPECT_EQ(monitor.label_of(&handle), std::make_pair(memory_category::video, std::string{"intro.ogv"}));
+  monitor.forget(&handle);
+  EXPECT_TRUE(monitor.label_of(&handle).second.empty());
 }

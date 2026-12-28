@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/toolchains/toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
@@ -40,7 +41,7 @@ void register_scene_toolchain(toolchain_registry& registry);
  *         file cannot be written.
  */
 bool save_scene_source(
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::string& path,
     const std::string& text,
     std::string& error);

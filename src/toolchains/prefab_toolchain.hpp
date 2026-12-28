@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/toolchains/toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
@@ -51,7 +52,7 @@ void register_prefab_toolchain(toolchain_registry& registry);
  * @return false, with @p error set, if a file cannot be written.
  */
 bool save_prefab_source(
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::string& path,
     const std::string& text,
     std::string& error);
@@ -61,6 +62,6 @@ bool save_prefab_source(
  *        meta is a `"prefab"` one, so a deleted prefab does not come back
  *        at the next rebake. Missing files and unsafe paths are ignored.
  */
-void delete_prefab_source(const std::filesystem::path& source_dir, const std::string& path);
+void delete_prefab_source(const source_tree& sources, const std::string& path);
 
 } // namespace bdg::genie::toolchains

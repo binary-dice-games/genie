@@ -13,6 +13,7 @@
 
 #include "src/bison/bison_object.hpp"
 #include "src/bison/bison_sync.hpp"
+#include "src/source_tree/source_tree.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -180,10 +181,13 @@ class asset_manager : public bison::dynamic {
    *        the session has none -- editor edits then write baked files
    *        directly. Set once, right after the session is created.
    */
-  void set_source_dir(std::filesystem::path dir) { source_dir_ = std::move(dir); }
+  void set_source_dir(source_tree sources) { sources_ = std::move(sources); }
 
   /// @return The source-asset directory, or an empty path if unset.
-  const std::filesystem::path& source_dir() const { return source_dir_; }
+  const std::filesystem::path& source_dir() const { return sources_.root(); }
+  /// @brief The source assets, external folders included: resolve resource
+  ///        paths to source files through this.
+  const source_tree& sources() const { return sources_; }
 
   /**
    * @brief Makes the baked file at resource path @p path part of the project's
@@ -239,7 +243,7 @@ class asset_manager : public bison::dynamic {
 
  private:
   std::filesystem::path resource_dir_;
-  std::filesystem::path source_dir_;
+  source_tree sources_;
   std::filesystem::path processor_path_;
   bool import_on_open_ = false;
   /// Weak: the session's context owns this manager, so a strong reference

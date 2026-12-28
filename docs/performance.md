@@ -46,9 +46,26 @@ its legend entry to list that category's 15 largest consumers.
   drivers, engine objects) is **Other**.
 - **GPU memory** is what genie's renderer allocated; the driver's own use and
   the swapchain are not in it.
-- Sizes of audio streams, draw lists and buffers are estimates.
+- **Scripts** is the Python heap plus, per script, what the engine keeps for
+  its instances. Objects that scripts spawn are engine objects, so they count
+  as **Other**.
+- Sizes of audio streams, draw lists, buffers and script instances are
+  estimates.
+- **Other** follows the number of live objects (about 12 KB per simple sprite
+  object) and moves up and down a little as script garbage is collected. If it
+  keeps growing with the same objects, see
+  `spec/69_memory_management/REPORT.md`, section 7.
 
 Set a budget to see how much of it is left (the bar is then the budget).
+
+## Script garbage collection
+
+The "Script garbage collection" row is the time spent freeing what scripts no
+longer use. A collection spans several frames: one looks for the garbage, the
+next ones free it for about 0.5 ms each. If its maximum is high, scripts keep
+much data alive: the search takes about 1 ms per 10 MB of "Python heap" (see
+the memory section). A script that creates tens of thousands of objects in one
+frame can also start a search by itself, which counts as script time.
 
 ## Atlas coverage
 

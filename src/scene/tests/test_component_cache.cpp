@@ -11,7 +11,12 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 #include <memory>
+#include <string>
 
 using namespace bdg::bison;
 namespace genie = bdg::genie;
@@ -93,3 +98,38 @@ TEST_F(ComponentCacheTest, ACloneHasItsOwnAnswers) {
   EXPECT_EQ(copy->pose(), other.get());
   EXPECT_EQ(obj_->pose(), pose.get());
 }
+
+// ── Entries under ever-new keys (spec/69_memory_management section 3.1) ─────
+
+TEST_F(ComponentCacheTest, RemovedEntriesAreForgottenAndTheRestIsStillFound) {
+  auto kept = make<genie::pose_component>("PoseComponent");
+  obj_->set_component("PoseComponent"_key, erased(kept));
+  for (int i = 0; i < 100; ++i) {
+    const bdg::bison::key_t key{"Extra#" + std::to_string(i)};
+    genie::set_collection_entry(*obj_, "components"_key, key, erased(make<genie::pose_component>("PoseComponent")));
+    EXPECT_TRUE(genie::remove_collection_entry(*obj_, "components"_key, key));
+    EXPECT_EQ((*obj_)["components"_key].as<dynamic_ptr>()->findField(key), nullptr);
+  }
+  EXPECT_EQ(obj_->pose(), kept.get());
+}
+
+#if defined(__GLIBC__) && !defined(__SANITIZE_ADDRESS__)
+TEST_F(ComponentCacheTest, AddingAndRemovingEntriesKeepsNoMemory) {
+  auto in_use = [] {
+    const auto info = mallinfo2();
+    return info.uordblks + info.hblkhd;
+  };
+  auto comp = make<genie::pose_component>("PoseComponent");
+  auto churn = [&](std::uint32_t first, std::uint32_t count) {
+    for (std::uint32_t i = first; i < first + count; ++i) {
+      const bdg::bison::key_t key{0x80000000u + i};
+      genie::set_collection_entry(*obj_, "components"_key, key, erased(comp));
+      genie::remove_collection_entry(*obj_, "components"_key, key);
+    }
+  };
+  churn(1, 1000);
+  const auto before = in_use();
+  churn(2000, 50000);
+  EXPECT_LT(in_use(), before + (64u << 10));
+}
+#endif

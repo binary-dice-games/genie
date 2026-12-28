@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/baked/baked_input_map.hpp"
 #include "src/imgui/asset_preview.hpp"
 #include "src/assets/script_asset.hpp"
 #include "src/assets/asset_manager.hpp"
@@ -1302,6 +1303,31 @@ TEST_F(InspectorWindowTest, AStringTableNamesTheLangFileItIsMadeOf) {
       named |= line->get_as<std::string>("text"_key, "") == "Source: i18n/es.lang";
   EXPECT_TRUE(named);
   EXPECT_EQ(genie::asset_source_location(*ctx_, "i18n/es.strings", ""), assets / "i18n/es.lang");
+}
+
+TEST_F(InspectorWindowTest, ABakedInputMapIsShownAsJson) {
+  const auto bytes = genie::baked::encode_input_maps(genie::baked::input_maps_from_json(
+      R"({"action_maps":[{"name":"Menu","actions":[{"name":"MenuUp",
+          "bindings":[{"device":"keyboard","control":"up"}]}]}]})"));
+  std::ofstream(ctx_->resource_dir / "menu.inputmap", std::ios::binary)
+      .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  ctx_->editor_manager->select_asset("InputMapAsset", "menu.inputmap");
+  pump();
+  auto view = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(view);
+  EXPECT_EQ((*view)[dynamic::CLASS].as<bison::key_t>(), "TextEditor"_key);
+  EXPECT_EQ(view->get_as<std::string>("language"_key, ""), "json");
+  std::ifstream shown(ctx_->resource_dir / view->get_as<std::string>("file_path"_key, ""), std::ios::binary);
+  const std::string json{std::istreambuf_iterator<char>(shown), {}};
+  EXPECT_EQ(genie::baked::input_maps_from_json(json).at(0).actions.at(0).name, "MenuUp");
+
+  // One that cannot be decoded says so.
+  std::ofstream(ctx_->resource_dir / "bad.inputmap") << "not baked";
+  ctx_->editor_manager->select_asset("InputMapAsset", "bad.inputmap");
+  pump();
+  auto note = find_element("vbox.sections.preview.view");
+  ASSERT_TRUE(note);
+  EXPECT_EQ((*note)[dynamic::CLASS].as<bison::key_t>(), "Label"_key);
 }
 
 TEST_F(InspectorWindowTest, ATextFileIsShownInAReadOnlyEditor) {

@@ -41,7 +41,7 @@ code the rest of the way to this target architecture.
   process over `memory_transport`, the layout wish's own single-binary apps
   use, and gives both bison's `null_serializer`: calls take the same path as
   from a remote client, but are not encoded
-  ([spec/69_rpc_performance](../69_rpc_performance/REPORT.md)). The client
+  ([spec/70_rpc_performance](../70_rpc_performance/REPORT.md)). The client
   links no engine code and reaches engine state only with RMI calls, in
   wish's style: it `instantiate()`s scene objects, components and
   assets on the server, `set()`s their fields, `call()`s their bison

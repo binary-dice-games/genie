@@ -28,7 +28,7 @@ constexpr int kMaxVms = 16;
 struct script_ref {
   enum class kind : std::uint8_t { strong, object, component };
   kind k = kind::strong;
-  dynamic_ptr strong;
+  dynamic_ptr strong{nullptr}; // a default dynamic_ptr allocates an object
   std::uint32_t object_id = 0;
   key_t component_class{0U};
 };

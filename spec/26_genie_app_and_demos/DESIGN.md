@@ -110,6 +110,7 @@ A project is a directory holding a `genie.project` manifest (JSON, read with
 | `startup_scene` | string | required | Resource-relative `.scene` opened by both modes. |
 | `assets_dir` | string | `"assets"` | Source assets with `.meta` files. |
 | `resources_dir` | string | `"resources"` | Baked output; the session sandbox root. |
+| `folders` | (string \| `{path, name}`)[] | `[]` | External source folders, each mounted as the top-level folder `name` (default: its own). |
 | `input_maps` | string[] | `[]` | Action maps loaded and enabled at startup, in order. |
 | `settings` | object | `{}` | Same dotted-key tree as `genie.json` (`video.width`, `render.mode`, `render.fps`, `audio.master_volume`, ...), lowest-precedence layer of `genie::config`. |
 
@@ -117,6 +118,23 @@ A project is a directory holding a `genie.project` manifest (JSON, read with
 resolves `assets_dir`/`resources_dir` relative to the manifest, and throws
 `std::runtime_error` naming the file and key on a missing required key, a
 wrong type or a missing `startup_scene` file.
+
+**External folders** (`src/source_tree/`) share assets between projects. A
+folder is mounted *by name* into the source tree instead of being overlaid on
+`assets/`: every resource path then names one file, and nothing is shadowed.
+It bakes into `resources_dir/<name>/`, so the session sandbox, the loaders,
+packaging and the player know nothing of folders; only code that reads or
+writes *sources* does, through `genie::source_tree` (the asset processor,
+which reads `folders` from the manifest itself, editor write-back, `.info`
+sidecars, package declarations and script debugger paths). Consequences:
+
+- Content refers to shared assets by `<name>/...`, so projects sharing a
+  folder must use one name for it.
+- An import in a folder has the folder as its project: its sources, outputs
+  and lock file are inside it, and the lock reads the same in every project.
+- Folders may not overlap the project's assets or resources or each other, so
+  no file is baked twice.
+- A built player project has no sources and drops the key.
 
 Project resolution order when `--project` is unset: a `genie.project` in the
 working directory, then the compile-time `GENIE_DEFAULT_PROJECT`

@@ -46,6 +46,8 @@ void genie_pk_free(void* ptr);
 void genie_pk_alloc_set_vm(int index);
 /** @brief Bytes currently allocated by VM @p index (0-15). */
 int64_t genie_pk_alloc_bytes(int index);
+/** @brief The same with genie's block headers: what the VM costs the process. */
+int64_t genie_pk_alloc_footprint(int index);
 /**
  * @brief Hard cap for VM @p index in bytes (0 = unlimited). An allocation
  *        that pushes the VM past its cap still succeeds (PocketPy has no
@@ -55,6 +57,23 @@ int64_t genie_pk_alloc_bytes(int index);
 void genie_pk_alloc_set_cap(int index, int64_t cap_bytes);
 /** @brief True once VM @p index exceeded its cap; cleared by set_cap(). */
 int genie_pk_alloc_cap_hit(int index);
+
+/**
+ * @brief Mark the current VM's heap and leave its garbage to be freed by
+ *        genie_pk_gc_step(). The mark stops the world. Frees what an earlier
+ *        collection left over first.
+ */
+void genie_pk_gc_start(void);
+/**
+ * @brief Free garbage of the current VM, looking at about @p blocks objects.
+ * @return Non-zero while the collection has work left.
+ */
+int genie_pk_gc_step(int blocks);
+/**
+ * @brief Whether a collection of the current VM has work left: 0 no, 1 one
+ *        from genie_pk_gc_start(), 2 one that PocketPy started in a script.
+ */
+int genie_pk_gc_pending(void);
 
 /**
  * @brief Monotonic wall clock in `CLOCKS_PER_SEC` units since the last

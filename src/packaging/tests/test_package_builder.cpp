@@ -201,6 +201,7 @@ TEST_F(PackageBuilderTest, FirstBuildWritesPackagesCatalogAndPlayerProject) {
   EXPECT_EQ(player["packages_url"], "https://example.invalid/g/");
   EXPECT_EQ(player["startup_scene"], "core/main.scene");
   EXPECT_FALSE(player.contains("assets_dir"));
+  EXPECT_FALSE(player.contains("folders"));
   EXPECT_NO_THROW(project::open(dir.path / "build"));
 }
 

@@ -59,16 +59,16 @@ void register_scene_toolchain(toolchain_registry& registry) {
 }
 
 bool save_scene_source(
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::string& path,
     const std::string& text,
     std::string& error) {
   const auto rel = std::filesystem::path{path}.lexically_normal();
-  if (source_dir.empty() || rel.empty() || rel.is_absolute() || *rel.begin() == "..") {
+  if (sources.empty() || rel.empty() || rel.is_absolute() || *rel.begin() == "..") {
     error = "scene source path escapes the project: " + path;
     return false;
   }
-  const auto source = source_dir / rel;
+  const auto source = sources.resolve(rel);
   std::error_code ec;
   std::filesystem::create_directories(source.parent_path(), ec);
   {

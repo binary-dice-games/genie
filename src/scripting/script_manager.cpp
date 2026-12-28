@@ -85,7 +85,7 @@ void script_manager::configure(script_services services, script_limits limits) {
   // (spec/58_script_debugger section 3.2).
   std::weak_ptr<asset_manager> weak_assets = assets;
   auto paths = std::make_shared<project_script_paths>(
-      assets ? assets->source_dir() : std::filesystem::path{},
+      assets ? assets->sources() : source_tree{},
       resource_dir,
       [weak_assets](const std::string& asset) -> std::optional<std::string> {
         auto a = weak_assets.lock();

@@ -99,6 +99,17 @@ add_library(genie_metadata STATIC
 )
 target_include_directories(genie_metadata PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
 
+# A project's source folders: its assets_dir plus genie.project's "folders"
+# (spec/26_genie_app_and_demos section 3.1). nlohmann only, so the engine, the
+# toolchains and genie_metadata share it.
+add_library(genie_source_tree STATIC
+  source_tree/source_tree.hpp
+  source_tree/source_tree.cpp
+)
+target_include_directories(genie_source_tree PUBLIC ${CMAKE_SOURCE_DIR})
+target_include_directories(genie_source_tree PRIVATE ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
+target_link_libraries(genie_metadata PUBLIC genie_source_tree)
+
 # Sandboxed script VM (spec/23_scripting/DESIGN.md): script_vm is its own
 # small library so the asset toolchain (no genie_core) can syntax-check
 # script assets with the same sandboxed VM.
@@ -124,7 +135,7 @@ if(GENIE_ENABLE_SCRIPT_DEBUGGER)
   target_include_directories(genie_script_debugger PUBLIC
     ${CMAKE_SOURCE_DIR}
     ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-  target_link_libraries(genie_script_debugger PUBLIC genie_script_vm)
+  target_link_libraries(genie_script_debugger PUBLIC genie_script_vm genie_source_tree)
   if(WIN32)
     target_link_libraries(genie_script_debugger PUBLIC ws2_32)
   endif()
@@ -332,7 +343,8 @@ if(NOT GENIE_RELOCATABLE)
   set_source_files_properties(toolchains/importer.cpp PROPERTIES
     COMPILE_DEFINITIONS GENIE_IMPORTERS_DIR="${CMAKE_SOURCE_DIR}/tools/import")
 endif()
-target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n genie_shader_text)
+target_link_libraries(genie_toolchains PUBLIC bison genie_baked genie_script_vm genie_i18n genie_shader_text
+  genie_source_tree)
 # texture_atlas_toolchain.cpp/stb_impl.cpp need stb_image/stb_image_write/
 # stb_rect_pack/stb_image_resize2 (image decode, page-PNG encode, rect
 # packing, thumbnail downscale respectively) to pack source images into
@@ -835,7 +847,8 @@ add_subdirectory(net)
 # bison's vendored nlohmann_json (header-only): .prefab files
 # (spec/24_prefabs) and the MCP server both use it.
 target_include_directories(genie_core PUBLIC ${CMAKE_SOURCE_DIR}/extern/wish/extern/bison/extern/json/include)
-target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf genie_shader_text)
+target_link_libraries(genie_core PUBLIC wish_server genie_i18n genie_baked genie_math genie_math_dynamic genie_spatial genie_navigation genie_sketch genie_metadata genie_script_vm genie_perf genie_shader_text
+  genie_source_tree)
 # Script debugger endpoint (spec/58_script_debugger): the per-process
 # service script_manager registers every scripted session with.
 if(GENIE_ENABLE_SCRIPT_DEBUGGER)

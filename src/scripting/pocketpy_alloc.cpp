@@ -33,6 +33,7 @@ std::int64_t steady_ns() {
       .count();
 }
 std::atomic<std::int64_t> g_bytes[kMaxVms];
+std::atomic<std::int64_t> g_blocks[kMaxVms];
 std::atomic<std::int64_t> g_caps[kMaxVms];
 std::atomic<int> g_cap_hit[kMaxVms];
 
@@ -71,6 +72,7 @@ void* genie_pk_malloc(size_t size) {
   h->size = size;
   h->vm = vm;
   h->magic = kMagic;
+  g_blocks[vm].fetch_add(1, std::memory_order_relaxed);
   charge(vm, static_cast<std::int64_t>(size));
   return h + 1;
 }
@@ -99,6 +101,7 @@ void genie_pk_free(void* ptr) {
     return;
   }
   block_header* h = header_of(ptr);
+  g_blocks[h->vm].fetch_sub(1, std::memory_order_relaxed);
   charge(h->vm, -static_cast<std::int64_t>(h->size));
   h->magic = 0;
   std::free(h);
@@ -110,6 +113,11 @@ void genie_pk_alloc_set_vm(int index) {
 
 int64_t genie_pk_alloc_bytes(int index) {
   return g_bytes[clamp_vm(index)].load(std::memory_order_relaxed);
+}
+
+int64_t genie_pk_alloc_footprint(int index) {
+  return genie_pk_alloc_bytes(index) + g_blocks[clamp_vm(index)].load(std::memory_order_relaxed) *
+                                           static_cast<std::int64_t>(sizeof(block_header));
 }
 
 void genie_pk_alloc_set_cap(int index, int64_t cap_bytes) {

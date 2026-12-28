@@ -59,6 +59,7 @@ file_preview file_preview_of(const std::filesystem::path& file) {
       {"scene", file_preview::thumbnail}, {"prefab", file_preview::thumbnail}, //
       {"world", file_preview::world}, //
       {"strings", file_preview::strings}, {"languages", file_preview::strings},
+      {"inputmap", file_preview::input_map},
       // Shown by asset_preview.
       {"postfx", file_preview::none}, {"shader", file_preview::none}};
   if (const auto it = kinds.find(extension_of(file)); it != kinds.end())

@@ -252,7 +252,7 @@ class package_manager : public bison::dynamic {
     std::string packages_url;
     std::optional<package_catalog> catalog;
     std::optional<package_lookup> lookup; ///< loose mode
-    std::filesystem::path assets_dir;     ///< loose mode
+    source_tree assets;                   ///< loose mode
     std::filesystem::path resources_dir;  ///< loose mode
     std::string startup_package;
     /// holder -> package -> count

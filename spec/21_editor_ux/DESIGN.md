@@ -580,7 +580,7 @@ namespace bdg::genie { class EditorIcon : public bison::attribute { … std::str
 | Tileset / tilemap / tile tools | `tileset.png` / `tilemap.png` / `tile_brush.png`, `tile_rect.png`, `tile_fill.png`, `tile_erase.png`, `tile_pick.png` | Material Symbols (see `icons.json`) | genie |
 | Tile face selector (volume maps) | `tile_face_floor.png`, `_wall`, `_sides`, `_top` | genie's own dashed cubes (`tools/icons/draw_tile_face_icons.py`) | genie |
 | Pan / Move / Rotate / Scale | `pan.png` / `move.png` / `rotate.png` / `scale.png` | `pan_tool` / `open_with` / `rotate_right` / `open_in_full` | genie |
-| Grid / Snap | `grid.png` / `snap.png` | `grid_on` / `straighten` | genie |
+| Grid / Snap | `grid.png` / `snap.png` | `grid_on` / genie's own magnet over a grid (`tools/icons/draw_snap_icon.py`) | genie |
 | Frame selected / reset camera | `frame.png` / `center.png` | `center_focus_strong` / `filter_center_focus` | genie |
 | Play / Pause / Step | — / — / `step.png` | — / — / `skip_next` | wish `play`/`pause`, genie |
 | Shader / atlas / font asset | `shader.png` / `atlas.png` / `font.png` | `gradient` / `grid_view` / `font_download` | genie |

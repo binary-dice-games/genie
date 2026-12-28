@@ -798,10 +798,11 @@ chooses it:
 |---|---|---|
 | `.ttf`, `.otf` | `FontPreview` | A text box and a size; an empty box shows a default text. The text is kept from font to font, for comparing. |
 | `.wav`, `.mp3`, `.flac`, `.ogg` | `AudioPreview` | The wave of the whole file, played from where it is clicked; Play/Pause, Stop. A file miniaudio cannot decode (Vorbis) says so. |
-| `.ogv` | `VideoPreview` | Rests on the first frame until played; Play/Pause, Restart, Mute. |
+| `.ogv` | `VideoPreview` | Rests on the first frame until played; a slider of the position, Play/Pause, Restart, Mute. A seek starts a new track there (`video_manager::set_start_time()`); while the slider is dragged the video stands still. |
 | `.scene`, `.prefab` | wish's `Image` | The same thumbnail as in the Assets panel, requested if missing; until there is one, a label that `"on_asset_thumbnails_ready"` replaces. |
 | `.world` | `WorldPreview` | The whole map with the scenes' pictures, drawn by the World panel's own code. Read-only. |
 | `.strings`, `.languages` | `StringTableEditor` | Localization, the one preview that edits: search, change, add and remove strings of a language beside the default language's. An index has a language list. Read-only without `.lang` sources (a package). |
+| `.inputmap` | wish's `TextEditor` | The baked maps decoded back to the source's JSON (`input_maps_to_json()`), read-only, so a file with no source (a package) shows too. The text is written under `genie/decoded/` in the sandbox. |
 | any other text file | wish's `TextEditor` | Read-only, highlighted by extension. Text is recognised by content, so `.meta`, notes and new formats need no list and binary files get no preview. Above 1 MiB a label replaces it. |
 
 - **State outlives the elements.** The Inspector rebuilds its elements on every

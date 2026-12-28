@@ -39,6 +39,8 @@ std::optional<import_entry> read_entry(const fs::path& assets_dir, const std::st
   return import_entry{owner, std::move(*meta->import_section), read_import_lock(import_lock_path(assets_dir / owner))};
 }
 
+std::vector<import_entry> find_imports_in(const fs::path& assets_dir);
+
 /// Runs the imports of one pass.
 class import_run {
  public:
@@ -49,7 +51,7 @@ class import_run {
         options_(options),
         importers_(read_importers(options.importers_dir)),
         hashes_(output_dir_ / kHashCacheName),
-        entries_(find_imports(assets_dir_)) {}
+        entries_(find_imports_in(assets_dir_)) {}
 
   std::vector<import_result> run(const std::function<bool(const std::string&)>& selected) {
     std::vector<import_result> results;
@@ -256,7 +258,9 @@ bool import_entry::generates(const std::string& path) const {
   return lock && std::any_of(lock->outputs.begin(), lock->outputs.end(), [&](const auto& o) { return o.path == path; });
 }
 
-std::vector<import_entry> find_imports(const fs::path& assets_dir) {
+namespace {
+
+std::vector<import_entry> find_imports_in(const fs::path& assets_dir) {
   std::vector<import_entry> out;
   std::error_code ec;
   for (fs::recursive_directory_iterator it(assets_dir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -269,28 +273,57 @@ std::vector<import_entry> find_imports(const fs::path& assets_dir) {
   return out;
 }
 
-std::optional<import_entry> find_import_of(const fs::path& assets_dir, const std::string& meta) {
-  if (auto own = read_entry(assets_dir, meta))
-    return own;
-  for (auto& entry : find_imports(assets_dir))
-    if (entry.generates(meta))
-      return std::move(entry);
-  return std::nullopt;
+/// An external folder is a project of its own to its imports: their sources,
+/// outputs and lock files stay in it, the same for every project sharing it.
+import_options folder_options(const import_options& options, const source_location& at) {
+  import_options own = options;
+  if (!at.prefix.empty())
+    own.project_dir = at.dir;
+  return own;
 }
 
-import_state import_status(const import_entry& entry, const fs::path& assets_dir, const fs::path& output_dir,
+} // namespace
+
+std::vector<import_entry> find_imports(const source_tree& sources) {
+  std::vector<import_entry> out = find_imports_in(sources.root());
+  for (const source_folder& folder : sources.folders())
+    for (import_entry& entry : find_imports_in(folder.dir)) {
+      entry.owner = folder.name + "/" + entry.owner;
+      out.push_back(std::move(entry));
+    }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.owner < b.owner; });
+  return out;
+}
+
+std::optional<import_entry> find_import_of(const source_tree& sources, const std::string& meta) {
+  const source_location at = sources.locate(meta);
+  const std::string rel = at.rel.generic_string();
+  auto found = read_entry(at.dir, rel);
+  if (!found)
+    for (auto& entry : find_imports_in(at.dir))
+      if (entry.generates(rel)) {
+        found = std::move(entry);
+        break;
+      }
+  if (found)
+    found->owner = at.prefix + found->owner;
+  return found;
+}
+
+import_state import_status(const import_entry& entry, const source_tree& sources, const fs::path& output_dir,
     const import_options& options) {
+  const source_location at = sources.locate(entry.owner);
   std::optional<uint32_t> version;
   if (const auto importers = read_importers(options.importers_dir))
     if (const auto it = importers->find(entry.section.importer); it != importers->end())
       version = it->second.version;
   file_hash_cache hashes(output_dir / kHashCacheName);
-  return check_import(assets_dir / entry.owner, entry.section, entry.lock ? &*entry.lock : nullptr, version,
-      project_dir_of(assets_dir, options), assets_dir, hashes);
+  return check_import(at.dir / at.rel, entry.section, entry.lock ? &*entry.lock : nullptr, version,
+      project_dir_of(at.dir, folder_options(options, at)), at.dir, hashes);
 }
 
-bool detach_import(const fs::path& assets_dir, const std::string& owner, std::string& error) {
-  const fs::path file = assets_dir / owner;
+bool detach_import(const source_tree& sources, const std::string& owner, std::string& error) {
+  const fs::path file = sources.resolve(owner);
   nlohmann::ordered_json doc;
   {
     std::ifstream in(file, std::ios::binary);
@@ -310,11 +343,27 @@ bool detach_import(const fs::path& assets_dir, const std::string& owner, std::st
   return true;
 }
 
-std::vector<import_result> run_imports(const fs::path& assets_dir, const fs::path& output_dir,
+std::vector<import_result> run_imports(const source_tree& sources, const fs::path& output_dir,
     const import_options& options, const std::function<bool(const std::string&)>& selected) {
   if (options.mode == import_mode::off)
     return {};
-  return import_run(assets_dir, output_dir, options).run(selected);
+  std::vector<import_result> results = import_run(sources.root(), output_dir, options).run(selected);
+  for (const source_folder& folder : sources.folders()) {
+    const std::string prefix = folder.name + "/";
+    const import_options own = folder_options(options, {folder.dir, prefix, {}});
+    for (import_result& r : import_run(folder.dir, output_dir, own).run(
+             [&](const std::string& meta) { return selected(prefix + meta); })) {
+      r.owner = prefix + r.owner;
+      if (!r.error.empty())
+        r.error = prefix + r.error;
+      for (std::string& warning : r.warnings)
+        warning = prefix + warning;
+      for (std::string& meta : r.metas)
+        meta = prefix + meta;
+      results.push_back(std::move(r));
+    }
+  }
+  return results;
 }
 
 } // namespace bdg::genie::toolchains

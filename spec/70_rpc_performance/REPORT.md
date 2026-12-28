@@ -598,7 +598,7 @@ The owner approved the changes in bison, and event handlers of
 RPC benchmark, needs bison only:
 
 ```sh
-R=<genie>/spec/69_rpc_performance
+R=<genie>/spec/70_rpc_performance
 git -C bison checkout 1f5f0eb                      # only for "today"
 cmake -S bison -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build --target bison

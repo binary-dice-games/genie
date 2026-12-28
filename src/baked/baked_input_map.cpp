@@ -4,6 +4,9 @@
 #include "src/baked/baked_tree.hpp"
 #include "src/input/input_controls.hpp"
 
+#include <nlohmann/json.hpp>
+
+#include <cmath>
 #include <stdexcept>
 
 namespace bdg::genie::baked {
@@ -120,6 +123,33 @@ std::vector<input_map_record> input_maps_from_yaml(const std::string& text) {
     fail(std::string("failed to parse YAML: ") + e.what());
   }
   return parse_root(root, "YAML");
+}
+
+std::string input_maps_to_json(const std::vector<input_map_record>& maps) {
+  using json = nlohmann::ordered_json;
+  // Six decimals, so that 0.2f is written as 0.2 and not 0.20000000298.
+  const auto number = [](float v) { return std::round(static_cast<double>(v) * 1e6) / 1e6; };
+  json out_maps = json::array();
+  for (const auto& m : maps) {
+    json actions = json::array();
+    for (const auto& a : m.actions) {
+      json bindings = json::array();
+      for (const auto& b : a.bindings) {
+        json binding{{"device", b.device}, {"control", b.control}};
+        if (b.axis_role != "none")
+          binding["axis_role"] = b.axis_role;
+        if (b.scale != 1.0f)
+          binding["scale"] = number(b.scale);
+        bindings.push_back(std::move(binding));
+      }
+      actions.push_back(json{{"name", a.name}, {"kind", a.kind}, {"deadzone", number(a.deadzone)},
+          {"channels", a.channels}, {"bindings", std::move(bindings)}});
+    }
+    out_maps.push_back(json{{"name", m.name}, {"actions", std::move(actions)}});
+  }
+  json root;
+  root["action_maps"] = std::move(out_maps);
+  return root.dump(2) + "\n";
 }
 
 std::vector<uint8_t> encode_input_maps(const std::vector<input_map_record>& maps) {

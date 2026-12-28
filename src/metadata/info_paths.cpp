@@ -29,23 +29,23 @@ asset_address split_address(const std::string& address) {
   return {address.substr(0, pos), address.substr(pos + 1)};
 }
 
-std::optional<fs::path> resolve_info_path(const fs::path& source_dir, const std::string& resource_path) {
+std::optional<fs::path> resolve_info_path(const source_tree& sources, const std::string& resource_path) {
   if (!safe_relative(resource_path))
     return std::nullopt;
   fs::path rel = fs::path(resource_path).lexically_normal();
   std::error_code ec;
   while (!rel.empty() && rel.has_extension() || !rel.empty()) {
-    fs::path meta = source_dir / rel;
+    fs::path meta = sources.resolve(rel);
     meta += ".meta";
     // `<path>.meta` (stem form) or `<stem>.meta`.
-    fs::path stem_meta = source_dir / rel.parent_path() / (rel.stem().string() + ".meta");
+    fs::path stem_meta = sources.resolve(rel.parent_path() / (rel.stem().string() + ".meta"));
     if (fs::is_regular_file(stem_meta, ec)) {
       fs::path info = stem_meta;
       info.replace_extension(".info");
       return info;
     }
     if (fs::is_regular_file(meta, ec)) {
-      fs::path info = source_dir / rel;
+      fs::path info = sources.resolve(rel);
       info += ".info";
       return info;
     }
@@ -56,12 +56,12 @@ std::optional<fs::path> resolve_info_path(const fs::path& source_dir, const std:
   return std::nullopt;
 }
 
-std::optional<fs::path> folder_info_path(const fs::path& source_dir, const std::string& folder) {
+std::optional<fs::path> folder_info_path(const source_tree& sources, const std::string& folder) {
   if (folder.empty())
-    return source_dir / "_folder.info";
+    return sources.root() / "_folder.info";
   if (!safe_relative(folder))
     return std::nullopt;
-  return source_dir / fs::path(folder).lexically_normal() / "_folder.info";
+  return sources.resolve(folder) / "_folder.info";
 }
 
 } // namespace bdg::genie::metadata

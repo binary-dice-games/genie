@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
+
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -26,12 +28,12 @@ struct new_asset_type {
 const std::vector<new_asset_type>& new_asset_types();
 
 /**
- * @brief Write a new asset of @p type into @p folder of @p source_dir, named
+ * @brief Write a new asset of @p type into @p folder of @p sources, named
  *        `new_<type>` (numbered when taken): sources, `.meta` and `.info`.
- * @return The `.meta` path relative to @p source_dir, or nullopt with
+ * @return The `.meta` path relative to @p sources, or nullopt with
  *         @p error set.
  */
-std::optional<std::string> create_asset(const std::filesystem::path& source_dir, const std::string& folder,
+std::optional<std::string> create_asset(const source_tree& sources, const std::string& folder,
     std::string_view type, std::string& error);
 
 /// @brief The `.meta` describing resource @p resource_path, relative to the
@@ -47,10 +49,10 @@ std::string meta_path_of(const std::string& resource_path);
  *        rewritten.
  *        An asset an import owns is refused: the next import would bring the
  *        old name back (spec/65_import_pipeline section 8).
- * @return The new `.meta` path relative to @p source_dir, or nullopt with
+ * @return The new `.meta` path relative to @p sources, or nullopt with
  *         @p error set and nothing changed.
  */
-std::optional<std::string> rename_asset(const std::filesystem::path& source_dir,
+std::optional<std::string> rename_asset(const source_tree& sources,
     const std::filesystem::path& resource_dir, const std::string& resource_path, const std::string& new_name,
     std::string& error);
 
@@ -60,7 +62,7 @@ std::optional<std::string> rename_asset(const std::filesystem::path& source_dir,
  * @return false with @p error set when the resource has no source asset or an
  *         import owns it.
  */
-bool delete_asset(const std::filesystem::path& source_dir, const std::filesystem::path& resource_dir,
+bool delete_asset(const source_tree& sources, const std::filesystem::path& resource_dir,
     const std::string& resource_path, std::string& error);
 
 } // namespace bdg::genie

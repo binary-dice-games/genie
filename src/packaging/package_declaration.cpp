@@ -114,7 +114,7 @@ bool is_editor_only_file(const std::string& rel) {
 }
 
 std::optional<package_declaration> parse_package_declaration(
-    const std::filesystem::path& meta_file, const std::filesystem::path& assets_dir, std::string& error) {
+    const std::filesystem::path& meta_file, const source_tree& assets, std::string& error) {
   const std::string file_name = meta_file.filename().string();
   if (!ends_with(file_name, kPackageMetaSuffix)) {
     error = meta_file.generic_string() + ": not a package declaration";
@@ -123,10 +123,7 @@ std::optional<package_declaration> parse_package_declaration(
   package_declaration d;
   d.name = file_name.substr(0, file_name.size() - std::string(kPackageMetaSuffix).size());
   d.meta_file = meta_file;
-  std::error_code ec;
-  d.dir = std::filesystem::relative(meta_file.parent_path(), assets_dir, ec).generic_string();
-  if (d.dir == ".")
-    d.dir.clear();
+  d.dir = assets.relative(meta_file.parent_path()).generic_string();
   const std::string where = meta_file.generic_string() + ": ";
   if (!valid_package_name(d.name)) {
     error = where + "invalid package name \"" + d.name + "\"";
@@ -174,21 +171,18 @@ std::optional<package_declaration> parse_package_declaration(
 }
 
 std::vector<package_declaration> scan_package_declarations(
-    const std::filesystem::path& assets_dir, std::vector<std::string>& errors) {
+    const source_tree& assets, std::vector<std::string>& errors) {
   std::vector<package_declaration> out;
-  std::error_code ec;
-  if (!std::filesystem::is_directory(assets_dir, ec))
-    return out;
   std::vector<std::filesystem::path> files;
-  for (auto it = std::filesystem::recursive_directory_iterator(assets_dir, ec);
-       !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
-    if (it->is_regular_file(ec) && ends_with(it->path().filename().string(), kPackageMetaSuffix))
-      files.push_back(it->path());
+  assets.for_each_file([&](const std::filesystem::path& file, const std::string&) {
+    if (ends_with(file.filename().string(), kPackageMetaSuffix))
+      files.push_back(file);
+  });
   std::sort(files.begin(), files.end());
   std::map<std::string, std::filesystem::path> seen;
   for (const auto& f : files) {
     std::string error;
-    auto d = parse_package_declaration(f, assets_dir, error);
+    auto d = parse_package_declaration(f, assets, error);
     if (!d) {
       errors.push_back(error);
       continue;
@@ -205,9 +199,9 @@ std::vector<package_declaration> scan_package_declarations(
   return out;
 }
 
-file_assignment assign_files(const std::vector<package_declaration>& decls, const std::filesystem::path& assets_dir,
+file_assignment assign_files(const std::vector<package_declaration>& decls, const source_tree& assets,
     const std::filesystem::path& resources_dir) {
-  (void)assets_dir;
+  (void)assets;
   file_assignment out;
   // Every baked file, with the directory of the .meta that produced it.
   std::map<std::string, std::string> baked; // output -> meta dir
@@ -262,10 +256,10 @@ file_assignment assign_files(const std::vector<package_declaration>& decls, cons
   return out;
 }
 
-void package_lookup::refresh(const std::filesystem::path& assets_dir, const std::filesystem::path& resources_dir) {
+void package_lookup::refresh(const source_tree& assets, const std::filesystem::path& resources_dir) {
   std::vector<std::string> errors;
-  decls_ = scan_package_declarations(assets_dir, errors);
-  assignment_ = assign_files(decls_, assets_dir, resources_dir);
+  decls_ = scan_package_declarations(assets, errors);
+  assignment_ = assign_files(decls_, assets, resources_dir);
 }
 
 std::string package_lookup::find(const std::string& rel) const {

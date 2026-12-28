@@ -44,10 +44,10 @@ std::string script_path(tool_context& tc, const json& a) {
 
 json read_script(tool_context& tc, const json& a) {
   const std::string path = script_path(tc, a);
-  const fs::path assets = tc.ctx.asset_manager->source_dir();
+  const source_tree& assets = tc.ctx.asset_manager->sources();
   std::optional<std::string> text;
   if (!assets.empty())
-    text = read_text_file(assets / path);
+    text = read_text_file(assets.resolve(path));
   if (!text)
     text = read_text_file(tc.ctx.asset_manager->file_path(path));
   if (!text)
@@ -61,13 +61,13 @@ json read_script(tool_context& tc, const json& a) {
 json write_script(tool_context& tc, const json& a) {
   const std::string path = script_path(tc, a);
   const std::string source = require_string(a, "source");
-  const fs::path assets = tc.ctx.asset_manager->source_dir();
+  const source_tree& assets = tc.ctx.asset_manager->sources();
   if (assets.empty())
     throw tool_error("not_supported", "this session has no asset source directory");
   if (std::string error = toolchains::check_script_source(source, path); !error.empty())
     throw tool_error("invalid_argument", "the script does not compile; nothing was written:\n" + error);
 
-  const fs::path file = assets / path;
+  const fs::path file = assets.resolve(path);
   fs::path meta = file;
   meta.replace_extension(".meta");
   const std::string meta_text = "{\"toolchain\": \"script\", \"sources\": [{\"role\": \"script\", \"path\": \"" +
@@ -92,7 +92,7 @@ json write_script(tool_context& tc, const json& a) {
       return;
     }
     std::string error;
-    if (!toolchains::rebake(ctx.asset_manager->source_dir(), ctx.resource_dir, meta,
+    if (!toolchains::rebake(ctx.asset_manager->sources(), ctx.resource_dir, meta,
             toolchains::register_script_toolchain, error))
       log_error("mcp", "script bake failed for " + path + ": " + error);
     ctx.asset_manager->reload(baked);

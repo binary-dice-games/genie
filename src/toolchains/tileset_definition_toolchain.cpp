@@ -65,12 +65,12 @@ void register_tileset_definition_toolchain(toolchain_registry& registry) {
 
 bool save_tileset_source(
     const tileset_definition& def,
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::filesystem::path& output_dir,
     const std::string& path,
     std::string& error) {
   const std::filesystem::path rel{path};
-  const auto folder = source_dir / rel.parent_path();
+  const auto folder = sources.resolve(rel.parent_path());
   const std::string stem = rel.stem().string();
   const auto source = folder / (stem + ".tileset.json");
   const auto meta = folder / (stem + ".meta");
@@ -94,7 +94,7 @@ bool save_tileset_source(
     if (!write_text(meta, new_meta.dump(2) + "\n", error))
       return false;
   }
-  return rebake(source_dir, output_dir, meta, register_tileset_definition_toolchain, error);
+  return rebake(sources, output_dir, meta, register_tileset_definition_toolchain, error);
 }
 
 } // namespace bdg::genie::toolchains

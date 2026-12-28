@@ -45,13 +45,14 @@ TEST_F(FilePreviewTest, TheExtensionChoosesThePreview) {
   EXPECT_EQ(genie::file_preview_of("w.world"), file_preview::world);
   EXPECT_EQ(genie::file_preview_of("es.strings"), file_preview::strings);
   EXPECT_EQ(genie::file_preview_of("strings.languages"), file_preview::strings);
+  EXPECT_EQ(genie::file_preview_of("input/player.inputmap"), file_preview::input_map);
   EXPECT_EQ(genie::file_preview_of(write("e.postfx", "{}")), file_preview::none) << "it has its own";
 }
 
 TEST_F(FilePreviewTest, AnyOtherTextFileIsShownAsText) {
   EXPECT_EQ(genie::file_preview_of(write("a.py", "print('hi')\n")), file_preview::text);
   EXPECT_EQ(genie::file_preview_of(write("LICENSE", "MIT")), file_preview::text);
-  EXPECT_EQ(genie::file_preview_of(write("baked.inputmap", std::string("\0\1", 2))), file_preview::none);
+  EXPECT_EQ(genie::file_preview_of(write("baked.bin", std::string("\0\1", 2))), file_preview::none);
   EXPECT_EQ(genie::file_preview_of(dir_ / "missing.txt"), file_preview::none);
 }
 
@@ -61,7 +62,7 @@ TEST_F(FilePreviewTest, TextIsUtf8WithoutControlCharacters) {
   EXPECT_TRUE(genie::is_text_file(write("cut", std::string(4095, 'a') + "\xc3\xb1"))) << "a character over the edge";
   EXPECT_FALSE(genie::is_text_file(write("latin1", "\xf1 a")));
   EXPECT_FALSE(genie::is_text_file(write("short", "a\xc3")));
-  EXPECT_FALSE(genie::is_text_file(write("nul", std::string("a\0b", 3))));
+  EXPECT_FALSE(genie::is_text_file(write("null_byte", std::string("a\0b", 3))));
 }
 
 TEST_F(FilePreviewTest, TheLanguageFollowsTheExtension) {

@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
 #include <filesystem>
@@ -41,7 +42,7 @@ using toolchain_registrar = std::function<void(toolchain_registry&)>;
  * @return false with @p error set if the bake failed.
  */
 bool rebake(
-    const std::filesystem::path& assets_dir,
+    const source_tree& sources,
     const std::filesystem::path& output_dir,
     const std::filesystem::path& meta,
     const toolchain_registrar& registrar,

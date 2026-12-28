@@ -153,3 +153,19 @@ TEST(PackageAssignment, LookupFindsOwnerWithoutBuild) {
   ASSERT_TRUE(lookup.declaration("a"));
   EXPECT_EQ(lookup.files_of("a"), (std::vector<std::string>{"a/x.txt"}));
 }
+
+TEST(PackageAssignment, ExternalFoldersBelongToTheDeclarationsAboveAndInThem) {
+  scratch_dir dir;
+  dir.write("assets/core.package.meta", "{}");
+  dir.write("shared/art/art.package.meta", "{}");
+  write_cache(dir, {{"common/ui.meta", {"common/ui.ttf"}}, {"common/art/rock.meta", {"common/art/rock.png"}}});
+  std::vector<std::string> errors;
+  const bdg::genie::source_tree assets{dir.path / "assets", {{"common", dir.path / "shared"}}};
+  auto decls = scan_package_declarations(assets, errors);
+  ASSERT_EQ(decls.size(), 2U);
+  EXPECT_EQ(decls[0].dir, "common/art");
+  EXPECT_EQ(decls[1].dir, "");
+  auto a = assign_files(decls, assets, dir.path / "resources");
+  EXPECT_EQ(a.owner["common/ui.ttf"], "core");
+  EXPECT_EQ(a.owner["common/art/rock.png"], "art");
+}

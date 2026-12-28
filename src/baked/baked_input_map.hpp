@@ -60,6 +60,11 @@ std::vector<input_map_record> input_maps_from_json(const std::string& text);
 /// @brief YAML counterpart of input_maps_from_json().
 std::vector<input_map_record> input_maps_from_yaml(const std::string& text);
 
+/// @brief @p maps as an indented `{"action_maps": [...]}` JSON document that
+///        input_maps_from_json() reads back. Bindings omit a "none" axis role
+///        and a scale of 1.
+std::string input_maps_to_json(const std::vector<input_map_record>& maps);
+
 /// @brief The baked `.inputmap` bytes of @p maps.
 std::vector<uint8_t> encode_input_maps(const std::vector<input_map_record>& maps);
 

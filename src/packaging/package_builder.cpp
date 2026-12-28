@@ -309,7 +309,7 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
   // ── 2. Declarations ──
   st.report(0.15f, "declarations");
   std::vector<std::string> decl_errors;
-  auto decls = scan_package_declarations(proj.assets_dir, decl_errors);
+  auto decls = scan_package_declarations(proj.sources(), decl_errors);
   for (const auto& e : decl_errors)
     st.error(e);
   std::set<std::string> known;
@@ -322,7 +322,7 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
 
   // ── 3. Assign files ──
   st.report(0.17f, "assign");
-  auto assignment = assign_files(decls, proj.assets_dir, proj.resources_dir);
+  auto assignment = assign_files(decls, proj.sources(), proj.resources_dir);
   for (const auto& e : assignment.errors)
     st.error(e);
   for (const auto& d : decls)
@@ -652,7 +652,7 @@ package_build_result package_builder::run(const std::atomic<bool>& cancel) {
       player = json::parse(read_text(proj.manifest));
     } catch (const std::exception&) {
     }
-    for (const char* k : {"assets_dir", "resources_dir", "build_dir"})
+    for (const char* k : {"assets_dir", "resources_dir", "folders", "build_dir"})
       player.erase(k);
     player["packaged"] = true;
     player["packages_dir"] = "packages";

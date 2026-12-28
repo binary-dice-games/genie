@@ -10,6 +10,7 @@
 #pragma once
 
 #include "src/baked/tileset_definition.hpp"
+#include "src/source_tree/source_tree.hpp"
 #include "src/toolchains/toolchain.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
@@ -60,7 +61,7 @@ void register_tileset_definition_toolchain(toolchain_registry& registry);
  */
 bool save_tileset_source(
     const tileset_definition& def,
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::filesystem::path& output_dir,
     const std::string& path,
     std::string& error);
