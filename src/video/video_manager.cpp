@@ -176,6 +176,9 @@ struct video_track {
   std::atomic<void*> audio_handle{nullptr};
   bool has_audio = false; // Render-thread-only: mirrors audio_handle != nullptr once observed.
 
+  // Where playback began (set_start_time()); set before the thread starts.
+  double start_seconds = 0.0;
+
   // Wall-clock master clock, used only until (or unless) has_audio becomes
   // true. Monotonic across loop restarts, matching decoded_frame::pts_seconds
   // -- see composite_alpha()'s neighboring pts comment.
@@ -195,6 +198,7 @@ struct video_track {
   std::uint64_t front_version = 0;
   bool front_has_normal = false;
   std::vector<std::uint8_t> front_normal_rgba;
+  double front_pts = 0.0;
 
   bool finished = false; // True once a non-looping video has held its last frame.
   key_t last_play_state{0U};
@@ -240,6 +244,12 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
         break;
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+  }
+
+  if (track->start_seconds > 0.0 && !decoder.seek(track->start_seconds, &track->stop_requested) &&
+      track->stop_requested.load()) {
+    track->decode_thread_done.store(true, std::memory_order_release);
+    return;
   }
 
   // Timestamps restart at 0 after every rewind(); loop_pts_offset keeps
@@ -332,6 +342,7 @@ void decode_thread_main(video_track* track, std::filesystem::path path, key_t ch
 struct video_manager::impl {
   std::unordered_map<key_t, std::unique_ptr<video_track>, key_t, key_t> tracks;
   std::vector<void*> orphaned_textures;
+  std::unordered_map<key_t, double, key_t, key_t> start_times;
 };
 
 // ── construction ──────────────────────────────────────────────────────────────
@@ -402,7 +413,7 @@ double master_clock_seconds(video_track& track, audio_manager& audio) {
     auto frames = audio.video_audio_cursor_pcm_frames(track.audio_handle.load(std::memory_order_acquire));
     std::uint32_t sample_rate = track.audio_sample_rate.load(std::memory_order_relaxed);
     if (frames && sample_rate > 0)
-      return static_cast<double>(*frames) / static_cast<double>(sample_rate);
+      return track.start_seconds + static_cast<double>(*frames) / static_cast<double>(sample_rate);
   }
   if (!track.wall_clock_running)
     return track.wall_clock_elapsed;
@@ -426,6 +437,7 @@ void select_display_frame(video_track& track, double t) {
     track.front_height = best.height;
     track.front_has_normal = best.has_normal;
     track.front_normal_rgba = std::move(best.normal_rgba);
+    track.front_pts = best.pts_seconds;
     ++track.front_version;
   }
 }
@@ -470,6 +482,11 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
     track->last_request_id = request_id;
     track->wall_clock_running = true;
     track->wall_clock_resume_time = std::chrono::steady_clock::now();
+    if (auto start = impl_->start_times.find(id); start != impl_->start_times.end()) {
+      track->start_seconds = std::max(start->second, 0.0);
+      track->wall_clock_elapsed = track->start_seconds;
+      impl_->start_times.erase(start);
+    }
 
     video_track* raw = track.get();
     audio_manager* audio_raw = audio_.get();
@@ -531,6 +548,9 @@ void video_manager::start_or_update_track(key_t id, object& obj, video_component
         id, !now_paused, world.tx, world.ty, volume, muted, attenuation_model, min_distance, max_distance);
   }
 
+  // A seek takes a while: the clock waits for its first frame.
+  if (track.start_seconds > 0.0 && track.front_width == 0)
+    track.wall_clock_resume_time = std::chrono::steady_clock::now();
   double t = master_clock_seconds(track, *audio_);
   select_display_frame(track, t);
 
@@ -597,7 +617,12 @@ video_manager::frame_view video_manager::current_frame(key_t object_id) const {
   frame_view view{track.front_rgba.data(), track.front_width, track.front_height, track.front_version};
   if (track.front_has_normal)
     view.normal_pixels = track.front_normal_rgba.data();
+  view.pts_seconds = track.front_pts;
   return view;
+}
+
+void video_manager::set_start_time(key_t object_id, double seconds) {
+  impl_->start_times[object_id] = seconds;
 }
 
 namespace {

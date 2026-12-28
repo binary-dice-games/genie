@@ -12,6 +12,7 @@
 #include "src/scene/scene.hpp"
 #include "src/scene/video_component.hpp"
 #include "src/server/genie_context.hpp"
+#include "src/video/ogg_video_decoder.hpp"
 #include "src/video/video_manager.hpp"
 
 #include <algorithm>
@@ -134,6 +135,8 @@ media_preview::media_preview() = default;
 media_preview::~media_preview() {
   if (wave_cancel_)
     wave_cancel_->store(true);
+  if (duration_cancel_)
+    duration_cancel_->store(true);
 }
 
 media_preview& media_preview_of(context& gs) {
@@ -199,8 +202,19 @@ void media_preview::show_video(wish::imgui_renderer& r, context& gs, const std::
   if (path != video_path_) {
     end_video(r);
     video_path_ = path;
+    duration_cancel_ = std::make_shared<std::atomic<bool>>(false);
+    duration_job_ = std::async(std::launch::async, [file = gs.resource_dir / path, cancel = duration_cancel_] {
+      ogg_video_decoder decoder;
+      return decoder.open(file) ? decoder.scan_duration(cancel.get()) : 0.0;
+    });
   }
   video_frame_ = ImGui::GetFrameCount();
+  if (duration_job_.valid()) {
+    if (duration_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+      video_duration_ = duration_job_.get();
+    else
+      keep_drawing(gs);
+  }
   if (video_failed_ || !gs.audio_manager)
     return;
   if (!video_) {
@@ -228,6 +242,19 @@ void media_preview::show_video(wish::imgui_renderer& r, context& gs, const std::
   }
 
   video_component& video = *video_->video;
+  if (video_seek_ && !video_->priming) {
+    // A new track, begun there and primed like the first one.
+    video_->manager->set_start_time(video_->actor->id(), *video_seek_);
+    video.play();
+    video_->priming = true;
+    video_position_ = *video_seek_;
+    video_seek_.reset();
+    video_version_ = 0;
+  } else if (video_resume_ && !video_scrubbing_ && !video_->priming) {
+    video_resume_ = false;
+    if (video.play_state() == "paused"_key)
+      video.set_play_state("playing"_key);
+  }
   video["muted"_key] = video_muted_ || video_->priming;
   video_->manager->tick(*video_->stage);
   gs.audio_manager->set_video_audio_spatialized(video_->actor->id(), false);
@@ -244,8 +271,14 @@ void media_preview::show_video(wish::imgui_renderer& r, context& gs, const std::
       return;
     }
   }
-  if (video_playing() || video_->priming)
+  if (video_playing() || video_->priming || video_seek_ || video_resume_)
     keep_drawing(gs);
+  if (!video_->priming && !video_seek_) {
+    if (video.play_state() == "stopped"_key && video_duration_ > 0.0)
+      video_position_ = video_duration_; // it has ended
+    else if (frame.rgba_pixels)
+      video_position_ = frame.pts_seconds;
+  }
 
   auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r);
   if (!gpu || !frame.rgba_pixels)
@@ -272,6 +305,23 @@ bool media_preview::video_playing() const {
   return video_ && !video_->priming && video_->video->play_state() == "playing"_key;
 }
 
+void media_preview::seek_video(double seconds, bool held) {
+  if (!video_ || video_duration_ <= 0.0)
+    return;
+  seconds = std::clamp(seconds, 0.0, video_duration_);
+  if (held) {
+    if (video_scrubbing_ && seconds == video_last_seek_)
+      return; // the slider is held still
+    if (!video_scrubbing_)
+      video_resume_ = video_resume_ || video_playing();
+    video_last_seek_ = seconds;
+  } else {
+    video_resume_ = video_resume_ || video_playing();
+  }
+  video_scrubbing_ = held;
+  video_seek_ = seconds;
+}
+
 void media_preview::toggle_video() {
   if (!video_ || video_->priming)
     return;
@@ -286,12 +336,24 @@ void media_preview::toggle_video() {
 void media_preview::restart_video() {
   if (!video_ || video_->priming)
     return;
+  video_seek_.reset();
+  video_resume_ = false;
+  video_position_ = 0.0;
   video_->video->play();
   video_version_ = 0; // the new track counts its frames from the start
 }
 
 void media_preview::end_video(wish::imgui_renderer& r) {
   video_.reset(); // joins the decode thread and ends its audio
+  if (duration_cancel_)
+    duration_cancel_->store(true);
+  duration_job_ = {}; // waits for the job, which stops at its next frame
+  duration_cancel_.reset();
+  video_duration_ = 0.0;
+  video_position_ = 0.0;
+  video_seek_.reset();
+  video_scrubbing_ = false;
+  video_resume_ = false;
   if (video_texture_)
     if (auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r))
       gpu->destroy_dynamic_texture(video_texture_);
@@ -437,6 +499,22 @@ void render_video_preview(wish::imgui_renderer& r, const wish::ui_element& node,
   }
 
   bool changed = false;
+  const double duration = preview.video_duration();
+  ImGui::BeginDisabled(duration <= 0.0);
+  float seconds = static_cast<float>(preview.video_position());
+  const std::string times = clock_text(seconds) + " / " + clock_text(duration);
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::SliderFloat("##position", &seconds, 0.0f, static_cast<float>(duration), times.c_str(),
+      ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput);
+  if (ImGui::IsItemActive()) {
+    preview.seek_video(seconds, /*held=*/true);
+    changed = true;
+  }
+  if (ImGui::IsItemDeactivated()) {
+    preview.end_video_seek();
+    changed = true;
+  }
+  ImGui::EndDisabled();
   if (ImGui::Button(preview.video_playing() ? "Pause###play" : "Play###play")) {
     preview.toggle_video();
     changed = true;

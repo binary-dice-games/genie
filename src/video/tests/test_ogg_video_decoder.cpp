@@ -86,6 +86,44 @@ TEST(YCbCrToRgbaTest, CropsToThePictureRectangle) {
 
 // ── ogg_video_decoder ────────────────────────────────────────────────────────
 
+TEST(OggVideoDecoderTest, MeasuresAndSeeksAcrossKeyframes) {
+  genie_test::ogv_clip_options opt;
+  opt.frame_count = 150; // a keyframe at least every 64
+  opt.audio_channels = 1;
+  const auto path = temp_clip("genie_decoder_seek.ogv", opt);
+  decoder dec;
+  ASSERT_TRUE(dec.open(path));
+  EXPECT_NEAR(dec.scan_duration(), 15.0, 1e-9);
+
+  ASSERT_TRUE(dec.open(path));
+  std::vector<decoder::video_frame> all = read_all(dec);
+  ASSERT_EQ(all.size(), 150u);
+
+  ASSERT_TRUE(dec.open(path));
+  decoder::video_frame frame;
+  std::vector<float> pcm;
+  for (const int target : {100, 3, 149}) { // forwards, back, the last one
+    ASSERT_TRUE(dec.seek(0.1 * target + 0.05));
+    ASSERT_EQ(dec.read_video(frame), decoder::result::video) << target;
+    EXPECT_NEAR(frame.pts_seconds, 0.1 * target, 1e-9);
+    EXPECT_EQ(frame.rgba, all[static_cast<std::size_t>(target)].rgba) << target;
+  }
+  ASSERT_TRUE(dec.seek(5.0));
+  ASSERT_EQ(dec.read_video(frame), decoder::result::video);
+  ASSERT_EQ(dec.read_video(frame), decoder::result::video);
+  EXPECT_NEAR(frame.pts_seconds, 5.1, 1e-9) << "timestamps go on from there";
+  std::size_t samples = 0;
+  while (dec.read_audio(pcm) == decoder::result::audio)
+    samples += pcm.size();
+  EXPECT_NEAR(static_cast<double>(samples) / opt.sample_rate, 10.0, 0.2) << "audio starts there too";
+
+  ASSERT_TRUE(dec.seek(99.0));
+  ASSERT_EQ(dec.read_video(frame), decoder::result::video);
+  EXPECT_NEAR(frame.pts_seconds, 14.9, 1e-9) << "past the end: the last frame";
+  dec.open({}); // Release the file: Windows cannot remove an open one.
+  std::filesystem::remove(path);
+}
+
 TEST(OggVideoDecoderTest, DecodesEveryFrameWithItsSizeAndTimestamp) {
   const auto path = temp_clip("genie_decoder_frames.ogv");
   decoder dec;

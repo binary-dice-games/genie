@@ -137,6 +137,16 @@ stream state, reallocates the Theora decoder, restarts Vorbis
 (`vorbis_synthesis_restart()`) and skips the header packets as they come
 round again. Broken audio headers leave the video playing silently.
 
+**Seeking.** Only the editor's video preview seeks; `video_component` has no
+position. `ogg_video_decoder::seek()` rewinds, walks the packets to the
+target and decodes the picture only from the last keyframe before it
+(`TH_DECCTL_SET_GRANPOS` keeps the later timestamps right); the audio before
+the target is decoded and dropped. It reads the file from its start, so its
+cost grows with the position. Theora stores no duration:
+`scan_duration()` counts the frames. `video_manager::set_start_time()` makes
+the next `play()` of a component begin at a position: a new track, whose
+clocks start there and wait for its first frame.
+
 **End of stream.** Non-looping: the decode thread exits once the decoder
 reports end of stream;
 once its queue drains, `tick()` writes `"play_state" = "stopped"_key`

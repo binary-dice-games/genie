@@ -220,6 +220,44 @@ TEST_F(MediaPreviewTest, AVideoWaitsOnItsFirstFrameUntilPlayed) {
   EXPECT_TRUE(renderer_.live_dynamic_textures() == 0) << "its texture is freed";
 }
 
+TEST_F(MediaPreviewTest, AVideoGoesWhereItsPositionIsSet) {
+  genie_test::ogv_clip_options clip;
+  clip.frame_count = 100; // 10 s
+  clip.audio_channels = 1; // the sound is then the clock
+  ASSERT_TRUE(genie_test::write_test_ogv(ctx_->resource_dir / "long.ogv", clip));
+  const auto draw = [&] { video("long.ogv"); };
+  ASSERT_TRUE(until(draw, [&] { return preview().video_picture() && preview().video_duration() > 0.0; }));
+  EXPECT_NEAR(preview().video_duration(), 10.0, 1e-9);
+  const auto frames = [&](int n) {
+    for (int i = 0; i < n; ++i) {
+      draw();
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  };
+  frames(5);
+
+  // Paused: the frame there is shown, and it stands still.
+  const int before = renderer_.dynamic_texture_updates;
+  preview().seek_video(7.0);
+  EXPECT_DOUBLE_EQ(preview().video_position(), 7.0);
+  ASSERT_TRUE(until(draw, [&] { return renderer_.dynamic_texture_updates > before; }));
+  frames(40);
+  EXPECT_NEAR(preview().video_position(), 7.0, 0.11);
+  EXPECT_FALSE(preview().video_playing());
+
+  // Playing: it goes on from there. A held position waits for the release.
+  preview().toggle_video();
+  ASSERT_TRUE(preview().video_playing());
+  preview().seek_video(2.0, /*held=*/true);
+  frames(40);
+  EXPECT_FALSE(preview().video_playing());
+  EXPECT_NEAR(preview().video_position(), 2.0, 0.11);
+  preview().end_video_seek();
+  EXPECT_TRUE(until(draw, [&] { return preview().video_playing(); }));
+  EXPECT_TRUE(until(draw, [&] { return preview().video_position() > 2.5; }));
+  EXPECT_LT(preview().video_position(), 6.0);
+}
+
 TEST_F(MediaPreviewTest, AnUndecodableVideoFails) {
   std::ofstream(ctx_->resource_dir / "bad.ogv") << "not a video";
   EXPECT_TRUE(until([&] { video("bad.ogv"); }, [&] { return preview().video_failed(); }));
