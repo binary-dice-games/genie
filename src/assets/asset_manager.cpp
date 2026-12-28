@@ -274,7 +274,7 @@ std::filesystem::path asset_manager::file_path(const std::string& path) const {
 }
 
 bool asset_manager::write_back_copy(const std::string& path) const {
-  if (source_dir_.empty())
+  if (sources_.empty())
     return false;
   const auto baked = file_path(path);
   std::error_code ec;
@@ -283,7 +283,7 @@ bool asset_manager::write_back_copy(const std::string& path) const {
   const auto rel = std::filesystem::path{path}.lexically_normal();
   if (rel.is_absolute() || (!rel.empty() && *rel.begin() == ".."))
     return false;
-  const auto source = source_dir_ / rel;
+  const auto source = sources_.resolve(rel);
   std::filesystem::create_directories(source.parent_path(), ec);
   // A scene's source is JSON (spec/40 "Baked scenes"), rebuilt from the
   // baked file; its .meta names the scene toolchain.
@@ -294,7 +294,7 @@ bool asset_manager::write_back_copy(const std::string& path) const {
     try {
       const auto bytes = baked::read_file(baked);
       const std::string text = baked::decode_scene(bytes.data(), bytes.size()).dump(2) + "\n";
-      if (toolchains::save_scene_source(source_dir_, path, text, error))
+      if (toolchains::save_scene_source(sources_, path, text, error))
         return true;
     } catch (const std::exception& e) {
       error = e.what();

@@ -147,7 +147,7 @@ asset_files find_asset_files(context& ctx, const std::string& path) {
     const fs::path r{rel};
     const std::string name = r.filename().string();
     const fs::path meta =
-        ctx.asset_manager->source_dir() / r.parent_path() / (name.substr(0, name.find('.')) + ".meta");
+        ctx.asset_manager->sources().resolve(r.parent_path() / (name.substr(0, name.find('.')) + ".meta"));
     if (fs::is_regular_file(meta, ec))
       out.meta = meta;
   }

@@ -7,6 +7,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/toolchains/import_pipeline.hpp"
 #include "src/toolchains/toolchain_registry.hpp"
 
@@ -23,6 +24,10 @@ struct asset_processor_options {
   /// Root of the source-asset tree to scan recursively for `*.meta` files.
   std::filesystem::path assets_dir;
 
+  /// External source folders, scanned like folders of @ref assets_dir named
+  /// after them (`source_tree`). An import in one reads and writes only it.
+  std::vector<source_folder> folders;
+
   /// Root directory baked outputs are written into, mirroring each
   /// `.meta` file's position under `assets_dir`.
   std::filesystem::path output_dir;
@@ -35,7 +40,7 @@ struct asset_processor_options {
   /// Reprocess every asset, ignoring the persisted up-to-date cache.
   bool force = false;
 
-  /// When non-empty, only this `.meta` file (under `assets_dir`) is
+  /// When non-empty, only this `.meta` file (under `assets_dir` or a folder) is
   /// processed instead of scanning the whole tree -- the editor rebakes the
   /// one asset it just edited this way.
   std::filesystem::path only_meta;

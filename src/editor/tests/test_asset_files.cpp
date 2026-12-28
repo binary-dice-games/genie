@@ -184,3 +184,27 @@ TEST_F(AssetFilesTest, ImportedAssetsAreRenamedAndDeletedOnlyOnceDetached) {
   EXPECT_TRUE(rename_asset(source, resources, "things/new_script.py", "hero", error)) << error;
   EXPECT_TRUE(delete_asset(source, resources, "things/hero.py", error)) << error;
 }
+
+TEST_F(AssetFilesTest, CreatesRenamesAndDeletesInAnExternalFolder) {
+  const fs::path shared = root / "shared";
+  fs::create_directories(shared);
+  const source_tree tree{source, {{"common", shared}}};
+  const auto meta = create_asset(tree, "common/things", "script", error);
+  ASSERT_TRUE(meta) << error;
+  EXPECT_EQ(*meta, "common/things/new_script.meta");
+  EXPECT_TRUE(fs::exists(shared / "things" / "new_script.py"));
+  EXPECT_FALSE(fs::exists(source / "common"));
+
+  const auto register_script = [](toolchains::toolchain_registry& r) { toolchains::register_script_toolchain(r); };
+  ASSERT_TRUE(toolchains::rebake(tree, resources, tree.resolve(*meta), register_script, error)) << error;
+  EXPECT_TRUE(fs::exists(resources / "common" / "things" / "new_script.py"));
+
+  const auto renamed = rename_asset(tree, resources, "common/things/new_script.py", "door", error);
+  ASSERT_TRUE(renamed) << error;
+  EXPECT_EQ(*renamed, "common/things/door.meta");
+  EXPECT_TRUE(fs::exists(shared / "things" / "door.py"));
+  EXPECT_FALSE(fs::exists(resources / "common" / "things" / "new_script.py"));
+
+  ASSERT_TRUE(delete_asset(tree, resources, "common/things/door.py", error)) << error;
+  EXPECT_FALSE(fs::exists(shared / "things" / "door.py"));
+}

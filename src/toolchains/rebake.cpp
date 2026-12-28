@@ -26,7 +26,7 @@ bool write_meta_if_missing(
 }
 
 bool rebake(
-    const std::filesystem::path& assets_dir,
+    const source_tree& sources,
     const std::filesystem::path& output_dir,
     const std::filesystem::path& meta,
     const toolchain_registrar& registrar,
@@ -34,7 +34,8 @@ bool rebake(
   toolchain_registry registry;
   registrar(registry);
   asset_processor_options options;
-  options.assets_dir = assets_dir;
+  options.assets_dir = sources.root();
+  options.folders = sources.folders();
   options.output_dir = output_dir;
   options.only_meta = meta;
   options.worker_count = 1;

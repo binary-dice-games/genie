@@ -7,6 +7,8 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
+
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -46,20 +48,20 @@ bool is_editor_only_file(const std::string& rel);
 /**
  * @brief Parse one declaration file.
  * @param meta_file   The `<name>.package.meta` file.
- * @param assets_dir  The project's source asset root.
+ * @param assets      The project's source assets.
  * @param error       Set on failure.
  * @return The declaration, or nullopt on invalid JSON, an invalid name or a
  *         bad key type.
  */
 std::optional<package_declaration> parse_package_declaration(
-    const std::filesystem::path& meta_file, const std::filesystem::path& assets_dir, std::string& error);
+    const std::filesystem::path& meta_file, const source_tree& assets, std::string& error);
 
 /**
- * @brief Find and parse every declaration under @p assets_dir, sorted by
+ * @brief Find and parse every declaration under @p assets, sorted by
  *        name. Duplicate names and parse failures are reported in @p errors.
  */
 std::vector<package_declaration> scan_package_declarations(
-    const std::filesystem::path& assets_dir, std::vector<std::string>& errors);
+    const source_tree& assets, std::vector<std::string>& errors);
 
 /// @brief Result of assigning baked files to packages.
 struct file_assignment {
@@ -78,7 +80,7 @@ struct file_assignment {
  * globs add files from elsewhere (an error when another package already
  * owns them). Editor-only files are never assigned.
  */
-file_assignment assign_files(const std::vector<package_declaration>& decls, const std::filesystem::path& assets_dir,
+file_assignment assign_files(const std::vector<package_declaration>& decls, const source_tree& assets,
     const std::filesystem::path& resources_dir);
 
 /**
@@ -89,7 +91,7 @@ class package_lookup {
  public:
   package_lookup() = default;
   /// @brief Rescan declarations and the asset cache.
-  void refresh(const std::filesystem::path& assets_dir, const std::filesystem::path& resources_dir);
+  void refresh(const source_tree& assets, const std::filesystem::path& resources_dir);
   /// @brief Package owning resource-relative @p rel, or empty when none.
   std::string find(const std::string& rel) const;
   /// @brief The scanned declarations.

@@ -906,7 +906,7 @@ void register_tileset_asset() {
         for (auto it = rel.begin(); it != rel.end(); ++it)
           output_dir = output_dir.parent_path();
         std::string error;
-        if (!toolchains::save_tileset_source(ts.definition(), assets.source_dir(), output_dir, path, error))
+        if (!toolchains::save_tileset_source(ts.definition(), assets.sources(), output_dir, path, error))
           throw std::runtime_error("genie::tileset_asset: " + error);
 #endif // GENIE_PLAYER_ONLY
         return {};

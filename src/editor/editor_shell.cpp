@@ -1751,7 +1751,7 @@ void editor_shell::sync_dialog_selection(context& gs) {
     if (std::filesystem::exists(gs.resource_dir / (path + ".thumbnail.png"), ec))
       thumbnail = path + ".thumbnail.png";
     if (gs.asset_manager && !gs.asset_manager->source_dir().empty()) {
-      if (auto file = metadata::resolve_info_path(gs.asset_manager->source_dir(), path)) {
+      if (auto file = metadata::resolve_info_path(gs.asset_manager->sources(), path)) {
         try {
           description = metadata::read_asset_info(*file).description;
         } catch (const metadata::info_error&) {

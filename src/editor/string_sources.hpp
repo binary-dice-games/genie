@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/editor/editor_command.hpp"
 
 #include <filesystem>
@@ -27,13 +28,13 @@ struct string_source {
 };
 
 /// @brief Every `.lang` source of every `strings` `.meta` under
-///        @p assets_dir, sorted by path. `.fonts` maps are skipped.
-std::vector<string_source> find_string_sources(const std::filesystem::path& assets_dir);
+///        @p assets, sorted by path. `.fonts` maps are skipped.
+std::vector<string_source> find_string_sources(const source_tree& assets);
 
 /// @brief The sources the baked table or index @p path (a resource path, e.g.
 ///        "i18n/es.strings") is made of, in every language: those of its
 ///        folder. Empty for a file baked elsewhere, e.g. in a package.
-std::vector<string_source> string_sources_of(const std::filesystem::path& assets_dir, const std::string& path);
+std::vector<string_source> string_sources_of(const source_tree& assets, const std::string& path);
 
 /// @brief Whether @p key can be written to a `.lang` line: not empty, without
 ///        white space, '=' or ';', and with '#' only in an asset override
@@ -88,7 +89,7 @@ class set_strings_file_command : public editor_command {
  *        source of the language.
  * @throws std::runtime_error when the project has no source for @p language.
  */
-std::unique_ptr<editor_command> make_set_string_command(const std::filesystem::path& assets_dir,
+std::unique_ptr<editor_command> make_set_string_command(const source_tree& assets,
     const std::string& language, const std::string& key, const std::optional<std::string>& value);
 
 /// @brief The same with only @p sources to write to.

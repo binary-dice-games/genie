@@ -65,7 +65,7 @@ bool save_world(context& ctx, const std::string& path, const world_definition& d
     return false;
   }
   const fs::path rel{path};
-  const fs::path base = source_dir / rel.parent_path() / rel.stem();
+  const fs::path base = ctx.asset_manager->sources().resolve(rel.parent_path() / rel.stem());
   const fs::path source = base.string() + ".world";
   const fs::path meta = base.string() + ".meta";
   std::error_code ec;
@@ -79,7 +79,7 @@ bool save_world(context& ctx, const std::string& path, const world_definition& d
     }
   }
   toolchains::write_meta_if_missing(meta, "world", "world", source.filename().string());
-  if (toolchains::rebake(source_dir, ctx.resource_dir, meta, toolchains::register_world_toolchain, error))
+  if (toolchains::rebake(ctx.asset_manager->sources(), ctx.resource_dir, meta, toolchains::register_world_toolchain, error))
     return true;
   log_error(kLogAssets, "world bake failed: " + error);
   return false;
@@ -91,7 +91,7 @@ bool world_path_taken(const context& ctx, const std::string& path) {
     return true;
   if (!ctx.asset_manager || ctx.asset_manager->source_dir().empty())
     return false;
-  return fs::exists(ctx.asset_manager->source_dir() / fs::path(path).replace_extension(".meta"), ec);
+  return fs::exists(ctx.asset_manager->sources().resolve(fs::path(path).replace_extension(".meta")), ec);
 }
 
 std::string create_world(context& ctx, std::string path, const world_definition& data) {

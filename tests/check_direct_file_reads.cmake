@@ -26,6 +26,7 @@ set(ALLOWED
   src/editor/                          # editor works on loose files
   src/mcp/                             # editor tooling
   src/toolchains/                      # bake: source assets
+  src/source_tree/                     # genie.project "folders" and source assets
   src/packaging/                       # package internals
   src/baked/baked_file.cpp             # read_file(): editor/MCP/toolchains; engine loaders decode vfs bytes
   src/perf/process_memory.cpp          # /proc/self/statm, not session content

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 #include <system_error>
 
 namespace bdg::genie {
@@ -37,10 +38,10 @@ bool is_file(const std::filesystem::path& p) {
 // ── project_script_paths ─────────────────────────────────────────────────────
 
 project_script_paths::project_script_paths(
-    std::filesystem::path source_dir,
+    source_tree sources,
     std::filesystem::path resource_dir,
     std::function<std::optional<std::string>(const std::string&)> read_source)
-    : source_dir_(std::move(source_dir)),
+    : sources_(std::move(sources)),
       resource_dir_(std::move(resource_dir)),
       read_source_(std::move(read_source)) {}
 
@@ -75,8 +76,8 @@ nlohmann::json project_script_paths::to_source(const std::string& asset_path) {
   // the engine's own source and baked copies.
   if (!client_assets_.empty() && is_file(client_assets_ / asset_path)) {
     source["path"] = (client_assets_ / asset_path).lexically_normal().string();
-  } else if (!source_dir_.empty() && is_file(source_dir_ / asset_path)) {
-    source["path"] = (source_dir_ / asset_path).lexically_normal().string();
+  } else if (!sources_.empty() && is_file(sources_.resolve(asset_path))) {
+    source["path"] = sources_.resolve(asset_path).lexically_normal().string();
   } else if (is_file(resource_dir_ / asset_path)) {
     source["path"] = (resource_dir_ / asset_path).lexically_normal().string();
   } else {
@@ -106,7 +107,15 @@ std::optional<std::string> project_script_paths::to_asset(const nlohmann::json& 
   if (path.empty()) {
     return std::nullopt;
   }
-  for (const auto* root : {&client_assets_, &source_dir_, &resource_dir_}) {
+  if (auto rel = relative_to(client_assets_, path)) {
+    return rel;
+  }
+  for (const source_folder& folder : sources_.folders()) {
+    if (auto rel = relative_to(folder.dir, path)) {
+      return folder.name + "/" + *rel;
+    }
+  }
+  for (const auto* root : {&sources_.root(), &std::as_const(resource_dir_)}) {
     if (auto rel = relative_to(*root, path)) {
       return rel;
     }

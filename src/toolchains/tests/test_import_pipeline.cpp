@@ -381,5 +381,35 @@ TEST(ImporterRegistryTest, ThisSourceTreesImporters) {
   EXPECT_FALSE(read_importers({}));
 }
 
+// ── External folders ─────────────────────────────────────────────────────────
+
+TEST_F(ImportPipelineTest, AnImportInAnExternalFolderStaysInIt) {
+  const fs::path shared = root / "library/assets";
+  write_file(shared / "art/hero.txt", "asset textures * 1\n");
+  write_file(shared / "textures/hero.meta", R"({"import":{"importer":"fake","sources":["../art/hero.txt"]}})");
+  fs::create_directories(assets);
+  auto o = options();
+  o.folders = {{"common", shared}};
+  const auto first = run(o);
+  EXPECT_EQ(first.errors, "");
+  EXPECT_EQ(first.imported, 1);
+  EXPECT_EQ(first.baked, 1);
+  EXPECT_TRUE(fs::exists(shared / "textures/hero.txt"));
+  EXPECT_TRUE(fs::exists(root / "resources/common/textures/hero.fake"));
+  // Relative to the folder, so every project sharing it reads the same lock.
+  EXPECT_NE(read_file(shared / "textures/hero.import.lock").find("art/hero.txt"), std::string::npos);
+  EXPECT_EQ(read_file(shared / "textures/hero.import.lock").find("library"), std::string::npos);
+  EXPECT_EQ(run(o).imported, 0);
+
+  const bdg::genie::source_tree tree{assets, o.folders};
+  const auto entry = find_import_of(tree, "common/textures/hero.meta");
+  ASSERT_TRUE(entry);
+  EXPECT_EQ(entry->owner, "common/textures/hero.meta");
+  EXPECT_FALSE(import_status(*entry, tree, o.output_dir, o.imports).stale);
+  std::string error;
+  EXPECT_TRUE(detach_import(tree, entry->owner, error)) << error;
+  EXPECT_TRUE(find_imports(tree).empty());
+}
+
 } // namespace
 } // namespace bdg::genie::toolchains

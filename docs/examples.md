@@ -50,6 +50,35 @@ command-line flag > `--config` file > project settings > built-in default.
 Scripts can end the game with `genie.app.quit()` (ignored while playing
 inside the editor).
 
+### Sharing assets between projects
+
+`"folders"` lists folders outside the project whose assets it uses too:
+
+```json
+{
+  "name": "My Game",
+  "startup_scene": "scenes/title.scene",
+  "folders": ["../shared", { "path": "../../library/assets", "name": "common" }]
+}
+```
+
+Each is a source folder like `assets/` (files with their `.meta` and `.info`)
+and appears as a top-level folder of the project: the file
+`../shared/sfx/hit.wav` is the resource `shared/sfx/hit.wav`. A path is
+relative to the project (or absolute); the name defaults to the folder's own.
+
+- They bake into the project's own `resources/<name>/`, so each project has
+  its own baked copy and a build packs them like any asset
+  ([packages.md](packages.md)).
+- The editor lists them in the Assets panel. Editing, creating or deleting
+  there changes the shared sources, for every project that uses them.
+- Assets refer to each other by resource path (`shared/textures/x.atlas`), so
+  give a shared folder the same name in every project.
+- A shared folder must not depend on one project's assets, and an
+  [import](importing.md) in it reads only files inside it.
+- A name may not be `genie`, `res`, `private` or `sketch_library`, nor that of
+  a folder already in `assets/`. A missing folder is an error.
+
 ### Building and running packaged
 
 `--build` bakes the project and packs it into packages and a player project
