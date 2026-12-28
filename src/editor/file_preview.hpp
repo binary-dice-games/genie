@@ -23,6 +23,7 @@ enum class file_preview {
   thumbnail, ///< The file's thumbnail: scenes and prefabs
   world,     ///< `WorldPreview`
   strings,   ///< `StringTableEditor`: localization, to edit
+  input_map, ///< A baked `.inputmap` decoded to JSON, in the `TextEditor`
 };
 
 /// @brief Larger text files get no preview: the text editor would stall.

@@ -45,13 +45,14 @@ TEST_F(FilePreviewTest, TheExtensionChoosesThePreview) {
   EXPECT_EQ(genie::file_preview_of("w.world"), file_preview::world);
   EXPECT_EQ(genie::file_preview_of("es.strings"), file_preview::strings);
   EXPECT_EQ(genie::file_preview_of("strings.languages"), file_preview::strings);
+  EXPECT_EQ(genie::file_preview_of("input/player.inputmap"), file_preview::input_map);
   EXPECT_EQ(genie::file_preview_of(write("e.postfx", "{}")), file_preview::none) << "it has its own";
 }
 
 TEST_F(FilePreviewTest, AnyOtherTextFileIsShownAsText) {
   EXPECT_EQ(genie::file_preview_of(write("a.py", "print('hi')\n")), file_preview::text);
   EXPECT_EQ(genie::file_preview_of(write("LICENSE", "MIT")), file_preview::text);
-  EXPECT_EQ(genie::file_preview_of(write("baked.inputmap", std::string("\0\1", 2))), file_preview::none);
+  EXPECT_EQ(genie::file_preview_of(write("baked.bin", std::string("\0\1", 2))), file_preview::none);
   EXPECT_EQ(genie::file_preview_of(dir_ / "missing.txt"), file_preview::none);
 }
 

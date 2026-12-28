@@ -3,6 +3,7 @@
 /// @brief Implementation of the InspectorWindow form.
 #include "src/imgui/ui_scale.hpp"
 #include "src/assets/animation_asset.hpp"
+#include "src/baked/baked_input_map.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/editor_ui_util.hpp"
 #include "src/events/event_manager.hpp"
@@ -62,6 +63,8 @@
 #include "src/rmi/shared/ids.hpp"
 
 #include <unordered_map>
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <tuple>
 #include <charconv>
@@ -2973,6 +2976,13 @@ void inspector_window::build_file_preview_section(
       view = element("StringTableEditor"_key);
       icon = "font";
       break;
+    case file_preview::input_map:
+      if (const std::string json = input_map_json_file(gs, path); !json.empty())
+        view = text_preview(gs, json, view_path);
+      else
+        view = note("This input map cannot be read. Bake it again.");
+      icon = "script";
+      break;
     case file_preview::text:
       view = std::filesystem::file_size(file, ec) > kMaxTextPreviewBytes
           ? note("This file is too large to show here.")
@@ -2998,6 +3008,36 @@ void inspector_window::build_file_preview_section(
     }
   }
   add_preview_section(view, gs, icon, section_children, idx);
+}
+
+std::string inspector_window::input_map_json_file(context& gs, const std::string& path) {
+  // The TextEditor shows a sandbox file, so the decoded JSON is written to
+  // one, under the editor's own folder (hidden from the Assets panel).
+  const std::string out_path = std::string(kGenieIconDir) + "/decoded/" + path + ".json";
+  const auto read = [](const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string{std::istreambuf_iterator<char>(in), {}};
+  };
+  std::string json;
+  try {
+    const std::string bytes = read(gs.resource_dir / path);
+    json = baked::input_maps_to_json(
+        baked::decode_input_maps(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  } catch (const std::exception& e) {
+    log_error(kLogEditor, "cannot preview " + path + ": " + e.what());
+    return {};
+  }
+  const std::filesystem::path out_file = gs.resource_dir / out_path;
+  // Unchanged content is left alone: a newer file time reloads the editor.
+  if (read(out_file) != json) {
+    std::error_code ec;
+    std::filesystem::create_directories(out_file.parent_path(), ec);
+    std::ofstream out(out_file, std::ios::binary);
+    out << json;
+    if (!out)
+      return {};
+  }
+  return out_path;
 }
 
 wish::ui_element_ptr inspector_window::text_preview(

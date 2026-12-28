@@ -2,6 +2,7 @@
 /// @file test_baked_types.cpp
 /// @brief Round trips of the per-type baked encoders that have no engine
 ///        loader test of their own (spec/40_binary_baked_assets).
+#include "src/baked/baked_input_map.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_postfx.hpp"
 #include "src/baked/baked_shader.hpp"
@@ -66,4 +67,15 @@ TEST(BakedShader, RoundTrip) {
   d.prelude_version = 7;
   bytes = baked::encode_shader(d);
   EXPECT_EQ(baked::decode_shader(bytes.data(), bytes.size()), d);
+}
+
+TEST(BakedInputMap, JsonReadsBackAsTheSameMaps) {
+  const auto maps = bdg::genie::baked::input_maps_from_json(
+      R"({"action_maps":[{"name":"Player","actions":[{"name":"Move","kind":"axis2d","deadzone":0.2,
+          "channels":["move"],"bindings":[
+            {"device":"keyboard","control":"w","axis_role":"negative_y"},
+            {"device":"gamepad","control":"left_stick_x","axis_role":"x","scale":0.5}]}]}]})");
+  const std::string json = bdg::genie::baked::input_maps_to_json(maps);
+  EXPECT_EQ(bdg::genie::baked::input_maps_from_json(json), maps);
+  EXPECT_NE(json.find("\"deadzone\": 0.2,"), std::string::npos) << json;
 }

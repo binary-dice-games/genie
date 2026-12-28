@@ -521,6 +521,10 @@ class inspector_window : public wish::form {
   ///        (`file_preview_of()`).
   void build_file_preview_section(
       context& gs, const std::string& path, bison::dynamic_ptr& section_children, int32_t& idx);
+
+  /// @brief Write the JSON of the baked input map @p path to the sandbox.
+  /// @return The sandbox path of that file, empty if the map cannot be read.
+  static std::string input_map_json_file(context& gs, const std::string& path);
   /// @brief An open-by-default "Preview" section holding @p view.
   void add_preview_section(const wish::ui_element_ptr& view, context& gs, const char* icon,
       bison::dynamic_ptr& section_children, int32_t& idx);
