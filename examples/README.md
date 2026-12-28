@@ -1,0 +1,36 @@
+# genie examples
+
+Small complete games made with genie, to learn from and to start your own.
+They use only the editor and Python scripts, no C++ extensions.
+
+| Game | What it teaches | Status |
+|---|---|---|
+| *(the first one is coming)* | | |
+
+## Running one
+
+From the repository root, after [building genie](../docs/building.md):
+
+```sh
+./build/app/genie --project=examples/<game>                     # open in the editor
+./build/app/genie --project=examples/<game> --mode=game --rebake  # play
+```
+
+## What is in a game
+
+```
+examples/
+  shared/             assets used by several games
+  templates/          the documents every game starts from
+  <game>/
+    genie.project     the project: settings, startup scene, shared folder
+    assets/           scenes, scripts, textures, sounds
+    docs/
+      GDD.md          game design: what the game is
+      TDD.md          technical design: how it is built
+      ART_GUIDE.md    how it looks and sounds, and its asset list
+      NOTES.md        how it was built, step by step
+      images/         screenshots for the notes
+```
+
+Agents working here: read [CLAUDE.md](CLAUDE.md).

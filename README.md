@@ -176,6 +176,7 @@ object hierarchy, transports, and rendering model genie builds on.
 |------|----------|
 | [docs/building.md](docs/building.md) | Prerequisites, CMake options, platform notes. |
 | [docs/examples.md](docs/examples.md) | Running the `genie` app. |
+| [examples/README.md](examples/README.md) | Example games made with the editor and scripts alone, with their design documents and development notes. |
 | [docs/releases.md](docs/releases.md) | Engine releases: the downloads, making a game with them, the browser player on GitHub Pages, cutting a release. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
 | [docs/script_debugging.md](docs/script_debugging.md) | Debugging scripts from VS Code: breakpoints, watches, call stacks, stepping (`--script_debug_port`). |
