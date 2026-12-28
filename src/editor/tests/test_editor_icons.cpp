@@ -10,6 +10,7 @@
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
 #include <filesystem>
+#include <fstream>
 
 using namespace bdg::bison;
 namespace genie = bdg::genie;
@@ -62,6 +63,13 @@ TEST_F(EditorIconsTest, InstallWritesEveryIconReadOnly) {
   // Idempotent: a second install over existing read-only files is harmless.
   genie::install_editor_icons(dir);
   EXPECT_TRUE(std::filesystem::exists(light));
+  // An icon left by an earlier build is replaced.
+  const auto size = std::filesystem::file_size(light);
+  std::filesystem::permissions(light, std::filesystem::perms::owner_all);
+  std::ofstream(light, std::ios::binary) << "old";
+  std::filesystem::permissions(light, std::filesystem::perms::owner_read);
+  genie::install_editor_icons(dir);
+  EXPECT_EQ(std::filesystem::file_size(light), size);
   std::filesystem::permissions(dir / "genie" / "icons", std::filesystem::perms::owner_all);
   for (auto& e : std::filesystem::directory_iterator(dir / "genie" / "icons"))
     std::filesystem::permissions(e.path(), std::filesystem::perms::owner_all);

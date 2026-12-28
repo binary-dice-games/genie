@@ -23,7 +23,6 @@
   "rotate": "rotate_right",
   "scale": "open_in_full",
   "grid": "grid_on",
-  "snap": "straighten",
   "frame": "center_focus_strong",
   "center": "filter_center_focus",
   "step": "skip_next",

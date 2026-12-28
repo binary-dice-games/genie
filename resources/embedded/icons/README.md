@@ -4,7 +4,8 @@
 listed in `icons.json`. The `ui_*.png` icons of the Create > UI menu are also
 genie's own, drawn by `tools/icons/draw_ui_icons.py`, and so are the
 `tile_face_*.png` cubes of the Tiles panel's face selector
-(`tools/icons/draw_tile_face_icons.py`).
+(`tools/icons/draw_tile_face_icons.py`), as is `snap.png`, a magnet over a grid
+(`tools/icons/draw_snap_icon.py`).
 
 Icons for genie's editor UI (see `spec/21_editor_ux/DESIGN.md` section 9).
 All are [Material Symbols](https://fonts.google.com/icons) (Apache License
