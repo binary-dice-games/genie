@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/editor_manager.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/scene/field_codec.hpp"

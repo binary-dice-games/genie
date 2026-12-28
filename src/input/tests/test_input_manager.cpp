@@ -170,13 +170,13 @@ TEST_F(InputManagerTest, InjectedKeyDrivesTheActionsBoundToIt) {
   injector->submit({key});
   injector->next_frame();
   input->debug_tick();
-  EXPECT_TRUE(input->action_pressed("Player/Jump"));
+  EXPECT_TRUE(input->action_pressed("Jump"));
 
   key.down = false;
   injector->submit({key});
   injector->next_frame(); // ends the first call and releases
   input->debug_tick();
-  EXPECT_FALSE(input->action_pressed("Player/Jump"));
+  EXPECT_FALSE(input->action_pressed("Jump"));
 }
 
 TEST_F(InputManagerTest, InjectedActionEmitsEventsAndReturnsToItsBindings) {
@@ -231,7 +231,7 @@ TEST_F(InputManagerTest, CaptureAlsoHoldsBackInjectedActions) {
   injector->next_frame();
   input->set_captured(true);
   input->debug_tick();
-  EXPECT_FALSE(input->action_pressed("Player/Jump"));
+  EXPECT_FALSE(input->action_pressed("Jump"));
 }
 
 // ── capture (the player's overlay) ───────────────────────────────────────
