@@ -115,13 +115,6 @@ void show_world_of(editor_manager& em, const std::string& asset_class, const std
     em.set_world_path(path);
 }
 
-/// @brief @p text cut to about @p max_chars with an ellipsis.
-std::string ellipsize(const std::string& text, size_t max_chars) {
-  if (text.size() <= max_chars || max_chars < 4)
-    return text;
-  return text.substr(0, max_chars - 3) + "...";
-}
-
 // Mirrors wish's context.cpp: `populate_resource_dir()` always extracts
 // wish's own embedded assets (icons, fonts, the web renderer's static
 // files) to `resource_dir / "res"`, for every session, regardless of
@@ -1385,6 +1378,8 @@ asset_window::tile_widgets asset_window::make_tile(const std::string& target, bo
   // Rebuild menu and the Inspector).
   t.caption = make_widget(is_folder ? "Label"_key : "Selectable"_key);
   (*t.caption)["tooltip"_key] = target;
+  // The renderer cuts a long name to the cell, by its measured width.
+  (*t.caption)["ellipsis"_key] = true;
   if (is_folder)
     folder_targets_[wish_id_of(t.thumb)] = target;
   else
@@ -1450,21 +1445,15 @@ int32_t asset_window::tile_pixels() const {
 }
 
 void asset_window::size_tile(const tile_widgets& t, int32_t tile) {
-  // ~9 px per glyph at the default font size keeps a caption inside its cell.
-  const auto caption_chars =
-      static_cast<size_t>(std::max(5, static_cast<int32_t>(static_cast<float>(tile + 4) / ui_px(9.0f))));
   (*t.box)["width"_key] = static_cast<float>(tile + 12);
   (*t.thumb)["width"_key] = tile;
   (*t.thumb)["height"_key] = tile;
   // Thumbnails, type icons and folder icons all fill the button.
   (*t.thumb)["icon_size"_key] = static_cast<float>(tile - 8);
-  const std::string caption = ellipsize(t.caption_text, caption_chars);
-  (*t.caption)["text"_key] = caption;
-  if (!t.is_folder) {
-    (*t.caption)["label"_key] = caption;
-    // An explicit width clips a long name to the cell.
-    (*t.caption)["width"_key] = static_cast<float>(tile + 8);
-  }
+  (*t.caption)["text"_key] = t.caption_text;
+  if (!t.is_folder)
+    (*t.caption)["label"_key] = t.caption_text;
+  (*t.caption)["width"_key] = static_cast<float>(tile + 8);
 }
 
 void asset_window::resize_tiles() {

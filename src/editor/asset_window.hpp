@@ -233,12 +233,12 @@ class asset_window : public wish::form {
     wish::ui_element_ptr thumb;
     wish::ui_element_ptr caption;
     wish::ui_element_ptr menu;   ///< Null if the file cannot be renamed or deleted.
-    std::string caption_text;    ///< Untruncated caption.
+    std::string caption_text;    ///< The whole caption; the renderer ellipsizes it.
   };
   std::vector<tile_widgets> tiles_;
   tile_widgets make_tile(const std::string& target, bool is_folder);
   void forget_tile(context& gs, const tile_widgets& tile);
-  /// @brief Apply @p tile_px (ui pixels) to @p tile and shorten its caption.
+  /// @brief Apply @p tile_px (ui pixels) to @p tile and its caption's width.
   static void size_tile(const tile_widgets& tile, int32_t tile_px);
   int32_t tile_pixels() const;
 
