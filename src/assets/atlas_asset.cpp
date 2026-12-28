@@ -21,6 +21,9 @@ namespace {
 
 /// Counts atlas loads of the process; an atlas's generation is its number.
 std::atomic<uint64_t> last_generation{0};
+/// Those whose content is in place. Counted after it is published: a reader
+/// that sees the new count also sees the new images.
+std::atomic<uint64_t> published_loads{0};
 
 } // namespace
 
@@ -152,6 +155,7 @@ bool atlas_asset::apply(const baked::atlas_data& manifest) {
   next.sequences = manifest.sequences;
   next.sets = manifest.sets;
   content_.set(std::move(next));
+  published_loads.fetch_add(1, std::memory_order_release);
   return true;
 }
 
@@ -317,6 +321,10 @@ void register_atlas_asset() {
 }
 
 uint64_t atlas_asset::load_count() {
+  return published_loads.load(std::memory_order_acquire);
+}
+
+uint64_t atlas_asset::started_load_count() {
   return last_generation.load(std::memory_order_acquire);
 }
 

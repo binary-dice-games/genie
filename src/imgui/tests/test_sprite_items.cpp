@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/assets/atlas_asset.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 #include "src/rmi/shared/constants.hpp"
 #include "src/rmi/shared/ids.hpp"
@@ -21,6 +22,7 @@
 
 #include <context/context.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <functional>
@@ -159,6 +161,36 @@ TEST_F(SpriteItemsTest, AnUnreportedWriteFailsTheCheck) {
   EXPECT_THROW(item(), std::logic_error);
   sprite().note_field_write("emissive"_key);
   EXPECT_FLOAT_EQ(item().surface.emissive, 0.75f);
+}
+
+TEST_F(SpriteItemsTest, AnAtlasReloadedWhileDrawingReachesTheKeptSprite) {
+  genie::atlas_asset& atlas = *item().surface.shown.atlas;
+  std::vector<genie::baked::atlas_data> manifests;
+  for (const char* width : {"\"w\": 32", "\"w\": 48"}) {
+    std::string json = kManifest;
+    json.replace(json.find("\"w\": 32"), 7, width);
+    manifests.push_back(genie::baked::atlas_from_json(json));
+  }
+  std::atomic<bool> done{false};
+  std::thread loader([&] {
+    for (int i = 0; i < 3000; ++i) {
+      const auto lock = atlas.write_lock();
+      atlas.apply(manifests[i % 2]);
+    }
+    done = true;
+  });
+  std::string error;
+  while (!done && error.empty()) {
+    try {
+      item();
+    } catch (const std::logic_error& e) {
+      error = e.what();
+    }
+  }
+  loader.join();
+  EXPECT_EQ(error, "") << "a load between two reads is not a forgotten write";
+  ASSERT_NO_THROW(item());
+  EXPECT_FLOAT_EQ(item().surface.shown.entry->pixel_size.x, 48.0f) << "the last load's image";
 }
 
 TEST_F(SpriteItemsTest, AnUnchangedSpriteIsNotReadAgain) {

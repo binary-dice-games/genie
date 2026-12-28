@@ -652,5 +652,11 @@ GALLIUM_NOOP=true python3 spec/68_editor_ui_performance/tools/measure_editor.py 
   build. Frame while the editor plays: `st_4k_4atlas` 6.0 ms before, 4.0 after;
   `ed_2000` 2.0 and 1.1.
 
+**Fixed since then:** the lock-order inversion in `wish::server` (the render loop
+copies the session list before it locks a session) and the tests above.
+`AssetPreviewTest` had a real cause as well: `atlas_asset::load_count()` rose
+before the new images were in place, so a sprite drawn at that moment could keep
+the old image after an atlas reload.
+
 **Not checked:** Windows and MSVC, the browser build of genie, a real GPU, and
 the language bindings other than C and C++.

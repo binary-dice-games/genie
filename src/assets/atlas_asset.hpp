@@ -213,9 +213,13 @@ class atlas_asset : public asset {
   ///        are stale.
   uint64_t generation() const { return content_->generation; }
 
-  /// @brief Atlas loads of the whole process so far: unchanged means no
-  ///        atlas gained or changed images.
+  /// @brief Atlas loads of the whole process so far. What is read from an
+  ///        atlas after asking is at least as new as this count, so it is
+  ///        up to date until the count changes.
   static uint64_t load_count();
+  /// @brief As load_count(), but counted before a load's images appear: equal
+  ///        to an earlier load_count(), no atlas changed since then.
+  static uint64_t started_load_count();
 
   /// @brief Number of images.
   int32_t image_count() const { return static_cast<int32_t>(content_->images.size()); }

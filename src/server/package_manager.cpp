@@ -511,6 +511,7 @@ void package_manager::build(bool clean, bool run) {
   if (build_thread_.joinable())
     build_thread_.join(); // the previous build has ended
   cancel_ = false;
+  end_reported_ = false; // after the join: the previous build sets it as it ends
   build_thread_ = std::thread([this, src = std::move(*source), clean, run]() { run_build(src, clean, run); });
 }
 
@@ -525,7 +526,7 @@ package_manager::build_status package_manager::current_build() const {
 
 bool package_manager::wait_build(std::chrono::milliseconds timeout) const {
   const auto deadline = std::chrono::steady_clock::now() + timeout;
-  while (build_.rlock()->state == package_build_state::running) {
+  while (build_.rlock()->state == package_build_state::running || !end_reported_) {
     if (std::chrono::steady_clock::now() >= deadline)
       return false;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -599,7 +600,7 @@ void package_manager::run_build(project source, bool clean, bool run) {
     b->error = result.error;
     if (result.state == package_build_state::succeeded)
       b->progress = 1.0f;
-    b->state = result.state; // last: wait_build() sees a complete status
+    b->state = result.state; // before the event: its handler may start the next build
   }
   if (auto events = *events_.rlock()) {
     auto payload = dynamic_ptr{key_t{0U}, {}};
@@ -612,6 +613,7 @@ void package_manager::run_build(project source, bool clean, bool run) {
     (*payload)["seconds"_key] = static_cast<float>(result.seconds);
     events->send("package_build_finished"_key, key_t{0U}, payload);
   }
+  end_reported_ = true;
 }
 #endif // GENIE_PLAYER_ONLY
 

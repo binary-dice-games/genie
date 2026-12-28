@@ -225,7 +225,8 @@ class package_manager : public bison::dynamic {
   void cancel_build();
   /// @brief The current or last build.
   build_status current_build() const;
-  /// @brief Wait up to @p timeout for the running build to end.
+  /// @brief Wait up to @p timeout for the running build to end and its
+  ///        `package_build_finished` event to be queued.
   /// @return false on timeout.
   bool wait_build(std::chrono::milliseconds timeout) const;
 #endif // GENIE_PLAYER_ONLY
@@ -288,6 +289,7 @@ class package_manager : public bison::dynamic {
 #ifndef GENIE_PLAYER_ONLY
   bison::synchronized<std::filesystem::path> processor_;
   std::atomic<bool> cancel_{false};
+  std::atomic<bool> end_reported_{true}; ///< The last build's end event was sent.
   std::thread build_thread_; ///< touched only by build() and the destructor
 #endif // GENIE_PLAYER_ONLY
 };

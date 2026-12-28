@@ -28,7 +28,7 @@ TEST(SceneGrid, SnapsToTheNearestCellCentreOrCorner) {
   EXPECT_EQ(snapped(14.0f, 19.0f), (std::pair{16.0f, 16.0f}));
   EXPECT_EQ(snapped(-19.0f, 45.0f), (std::pair{-16.0f, 48.0f}));
   // An edge's middle is neither: the nearer of the corner and the centre.
-  EXPECT_EQ(snapped(16.0f, 3.0f), (std::pair{0.0f, 0.0f}));
+  EXPECT_EQ(snapped(16.0f, 3.0f), (std::pair{16.0f, 16.0f}));
 }
 
 TEST(SliceCut, ContainsWhatLiesInEveryBand) {
