@@ -209,6 +209,25 @@ TEST(Sandbox, CatchingTimeoutErrorDoesNotKeepRunning) {
   EXPECT_TRUE(r.timed_out);
 }
 
+// The handler must not be entered again and again while the budget is over.
+TEST(Sandbox, ATimeoutInATryWithAnotherExceptEndsTheScript) {
+  script_limits limits;
+  limits.callback_ms = 20;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  script_result r = vm->exec(
+      "def f():\n"
+      "  try:\n"
+      "    while True: pass\n"
+      "  except RuntimeError:\n"
+      "    print('no')\n"
+      "    return\n"
+      "f()\n",
+      "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(r.timed_out);
+}
+
 TEST(Sandbox, FrameBudgetIsShared) {
   script_limits limits;
   limits.callback_ms = 15;

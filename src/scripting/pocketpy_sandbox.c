@@ -126,7 +126,10 @@ int genie_pk_scrub(
 }
 
 void genie_pk_force_timeout(void) {
-  if (pk_current_vm != NULL)
+  /* Not while an exception is on its way to its handler: raising a second one
+     there sends the VM back to the same handler, forever. The next source line
+     arms it again. */
+  if (pk_current_vm != NULL && py_isnil(&pk_current_vm->unhandled_exc))
     pk_current_vm->watchdog_info.max_reset_time = 1;
 }
 
