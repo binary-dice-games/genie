@@ -21,8 +21,10 @@ Engine guides: [scripting](../../../docs/scripting.md),
 ## 2. Project settings
 
 - 1280 x 720; one world unit is one art pixel, shown at 2x.
-- 32-unit squares **(until the art is chosen)**: a board of 256 x 256.
+- 32-unit squares: a board of 256 x 256.
 - No physics. Default port 27015. One startup package.
+- `net.max_peers` 2. `scripting.callback_ms` 100 instead of 20: hosting reads
+  the whole scene inside one call, which takes longer than 20 ms.
 - `"folders": ["../shared"]`, empty of chess assets: this is the first game.
 
 ## 3. Scenes and layers
@@ -30,7 +32,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 | Scene | Purpose | Layers, back to front |
 |---|---|---|
 | `menu.scene` | Main menu, join, settings | Background, UI (screen space, `Index`) |
-| `game.scene` | Board, in-game UI, result | Board (flat), Markers (flat), Pieces (`YSort`), UI (screen space, `Index`) |
+| `game.scene` | Board, in-game UI, result | Board, Markers (`Flat` sprites), Pieces (`YSort`), UI (screen space, `Index`) |
 
 Every scene has an `Ambient` light: sprites are black without one.
 
@@ -39,11 +41,12 @@ Every scene has an `Ambient` light: sprites are black without one.
 | Object / prefab | Components | Scripts |
 |---|---|---|
 | `piece.prefab` | Pose, Sprite (`Upright`), pivot at the feet | `Piece` |
-| Board | One tilemap per board design, the chosen one visible | `Board` |
+| Board | One `Flat` sprite, its image chosen by the setting | `Board` |
+| Table | A large dark `Flat` sprite around the board | |
 | `marker.prefab` | Pose, Sprite (`Flat`) | |
 | Main Camera | Camera | `ViewControl` |
 | Match | NetworkComponent (`Server`) | `Match` |
-| `button.prefab` | UI rect, button, sprite, text | `ButtonSound` |
+| `button.prefab` | UI rect, button, sprite, text | `Button` |
 | `settings_panel.prefab` | UI panel, used by both scenes | `SettingsPanel` |
 | Captured, History, Result, Promotion, Menu | UI panels and layouts | one script each |
 
@@ -52,16 +55,20 @@ Every scene has an `Ambient` light: sprites are black without one.
 | Script | Responsibility |
 |---|---|
 | `chess/rules.py` | Position, legal moves, check, results, notation. No genie imports |
+| `session.py`, `table.py` | Modules without a behaviour: how the game was started; the match as every script reads it |
 | `match.py` | State, turn order, validation, network calls, start and rematch |
 | `board.py` | Clicks to squares, selection, markers |
 | `piece.py` | Slide, hop, capture and promotion of one piece |
 | `view_control.py` | Camera view, 2D/3D, turning the board |
 | `history.py`, `captured.py`, `result.py`, `promotion.py` | One panel each |
-| `main_menu.py`, `join_screen.py`, `settings_panel.py` | Menu screens |
+| `status.py`, `game_menu.py` | The line at the top; the menu during a game |
+| `main_menu.py`, `settings_panel.py` | Main menu with the join screen; settings |
+| `button.py` | Publishes `clicked_<name>`; the sounds are fields of the button component |
 | `sound.py` | Which sound for which event |
 
-`Match` publishes `position_changed`, `move_played` and `game_over` with
-`genie.publish`; the others subscribe and never change the state.
+`Match` publishes `new_game`, `turn_changed`, `moves_found`, `votes_changed` and
+`game_over` with `genie.publish`; the others subscribe and never change the
+state.
 
 **Clicks.** `on_click` of a piece hits its visible pixels, and its board square
 is known. For empty squares the click's ground point gives the square. Both are
@@ -70,13 +77,13 @@ exact in every view, so there is no code per view.
 **Finding the legal moves.** After each move a coroutine works out the legal
 moves of the side to move, one piece per frame (`yield genie.next_frame()`),
 and `Match` then knows whether it is mate, a draw or play goes on. Each step of
-a coroutine has its own 20 ms limit, so the script API needs no change. In a
+a coroutine has its own time limit, so the script API needs no change. In a
 prototype the whole position took 2.5 ms at worst (218 legal moves) and one
 piece 0.3 ms; spreading it keeps slower machines and the browser safe. The
-opponent can select a piece as soon as its own moves are known.
+opponent can select a piece at once: its moves are worked out on demand.
 
 **Views.** Top/Isometric sets the camera's `view_pitch`; 2D/3D sets its
-`perspective` to 0 or about 0.3; turning the board sets `view_direction` to
+`perspective` to 0 or 0.24; turning the board sets `view_direction` to
 `North` or `South`. Zoom is set for each combination.
 
 **Settings.** `genie.settings` stores them; volumes and fullscreen are bound to
@@ -92,19 +99,15 @@ the engine's own keys.
 
 - `Match` has two parts: a `ServerBehaviour` that owns the NetVars, and a
   `Behaviour` on every app that turns changes into events.
-- A network variable over about 1,200 bytes is never sent, so the moves are
-  split into `moves_1` to `moves_5`, 200 moves (1,000 characters) each: 500 per
-  player.
-- `session_ended` does not arrive after a timeout, so the menu and `Match` also
-  watch `genie.multiplayer.active`.
+- One `NetVar` holds the moves of the game, another the rematch votes.
 - A client's piece waits for the host's answer before it moves, so the two
   boards never disagree. A third player is turned away.
 
 ## 7. Input, animation, audio
 
-- **Input:** one map with the left button; the UI takes clicks first.
-- **Animation:** `result.animation` holds `white_wins`, `black_wins` and `draw`,
-  played by an `AnimationComponent` on the result panel. Pieces move with script
+- **Input:** clicks on objects and on the UI; no input map is needed.
+- **Animation:** `result.animation` holds `win` and `draw`, the kings'
+  images set by the script, played by an `AnimationComponent` on the result panel. Pieces move with script
   coroutines, since their targets change.
 - **Audio:** effects and two music loops, with cross-fades between scenes.
 
@@ -118,9 +121,9 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 | PocketPy differs from Python (no `str.isdigit` or `isupper`, default arguments must be literals) | Test the rules in the engine, not only in Python |
 | ~~Joining from a menu, and its failures~~ | Works: `connect()` or `host()` raises at once for a bad address or a port in use; a silent address gives up after 5 s |
 | ~~Host's address: scripts have no way to read it~~ | None found: the host screen explains how to find it |
-| ~~A long game may exceed a text NetVar~~ | It does; the moves are split, see section 6 |
+| ~~A long game may exceed a text NetVar~~ | It did; the engine now sends large values |
 | Art drawn from one angle may look wrong in another view | One piece in all four views, before drawing the rest |
-| MCP cannot send clicks | Test through `Match`'s methods; the user plays for feel |
+| ~~MCP cannot send clicks~~ | It can now (`send_input`); the user still judges the feel |
 | No encryption, no connection through routers | State it: local network or an open port |
 
 ## 9. Build order

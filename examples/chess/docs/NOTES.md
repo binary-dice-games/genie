@@ -61,7 +61,7 @@ A log of how the game was built, in order: the raw material of its tutorial.
 | Case | What the script sees |
 |---|---|
 | Host leaves | `session_ended`, reason `host_left` |
-| Host is killed | `genie.multiplayer.active` turns false after 5 s |
+| Host is killed | `session_ended`, reason `timeout`, after 5 s |
 | Nobody at the address | the same |
 | Address is not one | `connect()` raises `RuntimeError` |
 | Port already in use | `host()` raises `RuntimeError` |
@@ -70,11 +70,134 @@ A log of how the game was built, in order: the raw material of its tutorial.
   joiner too, because offline every behaviour runs. The game scene must be
   left at once.
 
+## Step 3: placeholder art and sound
+
+- **Goal:** see the game before the real art exists, and settle the sizes the
+  artist will need.
+- **Did:** `tools/make_placeholders.py` draws two piece sets, three boards, the
+  markers and the interface, and synthesises the sounds. Four atlases
+  (`pieces`, `boards`, `markers`, `ui`), each a folder of images and a `.meta`.
+- **In the editor:** Assets panel, **+**, Atlas; drop the images in; set filter
+  *nearest*. In the atlas inspector set the pivot of every piece to its foot,
+  (16, 38), and the border of every interface frame to 3.
+- **Learned:** the pivot decides where a piece stands. With it at the foot,
+  drawing order (`YSort`) and the isometric view work with no further change.
+
+## Step 4: the board, the pieces and the four views
+
+- **Goal:** the start position from above and as a diorama, flat and in
+  perspective.
+- **Did:** `game.scene` with the layers Board, Markers, Pieces (sort mode
+  `YSort`) and UI (`screen_space`, on). The board is one sprite with *Projection*
+  `Flat`; a piece is `piece.prefab`, a sprite with `Upright`. `board.py` places
+  the pieces; `view_control.py` moves the camera.
+- **In the editor:** Hierarchy, **+** for each layer and object; Inspector, Add
+  Component, Sprite; drag `piece` from the Assets panel to try it.
+- **Script:** the four views are only camera fields: `view_pitch` (`Top` or
+  `Isometric`), `view_direction`, `perspective` (0 or 0.24), and a zoom and
+  position for each view, found by trying.
+- **Check:** pictures of the four views on both renderers.
+- **Learned:**
+  - `Flat` and `Upright` are all that is needed for one set of images to work
+    from every side.
+  - The camera's `background_color` shows only with post effects on. A large
+    dark sprite, *Table*, lies under the board instead.
+  - Every scene needs an `Ambient` light, or its sprites are black.
+
+## Step 5: selecting and moving
+
+- **Goal:** a local game to checkmate.
+- **Did:** the object *Match* with `match.py`, which owns the list of moves, and
+  `table.py`, a plain module through which every other script reads the game.
+  `board.py` turns clicks into squares and shows the markers.
+- **Script:** `Match` announces what happened with `genie.publish`
+  (`turn_changed`, `move_played`, `game_over`); nobody else changes the state.
+- **Learned:**
+  - Do not wait for the search for checkmate, which does one piece a frame: a
+    fast player clicked before it ended and nothing happened. `moves_from`
+    works out the clicked piece at once.
+  - From above, use the square under the cursor: tall pieces cover the square
+    behind them. In the isometric view a click on a piece means that piece.
+  - A `vec2` field has `.x` and `.y`, not `[0]`. Methods of components take named
+    arguments.
+
+## Step 6: the interface during a game
+
+- **Goal:** turn, history, captured pieces, promotion, menu.
+- **Did:** a *Canvas* of 640 x 360 with one panel for each, one script on each
+  panel. `button.prefab` is every button: its component has the
+  pictures and sounds, and `button.py` publishes `clicked_<name>`.
+- **In the editor:** Hierarchy, **+**, UI. The anchors of a panel say which edge
+  of the screen it keeps to. The history is a scroll view with a scrollbar.
+- **Learned:**
+  - One event for each button name keeps the buttons free of any knowledge of
+    the game, and a script can listen to buttons of any panel.
+  - The widest text decides a column: `Qxa8=R+` needs more room than `e4`.
+  - Objects made by an agent through MCP all get `sibling_order` 0 and are drawn
+    in any order. Set it, or drag them in the Hierarchy.
+
+## Step 7: main menu and settings
+
+- **Goal:** choices apply at once and survive a restart.
+- **Did:** `menu.scene`; `settings_panel.prefab`, used by both scenes.
+- **In the editor:** select a slider or checkbox and set its *Binding* to a
+  settings key, such as `audio.music_volume`: it then reads, writes and saves
+  the setting with no script.
+- **Script:** board and piece names are settings too (`chess.board`), which
+  `board.py` reads again whenever one changes.
+
+## Step 8: the network game
+
+- **Goal:** the same game between two computers.
+- **Did:** a `NetworkComponent` on *Match*, and `match.py` as a
+  `ServerBehaviour`: its `NetVar` holds the moves as text. The joiner asks for a
+  move with `@genie.rpc`; the host checks sender, turn and rules, then adds it
+  to the text, and both games follow the text.
+- **Check:** `tests/play.py ... network` starts two games on one computer and
+  plays with real clicks: moves both ways, checkmate on both, a rematch request,
+  a player leaving.
+- **Learned:**
+  - Because the list of moves is the whole state, the network needed almost no
+    code of its own, and a joiner is always up to date.
+  - `genie.multiplayer.host()` reads the whole scene and takes longer than the
+    20 ms a script may use. The project's `scripting.callback_ms` is 100.
+
+## Step 9: the result
+
+- **Goal:** say who won and why, with a short animation.
+- **Did:** `result.animation` with the clips `win` and `draw`. An
+  `AnimationComponent` on *ResultStage* plays them; their tracks move *Winner*,
+  *Loser*, *Crown* and *Title* by name.
+- **In the editor:** Assets panel, **+**, Animation; Animation panel, pick
+  *ResultStage*, add a track for each object and field, set the keys.
+- **Script:** one line, `animation.play('win')`, after choosing which king is the
+  winner by changing two images.
+
+## Step 10: sound
+
+- **Did:** one object with an audio source and `sound.py`, which only maps events
+  to sounds; two music loops that fade when the scene changes.
+- **Learned:** because `Match` already announces everything, sound needed no
+  change in any other script.
+
+## Playing it without hands
+
+`tests/play.py` clicks through whole games by the MCP tool `send_input` and
+reads the texts on the screen: checkmate, stalemate, network. It runs with
+`ctest -R example_chess`.
+
 ## Engine issues found
 
 | Issue | Workaround | Reported to the user |
 |---|---|---|
 | `set_play_state` `play` over MCP starts nothing while an editor without a display is idle: no frame is requested | Fixed in the engine; before that, a `get_screenshot` right after it | Yes |
-| A `NetVar` over about 1,200 bytes is never sent to the joiner, without any warning | Split it over several | Yes |
-| `session_ended` never reaches scripts when the session ends by timeout | Also watch `genie.multiplayer.active` | Yes |
-| Assets that fail to bake when a project opens are not in `get_log` | `build_packages` returns the errors | Yes |
+| A `NetVar` over about 1,200 bytes is never sent to the joiner, without any warning | Split it over several | Yes, fixed |
+| `session_ended` never reaches scripts when the session ends by timeout | Also watch `genie.multiplayer.active` | Yes, fixed |
+| Assets that fail to bake when a project opens are not in `get_log` | `build_packages` returns the errors | Yes, fixed |
+| A script that ran out of time inside a `try` hung the game | | Yes, fixed |
+| Player input could not be sent through MCP | | Yes, added: `send_input`, `send_action` |
+| `create_object` over MCP leaves `sibling_order` at 0 | Set it with `set_fields` | Yes |
+| MCP cannot set nested fields (`slots`, `params`) or data bindings | Set them in the Inspector or in the saved file | Yes |
+| The camera's `background_color` shows only with post effects | A large sprite behind everything | Yes |
+| `genie.multiplayer.host()` takes longer than a script's 20 ms | `scripting.callback_ms` 100 | Yes |
+| Player settings are saved in the project's `resources/`, not in the user's folder | None | Yes |
