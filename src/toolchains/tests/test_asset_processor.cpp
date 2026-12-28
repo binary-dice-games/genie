@@ -283,3 +283,39 @@ TEST_F(AssetProcessorTest, OldCacheEntriesGainAContentHash) {
   EXPECT_FALSE(make_processor().run()[0].processed); // checked by content
   EXPECT_EQ(fake->call_count(), 1);
 }
+
+// ── External folders ─────────────────────────────────────────────────────────
+
+TEST_F(AssetProcessorTest, BakesFoldersUnderTheirNames) {
+  const auto shared = toolchains::test::make_temp_dir("shared_folder");
+  const auto run = [&] {
+    toolchains::asset_processor_options options;
+    options.assets_dir = assets_dir;
+    options.folders = {{"common", shared}};
+    options.output_dir = output_dir;
+    return toolchains::asset_processor(std::move(options), registry).run();
+  };
+  write_asset("local");
+  std::filesystem::create_directories(shared / "fx");
+  std::ofstream(shared / "fx" / "rock.src") << "rock";
+  std::ofstream(shared / "fx" / "rock.meta")
+      << R"({"toolchain": "fake", "sources": [{"role": "fragment", "path": "rock.src"}]})";
+  // A source in another folder of the tree, by resource path.
+  std::ofstream(assets_dir / "borrowed.meta")
+      << R"({"toolchain": "fake", "sources": [{"role": "fragment", "path": "common/fx/rock.src"}]})";
+
+  const auto first = run();
+  ASSERT_EQ(first.size(), 3u);
+  for (const auto& r : first)
+    EXPECT_TRUE(r.success) << r.error;
+  const auto records = toolchains::read_asset_cache(output_dir);
+  ASSERT_EQ(records.size(), 3u);
+  EXPECT_EQ(records[1].meta_path, "common/fx/rock.meta");
+  ASSERT_FALSE(records[1].outputs.empty());
+  EXPECT_EQ(records[1].outputs.front().rfind("common/fx/", 0), 0u) << records[1].outputs.front();
+  EXPECT_TRUE(std::filesystem::exists(output_dir / records[1].outputs.front()));
+
+  for (const auto& r : run()) // nothing changed: the cache knows the folder
+    EXPECT_FALSE(r.processed) << r.meta_path;
+  std::filesystem::remove_all(shared);
+}

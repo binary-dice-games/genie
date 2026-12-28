@@ -16,7 +16,9 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
+#include <string_view>
 #include <system_error>
 
 namespace bdg::genie {
@@ -44,8 +46,17 @@ void install_editor_icons(const std::filesystem::path& resource_dir) {
   for (std::size_t i = 0; i < genie_editor_icons_count; ++i) {
     const auto& entry = genie_editor_icons[i];
     const fs::path file = dir / entry.name;
-    if (fs::exists(file, ec))
-      continue; // a persistent sandbox keeps last session's (identical) copy
+    // The sandbox may be the project's own resource folder, holding the icons
+    // of an earlier build: only an identical copy is kept.
+    if (fs::exists(file, ec)) {
+      std::ifstream in(file, std::ios::binary);
+      const std::string old{std::istreambuf_iterator<char>(in), {}};
+      in.close();
+      if (old == std::string_view(reinterpret_cast<const char*>(entry.data), entry.size))
+        continue;
+      fs::permissions(file, fs::perms::owner_write, fs::perm_options::add, ec);
+      fs::remove(file, ec);
+    }
     std::ofstream out(file, std::ios::binary);
     if (!out) {
       std::cerr << "[genie] cannot write " << file.string() << "\n";

@@ -260,7 +260,7 @@ class definition_command : public editor_command {
       return;
     std::string error;
     if (!toolchains::save_tileset_source(
-            def, ctx.asset_manager->source_dir(), output_dir_of(ctx, path_), path_, error)) {
+            def, ctx.asset_manager->sources(), output_dir_of(ctx, path_), path_, error)) {
       log_error(kLogAssets, "tileset " + path_ + ": " + error);
       return;
     }

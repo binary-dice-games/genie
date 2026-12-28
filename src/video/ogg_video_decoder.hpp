@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -99,6 +100,24 @@ class ogg_video_decoder {
    * @return `false` if the file could not be re-read.
    */
   bool rewind();
+
+  /**
+   * @brief Go to @p seconds: the next read_video() returns the frame shown at
+   *        that time (the last one past the end), and audio starts there too.
+   *
+   * Reads from the start of the file, but decodes only the picture from the
+   * last keyframe before the target.
+   * @param cancel  Gives up as soon as it is true; may be null.
+   * @return `false` if cancelled or the file could not be re-read.
+   */
+  bool seek(double seconds, const std::atomic<bool>* cancel = nullptr);
+
+  /**
+   * @brief Length of the video in seconds, by counting the frames from the
+   *        current position (call it on a fresh decoder). Consumes the stream.
+   * @return The seconds counted; 0 if cancelled.
+   */
+  double scan_duration(const std::atomic<bool>* cancel = nullptr);
 
  private:
   struct impl;

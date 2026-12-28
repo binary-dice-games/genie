@@ -15,15 +15,15 @@ namespace bdg::genie::toolchains {
 
 namespace {
 
-/// @brief `<source_dir>/<path>`, or nullopt if @p path is absolute or
-///        escapes @p source_dir.
+/// @brief The source file of @p path, or nullopt if @p path is absolute or
+///        escapes @p sources.
 std::optional<std::filesystem::path> source_file(
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::string& path) {
   const auto rel = std::filesystem::path{path}.lexically_normal();
-  if (source_dir.empty() || rel.empty() || rel.is_absolute() || *rel.begin() == "..")
+  if (sources.empty() || rel.empty() || rel.is_absolute() || *rel.begin() == "..")
     return std::nullopt;
-  return source_dir / rel;
+  return sources.resolve(rel);
 }
 
 std::filesystem::path meta_of(const std::filesystem::path& source) {
@@ -75,11 +75,11 @@ void register_prefab_toolchain(toolchain_registry& registry) {
 }
 
 bool save_prefab_source(
-    const std::filesystem::path& source_dir,
+    const source_tree& sources,
     const std::string& path,
     const std::string& text,
     std::string& error) {
-  const auto source = source_file(source_dir, path);
+  const auto source = source_file(sources, path);
   if (!source) {
     error = "prefab source path escapes the project: " + path;
     return false;
@@ -107,8 +107,8 @@ bool save_prefab_source(
   return true;
 }
 
-void delete_prefab_source(const std::filesystem::path& source_dir, const std::string& path) {
-  const auto source = source_file(source_dir, path);
+void delete_prefab_source(const source_tree& sources, const std::string& path) {
+  const auto source = source_file(sources, path);
   if (!source)
     return;
   const auto meta = meta_of(*source);

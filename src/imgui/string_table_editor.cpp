@@ -173,7 +173,7 @@ string_table_editor::stamp string_table_editor::stamp_of(const context& gs) cons
 
 void string_table_editor::read(context& gs) {
   namespace fs = std::filesystem;
-  sources_ = gs.asset_manager ? string_sources_of(gs.asset_manager->source_dir(), path_)
+  sources_ = gs.asset_manager ? string_sources_of(gs.asset_manager->sources(), path_)
                               : std::vector<string_source>{};
   const fs::path baked = gs.resource_dir / path_;
   const std::string own = is_index(path_) ? std::string{} : baked.stem().string();

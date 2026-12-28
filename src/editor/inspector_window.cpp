@@ -3,6 +3,7 @@
 /// @brief Implementation of the InspectorWindow form.
 #include "src/imgui/ui_scale.hpp"
 #include "src/assets/animation_asset.hpp"
+#include "src/baked/baked_input_map.hpp"
 #include "src/editor/inspector_window.hpp"
 #include "src/editor/editor_ui_util.hpp"
 #include "src/events/event_manager.hpp"
@@ -62,6 +63,8 @@
 #include "src/rmi/shared/ids.hpp"
 
 #include <unordered_map>
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <tuple>
 #include <charconv>
@@ -1049,26 +1052,26 @@ void inspector_window::build_asset_info_section(context& gs, const std::string& 
     // The .meta describing the baked file: "<dir>/<name up to the first '.'>.meta".
     const std::string meta_path = meta_path_of(path);
     std::string error;
-    auto meta = toolchains::parse_asset_meta(gs.asset_manager->source_dir() / meta_path, error);
+    auto meta = toolchains::parse_asset_meta(gs.asset_manager->sources().resolve(meta_path), error);
     if (meta && !meta->toolchain.empty()) {
       add_line("Toolchain: " + meta->toolchain);
       for (const auto& src : meta->sources)
         add_line("Source (" + src.role + "): " + src.relative_path);
     } else if (path.ends_with(".strings")) {
       // Baked with the other languages by one .meta of another name.
-      const auto& assets = gs.asset_manager->source_dir();
+      const source_tree& assets = gs.asset_manager->sources();
       const std::string language = std::filesystem::path(path).stem().string();
       int found = 0;
       for (const string_source& src : string_sources_of(assets, path))
         if (src.language == language && ++found)
-          add_line("Source: " + src.file.lexically_relative(assets).generic_string());
+          add_line("Source: " + assets.relative(src.file).generic_string());
       if (!found)
         add_line("No source asset (baked or generated file).");
     } else {
       add_line("No source asset (baked or generated file).");
     }
-    if (const auto entry = toolchains::find_import_of(gs.asset_manager->source_dir(), meta_path)) {
-      const auto& assets = gs.asset_manager->source_dir();
+    if (const auto entry = toolchains::find_import_of(gs.asset_manager->sources(), meta_path)) {
+      const source_tree& assets = gs.asset_manager->sources();
       toolchains::import_options options;
       options.importers_dir = toolchains::find_importers_dir(gs.asset_manager->processor_path().parent_path());
       if (const auto project = gs.package_manager ? gs.package_manager->source_project() : std::nullopt)
@@ -1109,7 +1112,7 @@ void inspector_window::build_agent_info_section(
   if (!gs.asset_manager || gs.asset_manager->source_dir().empty())
     return;
   const std::string file = path.substr(0, path.find('#'));
-  auto info_file = metadata::resolve_info_path(gs.asset_manager->source_dir(), file);
+  auto info_file = metadata::resolve_info_path(gs.asset_manager->sources(), file);
   if (!info_file)
     return;
   metadata::asset_info info;
@@ -1147,7 +1150,7 @@ void inspector_window::build_agent_info_section(
 void inspector_window::on_asset_info_changed(context& gs, const std::string& field, const std::string& value) {
   if (!gs.asset_manager || gs.asset_manager->source_dir().empty() || info_asset_path_.empty() || !gs.editor_manager)
     return;
-  auto info_file = metadata::resolve_info_path(gs.asset_manager->source_dir(), info_asset_path_);
+  auto info_file = metadata::resolve_info_path(gs.asset_manager->sources(), info_asset_path_);
   if (!info_file)
     return;
   try {
@@ -1380,7 +1383,7 @@ void inspector_window::on_import_button(context& gs, const std::string& action) 
       log_warning(kLogEditor, "reimport: open the Assets panel first");
   } else if (action == "detach" && gs.asset_manager) {
     std::string error;
-    if (toolchains::detach_import(gs.asset_manager->source_dir(), owner, error))
+    if (toolchains::detach_import(gs.asset_manager->sources(), owner, error))
       log_info(kLogEditor, "detached the import in " + owner);
     else
       log_warning(kLogEditor, "detach: " + error);
@@ -2973,6 +2976,13 @@ void inspector_window::build_file_preview_section(
       view = element("StringTableEditor"_key);
       icon = "font";
       break;
+    case file_preview::input_map:
+      if (const std::string json = input_map_json_file(gs, path); !json.empty())
+        view = text_preview(gs, json, view_path);
+      else
+        view = note("This input map cannot be read. Bake it again.");
+      icon = "script";
+      break;
     case file_preview::text:
       view = std::filesystem::file_size(file, ec) > kMaxTextPreviewBytes
           ? note("This file is too large to show here.")
@@ -2998,6 +3008,36 @@ void inspector_window::build_file_preview_section(
     }
   }
   add_preview_section(view, gs, icon, section_children, idx);
+}
+
+std::string inspector_window::input_map_json_file(context& gs, const std::string& path) {
+  // The TextEditor shows a sandbox file, so the decoded JSON is written to
+  // one, under the editor's own folder (hidden from the Assets panel).
+  const std::string out_path = std::string(kGenieIconDir) + "/decoded/" + path + ".json";
+  const auto read = [](const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string{std::istreambuf_iterator<char>(in), {}};
+  };
+  std::string json;
+  try {
+    const std::string bytes = read(gs.resource_dir / path);
+    json = baked::input_maps_to_json(
+        baked::decode_input_maps(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+  } catch (const std::exception& e) {
+    log_error(kLogEditor, "cannot preview " + path + ": " + e.what());
+    return {};
+  }
+  const std::filesystem::path out_file = gs.resource_dir / out_path;
+  // Unchanged content is left alone: a newer file time reloads the editor.
+  if (read(out_file) != json) {
+    std::error_code ec;
+    std::filesystem::create_directories(out_file.parent_path(), ec);
+    std::ofstream out(out_file, std::ios::binary);
+    out << json;
+    if (!out)
+      return {};
+  }
+  return out_path;
 }
 
 wish::ui_element_ptr inspector_window::text_preview(

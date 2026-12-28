@@ -276,7 +276,7 @@ std::unique_ptr<bison::rmi::context> server::on_create_context(
 void server::set_project(project p, std::filesystem::path processor) {
   std::error_code ec;
   std::filesystem::create_directories(p.resources_dir, ec);
-  set_assets_dir(p.assets_dir, std::move(processor));
+  set_assets_dir(p.sources(), std::move(processor));
   project_ = std::move(p);
 }
 
@@ -327,8 +327,8 @@ void server::on_session_created(wish::context& s) {
             .empty())
       sm->set_ignore_root(proj->root);
   }
-  if (auto& am = static_cast<context&>(s).asset_manager; am && !assets_dir_.empty()) {
-    am->set_source_dir(assets_dir_);
+  if (auto& am = static_cast<context&>(s).asset_manager; am && !assets_.empty()) {
+    am->set_source_dir(assets_);
     am->set_processor_path(processor_path_);
     am->set_import_on_open(import_on_open_);
   }

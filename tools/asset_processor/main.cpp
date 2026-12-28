@@ -111,8 +111,6 @@ int main(int argc, char** argv) {
   options.force = FLAGS_force;
   options.only_dir = FLAGS_only_dir;
   options.only_toolchain = FLAGS_only_toolchain;
-  if (!FLAGS_only_meta.empty())
-    options.only_meta = options.assets_dir / FLAGS_only_meta;
   if (FLAGS_jobs > 0)
     options.worker_count = static_cast<size_t>(FLAGS_jobs);
 
@@ -127,6 +125,17 @@ int main(int argc, char** argv) {
   options.imports.python = FLAGS_python;
   if (!FLAGS_project_dir.empty())
     options.imports.project_dir = std::filesystem::absolute(FLAGS_project_dir);
+  // The project's external "folders" bake with its own assets.
+  bdg::genie::source_tree sources;
+  try {
+    sources = bdg::genie::read_source_tree(options.assets_dir, options.imports.project_dir);
+  } catch (const std::exception& e) {
+    std::cerr << "[genie-asset-processor] " << e.what() << "\n";
+    return 1;
+  }
+  options.folders = sources.folders();
+  if (!FLAGS_only_meta.empty())
+    options.only_meta = sources.resolve(FLAGS_only_meta);
   options.imports.importers_dir = FLAGS_importers_dir.empty()
       ? toolchains::find_importers_dir(program_dir(argv[0]))
       : std::filesystem::absolute(FLAGS_importers_dir);

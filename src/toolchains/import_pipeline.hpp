@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/toolchains/asset_meta.hpp"
 #include "src/toolchains/import_lock.hpp"
 
@@ -50,15 +51,15 @@ struct import_entry {
 
 /// @brief Every import under @p assets_dir, sorted by owner. Files with a
 ///        malformed section are left out: baking reports them.
-std::vector<import_entry> find_imports(const std::filesystem::path& assets_dir);
+std::vector<import_entry> find_imports(const source_tree& sources);
 
 /// @brief The import that owns or generated the `.meta` file @p meta
 ///        (relative to @p assets_dir).
-std::optional<import_entry> find_import_of(const std::filesystem::path& assets_dir, const std::string& meta);
+std::optional<import_entry> find_import_of(const source_tree& sources, const std::string& meta);
 
 /// @brief Compare @p entry with its files, as the pipeline does, without
 ///        running or writing anything.
-import_state import_status(const import_entry& entry, const std::filesystem::path& assets_dir,
+import_state import_status(const import_entry& entry, const source_tree& sources,
     const std::filesystem::path& output_dir, const import_options& options);
 
 /**
@@ -67,7 +68,7 @@ import_state import_status(const import_entry& entry, const std::filesystem::pat
  *        from then on. An owner without a toolchain is deleted.
  * @return false with @p error set if it has none or cannot be written.
  */
-bool detach_import(const std::filesystem::path& assets_dir, const std::string& owner, std::string& error);
+bool detach_import(const source_tree& sources, const std::string& owner, std::string& error);
 
 /// @brief Outcome of one import.
 struct import_result {
@@ -86,7 +87,7 @@ struct import_result {
  *                 bake's filters. An import runs if its owner or a `.meta` it
  *                 generated is.
  */
-std::vector<import_result> run_imports(const std::filesystem::path& assets_dir, const std::filesystem::path& output_dir,
+std::vector<import_result> run_imports(const source_tree& sources, const std::filesystem::path& output_dir,
     const import_options& options, const std::function<bool(const std::string&)>& selected);
 
 } // namespace bdg::genie::toolchains

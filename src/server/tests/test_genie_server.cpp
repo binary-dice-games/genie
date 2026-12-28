@@ -159,6 +159,7 @@ TEST_F(GenieServerClientTest, UploadedSceneLoadsThroughSceneManager) {
   std::ifstream in(scratch / "level.bin", std::ios::binary);
   std::string bytes(
       (std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  in.close();  // Windows cannot remove an open file
   std::filesystem::remove_all(scratch);
   client_->upload_file("levels/level.bin", bytes).get();
 

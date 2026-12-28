@@ -283,3 +283,22 @@ TEST_F(ProjectSessionTest, ProjectResourcesOutliveTheSession) {
   server_->stop();
   EXPECT_TRUE(fs::exists(dir_ / "resources" / "scenes" / "level.scene"));
 }
+
+// ── External folders ─────────────────────────────────────────────────────────
+
+TEST(ProjectTest, MountsExternalFolders) {
+  auto dir = make_project_dir();
+  const fs::path game = dir / "game";
+  write(game / "assets" / "scenes" / "local.scene", "x");
+  write(dir / "shared" / "levels" / "intro.scene", "x");
+  write(game / "genie.project", R"({"startup_scene": "shared/levels/intro.scene", "folders": ["../shared"]})");
+  auto p = genie::project::open(game);
+  ASSERT_EQ(p.folders.size(), 1u);
+  EXPECT_EQ(p.folders[0].name, "shared");
+  EXPECT_EQ(p.sources().resolve("shared/levels/intro.scene"), (dir / "shared" / "levels" / "intro.scene").lexically_normal());
+  EXPECT_EQ(p.list_scenes(), (std::vector<std::string>{"scenes/local.scene", "shared/levels/intro.scene"}));
+
+  write(game / "genie.project", R"({"startup_scene": "scenes/local.scene", "folders": ["../nowhere"]})");
+  EXPECT_NE(open_error(game).find("\"folders\""), std::string::npos) << open_error(game);
+  fs::remove_all(dir);
+}

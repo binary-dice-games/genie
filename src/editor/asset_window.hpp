@@ -6,6 +6,7 @@
  */
 #pragma once
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/editor/editor_ui_util.hpp"
 #include "src/events/event.hpp"
 
@@ -127,10 +128,10 @@ class asset_window : public wish::form {
   struct background_scan;
 
   /// @brief Lists the assets under @p resource_dir, with their `.info` from
-  ///        @p source_dir (may be empty). Takes time, but no lock.
+  ///        @p sources (may be empty). Takes time, but no lock.
   /// @return nullopt if the file system failed (logged).
   static std::optional<disk_state> scan_disk(
-      const std::filesystem::path& resource_dir, const std::filesystem::path& source_dir);
+      const std::filesystem::path& resource_dir, const source_tree& sources);
   /// @brief Show what scan_disk() found, and request its missing thumbnails.
   void show_disk(context& gs, disk_state&& found);
   /// @brief Scan the disk on a worker thread, then show it. During a scan,
@@ -233,12 +234,12 @@ class asset_window : public wish::form {
     wish::ui_element_ptr thumb;
     wish::ui_element_ptr caption;
     wish::ui_element_ptr menu;   ///< Null if the file cannot be renamed or deleted.
-    std::string caption_text;    ///< Untruncated caption.
+    std::string caption_text;    ///< The whole caption; the renderer ellipsizes it.
   };
   std::vector<tile_widgets> tiles_;
   tile_widgets make_tile(const std::string& target, bool is_folder);
   void forget_tile(context& gs, const tile_widgets& tile);
-  /// @brief Apply @p tile_px (ui pixels) to @p tile and shorten its caption.
+  /// @brief Apply @p tile_px (ui pixels) to @p tile and its caption's width.
   static void size_tile(const tile_widgets& tile, int32_t tile_px);
   int32_t tile_pixels() const;
 

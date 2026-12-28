@@ -1131,7 +1131,7 @@ void prefab_manager::write_prefab(
   // The project's source is the JSON; the baked file above is what the
   // "prefab" toolchain would write from it (spec/40_binary_baked_assets).
   if (assets_ && !assets_->source_dir().empty() &&
-      !toolchains::save_prefab_source(assets_->source_dir(), path, text, error))
+      !toolchains::save_prefab_source(assets_->sources(), path, text, error))
     log_error(kLogAssets, error);
 #endif // GENIE_PLAYER_ONLY
   auto a = std::dynamic_pointer_cast<prefab_asset>(
@@ -1151,7 +1151,7 @@ void prefab_manager::delete_prefab(const std::string& path) {
 #ifndef GENIE_PLAYER_ONLY
   // The JSON source and its meta too, or the next rebake restores the file.
   if (assets_)
-    toolchains::delete_prefab_source(assets_->source_dir(), path);
+    toolchains::delete_prefab_source(assets_->sources(), path);
 #endif // GENIE_PLAYER_ONLY
   if (assets_)
     assets_->unload(path, "PrefabAsset"_key);

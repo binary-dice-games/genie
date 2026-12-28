@@ -53,18 +53,14 @@ std::string line_key(std::string_view line) {
 
 } // namespace
 
-std::vector<string_source> find_string_sources(const fs::path& assets_dir) {
+std::vector<string_source> find_string_sources(const source_tree& assets) {
   std::vector<string_source> out;
-  std::error_code ec;
-  if (assets_dir.empty() || !fs::is_directory(assets_dir, ec))
-    return out;
-  for (auto it = fs::recursive_directory_iterator(assets_dir, ec); !ec && it != fs::recursive_directory_iterator();
-       it.increment(ec)) {
-    if (!it->is_regular_file(ec) || it->path().extension() != ".meta")
-      continue;
-    const auto meta = nlohmann::json::parse(read_file(it->path()), nullptr, false);
+  assets.for_each_file([&](const fs::path& file, const std::string&) {
+    if (file.extension() != ".meta")
+      return;
+    const auto meta = nlohmann::json::parse(read_file(file), nullptr, false);
     if (!meta.is_object() || meta.value("toolchain", std::string{}) != "strings" || !meta.contains("sources"))
-      continue;
+      return;
     const std::string default_language = meta.value("default_language", std::string{"en"});
     for (const auto& s : meta["sources"]) {
       if (!s.is_object())
@@ -73,16 +69,16 @@ std::vector<string_source> find_string_sources(const fs::path& assets_dir) {
       const std::string path = s.value("path", std::string{});
       if (role.empty() || path.empty() || role.find(".fonts") != std::string::npos)
         continue;
-      out.push_back({it->path(), it->path().parent_path() / path, role.substr(0, role.find('/')), default_language});
+      out.push_back({file, file.parent_path() / path, role.substr(0, role.find('/')), default_language});
     }
-  }
+  });
   std::sort(out.begin(), out.end(), [](const string_source& a, const string_source& b) { return a.file < b.file; });
   return out;
 }
 
-std::vector<string_source> string_sources_of(const fs::path& assets_dir, const std::string& path) {
-  auto out = find_string_sources(assets_dir);
-  const fs::path folder = (assets_dir / path).lexically_normal().parent_path();
+std::vector<string_source> string_sources_of(const source_tree& assets, const std::string& path) {
+  auto out = find_string_sources(assets);
+  const fs::path folder = assets.resolve(path).lexically_normal().parent_path();
   std::erase_if(out, [&](const string_source& s) { return s.meta.lexically_normal().parent_path() != folder; });
   return out;
 }
@@ -186,18 +182,18 @@ void set_strings_file_command::apply(context& ctx, const std::string& text) {
       return;
     }
   }
-  const fs::path assets_dir = ctx.asset_manager ? ctx.asset_manager->source_dir() : fs::path{};
+  const source_tree assets = ctx.asset_manager ? ctx.asset_manager->sources() : source_tree{};
   std::string error;
-  if (assets_dir.empty() ||
-      !toolchains::rebake(assets_dir, ctx.resource_dir, source_.meta, toolchains::register_strings_toolchain, error))
+  if (assets.empty() ||
+      !toolchains::rebake(assets, ctx.resource_dir, source_.meta, toolchains::register_strings_toolchain, error))
     log_error(kLogAssets, "strings bake failed for " + source_.meta.string() + ": " + error);
   if (ctx.localization_manager)
     ctx.localization_manager->reload();
 }
 
-std::unique_ptr<editor_command> make_set_string_command(const fs::path& assets_dir, const std::string& language,
+std::unique_ptr<editor_command> make_set_string_command(const source_tree& assets, const std::string& language,
     const std::string& key, const std::optional<std::string>& value) {
-  return make_set_string_command(find_string_sources(assets_dir), language, key, value);
+  return make_set_string_command(find_string_sources(assets), language, key, value);
 }
 
 std::unique_ptr<editor_command> make_set_string_command(const std::vector<string_source>& sources,

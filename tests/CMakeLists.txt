@@ -132,6 +132,7 @@ add_subdirectory("${CMAKE_SOURCE_DIR}/src/navigation/tests" "${CMAKE_BINARY_DIR}
 # either: wired in directly (see src/sketch/tests/CMakeLists.txt).
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/sketch/tests" "${CMAKE_BINARY_DIR}/src/sketch/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/metadata/tests" "${CMAKE_BINARY_DIR}/src/metadata/tests")
+add_subdirectory("${CMAKE_SOURCE_DIR}/src/source_tree/tests" "${CMAKE_BINARY_DIR}/src/source_tree/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/baked/tests" "${CMAKE_BINARY_DIR}/src/baked/tests")
 add_subdirectory("${CMAKE_SOURCE_DIR}/src/i18n/tests" "${CMAKE_BINARY_DIR}/src/i18n/tests")
 # The script debugger (spec/58_script_debugger) needs only the script VM:

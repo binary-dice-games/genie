@@ -216,6 +216,7 @@ asset_processor::asset_processor(
     : options_(std::move(options)), registry_(registry) {}
 
 std::vector<asset_process_result> asset_processor::run() {
+  const source_tree tree{options_.assets_dir, options_.folders};
   std::filesystem::create_directories(options_.output_dir);
   std::filesystem::path cache_path = options_.output_dir / kCacheFileName;
 
@@ -229,7 +230,7 @@ std::vector<asset_process_result> asset_processor::run() {
     if (!options_.only_meta.empty() && meta.lexically_normal() != options_.only_meta.lexically_normal())
       return false;
     if (!options_.only_dir.empty()) {
-      auto rel = std::filesystem::relative(meta.parent_path(), options_.assets_dir).generic_string();
+      const auto rel = tree.relative(meta.parent_path()).generic_string();
       if (rel != options_.only_dir && rel.rfind(options_.only_dir + "/", 0) != 0)
         return false;
     }
@@ -247,11 +248,11 @@ std::vector<asset_process_result> asset_processor::run() {
   // are the .meta files collected, which imports create and remove.
   std::vector<asset_process_result> import_results;
   std::unordered_set<std::string> imported;
-  for (auto& r : run_imports(options_.assets_dir, options_.output_dir, options_.imports,
-           [&](const std::string& meta) { return selected(options_.assets_dir / meta); })) {
+  for (auto& r : run_imports(tree, options_.output_dir, options_.imports,
+           [&](const std::string& meta) { return selected(tree.resolve(meta)); })) {
     imported.insert(r.metas.begin(), r.metas.end());
     asset_process_result out;
-    out.meta_path = options_.assets_dir / r.owner;
+    out.meta_path = tree.resolve(r.owner);
     out.is_import = true;
     out.processed = r.ran;
     out.success = r.success;
@@ -265,16 +266,16 @@ std::vector<asset_process_result> asset_processor::run() {
     if (std::filesystem::exists(options_.only_meta))
       meta_files.push_back(options_.only_meta);
   } else if (std::filesystem::exists(options_.assets_dir)) {
-    for (const auto& entry :
-         std::filesystem::recursive_directory_iterator(options_.assets_dir)) {
-      if (entry.is_regular_file() && entry.path().extension() == ".meta" &&
-          !is_package_meta(entry.path()))
-        meta_files.push_back(entry.path());
-    }
-    std::sort(meta_files.begin(), meta_files.end());
+    tree.for_each_file([&](const std::filesystem::path& file, const std::string&) {
+      if (file.extension() == ".meta" && !is_package_meta(file))
+        meta_files.push_back(file);
+    });
+    std::sort(meta_files.begin(), meta_files.end(), [&](const auto& a, const auto& b) {
+      return tree.relative(a) < tree.relative(b);
+    });
   }
   std::erase_if(meta_files, [&](const std::filesystem::path& meta) {
-    return !imported.count(meta.lexically_relative(options_.assets_dir).generic_string()) && !selected(meta);
+    return !imported.count(tree.relative(meta).generic_string()) && !selected(meta);
   });
   // A .meta holding only an "import" is no asset.
   std::erase_if(meta_files, [](const std::filesystem::path& meta) {
@@ -293,9 +294,7 @@ std::vector<asset_process_result> asset_processor::run() {
 
   for (size_t i = 0; i < meta_files.size(); ++i) {
     const std::filesystem::path& meta_path = meta_files[i];
-    std::string meta_rel =
-        std::filesystem::relative(meta_path, options_.assets_dir)
-            .generic_string();
+    const std::string meta_rel = tree.relative(meta_path).generic_string();
     results[i].meta_path = meta_path;
 
     std::string parse_error;
@@ -316,7 +315,9 @@ std::vector<asset_process_result> asset_processor::run() {
         sources_ok = false;
         break;
       }
-      std::filesystem::path abs = meta_path.parent_path() / src.relative_path;
+      // By resource path, so a source may lie in another folder of the tree.
+      const std::filesystem::path abs =
+          tree.resolve((std::filesystem::path{meta_rel}.parent_path() / src.relative_path).lexically_normal());
       if (!std::filesystem::exists(abs)) {
         results[i].error =
             meta_rel + ": missing source file " + src.relative_path;
@@ -406,8 +407,7 @@ std::vector<asset_process_result> asset_processor::run() {
       continue;
     }
 
-    std::filesystem::path meta_rel_dir =
-        std::filesystem::relative(meta_path.parent_path(), options_.assets_dir);
+    const std::filesystem::path meta_rel_dir = std::filesystem::path{meta_rel}.parent_path();
     std::filesystem::path asset_output_dir = options_.output_dir / meta_rel_dir;
     std::filesystem::create_directories(asset_output_dir);
 
@@ -475,7 +475,7 @@ std::vector<asset_process_result> asset_processor::run() {
   // subset filters.
   cache.withWLock([&](cache_map& c) {
     for (auto it = c.begin(); it != c.end();) {
-      if (!std::filesystem::exists(options_.assets_dir / it->first))
+      if (!std::filesystem::exists(tree.resolve(it->first)))
         it = c.erase(it);
       else
         ++it;

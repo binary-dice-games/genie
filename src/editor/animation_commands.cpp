@@ -33,7 +33,7 @@ void save_animation(context& ctx, const std::string& path, const animation_data&
   }
 
   const std::filesystem::path rel{path};
-  const auto base = ctx.asset_manager->source_dir() / rel.parent_path() / rel.stem();
+  const auto base = ctx.asset_manager->sources().resolve(rel.parent_path() / rel.stem());
   const std::filesystem::path source = base.string() + ".animation";
   const std::filesystem::path meta = base.string() + ".meta";
   std::error_code ec;
@@ -48,7 +48,7 @@ void save_animation(context& ctx, const std::string& path, const animation_data&
   }
   toolchains::write_meta_if_missing(meta, "animation", "animation", source.filename().string());
   std::string error;
-  if (!toolchains::rebake(ctx.asset_manager->source_dir(), ctx.resource_dir, meta, toolchains::register_animation_toolchain, error))
+  if (!toolchains::rebake(ctx.asset_manager->sources(), ctx.resource_dir, meta, toolchains::register_animation_toolchain, error))
     log_error(kLogAssets, "animation bake failed: " + error);
 }
 

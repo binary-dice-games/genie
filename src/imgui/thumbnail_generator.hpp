@@ -12,6 +12,7 @@
 #include <context/context.hpp>
 #include <imgui/imgui_renderer.hpp>
 
+#include "src/source_tree/source_tree.hpp"
 #include "src/bison/bison_object.hpp"
 #include "src/editor/asset_preview_scene.hpp"
 #include "src/editor/scene_preview.hpp"
@@ -162,8 +163,8 @@ class thumbnail_generator {
 ///        user made one by hand (`<meta stem>.thumbnail.png` beside the
 ///        `.meta`, which the asset processor installs).
 bool thumbnail_wanted(const context& gs, const std::string& path);
-/// @overload For any thread; @p source_dir is empty without a source tree.
-bool thumbnail_wanted(const std::filesystem::path& source_dir, const std::string& path);
+/// @overload For any thread; @p sources is empty without source assets.
+bool thumbnail_wanted(const source_tree& sources, const std::string& path);
 
 /// @brief Whether the file @p thumbnail of a post effect or sprite shader was
 ///        made with the current `kAssetPreviewVersion`.

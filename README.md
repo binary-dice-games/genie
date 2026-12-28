@@ -96,7 +96,9 @@ client-side prediction.
 named in `.meta` files, which may also [import](docs/importing.md) art of
 other tools first, again whenever it changes. Sources may be JSON; baked files are binary bison
 objects ([format](spec/40_binary_baked_assets/DESIGN.md)): an old baked file
-is rejected, and a rebake fixes it.
+is rejected, and a rebake fixes it. Projects share assets through
+[external folders](docs/examples.md#sharing-assets-between-projects) named in
+`genie.project`.
 Scenes load in the background, and content can ship as packages.
 [Toolchains](spec/13_asset_toolchains/DESIGN.md),
 [loading](docs/loading.md), [packages](docs/packages.md)

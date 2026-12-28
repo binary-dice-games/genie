@@ -132,7 +132,13 @@ project project::open(const std::filesystem::path& path) {
     return p;
   }
 
-  if (!std::filesystem::exists(p.assets_dir / p.startup_scene, ec) &&
+  try {
+    p.folders = parse_source_folders(text.str(), p.root, p.assets_dir, p.resources_dir);
+  } catch (const std::runtime_error& e) {
+    fail(p.manifest, e.what());
+  }
+
+  if (!std::filesystem::exists(p.sources().resolve(p.startup_scene), ec) &&
       !std::filesystem::exists(p.resources_dir / p.startup_scene, ec))
     fail(p.manifest, "startup scene \"" + p.startup_scene + "\" not found in " + p.assets_dir.generic_string() +
             " or " + p.resources_dir.generic_string());
@@ -160,7 +166,10 @@ std::vector<std::string> project::list_scenes() const {
     }
     return {scenes.begin(), scenes.end()};
   }
-  collect_scenes(assets_dir, scenes);
+  sources().for_each_file([&](const std::filesystem::path& file, const std::string& rel) {
+    if (file.extension() == ".scene")
+      scenes.insert(rel);
+  });
   collect_scenes(resources_dir, scenes);
   return {scenes.begin(), scenes.end()};
 }

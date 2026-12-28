@@ -97,9 +97,9 @@ std::vector<std::string> own_sources(const ordered_json& meta, const std::string
 }
 
 /// Remove `<stem>.*` (files and thumbnail folders) from the baked directory.
-void remove_baked(const fs::path& source_dir, const fs::path& resource_dir, const asset_location& at) {
+void remove_baked(const source_tree& sources, const fs::path& resource_dir, const asset_location& at) {
   std::error_code ec;
-  if (resource_dir.empty() || fs::equivalent(source_dir, resource_dir, ec))
+  if (resource_dir.empty() || fs::equivalent(sources.root(), resource_dir, ec))
     return;
   std::vector<fs::path> doomed;
   for (const auto& entry : fs::directory_iterator(resource_dir / at.dir, ec))
@@ -194,14 +194,14 @@ const std::vector<new_asset_type>& new_asset_types() {
 }
 
 std::optional<std::string> create_asset(
-    const fs::path& source_dir, const std::string& folder, std::string_view type, std::string& error) {
+    const source_tree& sources, const std::string& folder, std::string_view type, std::string& error) {
   const fs::path rel = fs::path{folder}.lexically_normal();
-  if (source_dir.empty() || rel.is_absolute() || (!rel.empty() && *rel.begin() == "..") ||
+  if (sources.empty() || rel.is_absolute() || (!rel.empty() && *rel.begin() == "..") ||
       folder.find(".atlas") != std::string::npos) {
     error = "assets cannot be created here";
     return std::nullopt;
   }
-  const fs::path dir = source_dir / rel;
+  const fs::path dir = sources.resolve(rel);
   std::error_code ec;
   fs::create_directories(dir, ec);
   const bool package = type == "package";
@@ -238,14 +238,14 @@ std::string meta_path_of(const std::string& resource_path) {
   return file.substr(0, std::min(file.size(), file.find('.', name))) + ".meta";
 }
 
-std::optional<std::string> rename_asset(const fs::path& source_dir, const fs::path& resource_dir,
+std::optional<std::string> rename_asset(const source_tree& sources, const fs::path& resource_dir,
     const std::string& resource_path, const std::string& new_name, std::string& error) {
   const auto at = locate(resource_path);
-  if (!at || source_dir.empty()) {
+  if (!at || sources.empty()) {
     error = "this entry has no file of its own to rename";
     return std::nullopt;
   }
-  if (const auto owner = toolchains::find_import_of(source_dir, (at->dir / (at->stem + ".meta")).generic_string())) {
+  if (const auto owner = toolchains::find_import_of(sources, (at->dir / (at->stem + ".meta")).generic_string())) {
     error = "it is made by the import in " + owner->owner + "; detach that first (Inspector > Detach)";
     return std::nullopt;
   }
@@ -253,7 +253,7 @@ std::optional<std::string> rename_asset(const fs::path& source_dir, const fs::pa
     error = "\"" + new_name + "\" is not a valid asset name";
     return std::nullopt;
   }
-  const fs::path dir = source_dir / at->dir;
+  const fs::path dir = sources.resolve(at->dir);
   auto meta = read_meta(dir / (at->stem + ".meta"), error);
   if (!meta)
     return std::nullopt;
@@ -286,22 +286,22 @@ std::optional<std::string> rename_asset(const fs::path& source_dir, const fs::pa
   fs::remove(dir / (at->stem + ".meta"), ec);
   if (fs::exists(dir / (at->stem + ".info"), ec))
     fs::rename(dir / (at->stem + ".info"), dir / (new_name + ".info"), ec);
-  remove_baked(source_dir, resource_dir, *at);
+  remove_baked(sources, resource_dir, *at);
   return (at->dir / (new_name + ".meta")).generic_string();
 }
 
-bool delete_asset(const fs::path& source_dir, const fs::path& resource_dir, const std::string& resource_path,
+bool delete_asset(const source_tree& sources, const fs::path& resource_dir, const std::string& resource_path,
     std::string& error) {
   const auto at = locate(resource_path);
-  if (!at || source_dir.empty()) {
+  if (!at || sources.empty()) {
     error = "this entry has no file of its own to delete";
     return false;
   }
-  if (const auto owner = toolchains::find_import_of(source_dir, (at->dir / (at->stem + ".meta")).generic_string())) {
+  if (const auto owner = toolchains::find_import_of(sources, (at->dir / (at->stem + ".meta")).generic_string())) {
     error = "it is made by the import in " + owner->owner + "; detach that first (Inspector > Detach)";
     return false;
   }
-  const fs::path dir = source_dir / at->dir;
+  const fs::path dir = sources.resolve(at->dir);
   const auto meta = read_meta(dir / (at->stem + ".meta"), error);
   if (!meta)
     return false;
@@ -310,7 +310,7 @@ bool delete_asset(const fs::path& source_dir, const fs::path& resource_dir, cons
     fs::remove_all(dir / file, ec);
   fs::remove(dir / (at->stem + ".meta"), ec);
   fs::remove(dir / (at->stem + ".info"), ec);
-  remove_baked(source_dir, resource_dir, *at);
+  remove_baked(sources, resource_dir, *at);
   return true;
 }
 
