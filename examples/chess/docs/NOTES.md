@@ -48,9 +48,33 @@ A log of how the game was built, in order: the raw material of its tutorial.
   `fen or START`. The editor refuses to save a script that does not compile,
   which shows such mistakes at once.
 
+## Step 1b: does the network do what the design needs?
+
+- **Goal:** know before building on it. Throwaway scripts, two apps on one
+  computer.
+- **Did:** a menu scene that calls `genie.multiplayer.host(port)` or
+  `connect(address, port)`, and a game scene with a `NetworkComponent` and a
+  `ServerBehaviour`. The joiner loads the host's scene by itself.
+- **Check:** moves travelled both ways, and the host refused a move sent out of
+  turn.
+
+| Case | What the script sees |
+|---|---|
+| Host leaves | `session_ended`, reason `host_left` |
+| Host is killed | `genie.multiplayer.active` turns false after 5 s |
+| Nobody at the address | the same |
+| Address is not one | `connect()` raises `RuntimeError` |
+| Port already in use | `host()` raises `RuntimeError` |
+
+- **Learned:** when a session ends, `ServerBehaviour`s start on the former
+  joiner too, because offline every behaviour runs. The game scene must be
+  left at once.
+
 ## Engine issues found
 
 | Issue | Workaround | Reported to the user |
 |---|---|---|
 | `set_play_state` `play` over MCP starts nothing while an editor without a display is idle: no frame is requested | Fixed in the engine; before that, a `get_screenshot` right after it | Yes |
+| A `NetVar` over about 1,200 bytes is never sent to the joiner, without any warning | Split it over several | Yes |
+| `session_ended` never reaches scripts when the session ends by timeout | Also watch `genie.multiplayer.active` | Yes |
 | Assets that fail to bake when a project opens are not in `get_log` | `build_packages` returns the errors | Yes |

@@ -76,6 +76,9 @@ listed in [docs/mcp.md](../docs/mcp.md), and `tools/list` gives their arguments.
   the editor's terminal output.
 - **Scripts run in PocketPy**, not CPython: default arguments must be literals,
   and some methods (`str.isdigit`, `str.isupper`) are missing. Test in genie.
+- **Multiplayer:** keep each `NetVar` under 1,000 characters, larger ones are
+  never sent; and watch `genie.multiplayer.active`, since `session_ended` does
+  not arrive after a timeout.
 - **Atlas images** are named `<image>_color.png` (and `<image>_normal.png`) and
   used as `textures/<atlas>.atlas#<image>`.
 - **Look at the result:** `show_panel` `game`, `set_play_state` `play`,

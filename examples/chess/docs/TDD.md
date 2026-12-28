@@ -87,11 +87,16 @@ the engine's own keys.
 | Step | Host | Client |
 |---|---|---|
 | Start | loads `game.scene`, calls `genie.multiplayer.host` | calls `connect` from the menu; the engine loads the host's scene |
-| Move | checks and appends it to the move string (a NetVar) | sends it with `@genie.rpc`; the host checks sender, turn and rules |
+| Move | checks and appends it to the move string (NetVars) | sends it with `@genie.rpc`; the host checks sender, turn and rules |
 | Leave | `peer_left`: the opponent forfeits | `session_ended`: back to the menu with the reason |
 
 - `Match` has two parts: a `ServerBehaviour` that owns the NetVars, and a
   `Behaviour` on every app that turns changes into events.
+- A network variable over about 1,200 bytes is never sent, so the moves are
+  split into `moves_1` to `moves_5`, 200 moves (1,000 characters) each: 500 per
+  player.
+- `session_ended` does not arrive after a timeout, so the menu and `Match` also
+  watch `genie.multiplayer.active`.
 - A client's piece waits for the host's answer before it moves, so the two
   boards never disagree. A third player is turned away.
 
@@ -111,9 +116,9 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 |---|---|
 | ~~Finding checkmate must fit the 20 ms script limit~~ | Solved, see "Finding the legal moves" |
 | PocketPy differs from Python (no `str.isdigit` or `isupper`, default arguments must be literals) | Test the rules in the engine, not only in Python |
-| Joining from a menu, and its failures | Two apps on one computer: success, wrong address, host leaving |
-| Host's address: scripts seem to have no way to read it | Look for one; else the host screen explains how to find it |
-| A long game may exceed a text NetVar | Send a 300-move game |
+| ~~Joining from a menu, and its failures~~ | Works: `connect()` or `host()` raises at once for a bad address or a port in use; a silent address gives up after 5 s |
+| ~~Host's address: scripts have no way to read it~~ | None found: the host screen explains how to find it |
+| ~~A long game may exceed a text NetVar~~ | It does; the moves are split, see section 6 |
 | Art drawn from one angle may look wrong in another view | One piece in all four views, before drawing the rest |
 | MCP cannot send clicks | Test through `Match`'s methods; the user plays for feel |
 | No encryption, no connection through routers | State it: local network or an open port |
@@ -122,7 +127,7 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 
 | # | Step | Result to check | Status |
 |---|---|---|---|
-| 1 | Project, risks of section 8 | Each answered in the notes | project done; risks open |
+| 1 | Project, risks of section 8 | Each answered in the notes | done, except the art in all views |
 | 2 | Rules | Known move counts (perft) and end positions pass | done |
 | 3 | Board, pieces, camera | Start position in all four views | |
 | 4 | Selecting and moving | A local game to checkmate | |
