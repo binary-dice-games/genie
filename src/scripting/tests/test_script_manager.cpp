@@ -1415,19 +1415,29 @@ class Path(Behaviour):
 
 // bake_async(): the grid arrives on a later frame; find_path() works once
 // bake_pending() is false (spec/59_main_loop_performance DESIGN 8).
-TEST_F(ScriptManagerTest, AsyncNavBakeArrivesOnALaterFrame) {
+TEST_F(ScriptManagerTest, AsyncNavBakeIsUsableOnceItIsNoLongerPending) {
   write("scripts/async_bake.py", R"(
 import genie
 from genie import Behaviour
 class Bake(Behaviour):
     def on_start(self):
+        self.before = self.find()
         genie.nav.bake_async(self.scene)
-        self.found = genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0).found
+        self.found = False
+        self.early = False
         self.ready = False
+    def find(self):
+        return genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0).found
     def on_tick(self, dt):
-        if not self.ready and not genie.nav.bake_pending(self.scene):
+        if self.ready:
+            return
+        # In this order: the bake may arrive between the two calls.
+        found = self.find()
+        if genie.nav.bake_pending(self.scene):
+            self.early = self.early or found
+        else:
             self.ready = True
-            self.found = genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0).found
+            self.found = self.find()
 )");
   for (float y : {-64.0f, 64.0f}) {
     auto wall = add_object(y < 0 ? "Top" : "Bottom", 32.0f, y);
@@ -1443,12 +1453,13 @@ class Bake(Behaviour):
   auto obj = add_object("A", 0, 0, {"scripts/async_bake.py"});
   frames(1);
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
-  EXPECT_FALSE(var<bool>(*obj, "found", true)) << "not baked yet in on_start";
+  EXPECT_FALSE(var<bool>(*obj, "before", true)) << "nothing is baked yet";
   for (int i = 0; i < 200 && !var<bool>(*obj, "ready"); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     frames(1);
   }
   ASSERT_TRUE(var<bool>(*obj, "ready"));
+  EXPECT_FALSE(var<bool>(*obj, "early", true)) << "a pending bake answers no search";
   EXPECT_TRUE(var<bool>(*obj, "found"));
 }
 

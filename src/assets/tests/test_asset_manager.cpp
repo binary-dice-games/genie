@@ -141,11 +141,23 @@ TEST_F(asset_manager_fixture, LoadReturnsImmediatelyForALargeImage) {
 
 TEST_F(asset_manager_fixture, StateIsLoadingImmediatelyAfterLoad) {
   auto path = write_sandboxed_file("sprites/hero.ppm", make_ppm(256, 256));
+  // Every load thread is busy, so the load cannot finish before it is checked.
+  std::promise<void> release;
+  std::shared_future<void> released = release.get_future().share();
+  for (unsigned i = 0; i < manager->pool().worker_count(); ++i)
+    manager->pool().submit([released]() -> genie::load_pool::finisher {
+      released.wait();
+      return {};
+    });
 
   auto asset = manager->load(path, kTextureAsset);
+  const auto state = asset ? state_of(asset) : bison::key_t{0U};
+  release.set_value();
 
-  ASSERT_NE(asset, nullptr);
-  EXPECT_EQ(state_of(asset).id, "loading"_key.id);
+  EXPECT_EQ(state.id, "loading"_key.id);
+  auto settled = wait_until_settled(path, std::chrono::seconds(5));
+  ASSERT_NE(settled, nullptr);
+  EXPECT_EQ(state_of(settled).id, "loaded"_key.id);
 }
 
 TEST_F(asset_manager_fixture, FindEventuallyObservesLoadedForAValidImage) {
