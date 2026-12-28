@@ -1586,7 +1586,9 @@ order.
 
 Tests: 3,507 of 3,509 pass. The two failures also occur without this work:
 `SceneGrid.SnapsToTheNearestCellCentreOrCorner`, whose expectation for (16, 3) names
-the farther point, and `DemoPackagesRenderTest` on `sdl3_gl`, which passes in some runs.
+the farther point, and `DemoPackagesRenderTest` on `sdl3_gl`: two runs of the
+`tilemap` scene differ in 87,000 pixels (86,000 before), more than it allows. It
+compares runs on the real clock and passed once of six.
 
 What was decided or came out differently:
 
