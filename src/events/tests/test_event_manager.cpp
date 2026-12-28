@@ -196,3 +196,17 @@ TEST_F(EventManagerTest, SendFromBackgroundThreadIsDeliveredByMainThreadDispatch
 
   EXPECT_EQ(received.load(), 1);
 }
+
+// ── a channel nobody dispatches ──────────────────────────────────────────────
+
+TEST_F(EventManagerTest, UndispatchedEventsAreBounded) {
+  for (std::size_t i = 0; i < 3 * genie::event_manager::kMaxPending; ++i)
+    manager->send(kSceneWillRender, kSceneA, nullptr);
+  EXPECT_LE(manager->pending_count(), genie::event_manager::kMaxPending);
+  int last = 0;
+  manager->subscribe(kSceneRendered, [&](const genie::event&) { ++last; });
+  manager->send(kSceneRendered, kSceneA, nullptr);
+  manager->dispatch();
+  EXPECT_EQ(last, 1) << "the newest events are the ones kept";
+  EXPECT_EQ(manager->pending_count(), 0U);
+}

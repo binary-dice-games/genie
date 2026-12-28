@@ -59,11 +59,8 @@ void collect_session_memory(context& gs, std::vector<perf::memory_item>& out) {
     gs.audio_manager->memory_usage(out);
   if (gs.video_manager)
     gs.video_manager->memory_usage(out);
-  if (gs.script_manager && gs.script_manager->runtime()) {
-    if (const int64_t heap = gs.script_manager->runtime()->heap_bytes(); heap > 0)
-      out.push_back({memory_domain::system, memory_category::scripts, "Python heap", "all scripts",
-          static_cast<uint64_t>(heap)});
-  }
+  if (gs.script_manager && gs.script_manager->runtime())
+    gs.script_manager->runtime()->memory_usage(out);
 }
 
 } // namespace bdg::genie

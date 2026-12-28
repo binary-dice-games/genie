@@ -91,6 +91,11 @@ void memory_monitor::label(const void* handle, memory_category category, std::st
   labels_[handle] = {category, std::move(name)};
 }
 
+void memory_monitor::forget(const void* handle) {
+  std::lock_guard<std::mutex> lock(mtx_);
+  labels_.erase(handle);
+}
+
 std::pair<memory_category, std::string> memory_monitor::label_of(const void* handle) const {
   std::lock_guard<std::mutex> lock(mtx_);
   auto it = labels_.find(handle);

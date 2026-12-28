@@ -48,6 +48,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -893,8 +894,7 @@ class L10n(Behaviour):
 )");
   auto obj = add_object("A", 0, 0, {"scripts/l10n.py"});
   frames(1);
-  events_->dispatch(); // delivers language_changed
-  frames(1);
+  frames(1); // delivers language_changed
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(var<std::string>(*obj, "hello"), "Hello Ana");
   EXPECT_EQ(var<std::string>(*obj, "plain"), "not a key");
@@ -904,6 +904,62 @@ class L10n(Behaviour):
   EXPECT_EQ(var<std::string>(*obj, "hola"), "Hola Ana");
   EXPECT_EQ(var<std::string>(*obj, "moneda"), "1 moneda");
   EXPECT_EQ(var<std::string>(*obj, "changed"), "es");
+}
+
+TEST_F(ScriptManagerTest, GarbageOfTicksIsCollected) {
+  write("scripts/litter.py", R"(
+from genie import Behaviour, vec3
+class Litter(Behaviour):
+    def on_tick(self, dt):
+        for i in range(50):
+            p = self.object.pose.position + vec3(i, i, 0)
+            self.label = 'at ' + str(p.x) + ', ' + str(p.y)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/litter.py"});
+  frames(50);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  auto vm = scripts_->runtime()->vm();
+  ASSERT_NE(vm, nullptr);
+  vm->collect_garbage();
+  const auto live = vm->heap_bytes();
+  const auto allowed = live + std::max(genie::script_vm::kMinGcGrowth, live / 2) + (1 << 19);
+  std::int64_t peak = 0;
+  for (int i = 0; i < 600; ++i) {
+    frames(1);
+    peak = std::max(peak, vm->heap_bytes());
+  }
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_LE(peak, allowed);
+}
+
+TEST_F(ScriptManagerTest, MemoryUsageCoversTheHeapAndEachScript) {
+  write("scripts/big.py", R"(
+from genie import Behaviour
+class Big(Behaviour):
+    def on_create(self):
+        self.text = 'x' * 100000
+)");
+  auto a = add_object("A", 0, 0, {"scripts/big.py"});
+  auto b = add_object("B", 0, 0, {"scripts/big.py"});
+  frames(2);
+  ASSERT_EQ(slot_state(*a), "ok") << slot_error(*a);
+  std::vector<genie::perf::memory_item> items;
+  scripts_->runtime()->memory_usage(items);
+  auto find = [&](const std::string& name) {
+    return std::find_if(items.begin(), items.end(), [&](const auto& i) { return i.name == name; });
+  };
+  for (const auto& i : items) {
+    EXPECT_EQ(i.category, genie::perf::memory_category::scripts) << i.name;
+    EXPECT_EQ(i.domain, genie::perf::memory_domain::system) << i.name;
+  }
+  auto heap = find("Python heap");
+  ASSERT_NE(heap, items.end());
+  EXPECT_GT(heap->bytes, static_cast<uint64_t>(scripts_->runtime()->heap_bytes())) << "block headers count too";
+  auto script = find("scripts/big.py");
+  ASSERT_NE(script, items.end());
+  EXPECT_EQ(script->detail, "2 instances");
+  EXPECT_GE(script->bytes, 200000u) << "the state published for the Inspector";
+  EXPECT_NE(find("Object index"), items.end());
 }
 
 TEST_F(ScriptManagerTest, RefToDestroyedObjectIsDead) {

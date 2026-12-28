@@ -12,6 +12,7 @@
 #include "src/bison/bison_sync.hpp"
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -87,6 +88,14 @@ class event_manager : public bison::dynamic {
    *                    publisher and its subscribers. May be `nullptr`.
    */
   void send(bison::key_t channel, bison::key_t source_id, bison::dynamic_ptr params);
+
+  /// @brief Most events that wait for a dispatch(). Past it send() drops the
+  ///        oldest half with a warning: they are on a channel that nothing
+  ///        dispatches and would otherwise be kept for the whole session.
+  static constexpr std::size_t kMaxPending = 65536;
+
+  /// @brief Events waiting for a dispatch(); for tests and diagnostics.
+  std::size_t pending_count() const;
 
   /// @brief Subscribe to every event sent to @p channel, regardless of
   ///        `source_id`.

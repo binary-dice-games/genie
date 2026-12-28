@@ -4,6 +4,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/audio/audio_manager.hpp"
 #include "src/events/event_manager.hpp"
+#include "src/game_ui/ui_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
 #include "src/persistence/save_manager.hpp"
 #include "src/physics/physics_manager.hpp"
@@ -283,6 +284,19 @@ TEST_F(GenieContextTest, OneSceneIsActiveAndSwitchesAtTheFrameBoundary) {
   scenes.unload(b);
   EXPECT_EQ(scenes.active().id, 0U);
   EXPECT_EQ(ctx_->begin_scene_frame(), nullptr);
+}
+
+TEST_F(GenieContextTest, UiStateOfAnUnloadedSceneIsReleased) {
+  auto& scenes = *ctx_->scene_manager;
+  for (int i = 0; i < 3; ++i) {
+    auto sc = scenes.create(bdg::bison::key_t{"A"});
+    ctx_->ui_manager->layout(*sc, genie::ui_viewport{}, {});
+    ctx_->begin_scene_frame();
+    EXPECT_TRUE(ctx_->ui_manager->last_viewport(*sc)) << "still loaded";
+    scenes.unload(bdg::bison::key_t{"A"});
+    ctx_->begin_scene_frame();
+    EXPECT_EQ(ctx_->ui_manager->debug_state_count(), 0U);
+  }
 }
 
 TEST_F(GenieContextTest, PreviousSkipsLoadingScreensAndScratchNeverActivates) {

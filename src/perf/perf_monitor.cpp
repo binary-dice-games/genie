@@ -25,6 +25,7 @@ struct system_info {
 
 constexpr system_info kSystems[kSystemCount] = {
     {"scripts", "Scripts", group_id::logic},
+    {"script_gc", "Script garbage collection", group_id::logic},
     {"coroutines", "Coroutines", group_id::logic},
     {"physics", "Physics", group_id::physics},
     {"property_animation", "Property animation", group_id::animation},

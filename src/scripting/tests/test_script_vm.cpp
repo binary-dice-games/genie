@@ -254,6 +254,120 @@ TEST(Sandbox, HeapCapStopsScripts) {
   EXPECT_TRUE(vm->exec("y = 1", "<t>").ok);
 }
 
+// ── Garbage collection ───────────────────────────────────────────────────────
+
+namespace {
+/// Fills `live` with checkable data and leaves garbage of every kind behind.
+constexpr const char* kLitter = R"(
+class Node:
+    def __init__(self, i):
+        self.i = i
+        self.me = self
+def make(n):
+    return [(i, 'item' + str(i), [i, i + 1], {'k': i}, Node(i)) for i in range(n)]
+def check(items):
+    for i in range(len(items)):
+        a, b, c, d, e = items[i]
+        assert a == i and b == 'item' + str(i) and c == [i, i + 1]
+        assert d['k'] == i and e.i == i and e.me is e
+live = make(3000)
+def litter():
+    make(8000)
+)";
+
+script_limits gc_limits() {
+  script_limits limits;
+  limits.callback_ms = 20000;
+  limits.frame_ms = 60000;
+  return limits;
+}
+} // namespace
+
+TEST(GarbageCollection, IsSpreadOverSeveralSteps) {
+  auto vm = make_vm(gc_limits());
+  vm->begin_frame();
+  ASSERT_TRUE(vm->exec(kLitter, "<t>").ok);
+  vm->collect_garbage();
+  const auto live = vm->heap_bytes();
+  EXPECT_FALSE(vm->step_garbage_collection()) << "nothing to do yet";
+  ASSERT_TRUE(vm->exec("litter()", "<t>").ok);
+  ASSERT_GT(vm->heap_bytes(), live + script_vm::kMinGcGrowth);
+  // With no time at all, a step still makes a little progress.
+  // PocketPy may have started a collection inside litter(); then the garbage
+  // that was in use at that moment takes a second one.
+  int steps = 0;
+  for (int idle = 0; idle < 2; ++steps) {
+    ASSERT_LT(steps, 100000);
+    idle = vm->step_garbage_collection(0.0) ? 0 : idle + 1;
+  }
+  EXPECT_GT(steps, 10);
+  EXPECT_LT(vm->heap_bytes(), live + live / 4);
+  const script_result r = vm->exec("check(live)", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+}
+
+TEST(GarbageCollection, ObjectsCreatedDuringACollectionSurvive) {
+  auto vm = make_vm(gc_limits());
+  vm->begin_frame();
+  ASSERT_TRUE(vm->exec(kLitter, "<t>").ok);
+  vm->collect_garbage();
+  const auto live = vm->heap_bytes();
+  ASSERT_TRUE(vm->exec("litter()\nkept = []", "<t>").ok);
+  for (int i = 0; i < 400; ++i) {
+    vm->step_garbage_collection(0.0);
+    const script_result r = vm->exec("kept.append(make(5))\nmake(20)\nlive[len(kept)] = make(3000)[len(kept)] "
+                                     "if len(kept) % 50 == 0 else live[len(kept)]",
+        "<t>");
+    ASSERT_TRUE(r.ok) << r.error;
+  }
+  script_result r = vm->exec("check(live)\nfor k in kept:\n    check(k)", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+  // A whole collection may interrupt one that is under way.
+  ASSERT_TRUE(vm->exec("litter()", "<t>").ok);
+  vm->step_garbage_collection(0.0);
+  vm->step_garbage_collection(0.0);
+  vm->collect_garbage();
+  EXPECT_FALSE(vm->step_garbage_collection(0.0));
+  r = vm->exec("check(live)\nfor k in kept:\n    check(k)", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+  EXPECT_LT(vm->heap_bytes(), live * 3);
+}
+
+TEST(GarbageCollection, AVmMayBeDestroyedDuringACollection) {
+  int index = 0;
+  {
+    auto vm = make_vm(gc_limits());
+    index = vm->index();
+    vm->begin_frame();
+    ASSERT_TRUE(vm->exec(kLitter, "<t>").ok);
+    vm->collect_garbage();
+    ASSERT_TRUE(vm->exec("litter()", "<t>").ok);
+    ASSERT_TRUE(vm->step_garbage_collection(0.0));
+    ASSERT_TRUE(vm->step_garbage_collection(0.0));
+  }
+  auto vm = make_vm(gc_limits());
+  EXPECT_EQ(vm->index(), index);
+  vm->begin_frame();
+  const script_result r = vm->exec(std::string(kLitter) + "litter()\ncheck(live)", "<t>");
+  EXPECT_TRUE(r.ok) << r.error;
+}
+
+TEST(GarbageCollection, NearTheHeapCapEverythingIsFreedAtOnce) {
+  script_limits limits = gc_limits();
+  limits.heap_bytes = 24ll << 20;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  ASSERT_TRUE(vm->exec(kLitter, "<t>").ok);
+  vm->collect_garbage();
+  const auto live = vm->heap_bytes();
+  // Few objects, so that PocketPy does not collect by itself.
+  ASSERT_TRUE(vm->exec("def big():\n    x = ['a' * 100000 for i in range(150)]\nbig()", "<t>").ok);
+  ASSERT_GT(vm->heap_bytes(), limits.heap_bytes / 2);
+  EXPECT_TRUE(vm->step_garbage_collection(0.0));
+  EXPECT_FALSE(vm->step_garbage_collection(0.0));
+  EXPECT_LT(vm->heap_bytes(), live + live / 4);
+}
+
 TEST(Sandbox, SurfaceMatchesSnapshot) {
   // Any PocketPy upgrade that adds a built-in or a module fails here until
   // it is reviewed and allowlisted (DESIGN 5.2).

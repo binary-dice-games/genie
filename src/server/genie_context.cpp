@@ -378,6 +378,13 @@ scene_ptr context::begin_scene_frame() {
       audio_manager->release_scene_state();
     simulation_clock_reset.store(true, std::memory_order_release);
   }
+  if (ui_manager) {
+    std::vector<std::uint64_t> loaded;
+    scene_manager->for_each_scene([&](bison::key_t, scene& sc) { loaded.push_back(sc.serial()); });
+    if (scene_ptr global = scene_manager->global_scene())
+      loaded.push_back(global->serial());
+    ui_manager->release_unloaded_scenes(loaded);
+  }
   ticked_scene = current;
   has_ticked_scene = current != nullptr;
   return current;
