@@ -96,7 +96,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Script:** the four views are only camera fields: `view_pitch` (`Top` or
   `Isometric`), `view_direction`, `perspective` (0 or 0.24), and a zoom and
   position for each view, found by trying.
-- **Check:** pictures of the four views on both renderers.
+- **Check:** pictures of the four views on both renderers:
+  [isometric](images/isometric.png), [from above in 3D](images/top-3d.png).
 - **Learned:**
   - `Flat` and `Upright` are all that is needed for one set of images to work
     from every side.
@@ -124,6 +125,7 @@ A log of how the game was built, in order: the raw material of its tutorial.
 ## Step 6: the interface during a game
 
 - **Goal:** turn, history, captured pieces, promotion, menu.
+- **Check:** a game of [30 moves](images/history.png), scrolled with the wheel.
 - **Did:** a *Canvas* of 640 x 360 with one panel for each, one script on each
   panel. `button.prefab` is every button: its component has the
   pictures and sounds, and `button.py` publishes `clicked_<name>`.
@@ -170,6 +172,7 @@ A log of how the game was built, in order: the raw material of its tutorial.
   *Loser*, *Crown* and *Title* by name.
 - **In the editor:** Assets panel, **+**, Animation; Animation panel, pick
   *ResultStage*, add a track for each object and field, set the keys.
+- **Check:** [the end of a won game](images/result.png).
 - **Script:** one line, `animation.play('win')`, after choosing which king is the
   winner by changing two images.
 

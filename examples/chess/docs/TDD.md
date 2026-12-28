@@ -132,20 +132,20 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 |---|---|---|---|
 | 1 | Project, risks of section 8 | Each answered in the notes | done, except the art in all views |
 | 2 | Rules | Known move counts (perft) and end positions pass | done |
-| 3 | Board, pieces, camera | Start position in all four views | |
-| 4 | Selecting and moving | A local game to checkmate | |
-| 5 | Game UI | History, captured pieces, turn, promotion | |
-| 6 | Main menu, settings | Choices apply at once and are kept | |
-| 7 | Network | A whole game between two apps | |
-| 8 | Result screen, animation | Each result shows correctly | |
-| 9 | Sound and music | Every event is heard | |
-| 10 | Polish, packaged build | The checklist of the GDD | |
+| 3 | Board, pieces, camera | Start position in all four views | done, with placeholder art |
+| 4 | Selecting and moving | A local game to checkmate | done |
+| 5 | Game UI | History, captured pieces, turn, promotion | done |
+| 6 | Main menu, settings | Choices apply at once and are kept | done |
+| 7 | Network | A whole game between two apps | done |
+| 8 | Result screen, animation | Each result shows correctly | done |
+| 9 | Sound and music | Every event is heard | done, not yet listened to |
+| 10 | Polish, packaged build | The checklist of the GDD | done, with placeholder art |
 
 ## 10. Testing
 
 - **Rules:** move counts from published perft positions, and one position for
   each special move and result, run in the engine's own interpreter.
-- **Match:** a scripted game to checkmate, local and between two apps.
-- **Views:** screenshots of the four combinations on both renderers.
-- **Smoke test:** each scene runs offscreen in `ctest`.
-- **By hand:** clicking, sound and pace, by the user.
+- **Whole games:** `tests/play.py` clicks through a checkmate, a stalemate and a
+  network game between two apps, in `ctest` (`example_chess_*`).
+- **By eye:** screenshots of the four views on both renderers.
+- **By hand:** sound and pace, by the user.

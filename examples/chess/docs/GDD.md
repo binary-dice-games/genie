@@ -152,12 +152,13 @@ Music: one calm loop for the menu and one for the game.
 
 ## 9. Done when
 
-- [ ] A local game can be played from the menu to checkmate, and a rematch started.
+- [x] A local game can be played from the menu to checkmate, and a rematch started.
 - [ ] Two computers on one network can play a whole game; leaving ends it cleanly.
-- [ ] Illegal moves are impossible, castling, en passant and promotion included.
-- [ ] Every result of section 4 is detected and shown with its reason.
-- [ ] The four view combinations work, also in the middle of a move.
-- [ ] History and captured pieces are right after every move.
-- [ ] Changing board and pieces shows at once and survives a restart.
+      (Done between two games on one computer.)
+- [x] Illegal moves are impossible, castling, en passant and promotion included.
+- [x] Every result of section 4 is detected and shown with its reason.
+- [x] The four view combinations work, also in the middle of a move.
+- [x] History and captured pieces are right after every move.
+- [x] Changing board and pieces shows at once and survives a restart.
 - [ ] Every event of section 8 can be heard.
-- [ ] Everything except typing the address works with the mouse alone.
+- [x] Everything except typing the address works with the mouse alone.

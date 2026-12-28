@@ -7002,7 +7002,7 @@
                           0.0,
                           0.0
                         ],
-                        "text": "They choose Join Game and type the\naddress of this computer. Your system's\nnetwork settings show it: 192.168.1.20, say.",
+                        "text": "They choose Join Game and type the\naddress of this computer. Look it up in\nyour system's network settings.",
                         "text_args": "",
                         "uppercase": false,
                         "vertical_align": "Middle",

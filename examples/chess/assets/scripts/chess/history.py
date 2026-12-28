@@ -3,7 +3,7 @@ import genie
 from genie import Behaviour, vec2
 import scripts.chess.table as table
 
-LINE = 12.0         # height of a line of the columns, in canvas units
+LINE = 11.0         # height of a line of the columns, in canvas units
 
 
 class History(Behaviour):

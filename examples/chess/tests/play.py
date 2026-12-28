@@ -68,7 +68,8 @@ class Game:
     def output(self):
         self.log.flush()
         with open(self.log.name, errors='replace') as f:
-            return f.read()
+            # Without a sound card its library fills the log.
+            return ''.join(line for line in f if not re.search('ALSA|[Jj]ack|Cannot connect', line))
 
     def call(self, tool, **args):
         body = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': tool, 'arguments': args}}
@@ -84,7 +85,7 @@ class Game:
         found = self.call('find_objects', name=name)['structuredContent']['objects']
         for o in found:
             if o['name'] == name:
-                return self.call('get_object', id=o['id'])['structuredContent']
+                return self.call('get_object', object=o['id'])['structuredContent']
         return None
 
     def text(self, name):
@@ -97,10 +98,7 @@ class Game:
                     sys.exit(SKIP)
                 raise Failure(self.name + ' ended:\n' + self.output()[-3000:])
             return None
-        for component in (o or {}).get('components', []):
-            if component['class'] == 'TextComponent':
-                return component['fields']['text']
-        return None
+        return (o or {}).get('components', {}).get('TextComponent', {}).get('text')
 
     def until(self, condition, what, seconds=20):
         end = time.time() + seconds
@@ -143,7 +141,7 @@ class Game:
 
     def check_log(self):
         for line in self.output().splitlines():
-            if re.search(r'\berror\b', line, re.I) and 'ALSA' not in line and 'audio' not in line.lower():
+            if re.search(r'\berror\b', line, re.I) and 'audio' not in line.lower():
                 raise Failure(self.name + ' logged: ' + line)
 
 

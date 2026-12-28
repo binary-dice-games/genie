@@ -43,8 +43,8 @@ around it. Chunky, hand-placed pixels; no gradients, no anti-aliasing.
 - Every piece has a one-pixel outline: dark brown for white pieces, almost black
   for black ones. Both sides must stand out on the light and the dark squares of
   every board.
-- Markers are white and get their color in the game: gold selection, green
-  targets, pale yellow last move, red check.
+- Markers are white and get their color in the game: pale selection,
+  dark see-through targets, red captures, yellow last move, red check.
 
 ## 5. Animation and effects
 
