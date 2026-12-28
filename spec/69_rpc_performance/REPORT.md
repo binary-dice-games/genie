@@ -2,10 +2,14 @@
 
 Where time goes between genie, wish and bison at genie `ee0d6ee` (wish
 `5caabdf`, bison `1f5f0eb`), and how to stop serializing RPC calls when client
-and server share a process **without a second code path**. No engine code was
-changed; `prototypes/` holds working patches.
+and server share a process **without a second code path**.
 
-It is written for the agents that will implement it. Findings have stable IDs.
+**Status:** implemented, except RPC-4. The findings below describe the code as
+it was before; each one ends with what was done. The design now lives in bison's
+`src/rmi/DESIGN.md` (sections 5.2, 6.5, 9) and wish's `DESIGN.md`
+(`bdg::wish::standalone`).
+
+Findings have stable IDs.
 Section 8 orders the work, section 9 records the design decisions, section 10
 says how to repeat every number. Line numbers are left out: search for the
 symbol.
@@ -37,18 +41,18 @@ Priorities and efforts are those of
    scrolled out of view still cost a full widget setup. Skipping them earlier
    halves the editor's UI time with 2,000 or more objects (UI-1).
 
-| ID | Priority | Effort | Repository | What | Patch |
+| ID | Priority | Effort | Repository | What | Status |
 |---|---|---|---|---|---|
-| BUG-1 | P1 | S | bison | Data race on class prototypes | 01 |
-| RPC-1 | P2 | M | bison | A serializer next to the transport, and one that does nothing | 02 |
-| RPC-2 | P2 | S | bison | No thread per `set()`, `clear()`, `instantiate()` | 02 |
-| RPC-3 | P2 | S | bison | Responses and events skip the client's receive thread | 02 |
-| UI-1 | P2 | S | wish | Skip hidden tree rows before their setup | 04 |
-| APP-1 | P2 | S | wish, genie | genie uses the null serializer | 05, 06 |
-| CLN-1 | P2 | M | bison, wish | Rebuild `standalone` on client + server | none |
-| SRV-1 | P3 | S | bison | Idle dispatch workers sleep | 03 |
-| BUG-2 | P3 | S | bison | Data race in the named-pipe client's `shutdown()` | none |
-| RPC-4 | P3 | M | wish | No thread per wish client helper | none |
+| BUG-1 | P1 | S | bison | Data race on class prototypes | done |
+| RPC-1 | P2 | M | bison | A serializer next to the transport, and one that does nothing | done |
+| RPC-2 | P2 | S | bison | No thread per `set()`, `clear()`, `instantiate()` | done |
+| RPC-3 | P2 | S | bison | Responses and events skip the client's receive thread | done |
+| UI-1 | P2 | S | wish | Skip hidden tree rows before their setup | done |
+| APP-1 | P2 | S | wish, genie | genie uses the null serializer | done |
+| CLN-1 | P2 | M | bison, wish | Rebuild `standalone` on client + server | done |
+| SRV-1 | P3 | S | bison | Idle dispatch workers sleep | done |
+| BUG-2 | P3 | S | bison | Data race in the named-pipe client's `shutdown()` | done |
+| RPC-4 | P3 | M | wish | No thread per wish client helper | open |
 
 ## 2. What genie does today
 
@@ -95,7 +99,7 @@ Two consequences:
 ## 3. What one RPC costs
 
 Round trip over `memory_transport`, median, 4-core Linux container, g++ 13
-`-O2`, nothing else running. "Default" and "null" are the serializers with patches 01 to 03. "Standalone" is
+`-O2`, nothing else running. "Default" and "null" are the serializers with the changes of section 5. "Standalone" is
 today's `bison::rmi::standalone`, which does not serialize. Medians of five
 runs, before and after alternating.
 
@@ -117,7 +121,7 @@ tree.
 
 Most of a small call is waiting for sleeping cores to wake up, so it depends on
 what else runs. With other processes keeping the cores awake, a small call took
-19 us before and 6.5 with patches, `set()` 31 and 5.4.
+19 us before and 6.5 after, `set()` 31 and 5.4.
 
 Where the time of a small call goes today:
 
@@ -177,9 +181,9 @@ rmi::client c{socket_client_transport{host, port}, std::make_shared<my_format>()
 
 ## 5. Findings: bison RPC
 
-### BUG-1 Data race on class prototypes
+### BUG-1 Data race on class prototypes `[DONE]`
 
-**Priority:** P1 **Effort:** S **Patch:** `01_bison_registry_race.patch`
+**Priority:** P1 **Effort:** S
 
 **Code:** `src/bison/bison_object.hpp`: every walk up the class hierarchy
 (`dynamic::findField()`, the method lookup, `findClass()`, `addClass()`,
@@ -191,7 +195,7 @@ rmi::client c{socket_client_transport{host, port}, std::make_shared<my_format>()
 `std::vector` that is resized on first use. Two threads doing this at once
 corrupt the heap in the worst case. ThreadSanitizer reports 187 races in
 unmodified bison's `rmi_test`, 186 of them this one (test
-`RmiDispatchPool.ManyConcurrentSessionsAllSucceed`). With the patches only BUG-2
+`RmiDispatchPool.ManyConcurrentSessionsAllSucceed`). With the fix only BUG-2
 is left, reported twice. genie looks up fields on the render, client,
 loader and worker threads, so it is exposed. No crash was observed.
 
@@ -202,9 +206,12 @@ registry prototype under a read lock.
 **Tests:** the existing suite under `-DBISON_SANITIZE=thread`. bison has no CI job
 that runs tests today; this one would pay off.
 
-### RPC-1 A serializer next to the transport
+**Result:** as proposed. ThreadSanitizer reports nothing in `rmi_test`, `bridge_test`,
+`standalone_app_test` and `rmi_profiler_test`.
 
-**Priority:** P2 **Effort:** M **Patch:** `02_bison_serializer.patch`
+### RPC-1 A serializer next to the transport `[DONE]`
+
+**Priority:** P2 **Effort:** M
 
 **Change:** six parts, all in bison.
 
@@ -297,7 +304,7 @@ instead of 500.
   program that uses the null serializer. The equality test below covers the
   field types.
 
-**f) Tests**, in the patch:
+**f) Tests**:
 
 - `RmiE2E` and `BridgeTest` (39 tests) are parameterized and run with both
   serializers.
@@ -310,9 +317,11 @@ instead of 500.
   `DropsMethodsUserdataAndAttributes`. The first one found a real mistake in the
   prototype. Whenever a field type is added to bison, extend it.
 
-### RPC-2 No thread per `set()`, `clear()` and `instantiate()`
+**Result:** as proposed. The equality tests are part of bison's suite.
 
-**Priority:** P2 **Effort:** S **Patch:** `02_bison_serializer.patch`
+### RPC-2 No thread per `set()`, `clear()` and `instantiate()` `[DONE]`
+
+**Priority:** P2 **Effort:** S
 
 **Evidence:** `proxy::dynamic::set()`, `clear()` and `client::instantiate()` map
 the response with `std::async(std::launch::async, ...)`, that is, a new thread
@@ -344,12 +353,11 @@ places: the wish modules `mpv`, `nano`, `pix` and `tail` (in `client/`) and the
 wish examples `calculator` and `demo`. None of them needs the wait as far as
 the code shows; check them when updating, and search for others.
 
-The patch gives `rmi::standalone` a stub of the new overload that starts a
-thread. Replace it, or let CLN-1 remove the class.
+**Result:** as proposed.
 
-### RPC-3 Responses and events skip the client's receive thread
+### RPC-3 Responses and events skip the client's receive thread `[DONE]`
 
-**Priority:** P2 **Effort:** S **Patch:** `02_bison_serializer.patch`
+**Priority:** P2 **Effort:** S
 
 **Evidence:** each thread hand-off costs about 15 to 20 us. A response passes
 two: dispatch worker to client thread, client thread to caller.
@@ -372,9 +380,14 @@ thread stays: byte transports need it, and it notices disconnects.
   in RPC-2 forbids it. Keep the order in `disconnect()`: transport first, then
   threads, then `fail_all_pending()`.
 
-### SRV-1 Idle dispatch workers sleep
+**Result:** as proposed. With responses this direct, a caller could finish and destroy a
+server while its last `on_after_dispatch()` still ran. The server now sends a
+response **after** that hook, so everything a hook does is visible to the
+caller.
 
-**Priority:** P3 **Effort:** S **Patch:** `03_bison_idle_workers.patch`
+### SRV-1 Idle dispatch workers sleep `[DONE]`
+
+**Priority:** P3 **Effort:** S
 
 **Evidence:** `rmi::server` starts one dispatch worker per hardware thread and
 assigns sessions to them in turn. Workers without a session wake up every 5 ms
@@ -386,14 +399,17 @@ threads.
 **Change:** a worker without sessions waits on its `synchronized` session list
 until `start_session()` or `join_workers()` notifies it. A worker with one
 session polls every 50 ms instead of 5: `receive` returns at once when a message
-arrives, so nothing waits for this. After the patch
+arrives, so nothing waits for this. After the change
 three threads never wake up and the fourth does 20 times per second (0.6 ms).
 
 **Risks:** the second session of a worker can wait up to 50 ms for its first
 turn, and `stop()` takes up to 50 ms. `join_workers()` must take each list's
 lock once before notifying, or a worker can miss the shutdown.
 
-### BUG-2 Data race in the named-pipe client's `shutdown()`
+**Result:** as proposed. `rmi::server::set_max_dispatch_workers()` limits the number of
+workers; a standalone session uses one.
+
+### BUG-2 Data race in the named-pipe client's `shutdown()` `[DONE]`
 
 **Priority:** P3 **Effort:** S
 
@@ -403,12 +419,15 @@ ThreadSanitizer: `named_pipe_client_transport::shutdown()` writes a flag that
 read lock. Make the flag a `std::atomic<bool>`. genie does not use this
 transport.
 
+**Result:** fixed. Testing also exposed an older bug: `stop_capture()` could close the
+trace file while a block taken from the queue was not written yet, and lose it.
+Fixed too.
+
 ## 6. Findings: wish
 
-### APP-1 genie uses the null serializer
+### APP-1 genie uses the null serializer `[DONE]`
 
-**Priority:** P2 **Effort:** S **Patches:** `05_wish_server_serializer.patch`,
-`06_genie_null_serializer.patch` **Needs:** RPC-1
+**Priority:** P2 **Effort:** S **Needs:** RPC-1
 
 `wish::server` has its own constructor, so it needs the extra parameter (with the
 same default) and passes it on. `wish::client` and `genie::client` inherit theirs.
@@ -421,7 +440,9 @@ Other places where client and server share a process and could do the same:
 (`--with_server`; needs a way to give `bridge_app` the upstream serializer) and
 CLN-1. Keep tests on the default unless they test the null serializer.
 
-### CLN-1 Rebuild `standalone` on client + server
+**Result:** as proposed. `make_upstream_transport()` still uses the default serializer.
+
+### CLN-1 Rebuild `standalone` on client + server `[DONE]`
 
 **Priority:** P2 **Effort:** M **Needs:** RPC-1 to RPC-3
 
@@ -463,6 +484,14 @@ binding tests in bison; `test_standalone`, `test_user_store`, `test_zip`,
 without changes other than those listed above. Take a screenshot of
 `wish standalone` before and after.
 
+**Result:** done, with one difference: `wish::standalone` is now a `wish::client` that
+owns a `wish::server`, and no longer a `bison::rmi::standalone`. So it has the
+whole client interface without forwarding it, and `wish_standalone_app` has its
+own short `run()` instead of bison's `standalone_app`. Event handlers run on
+the client's event thread and may wait for further calls. The hooks
+`on_session_created()` and `on_session_destroyed()` run on the thread that calls
+`start()` and `stop()`. genie uses neither class.
+
 ### RPC-4 No thread per wish client helper
 
 **Priority:** P3 **Effort:** M **Needs:** RPC-2
@@ -475,9 +504,9 @@ requests one after the other (`upload_file()`, `download_file()`,
 `sync_resource_package()`): they must not run on the receiving thread. For
 genie this changes nothing measurable.
 
-### UI-1 Skip hidden tree rows before their setup
+### UI-1 Skip hidden tree rows before their setup `[DONE]`
 
-**Priority:** P2 **Effort:** S **Patch:** `04_wish_tree_rows.patch`
+**Priority:** P2 **Effort:** S
 
 **Code:** `extern/wish/src/imgui/imgui_ui_renderer.cpp`: `render_vertical_layout()`,
 `render_tree_node()`; `imgui_renderer::render_node()`.
@@ -520,6 +549,10 @@ skipped row; an open sub-tree under a hidden row is still drawn.
 with one spacer above and below, would make it constant. That needs known row
 heights and is not worth it below about 10,000 objects.
 
+**Result:** as proposed. The scroll range, scroll-into-view and opened hidden rows were
+already covered by `test_imgui_clip`; a test that skipped rows cost no
+`render_node()` call was added.
+
 ## 7. Tried or considered, not proposed
 
 | Idea | Why not |
@@ -536,40 +569,15 @@ heights and is not worth it below about 10,000 objects.
 
 ## 8. Work packages
 
-| WP | Content | Repository | Done when |
+| WP | Content | Repository | Status |
 |---|---|---|---|
-| 1 | BUG-1, BUG-2 | bison | `rmi_test` reports no race under ThreadSanitizer |
-| 2 | RPC-1, RPC-2, RPC-3 | bison | All tests pass; the table in section 3 is reproduced; ThreadSanitizer is clean for `rmi_test` and `bridge_test` |
-| 3 | SRV-1 | bison | Idle genie: at most about 20 wake-ups per second per dispatch worker |
-| 4 | Update the submodules in wish, then genie; APP-1 | wish, genie | All tests of both pass; screenshots identical |
-| 5 | UI-1 | wish | Table in UI-1 reproduced, screenshots identical |
-| 6 | CLN-1, then RPC-4 | bison, wish | Duplicated code is gone, listed tests pass |
-
-WP5 does not depend on the others. If only frame time in genie matters, do WP1
-and WP5 and stop.
-
-**Rules for bison:** changes need the owner's approval before they are made
-(`CLAUDE.md`, "The bison library"). Commit in a bison checkout, push, then move
-the submodule pointer in wish, then in genie; never commit inside
-`extern/`. Pushing to bison's `main` moves the base for wish: update wish in the
-same session.
-
-**Applying the patches:** `git apply` in order 01, 02, 03 on bison `1f5f0eb`;
-04 and 05 on wish `5caabdf`; 06 on genie. They are prototypes: they compile without new warnings and pass
-the tests, but the `rmi::standalone` stub of RPC-2 must not be merged and 03 has
-no test of its own.
-
-**Documents to update:**
-
-- bison `src/rmi/DESIGN.md`: 5.2 (transport contracts: messages,
-  `carries_envelopes()`, `deliver_to()`), 5.5 (in-memory), 6.5 (serializers),
-  9.1 and 9.2 (completions, sink, worker waiting). `src/bison/DESIGN.md`:
-  `detach_payload()`.
-- bison `CHANGELOG.md`: Added serializers for client, server and bridge,
-  `null_serializer`, `dynamic::detach_payload()`; Changed: `on_instantiate()` runs on the receiving thread; Fixed BUG-1, BUG-2.
-- `FORMAT.md`: say that it describes the default serializer. `docs/performance.md`: new RPC numbers.
-- wish `CHANGELOG.md` for APP-1, WP5 and WP6.
-- This report: tag findings `[DONE]`, and change the row in `spec/INDEX.md`.
+| 1 | BUG-1, BUG-2 | bison | `[DONE]` |
+| 2 | RPC-1, RPC-2, RPC-3 | bison | `[DONE]` |
+| 3 | SRV-1 | bison | `[DONE]` |
+| 4 | Update the submodules in wish, then genie; APP-1 | wish, genie | `[DONE]` |
+| 5 | UI-1 | wish | `[DONE]` |
+| 6 | CLN-1 | bison, wish | `[DONE]` |
+| 7 | RPC-4 | wish | Open. Changes nothing measurable in genie |
 
 ## 9. Decisions
 
@@ -582,8 +590,8 @@ no test of its own.
 | D5 | Server code keeps running on its dispatch worker | Lock order, order per session |
 | D6 | `standalone` stays as a name and in the C ABI | Bindings and examples depend on it |
 
-Open, for the owner: whether bison may be changed as described (WP1 to WP3), and
-whether `wish::standalone` may deliver events on another thread (CLN-1).
+The owner approved the changes in bison, and event handlers of
+`wish::standalone` on the client's event thread as long as genie works with them.
 
 ## 10. Reproducing the numbers
 
@@ -591,20 +599,21 @@ RPC benchmark, needs bison only:
 
 ```sh
 R=<genie>/spec/69_rpc_performance
-git -C bison apply $R/prototypes/0[123]*.patch    # leave out for "today"
+git -C bison checkout 1f5f0eb                      # only for "today"
 cmake -S bison -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build --target bison
 sh $R/tools/build_bench.sh bison build rpc_bench && ./rpc_bench
 ```
 
 Tests and races: `ctest` in that build; `cmake -DBISON_SANITIZE=thread`, then
-`tests/rmi_test` and `tests/bridge_test`.
+`tests/rmi_test` and `tests/bridge_test`. `rpc_bench` needs the serializer API; on
+`1f5f0eb` it measures "today" only.
 
 genie, in a copy of `projects/demo` (see sections 13 of spec/66 and 9 of
 spec/68 for the scenes and the build):
 
 ```sh
-git -C extern/wish/extern/bison apply $R/tools/count_rpcs.patch   # on unpatched bison
+git -C extern/wish/extern/bison apply $R/tools/count_rpcs.patch   # on bison 1f5f0eb
 RPCSTAT=1 build/app/genie ... 2>rpc.txt            # one line per encode/decode
 python3 $R/tools/idle_threads.py build/app/genie <demo copy>
 GALLIUM_NOOP=true python3 spec/68_editor_ui_performance/tools/measure_editor.py \
@@ -614,26 +623,34 @@ GALLIUM_NOOP=true python3 spec/68_editor_ui_performance/tools/measure_editor.py 
 **Setup:** Linux container with 4 cores and no GPU; `sdl3_gl` on Mesa with
 `GALLIUM_NOOP=true`; RelWithDebInfo, automation on, 1920x1080 for the editor.
 
-**Checked with the patches:**
+**Checked after the implementation:**
 
-- bison: all 722 tests pass, 39 of them in both modes. ThreadSanitizer:
-  `rmi_test` two warnings, both BUG-2; `bridge_test` none.
-- wish, no change needed besides 05: 14 test programs with 497 tests pass, among
-  them `test_client`, `test_server`, `test_standalone`, `test_integration`,
-  `test_file_service`, `test_imgui_renderer`, `test_mc`, `test_zip`.
-- genie: all 3,509 tests were run. One fails, without any connection to this
-  work: `SceneGrid.SnapsToTheNearestCellCentreOrCorner` expects the wrong corner
-  (its program does not even link bison). `AssetPreviewTest.PlayingItMoves/sdl3_gpu`
-  failed once while two test runs shared the CPU and passed three times alone.
-  4 tests skip themselves here.
-- The same wish and genie tests with `default_serializer()` temporarily
-  returning the null serializer: the same results, except for 5 wish tests that
-  use sockets or TLS and get the intended `invalid_argument`.
-- genie with patch 06 sends 43 messages in a run of the `hub` scene and 48 in the
-  editor, none of them as bytes. Screenshots of `tilemap` and `st_500_labels`
-  match those of the unpatched build; both builds vary a little from run to run.
-  Frame times in game mode are unchanged.
+- `rpc_bench`, null serializer: a small call takes 32 us, `set()` 30, a call with
+  1 MiB 0.19 ms (default serializer: 58, 55 and 3.2 ms). The new
+  `rmi::standalone` is as fast (29, 26, 0.17 ms).
+- bison: all 725 tests pass. ThreadSanitizer reports nothing in `rmi_test`,
+  `bridge_test`, `standalone_app_test` and `rmi_profiler_test`.
+- wish: 1,659 of 1,660 tests pass.
+  `ObjectInspectorDispatchTest.RangedFloatFieldGetsSliderFloat` still expects a
+  widget that wish `da65152` replaced on purpose. `wish standalone` was used in a
+  browser: typing, a button and the file dialog it opens. ThreadSanitizer finds no
+  data race in `test_standalone` and `test_user_store`, but an older lock-order
+  inversion in `wish::server`: `sleep_until_next_iteration()` takes a session's
+  lock while it holds the lock of the session list, `on_create_object()` the other
+  way round. Only a client that connects at that moment could turn it into a
+  deadlock, and only where waiting writers block readers; genie has one session.
+- genie: of 3,509 tests 3,501 pass, 4 skip themselves here and 4 failed. Those
+  four have no connection to this work:
+  - `SceneGrid.SnapsToTheNearestCellCentreOrCorner` expects the wrong corner.
+  - `AssetPreviewTest.PlayingItMoves` and `.OnlyTheHeroMoves` fail now and then.
+    `GENIE_CHECK_SPRITE_ITEMS`, on for every test, makes `layer::surfaced_item()`
+    read the image twice; when the loader thread delivers it in between, the
+    check reports a difference that is none.
+  - `PackageManagerBuildTest.ASecondBuildWhileRunning...` assumes that a build
+    still runs on the next line; on a busy machine about 2% of the runs fail.
+- Screenshots of `tilemap` and `st_500_labels` are identical to those of the old
+  build. Frame while the editor plays: `st_4k_4atlas` 6.0 ms before, 4.0 after;
+  `ed_2000` 2.0 and 1.1.
 
-**Not checked:** Windows and MSVC, the browser build (it uses the same memory
-transport with few threads, so test it in WP4), a real GPU, the rest of wish's
-tests, and the language bindings.
+**Not checked:** Windows and MSVC, the browser build of genie, a real GPU, and
+the language bindings other than C and C++.

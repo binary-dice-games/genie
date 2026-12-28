@@ -67,8 +67,14 @@ class app_client : public genie::client {
   static constexpr const char* kReadyMarker = "[genie] project ready";
 
   template <typename Transport>
-  app_client(Transport transport, app_client_options options, std::function<bool()> should_quit)
-      : genie::client(std::move(transport)), options_(std::move(options)), should_quit_(std::move(should_quit)) {}
+  app_client(
+      Transport transport,
+      app_client_options options,
+      std::function<bool()> should_quit,
+      bison::rmi::shared::serializer_ptr serializer = bison::rmi::shared::default_serializer())
+      : genie::client(std::move(transport), std::move(serializer)),
+        options_(std::move(options)),
+        should_quit_(std::move(should_quit)) {}
 
   /**
    * @brief Load the scene and input maps and instantiate the shell.
