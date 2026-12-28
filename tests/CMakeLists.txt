@@ -346,6 +346,10 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_worlds genie_demo_assets)
 endif()
 
+# The chess example's rules, in the engine's script VM.
+genie_add_test(test_example_chess test_example_chess.cpp)
+target_compile_definitions(test_example_chess PRIVATE GENIE_CHESS_PROJECT_DIR="${CMAKE_SOURCE_DIR}/examples/chess")
+
 # Two genie processes play the demo's multiplayer scene over UDP on
 # localhost (spec/39_networking PLAN.md step 12).
 if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)

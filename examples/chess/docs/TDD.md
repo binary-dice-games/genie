@@ -1,7 +1,7 @@
 # Chess — Technical Design Document
 
 How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
-**draft, waiting for approval**.
+**approved**.
 
 ## 1. Overview
 
@@ -110,7 +110,7 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 | Risk | Check |
 |---|---|
 | ~~Finding checkmate must fit the 20 ms script limit~~ | Solved, see "Finding the legal moves" |
-| PocketPy differs from Python (`str.isdigit` and `isupper` do not exist) | Test the rules in the engine, not only in Python |
+| PocketPy differs from Python (no `str.isdigit` or `isupper`, default arguments must be literals) | Test the rules in the engine, not only in Python |
 | Joining from a menu, and its failures | Two apps on one computer: success, wrong address, host leaving |
 | Host's address: scripts seem to have no way to read it | Look for one; else the host screen explains how to find it |
 | A long game may exceed a text NetVar | Send a 300-move game |
@@ -122,8 +122,8 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 
 | # | Step | Result to check | Status |
 |---|---|---|---|
-| 1 | Project, risks of section 8 | Each answered in the notes | |
-| 2 | Rules | Known move counts (perft) and end positions pass | |
+| 1 | Project, risks of section 8 | Each answered in the notes | project done; risks open |
+| 2 | Rules | Known move counts (perft) and end positions pass | done |
 | 3 | Board, pieces, camera | Start position in all four views | |
 | 4 | Selecting and moving | A local game to checkmate | |
 | 5 | Game UI | History, captured pieces, turn, promotion | |

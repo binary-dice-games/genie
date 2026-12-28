@@ -1,0 +1,25 @@
+{
+  "name": "Chess",
+  "version": "0.1.0",
+  "format": 1,
+  "startup_scene": "scenes/main.scene",
+  "startup_package": "main",
+  "folders": [
+    "../shared"
+  ],
+  "settings": {
+    "video": {
+      "width": 1280,
+      "height": 720
+    }
+  },
+  "info": {
+    "description": "Two-player chess, local or over the network (host and client), controlled with the cursor. An example for users of the engine: editor and Python scripts only.",
+    "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
+    "tags": [
+      "genre:board-game",
+      "style:pixel-art",
+      "example"
+    ]
+  }
+}

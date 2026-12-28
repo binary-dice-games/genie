@@ -5,7 +5,7 @@ They use only the editor and Python scripts, no C++ extensions.
 
 | Game | What it teaches | Status |
 |---|---|---|
-| [Chess](chess/docs/GDD.md) | Game UI and menus, clicking on the world, camera views, rules in scripts, a host/client game, animation | In design |
+| [Chess](chess/docs/GDD.md) | Game UI and menus, clicking on the world, camera views, rules in scripts, a host/client game, animation | In progress |
 
 ## Running one
 

@@ -74,14 +74,13 @@ listed in [docs/mcp.md](../docs/mcp.md), and `tools/list` gives their arguments.
   `build_packages`: it bakes them into the running editor and returns the
   errors. A file that fails to bake when the project opens is only reported in
   the editor's terminal output.
+- **Scripts run in PocketPy**, not CPython: default arguments must be literals,
+  and some methods (`str.isdigit`, `str.isupper`) are missing. Test in genie.
 - **Atlas images** are named `<image>_color.png` (and `<image>_normal.png`) and
   used as `textures/<atlas>.atlas#<image>`.
 - **Look at the result:** `show_panel` `game`, `set_play_state` `play`,
   `get_screenshot` with `target` `game`, `get_script_status` and `get_log`,
   then `set_play_state` `stop`. Edits are refused while playing.
-- **Always take that screenshot after `play`.** Without a display an idle editor
-  draws no frames, so the game says `playing` but does not run until something
-  asks for one.
 - **Player input cannot be sent** through MCP. Test mechanics with a temporary
   script that calls the game's own methods, remove it before saving, and ask
   the user to judge how the game feels.

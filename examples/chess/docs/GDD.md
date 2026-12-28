@@ -1,7 +1,7 @@
 # Chess — Game Design Document
 
-What the game is; [TDD.md](TDD.md) says how it is built. Status: **draft,
-waiting for approval**. Points marked **(proposed)** were not in the request.
+What the game is; [TDD.md](TDD.md) says how it is built. Status: **approved**.
+Points marked **(proposed)** were not in the request.
 
 ## 1. Summary
 

@@ -1,0 +1,15 @@
+{
+  "fields": {},
+  "genie_scene": 1,
+  "layers": [
+    {
+      "class": "Layer",
+      "fields": {
+        "name": "Layer",
+        "order": 0
+      },
+      "key": "Layer",
+      "objects": []
+    }
+  ]
+}
