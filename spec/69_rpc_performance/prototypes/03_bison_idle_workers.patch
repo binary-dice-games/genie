@@ -1,8 +1,8 @@
 diff --git a/src/rmi/server/server.cpp b/src/rmi/server/server.cpp
-index 3f82ea3..96d467e 100644
+index 8c3ce26..a1809ad 100644
 --- a/src/rmi/server/server.cpp
 +++ b/src/rmi/server/server.cpp
-@@ -300,6 +300,12 @@ bool server::is_capture_active_now() const {
+@@ -302,6 +302,12 @@ bool server::is_capture_active_now() const {
   * joined, every session has been torn down exactly once.
   */
  void server::join_workers() {
@@ -15,7 +15,7 @@ index 3f82ea3..96d467e 100644
    for (auto& w : dispatch_workers_)
      if (w->thread.joinable())
        w->thread.join();
-@@ -361,7 +367,9 @@ void server::start_session(std::unique_ptr<transport::server_connection_iface> c
+@@ -363,7 +369,9 @@ void server::start_session(std::unique_ptr<transport::server_connection_iface> c
      on_session_created(**lp);
    }
  
@@ -26,7 +26,7 @@ index 3f82ea3..96d467e 100644
  }
  
  // ── Dispatch worker
-@@ -383,10 +391,12 @@ void server::dispatch_worker(size_t worker_index) {
+@@ -385,10 +393,12 @@ void server::dispatch_worker(size_t worker_index) {
      w.sessions.withRLock([&](auto& v) { current = v; });
  
      if (current.empty()) {
@@ -40,7 +40,7 @@ index 3f82ea3..96d467e 100644
      std::vector<std::shared_ptr<session_slot>> closed;
      for (auto& slot : current) {
        if (!running_.load(std::memory_order_acquire))
-@@ -395,7 +405,7 @@ void server::dispatch_worker(size_t worker_index) {
+@@ -397,7 +407,7 @@ void server::dispatch_worker(size_t worker_index) {
          closed.push_back(slot);
          continue;
        }
@@ -49,7 +49,7 @@ index 3f82ea3..96d467e 100644
        if (slot->conn->is_closed())
          closed.push_back(slot);
      }
-@@ -426,10 +436,10 @@ void server::dispatch_worker(size_t worker_index) {
+@@ -428,11 +438,11 @@ void server::dispatch_worker(size_t worker_index) {
   * @brief Try to receive and dispatch one frame for @p slot; a no-op if
   *        nothing arrived within `kDispatchPollTimeout`.
   */
@@ -57,16 +57,17 @@ index 3f82ea3..96d467e 100644
 +void server::service_session(session_slot& slot, std::chrono::milliseconds timeout) {
    shared::envelope env;
    try {
--    if (!slot.conn->receive_envelope(env, kDispatchPollTimeout))
-+    if (!slot.conn->receive_envelope(env, timeout))
+     shared::message msg;
+-    if (!slot.conn->receive_message(msg, kDispatchPollTimeout))
++    if (!slot.conn->receive_message(msg, timeout))
        return;
+     env = shared::to_envelope(*serializer_, std::move(msg));
    } catch (const std::exception& e) {
-     try {
 diff --git a/src/rmi/server/server.hpp b/src/rmi/server/server.hpp
-index 73049af..987ca87 100644
+index 5dcd579..f9617ea 100644
 --- a/src/rmi/server/server.hpp
 +++ b/src/rmi/server/server.hpp
-@@ -527,7 +527,7 @@ class server {
+@@ -536,7 +536,7 @@ class server {
    void accept_loop();
    void start_session(std::unique_ptr<transport::server_connection_iface> conn, size_t worker_index);
    void dispatch_worker(size_t worker_index);
@@ -75,7 +76,7 @@ index 73049af..987ca87 100644
    void teardown_session(session_slot& slot);
    void join_workers();
  
-@@ -634,6 +634,10 @@ class server {
+@@ -644,6 +644,10 @@ class server {
     */
    static constexpr std::chrono::milliseconds kDispatchPollTimeout{5};
  

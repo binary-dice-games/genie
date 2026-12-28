@@ -1,5 +1,6 @@
-// RPC micro-benchmark: rmi::client + rmi::server over memory_transport, and
-// rmi::standalone, with the pieces (codec, copy, std::async) timed apart.
+// RPC micro-benchmark: rmi::client + rmi::server over memory_transport, with
+// each serializer the bison under test has, and rmi::standalone; the pieces
+// (codec, copy, std::async) are timed apart.
 // Prints medians in microseconds.
 #include "src/rmi/rmi.hpp"
 #include "src/rmi/shared/schemas.hpp"
@@ -109,16 +110,20 @@ int main() {
   std::printf("%-33s %9.2f us\n", "std::async(launch::async).get()", median_us(5000, [&](int) { std::async(std::launch::async, [] { return true; }).get(); }));
 
   std::printf("-- end to end --\n");
-  {
+  auto client_server = [](const char* name, auto... serializer) {
     rmi::transport::memory_server_transport mt;
-    rmi::server srv{mt};
+    rmi::server srv{mt, serializer...};
     srv.listen(dynamic{});
-    rmi::client c{mt.connect()};
+    rmi::client c{mt.connect(), serializer...};
     c.connect();
-    run("client", c);
+    run(name, c);
     c.disconnect();
     srv.stop();
-  }
+  };
+  client_server("client"); // the default: bison_serializer once patch 02 is in
+#if __has_include("src/rmi/shared/serializer.hpp")
+  client_server("client, null", rmi::shared::serializer_ptr{std::make_shared<rmi::shared::null_serializer>()});
+#endif
 #ifndef NO_STANDALONE
   {
     rmi::standalone sa;

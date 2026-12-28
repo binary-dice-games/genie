@@ -16,17 +16,19 @@ Priorities and efforts are those of
 
 ## 1. Summary
 
-1. **One code path can be as fast as the old standalone mode.** Move encoding
-   from the client and server into the byte transports. The in-memory transport
-   then passes the message itself. A 1 MiB call takes 0.19 ms instead of
-   4.0 ms; a small call 33 us instead of 57 (RPC-1 to RPC-3).
+1. **One code path can be as fast as the old standalone mode.** Split the
+   transport, which moves messages, from a **serializer**, which decides what a
+   message looks like. Client and server take both; the default is today's bison
+   format, so existing code compiles and behaves as before. genie passes a
+   `null_serializer`. A 1 MiB call then takes 0.24 ms instead of 4.6 ms; a small
+   call 36 us instead of 67 (RPC-1 to RPC-3).
 2. **That does not make genie's frames faster.** genie makes 20 RPC round trips
    while it starts and none afterwards. All of its serialization together takes
    0.7 ms per run; RPC code is at most 0.1% of the CPU samples (section 2).
    Do this work for wish applications, for large transfers, to delete
    3,145 lines of duplicated standalone code (CLN-1), and so that genie can use
    RPC freely later.
-3. **For small calls the codec is not the main cost.** It is at most 7 of 57 us.
+3. **For small calls the codec is not the main cost.** It is at most 7 of about 60 us.
    Handing the call from thread to thread, and a new thread for each `set()`,
    cost far more. Skipping serialization alone would have disappointed.
 4. **A data race in bison was found on the way** (BUG-1, P1): encoding and
@@ -38,10 +40,11 @@ Priorities and efforts are those of
 | ID | Priority | Effort | Repository | What | Patch |
 |---|---|---|---|---|---|
 | BUG-1 | P1 | S | bison | Data race on class prototypes | 01 |
-| RPC-1 | P2 | M | bison | Transports carry messages, not bytes | 02 |
+| RPC-1 | P2 | M | bison | A serializer next to the transport, and one that does nothing | 02 |
 | RPC-2 | P2 | S | bison | No thread per `set()`, `clear()`, `instantiate()` | 02 |
 | RPC-3 | P2 | S | bison | Responses and events skip the client's receive thread | 02 |
 | UI-1 | P2 | S | wish | Skip hidden tree rows before their setup | 04 |
+| APP-1 | P2 | S | wish, genie | genie uses the null serializer | 05, 06 |
 | CLN-1 | P2 | M | bison, wish | Rebuild `standalone` on client + server | none |
 | SRV-1 | P3 | S | bison | Idle dispatch workers sleep | 03 |
 | BUG-2 | P3 | S | bison | Data race in the named-pipe client's `shutdown()` | none |
@@ -92,27 +95,31 @@ Two consequences:
 ## 3. What one RPC costs
 
 Round trip over `memory_transport`, median, 4-core Linux container, g++ 13
-`-O2`, nothing else running. "Standalone" is today's `bison::rmi::standalone`,
-which does not serialize.
+`-O2`, nothing else running. "Default" and "null" are the serializers with patches 01 to 03. "Standalone" is
+today's `bison::rmi::standalone`, which does not serialize. Medians of five
+runs, before and after alternating.
 
-| Case | Today | Patches 01 to 03 | Standalone |
-|---|---|---|---|
-| Call, 2 small arguments | 57 us | **33** | 26 |
-| `set()`, 2 fields | 67 us | **30** | 42 |
-| `get()`, all fields | 55 us | **29** | 24 |
-| `instantiate()` + `destroy()` | 123 us | **62** | 65 |
-| Call, 200-node tree | 696 us | **435** | 383 |
-| Call, 1 MiB of bytes | 4,010 us | **190** | 177 |
-| 1,000 one-way calls, each | 5.6 us | 10.7 (see below) | 29 |
+| Case | Today | Default | Null | Standalone |
+|---|---|---|---|---|
+| Call, 2 small arguments | 67 us | 70 | **36** | 31 |
+| `set()`, 2 fields | 85 us | 69 | **32** | 50 |
+| `get()`, all fields | 62 us | 68 | **32** | 29 |
+| `instantiate()` + `destroy()` | 155 us | 136 | **67** | 81 |
+| Call, 200-node tree | 1,020 us | 1,100 | **490** | 460 |
+| Call, 1 MiB of bytes | 4,580 us | 4,220 | **240** | 210 |
+| 1,000 one-way calls, each | 6.5 us | 8.2 | 12.5 (see below) | 33 |
+
+The default serializer keeps today's cost: `set()` and `instantiate()` gain from
+RPC-2, small calls and bursts lose up to 10% and 1.7 us.
 
 "200-node tree" includes about 190 us in which the benchmark builds and frees the
 tree.
 
 Most of a small call is waiting for sleeping cores to wake up, so it depends on
-what else runs. With two genie processes running beside the benchmark, a small
-call took 19 us before and 6.5 after, `set()` 31 and 5.4.
+what else runs. With other processes keeping the cores awake, a small call took
+19 us before and 6.5 with patches, `set()` 31 and 5.4.
 
-Where the 57 us of a small call go today:
+Where the time of a small call goes today:
 
 | Part | Cost |
 |---|---|
@@ -125,11 +132,11 @@ decode, because the payload is copied into its own buffer and then again into
 the envelope (`envelope::encode()`), and the client copies the decoded payload
 once more (`process_frame()` calls `env.payload.clone()`).
 
-**One-way bursts got slower on glibc**, from 5.6 to 10.7 us per call. The
-message is now allocated on one thread and freed on another, and glibc's malloc
-makes both threads wait for the same arena. With jemalloc preloaded the same
-burst goes from 4.4 to 3.2 us. genie sends no such bursts; see the risks of
-RPC-1.
+**One-way bursts are slower with the null serializer on glibc**, 12.5 instead of
+6.5 us per call. The message is allocated on one thread and freed on another,
+and glibc's malloc makes both threads wait for the same arena. With jemalloc
+preloaded the same burst goes from 4.4 to 3.2 us. genie sends no such bursts;
+see the risks of RPC-1.
 
 ## 4. Why the earlier standalone mode became complicated
 
@@ -143,21 +150,30 @@ and copies `emit_event` out of the locked session, which the comment in
 `wish::server::render_iteration()` warns against. `standalone::handle_set()`
 always copies its payload; the server's does not.
 
-The approach here is different: **client and server stay as they are, and only
-the transport knows whether bytes are needed.**
+The approach here is different: **client and server stay as they are and are
+given two independent parts.**
+
+| Part | Question it answers | Implementations |
+|---|---|---|
+| Transport | How does a message get to the other side? | memory, socket, TLS, named pipe, stream, terminal: all unchanged for their users |
+| Serializer | What does a message look like on the way? | `bison_serializer` (default), `null_serializer`, or one written by the user |
 
 ```
-              today                                proposed
-client:  envelope -> encode -> send(bytes)    envelope -> send_envelope(envelope)
-                                                     |
-transport:        bytes                       byte transports: encode, send bytes
-                                              memory transport: detach, move it over
-                                                     |
-server:  receive(bytes) -> decode -> handle   receive_envelope(envelope) -> handle
+client:  envelope -> serializer.pack() -> message -> transport.send_message()
+                                                          |
+server:  envelope <- serializer.unpack() <- message <- transport.receive_message()
+                     (only if it is bytes)
 ```
 
-There is no mode flag and no `if (standalone)` anywhere. The choice is a virtual
-call on the transport the application already passes in.
+A `message` is either bytes or an envelope. `null_serializer` returns the
+envelope itself. There is no mode flag and no `if (standalone)` anywhere: the
+application chooses two objects when it creates its client and server.
+
+```cpp
+rmi::server srv{transport};                                  // as today
+rmi::server srv{transport, std::make_shared<null_serializer>()};  // genie
+rmi::client c{socket_client_transport{host, port}, std::make_shared<my_format>()};
+```
 
 ## 5. Findings: bison RPC
 
@@ -174,9 +190,9 @@ call on the transport the application already passes in.
 `as()` calls `remember_field()`, which writes the prototype's `field_index`, a
 `std::vector` that is resized on first use. Two threads doing this at once
 corrupt the heap in the worst case. ThreadSanitizer reports 187 races in
-unmodified bison's `rmi_test` (test
-`RmiDispatchPool.ManyConcurrentSessionsAllSucceed`); 185 disappear with the
-patch, the other two are BUG-2. genie looks up fields on the render, client,
+unmodified bison's `rmi_test`, 186 of them this one (test
+`RmiDispatchPool.ManyConcurrentSessionsAllSucceed`). With the patches only BUG-2
+is left, reported twice. genie looks up fields on the render, client,
 loader and worker threads, so it is exposed. No crash was observed.
 
 **Change:** a private `parent_key()` that reads `fields_` directly, used in all
@@ -186,42 +202,53 @@ registry prototype under a read lock.
 **Tests:** the existing suite under `-DBISON_SANITIZE=thread`. bison has no CI job
 that runs tests today; this one would pay off.
 
-### RPC-1 Transports carry messages, not bytes
+### RPC-1 A serializer next to the transport
 
-**Priority:** P2 **Effort:** M **Patch:** `02_bison_one_path.patch`
+**Priority:** P2 **Effort:** M **Patch:** `02_bison_serializer.patch`
 
-**Change:** five parts, all in bison. wish and genie need none.
+**Change:** six parts, all in bison.
 
-**a) Two virtual functions with a default**, in
-`src/rmi/transport/transport_iface.hpp`, on both `client_transport_iface` and
-`server_connection_iface`:
+**a) The interface**, in the new `src/rmi/shared/serializer.hpp`:
 
 ```cpp
-virtual void send_envelope(shared::envelope env) { send(env.encode()); }
+using message = std::variant<envelope, bison::buffer>;
 
-virtual bool receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) {
-  bison::buffer frame;
-  if (!receive(frame, timeout))
-    return false;
-  env = shared::envelope::decode(frame); // throws on a malformed frame
-  return true;
-}
+struct serializer_iface {
+  virtual message pack(envelope env) const = 0;             // sending thread
+  virtual envelope unpack(const bison::buffer& bytes) const = 0;  // throws if malformed
+  virtual bool in_process_only() const { return false; }
+};
+using serializer_ptr = std::shared_ptr<const serializer_iface>;
 ```
 
-Socket, TLS, named pipe, stream and terminal transports, and transports written
-by users, keep working unchanged, and the wire format (`FORMAT.md`) is the same.
+`bison_serializer` calls `envelope::encode()`/`decode()`; the wire format
+(`FORMAT.md`) is the same. `null_serializer` calls `env.detach()` (part c) and
+returns the envelope. An instance is shared by all sessions and threads, so it
+must be stateless or thread-safe. `to_envelope(serializer, message)` unpacks
+bytes and passes envelopes through.
 
-**b) Client, server and bridge call only these.** `client::send_request...()`,
-`client::worker_loop()`, `server::service_session()`, `send_response()`,
-`send_error()` and the `emit_event` lambda in `start_session()` no longer touch
-`encode()`/`decode()`. Two details:
+Every constructor of `client`, `server` and `bridge` gets a last parameter
+`serializer_ptr serializer = default_serializer()`; the bridge has one for each
+side. It is a constructor argument, not a setter, so it cannot change while
+messages are on their way. Client and server must use the same format; nothing
+negotiates it.
 
-- `send_response()` must trace the payload *before* sending: it is moved.
-- `receive_envelope()` can throw where only `decode()` could before. The client
-  skips the message; the server answers with `ERR_INVALID_REQUEST`, as now.
+**b) Transports stay free of formats.** `client_transport_iface` and
+`server_connection_iface` get `send_message()` and `receive_message()`, whose
+defaults call `send()`/`receive()` with the bytes. No existing transport, nor one
+written by a user, has to change. Only the memory transport overrides them and
+returns `true` from `carries_envelopes()`. Details:
 
-`bridge_upstream_transport` overrides `receive_envelope()` and thereby stops
-decoding every message twice.
+- `connect()` and `listen()` throw `std::invalid_argument` when the serializer
+  is `in_process_only()` and the transport does not carry envelopes.
+- `client::connect()` fails the waiting request when the first answer cannot be
+  decoded. Otherwise two different formats would make it wait forever, as an
+  undecodable answer was simply ignored.
+- On the memory transport `null_serializer` and `bison_serializer` understand
+  each other, because the receiver only unpacks bytes.
+- `send_response()` must trace the payload *before* packing it: it is moved.
+- `bridge_upstream_transport` unpacks in order to pick out events, and passes on
+  the envelope, so messages are no longer decoded twice.
 
 **c) `dynamic::detach_payload()`**, new public function in `bison_object.hpp`. It turns
 an object into exactly what `deserialize(serialize())` would return, without
@@ -243,12 +270,9 @@ Do not call it plain `detach()`: classes derived from `dynamic` inherit the
 name, and it would hide genie's free function `detach(object&)` in
 `save_manager`.
 
-**d) `memory_transport` overrides both functions.** `send_envelope()` calls
-`env.detach()` and moves the envelope into the queue. It must run **on the
-sending thread, under the locks the sender holds**, where encoding runs today:
-a response may hold pointers into session objects. The queue holds
-`std::variant<shared::envelope, bison::buffer>`, because existing tests and
-users may still send raw bytes through a memory transport.
+**d) `pack()` runs on the sending thread, under the locks the sender holds**,
+where encoding runs today: a response may hold pointers into session objects.
+The queues of the memory transport hold `message`s.
 
 **e) Ownership instead of copies.** `client::process_frame()` takes the envelope
 by value and moves the payload into the result. `server::handle_call()` frees
@@ -267,20 +291,28 @@ instead of 500.
   an empty object more often. The API already takes payloads by value.
 - One-way bursts on glibc (section 3). If a wish application is affected, link
   the application with a thread-caching allocator; do not add a special case to
-  the transport. Not measured on Windows.
-- Errors in serialization itself (an unsupported type) no longer show up in
-  in-process tests. The equality test below covers the field types.
+  the transport. The default serializer is hardly affected. Not measured on
+  Windows.
+- Errors in serialization itself (an unsupported type) do not show up in a
+  program that uses the null serializer. The equality test below covers the
+  field types.
 
-**Tests:** in the patch: `DynamicDetach.EqualsASerializationRoundTrip` (every
-field type, nested and shared objects, a class with a factory, compared byte by
-byte), `SharesNothingWithTheSender`, `MovesWhatOnlyTheMessageOwns`,
-`DropsMethodsUserdataAndAttributes`. The first one found a real mistake in the
-prototype. Whenever a field type is added to bison, extend it. Also add: a
-malformed frame on a memory transport is answered with `ERR_INVALID_REQUEST`.
+**f) Tests**, in the patch:
+
+- `RmiE2E` and `BridgeTest` (39 tests) are parameterized and run with both
+  serializers.
+- `Serializer.*`: a custom format over an existing transport, the
+  `invalid_argument` errors, null and bison mixed in one process, and two
+  different formats fail instead of hanging.
+- `DynamicDetach.*`: `EqualsASerializationRoundTrip` (every field type, nested
+  and shared objects, a class with a factory, compared byte by byte),
+  `SharesNothingWithTheSender`, `MovesWhatOnlyTheMessageOwns`,
+  `DropsMethodsUserdataAndAttributes`. The first one found a real mistake in the
+  prototype. Whenever a field type is added to bison, extend it.
 
 ### RPC-2 No thread per `set()`, `clear()` and `instantiate()`
 
-**Priority:** P2 **Effort:** S **Patch:** `02_bison_one_path.patch`
+**Priority:** P2 **Effort:** S **Patch:** `02_bison_serializer.patch`
 
 **Evidence:** `proxy::dynamic::set()`, `clear()` and `client::instantiate()` map
 the response with `std::async(std::launch::async, ...)`, that is, a new thread
@@ -317,15 +349,17 @@ thread. Replace it, or let CLN-1 remove the class.
 
 ### RPC-3 Responses and events skip the client's receive thread
 
-**Priority:** P2 **Effort:** S **Patch:** `02_bison_one_path.patch`
+**Priority:** P2 **Effort:** S **Patch:** `02_bison_serializer.patch`
 
 **Evidence:** each thread hand-off costs about 15 to 20 us. A response passes
 two: dispatch worker to client thread, client thread to caller.
 
-**Change:** `client_transport_iface::deliver_to(sink)`, default `return false`.
-The memory transport stores the sink, and the server's `send_envelope()` calls
-it directly. `client::connect()` passes `process_frame()`. The receive thread
-stays: byte transports need it, and it notices disconnects.
+**Change:** `client_transport_iface::deliver_to(sink)`, which does nothing by
+default. The memory transport stores the sink, and the server's `send_message()`
+calls it directly for an envelope. `client::connect()` passes `process_frame()`
+when its serializer is `in_process_only()`. **Bytes are still queued**: unpacking
+them is not work for the sender, which may hold the session lock. The receive
+thread stays: byte transports need it, and it notices disconnects.
 
 **Risks:**
 
@@ -371,17 +405,33 @@ transport.
 
 ## 6. Findings: wish
 
+### APP-1 genie uses the null serializer
+
+**Priority:** P2 **Effort:** S **Patches:** `05_wish_server_serializer.patch`,
+`06_genie_null_serializer.patch` **Needs:** RPC-1
+
+`wish::server` has its own constructor, so it needs the extra parameter (with the
+same default) and passes it on. `wish::client` and `genie::client` inherit theirs.
+genie's `app_client` takes the serializer, and `app/main.cpp` hands one
+`null_serializer` to the server and to the client, in the desktop and in the
+browser build.
+
+Other places where client and server share a process and could do the same:
+`make_upstream_transport()` in `wish/app/wish_cli/desktop/wish_desktop_app.cpp`
+(`--with_server`; needs a way to give `bridge_app` the upstream serializer) and
+CLN-1. Keep tests on the default unless they test the null serializer.
+
 ### CLN-1 Rebuild `standalone` on client + server
 
 **Priority:** P2 **Effort:** M **Needs:** RPC-1 to RPC-3
 
-With one fast path the separate mode has no reason to exist: small calls take
-33 us against 26, `set()` is faster, the rest is close (section 3). Keep the
+With the null serializer the separate mode has no reason to exist: small calls
+take 36 us against 31, `set()` is faster, the rest is close (section 3). Keep the
 class names and the C ABI, replace what is behind them:
 
 | Today | Lines | Becomes |
 |---|---|---|
-| `bison/src/rmi/standalone/` | 1,266 | A small class that owns a `memory_server_transport`, a `server` and a `client`, and forwards |
+| `bison/src/rmi/standalone/` | 1,266 | A small class that owns a `memory_server_transport`, a `server` and a `client`, both with the null serializer, and forwards |
 | `bison/src/app/standalone/` | 223 | Unchanged, or the same treatment |
 | `wish/src/standalone/` | 1,099 | Owns a `wish::server` and a `wish::client` |
 | `wish/app/wish_cli/standalone/` | 557 | `wish_client_app` and the server's options in one process |
@@ -477,6 +527,8 @@ heights and is not worth it below about 10,000 objects.
 | Run the server's handler on the caller's thread | Saves the last hand-off (about 15 us), but the caller would take the session lock itself. An event handler or a script that calls while the render thread holds it deadlocks or waits a frame, and per-session order is lost. |
 | Pass payloads as `shared_ptr` without `detach_payload()` | Client and server would read and write the same objects without a common lock. Nested objects would keep the sender's type and methods, so in-process and remote runs would behave differently. |
 | A cheaper codec (one buffer instead of two, no schema for the envelope) | Helps remote connections only and changes `FORMAT.md`. The envelope is about 1.7 us per direction. Worth a look if remote wish sessions become slow. |
+| Let the transport serialize (the first version of this report) | The memory transport would always skip the codec, a socket could never use another format, and tests could not choose. The separate serializer costs the same. |
+| Agree on the serializer while connecting | The connect request itself has to be read first. Both ends of a connection are configured by the same people. |
 | Compile-time or run-time "standalone" switch | What was tried before. Two paths again. |
 | Drop events nobody handles on the server | genie sends a handful; the server would need to know the client's handlers. |
 | Keep the cell list of `scene_walk` between frames | Prototype; no measurable change in game mode. |
@@ -489,7 +541,7 @@ heights and is not worth it below about 10,000 objects.
 | 1 | BUG-1, BUG-2 | bison | `rmi_test` reports no race under ThreadSanitizer |
 | 2 | RPC-1, RPC-2, RPC-3 | bison | All tests pass; the table in section 3 is reproduced; ThreadSanitizer is clean for `rmi_test` and `bridge_test` |
 | 3 | SRV-1 | bison | Idle genie: at most about 20 wake-ups per second per dispatch worker |
-| 4 | Update the submodules in wish, then genie | wish, genie | All tests of both pass |
+| 4 | Update the submodules in wish, then genie; APP-1 | wish, genie | All tests of both pass; screenshots identical |
 | 5 | UI-1 | wish | Table in UI-1 reproduced, screenshots identical |
 | 6 | CLN-1, then RPC-4 | bison, wish | Duplicated code is gone, listed tests pass |
 
@@ -503,31 +555,30 @@ the submodule pointer in wish, then in genie; never commit inside
 same session.
 
 **Applying the patches:** `git apply` in order 01, 02, 03 on bison `1f5f0eb`;
-04 on wish `5caabdf`. They are prototypes: they compile without new warnings and pass
+04 and 05 on wish `5caabdf`; 06 on genie. They are prototypes: they compile without new warnings and pass
 the tests, but the `rmi::standalone` stub of RPC-2 must not be merged and 03 has
 no test of its own.
 
 **Documents to update:**
 
-- bison `src/rmi/DESIGN.md`: 5.2 (transport contracts: the two new functions and
-  `deliver_to()`), 5.5 (in-memory: no serialization), 6.5 (where the codec
-  runs), 9.1 and 9.2 (completions, sink, worker waiting). `src/bison/DESIGN.md`:
+- bison `src/rmi/DESIGN.md`: 5.2 (transport contracts: messages,
+  `carries_envelopes()`, `deliver_to()`), 5.5 (in-memory), 6.5 (serializers),
+  9.1 and 9.2 (completions, sink, worker waiting). `src/bison/DESIGN.md`:
   `detach_payload()`.
-- bison `CHANGELOG.md`: Added `dynamic::detach_payload()`, `send_envelope()`,
-  `receive_envelope()`; Changed "in-process RMI no longer serializes",
-  `on_instantiate()` runs on the receiving thread; Fixed BUG-1, BUG-2.
-- `FORMAT.md`: nothing changes. `docs/performance.md`: new RPC numbers.
-- wish `CHANGELOG.md` for WP5 and WP6.
+- bison `CHANGELOG.md`: Added serializers for client, server and bridge,
+  `null_serializer`, `dynamic::detach_payload()`; Changed: `on_instantiate()` runs on the receiving thread; Fixed BUG-1, BUG-2.
+- `FORMAT.md`: say that it describes the default serializer. `docs/performance.md`: new RPC numbers.
+- wish `CHANGELOG.md` for APP-1, WP5 and WP6.
 - This report: tag findings `[DONE]`, and change the row in `spec/INDEX.md`.
 
 ## 9. Decisions
 
 | | Decision | Reason |
 |---|---|---|
-| D1 | The transport decides whether to serialize; nothing else knows | One path for all modes, no flag |
+| D1 | The application gives client and server a transport and a serializer; the default is the bison format (owner's suggestion) | One path for all modes, no flag; any format over any transport; old code compiles |
 | D2 | `detach_payload()` is defined by "equals a round trip" and tested for it | In-process and remote runs stay interchangeable |
 | D3 | `detach_payload()` runs on the sending thread | Same place and same locks as encoding today |
-| D4 | Byte functions stay in the interface; the new ones have defaults | No change for the other transports and for user-written ones |
+| D4 | Transports move `message`s; the byte functions stay and the new ones have defaults | No change for the other transports and for user-written ones |
 | D5 | Server code keeps running on its dispatch worker | Lock order, order per session |
 | D6 | `standalone` stays as a name and in the C ABI | Bindings and examples depend on it |
 
@@ -563,19 +614,26 @@ GALLIUM_NOOP=true python3 spec/68_editor_ui_performance/tools/measure_editor.py 
 **Setup:** Linux container with 4 cores and no GPU; `sdl3_gl` on Mesa with
 `GALLIUM_NOOP=true`; RelWithDebInfo, automation on, 1920x1080 for the editor.
 
-**Checked with all bison patches:**
+**Checked with the patches:**
 
-- bison: all 679 tests pass. ThreadSanitizer: `rmi_test` two warnings, both
-  BUG-2; `bridge_test` none.
-- wish (all four patches, no source change needed): 14 test programs with 497
-  tests pass, among them `test_client`, `test_server`, `test_standalone`,
-  `test_integration`, `test_file_service`, `test_imgui_renderer`, `test_mc`,
-  `test_zip`.
-- genie (all four patches, no source change needed) builds, runs game and
-  editor, and draws the same: screenshots of the editor with 500 objects, `tilemap`
-  and `st_500_labels` are identical; `lighting` and `sprites` animate and differ
-  between two runs of the same build too. Frame times in game mode are unchanged.
+- bison: all 722 tests pass, 39 of them in both modes. ThreadSanitizer:
+  `rmi_test` two warnings, both BUG-2; `bridge_test` none.
+- wish, no change needed besides 05: 14 test programs with 497 tests pass, among
+  them `test_client`, `test_server`, `test_standalone`, `test_integration`,
+  `test_file_service`, `test_imgui_renderer`, `test_mc`, `test_zip`.
+- genie: all 3,509 tests were run. One fails, without any connection to this
+  work: `SceneGrid.SnapsToTheNearestCellCentreOrCorner` expects the wrong corner
+  (its program does not even link bison). `AssetPreviewTest.PlayingItMoves/sdl3_gpu`
+  failed once while two test runs shared the CPU and passed three times alone.
+  4 tests skip themselves here.
+- The same wish and genie tests with `default_serializer()` temporarily
+  returning the null serializer: the same results, except for 5 wish tests that
+  use sockets or TLS and get the intended `invalid_argument`.
+- genie with patch 06 sends 43 messages in a run of the `hub` scene and 48 in the
+  editor, none of them as bytes. Screenshots of `tilemap` and `st_500_labels`
+  match those of the unpatched build; both builds vary a little from run to run.
+  Frame times in game mode are unchanged.
 
 **Not checked:** Windows and MSVC, the browser build (it uses the same memory
 transport with few threads, so test it in WP4), a real GPU, the rest of wish's
-tests, the language bindings, and genie's own test suite with the patches.
+tests, and the language bindings.
