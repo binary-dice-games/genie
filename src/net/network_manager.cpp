@@ -744,7 +744,7 @@ void network_manager::send_state_packets() {
     for (const auto& m : packets) {
       auto bytes = encode(m);
       rp.bytes_out += bytes.size();
-      driver_->send(p.link, net_channel::unreliable, bytes);
+      driver_->send(p.link, m.reliable ? net_channel::reliable : net_channel::unreliable, bytes);
     }
   }
 }
@@ -768,6 +768,8 @@ void network_manager::send() {
   send_predicted_states();
   send_pings();
   check_timeouts();
+  if (state_ == net_state::offline)
+    flush_events(); // the session timed out: no receive() follows to deliver session_ended
 }
 
 void network_manager::debug_step(double sim_dt) {

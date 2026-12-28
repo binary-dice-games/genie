@@ -195,11 +195,13 @@ bool rebake(const genie::project& p, const std::string& imports) {
     std::cerr << "[genie] no genie_asset_processor in this build; opening the project as baked\n";
     return true;
   }
-  std::string cmd = genie::bake_command(p, processor, imports);
-#ifdef _WIN32
-  cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
-#endif
-  return std::system(cmd.c_str()) == 0;
+  // Failures also go to the engine log, where the Log panel and MCP show them.
+  std::string error;
+  return genie::bake_project(p, processor, [](const std::string& line) {
+    std::cout << line << std::endl;
+    if (line.find("] FAILED ") != std::string::npos)
+      genie::log_error(genie::kLogAssets, line);
+  }, error, imports);
 }
 
 /// `--build`: bake, then build the project's packages into its build_dir,

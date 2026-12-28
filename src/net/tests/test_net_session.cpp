@@ -264,8 +264,8 @@ TEST(NetSession, SilentPeersTimeOut) {
     w.hub->advance(50);
     joiner.net->debug_step();
   }
+  // Delivered by the step that timed out: an app without a session steps no more.
   EXPECT_EQ(joiner.net->state(), net_state::offline);
-  joiner.dispatch();
   EXPECT_EQ(reason_of(ended), "timeout");
   // And the host drops the silent joiner.
   for (int i = 0; i < 60 && host.net->peer_ids().size() > 1; ++i) {

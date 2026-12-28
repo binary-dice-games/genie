@@ -21,6 +21,10 @@ const std::map<std::string, std::string> kScripts = {
      "import genie\n"
      "class Keys(genie.OwnerBehaviour):\n"
      "    has_key: bool = genie.NetVar(False)\n"},
+    {"record.py",
+     "import genie\n"
+     "class Record(genie.ServerBehaviour):\n"
+     "    text: str = genie.NetVar('')\n"},
     // Runs everywhere: tries both writes once when asked.
     {"probe.py",
      "import genie\n"
@@ -150,6 +154,49 @@ TEST(NetVars, EachVariableIsWritableOnlyByItsAuthority) {
     return true;
   }));
   EXPECT_EQ(s.host->net->dropped_messages(), 0u);
+}
+
+// A value over one datagram travels on the reliable channel, once per change.
+TEST(NetVars, AValueLargerThanADatagramArrives) {
+  session3 s({scripted(make_net_object("Player", 0, 0, true), {"record.py"})});
+  ASSERT_TRUE(s.start());
+  loopback_impairment lossy;
+  lossy.loss = 0.2;
+  s.w.hub->set_impairment(lossy);
+  s.frames(2);
+  auto set = [&](const std::string& text) {
+    const_cast<bison::field&>(*netvar(s.host->find("Player"), "text")) = text;
+  };
+  auto arrived = [&](const std::string& text) {
+    return s.w.step_until([&] {
+      s.frames(1);
+      for (auto* app : {s.owner, s.third}) {
+        const auto* f = netvar(app->find("Player"), "text");
+        if (!f || !f->is<std::string>() || f->as<std::string>() != text)
+          return false;
+      }
+      return true;
+    });
+  };
+  set(std::string(5000, 'a'));
+  EXPECT_TRUE(arrived(std::string(5000, 'a')));
+  // Changing faster than the acknowledgements return: the last one arrives.
+  for (char c : {'b', 'c', 'd'}) {
+    set(std::string(3000, c));
+    s.frames(1);
+  }
+  EXPECT_TRUE(arrived(std::string(3000, 'd')));
+  s.w.hub->set_impairment({});
+  s.frames(60);
+  auto bytes_out = [&] {
+    uint64_t n = 0;
+    for (const auto& st : s.host->net->stats())
+      n += st.bytes_out;
+    return n;
+  };
+  const auto before = bytes_out();
+  s.frames(60);
+  EXPECT_LT(bytes_out() - before, 6000u) << "an acknowledged value is not sent again";
 }
 
 TEST(NetVars, AJoinerGetsCurrentValuesAndChangesFireOnce) {

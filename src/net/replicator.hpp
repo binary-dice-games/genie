@@ -75,6 +75,9 @@ struct tracked_object {
 };
 
 /// @brief Replication state toward one remote peer.
+/// @brief Net ticks before an unacknowledged large value is sent again.
+inline constexpr uint32_t kLargeResendTicks = 30;
+
 struct peer_replication {
   enum class status : uint8_t { unknown, spawn_sent, ready };
   struct object_entry {
@@ -82,6 +85,7 @@ struct peer_replication {
     std::unordered_map<uint64_t, uint32_t> acked; ///< field slot -> acknowledged change seq
     std::unordered_map<uint64_t, uint32_t> at_spawn; ///< seqs the spawn message carried
     uint32_t pending_since = 0; ///< net tick the object became pending (oldest first)
+    std::unordered_map<uint64_t, uint32_t> large_sent; ///< slot -> tick an unacknowledged large value was sent
   };
   struct sent_field {
     net_id id;
@@ -177,6 +181,10 @@ class replicator {
   /**
    * @brief Build up to @p max_packets state packets for @p p, at most
    *        @p max_payload bytes each, oldest-pending objects first.
+   *
+   * A value that does not fit in @p max_payload gets a packet of its own,
+   * marked `reliable` and not counted in @p max_packets. The next one of the
+   * same field waits for its acknowledgement (or `kLargeResendTicks`).
    * @param ack_only_if_empty  With nothing pending, still build one empty
    *        packet (it carries our acknowledgements).
    */

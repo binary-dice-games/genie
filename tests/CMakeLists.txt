@@ -217,6 +217,21 @@ if(TARGET genie AND NOT EMSCRIPTEN AND NOT GENIE_RELOCATABLE)
               "-DCMD=$<TARGET_FILE:genie>;--project=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/no_startup_package;--build"
               "-DOUTPUT_MATCH=startup_package"
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  # An asset that fails to bake while the project opens is an engine log error,
+  # which the Log panel and MCP show.
+  set(genie_broken_asset_dir ${CMAKE_CURRENT_BINARY_DIR}/broken_asset)
+  file(WRITE ${genie_broken_asset_dir}/genie.project [[{"name": "Broken", "format": 1, "startup_scene": "scenes/none.scene"}]])
+  file(WRITE ${genie_broken_asset_dir}/assets/scenes/none.scene
+      [[{"genie_scene": 1, "fields": {}, "layers": []}]])
+  file(WRITE ${genie_broken_asset_dir}/assets/scenes/none.meta
+      [[{"toolchain": "scene", "sources": [{"role": "scene", "path": "none.scene"}]}]])
+  file(WRITE ${genie_broken_asset_dir}/assets/bad.meta
+      [[{"toolchain": "script", "sources": [{"role": "script", "path": "missing.py"}]}]])
+  add_test(NAME genie_app_logs_bake_failures
+      COMMAND $<TARGET_FILE:genie> --project=${genie_broken_asset_dir} --exit_after_frames=2)
+  set_tests_properties(genie_app_logs_bake_failures PROPERTIES
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+      PASS_REGULAR_EXPRESSION "error \\[assets\\][^\n]*FAILED" SKIP_RETURN_CODE 4 TIMEOUT 120)
   # --new_project creates a project that the baker bakes and --build packs
   # (docs/releases.md); it cannot be combined with --project.
   set(genie_new_project_dir ${CMAKE_CURRENT_BINARY_DIR}/new_project/my_game)

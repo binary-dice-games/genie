@@ -676,7 +676,7 @@ std::string bake_command(const project& p, const std::filesystem::path& processo
 }
 
 bool bake_project(const project& p, const std::filesystem::path& processor,
-    const std::function<void(const std::string&)>& log, std::string& error) {
+    const std::function<void(const std::string&)>& log, std::string& error, const std::string& imports) {
   std::error_code ec;
   if (!std::filesystem::is_directory(p.assets_dir, ec))
     return true; // a project shipped pre-baked
@@ -684,7 +684,7 @@ bool bake_project(const project& p, const std::filesystem::path& processor,
     error = "no genie_asset_processor in this build";
     return false;
   }
-  std::string cmd = bake_command(p, processor, "run") + " 2>&1";
+  std::string cmd = bake_command(p, processor, imports) + " 2>&1";
 #if defined(_WIN32)
   cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
   FILE* pipe = _popen(cmd.c_str(), "r");

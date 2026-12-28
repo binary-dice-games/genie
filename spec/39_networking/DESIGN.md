@@ -329,6 +329,10 @@ net ids) so a joiner removes them after loading the scene.
 - State packet: `seq u16, ack u16, ack_bits u32, host_time varint (ms)`, then
   per object: `net_id, field_count`, then per field: `key u32, change_seq
   varint, value`.
+- A field value too large for one datagram travels in a state packet of its own
+  on the reliable channel. The next value of that field waits for the
+  acknowledgement, so a large value that changes often is sent about once per
+  round trip. An unacknowledged one is repeated after `kLargeResendTicks`.
 - The full byte layout is specified in `docs/networking.md`'s "Wire format"
   section (PLAN step 3) and versioned by `kNetProtocolVersion`.
 - No quantization in v1: floats travel as 32-bit values.
@@ -607,7 +611,8 @@ network_manager.send()      # at net.tick_rate: compare, build and send packets
 Receiving before scripts means scripts see this frame's remote state and
 received RPCs; sending last means everything this frame changed (scripts,
 physics, animation) goes out in the same frame. Both run only while the
-simulation runs.
+simulation runs and a session is active, so `send()` itself delivers the
+`session_ended` event of a session that timed out.
 
 ### 13.2 Configuration (`genie::config`, `net.*`)
 

@@ -92,11 +92,12 @@ class package_builder {
 std::string bake_command(const project& p, const std::filesystem::path& processor, const std::string& imports);
 
 /**
- * @brief Run `genie_asset_processor` (@p processor) on @p p as a subprocess,
- *        stale imports included. Its output lines go to @p log.
+ * @brief Run `genie_asset_processor` (@p processor) on @p p as a subprocess.
+ *        Its output lines go to @p log.
+ * @param imports As in bake_command().
  * @return `true` when everything baked (or there is nothing to bake).
  */
 bool bake_project(const project& p, const std::filesystem::path& processor,
-    const std::function<void(const std::string&)>& log, std::string& error);
+    const std::function<void(const std::string&)>& log, std::string& error, const std::string& imports = "run");
 
 } // namespace bdg::genie
