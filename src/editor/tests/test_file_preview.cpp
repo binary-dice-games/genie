@@ -62,7 +62,7 @@ TEST_F(FilePreviewTest, TextIsUtf8WithoutControlCharacters) {
   EXPECT_TRUE(genie::is_text_file(write("cut", std::string(4095, 'a') + "\xc3\xb1"))) << "a character over the edge";
   EXPECT_FALSE(genie::is_text_file(write("latin1", "\xf1 a")));
   EXPECT_FALSE(genie::is_text_file(write("short", "a\xc3")));
-  EXPECT_FALSE(genie::is_text_file(write("nul", std::string("a\0b", 3))));
+  EXPECT_FALSE(genie::is_text_file(write("null_byte", std::string("a\0b", 3))));
 }
 
 TEST_F(FilePreviewTest, TheLanguageFollowsTheExtension) {

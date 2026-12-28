@@ -68,7 +68,7 @@ class AssetWindowTest : public test::GenieSessionTest {
   void write_file(const std::string& relative_path, const std::string& content = "x") {
     auto full = ctx_->resource_dir / relative_path;
     std::filesystem::create_directories(full.parent_path());
-    std::ofstream(full) << content;
+    std::ofstream(full, std::ios::binary) << content;  // some fixtures are PNGs
   }
 
   // Instantiates AssetWindow (on_init() runs its first refresh_from_disk()
