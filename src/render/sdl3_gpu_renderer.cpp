@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 
 namespace bdg::genie {
@@ -91,6 +92,9 @@ SDL_GPUVertexElementFormat to_sdl_format(gpu_vertex_attr::format fmt) {
 constexpr uint32_t kGeometryChunkBytes = 4u << 20;
 /// Submits whose geometry may be in flight before the oldest is waited for.
 constexpr size_t kMaxGeometrySlots = 8;
+
+/// Colour targets a pass can have.
+constexpr size_t kMaxColorTargets = 4;
 
 // One shared color format for every G-buffer/lit-result target; there is no
 // depth attachment (spec/28_unified_deferred_rendering/DESIGN.md).
@@ -681,8 +685,9 @@ void sdl3_gpu_renderer::destroy_target_group(target_group_state& group) {
 gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
   target_group_state& group = target_group_for(desc);
 
-  std::vector<SDL_GPUColorTargetInfo> color_targets(group.color_textures.size());
-  for (size_t i = 0; i < color_targets.size(); ++i) {
+  SDL_GPUColorTargetInfo color_targets[kMaxColorTargets];
+  const size_t target_count = std::min(group.color_textures.size(), std::size(color_targets));
+  for (size_t i = 0; i < target_count; ++i) {
     color_targets[i] = SDL_GPUColorTargetInfo{};
     color_targets[i].texture = group.color_textures[i];
     color_targets[i].load_op = SDL_GPU_LOADOP_CLEAR;
@@ -691,7 +696,7 @@ gpu_target_group sdl3_gpu_renderer::begin_gpu_pass(const gpu_pass_desc& desc) {
   }
 
   current_render_pass_ =
-      SDL_BeginGPURenderPass(cmd_, color_targets.data(), static_cast<Uint32>(color_targets.size()), nullptr);
+      SDL_BeginGPURenderPass(cmd_, color_targets, static_cast<Uint32>(target_count), nullptr);
   current_pass_w_ = group.width;
   current_pass_h_ = group.height;
   forget_bindings();
@@ -1234,6 +1239,21 @@ void sdl3_gpu_renderer::update_dynamic_texture(gpu_dynamic_texture tex, const ui
   if (!sdl_tex || it == dynamic_texture_dims_.end())
     return;
   upload_pixels_to_texture(sdl_tex, it->second.first, it->second.second, rgba_pixels);
+}
+
+void sdl3_gpu_renderer::update_dynamic_texture_rows(
+    gpu_dynamic_texture tex, const uint8_t* rgba_pixels, int first_row, int rows) {
+  auto* sdl_tex = static_cast<SDL_GPUTexture*>(tex);
+  auto it = dynamic_texture_dims_.find(sdl_tex);
+  if (!sdl_tex || it == dynamic_texture_dims_.end())
+    return;
+  const auto [width, height] = it->second;
+  if (first_row < 0 || rows <= 0 || static_cast<uint32_t>(first_row + rows) > height)
+    return;
+  // Cycling would discard the other rows.
+  const bool whole = static_cast<uint32_t>(rows) == height;
+  upload_texture_region(sdl_tex, width, static_cast<uint32_t>(first_row), static_cast<uint32_t>(rows),
+      rgba_pixels + static_cast<size_t>(first_row) * width * 4u, /*cycle=*/whole);
 }
 
 ImTextureID sdl3_gpu_renderer::dynamic_texture_handle(gpu_dynamic_texture tex) {

@@ -1,1 +1,1 @@
-genie_add_test(genie_assets_tests test_asset_classes.cpp test_asset_manager.cpp test_atlas_asset.cpp test_tileset_asset.cpp)
+genie_add_test(genie_assets_tests test_asset_classes.cpp test_asset_manager.cpp test_atlas_asset.cpp test_tileset_asset.cpp test_published.cpp)

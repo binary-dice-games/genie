@@ -14,6 +14,7 @@
 
 #include "src/imgui/sight_pass.hpp"
 #include "src/render/text_layout.hpp"
+#include "src/render/viewport_pipelines.hpp"
 #include "src/animation/animation_manager.hpp"
 #include "src/assets/asset_manager.hpp"
 #include "src/assets/atlas_asset.hpp"
@@ -97,7 +98,7 @@ struct captured_lighting_uniforms {
   float camera_x, camera_y, camera_zoom, _pad0;
   float viewport_width, viewport_height, debug_view, occlusion_bias;
   int32_t light_count;
-  int32_t occlusion_samples, occlusion_taps, single_target;
+  int32_t occlusion_samples, occlusion_taps, _count_pad;
   float ground_squash, _ground_pad[3];
   captured_light lights[16];
   genie::gpu_sight_uniforms sight;
@@ -2851,4 +2852,21 @@ TEST_F(RenderViewportDeferredTest, AThumbnailIsNotGivenUpAfterManyQuickFrames) {
   in_frame([&] { gs->thumbnails->pump(renderer, *gs); });
   EXPECT_FALSE(gs->thumbnails->busy());
   sa.stop();
+}
+
+// spec/66 GPU-4: the cheapest form of the lighting shader that can draw it.
+TEST(LightingVariant, FollowsTheLightsTheTargetsAndTheDebugView) {
+  using genie::viewport::lighting_variant;
+  using genie::viewport::lighting_variant_for;
+  genie::viewport::gpu_lighting_uniforms u{};
+  EXPECT_EQ(lighting_variant_for(u, 1), lighting_variant::Ambient); // no light at all
+  u.light_count = 2;
+  u.lights[0].light_type = u.lights[1].light_type = 2;
+  EXPECT_EQ(lighting_variant_for(u, 1), lighting_variant::Ambient);
+  u.lights[1].light_type = 0;
+  EXPECT_EQ(lighting_variant_for(u, 1), lighting_variant::Lit);
+  EXPECT_EQ(lighting_variant_for(u, 2), lighting_variant::Targets);
+  EXPECT_EQ(lighting_variant_for(u, 3), lighting_variant::Targets);
+  u.debug_view = 1.0f;
+  EXPECT_EQ(lighting_variant_for(u, 1), lighting_variant::Full);
 }

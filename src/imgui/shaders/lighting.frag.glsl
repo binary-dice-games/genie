@@ -15,6 +15,19 @@
 // gpu_lighting_uniforms in src/render/viewport_pipelines.hpp -- keep both in
 // sync.
 
+// Compile-time variants (lighting_variant in src/render/viewport_pipelines.hpp,
+// spec/66 GPU-4). All draw the same image:
+//   0 every target and the debug views
+//   1 every target
+//   2 the lit image only
+//   3 the lit image only, lit by nothing but ambient lights
+#ifndef LIGHTING_VARIANT
+#define LIGHTING_VARIANT 0
+#endif
+#define DEBUG_VIEWS (LIGHTING_VARIANT == 0)
+#define EXTRA_TARGETS (LIGHTING_VARIANT < 2)
+#define AMBIENT_ONLY (LIGHTING_VARIANT == 3)
+
 #define MAX_LIGHTS 16
 #define LIGHT_TYPE_POINT 0
 #define LIGHT_TYPE_DIRECTIONAL 1
@@ -22,12 +35,14 @@
 
 VARYING(0) in vec2 v_uv;
 layout(location = 0) out vec4 out_color;
+#if EXTRA_TARGETS
 // Illumination only (the post-processing `light` input, spec/34 DESIGN 3.3);
 // discarded when the pass binds a single target.
 layout(location = 1) out vec4 out_light;
 // The `sight` buffer (spec/52_visibility/DESIGN.md 3.6): visible, explored,
 // recency, illuminated. Discarded unless the pass binds a third target.
 layout(location = 2) out vec4 out_sight;
+#endif
 
 SAMPLER(0) uniform sampler2D albedo_tex;
 SAMPLER(1) uniform sampler2D normal_tex;
@@ -82,7 +97,7 @@ struct gpu_light {
 UNIFORM_BLOCK uniform LightingUniforms {
   vec4 camera; // x, y, zoom, ground perspective strength (0 = none)
   vec4 viewport_size; // width, height, debug view (1 = normals), occlusion bias
-  ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps, w = one target
+  ivec4 light_count; // x = count, y = occlusion row length, z = occlusion taps
   vec4 ground;       // x = screen height of a unit of ground depth (spec/61; 1 = none)
   gpu_light lights[MAX_LIGHTS];
   ivec4 sight_info;  // x = write sight, y = viewers, z = has map, w = taps
@@ -90,7 +105,7 @@ UNIFORM_BLOCK uniform LightingUniforms {
   sight_viewer viewers[4];
 } u;
 
-
+#if !AMBIENT_ONLY
 // ---- Light occlusion (spec/50_light_occlusion/DESIGN.md 3.4) ----------------
 // One row of the occlusion map per occluded light; texel = (enter, exit) of
 // the first solid along that ray, 16 bits each, normalised by the light's reach.
@@ -186,6 +201,9 @@ float occ_visibility(vec4 a, vec4 fa, vec4 fb, bool directional, vec2 light_pos,
   }
   return sum / float(taps);
 }
+#endif
+
+#if EXTRA_TARGETS
 
 // Bilinear sample of the ground window, independent of the sampler state.
 vec2 window_sample(vec2 uv) {
@@ -220,9 +238,12 @@ vec4 sight_value(vec2 ground, float illumination) {
   vec2 memory = u.sight_info.z != 0 ? window_sample((ground - u.sight_window.xy) / u.sight_window.zw) : vec2(seen);
   return vec4(seen, max(memory.x, seen), max(memory.y, seen), clamp(illumination, 0.0, 1.0));
 }
+#endif
 
 void main() {
+#if EXTRA_TARGETS
   out_sight = vec4(0.0);
+#endif
   // Both targets were blended "over" a cleared (0,0,0,0) target, so their
   // colour channels hold coverage-weighted values: divide by coverage
   // (spec/28_unified_deferred_rendering/DESIGN.md sections 3.2-3.4).
@@ -234,6 +255,7 @@ void main() {
   vec2 normal_xy = normal_sample.rg * inv_coverage * 2.0 - 1.0;
   vec3 normal = vec3(normal_xy, sqrt(max(0.0, 1.0 - dot(normal_xy, normal_xy))));
   float emissive = clamp(normal_sample.b * inv_coverage, 0.0, 1.0);
+#if DEBUG_VIEWS
   // viewport_size.z = 1: the editor's "Normal Buffer" debug view.
   if (u.viewport_size.z > 0.5 && u.viewport_size.z < 1.5) {
     out_color = vec4(normal * 0.5 + 0.5, coverage);
@@ -246,16 +268,23 @@ void main() {
     albedo = vec3(1.0);
     emissive = 0.0;
   }
+#endif
 
-  // With one target, a pixel with nothing drawn or an unlit one needs no
-  // light at all (spec/66 GPU-4); the other targets are written for every
-  // pixel. albedo is zero where nothing is drawn.
-  if (u.light_count.w != 0 && u.viewport_size.z < 0.5 && (coverage == 0.0 || emissive >= 1.0)) {
+#if !EXTRA_TARGETS
+  // A pixel with nothing drawn or an unlit one needs no light at all; the
+  // other targets are written for every pixel. albedo is zero where nothing is
+  // drawn.
+  if (coverage == 0.0 || emissive >= 1.0) {
     out_color = vec4(albedo, coverage);
-    out_light = vec4(0.0, 0.0, 0.0, coverage);
     return;
   }
+#endif
 
+#if AMBIENT_ONLY
+  vec3 lit = vec3(0.0);
+  for (int i = 0; i < u.light_count.x && i < MAX_LIGHTS; ++i)
+    lit += u.lights[i].color_intensity.rgb * u.lights[i].color_intensity.a;
+#else
   // Inverse of render_viewport_deferred()'s world -> screen mapping:
   // screen = (world - camera) * zoom + viewport_size * 0.5.
   vec2 screen_px = v_uv * u.viewport_size.xy;
@@ -269,12 +298,14 @@ void main() {
   vec2 world_xy = u.camera.xy + vec2(sp.x, sp.y / squash) * ground_w;
 
   vec4 shadow_mask = texture(shadow_tex, v_uv);
+#if DEBUG_VIEWS
   // viewport_size.z = 3: the "Shadow Buffer" debug view (the mask itself).
   if (u.viewport_size.z > 2.5 && u.viewport_size.z < 3.5) {
     out_color = vec4(max(shadow_mask.rgb, vec3(shadow_mask.a)), 1.0);
     out_light = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
+#endif
   // Where the sprite at this pixel stands: an upright card shows the side
   // facing down the screen, so a light farther up than its base is behind it.
   vec4 facing = texture(facing_tex, v_uv);
@@ -391,8 +422,12 @@ void main() {
     lit += light.color_intensity.rgb * light.color_intensity.a * ndotl * attenuation * visibility;
   }
 
+#endif // !AMBIENT_ONLY
+#if EXTRA_TARGETS
   if (u.sight_info.x != 0)
     out_sight = sight_value(ground_point, illumination);
+#endif
+#if DEBUG_VIEWS
   // viewport_size.z = 5: the "Sight" debug view (red visible, green explored,
   // blue illuminated).
   if (u.viewport_size.z > 4.5) {
@@ -406,6 +441,9 @@ void main() {
     out_light = vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
+#endif
   out_color = vec4(mix(albedo * lit, albedo, emissive), coverage);
+#if EXTRA_TARGETS
   out_light = vec4(lit, coverage);
+#endif
 }

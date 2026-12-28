@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/core/hash.hpp"
 #include "src/math/rect.hpp"
 #include "src/math/vec2.hpp"
 #include "src/render/deferred_renderer.hpp"
@@ -48,6 +49,9 @@ struct occlusion_light {
   rect view{};               ///< Directional: ground bounds of the view.
   float max_distance = 1024.0f; ///< Directional: how far upstream occluders count.
   uint32_t mask = 1;
+  /// Names what @p edges would hold (0: unknown): while it and the light stay
+  /// the same, `occlusion_row_kept()` tells that they need not be gathered.
+  uint64_t edge_source = 0;
   std::vector<occlusion::edge> edges;
 };
 
@@ -65,22 +69,42 @@ struct occlusion_result {
   ImTextureID texture{};            ///< Null when no row exists or the texture is not ready.
   std::vector<occlusion_row> rows;  ///< One per input light, same order.
   int rows_built = 0;               ///< Rows recomputed this call.
-  bool uploaded = false;            ///< The texture was rewritten this call.
+  bool uploaded = false;            ///< Rows were uploaded this call.
 };
+
+/// @brief What decides a row besides its light.
+struct occlusion_params {
+  int samples = 1024;      ///< Row length (`render.occlusion_resolution`).
+  float bias = 1.0f;       ///< `render.occlusion_bias`.
+  size_t max_edges = 4096; ///< Edge cap per light (`render.occlusion_max_edges`).
+};
+
+/// @brief `occlusion_light::edge_source` for the edges a layer's index gives
+///        within @p bounds, mapped to view space by @p to_view (an affine
+///        map).
+template <class ToView>
+uint64_t occlusion_edge_source(uint64_t occluder_revision, const rect& bounds, const ToView& to_view) {
+  const vec2 o = to_view(vec2{0.0f, 0.0f}), x = to_view(vec2{1.0f, 0.0f}), y = to_view(vec2{0.0f, 1.0f});
+  const float values[10] = {bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y, o.x, o.y, x.x, x.y, y.x, y.y};
+  return hash_bytes(values, sizeof values, hash_combine(kHashSeed, occluder_revision)) | 1u;
+}
+
+/// @brief Whether `build_occlusion_rows()` will reuse the row that @p light
+///        has in this view, whatever is in `light.edges`.
+bool occlusion_row_kept(deferred_capable_renderer& gpu, uint64_t state_key, const occlusion_light& light,
+    const occlusion_params& params);
 
 /**
  * @brief Builds (or reuses) the row of every light of @p lights and uploads
- *        the map when any row changed.
+ *        those that changed.
  *
  * Rows whose edges, pose and mask are unchanged since the last call with the
  * same @p state_key are kept, so a static scene costs one hash per light and
- * no upload. At most `kMaxOcclusionRows` lights get a row; the rest come back
- * with `row == -1`.
+ * no upload; otherwise only the rows that changed are uploaded. At most
+ * `kMaxOcclusionRows` lights get a row; the rest come back with `row == -1`.
  * @param state_key  Identifies the viewport (one map texture each).
- * @param samples    Row length (`render.occlusion_resolution`).
- * @param max_edges  Edge cap per light (`render.occlusion_max_edges`).
  */
 occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t state_key,
-    std::vector<occlusion_light>& lights, int samples, float bias, size_t max_edges);
+    std::vector<occlusion_light>& lights, const occlusion_params& params);
 
 } // namespace bdg::genie

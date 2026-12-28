@@ -168,7 +168,7 @@ TEST_P(SpriteShaderRenderTest, APassThroughBodyEqualsTheBuiltInShader) {
   EXPECT_EQ(render(), plain);
   EXPECT_EQ(report_.shader_draws, 1);
   // Mirrored: the normal map's signs reach the helper.
-  (*pose_)["scale"_key] = std::vector<float>{-1.0f, 1.0f};
+  pose_->set_scale(-1.0f, 1.0f);
   const auto mirrored = render();
   EXPECT_NE(mirrored, plain);
   sprite_->set_shader_name("");

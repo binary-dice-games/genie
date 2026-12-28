@@ -428,7 +428,7 @@ class deferred_capable_renderer {
    * Call between frames, before anything is resolved: a released handle is
    * invalid. `texture_epoch()` then changes, and whoever caches handles of
    * `get_or_load_texture()` must ask again. A released image that is used
-   * again is loaded again, on the spot.
+   * again is loaded again (`texture_streamer`).
    *
    * @param keep  Asked only when something is idle: the paths to keep
    *              whatever their age (what the loaded scenes list). A kept
@@ -483,6 +483,14 @@ class deferred_capable_renderer {
   ///        (tightly packed, `width * height * 4` bytes, in the dimensions
   ///        passed to `create_dynamic_texture()`).
   virtual void update_dynamic_texture(gpu_dynamic_texture tex, const uint8_t* rgba_pixels) = 0;
+
+  /// @brief The same for rows [@p first_row, @p first_row + @p rows) only.
+  /// @param rgba_pixels  The whole image, as for `update_dynamic_texture()`.
+  virtual void update_dynamic_texture_rows(
+      gpu_dynamic_texture tex, const uint8_t* rgba_pixels, int first_row, int rows) {
+    (void)first_row, (void)rows;
+    update_dynamic_texture(tex, rgba_pixels);
+  }
 
   /// @brief Exposes @p tex as an ordinary `ImTextureID` for use in
   ///        `draw_gpu()`'s texture list, unifying with

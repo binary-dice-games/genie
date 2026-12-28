@@ -101,7 +101,7 @@ rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 i
 
 /// @brief `tileset_asset::image_at()` as a name, for a tile of no loaded
 ///        tileset (one being edited). Looks the names up on every call.
-const std::string& tile_frame_image(
+std::string tile_frame_image(
     const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop = true);
 
 /// @brief One tile to draw: its cell, id, image and local-space rect.

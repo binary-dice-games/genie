@@ -50,6 +50,11 @@ namespace bdg::genie {
  * not need to lock themselves), and every accessor that can observe a
  * still-loading asset (a subclass's own field/member getters, and `state()`
  * below) must take `read_lock()` first.
+ *
+ * The exception is an asset whose tables are read all the time (`atlas_asset`,
+ * `tileset_asset`): its content is a `published<T>` (published.hpp), replaced
+ * as a whole by every load and reload, and read without a lock from any
+ * thread. Its bison fields, a mirror for tools, still need one.
  */
 class asset : public bison::cloneable_dynamic<asset> {
  public:
@@ -105,9 +110,7 @@ class asset : public bison::cloneable_dynamic<asset> {
    *        then one more after every load and reload (spec/66 AST-3).
    *
    * Whoever caches something derived from an asset compares this to know when
-   * to make it again. Reloads run under the session's write lock, so a reader
-   * on the render thread never sees one half done; a reader on another thread
-   * takes `read_lock()`.
+   * to make it again.
    */
   uint64_t content_generation() const {
     return content_generation_.load(std::memory_order_acquire);

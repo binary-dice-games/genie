@@ -13,6 +13,7 @@
 #include "src/perf/memory_report.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/render/texture_streamer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/component.hpp"
 #include "src/scene/layer.hpp"
@@ -77,6 +78,13 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
   if (cached)
     return cached;
   std::string page_path = atlas_page_relative_path(atlas_relative_path, channel, page_index);
+  // On screen an image not loaded yet appears some frames later, rather than
+  // being decoded here (spec/66 AST-1).
+  texture_streamer* streamer = gpu ? &gpu->state<texture_streamer>() : nullptr;
+  if (streamer && (!streamer->enabled() || gpu->state<offscreen_slot>().capture))
+    streamer = nullptr;
+  if (streamer && streamer->waiting(page_path))
+    return ImTextureID{};
   auto full_path = wish::file_service::resolve_or_fetch(
       page_path, s.resource_dir, s.allow_absolute_paths, s.allow_url_fetch, image_extensions());
   if (full_path.empty())
@@ -85,6 +93,8 @@ ImTextureID resolve_atlas_page_texture(wish::imgui_renderer& r, atlas_asset& atl
   if (gpu) {
     gpu->release_stale_texture(full_path.string());
     atlas.sync_page_textures(gpu->texture_epoch()); // that may have released one
+    if (streamer && !gpu->has_cached_texture(full_path.string()) && streamer->request(full_path.string(), page_path))
+      return ImTextureID{};
   }
   ImTextureID id = r.get_or_load_texture(full_path.string(), s.resource_dir, &s.embedded_crc32s);
   if (id) {

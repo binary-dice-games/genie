@@ -38,8 +38,8 @@ constexpr float kDownloadShare = 0.5f;
 /// Rows uploaded per step: 256 rows of a 4096 px page are 4 MiB.
 constexpr int kBandRows = 256;
 constexpr size_t kFinishedKept = 32;
-/// Decoded pixels that may wait for upload (spec/66 AST-1). The workers stop
-/// there, so the bound is overshot by one image at most.
+/// Decoded pixels that may wait for upload (spec/66 AST-1). No further item
+/// starts above that, so the images being decoded may go over it.
 constexpr uint64_t kMaxDecodedBytes = 64u << 20;
 
 struct pixels_deleter {
@@ -96,7 +96,7 @@ struct scene_loader::job {
   std::string error;
   std::deque<decoded_image> images; ///< waiting for upload, oldest first
   uint64_t queued_bytes = 0;        ///< of `images`
-  std::condition_variable room;     ///< an upload made room
+  std::condition_variable room;     ///< an upload made room, or a load ended
   std::vector<std::string> failed_assets;
   std::mutex results_mutex; ///< images / queued_bytes / failed_assets
   std::atomic<uint64_t> upload_total{0}; ///< rows decoded
@@ -194,48 +194,63 @@ void run_job(
     j.bytes_total.store(total);
     j.state.store(scene_load_state::loading);
 
-    std::atomic<size_t> next{0};
-    auto work = [&] {
-      for (size_t i = next++; i < items.size() && !j.cancel.load();
-           i = next++) {
-        const item& it = items[i];
-        try {
-          if (it.dep.klass.id != 0U) {
-            load_asset(it.dep);
+    auto load_item = [&](const item& it) {
+      try {
+        if (it.dep.klass.id != 0U) {
+          load_asset(it.dep);
+        } else {
+          decoded_image image;
+          image.file = it.file;
+          int channels = 0;
+          if (auto data = vfs::read_all(it.file))
+            image.rgba.reset(stbi_load_from_memory(
+                reinterpret_cast<const stbi_uc*>(data->data()),
+                static_cast<int>(data->size()), &image.width,
+                &image.height, &channels, 4));
+          if (image.rgba) {
+            std::lock_guard lock(j.results_mutex);
+            j.queued_bytes += image.bytes();
+            j.upload_total += static_cast<uint64_t>(image.height);
+            j.images.push_back(std::move(image));
           } else {
-            decoded_image image;
-            image.file = it.file;
-            int channels = 0;
-            if (auto data = vfs::read_all(it.file))
-              image.rgba.reset(stbi_load_from_memory(
-                  reinterpret_cast<const stbi_uc*>(data->data()),
-                  static_cast<int>(data->size()), &image.width,
-                  &image.height, &channels, 4));
-            if (image.rgba) {
-              std::unique_lock lock(j.results_mutex);
-              // Polls `cancel`, which nothing notifies.
-              while (!j.cancel.load() && j.queued_bytes != 0 && j.queued_bytes + image.bytes() > kMaxDecodedBytes)
-                j.room.wait_for(lock, std::chrono::milliseconds(20));
-              j.queued_bytes += image.bytes();
-              j.upload_total += static_cast<uint64_t>(image.height);
-              j.images.push_back(std::move(image));
-            } else {
-              fail(it.dep.path);
-            }
+            fail(it.dep.path);
           }
-        } catch (const std::exception&) {
-          fail(it.dep.path);
         }
-        j.bytes_done += it.bytes;
-        ++j.items_done;
+      } catch (const std::exception&) {
+        fail(it.dep.path);
       }
+      j.bytes_done += it.bytes;
+      ++j.items_done;
     };
-    std::vector<std::thread> helpers;
-    for (unsigned w = 1; w < workers && w < items.size(); ++w)
-      helpers.emplace_back(work);
-    work();
-    for (auto& helper : helpers)
-      helper.join();
+    // Loads run on the asset manager's workers, at most `workers` at a time
+    // (spec/66 AST-4). This thread does the waiting, for a free place and for
+    // room, so a load never holds up a worker others need.
+    unsigned running = 0; // guarded by results_mutex
+    for (const item& it : items) {
+      {
+        std::unique_lock lock(j.results_mutex);
+        // Polls `cancel`, which nothing notifies.
+        while (!j.cancel.load() &&
+            (running >= workers || (it.dep.klass.id == 0U && j.queued_bytes >= kMaxDecodedBytes)))
+          j.room.wait_for(lock, std::chrono::milliseconds(20));
+        if (j.cancel.load())
+          break;
+        ++running;
+      }
+      assets->pool().submit([&, item = &it]() -> load_pool::finisher {
+        if (!j.cancel.load())
+          load_item(*item);
+        // Notified under the lock: after it, this frame may be gone.
+        std::lock_guard lock(j.results_mutex);
+        --running;
+        j.room.notify_all();
+        return {};
+      });
+    }
+    {
+      std::unique_lock lock(j.results_mutex);
+      j.room.wait(lock, [&] { return running == 0; });
+    }
     j.state.store(scene_load_state::finalizing);
   } catch (const std::exception& e) {
     j.error = e.what();

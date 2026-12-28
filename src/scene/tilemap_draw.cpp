@@ -227,7 +227,7 @@ rect tile_image_rect(const tile_grid& grid, vec2 tile_size, tile_coord c, vec2 i
   return r;
 }
 
-const std::string& tile_frame_image(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop) {
+std::string tile_frame_image(const tile_def& tile, const atlas_asset& atlas, double time_seconds, bool loop) {
   if (!tile.animation.empty()) {
     const auto& frames = atlas.animation_frames(tile.animation);
     if (!frames.empty())

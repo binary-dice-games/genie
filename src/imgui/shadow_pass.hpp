@@ -107,6 +107,7 @@ struct shadow_pass_params {
   float zoom = 1.0f;         ///< Base camera zoom (world -> pixel).
   shadow_quality quality = shadow_quality::Soft;
   int max_casters = 256;     ///< Per light and layer; the nearest are kept.
+  int texture_slots = 16;    ///< Textures one draw may hold ("render.batch_textures").
 };
 
 /// @brief What `render_shadow_pass()` produced.

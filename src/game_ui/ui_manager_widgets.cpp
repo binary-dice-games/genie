@@ -124,7 +124,7 @@ void place_quad(object& quad, vec2 top_left, vec2 size, const color4& color) {
     const color4 c = mesh->color();
     if (std::fabs(c.r - color.r) + std::fabs(c.g - color.g) + std::fabs(c.b - color.b) + std::fabs(c.a - color.a) >
         1e-4f)
-      (*mesh)["color"_key] = std::vector<float>{color.r, color.g, color.b, color.a};
+      mesh->set_color(color);
   }
 }
 

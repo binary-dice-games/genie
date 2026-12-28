@@ -34,6 +34,7 @@
 #include "src/physics/physics_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/text_layout.hpp"
+#include "src/render/texture_streamer.hpp"
 #include "src/scene/camera_component.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/object.hpp"
@@ -195,7 +196,11 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
       budget = genie::config::get_as<float>("loading.budget_ms", 4.0f);
     }
     GENIE_PERF_SCOPE(loading);
-    if (gs.scene_loader->pump(dynamic_cast<deferred_capable_renderer*>(&r), budget))
+    auto* gpu = dynamic_cast<deferred_capable_renderer*>(&r);
+    bool busy = gs.scene_loader->pump(gpu, budget);
+    if (gpu && gs.asset_manager)
+      busy = gpu->state<texture_streamer>().pump(*gpu, gs.asset_manager->pool(), budget) || busy;
+    if (busy)
       gs.dirty.store(std::max(gs.dirty.load(std::memory_order_relaxed), 2), std::memory_order_release);
   }
   // Saves capture and loads start here, at the frame boundary; restores

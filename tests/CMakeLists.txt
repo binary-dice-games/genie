@@ -63,7 +63,8 @@ macro(genie_add_test TESTNAME)
     add_executable(${TESTNAME} ${ARGN})
     target_include_directories(${TESTNAME} PRIVATE ${CMAKE_SOURCE_DIR})
     target_link_libraries(${TESTNAME} PRIVATE genie_engine gtest gmock gtest_main)
-    gtest_discover_tests(${TESTNAME})
+    # Drawing checks the sprites a layer keeps against their fields (spec/66 REN-3).
+    gtest_discover_tests(${TESTNAME} PROPERTIES ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
     set_target_properties(${TESTNAME} PROPERTIES FOLDER tests)
     if(TARGET genie_test_pch)
       target_precompile_headers(${TESTNAME} REUSE_FROM genie_test_pch)
@@ -287,7 +288,8 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   target_compile_definitions(test_demo_lighting PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
       GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_lighting genie)
-  gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  gtest_discover_tests(test_demo_lighting PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                       ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_lighting PROPERTIES FOLDER tests)
 
   add_executable(test_demo_visibility test_demo_visibility.cpp)
@@ -296,7 +298,8 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   target_compile_definitions(test_demo_visibility PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
       GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_visibility genie)
-  gtest_discover_tests(test_demo_visibility PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  gtest_discover_tests(test_demo_visibility PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                       ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_visibility PROPERTIES FOLDER tests)
 
   add_executable(test_demo_cull_volumes test_demo_cull_volumes.cpp)
@@ -305,7 +308,8 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   target_compile_definitions(test_demo_cull_volumes PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
       GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_cull_volumes genie)
-  gtest_discover_tests(test_demo_cull_volumes PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  gtest_discover_tests(test_demo_cull_volumes PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                       ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_cull_volumes PROPERTIES FOLDER tests)
 
   add_executable(test_demo_ui test_demo_ui.cpp)
@@ -314,7 +318,8 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   target_compile_definitions(test_demo_ui PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
       GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_ui genie)
-  gtest_discover_tests(test_demo_ui PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  gtest_discover_tests(test_demo_ui PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                       ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_ui PROPERTIES FOLDER tests)
 endif()
 
@@ -349,7 +354,8 @@ if(TARGET genie AND NOT EMSCRIPTEN AND GENIE_ENABLE_NET)
   target_compile_definitions(test_demo_multiplayer PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
       GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_multiplayer genie)
-  gtest_discover_tests(test_demo_multiplayer PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  gtest_discover_tests(test_demo_multiplayer PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                       ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_multiplayer PROPERTIES FOLDER tests)
 endif()
 
@@ -362,6 +368,7 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   target_compile_definitions(test_demo_packages PRIVATE GENIE_APP="$<TARGET_FILE:genie>"
       GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_packages genie)
-  gtest_discover_tests(test_demo_packages PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window)
+  gtest_discover_tests(test_demo_packages PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window
+                       ENVIRONMENT "GENIE_CHECK_SPRITE_ITEMS=1")
   set_target_properties(test_demo_packages PROPERTIES FOLDER tests)
 endif()

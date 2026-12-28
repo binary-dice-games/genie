@@ -92,6 +92,7 @@ Project settings or the `--config` file:
 | `perf.memory_budget_mb` | `0` | System memory budget of the usage bar (0: none). |
 | `perf.gpu_memory_budget_mb` | `0` | GPU memory budget of the usage bar (0: none). |
 | `render.batch_textures` | `16` | Textures one draw of the geometry pass may sample (2-16). 1 draws once per change of texture, to compare against. |
+| `render.stream_textures` | `true` | An image no scene load brought (a spawned prefab's, one set by a script) is decoded in the background and appears some frames later; off, it is decoded on the spot, which can stall a frame. Always off with `--exit_after_frames`. |
 | `render.keep_textures` | `false` | Keep every texture once loaded. |
 | `render.texture_idle_seconds` | `10` | A texture nothing drew for this long, and no loaded scene lists, is released; it is loaded again when used. |
 | `physics.workers` | `1` | Threads that solve each physics step, the main one included (0: min(cores - 1, 4)). Pays only for worlds of many thousands of awake bodies; results are identical with any count. |

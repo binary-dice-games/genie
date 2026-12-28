@@ -484,6 +484,7 @@ namespace {
 
 struct shadow_vertex {
   float x, y, w, cu, cv, lx, ly, rect[4], color[4];
+  uint32_t slots;
 };
 
 struct shadow_tally {
@@ -499,7 +500,7 @@ shadow_tally shadows_of(const test::mock_deferred_renderer& r) {
     if (!desc || desc->vertex_stride != sizeof(shadow_vertex))
       continue;
     const bool erase = desc->blend_mode == genie::gpu_blend_mode::Erase;
-    if (!erase && d.textures.size() != 1)
+    if (r.stamps_receivers(*desc))
       continue;
     std::vector<shadow_vertex> v(static_cast<size_t>(d.vertex_count));
     std::memcpy(v.data(), d.vertex_bytes.data(), v.size() * sizeof(shadow_vertex));

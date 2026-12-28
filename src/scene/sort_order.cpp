@@ -128,13 +128,82 @@ sort_key group_key(const layer& lyr, object& root, int32_t hierarchy_index, view
   return key;
 }
 
+namespace {
+
+/// `group_key()` of the group a kept sprite belongs to.
+sort_key kept_group_key(const layer& lyr, sort_mode mode, vec2 axis, const item_placement& at, int32_t rank,
+    view_heading heading) {
+  if (at.root_turns)
+    return group_key(lyr, *at.root, rank, heading);
+  sort_key key{at.root_order, 0.0f, 0.0f, at.root_id};
+  if (mode == sort_mode::Index) {
+    key.primary = static_cast<float>(rank);
+    return key;
+  }
+  const vec2 p = as_viewed(at.root_point, heading);
+  key.primary = mode == sort_mode::YSort ? p.y : p.x * axis.x + p.y * axis.y;
+  key.secondary = p.x;
+  return key;
+}
+
+/// Sorts @p cells when every one is a sprite of a top-level object: most
+/// layers, with nothing to look up. False: they are not.
+bool sort_single_sprites(const layer& lyr, sort_mode mode, std::vector<mesh_cell_ref>& cells, view_heading heading) {
+  for (const mesh_cell_ref& c : cells)
+    if (c.item == mesh_cell_ref::kNoItem || lyr.placement(c.item).root != c.obj)
+      return false;
+  struct entry {
+    sort_key key;
+    uint32_t cell;
+  };
+  const vec2 axis = mode == sort_mode::Axis ? lyr.sort_axis() : vec2{};
+  std::vector<entry> order;
+  order.reserve(cells.size());
+  for (const mesh_cell_ref& c : cells)
+    order.push_back({kept_group_key(lyr, mode, axis, lyr.placement(c.item), 0, heading),
+        static_cast<uint32_t>(order.size())});
+  if (mode == sort_mode::Index) {
+    // By Hierarchy order: its number and, among equals, the collection key.
+    std::vector<std::pair<int32_t, uint32_t>> place;
+    place.reserve(cells.size());
+    for (const mesh_cell_ref& c : cells)
+      place.emplace_back(c.obj->sibling_order(), c.obj->collection_entry().id);
+    std::sort(order.begin(), order.end(), [&](const entry& a, const entry& b) {
+      if (a.key.order != b.key.order)
+        return a.key.order < b.key.order;
+      if (place[a.cell] != place[b.cell])
+        return place[a.cell] < place[b.cell];
+      if (a.key.id != b.key.id)
+        return a.key.id < b.key.id;
+      return cells[a.cell].cell_index < cells[b.cell].cell_index;
+    });
+  } else {
+    std::sort(order.begin(), order.end(), [&](const entry& a, const entry& b) {
+      return a.key != b.key ? a.key < b.key : cells[a.cell].cell_index < cells[b.cell].cell_index;
+    });
+  }
+  std::vector<mesh_cell_ref> sorted;
+  sorted.reserve(cells.size());
+  for (const entry& e : order)
+    sorted.push_back(cells[e.cell]);
+  cells = std::move(sorted);
+  return true;
+}
+
+} // namespace
+
 void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading heading, vec2 camera,
     std::optional<float> side_eye) {
   // Hidden objects neither draw nor pick (spec/37_animation_system 3.1).
   std::erase_if(cells, [](const mesh_cell_ref& c) { return !visible_in_tree(*c.obj); });
   const sort_mode mode = layer_sort_mode(lyr);
-  if (cells.empty())
+  if (cells.empty() || sort_single_sprites(lyr, mode, cells, heading))
     return;
+
+  const vec2 kept_axis = mode == sort_mode::Axis ? lyr.sort_axis() : vec2{};
+  const auto root_of = [&](const mesh_cell_ref& c) -> object& {
+    return c.item == mesh_cell_ref::kNoItem ? group_root(*c.obj) : *lyr.placement(c.item).root;
+  };
 
   // Top-level hierarchy index, only Index mode needs it.
   // Only the order among what is visible matters (per-tile cells, which
@@ -150,11 +219,10 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
     };
     std::vector<root_order> roots;
     for (const auto& cell : cells) {
-      object& root = group_root(*cell.obj);
+      object& root = root_of(cell);
       if (!top_index.try_emplace(&root, 0).second)
         continue;
-      auto ud = std::dynamic_pointer_cast<object_parent>(root.getUserdata());
-      roots.push_back({root.get_as<int32_t>("sibling_order"_key, 0), ud ? ud->entry.id : 0U, &root});
+      roots.push_back({root.sibling_order(), root.collection_entry().id, &root});
     }
     std::sort(roots.begin(), roots.end(), [](const root_order& a, const root_order& b) {
       return a.order != b.order ? a.order < b.order : a.entry < b.entry;
@@ -188,11 +256,14 @@ void sort_cells(layer& lyr, std::vector<mesh_cell_ref>& cells, view_heading head
   std::vector<item> items;
   items.reserve(cells.size());
   for (const auto& cell : cells) {
-    object& root = group_root(*cell.obj);
+    object& root = root_of(cell);
     auto [it, inserted] = groups.try_emplace(&root);
     if (inserted) {
       auto idx = top_index.find(&root);
-      it->second.key = group_key(lyr, root, idx == top_index.end() ? 0 : idx->second, heading);
+      const int32_t rank = idx == top_index.end() ? 0 : idx->second;
+      it->second.key = cell.item == mesh_cell_ref::kNoItem
+          ? group_key(lyr, root, rank, heading)
+          : kept_group_key(lyr, mode, kept_axis, lyr.placement(cell.item), rank, heading);
     }
     item entry{cell, &root, 0};
     entry.key = it->second.key;

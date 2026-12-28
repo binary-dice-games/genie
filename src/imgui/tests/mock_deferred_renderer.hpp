@@ -59,6 +59,11 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     bool text = false;           ///< Glyph quads of a text_component.
   };
 
+  /// @brief Whether @p desc draws shadows on a receiver, clipped to its image.
+  static bool stamps_receivers(const gpu_pipeline_desc& desc) {
+    return desc.fragment_shader.glsl_desktop_source.find("v_slots >> 4u") != std::string::npos;
+  }
+
   /// @brief One `draw_quads()` call.
   struct batch_record {
     int pass_index;
@@ -250,6 +255,10 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     ASSERT_TRUE(dynamic_texture_dims.count(tex));
     ++dynamic_texture_updates;
   }
+  void update_dynamic_texture_rows(gpu_dynamic_texture tex, const uint8_t* rgba, int, int rows) override {
+    dynamic_texture_rows += rows;
+    update_dynamic_texture(tex, rgba);
+  }
   ImTextureID dynamic_texture_handle(gpu_dynamic_texture tex) override {
     return ImTextureID{0x60000000u + static_cast<uint32_t>(reinterpret_cast<uintptr_t>(tex))};
   }
@@ -293,6 +302,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   std::vector<std::vector<std::byte>> uploads;
   int pipeline_requests = 0; ///< `create_gpu_pipeline()` calls.
   int dynamic_texture_updates = 0; ///< `update_dynamic_texture()` calls.
+  int dynamic_texture_rows = 0;    ///< Rows of `update_dynamic_texture_rows()` calls.
   std::unordered_map<std::string, ImTextureID> texture_ids;
   uint64_t next_texture_id = 1;
 

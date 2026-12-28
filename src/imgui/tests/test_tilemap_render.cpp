@@ -323,7 +323,7 @@ TEST_F(TilemapRenderTest, YSortLayerDrawsTilesPerTile) {
 namespace {
 
 /// Shadow-pass draws (pass 1) by blend mode; receive stamps are the "max"
-/// draws that also sample a receiver's albedo.
+/// draws that also sample a receiver's image.
 struct shadow_draw_counts {
   int ground = 0;
   int receive = 0;
@@ -341,7 +341,7 @@ shadow_draw_counts count_shadow_draws(const mock_deferred_renderer& r) {
     if (desc->blend_mode == genie::gpu_blend_mode::Erase)
       ++n.erase;
     else if (desc->blend_mode == genie::gpu_blend_mode::Max)
-      ++(d.textures.size() == 2 ? n.receive : n.ground);
+      ++(r.stamps_receivers(*desc) ? n.receive : n.ground);
   }
   return n;
 }

@@ -82,7 +82,8 @@ mesh_slice_params sprite_component::slice_params() const {
   m.pivot = pivot();
   m.grid_cols = grid_cols();
   m.grid_rows = grid_rows();
-  m.border = image_border_;
+  if (extras_)
+    m.border = extras_->image_border;
   if (const field* f = findField("border"_key); f && f->is<std::vector<float>>()) {
     const auto& v = f->as<std::vector<float>>();
     if (v.size() == 4 && (v[0] > 0.0f || v[1] > 0.0f || v[2] > 0.0f || v[3] > 0.0f))
@@ -102,11 +103,12 @@ mesh_slice_params sprite_component::slice_params() const {
 
 const std::vector<mesh_piece>& sprite_component::pieces() const {
   mesh_slice_params m = slice_params();
-  if (!pieces_params_ || !(*pieces_params_ == m)) {
-    pieces_ = build_mesh_pieces(m);
-    pieces_params_ = m;
+  extras& x = ensure_extras();
+  if (!x.pieces_params || !(*x.pieces_params == m)) {
+    x.pieces = build_mesh_pieces(m);
+    x.pieces_params = m;
   }
-  return pieces_;
+  return x.pieces;
 }
 
 void sprite_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> border) {
@@ -114,7 +116,8 @@ void sprite_component::set_image_metrics(vec2 pixel_size, std::array<float, 4> b
   image_pixel_size_ = pixel_size;
   if (resized)
     mark_owner_dirty();
-  image_border_ = border;
+  if (extras_ || border != std::array<float, 4>{})
+    ensure_extras().image_border = border;
 }
 
 int sprite_component::set_box(float width, float height, vec2 pivot) {
@@ -148,15 +151,16 @@ int sprite_component::set_box(float width, float height, vec2 pivot) {
 
 void sprite_component::refresh_pieces() {
   if (!uses_pieces()) {
-    if (!pieces_.empty() || pieces_params_) {
-      pieces_.clear();
-      pieces_params_.reset();
+    if (extras_ && extras_->pieces_params) {
+      extras_->pieces.clear();
+      extras_->pieces_params.reset();
       mark_owner_dirty();
     }
     return;
   }
-  const std::vector<mesh_piece> before = pieces_;
-  const bool had = pieces_params_.has_value();
+  const extras& x = ensure_extras();
+  const std::vector<mesh_piece> before = x.pieces;
+  const bool had = x.pieces_params.has_value();
   const std::vector<mesh_piece>& now = pieces();
   bool changed = !had || before.size() != now.size();
   for (size_t i = 0; !changed && i < now.size(); ++i) {
@@ -242,9 +246,10 @@ void sprite_component::set_view_bounds(const std::optional<rect>& bounds) {
   const auto same = [](const rect& a, const rect& b) {
     return a.min.x == b.min.x && a.min.y == b.min.y && a.max.x == b.max.x && a.max.y == b.max.y;
   };
-  if (bounds.has_value() == view_bounds_.has_value() && (!bounds || same(*bounds, *view_bounds_)))
+  const rect* current = extras_ && extras_->view_bounds ? &*extras_->view_bounds : nullptr;
+  if (bounds.has_value() == (current != nullptr) && (!bounds || same(*bounds, *current)))
     return;
-  view_bounds_ = bounds;
+  ensure_extras().view_bounds = bounds;
   mark_owner_dirty();
 }
 
@@ -255,6 +260,11 @@ void sprite_component::bind_owner(object& obj) {
   auto owner = std::make_shared<component_owner>();
   owner->owner = &obj;
   setUserdata(std::move(owner));
+}
+
+void sprite_component::set_color(const color4& value) {
+  (*this)["color"_key] = std::vector<float>{value.r, value.g, value.b, value.a};
+  queue_sprite_sync();
 }
 
 color4 sprite_component::color() const {
@@ -280,7 +290,7 @@ const std::string& sprite_component::own_image() const {
   static const std::string kNone;
   const field* f = cached_field(*this, image_field_, "image"_key);
   const std::string& base = f && f->is<std::string>() ? f->as<std::string>() : kNone;
-  return localized_image_ && base == localized_from_ ? *localized_image_ : base;
+  return extras_ && extras_->localized_image && base == extras_->localized_from ? *extras_->localized_image : base;
 }
 
 std::string sprite_component::current_image() const {
@@ -288,19 +298,22 @@ std::string sprite_component::current_image() const {
 }
 
 void sprite_component::set_localized_image(std::optional<std::string> reference) {
+  if (!reference && (!extras_ || !extras_->localized_image))
+    return;
   const std::string base = image();
-  if (localized_image_ == reference && (!reference || localized_from_ == base))
+  extras& x = ensure_extras();
+  if (x.localized_image == reference && x.localized_from == base)
     return;
   const std::string before = current_image();
-  localized_image_ = std::move(reference);
-  localized_from_ = localized_image_ ? base : std::string{};
+  x.localized_image = std::move(reference);
+  x.localized_from = x.localized_image ? base : std::string{};
   if (current_image() != before)
     mark_owner_dirty();
 }
 
 std::optional<std::string> sprite_component::localized_image() const {
-  if (localized_image_ && image() == localized_from_)
-    return localized_image_;
+  if (extras_ && extras_->localized_image && image() == extras_->localized_from)
+    return extras_->localized_image;
   return std::nullopt;
 }
 
@@ -309,7 +322,7 @@ void sprite_component::show_frame(const atlas_ref& source, int32_t frame) {
     return;
   queue_sprite_sync();
   if (!shows_animation() || !frame_->source.same(source))
-    frame_ = frame_override{source, frame, {}};
+    frame_ = std::make_unique<frame_override>(source, frame, std::string{});
   frame_->frame = frame;
   // Nothing to re-index: sync_image_pivots() does when the size or pivot
   // changes with the frame.
@@ -318,7 +331,7 @@ void sprite_component::show_frame(const atlas_ref& source, int32_t frame) {
 void sprite_component::set_frame_image(const std::string& reference) {
   if (frame_ && frame_->reference == reference)
     return;
-  frame_ = frame_override{{}, 0, reference};
+  frame_ = std::make_unique<frame_override>(atlas_ref{}, 0, reference);
   mark_owner_dirty();
 }
 
@@ -359,6 +372,7 @@ std::string sprite_component::shader_name() const {
 
 void sprite_component::set_shader_name(const std::string& name) {
   *ensured_field(*this, shader_name_field_, "shader_name"_key) = name;
+  queue_sprite_sync();
 }
 
 atlas_asset* sprite_component::resolved_atlas(asset_manager& manager) {
@@ -377,22 +391,25 @@ std::string sprite_component::current_atlas_path() const {
 
 shader_asset* sprite_component::resolved_shader(asset_manager& manager) {
   const std::string name = shader_name();
+  if (name.empty() && !extras_)
+    return nullptr; // it never had one
+  extras& x = ensure_extras();
   if (name.empty()) {
-    resolved_shader_.reset();
-    resolved_shader_name_.clear();
-  } else if (!resolved_shader_ || resolved_shader_name_ != name) {
-    resolved_shader_ = std::dynamic_pointer_cast<shader_asset>(manager.find(name, "ShaderAsset"_key));
-    resolved_shader_name_ = resolved_shader_ ? name : std::string{};
+    x.shader.reset();
+    x.shader_name.clear();
+  } else if (!x.shader || x.shader_name != name) {
+    x.shader = std::dynamic_pointer_cast<shader_asset>(manager.find(name, "ShaderAsset"_key));
+    x.shader_name = x.shader ? name : std::string{};
   }
-  shader_asset* shader = resolved_shader_.get();
+  shader_asset* shader = x.shader.get();
   // Rebuild only against a fully loaded shader, so saved parameter values
   // are never dropped while the shader is still loading; with no shader,
   // only clear what an earlier shader built.
   const key_t state = shader ? shader->state() : key_t{0U};
   const bool loaded = shader && state.id == "loaded"_key.id;
-  if (loaded ? shader != last_bound_shader_ : (name.empty() && last_bound_shader_)) {
+  if (loaded ? shader != x.last_bound_shader : (name.empty() && x.last_bound_shader)) {
     rebuild_shader_bindings(*this, loaded ? shader : nullptr);
-    last_bound_shader_ = loaded ? shader : nullptr;
+    x.last_bound_shader = loaded ? shader : nullptr;
   }
   return shader;
 }

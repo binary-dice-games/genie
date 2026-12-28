@@ -20,9 +20,11 @@ namespace {
 struct occlusion_state {
   gpu_dynamic_texture texture = nullptr;
   int samples = 0;
+  bool uploaded = false;                     ///< The texture holds @p pixels.
   std::vector<uint8_t> pixels;               ///< `samples * kMaxOcclusionRows * 4`.
   uint64_t keys[kMaxOcclusionRows] = {};     ///< Row cache keys; 0 = empty row.
-  uint64_t ids[kMaxOcclusionRows] = {}; ///< Whose row each is.
+  uint64_t ids[kMaxOcclusionRows] = {};      ///< Whose row each is.
+  uint64_t sources[kMaxOcclusionRows] = {};  ///< `source_key()` of each; 0 = unknown.
   occlusion_row rows[kMaxOcclusionRows] = {};///< The row info that goes with each key.
 };
 
@@ -38,9 +40,27 @@ struct prepared {
   uint64_t key = 0;
 };
 
-prepared prepare(occlusion_light& light, size_t max_edges) {
+int clamp_samples(int samples) {
+  return std::clamp(samples, 64, 4096);
+}
+
+/// Everything the row of @p light depends on, its edges by their source; 0
+/// when that is unknown.
+uint64_t source_key(const occlusion_light& light, const occlusion_params& params) {
+  if (light.edge_source == 0)
+    return 0;
+  const float values[12] = {light.position.x, light.position.y, light.range, light.travel.x, light.travel.y,
+      light.view.min.x, light.view.min.y, light.view.max.x, light.view.max.y, light.max_distance, params.bias,
+      light.directional ? 1.0f : 0.0f};
+  uint64_t key = hash_bytes(values, sizeof values, hash_combine(kHashSeed, light.edge_source));
+  key = hash_combine(hash_combine(key, light.mask), params.max_edges);
+  return key | 1u;
+}
+
+prepared prepare(occlusion_light& light, const occlusion_params& params) {
+  const size_t max_edges = params.max_edges;
   prepared out;
-  uint64_t key = kHashSeed;
+  uint64_t key = hash_bytes(&params.bias, sizeof params.bias);
   const int32_t flags = (light.directional ? 1 : 0) | 2;
   key = hash_bytes(&flags, sizeof flags, key);
   key = hash_bytes(&light.mask, sizeof light.mask, key);
@@ -128,13 +148,28 @@ int occlusion_taps(occlusion_quality q) {
   }
 }
 
+bool occlusion_row_kept(deferred_capable_renderer& gpu, uint64_t state_key, const occlusion_light& light,
+    const occlusion_params& params) {
+  const uint64_t source = source_key(light, params);
+  if (source == 0 || light.id == 0)
+    return false;
+  const auto& views = gpu.state<occlusion_states>().by_view;
+  const auto it = views.find(state_key);
+  if (it == views.end() || it->second.samples != clamp_samples(params.samples))
+    return false;
+  for (int r = 0; r < kMaxOcclusionRows; ++r)
+    if (it->second.keys[r] != 0 && it->second.ids[r] == light.id)
+      return it->second.sources[r] == source;
+  return false;
+}
+
 occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t state_key_value,
-    std::vector<occlusion_light>& lights, int samples, float bias, size_t max_edges) {
+    std::vector<occlusion_light>& lights, const occlusion_params& params) {
   occlusion_result result;
   result.rows.resize(lights.size());
   if (lights.empty())
     return result;
-  samples = std::clamp(samples, 64, 4096);
+  const int samples = clamp_samples(params.samples);
 
   occlusion_state& state = gpu.state<occlusion_states>().by_view[state_key_value];
   if (state.samples != samples) {
@@ -173,30 +208,37 @@ occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t s
     taken[free_row] = true;
   }
 
-  bool changed = false;
+  bool changed[kMaxOcclusionRows] = {};
   for (size_t i = 0; i < count; ++i) {
     const int row = assigned[i];
-    prepared prep = prepare(lights[i], max_edges);
+    const uint64_t source = source_key(lights[i], params);
+    if (source != 0 && state.keys[row] != 0 && state.ids[row] == ids[i] && state.sources[row] == source) {
+      result.rows[i] = state.rows[row];
+      continue;
+    }
+    prepared prep = prepare(lights[i], params);
     occlusion_row info = prep.info;
     info.row = row;
     // A row is rebuilt only when what it depends on changed.
     if (state.keys[row] != prep.key) {
       std::vector<occlusion::texel> texels =
           lights[i].directional ? occlusion::build_directional_row(lights[i].edges, info.frame, lights[i].mask, samples)
-                                : occlusion::build_point_row(lights[i].edges, lights[i].position, lights[i].mask, bias, samples);
+                                : occlusion::build_point_row(lights[i].edges, lights[i].position, lights[i].mask,
+                                      params.bias, samples);
       uint8_t* dst = state.pixels.data() + static_cast<size_t>(row) * samples * 4;
       for (int k = 0; k < samples; ++k)
         occlusion::encode_texel(texels[static_cast<size_t>(k)], info.reach, dst + static_cast<size_t>(k) * 4);
       state.keys[row] = prep.key;
       state.rows[row] = info;
       ++result.rows_built;
-      changed = true;
+      changed[row] = true;
     } else {
       // The cached row's info is unchanged by construction (it is part of the key).
       info = state.rows[row];
       info.row = row;
     }
     state.ids[row] = ids[i];
+    state.sources[row] = source;
     result.rows[i] = info;
   }
   // Rows that went unused keep their pixels but must not match a later key.
@@ -204,13 +246,22 @@ occlusion_result build_occlusion_rows(deferred_capable_renderer& gpu, uint64_t s
     if (!taken[r] && state.keys[r] != 0) {
       state.keys[r] = 0;
       state.ids[r] = 0;
+      state.sources[r] = 0;
       std::fill_n(state.pixels.begin() + static_cast<ptrdiff_t>(r) * samples * 4, samples * 4, uint8_t{255});
-      changed = true;
+      changed[r] = true;
     }
-  if (changed || !state.texture) {
-    gpu.update_dynamic_texture(state.texture, state.pixels.data());
+  // Neighbouring rows go up together; a new texture as a whole.
+  for (int r = 0; r < kMaxOcclusionRows; ++r) {
+    if (!changed[r] && state.uploaded)
+      continue;
+    int end = r + 1;
+    while (end < kMaxOcclusionRows && (changed[end] || !state.uploaded))
+      ++end;
+    gpu.update_dynamic_texture_rows(state.texture, state.pixels.data(), r, end - r);
     result.uploaded = true;
+    r = end;
   }
+  state.uploaded = true;
   result.texture = gpu.dynamic_texture_handle(state.texture);
   return result;
 }

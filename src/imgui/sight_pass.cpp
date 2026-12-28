@@ -62,7 +62,8 @@ sight_rows gather_sight_viewers(
     uint32_t mask,
     std::vector<occlusion_light>& lights,
     gpu_sight_uniforms& out,
-    frame_occluders& occluders) {
+    frame_occluders& occluders,
+    const std::function<bool(const occlusion_light&)>& row_kept) {
   std::vector<found_viewer> found;
   sc.for_each_component<vision_component>(
       "VisionComponent"_key,
@@ -126,17 +127,17 @@ sight_rows gather_sight_viewers(
     ol.position = at;
     ol.range = u.range;
     ol.mask = v.occlusion_mask();
-    occluders.gather(
-        *f.lyr,
-        rect{
-            {f.floor.x - range, f.floor.y - range},
-            {f.floor.x + range, f.floor.y + range}},
-        ol.edges);
-    if (ol.edges.empty())
-      continue;
-    for (occlusion::edge& e : ol.edges) {
-      e.a = base.turn(f.lyr->layer_to_view(e.a, base.camera));
-      e.b = base.turn(f.lyr->layer_to_view(e.b, base.camera));
+    const rect bounds{{f.floor.x - range, f.floor.y - range}, {f.floor.x + range, f.floor.y + range}};
+    const auto to_view = [&](vec2 p) { return base.turn(f.lyr->layer_to_view(p, base.camera)); };
+    ol.edge_source = occlusion_edge_source(occluders.revision(*f.lyr), bounds, to_view);
+    if (!row_kept || !row_kept(ol)) {
+      occluders.gather(*f.lyr, bounds, ol.edges);
+      if (ol.edges.empty())
+        continue;
+      for (occlusion::edge& e : ol.edges) {
+        e.a = to_view(e.a);
+        e.b = to_view(e.b);
+      }
     }
     rows.light_index[i] = static_cast<int>(lights.size());
     lights.push_back(std::move(ol));

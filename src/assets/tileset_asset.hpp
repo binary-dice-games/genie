@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "src/assets/published.hpp"
 #include "src/assets/asset.hpp"
 #include "src/assets/atlas_asset.hpp"
 #include "src/baked/tileset_definition.hpp"
@@ -70,7 +71,7 @@ class tileset_asset : public asset {
 
   /// @brief The current definition.
   const tileset_definition& definition() const {
-    return def_;
+    return content_->def;
   }
 
   /// @brief Replaces the whole definition (the undo/redo primitive of
@@ -80,7 +81,7 @@ class tileset_asset : public asset {
 
   /// @brief Bumped on every definition change (and load).
   int32_t revision() const {
-    return revision_;
+    return content_->revision;
   }
 
   /// @brief The tileset's grid with `cell_size = tile_size` (atlas pixels).
@@ -116,7 +117,7 @@ class tileset_asset : public asset {
   /// @brief Every tile that has corners (full terrain and transition
   ///        tiles), for best-match fallback.
   const std::vector<int32_t>& corner_tiles() const {
-    return corner_tiles_;
+    return content_->corner_tiles;
   }
 
   /// @brief Whether some tile has both terrain groups @p a and @p b among
@@ -215,22 +216,33 @@ class tileset_asset : public asset {
   };
   const tile_images& images_of(const tile_def& tile, const atlas_asset& atlas) const;
 
-  mutable std::vector<tile_images> images_; ///< Per tile of `def_`.
+  mutable std::vector<tile_images> images_; ///< Per tile of the definition. Session thread only.
   mutable int32_t images_revision_ = -1;
   mutable uint64_t images_generation_ = 0;
-  void apply(tileset_definition def);
-  void rebuild_index();
-  void sync_fields();
+  /// A definition with its lookups. Never changed after it is published.
+  struct content {
+    tileset_definition def;
+    int32_t revision = 0;
+    bool has_occluders = false;
+    std::unordered_map<int32_t, size_t> tile_index;
+    std::unordered_map<int32_t, size_t> group_index;
+    std::map<std::vector<int32_t>, std::vector<tile_candidate>> candidates;
+    std::vector<int32_t> corner_tiles;
+    std::set<std::pair<int32_t, int32_t>> transitions;
 
-  tileset_definition def_;
-  int32_t revision_ = 0;
-  mutable int32_t occluders_revision_ = -1; ///< Revision `has_occluders_` is of.
-  mutable bool has_occluders_ = false;
-  std::unordered_map<int32_t, size_t> tile_index_;
-  std::unordered_map<int32_t, size_t> group_index_;
-  std::map<std::vector<int32_t>, std::vector<tile_candidate>> candidates_;
-  std::vector<int32_t> corner_tiles_;
-  std::set<std::pair<int32_t, int32_t>> transitions_;
+    const tile_def* tile(int32_t id) const;
+    const tile_group* group(int32_t id) const;
+    int32_t index_of_group(int32_t id) const;
+    const tile_property_def* property_def(const std::string& name) const;
+    std::optional<tile_property_value> property(int32_t tile_id, const std::string& name) const;
+    tile_occluder occluder(int32_t tile_id) const;
+  };
+  published<content> content_;
+
+  void apply(tileset_definition def);
+  /// @brief Index @p def and make it the content, one revision later.
+  void publish(tileset_definition def);
+  void sync_fields();
 };
 
 /// @brief The frame, in `[0, count)`, the animation of @p tile shows at

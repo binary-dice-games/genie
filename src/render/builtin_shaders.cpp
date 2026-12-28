@@ -46,6 +46,12 @@ shader_code code_of(builtin_shader shader) {
       return {GENIE_SPV(lighting_vert_spv), gl::kLightingVertSrc};
     case builtin_shader::lighting_frag:
       return {GENIE_SPV(lighting_frag_spv), gl::kLightingFragSrc};
+    case builtin_shader::lighting_targets_frag:
+      return {GENIE_SPV(lighting_targets_frag_spv), gl::kLightingTargetsFragSrc};
+    case builtin_shader::lighting_lit_frag:
+      return {GENIE_SPV(lighting_lit_frag_spv), gl::kLightingLitFragSrc};
+    case builtin_shader::lighting_ambient_frag:
+      return {GENIE_SPV(lighting_ambient_frag_spv), gl::kLightingAmbientFragSrc};
     case builtin_shader::aux_vert:
       return {GENIE_SPV(aux_vert_spv), post::kAuxVertSrc};
     case builtin_shader::aux_frag:

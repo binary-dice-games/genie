@@ -35,7 +35,7 @@ constexpr uint64_t kKey = 77;
 TEST(OcclusionPass, NoLightsMeansNoTextureAndNoUpload) {
   mock_deferred_renderer gpu;
   std::vector<genie::occlusion_light> none;
-  const auto r = genie::build_occlusion_rows(gpu, kKey, none, 256, 1.0f, 4096);
+  const auto r = genie::build_occlusion_rows(gpu, kKey, none, {256, 1.0f, 4096});
   EXPECT_FALSE(r.uploaded);
   EXPECT_FALSE(r.texture);
   EXPECT_EQ(gpu.dynamic_texture_updates, 0);
@@ -53,7 +53,7 @@ TEST(OcclusionPass, AStaticSceneUploadsOnceAndAMovingWallRebuildsOnlyItsRows) {
     return lights;
   };
   auto lights = make(0.0f);
-  auto first = genie::build_occlusion_rows(gpu, kKey, lights, 256, 1.0f, 4096);
+  auto first = genie::build_occlusion_rows(gpu, kKey, lights, {256, 1.0f, 4096});
   ASSERT_EQ(first.rows.size(), 2u);
   EXPECT_EQ(first.rows[0].row, 0);
   EXPECT_EQ(first.rows[1].row, 1);
@@ -62,16 +62,17 @@ TEST(OcclusionPass, AStaticSceneUploadsOnceAndAMovingWallRebuildsOnlyItsRows) {
   EXPECT_TRUE(first.texture);
 
   lights = make(0.0f);
-  auto same = genie::build_occlusion_rows(gpu, kKey, lights, 256, 1.0f, 4096);
+  auto same = genie::build_occlusion_rows(gpu, kKey, lights, {256, 1.0f, 4096});
   EXPECT_EQ(same.rows_built, 0);
   EXPECT_FALSE(same.uploaded);
   EXPECT_EQ(gpu.dynamic_texture_updates, 1);
 
   lights = make(20.0f); // the first light's wall moves; the second light is unchanged
-  auto moved = genie::build_occlusion_rows(gpu, kKey, lights, 256, 1.0f, 4096);
+  auto moved = genie::build_occlusion_rows(gpu, kKey, lights, {256, 1.0f, 4096});
   EXPECT_EQ(moved.rows_built, 1);
   EXPECT_TRUE(moved.uploaded);
   EXPECT_EQ(gpu.dynamic_texture_updates, 2);
+  EXPECT_EQ(gpu.dynamic_texture_rows, genie::kMaxOcclusionRows + 1) << "the whole map once, then one row";
 }
 
 // spec/66 LGT-4: a row belongs to its light, not to its place in the list.
@@ -85,23 +86,62 @@ TEST(OcclusionPass, ALightKeepsItsRowWhenOthersComeAndGo) {
     return l;
   };
   std::vector<genie::occlusion_light> lights{light(1, 0), light(2, 300), light(3, 600)};
-  auto first = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  auto first = genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 4096});
   EXPECT_EQ(first.rows_built, 3);
 
   // The first one is gone: the others are where they were, not rebuilt.
   lights = {light(3, 600), light(2, 300)};
-  auto without = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  auto without = genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 4096});
   EXPECT_EQ(without.rows_built, 0);
   EXPECT_EQ(without.rows[0].row, 2);
   EXPECT_EQ(without.rows[1].row, 1);
 
   // A new one takes the free row.
   lights = {light(4, 900), light(2, 300), light(3, 600)};
-  auto added = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  auto added = genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 4096});
   EXPECT_EQ(added.rows_built, 1);
   EXPECT_EQ(added.rows[0].row, 0);
   EXPECT_EQ(added.rows[1].row, 1);
   EXPECT_EQ(added.rows[2].row, 2);
+}
+
+// spec/66 LGT-4: with a known edge source the edges are not needed again.
+TEST(OcclusionPass, AKnownEdgeSourceKeepsTheRowWithoutItsEdges) {
+  mock_deferred_renderer gpu;
+  const genie::occlusion_params params{128, 1.0f, 4096};
+  std::vector<oc::edge> e;
+  add_wall(e, 50, 0, 10);
+  genie::occlusion_light light = point_light(0, 0, 200, e);
+  light.id = 5;
+  light.edge_source = 7;
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, light, params)) << "nothing built yet";
+  std::vector<genie::occlusion_light> lights{light};
+  const auto first = genie::build_occlusion_rows(gpu, kKey, lights, params);
+
+  light.edges.clear();
+  ASSERT_TRUE(genie::occlusion_row_kept(gpu, kKey, light, params));
+  lights = {light};
+  const auto kept = genie::build_occlusion_rows(gpu, kKey, lights, params);
+  EXPECT_EQ(kept.rows_built, 0);
+  EXPECT_EQ(kept.rows[0].row, first.rows[0].row);
+  EXPECT_EQ(kept.rows[0].edge_count, 4u);
+
+  // Anything the row depends on asks for the edges again.
+  genie::occlusion_light other = light;
+  other.edge_source = 8;
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, other, params));
+  other = light;
+  other.position.x = 1.0f;
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, other, params));
+  other = light;
+  other.id = 6;
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, other, params));
+  other = light;
+  other.edge_source = 0;
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, other, params));
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, light, {128, 2.0f, 4096}));
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey, light, {256, 1.0f, 4096}));
+  EXPECT_FALSE(genie::occlusion_row_kept(gpu, kKey + 1, light, params));
 }
 
 TEST(OcclusionPass, RowsEncodeTheWallDistanceNormalisedByTheReach) {
@@ -110,7 +150,7 @@ TEST(OcclusionPass, RowsEncodeTheWallDistanceNormalisedByTheReach) {
   add_wall(e, 50, 0, 10); // spans x 40..60 east of a light at the origin
   std::vector<genie::occlusion_light> lights;
   lights.push_back(point_light(0, 0, 200, e));
-  const auto r = genie::build_occlusion_rows(gpu, kKey, lights, 256, 1.0f, 4096);
+  const auto r = genie::build_occlusion_rows(gpu, kKey, lights, {256, 1.0f, 4096});
   ASSERT_EQ(r.rows.size(), 1u);
   EXPECT_FLOAT_EQ(r.rows[0].reach, 200.0f);
   EXPECT_EQ(r.rows[0].edge_count, 4u);
@@ -125,7 +165,7 @@ TEST(OcclusionPass, OnlyTheMapsRowsAreFilled) {
     add_wall(e, 40.0f, static_cast<float>(i), 5);
     lights.push_back(point_light(0, static_cast<float>(i), 100, e));
   }
-  const auto r = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  const auto r = genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 4096});
   ASSERT_EQ(r.rows.size(), 24u);
   for (int i = 0; i < genie::kMaxOcclusionRows; ++i)
     EXPECT_EQ(r.rows[static_cast<size_t>(i)].row, i);
@@ -140,14 +180,14 @@ TEST(OcclusionPass, EdgesBeyondTheLightsReachAreDroppedAndTheCapKeepsTheNearest)
   add_wall(e, 900, 0, 5, 2); // outside a range of 100
   std::vector<genie::occlusion_light> lights;
   lights.push_back(point_light(0, 0, 100, e));
-  EXPECT_EQ(genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096).rows[0].edge_count, 4u);
+  EXPECT_EQ(genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 4096}).rows[0].edge_count, 4u);
 
   std::vector<oc::edge> many;
   for (int i = 0; i < 10; ++i)
     add_wall(many, 30.0f + static_cast<float>(i) * 5.0f, 0, 1, i + 1);
   lights.clear();
   lights.push_back(point_light(0, 0, 100, many));
-  const auto capped = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 16);
+  const auto capped = genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 16});
   EXPECT_EQ(capped.rows[0].edge_count, 16u);
   EXPECT_TRUE(capped.rows[0].dropped_edges);
 }
@@ -164,7 +204,7 @@ TEST(OcclusionPass, ADirectionalFrameCoversTheViewAndTheUpstreamDistance) {
   l.edges = e;
   std::vector<genie::occlusion_light> lights;
   lights.push_back(l);
-  const auto r = genie::build_occlusion_rows(gpu, kKey, lights, 128, 1.0f, 4096);
+  const auto r = genie::build_occlusion_rows(gpu, kKey, lights, {128, 1.0f, 4096});
   ASSERT_EQ(r.rows.size(), 1u);
   EXPECT_EQ(r.rows[0].row, 0);
   EXPECT_EQ(r.rows[0].edge_count, 4u);
@@ -175,7 +215,7 @@ TEST(OcclusionPass, ADirectionalFrameCoversTheViewAndTheUpstreamDistance) {
   // The same wall beyond max_distance is ignored.
   lights[0].max_distance = 100.0f;
   lights[0].edges = e;
-  EXPECT_EQ(genie::build_occlusion_rows(gpu, kKey + 1, lights, 128, 1.0f, 4096).rows[0].edge_count, 0u);
+  EXPECT_EQ(genie::build_occlusion_rows(gpu, kKey + 1, lights, {128, 1.0f, 4096}).rows[0].edge_count, 0u);
 }
 
 TEST(OcclusionPass, QualityNamesParseAndTapsFollow) {

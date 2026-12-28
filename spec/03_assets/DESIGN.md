@@ -76,11 +76,15 @@ load reads.
 
 **Content generation (spec/66 AST-3).** `asset::content_generation()` counts
 the loads and reloads of an asset. Consumers that cache something derived from
-one compare it (the renderer's glyph atlases, for a rebaked font). Reloads run
-under the session's write lock, so readers on the render and tick path never
-see a reload half done; a reader on another thread takes `read_lock()`.
-Swapping immutable content objects per frame, as the review proposed, was not
-built: that lock already serialises the readers there are.
+one compare it (the renderer's glyph atlases, for a rebaked font).
+
+**Published content.** `atlas_asset` and `tileset_asset` load into a new
+immutable object and publish it (`published<T>`, `src/assets/published.hpp`):
+readers take no lock and see the old content or the new one, never a mix. A
+reference a reader got stays valid for a while after a reload replaced its
+object, long enough for the frame that is using it; do not keep one across
+frames without comparing the generation. Other classes change under their
+write lock.
 
 ## Releasing textures (spec/66 AST-2)
 
@@ -90,7 +94,17 @@ those unused for `render.texture_idle_seconds` (default 10) that no loaded
 scene lists (`collect_texture_files()`); `render.keep_textures` turns this off.
 `deferred_capable_renderer::texture_epoch()` changes with every release, and
 `texture_asset` and `atlas_asset` drop their cached handles when it has. A
-released image used again is loaded again on the render thread.
+released image used again is loaded as below.
+
+## Images first used while drawing (spec/66 AST-1)
+
+An image no scene load brought (a spawned prefab's, one set by a script, a
+released one) is asked for by drawing. `texture_streamer`
+(`src/render/texture_streamer.hpp`, one per renderer) decodes it on the asset
+manager's pool and uploads it in row bands within a time budget; until then
+what uses it is not drawn. It is off unless the application turns it on
+(`render.stream_textures`), and always off for captures: tests, thumbnails and
+`--exit_after_frames` need their first frame complete.
 
 ## Concrete asset classes
 

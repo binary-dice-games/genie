@@ -420,7 +420,7 @@ void apply_transition(object& obj, ui_interactable& w, float dt) {
     const color4 now = fade <= 0.0f ? target : lerp(from, target, std::min(1.0f, dt / fade));
     w.shown_tint = same(now, target) ? target : now;
     if (!same(mesh->color(), *w.shown_tint))
-      (*mesh)["color"_key] = std::vector<float>{w.shown_tint->r, w.shown_tint->g, w.shown_tint->b, w.shown_tint->a};
+      mesh->set_color(*w.shown_tint);
   }
 }
 
@@ -581,6 +581,8 @@ void set_alpha(dynamic& comp, float a) {
     return;
   c[3] = a;
   comp["color"_key] = std::move(c);
+  if (auto* written = dynamic_cast<component*>(&comp))
+    written->note_field_write("color"_key);
 }
 
 } // namespace
@@ -1449,7 +1451,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
             color4 c = mesh->color();
             const float a = i == index ? 1.0f : 0.35f;
             if (std::fabs(c.a - a) > 1e-4f)
-              (*mesh)["color"_key] = std::vector<float>{c.r, c.g, c.b, a};
+              mesh->set_color({c.r, c.g, c.b, a});
           }
           ++i;
         }
@@ -1525,7 +1527,7 @@ void ui_manager::sync_values(scene& sc, float dt) {
             const color4 c = ui_gradient_at(keys, *pb->shown);
             const color4 now = mesh->color();
             if (std::fabs(now.r - c.r) + std::fabs(now.g - c.g) + std::fabs(now.b - c.b) + std::fabs(now.a - c.a) > 1e-4f)
-              (*mesh)["color"_key] = std::vector<float>{c.r, c.g, c.b, c.a};
+              mesh->set_color(c);
           }
       }
       if (object* trail = ref_field(sc, *pb, "delayed_fill"_key))

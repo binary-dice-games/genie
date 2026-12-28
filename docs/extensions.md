@@ -43,6 +43,21 @@ Component classes derive from `bdg::genie::component`, override `clone_ptr()`
 and are registered with `register_component_class()`. Prefix class names with
 the game's name: they share one namespace.
 
+## Changing what an object shows
+
+Use a component's setters (`pose->set_position()`, `sprite->set_color()`,
+`sprite->set_image()`). After writing a field without one, say so, or the
+change is not drawn until something else about the object changes:
+
+```cpp
+(*sprite)["emissive"_key] = 1.0f;
+sprite->note_field_write("emissive"_key);
+```
+
+To find a missing call, run with the environment variable
+`GENIE_CHECK_SPRITE_ITEMS=1`: drawing then stops with an error naming the
+object and the field.
+
 ## Hooks
 
 `register_classes`, `on_app_init`, `on_app_close`, `on_session_created`,

@@ -30,6 +30,8 @@ struct render_settings {
   int batch_textures = viewport::kTextureSlots;
   bool sprite_backlight = true;
   bool ambient_occlusion = true;
+
+  occlusion_params occlusion_map() const { return {occlusion_samples, occlusion_bias, occlusion_max_edges}; }
 };
 
 /// @brief Keeps `render_settings` until the configuration changes. One per

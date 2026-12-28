@@ -55,15 +55,14 @@ std::vector<gpu_vertex_attr> packed_layout() {
   };
 }
 
-/// @brief Declares the `kTextureSlots` samplers tex0.. of @p shader.
+} // namespace
+
 void texture_table(gpu_shader_desc& shader) {
   shader.sampler_count = kTextureSlots;
   shader.glsl_sampler_names.clear();
   for (int i = 0; i < kTextureSlots; ++i)
     shader.glsl_sampler_names.push_back("tex" + std::to_string(i));
 }
-
-} // namespace
 
 gpu_pipeline_desc geometry_pipeline_desc() {
   gpu_pipeline_desc desc = builtin_pipeline_desc(
@@ -263,8 +262,20 @@ std::vector<ImTextureID> build_geometry_textures(wish::imgui_renderer& r, shader
   return textures;
 }
 
-gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format, int targets) {
-  gpu_pipeline_desc desc = fullscreen_pipeline_desc(builtin_shader::lighting_frag);
+lighting_variant lighting_variant_for(const gpu_lighting_uniforms& uniforms, int targets) {
+  if (uniforms.debug_view != 0.0f)
+    return lighting_variant::Full;
+  if (targets > 1)
+    return lighting_variant::Targets;
+  const bool ambient_only = std::all_of(uniforms.lights, uniforms.lights + uniforms.light_count,
+      [](const gpu_light_uniform& l) { return l.light_type == 2; });
+  return ambient_only ? lighting_variant::Ambient : lighting_variant::Lit;
+}
+
+gpu_pipeline_desc lighting_pipeline_desc(gpu_target_format format, int targets, lighting_variant variant) {
+  constexpr builtin_shader kShaders[] = {builtin_shader::lighting_frag, builtin_shader::lighting_targets_frag,
+      builtin_shader::lighting_lit_frag, builtin_shader::lighting_ambient_frag};
+  gpu_pipeline_desc desc = fullscreen_pipeline_desc(kShaders[static_cast<size_t>(variant)]);
   desc.target_format = format;
   desc.fragment_shader.sampler_count = 6; // albedo, normal, shadow mask, facing, occlusion map, ground window
   desc.fragment_shader.uniform_buffer_size = sizeof(gpu_lighting_uniforms);

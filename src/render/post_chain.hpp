@@ -125,12 +125,16 @@ struct slot_state {
   effect_region region = effect_region::All;
   std::map<std::string, std::vector<float>> param_overrides;
   std::map<std::string, std::string> texture_overrides;
+
+  bool operator==(const slot_state&) const = default;
 };
 
 /// @brief A slot with its effect resolved (null: not loaded or invalid).
 struct resolved_slot {
   slot_state state;
   std::shared_ptr<const effect_definition> definition;
+
+  bool operator==(const resolved_slot&) const = default;
 };
 
 /// @brief Frame-level inputs to `plan_post_chain()`.
@@ -146,6 +150,8 @@ struct plan_settings {
   /// layer drawn after post-processing, DESIGN section 3.9).
   bool force_resolve = false;
   tonemapper tone = tonemapper::None;
+
+  bool operator==(const plan_settings&) const = default;
 };
 
 /// @brief What a pass samples at one binding.

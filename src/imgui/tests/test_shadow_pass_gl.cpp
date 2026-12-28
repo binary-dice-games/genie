@@ -295,6 +295,43 @@ TEST_F(ShadowPassGlTest, TwoLightsUseTheirOwnChannels) {
   EXPECT_EQ(mask_at(r, 0, -5, 0), 0);
 }
 
+// spec/66 LGT-2: one draw holds up to 16 textures.
+TEST_F(ShadowPassGlTest, CastersAndReceiversOfSeveralImagesShareADraw) {
+  int owners[8] = {};
+  genie::shadow_layer layer;
+  layer.view = test_view();
+  for (int i = 0; i < 4; ++i) {
+    const float x = -30.0f + 20.0f * float(i);
+    genie::shadow_caster caster = caster_at({x, -20}, &owners[i]);
+    caster.albedo = renderer_->create_solid_texture(255, 255, 255, static_cast<uint8_t>(255 - 40 * i));
+    layer.casters.push_back(caster);
+    genie::shadow_receiver wall;
+    wall.owner = &owners[4 + i];
+    wall.world.tx = x;
+    wall.local = {{-8, -20}, {8, 0}};
+    wall.uv_max = {1, 1};
+    wall.albedo = renderer_->create_solid_texture(255, 255, 255, static_cast<uint8_t>(250 - 30 * i));
+    layer.cells.push_back(wall);
+  }
+  genie::shadow_light low = sun();
+  low.desc.elevation = 0.17f; // reaches the walls
+  const auto draw = [&](int slots, int& draws) {
+    genie::shadow_pass_params p = params();
+    p.texture_slots = slots;
+    const auto r = genie::render_shadow_pass(*renderer_, {layer}, {low}, p);
+    draws = r.draws;
+    std::vector<uint8_t> rgba;
+    EXPECT_TRUE(renderer_->read_gpu_target(r.mask_group, 0, rgba));
+    return rgba;
+  };
+  int shared = 0, single = 0;
+  const std::vector<uint8_t> batched = draw(16, shared);
+  EXPECT_TRUE(batched == draw(2, single)) << "the slots must not change the mask";
+  EXPECT_GT(*std::max_element(batched.begin(), batched.end()), 100);
+  EXPECT_EQ(shared, 3) << "floor stamps, erases, receiver stamps";
+  EXPECT_EQ(single, 8) << "a caster and its receiver at least: 2 + 2 + 4";
+}
+
 TEST_F(ShadowPassGlTest, NoShadowPassWithoutLightsOrCasters) {
   genie::shadow_layer layer;
   layer.view = test_view();

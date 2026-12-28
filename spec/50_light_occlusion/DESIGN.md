@@ -220,7 +220,7 @@ samples it spans (computed once per edge from its end angles), so the cost is
 50 units costs ~100 samples. A 256-edge scene is about 10^4-10^5 operations
 per light, and a **static scene costs nothing**: a row is rebuilt only when
 its cache key changes (light pose and range, `"occlusion_mask"`, and the hash
-of its edges, 3.6); the texture is uploaded only when a row changed. A row
+of its edges, 3.6); only the rows that changed are uploaded. A row
 belongs to its light (`occlusion_light::id`): it keeps it while other lights
 come, go or are reordered, so their rows are not rebuilt (spec/66 LGT-4).
 
@@ -323,7 +323,10 @@ and tilemaps and appends the edges of every shape whose bounds intersect
   revision or the tileset changes; each chunk outline is closed on its own,
   and the row sweep merges touching chunks;
 - `hash_edges()` of the gathered list, with the light's pose, is the row
-  cache key (3.3): nothing changed means no row build and no upload;
+  cache key (3.3): nothing changed means no row build and no upload. Before
+  that, `occluder_index::revision()` with the query's bounds names what the list
+  would hold (`occlusion_edge_source()`), so for a light that stands still
+  nothing is gathered, projected or hashed (spec/66 LGT-4);
 - `render.occlusion_max_edges` (default 4096) bounds the edges one light
   processes: nearest first (`cap_edges_nearest()`).
 

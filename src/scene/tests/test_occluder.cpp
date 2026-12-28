@@ -412,3 +412,44 @@ TEST_F(OccluderTest, OnlyAChangedOccluderIsRebuilt) {
   genie::gather_occluder_edges(*lyr, all, edges);
   EXPECT_EQ(genie::occluders_of_layer(*lyr).shapes_built(), 3u);
 }
+
+// spec/66 LGT-4: a light whose layer kept its revision needs no edges.
+TEST_F(OccluderTest, TheRevisionChangesOnlyWithTheEdges) {
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto other = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  auto obj = make_object({0, 0});
+  auto* occ = add_box(*obj);
+  auto plain = make_object({50, 0}); // occludes nothing
+  lyr->add_object("a"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+  lyr->add_object("b"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(plain)});
+  // Each frame asks with its own frame_occluders.
+  const auto revision = [](genie::layer& l) { return genie::frame_occluders{}.revision(l); };
+  const auto move = [](genie::object& o, float x) {
+    auto* pose = dynamic_cast<genie::pose_component*>(o.find_component("PoseComponent"_key));
+    (*pose)["position"_key] = std::vector<float>{x, 0.0f};
+  };
+
+  uint64_t last = revision(*lyr);
+  EXPECT_NE(last, 0u);
+  EXPECT_NE(last, revision(*other)); // two layers never share one
+  EXPECT_EQ(revision(*lyr), last);
+  move(*plain, 60.0f);
+  EXPECT_EQ(revision(*lyr), last);
+
+  const auto expect_new = [&](const char* change) {
+    const uint64_t now = revision(*lyr);
+    EXPECT_NE(now, last) << change;
+    last = now;
+  };
+  move(*obj, 5.0f);
+  expect_new("a move");
+  (*occ)["light_mask"_key] = int32_t{2};
+  expect_new("the light mask");
+  (*occ)["enabled"_key] = false;
+  expect_new("disabling");
+  (*occ)["enabled"_key] = true;
+  expect_new("enabling");
+  obj->remove_component("OccluderComponent"_key);
+  expect_new("removal");
+  EXPECT_EQ(revision(*lyr), last);
+}
