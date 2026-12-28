@@ -57,7 +57,7 @@ Every scene has an `Ambient` light: sprites are black without one.
 | `piece.py` | Slide, hop, capture and promotion of one piece |
 | `view_control.py` | Camera view, 2D/3D, turning the board |
 | `history.py`, `captured.py`, `result.py`, `promotion.py` | One panel each |
-| `main_menu.py`, `join_keypad.py`, `settings_panel.py` | Menu screens |
+| `main_menu.py`, `join_screen.py`, `settings_panel.py` | Menu screens |
 | `sound.py` | Which sound for which event |
 
 `Match` publishes `position_changed`, `move_played` and `game_over` with
@@ -66,6 +66,14 @@ Every scene has an `Ambient` light: sprites are black without one.
 **Clicks.** `on_click` of a piece hits its visible pixels, and its board square
 is known. For empty squares the click's ground point gives the square. Both are
 exact in every view, so there is no code per view.
+
+**Finding the legal moves.** After each move a coroutine works out the legal
+moves of the side to move, one piece per frame (`yield genie.next_frame()`),
+and `Match` then knows whether it is mate, a draw or play goes on. Each step of
+a coroutine has its own 20 ms limit, so the script API needs no change. In a
+prototype the whole position took 2.5 ms at worst (218 legal moves) and one
+piece 0.3 ms; spreading it keeps slower machines and the browser safe. The
+opponent can select a piece as soon as its own moves are known.
 
 **Views.** Top/Isometric sets the camera's `view_pitch`; 2D/3D sets its
 `perspective` to 0 or about 0.3; turning the board sets `view_direction` to
@@ -101,8 +109,8 @@ Checked first, in this order. A gap goes to the user, not into the engine.
 
 | Risk | Check |
 |---|---|
-| Finding checkmate must fit the 20 ms script limit | Time the worst known positions; if needed spread the work over frames |
-| PocketPy differs from Python | Test the rules in the engine, not only in Python |
+| ~~Finding checkmate must fit the 20 ms script limit~~ | Solved, see "Finding the legal moves" |
+| PocketPy differs from Python (`str.isdigit` and `isupper` do not exist) | Test the rules in the engine, not only in Python |
 | Joining from a menu, and its failures | Two apps on one computer: success, wrong address, host leaving |
 | Host's address: scripts seem to have no way to read it | Look for one; else the host screen explains how to find it |
 | A long game may exceed a text NetVar | Send a 300-move game |

@@ -79,6 +79,9 @@ listed in [docs/mcp.md](../docs/mcp.md), and `tools/list` gives their arguments.
 - **Look at the result:** `show_panel` `game`, `set_play_state` `play`,
   `get_screenshot` with `target` `game`, `get_script_status` and `get_log`,
   then `set_play_state` `stop`. Edits are refused while playing.
+- **Always take that screenshot after `play`.** Without a display an idle editor
+  draws no frames, so the game says `playing` but does not run until something
+  asks for one.
 - **Player input cannot be sent** through MCP. Test mechanics with a temporary
   script that calls the game's own methods, remove it before saving, and ask
   the user to judge how the game feels.

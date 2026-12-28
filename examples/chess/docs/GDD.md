@@ -23,7 +23,7 @@ screen offers a rematch.
 
 ## 3. Controls
 
-Everything is done with the cursor.
+The game is played with the cursor alone. The keyboard is only for typing text.
 
 | Action | Mouse |
 |---|---|
@@ -32,9 +32,7 @@ Everything is done with the cursor.
 | Change selection / cancel | Click another piece of yours / anywhere else |
 | Scroll the move history | Wheel or scrollbar |
 | Buttons, sliders, options | Left click, drag |
-
-The address for joining a game is entered on an on-screen keypad, so no
-keyboard is needed **(proposed)**.
+| Type the host's address | Keyboard, in the Join screen's text field |
 
 ## 4. Mechanics
 
@@ -86,8 +84,8 @@ keyboard is needed **(proposed)**.
 
 ### Main menu
 
-Local Game, Host Game, Join Game, Settings, Quit. Join opens the keypad for the
-address, and says why when joining fails.
+Local Game, Host Game, Join Game, Settings, Quit. Join asks for the host's
+address in a text field, remembers the last one, and says why when joining fails.
 
 ### Game
 
@@ -162,4 +160,4 @@ Music: one calm loop for the menu and one for the game.
 - [ ] History and captured pieces are right after every move.
 - [ ] Changing board and pieces shows at once and survives a restart.
 - [ ] Every event of section 8 can be heard.
-- [ ] The game is playable with the mouse alone.
+- [ ] Everything except typing the address works with the mouse alone.
