@@ -142,6 +142,10 @@ void register_package_tools(tool_registry& reg);
 ///        spec/38_performance_panel). Called by register_read_tools().
 void register_perf_tools(tool_registry& reg);
 
+/// @brief Register `send_input`, `send_action` and `list_input_actions`
+///        (`src/mcp/tools_input.cpp`). Called by register_read_tools().
+void register_input_tools(tool_registry& reg);
+
 /// @brief Register `get_screenshot` (`src/mcp/tools_screenshot.cpp`). Called
 ///        by register_read_tools().
 void register_screenshot_tools(tool_registry& reg);

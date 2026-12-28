@@ -119,7 +119,8 @@ Hierarchy to [create an object for it](docs/asset_templates.md).
 [sketches](docs/sketch.md), [performance](docs/performance.md)
 
 **AI agents.** An in-process MCP server reads the editor and edits it through
-undoable commands, guided by metadata on assets and objects.
+undoable commands, guided by metadata on assets and objects. It can also play:
+it sends mouse, keyboard and gamepad input, or input actions, to the game.
 [MCP](docs/mcp.md), [metadata](docs/agent_metadata.md)
 
 **Platforms.** A standalone application for Linux, Windows and the browser

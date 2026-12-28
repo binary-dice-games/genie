@@ -296,6 +296,30 @@ gesture tests (tap/long_press/swipe's elapsed-time thresholds) stay fully
 deterministic this way. `debug_tick()` resolves + emits against only that
 injected state, never touching SDL.
 
+## Injected input (`input_injector.hpp/.cpp`)
+
+Synthetic input for agents (MCP `send_input`/`send_action`) and tests. Each
+renderer owns one `input_injector`: a queue of steps, played one per frame so
+that nothing polling per frame misses a press, and the state they leave held.
+A step reaches two consumers in the same frame:
+
+- **Dear ImGui**, which the editor and the Game UI read, through
+  `feed_injected_input()` (`src/imgui/injected_input.hpp`), called between the
+  platform backend's NewFrame and `ImGui::NewFrame()`.
+- **`input_manager`**, which overlays the held keys, buttons, gamepad controls
+  and pointer on the devices it samples (`set_injector()`), and replaces what
+  an injected action's bindings resolved to. Events, `action_pressed()` and
+  the rest follow as from a device.
+
+SDL events are not synthesised: `tick()` samples SDL's global device state,
+which pushed events do not change, and the window would need the focus.
+The injected pointer stays where it was put until the person moves the real
+mouse; keys and buttons add to the real ones. `set_captured()` holds injected
+input back too; `set_text_input_active()` does not hold back injected actions,
+which are explicit. An injected action skips deadzones and clamping.
+
+`list_actions()` describes every loaded action for `list_input_actions`.
+
 ## Wiring
 
 `genie::context` holds `input_manager_ptr input_manager`.

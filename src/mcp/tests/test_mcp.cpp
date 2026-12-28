@@ -628,6 +628,123 @@ TEST_F(McpScreenshotTest, FailsForAHiddenViewNoWindowABatchAndBadArguments) {
   EXPECT_NE(e["message"].get<std::string>().find("cannot run inside a batch"), std::string::npos);
 }
 
+/// @brief Gives the session a window that plays one input step per drawn
+///        frame and records them.
+class McpInputTest : public McpScreenshotTest {
+ protected:
+  using kind = genie::injected_step::kind;
+
+  void SetUp() override {
+    McpScreenshotTest::SetUp();
+    use_window(window_frame());
+    with_context([this](genie::context& gs) {
+      gs.injected_input = injector_;
+      gs.input_manager->set_injector(injector_);
+      gs.screen_capture.request_render = [this] {
+        for (auto& s : injector_->next_frame())
+          played_.push_back(std::move(s));
+      };
+    });
+  }
+
+  std::shared_ptr<genie::input_injector> injector_ = std::make_shared<genie::input_injector>();
+  std::vector<genie::injected_step> played_;
+};
+
+TEST_F(McpInputTest, AClickMovesPressesAndReleasesInWindowPixels) {
+  const json r = ok("send_input", {{"events", {{{"type", "click"}, {"x", 100}, {"y", 50}}}}});
+  EXPECT_EQ(r["frames"], 3);
+  EXPECT_TRUE(r["held"].empty());
+  ASSERT_EQ(played_.size(), 3u);
+  EXPECT_EQ(played_[0].what, kind::mouse_move);
+  EXPECT_FLOAT_EQ(played_[0].x, 0.25f);
+  EXPECT_FLOAT_EQ(played_[0].y, 0.25f);
+  EXPECT_EQ(played_[1].name, "mouse_left");
+  EXPECT_TRUE(played_[1].down);
+  EXPECT_FALSE(played_[2].down);
+}
+
+TEST_F(McpInputTest, PositionsAreRelativeToTheViewAndItsScreenshot) {
+  // The Scene view is 200x200 pixels at x 200; its screenshot is halved.
+  ok("send_input", {{"target", "scene"}, {"max_size", 100},
+                       {"events", {{{"type", "move"}, {"x", 50}, {"y", 25}}, {{"type", "move"}, {"world", {0, 50}}}}}});
+  ASSERT_EQ(played_.size(), 2u);
+  EXPECT_FLOAT_EQ(played_[0].x, 0.75f);
+  EXPECT_FLOAT_EQ(played_[0].y, 0.25f);
+  EXPECT_FLOAT_EQ(played_[1].x, 0.75f);
+  EXPECT_FLOAT_EQ(played_[1].y, 0.5f);
+}
+
+TEST_F(McpInputTest, ADragEndsAtItsTargetAndLetsGo) {
+  ok("send_input", {{"events", {{{"type", "drag"}, {"x", 0}, {"y", 0}, {"to_x", 200}, {"to_y", 100}, {"steps", 4}}}}});
+  ASSERT_EQ(played_.size(), 7u);
+  EXPECT_TRUE(played_[1].down);
+  EXPECT_FLOAT_EQ(played_[2].x, 0.125f);
+  EXPECT_FLOAT_EQ(played_[5].x, 0.5f);
+  EXPECT_FLOAT_EQ(played_[5].y, 0.5f);
+  EXPECT_FALSE(played_[6].down);
+}
+
+TEST_F(McpInputTest, ShortcutsHoldTheirModifiersAndTextIsTyped) {
+  ok("send_input", {{"events", {{{"type", "key"}, {"key", "a"}, {"modifiers", {"ctrl"}}},
+                                   {{"type", "text"}, {"text", "127.0.0.1"}}}}});
+  ASSERT_EQ(played_.size(), 5u);
+  EXPECT_EQ(played_[0].name, "left_ctrl");
+  EXPECT_EQ(played_[1].name, "a");
+  EXPECT_EQ(played_[2].name, "a");
+  EXPECT_FALSE(played_[2].down);
+  EXPECT_EQ(played_[3].name, "left_ctrl");
+  EXPECT_EQ(played_[4].what, kind::text);
+  EXPECT_EQ(played_[4].name, "127.0.0.1");
+}
+
+TEST_F(McpInputTest, KeysLeftDownAreReleasedUnlessKept) {
+  const json down = {{{"type", "key"}, {"key", "w"}, {"action", "down"}}};
+  EXPECT_TRUE(ok("send_input", {{"events", down}})["held"].empty());
+  EXPECT_EQ(ok("send_input", {{"events", down}, {"keep_held", true}})["held"], json::array({"w"}));
+  EXPECT_TRUE(ok("send_input", {{"events", {{{"type", "release_all"}}}}})["held"].empty());
+}
+
+TEST_F(McpInputTest, RejectsBadEventsBeforePlayingAnything) {
+  const auto code = [&](json event) { return fail("send_input", {{"events", json::array({event})}})["code"]; };
+  EXPECT_EQ(code({{"type", "wave"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "key"}, {"key", "hyper"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "move"}, {"x", 1}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "move"}, {"x", 401}, {"y", 1}}), "out_of_range");
+  EXPECT_EQ(code({{"type", "move"}, {"world", {0, 0}}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "gamepad"}, {"control", "space"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "wait"}, {"ms", 60000}}), "out_of_range");
+  EXPECT_EQ(code({{"type", "click"}, {"count", "two"}}), "invalid_argument");
+  EXPECT_EQ(fail("send_input", {{"events", json::array()}})["code"], "invalid_argument");
+  EXPECT_EQ(
+      fail("send_input", {{"target", "game"}, {"events", {{{"type", "move"}, {"x", 1}, {"y", 1}}}}})["code"], "not_found");
+  EXPECT_TRUE(played_.empty());
+  with_context([](genie::context& gs) { gs.injected_input = nullptr; });
+  EXPECT_EQ(code({{"type", "text"}, {"text", "a"}}), "not_supported");
+}
+
+TEST_F(McpInputTest, ActionsFireWhileTheGameRuns) {
+  EXPECT_EQ(fail("send_action", {{"action", "UI/ui_submit"}})["code"], "wrong_state");
+  ok("create_scene", {{"name", "S"}});
+  ok("set_play_state", {{"state", "play"}});
+  const json actions = ok("list_input_actions");
+  EXPECT_TRUE(actions["running"].get<bool>());
+  const auto submit = std::find_if(actions["actions"].begin(), actions["actions"].end(),
+      [](const json& a) { return a["action"] == "UI/ui_submit"; });
+  ASSERT_NE(submit, actions["actions"].end());
+  EXPECT_EQ((*submit)["kind"], "button");
+
+  ok("send_action", {{"action", "UI/ui_submit"}, {"hold_ms", 0}});
+  ASSERT_EQ(played_.size(), 2u);
+  EXPECT_EQ(played_[0].what, kind::action);
+  EXPECT_TRUE(played_[0].action.pressed);
+  EXPECT_EQ(played_[1].what, kind::action_clear);
+
+  EXPECT_EQ(ok("send_action", {{"action", "UI/ui_submit"}, {"hold", true}})["held"], json::array({"UI/ui_submit"}));
+  EXPECT_TRUE(ok("send_action", {{"action", "UI/ui_submit"}, {"release", true}})["held"].empty());
+  EXPECT_EQ(fail("send_action", {{"action", "UI/Nope"}})["code"], "not_found");
+}
+
 TEST_F(McpTest, AgentInfoIsWrittenWithNewContentAndReadBack) {
   json scene = ok("create_scene", {{"name", "S"}, {"layers", {"Actors"}},
                                       {"info", {{"description", "Boss arena"}, {"notes", "Keep the centre clear"}}}});

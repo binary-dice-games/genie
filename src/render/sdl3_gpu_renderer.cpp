@@ -16,6 +16,7 @@
 /// file's shaders), and ImGui's SDL3-platform-backend GPU entry point's exact
 /// name.
 #include "src/imgui/ui_scale.hpp"
+#include "src/imgui/injected_input.hpp"
 #include "src/core/hash.hpp"
 #include "src/render/window_scale.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
@@ -345,6 +346,7 @@ void sdl3_gpu_renderer::begin_frame() {
   cmd_ = SDL_AcquireGPUCommandBuffer(device_);
   ImGui_ImplSDLGPU3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  feed_injected_input(*injected_input());
   imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
 }
 

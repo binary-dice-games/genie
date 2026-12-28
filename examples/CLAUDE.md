@@ -80,9 +80,10 @@ listed in [docs/mcp.md](../docs/mcp.md), and `tools/list` gives their arguments.
 - **Look at the result:** `show_panel` `game`, `set_play_state` `play`,
   `get_screenshot` with `target` `game`, `get_script_status` and `get_log`,
   then `set_play_state` `stop`. Edits are refused while playing.
-- **Player input cannot be sent** through MCP. Test mechanics with a temporary
-  script that calls the game's own methods, remove it before saving, and ask
-  the user to judge how the game feels.
+- **Play the game:** `send_input` clicks, types and presses keys at pixels of
+  the `get_screenshot` image with the same `target`; `send_action` fires an
+  input action (`list_input_actions`). Take a screenshot after each. Ask the
+  user to judge how the game feels.
 - **Save** with `save_scene` after each step; commit `assets/`, never
   `resources/` or `build/`.
 

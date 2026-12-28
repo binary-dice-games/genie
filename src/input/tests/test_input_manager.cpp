@@ -153,6 +153,87 @@ TEST_F(InputManagerTest, ButtonPressEmitsStartedThenNoChangeThenReleaseEmitsCanc
   EXPECT_FALSE((*received[1].params)["pressed"_key].as<bool>());
 }
 
+// ── injected input (MCP send_input / send_action) ────────────────────────
+
+TEST_F(InputManagerTest, InjectedKeyDrivesTheActionsBoundToIt) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+  auto injector = std::make_shared<genie::input_injector>();
+  input->set_injector(injector);
+
+  genie::injected_step key;
+  key.what = genie::injected_step::kind::key;
+  key.name = "space";
+  key.down = true;
+  injector->submit({key});
+  injector->next_frame();
+  input->debug_tick();
+  EXPECT_TRUE(input->action_pressed("Player/Jump"));
+
+  key.down = false;
+  injector->submit({key});
+  injector->next_frame(); // ends the first call and releases
+  input->debug_tick();
+  EXPECT_FALSE(input->action_pressed("Player/Jump"));
+}
+
+TEST_F(InputManagerTest, InjectedActionEmitsEventsAndReturnsToItsBindings) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+  auto injector = std::make_shared<genie::input_injector>();
+  input->set_injector(injector);
+  std::vector<genie::event> received;
+  events->subscribe("on_player_jump"_key, [&](const genie::event& e) { received.push_back(e); });
+
+  genie::injected_step hold;
+  hold.what = genie::injected_step::kind::action;
+  hold.name = "Player/Jump";
+  hold.action.pressed = true;
+  genie::injected_step clear;
+  clear.what = genie::injected_step::kind::action_clear;
+  clear.name = "Player/Jump";
+  injector->submit({hold, clear});
+
+  injector->next_frame();
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_EQ((*received[0].params)["phase"_key].as<bison::key_t>().id, "started"_key.id);
+  const auto actions = input->list_actions();
+  ASSERT_EQ(actions.size(), 1u);
+  EXPECT_EQ(actions[0].map + "/" + actions[0].name, "Player/Jump");
+  EXPECT_EQ(actions[0].kind, "button");
+  EXPECT_TRUE(actions[0].enabled);
+  EXPECT_TRUE(actions[0].value.pressed);
+  EXPECT_EQ(actions[0].controls, std::vector<std::string>{"space"});
+
+  injector->next_frame();
+  input->debug_tick();
+  ASSERT_EQ(received.size(), 2u);
+  EXPECT_EQ((*received[1].params)["phase"_key].as<bison::key_t>().id, "canceled"_key.id);
+}
+
+TEST_F(InputManagerTest, CaptureAlsoHoldsBackInjectedActions) {
+  auto map = make_map("Player");
+  map->add_action(make_button_action("Jump", bison::key_t{"space"}, {"on_player_jump"_key}));
+  input->add_action_map(map);
+  input->enable_action_map("Player");
+  auto injector = std::make_shared<genie::input_injector>();
+  input->set_injector(injector);
+  genie::injected_step hold;
+  hold.what = genie::injected_step::kind::action;
+  hold.name = "Player/Jump";
+  hold.action.pressed = true;
+  injector->submit({hold});
+  injector->next_frame();
+  input->set_captured(true);
+  input->debug_tick();
+  EXPECT_FALSE(input->action_pressed("Player/Jump"));
+}
+
 // ── capture (the player's overlay) ───────────────────────────────────────
 
 TEST_F(InputManagerTest, CapturedReadsEveryDeviceAsReleasedAndEndsHeldActions) {

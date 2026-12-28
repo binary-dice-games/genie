@@ -3,6 +3,7 @@
 /// @brief Implements sdl3_gl_renderer (spec/07_rendering/DESIGN.md's
 /// "`sdl3_gl_renderer`" section).
 #include "src/imgui/ui_scale.hpp"
+#include "src/imgui/injected_input.hpp"
 #include "src/core/hash.hpp"
 #include "src/render/window_scale.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
@@ -471,6 +472,7 @@ void sdl3_gl_renderer::begin_frame() {
 
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  feed_injected_input(*injected_input());
   imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
 }
 

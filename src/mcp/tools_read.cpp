@@ -612,6 +612,7 @@ void register_read_tools(tool_registry& reg) {
   register_package_tools(reg);
   register_perf_tools(reg);
   register_screenshot_tools(reg);
+  register_input_tools(reg);
   register_string_tools(reg);
   register_world_tools(reg);
 }

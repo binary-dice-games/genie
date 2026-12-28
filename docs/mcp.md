@@ -36,7 +36,7 @@ guard). The server speaks the Streamable HTTP transport with JSON responses
 
 Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
-`get_undo_history`, `get_log`.
+`get_undo_history`, `get_log`, `list_input_actions`.
 
 Screenshots: `get_screenshot` returns a PNG of what the editor shows, so an
 agent can check its own work. `target` is `editor` (default: the whole window
@@ -51,6 +51,44 @@ in every editor build (no `WISH_ENABLE_AUTOMATION` needed) but not inside
 front (`game`, `scene`, `log`, `assets`, ...). `set_scene_view` moves the
 Scene view's camera first: `frame` (object ids to centre and fit) or `center`
 and/or `zoom`.
+
+Input: `send_input` uses the window like a person, in the editor's panels or
+in the running game (also in `--mode=game`). `events` play in order, one step a
+frame, and the call returns once the last was drawn:
+
+```json
+{"target": "game", "events": [
+  {"type": "click", "x": 640, "y": 380},
+  {"type": "text", "text": "127.0.0.1"},
+  {"type": "key", "key": "enter"},
+  {"type": "drag", "x": 100, "y": 100, "to_x": 300, "to_y": 100},
+  {"type": "wait", "ms": 500}
+]}
+```
+
+| Event | Fields |
+|-------|--------|
+| `move`, `mouse_down`, `mouse_up` | `x`, `y`, `button` (`left`, `right`, `middle`) |
+| `click` | `x`, `y`, `button`, `count` (2 is a double click), `hold_ms` |
+| `drag` | `x`, `y`, `to_x`, `to_y`, `button`, `steps` |
+| `wheel` | `x`, `y`, `dy` (up is positive), `dx` |
+| `key` | `key` (names as in input maps), `modifiers` (`ctrl`, `shift`, `alt`), `hold_ms`, `action` (`press`, `down`, `up`) |
+| `text` | `text`, typed into the focused field |
+| `gamepad` | `control` (`button_south`, `left_stick_x`, ...), `value`, `hold_ms`, `hold` |
+| `action` | as `send_action` |
+| `wait`, `release_all` | `ms` |
+
+`x` and `y` are pixels of the image `get_screenshot` returns for the same
+`target` and `max_size`. With target `game` or `scene`, `world` (and
+`to_world`) give a world position instead. Keys still down at the end are
+released unless `keep_held` is true.
+
+`send_action {action: "Player/Jump"}` fires an action of the project's
+input maps (`.inputmap`) in the running game without knowing its controls:
+`pressed` for a button, `value` for an `axis1d`, `x` and `y` for an `axis2d`,
+`phase`, `direction` and the rest for a gesture. It lasts `hold_ms` (default
+100), or until a call with `release` if `hold` is true. `list_input_actions`
+lists the loaded actions with their kind, controls and current value.
 
 Layers: `set_layer {layer, name?, index?, fields?}` renames, reorders (`index`
 0 is the back) and sets `visible`, `sort_mode`, `sort_axis`,

@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/input/input_injector.hpp"
 #include "src/math/rect.hpp"
 #include "src/render/frame_capture.hpp"
 #include "src/render/png_encode.hpp"
@@ -256,6 +257,10 @@ class deferred_capable_renderer {
       slot = std::make_shared<T>();
     return *static_cast<T*>(slot.get());
   }
+
+  /// @brief Synthetic input this window plays (MCP `send_input`). Set once;
+  ///        thread-safe.
+  const std::shared_ptr<input_injector>& injected_input() const { return injected_input_; }
 
   // ── Window (spec/44_game_ui section 8.2) ─────────────────────────────────
 
@@ -664,7 +669,8 @@ class deferred_capable_renderer {
   }
 
  private:
-  std::unordered_map<std::type_index, std::shared_ptr<void>> states_; ///< `state()`.
+  std::unordered_map<std::type_index, std::shared_ptr<void>> states_;
+  std::shared_ptr<input_injector> injected_input_ = std::make_shared<input_injector>(); ///< `state()`.
   std::atomic<bool> close_requested_{false};
   std::atomic<bool> confirm_close_{false};
   std::atomic<bool> window_close_{false};

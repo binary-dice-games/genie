@@ -12,6 +12,7 @@
 // includes that manager's header itself
 // (spec/05_server/DESIGN.md's "`genie::context`" section).
 #include "src/config/game_time.hpp"
+#include "src/input/input_injector.hpp"
 #include "src/render/frame_capture.hpp"
 #include "src/server/capture_hooks.hpp"
 
@@ -287,6 +288,9 @@ class context : public wish::context {
   /// Screenshots of the server's window (MCP `get_screenshot`); empty without
   /// one. Set by `genie::server`.
   screen_capture_hooks screen_capture;
+  /// Input played into the server's window (MCP `send_input`); null without
+  /// one. Set by `genie::server`.
+  std::shared_ptr<input_injector> injected_input;
   /// Performance statistics and capture (spec/38_performance_panel).
   performance_manager_ptr performance_manager;
 

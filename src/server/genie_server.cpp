@@ -297,6 +297,8 @@ void server::on_session_created(wish::context& s) {
         [this](const std::string& label) { return start_trace_capture(label); },
         [this] { return stop_trace_capture(); }};
   if (frame_source_)
+    static_cast<context&>(s).injected_input = frame_source_->injected_input();
+  if (frame_source_)
     static_cast<context&>(s).screen_capture = {
         [source = frame_source_] {
           auto promise = std::make_shared<std::promise<frame_capture>>();

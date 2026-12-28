@@ -536,6 +536,7 @@ add_library(genie_core STATIC
   input/input_gesture_recognizer.hpp
   input/input_gesture_recognizer.cpp
   input/input_manager.hpp
+  input/input_injector.cpp
   input/input_manager.cpp
   events/event.hpp
   events/event_manager.hpp
@@ -768,6 +769,7 @@ add_library(genie_core STATIC
   imgui/viewport_common.cpp
   imgui/viewport_editor.hpp
   imgui/viewport_picking.cpp
+  imgui/injected_input.cpp
   imgui/viewport_input.cpp
   imgui/viewport_interact.cpp
   imgui/scene_gizmos.cpp
@@ -1180,6 +1182,7 @@ add_library(genie_mcp STATIC
   mcp/tools_postfx.cpp
   mcp/tools_packages.cpp
   mcp/tools_perf.cpp
+  mcp/tools_input.cpp
   mcp/tools_screenshot.cpp
   mcp/tools_scripts.cpp
   mcp/tools_project.cpp

@@ -183,6 +183,9 @@ Read-only (annotation `readOnlyHint`):
 | `get_undo_history` | `limit?` | Descriptions of undo and redo stacks, marking `AI:` entries |
 | `get_log` | `min_level?`, `component?`, `limit?` | Recent engine log entries (`src/logging/genie_log.hpp`), to see why an asset failed to load |
 | `get_screenshot` | `target?` (`editor`/`scene`/`game`), `max_size?`, `delay_ms?` | PNG of the window or of one view, with the world rectangle a view shows (section 5.3a) |
+| `send_input` | `events`, `target?`, `max_size?`, `keep_held?` | Mouse, keyboard, text, gamepad and action events played into the window (section 5.3c) |
+| `send_action` | `action`, `pressed?`/`value?`/`x?`,`y?`/gesture fields, `hold_ms?`, `hold?`, `release?` | Fires an input action of the running game |
+| `list_input_actions` | — | Loaded actions, their kind, controls, map state and value |
 
 Mutating (each = one undo step; all require edit mode, accept
 `expected_revision?` and `label?`):
@@ -257,6 +260,29 @@ All are edit tools (one undo step, refused in play mode).
   size. `create_world` is an editor tool, not undoable, like New World.
   `get_world` derives `neighbours` and `overlaps` so an agent can check that
   the player can walk between scenes without doing the geometry.
+
+### 5.3c Input
+
+- `send_input` plays mouse, keyboard, text and gamepad events into the window,
+  so an agent uses the editor or the running game like a person; `send_action`
+  sets an input action of the project's `.inputmap` files whatever its
+  bindings; `list_input_actions` shows the loaded ones. How input is injected:
+  `spec/12_input/DESIGN.md`, "Injected input".
+- The renderer owns the `input_injector` and `genie::server` puts it in the
+  session's context, so it needs neither `WISH_ENABLE_AUTOMATION` nor a window
+  with the system's focus, and works in `--mode=game` as in the editor.
+- Pointer positions are pixels of the `get_screenshot` image with the same
+  `target` and `max_size`: the agent points at what it saw. They are resolved
+  against a fresh frame before the first step, so a call whose view is hidden
+  or whose position is outside plays nothing.
+- One step a frame, and the call waits (`after_unlock`) until the last was
+  drawn: a screenshot after it shows the result. Keys still down at the end
+  are released unless `keep_held`; `send_action` releases after `hold_ms`. A
+  window that stops drawing cancels the rest and releases everything.
+- Actions need the game running and their map enabled; otherwise the tools
+  refuse with `wrong_state` instead of letting the input vanish.
+- All are `editor` tools: input is not an undo step, though what it does in
+  the editor is.
 
 ### 5.3 JSON <-> field value mapping (`field_json`)
 
