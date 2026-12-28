@@ -2031,7 +2031,7 @@ TEST_F(RenderViewportDeferredTest, ASceneThumbnailIsItsSmallestPreviewMadeSquare
   const auto source = gs->resource_dir / "source";
   std::filesystem::create_directories(source / "scenes");
   std::ofstream(source / "scenes/wide.thumbnail.png") << "png";
-  gs->asset_manager->set_source_dir(source.string());
+  gs->asset_manager->set_source_dir(source);
   gs->thumbnails->request_preview("scenes/wide.scene");
   run();
   EXPECT_FALSE(std::filesystem::exists(thumbnail));
