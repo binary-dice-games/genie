@@ -1967,8 +1967,10 @@ struct script_runtime::impl
     apply_destroys();
     apply_loads();
     update_snapshots();
-    if (vm)
-      vm->collect_garbage_if_grown();
+    if (vm) {
+      perf::scope perf_scope(perf::system_id::script_gc);
+      vm->step_garbage_collection();
+    }
   }
 
   void deliver_messages() {

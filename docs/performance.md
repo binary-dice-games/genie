@@ -58,6 +58,15 @@ its legend entry to list that category's 15 largest consumers.
 
 Set a budget to see how much of it is left (the bar is then the budget).
 
+## Script garbage collection
+
+The "Script garbage collection" row is the time spent freeing what scripts no
+longer use. A collection spans several frames: one looks for the garbage, the
+next ones free it for about 0.5 ms each. If its maximum is high, scripts keep
+much data alive: the search takes about 1 ms per 10 MB of "Python heap" (see
+the memory section). A script that creates tens of thousands of objects in one
+frame can also start a search by itself, which counts as script time.
+
 ## Atlas coverage
 
 The "Atlas coverage" section lists the project's baked atlases, the one

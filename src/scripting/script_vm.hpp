@@ -136,19 +136,22 @@ class script_vm {
   bool heap_cap_hit() const;
   /// @brief Collect garbage and re-arm the heap cap after a breach.
   void reset_heap_flag();
-  /// @brief Run the garbage collector; returns objects freed.
+  /// @brief Run a whole garbage collection at once; returns objects freed.
   int collect_garbage();
   /**
-   * @brief Run the garbage collector if the heap has grown enough since the
-   *        last run: by half of what survived it, at least kMinGcGrowth.
+   * @brief One frame's share of garbage collection. Call once per frame.
    *
-   * Called once per frame. PocketPy collects by itself only after up to
-   * 160000 new objects, which is minutes of garbage for an ordinary game and
-   * also keeps the native objects that dead references own.
-   * @return Whether it ran.
+   * Starts a collection once the heap has grown by half of what survived the
+   * last one, at least kMinGcGrowth; PocketPy by itself waits for up to
+   * 160000 new objects. Starting one finds the garbage, which cannot be
+   * interrupted. The following calls free it, each for about @p budget_ms, or
+   * all of it at once when the heap is past half of its cap.
+   * @return Whether a collection has work left.
    */
-  bool collect_garbage_if_grown();
-  /// @brief Heap growth below which collect_garbage_if_grown() never runs.
+  bool step_garbage_collection(double budget_ms = kGcFrameMs);
+  /// @brief Default time per frame for freeing garbage.
+  static constexpr double kGcFrameMs = 0.5;
+  /// @brief Heap growth below which step_garbage_collection() starts nothing.
   static constexpr std::int64_t kMinGcGrowth = 1ll << 20;
 
   /// @brief Reset the per-frame CPU budget. Called once per tick.
@@ -247,6 +250,7 @@ class script_vm {
   int index_;
   script_limits limits_;
   std::int64_t heap_after_gc_ = 0; ///< heap_bytes() when the last collection ended.
+  bool gc_started_ = false; ///< The collection step_garbage_collection() started is not finished.
   import_resolver resolver_;
   print_sink print_;
   std::string print_buffer_;

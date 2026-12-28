@@ -474,15 +474,45 @@ int script_vm::collect_garbage() {
   py_switchvm(previous);
   genie_pk_alloc_set_vm(previous);
   heap_after_gc_ = heap_bytes();
+  gc_started_ = false;
   return freed;
 }
 
-bool script_vm::collect_garbage_if_grown() {
+bool script_vm::step_garbage_collection(double budget_ms) {
+  using clock_type = std::chrono::steady_clock;
+  // Objects looked at between two looks at the clock: some 20 to 50 us.
+  constexpr int kBlocks = 512;
+  std::lock_guard lock(vm_mutex());
+  const int previous = py_currentvm();
+  py_switchvm(index_);
+  genie_pk_alloc_set_vm(index_);
+  const int kind = genie_pk_gc_pending();
+  bool pending = kind != 0;
+  // PocketPy starts collections too, inside a script whose temporaries then
+  // survive. Such a collection says nothing about how much is really alive.
+  if (kind == 2)
+    gc_started_ = false;
   const std::int64_t growth = heap_bytes() - heap_after_gc_;
-  if (growth < std::max(kMinGcGrowth, heap_after_gc_ / 2))
-    return false;
-  collect_garbage();
-  return true;
+  if (pending) {
+    // Garbage counts towards the cap, so near it freeing cannot wait.
+    const bool urgent = limits_.heap_bytes > 0 && heap_bytes() > limits_.heap_bytes / 2;
+    const auto start = clock_type::now();
+    do {
+      pending = genie_pk_gc_step(kBlocks) != 0;
+    } while (pending &&
+        (urgent || std::chrono::duration<double, std::milli>(clock_type::now() - start).count() < budget_ms));
+  } else if (!gc_started_ && growth >= std::max(kMinGcGrowth, heap_after_gc_ / 2)) {
+    genie_pk_gc_start();
+    gc_started_ = pending = true;
+  }
+  // Allocations sweep as well and may have finished it since the last call.
+  if (!pending && (gc_started_ || heap_bytes() < heap_after_gc_)) {
+    heap_after_gc_ = heap_bytes();
+    gc_started_ = false;
+  }
+  py_switchvm(previous);
+  genie_pk_alloc_set_vm(previous);
+  return pending;
 }
 
 void script_vm::begin_frame() {

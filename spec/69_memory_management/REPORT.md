@@ -59,9 +59,11 @@ as the Log panel's rows, which kept 16 to 32 bytes per line ever logged.
 ### 3.2 MEM-1: script garbage
 
 `script_runtime::late_tick()` ends with
-`script_vm::collect_garbage_if_grown()`: it collects when the heap has grown
+`script_vm::step_garbage_collection()`: it collects when the heap has grown
 by half of what survived the last collection, at least 1 MB. The cost follows
-the garbage, not the frame rate.
+the garbage, not the frame rate. One frame finds the garbage and the following
+ones free it, about 0.5 ms each, so that a collection does not stall a frame
+(`spec/23_scripting/DESIGN.md` section 5.5).
 
 A `genie.Ref` also stopped allocating an empty native object that it never
 used.
@@ -115,6 +117,15 @@ the scene had loaded, and anonymous resident memory:
 
 Before the bison fix, the lookup index of the layer's objects had grown to
 some 400 KB after 12,000 spawns.
+
+Longest time one frame spent on script garbage in 30 s (RelWithDebInfo, 4
+cores, `sdl3_gl`), collecting at once and spread over frames:
+
+| Case | Python heap | At once | Spread |
+|---|---|---|---|
+| 2,000 idle coins | 3 MB | 0.8 ms | 0.5 ms |
+| 200 coins, 10 replaced per tick | 3 MB | 1.2 ms | 0.5 ms |
+| The same with 200,000 tuples kept by the script | 20 to 29 MB | 6.5 ms | 2.0 ms (the search) |
 
 ## 5. What a live object costs
 

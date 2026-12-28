@@ -60,7 +60,7 @@ simulation tick (or none while paused or stopped).
 
 | Chart group | Systems (table rows) | Measured around |
 |---|---|---|
-| Logic | scripts, coroutines | `script_manager::tick`/`late_tick` and event callbacks, `coroutine_manager::tick` |
+| Logic | scripts, script garbage collection, coroutines | `script_manager::tick`/`late_tick` and event callbacks, `script_vm::step_garbage_collection`, `coroutine_manager::tick` |
 | Physics | physics | `physics_manager::tick` |
 | Animation | property animation, sprite animation | the two managers' ticks |
 | Particles | particle simulation | `particle_manager::tick` |

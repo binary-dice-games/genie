@@ -59,6 +59,23 @@ void genie_pk_alloc_set_cap(int index, int64_t cap_bytes);
 int genie_pk_alloc_cap_hit(int index);
 
 /**
+ * @brief Mark the current VM's heap and leave its garbage to be freed by
+ *        genie_pk_gc_step(). The mark stops the world. Frees what an earlier
+ *        collection left over first.
+ */
+void genie_pk_gc_start(void);
+/**
+ * @brief Free garbage of the current VM, looking at about @p blocks objects.
+ * @return Non-zero while the collection has work left.
+ */
+int genie_pk_gc_step(int blocks);
+/**
+ * @brief Whether a collection of the current VM has work left: 0 no, 1 one
+ *        from genie_pk_gc_start(), 2 one that PocketPy started in a script.
+ */
+int genie_pk_gc_pending(void);
+
+/**
  * @brief Monotonic wall clock in `CLOCKS_PER_SEC` units since the last
  *        genie_pk_clock_reset(), offset by 2 so it is always > 1 (the value
  *        genie_pk_force_timeout() arms the watchdog with).

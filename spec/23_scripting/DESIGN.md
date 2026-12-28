@@ -265,9 +265,29 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 **Garbage collection.** PocketPy collects by itself only after 20,000 to
 160,000 new objects. For an ordinary game that is minutes of garbage, and dead
 `genie.Ref`s keep native memory that the session heap does not count. So
-`late_tick()` ends with `script_vm::collect_garbage_if_grown()`: a collection
-once the heap has grown by half of what survived the last one, at least 1 MB
-(`spec/69_memory_management/REPORT.md`).
+`late_tick()` ends with `script_vm::step_garbage_collection()`, which starts a
+collection once the heap has grown by half of what survived the last one, at
+least 1 MB (`spec/69_memory_management/REPORT.md`).
+
+A collection is spread over frames. Its first frame marks the live objects,
+in one go. The next ones free the rest, for about 0.5 ms each, and object
+allocations free some as well. `src/scripting/pocketpy_heap.c` implements this
+in place of PocketPy's `heap.c` and `objectpool.c`, which it includes, so the
+submodule stays unmodified; check it when PocketPy is upgraded.
+
+- *Only the freeing is spread.* An unreachable object cannot come back, so
+  nothing else has to know about it. Spreading the mark needs a write barrier
+  wherever PocketPy stores a reference; one that is missed frees a live
+  object. The mark's cost follows the live script data (some 0.1 ms for a
+  2 MB heap, 2 ms for 20 MB).
+- *Unswept arenas are taken out of their pool*, so a new object never shares
+  one with garbage and marks stay unambiguous.
+- *Past half of the heap cap the rest is freed at once*: garbage counts
+  towards the cap, and crossing it faults every script.
+- PocketPy's own trigger still marks inside a script that creates very many
+  objects in one frame, after freeing what the previous collection left.
+
+The performance panel shows the time as "Script garbage collection".
 
 The heap cap cannot fail an allocation: PocketPy has no failure path, and
 returning `NULL` would crash. It stops the script right after the

@@ -15,6 +15,7 @@ namespace bdg::genie::perf {
 /// @brief Frame-thread systems: one table row each.
 enum class system_id : uint8_t {
   scripts,
+  script_gc, ///< collecting the garbage of scripts
   coroutines,
   physics,
   property_animation,
