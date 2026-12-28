@@ -108,7 +108,7 @@ TEST_F(ComponentCacheTest, RemovedEntriesAreForgottenAndTheRestIsStillFound) {
     const bdg::bison::key_t key{"Extra#" + std::to_string(i)};
     genie::set_collection_entry(*obj_, "components"_key, key, erased(make<genie::pose_component>("PoseComponent")));
     EXPECT_TRUE(genie::remove_collection_entry(*obj_, "components"_key, key));
-    EXPECT_FALSE(genie::remove_collection_entry(*obj_, "components"_key, key));
+    EXPECT_EQ((*obj_)["components"_key].as<dynamic_ptr>()->findField(key), nullptr);
   }
   EXPECT_EQ(obj_->pose(), kept.get());
 }

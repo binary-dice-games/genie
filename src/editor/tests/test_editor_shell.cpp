@@ -393,12 +393,12 @@ TEST_F(EditorShellTest, ClosedDialogsReleaseTheirWidgets) {
     fire("menu.file.save_as");
     input = std::static_pointer_cast<wish::ui_element>(ctx_->ui_objects.at(dialog + ".vbox.path"));
     fire_at(dialog + ".vbox.buttons.cancel");
+    fire_at(dialog, "closed"_key); // as the renderer reports it
     EXPECT_TRUE(input.expired());
+    delete_a();
     fire("menu.file.open"); // edited scene: asks first
-    if (prompting())
-      answer_prompt("cancel");
-    else
-      fire_at(dialog + ".vbox.buttons.cancel");
+    answer_prompt("cancel");
+    fire("menu.edit.undo");
     if (i == 0)
       registered = ctx_->objects.size();
   }

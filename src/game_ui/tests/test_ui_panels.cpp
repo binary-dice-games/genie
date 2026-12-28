@@ -104,6 +104,13 @@ class UiPanelsTest : public ::testing::Test {
     return obj;
   }
 
+  /// Destroys a panel as the script runtime does.
+  void remove_panel(const std::string& name, object& panel) {
+    sc->for_each_layer_ordered([&](bdg::bison::key_t, layer& lyr) { lyr.remove_subtree(panel); });
+    remove_collection_entry(*canvas, "children"_key, bdg::bison::key_t{name});
+    sc->unindex_subtree(panel);
+  }
+
   std::shared_ptr<object> add_button(object& parent, const std::string& name, vec2 centre,
                                      vec2 size = {60.0f, 30.0f}) {
     auto obj = make(name);
@@ -437,18 +444,20 @@ TEST_F(UiPanelsTest, DestroyedObjectsLeaveNoState) {
   (*panel(options))["transition"_key] = "SlideLeft"_key;
   for (int i = 0; i < 3; ++i)
     frame();
-  const std::size_t before = mgr->debug_state_count();
+  std::size_t before = 0;
   for (int i = 0; i < 20; ++i) {
     auto obj = add_panel("Temp");
     add_button(*obj, "T1", {0.0f, 0.0f});
     frame();
     mgr->open_panel(*sc, *obj);
     frame();
-    remove_collection_entry(*canvas, "children"_key, bdg::bison::key_t{"Temp"});
+    remove_panel("Temp", *obj);
     objects.erase("T1");
     obj.reset();
     frame();
     frame();
+    if (i == 0) // "Main" remembers its focus from now on
+      before = mgr->debug_state_count();
   }
   EXPECT_LE(mgr->debug_state_count(), before);
 }
@@ -476,7 +485,7 @@ TEST_F(UiPanelsTest, DestroyingAnOpenPanelResumesTheGame) {
   mgr->open_panel(*sc, *pause);
   frame();
   ASSERT_FLOAT_EQ(time->scale(), 0.0f);
-  remove_collection_entry(*canvas, "children"_key, bdg::bison::key_t{"Pause"});
+  remove_panel("Pause", *pause);
   pause.reset();
   frame();
   EXPECT_FLOAT_EQ(time->scale(), 1.0f);

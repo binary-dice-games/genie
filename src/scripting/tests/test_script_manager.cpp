@@ -908,17 +908,17 @@ class L10n(Behaviour):
 
 TEST_F(ScriptManagerTest, GarbageOfTicksIsCollected) {
   write("scripts/litter.py", R"(
-from genie import Behaviour, vec2
+from genie import Behaviour, vec3
 class Litter(Behaviour):
     def on_tick(self, dt):
         for i in range(50):
-            p = self.object.pose.position + vec2(i, i)
+            p = self.object.pose.position + vec3(i, i, 0)
             self.label = 'at ' + str(p.x) + ', ' + str(p.y)
 )");
   auto obj = add_object("A", 0, 0, {"scripts/litter.py"});
   frames(50);
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
-  auto* vm = scripts_->runtime()->vm();
+  auto vm = scripts_->runtime()->vm();
   ASSERT_NE(vm, nullptr);
   vm->collect_garbage();
   const auto live = vm->heap_bytes();

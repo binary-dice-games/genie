@@ -104,7 +104,17 @@ native memory (3.2). Spawned objects stay in **Other**: they belong to the scene
 
 ## 4. Results
 
-@@RESULTS@@
+The Prefabs demo for 80 s (RelWithDebInfo, Linux, software rendering, frame
+rate uncapped, Performance overlay open). Heap in use, sampled every 5 s after
+the scene had loaded, and anonymous resident memory:
+
+| Case | Heap before | Heap after | Resident before | Resident after |
+|---|---|---|---|---|
+| 2,000 idle coins, `sdl3_gpu` | 91 to 112 MB | 91 to 96 MB | 122 MB, growing to 145 MB | 126 MB from 10 s on |
+| 200 coins, 10 replaced per tick, `sdl3_gl` | 124 to 150 MB | 118 to 122 MB | 155 MB, growing to 184 MB | 155 MB throughout |
+
+Before the bison fix, the lookup index of the layer's objects had grown to
+some 400 KB after 12,000 spawns.
 
 ## 5. What a live object costs
 
