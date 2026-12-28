@@ -25,6 +25,7 @@
 
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/png_encode.hpp"
+#include "src/perf/memory_report.hpp"
 #include "src/render/perf_backend.hpp"
 #include "src/render/sdl3_window_video.hpp"
 #include "src/render/ui_font.hpp"
@@ -1267,6 +1268,7 @@ void sdl3_gpu_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
   if (!sdl_tex)
     return;
   dynamic_texture_dims_.erase(sdl_tex);
+  perf::memory_monitor::instance().forget(tex);
   SDL_ReleaseGPUTexture(device_, sdl_tex);
 }
 

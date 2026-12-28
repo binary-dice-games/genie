@@ -452,6 +452,10 @@ std::int64_t script_vm::heap_bytes() const {
   return genie_pk_alloc_bytes(index_);
 }
 
+std::int64_t script_vm::heap_footprint() const {
+  return genie_pk_alloc_footprint(index_);
+}
+
 bool script_vm::heap_cap_hit() const {
   return genie_pk_alloc_cap_hit(index_) != 0;
 }
@@ -469,7 +473,16 @@ int script_vm::collect_garbage() {
   int freed = py_gc_collect();
   py_switchvm(previous);
   genie_pk_alloc_set_vm(previous);
+  heap_after_gc_ = heap_bytes();
   return freed;
+}
+
+bool script_vm::collect_garbage_if_grown() {
+  const std::int64_t growth = heap_bytes() - heap_after_gc_;
+  if (growth < std::max(kMinGcGrowth, heap_after_gc_ / 2))
+    return false;
+  collect_garbage();
+  return true;
 }
 
 void script_vm::begin_frame() {

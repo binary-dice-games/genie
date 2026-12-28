@@ -385,6 +385,26 @@ TEST_F(EditorShellTest, SaveAsThenOpenRoundTripsAndClearsHistory) {
   EXPECT_FALSE(ctx_->editor_manager->can_undo());
 }
 
+TEST_F(EditorShellTest, ClosedDialogsReleaseTheirWidgets) {
+  const std::string dialog = root_ + "_dialog";
+  std::weak_ptr<wish::ui_element> input;
+  std::size_t registered = 0;
+  for (int i = 0; i < 3; ++i) {
+    fire("menu.file.save_as");
+    input = std::static_pointer_cast<wish::ui_element>(ctx_->ui_objects.at(dialog + ".vbox.path"));
+    fire_at(dialog + ".vbox.buttons.cancel");
+    EXPECT_TRUE(input.expired());
+    fire("menu.file.open"); // edited scene: asks first
+    if (prompting())
+      answer_prompt("cancel");
+    else
+      fire_at(dialog + ".vbox.buttons.cancel");
+    if (i == 0)
+      registered = ctx_->objects.size();
+  }
+  EXPECT_EQ(ctx_->objects.size(), registered);
+}
+
 TEST_F(EditorShellTest, OpenDialogSelectsOneFileAndPreviewsIt) {
   std::filesystem::create_directories(ctx_->resource_dir / "scenes");
   std::ofstream(ctx_->resource_dir / "scenes" / "a.scene") << "{}";

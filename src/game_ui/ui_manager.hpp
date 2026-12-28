@@ -131,6 +131,17 @@ class ui_manager : public bison::dynamic {
   void layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure,
               const ui_string_measurer& measure_string = {});
 
+  /**
+   * @brief Drop the state (panel stacks, bindings, clips, layout offsets) of
+   *        every scene whose `scene::serial()` is not in @p loaded, and
+   *        resume the game time if one of them had paused it. Called once
+   *        per frame with the loaded scenes.
+   */
+  void release_unloaded_scenes(const std::vector<std::uint64_t>& loaded);
+
+  /// @brief Scenes and objects that state is kept for; for tests.
+  std::size_t debug_state_count() const;
+
   /// @brief The viewport of the last layout() of @p sc, if any (views of
   ///        the scene without a game camera reuse it).
   std::optional<ui_viewport> last_viewport(const scene& sc) const;
@@ -327,6 +338,7 @@ class ui_manager : public bison::dynamic {
   struct nav_scope;
 
   void sync_panels(scene& sc);
+  void forget_object(const object* obj);
   void animate_panels(scene& sc, float dt);
   void apply_anim(object& panel, panel_anim& anim);
   void finish_anim(scene& sc, std::uint32_t panel_id, panel_anim& anim);
@@ -396,7 +408,7 @@ class ui_manager : public bison::dynamic {
   bool last_page_prev_ = false;
   bool last_page_next_ = false;
 
-  std::unordered_map<const scene*, std::unique_ptr<scene_panels>> panels_;
+  std::unordered_map<std::uint64_t, std::unique_ptr<scene_panels>> panels_;
   /// Slide transition offsets the layout pass adds to panel positions.
   std::unordered_map<const object*, vec2> slide_offsets_;
   /// Canvas roots' rects from the last layout (slide distances).
@@ -420,8 +432,8 @@ class ui_manager : public bison::dynamic {
   float text_scale_ = 1.0f;
   std::shared_ptr<video_settings_state> video_;
   ui_layout_stats stats_;
-  std::unordered_map<const scene*, ui_viewport> viewports_;
-  std::unordered_map<const scene*, std::unordered_map<const object*, rect>> clips_;
+  std::unordered_map<std::uint64_t, ui_viewport> viewports_;
+  std::unordered_map<std::uint64_t, std::unordered_map<const object*, rect>> clips_;
   std::shared_ptr<event_manager> events_;
   std::shared_ptr<audio_manager> audio_;
   bison::key_t hovered_{0U};
@@ -438,7 +450,7 @@ class ui_manager : public bison::dynamic {
   int clicks_ = 0;
   std::shared_ptr<localization_manager> localization_;
   ui_binding_services binding_services_;
-  std::unordered_map<const scene*, ui_binding_set> bindings_;
+  std::unordered_map<std::uint64_t, ui_binding_set> bindings_;
   float fps_ = 0.0f;
 };
 

@@ -309,7 +309,7 @@ void ui_manager::set_ui_scale(float scale) {
 }
 
 const rect* ui_manager::clip_of(const scene& sc, const object& obj) const {
-  auto it = clips_.find(&sc);
+  auto it = clips_.find(sc.serial());
   if (it == clips_.end())
     return nullptr;
   auto c = it->second.find(&obj);
@@ -317,7 +317,7 @@ const rect* ui_manager::clip_of(const scene& sc, const object& obj) const {
 }
 
 std::optional<ui_viewport> ui_manager::last_viewport(const scene& sc) const {
-  auto it = viewports_.find(&sc);
+  auto it = viewports_.find(sc.serial());
   if (it == viewports_.end())
     return std::nullopt;
   return it->second;
@@ -326,8 +326,8 @@ std::optional<ui_viewport> ui_manager::last_viewport(const scene& sc) const {
 void ui_manager::layout(scene& sc, const ui_viewport& viewport, const ui_text_measurer& measure,
                         const ui_string_measurer& measure_string) {
   stats_ = {};
-  viewports_[&sc] = viewport;
-  auto& clips = clips_[&sc];
+  viewports_[sc.serial()] = viewport;
+  auto& clips = clips_[sc.serial()];
   clips.clear();
   sync_panels(sc);
   pass p{measure, stats_};
@@ -490,7 +490,7 @@ bool has_ui(scene& sc) {
 int ui_manager::update_bindings(scene& sc, float dt) {
   if (dt > 0.0f) // smoothed frame rate for engine:fps
     fps_ = fps_ <= 0.0f ? 1.0f / dt : fps_ + (1.0f / dt - fps_) * 0.1f;
-  if (!has_ui(sc) && !bindings_.count(&sc))
+  if (!has_ui(sc) && !bindings_.count(sc.serial()))
     return 0;
   sc.ensure_object_index();
   std::vector<object*> elements;
@@ -507,7 +507,7 @@ int ui_manager::update_bindings(scene& sc, float dt) {
       walk(obj);
     });
   });
-  return bindings_[&sc].update(sc, elements, binding_services_, fps_);
+  return bindings_[sc.serial()].update(sc, elements, binding_services_, fps_);
 }
 
 void ui_manager::set_localization(std::shared_ptr<localization_manager> localization) {
@@ -598,7 +598,7 @@ void ui_manager::publish(key_t channel, std::uint32_t source, dynamic_ptr params
 }
 
 void ui_manager::sync_panels(scene& sc) {
-  auto& slot = panels_[&sc];
+  auto& slot = panels_[sc.serial()];
   if (!slot)
     slot = std::make_unique<scene_panels>();
   scene_panels& ps = *slot;
@@ -608,9 +608,17 @@ void ui_manager::sync_panels(scene& sc) {
   // References between UI objects are ids: index the objects as they are now
   // (created or removed since the scene loaded).
   sc.ensure_object_index();
+  ps.previous.swap(ps.objects);
   collect_objects(sc, ps.objects, ps.ordered);
+  for (auto& [id, obj] : ps.previous) // destroyed (or replaced) since the last call: only a key now
+    if (ps.find(id) != obj)
+      forget_object(obj);
+  ps.previous.clear();
+  std::erase_if(ps.last_focus, [&](const auto& e) { return !ps.objects.count(e.first); });
+  std::erase_if(ps.seen, [&](std::uint32_t id) { return !sc.find_object(key_t{id}); });
+  std::size_t closed = std::erase_if(ps.stacks, [&](const auto& e) { return !ps.objects.count(e.first); });
   for (auto& [canvas, stack] : ps.stacks)
-    std::erase_if(stack, [&](std::uint32_t id) { return !ps.objects.count(id); });
+    closed += std::erase_if(stack, [&](std::uint32_t id) { return !ps.objects.count(id); });
   for (auto it = ps.anims.begin(); it != ps.anims.end();)
     it = ps.objects.count(it->first) ? std::next(it) : ps.anims.erase(it);
   // New panels: open-on-start ones are pushed, the others hidden.
@@ -636,15 +644,59 @@ void ui_manager::sync_panels(scene& sc) {
     (*obj)["visible"_key] = true;
     want_default_focus_ = true;
   }
-  if (!fresh.empty())
+  if (!fresh.empty() || closed > 0)
     update_pause(sc);
+}
+
+void ui_manager::forget_object(const object* obj) {
+  slide_offsets_.erase(obj);
+  layout_offsets_.erase(obj);
+  offset_bases_.erase(obj);
+  canvas_rects_.erase(obj);
+}
+
+void ui_manager::release_unloaded_scenes(const std::vector<std::uint64_t>& loaded) {
+  auto unloaded = [&](const auto& entry) {
+    return std::find(loaded.begin(), loaded.end(), entry.first) == loaded.end();
+  };
+  std::erase_if(viewports_, unloaded);
+  std::erase_if(clips_, unloaded);
+  std::erase_if(bindings_, unloaded);
+  bool had_open_panels = false;
+  for (auto it = panels_.begin(); it != panels_.end();) {
+    if (!unloaded(*it)) {
+      ++it;
+      continue;
+    }
+    if (it->second) {
+      for (auto& [id, obj] : it->second->objects) // only a key: the object may be gone
+        forget_object(obj);
+      for (auto& [canvas, stack] : it->second->stacks)
+        had_open_panels = had_open_panels || !stack.empty();
+    }
+    it = panels_.erase(it);
+  }
+  // The scene that is shown next pauses again by itself if it has to.
+  if (had_open_panels && pausing_ && game_time_) {
+    game_time_->set_scale(paused_scale_);
+    pausing_ = false;
+  }
+}
+
+std::size_t ui_manager::debug_state_count() const {
+  std::size_t n = panels_.size() + viewports_.size() + clips_.size() + bindings_.size() + slide_offsets_.size() +
+                  layout_offsets_.size() + offset_bases_.size() + canvas_rects_.size();
+  for (auto& [serial, ps] : panels_)
+    if (ps)
+      n += ps->seen.size() + ps->stacks.size() + ps->last_focus.size() + ps->anims.size() + ps->objects.size();
+  return n;
 }
 
 void ui_manager::update_pause(scene& sc) {
   if (!game_time_)
     return;
   bool pause = false;
-  if (auto it = panels_.find(&sc); it != panels_.end() && it->second)
+  if (auto it = panels_.find(sc.serial()); it != panels_.end() && it->second)
     for (auto& [canvas, stack] : it->second->stacks)
       for (std::uint32_t id : stack)
         if (object* o = it->second->find(id))
@@ -704,7 +756,7 @@ void ui_manager::finish_anim(scene& sc, std::uint32_t panel_id, panel_anim& anim
   for (auto& [comp, alpha] : anim.base_alpha)
     set_alpha(*comp, alpha);
   anim.base_alpha.clear();
-  object* obj = panels_[&sc]->find(panel_id);
+  object* obj = panels_[sc.serial()]->find(panel_id);
   if (!obj)
     return;
   slide_offsets_.erase(obj);
@@ -715,7 +767,7 @@ void ui_manager::finish_anim(scene& sc, std::uint32_t panel_id, panel_anim& anim
 }
 
 void ui_manager::start_anim(scene& sc, object& panel, ui_panel_component& comp, bool opening) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   const std::uint32_t id = panel.id().id;
   if (auto it = ps.anims.find(id); it != ps.anims.end()) {
     panel_anim previous = std::move(it->second);
@@ -741,7 +793,7 @@ void ui_manager::start_anim(scene& sc, object& panel, ui_panel_component& comp, 
 }
 
 void ui_manager::animate_panels(scene& sc, float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   std::vector<std::uint32_t> done;
   for (auto& [id, anim] : ps.anims) {
     anim.t = anim.duration > 0.0f ? std::min(1.0f, anim.t + dt / anim.duration) : 1.0f;
@@ -763,9 +815,9 @@ bool ui_manager::open_panel(scene& sc, object& panel) {
   object* canvas = root_canvas_of(panel);
   if (!comp || !canvas)
     return false;
-  if (!panels_[&sc])
+  if (!panels_[sc.serial()])
     sync_panels(sc);
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   ps.objects[panel.id().id] = &panel;
   ps.seen.insert(panel.id().id);
   auto& stack = ps.stacks[canvas->id().id];
@@ -808,7 +860,7 @@ bool ui_manager::open_panel(scene& sc, object& panel) {
 bool ui_manager::close_panel(scene& sc, object& panel) {
   sc.ensure_object_index();
   object* canvas = root_canvas_of(panel);
-  auto slot = panels_.find(&sc);
+  auto slot = panels_.find(sc.serial());
   if (!canvas || slot == panels_.end() || !slot->second)
     return false;
   scene_panels& ps = *slot->second;
@@ -850,7 +902,7 @@ bool ui_manager::close_panel(scene& sc, object& panel) {
 }
 
 bool ui_manager::back(scene& sc, bool cancel) {
-  auto slot = panels_.find(&sc);
+  auto slot = panels_.find(sc.serial());
   if (slot == panels_.end() || !slot->second)
     return false;
   scene_panels& ps = *slot->second;
@@ -868,7 +920,7 @@ bool ui_manager::back(scene& sc, bool cancel) {
 }
 
 std::vector<std::uint32_t> ui_manager::panel_stack(const scene& sc, const object& canvas) const {
-  auto slot = panels_.find(&sc);
+  auto slot = panels_.find(sc.serial());
   if (slot == panels_.end() || !slot->second)
     return {};
   auto st = slot->second->stacks.find(canvas.id().id);
@@ -894,7 +946,7 @@ void ui_manager::set_focus(scene&, object* widget, bool visible) {
 }
 
 void ui_manager::navigate(scene& sc, const nav_scope& scope, const ui_nav_input& nav, float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   auto focus_obj = [&](int index) { return index >= 0 ? scope.candidates[index].obj : nullptr; };
 
   if (focus_requested_) {
@@ -1134,7 +1186,7 @@ void ui_manager::user_toggle(scene& sc, object& obj, ui_toggle_component& t, boo
     value_changed(sc, o, field{value}, false);
   };
   if (group && on) { // turn the other members off first
-    scene_panels& ps = *panels_[&sc];
+    scene_panels& ps = *panels_[sc.serial()];
     for (object* o : ps.ordered) {
       auto* other = comp_of<ui_toggle_component>(*o, "UiToggleComponent"_key);
       if (!other || other == &t || !other->is_on())
@@ -1303,7 +1355,7 @@ void ui_manager::drag_value(scene& sc, object& obj, ui_interactable& w, vec2 poi
 }
 
 void ui_manager::page_tabs(scene& sc, object& root, int delta) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   object* group_obj = nullptr;
   for (object* o : ps.ordered)
     if (auto* g = comp_of<ui_toggle_group_component>(*o, "UiToggleGroupComponent"_key);
@@ -1342,7 +1394,7 @@ ui_selector_component* selector_of(object& obj) {
 } // namespace
 
 void ui_manager::sync_values(scene& sc, float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
 
   // Toggle groups: exclusivity, external value writes, pages.
   std::unordered_map<object*, std::vector<std::pair<object*, ui_toggle_component*>>> groups;
@@ -1547,7 +1599,7 @@ bool ui_manager::process_input(scene& sc, const view_2d& base, const ui_pointer&
   pointer_ = pointer;
   // Panels: new ones, script requests, transitions.
   sync_panels(sc);
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   {
     std::vector<std::pair<object*, int>> requests;
     for (auto& [id, obj] : ps.objects)

@@ -129,6 +129,8 @@ class script_vm {
 
   /// @brief Bytes currently allocated by this VM.
   std::int64_t heap_bytes() const;
+  /// @brief heap_bytes() plus the allocator's block headers.
+  std::int64_t heap_footprint() const;
   /// @brief True once the heap cap was exceeded (sticky until
   /// reset_heap_flag()).
   bool heap_cap_hit() const;
@@ -136,6 +138,18 @@ class script_vm {
   void reset_heap_flag();
   /// @brief Run the garbage collector; returns objects freed.
   int collect_garbage();
+  /**
+   * @brief Run the garbage collector if the heap has grown enough since the
+   *        last run: by half of what survived it, at least kMinGcGrowth.
+   *
+   * Called once per frame. PocketPy collects by itself only after up to
+   * 160000 new objects, which is minutes of garbage for an ordinary game and
+   * also keeps the native objects that dead references own.
+   * @return Whether it ran.
+   */
+  bool collect_garbage_if_grown();
+  /// @brief Heap growth below which collect_garbage_if_grown() never runs.
+  static constexpr std::int64_t kMinGcGrowth = 1ll << 20;
 
   /// @brief Reset the per-frame CPU budget. Called once per tick.
   void begin_frame();
@@ -232,6 +246,7 @@ class script_vm {
 
   int index_;
   script_limits limits_;
+  std::int64_t heap_after_gc_ = 0; ///< heap_bytes() when the last collection ended.
   import_resolver resolver_;
   print_sink print_;
   std::string print_buffer_;

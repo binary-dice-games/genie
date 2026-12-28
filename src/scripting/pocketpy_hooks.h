@@ -46,6 +46,8 @@ void genie_pk_free(void* ptr);
 void genie_pk_alloc_set_vm(int index);
 /** @brief Bytes currently allocated by VM @p index (0-15). */
 int64_t genie_pk_alloc_bytes(int index);
+/** @brief The same with genie's block headers: what the VM costs the process. */
+int64_t genie_pk_alloc_footprint(int index);
 /**
  * @brief Hard cap for VM @p index in bytes (0 = unlimited). An allocation
  *        that pushes the VM past its cap still succeeds (PocketPy has no

@@ -262,6 +262,13 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 | Subscriptions per instance | 64 | counter | `RuntimeError` |
 | Source size per asset | 1 MiB | `script_asset::load_contents()` | Asset `failed` |
 
+**Garbage collection.** PocketPy collects by itself only after 20,000 to
+160,000 new objects. For an ordinary game that is minutes of garbage, and dead
+`genie.Ref`s keep native memory that the session heap does not count. So
+`late_tick()` ends with `script_vm::collect_garbage_if_grown()`: a collection
+once the heap has grown by half of what survived the last one, at least 1 MB
+(`spec/69_memory_management/REPORT.md`).
+
 The heap cap cannot fail an allocation: PocketPy has no failure path, and
 returning `NULL` would crash. It stops the script right after the
 allocation that crossed the cap. A *single* huge allocation (`[0] *
@@ -953,7 +960,9 @@ Recorded while implementing (PLAN steps 1-12):
   edit is one undoable command.
 - **No `GENIE_ENABLE_SCRIPTING` option** (12).
 - **Pointer events** are queued by the Viewport and dispatched at the start
-  of the next script tick (8.6), never during rendering.
+  of the next script tick (8.6), never during rendering. `language_changed`
+  is dispatched there too. Without a script VM the tick still drains these
+  channels.
 - **Not built:** a script editor panel inside the editor (the
   `imgui_color_text_edit` idea in section 11) and MCP script tools. The MCP
   server's generic tools can already add a `ScriptComponent`

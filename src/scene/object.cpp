@@ -95,6 +95,11 @@ dynamic_ptr remove_collection_entry(dynamic& owner, key_t field_name, key_t entr
   auto* entry_field = (*existing)->findField<dynamic_ptr>(entry_key);
   dynamic_ptr removed = entry_field ? *entry_field : dynamic_ptr{};
   (*existing)->erase(entry_key);
+  // erase() keeps the key in bison's lookup index for ever, and spawned
+  // objects never reuse one (spec/69_memory_management section 3.1). Without
+  // numeric entries clear() removes nothing but that index, which refills.
+  if ((*existing)->size() == 0)
+    (*existing)->clear();
   return removed;
 }
 

@@ -430,3 +430,59 @@ TEST_F(UiPanelsTest, ScriptRequestsApplyOnTheNextPass) {
   frame();
   EXPECT_EQ(mgr->top_panel(), 0U);
 }
+
+// ── Released state (spec/69_memory_management) ──────────────────────────────
+
+TEST_F(UiPanelsTest, DestroyedObjectsLeaveNoState) {
+  (*panel(options))["transition"_key] = "SlideLeft"_key;
+  for (int i = 0; i < 3; ++i)
+    frame();
+  const std::size_t before = mgr->debug_state_count();
+  for (int i = 0; i < 20; ++i) {
+    auto obj = add_panel("Temp");
+    add_button(*obj, "T1", {0.0f, 0.0f});
+    frame();
+    mgr->open_panel(*sc, *obj);
+    frame();
+    remove_collection_entry(*canvas, "children"_key, bdg::bison::key_t{"Temp"});
+    objects.erase("T1");
+    obj.reset();
+    frame();
+    frame();
+  }
+  EXPECT_LE(mgr->debug_state_count(), before);
+}
+
+TEST_F(UiPanelsTest, UnloadedSceneReleasesItsStateAndItsPause) {
+  auto time = std::make_shared<game_time>();
+  mgr->set_game_time(time);
+  (*panel(options))["pause_game"_key] = true;
+  mgr->open_panel(*sc, *options);
+  frame();
+  ASSERT_FLOAT_EQ(time->scale(), 0.0f);
+  mgr->release_unloaded_scenes({sc->serial()});
+  EXPECT_FLOAT_EQ(time->scale(), 0.0f) << "a loaded scene keeps its panels";
+  EXPECT_EQ(mgr->panel_stack(*sc, *canvas).size(), 2U);
+  mgr->release_unloaded_scenes({});
+  EXPECT_EQ(mgr->debug_state_count(), 0U);
+  EXPECT_FLOAT_EQ(time->scale(), 1.0f);
+}
+
+TEST_F(UiPanelsTest, DestroyingAnOpenPanelResumesTheGame) {
+  auto time = std::make_shared<game_time>();
+  mgr->set_game_time(time);
+  auto pause = add_panel("Pause");
+  (*panel(pause))["pause_game"_key] = true;
+  mgr->open_panel(*sc, *pause);
+  frame();
+  ASSERT_FLOAT_EQ(time->scale(), 0.0f);
+  remove_collection_entry(*canvas, "children"_key, bdg::bison::key_t{"Pause"});
+  pause.reset();
+  frame();
+  EXPECT_FLOAT_EQ(time->scale(), 1.0f);
+}
+
+TEST_F(UiPanelsTest, ScenesHaveDistinctSerials) {
+  auto other = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+  EXPECT_NE(other->serial(), sc->serial());
+}

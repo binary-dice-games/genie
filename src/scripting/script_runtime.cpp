@@ -56,6 +56,28 @@ namespace {
 #include "genie_module_py.inc" // const char* const kGenieModuleSource
 
 constexpr int kMaxVms = 16;
+
+/// Bookkeeping of one node of a standard map or set (links, colour or hash).
+constexpr std::size_t kNodeOverhead = 4 * sizeof(void*);
+
+std::size_t string_bytes(const std::string& s) {
+  return s.capacity() > std::string{}.capacity() ? s.capacity() + 1 : 0;
+}
+
+/// Estimated size of @p d and the objects nested in it.
+std::size_t estimate_bytes(const dynamic& d) {
+  std::size_t bytes = sizeof(dynamic);
+  d.forEach([&](key_t, const field& f) {
+    bytes += sizeof(std::pair<const key_t, field>) + kNodeOverhead;
+    if (f.is<std::string>())
+      bytes += string_bytes(f.as<std::string>());
+    else if (f.is<std::vector<float>>())
+      bytes += f.as<std::vector<float>>().capacity() * sizeof(float);
+    else if (f.is<dynamic_ptr>() && f.as<dynamic_ptr>())
+      bytes += estimate_bytes(*f.as<dynamic_ptr>());
+  });
+  return bytes;
+}
 constexpr const char* kLogComponent = "script";
 
 /// Engine event channel -> script callback (DESIGN 8.6).
@@ -1874,10 +1896,7 @@ struct script_runtime::impl
       vm->begin_frame();
     hook_net();
     reconcile();
-    if (!vm)
-      return;
-    detect_net_changes();
-    // Pointer events the Viewport queued last frame (DESIGN 8.6).
+    // What the Viewport and the services queued since the last tick (DESIGN 8.6).
     static const channel_set kQueuedInput{
         key_t{"pointer_exit"},
         key_t{"pointer_enter"},
@@ -1891,7 +1910,15 @@ struct script_runtime::impl
         key_t{"ui_value_committed"},
         key_t{"ui_submit"},
         key_t{"ui_toggle"},
-        key_t{"ui_scrolled"}};
+        key_t{"ui_scrolled"},
+        key_t{"language_changed"}};
+    if (!vm) {
+      // Nothing else drains these channels: without this they would pile up.
+      if (svc.events)
+        svc.events->dispatch(kQueuedInput);
+      return;
+    }
+    detect_net_changes();
     if (svc.events)
       svc.events->dispatch(kQueuedInput);
     std::vector<std::shared_ptr<instance_rec>> live;
@@ -1940,6 +1967,8 @@ struct script_runtime::impl
     apply_destroys();
     apply_loads();
     update_snapshots();
+    if (vm)
+      vm->collect_garbage_if_grown();
   }
 
   void deliver_messages() {
@@ -3782,6 +3811,42 @@ script_runtime::~script_runtime() {
 int64_t script_runtime::heap_bytes() const {
   std::lock_guard lock(impl_->mutex);
   return impl_->vm ? impl_->vm->heap_bytes() : 0;
+}
+
+void script_runtime::memory_usage(std::vector<perf::memory_item>& out) const {
+  std::lock_guard lock(impl_->mutex);
+  const impl& s = *impl_;
+  auto add = [&](std::string name, std::string detail, std::size_t bytes) {
+    if (bytes > 0)
+      out.push_back({perf::memory_domain::system, perf::memory_category::scripts, std::move(name), std::move(detail),
+          static_cast<uint64_t>(bytes)});
+  };
+  if (s.vm)
+    add("Python heap", "all scripts", static_cast<std::size_t>(std::max<std::int64_t>(s.vm->heap_footprint(), 0)));
+
+  struct script_total {
+    std::size_t bytes = 0;
+    int instances = 0;
+  };
+  std::map<std::string, script_total> scripts;
+  for (const auto& [key, inst] : s.instances) {
+    script_total& total = scripts[inst->script];
+    ++total.instances;
+    total.bytes += sizeof(impl::instance_rec) + sizeof(std::pair<const impl::inst_key, void*>) + 2 * kNodeOverhead +
+        string_bytes(inst->object_name) + string_bytes(inst->script) + string_bytes(inst->class_name) +
+        string_bytes(inst->error) + inst->coroutines.capacity() * sizeof(coroutine_id) +
+        inst->generators.size() * (sizeof(std::int64_t) + kNodeOverhead) +
+        inst->subscriptions.capacity() * sizeof(subscription_id);
+    if (inst->snapshot)
+      total.bytes += estimate_bytes(*inst->snapshot);
+  }
+  for (const auto& [path, total] : scripts)
+    add(path, std::to_string(total.instances) + (total.instances == 1 ? " instance" : " instances"), total.bytes);
+
+  std::size_t tables = s.objects.size() * (sizeof(std::pair<const std::uint32_t, impl::object_entry>) + kNodeOverhead) +
+      s.objects.bucket_count() * sizeof(void*) + s.object_order.capacity() * sizeof(std::uint32_t) +
+      s.messages.capacity() * sizeof(impl::pending_message);
+  add("Object index", std::to_string(s.objects.size()) + " objects", tables);
 }
 
 std::uint64_t script_runtime::scene_walks() {

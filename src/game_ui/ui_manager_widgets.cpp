@@ -212,7 +212,7 @@ float limit(const ui_scroll_view_component& sv, const scroll_geometry& g, int a,
 
 void ui_manager::scroll_input(scene& sc, const view_2d& base, const ui_pointer& pointer, bool pressed,
                               const element_list& all, const ui_nav_input& nav, float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   // The top-most scroll view whose viewport contains the pointer.
   auto view_at = [&](vec2 screen) -> std::pair<object*, layer*> {
     for (auto it = all.rbegin(); it != all.rend(); ++it) {
@@ -375,7 +375,7 @@ void ui_manager::reveal(scene& sc, object& item, bool focus) {
 }
 
 void ui_manager::sync_scroll_views(scene& sc, float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
 
   // Follow focus (gamepad and keyboard menus).
   if (focused_ != last_focused_) {
@@ -613,13 +613,13 @@ void ui_manager::open_dropdown(scene& sc, object& obj, ui_dropdown_component& dd
 }
 
 void ui_manager::close_dropdown(scene& sc, object&, ui_dropdown_component& dd) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   if (object* list = dd.list ? ps.find(dd.list) : nullptr)
     close_panel(sc, *list);
 }
 
 bool ui_manager::pick_dropdown_item(scene& sc, object& item) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   const std::uint32_t id = item.id().id;
   for (object* obj : ps.ordered) {
     auto* dd = comp_of<ui_dropdown_component>(*obj, "UiDropdownComponent"_key);
@@ -645,7 +645,7 @@ bool ui_manager::pick_dropdown_item(scene& sc, object& item) {
 }
 
 void ui_manager::sync_dropdowns(scene& sc) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   std::vector<std::pair<object*, ui_dropdown_component*>> dropdowns;
   for (object* obj : ps.ordered)
     if (auto* dd = comp_of<ui_dropdown_component>(*obj, "UiDropdownComponent"_key))
@@ -709,7 +709,7 @@ void ui_manager::begin_edit(scene& sc, object& obj) {
 void ui_manager::end_edit(scene& sc) {
   if (!editing_)
     return;
-  if (auto it = panels_.find(&sc); it != panels_.end())
+  if (auto it = panels_.find(sc.serial()); it != panels_.end())
     if (object* obj = it->second->find(editing_))
       if (auto* input = comp_of<ui_text_input_component>(*obj, "UiTextInputComponent"_key)) {
         input->composition.clear();
@@ -753,7 +753,7 @@ void ui_manager::text_changed(scene& sc, object& obj, ui_text_input_component& i
 }
 
 void ui_manager::edit_text(scene& sc, const ui_text_entry& entry, float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   object* obj = editing_ ? ps.find(editing_) : nullptr;
   auto* input = obj ? comp_of<ui_text_input_component>(*obj, "UiTextInputComponent"_key) : nullptr;
   if (!input || !input->interactable() || !visible_in_tree(*obj)) {
@@ -839,7 +839,7 @@ void ui_manager::edit_text(scene& sc, const ui_text_entry& entry, float dt) {
 }
 
 void ui_manager::measure_text_inputs(scene& sc, const ui_string_measurer& measure) {
-  auto it = panels_.find(&sc);
+  auto it = panels_.find(sc.serial());
   if (it == panels_.end() || !editing_)
     return;
   object* obj = it->second->find(editing_);
@@ -893,7 +893,7 @@ void ui_manager::measure_text_inputs(scene& sc, const ui_string_measurer& measur
 }
 
 void ui_manager::sync_text_inputs(scene& sc, const view_2d& base) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   text_area_.reset();
   for (object* obj : ps.ordered) {
     auto* input = comp_of<ui_text_input_component>(*obj, "UiTextInputComponent"_key);
@@ -984,7 +984,7 @@ void ui_manager::sync_text_inputs(scene& sc, const view_2d& base) {
 // ── Input prompts (DESIGN 6.12) ─────────────────────────────────────────────
 
 void ui_manager::sync_prompts(scene& sc) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   // The family and control shown for an action: the binding of the last
   // used device (keyboard for touch), else the first binding.
   auto prompt_for = [&](const std::string& action) -> std::pair<std::string, std::string> {
@@ -1041,7 +1041,7 @@ void ui_manager::sync_prompts(scene& sc) {
 
 void ui_manager::sync_tooltips(scene& sc, const view_2d& base, const ui_pointer& pointer, const element_list& all,
                                float dt) {
-  scene_panels& ps = *panels_[&sc];
+  scene_panels& ps = *panels_[sc.serial()];
   auto tooltip_text = [](object& o) {
     ui_interactable* w = widget_of(o);
     return w ? w->get_as<std::string>("tooltip"_key, std::string{}) : std::string{};
