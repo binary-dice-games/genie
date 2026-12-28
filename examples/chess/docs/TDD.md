@@ -1,0 +1,135 @@
+# Chess — Technical Design Document
+
+How [GDD.md](GDD.md) is built with the editor and scripts alone. Status:
+**draft, waiting for approval**.
+
+## 1. Overview
+
+The rules are a plain Python module that knows nothing about the scene. One
+`Match` script holds the state, checks moves and announces them; everything on
+screen (pieces, markers, history, captured pieces) only shows that state.
+
+**The list of moves is the state.** A game is the string of its moves
+(`e2e4 e7e5 g1f3`); replaying it gives the position, the history, the captured
+pieces and the result. So local and network games run the same code, and a
+player who joins needs only that string.
+
+Engine guides: [scripting](../../../docs/scripting.md),
+[networking](../../../docs/networking.md), [game UI](../../../docs/game_ui.md),
+[views](../../../docs/perspective.md), [animation](../../../docs/animation.md).
+
+## 2. Project settings
+
+- 1280 x 720; one world unit is one art pixel, shown at 2x.
+- 32-unit squares **(until the art is chosen)**: a board of 256 x 256.
+- No physics. Default port 27015. One startup package.
+- `"folders": ["../shared"]`, empty of chess assets: this is the first game.
+
+## 3. Scenes and layers
+
+| Scene | Purpose | Layers, back to front |
+|---|---|---|
+| `menu.scene` | Main menu, join, settings | Background, UI (screen space, `Index`) |
+| `game.scene` | Board, in-game UI, result | Board (flat), Markers (flat), Pieces (`YSort`), UI (screen space, `Index`) |
+
+Every scene has an `Ambient` light: sprites are black without one.
+
+## 4. Objects and prefabs
+
+| Object / prefab | Components | Scripts |
+|---|---|---|
+| `piece.prefab` | Pose, Sprite (`Upright`), pivot at the feet | `Piece` |
+| Board | One tilemap per board design, the chosen one visible | `Board` |
+| `marker.prefab` | Pose, Sprite (`Flat`) | |
+| Main Camera | Camera | `ViewControl` |
+| Match | NetworkComponent (`Server`) | `Match` |
+| `button.prefab` | UI rect, button, sprite, text | `ButtonSound` |
+| `settings_panel.prefab` | UI panel, used by both scenes | `SettingsPanel` |
+| Captured, History, Result, Promotion, Menu | UI panels and layouts | one script each |
+
+## 5. Scripts
+
+| Script | Responsibility |
+|---|---|
+| `chess/rules.py` | Position, legal moves, check, results, notation. No genie imports |
+| `match.py` | State, turn order, validation, network calls, start and rematch |
+| `board.py` | Clicks to squares, selection, markers |
+| `piece.py` | Slide, hop, capture and promotion of one piece |
+| `view_control.py` | Camera view, 2D/3D, turning the board |
+| `history.py`, `captured.py`, `result.py`, `promotion.py` | One panel each |
+| `main_menu.py`, `join_keypad.py`, `settings_panel.py` | Menu screens |
+| `sound.py` | Which sound for which event |
+
+`Match` publishes `position_changed`, `move_played` and `game_over` with
+`genie.publish`; the others subscribe and never change the state.
+
+**Clicks.** `on_click` of a piece hits its visible pixels, and its board square
+is known. For empty squares the click's ground point gives the square. Both are
+exact in every view, so there is no code per view.
+
+**Views.** Top/Isometric sets the camera's `view_pitch`; 2D/3D sets its
+`perspective` to 0 or about 0.3; turning the board sets `view_direction` to
+`North` or `South`. Zoom is set for each combination.
+
+**Settings.** `genie.settings` stores them; volumes and fullscreen are bound to
+the engine's own keys.
+
+## 6. Network
+
+| Step | Host | Client |
+|---|---|---|
+| Start | loads `game.scene`, calls `genie.multiplayer.host` | calls `connect` from the menu; the engine loads the host's scene |
+| Move | checks and appends it to the move string (a NetVar) | sends it with `@genie.rpc`; the host checks sender, turn and rules |
+| Leave | `peer_left`: the opponent forfeits | `session_ended`: back to the menu with the reason |
+
+- `Match` has two parts: a `ServerBehaviour` that owns the NetVars, and a
+  `Behaviour` on every app that turns changes into events.
+- A client's piece waits for the host's answer before it moves, so the two
+  boards never disagree. A third player is turned away.
+
+## 7. Input, animation, audio
+
+- **Input:** one map with the left button; the UI takes clicks first.
+- **Animation:** `result.animation` holds `white_wins`, `black_wins` and `draw`,
+  played by an `AnimationComponent` on the result panel. Pieces move with script
+  coroutines, since their targets change.
+- **Audio:** effects and two music loops, with cross-fades between scenes.
+
+## 8. Risks and engine gaps
+
+Checked first, in this order. A gap goes to the user, not into the engine.
+
+| Risk | Check |
+|---|---|
+| Finding checkmate must fit the 20 ms script limit | Time the worst known positions; if needed spread the work over frames |
+| PocketPy differs from Python | Test the rules in the engine, not only in Python |
+| Joining from a menu, and its failures | Two apps on one computer: success, wrong address, host leaving |
+| Host's address: scripts seem to have no way to read it | Look for one; else the host screen explains how to find it |
+| A long game may exceed a text NetVar | Send a 300-move game |
+| Art drawn from one angle may look wrong in another view | One piece in all four views, before drawing the rest |
+| MCP cannot send clicks | Test through `Match`'s methods; the user plays for feel |
+| No encryption, no connection through routers | State it: local network or an open port |
+
+## 9. Build order
+
+| # | Step | Result to check | Status |
+|---|---|---|---|
+| 1 | Project, risks of section 8 | Each answered in the notes | |
+| 2 | Rules | Known move counts (perft) and end positions pass | |
+| 3 | Board, pieces, camera | Start position in all four views | |
+| 4 | Selecting and moving | A local game to checkmate | |
+| 5 | Game UI | History, captured pieces, turn, promotion | |
+| 6 | Main menu, settings | Choices apply at once and are kept | |
+| 7 | Network | A whole game between two apps | |
+| 8 | Result screen, animation | Each result shows correctly | |
+| 9 | Sound and music | Every event is heard | |
+| 10 | Polish, packaged build | The checklist of the GDD | |
+
+## 10. Testing
+
+- **Rules:** move counts from published perft positions, and one position for
+  each special move and result, run in the engine's own interpreter.
+- **Match:** a scripted game to checkmate, local and between two apps.
+- **Views:** screenshots of the four combinations on both renderers.
+- **Smoke test:** each scene runs offscreen in `ctest`.
+- **By hand:** clicking, sound and pace, by the user.
