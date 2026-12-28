@@ -1549,23 +1549,44 @@ holds the software rasterizer.
 
 | Scene | Backend | Drawing before | after | Frame before | after |
 |---|---|---|---|---|---|
-| `st_4k_1atlas` | `sdl3_gl` | 11.4 | 2.3 | 41.0 | 29.5 |
-| `st_4k_4atlas` | `sdl3_gl` | 12.2 | 2.6 | 42.9 | 35.6 |
-| `st_20k_ysort` | `sdl3_gl` | 2.0 | 0.6 | 14.0 | 11.3 |
-| `st_lights16` | `sdl3_gl` | 1.3 | 0.3 | 17.8 | 15.1 |
+| `st_4k_1atlas` | `sdl3_gl` | 10.0 | 2.6 | 35.6 | 28.5 |
+| `st_4k_4atlas` | `sdl3_gl` | 11.6 | 2.6 | 41.1 | 28.7 |
+| `st_20k_ysort` | `sdl3_gl` | 2.8 | 0.6 | 16.3 | 11.0 |
+| `st_lights16` | `sdl3_gl` | 1.5 | 0.3 | 17.0 | 13.6 |
 | `st_shadow4` (median of 3) | `sdl3_gpu` | 1.2 | 0.4 | 5.3 | 4.0 |
 
-`genie_bench_sprites`, 10,000 visible sprites, ms per frame for the view:
+`genie_bench_sprites`, 10,000 visible items, ms per frame for the view (median of
+3 runs):
 
 | Case | Before | After |
 |---|---|---|
-| still | 26.4 | 5.6 |
-| animated | 30.2 | 5.6 |
-| directional | 32.3 | 5.5 |
-| directional, animated | 33.1 | 5.3 |
+| sprites, still | 23.0 | 4.3 |
+| sprites, animated | 23.3 | 4.4 |
+| sprites, directional | 25.3 | 4.4 |
+| sprites, directional and animated | 25.6 | 4.4 |
+| animated tiles | 3.1 | 3.2 |
+| particles | 2.8 | 3.0 |
 
-That is 0.55 us per visible sprite, against REN-3's target of 0.5. Nothing was
-measured on a real GPU, on Windows or in a browser.
+That is 0.44 us per visible sprite, within REN-3's target of 0.5. Particles are 6%
+slower. A sprite that moves costs 0.11 us more to index again, of about 1 us.
+
+Both builds ran with
+`GLIBC_TUNABLES=glibc.malloc.mmap_threshold=1073741824:glibc.malloc.trim_threshold=4294967296:glibc.malloc.top_pad=268435456`.
+Without it the benchmark also times glibc returning and fetching the memory of the
+mock renderer, which records every vertex: sprites then read 5.6 ms, and tiles seem
+to go from 3.2 to 4.4 ms although the engine does not spend more on them.
+
+Nothing was measured on a real GPU, on Windows or in a browser.
+
+Screenshots of 45 scenes on both backends, against the build before this work: 49 of
+90 are identical to the pixel. The others show things that move with the clock or by
+chance (idle characters, flames, the sun, particles, video, slimes); 15 of those pairs
+were looked at by eye, and nothing was missing, misplaced or in another
+order.
+
+Tests: 3,507 of 3,509 pass. The two failures also occur without this work:
+`SceneGrid.SnapsToTheNearestCellCentreOrCorner`, whose expectation for (16, 3) names
+the farther point, and `DemoPackagesRenderTest` on `sdl3_gl`, which passes in some runs.
 
 What was decided or came out differently:
 
