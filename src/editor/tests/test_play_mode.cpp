@@ -97,6 +97,23 @@ TEST_F(PlayModeTest, ASimulatingSessionStaysDirtySoFramesContinue) {
   }
 }
 
+// Play, Pause, Step and Stop may come from an MCP client while the editor is
+// idle: with no input to cause a frame, each must ask for one itself.
+TEST_F(PlayModeTest, EveryStateChangeRequestsAFrame) {
+  auto& em = *gs_->editor_manager;
+  em.enter_edit_mode(*gs_);
+  const auto requests_frame = [&](void (genie::editor_manager::*change)(genie::context&)) {
+    gs_->dirty.store(0);
+    (em.*change)(*gs_);
+    return gs_->dirty.load() > 0;
+  };
+  EXPECT_TRUE(requests_frame(&genie::editor_manager::play));
+  EXPECT_TRUE(requests_frame(&genie::editor_manager::pause));
+  EXPECT_TRUE(requests_frame(&genie::editor_manager::step)) << "already paused";
+  EXPECT_TRUE(requests_frame(&genie::editor_manager::play)) << "resume";
+  EXPECT_TRUE(requests_frame(&genie::editor_manager::stop));
+}
+
 TEST_F(PlayModeTest, EditModeFreezesThePlayRunsAndStopRestores) {
   gs_->editor_manager->enter_edit_mode(*gs_);
   frames(6);

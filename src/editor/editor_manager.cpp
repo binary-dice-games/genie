@@ -505,9 +505,17 @@ uint64_t editor_manager::rename_requests() const {
 
 namespace {
 
+/// The render loop only draws a dirty session, and only a drawn frame
+/// simulates: a change made without any input (an MCP client, an idle editor)
+/// must ask for one itself.
+void request_simulation_frame(context& ctx) {
+  ctx.dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+}
+
 void set_simulation(context& ctx, context::simulation_state st) {
   ctx.simulation.store(static_cast<int32_t>(st), std::memory_order_release);
   ctx.simulation_clock_reset.store(true, std::memory_order_release);
+  request_simulation_frame(ctx);
 }
 
 } // namespace
@@ -595,6 +603,7 @@ void editor_manager::step(context& ctx) {
   if (current_play_state(ctx) == play_state::playing)
     set_simulation(ctx, context::simulation_state::paused);
   ctx.pending_steps.fetch_add(1, std::memory_order_acq_rel);
+  request_simulation_frame(ctx); // already paused: the state did not change
   if (event_manager_)
     event_manager_->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
 }
