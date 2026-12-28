@@ -5,7 +5,7 @@ and what was changed. It started from one observation: in the Prefabs demo with
 2,000 coins, **Other** in the Performance panel's memory bar grows for as long
 as the scene runs.
 
-**Status: implemented**, except the bison change of section 6.
+**Status: implemented**; section 6 lists what was left as it is.
 
 ## 1. Summary
 
@@ -47,14 +47,14 @@ monitor names (1,024), log (5,000 entries).
 
 ### 3.1 MEM-2: an index entry per object ever spawned
 
-`bison::dynamic` keeps a hash index from key to field. `erase()` keeps the
-key's slot, because the table has no way to remove one. Spawned objects are
+`bison::dynamic` keeps a hash index from key to field, and `erase()` kept the
+key's slot in it. Spawned objects are
 stored under `<name>#<id>`, a key that is never used again, so the index of a
 layer's `"objects"` (or a parent's `"children"`) doubled again and again.
 
-`remove_collection_entry()` now also calls `dynamic::clear()` when the
-collection has no numeric entries: that erases nothing and drops the index,
-which refills on use. All of genie's named collections go through that helper.
+Fixed in bison: `field_index::forget()` frees the slot, moving back the entries
+that were probed past it. This also covers collections with numeric keys, such
+as the Log panel's rows, which kept 16 to 32 bytes per line ever logged.
 
 ### 3.2 MEM-1: script garbage
 
@@ -118,11 +118,6 @@ being copied into every instance.
 
 ## 6. Left open
 
-- **bison (needs approval):** `field_index::forget()` should let a slot go, for
-  instance by rebuilding the table when most slots are dead. It would make the
-  `clear()` of section 3.1 unnecessary and also cover collections with numeric
-  keys, where genie cannot use it: the Log panel's rows keep 16 to 32 bytes per
-  line ever logged.
 - **wish:** `form::remove_objects_at()` does not erase from `context::objects`
   (section 2), so every form has to. Its static caches of table and text
   editor state are keyed by widget id and never shrink; genie uses few ids.
