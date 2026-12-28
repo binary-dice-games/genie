@@ -194,7 +194,7 @@ Mutating (each = one undo step; all require edit mode, accept
 |---|---|---|
 | `create_scene` | `name`, `layers?` (default one "Default") | `create_scene_command`; becomes active when `activate` is true |
 | `create_object` | `scene?`, `layer`, `parent?`, `name`, `class?`, `transform?` ({position, rotation, scale}), `components?` ([{class, fields}]), `fields?`, `select?` | One call yields a fully configured object: create + add components + set fields, grouped |
-| `set_fields` | `object`, `component?`, `fields` ({key: value}) | One `set_field_command` per field, grouped; validates against Range/Enum |
+| `set_fields` | `object`, `component?`, `fields` ({key or path: value}) | One `set_field_command` per field, grouped; validates against Range/Enum |
 | `set_transform` | `object`, `position?`, `rotation?`, `scale?`, `space?` (`local`/`world`) | Goes through `call_method_command` on `PoseComponent` setters (they dirty the layer quad-tree; raw field writes do not) |
 | `set_asset_fields` | `asset`, `class`, `fields` | `set_asset_field_command` per field |
 | `add_component` / `remove_component` | `object`, `class` (+`fields?` on add) | |
@@ -295,7 +295,10 @@ All are edit tools (one undo step, refused in play mode).
 | `ColorField` | `[r, g, b, a]` floats 0..1, or `"#RRGGBB[AA]"` |
 | `dynamic_ptr` with `DropTarget` (asset reference) | asset path string, e.g. `"textures/pirates/ship.atlas#hull"`; resolved via `asset_manager->load()` exactly as an Inspector drop (same code path, so the result is the same `dynamic_ptr`) |
 | `std::vector<T>` / curve fields | JSON arrays; `ParticleCurve` as array of `[t, v]` |
-| `Hidden` fields | omitted from `describe_class`/`get_object` unless `include_hidden`; writes allowed only if the class lists the field as agent-writable (default: refused) |
+| `dynamic_ptr` with `NestedData` (`src/scene/nested_data.hpp`: script slots, post effects, shader parameters, UI options) | array or object, described as `list`/`dict`. `"<field>.<entry>..."` names one value inside: the tool stores a changed copy of the whole field, so it stays one undoable `set_field_command`. Without a prototype the present value's type decides, else the JSON's; key values are `{"object": id}` or `{"key": name}` |
+| other nested `dynamic_ptr` (tilemap chunks, child collections) | `"<object>"`; not writable |
+| `"<field>_binding"` (spec 44 section 8.2; no prototype declares these) | the binding's text, checked with `parse_ui_binding()`; shown by `get_object` when set |
+| `Hidden` fields | omitted from `describe_class`/`get_object` unless `include_hidden`, except references and `NestedData`; writable by name |
 
 Writes validate `Range` (reject, never clamp silently) and unknown keys
 (`unknown_field` with suggestions). Reads emit the same shapes so a value

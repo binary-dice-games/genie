@@ -442,6 +442,51 @@ TEST_F(RenderViewportDeferredTest, GeometryPipelineUsesCoverageBlend) {
   sa.stop();
 }
 
+// ── Camera background ────────────────────────────────────────────────────────
+
+/// @brief Whether the window's draw list has a vertex of colour @p col.
+bool window_draws_color(ImU32 col) {
+  const ImDrawList* dl = ImGui::GetWindowDrawList();
+  return std::any_of(dl->VtxBuffer.begin(), dl->VtxBuffer.end(), [&](const ImDrawVert& v) { return v.col == col; });
+}
+
+TEST_F(RenderViewportDeferredTest, TheGameViewPaintsTheCameraBackgroundWithoutPostEffects) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  auto lyr = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+  add_perspective_camera(*lyr, 0.0f);
+  auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+  sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  sc->save("background.bin", gs->resource_dir);
+  auto loaded = gs->scene_manager->load("background.bin", "BackgroundScene"_key);
+  ASSERT_NE(loaded, nullptr);
+  genie::camera_component* cam = nullptr;
+  loaded->for_each_component<genie::camera_component>("CameraComponent"_key,
+      [&](genie::layer&, genie::object&, genie::camera_component& c) { cam = &c; });
+  ASSERT_NE(cam, nullptr);
+  (*cam)["background_color"_key] = std::vector<float>{0.2f, 0.4f, 0.6f, 1.0f};
+
+  auto draws_background = [&](bool game_view, float exposure) {
+    (*cam)["exposure"_key] = exposure;
+    auto vp = make_deferred_viewport(200, 200, "BackgroundScene");
+    (*vp)["game_view"_key] = game_view;
+    mock_deferred_renderer renderer;
+    bool drawn = false;
+    in_frame([&] {
+      genie::render_viewport(renderer, *vp, *gs);
+      drawn = window_draws_color(ImGui::GetColorU32(ImVec4(0.2f * exposure, 0.4f * exposure, 0.6f * exposure, 1.0f)));
+    });
+    return drawn;
+  };
+  EXPECT_TRUE(draws_background(true, 1.0f));
+  EXPECT_TRUE(draws_background(true, 0.5f)) << "tinted like the scene over it";
+  EXPECT_FALSE(draws_background(false, 1.0f)) << "the Scene view keeps the editor's own background";
+  (*cam)["clear_flags"_key] = "DontClear"_key;
+  EXPECT_FALSE(draws_background(true, 1.0f));
+  sa.stop();
+}
+
 // ── Debug view (editor_manager::viewport_debug_view) ─────────────────────────
 //
 // Relies on the pass ordering the test above just proved: group 1 (the
@@ -2031,7 +2076,7 @@ TEST_F(RenderViewportDeferredTest, ASceneThumbnailIsItsSmallestPreviewMadeSquare
   const auto source = gs->resource_dir / "source";
   std::filesystem::create_directories(source / "scenes");
   std::ofstream(source / "scenes/wide.thumbnail.png") << "png";
-  gs->asset_manager->set_source_dir(source.string());
+  gs->asset_manager->set_source_dir(source);
   gs->thumbnails->request_preview("scenes/wide.scene");
   run();
   EXPECT_FALSE(std::filesystem::exists(thumbnail));

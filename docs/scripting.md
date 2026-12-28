@@ -248,11 +248,14 @@ they can only reach what genie hands them:
 - **No `open`, `exec`, `eval`, `compile` or `input`.** Files and network go
   through `genie.storage`, `genie.assets` and `genie.net` only.
 - **Limits** (`genie.json`, `scripting.*`): `callback_ms` (20) per callback,
-  `frame_ms` (50) for all scripts per frame, `heap_mb` (64) per session,
+  `frame_ms` (50) for all scripts per frame, `load_ms` (1000) to load one
+  script with its imports, `heap_mb` (64) per session,
   `max_coroutines`/`max_subscriptions` (64) per script, `storage_kb`
   (1024). A script that raises, runs out of time (an endless loop) or out
   of memory is stopped ("faulted") with its traceback in the Log panel and
-  the Inspector; other scripts keep running. Catching `TimeoutError` does
+  the Inspector; other scripts keep running. The time the engine takes to
+  open a network session (`genie.multiplayer.host`/`connect`) does not
+  count. Catching `TimeoutError` does
   not help: the script is stopped again on its next line.
 
 ## PocketPy is not CPython

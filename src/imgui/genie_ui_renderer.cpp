@@ -546,8 +546,15 @@ void composite_image(
     render_world_neighbours(f.r, f.s, f.sc, at_cursor, /*behind=*/true, ImGui::GetWindowDrawList());
   }
 #endif // GENIE_PLAYER_ONLY
+  // The game camera's background, tinted like the scene over it. A chain's
+  // compose pass painted it already.
+  ImVec4 background(0, 0, 0, 0);
+  if (f.camera.found && f.camera.clears && !f.plan->runs) {
+    const ImVec4& b = f.camera.background;
+    background = ImVec4(b.x * tint_col.x, b.y * tint_col.y, b.z * tint_col.z, b.w);
+  }
   ImGui::ImageWithBg(
-      composite_tex, ImVec2(float(f.width), float(f.height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+      composite_tex, ImVec2(float(f.width), float(f.height)), ImVec2(0, 0), ImVec2(1, 1), background, tint_col);
   if (f.game_view) {
     f.gs.game_view_width.store(int32_t(ImGui::GetItemRectMax().x - ImGui::GetItemRectMin().x));
     f.gs.game_view_height.store(int32_t(ImGui::GetItemRectMax().y - ImGui::GetItemRectMin().y));

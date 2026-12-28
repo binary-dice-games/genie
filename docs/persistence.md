@@ -115,7 +115,8 @@ Script: `projects/demo/assets/scripts/demos/persistence.py`.
 ## Files and settings
 
 Saves are `<slot>.save` (with a `.bak` of the previous one), next to
-`genie.storage`'s `storage.json`:
+`genie.storage`'s `storage.json` and the player's settings, `settings.json`
+(`genie.settings`):
 
 | Run | Save directory |
 |-----|----------------|

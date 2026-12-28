@@ -131,6 +131,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   save_manager = save_manager::instantiate(scene_manager, scene_loader, event_manager, resource_dir);
+  // Before anything reads it: the player's settings below live there too.
+  if (!save_dir.empty())
+    save_manager->set_directory(save_dir);
   save_manager->set_global_seed(genie::config::get_as<std::string>("persistence.global_scene", std::string{}));
   save_manager->reset_globals_now(); // the global tree (spec/43_persistence section 3.1)
 #ifndef GENIE_PLAYER_ONLY

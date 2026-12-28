@@ -318,12 +318,13 @@ void server::on_session_created(wish::context& s) {
     if (it != lp->end())
       sync_ctx = it->second;
   }
+  // Save games and player settings (spec/43_persistence section 5.2): the
+  // project's .genie/ in the editor, the per-user data directory in a game
+  // run. Before attach_managers(), which reads the settings.
+  const project* proj = project_ ? &*project_ : nullptr;
+  static_cast<context&>(s).save_dir = save_directory_for(proj, editor_mode_, s.resource_dir);
   static_cast<context&>(s).attach_managers(sync_ctx);
-  // Save games (spec/43_persistence section 5.2): the project's .genie/ in
-  // the editor, the per-user data directory in a game run.
   if (auto& sm = static_cast<context&>(s).save_manager) {
-    const project* proj = project_ ? &*project_ : nullptr;
-    sm->set_directory(save_directory_for(proj, editor_mode_, s.resource_dir));
     if (proj && editor_mode_ &&
         genie::config::get_as<std::string>("persistence.dir", std::string{})
             .empty())

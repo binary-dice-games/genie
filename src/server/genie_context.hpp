@@ -159,6 +159,10 @@ class context : public wish::context {
   /// Session-scoped singleton: saving and loading game progress and the
   /// global tree (spec/43_persistence).
   save_manager_ptr save_manager;
+  /// Where this session's saves, `storage.json` and `settings.json` live
+  /// (save_directory_for()). The owner sets it before attach_managers();
+  /// empty: the save manager's default, inside `resource_dir`.
+  std::filesystem::path save_dir;
   /// Saves the music track (spec/43_persistence section 6.5); kept alive
   /// here, `save_manager` holds it weakly.
   std::shared_ptr<save_participant> music_participant;

@@ -6,9 +6,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using bdg::genie::script_limits;
@@ -381,4 +383,54 @@ TEST(Sandbox, SurfaceMatchesSnapshot) {
       "unicodedata",
       "vmath"};
   EXPECT_EQ(vm->module_names(), modules);
+}
+
+// ── Loading and slow engine work ─────────────────────────────────────────────
+
+TEST(LoadBudget, LoadingAScriptHasItsOwnLimit) {
+  script_limits limits;
+  limits.callback_ms = 1;
+  limits.frame_ms = 5;
+  limits.load_ms = 5000;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  const char* slow = "n = 0\nfor i in range(300000):\n  n += i\n";
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__").timed_out) << "too much for a callback";
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__", script_vm::budget::load).ok);
+  vm->begin_frame();
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__", script_vm::budget::load).ok);
+  EXPECT_GT(vm->frame_budget_remaining_ms(), 4.0) << "not taken from the frame";
+}
+
+TEST(LoadBudget, AnEndlessLoopWhileLoadingStillEnds) {
+  script_limits limits;
+  limits.load_ms = 50;
+  auto vm = make_vm(limits);
+  EXPECT_TRUE(vm->exec("while True: pass", "<t>", "__main__", script_vm::budget::load).timed_out);
+}
+
+
+TEST(LimitsPause, EngineWorkCountsNeitherForTheCallbackNorForTheFrame) {
+  script_limits limits;
+  limits.callback_ms = 100;
+  limits.frame_ms = 200;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  {
+    script_vm::entry e(*vm);
+    {
+      script_vm::limits_pause pause(*vm);
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+    EXPECT_TRUE(vm->exec("x = 1", "<t>").ok) << "the callback still has its budget";
+    // And the budget is still one: it runs out.
+    EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
+  }
+  EXPECT_GT(vm->frame_budget_remaining_ms(), 0.0);
+}
+
+TEST(LimitsPause, OutsideAnEntryNothingHappens) {
+  auto vm = make_vm();
+  { script_vm::limits_pause pause(*vm); }
+  EXPECT_TRUE(vm->exec("x = 1", "<t>").ok);
 }

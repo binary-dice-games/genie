@@ -1029,7 +1029,7 @@ VM: scripts write it whole with `save()`, so the engine cannot write keys
 into it without racing the scripts. Player settings therefore live in a
 small C++ `settings_store` per session
 (`src/persistence/settings_store.hpp`; `settings.json` next to the save
-slots, JSON because it is player data, not a baked resource), read by
+slots, spec 43 section 5.2, JSON because it is player data, not a baked resource), read by
 bindings and engine appliers and exposed to scripts as `genie.settings`
 (`get`, `set`, `keys`). It is written a short time after the last change
 and on shutdown. A key the player never set reads the engine's current

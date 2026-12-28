@@ -160,7 +160,20 @@ Editing (each call is **one undo step**, labelled `AI: <label>`):
 `set_fields`, `set_transform`, `add_component`, `remove_component`, `duplicate_object` (`copies`, `offset`,
 `name_pattern`), `reparent_object`, `delete_objects`, `set_asset_fields`, and
 `batch` — several operations as one atomic undo step (all rolled back if one
-fails; later operations may use earlier results as `"$0.id"`).
+fails; later operations may use earlier results as `"$0.id"`). New objects and
+copies go last among their siblings (`sibling_order`), so they are drawn in the
+order they were made.
+
+`fields` maps a field's name to its value. Two forms go beyond plain values:
+
+- **Lists and dicts.** Fields that `describe_class` gives the type `list` or
+  `dict` (script `slots`, camera `post_effects`, sprite `shader_params`, a
+  selector's `options`) take a whole array or object, or one value by its path:
+  `{"slots.0.params.speed": 2.5}`. An index one past the end appends an entry.
+  Object references inside them are `{"object": id}`.
+- **Data bindings** of Game UI components: `"<field>_binding"` ties a field to a
+  source, as in `{"value_binding": "{{settings:audio.music_volume}}"}`. An empty
+  string removes the binding.
 
 Prefabs ([prefabs.md](prefabs.md)), each one undo step: `instantiate_prefab`,
 `create_prefab`, `apply_prefab_overrides`, `revert_prefab_overrides`,

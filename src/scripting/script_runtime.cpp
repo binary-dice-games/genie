@@ -1016,7 +1016,7 @@ struct script_runtime::impl
 #endif
     });
     registry()[vm->index()] = this;
-    script_vm::entry e(*vm);
+    script_vm::entry e(*vm, script_vm::budget::load);
     internal = py_newmodule("_genie");
     script_bridge::install(internal, this);
     install_natives();
@@ -1159,7 +1159,8 @@ struct script_runtime::impl
         static_cast<int>(
             fresh->revision + 1000 * static_cast<int>(next_handle % 1000)));
     fresh->module_name = name;
-    script_result r = vm->exec(asset->source(), path, fresh->module_name);
+    script_result r = vm->exec(
+        asset->source(), path, fresh->module_name, script_vm::budget::load);
     fresh->ok = r.ok;
     fresh->error = r.error;
     if (!r.ok)
@@ -3279,6 +3280,8 @@ struct script_runtime::impl
       if (mode != "client_server" && mode != "p2p")
         return ValueError("mode must be 'client_server' or 'p2p'");
       try {
+        // Opens a socket and reads the scene's file.
+        const script_vm::limits_pause pause{*current()->vm};
         nm->host(static_cast<uint16_t>(port), mode == "p2p" ? net_mode::p2p : net_mode::client_server);
       } catch (const std::exception& ex) {
         return RuntimeError("%s", ex.what());
@@ -3297,6 +3300,8 @@ struct script_runtime::impl
       if (port < 0 || port > 65535)
         return ValueError("port out of range");
       try {
+        // May look the host's name up.
+        const script_vm::limits_pause pause{*current()->vm};
         nm->connect(py_tostr(py_arg(0)), static_cast<uint16_t>(port));
       } catch (const std::exception& ex) {
         return RuntimeError("%s", ex.what());

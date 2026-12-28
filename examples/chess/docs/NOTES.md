@@ -101,8 +101,9 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Learned:**
   - `Flat` and `Upright` are all that is needed for one set of images to work
     from every side.
-  - The camera's `background_color` shows only with post effects on. A large
-    dark sprite, *Table*, lies under the board instead.
+  - A large dark sprite, *Table*, lies under the board: when this was made, the
+    camera's `background_color` showed only with post effects on. It now always
+    shows, so a plain colour needs no sprite.
   - Every scene needs an `Ambient` light, or its sprites are black.
 
 ## Step 5: selecting and moving
@@ -135,8 +136,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
   - One event for each button name keeps the buttons free of any knowledge of
     the game, and a script can listen to buttons of any panel.
   - The widest text decides a column: `Qxa8=R+` needs more room than `e4`.
-  - Objects made by an agent through MCP all get `sibling_order` 0 and are drawn
-    in any order. Set it, or drag them in the Hierarchy.
+  - Objects are drawn in the order they were made. To change it, drag them in
+    the Hierarchy or set `sibling_order`.
 
 ## Step 7: main menu and settings
 
@@ -161,8 +162,6 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Learned:**
   - Because the list of moves is the whole state, the network needed almost no
     code of its own, and a joiner is always up to date.
-  - `genie.multiplayer.host()` reads the whole scene and takes longer than the
-    20 ms a script may use. The project's `scripting.callback_ms` is 100.
 
 ## Step 9: the result
 
@@ -186,8 +185,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
 ## Playing it without hands
 
 `tests/play.py` clicks through whole games by the MCP tool `send_input` and
-reads the texts on the screen: checkmate, stalemate, network. It runs with
-`ctest -R example_chess`.
+reads the texts on the screen: checkmate, stalemate, network, settings that
+survive a restart. It runs with `ctest -R example_chess`.
 
 ## Engine issues found
 
@@ -199,8 +198,9 @@ reads the texts on the screen: checkmate, stalemate, network. It runs with
 | Assets that fail to bake when a project opens are not in `get_log` | `build_packages` returns the errors | Yes, fixed |
 | A script that ran out of time inside a `try` hung the game | | Yes, fixed |
 | Player input could not be sent through MCP | | Yes, added: `send_input`, `send_action` |
-| `create_object` over MCP leaves `sibling_order` at 0 | Set it with `set_fields` | Yes |
-| MCP cannot set nested fields (`slots`, `params`) or data bindings | Set them in the Inspector or in the saved file | Yes |
-| The camera's `background_color` shows only with post effects | A large sprite behind everything | Yes |
-| `genie.multiplayer.host()` takes longer than a script's 20 ms | `scripting.callback_ms` 100 | Yes |
-| Player settings are saved in the project's `resources/`, not in the user's folder | None | Yes |
+| `create_object` over MCP leaves `sibling_order` at 0 | Set it with `set_fields` | Yes, fixed |
+| MCP cannot set nested fields (`slots`, `params`) or data bindings | Set them in the Inspector or in the saved file | Yes, fixed |
+| The camera's `background_color` shows only with post effects | A large sprite behind everything | Yes, fixed |
+| `genie.multiplayer.host()` takes longer than a script's 20 ms | `scripting.callback_ms` 100, removed again | Yes, fixed |
+| Player settings are saved in the project's `resources/`, not in the user's folder | None | Yes, fixed |
+| On a busy computer a script could run out of its 20 ms while loading, which left it half loaded for every other script | `scripting.callback_ms` 100 | Yes, fixed: loading has its own limit |

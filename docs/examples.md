@@ -43,7 +43,7 @@ A `genie.project` manifest:
 ```
 
 `"organization"` and `"name"` name the player's per-user data folder, where
-save games go ([persistence.md](persistence.md)). `"settings"` uses the same
+save games and settings go ([persistence.md](persistence.md)). `"settings"` uses the same
 keys as `genie.json` (below). Precedence:
 command-line flag > `--config` file > project settings > built-in default.
 

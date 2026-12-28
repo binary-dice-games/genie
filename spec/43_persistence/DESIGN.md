@@ -267,8 +267,11 @@ A slot is a name matching `[A-Za-z0-9_-]{1,64}`; its file is
 | browser (any mode) | `/genie/saves/` on an IDBFS mount, synced after each write and delete |
 
 `persistence.dir` overrides it. `genie.storage` (spec 23 section 9.3) moves
-its `storage.json` to the same directory, so settings and saves live
-together.
+its `storage.json` to the same directory, and `settings.json` (spec 44
+section 8.2) is there too, so settings and saves live together. The owner
+of a session decides the directory before the managers exist
+(`context::save_dir`, set by `server::on_session_created()`), because the
+settings are read while they are attached.
 
 ### 5.3 Compatibility
 

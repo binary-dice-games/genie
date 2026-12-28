@@ -23,8 +23,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 - 1280 x 720; one world unit is one art pixel, shown at 2x.
 - 32-unit squares: a board of 256 x 256.
 - No physics. Default port 27015. One startup package.
-- `net.max_peers` 2. `scripting.callback_ms` 100 instead of 20: hosting reads
-  the whole scene inside one call, which takes longer than 20 ms.
+- `net.max_peers` 2.
 - `"folders": ["../shared"]`, empty of chess assets: this is the first game.
 
 ## 3. Scenes and layers

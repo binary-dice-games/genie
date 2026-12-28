@@ -14,6 +14,7 @@
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
 #include "src/scene/layer.hpp"
+#include "src/scene/nested_data.hpp"
 #include "src/scene/object.hpp"
 
 #include <algorithm>
@@ -629,6 +630,7 @@ void register_sprite_component() {
                             "shader changes (same-named values carry over)."),
           attr<Category>("Surface"), attr<Order>(4),
           attr<Hidden>(), // the Inspector draws one row per parameter
+          attr<NestedData>(NestedData::shape::dict, /*vectors=*/true),
           attr<NotAnimatable>()});
   proto->addField(
       "shader_textures"_rkey,
@@ -638,6 +640,7 @@ void register_sprite_component() {
           attr<Description>("One texture path per extra texture the shader declares; empty binds white."),
           attr<Category>("Surface"), attr<Order>(5),
           attr<Hidden>(),
+          attr<NestedData>(NestedData::shape::dict),
           attr<NotAnimatable>()});
   proto->addMethod(
       "set_image"_rkey,

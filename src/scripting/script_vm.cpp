@@ -391,7 +391,8 @@ void script_vm::set_print_sink(print_sink sink) {
 script_result script_vm::exec(
     std::string_view source,
     std::string_view filename,
-    std::string_view module) {
+    std::string_view module,
+    budget b) {
   if (source.size() > limits_.max_source_bytes) {
     return {
         false,
@@ -402,7 +403,7 @@ script_result script_vm::exec(
   if (module != "__main__" && !valid_module_path(module)) {
     return {false, false, "invalid module name '" + std::string{module} + "'"};
   }
-  entry e(*this);
+  entry e(*this, b);
   std::string src{source};
   std::string file{filename};
   py_GlobalRef mod = module_ref(module);
@@ -572,9 +573,30 @@ std::int64_t script_vm::take_paused_ns() {
 
 #endif
 
+// ── limits_pause ─────────────────────────────────────────────────────────────
+
+script_vm::limits_pause::limits_pause(script_vm& vm) : vm_(vm), started_ns_(steady_ns()) {
+  const std::int64_t deadline = g_deadline_ns[vm_.index_].load();
+  if (vm_.depth_ == 0 || deadline <= started_ns_)
+    return; // no limit runs, or it is already over: let it end the script
+  remaining_ns_ = deadline - started_ns_;
+  g_deadline_ns[vm_.index_] = 0;
+  py_watchdog_end();
+}
+
+script_vm::limits_pause::~limits_pause() {
+  if (remaining_ns_ == 0)
+    return;
+  const std::int64_t now = steady_ns();
+  vm_.entry_start_ns_ += now - started_ns_; // the frame budget ignores it
+  g_deadline_ns[vm_.index_] = now + remaining_ns_;
+  genie_pk_clock_reset();
+  py_watchdog_begin(std::max<py_i64>(1, static_cast<py_i64>(std::ceil(remaining_ns_ / 1e6))));
+}
+
 // ── entry ────────────────────────────────────────────────────────────────────
 
-script_vm::entry::entry(script_vm& vm) : vm_(vm) {
+script_vm::entry::entry(script_vm& vm, budget b) : vm_(vm), budget_(b) {
   vm_mutex().lock();
   previous_vm_ = py_currentvm();
   if (previous_vm_ != vm_.index_) {
@@ -583,9 +605,11 @@ script_vm::entry::entry(script_vm& vm) : vm_(vm) {
   genie_pk_alloc_set_vm(vm_.index_);
   outermost_ = vm_.depth_++ == 0;
   if (outermost_) {
-    double budget_ms = std::min<double>(
-        vm_.limits_.callback_ms,
-        std::max(0.0, vm_.frame_budget_remaining_ms()));
+    double budget_ms = budget_ == budget::load
+        ? vm_.limits_.load_ms
+        : std::min<double>(
+              vm_.limits_.callback_ms,
+              std::max(0.0, vm_.frame_budget_remaining_ms()));
     vm_.entry_start_ns_ = steady_ns();
     genie_pk_clock_reset();
     g_timed_out[vm_.index_] = false;
@@ -600,8 +624,9 @@ script_vm::entry::~entry() {
   if (outermost_) {
     py_watchdog_end();
     g_deadline_ns[vm_.index_] = 0;
-    vm_.frame_used_ms_ +=
-        static_cast<double>(steady_ns() - vm_.entry_start_ns_) / 1e6;
+    if (budget_ != budget::load)
+      vm_.frame_used_ms_ +=
+          static_cast<double>(steady_ns() - vm_.entry_start_ns_) / 1e6;
   }
   --vm_.depth_;
   if (previous_vm_ != vm_.index_) {

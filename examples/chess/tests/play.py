@@ -1,7 +1,7 @@
 """Plays the game like a person: real clicks in real windows, sent through the
 MCP server (docs/mcp.md, `send_input`), and reads the texts on the screen.
 
-    python3 play.py <genie app> <project folder> <local|draw|network> [renderer]
+    python3 play.py <genie app> <project folder> <local|draw|network|settings> [renderer]
 
 Exits with 0 when everything went as expected, 1 when not, and 77 when this
 computer cannot open the renderer. With GENIE_CHESS_SHOTS set to a folder the
@@ -26,7 +26,8 @@ WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 # Buttons of the scenes in the pixels of the 1280 x 720 window.
 BUTTONS = {
     'Local Game': (640, 265), 'Host Game': (640, 322), 'Join Game': (640, 378),
-    'Rematch': (532, 640), 'Address': (640, 320), 'Connect': (532, 484),
+    'Rematch': (532, 640), 'Address': (640, 320), 'Connect': (532, 484), 'Settings': (640, 434),
+    'Next Board': (736, 216),
 }
 
 
@@ -43,13 +44,11 @@ def free_port():
 class Game:
     """One running game."""
 
-    def __init__(self, name, app, project, renderer):
+    def __init__(self, name, app, project, renderer, folder=None):
         self.name = name
         self.port = free_port()
-        self.folder = tempfile.mkdtemp(prefix='chess_' + name + '_')
-        # Settings of its own: neither the player's nor the other game's.
-        with open(os.path.join(self.folder, 'genie.json'), 'w') as f:
-            json.dump({'persistence': {'dir': os.path.join(self.folder, 'saves')}}, f)
+        # The player's own folder: neither yours nor the other game's.
+        self.folder = folder or tempfile.mkdtemp(prefix='chess_' + name + '_')
         self.log = open(os.path.join(self.folder, 'log'), 'w+', errors='replace')
         env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder)
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
@@ -213,20 +212,40 @@ def network(start):
     host.says('RematchNote', 'Your opponent is gone', 30)
 
 
+def settings(start):
+    """A changed board is saved in the player's folder and is there next time."""
+    game = start('settings')
+    game.press('Settings')
+    before = game.text('BoardName')
+    game.press('Next Board')
+    game.until(lambda: game.text('BoardName') != before, 'another board')
+    changed = game.text('BoardName')
+    saved = lambda: [os.path.join(folder, name) for folder, _, names in os.walk(game.folder) for name in names
+                     if name == 'settings.json']
+    game.until(saved, 'the settings to be saved in ' + game.folder)
+    game.process.kill()
+    game.process.wait()
+    again = start('again', game.folder)
+    again.press('Settings')
+    again.says('BoardName', changed)
+    time.sleep(1)       # the panel fades in
+    again.picture('settings')
+
+
 def main():
     app, project, name = sys.argv[1:4]
     renderer = sys.argv[4] if len(sys.argv) > 4 else 'sdl3_gl'
     games = []
 
-    def start(title):
+    def start(title, folder=None):
         # In the list before it runs, so that a failed start is closed too.
         game = Game.__new__(Game)
         games.append(game)
-        game.__init__(title, os.path.abspath(app), os.path.abspath(project), renderer)
+        game.__init__(title, os.path.abspath(app), os.path.abspath(project), renderer, folder)
         return game
 
     try:
-        {'local': local, 'draw': draw, 'network': network}[name](start)
+        {'local': local, 'draw': draw, 'network': network, 'settings': settings}[name](start)
         for game in games:
             game.check_log()
         print('ok')

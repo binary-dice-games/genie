@@ -43,6 +43,8 @@ script_limits script_limits::from_config() {
       1, config::get_as<int32_t>("scripting.callback_ms", l.callback_ms));
   l.frame_ms =
       std::max(1, config::get_as<int32_t>("scripting.frame_ms", l.frame_ms));
+  l.load_ms =
+      std::max(1, config::get_as<int32_t>("scripting.load_ms", l.load_ms));
   l.heap_bytes = static_cast<std::int64_t>(std::max(
                      4, config::get_as<int32_t>("scripting.heap_mb", 64)))
       << 20;

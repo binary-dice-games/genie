@@ -13,6 +13,7 @@
 #include "src/scene/field_codec.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/server/genie_context.hpp"
@@ -221,6 +222,96 @@ TEST_F(McpTest, SetFieldsValidatesAndUndoes) {
   EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["SpriteComponent"]["width"], 99.0);
   ok("undo");
   EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["SpriteComponent"]["width"], 32.0);
+}
+
+TEST_F(McpTest, NewObjectsAreDrawnInTheOrderTheyWereMade) {
+  ok("create_scene", {{"name", "S"}});
+  auto order = [&](const json& id) {
+    return ok("get_object", {{"object", id}, {"include_hidden", true}})["fields"]["sibling_order"].get<int>();
+  };
+  const json a = ok("create_object", {{"name", "A"}})["id"];
+  const json b = ok("create_object", {{"name", "B"}})["id"];
+  EXPECT_EQ(order(a), 0);
+  EXPECT_EQ(order(b), 1);
+  const json c = ok("create_object", {{"name", "C"}, {"parent", a}})["id"];
+  const json d = ok("create_object", {{"name", "D"}, {"parent", a}})["id"];
+  EXPECT_EQ(order(c), 0) << "counted among its own siblings";
+  EXPECT_EQ(order(d), 1);
+  const json copies = ok("duplicate_object", {{"object", a}, {"copies", 2}})["ids"];
+  EXPECT_EQ(order(copies[0]), 2);
+  EXPECT_EQ(order(copies[1]), 3);
+
+  // An explicit order wins, and undo/redo keep the one given at first.
+  ok("set_fields", {{"object", a}, {"fields", {{"sibling_order", 9}}}});
+  ok("undo");
+  ok("undo"); // the duplicates
+  ok("undo"); // D
+  ok("redo");
+  EXPECT_EQ(order(d), 1);
+  EXPECT_EQ(order(ok("create_object", {{"name", "E"}, {"fields", {{"sibling_order", 7}}}})["id"]), 7);
+}
+
+TEST_F(McpTest, NestedFieldsAreSetWholeOrByPath) {
+  ok("create_scene", {{"name", "S"}});
+  const json slot = {{"script", "scripts/ship.py"}, {"class_name", "Ship"}, {"enabled", true},
+      {"params", {{"speed", 2.5}, {"title", "Hi"}, {"tint", {1, 0, 0, 1}}}}};
+  const json id = ok("create_object", {{"name", "Ship"},
+      {"components", json::array({json{{"class", "ScriptComponent"}, {"fields", {{"slots", json::array({slot})}}}}})}})["id"];
+  auto slots = [&] { return ok("get_object", {{"object", id}})["components"]["ScriptComponent"]["slots"]; };
+  auto set = [&](const char* path, json value) {
+    return json{{"object", id}, {"component", "ScriptComponent"}, {"fields", {{path, std::move(value)}}}};
+  };
+  ASSERT_EQ(slots().size(), 1U);
+  EXPECT_EQ(slots()[0]["params"]["tint"], json::array({1.0, 0.0, 0.0, 1.0}));
+  with_context([&](genie::context& gs) {
+    auto* obj = gs.scene_manager->find(bdg::bison::key_t{"S"})->find_object(bdg::bison::key_t{id.get<uint32_t>()});
+    auto* sc = dynamic_cast<genie::script_component*>(obj->find_component(bdg::bison::key_t{"ScriptComponent"}));
+    ASSERT_EQ(sc->slot_count(), 1) << "keyed as the engine keys them";
+  });
+
+  const size_t base = undo_depth();
+  ok("set_fields", set("slots.0.params.speed", 4)); // an integer for a float
+  EXPECT_EQ(undo_depth(), base + 1);
+  EXPECT_TRUE(slots()[0]["params"]["speed"].is_number_float());
+  EXPECT_EQ(slots()[0]["params"]["speed"], 4.0);
+  EXPECT_EQ(slots()[0]["params"]["title"], "Hi") << "the rest stays";
+  ok("undo");
+  EXPECT_EQ(slots()[0]["params"]["speed"], 2.5);
+  ok("set_fields", set("slots.0.params.lives", 3));
+  EXPECT_EQ(slots()[0]["params"]["lives"], 3);
+  ok("set_fields", set("slots.1.script", "scripts/trail.py")); // one past the end: appended
+  EXPECT_EQ(slots().size(), 2U);
+
+  EXPECT_EQ(fail("set_fields", set("slots.5.script", "x.py"))["code"], "out_of_range");
+  EXPECT_EQ(fail("set_fields", set("slots.0.script.deeper", 1))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("slots", 5))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("slots.0.params.speed", nullptr))["code"], "invalid_argument");
+  ok("set_fields", set("slots", json::array()));
+  EXPECT_EQ(slots(), json::array());
+}
+
+TEST_F(McpTest, SelectorOptionsAndValueBindingsCanBeSet) {
+  ok("create_scene", {{"name", "S"}});
+  const json options = {{{"label", "Low"}, {"value", "0"}}, {{"label", "High"}, {"value", "1"}}};
+  const json id = ok("create_object", {{"name", "Quality"},
+      {"components", json::array({json{{"class", "UiSelectorComponent"},
+          {"fields", {{"options", options}, {"value_binding", "{{settings:game.quality}}"}}}}})}})["id"];
+  auto selector = [&] { return ok("get_object", {{"object", id}})["components"]["UiSelectorComponent"]; };
+  EXPECT_EQ(selector()["options"], options);
+  EXPECT_EQ(selector()["value_binding"], "{{settings:game.quality}}");
+  auto set = [&](const char* field, json value) {
+    return json{{"object", id}, {"component", "UiSelectorComponent"}, {"fields", {{field, std::move(value)}}}};
+  };
+  EXPECT_EQ(fail("set_fields", set("value_binding", "nonsense"))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("options_binding", "{{settings:x}}"))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("nothing_binding", "{{settings:x}}"))["code"], "unknown_field");
+  ok("set_fields", set("value_binding", ""));
+  EXPECT_FALSE(selector().contains("value_binding"));
+
+  json described = ok("describe_class", {{"class", "UiSelectorComponent"}});
+  for (const auto& f : described["fields"])
+    if (f["name"] == "options")
+      EXPECT_EQ(f["type"], "list");
 }
 
 TEST_F(McpTest, ReparentAndDeleteHonourTheTree) {

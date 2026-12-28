@@ -51,7 +51,10 @@ const json kObjectAddr = {
     {"oneOf", json::array({json{{"type", "integer"}}, json{{"type", "object"}}})}};
 const json kSceneProp = {{"type", "string"}, {"description", "Scene name; defaults to the active scene."}};
 const json kFieldsProp = {{"type", "object"},
-                          {"description", "Map of field name to value. Use describe_class for names, types, ranges."}};
+                          {"description", "Map of field name to value. Use describe_class for names, types, ranges. A \"list\" or \"dict\" field "
+                              "takes a whole array or object, or one value by path: {\"slots.0.params.speed\": 2.5}. "
+                              "\"<field>_binding\" on a Game UI component binds a field to a source: "
+                              "{\"value_binding\": \"{{settings:audio.music_volume}}\"} (\"\" unbinds)."}};
 const json kVec2 = {{"type", "array"}, {"items", {{"type", "number"}}}, {"minItems", 2}, {"maxItems", 2}};
 /// A position: [x, y] keeps the height (z), [x, y, z] sets it.
 const json kPosition = {{"type", "array"}, {"items", {{"type", "number"}}}, {"minItems", 2}, {"maxItems", 3}};
@@ -84,17 +87,25 @@ void apply_fields(tool_context& tc, const object_ref& ref, std::optional<key_t> 
       throw tool_error("not_found", "object has no " + key_name(*comp), "add it with add_component");
   }
   const auto reflected = reflect_class(class_of(*target), true);
-  for (const auto& [name, value] : fields.items()) {
+  for (const auto& [path, value] : fields.items()) {
+    const std::string name = path.substr(0, path.find('.')); // "slots.0.enabled" -> "slots"
     const reflected_field* rf = nullptr;
     for (const auto& f : reflected)
       if (key_name(f.key) == name)
         rf = &f;
+    if (dynamic binding; !rf && comp && json_to_binding_wrapper(reflected, name, value, binding)) {
+      run(tc, std::make_unique<set_field_command>(ref, key_t{name}, std::move(binding), comp));
+      continue;
+    }
     if (!rf)
       throw tool_error("unknown_field", "no field '" + name + "' on " + key_name(class_of(*target)), suggest_fields(reflect_class(class_of(*target)), name));
     if (name == "id" || name == "components" || name == "children" || name == "objects" || name == "layers")
       throw tool_error("invalid_argument", "field '" + name + "' is structural; use the dedicated tools");
     dynamic wrapper;
-    json_to_field_wrapper(tc.ctx, rf->key, name, *rf->proto, value, wrapper);
+    if (path != name)
+      json_to_nested_wrapper(*rf, path, target->findField(rf->key), value, wrapper);
+    else
+      json_to_field_wrapper(tc.ctx, rf->key, name, *rf->proto, value, wrapper);
     run(tc, std::make_unique<set_field_command>(ref, rf->key, std::move(wrapper), comp));
   }
 }

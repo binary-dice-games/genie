@@ -4,6 +4,7 @@
 #include "src/scene/script_component.hpp"
 #include "src/animation/animatable.hpp"
 #include "src/editor/editor_icons.hpp"
+#include "src/scene/nested_data.hpp"
 #include "src/scene/ref_param.hpp"
 #include "src/scripting/script_attributes.hpp"
 
@@ -103,7 +104,8 @@ void script_component::set_param(int32_t index, key_t name, field value) {
 void register_script_component() {
   // The slot entries are plain nested data: name their keys, so scene and
   // prefab sources spell them out instead of writing hashes.
-  register_key_name(hash("class_name"), "class_name");
+  for (const char* name : {"script", "class_name", "enabled", "params"})
+    register_key_name(hash(name), name);
   for (int32_t i = 0; i < 16; ++i)
     register_key_name(slot_key(i).id, std::to_string(i));
   auto proto = dynamic_ptr{"ScriptComponent"_rkey, {}};
@@ -115,7 +117,8 @@ void register_script_component() {
           attr<Description>(
               "Script slots: \"<index>\" -> {script, class_name, enabled, params}."),
           attr<Category>("Scripts"),
-          attr<Hidden>()});
+          attr<Hidden>(),
+          attr<NestedData>(NestedData::shape::named_list)});
   proto->addMethod(
       "add_slot"_rkey,
       method{

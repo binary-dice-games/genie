@@ -256,6 +256,7 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 |---|---|---|---|
 | CPU per callback | `scripting.callback_ms = 20` | `py_watchdog_begin(ms)` around every VM entry, plus a trace hook that re-arms it on every new source line once the deadline passed (PocketPy's watchdog fires once, so a caught `TimeoutError` would otherwise keep running) | `TimeoutError` → that slot is **faulted** (section 8.4) |
 | CPU per frame, whole session | `scripting.frame_ms = 50` | Remaining budget passed to each callback's watchdog | Remaining slots skip this frame, logged once |
+| Loading one script and its imports | `scripting.load_ms = 1000` | `script_vm::budget::load`: its own limit, not taken from the frame's. Loading once is not a runaway callback, and an import cut short leaves a half-filled module that every later importer sees | The script does not load; the error is logged |
 | Call depth | PocketPy `RecursionError` (`PK_VM_STACK_SIZE`) | Built in | Slot faulted |
 | Session heap | `scripting.heap_mb = 64` | The `PK_MALLOC` override counts bytes per VM (each block records the VM that allocated it) | The allocation that crosses the cap arms the watchdog, so the running script stops at its next bytecode; every script of the session is faulted, then GC |
 | Live coroutines per instance | 64 | `script_manager` counter | `RuntimeError` at `start()` |
@@ -267,6 +268,12 @@ returning `NULL` would crash. It stops the script right after the
 allocation that crossed the cap. A *single* huge allocation (`[0] *
 10**9`) is therefore still attempted; bounding single allocations needs a
 PocketPy change and is a known limitation (section 14).
+
+The limits stop runaway scripts, so slow engine work a script asks for once
+does not count: bindings wrap it in `script_vm::limits_pause`, which stops the
+watchdog, the callback budget and the frame budget meanwhile. Used by
+`genie.multiplayer.host()` (reads the scene's file) and `connect()` (may look
+a name up).
 
 ### 5.6 Layer 6: all I/O through genie
 

@@ -5,6 +5,7 @@
 #include "src/scripting/script_attributes.hpp"
 #include "src/editor/editor_icons.hpp"
 #include "src/math/field_vector_view.hpp"
+#include "src/scene/nested_data.hpp"
 #include "src/scene/ref_param.hpp"
 
 #include <algorithm>
@@ -375,7 +376,8 @@ void register_camera_component() {
       "post_effects"_rkey,
       field{dynamic_ptr{std::make_shared<dynamic>()}, attr<DisplayName>("Effects"),
           attr<Description>("Effect slots: \"<index>\" -> {effect, enabled, weight, params, textures}."),
-          attr<Category>("Post-processing"), attr<Order>(13), attr<Hidden>()});
+          attr<Category>("Post-processing"), attr<Order>(13), attr<Hidden>(),
+          attr<NestedData>(NestedData::shape::named_list)});
   proto->addField(
       "sight_mask"_rkey,
       field{int32_t{1}, attr<DisplayName>("Sight Mask"),

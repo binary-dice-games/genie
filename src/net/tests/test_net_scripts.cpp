@@ -6,7 +6,9 @@
 
 #include "src/net/prediction.hpp"
 
+#include <chrono>
 #include <map>
+#include <thread>
 
 using namespace bdg::bison;
 using namespace bdg::genie;
@@ -267,6 +269,26 @@ TEST(NetScripts, HostAssignsOwnerOnSpawnAndPeersCannot) {
   EXPECT_TRUE(joiner.net->is_owner(*joiner.find("Pawn")));
   EXPECT_TRUE(joiner.net->is_authority(*joiner.find("Pawn")));
   EXPECT_FALSE(host.net->is_authority(*host.find("Pawn")));
+}
+
+TEST(NetScripts, HostingMayTakeLongerThanAScriptsTimeLimit) {
+  // Opening the port and reading the scene's file is the engine's time.
+  net_test_world w;
+  auto& host = w.add("host", [hub = w.hub]() -> std::unique_ptr<net_driver> {
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    return std::make_unique<loopback_driver>(hub, "host");
+  });
+  write_scripts(w, {{"opens.py",
+      "import genie\n"
+      "class Opens(genie.Behaviour):\n"
+      "  def on_start(self):\n"
+      "    genie.multiplayer.host(7777)\n"}});
+  make_arena(w, {scripted(object::create("Menu"), {"opens.py"})});
+  std::vector<std::unique_ptr<app_scripts>> scripts;
+  scripts.push_back(std::make_unique<app_scripts>(host, /*callback_ms=*/250));
+  frame(w, scripts);
+  EXPECT_TRUE(host.net->active());
+  EXPECT_EQ(scripts[0]->classes(), std::vector<std::string>{"opens.py"}) << "the script goes on";
 }
 
 TEST(NetScripts, ServerBehaviourSpawnsAnAvatarForEachJoiner) {
