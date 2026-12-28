@@ -1,0 +1,66 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "agent_access": "Editable",
+          "authored_by": "#c424f79f",
+          "description": "A chess piece. board.py instantiates one for each piece and tells it where to go.",
+          "notes": "",
+          "role": "",
+          "tags": ""
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "#a03e6faa": "scripts/chess/piece.py",
+                      "class_name": "Piece",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "image": "textures/pieces.atlas#classic-wp",
+          "pivot_source": "Image"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Piece",
+      "sibling_order": 0,
+      "tags": ""
+    },
+    "node": "#a0285df9"
+  }
+}

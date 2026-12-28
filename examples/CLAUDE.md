@@ -72,13 +72,9 @@ listed in [docs/mcp.md](../docs/mcp.md), and `tools/list` gives their arguments.
   object with a `LightComponent` whose `light_type` is `Ambient`.
 - **New asset files:** write them with their `.meta`, then call
   `build_packages`: it bakes them into the running editor and returns the
-  errors. A file that fails to bake when the project opens is only reported in
-  the editor's terminal output.
+  errors. Failures while the project opens are errors in `get_log`.
 - **Scripts run in PocketPy**, not CPython: default arguments must be literals,
   and some methods (`str.isdigit`, `str.isupper`) are missing. Test in genie.
-- **Multiplayer:** keep each `NetVar` under 1,000 characters, larger ones are
-  never sent; and watch `genie.multiplayer.active`, since `session_ended` does
-  not arrive after a timeout.
 - **Atlas images** are named `<image>_color.png` (and `<image>_normal.png`) and
   used as `textures/<atlas>.atlas#<image>`.
 - **Look at the result:** `show_panel` `game`, `set_play_state` `play`,

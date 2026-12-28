@@ -1,0 +1,43 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "agent_access": "Editable",
+          "authored_by": "#c424f79f",
+          "description": "Marks a square: selection, targets, last move, check. board.py sets image and color.",
+          "notes": "",
+          "role": "",
+          "tags": ""
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "ground_orientation": "Flat",
+          "image": "textures/markers.atlas#dot"
+        }
+      }
+    ],
+    "fields": {
+      "name": "Marker",
+      "sibling_order": 0,
+      "tags": ""
+    },
+    "node": "#15f96d35"
+  }
+}

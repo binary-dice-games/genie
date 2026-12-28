@@ -2,7 +2,7 @@
   "name": "Chess",
   "version": "0.1.0",
   "format": 1,
-  "startup_scene": "scenes/main.scene",
+  "startup_scene": "scenes/menu.scene",
   "startup_package": "main",
   "folders": [
     "../shared"
@@ -11,6 +11,13 @@
     "video": {
       "width": 1280,
       "height": 720
+    },
+    "net": {
+      "max_peers": 2
+    },
+    "scripting": {
+      "callback_ms": 100,
+      "frame_ms": 200
     }
   },
   "info": {

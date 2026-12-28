@@ -1,0 +1,4481 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "color": [
+                    1.0,
+                    0.82,
+                    0.4,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 20.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Settings",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    1.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    0.0,
+                    26.0
+                  ],
+                  "offset_min": [
+                    0.0,
+                    8.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Heading",
+              "sibling_order": 0,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#056c6825",
+            "node": "#e4bc855d"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Left",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Board",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    120.0,
+                    58.0
+                  ],
+                  "offset_min": [
+                    16.0,
+                    38.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "BoardCaption",
+              "sibling_order": 1,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#9219e11c",
+            "node": "#0a3c1990"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": "<",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "facing": "South",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ],
+                  "sort_order": 0
+                }
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "added_components": "",
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "removed_components": "",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "#a03e6faa": "scripts/chess/button.py",
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "cast_shadows": false,
+                  "center": "Stretch",
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "ground_orientation": "Upright",
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "post_mask": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "receive_shadows": true,
+                  "shader_name": "",
+                  "shadow_height": 0.0,
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "click_on": "Release",
+                  "disabled_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    0.5
+                  ],
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "disabled_sound": "",
+                  "fade_time": 0.1,
+                  "hold_time": 0.0,
+                  "hover_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "interactable": true,
+                  "label": "#00000000",
+                  "label_colors": false,
+                  "nav_down": "#00000000",
+                  "nav_left": "#00000000",
+                  "nav_mode": "None",
+                  "nav_right": "#00000000",
+                  "nav_up": "#00000000",
+                  "normal_color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "normal_image": "",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    1.0
+                  ],
+                  "pressed_image": "textures/ui.atlas#button-pressed",
+                  "repeat": false,
+                  "selected_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "selected_image": "",
+                  "state_animations": false,
+                  "target": "#00000000",
+                  "tooltip": "",
+                  "transition": "SpriteSwap"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "blocks_input": false,
+                  "flexible": [
+                    0.0,
+                    0.0
+                  ],
+                  "ignore_layout": false,
+                  "margin": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "min_size": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    144.0,
+                    58.0
+                  ],
+                  "offset_min": [
+                    124.0,
+                    38.0
+                  ],
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "preferred_size": [
+                    -1.0,
+                    -1.0
+                  ],
+                  "size_mode_x": "Fixed",
+                  "size_mode_y": "Fixed"
+                }
+              }
+            ],
+            "fields": {
+              "name": "BoardPrev",
+              "sibling_order": 2,
+              "tags": "",
+              "visible": true
+            },
+            "key": "BoardPrev",
+            "node": "#7cce46a2"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": "",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "BoardName",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#3421b98a",
+                "node": "#96a51fd7"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "BoardField",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "center": "Stretch",
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#field",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    226.0,
+                    58.0
+                  ],
+                  "offset_min": [
+                    146.0,
+                    38.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "BoardField",
+              "sibling_order": 3,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#d9d3b871",
+            "node": "#bad4b164"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": ">",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "facing": "South",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ],
+                  "sort_order": 0
+                }
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "added_components": "",
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "removed_components": "",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "#a03e6faa": "scripts/chess/button.py",
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "cast_shadows": false,
+                  "center": "Stretch",
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "ground_orientation": "Upright",
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "post_mask": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "receive_shadows": true,
+                  "shader_name": "",
+                  "shadow_height": 0.0,
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "click_on": "Release",
+                  "disabled_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    0.5
+                  ],
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "disabled_sound": "",
+                  "fade_time": 0.1,
+                  "hold_time": 0.0,
+                  "hover_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "interactable": true,
+                  "label": "#00000000",
+                  "label_colors": false,
+                  "nav_down": "#00000000",
+                  "nav_left": "#00000000",
+                  "nav_mode": "None",
+                  "nav_right": "#00000000",
+                  "nav_up": "#00000000",
+                  "normal_color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "normal_image": "",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    1.0
+                  ],
+                  "pressed_image": "textures/ui.atlas#button-pressed",
+                  "repeat": false,
+                  "selected_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "selected_image": "",
+                  "state_animations": false,
+                  "target": "#00000000",
+                  "tooltip": "",
+                  "transition": "SpriteSwap"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "blocks_input": false,
+                  "flexible": [
+                    0.0,
+                    0.0
+                  ],
+                  "ignore_layout": false,
+                  "margin": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "min_size": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    248.0,
+                    58.0
+                  ],
+                  "offset_min": [
+                    228.0,
+                    38.0
+                  ],
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "preferred_size": [
+                    -1.0,
+                    -1.0
+                  ],
+                  "size_mode_x": "Fixed",
+                  "size_mode_y": "Fixed"
+                }
+              }
+            ],
+            "fields": {
+              "name": "BoardNext",
+              "sibling_order": 4,
+              "tags": "",
+              "visible": true
+            },
+            "key": "BoardNext",
+            "node": "#7a17fb19"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Left",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Pieces",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    120.0,
+                    84.0
+                  ],
+                  "offset_min": [
+                    16.0,
+                    64.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PiecesCaption",
+              "sibling_order": 5,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#829774d4",
+            "node": "#667eae11"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": "<",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "facing": "South",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ],
+                  "sort_order": 0
+                }
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "added_components": "",
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "removed_components": "",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "#a03e6faa": "scripts/chess/button.py",
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "cast_shadows": false,
+                  "center": "Stretch",
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "ground_orientation": "Upright",
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "post_mask": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "receive_shadows": true,
+                  "shader_name": "",
+                  "shadow_height": 0.0,
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "click_on": "Release",
+                  "disabled_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    0.5
+                  ],
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "disabled_sound": "",
+                  "fade_time": 0.1,
+                  "hold_time": 0.0,
+                  "hover_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "interactable": true,
+                  "label": "#00000000",
+                  "label_colors": false,
+                  "nav_down": "#00000000",
+                  "nav_left": "#00000000",
+                  "nav_mode": "None",
+                  "nav_right": "#00000000",
+                  "nav_up": "#00000000",
+                  "normal_color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "normal_image": "",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    1.0
+                  ],
+                  "pressed_image": "textures/ui.atlas#button-pressed",
+                  "repeat": false,
+                  "selected_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "selected_image": "",
+                  "state_animations": false,
+                  "target": "#00000000",
+                  "tooltip": "",
+                  "transition": "SpriteSwap"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "blocks_input": false,
+                  "flexible": [
+                    0.0,
+                    0.0
+                  ],
+                  "ignore_layout": false,
+                  "margin": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "min_size": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    144.0,
+                    84.0
+                  ],
+                  "offset_min": [
+                    124.0,
+                    64.0
+                  ],
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "preferred_size": [
+                    -1.0,
+                    -1.0
+                  ],
+                  "size_mode_x": "Fixed",
+                  "size_mode_y": "Fixed"
+                }
+              }
+            ],
+            "fields": {
+              "name": "PiecesPrev",
+              "sibling_order": 6,
+              "tags": "",
+              "visible": true
+            },
+            "key": "PiecesPrev",
+            "node": "#5ae0e5be"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": "",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "PiecesName",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#1158c549",
+                "node": "#1d294e30"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "PiecesField",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "center": "Stretch",
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#field",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    226.0,
+                    84.0
+                  ],
+                  "offset_min": [
+                    146.0,
+                    64.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PiecesField",
+              "sibling_order": 7,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#2f2d4074",
+            "node": "#c5a83345"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": ">",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "facing": "South",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ],
+                  "sort_order": 0
+                }
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "added_components": "",
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "removed_components": "",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "#a03e6faa": "scripts/chess/button.py",
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "cast_shadows": false,
+                  "center": "Stretch",
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "ground_orientation": "Upright",
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "post_mask": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "receive_shadows": true,
+                  "shader_name": "",
+                  "shadow_height": 0.0,
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "click_on": "Release",
+                  "disabled_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    0.5
+                  ],
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "disabled_sound": "",
+                  "fade_time": 0.1,
+                  "hold_time": 0.0,
+                  "hover_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "interactable": true,
+                  "label": "#00000000",
+                  "label_colors": false,
+                  "nav_down": "#00000000",
+                  "nav_left": "#00000000",
+                  "nav_mode": "None",
+                  "nav_right": "#00000000",
+                  "nav_up": "#00000000",
+                  "normal_color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "normal_image": "",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    1.0
+                  ],
+                  "pressed_image": "textures/ui.atlas#button-pressed",
+                  "repeat": false,
+                  "selected_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "selected_image": "",
+                  "state_animations": false,
+                  "target": "#00000000",
+                  "tooltip": "",
+                  "transition": "SpriteSwap"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "blocks_input": false,
+                  "flexible": [
+                    0.0,
+                    0.0
+                  ],
+                  "ignore_layout": false,
+                  "margin": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "min_size": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    248.0,
+                    84.0
+                  ],
+                  "offset_min": [
+                    228.0,
+                    64.0
+                  ],
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "preferred_size": [
+                    -1.0,
+                    -1.0
+                  ],
+                  "size_mode_x": "Fixed",
+                  "size_mode_y": "Fixed"
+                }
+              }
+            ],
+            "fields": {
+              "name": "PiecesNext",
+              "sibling_order": 8,
+              "tags": "",
+              "visible": true
+            },
+            "key": "PiecesNext",
+            "node": "#ed284a58"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Left",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Music",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    120.0,
+                    110.0
+                  ],
+                  "offset_min": [
+                    16.0,
+                    90.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "MusicCaption",
+              "sibling_order": 9,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#5de214a1",
+            "node": "#84491431"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [],
+                    "class": "Object",
+                    "components": [
+                      {
+                        "class": "AgentInfoComponent",
+                        "fields": {
+                          "agent_access": "Editable",
+                          "authored_by": "#c424f79f",
+                          "description": "Fill",
+                          "notes": "",
+                          "role": "",
+                          "tags": ""
+                        }
+                      },
+                      {
+                        "class": "PoseComponent",
+                        "fields": {
+                          "position": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ],
+                          "rotation": 0.0,
+                          "scale": [
+                            1.0,
+                            1.0
+                          ],
+                          "sort_offset": [
+                            0.0,
+                            0.0
+                          ]
+                        }
+                      },
+                      {
+                        "class": "SpriteComponent",
+                        "fields": {
+                          "border": [
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0
+                          ],
+                          "border_scale": 1.0,
+                          "center": "Stretch",
+                          "draw_mode": "Sliced",
+                          "edges": "Stretch",
+                          "emissive": 1.0,
+                          "fill_amount": 1.0,
+                          "fill_clockwise": true,
+                          "fill_method": "None",
+                          "fill_origin": "Left",
+                          "grid_cols": 1,
+                          "grid_rows": 1,
+                          "height": 0.0,
+                          "image": "textures/ui.atlas#fill",
+                          "pivot": [
+                            0.5,
+                            0.5
+                          ],
+                          "pivot_source": "Mesh",
+                          "size_mode": "Manual",
+                          "width": 0.0
+                        }
+                      },
+                      {
+                        "class": "UiRectComponent",
+                        "fields": {
+                          "anchor_max": [
+                            0.5,
+                            1.0
+                          ],
+                          "anchor_min": [
+                            0.0,
+                            0.0
+                          ],
+                          "offset_max": [
+                            0.0,
+                            0.0
+                          ],
+                          "offset_min": [
+                            0.0,
+                            0.0
+                          ]
+                        }
+                      }
+                    ],
+                    "fields": {
+                      "name": "Fill",
+                      "sibling_order": 0,
+                      "tags": "",
+                      "visible": true
+                    },
+                    "id": "#0b175a8d",
+                    "key": "#62a7a134",
+                    "node": "#d9b0610c"
+                  }
+                ],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Track",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "border": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "border_scale": 1.0,
+                      "center": "Stretch",
+                      "draw_mode": "Sliced",
+                      "edges": "Stretch",
+                      "emissive": 1.0,
+                      "fill_amount": 1.0,
+                      "fill_clockwise": true,
+                      "fill_method": "None",
+                      "fill_origin": "Left",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/ui.atlas#field",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        0.5
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.5
+                      ],
+                      "offset_max": [
+                        0.0,
+                        4.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        -4.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Track",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#4c0ef01e",
+                "node": "#211c5d1e"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Handle",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "border": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "border_scale": 1.0,
+                      "center": "Stretch",
+                      "draw_mode": "Sliced",
+                      "edges": "Stretch",
+                      "emissive": 1.0,
+                      "fill_amount": 1.0,
+                      "fill_clockwise": true,
+                      "fill_method": "None",
+                      "fill_origin": "Left",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/ui.atlas#handle",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.5,
+                        0.5
+                      ],
+                      "anchor_min": [
+                        0.5,
+                        0.5
+                      ],
+                      "offset_max": [
+                        5.0,
+                        8.0
+                      ],
+                      "offset_min": [
+                        -5.0,
+                        -8.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Handle",
+                  "sibling_order": 1,
+                  "tags": "",
+                  "visible": true
+                },
+                "id": "#15eb700a",
+                "key": "#7ebb542a",
+                "node": "#cae4b9bc"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Music volume, bound to the engine's setting",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    214.0,
+                    110.0
+                  ],
+                  "offset_min": [
+                    124.0,
+                    90.0
+                  ]
+                }
+              },
+              {
+                "class": "UiSliderComponent",
+                "fields": {
+                  "fill": "#0b175a8d",
+                  "handle": "#15eb700a",
+                  "nav_mode": "None",
+                  "step": 0.05,
+                  "target": "#15eb700a",
+                  "transition": "None",
+                  "value_format": "percent",
+                  "value_label": "#d8af43de",
+                  "value_binding": "{{settings:audio.music_volume}}"
+                }
+              }
+            ],
+            "fields": {
+              "name": "MusicSlider",
+              "sibling_order": 10,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#b050c52b",
+            "node": "#73846f92"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    250.0,
+                    110.0
+                  ],
+                  "offset_min": [
+                    216.0,
+                    90.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "MusicValue",
+              "sibling_order": 11,
+              "tags": "",
+              "visible": true
+            },
+            "id": "#d8af43de",
+            "key": "#4effd156",
+            "node": "#7cae5b3f"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Left",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Effects",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    120.0,
+                    136.0
+                  ],
+                  "offset_min": [
+                    16.0,
+                    116.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "EffectsCaption",
+              "sibling_order": 12,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#d9bca1bc",
+            "node": "#eaa38cfb"
+          },
+          {
+            "children": [
+              {
+                "children": [
+                  {
+                    "children": [],
+                    "class": "Object",
+                    "components": [
+                      {
+                        "class": "AgentInfoComponent",
+                        "fields": {
+                          "agent_access": "Editable",
+                          "authored_by": "#c424f79f",
+                          "description": "Fill",
+                          "notes": "",
+                          "role": "",
+                          "tags": ""
+                        }
+                      },
+                      {
+                        "class": "PoseComponent",
+                        "fields": {
+                          "position": [
+                            0.0,
+                            0.0,
+                            0.0
+                          ],
+                          "rotation": 0.0,
+                          "scale": [
+                            1.0,
+                            1.0
+                          ],
+                          "sort_offset": [
+                            0.0,
+                            0.0
+                          ]
+                        }
+                      },
+                      {
+                        "class": "SpriteComponent",
+                        "fields": {
+                          "border": [
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0
+                          ],
+                          "border_scale": 1.0,
+                          "center": "Stretch",
+                          "draw_mode": "Sliced",
+                          "edges": "Stretch",
+                          "emissive": 1.0,
+                          "fill_amount": 1.0,
+                          "fill_clockwise": true,
+                          "fill_method": "None",
+                          "fill_origin": "Left",
+                          "grid_cols": 1,
+                          "grid_rows": 1,
+                          "height": 0.0,
+                          "image": "textures/ui.atlas#fill",
+                          "pivot": [
+                            0.5,
+                            0.5
+                          ],
+                          "pivot_source": "Mesh",
+                          "size_mode": "Manual",
+                          "width": 0.0
+                        }
+                      },
+                      {
+                        "class": "UiRectComponent",
+                        "fields": {
+                          "anchor_max": [
+                            0.5,
+                            1.0
+                          ],
+                          "anchor_min": [
+                            0.0,
+                            0.0
+                          ],
+                          "offset_max": [
+                            0.0,
+                            0.0
+                          ],
+                          "offset_min": [
+                            0.0,
+                            0.0
+                          ]
+                        }
+                      }
+                    ],
+                    "fields": {
+                      "name": "Fill",
+                      "sibling_order": 0,
+                      "tags": "",
+                      "visible": true
+                    },
+                    "id": "#b59a20a9",
+                    "key": "#f87ab023",
+                    "node": "#bd360023"
+                  }
+                ],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Track",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "border": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "border_scale": 1.0,
+                      "center": "Stretch",
+                      "draw_mode": "Sliced",
+                      "edges": "Stretch",
+                      "emissive": 1.0,
+                      "fill_amount": 1.0,
+                      "fill_clockwise": true,
+                      "fill_method": "None",
+                      "fill_origin": "Left",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/ui.atlas#field",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        0.5
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.5
+                      ],
+                      "offset_max": [
+                        0.0,
+                        4.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        -4.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Track",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#6040e420",
+                "node": "#aeb61aa5"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Handle",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "border": [
+                        0.0,
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "border_scale": 1.0,
+                      "center": "Stretch",
+                      "draw_mode": "Sliced",
+                      "edges": "Stretch",
+                      "emissive": 1.0,
+                      "fill_amount": 1.0,
+                      "fill_clockwise": true,
+                      "fill_method": "None",
+                      "fill_origin": "Left",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/ui.atlas#handle",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.5,
+                        0.5
+                      ],
+                      "anchor_min": [
+                        0.5,
+                        0.5
+                      ],
+                      "offset_max": [
+                        5.0,
+                        8.0
+                      ],
+                      "offset_min": [
+                        -5.0,
+                        -8.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Handle",
+                  "sibling_order": 1,
+                  "tags": "",
+                  "visible": true
+                },
+                "id": "#cc736164",
+                "key": "#9115f409",
+                "node": "#4e457426"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Effects volume, bound to the engine's setting",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    214.0,
+                    136.0
+                  ],
+                  "offset_min": [
+                    124.0,
+                    116.0
+                  ]
+                }
+              },
+              {
+                "class": "UiSliderComponent",
+                "fields": {
+                  "fill": "#b59a20a9",
+                  "handle": "#cc736164",
+                  "nav_mode": "None",
+                  "step": 0.05,
+                  "target": "#cc736164",
+                  "transition": "None",
+                  "value_format": "percent",
+                  "value_label": "#5d249421",
+                  "value_binding": "{{settings:audio.sfx_volume}}"
+                }
+              }
+            ],
+            "fields": {
+              "name": "EffectsSlider",
+              "sibling_order": 13,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#82b1364f",
+            "node": "#fd8f8ae6"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Right",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    250.0,
+                    136.0
+                  ],
+                  "offset_min": [
+                    216.0,
+                    116.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "EffectsValue",
+              "sibling_order": 14,
+              "tags": "",
+              "visible": true
+            },
+            "id": "#5d249421",
+            "key": "#17f98dc6",
+            "node": "#733a0bfa"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Left",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Fullscreen",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    170.0,
+                    162.0
+                  ],
+                  "offset_min": [
+                    16.0,
+                    142.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "FullscreenCaption",
+              "sibling_order": 15,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#826d94c4",
+            "node": "#dfe59547"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Check",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Simple",
+                      "emissive": 1.0,
+                      "fill_method": "None",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/ui.atlas#check",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.5,
+                        0.5
+                      ],
+                      "anchor_min": [
+                        0.5,
+                        0.5
+                      ],
+                      "offset_max": [
+                        6.0,
+                        6.0
+                      ],
+                      "offset_min": [
+                        -6.0,
+                        -6.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Check",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "id": "#bd801da4",
+                "key": "#d333aff2",
+                "node": "#9368877f"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Check box: Fullscreen",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "center": "Stretch",
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#field",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    248.0,
+                    162.0
+                  ],
+                  "offset_min": [
+                    228.0,
+                    142.0
+                  ]
+                }
+              },
+              {
+                "class": "UiToggleComponent",
+                "fields": {
+                  "checkmark": "#bd801da4",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "transition": "None",
+                  "is_on_binding": "{{settings:video.fullscreen}}"
+                }
+              }
+            ],
+            "fields": {
+              "name": "FullscreenBox",
+              "sibling_order": 16,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#8d88f8fd",
+            "node": "#8fc2f1e5"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Caption",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Left",
+                  "color": [
+                    1.0,
+                    0.95,
+                    0.82,
+                    1.0
+                  ],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "height": 0.0,
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "text": "Turn board each move",
+                  "vertical_align": "Middle",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    170.0,
+                    188.0
+                  ],
+                  "offset_min": [
+                    16.0,
+                    168.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "TurnBoardCaption",
+              "sibling_order": 17,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#15ffad8c",
+            "node": "#d48cba30"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Check",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Simple",
+                      "emissive": 1.0,
+                      "fill_method": "None",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/ui.atlas#check",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.5,
+                        0.5
+                      ],
+                      "anchor_min": [
+                        0.5,
+                        0.5
+                      ],
+                      "offset_max": [
+                        6.0,
+                        6.0
+                      ],
+                      "offset_min": [
+                        -6.0,
+                        -6.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Check",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "id": "#859b7027",
+                "key": "#94372eea",
+                "node": "#17cb2dde"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Check box: Turn board each move",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "center": "Stretch",
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#field",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    248.0,
+                    188.0
+                  ],
+                  "offset_min": [
+                    228.0,
+                    168.0
+                  ]
+                }
+              },
+              {
+                "class": "UiToggleComponent",
+                "fields": {
+                  "checkmark": "#859b7027",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "transition": "None",
+                  "is_on_binding": "{{settings:chess.turn_board}}"
+                }
+              }
+            ],
+            "fields": {
+              "name": "TurnBoardBox",
+              "sibling_order": 18,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#b10762b4",
+            "node": "#b73c5490"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "PreviewBoard",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Simple",
+                      "emissive": 1.0,
+                      "fill_method": "None",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/boards.atlas#wood",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        1.0
+                      ],
+                      "offset_max": [
+                        262.0,
+                        26.0
+                      ],
+                      "offset_min": [
+                        -26.0,
+                        -262.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "PreviewBoard",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#3625688a",
+                "node": "#8b6126c2"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "PreviewK",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Simple",
+                      "emissive": 1.0,
+                      "fill_method": "None",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/pieces.atlas#classic-wk",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        1.0
+                      ],
+                      "offset_max": [
+                        38.0,
+                        -12.0
+                      ],
+                      "offset_min": [
+                        6.0,
+                        -60.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "PreviewK",
+                  "sibling_order": 1,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#a752357f",
+                "node": "#97a945e0"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "PreviewQ",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Simple",
+                      "emissive": 1.0,
+                      "fill_method": "None",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/pieces.atlas#classic-wk",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        1.0
+                      ],
+                      "offset_max": [
+                        102.0,
+                        -12.0
+                      ],
+                      "offset_min": [
+                        70.0,
+                        -60.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "PreviewQ",
+                  "sibling_order": 2,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#0c57ca91",
+                "node": "#5d980b93"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Previewn",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ],
+                      "sort_offset": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "draw_mode": "Simple",
+                      "emissive": 1.0,
+                      "fill_method": "None",
+                      "grid_cols": 1,
+                      "grid_rows": 1,
+                      "height": 0.0,
+                      "image": "textures/pieces.atlas#classic-wk",
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "pivot_source": "Mesh",
+                      "size_mode": "Manual",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        0.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        1.0
+                      ],
+                      "offset_max": [
+                        70.0,
+                        -44.0
+                      ],
+                      "offset_min": [
+                        38.0,
+                        -92.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Previewn",
+                  "sibling_order": 3,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#e382dcdb",
+                "node": "#fac28e79"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "How the chosen board and pieces look",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "center": "Stretch",
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#field",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiMaskComponent",
+                "fields": {
+                  "enabled": true,
+                  "padding": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ]
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    1.0,
+                    0.0
+                  ],
+                  "anchor_min": [
+                    1.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    -14.0,
+                    146.0
+                  ],
+                  "offset_min": [
+                    -122.0,
+                    38.0
+                  ]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Preview",
+              "sibling_order": 19,
+              "tags": "",
+              "visible": true
+            },
+            "key": "#7e6ab6f2",
+            "node": "#ee913f4e"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "agent_access": "Editable",
+                      "authored_by": "#c424f79f",
+                      "description": "Caption",
+                      "notes": "",
+                      "role": "",
+                      "tags": ""
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {
+                      "position": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "rotation": 0.0,
+                      "scale": [
+                        1.0,
+                        1.0
+                      ]
+                    }
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [
+                        1.0,
+                        0.95,
+                        0.82,
+                        1.0
+                      ],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "height": 0.0,
+                      "pivot": [
+                        0.5,
+                        0.5
+                      ],
+                      "text": "Back",
+                      "vertical_align": "Middle",
+                      "width": 0.0
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [
+                        1.0,
+                        1.0
+                      ],
+                      "anchor_min": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_max": [
+                        0.0,
+                        0.0
+                      ],
+                      "offset_min": [
+                        0.0,
+                        0.0
+                      ]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label",
+                  "sibling_order": 0,
+                  "tags": "",
+                  "visible": true
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "agent_access": "Editable",
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
+                  "notes": "",
+                  "role": "",
+                  "tags": ""
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {
+                  "facing": "South",
+                  "position": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "rotation": 0.0,
+                  "scale": [
+                    1.0,
+                    1.0
+                  ],
+                  "sort_offset": [
+                    0.0,
+                    0.0
+                  ],
+                  "sort_order": 0
+                }
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "added_components": "",
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "removed_components": "",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "#a03e6faa": "scripts/chess/button.py",
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "border_scale": 1.0,
+                  "cast_shadows": false,
+                  "center": "Stretch",
+                  "color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "draw_mode": "Sliced",
+                  "edges": "Stretch",
+                  "emissive": 1.0,
+                  "fill_amount": 1.0,
+                  "fill_clockwise": true,
+                  "fill_method": "None",
+                  "fill_origin": "Left",
+                  "grid_cols": 1,
+                  "grid_rows": 1,
+                  "ground_orientation": "Upright",
+                  "height": 0.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "pivot_source": "Mesh",
+                  "post_mask": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "receive_shadows": true,
+                  "shader_name": "",
+                  "shadow_height": 0.0,
+                  "size_mode": "Manual",
+                  "width": 0.0
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "click_on": "Release",
+                  "disabled_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    0.5
+                  ],
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "disabled_sound": "",
+                  "fade_time": 0.1,
+                  "hold_time": 0.0,
+                  "hover_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "interactable": true,
+                  "label": "#00000000",
+                  "label_colors": false,
+                  "nav_down": "#00000000",
+                  "nav_left": "#00000000",
+                  "nav_mode": "None",
+                  "nav_right": "#00000000",
+                  "nav_up": "#00000000",
+                  "normal_color": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "normal_image": "",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_color": [
+                    0.78,
+                    0.78,
+                    0.78,
+                    1.0
+                  ],
+                  "pressed_image": "textures/ui.atlas#button-pressed",
+                  "repeat": false,
+                  "selected_color": [
+                    0.96,
+                    0.96,
+                    0.96,
+                    1.0
+                  ],
+                  "selected_image": "",
+                  "state_animations": false,
+                  "target": "#00000000",
+                  "tooltip": "",
+                  "transition": "SpriteSwap"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [
+                    0.5,
+                    1.0
+                  ],
+                  "anchor_min": [
+                    0.5,
+                    1.0
+                  ],
+                  "blocks_input": false,
+                  "flexible": [
+                    0.0,
+                    0.0
+                  ],
+                  "ignore_layout": false,
+                  "margin": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "min_size": [
+                    0.0,
+                    0.0
+                  ],
+                  "offset_max": [
+                    50.0,
+                    -12.0
+                  ],
+                  "offset_min": [
+                    -50.0,
+                    -32.0
+                  ],
+                  "pivot": [
+                    0.5,
+                    0.5
+                  ],
+                  "preferred_size": [
+                    -1.0,
+                    -1.0
+                  ],
+                  "size_mode_x": "Fixed",
+                  "size_mode_y": "Fixed"
+                }
+              }
+            ],
+            "fields": {
+              "name": "SettingsBack",
+              "sibling_order": 20,
+              "tags": "",
+              "visible": true
+            },
+            "key": "SettingsBack",
+            "node": "#11c41648"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "agent_access": "Editable",
+              "authored_by": "#c424f79f",
+              "description": "Frame of SettingsPanel",
+              "notes": "",
+              "role": "",
+              "tags": ""
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {
+              "position": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "rotation": 0.0,
+              "scale": [
+                1.0,
+                1.0
+              ],
+              "sort_offset": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "border": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "border_scale": 1.0,
+              "center": "Stretch",
+              "draw_mode": "Sliced",
+              "edges": "Stretch",
+              "emissive": 1.0,
+              "fill_amount": 1.0,
+              "fill_clockwise": true,
+              "fill_method": "None",
+              "fill_origin": "Left",
+              "grid_cols": 1,
+              "grid_rows": 1,
+              "height": 0.0,
+              "image": "textures/ui.atlas#panel",
+              "pivot": [
+                0.5,
+                0.5
+              ],
+              "pivot_source": "Mesh",
+              "size_mode": "Manual",
+              "width": 0.0
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "anchor_max": [
+                0.5,
+                0.5
+              ],
+              "anchor_min": [
+                0.5,
+                0.5
+              ],
+              "offset_max": [
+                190.0,
+                120.0
+              ],
+              "offset_min": [
+                -190.0,
+                -120.0
+              ]
+            }
+          }
+        ],
+        "fields": {
+          "name": "SettingsPanelWindow",
+          "sibling_order": 0,
+          "tags": "",
+          "visible": true
+        },
+        "key": "#e3654798",
+        "node": "#fa77f6cd"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "agent_access": "Editable",
+          "authored_by": "#c424f79f",
+          "description": "The settings, used by the menu and the game",
+          "notes": "",
+          "role": "",
+          "tags": ""
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": 0.0,
+          "scale": [
+            1.0,
+            1.0
+          ],
+          "sort_offset": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "#a03e6faa": "scripts/chess/settings_panel.py",
+                      "class_name": "",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "color": [
+            0.03,
+            0.01,
+            0.05,
+            0.62
+          ],
+          "draw_mode": "Simple",
+          "emissive": 1.0,
+          "fill_method": "None",
+          "grid_cols": 1,
+          "grid_rows": 1,
+          "height": 0.0,
+          "image": "textures/ui.atlas#white",
+          "pivot": [
+            0.5,
+            0.5
+          ],
+          "pivot_source": "Mesh",
+          "size_mode": "Manual",
+          "width": 0.0
+        }
+      },
+      {
+        "class": "UiPanelComponent",
+        "fields": {
+          "hide_below": false,
+          "modal": true,
+          "open_on_start": false,
+          "transition": "Fade",
+          "transition_time": 0.12
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "anchor_max": [
+            1.0,
+            1.0
+          ],
+          "anchor_min": [
+            0.0,
+            0.0
+          ],
+          "blocks_input": true,
+          "offset_max": [
+            0.0,
+            0.0
+          ],
+          "offset_min": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "name": "SettingsPanel",
+      "sibling_order": 0,
+      "tags": "",
+      "visible": false
+    },
+    "node": "#964bf335"
+  }
+}
