@@ -1,0 +1,997 @@
+diff --git a/src/bison/bison_object.hpp b/src/bison/bison_object.hpp
+index 01fd0e5..505cbf3 100644
+--- a/src/bison/bison_object.hpp
++++ b/src/bison/bison_object.hpp
+@@ -1401,6 +1401,17 @@ class dynamic {
+   /** @brief `buffer_deserializer` counterpart of `deserialize_instance()`. */
+   inline static dynamic_ptr deserialize_instance(buffer_deserializer& in);
+ 
++  /**
++   * @brief Turn this object into what `deserialize()` would return for its
++   *        serialized bytes, without producing the bytes.
++   *
++   * Methods, userdata, factory and field attributes are dropped, and nested
++   * objects become fresh registered-class instances that share nothing with
++   * the caller. A nested object that only this tree refers to is moved from;
++   * one that somebody else also holds is copied.
++   */
++  inline void detach_payload();
++
+   /// @brief Callable type stored in registered class prototypes.
+   using factory_fn = std::function<dynamic_ptr()>;
+ 
+@@ -1969,6 +1980,10 @@ class dynamic {
+   mutable std::shared_ptr<userdata> userdata_;
+   factory_fn factory_; // set once by the factory-aware addClass; empty → plain-dynamic fallback
+ 
++  /// @brief Give a deserialized object the concrete type of its class.
++  inline static dynamic_ptr to_instance(dynamic&& dyn);
++  inline static dynamic_ptr detach_nested(dynamic_ptr ptr);
++
+   /// @brief Parent class of a registered prototype. Does not touch the lookup
+   /// index: threads that share a prototype hold only the registry's read lock.
+   key_t parent_key() const {
+@@ -2308,7 +2323,46 @@ inline dynamic dynamic::deserialize(buffer_deserializer& in) {
+ }
+ 
+ inline dynamic_ptr dynamic::deserialize_instance(buffer_deserializer& in) {
+-  dynamic dyn = dynamic::deserialize(in);
++  return to_instance(dynamic::deserialize(in));
++}
++
++inline void dynamic::detach_payload() {
++  methods_.clear();
++  userdata_.reset();
++  factory_ = nullptr;
++  reset_field_lookup();
++  for (auto& kv : fields_) {
++    kv.second.attributes_.clear();
++    if (kv.second.is<dynamic_ptr>()) {
++      auto& ptr = kv.second.as<dynamic_ptr>();
++      ptr = detach_nested(std::move(ptr));
++    }
++  }
++}
++
++inline dynamic_ptr dynamic::detach_nested(dynamic_ptr ptr) {
++  if (!ptr)
++    return ptr;
++  // A plain object that only this tree refers to already is what
++  // deserialize() would build: keep the node. Reading the namespace first
++  // materializes its inherited default, as to_instance() does.
++  if (ptr.use_count() == 1 && typeid(*ptr) == typeid(dynamic) && !ptr->get_as<key_t>(NAMESPACE) &&
++      !ptr->get_as<key_t>(CLASS)) {
++    ptr->detach_payload();
++    return ptr;
++  }
++  dynamic plain;
++  // The copy leaves grandchildren with a second owner, so they are copied in
++  // turn; a moved map keeps them exclusively owned.
++  if (ptr.use_count() == 1)
++    plain.fields_ = std::move(ptr->fields_);
++  else
++    plain.fields_ = ptr->fields_;
++  plain.detach_payload();
++  return to_instance(std::move(plain));
++}
++
++inline dynamic_ptr dynamic::to_instance(dynamic&& dyn) {
+   auto ns = dyn.get_as<key_t>(NAMESPACE);
+   auto klass = dyn.get_as<key_t>(CLASS);
+   dynamic_ptr instance = create_instance(ns, klass);
+diff --git a/src/rmi/bridge/bridge.cpp b/src/rmi/bridge/bridge.cpp
+index 9beaa95..4746e21 100644
+--- a/src/rmi/bridge/bridge.cpp
++++ b/src/rmi/bridge/bridge.cpp
+@@ -49,25 +49,25 @@ class bridge_upstream_transport : public transport::client_transport_iface {
+   }
+ 
+   bool receive(bison::buffer& frame, std::chrono::milliseconds timeout) override {
++    return inner_->receive(frame, timeout);
++  }
++  void send_envelope(shared::envelope env) override {
++    inner_->send_envelope(std::move(env));
++  }
++
++  bool receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) override {
+     auto deadline = std::chrono::steady_clock::now() + timeout;
+     while (true) {
+       auto now = std::chrono::steady_clock::now();
+       if (now >= deadline)
+         return false;
+       auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now);
+-      if (!inner_->receive(frame, remaining))
++      if (!inner_->receive_envelope(env, remaining))
+         return false;
+-      try {
+-        auto env = shared::envelope::decode(frame);
+-        if (static_cast<bison::hash_t>(env.kind) == static_cast<bison::hash_t>(KIND_EVENT)) {
+-          if (event_handler_)
+-            event_handler_(env);
+-          continue; // Don't expose event frames to rmi::client.
+-        }
+-      } catch (...) {
+-        // Decoding failed; pass the raw frame through unchanged.
+-      }
+-      return true;
++      if (env.kind != KIND_EVENT)
++        return true;
++      if (event_handler_)
++        event_handler_(env); // never exposed to rmi::client
+     }
+   }
+ 
+diff --git a/src/rmi/client/client.cpp b/src/rmi/client/client.cpp
+index 3e47603..1d7c177 100644
+--- a/src/rmi/client/client.cpp
++++ b/src/rmi/client/client.cpp
+@@ -56,6 +56,7 @@ void client::connect(bison::dynamic params) {
+   release_closed_session();
+   transport_.withRLock([&](auto& t) { t->open(std::move(params)); });
+   running_.store(true);
++  transport_.withRLock([this](auto& t) { t->deliver_to([this](shared::envelope env) { process_frame(std::move(env)); }); });
+   worker_ = std::thread(&client::worker_loop, this);
+   event_thread_ = std::thread(&client::event_loop, this);
+ 
+@@ -105,14 +106,14 @@ std::future<proxy::dynamic> client::instantiate(bison::key_t ns, bison::key_t kl
+   payload[FIELD_NAMESPACE] = ns;
+   payload[FIELD_PARAMS] = bison::dynamic_ptr{std::move(params)};
+ 
+-  auto f = send_request(OP_INSTANTIATE, {}, std::move(payload), false);
+-  return std::async(std::launch::async, [this, f = std::move(f)]() mutable {
+-    auto result = f.get();
+-    bison::key_t oid = result.as<bison::key_t>(FIELD_OBJECT_ID);
+-    proxy::dynamic p{this, std::move(oid)};
+-    on_instantiate(p);
+-    return p;
+-  });
++  auto promise = std::make_shared<std::promise<proxy::dynamic>>();
++  auto future = promise->get_future();
++  send_request(OP_INSTANTIATE, {}, std::move(payload), resolve_with(promise, [this](bison::dynamic result) {
++                 proxy::dynamic p{this, result.as<bison::key_t>(FIELD_OBJECT_ID)};
++                 on_instantiate(p);
++                 return p;
++               }));
++  return future;
+ }
+ 
+ /** @copydoc bdg::bison::rmi::client::destroy */
+@@ -197,56 +198,56 @@ client::send_request(bison::key_t op, bison::key_t object_id, bison::dynamic pay
+ /** @copydoc bdg::bison::rmi::client::send_request_with_group */
+ std::future<bison::dynamic> client::send_request_with_group(
+     bison::key_t op, bison::key_t object_id, bison::key_t group, bison::dynamic payload, bool oneway) {
+-  const bison::key_t request_id = shared::generate_id();
+-  auto frame = [&]() {
+-    shared::envelope env;
+-    env.kind = KIND_REQUEST;
+-    env.op = op;
+-    env.request_id = request_id;
+-    env.object_id = object_id;
+-    env.group = group;
+-    env.oneway = oneway;
+-    env.payload = std::move(payload);
+-    return env.encode();
+-  }();
+-
++  auto promise = std::make_shared<std::promise<bison::dynamic>>();
++  auto future = promise->get_future();
+   if (oneway) {
+-    transport_.withRLock([&](auto& t) { t->send(std::move(frame)); });
+-    std::promise<bison::dynamic> p;
+-    p.set_value(bison::dynamic{});
+-    return p.get_future();
++    post(op, object_id, group, std::move(payload), std::nullopt);
++    promise->set_value(bison::dynamic{});
++  } else {
++    post(op, object_id, group, std::move(payload), resolve_with(promise, [](bison::dynamic r) { return r; }));
+   }
++  return future;
++}
+ 
+-  std::promise<bison::dynamic> promise;
+-  auto future = promise.get_future();
+-  {
++void client::send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, completion done) {
++  post(op, object_id, bison::key_t{0u}, std::move(payload), std::move(done));
++}
++
++/** @brief Send one request; without @p done it is oneway. */
++void client::post(
++    bison::key_t op,
++    bison::key_t object_id,
++    bison::key_t group,
++    bison::dynamic payload,
++    std::optional<completion> done) {
++  shared::envelope env;
++  env.kind = KIND_REQUEST;
++  env.op = op;
++  env.request_id = shared::generate_id();
++  env.object_id = object_id;
++  env.group = group;
++  env.oneway = !done;
++  env.payload = std::move(payload);
++  const bison::hash_t id = env.request_id.id;
++
++  if (done) {
+     auto lp = pending_.wlock();
+-    // Once the worker loop has stopped (disconnect detected, or shutdown in
+-    // progress), fail new requests immediately instead of queuing them:
+-    // nothing would resolve a promise inserted after the last
+-    // fail_all_pending(), and the caller's future::get() would block
+-    // forever. Checked under pending_'s lock, because every
+-    // fail_all_pending() runs after running_ turned false and takes this
+-    // lock: a request either sees running_ false here, or is inserted
+-    // before that final sweep and failed by it.
++    // Once the worker loop has stopped nothing would complete the request.
++    // Checked under pending_'s lock because the final fail_all_pending()
++    // runs after running_ turned false and takes this lock.
+     if (!running_.load(std::memory_order_acquire)) {
+-      promise.set_exception(make_transport_error(ERR_TRANSPORT_ERROR, "Client disconnected"));
+-      return future;
++      lp.unlock();
++      done->failed(make_transport_error(ERR_TRANSPORT_ERROR, "Client disconnected"));
++      return;
+     }
+-    (*lp)[request_id.id] = std::move(promise);
++    (*lp)[id] = std::move(*done);
+   }
+   try {
+-    transport_.withRLock([&](auto& t) { t->send(std::move(frame)); });
++    transport_.withRLock([&](auto& t) { t->send_envelope(std::move(env)); });
+   } catch (...) {
+-    auto lp = pending_.wlock();
+-    auto it = lp->find(request_id.id);
+-    if (it != lp->end()) {
+-      it->second.set_exception(std::current_exception());
+-      lp->erase(it);
+-    }
++    pending_.wlock()->erase(id);
+     throw;
+   }
+-  return future;
+ }
+ 
+ /** @copydoc bdg::bison::rmi::client::register_event_handler */
+@@ -267,8 +268,13 @@ void client::unregister_object_events(bison::key_t object_id) {
+  */
+ void client::worker_loop() {
+   while (running_.load(std::memory_order_acquire)) {
+-    bison::buffer frame;
+-    bool received = transport_.withRLock([&](auto& t) { return t->receive(frame, std::chrono::milliseconds{50}); });
++    shared::envelope env;
++    bool received = false;
++    try {
++      received = transport_.withRLock([&](auto& t) { return t->receive_envelope(env, std::chrono::milliseconds{50}); });
++    } catch (...) {
++      continue; // undecodable frame
++    }
+     if (!received) {
+       bool connected = transport_.withRLock([](auto& t) { return t->is_connected(); });
+       if (!connected) {
+@@ -280,8 +286,7 @@ void client::worker_loop() {
+       continue;
+     }
+     try {
+-      auto env = shared::envelope::decode(frame);
+-      process_frame(env);
++      process_frame(std::move(env));
+     } catch (...) {
+     }
+   }
+@@ -318,19 +323,19 @@ void client::event_loop() {
+  * @brief Route one decoded envelope to response resolution or event delivery.
+  * @param env Decoded envelope object.
+  */
+-void client::process_frame(const shared::envelope& env) {
++void client::process_frame(shared::envelope env) {
+   bison::key_t kind = env.kind;
+ 
+   if (kind == KIND_RESPONSE) {
+     bison::key_t request_id = env.request_id;
+ 
+-    std::promise<bison::dynamic> promise;
++    completion done;
+     {
+       auto lp = pending_.wlock();
+       auto it = lp->find(request_id.id);
+       if (it == lp->end())
+         return;
+-      promise = std::move(it->second);
++      done = std::move(it->second);
+       lp->erase(it);
+     }
+ 
+@@ -340,10 +345,9 @@ void client::process_frame(const shared::envelope& env) {
+       if (const auto* msg = env.error.findField(FIELD_ERROR_MESSAGE); msg != nullptr) {
+         message = msg->as<std::string>();
+       }
+-      promise.set_exception(
+-          std::make_exception_ptr(std::runtime_error(message + " (code=" + std::to_string(code.id) + ")")));
++      done.failed(make_transport_error(code, message));
+     } else {
+-      promise.set_value(env.payload.clone());
++      done.done(std::move(env.payload));
+     }
+ 
+   } else if (kind == KIND_EVENT) {
+@@ -390,15 +394,13 @@ void client::process_frame(const shared::envelope& env) {
+  * @param message Human-readable error message.
+  */
+ void client::fail_all_pending(bison::key_t code, const std::string& message) {
+-  std::unordered_map<bison::hash_t, std::promise<bison::dynamic>> local;
++  std::unordered_map<bison::hash_t, completion> local;
+   {
+     auto lp = pending_.wlock();
+     local = std::move(*lp);
+   }
+-  for (auto& [id, promise] : local) {
+-    promise.set_exception(
+-        std::make_exception_ptr(std::runtime_error(message + " (code=" + std::to_string(code.id) + ")")));
+-  }
++  for (auto& [id, done] : local)
++    done.failed(make_transport_error(code, message));
+ }
+ 
+ } // namespace bdg::bison::rmi
+diff --git a/src/rmi/client/client.hpp b/src/rmi/client/client.hpp
+index 91a7ca0..8711a32 100644
+--- a/src/rmi/client/client.hpp
++++ b/src/rmi/client/client.hpp
+@@ -17,6 +17,7 @@
+ #include <functional>
+ #include <future>
+ #include <memory>
++#include <optional>
+ #include <queue>
+ #include <string>
+ #include <thread>
+@@ -226,6 +227,7 @@ class client : public proxy_backend {
+    */
+   std::future<bison::dynamic> send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, bool oneway)
+       override;
++  void send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, completion done) override;
+ 
+   /**
+    * @brief Send a low-level RMI request tagged with an object group.
+@@ -310,7 +312,8 @@ class client : public proxy_backend {
+   /// shuts the transport down, so connect() can start a new session.
+   void release_closed_session();
+   void event_loop();
+-  void process_frame(const shared::envelope& env);
++  void post(bison::key_t op, bison::key_t object_id, bison::key_t group, bison::dynamic payload, std::optional<completion> done);
++  void process_frame(shared::envelope env);
+   void fail_all_pending(bison::key_t code, const std::string& message);
+ 
+   // ── Members ───────────────────────────────────────────────────────────────
+@@ -323,7 +326,7 @@ class client : public proxy_backend {
+   // Event dispatch queue — worker produces, event_thread_ consumes.
+   bison::synchronized<std::queue<std::function<void()>>> event_queue_;
+ 
+-  bison::synchronized<std::unordered_map<bison::hash_t, std::promise<bison::dynamic>>> pending_;
++  bison::synchronized<std::unordered_map<bison::hash_t, completion>> pending_;
+ 
+   bison::synchronized<
+       std::unordered_map<bison::hash_t, std::unordered_map<bison::hash_t, std::function<void(bison::dynamic)>>>>
+diff --git a/src/rmi/client/proxy.cpp b/src/rmi/client/proxy.cpp
+index e3113fe..1e8e596 100644
+--- a/src/rmi/client/proxy.cpp
++++ b/src/rmi/client/proxy.cpp
+@@ -13,20 +13,20 @@ namespace bdg::bison::rmi::proxy {
+ 
+ /** @copydoc bdg::bison::rmi::proxy::dynamic::clear */
+ std::future<bool> dynamic::clear() {
+-  auto f = backend_->send_request(shared::constants::OP_CLEAR, object_id_, bison::dynamic{}, false);
+-  return std::async(std::launch::async, [f = std::move(f)]() mutable {
+-    f.get();
+-    return true;
+-  });
++  auto promise = std::make_shared<std::promise<bool>>();
++  auto future = promise->get_future();
++  backend_->send_request(
++      shared::constants::OP_CLEAR, object_id_, bison::dynamic{}, resolve_with(promise, [](bison::dynamic) { return true; }));
++  return future;
+ }
+ 
+ /** @copydoc bdg::bison::rmi::proxy::dynamic::set */
+ std::future<bool> dynamic::set(bison::dynamic fields) {
+-  auto f = backend_->send_request(shared::constants::OP_SET, object_id_, std::move(fields), false);
+-  return std::async(std::launch::async, [f = std::move(f)]() mutable {
+-    f.get();
+-    return true;
+-  });
++  auto promise = std::make_shared<std::promise<bool>>();
++  auto future = promise->get_future();
++  backend_->send_request(
++      shared::constants::OP_SET, object_id_, std::move(fields), resolve_with(promise, [](bison::dynamic) { return true; }));
++  return future;
+ }
+ 
+ /** @copydoc bdg::bison::rmi::proxy::dynamic::get() */
+diff --git a/src/rmi/client/proxy.hpp b/src/rmi/client/proxy.hpp
+index 84daa75..7f33a2e 100644
+--- a/src/rmi/client/proxy.hpp
++++ b/src/rmi/client/proxy.hpp
+@@ -31,7 +31,35 @@ class standalone;
+  * `standalone` is also thread-safe for concurrent proxy operations
+  * (all requests are serialized through a background worker thread).
+  */
++/**
++ * @brief How a finished request is handed to whoever waits for it.
++ *
++ * Exactly one of the two is called, on the backend's receiving thread, so
++ * neither may block or issue an RPC.
++ */
++struct completion {
++  std::function<void(bison::dynamic)> done;
++  std::function<void(std::exception_ptr)> failed;
++};
++
++/** @brief A completion that resolves @p promise with `map(response)`. */
++template <typename T, typename Map>
++completion resolve_with(std::shared_ptr<std::promise<T>> promise, Map map) {
++  return {
++      [promise, map = std::move(map)](bison::dynamic response) {
++        try {
++          promise->set_value(map(std::move(response)));
++        } catch (...) {
++          promise->set_exception(std::current_exception());
++        }
++      },
++      [promise](std::exception_ptr e) { promise->set_exception(e); }};
++}
++
+ struct proxy_backend {
++  /** @brief Send a request and report its response through @p done. */
++  virtual void send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, completion done) = 0;
++
+   /**
+    * @brief Send a protocol operation to the backend and return a future result.
+    *
+diff --git a/src/rmi/shared/envelope.cpp b/src/rmi/shared/envelope.cpp
+index 2cf4e89..a28a426 100644
+--- a/src/rmi/shared/envelope.cpp
++++ b/src/rmi/shared/envelope.cpp
+@@ -62,6 +62,12 @@ bison::buffer envelope::encode() const {
+   return out.release();
+ }
+ 
++void envelope::detach() {
++  payload.detach_payload();
++  if (error.findField(constants::FIELD_ERROR_CODE) != nullptr)
++    error.detach_payload();
++}
++
+ envelope envelope::decode(const bison::buffer& bytes) {
+   using namespace constants;
+   bison::buffer_deserializer in(bytes);
+diff --git a/src/rmi/shared/envelope.hpp b/src/rmi/shared/envelope.hpp
+index eae5ffc..41c31d0 100644
+--- a/src/rmi/shared/envelope.hpp
++++ b/src/rmi/shared/envelope.hpp
+@@ -39,6 +39,13 @@ struct envelope {
+ 
+   /** @brief Decode a transport frame into an envelope object. */
+   static envelope decode(const bison::buffer& bytes);
++
++  /**
++   * @brief Make this envelope equal to `decode(encode())` without encoding:
++   *        see `bison::dynamic::detach_payload()`. Call it on the sending thread,
++   *        under the locks that protect the payload.
++   */
++  void detach();
+ };
+ 
+ } // namespace bdg::bison::rmi::shared
+diff --git a/src/rmi/standalone/standalone.cpp b/src/rmi/standalone/standalone.cpp
+index 62fe663..79b5bae 100644
+--- a/src/rmi/standalone/standalone.cpp
++++ b/src/rmi/standalone/standalone.cpp
+@@ -295,6 +295,16 @@ standalone::send_request(bison::key_t op, bison::key_t object_id, bison::dynamic
+   });
+ }
+ 
++void standalone::send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, completion done) {
++  std::thread([f = send_request(op, object_id, std::move(payload), false), done = std::move(done)]() mutable {
++    try {
++      done.done(f.get());
++    } catch (...) {
++      done.failed(std::current_exception());
++    }
++  }).detach(); // benchmark stub: standalone keeps its thread per set()
++}
++
+ /** @copydoc bdg::bison::rmi::standalone::register_event_handler */
+ void standalone::register_event_handler(
+     bison::key_t object_id,
+diff --git a/src/rmi/standalone/standalone.hpp b/src/rmi/standalone/standalone.hpp
+index cd33fc7..7406d99 100644
+--- a/src/rmi/standalone/standalone.hpp
++++ b/src/rmi/standalone/standalone.hpp
+@@ -196,6 +196,7 @@ class standalone : public proxy_backend {
+    */
+   std::future<bison::dynamic> send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, bool oneway)
+       override;
++  void send_request(bison::key_t op, bison::key_t object_id, bison::dynamic payload, completion done) override;
+ 
+   /**
+    * @brief Register an event handler for a named event on an object.
+diff --git a/src/rmi/transport/memory_transport.cpp b/src/rmi/transport/memory_transport.cpp
+index 6ec9a2a..459431b 100644
+--- a/src/rmi/transport/memory_transport.cpp
++++ b/src/rmi/transport/memory_transport.cpp
+@@ -7,6 +7,41 @@
+ 
+ namespace bdg::bison::rmi::transport {
+ 
++namespace {
++
++using message_queue = bison::synchronized<std::queue<memory_message>>;
++
++void push(message_queue& queue, memory_message message) {
++  queue.withWLock([&](auto& q) { q.push(std::move(message)); });
++  queue.notify_one();
++}
++
++bool pop(message_queue& queue, const std::atomic<bool>& closed, memory_message& message, std::chrono::milliseconds timeout) {
++  if (!queue.wait_for(timeout, [&](auto& q) { return !q.empty() || closed.load(); }))
++    return false;
++  return queue.withWLock([&](auto& q) -> bool {
++    if (q.empty())
++      return false;
++    message = std::move(q.front());
++    q.pop();
++    return true;
++  });
++}
++
++bison::buffer to_frame(memory_message&& message) {
++  if (auto* env = std::get_if<shared::envelope>(&message))
++    return env->encode();
++  return std::move(std::get<bison::buffer>(message));
++}
++
++shared::envelope to_envelope(memory_message&& message) {
++  if (auto* frame = std::get_if<bison::buffer>(&message))
++    return shared::envelope::decode(*frame);
++  return std::move(std::get<shared::envelope>(message));
++}
++
++} // namespace
++
+ // memory_client_transport
+ /** @copydoc
+  * bdg::bison::rmi::transport::memory_client_transport::memory_client_transport
+@@ -20,34 +55,47 @@ void memory_client_transport::open(bison::dynamic /*params*/) {}
+ 
+ /** @copydoc bdg::bison::rmi::transport::memory_client_transport::send */
+ void memory_client_transport::send(bison::buffer frame) {
+-  ch_->c2s.withWLock([&](auto& q) { q.push(std::move(frame)); });
+-  ch_->c2s.notify_one();
++  push(ch_->c2s, std::move(frame));
+ }
+ 
+ /** @copydoc bdg::bison::rmi::transport::memory_client_transport::receive */
+-bool memory_client_transport::receive(
+-    bison::buffer& frame,
+-    std::chrono::milliseconds timeout) {
+-  if (!ch_->s2c.wait_for(timeout, [this](auto& q) {
+-        return !q.empty() || ch_->closed.load();
+-      }))
++bool memory_client_transport::receive(bison::buffer& frame, std::chrono::milliseconds timeout) {
++  memory_message message;
++  if (!pop(ch_->s2c, ch_->closed, message, timeout))
+     return false;
+-  return ch_->s2c.withWLock([&](auto& q) -> bool {
+-    if (q.empty())
+-      return false;
+-    frame = std::move(q.front());
+-    q.pop();
+-    return true;
+-  });
++  frame = to_frame(std::move(message));
++  return true;
++}
++
++/** @copydoc bdg::bison::rmi::transport::memory_client_transport::send_envelope */
++void memory_client_transport::send_envelope(shared::envelope env) {
++  env.detach();
++  push(ch_->c2s, std::move(env));
++}
++
++/** @copydoc bdg::bison::rmi::transport::memory_client_transport::receive_envelope */
++bool memory_client_transport::receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) {
++  memory_message message;
++  if (!pop(ch_->s2c, ch_->closed, message, timeout))
++    return false;
++  env = to_envelope(std::move(message));
++  return true;
+ }
+ 
+ /** @copydoc bdg::bison::rmi::transport::memory_client_transport::shutdown */
+ void memory_client_transport::shutdown() {
++  *ch_->client_sink.wlock() = nullptr;
+   ch_->closed.store(true);
+   ch_->c2s.notify_all();
+   ch_->s2c.notify_all();
+ }
+ 
++/** @copydoc bdg::bison::rmi::transport::memory_client_transport::deliver_to */
++bool memory_client_transport::deliver_to(std::function<void(shared::envelope)> sink) {
++  *ch_->client_sink.wlock() = std::move(sink);
++  return true;
++}
++
+ // memory_server_connection
+ /** @copydoc
+  * bdg::bison::rmi::transport::memory_server_connection::memory_server_connection
+@@ -58,25 +106,35 @@ memory_server_connection::memory_server_connection(
+ 
+ /** @copydoc bdg::bison::rmi::transport::memory_server_connection::send */
+ void memory_server_connection::send(bison::buffer frame) {
+-  ch_->s2c.withWLock([&](auto& q) { q.push(std::move(frame)); });
+-  ch_->s2c.notify_one();
++  push(ch_->s2c, std::move(frame));
+ }
+ 
+ /** @copydoc bdg::bison::rmi::transport::memory_server_connection::receive */
+-bool memory_server_connection::receive(
+-    bison::buffer& frame,
+-    std::chrono::milliseconds timeout) {
+-  if (!ch_->c2s.wait_for(timeout, [this](auto& q) {
+-        return !q.empty() || ch_->closed.load();
+-      }))
++bool memory_server_connection::receive(bison::buffer& frame, std::chrono::milliseconds timeout) {
++  memory_message message;
++  if (!pop(ch_->c2s, ch_->closed, message, timeout))
+     return false;
+-  return ch_->c2s.withWLock([&](auto& q) -> bool {
+-    if (q.empty())
+-      return false;
+-    frame = std::move(q.front());
+-    q.pop();
+-    return true;
+-  });
++  frame = to_frame(std::move(message));
++  return true;
++}
++
++/** @copydoc bdg::bison::rmi::transport::memory_server_connection::send_envelope */
++void memory_server_connection::send_envelope(shared::envelope env) {
++  env.detach();
++  if (auto sink = ch_->client_sink.rlock(); *sink) {
++    (*sink)(std::move(env));
++    return;
++  }
++  push(ch_->s2c, std::move(env));
++}
++
++/** @copydoc bdg::bison::rmi::transport::memory_server_connection::receive_envelope */
++bool memory_server_connection::receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) {
++  memory_message message;
++  if (!pop(ch_->c2s, ch_->closed, message, timeout))
++    return false;
++  env = to_envelope(std::move(message));
++  return true;
+ }
+ 
+ /** @copydoc bdg::bison::rmi::transport::memory_server_connection::close */
+diff --git a/src/rmi/transport/memory_transport.hpp b/src/rmi/transport/memory_transport.hpp
+index cffffe8..a8311da 100644
+--- a/src/rmi/transport/memory_transport.hpp
++++ b/src/rmi/transport/memory_transport.hpp
+@@ -12,9 +12,16 @@
+ #include <chrono>
+ #include <memory>
+ #include <queue>
++#include <variant>
+ 
+ namespace bdg::bison::rmi::transport {
+ 
++/**
++ * @brief One queued message: an envelope as is, or a frame somebody handed
++ *        over as bytes.
++ */
++using memory_message = std::variant<shared::envelope, bison::buffer>;
++
+ /**
+  * @brief Shared bidirectional queues and synchronization primitives.
+  *
+@@ -24,8 +31,10 @@ namespace bdg::bison::rmi::transport {
+  * for pending-item signalling without exposing raw mutexes to callers.
+  */
+ struct memory_channel {
+-  bison::synchronized<std::queue<bison::buffer>> c2s;
+-  bison::synchronized<std::queue<bison::buffer>> s2c;
++  bison::synchronized<std::queue<memory_message>> c2s;
++  bison::synchronized<std::queue<memory_message>> s2c;
++  /// Set by the client to take messages on the sending thread.
++  bison::synchronized<std::function<void(shared::envelope)>> client_sink;
+   std::atomic<bool> closed{false};
+ };
+ 
+@@ -52,6 +61,12 @@ class memory_client_transport : public client_transport_iface {
+    */
+   bool receive(bison::buffer& frame, std::chrono::milliseconds timeout = std::chrono::milliseconds{5000}) override;
+ 
++  bool deliver_to(std::function<void(shared::envelope)> sink) override;
++
++  /** @brief Pass @p env to the server side without encoding it. */
++  void send_envelope(shared::envelope env) override;
++  bool receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) override;
++
+   /** @brief Close the endpoint and wake blocked waiters. */
+   void shutdown() override;
+ 
+@@ -78,6 +93,10 @@ class memory_server_connection : public server_connection_iface {
+    */
+   bool receive(bison::buffer& frame, std::chrono::milliseconds timeout = std::chrono::milliseconds{5000}) override;
+ 
++  /** @brief Pass @p env to the client side without encoding it. */
++  void send_envelope(shared::envelope env) override;
++  bool receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) override;
++
+   /** @brief Mark the connection as closed and notify waiters. */
+   void close() override;
+ 
+diff --git a/src/rmi/transport/transport_iface.hpp b/src/rmi/transport/transport_iface.hpp
+index 464980c..7f2e778 100644
+--- a/src/rmi/transport/transport_iface.hpp
++++ b/src/rmi/transport/transport_iface.hpp
+@@ -13,8 +13,10 @@
+ #pragma once
+ 
+ #include "src/bison/bison.hpp"
++#include "src/rmi/shared/envelope.hpp"
+ 
+ #include <chrono>
++#include <functional>
+ #include <memory>
+ 
+ namespace bdg::bison::rmi::transport {
+@@ -56,6 +58,40 @@ struct client_transport_iface {
+    */
+   virtual bool receive(bison::buffer& frame, std::chrono::milliseconds timeout) = 0;
+ 
++  /**
++   * @brief Send one message. Transports that leave the process encode it
++   *        here; an in-process transport overrides this to pass it on as is.
++   */
++  virtual void send_envelope(shared::envelope env) {
++    send(env.encode());
++  }
++
++  /**
++   * @brief Receive one message; counterpart of `send_envelope()`.
++   * @return `true` when a message was received; `false` on timeout.
++   * @throws std::exception when the received frame cannot be decoded.
++   */
++  virtual bool receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) {
++    bison::buffer frame;
++    if (!receive(frame, timeout))
++      return false;
++    env = shared::envelope::decode(frame);
++    return true;
++  }
++
++  /**
++   * @brief Ask for messages to be handed to @p sink on the sending thread
++   *        instead of being queued for `receive_envelope()`.
++   *
++   * Only an in-process transport can do this. @p sink must not block and is
++   * not called any more once `shutdown()` has returned.
++   * @return `false` when unsupported; the caller then polls as usual.
++   */
++  virtual bool deliver_to(std::function<void(shared::envelope)> sink) {
++    (void)sink;
++    return false;
++  }
++
+   /** @brief Shutdown and close the transport channel. */
+   virtual void shutdown() = 0;
+ 
+@@ -96,6 +132,27 @@ struct server_connection_iface {
+    */
+   virtual bool receive(bison::buffer& frame, std::chrono::milliseconds timeout) = 0;
+ 
++  /**
++   * @brief Send one message. Transports that leave the process encode it
++   *        here; an in-process transport overrides this to pass it on as is.
++   */
++  virtual void send_envelope(shared::envelope env) {
++    send(env.encode());
++  }
++
++  /**
++   * @brief Receive one message; counterpart of `send_envelope()`.
++   * @return `true` when a message was received; `false` on timeout.
++   * @throws std::exception when the received frame cannot be decoded.
++   */
++  virtual bool receive_envelope(shared::envelope& env, std::chrono::milliseconds timeout) {
++    bison::buffer frame;
++    if (!receive(frame, timeout))
++      return false;
++    env = shared::envelope::decode(frame);
++    return true;
++  }
++
+   /** @brief Close this connection. */
+   virtual void close() = 0;
+ 
+diff --git a/tests/rmi_tests.cpp b/tests/rmi_tests.cpp
+index 15b3c34..5acf2a2 100644
+--- a/tests/rmi_tests.cpp
++++ b/tests/rmi_tests.cpp
+@@ -677,6 +677,103 @@ TEST(ServerSessionCleanup, ClientThatDisconnectsIsDroppedOnce) {
+   EXPECT_EQ(srv.destroyed.withRLock([](const int& n) { return n; }), 1);
+ }
+ 
++// ── dynamic::detach_payload(): same result as a serialize/deserialize round trip ─────
++
++namespace {
++
++struct detach_widget : dynamic {
++  explicit detach_widget(dynamic&& base) : dynamic(std::move(base)) {}
++};
++
++void register_detach_widget() {
++  static const bool once = [] {
++    auto proto = dynamic_ptr{"DetachWidget"_key, {{"size"_key, int32_t{4}}}};
++    return dynamic::addClass("detach"_key, proto, bdg::bison::key_t{0U}, dynamic::make_factory<detach_widget>("detach"_key, "DetachWidget"_key));
++  }();
++  (void)once;
++}
++
++buffer bytes_of(const dynamic& d) {
++  buffer_serializer out;
++  d.serialize(out);
++  return out.release();
++}
++
++dynamic detach_sample(const dynamic_ptr& shared_child) {
++  dynamic d;
++  d["none"_key] = field{};
++  d["hash"_key] = hash_t{7};
++  d["key"_key] = bdg::bison::key_t{"k"};
++  d["flag"_key] = true;
++  d["int"_key] = int32_t{-3};
++  d["float"_key] = 1.5f;
++  d["text"_key] = std::string{"text"};
++  d["bools"_key] = std::vector<bool>{true, false};
++  d["ints"_key] = std::vector<int32_t>{1, 2};
++  d["floats"_key] = std::vector<float>{1.0f, 2.0f};
++  d["blob"_key] = std::vector<uint8_t>{1, 2, 3};
++  d["null"_key] = field{dynamic_ptr{std::shared_ptr<dynamic>{}}};
++  d["shared"_key] = shared_child;
++  dynamic own{"DetachWidget"_key};
++  own[dynamic::NAMESPACE] = bdg::bison::key_t{"detach"};
++  own["deep"_key] = dynamic_ptr{dynamic{}};
++  d["own"_key] = dynamic_ptr{std::move(own)};
++  d[size_t{0}] = std::string{"numeric"};
++  return d;
++}
++
++} // namespace
++
++TEST(DynamicDetach, EqualsASerializationRoundTrip) {
++  register_detach_widget();
++  dynamic_ptr shared_child{dynamic{}};
++  (*shared_child)["x"_key] = int32_t{1};
++  auto d = detach_sample(shared_child);
++  auto bytes = bytes_of(d);
++  buffer_deserializer in(bytes);
++  const auto round_trip = dynamic::deserialize(in);
++  d.detach_payload();
++  EXPECT_EQ(bytes_of(d), bytes_of(round_trip));
++  EXPECT_NE(std::dynamic_pointer_cast<detach_widget>(d["own"_key].as<dynamic_ptr>()), nullptr);
++}
++
++TEST(DynamicDetach, SharesNothingWithTheSender) {
++  dynamic_ptr shared_child{dynamic{}};
++  dynamic_ptr grandchild{dynamic{}};
++  (*shared_child)["g"_key] = grandchild;
++  dynamic d;
++  d["c"_key] = shared_child;
++  d.detach_payload();
++  auto c = d["c"_key].as<dynamic_ptr>();
++  EXPECT_NE(c.get(), shared_child.get());
++  EXPECT_NE((*c)["g"_key].as<dynamic_ptr>().get(), grandchild.get());
++  (*grandchild)["late"_key] = true;
++  EXPECT_EQ((*c)["g"_key].as<dynamic_ptr>()->findField("late"_key), nullptr);
++  EXPECT_EQ((*shared_child)["g"_key].as<dynamic_ptr>().get(), grandchild.get()); // the sender's tree is untouched
++}
++
++TEST(DynamicDetach, MovesWhatOnlyTheMessageOwns) {
++  dynamic child;
++  child["blob"_key] = std::vector<uint8_t>(1000, 1);
++  dynamic d;
++  d["c"_key] = dynamic_ptr{std::move(child)};
++  const auto* data = (*d["c"_key].as<dynamic_ptr>())["blob"_key].as<std::vector<uint8_t>>().data();
++  d.detach_payload();
++  EXPECT_EQ((*d["c"_key].as<dynamic_ptr>())["blob"_key].as<std::vector<uint8_t>>().data(), data);
++}
++
++TEST(DynamicDetach, DropsMethodsUserdataAndAttributes) {
++  dynamic child;
++  child.addMethod("m"_key, method{[](dynamic&, const dynamic&) -> dynamic { return dynamic{}; }});
++  child.addField("a"_key, field{1.0f, attr<DisplayName>("A")});
++  dynamic d;
++  d["c"_key] = dynamic_ptr{std::move(child)};
++  d.detach_payload();
++  auto c = d["c"_key].as<dynamic_ptr>();
++  EXPECT_EQ(c->findMethod("m"_key), nullptr);
++  EXPECT_EQ(c->findField("a"_key)->findAttribute<DisplayName>(), nullptr);
++}
++
+ TEST(MemoryTransport, SendReceivePair) {
+   memory_server_transport server_transport;
+   server_transport.start(dynamic{});
+diff --git a/src/rmi/server/server.cpp b/src/rmi/server/server.cpp
+index fb6efa1..3f82ea3 100644
+--- a/src/rmi/server/server.cpp
++++ b/src/rmi/server/server.cpp
+@@ -349,8 +349,7 @@ void server::start_session(std::unique_ptr<transport::server_connection_iface> c
+       event_env.object_id = oid;
+       event_env.oneway = true;
+       event_env.payload = std::move(ev_payload);
+-      auto frame = event_env.encode();
+-      raw_conn->send(std::move(frame));
++      raw_conn->send_envelope(std::move(event_env));
+     };
+   }
+   slot->conn = std::move(conn);
+@@ -428,13 +427,10 @@ void server::dispatch_worker(size_t worker_index) {
+  *        nothing arrived within `kDispatchPollTimeout`.
+  */
+ void server::service_session(session_slot& slot) {
+-  bison::buffer frame;
+-  if (!slot.conn->receive(frame, kDispatchPollTimeout))
+-    return;
+-
+   shared::envelope env;
+   try {
+-    env = shared::envelope::decode(frame);
++    if (!slot.conn->receive_envelope(env, kDispatchPollTimeout))
++      return;
+   } catch (const std::exception& e) {
+     try {
+       bison::dynamic error_payload{CLASS_ERROR};
+@@ -446,8 +442,7 @@ void server::service_session(session_slot& slot) {
+       frame_err_env.op = OP_CONNECT;
+       frame_err_env.oneway = false;
+       frame_err_env.error = std::move(error_payload);
+-      auto frame_err = frame_err_env.encode();
+-      slot.conn->send(std::move(frame_err));
++      slot.conn->send_envelope(std::move(frame_err_env));
+     } catch (...) {
+     }
+     return;
+@@ -515,9 +510,9 @@ void server::send_response(
+   response_env.object_id = env.object_id;
+   response_env.oneway = false;
+   response_env.payload = std::move(payload);
+-  conn.send(response_env.encode());
+   if (trace_lines_)
+     on_response_trace(ctx, env, op, false, bison::key_t{0u}, response_env.payload);
++  conn.send_envelope(std::move(response_env));
+ }
+ 
+ /**
+@@ -541,7 +536,7 @@ void server::send_error(
+   response_env.object_id = env.object_id;
+   response_env.oneway = false;
+   response_env.error = std::move(error_payload);
+-  conn.send(response_env.encode());
++  conn.send_envelope(std::move(response_env));
+   if (trace_lines_)
+     on_response_trace(ctx, env, op, true, code, bison::dynamic{});
+ }
+@@ -924,6 +919,9 @@ void server::handle_call(context& ctx, const shared::envelope& env, transport::s
+ 
+   try {
+     bison::dynamic res = obj.call(method_name, args);
++    // Free the arguments before the caller wakes up: their memory comes from
++    // the caller's malloc arena, and it is about to allocate from it again.
++    args = bison::dynamic{};
+     if (!oneway)
+       send_response(ctx, conn, env, OP_CALL, std::move(res));
+   } catch (const std::exception& e) {

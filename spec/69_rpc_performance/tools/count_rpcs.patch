@@ -1,0 +1,64 @@
+diff --git a/src/rmi/shared/envelope.cpp b/src/rmi/shared/envelope.cpp
+index 2cf4e89..a09fb03 100644
+--- a/src/rmi/shared/envelope.cpp
++++ b/src/rmi/shared/envelope.cpp
+@@ -7,6 +7,10 @@
+ 
+ #include "src/rmi/shared/schemas.hpp"
+ 
++#include <chrono>
++#include <cstdio>
++#include <cstdlib>
++#include <string>
+ namespace bdg::bison::rmi::shared {
+ 
+ namespace {
+@@ -23,7 +27,25 @@ bison::dynamic normalize_error_payload(const bison::dynamic& error) {
+ 
+ } // namespace
+ 
++static std::string kname(bison::key_t k) {
++  using namespace constants;
++  static const std::pair<bison::key_t, const char*> t[] = {{KIND_REQUEST, "req"}, {KIND_RESPONSE, "rsp"}, {KIND_EVENT, "evt"}, {OP_CONNECT, "connect"}, {OP_DESCRIBE, "describe"}, {OP_INSTANTIATE, "instantiate"}, {OP_CLEAR, "clear"}, {OP_SET, "set"}, {OP_GET, "get"}, {OP_CALL, "call"}, {OP_DESTROY, "destroy"}, {OP_DISCONNECT, "disconnect"}, {OP_EVENT, "event"}, {OP_DICTIONARY, "dictionary"}, {OP_HELP, "help"}};
++  for (auto& e : t)
++    if (e.first.id == k.id)
++      return e.second;
++  return std::to_string(k.id);
++}
++
++static void rpcstat(const char* w, const envelope& e, size_t n, std::chrono::steady_clock::time_point t0) {
++  static const bool on = getenv("RPCSTAT") != nullptr;
++  static const auto start = std::chrono::steady_clock::now();
++  if (!on) return;
++  auto t1 = std::chrono::steady_clock::now();
++  fprintf(stderr, "RPC %s %.3f k=%s op=%s obj=%llu bytes=%zu us=%.1f\n", w, std::chrono::duration<double>(t1 - start).count(), kname(e.kind).c_str(), kname(e.op).c_str(), (unsigned long long)e.object_id.id, n, std::chrono::duration<double, std::micro>(t1 - t0).count());
++}
++
+ bison::buffer envelope::encode() const {
++  auto t0_ = std::chrono::steady_clock::now();
+   using namespace constants;
+   bison::buffer_serializer buffer;
+   if (with_schema) {
+@@ -59,10 +81,13 @@ bison::buffer envelope::encode() const {
+ 
+   bison::buffer_serializer out;
+   env.serializeWithSchema(out);
+-  return out.release();
++  auto rel_ = out.release();
++  rpcstat("enc", *this, rel_.size(), t0_);
++  return rel_;
+ }
+ 
+ envelope envelope::decode(const bison::buffer& bytes) {
++  auto t0_ = std::chrono::steady_clock::now();
+   using namespace constants;
+   bison::buffer_deserializer in(bytes);
+   auto out = bison::dynamic::deserializeWithSchema(in);
+@@ -93,6 +118,7 @@ envelope envelope::decode(const bison::buffer& bytes) {
+     decoded.error = bison::dynamic::deserializeWithSchema(error_buffer);
+   }
+ 
++  rpcstat("dec", decoded, bytes.size(), t0_);
+   return decoded;
+ }
+ 
