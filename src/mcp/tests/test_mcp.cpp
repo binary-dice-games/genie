@@ -241,6 +241,13 @@ TEST_F(McpTest, NewObjectsAreDrawnInTheOrderTheyWereMade) {
   EXPECT_EQ(order(copies[0]), 2);
   EXPECT_EQ(order(copies[1]), 3);
 
+  // Prefab instances too, whatever order the prefab's object had.
+  ok("create_prefab", {{"object", c}, {"prefab", "prefabs/c.prefab"}});
+  EXPECT_EQ(order(ok("instantiate_prefab", {{"prefab", "prefabs/c.prefab"}, {"parent", a}})["id"]), 2);
+  EXPECT_EQ(order(ok("instantiate_prefab", {{"prefab", "prefabs/c.prefab"}})["id"]), 4);
+  for (int i = 0; i < 3; ++i)
+    ok("undo");
+
   // An explicit order wins, and undo/redo keep the one given at first.
   ok("set_fields", {{"object", a}, {"fields", {{"sibling_order", 9}}}});
   ok("undo");

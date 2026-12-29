@@ -369,6 +369,13 @@ void instantiate_prefab_command::redo(context& ctx) {
       created_ = dynamic_ptr{std::static_pointer_cast<dynamic>(obj)};
       created_id_ = obj->id();
       location_ = locate_object(ctx, object_ref{scene_name_, created_id_});
+      // Last among its siblings, whatever order the prefab was made with.
+      if (parent)
+        (*obj)["sibling_order"_key] = last_sibling_order(*parent, "children"_key, obj.get());
+      else if (auto* lyr = location_ ? resolve_layer(ctx, scene_name_, location_->layer_key) : nullptr)
+        (*obj)["sibling_order"_key] = last_sibling_order(*lyr, "objects"_key, obj.get());
+      if (auto sc = ctx.scene_manager->find(scene_name_))
+        sc->reindex_objects();
     } catch (const std::exception& e) {
       error_ = e.what();
       log_error(kLogEditor, "Instantiate Prefab failed: " + error_);

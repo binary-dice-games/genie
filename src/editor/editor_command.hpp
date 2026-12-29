@@ -165,6 +165,11 @@ class editor_command {
   std::string label_;
 };
 
+/// @brief The `"sibling_order"` that puts an object after every object of
+///        @p parent's @p collection (`"children"` or `"objects"`), not
+///        counting @p except: a new object goes last, so it draws on top.
+int32_t last_sibling_order(const bison::dynamic& parent, bison::key_t collection, const object* except = nullptr);
+
 /**
  * @brief Creates a new `"genie"`/`"Object"` as a top-level object of a
  * layer, or as a nested child of another object.

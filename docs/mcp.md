@@ -160,9 +160,9 @@ Editing (each call is **one undo step**, labelled `AI: <label>`):
 `set_fields`, `set_transform`, `add_component`, `remove_component`, `duplicate_object` (`copies`, `offset`,
 `name_pattern`), `reparent_object`, `delete_objects`, `set_asset_fields`, and
 `batch` — several operations as one atomic undo step (all rolled back if one
-fails; later operations may use earlier results as `"$0.id"`). New objects and
-copies go last among their siblings (`sibling_order`), so they are drawn in the
-order they were made.
+fails; later operations may use earlier results as `"$0.id"`). New objects,
+copies and prefab instances go last among their siblings (`sibling_order`), so
+they are drawn in the order they were made.
 
 `fields` maps a field's name to its value. Two forms go beyond plain values:
 

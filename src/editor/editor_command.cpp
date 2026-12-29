@@ -54,16 +54,6 @@ void attach_object(scene& sc, layer& owning_layer, object& obj) {
   sc.reindex_objects();
 }
 
-/// @brief The `"sibling_order"` that puts an object after every object of
-///        @p parent's @p collection (`"children"` or `"objects"`).
-int32_t last_sibling_order(const dynamic& parent, key_t collection) {
-  int32_t order = 0;
-  if (const auto* siblings = parent.findField<dynamic_ptr>(collection); siblings && *siblings)
-    (*siblings)->forEachChild<object>(
-        [&](key_t, object& o) { order = std::max(order, o.get_as<int32_t>("sibling_order"_key, 0) + 1); });
-  return order;
-}
-
 /// @brief Pre-detach bookkeeping shared by `create_object_command::undo()`
 ///        and `remove_object_command::redo()`: evicts @p obj's (and its
 ///        descendants') cells from @p owning_layer's quad-tree.
@@ -200,6 +190,16 @@ void create_object_command::undo(context& ctx) {
 
 std::string create_object_command::description() const {
   return "Create Object \"" + name_ + "\"";
+}
+
+int32_t last_sibling_order(const dynamic& parent, key_t collection, const object* except) {
+  int32_t order = 0;
+  if (const auto* siblings = parent.findField<dynamic_ptr>(collection); siblings && *siblings)
+    (*siblings)->forEachChild<object>([&](key_t, object& o) {
+      if (&o != except)
+        order = std::max(order, o.get_as<int32_t>("sibling_order"_key, 0) + 1);
+    });
+  return order;
 }
 
 // ── insert_object_command ────────────────────────────────────────────────────
