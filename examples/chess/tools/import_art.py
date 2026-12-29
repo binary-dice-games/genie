@@ -119,7 +119,7 @@ def corner(images):
 
 def pieces(pack, previews):
     names = [f'{name}-{side}{kind}' for name in PIECES for side in 'wb' for kind in KINDS.values()]
-    small = Atlas('pieces', page_size=1024, pivots=[{'image': name, 'pivot_px': [32, 46]} for name in names])
+    small = Atlas('pieces', page_size=1024, pivots=[{'image': name, 'pivot_px': [32, 58]} for name in names])
     large = Atlas('kings', page_size=2048, pivots=[
         {'image': f'{name}-{side}k', 'pivot_px': [90, 172]} for name in PIECES for side in 'wb'])
     for name in PIECES:

@@ -282,6 +282,11 @@ A log of how the game was built, in order: the raw material of its tutorial.
     *Elevation*, and 1 / sin 38 is 1.62.
   - Light from behind leaves a standing sprite black. Seen from black's side
     every piece was.
+  - A shadow starts at the pivot. Ours was 15 pixels above the foot, to have the
+    pieces low in their squares, so the shadows came out of the middle of the
+    pieces. *Floor Pivot* did not help: it is a point of the ground, which turns
+    with the board. With the pivot at the foot every view is right, and from
+    above the pieces stand higher in their squares.
   - The isometric view turns the board by 45 degrees, so one direction has to
     suit both views. The first one hid the shadows behind the pieces.
 
@@ -304,6 +309,7 @@ that are still in the game.
 | Buttons and pieces that can be clicked under a curved CRT effect | Clicks do not follow an effect that bends the picture | The effect has no curvature | Let an effect say how it moves the picture, and apply it to the mouse |
 | A long search split over frames, on any computer | A script over its 20 ms ends for good, and cannot ask how much time it has left | `scripting.callback_ms` 100, `frame_ms` 200, and steps chosen by the last frame's time | A function that returns the time left in this callback |
 | `on_disable` that can still use `self.object`, as documented, when the host moves the joined player to another scene | The old scene's objects are gone before their scripts get `on_disable`: `DeadRefError`, and an error in the log. `play.py network` fails on it | Nothing | Give the scripts their last calls before `network_manager::load_scene` replaces the scene |
+| Pieces seen from above that stand low in their square, as in most chess games | An upright sprite is always drawn from its floor point up; there is no offset on the screen that leaves the shadow and the sorting where they are | Nothing: they stand at the middle of the square | An offset of the image, in screen space, in the Sprite Component |
 | Links in the credits that open the browser | Scripts cannot open a web address | The addresses are plain text | `genie.open_url()` |
 | Painting a named tile through MCP | MCP lists only groups of tiles, not single ones | A group of one for each tile in every tileset | List and accept tiles by name |
 | Seeing an edited tileset in the running editor | It keeps the old tiles until a restart | Restarting the editor | Reload it after `build_packages` |

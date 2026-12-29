@@ -14,7 +14,8 @@ around it. Chunky, hand-placed pixels; no gradients, no anti-aliasing.
 - **Scale:** the game is 1280 x 720 and shows 640 x 360 world units, 2 pixels
   each. A square is 32 units.
 - **Pieces:** the pack's 64 x 64 images at 32 units, so one image pixel is one
-  screen pixel. The pivot, (32, 46), is what stands on the middle of the square.
+  screen pixel. The pivot, (32, 58), is the middle of the foot. It stands
+  on the middle of the square, and the shadow starts there.
   They are upright in every view.
 - **Kings of the result screen:** the pack's 181 x 181 images, which stay sharp
   when the animation enlarges them. Pivot (90, 172), the foot.
