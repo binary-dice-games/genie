@@ -28,7 +28,7 @@ BUTTONS = {
     'Single Player': (640, 258), 'Local Game': (640, 310), 'Host Game': (640, 362), 'Join Game': (640, 414),
     'Settings': (640, 466), 'Credits': (640, 518),
     'Play White': (540, 306), 'Play Black': (740, 306), 'Easy': (456, 434), 'Normal': (640, 434), 'Hard': (824, 434),
-    'Start': (532, 522), 'Address': (640, 320), 'Connect': (532, 484), 'Credits Back': (640, 542),
+    'Start': (532, 522), 'Address': (640, 320), 'Connect': (532, 484), 'Credits Back': (640, 542), 'Art Link': (640, 380),
     'Board': (400, 250), 'Pieces': (640, 250), 'Markers': (880, 250), 'Settings Back': (640, 572),
     'Next Page': (478, 570), 'Picker Back': (640, 570), 'Rematch': (532, 640),
 }
@@ -55,7 +55,13 @@ class Game:
         # The player's own folder: neither yours nor the other game's.
         self.folder = folder or tempfile.mkdtemp(prefix='chess_' + name + '_')
         self.log = open(os.path.join(self.folder, 'log'), 'w+', errors='replace')
-        env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder)
+        # In place of a browser: writes down the address it should open.
+        browser = os.path.join(self.folder, 'xdg-open')
+        with open(browser, 'w') as f:
+            f.write('#!/bin/sh\necho "$1" >> "%s/opened"\n' % self.folder)
+        os.chmod(browser, 0o755)
+        env = dict(os.environ, SDL_AUDIODRIVER='dummy', HOME=self.folder, XDG_DATA_HOME=self.folder,
+                   PATH=self.folder + os.pathsep + os.environ['PATH'])
         env.setdefault('SDL_VIDEODRIVER', 'offscreen')
         self.process = subprocess.Popen(
             [app, '--project=' + project, '--mode=game', '--rebake=false', '--renderer=' + renderer,
@@ -121,6 +127,14 @@ class Game:
     def closed(self, panel):
         self.until(lambda: not (self.object(panel) or {}).get('panel_open'), panel + ' to close')
 
+    def opened_page(self):
+        """The web address the game opened last."""
+        try:
+            with open(os.path.join(self.folder, 'opened')) as f:
+                return f.read().split()[-1]
+        except (OSError, IndexError):
+            return None
+
     def says(self, name, text, seconds=20):
         self.until(lambda: self.text(name) == text, '%s to say "%s"' % (name, text), seconds)
 
@@ -134,6 +148,7 @@ class Game:
     def picture(self, name):
         if not SHOTS:
             return
+        time.sleep(1)       # images just asked for are still loading
         for part in self.call('get_screenshot')['content']:
             if part['type'] == 'image':
                 with open(os.path.join(SHOTS, '%s-%s.png' % (self.name, name)), 'wb') as f:
@@ -204,6 +219,9 @@ def computer(start):
     game.press('Credits')
     game.opened('CreditsPanel')
     game.picture('credits')
+    game.press('Art Link')
+    if sys.platform.startswith('linux'):
+        game.until(lambda: game.opened_page() == 'https://pulsarcp.itch.io/chess', 'the browser to open')
     game.press('Credits Back')
     game.closed('CreditsPanel')
     game.press('Single Player')

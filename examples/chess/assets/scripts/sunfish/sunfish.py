@@ -317,9 +317,14 @@ class Searcher:
                 break
 
         # No legal move was seen: checkmate or stalemate?
-        if depth and not live and all([king_capture(move(pos, m)) is not None for m in gen_moves(pos)]):
-            mate = max(1 - MATE_UPPER, -MATE_LOWER - depth * EVAL_ROUGHNESS)
-            best = mate if king_capture(rotate(pos, True)) else 0
+        if depth and not live:
+            for m in gen_moves(pos):
+                yield       # every reply is tried: too long for one stop
+                if king_capture(move(pos, m)) is None:
+                    break
+            else:
+                mate = max(1 - MATE_UPPER, -MATE_LOWER - depth * EVAL_ROUGHNESS)
+                best = mate if king_capture(rotate(pos, True)) else 0
         if not root:
             self.tp_score[(pos, depth)] = (best, upper) if best >= gamma else (lower, best)
             if len(self.tp_score) > TABLE_SIZE:

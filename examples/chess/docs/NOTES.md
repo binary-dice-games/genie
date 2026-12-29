@@ -206,6 +206,9 @@ A log of how the game was built, in order: the raw material of its tutorial.
     the grid, the tile is in the wrong cell.
   - Give the tiles of every variant the same names: maps then work with all of
     them.
+  - A map remembers a tile by its place in the tileset, its group included.
+    Taking the tiles out of their groups emptied the maps, and they had to be
+    painted again: settle the groups before painting.
   - Seen from black's side the coordinates are upside down, so there is a second
     map for black, with *Flip X* and *Flip Y* on, and one of the two shows.
   - A 64 x 64 image drawn 32 units wide has one image pixel for each screen
@@ -220,7 +223,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **In the editor:** make one button with a picture and a text on it, duplicate
   it seven times, name them `Pick0` to `Pick7`; drag the panel into the Assets
   panel to make the prefab, then the prefab into the other scene. For a link give
-  the text object a Button component and the script `link.py`.
+  the text object a Button component and the script `link.py`, and make its
+  rectangle as wide as the words, because all of it is clickable.
 - **Learned:**
   - The pictures are made beforehand, all of one size: the grid then needs no
     code for its three kinds of content.
@@ -307,6 +311,7 @@ that are still in the game.
 | The game needs | What the engine does | In the game now | Suggestion |
 |---|---|---|---|
 | Buttons and pieces that can be clicked under a curved CRT effect | Clicks do not follow an effect that bends the picture | The effect has no curvature | Let an effect say how it moves the picture, and apply it to the mouse |
+| The computer player to go on thinking on a busy computer | A script's 20 ms are measured by the clock on the wall, so the time other programs take counts too: with every core busy, a step of the search that takes under 1 ms was stopped with `TimeoutError` | The computer stops playing when that happens; seen once, with the engine's whole test suite running | Count only the processor time of the thread that runs the script |
 
 ### Changed in the engine without asking first
 

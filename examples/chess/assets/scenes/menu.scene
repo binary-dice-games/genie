@@ -17907,7 +17907,7 @@
                           "fields": {
                             "agent_access": "Editable",
                             "authored_by": "#c424f79f",
-                            "description": "Caption",
+                            "description": "The address of the engine: opens in the browser when clicked",
                             "notes": "",
                             "role": "",
                             "tags": ""
@@ -17927,6 +17927,29 @@
                               1.0
                             ],
                             "sort_order": 0
+                          }
+                        },
+                        {
+                          "class": "ScriptComponent",
+                          "fields": {
+                            "slots": {
+                              "$obj": {
+                                "fields": {
+                                  "0": {
+                                    "$obj": {
+                                      "fields": {
+                                        "class_name": "Link",
+                                        "enabled": true,
+                                        "params": {
+                                          "$list": []
+                                        },
+                                        "script": "scripts/chess/link.py"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
                           }
                         },
                         {
@@ -17952,22 +17975,30 @@
                           }
                         },
                         {
+                          "class": "UiButtonComponent",
+                          "fields": {
+                            "nav_mode": "None",
+                            "press_sound": "audio/sfx/click.wav",
+                            "transition": "None"
+                          }
+                        },
+                        {
                           "class": "UiRectComponent",
                           "fields": {
                             "anchor_max": [
-                              1.0,
+                              0.5,
                               0.0
                             ],
                             "anchor_min": [
-                              0.0,
+                              0.5,
                               0.0
                             ],
                             "offset_max": [
-                              -0.0,
+                              100.0,
                               77.0
                             ],
                             "offset_min": [
-                              0.0,
+                              -100.0,
                               64.0
                             ]
                           }
@@ -18162,7 +18193,7 @@
                           "fields": {
                             "agent_access": "Editable",
                             "authored_by": "#c424f79f",
-                            "description": "Caption",
+                            "description": "The address of the chess art: opens in the browser when clicked",
                             "notes": "",
                             "role": "",
                             "tags": ""
@@ -18171,6 +18202,7 @@
                         {
                           "class": "PoseComponent",
                           "fields": {
+                            "facing": "South",
                             "position": [
                               0.0,
                               0.0,
@@ -18181,7 +18213,34 @@
                               1.0,
                               1.0
                             ],
+                            "sort_offset": [
+                              0.0,
+                              0.0
+                            ],
                             "sort_order": 0
+                          }
+                        },
+                        {
+                          "class": "ScriptComponent",
+                          "fields": {
+                            "slots": {
+                              "$obj": {
+                                "fields": {
+                                  "0": {
+                                    "$obj": {
+                                      "fields": {
+                                        "class_name": "Link",
+                                        "enabled": true,
+                                        "params": {
+                                          "$list": []
+                                        },
+                                        "script": "scripts/chess/link.py"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
                           }
                         },
                         {
@@ -18196,35 +18255,145 @@
                             ],
                             "font_name": "fonts/GenieSpritePx.ttf",
                             "font_size": 10.0,
+                            "ground_orientation": "Upright",
                             "height": 0.0,
+                            "line_spacing": 1.0,
+                            "lit": false,
+                            "min_font_size": 0.0,
+                            "outline_color": [
+                              0.0,
+                              0.0,
+                              0.0,
+                              1.0
+                            ],
+                            "outline_width": 0.0,
+                            "overflow": "#800840c5",
                             "pivot": [
                               0.5,
                               0.5
                             ],
+                            "plural_count": -1,
+                            "shadow_color": [
+                              0.0,
+                              0.0,
+                              0.0,
+                              0.5
+                            ],
+                            "shadow_offset": [
+                              0.0,
+                              0.0
+                            ],
                             "text": "pulsarcp.itch.io/chess",
+                            "text_args": "",
+                            "uppercase": false,
                             "vertical_align": "Middle",
                             "width": 0.0
+                          }
+                        },
+                        {
+                          "class": "UiButtonComponent",
+                          "fields": {
+                            "click_on": "Release",
+                            "disabled_color": [
+                              0.78,
+                              0.78,
+                              0.78,
+                              0.5
+                            ],
+                            "disabled_image": "",
+                            "disabled_sound": "",
+                            "fade_time": 0.1,
+                            "hold_time": 0.0,
+                            "hover_color": [
+                              0.96,
+                              0.96,
+                              0.96,
+                              1.0
+                            ],
+                            "hover_image": "",
+                            "hover_sound": "",
+                            "interactable": true,
+                            "label": "#00000000",
+                            "label_colors": false,
+                            "nav_down": "#00000000",
+                            "nav_left": "#00000000",
+                            "nav_mode": "None",
+                            "nav_right": "#00000000",
+                            "nav_up": "#00000000",
+                            "normal_color": [
+                              1.0,
+                              1.0,
+                              1.0,
+                              1.0
+                            ],
+                            "normal_image": "",
+                            "press_sound": "audio/sfx/click.wav",
+                            "pressed_color": [
+                              0.78,
+                              0.78,
+                              0.78,
+                              1.0
+                            ],
+                            "pressed_image": "",
+                            "repeat": false,
+                            "selected_color": [
+                              0.96,
+                              0.96,
+                              0.96,
+                              1.0
+                            ],
+                            "selected_image": "",
+                            "state_animations": false,
+                            "target": "#00000000",
+                            "tooltip": "",
+                            "transition": "None"
                           }
                         },
                         {
                           "class": "UiRectComponent",
                           "fields": {
                             "anchor_max": [
-                              1.0,
+                              0.5,
                               0.0
                             ],
                             "anchor_min": [
+                              0.5,
+                              0.0
+                            ],
+                            "blocks_input": false,
+                            "flexible": [
+                              0.0,
+                              0.0
+                            ],
+                            "ignore_layout": false,
+                            "margin": [
+                              0.0,
+                              0.0,
+                              0.0,
+                              0.0
+                            ],
+                            "min_size": [
                               0.0,
                               0.0
                             ],
                             "offset_max": [
-                              -0.0,
+                              66.0,
                               127.0
                             ],
                             "offset_min": [
-                              0.0,
+                              -66.0,
                               114.0
-                            ]
+                            ],
+                            "pivot": [
+                              0.5,
+                              0.5
+                            ],
+                            "preferred_size": [
+                              -1.0,
+                              -1.0
+                            ],
+                            "size_mode_x": "Fixed",
+                            "size_mode_y": "Fixed"
                           }
                         }
                       ],
@@ -18417,7 +18586,7 @@
                           "fields": {
                             "agent_access": "Editable",
                             "authored_by": "#c424f79f",
-                            "description": "Caption",
+                            "description": "The address of the chess engine: opens in the browser when clicked",
                             "notes": "",
                             "role": "",
                             "tags": ""
@@ -18437,6 +18606,29 @@
                               1.0
                             ],
                             "sort_order": 0
+                          }
+                        },
+                        {
+                          "class": "ScriptComponent",
+                          "fields": {
+                            "slots": {
+                              "$obj": {
+                                "fields": {
+                                  "0": {
+                                    "$obj": {
+                                      "fields": {
+                                        "class_name": "Link",
+                                        "enabled": true,
+                                        "params": {
+                                          "$list": []
+                                        },
+                                        "script": "scripts/chess/link.py"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
                           }
                         },
                         {
@@ -18462,22 +18654,30 @@
                           }
                         },
                         {
+                          "class": "UiButtonComponent",
+                          "fields": {
+                            "nav_mode": "None",
+                            "press_sound": "audio/sfx/click.wav",
+                            "transition": "None"
+                          }
+                        },
+                        {
                           "class": "UiRectComponent",
                           "fields": {
                             "anchor_max": [
-                              1.0,
+                              0.5,
                               0.0
                             ],
                             "anchor_min": [
-                              0.0,
+                              0.5,
                               0.0
                             ],
                             "offset_max": [
-                              -0.0,
+                              88.0,
                               177.0
                             ],
                             "offset_min": [
-                              0.0,
+                              -88.0,
                               164.0
                             ]
                           }
@@ -18610,6 +18810,7 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
+                    "facing": "South",
                     "position": [
                       0.0,
                       0.0,
@@ -18630,7 +18831,15 @@
                 {
                   "class": "SpriteComponent",
                   "fields": {
+                    "border": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "border_scale": 1.0,
                     "cast_shadows": false,
+                    "center": "Stretch",
                     "color": [
                       0.03,
                       0.01,
@@ -18638,8 +18847,12 @@
                       0.62
                     ],
                     "draw_mode": "Simple",
+                    "edges": "Stretch",
                     "emissive": 1.0,
+                    "fill_amount": 1.0,
+                    "fill_clockwise": true,
                     "fill_method": "None",
+                    "fill_origin": "Left",
                     "grid_cols": 1,
                     "grid_rows": 1,
                     "ground_orientation": "Upright",
@@ -18650,11 +18863,20 @@
                       0.5
                     ],
                     "pivot_source": "Mesh",
+                    "post_mask": [
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
                     "receive_shadows": true,
                     "shader_name": "",
+                    "shader_params": {
+                      "$list": []
+                    },
                     "shader_textures": {
                       "$list": []
                     },
+                    "shadow_height": 0.0,
                     "size_mode": "Manual",
                     "width": 0.0
                   }
@@ -18662,9 +18884,15 @@
                 {
                   "class": "UiPanelComponent",
                   "fields": {
+                    "close_on_back": true,
+                    "close_sound": "",
+                    "default_focus": "#00000000",
                     "hide_below": false,
                     "modal": true,
                     "open_on_start": false,
+                    "open_sound": "",
+                    "pause_game": false,
+                    "remember_focus": true,
                     "transition": "Fade",
                     "transition_time": 0.12
                   }
@@ -18681,6 +18909,21 @@
                       0.0
                     ],
                     "blocks_input": true,
+                    "flexible": [
+                      0.0,
+                      0.0
+                    ],
+                    "ignore_layout": false,
+                    "margin": [
+                      0.0,
+                      0.0,
+                      0.0,
+                      0.0
+                    ],
+                    "min_size": [
+                      0.0,
+                      0.0
+                    ],
                     "offset_max": [
                       0.0,
                       0.0
@@ -18688,7 +18931,17 @@
                     "offset_min": [
                       0.0,
                       0.0
-                    ]
+                    ],
+                    "pivot": [
+                      0.5,
+                      0.5
+                    ],
+                    "preferred_size": [
+                      -1.0,
+                      -1.0
+                    ],
+                    "size_mode_x": "Fixed",
+                    "size_mode_y": "Fixed"
                   }
                 }
               ],
