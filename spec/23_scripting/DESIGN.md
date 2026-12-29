@@ -263,6 +263,10 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 | Subscriptions per instance | 64 | counter | `RuntimeError` |
 | Source size per asset | 1 MiB | `script_asset::load_contents()` | Asset `failed` |
 
+The callback and frame limits measure real time, not the processor time of the
+script's thread, also when other programs keep the computer busy: they are
+there to keep the frame rate.
+
 **Garbage collection.** PocketPy collects by itself only after 20,000 to
 160,000 new objects. For an ordinary game that is minutes of garbage, and dead
 `genie.Ref`s keep native memory that the session heap does not count. So

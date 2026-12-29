@@ -322,14 +322,11 @@ settings that survive a restart. It runs with `ctest -R example_chess`.
 ## Engine gaps
 
 What the engine lacks or gets wrong, found while building this game. The rule not
-to work around them came after step 15, so the first table names the workarounds
-that are still in the game.
+to work around them came after step 15.
 
 ### Waiting for the user's decision
 
-| The game needs | What the engine does | In the game now | Suggestion |
-|---|---|---|---|
-| The computer player to go on thinking on a busy computer | A script's 20 ms are measured by the clock on the wall, so the time other programs take counts too: with every core busy, a step of the search that takes under 1 ms was stopped with `TimeoutError` | The computer stops playing when that happens; seen once, with the engine's whole test suite running | Count only the processor time of the thread that runs the script |
+Nothing at the moment.
 
 ### Changed in the engine without asking first
 
@@ -345,6 +342,7 @@ Bugs fixed before the rule; the user can still decide otherwise.
 
 | Gap | Decision |
 |---|---|
+| A script's 20 ms count the time other programs take too. With every core busy, the computer player was once stopped in the middle of a step of under 1 ms | Stays: the limit is there to keep the frame rate, so real time is what counts. `computer.py` ends its part of a frame with 10 ms to spare |
 | A script that was attached to an object and imported by another one existed twice, each with its own variables. The buttons and pieces told one copy of `pointer.py` where the mouse is, the object read the other, and the hand never showed | Changed: a script file is loaded once, however it is used |
 | Under a CRT effect with curved glass, the mouse cursor pointed beside what a click hit | Added: `genie.cursor.mode`. With `Sprite` the engine draws the cursor into the picture, and the effect bends it too |
 | `set_play_state` `play` over MCP started nothing while an editor without a display was idle | Fixed |
