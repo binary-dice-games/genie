@@ -91,7 +91,8 @@ listed in [docs/mcp.md](../docs/mcp.md), and `tools/list` gives their arguments.
   poll `get_editor_state` until `editor_ui_attached` is true and `scenes` is
   not empty.
 - **Add a light.** Sprites are black without one. Start each scene with an
-  object with a `LightComponent` whose `light_type` is `Ambient`.
+  object with a `LightComponent`: `Directional` with shadows for a world with
+  standing sprites, `Ambient` for even light.
 - **New asset files:** write them with their `.meta`, then call
   `build_packages`: it bakes them into the running editor and returns the
   errors. Failures while the project opens are errors in `get_log`.

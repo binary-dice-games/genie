@@ -51,6 +51,7 @@
       {
         "class": "SpriteComponent",
         "fields": {
+          "cast_shadows": true,
           "height": 32.0,
           "image": "textures/pieces.atlas#classic_wood-wp",
           "pivot_source": "Image",

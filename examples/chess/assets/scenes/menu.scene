@@ -147,7 +147,7 @@
               "fields": {
                 "agent_access": "Editable",
                 "authored_by": "#c424f79f",
-                "description": "Lights everything evenly: without a light sprites are black",
+                "description": "The sun: from the front left of the board. The pieces cast shadows in it",
                 "notes": "",
                 "role": "",
                 "tags": ""
@@ -156,18 +156,24 @@
             {
               "class": "LightComponent",
               "fields": {
+                "cast_shadows": true,
                 "color": [
                   1.0,
                   1.0,
                   1.0
                 ],
+                "elevation": 38.0,
                 "floor_pivot": [
                   0.0,
                   40.0
                 ],
-                "intensity": 1.0,
-                "light_type": "Ambient",
-                "range": 200.0
+                "intensity": 1.62,
+                "light_type": "Directional",
+                "occlusion": false,
+                "range": 200.0,
+                "shadow_max_length": 128.0,
+                "shadow_softness": 1.0,
+                "shadow_strength": 0.55
               }
             },
             {
@@ -178,7 +184,7 @@
                   0.0,
                   0.0
                 ],
-                "rotation": 0.0,
+                "rotation": -1.1,
                 "scale": [
                   1.0,
                   1.0
@@ -187,7 +193,7 @@
             }
           ],
           "fields": {
-            "name": "Ambient Light",
+            "name": "Light",
             "sibling_order": 1,
             "tags": "",
             "visible": true
@@ -407,7 +413,7 @@
                         "grid_cols": 1,
                         "grid_rows": 1,
                         "ground_orientation": "Upright",
-                        "height": 359.91415,
+                        "height": 330.0935,
                         "image": "textures/ui.atlas#background",
                         "pivot": [
                           0.5,
@@ -420,7 +426,7 @@
                           "$list": []
                         },
                         "size_mode": "Manual",
-                        "width": 640.15265
+                        "width": 697.984
                       }
                     },
                     {
@@ -901,7 +907,7 @@
                       "fields": {
                         "position": [
                           0.0,
-                          -119.95708,
+                          -105.04675,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -960,7 +966,7 @@
                         "text_args": "",
                         "uppercase": false,
                         "vertical_align": "Middle",
-                        "width": 640.15265
+                        "width": 697.984
                       }
                     },
                     {
@@ -1021,7 +1027,7 @@
                       "fields": {
                         "position": [
                           0.0,
-                          -76.95708,
+                          -62.046753,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -1051,7 +1057,7 @@
                         ],
                         "text": "",
                         "vertical_align": "Middle",
-                        "width": 640.15265
+                        "width": 697.984
                       }
                     },
                     {
@@ -1233,7 +1239,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          -24.957077,
+                          -10.046753,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -1593,7 +1599,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          1.042923,
+                          15.953247,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -1950,7 +1956,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          27.042923,
+                          41.953247,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -2307,7 +2313,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          53.042923,
+                          67.95325,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -2664,7 +2670,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          105.04292,
+                          119.95325,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -3021,7 +3027,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          -50.957077,
+                          -36.046753,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -3381,7 +3387,7 @@
                         "facing": "South",
                         "position": [
                           0.0,
-                          79.04292,
+                          93.95325,
                           0.0
                         ],
                         "rotation": 0.0,
@@ -4911,6 +4917,7 @@
                 {
                   "class": "SpriteComponent",
                   "fields": {
+                    "cast_shadows": false,
                     "color": [
                       0.03,
                       0.01,
@@ -4922,6 +4929,7 @@
                     "fill_method": "None",
                     "grid_cols": 1,
                     "grid_rows": 1,
+                    "ground_orientation": "Upright",
                     "height": 0.0,
                     "image": "textures/ui.atlas#white",
                     "pivot": [
@@ -4929,6 +4937,7 @@
                       0.5
                     ],
                     "pivot_source": "Mesh",
+                    "receive_shadows": true,
                     "shader_name": "",
                     "shader_textures": {
                       "$list": []
@@ -5195,11 +5204,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -5207,6 +5224,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -5695,11 +5713,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#markers-thin",
                                 "pivot": [
@@ -5707,6 +5733,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -6195,11 +6222,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#pieces-classic_wood",
                                 "pivot": [
@@ -6207,6 +6242,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -7802,11 +7838,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/ui.atlas#check",
                                 "pivot": [
@@ -7814,6 +7858,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -8089,11 +8134,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/ui.atlas#check",
                                 "pivot": [
@@ -8101,6 +8154,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -8788,6 +8842,7 @@
                 {
                   "class": "SpriteComponent",
                   "fields": {
+                    "cast_shadows": false,
                     "color": [
                       0.03,
                       0.01,
@@ -8799,6 +8854,7 @@
                     "fill_method": "None",
                     "grid_cols": 1,
                     "grid_rows": 1,
+                    "ground_orientation": "Upright",
                     "height": 0.0,
                     "image": "textures/ui.atlas#white",
                     "pivot": [
@@ -8806,6 +8862,7 @@
                       0.5
                     ],
                     "pivot_source": "Mesh",
+                    "receive_shadows": true,
                     "shader_name": "",
                     "shader_textures": {
                       "$list": []
@@ -9720,11 +9777,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -9732,6 +9797,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -10220,11 +10286,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -10232,6 +10306,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -10720,11 +10795,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -10732,6 +10815,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -11219,11 +11303,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -11231,6 +11323,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -11718,11 +11811,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -11730,6 +11831,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -12218,11 +12320,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -12230,6 +12340,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -12717,11 +12828,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -12729,6 +12848,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -13217,11 +13337,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/previews.atlas#board-maple_burl",
                                 "pivot": [
@@ -13229,6 +13357,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -14170,6 +14299,7 @@
                 {
                   "class": "SpriteComponent",
                   "fields": {
+                    "cast_shadows": false,
                     "color": [
                       0.03,
                       0.01,
@@ -14181,6 +14311,7 @@
                     "fill_method": "None",
                     "grid_cols": 1,
                     "grid_rows": 1,
+                    "ground_orientation": "Upright",
                     "height": 0.0,
                     "image": "textures/ui.atlas#white",
                     "pivot": [
@@ -14188,6 +14319,7 @@
                       0.5
                     ],
                     "pivot_source": "Mesh",
+                    "receive_shadows": true,
                     "shader_name": "",
                     "shader_textures": {
                       "$list": []
@@ -15428,11 +15560,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/pieces.atlas#classic_wood-bk",
                                 "pivot": [
@@ -15440,6 +15580,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -15844,11 +15985,19 @@
                             {
                               "class": "SpriteComponent",
                               "fields": {
+                                "cast_shadows": false,
+                                "color": [
+                                  1.0,
+                                  1.0,
+                                  1.0,
+                                  1.0
+                                ],
                                 "draw_mode": "Simple",
                                 "emissive": 1.0,
                                 "fill_method": "None",
                                 "grid_cols": 1,
                                 "grid_rows": 1,
+                                "ground_orientation": "Upright",
                                 "height": 0.0,
                                 "image": "textures/pieces.atlas#classic_wood-wk",
                                 "pivot": [
@@ -15856,6 +16005,7 @@
                                   0.5
                                 ],
                                 "pivot_source": "Mesh",
+                                "receive_shadows": true,
                                 "shader_name": "",
                                 "shader_textures": {
                                   "$list": []
@@ -17092,6 +17242,7 @@
                 {
                   "class": "SpriteComponent",
                   "fields": {
+                    "cast_shadows": false,
                     "color": [
                       0.03,
                       0.01,
@@ -17103,6 +17254,7 @@
                     "fill_method": "None",
                     "grid_cols": 1,
                     "grid_rows": 1,
+                    "ground_orientation": "Upright",
                     "height": 0.0,
                     "image": "textures/ui.atlas#white",
                     "pivot": [
@@ -17110,6 +17262,7 @@
                       0.5
                     ],
                     "pivot_source": "Mesh",
+                    "receive_shadows": true,
                     "shader_name": "",
                     "shader_textures": {
                       "$list": []
@@ -18477,6 +18630,7 @@
                 {
                   "class": "SpriteComponent",
                   "fields": {
+                    "cast_shadows": false,
                     "color": [
                       0.03,
                       0.01,
@@ -18488,6 +18642,7 @@
                     "fill_method": "None",
                     "grid_cols": 1,
                     "grid_rows": 1,
+                    "ground_orientation": "Upright",
                     "height": 0.0,
                     "image": "textures/ui.atlas#white",
                     "pivot": [
@@ -18495,6 +18650,7 @@
                       0.5
                     ],
                     "pivot_source": "Mesh",
+                    "receive_shadows": true,
                     "shader_name": "",
                     "shader_textures": {
                       "$list": []
@@ -18570,8 +18726,8 @@
                 ],
                 "rotation": 0.0,
                 "scale": [
-                  1.0002385,
-                  1.0002385
+                  0.79371446,
+                  0.79371446
                 ],
                 "sort_offset": [
                   0.0,

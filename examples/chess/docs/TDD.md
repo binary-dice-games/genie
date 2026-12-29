@@ -38,7 +38,7 @@ Engine guides: [scripting](../../../docs/scripting.md),
 | `menu.scene` | Main menu, single player, join, settings, credits | Background, UI (screen space, `Index`) |
 | `game.scene` | Board, in-game UI, result | Board, Markers (`Flat` sprites), Pieces (`YSort`), UI (screen space, `Index`) |
 
-Every scene has an `Ambient` light: sprites are black without one.
+Every scene has a directional light: sprites are black without a light.
 
 ## 4. Objects and prefabs
 
@@ -100,6 +100,10 @@ opponent can select a piece at once: its moves are worked out on demand.
 names (`light`, `dark`, `frame_top`, `mark-a`, ...). A tile's id comes from its
 name, so the same painted maps work with every tileset, and changing the look is
 one field of each map.
+
+**The light** is one directional light, 38 degrees high, from the player's right.
+The pieces cast shadows and the board receives them. A piece with the light
+behind it would be dark, so `view_control.py` turns the light with the board.
 
 **The computer** is Sunfish. Its search is a generator that stops every few
 positions; `computer.py` asks it for the next steps once a frame, as many as

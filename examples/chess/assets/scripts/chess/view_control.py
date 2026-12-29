@@ -1,5 +1,7 @@
 """The camera: from above or isometric, flat (2D) or in perspective (3D), and
 from whose side of the table."""
+import math
+
 import genie
 from genie import Behaviour, vec2
 import scripts.chess.table as table
@@ -22,6 +24,8 @@ class ViewControl(Behaviour):
         self.camera = self.object.get_component('CameraComponent')
         self.shown = None
         self.side = 'white'
+        self.light = genie.scene.find('Light')
+        self.light_angle = self.light.pose.rotation
         for name in BUTTONS:
             self.subscribe('clicked_' + name, self.on_button)
         self.subscribe('turn_changed', self.on_turn_changed)
@@ -43,6 +47,9 @@ class ViewControl(Behaviour):
             yield genie.wait_seconds(delay)     # let the move finish first
         if side == self.side:
             self.camera.view_direction = 'South' if side == 'black' else 'North'
+            # The light comes from the player's side of the table: a piece with
+            # the light behind it is dark.
+            self.light.pose.rotation = self.light_angle + (math.pi if side == 'black' else 0.0)
             # The coordinates stand the right way up for whoever looks.
             genie.scene.find('Coordinates').visible = side == 'white'
             genie.scene.find('CoordinatesBlack').visible = side == 'black'

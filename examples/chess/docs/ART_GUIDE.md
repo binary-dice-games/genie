@@ -19,7 +19,8 @@ around it. Chunky, hand-placed pixels; no gradients, no anti-aliasing.
 - **Kings of the result screen:** the pack's 181 x 181 images, which stay sharp
   when the animation enlarges them. Pivot (90, 172), the foot.
 - **Board:** tiles of 32 x 32 at 32 units. See section 3.
-- **Filtering:** nearest. No normal maps: the scenes have flat ambient light.
+- **Filtering:** nearest. No normal maps. A directional light from the
+  player's right makes the pieces cast soft shadows, so do not draw any.
 - **UI frames:** 12 x 12 with a border of 3, stretched in the middle.
 - **Mouse cursors:** 16 x 16, enlarged twice by their `.meta`.
 - **Screen:** a flat arcade monitor (`postfx/crt_arcade`): one scanline for each

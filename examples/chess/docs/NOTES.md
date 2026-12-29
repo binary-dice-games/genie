@@ -266,6 +266,25 @@ A log of how the game was built, in order: the raw material of its tutorial.
   the mouse finds them. The copy has no *Curvature*, and as many *Scanlines* as
   the art has pixels.
 
+## Step 16: shadows
+
+- **Did:** the even ambient light became a directional one, and the pieces cast
+  shadows on the board.
+- **In the editor:** select *Light*; *Light Type* Directional, *Elevation* 38,
+  *Intensity* 1.62, *Cast Shadows* on, *Shadow Strength* 0.55, *Shadow Softness*
+  1; rotate it to -63 degrees. Open `piece.prefab`; in the Sprite Component turn
+  on *Cast Shadows*.
+- **Script:** `view_control.py` turns the light by half a circle when black sits
+  in front.
+- **Check:** [a game](images/16_shadows.png), from both sides and in both views.
+- **Learned:**
+  - A low light needs more *Intensity*: the floor gets the sine of the
+    *Elevation*, and 1 / sin 38 is 1.62.
+  - Light from behind leaves a standing sprite black. Seen from black's side
+    every piece was.
+  - The isometric view turns the board by 45 degrees, so one direction has to
+    suit both views. The first one hid the shadows behind the pieces.
+
 ## Playing it without hands
 
 `tests/play.py` clicks through whole games by the MCP tool `send_input` and
