@@ -101,6 +101,11 @@ class scene : public bison::cloneable_dynamic<scene> {
   ///        layer kept alive elsewhere (undo history) must.
   void remove_layer(bison::key_t name);
 
+  /// @brief What to make the key of a new layer called @p name of: the name,
+  ///        or it with a number while a layer that was renamed still has that
+  ///        key. `add_layer()` with a key in use would replace that layer.
+  std::string free_layer_key(const std::string& name) const;
+
   /**
    * @brief Rebuild the render-order cache from each layer's `"order"`
    * field.

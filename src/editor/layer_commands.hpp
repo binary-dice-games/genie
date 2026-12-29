@@ -36,10 +36,14 @@ class create_layer_command : public editor_command {
 
   /// @brief The name used (made unique by `redo()`).
   const std::string& used_name() const { return name_; }
+  /// @brief The new layer's collection key (valid after `redo()`): that of its
+  ///        name, or another one when a renamed layer still has that key.
+  bison::key_t layer_key() const { return bison::key_t{key_name_}; }
 
  private:
   bison::key_t scene_name_;
   std::string name_;
+  std::string key_name_; ///< What the key is made of.
   std::shared_ptr<bison::dynamic> layer_;
 };
 

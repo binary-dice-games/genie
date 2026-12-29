@@ -226,8 +226,9 @@ sketch_layer* create_sketch_layer(scene& s, const std::string& name) {
   (*layer_ptr)["order"_key] = top + 1;
   // Layer keys are one-way hashes: register the readable name so the Hierarchy
   // and MCP show it (scene::load() does the same from the saved "name").
-  register_key_name(key_t{unique}.id, unique);
-  s.add_layer(key_t{unique}, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_ptr)});
+  const std::string key_name = s.free_layer_key(unique);
+  register_key_name(key_t{key_name}.id, key_name);
+  s.add_layer(key_t{key_name}, dynamic_ptr{std::static_pointer_cast<dynamic>(layer_ptr)});
   if (s.get_as<std::string>("active_sketch"_key, std::string{}).empty())
     s["active_sketch"_key] = unique;
   return layer_ptr.get();

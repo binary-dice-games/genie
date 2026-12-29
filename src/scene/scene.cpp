@@ -116,6 +116,22 @@ void scene::add_layer(key_t name, dynamic_ptr child_layer) {
   refresh_layers_order();
 }
 
+std::string scene::free_layer_key(const std::string& name) const {
+  const auto taken = [this](const std::string& candidate) {
+    bool found = false;
+    for_each_layer_ordered([&](key_t k, layer&) {
+      // Scene files name a key by its registered name, so that counts too.
+      const auto readable = lookup_registered_key_name(k.id);
+      found = found || k == key_t{candidate} || (readable && *readable == candidate);
+    });
+    return found;
+  };
+  std::string out = name;
+  for (int i = 2; taken(out); ++i)
+    out = name + " " + std::to_string(i);
+  return out;
+}
+
 void scene::remove_layer(key_t name) {
   if (auto* layers = findField<dynamic_ptr>("layers"_key); layers && *layers) {
     if (auto* entry = (*layers)->findField<dynamic_ptr>(name); entry && *entry) {

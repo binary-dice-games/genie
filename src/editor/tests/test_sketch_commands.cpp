@@ -2,6 +2,7 @@
 // Sketch commands: one undo step per edit, byte-exact restore, locked layers
 // and layer create/rename/remove (spec/32_sketch_layer).
 #include <gtest/gtest.h>
+#include <set>
 
 #include "src/editor/editor_command.hpp"
 #include "src/editor/editor_manager.hpp"
@@ -116,6 +117,38 @@ TEST_F(SketchCommandsTest, LockedSketchRefusesEdits) {
   draw_rectangle(40);
   EXPECT_EQ(em().undo_depth(), depth); // refused: never entered the stack
   EXPECT_EQ(sketch()->element_count(), 0u);
+}
+
+// A renamed layer keeps its key; a new one with the old name must not replace it.
+TEST_F(SketchCommandsTest, ANewLayerWithTheOldNameOfARenamedOneLeavesItAlone) {
+  auto names = [&] {
+    std::set<std::string> out;
+    scene()->for_each_layer_ordered([&](bdg::bison::key_t k, genie::layer& l) { out.insert(genie::layer_display_name(l, k)); });
+    return out;
+  };
+  const std::set<std::string> before = names();
+  auto game = std::make_unique<genie::create_layer_command>("Demo"_key, "One");
+  auto* game_raw = game.get();
+  em().execute(*ctx_, std::move(game));
+  em().execute(*ctx_, std::make_unique<genie::rename_layer_command>("Demo"_key, game_raw->layer_key(), "Renamed"));
+  em().execute(*ctx_, std::make_unique<genie::create_sketch_layer_command>("Demo"_key, "Two"));
+  em().execute(*ctx_, std::make_unique<genie::rename_layer_command>("Demo"_key,
+      *genie::sketch_layer_key(*scene(), genie::find_sketch_layer(*scene(), "Two")), "Redrawn"));
+
+  // The names the other way round: every kind of layer against every other.
+  em().execute(*ctx_, std::make_unique<genie::create_layer_command>("Demo"_key, "One"));
+  em().execute(*ctx_, std::make_unique<genie::create_layer_command>("Demo"_key, "Two"));
+  std::set<std::string> want = before;
+  want.insert({"Renamed", "Redrawn", "One", "Two"});
+  EXPECT_EQ(names(), want);
+  ASSERT_TRUE(em().undo(*ctx_)); // "Two"
+  em().execute(*ctx_, std::make_unique<genie::create_sketch_layer_command>("Demo"_key, "Two"));
+  EXPECT_EQ(names(), want);
+  EXPECT_NE(genie::find_sketch_layer(*scene(), "Two"), nullptr);
+
+  while (em().undo(*ctx_)) {
+  }
+  EXPECT_EQ(names(), before);
 }
 
 TEST_F(SketchCommandsTest, CreateRenameRemoveLayerUndoRedo) {

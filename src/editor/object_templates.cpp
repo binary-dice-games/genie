@@ -299,7 +299,7 @@ std::optional<object_ref> instantiate_ui_widget(context& gs, const object_templa
       auto* raw = create.get();
       if (!em->execute(gs, std::move(create)))
         return finish(std::nullopt);
-      target_layer = key_t{raw->used_name()};
+      target_layer = raw->layer_key();
       dynamic flag;
       flag["screen_space"_key] = true;
       em->execute(gs, std::make_unique<set_layer_field_command>(scene_name, target_layer, "screen_space"_key, flag));

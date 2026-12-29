@@ -384,6 +384,13 @@ move dragged objects) are functions in `src/editor/scene_edits.hpp`. They walk
 the scene rather than a panel's rows, so they also reach selected objects of
 layers the Hierarchy does not show.
 
+### Layer keys
+
+`create_layer_command` keys a layer by its name. Renaming changes the name only,
+so references stay valid, and the key of a free name can then still be in use:
+the new layer, a sketch too, takes another one (`scene::free_layer_key()`)
+rather than replace the renamed layer.
+
 ### Layer visibility and lock
 
 Each layer row carries two icon buttons at its right end, via wish
