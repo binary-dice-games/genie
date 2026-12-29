@@ -43,6 +43,9 @@ class ViewControl(Behaviour):
             yield genie.wait_seconds(delay)     # let the move finish first
         if side == self.side:
             self.camera.view_direction = 'South' if side == 'black' else 'North'
+            # The coordinates stand the right way up for whoever looks.
+            genie.scene.find('Coordinates').visible = side == 'white'
+            genie.scene.find('CoordinatesBlack').visible = side == 'black'
             self.shown = None
 
     def on_tick(self, dt):

@@ -2,8 +2,18 @@
 after the button, so a button called `Resign` publishes `clicked_Resign`."""
 import genie
 from genie import Behaviour
+import scripts.chess.pointer as pointer
 
 
 class Button(Behaviour):
     def on_click(self, event):
         genie.publish('clicked_' + self.object.name, button=self.object.name)
+
+    def on_pointer_enter(self, event):
+        pointer.enter(self.object)
+
+    def on_pointer_exit(self, event):
+        pointer.leave(self.object)
+
+    def on_disable(self):
+        pointer.leave(self.object)

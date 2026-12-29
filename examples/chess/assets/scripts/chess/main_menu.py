@@ -1,12 +1,24 @@
-"""The main menu and the screen for joining a game."""
+"""The main menu and the screens for playing alone and for joining a game."""
 import genie
 from genie import Behaviour
 import scripts.chess.session as session
+
+# button -> (setting, value) of the single player screen
+CHOICES = {'LevelEasy': ('chess.level', 'Easy'), 'LevelNormal': ('chess.level', 'Normal'),
+           'LevelHard': ('chess.level', 'Hard'), 'PlayWhite': ('chess.colour', 'white'),
+           'PlayBlack': ('chess.colour', 'black')}
 
 
 class MainMenu(Behaviour):
     def on_start(self):
         self.connecting = False
+        self.subscribe('clicked_SinglePlayer', lambda e: self.open('SinglePanel'))
+        for name in CHOICES:
+            self.subscribe('clicked_' + name, self.on_choice)
+        self.subscribe('clicked_SingleStart', self.on_single_start)
+        self.subscribe('clicked_SingleBack', lambda e: genie.ui.back())
+        self.subscribe('clicked_Credits', lambda e: self.open('CreditsPanel'))
+        self.subscribe('clicked_CreditsBack', lambda e: genie.ui.back())
         self.subscribe('clicked_LocalGame', lambda e: self.play('local'))
         self.subscribe('clicked_HostGame', lambda e: self.play('host'))
         self.subscribe('clicked_JoinGame', lambda e: self.open('JoinPanel'))
@@ -17,6 +29,7 @@ class MainMenu(Behaviour):
         self.subscribe('session_ended', self.on_session_ended)
         genie.scene.find('Notice').text.text = session.notice
         session.notice = ''
+        self.show_choices()
 
     def open(self, name):
         genie.ui.open(genie.scene.find(name))
@@ -24,6 +37,27 @@ class MainMenu(Behaviour):
     def play(self, mode):
         session.mode = mode
         genie.scene.load('scenes/game.scene')
+
+    # -- Playing against the computer -----------------------------------------
+
+    def chosen(self, key):
+        return genie.settings.get(key, 'Normal' if key == 'chess.level' else 'white')
+
+    def on_choice(self, event):
+        key, value = CHOICES[event['params']['button']]
+        genie.settings.set(key, value)
+        self.show_choices()
+
+    def show_choices(self):
+        for name in CHOICES:
+            key, value = CHOICES[name]
+            genie.scene.find(name).get_component('UiButtonComponent').normal_image = \
+                'textures/ui.atlas#button-' + ('chosen' if self.chosen(key) == value else 'normal')
+
+    def on_single_start(self, event):
+        session.level = self.chosen('chess.level')
+        session.colour = self.chosen('chess.colour')
+        self.play('cpu')
 
     # -- Joining --------------------------------------------------------------
 

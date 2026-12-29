@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The board \"obsidian_veins\": squares, frame and coordinates, 32 x 32. Every board has the same tile names, so its maps can change tileset.",
+  "tags": [
+    "chess",
+    "board"
+  ],
+  "authored_by": "ai"
+}

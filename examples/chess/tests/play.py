@@ -1,7 +1,7 @@
 """Plays the game like a person: real clicks in real windows, sent through the
 MCP server (docs/mcp.md, `send_input`), and reads the texts on the screen.
 
-    python3 play.py <genie app> <project folder> <local|draw|network|settings> [renderer]
+    python3 play.py <genie app> <project folder> <local|draw|computer|network|settings> [renderer]
 
 Exits with 0 when everything went as expected, 1 when not, and 77 when this
 computer cannot open the renderer. With GENIE_CHESS_SHOTS set to a folder the
@@ -25,10 +25,15 @@ WEB = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 # Buttons of the scenes in the pixels of the 1280 x 720 window.
 BUTTONS = {
-    'Local Game': (640, 265), 'Host Game': (640, 322), 'Join Game': (640, 378),
-    'Rematch': (532, 640), 'Address': (640, 320), 'Connect': (532, 484), 'Settings': (640, 434),
-    'Next Board': (736, 216),
+    'Single Player': (640, 258), 'Local Game': (640, 310), 'Host Game': (640, 362), 'Join Game': (640, 414),
+    'Settings': (640, 466), 'Credits': (640, 518),
+    'Play White': (540, 306), 'Play Black': (740, 306), 'Easy': (456, 434), 'Normal': (640, 434), 'Hard': (824, 434),
+    'Start': (532, 522), 'Address': (640, 320), 'Connect': (532, 484), 'Credits Back': (640, 542),
+    'Board': (400, 250), 'Pieces': (640, 250), 'Markers': (880, 250), 'Settings Back': (640, 572),
+    'Next Page': (478, 570), 'Picker Back': (640, 570), 'Rematch': (532, 640),
 }
+for place in range(8):      # in the grid of boards, pieces or markers
+    BUTTONS['Pick %d' % place] = (373 + 178 * (place % 4), 252 + 180 * (place // 4))
 
 
 class Failure(Exception):
@@ -139,9 +144,10 @@ class Game:
         self.send(*events)
 
     def check_log(self):
-        for line in self.output().splitlines():
+        lines = self.output().splitlines()
+        for i, line in enumerate(lines):
             if re.search(r'\berror\b', line, re.I) and 'audio' not in line.lower():
-                raise Failure(self.name + ' logged: ' + line)
+                raise Failure(self.name + ' logged: ' + '\n'.join(lines[i:i + 20]))
 
 
 def play(game, moves):
@@ -185,6 +191,37 @@ def draw(start):
     game.picture('draw')
 
 
+def computer(start):
+    """The credits, and the first moves against the computer, with black."""
+    game = start('computer')
+    game.press('Credits')
+    time.sleep(0.5)     # the panel fades in
+    game.picture('credits')
+    game.press('Credits Back')
+    time.sleep(0.5)
+    game.press('Single Player')
+    time.sleep(0.5)
+    game.press('Play Black')
+    game.press('Normal')
+    time.sleep(0.3)
+    game.picture('single')
+    game.press('Start')
+    for i, move in enumerate(('a7a6', 'h7h6')):
+        # The computer has white: it moves first, and only once.
+        game.until(lambda: len((game.text('WhiteMoves') or '').split()) == i + 1, 'move %d of the computer' % (i + 1),
+                   60)
+        game.until(lambda: (game.text('Status') or '').endswith('Your move'), 'our turn')
+        if len((game.text('BlackMoves') or '').split()) != i:
+            raise Failure('the computer moved for us: ' + game.text('BlackMoves'))
+        game.move(move, True)
+        game.until(lambda: len((game.text('BlackMoves') or '').split()) == i + 1, 'our move ' + move)
+        if i == 0:
+            game.picture('thinking')
+    game.until(lambda: len((game.text('WhiteMoves') or '').split()) == 3, 'the third move of the computer', 60)
+    time.sleep(0.5)
+    game.picture('playing')
+
+
 def network(start):
     """Two games on this computer: the shortest checkmate, then black leaves."""
     host = start('host')
@@ -213,23 +250,45 @@ def network(start):
 
 
 def settings(start):
-    """A changed board is saved in the player's folder and is there next time."""
+    """Choices from the grids show at once, are saved in the player's folder and
+    are there next time."""
     game = start('settings')
     game.press('Settings')
-    before = game.text('BoardName')
-    game.press('Next Board')
-    game.until(lambda: game.text('BoardName') != before, 'another board')
-    changed = game.text('BoardName')
+    game.says('BoardName', 'Maple Burl')
+    time.sleep(0.5)     # the panel fades in
+    game.picture('panel')
+    for what, page, pick, name in (('Board', 0, 5, 'Porcelain Kintsugi'), ('Pieces', 1, 2, 'Delft Porcelain'),
+                                   ('Markers', 0, 1, 'Bold')):
+        game.press(what)
+        game.says('PickerTitle', what)
+        time.sleep(0.5)
+        for _ in range(page):
+            game.press('Next Page')
+            game.says('PageNumber', '2 / 2')
+        game.press('Pick %d' % pick)
+        game.says(what + 'Name', name)
+        time.sleep(0.3)
+        game.picture(what.lower())
+        game.press('Picker Back')
+        time.sleep(0.5)
     saved = lambda: [os.path.join(folder, name) for folder, _, names in os.walk(game.folder) for name in names
-                     if name == 'settings.json']
+                     if name == 'settings.json' and 'bold' in open(os.path.join(folder, name)).read()]
     game.until(saved, 'the settings to be saved in ' + game.folder)
     game.process.kill()
     game.process.wait()
     again = start('again', game.folder)
     again.press('Settings')
-    again.says('BoardName', changed)
-    time.sleep(1)       # the panel fades in
-    again.picture('settings')
+    again.says('PiecesName', 'Delft Porcelain')
+    time.sleep(0.5)
+    again.press('Settings Back')
+    time.sleep(0.5)
+    again.press('Local Game')
+    again.says('Status', 'White to move')
+    again.move('e2e4')
+    again.until(lambda: again.text('Status') == 'Black to move', "black's turn")
+    again.send({'type': 'click', 'x': 416 + 64 * 3, 'y': 168 + 64})
+    time.sleep(0.5)
+    again.picture('board')
 
 
 def main():
@@ -245,7 +304,7 @@ def main():
         return game
 
     try:
-        {'local': local, 'draw': draw, 'network': network, 'settings': settings}[name](start)
+        {'local': local, 'draw': draw, 'computer': computer, 'network': network, 'settings': settings}[name](start)
         for game in games:
             game.check_log()
         print('ok')

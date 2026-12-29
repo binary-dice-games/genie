@@ -5,7 +5,7 @@ They use only the editor and Python scripts, no C++ extensions.
 
 | Game | What it teaches | Status |
 |---|---|---|
-| [Chess](chess/docs/GDD.md) | Game UI and menus, clicking on the world, camera views, rules in scripts, a host/client game, animation | Playable, placeholder art |
+| [Chess](chess/docs/GDD.md) | Game UI and menus, clicking on the world, tilemaps, camera views, rules in scripts, a computer opponent, a host/client game, animation, mouse cursors, a post effect | Playable. Ships the chess engine Sunfish (GPLv3) |
 
 ## Running one
 

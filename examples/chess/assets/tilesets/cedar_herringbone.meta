@@ -1,0 +1,101 @@
+{
+  "toolchain": "tileset",
+  "sources": [
+    {
+      "role": "images",
+      "path": "../textures/board-cedar_herringbone"
+    },
+    {
+      "role": "atlas",
+      "path": "../textures/board-cedar_herringbone.meta"
+    }
+  ],
+  "output_name": "cedar_herringbone",
+  "atlas": "textures/board-cedar_herringbone.atlas",
+  "grid": {
+    "tile_size": [
+      32,
+      32
+    ]
+  },
+  "stamps": [
+    {
+      "name": "light"
+    },
+    {
+      "name": "dark"
+    },
+    {
+      "name": "frame_top_left"
+    },
+    {
+      "name": "frame_top"
+    },
+    {
+      "name": "frame_top_right"
+    },
+    {
+      "name": "frame_left"
+    },
+    {
+      "name": "frame_right"
+    },
+    {
+      "name": "frame_bottom_left"
+    },
+    {
+      "name": "frame_bottom"
+    },
+    {
+      "name": "frame_bottom_right"
+    },
+    {
+      "name": "mark-a"
+    },
+    {
+      "name": "mark-b"
+    },
+    {
+      "name": "mark-c"
+    },
+    {
+      "name": "mark-d"
+    },
+    {
+      "name": "mark-e"
+    },
+    {
+      "name": "mark-f"
+    },
+    {
+      "name": "mark-g"
+    },
+    {
+      "name": "mark-h"
+    },
+    {
+      "name": "mark-1"
+    },
+    {
+      "name": "mark-2"
+    },
+    {
+      "name": "mark-3"
+    },
+    {
+      "name": "mark-4"
+    },
+    {
+      "name": "mark-5"
+    },
+    {
+      "name": "mark-6"
+    },
+    {
+      "name": "mark-7"
+    },
+    {
+      "name": "mark-8"
+    }
+  ]
+}

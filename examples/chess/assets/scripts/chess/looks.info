@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The boards, sets of pieces and markers to choose from, and the images that follow. Add a new one here after tools/import_art.py.",
+  "tags": [
+    "chess"
+  ],
+  "authored_by": "ai"
+}

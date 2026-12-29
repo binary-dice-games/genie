@@ -361,13 +361,18 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   add_dependencies(test_demo_worlds genie_demo_assets)
 endif()
 
-# The chess example's rules, in the engine's script VM.
+# The chess example's rules and chess engine, in the engine's script VM.
 genie_add_test(test_example_chess test_example_chess.cpp)
 target_compile_definitions(test_example_chess PRIVATE GENIE_CHESS_PROJECT_DIR="${CMAKE_SOURCE_DIR}/examples/chess")
 
+if(Python3_FOUND)
+  add_test(NAME example_chess_engine_rules
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/chess/tests/test_computer.py)
+endif()
+
 # The chess example played with real clicks through the MCP server's
-# `send_input`: a checkmate, a stalemate, settings that survive a restart, and
-# a network game of two apps.
+# `send_input`: a checkmate, a stalemate, a game against the
+# computer, settings that survive a restart, and a network game of two apps.
 if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
   # Baked once, before the games run side by side with --rebake=false.
   add_custom_target(genie_chess_assets ALL
@@ -376,7 +381,7 @@ if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
           --output_dir=${CMAKE_SOURCE_DIR}/examples/chess/resources
       VERBATIM)
   add_dependencies(genie_chess_assets genie_asset_processor)
-  set(chess_games local draw settings)
+  set(chess_games local draw computer settings)
   if(GENIE_ENABLE_NET)
     list(APPEND chess_games network)
   endif()

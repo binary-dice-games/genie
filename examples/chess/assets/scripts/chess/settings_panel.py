@@ -1,38 +1,24 @@
 """The settings, shared by the menu and the game. Sliders and check boxes are
-bound to the engine's settings in the editor; this handles the two choices of
-looks and their preview."""
+bound to the engine's settings in the editor; this shows the chosen looks and
+opens the screen to change them."""
 import genie
 from genie import Behaviour
-from scripts.chess.board import piece_image
-
-CHOICES = {
-    'Board': ('chess.board', ['wood', 'marble', 'garden']),
-    'Pieces': ('chess.pieces', ['classic', 'royal']),
-}
+import scripts.chess.looks as looks
 
 
 class SettingsPanel(Behaviour):
     def on_start(self):
-        for name in CHOICES:
-            self.subscribe('clicked_' + name + 'Prev', self.on_choice)
-            self.subscribe('clicked_' + name + 'Next', self.on_choice)
+        for what in looks.CHOICES:
+            self.subscribe('clicked_Choose' + what, self.on_choose)
         self.subscribe('clicked_SettingsBack', lambda e: genie.ui.close(self.object))
-        self.refresh()
+        self.subscribe('looks_changed', self.refresh)
+        self.refresh(None)
 
-    def on_choice(self, event):
-        button = event['params']['button']  # such as 'BoardNext'
-        key, options = CHOICES[button[:-4]]
-        step = 1 if button.endswith('Next') else -1
-        i = options.index(genie.settings.get(key, options[0]))
-        genie.settings.set(key, options[(i + step) % len(options)])
-        self.refresh()
+    def on_choose(self, event):
+        genie.send(genie.scene.find('PickerPanel'), 'show', event['params']['button'][len('Choose'):])
 
-    def refresh(self):
-        for name in CHOICES:
-            key, options = CHOICES[name]
-            value = genie.settings.get(key, options[0])
-            genie.scene.find(name + 'Name').text.text = value[0].upper() + value[1:]
-        genie.scene.find('PreviewBoard').get_component('SpriteComponent').image = \
-            'textures/boards.atlas#' + genie.settings.get('chess.board', 'wood')
-        for letter in 'KQn':
-            genie.scene.find('Preview' + letter).get_component('SpriteComponent').image = piece_image(letter)
+    def refresh(self, event):
+        for what in looks.CHOICES:
+            name = looks.chosen(what)
+            genie.scene.find(what + 'Picture').get_component('SpriteComponent').image = looks.preview(what, name)
+            genie.scene.find(what + 'Name').text.text = looks.title(name)

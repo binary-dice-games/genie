@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "The chess engine Sunfish by Thomas Ahle, https://github.com/thomasahle/sunfish, adapted to PocketPy. GPLv3: see LICENSE.md in this folder. Imports nothing from genie; used by scripts/chess/computer.py.",
+  "tags": [
+    "chess"
+  ],
+  "authored_by": "ai"
+}

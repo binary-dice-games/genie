@@ -2,18 +2,21 @@
 import genie
 from genie import Behaviour, vec2
 import scripts.chess.table as table
+from scripts.chess.looks import chosen, marker_image, piece_image, tileset
 from scripts.chess.rules import *
 
 SQUARE = 32.0       # world units
 
-# kind -> (image, color, order)
+# kind -> (which highlight of the chosen style, order)
 MARKS = {
-    'last': ('fill', [1.0, 0.85, 0.25, 0.42], 0),
-    'check': ('fill', [0.95, 0.15, 0.1, 0.65], 1),
-    'selected': ('select', [1.0, 0.95, 0.7, 1.0], 2),
-    'target': ('dot', [0.08, 0.06, 0.14, 0.6], 3),
-    'capture': ('ring', [0.8, 0.2, 0.12, 0.9], 3),
+    'last': ('last_move', 0),
+    'check': ('capture', 1),
+    'selected': ('selected', 2),
+    'target': ('legal_move', 3),
+    'capture': ('capture', 3),
 }
+# The objects with the tilemaps the board is made of; this one has the squares.
+TILEMAPS = ('Board', 'Frame', 'Coordinates', 'CoordinatesBlack')
 
 
 def square_at(x, y):
@@ -25,12 +28,6 @@ def square_at(x, y):
 def place(square):
     """The middle of a square. White sits at positive y."""
     return vec2((square % 8 - 3.5) * SQUARE, (square // 8 - 3.5) * SQUARE)
-
-
-def piece_image(letter):
-    """'K' (white king) -> its picture in the chosen set."""
-    side = 'w' if is_white(letter) else 'b'
-    return 'textures/pieces.atlas#' + genie.settings.get('chess.pieces', 'classic') + '-' + side + letter.lower()
 
 
 class Board(Behaviour):
@@ -48,13 +45,16 @@ class Board(Behaviour):
     # -- Looks ----------------------------------------------------------------
 
     def on_tick(self, dt):
-        board, pieces = genie.settings.get('chess.board', 'wood'), genie.settings.get('chess.pieces', 'classic')
-        if board + pieces != self.look:
-            self.look = board + pieces
-            self.object.get_component('SpriteComponent').image = 'textures/boards.atlas#' + board
+        look = chosen('Board') + ' ' + chosen('Pieces') + ' ' + chosen('Markers')
+        if look != self.look:
+            self.look = look
+            # Every board has the same tiles, so another tileset repaints them.
+            for name in TILEMAPS:
+                genie.scene.find(name).get_component('TilemapComponent').tileset = tileset()
             for square in self.pieces:
                 piece, letter = self.pieces[square]
                 genie.send(piece, 'show', piece_image(letter))
+            self.show_marks()
 
     # -- Pieces ---------------------------------------------------------------
 
@@ -151,6 +151,8 @@ class Board(Behaviour):
     def show_marks(self):
         game = table.game
         wanted = []
+        if game is None:
+            return
         if game.moves:
             start, target, _ = parse_move(game.moves[-1])
             wanted.extend([('last', start), ('last', target)])
@@ -167,9 +169,7 @@ class Board(Behaviour):
             mark = self.marks[i]
             mark.visible = i < len(wanted)
             if mark.visible:
-                image, color, order = MARKS[wanted[i][0]]
-                sprite = mark.get_component('SpriteComponent')
-                sprite.image = 'textures/markers.atlas#' + image
-                sprite.color = color
+                image, order = MARKS[wanted[i][0]]
+                mark.get_component('SpriteComponent').image = marker_image(image)
                 mark.pose.position = place(wanted[i][1])
                 mark.pose.sort_order = order

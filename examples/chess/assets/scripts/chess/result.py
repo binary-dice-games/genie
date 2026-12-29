@@ -3,7 +3,7 @@ import genie
 from genie import Behaviour
 import scripts.chess.session as session
 import scripts.chess.table as table
-from scripts.chess.board import piece_image
+from scripts.chess.looks import king_image
 
 REASONS = {
     'checkmate': 'by checkmate',
@@ -49,11 +49,11 @@ class Result(Behaviour):
         genie.scene.find('ResultStage').animation.play('win' if winner else 'draw')
 
     def picture(self, name, letter):
-        genie.scene.find(name).get_component('SpriteComponent').image = piece_image(letter)
+        genie.scene.find(name).get_component('SpriteComponent').image = king_image(letter)
 
     def refresh_votes(self, event):
         text = ''
-        if session.mode != 'local' and table.votes:
+        if session.mode in ('host', 'join') and table.votes:
             if table.votes == 'left':
                 text = 'Your opponent is gone'
             elif table.votes == table.mine:

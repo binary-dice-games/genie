@@ -174,48 +174,48 @@
         {
          "frame": 0,
          "value": [
-          2,
-          2
+          0.5,
+          0.5
          ],
          "interp": "Linear"
         },
         {
          "frame": 20,
          "value": [
-          2,
-          2
+          0.5,
+          0.5
          ],
          "interp": "EaseInOut"
         },
         {
          "frame": 40,
          "value": [
-          3,
-          3
+          0.75,
+          0.75
          ],
          "interp": "Linear"
         },
         {
          "frame": 58,
          "value": [
-          3,
-          3
+          0.75,
+          0.75
          ],
          "interp": "EaseOut"
         },
         {
          "frame": 62,
          "value": [
-          3.3,
-          2.7
+          0.82,
+          0.68
          ],
          "interp": "EaseOut"
         },
         {
          "frame": 68,
          "value": [
-          3,
-          3
+          0.75,
+          0.75
          ],
          "interp": "Linear"
         }
@@ -518,8 +518,8 @@
         {
          "frame": 0,
          "value": [
-          2,
-          2
+          0.5,
+          0.5
          ],
          "interp": "Linear"
         }

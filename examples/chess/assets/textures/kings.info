@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The kings of the 16 sets at 181 x 181, for the result animation and the menu. From the pack \"Chess\" by PulsarCP, https://pulsarcp.itch.io/chess (its terms are on that page), taken out by tools/import_art.py.",
+  "tags": [
+    "chess",
+    "pieces"
+  ],
+  "authored_by": "ai"
+}

@@ -34,12 +34,12 @@
                 "0": {
                   "$obj": {
                     "fields": {
-                      "#a03e6faa": "scripts/chess/piece.py",
                       "class_name": "Piece",
                       "enabled": true,
                       "params": {
                         "$list": []
-                      }
+                      },
+                      "script": "scripts/chess/piece.py"
                     }
                   }
                 }
@@ -51,8 +51,11 @@
       {
         "class": "SpriteComponent",
         "fields": {
-          "image": "textures/pieces.atlas#classic-wp",
-          "pivot_source": "Image"
+          "height": 32.0,
+          "image": "textures/pieces.atlas#classic_wood-wp",
+          "pivot_source": "Image",
+          "size_mode": "Manual",
+          "width": 32.0
         }
       }
     ],

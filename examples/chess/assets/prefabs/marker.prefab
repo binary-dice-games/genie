@@ -29,7 +29,10 @@
         "class": "SpriteComponent",
         "fields": {
           "ground_orientation": "Flat",
-          "image": "textures/markers.atlas#dot"
+          "height": 32.0,
+          "image": "textures/markers.atlas#thin-legal_move",
+          "size_mode": "Manual",
+          "width": 32.0
         }
       }
     ],

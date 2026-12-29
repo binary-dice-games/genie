@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "board-obsidian_veins"
+    }
+  ],
+  "output_name": "board-obsidian_veins",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 256
+}

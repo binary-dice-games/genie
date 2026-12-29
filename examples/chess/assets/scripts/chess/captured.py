@@ -2,7 +2,7 @@
 import genie
 from genie import Behaviour
 import scripts.chess.table as table
-from scripts.chess.board import piece_image
+from scripts.chess.looks import chosen, piece_image
 from scripts.chess.rules import is_white
 
 PLACES = 15         # pictures in the scene for each side: ByWhite0, ByWhite1...
@@ -15,7 +15,7 @@ class Captured(Behaviour):
         self.subscribe('move_played', self.refresh)
 
     def on_tick(self, dt):
-        look = genie.settings.get('chess.pieces', 'classic')
+        look = chosen('Pieces')
         if look != self.look and table.game:
             self.look = look
             self.refresh(None)

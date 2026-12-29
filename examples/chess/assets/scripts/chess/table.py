@@ -11,6 +11,7 @@ legal = {}          # square -> legal moves of its piece, for the side to move
 result = None       # (winner, reason) once the game is over
 mine = 'both'       # what this player moves: 'white', 'black' or 'both'
 waiting = False     # hosting, and nobody has joined yet
+computer_thinks = False
 votes = ''          # who asked for a rematch: 'white', 'black'
 
 

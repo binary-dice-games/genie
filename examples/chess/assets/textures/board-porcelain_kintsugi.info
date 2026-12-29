@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The tiles of the board \"porcelain_kintsugi\". From the pack \"Chess\" by PulsarCP, https://pulsarcp.itch.io/chess (its terms are on that page), taken out by tools/import_art.py.",
+  "tags": [
+    "chess",
+    "board"
+  ],
+  "authored_by": "ai"
+}

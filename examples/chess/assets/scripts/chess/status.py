@@ -25,6 +25,8 @@ class Status(Behaviour):
                 text = turn[0].upper() + turn[1:] + ' to move'
             else:
                 text = 'Your move' if turn == table.mine else "Your opponent's move"
+                if session.mode == 'cpu' and turn != table.mine:
+                    text = 'The computer is thinking'
             if table.game.position.in_check():
                 text = 'Check! ' + text
         self.object.text.text = text

@@ -2,7 +2,7 @@
 import genie
 from genie import Behaviour
 import scripts.chess.table as table
-from scripts.chess.board import piece_image
+from scripts.chess.looks import piece_image
 
 
 class Promotion(Behaviour):

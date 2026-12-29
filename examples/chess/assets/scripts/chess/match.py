@@ -50,14 +50,14 @@ class Match(ServerBehaviour):
 
     def caller(self):
         """The colour of the player whose request is running."""
-        if session.mode == 'local':
+        if session.mode in ('local', 'cpu'):
             return 'white' if self.game.position.white else 'black'
         host = host_colour(self.round)
         return host if genie.multiplayer.sender == genie.multiplayer.local_peer else other(host)
 
     def playing(self):
         return self.game is not None and not self.over and \
-            (session.mode == 'local' or len(genie.multiplayer.peers()) == 2)
+            (session.mode in ('local', 'cpu') or len(genie.multiplayer.peers()) == 2)
 
     @genie.rpc
     def propose(self, move='', ply=0):
@@ -79,11 +79,12 @@ class Match(ServerBehaviour):
     @genie.rpc
     def resign(self):
         if self.playing():
-            self.end(self.caller() + ' resigned')
+            # Against the computer only the player resigns, whoever's turn it is.
+            self.end((session.colour if session.mode == 'cpu' else self.caller()) + ' resigned')
 
     @genie.rpc
     def rematch(self):
-        if session.mode == 'local':
+        if session.mode in ('local', 'cpu'):
             self.new_game(self.round + 1)
         elif len(genie.multiplayer.peers()) == 2 and self.caller() not in self.net.votes:
             self.net.votes = self.net.votes + self.caller()
@@ -143,7 +144,7 @@ class MatchView(Behaviour):
             table.round = round
             table.result = None
             host = host_colour(round)
-            table.mine = {'local': 'both', 'host': host, 'join': other(host)}[session.mode]
+            table.mine = {'local': 'both', 'cpu': session.colour, 'host': host, 'join': other(host)}[session.mode]
             genie.publish('new_game')
         for name in names[len(table.game.moves):]:
             captured = table.game.play(parse_move(name))

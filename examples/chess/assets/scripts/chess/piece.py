@@ -2,6 +2,7 @@
 tells it what to do; it knows no rules."""
 import genie
 from genie import Behaviour, vec3
+import scripts.chess.pointer as pointer
 
 SLIDE = 0.24        # seconds a move takes
 HOP = 26.0          # how high a knight jumps
@@ -20,6 +21,12 @@ class Piece(Behaviour):
 
     def on_click(self, event):
         genie.send(genie.scene.find('Board'), 'piece_clicked', self.square, event['x'], event['y'])
+
+    def on_pointer_enter(self, event):
+        pointer.enter_piece(self.square)
+
+    def on_pointer_exit(self, event):
+        pointer.leave_piece(self.square)
 
     def go(self, square, x, y, hop, image):
         """Move to a square; `image` is what it looks like once there."""

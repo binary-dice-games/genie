@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Copied from the engine's demo project (projects/demo): the CRT monitor that crt_arcade.postfx is a preset of.",
+  "tags": [
+    "chess",
+    "postfx"
+  ],
+  "authored_by": "ai"
+}

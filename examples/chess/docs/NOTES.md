@@ -74,7 +74,7 @@ A log of how the game was built, in order: the raw material of its tutorial.
 
 - **Goal:** see the game before the real art exists, and settle the sizes the
   artist will need.
-- **Did:** `tools/make_placeholders.py` draws two piece sets, three boards, the
+- **Did:** `tools/make_art.py` draws two piece sets, three boards, the
   markers and the interface, and synthesises the sounds. Four atlases
   (`pieces`, `boards`, `markers`, `ui`), each a folder of images and a `.meta`.
 - **In the editor:** Assets panel, **+**, Atlas; drop the images in; set filter
@@ -182,25 +182,138 @@ A log of how the game was built, in order: the raw material of its tutorial.
 - **Learned:** because `Match` already announces everything, sound needed no
   change in any other script.
 
+## Step 11: the real art, and a board of tiles
+
+- **Goal:** the pack's boards, pieces and markers in place of the placeholders.
+- **Did:** `tools/import_art.py` copies what the game uses out of the pack: 8 of
+  its 110 boards and 16 of its 100 sets. Each board became an atlas and a
+  tileset, and *Board* a tilemap with three more under it: *Frame*,
+  *Coordinates*, *CoordinatesBlack*.
+- **In the editor:** put the tiles in a folder under `assets/textures`, with an
+  atlas and a tileset `.meta`. Hierarchy, **+**, Tilemap; choose the *Tileset*;
+  the scene's *Cell Size* is 32, the size of a tile. Pick `light` in the tile
+  palette and paint every other cell of an 8 x 8 square, then `dark` in the
+  rest. The frame is a second map, one cell larger on every side; the coordinates
+  a third, on top.
+- **Script:** `board.py` sets `tileset` on the four maps and the same cells show
+  another board.
+- **Check:** the [eight boards](images/11_boards.png), and
+  [a game](images/11_board.png).
+- **Learned:**
+  - Look at each tile before placing it: the band of the frame is on one side of
+    its tile, the side that touches the squares. Two attempts put it half a tile
+    off, once with a finer grid to make up for it. When a tile seems not to fit
+    the grid, the tile is in the wrong cell.
+  - Give the tiles of every variant the same names: maps then work with all of
+    them.
+  - Seen from black's side the coordinates are upside down, so there is a second
+    map for black, with *Flip X* and *Flip Y* on, and one of the two shows.
+  - A 64 x 64 image drawn 32 units wide has one image pixel for each screen
+    pixel in the 2x view.
+
+## Step 12: choosing from a grid, credits
+
+- **Did:** `picker_panel.prefab`: eight buttons, two arrows and Back. One panel
+  serves boards, pieces and markers; `picker.py` fills the buttons from the lists
+  in `looks.py`. In the settings each choice is a button with its picture.
+- **In the editor:** make one button with a picture and a text on it, duplicate
+  it seven times, name them `Pick0` to `Pick7`; drag the panel into the Assets
+  panel to make the prefab, then the prefab into the other scene.
+- **Learned:**
+  - The pictures are made beforehand, all of one size: the grid then needs no
+    code for its three kinds of content.
+  - A saved choice may name something the game no longer has: `looks.chosen()`
+    falls back to the first.
+
+## Step 13: mouse cursors
+
+- **Did:** three cursors in `assets/cursors`: arrow, hand and an hourglass of
+  eight frames. `pointer.py` sets one with `genie.cursor.set()`.
+- **In the editor:** a folder of images and a `.meta` with the toolchain
+  `cursor`; the *hotspot* is the pixel that points. See
+  [the guide](../../../docs/cursors.md).
+- **Learned:** ask what is under the mouse in one place. Buttons and pieces only
+  report that the mouse came or went; `pointer.py` decides.
+
+## Step 14: a computer opponent
+
+- **Goal:** single player, without the picture stopping while it thinks.
+- **Did:** the chess engine [Sunfish](https://github.com/thomasahle/sunfish) as a
+  script of its own, and `computer.py` between it and the game. Its search is
+  already a generator; it now also pauses every eight positions, and a coroutine
+  runs a few of those steps each frame.
+- **Script:** the computer proposes a move as a player does, so `match.py` only
+  learned that one side is not at the mouse.
+- **Learned:**
+  - PocketPy is not CPython: named tuples, `str.swapcase` and some generator
+    expressions had to go. `tests/test_computer.py` plays random games to prove
+    that the port and our rules still agree on every legal move.
+  - Choose the steps per frame by the time the last frame took, not by a number:
+    the same code then suits a fast and a slow computer.
+  - A script that runs out of its time stops for good. The search is cut into
+    small steps, and `scripting.callback_ms` in the project leaves room for a
+    computer that is busy with something else.
+  - Look at the license of code you borrow. Sunfish is under the GPLv3, and so is
+    a game that ships it.
+
+## Step 15: an old monitor
+
+- **Did:** copied the CRT effect and its arcade preset from the demo project's
+  `postfx` folder to ours, and added the preset to the camera of each scene.
+- **In the editor:** drag `crt_arcade` from the Assets panel onto **Add Effect**
+  of the camera.
+- **Learned:** an effect that bends the picture moves the buttons away from where
+  the mouse finds them. The copy has no *Curvature*, and as many *Scanlines* as
+  the art has pixels.
+
 ## Playing it without hands
 
 `tests/play.py` clicks through whole games by the MCP tool `send_input` and
-reads the texts on the screen: checkmate, stalemate, network, settings that
-survive a restart. It runs with `ctest -R example_chess`.
+reads the texts on the screen: checkmate, stalemate, the computer, network,
+settings that survive a restart. It runs with `ctest -R example_chess`.
 
-## Engine issues found
+## Engine gaps
 
-| Issue | Workaround | Reported to the user |
-|---|---|---|
-| `set_play_state` `play` over MCP starts nothing while an editor without a display is idle: no frame is requested | Fixed in the engine; before that, a `get_screenshot` right after it | Yes |
-| A `NetVar` over about 1,200 bytes is never sent to the joiner, without any warning | Split it over several | Yes, fixed |
-| `session_ended` never reaches scripts when the session ends by timeout | Also watch `genie.multiplayer.active` | Yes, fixed |
-| Assets that fail to bake when a project opens are not in `get_log` | `build_packages` returns the errors | Yes, fixed |
-| A script that ran out of time inside a `try` hung the game | | Yes, fixed |
-| Player input could not be sent through MCP | | Yes, added: `send_input`, `send_action` |
-| `create_object` over MCP leaves `sibling_order` at 0 | Set it with `set_fields` | Yes, fixed |
-| MCP cannot set nested fields (`slots`, `params`) or data bindings | Set them in the Inspector or in the saved file | Yes, fixed |
-| The camera's `background_color` shows only with post effects | A large sprite behind everything | Yes, fixed |
-| `genie.multiplayer.host()` takes longer than a script's 20 ms | `scripting.callback_ms` 100, removed again | Yes, fixed |
-| Player settings are saved in the project's `resources/`, not in the user's folder | None | Yes, fixed |
-| On a busy computer a script could run out of its 20 ms while loading, which left it half loaded for every other script | `scripting.callback_ms` 100 | Yes, fixed: loading has its own limit |
+What the engine lacks or gets wrong, found while building this game. The rule not
+to work around them came after step 15, so the first table names the workarounds
+that are still in the game.
+
+### Waiting for the user's decision
+
+| The game needs | What the engine does | In the game now | Suggestion |
+|---|---|---|---|
+| Buttons and pieces that can be clicked under a curved CRT effect | Clicks do not follow an effect that bends the picture | The effect has no curvature | Let an effect say how it moves the picture, and apply it to the mouse |
+| A long search split over frames, on any computer | A script over its 20 ms ends for good, and cannot ask how much time it has left | `scripting.callback_ms` 100, `frame_ms` 200, and steps chosen by the last frame's time | A function that returns the time left in this callback |
+| `on_disable` that can still use `self.object`, as documented, when the host moves the joined player to another scene | The old scene's objects are gone before their scripts get `on_disable`: `DeadRefError`, and an error in the log. `play.py network` fails on it | Nothing | Give the scripts their last calls before `network_manager::load_scene` replaces the scene |
+| Links in the credits that open the browser | Scripts cannot open a web address | The addresses are plain text | `genie.open_url()` |
+| Painting a named tile through MCP | MCP lists only groups of tiles, not single ones | A group of one for each tile in every tileset | List and accept tiles by name |
+| Seeing an edited tileset in the running editor | It keeps the old tiles until a restart | Restarting the editor | Reload it after `build_packages` |
+| Setting a scene's cell size through MCP | No tool sets the fields of a scene | Nothing: the default, 32, fits | A `set_scene` tool |
+| Tests that wait until a panel is open | MCP does not tell whether a panel is open | A fixed delay in `tests/play.py` | Add it to what `get_object` returns |
+
+### Changed in the engine without asking first
+
+Bugs fixed before the rule; the user can still decide otherwise.
+
+| Bug | Fix |
+|---|---|
+| A coroutine that started another one could crash the game | The list of running coroutines may change while it is walked |
+| `instantiate_prefab` left `sibling_order` at 0: the new object was behind the others | It goes last, as with `create_object` |
+| A script that set a tilemap's `tileset` still saw the old tiles | The old tileset is dropped |
+
+### Decided and done
+
+| Gap | Decision |
+|---|---|
+| `set_play_state` `play` over MCP started nothing while an editor without a display was idle | Fixed |
+| A `NetVar` over about 1,200 bytes was never sent to the joiner, without any warning | Fixed |
+| `session_ended` never reached scripts when the session ended by timeout | Fixed |
+| Assets that failed to bake when a project opened were not in `get_log` | Fixed |
+| A script that ran out of time inside a `try` hung the game | Fixed |
+| Player input could not be sent through MCP | Added: `send_input`, `send_action` |
+| `create_object` over MCP left `sibling_order` at 0 | Fixed |
+| MCP could not set nested fields (`slots`, `params`) or data bindings | Fixed |
+| The camera's `background_color` showed only with post effects | Fixed |
+| `genie.multiplayer.host()` took longer than a script's 20 ms | Fixed |
+| Player settings were saved in the project's `resources/`, not in the user's folder | Fixed |
+| On a busy computer a script could run out of its 20 ms while loading | Fixed: loading has its own limit |

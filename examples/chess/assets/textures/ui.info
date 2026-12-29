@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Frames, buttons, menu background and the winner's crown. Made for this example by tools/make_art.py; free to use.",
+  "tags": [
+    "chess",
+    "ui"
+  ],
+  "authored_by": "ai"
+}

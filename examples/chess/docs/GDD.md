@@ -5,14 +5,15 @@ Points marked **(proposed)** were not in the request.
 
 ## 1. Summary
 
-- **Pitch:** classic chess for two people, on one computer or over the network,
-  on a pixel-art board you can look at from above or as a diorama.
+- **Pitch:** classic chess against the computer, against a friend on the same
+  computer or over the network, on a pixel-art board you can look at from above or as a diorama.
 - **Genre, view, session length:** board game; top or isometric view, flat (2D)
   or in perspective (3D); 5 to 40 minutes.
 - **What this example teaches:** game UI and menus, settings, clicking on world
-  objects, camera views, game rules in scripts, a host/client game, the
-  animation system, sound and music.
-- **Out of scope:** computer opponent, hints or move evaluation; clocks; saved
+  objects, tilemaps, camera views, game rules in scripts, a computer opponent
+  that thinks across frames, a host/client game, the animation system, mouse
+  cursors, sound and music.
+- **Out of scope:** hints or move evaluation; clocks; saved
   games; internet matchmaking; more than two players or spectators.
 
 ## 2. Core loop
@@ -33,6 +34,9 @@ The game is played with the cursor alone. The keyboard is only for typing text.
 | Scroll the move history | Wheel or scrollbar |
 | Buttons, sliders, options | Left click, drag |
 | Type the host's address | Keyboard, in the Join screen's text field |
+
+The cursor is the game's own: an arrow, a hand over buttons and over a piece
+that can move, and a running hourglass while the computer thinks.
 
 ## 4. Mechanics
 
@@ -55,12 +59,13 @@ The game is played with the cursor alone. The keyboard is only for typing text.
 ### Help on the board
 
 - The selected piece's square is marked, and each legal target: a dot on an
-  empty square, a ring on a capture.
-- The squares of the last move stay marked. A king in check is marked in red.
+  empty square, a red mark on a capture.
+- The squares of the last move stay marked. A king in check has the red mark.
 
 ### Turning the board **(proposed)**
 
 - Network: each player sees their own pieces nearest.
+- Against the computer: the player's pieces are nearest.
 - Local: white is nearest; the setting *Turn board each move* turns it for
   whoever is to move (off by default).
 
@@ -68,24 +73,33 @@ The game is played with the cursor alone. The keyboard is only for typing text.
 
 | Object | Behaviour |
 |---|---|
-| Board | 8 x 8 squares with coordinates a-h, 1-8 |
+| Board | 8 x 8 squares in a frame, with coordinates A-H, 1-8 at the player's left and near side |
 | Pieces | 16 for each side; slide to their square, knights hop |
 | Markers | Selection, targets, last move, check |
 
 ## 6. Match flow
 
+- **Single player:** the player chooses white or black and a level (Easy, Normal,
+  Hard). The computer answers within a few seconds; the game never stops while it
+  thinks.
 - **Local:** both players share the cursor. The game starts at once.
 - **Network:** one player hosts and plays white; the other joins with the host's
   address and plays black **(proposed)**. The host decides whether a move is
   legal. Until the opponent arrives the host sees "Waiting for opponent".
-- **Rematch:** colours swap. Over the network both players must accept.
+- **Rematch:** colours swap, except against the computer. Over the network both players must accept.
 
 ## 7. Screens and UI
 
 ### Main menu
 
-Local Game, Host Game, Join Game, Settings, Quit. Join asks for the host's
+Single Player, Local Game, Host Game, Join Game, Settings, Credits, Quit. Single
+Player asks for the colour and the level and remembers both. Join asks for the host's
 address in a text field, remembers the last one, and says why when joining fails.
+
+### Credits
+
+Who made what, each with its address: the engine, the chess art and the chess
+engine.
 
 ### Game
 
@@ -120,13 +134,16 @@ Reached from the main menu and the game; saved between sessions.
 
 | Setting | Options |
 |---|---|
-| Board | at least 3 designs |
-| Pieces | at least 2 sets |
+| Board | 8 designs, each with its frame |
+| Pieces | 16 sets |
+| Markers | thin, bold |
 | Music, effects volume | sliders |
 | Fullscreen | on, off |
 | Turn board each move | on, off |
 
-Board and pieces change at once and have a preview. In a network game each
+Board, pieces and markers are buttons with a picture of the choice. Each opens a
+screen with a grid of all the options, eight a page; a click chooses one, which
+shows at once in the game. In a network game each
 player sees their own choice.
 
 ### Result
@@ -135,6 +152,7 @@ After the last move the board stays visible for a moment. Then the result comes
 in: *White wins*, *Black wins* or *Draw*, the reason, the number of moves, and
 Rematch and Main Menu. On a win a short animation (about 3 seconds) plays: the
 losing king falls, the winning king rises with a crown and the title drops in.
+The kings are the large pictures of the chosen set.
 A draw has a calmer one with both kings.
 
 ## 8. Audio and feedback
@@ -152,6 +170,8 @@ Music: one calm loop for the menu and one for the game.
 
 ## 9. Done when
 
+- [ ] A game against the computer can be played at each level, with either
+      colour, and the picture keeps moving while it thinks.
 - [x] A local game can be played from the menu to checkmate, and a rematch started.
 - [ ] Two computers on one network can play a whole game; leaving ends it cleanly.
       (Done between two games on one computer.)
@@ -159,6 +179,6 @@ Music: one calm loop for the menu and one for the game.
 - [x] Every result of section 4 is detected and shown with its reason.
 - [x] The four view combinations work, also in the middle of a move.
 - [x] History and captured pieces are right after every move.
-- [x] Changing board and pieces shows at once and survives a restart.
+- [x] Changing board, pieces and markers shows at once and survives a restart.
 - [ ] Every event of section 8 can be heard.
 - [x] Everything except typing the address works with the mouse alone.

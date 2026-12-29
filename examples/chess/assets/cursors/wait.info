@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "An hourglass: the mouse cursor while the computer thinks. Made for this example by tools/make_art.py; free to use.",
+  "tags": [
+    "chess",
+    "cursor"
+  ],
+  "authored_by": "ai"
+}

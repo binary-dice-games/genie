@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "board-maple_burl"
+    }
+  ],
+  "output_name": "board-maple_burl",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 256
+}

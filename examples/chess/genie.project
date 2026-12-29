@@ -14,10 +14,14 @@
     },
     "net": {
       "max_peers": 2
+    },
+    "scripting": {
+      "callback_ms": 100,
+      "frame_ms": 200
     }
   },
   "info": {
-    "description": "Two-player chess, local or over the network (host and client), controlled with the cursor. An example for users of the engine: editor and Python scripts only.",
+    "description": "Chess against the computer, a friend on the same computer or over the network, controlled with the cursor. An example for users of the engine: editor and Python scripts only.",
     "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
     "tags": [
       "genre:board-game",
