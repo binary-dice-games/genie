@@ -357,7 +357,7 @@ scene_ptr context::begin_scene_frame() {
   if (package_manager)
     package_manager->process_pending(); // after the switch: acquire before release
   scene_ptr current = scene_manager->active_scene();
-  if (has_ticked_scene && ticked_scene.lock() != current) {
+  if (has_ticked_scene && ticked_scene != current) {
     // Extensions and scripts first: their stop/destroy code may still use the
     // other managers.
     if (extensions)

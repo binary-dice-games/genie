@@ -5,6 +5,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/net/network_manager.hpp"
 #include "src/net/tests/net_test_harness.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/server/scene_manager.hpp"
 
 #include "src/editor/editor_manager.hpp"
@@ -273,6 +274,65 @@ TEST(NetSession, SilentPeersTimeOut) {
     host.net->debug_step();
   }
   EXPECT_EQ(host.net->peer_ids().size(), 1u);
+}
+
+// The host's scene replaces the joiner's under the same name, in the middle of
+// a frame: the old scene's scripts still get their last calls with their object.
+TEST(NetSession, ScriptsOfTheSceneAJoinerLeavesGetTheirLastCalls) {
+  net_test_world w;
+  auto& host = w.add("host");
+  make_arena(w, {make_net_object("Box", 1, 2)});
+  session_host sh{std::make_unique<bdg::wish::null_renderer>()};
+  sh.start();
+  context* gs = sh.ctx;
+  ASSERT_NE(gs, nullptr);
+  fs::copy_file(host.res / "arena.scene", gs->resource_dir / "arena.scene", fs::copy_options::overwrite_existing);
+  std::ofstream(gs->resource_dir / "leaver.py") << "import genie\n"
+                                                   "class Leaver(genie.Behaviour):\n"
+                                                   "    def on_create(self):\n"
+                                                   "        genie.publish('call', what='create')\n"
+                                                   "    def on_disable(self):\n"
+                                                   "        genie.publish('call', what=self.object.name)\n";
+  std::vector<std::string> calls;
+  gs->event_manager->subscribe("call"_key, [&calls](const auto& event) {
+    calls.push_back(event.params->template get_as<std::string>("what"_key, std::string{}));
+  });
+  net_services svc;
+  svc.scenes = gs->scene_manager;
+  svc.events = gs->event_manager;
+  svc.clock = w.hub->clock();
+  svc.project_id = "net_test";
+  svc.content_hash = [dir = host.res] { return project_content_hash(dir); };
+  svc.make_driver = [hub = w.hub]() -> std::unique_ptr<net_driver> {
+    return std::make_unique<loopback_driver>(hub, "joiner");
+  };
+  gs->network_manager = network_manager::instantiate(svc);
+
+  auto button = object::create("Button");
+  auto script = dynamic::instantiate<script_component>("genie"_key, "ScriptComponent"_key);
+  script->add_slot("leaver.py");
+  button->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(script)});
+  auto lyr = dynamic::instantiate<layer>("genie"_key, "Layer"_key);
+  lyr->add_object("Button"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(button)});
+  auto menu = dynamic::instantiate<scene>("genie"_key, "Scene"_key);
+  menu->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(lyr)});
+  gs->scene_manager->add(bison::key_t{"Arena"}, menu);
+  bdg::wish::imgui_renderer renderer;
+  update_session(renderer, *gs);
+  update_session(renderer, *gs);
+  ASSERT_EQ(calls, (std::vector<std::string>{"create"}));
+
+  host.net->host(kTestPort, net_mode::client_server, "host");
+  gs->network_manager->connect("host", kTestPort);
+  for (int i = 0; i < 400 && gs->network_manager->state() != net_state::connected; ++i) {
+    w.step();
+    update_session(renderer, *gs);
+  }
+  ASSERT_EQ(gs->network_manager->state(), net_state::connected);
+  update_session(renderer, *gs);
+  EXPECT_EQ(calls, (std::vector<std::string>{"create", "Button"}));
+  gs->network_manager->disconnect("done");
+  sh.stop();
 }
 
 // ── Play mode ──────────────────────────────────────────────────────────────

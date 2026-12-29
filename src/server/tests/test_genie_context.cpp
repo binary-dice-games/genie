@@ -9,16 +9,19 @@
 #include "src/persistence/save_manager.hpp"
 #include "src/physics/physics_manager.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/scripting/script_manager.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/server/genie_registry.hpp"
 #include "src/server/scene_manager.hpp"
 #include "src/server/tests/genie_server_test_fixture.hpp"
 
+#include <fstream>
 #include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 using namespace bdg::bison;
 namespace wish = bdg::wish;
@@ -284,6 +287,60 @@ TEST_F(GenieContextTest, OneSceneIsActiveAndSwitchesAtTheFrameBoundary) {
   scenes.unload(b);
   EXPECT_EQ(scenes.active().id, 0U);
   EXPECT_EQ(ctx_->begin_scene_frame(), nullptr);
+}
+
+// A scene is replaced or unloaded between two frames: its scripts' last calls
+// come at the next one, and still find their object.
+TEST_F(GenieContextTest, ScriptsOfAReplacedSceneGetTheirLastCallsWithTheirObject) {
+  std::ofstream(ctx_->resource_dir / "leaver.py")
+      << "import genie\n"
+         "class Leaver(genie.Behaviour):\n"
+         "    def on_disable(self):\n"
+         "        genie.publish('last', what='disable ' + self.object.name)\n"
+         "    def on_destroy(self):\n"
+         "        genie.publish('last', what='destroy ' + self.object.name)\n";
+  std::vector<std::string> calls;
+  auto sub = ctx_->event_manager->subscribe("last"_key, [&](const auto& event) {
+    calls.push_back(event.params->template get_as<std::string>("what"_key, std::string{}));
+  });
+  auto& scenes = *ctx_->scene_manager;
+  const auto with_script = [&](const std::string& name) {
+    auto obj = genie::object::create(name);
+    auto script = dynamic::instantiate<genie::script_component>("genie"_key, "ScriptComponent"_key);
+    script->add_slot("leaver.py");
+    obj->set_component("ScriptComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(script)});
+    auto layer = dynamic::instantiate<genie::layer>("genie"_key, "Layer"_key);
+    layer->add_object(key_t{name}, dynamic_ptr{std::static_pointer_cast<dynamic>(obj)});
+    auto sc = dynamic::instantiate<genie::scene>("genie"_key, "Scene"_key);
+    sc->add_layer("L"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(layer)});
+    scenes.add("A"_key, sc);
+  };
+  const auto frame = [&] {
+    ctx_->begin_scene_frame();
+    ctx_->script_manager->tick(0.016f);
+    ctx_->script_manager->late_tick(0.016f);
+    ctx_->event_manager->dispatch();
+  };
+  with_script("First");
+  frame();
+  with_script("Second"); // replaces the scene under its name
+  frame();
+  EXPECT_EQ(calls, (std::vector<std::string>{"disable First", "destroy First"}));
+  calls.clear();
+  scenes.unload("A"_key);
+  frame();
+  EXPECT_EQ(calls, (std::vector<std::string>{"disable Second", "destroy Second"}));
+  ctx_->event_manager->unsubscribe(sub);
+}
+
+TEST_F(GenieContextTest, AReplacedSceneIsFreedAtTheNextFrame) {
+  auto& scenes = *ctx_->scene_manager;
+  std::weak_ptr<genie::scene> old = scenes.create("A"_key);
+  ctx_->begin_scene_frame();
+  scenes.unload("A"_key);
+  EXPECT_FALSE(old.expired());
+  ctx_->begin_scene_frame();
+  EXPECT_TRUE(old.expired());
 }
 
 TEST_F(GenieContextTest, UiStateOfAnUnloadedSceneIsReleased) {

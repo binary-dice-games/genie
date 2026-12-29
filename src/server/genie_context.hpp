@@ -385,8 +385,10 @@ class context : public wish::context {
   std::atomic<bool> simulation_clock_reset{false};
 
   /// @brief The scene instance ticked last frame; when the active one differs
-  ///        the managers' runtime state is released. Render thread only.
-  std::weak_ptr<scene> ticked_scene;
+  ///        the managers' runtime state is released. Held until then, so a
+  ///        replaced or unloaded scene's scripts still have their objects in
+  ///        `on_disable`/`on_destroy`. Render thread only.
+  scene_ptr ticked_scene;
   bool has_ticked_scene = false;
   /// @brief Whether the simulation was stopped last frame (the performance
   ///        history restarts on Play/Stop). Render thread only.

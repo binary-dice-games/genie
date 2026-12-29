@@ -99,7 +99,7 @@ All callbacks are optional; define only the ones you need.
 | Callback | When |
 |---|---|
 | `on_create()` | Instance created. `self.object`, `self.scene` and parameters are already set. |
-| `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. |
+| `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. When the scene goes away, `self.object` can still be used here and in `on_destroy()`. |
 | `on_start()` | Once, just before the first `on_tick`. |
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |

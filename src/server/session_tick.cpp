@@ -220,9 +220,9 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   if (gs.settings_store)
     gs.settings_store->apply_pending();
   // Only the active scene is simulated (spec/35_async_loading section 4).
-  const scene_ptr previous = gs.ticked_scene.lock();
+  const scene_ptr previous = gs.ticked_scene;
   const bool had_scene = gs.has_ticked_scene;
-  const scene_ptr active = mgs.begin_scene_frame();
+  scene_ptr active = mgs.begin_scene_frame();
   // A scene change, Play and Stop start the performance history over
   // (spec/38_performance_panel section 6).
   const bool stopped_now = gs.simulation_now() == context::simulation_state::stopped;
@@ -363,6 +363,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(network);
     gs.network_manager->receive();
     gs.network_manager->update_display();
+    // The host moved us to another scene, perhaps under the same name: end the
+    // old one now, before its scripts are matched with the new objects.
+    if (gs.scene_manager && gs.scene_manager->active_scene() != active)
+      active = mgs.begin_scene_frame();
   }
   // Predicted simulations (spec/46_network_prediction) run here at a fixed
   // rate, offline too.
