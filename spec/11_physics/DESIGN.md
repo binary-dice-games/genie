@@ -36,7 +36,10 @@ the origin is an image pivot rather than the sprite centre), box
 The resulting local shape comes from `rigidbody_collider()`
 (`physics_manager.hpp`), which `physics_manager`, the editor's physics overlay
 and `nav_manager::bake()` all call, so they cannot disagree. A `"Sprite"`
-shape whose image has no collider is the `"width"`/`"height"` box. The shape is
+shape whose image has no collider is the `"width"`/`"height"` box, and one whose
+atlas is loading is pending. It reads the atlas's state before it looks up the
+image: the other way round, an atlas that finishes in between seems to be loaded
+and to lack the image, and the body would keep the box. The shape is
 read when the body is created: changing it during play takes effect on the
 next Play.
 

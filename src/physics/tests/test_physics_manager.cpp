@@ -1030,6 +1030,36 @@ TEST_F(PhysicsManagerTest, RigidbodyColliderReportsTheSpriteShapeAndItsOffset) {
   EXPECT_FLOAT_EQ(collider.centre.x, 3.0f);
 }
 
+// An atlas may finish loading at any moment, on another thread: the collider
+// is pending until then and never the box of an image without one.
+TEST_F(PhysicsManagerTest, ALoadingAtlasNeverGivesTheBox) {
+  auto sync_sess = std::make_shared<bdg::wish::sync_context>(
+      std::in_place, std::make_unique<bdg::wish::context>(bison::key_t{2900}));
+  const auto resource_dir = bdg::wish::context_wlock{*sync_sess}->resource_dir;
+  auto assets = genie::asset_manager::instantiate(resource_dir, sync_sess);
+  for (int i = 0; i < 60; ++i) {
+    const std::string atlas = "textures/ball" + std::to_string(i) + ".atlas";
+    genie::test::write_baked_atlas(resource_dir / atlas, R"({"page_size": 64,
+        "channels": {"albedo": 1}, "images": [
+        {"name": "ball", "page": 0, "x": 0, "y": 0, "w": 32, "h": 32,
+         "collider": {"shape": "circle", "values": [16, 16, 8]}}]})");
+    auto obj = make_object_with_pose("Ball", 0.0f, 0.0f);
+    auto mesh = dynamic::instantiate<genie::sprite_component>("genie"_key, "SpriteComponent"_key);
+    mesh->set_image(atlas + "#ball");
+    obj->set_component("SpriteComponent"_key, dynamic_ptr{std::static_pointer_cast<dynamic>(mesh)});
+    auto rb = add_rigidbody(*obj, "Static"_key);
+    (*rb)["shape"_key] = "Sprite"_key;
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    genie::body_collider collider;
+    do {
+      collider = genie::rigidbody_collider(*obj, *rb, assets.get());
+    } while (collider.pending && std::chrono::steady_clock::now() < deadline);
+    ASSERT_FALSE(collider.pending) << atlas;
+    ASSERT_TRUE(collider.circle) << atlas;
+  }
+}
+
 TEST_F(PhysicsManagerTest, ThinTileWallStopsABody) {
   auto [sc, lyr] = make_scene();
   std::shared_ptr<genie::object> map_obj = genie::object::create("Map");
