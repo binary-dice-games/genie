@@ -244,6 +244,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
   - `on_pointer_enter` is for objects of the world. A button of the interface gets
     `on_ui_state_changed`, with `Hover` or `Pressed`. We used the first for both,
     and saw it only when screenshots began to show the cursor (step 17).
+  - `pointer.py` is the script of an object, and other scripts import it. Both are
+    the same module, so what `enter()` writes, the object's `on_tick` reads.
 
 ## Step 14: a computer opponent
 
@@ -327,7 +329,6 @@ that are still in the game.
 
 | The game needs | What the engine does | In the game now | Suggestion |
 |---|---|---|---|
-| A hand over buttons and pieces: they tell `pointer.py`, which is also the script of an object, what the mouse is over | A script that is attached to an object and imported by another one exists twice, each with its own variables. `button.py` fills the list of one copy, the object reads the other, which stays empty | The cursor stays an arrow over buttons and pieces | One module per script file, however it is loaded |
 | The computer player to go on thinking on a busy computer | A script's 20 ms are measured by the clock on the wall, so the time other programs take counts too: with every core busy, a step of the search that takes under 1 ms was stopped with `TimeoutError` | The computer stops playing when that happens; seen once, with the engine's whole test suite running | Count only the processor time of the thread that runs the script |
 
 ### Changed in the engine without asking first
@@ -344,6 +345,7 @@ Bugs fixed before the rule; the user can still decide otherwise.
 
 | Gap | Decision |
 |---|---|
+| A script that was attached to an object and imported by another one existed twice, each with its own variables. The buttons and pieces told one copy of `pointer.py` where the mouse is, the object read the other, and the hand never showed | Changed: a script file is loaded once, however it is used |
 | Under a CRT effect with curved glass, the mouse cursor pointed beside what a click hit | Added: `genie.cursor.mode`. With `Sprite` the engine draws the cursor into the picture, and the effect bends it too |
 | `set_play_state` `play` over MCP started nothing while an editor without a display was idle | Fixed |
 | A `NetVar` over about 1,200 bytes was never sent to the joiner, without any warning | Fixed |
