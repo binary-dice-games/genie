@@ -269,6 +269,10 @@ class context : public wish::context {
   ///        attach). Scripts' quit requests are ignored while an editor UI
   ///        is attached (play mode inside the editor).
   std::function<void()> on_quit_requested;
+  /// @brief What `genie.open_url()` does (set by `genie::server` from
+  ///        `set_url_handler()` before the managers attach): opens a web
+  ///        address in the player's browser, returns whether it could.
+  std::function<bool(const std::string& url)> on_open_url;
   /// Set by the editor shell: the application window was asked to close, and
   /// the shell quits (through `on_quit_requested`) once it may. Called with
   /// the session write lock held. Empty without an editor.

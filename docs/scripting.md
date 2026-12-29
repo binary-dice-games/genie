@@ -148,6 +148,8 @@ pose.members()                           # what a reference exposes
 |---|---|
 | `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
 | `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
+| `genie.time.left` | Seconds this callback or coroutine step may still run before the engine stops the script ([long work](#long-work)). |
+| `genie.open_url(url)` | Open a web address (`https://` or `http://`, else `ValueError`) in the player's browser. `False` when it could not. |
 | `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language`, `ui.scale`, `ui.text_scale` and (in the player) `video.fullscreen`, `video.vsync`, `video.resolution` (`"WxH"`) and `video.display_mode` (`"WxH@R"`) are applied by the engine. |
 | `genie.cursor.set(path)`, `.reset()`, `.path`, `.visible` | The mouse cursor over the game: a `.cursor` asset ([cursors.md](cursors.md)), still or animated; `reset()` is the system's. Stop resets it. |
 | `genie.ui.is_pointer_over_ui()` | Whether the pointer is over game UI this frame (world clicks are suppressed then). |
@@ -258,6 +260,22 @@ they can only reach what genie hands them:
   open a network session (`genie.multiplayer.host`/`connect`) does not
   count. Catching `TimeoutError` does
   not help: the script is stopped again on its next line.
+
+### Long work
+
+Split work that does not fit in one frame over many, in a coroutine that goes on
+while there is time left:
+
+```python
+def search(self):
+    for position in self.positions():
+        self.examine(position)
+        if genie.time.left < 0.01:      # of callback_ms, 20 ms by default
+            yield genie.next_frame()
+```
+
+Leave enough for the longest single step, and for the rest of the frame: a game at
+60 frames per second has 16 ms for everything.
 
 ## PocketPy is not CPython
 

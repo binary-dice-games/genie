@@ -232,6 +232,11 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.time = game_time;
   services.resource_dir = resource_dir;
   std::weak_ptr<genie::prefab_manager> weak_prefab_maker = prefab_manager;
+  services.open_url = [handler = on_open_url](const std::string& url) {
+    if (!handler)
+      log_info(kLogScripting, "genie.open_url() ignored: no browser here (" + url + ")");
+    return handler && handler(url);
+  };
   services.make_prefab_instance = [weak_prefab_maker](const std::string& path) -> std::shared_ptr<object> {
     auto prefabs = weak_prefab_maker.lock();
     if (!prefabs)

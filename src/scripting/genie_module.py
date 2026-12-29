@@ -252,6 +252,13 @@ class _Time:
         return _genie.time_value(3)
 
     @property
+    def left(self):
+        """Seconds this callback (or coroutine step) may still run before the
+        engine stops the script. Long work checks it, and goes on in the next
+        frame when little is left."""
+        return _genie.time_left()
+
+    @property
     def scale(self):
         """Game time scale: 1 = real time, 0 = paused (physics, animation,
         particles, coroutines and ``dt`` stop; UI and audio keep running)."""
@@ -452,6 +459,11 @@ class _App:
         _genie.quit()
 
 app = _App()
+
+def open_url(url):
+    """Open a web address (https:// or http://, else ValueError) in the
+    player's browser. False when that is not possible here."""
+    return _genie.open_url(url)
 
 audio = _genie.manager('audio')
 input = _genie.manager('input')

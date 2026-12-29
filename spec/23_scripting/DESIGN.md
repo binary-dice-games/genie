@@ -774,7 +774,15 @@ asset-ref param types).
 - `genie.time`: `dt` (this tick's clamped dt), `time` (simulation time
   since play), `frame`, `unscaled_dt`, `scale` (the writable session
   time scale, `src/config/game_time.hpp`, honoured by physics, animation,
-  particles, coroutines and script `dt`; spec/44_game_ui section 9.5).
+  particles, coroutines and script `dt`; spec/44_game_ui section 9.5),
+  `left` (seconds until the watchdog ends the running callback, so that long
+  work can yield before it: a fixed amount of work per frame cannot suit every
+  computer).
+- `genie.open_url(url)`: opens the player's browser. The runtime only lets
+  `http(s)` addresses of printable characters through, as the platform would
+  open local files and other applications too; the application sets the handler
+  (`server::set_url_handler()`, `SDL_OpenURL`), so tests and headless servers
+  open nothing.
 - `genie.vec2/vec3/color` (from `vmath`), `genie.math` helpers (`lerp`,
   `clamp`, `move_towards`).
 - `genie.random`: a per-session `seeded_rng` (`src/math/random.hpp`), so a

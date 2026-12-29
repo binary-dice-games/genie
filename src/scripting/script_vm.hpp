@@ -171,6 +171,9 @@ class script_vm {
   void begin_frame();
   /// @brief Remaining per-frame budget in milliseconds.
   double frame_budget_remaining_ms() const;
+  /// @brief Milliseconds the running callback may still use before the
+  ///        watchdog ends it; 0 when none runs.
+  double callback_remaining_ms() const;
   bool frame_budget_exhausted() const {
     return frame_budget_remaining_ms() <= 0.0;
   }

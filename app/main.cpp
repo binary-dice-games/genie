@@ -58,6 +58,7 @@
 #include <gflags/gflags.h>
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_misc.h>
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
@@ -533,6 +534,7 @@ int run_in_browser(prepared p) {
   a->server->set_project(p.project);
   a->server->set_editor_mode(p.options.mode == app::app_mode::editor);
   a->server->set_quit_handler([gpu] { gpu->request_close(); });
+  a->server->set_url_handler([](const std::string& url) { return SDL_OpenURL(url.c_str()); });
   genie::register_genie_theme();
   a->server->set_default_theme(genie::kGenieThemeName);
   a->server->set_external_render_loop(true);
@@ -613,6 +615,7 @@ int run(int argc, char** argv) {
   server.set_editor_mode(o.mode == app::app_mode::editor);
   server.set_import_on_open(o.mode == app::app_mode::editor && o.rebake);
   server.set_quit_handler([gpu] { gpu->request_close(); });
+  server.set_url_handler([](const std::string& url) { return SDL_OpenURL(url.c_str()); });
   server.set_frame_source(gpu);
 #ifndef GENIE_PLAYER_ONLY
   enable_trace_capture(server, p.project);

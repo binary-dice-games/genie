@@ -288,6 +288,7 @@ void server::on_session_created(wish::context& s) {
   if (project_ && !project_->packaged)
     s.adopt_persistent_resource_dir(project_->resources_dir);
   static_cast<context&>(s).on_quit_requested = quit_handler_;
+  static_cast<context&>(s).on_open_url = url_handler_;
   if (project_) {
     static_cast<context&>(s).project_dir = project_->root;
     static_cast<context&>(s).project_resolution = project_->resolution();

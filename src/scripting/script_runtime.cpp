@@ -231,6 +231,18 @@ std::string url_host(const std::string& url) {
   return host;
 }
 
+/// What genie.open_url() accepts: http(s) with a host, printable characters
+/// only. Nothing else may reach the system, e.g. `file:` or an option.
+bool is_web_address(const std::string& url) {
+  std::string scheme = url.substr(0, url.find("://"));
+  std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) { return std::tolower(c); });
+  if ((scheme != "http" && scheme != "https") || url_host(url).empty() || url.size() > 2048)
+    return false;
+  return std::none_of(url.begin(), url.end(), [](unsigned char c) {
+    return c <= 0x20 || c == 0x7f || std::strchr("\"'<>\\^`{|}", c) != nullptr;
+  });
+}
+
 } // namespace
 
 // ── impl ─────────────────────────────────────────────────────────────────────
@@ -2717,6 +2729,12 @@ struct script_runtime::impl
                            : static_cast<double>(rt->frame));
       return true;
     });
+    // genie.time.left: what the running callback may still use.
+    py_bindfunc(m, "time_left", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      py_newfloat(py_retval(), current()->vm->callback_remaining_ms() / 1000.0);
+      return true;
+    });
     // genie.time.scale = x (spec/44_game_ui section 9.5).
     py_bindfunc(m, "set_time_scale", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(1);
@@ -3108,6 +3126,16 @@ struct script_runtime::impl
       if (rt->svc.request_quit)
         rt->svc.request_quit();
       py_newnone(py_retval());
+      return true;
+    });
+    py_bindfunc(m, "open_url", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      const std::string url = py_tostr(py_arg(0));
+      if (!is_web_address(url))
+        return ValueError("open_url() takes a web address that starts with https:// or http://");
+      impl* rt = current();
+      py_newbool(py_retval(), rt->svc.open_url && rt->svc.open_url(url));
       return true;
     });
     py_bindfunc(m, "scene_names", [](int argc, py_StackRef argv) -> bool {

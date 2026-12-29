@@ -524,6 +524,13 @@ double script_vm::frame_budget_remaining_ms() const {
   return static_cast<double>(limits_.frame_ms) - frame_used_ms_;
 }
 
+double script_vm::callback_remaining_ms() const {
+  const std::int64_t deadline = g_deadline_ns[index_].load();
+  if (deadline == 0)
+    return 0.0;
+  return std::max(0.0, static_cast<double>(deadline - steady_ns()) / 1e6);
+}
+
 std::vector<std::string> script_vm::builtin_names() {
   entry e(*this);
   std::vector<std::string> names;

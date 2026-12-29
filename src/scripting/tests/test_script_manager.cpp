@@ -131,6 +131,10 @@ class ScriptManagerTest : public ::testing::Test {
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
+    svc.open_url = [this](const std::string& url) {
+      opened_urls_.push_back(url);
+      return true;
+    };
     scripts_ = genie::script_manager::instantiate(svc, limits);
   }
 
@@ -251,6 +255,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
   genie::vision_manager_ptr vision_;
+  std::vector<std::string> opened_urls_; ///< genie.open_url() calls
   int quit_requests_ = 0; ///< genie.app.quit() calls (script_services::request_quit)
 };
 
@@ -415,6 +420,59 @@ class Quitter(Behaviour):
   frames(2);
   EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(quit_requests_, 1);
+}
+
+TEST_F(ScriptManagerTest, OpenUrlTakesWebAddressesOnly) {
+  write("scripts/link.py", R"(
+import genie
+from genie import Behaviour
+class Link(Behaviour):
+    def on_start(self):
+        self.opened = genie.open_url('https://example.com/a?b=1#c')
+        self.refused = 0
+        for bad in ['file:///etc/passwd', 'example.com', 'https://', '--help', 'javascript:alert(1)',
+                    'https://example.com/a b', 'https://example.com/"', 'https://example.com/\n']:
+            try:
+                genie.open_url(bad)
+            except ValueError:
+                self.refused += 1
+)");
+  auto obj = add_object("Link", 0, 0, {"scripts/link.py"});
+  frames(2);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_TRUE(var<bool>(*obj, "opened"));
+  EXPECT_EQ(var<int32_t>(*obj, "refused"), 8);
+  EXPECT_EQ(opened_urls_, (std::vector<std::string>{"https://example.com/a?b=1#c"}));
+}
+
+TEST_F(ScriptManagerTest, TimeLeftLetsLongWorkStopBeforeItsLimit) {
+  genie::script_limits limits;
+  limits.callback_ms = 400;
+  limits.frame_ms = 10000;
+  make_manager(limits);
+  write("scripts/worker.py", R"(
+import genie
+from genie import Behaviour
+class Worker(Behaviour):
+    def on_create(self):
+        self.first = genie.time.left
+        self.rounds = 0
+        self.start(self.work())
+    def work(self):
+        for i in range(3):
+            while genie.time.left > 0.3:
+                pass
+            self.last = genie.time.left
+            self.rounds += 1
+            yield genie.next_frame()
+)");
+  auto obj = add_object("Worker", 0, 0, {"scripts/worker.py"});
+  frames(5);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_GT(var<float>(*obj, "first"), 0.0f);
+  EXPECT_LE(var<float>(*obj, "first"), 0.4f);
+  EXPECT_LE(var<float>(*obj, "last"), 0.3f);
+  EXPECT_EQ(var<int32_t>(*obj, "rounds"), 3) << "each step has its own time";
 }
 
 TEST_F(ScriptManagerTest, LifecycleOrder) {
