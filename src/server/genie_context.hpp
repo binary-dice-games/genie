@@ -39,6 +39,7 @@ class event_manager;
 class extension_host;
 class file_system;
 class input_manager;
+class cursor_manager;
 class localization_manager;
 class nav_manager;
 class vision_manager;
@@ -71,6 +72,7 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
 using event_manager_ptr = std::shared_ptr<event_manager>;
 using file_system_ptr = std::shared_ptr<file_system>;
 using input_manager_ptr = std::shared_ptr<input_manager>;
+using cursor_manager_ptr = std::shared_ptr<cursor_manager>;
 using localization_manager_ptr = std::shared_ptr<localization_manager>;
 using nav_manager_ptr = std::shared_ptr<nav_manager>;
 using vision_manager_ptr = std::shared_ptr<vision_manager>;
@@ -305,6 +307,8 @@ class context : public wish::context {
   /// Multiplayer sessions and replication (spec/39_networking).
   network_manager_ptr network_manager;
 
+  /// The mouse cursor the game shows (spec/12_input "Mouse cursors").
+  cursor_manager_ptr cursor_manager;
   /// Game language and string tables (spec/44_game_ui section 7.3).
   localization_manager_ptr localization_manager;
   /// Game UI layout, input and focus (spec/44_game_ui section 4).

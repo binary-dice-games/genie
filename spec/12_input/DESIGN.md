@@ -320,6 +320,30 @@ which are explicit. An injected action skips deadzones and clamping.
 
 `list_actions()` describes every loaded action for `list_input_actions`.
 
+## Mouse cursors (`cursor_manager.hpp/.cpp`)
+
+What the pointer looks like over the game ([docs/cursors.md](../../docs/cursors.md)).
+`cursor_manager` (`"__GenieCursorManager"`, `context::cursor_manager`, Python's
+`genie.cursor`) keeps the chosen `.cursor` asset (`cursor_asset`,
+[../03_assets/DESIGN.md](../03_assets/DESIGN.md)), whether the cursor shows, and
+when its animation started. It is thread-safe and knows nothing about windows:
+`image(now)` answers which picture to show.
+
+- **The game view asks, the renderer applies.** Drawing a game view that the
+  pointer is over calls `deferred_capable_renderer::show_cursor()`; a frame
+  without the call shows the usual cursor. So the editor's own panels keep
+  theirs, and no state has to be undone when the pointer leaves.
+- **`sdl3_cursor`** (`src/render/sdl3_cursor.hpp`), shared by both renderers,
+  makes one `SDL_Cursor` per frame when first shown. While the game's cursor
+  shows, `ImGuiConfigFlags_NoMouseCursorChange` keeps Dear ImGui's backend from
+  setting its own; afterwards the cursor it had set comes back, which matches
+  what the backend remembers. SDL's own animated cursors are not used: the
+  engine's clock also has to stop at the last frame, and an image per frame
+  works on every platform.
+- **Real time, not game time**: a cursor belongs to the player, so a paused
+  game does not freeze it.
+- The cursor stays across scenes; Stop in the editor resets it.
+
 ## Wiring
 
 `genie::context` holds `input_manager_ptr input_manager`.

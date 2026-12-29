@@ -16,6 +16,7 @@
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/loading/asset_dependencies.hpp"
@@ -300,6 +301,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.network_manager && gs.simulation_now() == context::simulation_state::stopped &&
         gs.network_manager->active())
       gs.network_manager->disconnect("play mode stopped");
+    if (gs.cursor_manager && gs.simulation_now() == context::simulation_state::stopped)
+      gs.cursor_manager->reset();
     // Edit mode (spec/23_scripting/DESIGN.md section 8.1): scripts only run
     // in play mode; returning to edit mode destroys their instances
     // (on_disable/on_destroy), as Unity does on exiting play mode.

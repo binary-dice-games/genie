@@ -94,6 +94,8 @@ std::string type_icon(const std::string& filename) {
     return genie_icon("prefab"); // spec/24_prefabs
   if (has(".tileset"))
     return genie_icon("tileset"); // spec/30_tilemaps
+  if (has(".cursor"))
+    return genie_icon("cursor"); // spec/12_input
   if (has(".anim"))
     return genie_icon("sprite"); // spec/37_animation_system
   if (has(".ttf") || has(".otf"))
@@ -657,6 +659,8 @@ std::optional<asset_window::disk_state> asset_window::scan_disk(
         entry.drag_class = "PrefabAsset"; // drop onto the Hierarchy to instantiate (spec/24_prefabs)
       else if (ext == "world")
         entry.drag_class = "WorldAsset"; // docs/worlds.md
+      else if (ext == "cursor")
+        entry.drag_class = "CursorAsset"; // a script parameter's slot (spec/12_input)
       else if (ext == "tileset")
         entry.drag_class = "TilesetAsset"; // a Tilemap's Tileset slot (spec/30_tilemaps)
       else if (ext == "postfx")

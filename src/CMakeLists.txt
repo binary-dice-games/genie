@@ -163,6 +163,8 @@ add_library(genie_baked STATIC
   baked/baked_tree.hpp
   baked/baked_atlas.hpp
   baked/baked_atlas.cpp
+  baked/baked_cursor.hpp
+  baked/baked_cursor.cpp
   baked/baked_shader.hpp
   baked/baked_shader.cpp
   baked/baked_input_map.hpp
@@ -282,6 +284,8 @@ add_library(genie_toolchains STATIC
   toolchains/copy_toolchain.cpp
   toolchains/input_map_toolchain.hpp
   toolchains/input_map_toolchain.cpp
+  toolchains/cursor_toolchain.hpp
+  toolchains/cursor_toolchain.cpp
   toolchains/strings_toolchain.hpp
   toolchains/strings_toolchain.cpp
   toolchains/prefab_toolchain.hpp
@@ -474,6 +478,8 @@ add_library(genie_core STATIC
   render/text_layout.cpp
   assets/font_asset.hpp
   assets/font_asset.cpp
+  assets/cursor_asset.hpp
+  assets/cursor_asset.cpp
   assets/sound_asset.hpp
   assets/sound_asset.cpp
   assets/video_asset.hpp
@@ -538,6 +544,8 @@ add_library(genie_core STATIC
   input/input_manager.hpp
   input/input_injector.cpp
   input/input_manager.cpp
+  input/cursor_manager.hpp
+  input/cursor_manager.cpp
   events/event.hpp
   events/event_manager.hpp
   events/event_manager.cpp
@@ -1019,6 +1027,8 @@ if(GENIE_ENABLE_SDL3_GPU)
     render/sdl3_gpu_renderer.cpp
     render/sdl3_window_video.hpp
     render/sdl3_window_video.cpp
+    render/sdl3_cursor.hpp
+    render/sdl3_cursor.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_sdlgpu3.cpp
     ${genie_shader_gen_dir}/geometry_vert_spv.h
     ${genie_shader_gen_dir}/geometry_frag_spv.h
@@ -1070,6 +1080,8 @@ if(GENIE_ENABLE_SDL3_GL)
     render/sdl3_gl_renderer.cpp
     render/sdl3_window_video.hpp
     render/sdl3_window_video.cpp
+    render/sdl3_cursor.hpp
+    render/sdl3_cursor.cpp
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.h
     ${genie_wish_imgui_source_dir}/backends/imgui_impl_opengl3.cpp
   )

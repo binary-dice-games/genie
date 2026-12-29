@@ -703,6 +703,34 @@ class _Settings:
 
 settings = _Settings()
 
+class _Cursor:
+    """The mouse cursor over the game (docs/scripting.md)."""
+
+    def set(self, path):
+        """Show the `.cursor` asset at `path`, e.g. genie.cursor.set('cursors/hand.cursor').
+        An animated cursor starts from its first frame, unless it is the one
+        in use already. None: the system's cursor."""
+        _genie.manager('cursor').set_cursor('' if path is None else str(path))
+
+    def reset(self):
+        """Back to the system's cursor."""
+        _genie.manager('cursor').set_cursor('')
+
+    @property
+    def path(self):
+        """The cursor in use; '' is the system's."""
+        return _genie.manager('cursor').cursor()
+
+    @property
+    def visible(self):
+        return _genie.manager('cursor').visible()
+
+    @visible.setter
+    def visible(self, value):
+        _genie.manager('cursor').set_visible(bool(value))
+
+cursor = _Cursor()
+
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),
     persisted per session by save(). Scripts never see a file path."""

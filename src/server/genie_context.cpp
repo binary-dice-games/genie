@@ -13,6 +13,7 @@
 #include "src/extensions/extension_host.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -173,6 +174,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   cull_volume_fader = std::make_shared<genie::cull_volume_fader>();
   input_manager = input_manager::instantiate(event_manager, resource_dir);
   input_manager->set_injector(injected_input);
+  cursor_manager = cursor_manager::instantiate(asset_manager);
   install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
   ui_manager->set_input_manager(input_manager);    // input prompts (spec/44_game_ui 6.12)
   animation_manager =
@@ -218,6 +220,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.coroutines = coroutine_manager;
   services.audio = audio_manager;
   services.input = input_manager;
+  services.cursor = cursor_manager;
   services.nav = nav_manager;
   services.vision = vision_manager;
   services.physics = physics_manager;
@@ -430,6 +433,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(vision_manager);
   if (klass == "__GenieInputManager"_key)
     return as_dynamic(input_manager);
+  if (klass == "__GenieCursorManager"_key)
+    return as_dynamic(cursor_manager);
   if (klass == "__GenieAnimationManager"_key)
     return as_dynamic(animation_manager);
   if (klass == "__GenieParticleManager"_key)

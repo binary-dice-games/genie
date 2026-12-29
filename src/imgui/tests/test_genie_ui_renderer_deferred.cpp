@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "src/input/cursor_manager.hpp"
 #include "src/imgui/sight_pass.hpp"
 #include "src/render/text_layout.hpp"
 #include "src/render/viewport_pipelines.hpp"
@@ -2914,4 +2915,33 @@ TEST(LightingVariant, FollowsTheLightsTheTargetsAndTheDebugView) {
   EXPECT_EQ(lighting_variant_for(u, 3), lighting_variant::Targets);
   u.debug_view = 1.0f;
   EXPECT_EQ(lighting_variant_for(u, 1), lighting_variant::Full);
+}
+
+// ── Mouse cursor (spec/12_input "Mouse cursors") ─────────────────────────────
+
+TEST_F(RenderViewportDeferredTest, GameCursorShowsOnlyOverARunningGameView) {
+  test::session_host sa{std::make_unique<wish::null_renderer>()};
+  sa.start();
+  genie::context* gs = sa.ctx;
+  ASSERT_NE(build_particle_scene(*gs, 0.0f, 0.4f), nullptr);
+  gs->cursor_manager->set_visible(false); // the one state that needs no asset
+  auto asks = [&](bool game_view, genie::context::simulation_state state, ImVec2 mouse) {
+    gs->simulation.store(static_cast<int32_t>(state));
+    auto vp = make_deferred_viewport(200, 200);
+    (*vp)["game_view"_key] = game_view;
+    mock_deferred_renderer renderer;
+    ImGui::GetIO().AddMousePosEvent(mouse.x, mouse.y);
+    for (int i = 0; i < 2; ++i) { // ImGui knows the hovered window a frame later
+      renderer.cursors.clear();
+      in_frame([&] { genie::render_viewport(renderer, *vp, *gs); });
+    }
+    return renderer.cursors.size();
+  };
+  using state = genie::context::simulation_state;
+  const ImVec2 inside{120.0f, 120.0f}, outside{-10.0f, -10.0f};
+  EXPECT_EQ(asks(true, state::running, inside), 1u);
+  EXPECT_EQ(asks(true, state::running, outside), 0u);
+  EXPECT_EQ(asks(true, state::stopped, inside), 0u);
+  EXPECT_EQ(asks(false, state::running, inside), 0u);
+  sa.stop();
 }

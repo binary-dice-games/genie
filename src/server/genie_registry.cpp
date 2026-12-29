@@ -57,6 +57,7 @@
 #include "src/game_ui/ui_manager.hpp"
 #include "src/game_ui/ui_widgets.hpp"
 #include "src/i18n/localization_manager.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -105,6 +106,7 @@
 #include "src/scripting/script_manager.hpp"
 #include "src/assets/script_asset.hpp"
 #include "src/assets/animation_asset.hpp"
+#include "src/assets/cursor_asset.hpp"
 #include "src/assets/world_asset.hpp"
 #include "src/scene/script_component.hpp"
 #include "src/loading/scene_loader.hpp"
@@ -132,6 +134,7 @@ void register_engine_classes() {
   register_video_asset();
   register_script_asset();
   register_animation_asset();
+  register_cursor_asset();
   register_world_asset();
   register_prefab_asset();
   register_asset_manager();
@@ -190,6 +193,7 @@ void register_engine_classes() {
   register_input_action();
   register_input_action_map();
   register_input_manager();
+  register_cursor_manager();
   register_audio_manager();
   register_physics_manager();
   register_nav_manager();

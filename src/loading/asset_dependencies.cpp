@@ -168,6 +168,7 @@ key_t asset_class_for_path(const std::string& path) {
       {".py", "ScriptAsset"},
       {".anim", "AnimationAsset"},
       {".world", "WorldAsset"},
+      {".cursor", "CursorAsset"},
       {".postfx", "PostEffectAsset"},
       {".wav", "SoundAsset"},
       {".ogg", "SoundAsset"},

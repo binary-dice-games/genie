@@ -3135,6 +3135,7 @@ struct script_runtime::impl
       std::string n = py_tostr(py_arg(0));
       dynamic_ptr mgr = n == "audio" ? rt->svc.audio
           : n == "input"             ? rt->svc.input
+          : n == "cursor"            ? rt->svc.cursor
           : n == "nav"               ? rt->svc.nav
           : n == "physics"           ? rt->svc.physics
           : n == "vision"            ? rt->svc.vision

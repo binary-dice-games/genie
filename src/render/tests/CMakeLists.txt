@@ -25,7 +25,7 @@ target_include_directories(genie_render_tests PRIVATE
 
 # The UI font is built with either SDL3 backend.
 if(GENIE_ENABLE_SDL3_GL OR GENIE_ENABLE_SDL3_GPU)
-  target_sources(genie_render_tests PRIVATE test_ui_font.cpp
+  target_sources(genie_render_tests PRIVATE test_ui_font.cpp test_sdl3_cursor.cpp
     # Images decoded on the asset workers (spec/66 AST-1).
     test_texture_streamer.cpp)
 endif()

@@ -180,6 +180,7 @@ object hierarchy, transports, and rendering model genie builds on.
 | [examples/README.md](examples/README.md) | Example games made with the editor and scripts alone, with their design documents and development notes. |
 | [docs/releases.md](docs/releases.md) | Engine releases: the downloads, making a game with them, the browser player on GitHub Pages, cutting a release. |
 | [docs/scripting.md](docs/scripting.md) | Writing game scripts: callbacks, the `genie` API, the sandbox. |
+| [docs/cursors.md](docs/cursors.md) | Mouse cursors: still or animated images with a hotspot, set from Python or C++. |
 | [docs/script_debugging.md](docs/script_debugging.md) | Debugging scripts from VS Code: breakpoints, watches, call stacks, stepping (`--script_debug_port`). |
 | [docs/extensions.md](docs/extensions.md) | C++ project extensions: layout, hooks, options. |
 | [docs/loading.md](docs/loading.md) | Background scene loading, loading screens, the active scene. |

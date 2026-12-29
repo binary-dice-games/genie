@@ -17,6 +17,7 @@ add_executable(genie_toolchains_tests
   test_font_toolchain.cpp
   test_script_toolchain.cpp
   test_copy_toolchain.cpp
+  test_cursor_toolchain.cpp
   test_strings_toolchain.cpp
   test_world_toolchain.cpp
   test_texture_atlas_toolchain.cpp

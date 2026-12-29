@@ -50,6 +50,7 @@ struct script_services {
   std::shared_ptr<coroutine_manager> coroutines;
   bison::dynamic_ptr audio; ///< audio_manager, exposed as genie.audio
   bison::dynamic_ptr input; ///< input_manager, exposed as genie.input
+  bison::dynamic_ptr cursor; ///< cursor_manager, behind genie.cursor
   bison::dynamic_ptr nav; ///< nav_manager, exposed as genie.nav
   bison::dynamic_ptr physics; ///< physics_manager, exposed as genie.physics
   bison::dynamic_ptr vision; ///< vision_manager, exposed as genie.vision

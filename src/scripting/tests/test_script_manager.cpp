@@ -11,6 +11,7 @@
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_strings.hpp"
 #include "src/baked/world_definition.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/persistence/settings_store.hpp"
@@ -121,6 +122,8 @@ class ScriptManagerTest : public ::testing::Test {
     svc.vision = vision_;
     svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
+    cursor_ = genie::cursor_manager::instantiate(assets_);
+    svc.cursor = cursor_;
     svc.localization = localization_;
     svc.ui = ui_;
     svc.time = time_;
@@ -233,6 +236,7 @@ class ScriptManagerTest : public ::testing::Test {
   wish::sync_context_ptr sync_;
   fs::path res_;
   genie::asset_manager_ptr assets_;
+  genie::cursor_manager_ptr cursor_;
   genie::scene_manager_ptr scenes_;
   genie::event_manager_ptr events_;
   genie::coroutine_manager_ptr coroutines_;
@@ -1318,6 +1322,33 @@ class Opts(Behaviour):
   EXPECT_TRUE(var<bool>(*obj, "rejected"));
   EXPECT_EQ(var<int32_t>(*obj, "count"), 2);
   EXPECT_TRUE(settings_->get("game.hard")->get_as<bool>());
+}
+
+// genie.cursor chooses the mouse cursor (spec/12_input "Mouse cursors").
+TEST_F(ScriptManagerTest, CursorIsChosenByAScript) {
+  genie::baked::cursor_data hand;
+  hand.width = hand.height = 1;
+  hand.frames = {std::string(4, '\1')};
+  const auto bytes = genie::baked::encode_cursor(hand);
+  write("cursors/hand.cursor", std::string(bytes.begin(), bytes.end()));
+  write("scripts/pointer.py", R"(
+import genie
+from genie import Behaviour
+class Pointer(Behaviour):
+    def on_start(self):
+        genie.cursor.set('cursors/hand.cursor')
+        self.path = genie.cursor.path
+        genie.cursor.visible = False
+        self.shown = genie.cursor.visible
+    def on_tick(self, dt):
+        genie.cursor.visible = True
+)");
+  auto obj = add_object("Pointer", 0, 0, {"scripts/pointer.py"});
+  frames(1);
+  EXPECT_EQ(var<std::string>(*obj, "path"), "cursors/hand.cursor");
+  EXPECT_FALSE(var<bool>(*obj, "shown"));
+  EXPECT_EQ(cursor_->cursor(), "cursors/hand.cursor");
+  EXPECT_TRUE(cursor_->visible());
 }
 
 // find_path()'s point array is readable from scripts and survives send().

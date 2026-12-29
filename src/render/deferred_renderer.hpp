@@ -240,6 +240,8 @@ inline std::filesystem::file_time_type write_time_of(const std::filesystem::path
   return ec ? std::filesystem::file_time_type::min() : time;
 }
 
+struct cursor_image;
+
 class deferred_capable_renderer {
  public:
   virtual ~deferred_capable_renderer() = default;
@@ -268,6 +270,10 @@ class deferred_capable_renderer {
   ///        vsync, windowed size, fullscreen mode). Backends without a
   ///        window ignore it.
   virtual void apply_video_request(const video_request& /*request*/) {}
+  /// @brief Show @p cursor as the mouse cursor in this frame, instead of the
+  ///        one Dear ImGui chooses (spec/12_input "Mouse cursors"). Backends
+  ///        without a window ignore it.
+  virtual void show_cursor(const cursor_image& /*cursor*/) {}
   /// @brief The window display's fullscreen modes, largest first (empty
   ///        without a window).
   virtual std::vector<display_mode> display_modes() const { return {}; }
