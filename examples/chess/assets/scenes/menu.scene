@@ -3,6 +3,7 @@
     "active_sketch": "",
     "cell_size": 32.0,
     "description": "The main menu: local game, host, join, settings, quit",
+    "name": "",
     "nav_agent_radius": 0.0,
     "nav_bounds_margin": 64.0,
     "nav_grid_cell_size": 32.0,
@@ -4038,6 +4039,7 @@
                             "label": "#1a768e7f",
                             "max_length": 60,
                             "placeholder": "192.168.1.20",
+                            "text": "",
                             "text_binding": "{{settings:chess.address}}",
                             "transition": "None"
                           }
@@ -5313,7 +5315,7 @@
                                   0.5,
                                   0.5
                                 ],
-                                "text": "",
+                                "text": "Maple Burl",
                                 "vertical_align": "Middle",
                                 "width": 0.0
                               }
@@ -5343,7 +5345,8 @@
                           "fields": {
                             "name": "BoardName",
                             "sibling_order": 2,
-                            "tags": ""
+                            "tags": "",
+                            "visible": true
                           },
                           "id": "#3d6e850f",
                           "key": "#953972de",
@@ -5822,7 +5825,7 @@
                                   0.5,
                                   0.5
                                 ],
-                                "text": "",
+                                "text": "Thin",
                                 "vertical_align": "Middle",
                                 "width": 0.0
                               }
@@ -5852,7 +5855,8 @@
                           "fields": {
                             "name": "MarkersName",
                             "sibling_order": 2,
-                            "tags": ""
+                            "tags": "",
+                            "visible": true
                           },
                           "id": "#d696709c",
                           "key": "#6e86b656",
@@ -6331,7 +6335,7 @@
                                   0.5,
                                   0.5
                                 ],
-                                "text": "",
+                                "text": "Classic Wood",
                                 "vertical_align": "Middle",
                                 "width": 0.0
                               }
@@ -6361,7 +6365,8 @@
                           "fields": {
                             "name": "PiecesName",
                             "sibling_order": 2,
-                            "tags": ""
+                            "tags": "",
+                            "visible": true
                           },
                           "id": "#80b5e070",
                           "key": "#33ce803f",
@@ -7059,6 +7064,7 @@
                             "step": 0.05,
                             "target": "#0f2ea401",
                             "transition": "None",
+                            "value": 1.0,
                             "value_binding": "{{settings:audio.music_volume}}",
                             "value_format": "percent",
                             "value_label": "#d8591b72"
@@ -7613,6 +7619,7 @@
                             "step": 0.05,
                             "target": "#6c07977f",
                             "transition": "None",
+                            "value": 1.0,
                             "value_binding": "{{settings:audio.sfx_volume}}",
                             "value_format": "percent",
                             "value_label": "#98f69547"
@@ -7993,6 +8000,7 @@
                           "class": "UiToggleComponent",
                           "fields": {
                             "checkmark": "#54eccf7c",
+                            "is_on": false,
                             "is_on_binding": "{{settings:video.fullscreen}}",
                             "nav_mode": "None",
                             "press_sound": "audio/sfx/click.wav",
@@ -8289,6 +8297,7 @@
                           "class": "UiToggleComponent",
                           "fields": {
                             "checkmark": "#5032b7b0",
+                            "is_on": false,
                             "is_on_binding": "{{settings:chess.turn_board}}",
                             "nav_mode": "None",
                             "press_sound": "audio/sfx/click.wav",
@@ -14704,7 +14713,7 @@
                               1.0,
                               1.0
                             ],
-                            "normal_image": "",
+                            "normal_image": "textures/ui.atlas#button-normal",
                             "press_sound": "audio/sfx/click.wav",
                             "pressed_color": [
                               0.78,
@@ -15029,7 +15038,7 @@
                               1.0,
                               1.0
                             ],
-                            "normal_image": "",
+                            "normal_image": "textures/ui.atlas#button-normal",
                             "press_sound": "audio/sfx/click.wav",
                             "pressed_color": [
                               0.78,
@@ -15354,7 +15363,7 @@
                               1.0,
                               1.0
                             ],
-                            "normal_image": "",
+                            "normal_image": "textures/ui.atlas#button-chosen",
                             "press_sound": "audio/sfx/click.wav",
                             "pressed_color": [
                               0.78,
@@ -15779,7 +15788,7 @@
                               1.0,
                               1.0
                             ],
-                            "normal_image": "",
+                            "normal_image": "textures/ui.atlas#button-normal",
                             "press_sound": "audio/sfx/click.wav",
                             "pressed_color": [
                               0.78,
@@ -16204,7 +16213,7 @@
                               1.0,
                               1.0
                             ],
-                            "normal_image": "",
+                            "normal_image": "textures/ui.atlas#button-chosen",
                             "press_sound": "audio/sfx/click.wav",
                             "pressed_color": [
                               0.78,
@@ -17994,11 +18003,11 @@
                               0.0
                             ],
                             "offset_max": [
-                              100.0,
+                              112.0,
                               77.0
                             ],
                             "offset_min": [
-                              -100.0,
+                              -112.0,
                               64.0
                             ]
                           }
@@ -18377,11 +18386,11 @@
                               0.0
                             ],
                             "offset_max": [
-                              66.0,
+                              76.0,
                               127.0
                             ],
                             "offset_min": [
-                              -66.0,
+                              -76.0,
                               114.0
                             ],
                             "pivot": [
@@ -18673,11 +18682,11 @@
                               0.0
                             ],
                             "offset_max": [
-                              88.0,
+                              100.0,
                               177.0
                             ],
                             "offset_min": [
-                              -88.0,
+                              -100.0,
                               164.0
                             ]
                           }
