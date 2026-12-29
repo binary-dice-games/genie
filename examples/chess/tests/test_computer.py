@@ -79,10 +79,10 @@ class ComputerTest(unittest.TestCase):
         self.assertEqual(think('e2e4 d7d5 e4d5 d8d5 b1c3 a7a6'.split(), 2), 'c3d5')
 
     def test_stops_often(self):
-        """The search must pause every few positions to leave time for a frame."""
+        """The search must pause at every position to leave time for a frame."""
         searcher, seen = sunfish.Searcher(), 0
         for _ in zip(range(200), searcher.search([sunfish.start])):
-            self.assertLessEqual(searcher.nodes - seen, sunfish.PAUSE + 1)
+            self.assertLessEqual(searcher.nodes - seen, 1)
             seen = searcher.nodes
 
 

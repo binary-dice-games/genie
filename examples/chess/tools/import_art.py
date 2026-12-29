@@ -85,7 +85,7 @@ def boards(pack, previews):
                 {'role': 'images', 'path': '../textures/board-' + name},
                 {'role': 'atlas', 'path': '../textures/board-' + name + '.meta'}],
             'output_name': name, 'atlas': 'textures/board-' + name + '.atlas',
-            'grid': {'tile_size': [32, 32]}, 'stamps': [{'name': key} for key in images]})
+            'grid': {'tile_size': [32, 32]}, 'loose': list(images)})
         previews.add('board-' + name, corner(images))
 
 

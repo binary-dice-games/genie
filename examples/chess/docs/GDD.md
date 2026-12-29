@@ -98,8 +98,8 @@ address in a text field, remembers the last one, and says why when joining fails
 
 ### Credits
 
-Who made what, each with its address: the engine, the chess art and the chess
-engine.
+Who made what: the engine, the chess art and the chess engine. The address of
+each opens in the browser.
 
 ### Game
 

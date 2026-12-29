@@ -18,84 +18,32 @@
       32
     ]
   },
-  "stamps": [
-    {
-      "name": "light"
-    },
-    {
-      "name": "dark"
-    },
-    {
-      "name": "frame_top_left"
-    },
-    {
-      "name": "frame_top"
-    },
-    {
-      "name": "frame_top_right"
-    },
-    {
-      "name": "frame_left"
-    },
-    {
-      "name": "frame_right"
-    },
-    {
-      "name": "frame_bottom_left"
-    },
-    {
-      "name": "frame_bottom"
-    },
-    {
-      "name": "frame_bottom_right"
-    },
-    {
-      "name": "mark-a"
-    },
-    {
-      "name": "mark-b"
-    },
-    {
-      "name": "mark-c"
-    },
-    {
-      "name": "mark-d"
-    },
-    {
-      "name": "mark-e"
-    },
-    {
-      "name": "mark-f"
-    },
-    {
-      "name": "mark-g"
-    },
-    {
-      "name": "mark-h"
-    },
-    {
-      "name": "mark-1"
-    },
-    {
-      "name": "mark-2"
-    },
-    {
-      "name": "mark-3"
-    },
-    {
-      "name": "mark-4"
-    },
-    {
-      "name": "mark-5"
-    },
-    {
-      "name": "mark-6"
-    },
-    {
-      "name": "mark-7"
-    },
-    {
-      "name": "mark-8"
-    }
+  "loose": [
+    "light",
+    "dark",
+    "frame_top_left",
+    "frame_top",
+    "frame_top_right",
+    "frame_left",
+    "frame_right",
+    "frame_bottom_left",
+    "frame_bottom",
+    "frame_bottom_right",
+    "mark-a",
+    "mark-b",
+    "mark-c",
+    "mark-d",
+    "mark-e",
+    "mark-f",
+    "mark-g",
+    "mark-h",
+    "mark-1",
+    "mark-2",
+    "mark-3",
+    "mark-4",
+    "mark-5",
+    "mark-6",
+    "mark-7",
+    "mark-8"
   ]
 }

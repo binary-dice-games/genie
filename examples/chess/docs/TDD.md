@@ -24,9 +24,6 @@ Engine guides: [scripting](../../../docs/scripting.md),
 - 32-unit squares: a board of 256 x 256.
 - No physics. Default port 27015. One startup package.
 - `net.max_peers` 2.
-- `scripting.callback_ms` 100 and `frame_ms` 200, five and four times the defaults.
-  The computer's search uses a few milliseconds a frame; on a busy machine the
-  same steps may take much longer, and running out of time ends the script.
 - The art's names and which of the pack's sets are in: `tools/import_art.py` and
   `scripts/chess/looks.py`.
 - `"folders": ["../shared"]`, empty of chess assets: this is the first game.
@@ -76,6 +73,7 @@ Every scene has a directional light: sprites are black without a light.
 | `main_menu.py` | Main menu with the single player, join and credits screens |
 | `settings_panel.py`, `picker.py` | The settings; the grid of boards, pieces or markers |
 | `button.py` | Publishes `clicked_<name>`; the sounds are fields of the button component |
+| `link.py` | A button whose text is a web address, which it opens |
 | `sound.py` | Which sound for which event |
 
 `Match` publishes `new_game`, `turn_changed`, `moves_found`, `votes_changed` and
@@ -105,9 +103,10 @@ one field of each map.
 The pieces cast shadows and the board receives them. A piece with the light
 behind it would be dark, so `view_control.py` turns the light with the board.
 
-**The computer** is Sunfish. Its search is a generator that stops every few
-positions; `computer.py` asks it for the next steps once a frame, as many as
-keep the frame rate, until the level's depth or time is reached. It waits for
+**The computer** is Sunfish. Its search is a generator that stops at every
+position; `computer.py` asks it for steps until only half of a script's 20 ms is
+left (`genie.time.left`), and goes on in the next frame, until the level's depth
+or time is reached. It waits for
 `moves_found`, so the rules' own search is never in the way, and then proposes
 its move to `Match` like a player.
 

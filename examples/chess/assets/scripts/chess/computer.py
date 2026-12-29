@@ -12,6 +12,7 @@ import scripts.sunfish.sunfish as sunfish
 # level -> (moves it looks ahead, seconds it may take, how often it plays any move)
 LEVELS = {'Easy': (1, 1.0, 0.25), 'Normal': (2, 4.0, 0.0), 'Hard': (5, 10.0, 0.0)}
 PATIENCE = 0.7      # seconds before it moves at least, for the last move to be seen
+SPARE = 0.01        # seconds of a frame's 0.02 for scripts that it leaves to the game
 
 
 def to_sunfish(square, white):
@@ -57,22 +58,15 @@ class Computer(Behaviour):
         self.follow()
         choice = None
         if random.random() >= luck:
-            steps = 2       # how much of the search fits in a frame
             search = self.searcher.search(self.positions)
             while choice is None or genie.time.time - start < seconds:
-                for _ in range(steps):
-                    found = next(search)
-                    if found:
-                        break
+                found = next(search)
                 if found and found[2]:
                     if found[0] > depth:
                         break
                     choice = found[2]
-                if genie.time.unscaled_dt < 0.018:
-                    steps = min(steps + 1, 4)
-                elif genie.time.unscaled_dt > 0.022:
-                    steps = max(steps - 1, 1)
-                yield genie.next_frame()
+                if genie.time.left < SPARE:
+                    yield genie.next_frame()
         name = self.name_of(choice) if choice else random.choice(self.legal_names())
         yield genie.wait_seconds(max(0.0, PATIENCE - (genie.time.time - start)))
         self.stop(None)

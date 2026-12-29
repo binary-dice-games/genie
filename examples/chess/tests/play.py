@@ -114,6 +114,13 @@ class Game:
         raise Failure('%s: waited too long for %s. It says "%s".\n%s' %
                       (self.name, what, self.text('Status'), self.output()[-2000:]))
 
+    def opened(self, panel):
+        """Waits until a panel is open."""
+        self.until(lambda: (self.object(panel) or {}).get('panel_open'), panel + ' to open')
+
+    def closed(self, panel):
+        self.until(lambda: not (self.object(panel) or {}).get('panel_open'), panel + ' to close')
+
     def says(self, name, text, seconds=20):
         self.until(lambda: self.text(name) == text, '%s to say "%s"' % (name, text), seconds)
 
@@ -195,15 +202,14 @@ def computer(start):
     """The credits, and the first moves against the computer, with black."""
     game = start('computer')
     game.press('Credits')
-    time.sleep(0.5)     # the panel fades in
+    game.opened('CreditsPanel')
     game.picture('credits')
     game.press('Credits Back')
-    time.sleep(0.5)
+    game.closed('CreditsPanel')
     game.press('Single Player')
-    time.sleep(0.5)
+    game.opened('SinglePanel')
     game.press('Play Black')
     game.press('Normal')
-    time.sleep(0.3)
     game.picture('single')
     game.press('Start')
     for i, move in enumerate(('a7a6', 'h7h6')):
@@ -218,7 +224,6 @@ def computer(start):
         if i == 0:
             game.picture('thinking')
     game.until(lambda: len((game.text('WhiteMoves') or '').split()) == 3, 'the third move of the computer', 60)
-    time.sleep(0.5)
     game.picture('playing')
 
 
@@ -254,23 +259,22 @@ def settings(start):
     are there next time."""
     game = start('settings')
     game.press('Settings')
+    game.opened('SettingsPanel')
     game.says('BoardName', 'Maple Burl')
-    time.sleep(0.5)     # the panel fades in
     game.picture('panel')
     for what, page, pick, name in (('Board', 0, 5, 'Porcelain Kintsugi'), ('Pieces', 1, 2, 'Delft Porcelain'),
                                    ('Markers', 0, 1, 'Bold')):
         game.press(what)
+        game.opened('PickerPanel')
         game.says('PickerTitle', what)
-        time.sleep(0.5)
         for _ in range(page):
             game.press('Next Page')
             game.says('PageNumber', '2 / 2')
         game.press('Pick %d' % pick)
         game.says(what + 'Name', name)
-        time.sleep(0.3)
         game.picture(what.lower())
         game.press('Picker Back')
-        time.sleep(0.5)
+        game.closed('PickerPanel')
     saved = lambda: [os.path.join(folder, name) for folder, _, names in os.walk(game.folder) for name in names
                      if name == 'settings.json' and 'bold' in open(os.path.join(folder, name)).read()]
     game.until(saved, 'the settings to be saved in ' + game.folder)
@@ -278,10 +282,10 @@ def settings(start):
     game.process.wait()
     again = start('again', game.folder)
     again.press('Settings')
+    again.opened('SettingsPanel')
     again.says('PiecesName', 'Delft Porcelain')
-    time.sleep(0.5)
     again.press('Settings Back')
-    time.sleep(0.5)
+    again.closed('SettingsPanel')
     again.press('Local Game')
     again.says('Status', 'White to move')
     again.move('e2e4')

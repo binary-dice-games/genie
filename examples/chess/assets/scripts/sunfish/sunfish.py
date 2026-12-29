@@ -4,7 +4,7 @@
 # Original project: https://github.com/thomasahle/sunfish
 #
 # Changed for genie's chess example in 2026. The search is the original's, but:
-#  - Searcher.bound() is a generator: it stops every PAUSE positions so that the
+#  - Searcher.bound() is a generator: it stops at every position so that the
 #    game can draw a frame, and hands its result to `yield from`.
 #  - Positions and moves are plain tuples and functions, as PocketPy (the Python
 #    in genie) has no namedtuple.
@@ -13,8 +13,6 @@
 """The computer player. A position is always seen by the side to move: its
 pieces are upper case and move up the board, which is 120 characters with a
 border (A8 = 21, H1 = 98)."""
-
-PAUSE = 8           # positions between two stops of the search
 
 ###############################################################################
 # Piece-Square tables
@@ -262,8 +260,7 @@ class Searcher:
         The original's comments explain the search. A generator; the score is
         what it returns."""
         self.nodes += 1
-        if self.nodes % PAUSE == 0:
-            yield
+        yield
 
         depth = max(depth, 0)
         if pos[1] <= -MATE_LOWER:

@@ -14,10 +14,6 @@
     },
     "net": {
       "max_peers": 2
-    },
-    "scripting": {
-      "callback_ms": 100,
-      "frame_ms": 200
     }
   },
   "info": {
