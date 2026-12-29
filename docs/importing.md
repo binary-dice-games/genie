@@ -65,7 +65,8 @@ identical to what the import makes; otherwise they are conflicts, and
 ### In the editor
 
 Changed imports run in the background after a project opens, with the Assets
-panel's progress bar, and whenever assets are rebuilt. Rebuild > *Reimport
+panel's progress bar, and whenever assets are refreshed (the panel's refresh
+button, which also bakes new and changed assets) or rebuilt. Rebuild > *Reimport
 Selected* runs one even if nothing changed. The Inspector shows an imported
 asset's importer, sources and state, with *Reimport*, *Reimport and Discard
 Edits* and *Detach*.

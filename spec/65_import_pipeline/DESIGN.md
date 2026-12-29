@@ -283,6 +283,7 @@ An import error does not stop the bake, but makes the exit code non-zero, so
   uses `--imports=skip`, then starts the stale imports as a normal background
   rebuild with its progress bar, unless `--rebake=false`. Everything else that bakes (`--mode=game
   --rebake`, `--build`, File > Build, CMake) uses `run`.
+- **Refresh button:** runs the stale imports and bakes what is stale.
 - **Rebuild menu:** each scope also runs its stale imports. New: *Reimport
   selected*, which forces the import behind the selected asset.
 - **Inspector**, for any asset an import owns: the importer, its sources, whether
@@ -347,5 +348,5 @@ An import error does not stop the bake, but makes the exit code non-zero, so
   properties in Tiled.
 - Generated files go to the importers' fixed folders (`textures/`, `prefabs/`,
   `tilesets/`), wherever the owner is.
-- A changed file is noticed when the project is opened, rebuilt or built, not
+- A changed file is noticed when the project is opened, refreshed, rebuilt or built, not
   while the editor is idle.

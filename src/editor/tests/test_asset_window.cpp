@@ -1054,6 +1054,26 @@ TEST_F(AssetWindowImportTest, StaleImportsRunOnceWhenTheEditorOpens) {
   EXPECT_FALSE(ctx_->asset_manager->take_import_on_open());
 }
 
+TEST_F(AssetWindowImportTest, RefreshBakesAndListsAnAssetAddedToTheSources) {
+  instantiate_window();
+  // The stand-in bakes the asset that was added while the editor was open.
+  const auto baked = ctx_->resource_dir / "textures/added.png";
+  std::ofstream(source_ / "processor.sh") << "#!/bin/sh\necho x > '" << baked.string()
+                                          << "'\necho '[genie-asset-processor] baked textures/added.meta'\n"
+                                          << "echo \"$@\" >> '"
+                                          << (source_ / "calls").string() << "'\n";
+  fire("vbox.toolbar.btn_refresh", "clicked"_key);
+  const std::string args = call();
+  EXPECT_NE(args.find("--assets_dir="), std::string::npos) << args;
+  EXPECT_EQ(args.find("--force"), std::string::npos) << "only what is stale: " << args;
+  EXPECT_EQ(args.find("--only_"), std::string::npos) << "the whole tree: " << args;
+
+  dynamic search;
+  search["value"_key] = std::string{"added.png"};
+  fire("vbox.toolbar.search", "changed"_key, std::move(search));
+  EXPECT_TRUE(wait_until([&](genie::context&) { return static_cast<bool>(find_thumb_for("added.png")); }));
+}
+
 TEST_F(AssetWindowImportTest, ReimportSelectedForcesTheImportOfThatAsset) {
   instantiate_window();
   select("hero.png");

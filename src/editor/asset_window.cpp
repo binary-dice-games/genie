@@ -219,7 +219,8 @@ constexpr const char* kAssetWindowLayout = R"({
           "order": 0,
           "children": {
             "add": { "type": "MenuButton", "label": "", "tooltip": "New asset in this folder", "order": -1 },
-            "btn_refresh": { "type": "Button", "label": "", "tooltip": "Refresh", "order": 0 },
+            "btn_refresh": { "type": "Button", "label": "",
+                             "tooltip": "Refresh: bake new and changed source assets", "order": 0 },
             "rebuild": { "type": "MenuButton", "label": "Rebuild", "order": 2,
                          "tooltip": "Rerun the asset toolchains on source files changed outside the editor",
                          "children": {
@@ -822,6 +823,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   }
   const bool imports_only =
       scope == rebuild_scope::owner || scope == rebuild_scope::owner_discard || scope == rebuild_scope::stale_imports;
+  const bool only_stale = imports_only || scope == rebuild_scope::stale;
   if (scope == rebuild_scope::owner || scope == rebuild_scope::owner_discard) {
     filter = " --force_imports --only_meta=\"" + pending_meta_ + "\"";
     if (scope == rebuild_scope::owner_discard)
@@ -869,7 +871,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
       expected = filters.size();
     } else if (scope == rebuild_scope::selected || scope == rebuild_scope::meta) {
       expected = 1;
-    } else if (scope != rebuild_scope::type && !imports_only) {
+    } else if (scope != rebuild_scope::type && !only_stale) {
       source.for_each_file(
           [&](const std::filesystem::path& file, const std::string&) { expected += file.extension() == ".meta"; },
           scope == rebuild_scope::folder ? current_folder_ : std::string{});
@@ -888,7 +890,7 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   std::vector<std::string> cmds;
   for (const auto& f : filters) {
     std::string cmd = "\"" + processor.string() + "\" --assets_dir=\"" + source.root().string() + "\" --output_dir=\"" +
-        gs.resource_dir.string() + "\"" + project_flag + (imports_only ? "" : " --force") + f + " 2>&1";
+        gs.resource_dir.string() + "\"" + project_flag + (only_stale ? "" : " --force") + f + " 2>&1";
 #ifdef _WIN32
     cmd = "\"" + cmd + "\""; // cmd.exe strips one outer quote pair
 #endif
@@ -903,15 +905,16 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
   job->expected = expected;
   job_ = job;
   const bool only_if_stale = scope == rebuild_scope::stale_imports;
+  const bool quiet = scope == rebuild_scope::stale; // logs its end only if it baked or failed
   if (progress_ptr_ && !only_if_stale) {
     (*progress_ptr_)["value"_key] = 0.0f;
-    (*progress_ptr_)["label"_key] = std::string{"Rebuilding assets..."};
+    (*progress_ptr_)["label"_key] = std::string{quiet ? "Checking for changed assets..." : "Rebuilding assets..."};
     (*progress_ptr_)["visible"_key] = true;
   }
-  if (!only_if_stale)
+  if (!only_if_stale && !quiet)
     log_info(kLogAssets, "asset rebuild started");
 
-  std::thread([job, cmds, only_if_stale, import_opts, source, output = gs.resource_dir]() {
+  std::thread([job, cmds, only_if_stale, quiet, import_opts, source, output = gs.resource_dir]() {
     // On this thread: it may have to hash large art files.
     if (only_if_stale) {
       size_t stale = 0;
@@ -988,7 +991,9 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
     dispatch_scope scope{*sess};
     std::lock_guard<std::mutex> lock(job->mtx);
     auto& gs = static_cast<context&>(*sess);
-    log_info(kLogAssets, ok ? "asset rebuild finished" : "asset rebuild failed");
+    const bool changed = !quiet || baked > 0;
+    if (changed || !ok)
+      log_info(kLogAssets, ok ? "asset rebuild finished" : "asset rebuild failed");
     if (gs.editor_manager)
       gs.editor_manager->unbaked_assets().end_bake();
     if (job->window) {
@@ -997,10 +1002,12 @@ void asset_window::rebuild(context& gs, rebuild_scope scope) {
         (*w->progress_ptr_)["value"_key] = 1.0f;
         (*w->progress_ptr_)["visible"_key] = false;
       }
-      if (gs.asset_manager)
+      if (gs.package_manager)
+        gs.package_manager->refresh_declarations(); // the packages of new files
+      if (gs.asset_manager && changed)
         gs.asset_manager->reload_all();
       w->refresh_from_disk(gs);
-      if (gs.event_manager)
+      if (gs.event_manager && changed)
         gs.event_manager->send("on_editor_scene_changed"_key, key_t{0U}, nullptr);
       w->job_.reset();
     }
@@ -1481,6 +1488,9 @@ void asset_window::on_event(key_t widget_id, key_t event_name, const dynamic& pa
       rebuild_view(gs);
     } else if (widget_id == btn_refresh_id_ && event_name == "clicked"_key) {
       refresh_from_disk(gs);
+      // Files added to the source directory are listed once they are baked.
+      if (gs.asset_manager && !gs.asset_manager->sources().empty() && !gs.asset_manager->processor_path().empty())
+        rebuild(gs, rebuild_scope::stale);
     } else if (widget_id == btn_explorer_id_ && event_name == "clicked"_key) {
       show_in_explorer(gs);
     } else if (auto type = create_items_.find(widget_id);
