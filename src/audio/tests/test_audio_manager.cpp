@@ -415,6 +415,34 @@ TEST_F(AudioManagerTest, ASoundThatCannotBePlayedIsReported) {
   EXPECT_TRUE(wait_until_logged("broken.wav"));
 }
 
+TEST_F(AudioManagerTest, MusicRepeatsUnlessAskedToPlayOnce) {
+#ifdef __EMSCRIPTEN__
+  if (!audio->debug_has_real_device())
+    GTEST_SKIP() << "no Web Audio device to drive the mixer";
+#endif
+  const std::string path = write_sandboxed_wav("music/short.wav", 48000, 48000 / 20); // 50 ms
+  const auto ended = [&] { return wait_until([&] { return audio->debug_music_ended(); }); };
+
+  audio->play_music(path, 1.0f, 0, /*loop=*/false);
+  EXPECT_FALSE(audio->current_music_loops());
+  EXPECT_TRUE(ended());
+
+  // From a script or over RMI, by name.
+  dynamic args;
+  args["sound_name"_key] = path;
+  args["duration_ms"_key] = int32_t{0};
+  args["loop"_key] = false;
+  audio->call("crossfade_to"_key, args);
+  EXPECT_TRUE(ended());
+
+  // By default it goes on: several times its length later it has not ended.
+  audio->play_music(path, 1.0f, 0);
+  EXPECT_TRUE(audio->current_music_loops());
+  ASSERT_TRUE(wait_until_streaming("music stream", "short.wav"));
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  EXPECT_FALSE(audio->debug_music_ended());
+}
+
 TEST_F(AudioManagerTest, StopMusicWithNoFadeStopsImmediately) {
   auto path = write_sandboxed_wav("music/theme.wav", 48000, 48000);
   ASSERT_TRUE(load_sound(path));

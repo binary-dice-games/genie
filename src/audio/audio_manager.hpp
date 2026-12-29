@@ -141,8 +141,10 @@ class audio_manager : public bison::dynamic {
    * @param volume      Playback volume (post fade-in, if any).
    * @param fade_in_ms  Fade-in duration; `0` starts at full volume
    *                    immediately.
+   * @param loop        Repeat the track until another one or `stop_music()`;
+   *                    `false` plays it once, then the bus is silent.
    */
-  void play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms);
+  void play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms, bool loop = true);
 
   /**
    * @brief Fade out whatever is currently playing on the music bus (if
@@ -155,8 +157,9 @@ class audio_manager : public bison::dynamic {
    * @param sound_name   Lookup name, same convention as `play_music()`.
    * @param volume       The new track's target volume once faded in.
    * @param duration_ms  Crossfade duration.
+   * @param loop         As for `play_music()`.
    */
-  void crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms);
+  void crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms, bool loop = true);
 
   /**
    * @brief Play @p sound_name once, not spatialized, on the music group's
@@ -217,6 +220,9 @@ class audio_manager : public bison::dynamic {
   ///        game by `music_save_participant()` (spec/43_persistence 6.5).
   std::pair<std::string, float> current_music() const;
 
+  /// @brief Whether the track of `current_music()` was asked to repeat.
+  bool current_music_loops() const { return music_loop_; }
+
   /**
    * @brief A save participant for the music track: captures
    *        `current_music()`, restores by `play_music()` (or `stop_music()`
@@ -242,6 +248,10 @@ class audio_manager : public bison::dynamic {
   /// @brief Whether the music bus currently has an active (non-fading-out)
   ///        track playing. Test-only introspection hook.
   bool debug_music_playing() const;
+
+  /// @brief Whether the current music track played to its end; never true for
+  ///        one that repeats (tests).
+  bool debug_music_ended() const;
 
   /// @brief The engine-reported world position of the live sound tracked
   ///        for @p id, or `{0, 0}` if none exists. Test-only introspection
@@ -357,6 +367,7 @@ class audio_manager : public bison::dynamic {
  private:
   std::string music_name_;
   float music_volume_ = 1.0f;
+  bool music_loop_ = true;
   asset_manager_ptr assets_;
   std::filesystem::path resource_dir_;
 
@@ -368,6 +379,7 @@ class audio_manager : public bison::dynamic {
   /// The file of @p sound_name, loading its asset if nothing did yet. Empty,
   /// with a message in the log, when it cannot be played.
   std::filesystem::path load_sound_file(const std::string& sound_name);
+  /// Plays @p sound_name on the music bus, repeating it if `music_loop_`.
   void start_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms);
 };
 

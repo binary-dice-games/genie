@@ -204,7 +204,9 @@ methods resolving the same `sound_asset` class `audio_source` uses (not a
 separate asset kind), played via `MA_SOUND_FLAG_NO_SPATIALIZATION`. They and
 `play_ui_sound()` load the asset themselves (`asset_manager::load()`): their
 caller names a file that no component of the scene refers to, so nothing else
-would. A sound that cannot be played is reported in the log. Volume
+would. A sound that cannot be played is reported in the log. A track repeats
+until another one or `stop_music()`, since that is what background music is for;
+`"loop"` = false plays it once (a jingle). The save participant keeps the flag. Volume
 fades are applied once, at call time, via
 `ma_sound_set_fade_in_milliseconds()`; miniaudio's own mixing thread ramps
 the volume continuously and sample-accurately with no further per-frame work

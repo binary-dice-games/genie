@@ -590,6 +590,7 @@ class music_participant : public save_participant {
     dynamic_ptr d{key_t{0U}, {}};
     (*d)["sound"_key] = name;
     (*d)["volume"_key] = volume;
+    (*d)["loop"_key] = audio->current_music_loops();
     return d;
   }
 
@@ -605,7 +606,7 @@ class music_participant : public save_participant {
       return;
     }
     if (audio->current_music().first != name)
-      audio->play_music(name, data->get_as<float>("volume"_key, 1.0f), 0);
+      audio->play_music(name, data->get_as<float>("volume"_key, 1.0f), 0, data->get_as<bool>("loop"_key, true));
   }
 
  private:
@@ -621,6 +622,10 @@ std::shared_ptr<save_participant> audio_manager::music_save_participant(
 
 bool audio_manager::debug_music_playing() const {
   return impl_->music_current != nullptr;
+}
+
+bool audio_manager::debug_music_ended() const {
+  return impl_->music_current && ma_sound_at_end(&impl_->music_current->sound);
 }
 
 vec2 audio_manager::debug_source_position(key_t id) const {
@@ -1108,6 +1113,7 @@ void audio_manager::start_music(const std::string& sound_name, float volume, std
     return;
   }
   impl_->music_current->name = path.filename().string();
+  ma_sound_set_looping(&impl_->music_current->sound, music_loop_);
 
   if (fade_in_ms > 0)
     ma_sound_set_fade_in_milliseconds(&impl_->music_current->sound, 0.0f, volume, fade_in_ms);
@@ -1162,9 +1168,10 @@ float audio_manager::debug_bus_gain(audio_bus bus) const {
   return ma_sound_group_get_volume(group);
 }
 
-void audio_manager::play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms) {
+void audio_manager::play_music(const std::string& sound_name, float volume, std::uint32_t fade_in_ms, bool loop) {
   music_name_ = sound_name;
   music_volume_ = volume;
+  music_loop_ = loop;
   if (impl_->music_fading_out) {
     ma_sound_uninit(&impl_->music_fading_out->sound);
     impl_->music_fading_out.reset();
@@ -1176,9 +1183,10 @@ void audio_manager::play_music(const std::string& sound_name, float volume, std:
   start_music(sound_name, volume, fade_in_ms);
 }
 
-void audio_manager::crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms) {
+void audio_manager::crossfade_to(const std::string& sound_name, float volume, std::uint32_t duration_ms, bool loop) {
   music_name_ = sound_name;
   music_volume_ = volume;
+  music_loop_ = loop;
   // A crossfade already in progress is torn down immediately rather than
   // queued -- a deliberate simplification (spec/10_audio/DESIGN.md's
   // "`audio_manager`" section), not a requirement this design couldn't
@@ -1268,30 +1276,34 @@ void register_audio_manager() {
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).play_music(
                 p.as<std::string>("sound_name"_key), p.get_as<float>("volume"_key, 1.0f),
-                static_cast<std::uint32_t>(p.get_as<std::int32_t>("fade_in_ms"_key, 0)));
+                static_cast<std::uint32_t>(p.get_as<std::int32_t>("fade_in_ms"_key, 0)),
+                p.get_as<bool>("loop"_key, true));
             return dynamic{};
           },
           attr<DisplayName>("play_music"),
           attr<Scriptable>(),
-          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "fade_in_ms:int"}),
+          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "fade_in_ms:int", "loop:bool"}),
           attr<Description>("Start a non-spatialized background music track, replacing whatever was "
                             "playing with no fade. Params: \"sound_name\" (string), \"volume\" "
-                            "(float, default 1.0), \"fade_in_ms\" (int, default 0).")});
+                            "(float, default 1.0), \"fade_in_ms\" (int, default 0), "
+                            "\"loop\" (bool, default true: repeat it; false plays it once).")});
   proto->addMethod(
       "crossfade_to"_rkey,
       method{
           [](dynamic& self, const dynamic& p) -> dynamic {
             static_cast<audio_manager&>(self).crossfade_to(
                 p.as<std::string>("sound_name"_key), p.get_as<float>("volume"_key, 1.0f),
-                static_cast<std::uint32_t>(p.get_as<std::int32_t>("duration_ms"_key, 1000)));
+                static_cast<std::uint32_t>(p.get_as<std::int32_t>("duration_ms"_key, 1000)),
+                p.get_as<bool>("loop"_key, true));
             return dynamic{};
           },
           attr<DisplayName>("crossfade_to"),
           attr<Scriptable>(),
-          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "duration_ms:int"}),
+          attr<ScriptArgs>(std::vector<std::string>{"sound_name:str", "volume:float", "duration_ms:int", "loop:bool"}),
           attr<Description>("Fade out the current music track (if any) while fading in a new one. "
                             "Params: \"sound_name\" (string), \"volume\" (float, default 1.0), "
-                            "\"duration_ms\" (int, default 1000).")});
+                            "\"duration_ms\" (int, default 1000), "
+                            "\"loop\" (bool, default true: repeat it; false plays it once).")});
   proto->addMethod(
       "stop_music"_rkey,
       method{

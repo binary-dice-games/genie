@@ -642,12 +642,13 @@ TEST_F(SaveManagerTest, EditorPlaySavesAddGenieToTheProjectGitignore) {
 
 TEST_F(SaveManagerTest, MusicTrackIsSavedAndRestored) {
   ASSERT_TRUE(ctx_->audio_manager);
-  ctx_->audio_manager->play_music("music/cave.ogg", 0.5f, 0);
+  ctx_->audio_manager->play_music("music/cave.ogg", 0.5f, 0, /*loop=*/false);
   ASSERT_EQ(save("music", {}).state, genie::save_state::done);
   ctx_->audio_manager->play_music("music/town.ogg", 1.0f, 0);
   ASSERT_EQ(load("music").state, genie::save_state::done);
   EXPECT_EQ(ctx_->audio_manager->current_music().first, "music/cave.ogg");
   EXPECT_FLOAT_EQ(ctx_->audio_manager->current_music().second, 0.5f);
+  EXPECT_FALSE(ctx_->audio_manager->current_music_loops());
 
   ctx_->audio_manager->stop_music(0);
   ASSERT_EQ(save("silent", {}).state, genie::save_state::done);
