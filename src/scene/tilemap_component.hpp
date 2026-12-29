@@ -758,6 +758,7 @@ class tilemap_component : public component {
   uint32_t restart_count_ = 0;
   bool playback_finished_ = false;
   std::shared_ptr<tileset_asset> tileset_;
+  std::string tileset_source_; ///< the "tileset" path when tileset_ was resolved
   std::shared_ptr<atlas_asset> atlas_;
   std::string atlas_path_;
   uint64_t geometry_stamp_ = 0;
