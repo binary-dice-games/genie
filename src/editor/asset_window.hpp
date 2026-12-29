@@ -42,8 +42,8 @@ class context;
  * subscriptions -- what's on disk isn't scene state, so nothing in the
  * enqueue-then-dispatch event flow (spec/09_editor/DESIGN.md's "Event delivery
  * is enqueue-only" section) is relevant here. A "Refresh" button re-scans
- * `resource_dir` on demand (there is no filesystem-watch mechanism), mirroring
- * `hierarchy_window`'s own manual-trigger Create/Remove buttons. The scan
+ * `resource_dir` on demand (there is no filesystem-watch mechanism) and bakes
+ * the source assets added or changed outside the editor, which then appear. The scan
  * runs on a worker thread without the session lock; only the first one, in
  * `on_init()`, is waited for. A rebuild of the view keeps the widgets of the
  * files and folders that are still listed.
@@ -141,9 +141,12 @@ class asset_window : public wish::form {
   /// is the "Bake Changes" button (`editor_manager::unbaked_assets()`).
   /// `reimport` forces the import behind the selected asset, `owner` and
   /// `owner_discard` the one in `pending_meta_`; `stale_imports` bakes only
-  /// what is stale, if any import is.
-  enum class rebuild_scope { selected, folder, type, all, modified, meta, reimport, owner, owner_discard, stale_imports };
-  /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced) on
+  /// what is stale, if any import is. `stale` (the Refresh button) bakes what
+  /// is new or changed, and reloads the assets only if that was anything.
+  enum class rebuild_scope {
+    selected, folder, type, all, modified, meta, reimport, owner, owner_discard, stale_imports, stale
+  };
+  /// @brief Reruns the asset toolchains (`genie_asset_processor`, forced unless @p scope is a stale one) on
   ///        the chosen part of the source-asset tree, writing into the
   ///        sandbox, then reloads the loaded assets and rescans the disk --
   ///        resyncing with source files changed outside the editor. Logs a

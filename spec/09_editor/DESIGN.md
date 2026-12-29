@@ -698,13 +698,14 @@ same way: its type/file/toolchain info, a section of editable settings
 asynchronous, so the load callback only calls
 `editor_manager::notify_asset_loaded()`, which republishes the selection event
 if that asset is still the selected one. The panel creates no assets: a source and its
-`.meta` are written outside the editor, then imported by Rebuild.
+`.meta` are written outside the editor, then baked by Refresh or Rebuild.
 
 **Rebuild.** The panel's "Rebuild" menu (Selected Asset / Current Folder / All
 of the Selected Type / All Assets) runs `genie_asset_processor` forced
 (`--only_meta` / `--only_dir` / `--only_toolchain`) from the source directory
 into the sandbox, logs its output, calls `asset_manager::reload_all()` so
-loaded assets pick up the new files, and rescans. A baked file maps to its
+loaded assets pick up the new files, re-reads the package declarations, and
+rescans. A baked file maps to its
 `.meta` as `<dir>/<name up to the first '.'>.meta`. GPU texture caches in the
 renderer are not refreshed by a rebuild.
 
@@ -1160,7 +1161,10 @@ and a toolbar (refresh, breadcrumb, tile-size slider, search) over a
 `WrapLayout` of tiles for the current folder -- subfolders first, then files;
 a non-empty search lists matching files from every folder. A file without a
 thumbnail shows its type icon (`type_icon()`). Refresh re-scans on demand (no
-filesystem watch), as do a finished thumbnail, a bake and an edited `.info`
+filesystem watch) and runs `genie_asset_processor` unforced, so sources added
+or changed outside the editor are baked and listed as when the project opens;
+loaded assets are reloaded only if it baked something. The panel also re-scans
+on a finished thumbnail, a bake or an edited `.info`
 (`set_asset_info_command::kInfoChannel`).
 
 genie has no persistent "project directory" concept — only the per-session
