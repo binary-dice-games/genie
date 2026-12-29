@@ -89,7 +89,7 @@ TEST_F(DefaultValuesTest, ASettingWritesThemAll) {
 TEST_F(DefaultValuesTest, FieldsWithoutAPrototypeAreKept) {
   auto obj = genie::object::create("Hero");
   (*obj)["not_a_field"_key] = int32_t{0};
-  EXPECT_TRUE(genie::to_prefab_json(*obj)["root"]["fields"].contains("not_a_field"));
+  EXPECT_TRUE(genie::to_prefab_json(*obj)["root"]["fields"].contains(genie::codec_key_name("not_a_field"_key)));
 }
 
 // A field left out reads as the class default, so an instance must not start
