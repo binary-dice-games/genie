@@ -9,12 +9,8 @@
           {
             "class": "AgentInfoComponent",
             "fields": {
-              "agent_access": "Editable",
               "authored_by": "#c424f79f",
-              "description": "Caption",
-              "notes": "",
-              "role": "",
-              "tags": ""
+              "description": "Caption"
             }
           },
           {
@@ -25,12 +21,7 @@
             "class": "TextComponent",
             "fields": {
               "align": "Center",
-              "color": [
-                1.0,
-                0.95,
-                0.82,
-                1.0
-              ],
+              "color": [1.0, 0.95, 0.82, 1.0],
               "font_name": "fonts/GenieSpritePx.ttf",
               "font_size": 10.0,
               "text": "Button",
@@ -40,29 +31,15 @@
           {
             "class": "UiRectComponent",
             "fields": {
-              "anchor_max": [
-                1.0,
-                1.0
-              ],
-              "anchor_min": [
-                0.0,
-                0.0
-              ],
-              "offset_max": [
-                0.0,
-                0.0
-              ],
-              "offset_min": [
-                0.0,
-                0.0
-              ]
+              "anchor_max": [1.0, 1.0],
+              "anchor_min": [0.0, 0.0],
+              "offset_max": [0.0, 0.0],
+              "offset_min": [0.0, 0.0]
             }
           }
         ],
         "fields": {
-          "name": "Label",
-          "sibling_order": 0,
-          "tags": ""
+          "name": "Label"
         },
         "key": "#959f67df",
         "node": "#e2df07ab"
@@ -73,23 +50,13 @@
       {
         "class": "AgentInfoComponent",
         "fields": {
-          "agent_access": "Editable",
           "authored_by": "#c424f79f",
-          "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen.",
-          "notes": "",
-          "role": "",
-          "tags": ""
+          "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
         }
       },
       {
         "class": "PoseComponent",
-        "fields": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        }
+        "fields": {}
       },
       {
         "class": "ScriptComponent",
@@ -100,12 +67,12 @@
                 "0": {
                   "$obj": {
                     "fields": {
-                      "#a03e6faa": "scripts/chess/button.py",
                       "class_name": "Button",
                       "enabled": true,
                       "params": {
                         "$list": []
-                      }
+                      },
+                      "script": "scripts/chess/button.py"
                     }
                   }
                 }
@@ -137,29 +104,13 @@
       {
         "class": "UiRectComponent",
         "fields": {
-          "anchor_max": [
-            0.5,
-            0.5
-          ],
-          "anchor_min": [
-            0.5,
-            0.5
-          ],
-          "offset_max": [
-            50.0,
-            10.0
-          ],
-          "offset_min": [
-            -50.0,
-            -10.0
-          ]
+          "offset_max": [50.0, 10.0],
+          "offset_min": [-50.0, -10.0]
         }
       }
     ],
     "fields": {
-      "name": "Button",
-      "sibling_order": 0,
-      "tags": ""
+      "name": "Button"
     },
     "node": "#f5655392"
   }

@@ -7,27 +7,13 @@
       {
         "class": "AgentInfoComponent",
         "fields": {
-          "agent_access": "Editable",
           "authored_by": "#c424f79f",
-          "description": "A chess piece. board.py instantiates one for each piece and tells it where to go.",
-          "notes": "",
-          "role": "",
-          "tags": ""
+          "description": "A chess piece. board.py instantiates one for each piece and tells it where to go."
         }
       },
       {
         "class": "PoseComponent",
-        "fields": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ],
-          "sort_offset": [
-            0.0,
-            0.0
-          ]
-        }
+        "fields": {}
       },
       {
         "class": "ScriptComponent",
@@ -65,9 +51,7 @@
       }
     ],
     "fields": {
-      "name": "Piece",
-      "sibling_order": 0,
-      "tags": ""
+      "name": "Piece"
     },
     "node": "#a0285df9"
   }

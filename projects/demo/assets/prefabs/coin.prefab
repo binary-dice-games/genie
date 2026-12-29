@@ -9,20 +9,12 @@
         "fields": {
           "animation": "spin",
           "frame_rate": 8.0,
-          "image": "textures/items.atlas#coin",
-          "loop": true,
-          "playing": true
+          "image": "textures/items.atlas#coin"
         }
       },
       {
         "class": "PoseComponent",
-        "fields": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        }
+        "fields": {}
       },
       {
         "class": "SpriteComponent",

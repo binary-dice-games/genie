@@ -312,7 +312,6 @@ that are still in the game.
 |---|---|---|---|
 | Buttons and pieces that can be clicked under a curved CRT effect | Clicks do not follow an effect that bends the picture | The effect has no curvature | Let an effect say how it moves the picture, and apply it to the mouse |
 | The computer player to go on thinking on a busy computer | A script's 20 ms are measured by the clock on the wall, so the time other programs take counts too: with every core busy, a step of the search that takes under 1 ms was stopped with `TimeoutError` | The computer stops playing when that happens; seen once, with the engine's whole test suite running | Count only the processor time of the thread that runs the script |
-| The letters and numbers drawn on the band of the frame, 7 or 8 pixels from the middle of their tile | A tile is drawn at the corner of its cell and a map snaps to the grid; neither has an offset | A workaround: `tools/import_art.py` moves the drawing inside each image | An offset in pixels for a tile or a map |
 
 ### Changed in the engine without asking first
 
@@ -347,4 +346,6 @@ Bugs fixed before the rule; the user can still decide otherwise.
 | The running editor kept the old tiles of an edited tileset | `build_packages` reloads what it baked |
 | No MCP tool set the fields of a scene | Added: `set_scene` |
 | MCP did not tell whether a panel is open | `get_object` returns `panel_open`; `tests/play.py` waits for it |
+| Scene and prefab files were full of default values: `game.scene` had 26,800 lines | Added: only values that differ from the default are written, and numbers share a line. It has 10,300 |
+| The letters and numbers sit 7 or 8 pixels from the middle of their tile, and tiles have no offset | Not a gap: a tile image is made the way it should show. `tools/import_art.py` puts the drawing in its place |
 | Pieces that stand lower in their square seen from above | Not a gap: the pivot of the image is the point on the ground, and it is at the foot |

@@ -1,15 +1,11 @@
 {
-  "fields": {
-    "cell_size": 32.0
-  },
+  "fields": {},
   "genie_scene": 1,
   "layers": [
     {
       "class": "Layer",
       "fields": {
-        "name": "Ground",
-        "order": 0,
-        "sort_mode": "Index"
+        "name": "Ground"
       },
       "key": "Ground",
       "objects": []
@@ -32,22 +28,13 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "position": [
-                      0.0,
-                      -162.0,
-                      0.0
-                    ]
+                    "position": [0.0, -162.0, 0.0]
                   }
                 },
                 {
                   "class": "TextComponent",
                   "fields": {
-                    "color": [
-                      1.0,
-                      0.9,
-                      0.55,
-                      1.0
-                    ],
+                    "color": [1.0, 0.9, 0.55, 1.0],
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 20.0,
                     "height": 20.0,
@@ -70,22 +57,13 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "position": [
-                      0.0,
-                      161.0,
-                      0.0
-                    ]
+                    "position": [0.0, 161.0, 0.0]
                   }
                 },
                 {
                   "class": "TextComponent",
                   "fields": {
-                    "color": [
-                      0.85,
-                      0.9,
-                      1.0,
-                      1.0
-                    ],
+                    "color": [0.85, 0.9, 1.0, 1.0],
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 10.0,
                     "height": 30.0,
@@ -107,25 +85,14 @@
             {
               "class": "CameraComponent",
               "fields": {
-                "background_color": [
-                  0.05,
-                  0.06,
-                  0.08,
-                  1.0
-                ],
+                "background_color": [0.05, 0.06, 0.08, 1.0],
                 "orthographic_size": 180.0,
-                "pixel_snap": true,
-                "priority": 0
+                "pixel_snap": true
               }
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
                 "sort_order": 1000
               }
             },
@@ -167,16 +134,7 @@
             {
               "class": "LightComponent",
               "fields": {
-                "color": [
-                  0.75,
-                  0.78,
-                  0.85
-                ],
-                "elevation": 0.0,
-                "floor_pivot": [
-                  0.0,
-                  40.0
-                ],
+                "color": [0.75, 0.78, 0.85],
                 "intensity": 0.75,
                 "light_type": "Ambient",
                 "range": 300.0
@@ -184,13 +142,7 @@
             },
             {
               "class": "PoseComponent",
-              "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ]
-              }
+              "fields": {}
             }
           ],
           "fields": {
@@ -207,29 +159,16 @@
             {
               "class": "LightComponent",
               "fields": {
-                "color": [
-                  1.0,
-                  0.95,
-                  0.85
-                ],
+                "color": [1.0, 0.95, 0.85],
                 "elevation": 55.0,
-                "floor_pivot": [
-                  0.0,
-                  40.0
-                ],
                 "intensity": 0.6,
-                "light_type": "#bcb601a7",
+                "light_type": "Directional",
                 "range": 300.0
               }
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
                 "rotation": -0.6
               }
             }
@@ -248,17 +187,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  -250.0,
-                  -90.0,
-                  0.0
-                ]
+                "position": [-250.0, -90.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "#e201918f",
+                "draw_mode": "Sliced",
                 "emissive": 1.0,
                 "height": 40.0,
                 "image": "textures/ui.atlas#panel",
@@ -281,17 +216,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  -120.0,
-                  -90.0,
-                  0.0
-                ]
+                "position": [-120.0, -90.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "#e201918f",
+                "draw_mode": "Sliced",
                 "emissive": 1.0,
                 "height": 60.0,
                 "image": "textures/ui.atlas#panel",
@@ -314,17 +245,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  40.0,
-                  -70.0,
-                  0.0
-                ]
+                "position": [40.0, -70.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "#e201918f",
+                "draw_mode": "Sliced",
                 "emissive": 1.0,
                 "height": 140.0,
                 "image": "textures/ui.atlas#panel",
@@ -347,18 +274,14 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  170.0,
-                  -90.0,
-                  0.0
-                ]
+                "position": [170.0, -90.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
                 "center": "#bc2dfe59",
-                "draw_mode": "#e201918f",
+                "draw_mode": "Sliced",
                 "emissive": 1.0,
                 "height": 70.0,
                 "image": "textures/ui.atlas#minimap-frame",
@@ -381,18 +304,14 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  -170.0,
-                  40.0,
-                  0.0
-                ]
+                "position": [-170.0, 40.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
                 "center": "Tile",
-                "draw_mode": "#e201918f",
+                "draw_mode": "Sliced",
                 "edges": "Tile",
                 "emissive": 1.0,
                 "height": 70.0,
@@ -416,17 +335,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  40.0,
-                  70.0,
-                  0.0
-                ]
+                "position": [40.0, 70.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "#e201918f",
+                "draw_mode": "Sliced",
                 "emissive": 1.0,
                 "fill_amount": 0.6,
                 "fill_method": "#ebf39489",
@@ -451,21 +366,16 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  140.0,
-                  110.0,
-                  0.0
-                ]
+                "position": [140.0, 110.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "Simple",
                 "emissive": 1.0,
                 "fill_amount": 0.25,
                 "fill_method": "#a823f669",
-                "fill_origin": "#899b73dc",
+                "fill_origin": "Top",
                 "height": 32.0,
                 "image": "textures/ui.atlas#icon-coin",
                 "size_mode": "Manual",
@@ -487,21 +397,16 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  180.0,
-                  110.0,
-                  0.0
-                ]
+                "position": [180.0, 110.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "Simple",
                 "emissive": 1.0,
                 "fill_amount": 0.5,
                 "fill_method": "#a823f669",
-                "fill_origin": "#899b73dc",
+                "fill_origin": "Top",
                 "height": 32.0,
                 "image": "textures/ui.atlas#icon-coin",
                 "size_mode": "Manual",
@@ -523,21 +428,16 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  220.0,
-                  110.0,
-                  0.0
-                ]
+                "position": [220.0, 110.0, 0.0]
               }
             },
             {
               "class": "SpriteComponent",
               "fields": {
-                "draw_mode": "Simple",
                 "emissive": 1.0,
                 "fill_amount": 0.9,
                 "fill_method": "#a823f669",
-                "fill_origin": "#899b73dc",
+                "fill_origin": "Top",
                 "height": 32.0,
                 "image": "textures/ui.atlas#icon-coin",
                 "size_mode": "Manual",
@@ -559,8 +459,7 @@
       "fields": {
         "name": "HUD",
         "order": 2,
-        "screen_space": true,
-        "sort_mode": "Index"
+        "screen_space": true
       },
       "key": "HUD",
       "objects": [
@@ -576,24 +475,13 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "TextComponent",
                           "fields": {
-                            "align": "#cb9fbea4",
-                            "color": [
-                              1.0,
-                              0.95,
-                              0.8,
-                              1.0
-                            ],
+                            "align": "Center",
+                            "color": [1.0, 0.95, 0.8, 1.0],
                             "font_name": "fonts/GenieSpritePx.ttf",
                             "font_size": 12.0,
                             "text": "Play"
@@ -618,18 +506,12 @@
                   "components": [
                     {
                       "class": "PoseComponent",
-                      "fields": {
-                        "position": [
-                          0.0,
-                          0.0,
-                          0.0
-                        ]
-                      }
+                      "fields": {}
                     },
                     {
                       "class": "SpriteComponent",
                       "fields": {
-                        "draw_mode": "#e201918f",
+                        "draw_mode": "Sliced",
                         "emissive": 1.0,
                         "image": "textures/ui.atlas#button-normal",
                         "size_mode": "Manual"
@@ -639,23 +521,17 @@
                       "class": "UiButtonComponent",
                       "fields": {
                         "hover_image": "textures/ui.atlas#button-hover",
-                        "pressed_image": "textures/ui.atlas#button-pressed",
-                        "transition": "SpriteSwap"
+                        "pressed_image": "textures/ui.atlas#button-pressed"
                       }
                     },
                     {
                       "class": "UiLayoutComponent",
                       "fields": {
-                        "child_alignment": "#cb9fbea4",
+                        "child_alignment": "Center",
                         "control_child_height": true,
                         "expand_width": true,
                         "layout": "#ebf39489",
-                        "padding": [
-                          6.0,
-                          4.0,
-                          6.0,
-                          4.0
-                        ]
+                        "padding": [6.0, 4.0, 6.0, 4.0]
                       }
                     },
                     {
@@ -680,24 +556,13 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "TextComponent",
                           "fields": {
-                            "align": "#cb9fbea4",
-                            "color": [
-                              1.0,
-                              0.95,
-                              0.8,
-                              1.0
-                            ],
+                            "align": "Center",
+                            "color": [1.0, 0.95, 0.8, 1.0],
                             "font_name": "fonts/GenieSpritePx.ttf",
                             "font_size": 12.0,
                             "text": "Options"
@@ -722,18 +587,12 @@
                   "components": [
                     {
                       "class": "PoseComponent",
-                      "fields": {
-                        "position": [
-                          0.0,
-                          0.0,
-                          0.0
-                        ]
-                      }
+                      "fields": {}
                     },
                     {
                       "class": "SpriteComponent",
                       "fields": {
-                        "draw_mode": "#e201918f",
+                        "draw_mode": "Sliced",
                         "emissive": 1.0,
                         "image": "textures/ui.atlas#button-normal",
                         "size_mode": "Manual"
@@ -743,23 +602,17 @@
                       "class": "UiButtonComponent",
                       "fields": {
                         "hover_image": "textures/ui.atlas#button-hover",
-                        "pressed_image": "textures/ui.atlas#button-pressed",
-                        "transition": "SpriteSwap"
+                        "pressed_image": "textures/ui.atlas#button-pressed"
                       }
                     },
                     {
                       "class": "UiLayoutComponent",
                       "fields": {
-                        "child_alignment": "#cb9fbea4",
+                        "child_alignment": "Center",
                         "control_child_height": true,
                         "expand_width": true,
                         "layout": "#ebf39489",
-                        "padding": [
-                          6.0,
-                          4.0,
-                          6.0,
-                          4.0
-                        ]
+                        "padding": [6.0, 4.0, 6.0, 4.0]
                       }
                     },
                     {
@@ -781,18 +634,12 @@
               "components": [
                 {
                   "class": "PoseComponent",
-                  "fields": {
-                    "position": [
-                      0.0,
-                      0.0,
-                      0.0
-                    ]
-                  }
+                  "fields": {}
                 },
                 {
                   "class": "SpriteComponent",
                   "fields": {
-                    "draw_mode": "#e201918f",
+                    "draw_mode": "Sliced",
                     "emissive": 1.0,
                     "image": "textures/ui.atlas#panel",
                     "size_mode": "Manual"
@@ -803,42 +650,18 @@
                   "fields": {
                     "control_child_height": true,
                     "expand_width": true,
-                    "layout": "Vertical",
-                    "padding": [
-                      8.0,
-                      8.0,
-                      8.0,
-                      8.0
-                    ],
-                    "spacing": [
-                      0.0,
-                      4.0
-                    ]
+                    "padding": [8.0, 8.0, 8.0, 8.0],
+                    "spacing": [0.0, 4.0]
                   }
                 },
                 {
                   "class": "UiRectComponent",
                   "fields": {
-                    "anchor_max": [
-                      1.0,
-                      0.0
-                    ],
-                    "anchor_min": [
-                      1.0,
-                      0.0
-                    ],
-                    "offset_max": [
-                      -10.0,
-                      10.0
-                    ],
-                    "offset_min": [
-                      -150.0,
-                      10.0
-                    ],
-                    "pivot": [
-                      1.0,
-                      0.0
-                    ],
+                    "anchor_max": [1.0, 0.0],
+                    "anchor_min": [1.0, 0.0],
+                    "offset_max": [-10.0, 10.0],
+                    "offset_min": [-150.0, 10.0],
+                    "pivot": [1.0, 0.0],
                     "size_mode_y": "Content"
                   }
                 }
@@ -860,18 +683,12 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "SpriteComponent",
                           "fields": {
-                            "draw_mode": "#e201918f",
+                            "draw_mode": "Sliced",
                             "emissive": 1.0,
                             "image": "textures/ui.atlas#button-normal",
                             "size_mode": "Manual"
@@ -880,14 +697,8 @@
                         {
                           "class": "UiRectComponent",
                           "fields": {
-                            "offset_max": [
-                              0.0,
-                              16.0
-                            ],
-                            "offset_min": [
-                              0.0,
-                              0.0
-                            ]
+                            "offset_max": [0.0, 16.0],
+                            "offset_min": [0.0, 0.0]
                           }
                         }
                       ],
@@ -904,18 +715,12 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "SpriteComponent",
                           "fields": {
-                            "draw_mode": "#e201918f",
+                            "draw_mode": "Sliced",
                             "emissive": 1.0,
                             "image": "textures/ui.atlas#button-normal",
                             "size_mode": "Manual"
@@ -924,14 +729,8 @@
                         {
                           "class": "UiRectComponent",
                           "fields": {
-                            "offset_max": [
-                              0.0,
-                              16.0
-                            ],
-                            "offset_min": [
-                              0.0,
-                              0.0
-                            ]
+                            "offset_max": [0.0, 16.0],
+                            "offset_min": [0.0, 0.0]
                           }
                         }
                       ],
@@ -948,18 +747,12 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "SpriteComponent",
                           "fields": {
-                            "draw_mode": "#e201918f",
+                            "draw_mode": "Sliced",
                             "emissive": 1.0,
                             "image": "textures/ui.atlas#button-normal",
                             "size_mode": "Manual"
@@ -968,14 +761,8 @@
                         {
                           "class": "UiRectComponent",
                           "fields": {
-                            "offset_max": [
-                              0.0,
-                              16.0
-                            ],
-                            "offset_min": [
-                              0.0,
-                              0.0
-                            ]
+                            "offset_max": [0.0, 16.0],
+                            "offset_min": [0.0, 0.0]
                           }
                         }
                       ],
@@ -992,18 +779,12 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "SpriteComponent",
                           "fields": {
-                            "draw_mode": "#e201918f",
+                            "draw_mode": "Sliced",
                             "emissive": 1.0,
                             "image": "textures/ui.atlas#button-normal",
                             "size_mode": "Manual"
@@ -1012,14 +793,8 @@
                         {
                           "class": "UiRectComponent",
                           "fields": {
-                            "offset_max": [
-                              0.0,
-                              16.0
-                            ],
-                            "offset_min": [
-                              0.0,
-                              0.0
-                            ]
+                            "offset_max": [0.0, 16.0],
+                            "offset_min": [0.0, 0.0]
                           }
                         }
                       ],
@@ -1036,18 +811,12 @@
                       "components": [
                         {
                           "class": "PoseComponent",
-                          "fields": {
-                            "position": [
-                              0.0,
-                              0.0,
-                              0.0
-                            ]
-                          }
+                          "fields": {}
                         },
                         {
                           "class": "SpriteComponent",
                           "fields": {
-                            "draw_mode": "#e201918f",
+                            "draw_mode": "Sliced",
                             "emissive": 1.0,
                             "image": "textures/ui.atlas#button-normal",
                             "size_mode": "Manual"
@@ -1056,14 +825,8 @@
                         {
                           "class": "UiRectComponent",
                           "fields": {
-                            "offset_max": [
-                              0.0,
-                              16.0
-                            ],
-                            "offset_min": [
-                              0.0,
-                              0.0
-                            ]
+                            "offset_max": [0.0, 16.0],
+                            "offset_min": [0.0, 0.0]
                           }
                         }
                       ],
@@ -1079,48 +842,23 @@
                   "components": [
                     {
                       "class": "PoseComponent",
-                      "fields": {
-                        "position": [
-                          0.0,
-                          0.0,
-                          0.0
-                        ]
-                      }
+                      "fields": {}
                     },
                     {
                       "class": "UiLayoutComponent",
                       "fields": {
                         "expand_width": true,
-                        "layout": "Vertical",
-                        "spacing": [
-                          0.0,
-                          3.0
-                        ]
+                        "spacing": [0.0, 3.0]
                       }
                     },
                     {
                       "class": "UiRectComponent",
                       "fields": {
-                        "anchor_max": [
-                          1.0,
-                          0.0
-                        ],
-                        "anchor_min": [
-                          0.0,
-                          0.0
-                        ],
-                        "offset_max": [
-                          -6.0,
-                          6.0
-                        ],
-                        "offset_min": [
-                          6.0,
-                          6.0
-                        ],
-                        "pivot": [
-                          0.5,
-                          0.0
-                        ],
+                        "anchor_max": [1.0, 0.0],
+                        "anchor_min": [0.0, 0.0],
+                        "offset_max": [-6.0, 6.0],
+                        "offset_min": [6.0, 6.0],
+                        "pivot": [0.5, 0.0],
                         "size_mode_y": "Content"
                       }
                     }
@@ -1137,18 +875,12 @@
               "components": [
                 {
                   "class": "PoseComponent",
-                  "fields": {
-                    "position": [
-                      0.0,
-                      0.0,
-                      0.0
-                    ]
-                  }
+                  "fields": {}
                 },
                 {
                   "class": "SpriteComponent",
                   "fields": {
-                    "draw_mode": "#e201918f",
+                    "draw_mode": "Sliced",
                     "emissive": 1.0,
                     "image": "textures/ui.atlas#dialog",
                     "size_mode": "Manual"
@@ -1157,33 +889,16 @@
                 {
                   "class": "UiMaskComponent",
                   "fields": {
-                    "padding": [
-                      4.0,
-                      4.0,
-                      4.0,
-                      4.0
-                    ]
+                    "padding": [4.0, 4.0, 4.0, 4.0]
                   }
                 },
                 {
                   "class": "UiRectComponent",
                   "fields": {
-                    "anchor_max": [
-                      1.0,
-                      0.5
-                    ],
-                    "anchor_min": [
-                      1.0,
-                      0.5
-                    ],
-                    "offset_max": [
-                      -10.0,
-                      35.0
-                    ],
-                    "offset_min": [
-                      -150.0,
-                      -35.0
-                    ]
+                    "anchor_max": [1.0, 0.5],
+                    "anchor_min": [1.0, 0.5],
+                    "offset_max": [-10.0, 35.0],
+                    "offset_min": [-150.0, -35.0]
                   }
                 }
               ],
@@ -1199,22 +914,12 @@
           "components": [
             {
               "class": "PoseComponent",
-              "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ]
-              }
+              "fields": {}
             },
             {
               "class": "UiCanvasComponent",
               "fields": {
-                "match": 0.5,
-                "reference_resolution": [
-                  640.0,
-                  360.0
-                ]
+                "reference_resolution": [640.0, 360.0]
               }
             }
           ],
