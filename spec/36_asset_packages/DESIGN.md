@@ -517,6 +517,13 @@ packed into one file (`spec/20_webassembly/DESIGN.md`) as `/project`.
 `build_packages` (`clean`), returning the build status; edits to
 declarations go through ordinary file write-back.
 
+### 6.8 Reload after a build
+
+A build bakes sources whose assets the editor may have loaded. When it ends,
+`context::reload_built_assets()` (the next frame, or `build_packages` itself)
+reloads in place the assets whose file was written since the build began
+(`asset_manager::reload_all(since)`), so nothing keeps showing the old content.
+
 ## 7. Design decisions
 
 - **D1. Packages hold baked files, declared beside sources.** The engine

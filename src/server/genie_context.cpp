@@ -402,6 +402,19 @@ scene_ptr context::begin_scene_frame() {
   return current;
 }
 
+#ifndef GENIE_PLAYER_ONLY
+void context::reload_built_assets() {
+  if (!package_manager || !asset_manager)
+    return;
+  const auto since = package_manager->take_built_since();
+  if (!since)
+    return;
+  // Some file systems keep times to 2 seconds only.
+  if (asset_manager->reload_all(*since - std::chrono::seconds(2)) != 0)
+    dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+}
+#endif // GENIE_PLAYER_ONLY
+
 dynamic_ptr context::find_manager(key_t klass) const {
   auto as_dynamic = [](const auto& mgr) -> dynamic_ptr {
     if (!mgr)

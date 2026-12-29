@@ -524,6 +524,10 @@ package_manager::build_status package_manager::current_build() const {
   return *build_.rlock();
 }
 
+std::optional<std::filesystem::file_time_type> package_manager::take_built_since() {
+  return std::exchange(*built_since_.wlock(), std::nullopt);
+}
+
 bool package_manager::wait_build(std::chrono::milliseconds timeout) const {
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   while (build_.rlock()->state == package_build_state::running || !end_reported_) {
@@ -557,6 +561,7 @@ void package_manager::on_build_progress(const package_build_progress& p) {
 }
 
 void package_manager::run_build(project source, bool clean, bool run) {
+  const auto started = std::filesystem::file_time_type::clock::now();
   package_build_options o;
   o.source = source;
   o.clean = clean;
@@ -592,6 +597,8 @@ void package_manager::run_build(project source, bool clean, bool run) {
         log_error(kLogAssets, "build and run: " + error);
     }
   }
+  // After a failed build too: files were baked before the error.
+  *built_since_.wlock() = started;
   if (!result.error.empty())
     log_error(kLogAssets, "package build " + std::string(to_string(result.state)) + ": " + result.error);
   {

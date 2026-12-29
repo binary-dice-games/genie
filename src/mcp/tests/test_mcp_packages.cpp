@@ -2,8 +2,12 @@
 //
 // MCP package tools (spec/36_asset_packages step 12): list_packages and
 // build_packages.
+#include "tests/bake_fixture.hpp"
+
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
+#include "src/assets/tileset_asset.hpp"
 #include "src/editor/editor_manager.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/packaging/tests/scratch_dir.hpp"
@@ -118,6 +122,29 @@ TEST_F(McpPackagesTest, BuildPackagesWaitsAndReturnsTheStatus) {
 
   r = call("build_packages", json::object(), is_error);
   EXPECT_EQ(r["build"]["packages_skipped"], 2) << "incremental";
+}
+
+// A running editor shows what the build baked anew, without a restart.
+TEST_F(McpPackagesTest, BuildPackagesReloadsTheAssetsItBaked) {
+  std::shared_ptr<genie::tileset_asset> tileset;
+  auto write_tileset = [&](genie::context& gs, const std::string& tiles) {
+    std::filesystem::create_directories(gs.resource_dir / "tilesets");
+    test::write_baked_tileset(gs.resource_dir / "tilesets/m.tileset",
+        R"({"atlas": "textures/m.atlas", "groups": [{"id": 1, "name": "grass"}], "tiles": [)" + tiles + "]}");
+  };
+  with_context([&](genie::context& gs) {
+    write_tileset(gs, R"({"id": 1, "image": "g", "group": 1})");
+    tileset = std::dynamic_pointer_cast<genie::tileset_asset>(
+        gs.asset_manager->load_sync("tilesets/m.tileset", "TilesetAsset"_key));
+    ASSERT_TRUE(tileset);
+    EXPECT_EQ(tileset->definition().tiles.size(), 1U);
+    // As the bake step does.
+    write_tileset(gs, R"({"id": 1, "image": "g", "group": 1}, {"id": 2, "image": "h", "group": 1})");
+  });
+  bool is_error = true;
+  json r = call("build_packages", json::object(), is_error);
+  ASSERT_FALSE(is_error) << r.dump();
+  EXPECT_EQ(tileset->definition().tiles.size(), 2U);
 }
 
 TEST_F(McpPackagesTest, BuildPackagesIsRefusedWhilePlaying) {

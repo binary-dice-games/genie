@@ -24,6 +24,7 @@
 #include <memory>
 #include <thread>
 #include <chrono>
+#include <filesystem>
 #include <optional>
 #include <set>
 #include <string>
@@ -229,6 +230,9 @@ class package_manager : public bison::dynamic {
   ///        `package_build_finished` event to be queued.
   /// @return false on timeout.
   bool wait_build(std::chrono::milliseconds timeout) const;
+  /// @brief When the build that ended last began, once per build: assets
+  ///        written since then are new (`context::reload_built_assets()`).
+  std::optional<std::filesystem::file_time_type> take_built_since();
 #endif // GENIE_PLAYER_ONLY
 
   // ── Play-mode rehearsal (editor, spec/36 section 4.4) ───────────────────
@@ -290,6 +294,8 @@ class package_manager : public bison::dynamic {
   bison::synchronized<std::filesystem::path> processor_;
   std::atomic<bool> cancel_{false};
   std::atomic<bool> end_reported_{true}; ///< The last build's end event was sent.
+  /// Start time of a finished build nobody took yet.
+  bison::synchronized<std::optional<std::filesystem::file_time_type>> built_since_;
   std::thread build_thread_; ///< touched only by build() and the destructor
 #endif // GENIE_PLAYER_ONLY
 };

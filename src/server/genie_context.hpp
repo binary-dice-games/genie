@@ -405,6 +405,12 @@ class context : public wish::context {
    * @return The scene to tick this frame, or `nullptr`.
    */
   scene_ptr begin_scene_frame();
+#ifndef GENIE_PLAYER_ONLY
+  /// @brief After a package build: reloads the loaded assets it baked anew, so
+  ///        the editor shows them. No-op until the next build ends. Needs the
+  ///        session write lock.
+  void reload_built_assets();
+#endif // GENIE_PLAYER_ONLY
 
   /// @brief Typed view of `simulation`.
   simulation_state simulation_now() const {

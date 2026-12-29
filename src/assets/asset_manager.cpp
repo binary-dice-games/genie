@@ -227,7 +227,7 @@ size_t asset_manager::loading_count() const {
   return n;
 }
 
-size_t asset_manager::reload_all() {
+size_t asset_manager::reload_all(std::optional<std::filesystem::file_time_type> since) {
   std::vector<std::pair<std::string, asset_ptr>> loaded;
   {
     auto lk = assets_.rlock();
@@ -239,6 +239,12 @@ size_t asset_manager::reload_all() {
   for (const auto& [key, a] : loaded) {
     if (!a || !vfs::exists(key))
       continue;
+    if (since) {
+      std::error_code ec;
+      const auto written = std::filesystem::last_write_time(key, ec);
+      if (ec || written < *since)
+        continue;
+    }
     auto asset_lock = a->write_lock();
     const bool ok = a->load_contents(key);
     a->mark_content_changed();

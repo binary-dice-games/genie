@@ -263,6 +263,19 @@ TEST_F(asset_manager_fixture, EveryLoadAndReloadCountsAContentGeneration) {
   EXPECT_EQ(a->content_generation(), 2u);
 }
 
+TEST_F(asset_manager_fixture, ReloadAllCanTakeOnlyFilesWrittenSinceATime) {
+  auto old_path = write_sandboxed_file("sprites/old.ppm", make_ppm(4, 4));
+  auto new_path = write_sandboxed_file("sprites/new.ppm", make_ppm(4, 4));
+  const auto old_asset = manager->load_sync(old_path, kTextureAsset);
+  const auto new_asset = manager->load_sync(new_path, kTextureAsset);
+  const auto now = std::filesystem::file_time_type::clock::now();
+  std::filesystem::last_write_time(manager->file_path(old_path), now - std::chrono::hours(1));
+  std::filesystem::last_write_time(manager->file_path(new_path), now);
+  EXPECT_EQ(manager->reload_all(now - std::chrono::minutes(1)), 1u);
+  EXPECT_EQ(old_asset->content_generation(), 1u);
+  EXPECT_EQ(new_asset->content_generation(), 2u);
+}
+
 // ── per-class collections ────────────────────────────────────────────────────
 
 TEST_F(asset_manager_fixture, FindWithADifferentClassDoesNotSeeAnotherClassesAsset) {

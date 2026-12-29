@@ -215,6 +215,9 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // section 7.3).
   if (gs.localization_manager)
     gs.localization_manager->poll();
+#ifndef GENIE_PLAYER_ONLY
+  mgs.reload_built_assets();
+#endif // GENIE_PLAYER_ONLY
   // Settings changed since the last frame reach the engine here, on the
   // frame thread (spec/44_game_ui section 8.2).
   if (gs.settings_store)

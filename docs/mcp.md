@@ -144,7 +144,8 @@ declaration, its file count or files with `include_files`, the startup
 package, sizes from the last build, the last build's status) and
 `build_packages` (`clean`, `wait` default true, `timeout_seconds`): bakes and
 builds the packages, catalog and player project, and returns the status,
-counts, errors and log tail. It is not undoable, blocks the editor while it
+counts, errors and log tail. The editor reloads the loaded assets it baked
+anew. It is not undoable, blocks the editor while it
 waits, and is refused while playing. Declarations are files
 (`<name>.package.meta`); a scene's links are its `packages` field.
 

@@ -217,9 +217,10 @@ class asset_manager : public bison::dynamic {
    * @brief Re-run `load_contents()` on every loaded asset that has a file,
    *        in place, so components holding them see files an asset rebuild
    *        rewrote. Synchronous; assets whose file is gone keep their state.
+   * @param since  Only assets whose file was written at or after this time.
    * @return The number of assets reloaded.
    */
-  size_t reload_all();
+  size_t reload_all(std::optional<std::filesystem::file_time_type> since = std::nullopt);
 
   /// @brief Reloads every loaded asset read from @p file (after an edit).
   void reload(const std::filesystem::path& file);
