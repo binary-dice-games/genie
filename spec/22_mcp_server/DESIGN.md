@@ -246,6 +246,13 @@ All are edit tools (one undo step, refused in play mode).
 - `set_layer` (`layer`, `name?`, `index?`, `fields?`) reuses the Hierarchy and
   Inspector layer commands. `index` counts ordinary layers only. `locked` is
   not settable: it is the user's protection, and locked layers are refused.
+- `create_layer` (`name`, `index?`, `fields?`, `info?`) and `delete_layer`
+  (`layer`, `with_objects?`) take the same `index` and `fields`. A used name is
+  refused, not made unique as in the editor: the caller goes on addressing the
+  layer by the name it gave. Deleting needs `with_objects` when there are any,
+  so a wrong name cannot take a level away, and a scene keeps its last layer.
+- A layer is looked up by the name it shows, then by its key: a renamed layer
+  keeps its key, and a new layer may have the old name.
 - `read_script`, `write_script`, `attach_script`, `get_script_status`.
   `write_script` compiles the source first (`check_script_source`), so a
   broken script never reaches the project; then `write_files_command` writes

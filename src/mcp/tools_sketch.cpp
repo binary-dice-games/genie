@@ -573,7 +573,7 @@ json get_selection(tool_context& tc, const json&) {
     json o = object_brief(tc, refs[i], *obj);
     o["scene"] = key_name(refs[i].scene_name);
     if (auto loc = locate_object(tc.ctx, refs[i]))
-      o["layer"] = key_name(loc->layer_key);
+      o["layer"] = layer_name(tc, refs[i].scene_name, loc->layer_key);
     o["position"] = vec_json(obj->world_transform().apply(vec2{0.0f, 0.0f}));
     o["primary"] = i + 1 == refs.size();
     objects.push_back(std::move(o));

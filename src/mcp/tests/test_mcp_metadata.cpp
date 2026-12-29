@@ -433,6 +433,72 @@ TEST_F(McpMetadataTest, SetLayerRenamesReordersAndSetsFieldsAsOneUndoStep) {
   EXPECT_EQ(fail("set_layer", {{"layer", "Sky"}, {"index", 0}})["code"], "protected");
 }
 
+TEST_F(McpMetadataTest, CreateAndDeleteLayerAreOneUndoStepEach) {
+  ok("create_scene", {{"name", "L"}, {"layers", {"Ground", "Sky"}}});
+  auto names = [&] {
+    json h = ok("get_scene_hierarchy", {{"scene", "L"}});
+    std::vector<std::string> out;
+    for (const auto& l : h["layers"])
+      out.push_back(l["layer"].get<std::string>());
+    return out;
+  };
+  using list = std::vector<std::string>;
+  const size_t d = depth();
+  json made = ok("create_layer", {{"name", "Actors"}, {"index", 1}, {"fields", {{"sort_mode", "YSort"}}},
+                                     {"info", {{"description", "Everyone who moves"}}}});
+  EXPECT_EQ(made["layer"], "Actors");
+  EXPECT_EQ(made["layers"], (json{"Ground", "Actors", "Sky"}));
+  EXPECT_EQ(depth(), d + 1);
+  EXPECT_EQ(ok("get_info", {{"target", {{"layer", "Actors"}}}})["description"], "Everyone who moves");
+  ok("undo");
+  EXPECT_EQ(names(), (list{"Ground", "Sky"}));
+  ok("create_layer", {{"name", "Front"}});
+  EXPECT_EQ(names(), (list{"Ground", "Sky", "Front"})) << "in front without an index";
+
+  EXPECT_EQ(fail("create_layer", {{"name", "sky"}})["code"], "invalid_argument") << "a used name";
+  EXPECT_EQ(fail("create_layer", {{"name", "X"}, {"index", 4}})["code"], "out_of_range");
+  EXPECT_EQ(fail("create_layer", {{"name", "X"}, {"fields", {{"locked", true}}}})["code"], "unknown_field");
+  EXPECT_EQ(names(), (list{"Ground", "Sky", "Front"})) << "a refused call leaves nothing behind";
+
+  ok("create_object", {{"scene", "L"}, {"layer", "Sky"}, {"name", "Cloud"}});
+  EXPECT_EQ(fail("delete_layer", {{"layer", "Sky"}})["code"], "wrong_state") << "it has an object";
+  EXPECT_EQ(ok("delete_layer", {{"layer", "Sky"}, {"with_objects", true}})["objects"], 1);
+  EXPECT_EQ(names(), (list{"Ground", "Front"}));
+  ok("undo");
+  EXPECT_EQ(names(), (list{"Ground", "Sky", "Front"}));
+  EXPECT_EQ(ok("find_objects", {{"scene", "L"}, {"name", "Cloud"}})["objects"].size(), 1u) << "its objects come back";
+
+  ok("delete_layer", {{"layer", "Front"}});
+  ok("delete_layer", {{"layer", "Ground"}});
+  EXPECT_EQ(fail("delete_layer", {{"layer", "Sky"}, {"with_objects", true}})["code"], "wrong_state") << "the last one";
+  EXPECT_EQ(fail("delete_layer", {{"layer", "Front"}})["code"], "not_found");
+  with_context([](genie::context& gs) {
+    using namespace bdg::bison;
+    auto sc = gs.scene_manager->find("L"_key);
+    sc->for_each_layer_ordered([](bdg::bison::key_t, genie::layer& l) { l["locked"_key] = true; });
+  });
+  ok("create_layer", {{"name", "Free"}});
+  EXPECT_EQ(fail("delete_layer", {{"layer", "Sky"}, {"with_objects", true}})["code"], "protected");
+}
+
+// A renamed layer keeps its key; a new layer with the old name is another one.
+TEST_F(McpMetadataTest, ALayerWithTheOldNameOfARenamedOneIsItsOwn) {
+  ok("create_scene", {{"name", "L"}, {"layers", {"Layer"}}});
+  ok("create_object", {{"scene", "L"}, {"layer", "Layer"}, {"name", "Floor"}});
+  ok("set_layer", {{"layer", "Layer"}, {"name", "Ground"}});
+  EXPECT_EQ(ok("create_layer", {{"name", "Layer"}})["layers"], (json{"Ground", "Layer"}));
+  ok("create_object", {{"scene", "L"}, {"layer", "Layer"}, {"name", "Tree"}});
+  auto path = [&](const char* name) {
+    return ok("find_objects", {{"scene", "L"}, {"name", name}})["objects"][0]["path"].get<std::string>();
+  };
+  EXPECT_EQ(path("Floor"), "Ground/Floor");
+  EXPECT_EQ(path("Tree"), "Layer/Tree");
+  const json tree = ok("find_objects", {{"scene", "L"}, {"name", "Tree"}})["objects"][0]["id"];
+  EXPECT_EQ(ok("get_object", {{"scene", "L"}, {"object", tree}})["layer"], "Layer");
+  ok("delete_layer", {{"layer", "Layer"}, {"with_objects", true}});
+  EXPECT_EQ(path("Floor"), "Ground/Floor");
+}
+
 TEST_F(McpMetadataTest, SetSceneViewRecordsTheRequest) {
   const uint32_t id = make("Target");
   ok("set_scene_view", {{"center", {10, 20}}, {"zoom", 2}});

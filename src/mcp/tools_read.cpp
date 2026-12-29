@@ -183,7 +183,7 @@ json get_object(tool_context& tc, const json& a) {
   json out = object_brief(tc, ref, obj);
   out["scene"] = key_name(ref.scene_name);
   if (auto loc = locate_object(tc.ctx, ref)) {
-    out["layer"] = key_name(loc->layer_key);
+    out["layer"] = layer_name(tc, ref.scene_name, loc->layer_key);
     if (loc->parent_object)
       out["parent"] = loc->parent_object->object_id.id;
   }

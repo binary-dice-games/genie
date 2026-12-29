@@ -968,15 +968,23 @@ void apply_object_info(tool_context& tc, const object_ref& ref, const json& info
   set_info_for(tc, t, patch);
 }
 
-
-void apply_scene_info(tool_context& tc, const std::string& scene, const json& info) {
+/// The part of @p info that a scene or layer has, applied to @p address.
+static void apply_text_info(tool_context& tc, const json& address, const json& info) {
   if (!info.is_object() || info.empty())
     return;
   json patch = json::object();
   for (const char* k : {"description", "tags", "notes"})
     if (info.contains(k))
       patch[k] = info[k];
-  set_info_for(tc, parse_target(tc, json{{"scene", scene}}), patch);
+  set_info_for(tc, parse_target(tc, address), patch);
+}
+
+void apply_scene_info(tool_context& tc, const std::string& scene, const json& info) {
+  apply_text_info(tc, json{{"scene", scene}}, info);
+}
+
+void apply_layer_info(tool_context& tc, const std::string& scene, const std::string& layer, const json& info) {
+  apply_text_info(tc, json{{"scene", scene}, {"layer", layer}}, info);
 }
 
 json text_info_summary(const bison::dynamic& scene_or_layer) {

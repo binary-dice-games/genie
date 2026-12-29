@@ -72,12 +72,17 @@ void require_not_sketch(const layer& lyr) {
 }
 
 std::optional<key_t> find_layer_key(scene& sc, const std::string& name) {
-  std::optional<key_t> found;
+  // The name shown first: a renamed layer keeps its key, and another layer may
+  // have its old name now.
+  std::optional<key_t> by_name;
+  std::optional<key_t> by_key;
   sc.for_each_layer_ordered([&](key_t k, layer& l) {
-    if (!found && (layer_display_name(l, k) == name || key_name(k) == name || k == key_t{name}))
-      found = k;
+    if (!by_name && layer_display_name(l, k) == name)
+      by_name = k;
+    if (!by_key && (key_name(k) == name || k == key_t{name}))
+      by_key = k;
   });
-  return found;
+  return by_name ? by_name : by_key;
 }
 
 object_ref parse_object_ref(tool_context& tc, const json& value, const scene_handle& scene) {
@@ -107,6 +112,16 @@ object& require_object(tool_context& tc, const object_ref& ref) {
   return *obj;
 }
 
+std::string layer_name(tool_context& tc, key_t scene, key_t key) {
+  std::string out;
+  if (auto sc = tc.ctx.scene_manager->find(scene))
+    sc->for_each_layer_ordered([&](key_t k, layer& l) {
+      if (k == key)
+        out = layer_display_name(l, k);
+    });
+  return out.empty() ? key_name(key) : out;
+}
+
 std::string object_path(tool_context& tc, const object_ref& ref) {
   std::vector<std::string> parts;
   object_ref cur = ref;
@@ -117,7 +132,7 @@ std::string object_path(tool_context& tc, const object_ref& ref) {
       return "?";
     parts.push_back(obj->get_as<std::string>("name"_key, std::string{}));
     if (!loc->parent_object) {
-      parts.push_back(key_name(loc->layer_key));
+      parts.push_back(layer_name(tc, cur.scene_name, loc->layer_key));
       break;
     }
     cur = *loc->parent_object;

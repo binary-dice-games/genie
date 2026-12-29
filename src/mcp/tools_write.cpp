@@ -534,28 +534,30 @@ json set_scene_view(tool_context& tc, const json& a) {
   return {{"applied", true}};
 }
 
-/// The Layer fields set_layer may change. `locked` is the user's protection;
+/// The Layer fields create_layer and set_layer may change. `locked` is the user's protection;
 /// name, order and info have their own arguments or tools.
 const std::vector<std::string> kLayerFields = {
     "visible", "sort_mode", "sort_axis", "camera_distance", "screen_space", "after_post_processing"};
 
-json set_layer(tool_context& tc, const json& a) {
-  const auto sc = resolve_scene(tc, a);
+/// The layer @p a names in "layer", refused for a sketch or a locked one.
+std::pair<key_t, layer*> require_editable_layer(const scene_handle& sc, const json& a) {
   const std::string name = require_string(a, "layer");
   const auto key = find_layer_key(*sc.sc, name);
   if (!key)
     throw tool_error("not_found", "no layer '" + name + "'", "get_scene_hierarchy lists the layers");
   layer* lyr = nullptr;
-  std::vector<std::pair<key_t, bool>> order; // every layer, back to front; true: a sketch
   sc.sc->for_each_layer_ordered([&](key_t k, layer& l) {
-    order.emplace_back(k, dynamic_cast<sketch_layer*>(&l) != nullptr);
     if (k.id == key->id)
       lyr = &l;
   });
   require_not_sketch(*lyr);
   if (lyr->locked())
     throw tool_error("protected", "layer '" + name + "' is locked by the user", "ask the user to unlock it");
+  return {*key, lyr};
+}
 
+/// Applies the "fields" and "index" of @p a, if present, to the layer @p key.
+void apply_layer_arguments(tool_context& tc, const scene_handle& sc, key_t key, const json& a) {
   if (a.contains("fields")) {
     if (!a["fields"].is_object())
       throw tool_error("invalid_argument", "'fields' must be an object");
@@ -566,35 +568,82 @@ json set_layer(tool_context& tc, const json& a) {
         if (key_name(f.key) == field_name)
           rf = &f;
       if (!rf || std::find(kLayerFields.begin(), kLayerFields.end(), field_name) == kLayerFields.end())
-        throw tool_error("unknown_field", "set_layer cannot set '" + field_name + "'",
+        throw tool_error("unknown_field", "the layer tools cannot set '" + field_name + "'",
             "fields: " + json(kLayerFields).dump());
       dynamic wrapper;
       json_to_field_wrapper(tc.ctx, rf->key, field_name, *rf->proto, value, wrapper);
-      run(tc, std::make_unique<set_layer_field_command>(sc.key, *key, rf->key, std::move(wrapper)));
+      run(tc, std::make_unique<set_layer_field_command>(sc.key, key, rf->key, std::move(wrapper)));
     }
   }
   if (a.contains("index")) {
     if (!a["index"].is_number_unsigned())
       throw tool_error("invalid_argument", "'index' must be 0 or more");
-    std::vector<size_t> ordinary; // positions of the ordinary layers in `order`
-    for (size_t i = 0; i < order.size(); ++i)
-      if (!order[i].second)
-        ordinary.push_back(i);
+    std::vector<size_t> ordinary; // positions of the ordinary layers among all, back to front
+    size_t position = 0;
+    sc.sc->for_each_layer_ordered([&](key_t, layer& l) {
+      if (!dynamic_cast<sketch_layer*>(&l))
+        ordinary.push_back(position);
+      ++position;
+    });
     const size_t index = a["index"].get<size_t>();
     if (index >= ordinary.size())
       throw tool_error("out_of_range", "the scene has " + std::to_string(ordinary.size()) + " layers");
-    auto cmd = std::make_unique<reorder_layer_command>(sc.key, *key, ordinary[index]);
-    run(tc, std::move(cmd));
+    run(tc, std::make_unique<reorder_layer_command>(sc.key, key, ordinary[index]));
   }
-  std::string result_name = name;
+}
+
+json set_layer(tool_context& tc, const json& a) {
+  const auto sc = resolve_scene(tc, a);
+  const key_t key = require_editable_layer(sc, a).first;
+  apply_layer_arguments(tc, sc, key, a);
+  std::string result_name = require_string(a, "layer");
   if (a.contains("name")) {
-    auto cmd = std::make_unique<rename_layer_command>(sc.key, *key, require_string(a, "name"));
+    auto cmd = std::make_unique<rename_layer_command>(sc.key, key, require_string(a, "name"));
     auto* raw = run(tc, std::move(cmd));
     if (!raw->applied())
       throw tool_error("invalid_argument", "the new name is empty or already used by another layer");
     result_name = a["name"].get<std::string>();
   }
   return {{"layer", result_name}};
+}
+
+json create_layer(tool_context& tc, const json& a) {
+  const auto sc = resolve_scene(tc, a);
+  const std::string name = require_string(a, "name");
+  if (layer_name_taken(*sc.sc, name))
+    throw tool_error("invalid_argument", "the name is empty or already used by another layer");
+  auto* cmd = run(tc, std::make_unique<create_layer_command>(sc.key, name));
+  const key_t key = cmd->layer_key();
+  apply_layer_arguments(tc, sc, key, a);
+  if (a.contains("info"))
+    apply_layer_info(tc, key_name(sc.key), cmd->used_name(), a["info"]);
+  json names = json::array(); // sketches not counted, as for "index"
+  sc.sc->for_each_layer_ordered([&](key_t k, layer& l) {
+    if (!dynamic_cast<sketch_layer*>(&l))
+      names.push_back(layer_display_name(l, k));
+  });
+  return {{"layer", cmd->used_name()}, {"layers", names}};
+}
+
+json delete_layer(tool_context& tc, const json& a) {
+  const auto sc = resolve_scene(tc, a);
+  const auto [key, lyr] = require_editable_layer(sc, a);
+  size_t ordinary = 0;
+  sc.sc->for_each_layer_ordered([&](key_t, layer& l) { ordinary += dynamic_cast<sketch_layer*>(&l) ? 0 : 1; });
+  if (ordinary == 1)
+    throw tool_error("wrong_state", "a scene needs a layer, and this is its last one");
+  size_t objects = 0;
+  lyr->for_each_descendant([&](object& obj) {
+    require_agent_editable(obj);
+    ++objects;
+  });
+  if (objects > 0 && !a.value("with_objects", false))
+    throw tool_error("wrong_state", "the layer has " + std::to_string(objects) + " objects",
+        "move them with reparent_object, or pass with_objects: true to delete them too");
+  if (const auto selected = tc.em.selected_layer(); selected && selected->first == sc.key && selected->second == key)
+    tc.em.clear_selection();
+  run(tc, std::make_unique<remove_layer_command>(sc.key, key));
+  return {{"deleted", require_string(a, "layer")}, {"objects", objects}};
 }
 
 json set_scene(tool_context& tc, const json& a) {
@@ -814,6 +863,17 @@ void register_write_tools(tool_registry& reg) {
       {{"scene", kSceneProp}, {"layer", {{"type", "string"}}}, {"name", {{"type", "string"}}},
        {"index", {{"type", "integer"}, {"minimum", 0}}}, {"fields", kFieldsProp}},
       {"layer"}, E, "Set layer", set_layer);
+  add("create_layer",
+      "Add a layer to a scene, in front of the others or at \"index\". \"index\" and \"fields\" are those of set_layer.",
+      {{"scene", kSceneProp}, {"name", {{"type", "string"}}}, {"index", {{"type", "integer"}, {"minimum", 0}}},
+       {"fields", kFieldsProp},
+       {"info", {{"type", "object"}, {"description", "{description, tags, notes}: what the layer is for."}}}},
+      {"name"}, E, "Create layer", create_layer);
+  add("delete_layer",
+      "Delete a layer. One with objects is refused unless \"with_objects\" is true, which deletes them too. Locked "
+      "layers and a scene's last layer are refused.",
+      {{"scene", kSceneProp}, {"layer", {{"type", "string"}}}, {"with_objects", {{"type", "boolean"}}}},
+      {"layer"}, E, "Delete layer", delete_layer, true);
   add("set_scene",
       "Set a scene's own fields, as the Inspector's scene section does: cell_size (the grid tilemaps lie on), "
       "physics_plane, navigation settings... describe_class \"Scene\" lists them. Describe a scene with set_info.",

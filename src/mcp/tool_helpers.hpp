@@ -76,6 +76,9 @@ void apply_object_info(tool_context& tc, const object_ref& ref, const json& info
 ///        `info` shorthand), inside the caller's command group.
 void apply_scene_info(tool_context& tc, const std::string& scene, const json& info);
 
+/// @brief The same for a layer (create_layer's `info` shorthand).
+void apply_layer_info(tool_context& tc, const std::string& scene, const std::string& layer, const json& info);
+
 /// @brief `{description, tags, notes}` authored on a scene or layer, or null
 ///        when it has none.
 json text_info_summary(const bison::dynamic& scene_or_layer);
@@ -104,6 +107,10 @@ object& require_object(tool_context& tc, const object_ref& ref);
 
 /// @brief `"Layer/Parent/Child"` path of @p ref ("?" if unresolved).
 std::string object_path(tool_context& tc, const object_ref& ref);
+
+/// @brief The name the layer @p key of @p scene shows, which a renamed layer's
+///        key does not follow.
+std::string layer_name(tool_context& tc, bison::key_t scene, bison::key_t key);
 
 /// @brief `{id, name, class, path}`.
 json object_brief(tool_context& tc, const object_ref& ref, object& obj);
