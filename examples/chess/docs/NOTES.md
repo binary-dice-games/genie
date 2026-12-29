@@ -181,6 +181,8 @@ A log of how the game was built, in order: the raw material of its tutorial.
   to sounds; two music loops that fade when the scene changes.
 - **Learned:** because `Match` already announces everything, sound needed no
   change in any other script.
+- **Check:** by ear, and for long enough. We wrote this step without a sound card
+  and noticed much later that there was no music at all (see "Engine gaps").
 
 ## Step 11: the real art, and a board of tiles
 
@@ -328,7 +330,7 @@ to work around them came after step 15.
 
 | The game needs | What the engine does | In the game now | Suggestion |
 |---|---|---|---|
-| Music, and the sounds of the buttons | `play_music()`, `crossfade_to()` and the sounds of UI widgets only look among the sounds already loaded, and do nothing, without a message, when theirs is not. Nothing loads them. An `AudioSourceComponent` does load its sound | No music and no button sounds, only the sounds of the pieces. The engine's demo has no music either | Load the sound when it is asked for, and warn when the file is missing |
+| Music that goes on | `play_music()` and `crossfade_to()` play a track once, and there is no way to repeat it | The menu's music ends after 20 seconds, the game's after 26, and then it is silent | Repeat music by default, with `loop=False` for a track that should play once |
 
 ### Changed in the engine without asking first
 
@@ -344,6 +346,7 @@ Bugs fixed before the rule; the user can still decide otherwise.
 
 | Gap | Decision |
 |---|---|
+| No music and no button sounds: scripts and widgets could only play a sound that something else had loaded, and nothing said so | Fixed: they load it, and the log names one that cannot be played |
 | A script's 20 ms count the time other programs take too. With every core busy, the computer player was once stopped in the middle of a step of under 1 ms | Stays: the limit is there to keep the frame rate, so real time is what counts. `computer.py` ends its part of a frame with 10 ms to spare |
 | A script that was attached to an object and imported by another one existed twice, each with its own variables. The buttons and pieces told one copy of `pointer.py` where the mouse is, the object read the other, and the hand never showed | Changed: a script file is loaded once, however it is used |
 | Under a CRT effect with curved glass, the mouse cursor pointed beside what a click hit | Added: `genie.cursor.mode`. With `Sprite` the engine draws the cursor into the picture, and the effect bends it too |
