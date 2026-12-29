@@ -237,6 +237,55 @@ TEST_F(CoroutineManagerTest, StoppingAnUnknownOrFinishedIdIsANoOp) {
   EXPECT_EQ(mgr->running_count(), 0U);
 }
 
+// ── start() and stop() from inside a coroutine ─────────────────────────────
+
+TEST_F(CoroutineManagerTest, ACoroutineMayStartOthers) {
+  std::vector<int> log;
+  bool after = false;
+  auto starts_many = [](genie::coroutine_manager& mgr, std::vector<int>& log, bool& after) -> genie::coroutine {
+    co_await genie::wait_frames(1);
+    for (int i = 0; i < 100; ++i) // Enough to move the list of running ones.
+      mgr.start(count_to(log, 1));
+    co_await genie::wait_frames(1);
+    after = true;
+  };
+  mgr->start(starts_many(*mgr, log, after));
+
+  mgr->debug_step(0.0f);
+  EXPECT_EQ(mgr->running_count(), 101U);
+  EXPECT_TRUE(log.empty()); // Their first tick is the next one.
+
+  mgr->debug_step(0.0f);
+  EXPECT_TRUE(after);
+  EXPECT_EQ(log.size(), 100U);
+  EXPECT_EQ(mgr->running_count(), 0U);
+}
+
+TEST_F(CoroutineManagerTest, ACoroutineMayStopItselfAndOthers) {
+  std::vector<int> log;
+  std::vector<genie::coroutine_id> ids;
+  bool ran_on = false;
+  auto stops_all =
+      [](genie::coroutine_manager& mgr, std::vector<genie::coroutine_id>& ids, bool& ran_on) -> genie::coroutine {
+    co_await genie::wait_frames(1);
+    for (genie::coroutine_id id : ids)
+      mgr.stop(id);
+    ran_on = true;
+    co_await genie::wait_frames(1);
+    ADD_FAILURE() << "resumed after it was stopped";
+  };
+  ids.push_back(mgr->start(count_to(log, 5)));
+  ids.push_back(mgr->start(stops_all(*mgr, ids, ran_on)));
+  ids.push_back(mgr->start(count_to(log, 5)));
+
+  mgr->debug_step(0.0f);
+  EXPECT_TRUE(ran_on);
+  EXPECT_EQ(log.size(), 1U); // The first had its turn, the last did not.
+  EXPECT_EQ(mgr->running_count(), 0U);
+  mgr->debug_step(0.0f);
+  EXPECT_EQ(log.size(), 1U);
+}
+
 // ── Composition (nested co_await of another coroutine) ─────────────────────
 
 TEST_F(CoroutineManagerTest, ComposesNestedCoroutinesInOrder) {

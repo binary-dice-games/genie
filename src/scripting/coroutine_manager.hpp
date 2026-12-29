@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <memory>
 #include <vector>
 
 namespace bdg::genie {
@@ -81,6 +82,8 @@ class coroutine_manager : public bison::dynamic {
    *        first `yield return` before returning -- then, if still
    *        running, track it so future `tick()`/`debug_step()` calls
    *        resume it further.
+   *        Started from inside another coroutine, it is first resumed in
+   *        the tick after this one.
    * @param co  The coroutine to start (e.g. the result of calling a
    *            `coroutine`-returning function). Ownership moves in.
    * @return An id that can be passed to `stop()`/`is_running()`. The id
@@ -94,7 +97,8 @@ class coroutine_manager : public bison::dynamic {
   /// @brief Stop and destroy @p id's coroutine immediately, wherever it
   ///        was suspended (including inside any coroutine it was itself
   ///        `co_await`-ing). A no-op if @p id is unknown or already
-  ///        finished.
+  ///        finished. A coroutine that stops itself runs on to its next
+  ///        suspension point and is destroyed there.
   void stop(coroutine_id id);
 
   /// @brief Whether @p id refers to a coroutine that is still running (not
@@ -140,7 +144,8 @@ class coroutine_manager : public bison::dynamic {
     coroutine co;
   };
 
-  std::vector<running_entry> running_;
+  std::vector<std::shared_ptr<running_entry>> running_;
+  running_entry* stepping_ = nullptr; ///< The one step_all() is resuming.
   coroutine_id next_id_ = 1;
 
   std::chrono::steady_clock::time_point last_tick_;

@@ -60,9 +60,14 @@ bool coroutine_manager::ready_to_resume(coroutine& co, float dt) {
 }
 
 void coroutine_manager::step_all(float dt) {
-  for (std::size_t idx = 0; idx < running_.size();) {
-    coroutine& co = running_[idx].co;
-    bool ready = ready_to_resume(co, dt);
+  // A resumed body (or a wait_until predicate) may start() and stop()
+  // coroutines, itself included: walk a copy that keeps every entry alive.
+  const std::vector<std::shared_ptr<running_entry>> entries = running_;
+  running_entry* const outer = stepping_;
+  for (const std::shared_ptr<running_entry>& entry : entries) {
+    if (entry->co.done())
+      continue; // Stopped by an earlier one in this step.
+    coroutine& co = entry->co;
 
     // resume_step() rethrows a coroutine body's exception (see coroutine.hpp)
     // -- caught here, not swallowed, so a finished coroutine still gets
@@ -71,18 +76,17 @@ void coroutine_manager::step_all(float dt) {
     // a done()==true entry stuck in running_ forever (is_running() would
     // never report it as finished, running_count() would over-count).
     std::exception_ptr thrown;
-    if (ready) {
-      try {
+    stepping_ = entry.get();
+    try {
+      if (ready_to_resume(co, dt))
         co.resume_step();
-      } catch (...) {
-        thrown = std::current_exception();
-      }
+    } catch (...) {
+      thrown = std::current_exception();
     }
+    stepping_ = outer;
 
     if (co.done())
-      running_.erase(running_.begin() + static_cast<std::ptrdiff_t>(idx));
-    else
-      ++idx;
+      std::erase(running_, entry);
 
     if (thrown) {
       try {
@@ -101,18 +105,23 @@ coroutine_id coroutine_manager::start(coroutine co) {
   coroutine_id id = next_id_++;
   co.resume_step(); // Run synchronously up to the first suspension point.
   if (!co.done())
-    running_.push_back(running_entry{id, std::move(co)});
+    running_.push_back(std::make_shared<running_entry>(running_entry{id, std::move(co)}));
   return id;
 }
 
 void coroutine_manager::stop(coroutine_id id) {
-  auto it = std::find_if(running_.begin(), running_.end(), [&](const running_entry& e) { return e.id == id; });
-  if (it != running_.end())
-    running_.erase(it);
+  auto it = std::find_if(running_.begin(), running_.end(), [&](const auto& e) { return e->id == id; });
+  if (it == running_.end())
+    return;
+  const std::shared_ptr<running_entry> entry = *it;
+  running_.erase(it);
+  // One that stops itself is still executing: step_all() drops it afterwards.
+  if (entry.get() != stepping_)
+    entry->co = coroutine{};
 }
 
 bool coroutine_manager::is_running(coroutine_id id) const {
-  return std::any_of(running_.begin(), running_.end(), [&](const running_entry& e) { return e.id == id; });
+  return std::any_of(running_.begin(), running_.end(), [&](const auto& e) { return e->id == id; });
 }
 
 void coroutine_manager::reset_clock(float preroll_seconds) {
