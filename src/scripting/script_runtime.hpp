@@ -14,6 +14,7 @@
 #pragma once
 
 #include "src/config/game_time.hpp"
+#include "src/perf/memory_report.hpp"
 #include "src/scripting/script_vm.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -101,6 +102,12 @@ class script_runtime {
 
   /// @brief The Python heap's size (0 before the first script ran).
   int64_t heap_bytes() const;
+
+  /// @brief Appends what scripting holds, for the performance panel's memory
+  ///        report: the Python heap, the engine-side data of each script's
+  ///        instances and the runtime's own tables (the last two estimated).
+  ///        Objects that scripts spawned belong to their scene, not to this.
+  void memory_usage(std::vector<perf::memory_item>& out) const;
 
   /// @brief Reconcile instances with the scene tree, then on_start/on_tick.
   void tick(float dt);

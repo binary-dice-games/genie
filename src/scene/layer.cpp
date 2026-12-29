@@ -463,8 +463,13 @@ sprite_item layer::surfaced_item(std::uint32_t index, asset_manager& assets, con
     item_placement now = read_placement(obj);
     read_order(now);
     std::string what = difference(placement(index), now);
-    if (what.empty())
+    if (what.empty()) {
       what = difference(surface, read_surface(obj, assets, view));
+      // The loader thread may have published an atlas between the two reads;
+      // the next draw reads the surface again, so nothing was forgotten.
+      if (atlas_asset::started_load_count() != atlas_loads_)
+        what.clear();
+    }
     if (!what.empty())
       throw std::logic_error("layer: the kept sprite of \"" + obj.get_as<std::string>("name"_key, "") +
           "\" is out of date: " + what + " changed without component::note_field_write()");

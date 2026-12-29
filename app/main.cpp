@@ -438,6 +438,12 @@ app::app_client_options client_options(const prepared& p) {
   return out;
 }
 
+/// Client and server share this process, so RPC needs no bytes.
+bison::rmi::shared::serializer_ptr rpc_serializer() {
+  static const auto instance = std::make_shared<bison::rmi::shared::null_serializer>();
+  return instance;
+}
+
 #ifdef __EMSCRIPTEN__
 // ── Browser build (spec/20_webassembly/DESIGN.md section 2) ──
 //
@@ -461,7 +467,7 @@ void start_client(browser_app* a) {
   a->started = true;
   a->client_thread = std::thread([a, opts = client_options(a->start)] {
     try {
-      app::app_client client{a->transport.connect(), opts, [a] { return a->server->should_quit(); }};
+      app::app_client client{a->transport.connect(), opts, [a] { return a->server->should_quit(); }, rpc_serializer()};
       client.run();
     } catch (const app::app_error& e) {
       std::cerr << "[genie] " << e.what() << "\n";
@@ -523,7 +529,7 @@ int run_in_browser(prepared p) {
   auto* a = new browser_app; // lives for the rest of the page
   auto rp = make_renderer(p.options, p.title);
   auto* gpu = rp.gpu;
-  a->server = std::make_unique<genie::server>(a->transport, std::move(rp.renderer));
+  a->server = std::make_unique<genie::server>(a->transport, std::move(rp.renderer), rpc_serializer());
   a->server->set_project(p.project);
   a->server->set_editor_mode(p.options.mode == app::app_mode::editor);
   a->server->set_quit_handler([gpu] { gpu->request_close(); });
@@ -602,7 +608,7 @@ int run(int argc, char** argv) {
   genie::deferred_capable_renderer* gpu = rp.gpu;
   wish::renderer* renderer = rp.renderer.get();
   bison::rmi::transport::memory_server_transport transport;
-  genie::server server{transport, std::move(rp.renderer)};
+  genie::server server{transport, std::move(rp.renderer), rpc_serializer()};
   server.set_project(p.project, layout().asset_processor);
   server.set_editor_mode(o.mode == app::app_mode::editor);
   server.set_import_on_open(o.mode == app::app_mode::editor && o.rebake);
@@ -684,7 +690,7 @@ int run(int argc, char** argv) {
 
   // ── Client half: opens the scene and the shell over RMI ──
   try {
-    app::app_client client{transport.connect(), client_options(p), should_quit};
+    app::app_client client{transport.connect(), client_options(p), should_quit, rpc_serializer()};
     client.run();
   } catch (const app::app_error& e) {
     std::cerr << "[genie] " << e.what() << "\n";

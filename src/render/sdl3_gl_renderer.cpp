@@ -17,6 +17,7 @@
 #include "src/imgui/genie_ui_renderer.hpp"
 #include "src/render/gl_gbuffer_shaders.hpp"
 #include "src/render/png_encode.hpp"
+#include "src/perf/memory_report.hpp"
 #include "src/render/perf_backend.hpp"
 
 #include <imgui_impl_opengl3.h>
@@ -1185,6 +1186,7 @@ void sdl3_gl_renderer::destroy_dynamic_texture(gpu_dynamic_texture tex) {
   if (!gl_tex)
     return;
   dynamic_texture_dims_.erase(gl_tex);
+  perf::memory_monitor::instance().forget(tex);
   glDeleteTextures(1, &gl_tex);
 }
 

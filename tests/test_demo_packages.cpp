@@ -10,9 +10,9 @@
  *    catalog; a second build writes no package.
  *  - Per native backend: `tilemap` (linked to `tilesets`) and `audio`
  *    (linked to `ambience`) load from the packages and render like the
- *    loose files. Both scenes are nearly still; under load a few idle
- *    animation pixels still drift with wall-clock time, so under 1% of the
- *    pixels may differ.
+ *    loose files. Once their camera has settled both scenes are nearly
+ *    still; a few idle animation pixels still drift with wall-clock time, so
+ *    under 1% of the pixels may differ.
  *
  * A backend this environment cannot open makes the app exit with code 4;
  * that case is skipped.
@@ -107,15 +107,20 @@ struct image {
   std::vector<uint8_t> rgba;
 };
 
+/// The frame compared: the camera eases to its place in about the first 30,
+/// and until then a faster run shows the scene a few pixels off.
+constexpr int kSettledFrame = 120;
+
 /// Renders @p scene of @p project; false (with @p why) when the backend is
 /// unavailable here.
 bool render(const fs::path& project, const std::string& renderer, const std::string& scene, image& out,
             std::string& why) {
   const fs::path png = project.parent_path() / (project.filename().string() + "_" + scene + ".png");
   fs::remove(png);
-  const auto r = run_genie("--project=\"" + project.string() + "\" --mode=game --renderer=" + renderer +
-          " --scene=scenes/" + scene + ".scene --exit_after_frames=30 --rebake=false --screenshot=\"" +
-          png.string() + "\"",
+  const auto r = run_genie(
+      "--project=\"" + project.string() + "\" --mode=game --renderer=" + renderer + " --scene=scenes/" + scene +
+          ".scene --max_fps=60 --exit_after_frames=" + std::to_string(kSettledFrame) +
+          " --rebake=false --screenshot=\"" + png.string() + "\"",
       project.parent_path() / (project.filename().string() + "_" + scene + ".log"));
   if (r.code == 4) {
     why = renderer + " unavailable here (exit 4)";

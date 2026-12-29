@@ -444,9 +444,23 @@ TEST_F(PackageManagerBuildTest, ASecondBuildWhileRunningIsRefusedAndCancelKeepsT
   const std::string catalog = dir.read("build/packages/catalog.json");
   dir.write("resources/level/tree.ttf", "changed");
   finished.reset();
+  // The build stays in its bake until the file "go" exists, so it is still
+  // running when it is refused a second start and cancelled.
+  const std::filesystem::path go = dir.path / "go";
+#ifdef _WIN32
+  dir.write(
+      "bake.cmd",
+      "@echo off\n:wait\nif exist \"" + go.string() + "\" exit /b 0\nping -n 2 127.0.0.1 >nul\ngoto wait\n");
+  pm->set_processor(dir.path / "bake.cmd");
+#else
+  dir.write("bake.sh", "#!/bin/sh\nuntil [ -e \"" + go.string() + "\" ]; do sleep 0.01; done\n");
+  std::filesystem::permissions(dir.path / "bake.sh", std::filesystem::perms::owner_all);
+  pm->set_processor(dir.path / "bake.sh");
+#endif
   pm->build(false, false);
   EXPECT_THROW(pm->build(false, false), std::runtime_error);
   pm->cancel_build();
+  dir.write("go", "");
   finish();
   ASSERT_TRUE(finished);
   EXPECT_EQ(finished->get_as<std::string>("state"_key, std::string{}), "cancelled");

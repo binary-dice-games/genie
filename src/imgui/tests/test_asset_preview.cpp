@@ -469,7 +469,7 @@ TEST_P(AssetPreviewTest, EveryDemoEffectAndShaderHasItsOwnThumbnail) {
     GTEST_SKIP() << "demo project not baked";
   for (const char* dir : {"postfx", "shaders"})
     std::filesystem::copy(demo / dir, gs_->resource_dir / dir, std::filesystem::copy_options::recursive);
-  gs_->asset_manager->set_source_dir(std::filesystem::path{GENIE_DEMO_ASSETS});
+  gs_->asset_manager->set_source_dir(std::filesystem::path(GENIE_DEMO_ASSETS));
   std::vector<std::string> paths;
   for (const auto& entry : std::filesystem::recursive_directory_iterator(gs_->resource_dir)) {
     const std::string path = entry.path().lexically_relative(gs_->resource_dir).generic_string();

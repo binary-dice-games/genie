@@ -171,6 +171,7 @@ struct ui_manager::scene_panels {
   std::unordered_map<std::uint32_t, std::uint32_t> last_focus;          ///< Panel -> widget.
   std::unordered_map<std::uint32_t, panel_anim> anims;                  ///< Running transitions.
   std::unordered_map<std::uint32_t, object*> objects; ///< By id, refreshed by sync_panels().
+  std::unordered_map<std::uint32_t, object*> previous; ///< sync_panels()'s scratch.
   std::vector<object*> ordered;                        ///< The same, in tree order.
 
   object* find(std::uint32_t id) const {

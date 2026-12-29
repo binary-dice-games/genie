@@ -48,6 +48,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -893,8 +894,7 @@ class L10n(Behaviour):
 )");
   auto obj = add_object("A", 0, 0, {"scripts/l10n.py"});
   frames(1);
-  events_->dispatch(); // delivers language_changed
-  frames(1);
+  frames(1); // delivers language_changed
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(var<std::string>(*obj, "hello"), "Hello Ana");
   EXPECT_EQ(var<std::string>(*obj, "plain"), "not a key");
@@ -904,6 +904,62 @@ class L10n(Behaviour):
   EXPECT_EQ(var<std::string>(*obj, "hola"), "Hola Ana");
   EXPECT_EQ(var<std::string>(*obj, "moneda"), "1 moneda");
   EXPECT_EQ(var<std::string>(*obj, "changed"), "es");
+}
+
+TEST_F(ScriptManagerTest, GarbageOfTicksIsCollected) {
+  write("scripts/litter.py", R"(
+from genie import Behaviour, vec3
+class Litter(Behaviour):
+    def on_tick(self, dt):
+        for i in range(50):
+            p = self.object.pose.position + vec3(i, i, 0)
+            self.label = 'at ' + str(p.x) + ', ' + str(p.y)
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/litter.py"});
+  frames(50);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  auto vm = scripts_->runtime()->vm();
+  ASSERT_NE(vm, nullptr);
+  vm->collect_garbage();
+  const auto live = vm->heap_bytes();
+  const auto allowed = live + std::max(genie::script_vm::kMinGcGrowth, live / 2) + (1 << 19);
+  std::int64_t peak = 0;
+  for (int i = 0; i < 600; ++i) {
+    frames(1);
+    peak = std::max(peak, vm->heap_bytes());
+  }
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_LE(peak, allowed);
+}
+
+TEST_F(ScriptManagerTest, MemoryUsageCoversTheHeapAndEachScript) {
+  write("scripts/big.py", R"(
+from genie import Behaviour
+class Big(Behaviour):
+    def on_create(self):
+        self.text = 'x' * 100000
+)");
+  auto a = add_object("A", 0, 0, {"scripts/big.py"});
+  auto b = add_object("B", 0, 0, {"scripts/big.py"});
+  frames(2);
+  ASSERT_EQ(slot_state(*a), "ok") << slot_error(*a);
+  std::vector<genie::perf::memory_item> items;
+  scripts_->runtime()->memory_usage(items);
+  auto find = [&](const std::string& name) {
+    return std::find_if(items.begin(), items.end(), [&](const auto& i) { return i.name == name; });
+  };
+  for (const auto& i : items) {
+    EXPECT_EQ(i.category, genie::perf::memory_category::scripts) << i.name;
+    EXPECT_EQ(i.domain, genie::perf::memory_domain::system) << i.name;
+  }
+  auto heap = find("Python heap");
+  ASSERT_NE(heap, items.end());
+  EXPECT_GT(heap->bytes, static_cast<uint64_t>(scripts_->runtime()->heap_bytes())) << "block headers count too";
+  auto script = find("scripts/big.py");
+  ASSERT_NE(script, items.end());
+  EXPECT_EQ(script->detail, "2 instances");
+  EXPECT_GE(script->bytes, 200000u) << "the state published for the Inspector";
+  EXPECT_NE(find("Object index"), items.end());
 }
 
 TEST_F(ScriptManagerTest, RefToDestroyedObjectIsDead) {
@@ -1359,19 +1415,29 @@ class Path(Behaviour):
 
 // bake_async(): the grid arrives on a later frame; find_path() works once
 // bake_pending() is false (spec/59_main_loop_performance DESIGN 8).
-TEST_F(ScriptManagerTest, AsyncNavBakeArrivesOnALaterFrame) {
+TEST_F(ScriptManagerTest, AsyncNavBakeIsUsableOnceItIsNoLongerPending) {
   write("scripts/async_bake.py", R"(
 import genie
 from genie import Behaviour
 class Bake(Behaviour):
     def on_start(self):
+        self.before = self.find()
         genie.nav.bake_async(self.scene)
-        self.found = genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0).found
+        self.found = False
+        self.early = False
         self.ready = False
+    def find(self):
+        return genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0).found
     def on_tick(self, dt):
-        if not self.ready and not genie.nav.bake_pending(self.scene):
+        if self.ready:
+            return
+        # In this order: the bake may arrive between the two calls.
+        found = self.find()
+        if genie.nav.bake_pending(self.scene):
+            self.early = self.early or found
+        else:
             self.ready = True
-            self.found = genie.nav.find_path(self.scene, 0.0, 0.0, 64.0, 0.0).found
+            self.found = self.find()
 )");
   for (float y : {-64.0f, 64.0f}) {
     auto wall = add_object(y < 0 ? "Top" : "Bottom", 32.0f, y);
@@ -1387,12 +1453,13 @@ class Bake(Behaviour):
   auto obj = add_object("A", 0, 0, {"scripts/async_bake.py"});
   frames(1);
   ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
-  EXPECT_FALSE(var<bool>(*obj, "found", true)) << "not baked yet in on_start";
+  EXPECT_FALSE(var<bool>(*obj, "before", true)) << "nothing is baked yet";
   for (int i = 0; i < 200 && !var<bool>(*obj, "ready"); ++i) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
     frames(1);
   }
   ASSERT_TRUE(var<bool>(*obj, "ready"));
+  EXPECT_FALSE(var<bool>(*obj, "early", true)) << "a pending bake answers no search";
   EXPECT_TRUE(var<bool>(*obj, "found"));
 }
 

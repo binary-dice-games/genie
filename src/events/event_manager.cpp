@@ -2,9 +2,12 @@
 /// @file event_manager.cpp
 /// @brief Registers and implements the pub/sub notification hub.
 #include "src/events/event_manager.hpp"
+#include "src/logging/genie_log.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <iterator>
+#include <string>
 #include <utility>
 
 namespace bdg::genie {
@@ -20,7 +23,26 @@ event_manager_ptr event_manager::instantiate() {
 event_manager::event_manager(dynamic&& base) : dynamic(std::move(base)) {}
 
 void event_manager::send(key_t channel, key_t source_id, dynamic_ptr params) {
-  pending_.wlock()->push_back(event{channel, source_id, std::move(params)});
+  std::vector<event> dropped; // destroyed after the lock is released
+  {
+    auto lk = pending_.wlock();
+    if (lk->size() >= kMaxPending) {
+      const auto half = lk->begin() + static_cast<std::ptrdiff_t>(kMaxPending / 2);
+      dropped.assign(std::make_move_iterator(lk->begin()), std::make_move_iterator(half));
+      lk->erase(lk->begin(), half);
+    }
+    lk->push_back(event{channel, source_id, std::move(params)});
+  }
+  if (!dropped.empty()) {
+    const auto name = lookup_registered_key_name(dropped.front().channel.id);
+    log_warning(kLogScene, "dropped " + std::to_string(dropped.size()) + " undelivered events; the oldest is on '" +
+                                (name ? std::string{*name} : std::to_string(dropped.front().channel.id)) +
+                                "', which nothing dispatches");
+  }
+}
+
+std::size_t event_manager::pending_count() const {
+  return pending_.rlock()->size();
 }
 
 subscription_id event_manager::subscribe(key_t channel, event_handler handler) {

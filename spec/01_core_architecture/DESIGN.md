@@ -39,7 +39,9 @@ code the rest of the way to this target architecture.
   `genie::client` (extends `wish::client`: the application logic),
   connected over any bison transport. The `genie` app runs both in one
   process over `memory_transport`, the layout wish's own single-binary apps
-  use. The client
+  use, and gives both bison's `null_serializer`: calls take the same path as
+  from a remote client, but are not encoded
+  ([spec/70_rpc_performance](../70_rpc_performance/REPORT.md)). The client
   links no engine code and reaches engine state only with RMI calls, in
   wish's style: it `instantiate()`s scene objects, components and
   assets on the server, `set()`s their fields, `call()`s their bison

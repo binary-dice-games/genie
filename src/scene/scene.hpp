@@ -10,6 +10,7 @@
 #include "src/scene/layer.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -288,12 +289,18 @@ class scene : public bison::cloneable_dynamic<scene> {
   const std::string& source_path() const { return source_path_; }
   void set_source_path(std::string path) { source_path_ = std::move(path); }
 
+  /// @brief A number no other scene of this process has or had: the key for
+  ///        state kept about a scene elsewhere (its address can be reused).
+  std::uint64_t serial() const { return serial_; }
+
  private:
   std::unordered_map<bison::key_t, object*, bison::key_t, bison::key_t> object_index_;
   std::uint64_t indexed_generation_ = 0;
   std::uint64_t index_rebuilds_ = 0;
   sprite_sync_stamp sprite_sync_seen_;
   std::string source_path_;
+  const std::uint64_t serial_ = next_serial();
+  static std::uint64_t next_serial();
 };
 
 /**

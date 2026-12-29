@@ -588,6 +588,8 @@ already drawn is not seen until something else marks it. An object's
 With `GENIE_CHECK_SPRITE_ITEMS=1` (set for the tests by CTest) every kept
 item is compared with one read anew as it is drawn, and a difference throws,
 naming the object and the field. Use it when a sprite does not follow a change.
+Differences are ignored while an atlas load is being published: the next draw
+reads the surface again.
 
 ## Text
 

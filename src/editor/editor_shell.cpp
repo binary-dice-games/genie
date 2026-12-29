@@ -1769,8 +1769,10 @@ void editor_shell::sync_dialog_selection(context& gs) {
 void editor_shell::close_dialog() {
   if (dialog_root_.empty())
     return;
-  for (auto& id : dialog_ids_)
+  for (auto& id : dialog_ids_) {
     actions_.erase(std::stoull(id));
+    ctx().objects.erase(static_cast<hash_t>(std::stoull(id)));
+  }
   dialog_ids_.clear();
   remove_objects_at(dialog_root_);
   dialog_root_.clear();
@@ -1844,8 +1846,10 @@ void editor_shell::open_prompt(const std::string& json, const std::vector<std::p
 void editor_shell::close_prompt() {
   if (prompt_root_.empty())
     return;
-  for (auto id : prompt_ids_)
+  for (auto id : prompt_ids_) {
     actions_.erase(id);
+    ctx().objects.erase(static_cast<hash_t>(id));
+  }
   prompt_ids_.clear();
   remove_objects_at(prompt_root_);
   prompt_root_.clear();

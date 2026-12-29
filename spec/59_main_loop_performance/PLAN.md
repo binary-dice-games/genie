@@ -281,7 +281,7 @@ paths. `bake_pending()` and `wait_bake()` were added for scripts and tests.
 
 **Result:** `test_nav_manager.cpp` NavAsyncBakeTest (5 tests);
 `test_nav_grid.cpp` NavGridRegions.LabelsPartitionCellsLikeAFloodFill;
-`test_script_manager.cpp` AsyncNavBakeArrivesOnALaterFrame. All 26
+`test_script_manager.cpp` AsyncNavBakeIsUsableOnceItIsNoLongerPending. All 26
 synchronous bakes of the nav_manager suite hash identical before and after
 the split (a temporary per-cell dump); paths match the original code (the
 A/B program of step 10). Bake-equivalent 1024²: 628 → 306 ms, and none of

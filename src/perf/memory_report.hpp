@@ -77,6 +77,9 @@ class memory_monitor {
 
   /// @brief Say what an otherwise anonymous resource (@p handle) holds.
   void label(const void* handle, memory_category category, std::string name);
+  /// @brief Drop @p handle's label: call when the resource is destroyed (a
+  ///        later resource can get the same handle). No-op when unlabelled.
+  void forget(const void* handle);
   /// @brief The label of @p handle, or {other, ""}.
   std::pair<memory_category, std::string> label_of(const void* handle) const;
 

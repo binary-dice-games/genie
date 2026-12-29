@@ -75,6 +75,11 @@ Session-scoped singleton, empty-fields prototype (like `asset_manager`/
   in the queue until a matching `dispatch()` call comes along. Calling
   `dispatch()` with no argument drains and delivers everything at once.
 
+  **Every channel needs a dispatch point.** An event nothing dispatches stays
+  queued. As a safety net `send()` keeps at most `kMaxPending` events: past it
+  the oldest half is dropped with a warning that names the oldest one's
+  channel.
+
 Subscriber storage is a second, independent lock
 (`bison::synchronized<std::unordered_map<hash_t, std::vector<subscriber>>>`
 keyed by channel id), kept separate from the pending-event queue's lock so
