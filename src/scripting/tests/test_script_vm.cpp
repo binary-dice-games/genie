@@ -9,6 +9,7 @@
 #include <chrono>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -497,6 +498,54 @@ TEST(Sandbox, SurfaceMatchesSnapshot) {
       "unicodedata",
       "vmath"};
   EXPECT_EQ(vm->module_names(), modules);
+}
+
+// ── Failed modules ───────────────────────────────────────────────────────────
+
+TEST(ScriptVmModules, AFailedImportRunsAgainAndTheOthersStay) {
+  std::map<std::string, std::string> files;
+  for (const char* name : {"m", "f", "t", "c", "h", "p", "w", "g"})
+    files[name] = "raise ValueError('boom')\n";
+  auto vm = script_vm::create({}, [&](const std::string& name) -> std::optional<std::string> {
+    auto it = files.find(name);
+    return it == files.end() ? std::nullopt : std::optional{it->second};
+  });
+  const std::vector<std::string> built_in = vm->module_names();
+  for (int round = 0; round < 2; ++round) {
+    for (const auto& [name, source] : files) {
+      const auto r = vm->exec("import " + name, "t.py");
+      EXPECT_FALSE(r.ok) << name;
+      EXPECT_NE(r.error.find("boom"), std::string::npos) << name << ": " << r.error;
+      EXPECT_FALSE(vm->has_module(name));
+    }
+  }
+  for (auto& [name, source] : files) {
+    source = "name = __name__\n";
+    ASSERT_TRUE(vm->exec("import " + name, "t.py").ok) << name;
+  }
+  vm->collect_garbage();
+  for (const auto& [name, source] : files) {
+    std::string out;
+    ASSERT_TRUE(vm->eval_str(name + ".name", out).ok) << name;
+    EXPECT_EQ(out, name);
+  }
+  const std::vector<std::string> now = vm->module_names();
+  for (const std::string& name : built_in)
+    EXPECT_NE(std::find(now.begin(), now.end(), name), now.end()) << name;
+}
+
+TEST(ScriptVmModules, AModuleThatFailsKeepsTheClassesItMadeUsable) {
+  auto vm = script_vm::create({}, [](const std::string&) -> std::optional<std::string> {
+    return "import math\nvalue = 3\nclass Kept:\n    def get(self):\n        return value\n"
+           "math.kept = Kept\nraise ValueError()\n";
+  });
+  EXPECT_FALSE(vm->exec("import broken", "t.py").ok);
+  vm->collect_garbage();
+  ASSERT_TRUE(vm->exec("import math", "t.py").ok);
+  std::string out;
+  const auto r = vm->eval_str("math.kept().get()", out);
+  ASSERT_TRUE(r.ok) << r.error;
+  EXPECT_EQ(out, "3");
 }
 
 // ── Loading and slow engine work ─────────────────────────────────────────────

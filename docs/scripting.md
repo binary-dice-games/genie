@@ -55,6 +55,28 @@ An object can run several scripts: each is a slot of its one
 **Add Script**; each slot's icon buttons open, enable/disable (eye), reorder
 and remove it.
 
+### Sharing code and values
+
+A script can import another one by its path: `scripts/chess/pointer.py` is
+`import scripts.chess.pointer`, or `from . import`-style from its own folder:
+`from .pointer import enter`. A script file is loaded once, also when objects
+have it as a component. So a value at the top of the file is the same for
+every script that imports it and for every object that has it:
+
+```python
+# scripts/hover.py, also a component of one object
+over = []                        # other scripts do hover.over.append(...)
+
+class Hover(Behaviour):
+    def on_tick(self, dt):
+        genie.cursor.set('cursors/hand.cursor' if over else 'cursors/arrow.cursor')
+```
+
+These values outlive a scene; clear them in `on_create` if they should not.
+Saving the script while the game runs loads the file again, which starts them
+anew. A script used only through `import` is not reloaded until the game
+restarts.
+
 ### Parameter attributes
 
 Declare a parameter with `Param(default, ...)` to choose how the Inspector

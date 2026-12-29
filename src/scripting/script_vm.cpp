@@ -170,20 +170,6 @@ std::vector<std::string> to_vector(const char* const (&items)[N]) {
   return std::vector<std::string>(std::begin(items), std::end(items));
 }
 
-bool valid_module_path(std::string_view path) {
-  if (path.empty() || path.size() > 63) {
-    return false;
-  }
-  for (char c : path) {
-    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-        (c >= '0' && c <= '9') || c == '_' || c == '.';
-    if (!ok) {
-      return false;
-    }
-  }
-  return path.front() != '.' && path.back() != '.';
-}
-
 py_GlobalRef module_ref(std::string_view module) {
   std::string name{module};
   if (py_GlobalRef existing = py_getmodule(name.c_str())) {
@@ -219,13 +205,17 @@ struct script_vm_hooks {
     std::replace(p.begin(), p.end(), '\\', '.');
     // `pkg/__init__.py` reaches the resolver as "pkg.__init__": it decides
     // whether `pkg` is a package of script assets.
-    if (!valid_module_path(p)) {
+    if (!script_vm::valid_module_name(p)) {
       return nullptr;
     }
     std::optional<std::string> source = vm->resolver_(p);
     if (!source || source->size() > vm->limits_.max_source_bytes) {
       return nullptr;
     }
+    constexpr std::string_view init = ".__init__";
+    if (p.size() > init.size() && p.ends_with(init))
+      p.resize(p.size() - init.size());
+    vm->unfinished_imports_.insert(p);
     auto* buffer = static_cast<char*>(py_malloc(source->size() + 1));
     std::copy(source->begin(), source->end(), buffer);
     buffer[source->size()] = '\0';
@@ -282,12 +272,16 @@ struct script_vm_hooks {
         genie_pk_force_timeout();
       }
     }
-#if GENIE_ENABLE_SCRIPT_DEBUGGER
-    if (script_vm* vm = g_vms[index]; vm != nullptr && vm->debug_hook_) {
-      vm->debug_hook_->on_trace(frame, static_cast<int>(event));
+    script_vm* vm = g_vms[index];
+    if (vm == nullptr)
+      return;
+    if (event == TRACE_EVENT_POP && !vm->unfinished_imports_.empty() && !py_checkexc()) {
+      if (const char* module = genie_pk_module_of_code(frame))
+        vm->unfinished_imports_.erase(module);
     }
-#else
-    (void)frame;
+#if GENIE_ENABLE_SCRIPT_DEBUGGER
+    if (vm->debug_hook_)
+      vm->debug_hook_->on_trace(frame, static_cast<int>(event));
 #endif
   }
 };
@@ -297,6 +291,20 @@ struct script_vm_hooks {
 const std::vector<std::string>& script_vm::allowed_modules() {
   static const std::vector<std::string> names = to_vector(kAllowedModules);
   return names;
+}
+
+bool script_vm::valid_module_name(std::string_view path) {
+  if (path.empty() || path.size() > 63) {
+    return false;
+  }
+  for (char c : path) {
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '_' || c == '.';
+    if (!ok) {
+      return false;
+    }
+  }
+  return path.front() != '.' && path.back() != '.';
 }
 
 script_vm::script_vm(int index, const script_limits& limits)
@@ -400,7 +408,7 @@ script_result script_vm::exec(
         "script source exceeds " + std::to_string(limits_.max_source_bytes) +
             " bytes"};
   }
-  if (module != "__main__" && !valid_module_path(module)) {
+  if (module != "__main__" && !script_vm::valid_module_name(module)) {
     return {false, false, "invalid module name '" + std::string{module} + "'"};
   }
   entry e(*this, b);
@@ -411,6 +419,52 @@ script_result script_vm::exec(
     return e.take_error();
   }
   return {};
+}
+
+script_result script_vm::reload(
+    std::string_view source,
+    std::string_view filename,
+    std::string_view module) {
+  if (source.size() > limits_.max_source_bytes) {
+    return {false, false, "script source exceeds " + std::to_string(limits_.max_source_bytes) + " bytes"};
+  }
+  entry e(*this, budget::load);
+  std::string src{source};
+  std::string file{filename};
+  std::string name{module};
+  const bool existed = py_getmodule(name.c_str()) != nullptr;
+  py_GlobalRef mod = module_ref(module);
+  // The old content waits in a scratch module, where the garbage collector
+  // sees it, until the new one ran.
+  const auto copy = [](py_Name name, py_Ref value, void* to) {
+    py_setdict(static_cast<py_Ref>(to), name, value);
+    return true;
+  };
+  py_GlobalRef old = module_ref("_genie_reload");
+  py_cleardict(old);
+  py_applydict(mod, copy, old);
+  py_cleardict(mod);
+  for (const char* kept : {"__name__", "__package__"}) {
+    if (py_ItemRef value = py_getdict(old, py_name(kept)))
+      py_setdict(mod, py_name(kept), value);
+  }
+  script_result result;
+  if (!py_exec(src.c_str(), file.c_str(), EXEC_MODE, mod)) {
+    result = e.take_error();
+    if (existed) {
+      py_cleardict(mod);
+      py_applydict(old, copy, mod);
+    } else {
+      genie_pk_forget_module(name.c_str());
+    }
+  }
+  py_cleardict(old);
+  return result;
+}
+
+bool script_vm::has_module(std::string_view module) {
+  entry e(*this);
+  return py_getmodule(std::string{module}.c_str()) != nullptr;
 }
 
 script_result script_vm::eval_str(
@@ -674,6 +728,11 @@ script_vm::entry::~entry() {
   if (outermost_) {
     py_watchdog_end();
     g_deadline_ns[vm_.index_] = 0;
+    // No code runs any more, so these imports failed: the next one has to run
+    // the file again and report its error, not find a half-filled module.
+    for (const std::string& name : vm_.unfinished_imports_)
+      genie_pk_forget_module(name.c_str());
+    vm_.unfinished_imports_.clear();
     if (budget_ != budget::load)
       vm_.frame_used_ms_ +=
           static_cast<double>(steady_ns() - vm_.entry_start_ns_) / 1e6;

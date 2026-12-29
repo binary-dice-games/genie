@@ -9,6 +9,7 @@
 #include "pocketpy/interpreter/vm.h"
 #include "pocketpy/pocketpy.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define GENIE_MAX_DENIED 128
@@ -151,4 +152,60 @@ void genie_pk_for_each_module(
     void* ctx) {
   visit_ctx v = {fn, ctx};
   walk_modules(&pk_current_vm->modules, visit_module, &v);
+}
+
+const char* genie_pk_module_of_code(const struct py_Frame* frame) {
+  /* py_exec() runs a module's code with no locals; a function's frame keeps
+     its locals on the stack, exec() and eval() pass theirs. */
+  if (!frame->is_locals_special || !py_isnil(frame->locals) || frame->globals != frame->module)
+    return NULL;
+  return ((py_ModuleInfo*)py_touserdata(frame->module))->path->data;
+}
+
+/* The link to the entry of `path`, or to where it would go. */
+static BinTree** module_link(const char* path) {
+  /* The root entry is part of the VM and has an empty name. */
+  BinTree** link = &pk_current_vm->modules.right;
+  while (*link != NULL) {
+    int cmp = strcmp(path, (const char*)(*link)->key);
+    if (cmp == 0)
+      break;
+    link = cmp < 0 ? &(*link)->left : &(*link)->right;
+  }
+  return link;
+}
+
+void genie_pk_forget_module(const char* path) {
+  BinTree** link = module_link(path);
+  BinTree* node = *link;
+  if (node == NULL)
+    return;
+  /* Unlink the entry by moving links only: its address must not change. */
+  if (node->left == NULL) {
+    *link = node->right;
+  } else if (node->right == NULL) {
+    *link = node->left;
+  } else {
+    BinTree** next_link = &node->right;
+    while ((*next_link)->left != NULL)
+      next_link = &(*next_link)->left;
+    BinTree* next = *next_link;
+    *next_link = next->right;
+    next->left = node->left;
+    next->right = node->right;
+    *link = next;
+  }
+  node->left = NULL;
+  node->right = NULL;
+  /* '#' cannot be part of a module name. The module owns the key. */
+  char name[96];
+  int n = 0;
+  do {
+    snprintf(name, sizeof(name), "%.63s#%d", path, n++);
+  } while (*module_link(name) != NULL);
+  py_ModuleInfo* info = (py_ModuleInfo*)py_touserdata(&node->value);
+  c11_string__delete(info->path);
+  info->path = c11_string__new(name);
+  node->key = info->path->data;
+  *module_link(name) = node;
 }

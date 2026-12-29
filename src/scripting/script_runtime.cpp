@@ -348,6 +348,9 @@ struct script_runtime::impl
   bool vm_failed = false;
 
   std::map<std::string, std::shared_ptr<module_rec>> modules;
+  /// Revision of each script file when its module was loaded, by `import` or
+  /// for an object.
+  std::map<std::string, std::int32_t> imported_revisions;
   std::map<inst_key, std::shared_ptr<instance_rec>> instances;
   std::unordered_map<std::uint32_t, std::weak_ptr<instance_rec>> by_key;
   std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>>
@@ -1137,6 +1140,11 @@ struct script_runtime::impl
 
   /// `import a.b` -> script asset "a/b.py"; packages are directories.
   std::optional<std::string> resolve_import(const std::string& dotted) {
+    // module_for() finds the module again when an object uses the script.
+    const auto source_of = [this](const std::shared_ptr<script_asset>& a, const std::string& file) {
+      imported_revisions[file] = a->revision();
+      return a->source();
+    };
     std::string path = dotted;
     std::replace(path.begin(), path.end(), '.', '/');
     const std::string init = "/__init__";
@@ -1144,7 +1152,7 @@ struct script_runtime::impl
         path.compare(path.size() - init.size(), init.size(), init) == 0) {
       std::string dir = path.substr(0, path.size() - init.size());
       if (auto a = acquire(dir + "/__init__.py", nullptr))
-        return a->source();
+        return source_of(a, dir + "/__init__.py");
       if (svc.assets) {
         try {
           if (vfs::is_directory(svc.assets->file_path(dir)))
@@ -1155,8 +1163,34 @@ struct script_runtime::impl
       return std::nullopt;
     }
     if (auto a = acquire(path + ".py", nullptr))
-      return a->source();
+      return source_of(a, path + ".py");
     return std::nullopt;
+  }
+
+  /**
+   * @brief The module of script asset @p path: the one `import` uses, so a
+   *        script is one module whoever loads it first.
+   *
+   * A script that no import statement reaches gets a private name: its path
+   * is not made of identifiers, is too long, or hides behind a built-in
+   * module, or it is a package's `__init__.py`.
+   */
+  std::string module_name_for(const std::string& path) {
+    char hidden[32];
+    std::snprintf(hidden, sizeof(hidden), "_script_%08x", key_t{path}.id);
+    constexpr std::string_view suffix = ".py";
+    if (!path.ends_with(suffix) || path.ends_with("__init__.py"))
+      return hidden;
+    std::string name = path.substr(0, path.size() - suffix.size());
+    if (name.find('.') != std::string::npos)
+      return hidden;
+    std::replace(name.begin(), name.end(), '/', '.');
+    const auto& allowed = script_vm::allowed_modules();
+    if (!script_vm::valid_module_name(name) || std::find(allowed.begin(), allowed.end(), name) != allowed.end())
+      return hidden;
+    if (vm->has_module(name) && imported_revisions.count(path) == 0)
+      return hidden; // a package directory, or a module the sandbox emptied
+    return name;
   }
 
   // ── modules and classes ──────────────────────────────────────────────────
@@ -1184,24 +1218,23 @@ struct script_runtime::impl
     fresh->path = path;
     fresh->revision = asset->revision();
     fresh->asset_identity = asset.get();
-    char name[64];
-    std::snprintf(
-        name,
-        sizeof(name),
-        "_script_%08x_%d",
-        key_t{path}.id,
-        static_cast<int>(
-            fresh->revision + 1000 * static_cast<int>(next_handle % 1000)));
-    fresh->module_name = name;
-    script_result r = vm->exec(
-        asset->source(), path, fresh->module_name, script_vm::budget::load);
+    fresh->module_name = rec ? rec->module_name : module_name_for(path);
+    // A script that another one imported first is used as it is.
+    const auto imported = imported_revisions.find(path);
+    const bool loaded = (!rec || !rec->ok) && !force && imported != imported_revisions.end() &&
+        imported->second == fresh->revision && vm->has_module(fresh->module_name);
+    script_result r;
+    r.ok = true;
+    if (!loaded)
+      r = vm->reload(asset->source(), path, fresh->module_name);
+    // From here on `import` finds this module.
+    imported_revisions[path] = fresh->revision;
     fresh->ok = r.ok;
     fresh->error = r.error;
     if (!r.ok)
       log_error(kLogComponent, "error in script '" + path + "':\n" + r.error);
     if (rec && !fresh->ok) {
-      // Hot reload with a compile error: keep running the old module
-      // (DESIGN 8.5).
+      // Hot reload with an error: keep running the old code (DESIGN 8.5).
       rec->error = fresh->error;
       rec->revision = fresh->revision;
       if (error)

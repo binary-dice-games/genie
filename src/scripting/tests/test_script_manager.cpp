@@ -1879,6 +1879,128 @@ class Hot(Behaviour):
   EXPECT_EQ(var<int32_t>(*obj, "count"), 23);
 }
 
+TEST_F(ScriptManagerTest, HotReloadWithARunTimeErrorKeepsTheOldCodeAndValues) {
+  write("scripts/hot.py", R"(
+from genie import Behaviour
+step = 1
+class Hot(Behaviour):
+    def on_create(self):
+        self.count = 0
+    def on_tick(self, dt):
+        self.count += step
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/hot.py"});
+  frames(1);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/hot.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source("step = 100\nextra = 1\nraise ValueError('boom')\n"));
+  frames(1);
+  EXPECT_EQ(slot_state(*obj), "ok");
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 2);
+}
+
+// ── One module per script file (DESIGN 8.2) ──────────────────────────────────
+
+TEST_F(ScriptManagerTest, AnObjectsScriptAndAnImportedOneAreTheSameModule) {
+  write("scripts/lib/shared.py", R"(
+from genie import Behaviour
+seen = []
+def add(name):
+    seen.append(name)
+class Shared(Behaviour):
+    def on_tick(self, dt):
+        self.count = len(seen)
+        self.module = __name__
+)");
+  const std::string user = R"(
+from genie import Behaviour
+import scripts.lib.shared as shared
+from .lib.shared import add
+class User(Behaviour):
+    def on_create(self):
+        shared.add('a')
+        add('b')
+)";
+  write("scripts/user.py", user);
+  write("scripts/late_user.py", user);
+  // One user is loaded before the object that has the script, one after it.
+  add_object("User", 0, 0, {"scripts/user.py"});
+  auto obj = add_object("Shared", 0, 0, {"scripts/lib/shared.py"});
+  auto late = add_object("Late", 0, 0, {"scripts/late_user.py"});
+  frames(2);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  ASSERT_EQ(slot_state(*late), "ok") << slot_error(*late);
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 4);
+  EXPECT_EQ(var<std::string>(*obj, "module"), "scripts.lib.shared");
+}
+
+TEST_F(ScriptManagerTest, ScriptsThatImportedAReloadedScriptSeeItsNewCode) {
+  write("scripts/lib.py", R"(
+from genie import Behaviour
+value = 1
+removed = 1
+class Lib(Behaviour):
+    pass
+)");
+  write("scripts/user.py", R"(
+from genie import Behaviour
+import scripts.lib as lib
+class User(Behaviour):
+    def on_tick(self, dt):
+        self.value = lib.value
+        self.removed = hasattr(lib, 'removed')
+)");
+  auto obj = add_object("User", 0, 0, {"scripts/user.py"});
+  auto lib = add_object("Lib", 0, 0, {"scripts/lib.py"});
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*obj, "value"), 1);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/lib.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  // The class has another name: the old one must not count as a second one.
+  ASSERT_TRUE(asset->set_source("from genie import Behaviour\nvalue = 2\nclass Renamed(Behaviour):\n    pass\n"));
+  frames(2);
+  EXPECT_EQ(slot_state(*lib), "ok") << slot_error(*lib);
+  EXPECT_EQ(var<int32_t>(*obj, "value"), 2);
+  EXPECT_FALSE(var<bool>(*obj, "removed"));
+}
+
+TEST_F(ScriptManagerTest, AScriptWhoseImportFailedReportsItsOwnErrorAndCanBeFixed) {
+  write("scripts/lib.py", "from genie import Behaviour\nclass Lib(Behaviour):\n    pass\n[x for x in range(3)]\nraise ValueError('boom')\n");
+  write("scripts/user.py", "from genie import Behaviour\nimport scripts.lib\nclass User(Behaviour):\n    pass\n");
+  auto user = add_object("User", 0, 0, {"scripts/user.py"});
+  auto lib = add_object("Lib", 0, 0, {"scripts/lib.py"});
+  frames(1);
+  EXPECT_EQ(slot_state(*user), "compile_error");
+  EXPECT_EQ(slot_state(*lib), "compile_error");
+  EXPECT_NE(slot_error(*lib).find("boom"), std::string::npos) << slot_error(*lib);
+  EXPECT_NE(slot_error(*user).find("boom"), std::string::npos) << slot_error(*user);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/lib.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source("from genie import Behaviour\nclass Lib(Behaviour):\n    pass\n"));
+  frames(1);
+  EXPECT_EQ(slot_state(*lib), "ok") << slot_error(*lib);
+}
+
+TEST_F(ScriptManagerTest, ScriptsThatImportCannotNameStillRun) {
+  const std::string source = R"(
+import math
+from genie import Behaviour
+class Named(Behaviour):
+    def on_create(self):
+        self.root = int(math.sqrt(16))
+)";
+  const std::vector<std::string> paths{
+      "scripts/my-script.py", "scripts/v1.2.py", "scripts/" + std::string(70, 'a') + ".py", "math.py",
+      "scripts/pack/__init__.py"};
+  for (const std::string& path : paths) {
+    write(path, source);
+    auto obj = add_object(path, 0, 0, {path});
+    frames(1);
+    ASSERT_EQ(slot_state(*obj), "ok") << path << ": " << slot_error(*obj);
+    EXPECT_EQ(var<int32_t>(*obj, "root"), 4) << path;
+  }
+}
+
 // ── Threading (DESIGN 10) ────────────────────────────────────────────────────
 
 TEST_F(ScriptManagerTest, CallsFromOtherThreadsAreQueuedToTheTick) {

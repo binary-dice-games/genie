@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -124,6 +125,23 @@ class script_vm {
       budget b = budget::callback);
 
   /**
+   * @brief Execute @p source as the whole new content of @p module (created
+   *        on first use), within the load budget.
+   *
+   * The module stays the same object: scripts that imported it see the new
+   * content. What it held before is gone, or is put back when the source
+   * fails to compile or run. A new module that fails does not exist
+   * afterwards.
+   */
+  script_result reload(
+      std::string_view source,
+      std::string_view filename,
+      std::string_view module);
+
+  /// @brief Whether @p module is loaded. An import that failed leaves none.
+  bool has_module(std::string_view module);
+
+  /**
    * @brief Evaluate @p expr in @p module and return `str()` of the result
    *        in @p out. Mostly a test helper.
    */
@@ -184,6 +202,9 @@ class script_vm {
   ///        to the ones the scrub emptied (sandbox snapshot test).
   std::vector<std::string> module_names();
 
+  /// @brief Whether `import` can name @p path: identifier characters and
+  ///        dots, at most 63.
+  static bool valid_module_name(std::string_view path);
   /// @brief Module allowlist (DESIGN 5.2).
   static const std::vector<std::string>& allowed_modules();
 
@@ -293,6 +314,9 @@ class script_vm {
   import_resolver resolver_;
   print_sink print_;
   std::string print_buffer_;
+  /// Imported modules whose code has not ended well: it runs, or it failed.
+  /// The outermost entry forgets the failed ones when it ends.
+  std::set<std::string, std::less<>> unfinished_imports_;
   double frame_used_ms_ = 0.0;
   int depth_ = 0;
   std::int64_t entry_start_ns_ = 0;
