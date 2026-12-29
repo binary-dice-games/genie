@@ -11,6 +11,7 @@
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_strings.hpp"
 #include "src/baked/world_definition.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/events/event_manager.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/persistence/settings_store.hpp"
@@ -121,6 +122,8 @@ class ScriptManagerTest : public ::testing::Test {
     svc.vision = vision_;
     svc.nav = genie::nav_manager::instantiate(events_);
     svc.packages = packages_;
+    cursor_ = genie::cursor_manager::instantiate(assets_);
+    svc.cursor = cursor_;
     svc.localization = localization_;
     svc.ui = ui_;
     svc.time = time_;
@@ -128,6 +131,10 @@ class ScriptManagerTest : public ::testing::Test {
     svc.resource_dir = res_;
     svc.make_prefab_instance = [p = prefabs_](const std::string& path) { return p->make_instance(path); };
     svc.request_quit = [this] { ++quit_requests_; };
+    svc.open_url = [this](const std::string& url) {
+      opened_urls_.push_back(url);
+      return true;
+    };
     scripts_ = genie::script_manager::instantiate(svc, limits);
   }
 
@@ -233,6 +240,7 @@ class ScriptManagerTest : public ::testing::Test {
   wish::sync_context_ptr sync_;
   fs::path res_;
   genie::asset_manager_ptr assets_;
+  genie::cursor_manager_ptr cursor_;
   genie::scene_manager_ptr scenes_;
   genie::event_manager_ptr events_;
   genie::coroutine_manager_ptr coroutines_;
@@ -247,6 +255,7 @@ class ScriptManagerTest : public ::testing::Test {
   genie::scene_ptr scene_;
   std::shared_ptr<genie::layer> layer_;
   genie::vision_manager_ptr vision_;
+  std::vector<std::string> opened_urls_; ///< genie.open_url() calls
   int quit_requests_ = 0; ///< genie.app.quit() calls (script_services::request_quit)
 };
 
@@ -411,6 +420,59 @@ class Quitter(Behaviour):
   frames(2);
   EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
   EXPECT_EQ(quit_requests_, 1);
+}
+
+TEST_F(ScriptManagerTest, OpenUrlTakesWebAddressesOnly) {
+  write("scripts/link.py", R"(
+import genie
+from genie import Behaviour
+class Link(Behaviour):
+    def on_start(self):
+        self.opened = genie.open_url('https://example.com/a?b=1#c')
+        self.refused = 0
+        for bad in ['file:///etc/passwd', 'example.com', 'https://', '--help', 'javascript:alert(1)',
+                    'https://example.com/a b', 'https://example.com/"', 'https://example.com/\n']:
+            try:
+                genie.open_url(bad)
+            except ValueError:
+                self.refused += 1
+)");
+  auto obj = add_object("Link", 0, 0, {"scripts/link.py"});
+  frames(2);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_TRUE(var<bool>(*obj, "opened"));
+  EXPECT_EQ(var<int32_t>(*obj, "refused"), 8);
+  EXPECT_EQ(opened_urls_, (std::vector<std::string>{"https://example.com/a?b=1#c"}));
+}
+
+TEST_F(ScriptManagerTest, TimeLeftLetsLongWorkStopBeforeItsLimit) {
+  genie::script_limits limits;
+  limits.callback_ms = 400;
+  limits.frame_ms = 10000;
+  make_manager(limits);
+  write("scripts/worker.py", R"(
+import genie
+from genie import Behaviour
+class Worker(Behaviour):
+    def on_create(self):
+        self.first = genie.time.left
+        self.rounds = 0
+        self.start(self.work())
+    def work(self):
+        for i in range(3):
+            while genie.time.left > 0.3:
+                pass
+            self.last = genie.time.left
+            self.rounds += 1
+            yield genie.next_frame()
+)");
+  auto obj = add_object("Worker", 0, 0, {"scripts/worker.py"});
+  frames(5);
+  EXPECT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  EXPECT_GT(var<float>(*obj, "first"), 0.0f);
+  EXPECT_LE(var<float>(*obj, "first"), 0.4f);
+  EXPECT_LE(var<float>(*obj, "last"), 0.3f);
+  EXPECT_EQ(var<int32_t>(*obj, "rounds"), 3) << "each step has its own time";
 }
 
 TEST_F(ScriptManagerTest, LifecycleOrder) {
@@ -1320,6 +1382,38 @@ class Opts(Behaviour):
   EXPECT_TRUE(settings_->get("game.hard")->get_as<bool>());
 }
 
+// genie.cursor chooses the mouse cursor (spec/12_input "Mouse cursors").
+TEST_F(ScriptManagerTest, CursorIsChosenByAScript) {
+  genie::baked::cursor_data hand;
+  hand.width = hand.height = 1;
+  hand.frames = {std::string(4, '\1')};
+  const auto bytes = genie::baked::encode_cursor(hand);
+  write("cursors/hand.cursor", std::string(bytes.begin(), bytes.end()));
+  write("scripts/pointer.py", R"(
+import genie
+from genie import Behaviour
+class Pointer(Behaviour):
+    def on_start(self):
+        genie.cursor.set('cursors/hand.cursor')
+        self.path = genie.cursor.path
+        genie.cursor.mode = 'Sprite'
+        self.mode = genie.cursor.mode
+        try:
+            genie.cursor.mode = 'Bent'
+        except Exception:
+            self.refused = True
+    def on_tick(self, dt):
+        genie.cursor.mode = 'None'
+)");
+  auto obj = add_object("Pointer", 0, 0, {"scripts/pointer.py"});
+  frames(1);
+  EXPECT_EQ(var<std::string>(*obj, "path"), "cursors/hand.cursor");
+  EXPECT_EQ(var<std::string>(*obj, "mode"), "Sprite");
+  EXPECT_TRUE(var<bool>(*obj, "refused"));
+  EXPECT_EQ(cursor_->cursor(), "cursors/hand.cursor");
+  EXPECT_EQ(cursor_->mode(), genie::cursor_mode::none);
+}
+
 // find_path()'s point array is readable from scripts and survives send().
 TEST_F(ScriptManagerTest, NavPathPointsAreIndexableAndSendable) {
   write("scripts/path.py", R"(
@@ -1783,6 +1877,128 @@ class Hot(Behaviour):
   frames(1);
   EXPECT_EQ(slot_state(*obj), "ok");
   EXPECT_EQ(var<int32_t>(*obj, "count"), 23);
+}
+
+TEST_F(ScriptManagerTest, HotReloadWithARunTimeErrorKeepsTheOldCodeAndValues) {
+  write("scripts/hot.py", R"(
+from genie import Behaviour
+step = 1
+class Hot(Behaviour):
+    def on_create(self):
+        self.count = 0
+    def on_tick(self, dt):
+        self.count += step
+)");
+  auto obj = add_object("A", 0, 0, {"scripts/hot.py"});
+  frames(1);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/hot.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source("step = 100\nextra = 1\nraise ValueError('boom')\n"));
+  frames(1);
+  EXPECT_EQ(slot_state(*obj), "ok");
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 2);
+}
+
+// ── One module per script file (DESIGN 8.2) ──────────────────────────────────
+
+TEST_F(ScriptManagerTest, AnObjectsScriptAndAnImportedOneAreTheSameModule) {
+  write("scripts/lib/shared.py", R"(
+from genie import Behaviour
+seen = []
+def add(name):
+    seen.append(name)
+class Shared(Behaviour):
+    def on_tick(self, dt):
+        self.count = len(seen)
+        self.module = __name__
+)");
+  const std::string user = R"(
+from genie import Behaviour
+import scripts.lib.shared as shared
+from .lib.shared import add
+class User(Behaviour):
+    def on_create(self):
+        shared.add('a')
+        add('b')
+)";
+  write("scripts/user.py", user);
+  write("scripts/late_user.py", user);
+  // One user is loaded before the object that has the script, one after it.
+  add_object("User", 0, 0, {"scripts/user.py"});
+  auto obj = add_object("Shared", 0, 0, {"scripts/lib/shared.py"});
+  auto late = add_object("Late", 0, 0, {"scripts/late_user.py"});
+  frames(2);
+  ASSERT_EQ(slot_state(*obj), "ok") << slot_error(*obj);
+  ASSERT_EQ(slot_state(*late), "ok") << slot_error(*late);
+  EXPECT_EQ(var<int32_t>(*obj, "count"), 4);
+  EXPECT_EQ(var<std::string>(*obj, "module"), "scripts.lib.shared");
+}
+
+TEST_F(ScriptManagerTest, ScriptsThatImportedAReloadedScriptSeeItsNewCode) {
+  write("scripts/lib.py", R"(
+from genie import Behaviour
+value = 1
+removed = 1
+class Lib(Behaviour):
+    pass
+)");
+  write("scripts/user.py", R"(
+from genie import Behaviour
+import scripts.lib as lib
+class User(Behaviour):
+    def on_tick(self, dt):
+        self.value = lib.value
+        self.removed = hasattr(lib, 'removed')
+)");
+  auto obj = add_object("User", 0, 0, {"scripts/user.py"});
+  auto lib = add_object("Lib", 0, 0, {"scripts/lib.py"});
+  frames(1);
+  EXPECT_EQ(var<int32_t>(*obj, "value"), 1);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/lib.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  // The class has another name: the old one must not count as a second one.
+  ASSERT_TRUE(asset->set_source("from genie import Behaviour\nvalue = 2\nclass Renamed(Behaviour):\n    pass\n"));
+  frames(2);
+  EXPECT_EQ(slot_state(*lib), "ok") << slot_error(*lib);
+  EXPECT_EQ(var<int32_t>(*obj, "value"), 2);
+  EXPECT_FALSE(var<bool>(*obj, "removed"));
+}
+
+TEST_F(ScriptManagerTest, AScriptWhoseImportFailedReportsItsOwnErrorAndCanBeFixed) {
+  write("scripts/lib.py", "from genie import Behaviour\nclass Lib(Behaviour):\n    pass\n[x for x in range(3)]\nraise ValueError('boom')\n");
+  write("scripts/user.py", "from genie import Behaviour\nimport scripts.lib\nclass User(Behaviour):\n    pass\n");
+  auto user = add_object("User", 0, 0, {"scripts/user.py"});
+  auto lib = add_object("Lib", 0, 0, {"scripts/lib.py"});
+  frames(1);
+  EXPECT_EQ(slot_state(*user), "compile_error");
+  EXPECT_EQ(slot_state(*lib), "compile_error");
+  EXPECT_NE(slot_error(*lib).find("boom"), std::string::npos) << slot_error(*lib);
+  EXPECT_NE(slot_error(*user).find("boom"), std::string::npos) << slot_error(*user);
+  auto asset = std::dynamic_pointer_cast<genie::script_asset>(assets_->find("scripts/lib.py", "ScriptAsset"_key));
+  ASSERT_TRUE(asset);
+  ASSERT_TRUE(asset->set_source("from genie import Behaviour\nclass Lib(Behaviour):\n    pass\n"));
+  frames(1);
+  EXPECT_EQ(slot_state(*lib), "ok") << slot_error(*lib);
+}
+
+TEST_F(ScriptManagerTest, ScriptsThatImportCannotNameStillRun) {
+  const std::string source = R"(
+import math
+from genie import Behaviour
+class Named(Behaviour):
+    def on_create(self):
+        self.root = int(math.sqrt(16))
+)";
+  const std::vector<std::string> paths{
+      "scripts/my-script.py", "scripts/v1.2.py", "scripts/" + std::string(70, 'a') + ".py", "math.py",
+      "scripts/pack/__init__.py"};
+  for (const std::string& path : paths) {
+    write(path, source);
+    auto obj = add_object(path, 0, 0, {path});
+    frames(1);
+    ASSERT_EQ(slot_state(*obj), "ok") << path << ": " << slot_error(*obj);
+    EXPECT_EQ(var<int32_t>(*obj, "root"), 4) << path;
+  }
 }
 
 // ── Threading (DESIGN 10) ────────────────────────────────────────────────────

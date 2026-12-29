@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "src/baked/baked_prefab.hpp"
+#include "src/baked/document_text.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/pose_component.hpp"
@@ -229,7 +230,7 @@ TEST_F(PrefabCodecTest, BakedPrefabInstantiatesLikeItsJsonSource) {
   const std::string text = genie::to_prefab_text(*root);
   const auto bytes = genie::baked::encode_prefab(genie::baked::prefab_document_from_text(text));
   const auto doc = genie::baked::decode_prefab(bytes.data(), bytes.size());
-  EXPECT_EQ(doc.dump(2) + "\n", text) << "the baked document is the source document";
+  EXPECT_EQ(genie::baked::document_text(doc), text) << "the baked document is the source document";
   auto from_json = genie::from_prefab_text(text);
   auto from_baked = genie::from_prefab_json(doc);
   EXPECT_EQ(genie::to_prefab_text(*from_baked), genie::to_prefab_text(*from_json));

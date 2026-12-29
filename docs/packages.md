@@ -71,6 +71,9 @@ From an agent, set the scene's `"packages"` field with `set_fields`
   the cache); exit code 0 on success, 1 on failure.
 - Agents: the `build_packages` and `list_packages` MCP tools.
 
+The build bakes changed sources first, and the open editor reloads the loaded
+assets whose baked file is new.
+
 Builds are **incremental**. A package whose declaration and files did not
 change is not rewritten. A changed package copies its unchanged files from
 the previous package without recompressing them, and compresses only new or

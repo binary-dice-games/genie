@@ -82,6 +82,7 @@ json build_packages(tool_context& tc, const json& a) {
   if (!pm.wait_build(std::chrono::seconds(timeout)))
     return {{"build", build_json(pm.current_build())},
         {"note", "still running: call list_packages for last_build, or build_packages again later"}};
+  tc.ctx.reload_built_assets(); // the next call sees them
   const auto st = pm.current_build();
   json result = {{"build", build_json(st)}};
   // The tail of the log: what was packed and why it failed.
@@ -109,7 +110,8 @@ void register_package_tools(tool_registry& reg) {
   build.description =
       "Bake the project and build its .package files, catalog and player project into the build directory "
       "(incremental; clean recompresses everything). Waits for the end by default (the editor is blocked "
-      "meanwhile) and returns the status, counts, errors and the log tail. Refused while playing.";
+      "meanwhile) and returns the status, counts, errors and the log tail. The editor reloads the assets it baked "
+      "anew. Refused while playing.";
   build.input_schema = {{"type", "object"},
       {"properties",
           {{"clean", {{"type", "boolean"}, {"description", "Ignore the build cache"}}},

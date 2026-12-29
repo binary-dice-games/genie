@@ -16,6 +16,7 @@
 /// file's shaders), and ImGui's SDL3-platform-backend GPU entry point's exact
 /// name.
 #include "src/imgui/ui_scale.hpp"
+#include "src/imgui/injected_input.hpp"
 #include "src/core/hash.hpp"
 #include "src/render/window_scale.hpp"
 #include "src/render/sdl3_gpu_renderer.hpp"
@@ -280,6 +281,7 @@ void sdl3_gpu_renderer::teardown() {
   // Only when setup() got as far as creating the ImGui context (same guard
   // as sdl3_gl_renderer::teardown()): a setup() that threw earlier (e.g. no
   // video device) left no backend to shut down, and ImGui asserts on that.
+  cursor_.release();
   if (ImGui::GetCurrentContext()) {
     ImGui_ImplSDLGPU3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
@@ -346,6 +348,7 @@ void sdl3_gpu_renderer::begin_frame() {
   cmd_ = SDL_AcquireGPUCommandBuffer(device_);
   ImGui_ImplSDLGPU3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  feed_injected_input(*injected_input());
   imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
 }
 
@@ -374,6 +377,7 @@ void sdl3_gpu_renderer::render_session(const bdg::wish::ui_element& root, const 
 
 void sdl3_gpu_renderer::end_frame() {
   count_presented_frame();
+  cursor_.apply();
   // Sizes no viewport has any more, e.g. after a panel was resized.
   release_idle_targets(target_groups_, ++target_frame_, [this](target_group_state& g) { destroy_target_group(g); });
   perf_ui_.reset();
@@ -1412,6 +1416,10 @@ void sdl3_gpu_renderer::apply_video_request(const video_request& request) {
         }
     SDL_SetGPUSwapchainParameters(device_, window_, SDL_GPU_SWAPCHAINCOMPOSITION_SDR, chosen);
   }
+}
+
+void sdl3_gpu_renderer::show_cursor(const cursor_image& cursor) {
+  cursor_.request(cursor);
 }
 
 std::vector<display_mode> sdl3_gpu_renderer::display_modes() const {

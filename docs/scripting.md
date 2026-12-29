@@ -55,6 +55,28 @@ An object can run several scripts: each is a slot of its one
 **Add Script**; each slot's icon buttons open, enable/disable (eye), reorder
 and remove it.
 
+### Sharing code and values
+
+A script can import another one by its path: `scripts/chess/pointer.py` is
+`import scripts.chess.pointer`, or `from . import`-style from its own folder:
+`from .pointer import enter`. A script file is loaded once, also when objects
+have it as a component. So a value at the top of the file is the same for
+every script that imports it and for every object that has it:
+
+```python
+# scripts/hover.py, also a component of one object
+over = []                        # other scripts do hover.over.append(...)
+
+class Hover(Behaviour):
+    def on_tick(self, dt):
+        genie.cursor.set('cursors/hand.cursor' if over else 'cursors/arrow.cursor')
+```
+
+These values outlive a scene; clear them in `on_create` if they should not.
+Saving the script while the game runs loads the file again, which starts them
+anew. A script used only through `import` is not reloaded until the game
+restarts.
+
 ### Parameter attributes
 
 Declare a parameter with `Param(default, ...)` to choose how the Inspector
@@ -99,7 +121,7 @@ All callbacks are optional; define only the ones you need.
 | Callback | When |
 |---|---|
 | `on_create()` | Instance created. `self.object`, `self.scene` and parameters are already set. |
-| `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. |
+| `on_enable()` / `on_disable()` | Slot enabled/disabled, and around create/destroy. When the scene goes away, `self.object` can still be used here and in `on_destroy()`. |
 | `on_start()` | Once, just before the first `on_tick`. |
 | `on_tick(dt)` | Every frame, after input, before physics. |
 | `on_late_tick(dt)` | Every frame, after physics, animation and audio. |
@@ -148,7 +170,10 @@ pose.members()                           # what a reference exposes
 |---|---|
 | `genie.time.dt`, `.time`, `.frame` | Frame delta, time since play, frame count. |
 | `genie.time.scale` (writable), `.unscaled_dt` | Game time scale: `0` pauses physics, animation, particles, coroutines and `dt`; UI and audio keep running. Reset to 1 by Stop. |
+| `genie.time.left` | Seconds this callback or coroutine step may still run before the engine stops the script ([long work](#long-work)). |
+| `genie.open_url(url)` | Open a web address (`https://` or `http://`, else `ValueError`) in the player's browser. `False` when it could not. |
 | `genie.settings.get/set/keys` | Player settings (bool, number or string), saved by the engine in `settings.json`; `audio.*_volume`, `locale.language`, `ui.scale`, `ui.text_scale` and (in the player) `video.fullscreen`, `video.vsync`, `video.resolution` (`"WxH"`) and `video.display_mode` (`"WxH@R"`) are applied by the engine. |
+| `genie.cursor.set(path)`, `.reset()`, `.path`, `.mode` | The mouse cursor over the game: a `.cursor` asset ([cursors.md](cursors.md)), still or animated; `reset()` is the system's. `mode` is `'None'`, `'System'` or `'Sprite'` (drawn into the picture, so effects bend it too). Stop resets it. |
 | `genie.ui.is_pointer_over_ui()` | Whether the pointer is over game UI this frame (world clicks are suppressed then). |
 | `genie.ui.focus(obj)`, `genie.ui.focused()`, `genie.ui.open(panel)`, `genie.ui.close(panel)`, `genie.ui.top_panel()`, `genie.ui.back()` | Gamepad/keyboard focus (object Ref or id; `None` clears) and menu panels (objects with a `UiPanelComponent`; also `get_component('UiPanelComponent').open()`, `.close()`, `.is_open()`). Applied on the next UI pass; ids read back are `None` when empty. |
 | `self.start(gen)` → handle with `.stop()` | Run a coroutine. Yield `genie.next_frame()`, `wait_frames(n)`, `wait_seconds(s)`, `wait_until(fn)`, `wait_while(fn)` or another generator. |
@@ -161,7 +186,7 @@ pose.members()                           # what a reference exposes
 | `genie.send(obj, 'method', *args, **kwargs)` | Call a method on every script of `obj` at the next dispatch point. |
 | `genie.publish(channel, source, **params)`, `self.subscribe(channel, fn, source=None)` | Engine events by channel (input actions, custom game events). |
 | `genie.world(path)` | A `.world` asset: `to_world`, `to_scene`, `convert`, `scene_at`, `neighbour`, `bounds`, `scenes` ([worlds.md](worlds.md)). |
-| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`). |
+| `genie.audio`, `genie.input`, `genie.nav`, `genie.assets`, `genie.animation` | Engine managers (only their script-enabled methods, e.g. `genie.input.action_pressed('jump')`, `genie.audio.play_music('music/a.ogg')`, which repeats; `loop=False` plays it once). |
 | `genie.nav.find_path(scene, x0, y0, x1, y1)`, `request_path(...)`, `take_path(ticket)`, `cancel_path(ticket)` | Paths on the baked grid. `find_path` searches now; `request_path` (same arguments) queues the search on the navigation worker thread and returns a ticket, so a long path never stalls a frame; on top-down grids it searches a cached hierarchical graph, so long paths cost about a fifteenth of `find_path`'s once warm. Poll `take_path(ticket)` each tick: `.status` is `'pending'`, `'ready'` (then `.found` and `.points`, handed over once) or `'unknown'`; the `nav_path_ready` event (`ticket`, `found`) also announces each answer. The search sees the grid as it was when requested: replan on `nav_grid_changed`. Example: `projects/demo` `scripts/demos/nav_agents.py`. `genie.nav.bake(scene)` builds the grid now; `bake_async(scene)` builds it on the worker (the scene keeps its old grid, or stays unbaked, until `bake_pending(scene)` is false and `nav_baked` (`scene`) has fired). |
 | `genie.packages.mount(name)`, `unmount(name)`, `mounted()`, `find_package(path)` | Mount a package for content chosen at run time (DLC, a level picked from a menu); each `mount` is one reference, dropped by `unmount` (an error when none is outstanding). `mounted()` lists `{name, references}` rows. In the editor and an unbuilt project only references are counted. See [packages.md](packages.md). |
 | `genie.storage.get/set/delete/keys/save` | Save data (JSON values, 1 MiB by default). |
@@ -248,12 +273,31 @@ they can only reach what genie hands them:
 - **No `open`, `exec`, `eval`, `compile` or `input`.** Files and network go
   through `genie.storage`, `genie.assets` and `genie.net` only.
 - **Limits** (`genie.json`, `scripting.*`): `callback_ms` (20) per callback,
-  `frame_ms` (50) for all scripts per frame, `heap_mb` (64) per session,
+  `frame_ms` (50) for all scripts per frame, `load_ms` (1000) to load one
+  script with its imports, `heap_mb` (64) per session,
   `max_coroutines`/`max_subscriptions` (64) per script, `storage_kb`
   (1024). A script that raises, runs out of time (an endless loop) or out
   of memory is stopped ("faulted") with its traceback in the Log panel and
-  the Inspector; other scripts keep running. Catching `TimeoutError` does
+  the Inspector; other scripts keep running. The time the engine takes to
+  open a network session (`genie.multiplayer.host`/`connect`) does not
+  count. Catching `TimeoutError` does
   not help: the script is stopped again on its next line.
+
+### Long work
+
+Split work that does not fit in one frame over many, in a coroutine that goes on
+while there is time left:
+
+```python
+def search(self):
+    for position in self.positions():
+        self.examine(position)
+        if genie.time.left < 0.01:      # of callback_ms, 20 ms by default
+            yield genie.next_frame()
+```
+
+Leave enough for the longest single step, and for the rest of the frame: a game at
+60 frames per second has 16 ms for everything.
 
 ## PocketPy is not CPython
 

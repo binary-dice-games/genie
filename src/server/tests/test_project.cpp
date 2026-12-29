@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 
 #include "src/assets/asset_manager.hpp"
+#include "src/persistence/save_manager.hpp"
+#include "src/persistence/settings_store.hpp"
 #include "src/scene/layer.hpp"
 #include "src/scene/scene.hpp"
 #include "src/server/genie_registry.hpp"
@@ -252,6 +254,35 @@ TEST_F(ProjectSessionTest, SessionWorksInTheProjectsResourcesWithoutUploads) {
   params["name"_key] = "Level"_key;
   scenes.call("load"_key, std::move(params)).get();
   with_context([](genie::context& gs) { EXPECT_NE(gs.scene_manager->find("Level"_key), nullptr); });
+}
+
+/// A project with player settings of an earlier run, where saves go.
+class ProjectSettingsTest : public ProjectSessionTest {
+ protected:
+  void configure_server(genie::server& srv) override {
+    ProjectSessionTest::configure_server(srv);
+    srv.set_editor_mode(true);
+    fs::create_directories(file().parent_path());
+    std::ofstream(file()) << R"({"game.difficulty": 3})";
+  }
+  fs::path file() const {
+    return dir_ / ".genie" / "saves" / "settings.json";
+  }
+};
+
+TEST_F(ProjectSettingsTest, PlayerSettingsLiveWithTheSavesNotInTheResources) {
+  with_context([&](genie::context& gs) {
+    EXPECT_EQ(gs.save_manager->directory(), file().parent_path());
+    auto loaded = gs.settings_store->get("game.difficulty");
+    ASSERT_TRUE(loaded.has_value()) << "the earlier run's settings are read";
+    EXPECT_EQ(loaded->as<int32_t>(), 3);
+    gs.settings_store->set("game.difficulty", field{int32_t{4}});
+    EXPECT_TRUE(gs.settings_store->flush());
+  });
+  std::ifstream in(file());
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  EXPECT_NE(text.find("4"), std::string::npos) << text;
+  EXPECT_FALSE(fs::exists(dir_ / "resources" / "genie" / "saves" / "settings.json"));
 }
 
 TEST_F(ProjectSessionTest, WriteBackOfASceneWritesItsJsonSourceAndSceneMeta) {

@@ -1,15 +1,11 @@
 {
-  "fields": {
-    "cell_size": 32.0
-  },
+  "fields": {},
   "genie_scene": 1,
   "layers": [
     {
       "class": "Layer",
       "fields": {
-        "name": "Ground",
-        "order": 0,
-        "sort_mode": "Index"
+        "name": "Ground"
       },
       "key": "Ground",
       "objects": [
@@ -19,13 +15,7 @@
           "components": [
             {
               "class": "PoseComponent",
-              "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ]
-              }
+              "fields": {}
             },
             {
               "class": "SpriteComponent",
@@ -64,22 +54,13 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "position": [
-                      0.0,
-                      -162.0,
-                      0.0
-                    ]
+                    "position": [0.0, -162.0, 0.0]
                   }
                 },
                 {
                   "class": "TextComponent",
                   "fields": {
-                    "color": [
-                      1.0,
-                      0.9,
-                      0.55,
-                      1.0
-                    ],
+                    "color": [1.0, 0.9, 0.55, 1.0],
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 20.0,
                     "height": 20.0,
@@ -102,22 +83,13 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "position": [
-                      0.0,
-                      161.0,
-                      0.0
-                    ]
+                    "position": [0.0, 161.0, 0.0]
                   }
                 },
                 {
                   "class": "TextComponent",
                   "fields": {
-                    "color": [
-                      0.85,
-                      0.9,
-                      1.0,
-                      1.0
-                    ],
+                    "color": [0.85, 0.9, 1.0, 1.0],
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 10.0,
                     "height": 30.0,
@@ -140,26 +112,16 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "position": [
-                      -90.0,
-                      -134.0,
-                      0.0
-                    ]
+                    "position": [-90.0, -134.0, 0.0]
                   }
                 },
                 {
                   "class": "TextComponent",
                   "fields": {
-                    "color": [
-                      0.6,
-                      1.0,
-                      1.0,
-                      1.0
-                    ],
+                    "color": [0.6, 1.0, 1.0, 1.0],
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 10.0,
                     "height": 12.0,
-                    "text": "",
                     "width": 420.0
                   }
                 }
@@ -178,22 +140,12 @@
                 {
                   "class": "PoseComponent",
                   "fields": {
-                    "position": [
-                      -90.0,
-                      -120.0,
-                      0.0
-                    ]
+                    "position": [-90.0, -120.0, 0.0]
                   }
                 },
                 {
                   "class": "TextComponent",
                   "fields": {
-                    "color": [
-                      1.0,
-                      1.0,
-                      1.0,
-                      1.0
-                    ],
                     "font_name": "fonts/GenieSpritePx.ttf",
                     "font_size": 6.667,
                     "height": 10.0,
@@ -215,25 +167,14 @@
             {
               "class": "CameraComponent",
               "fields": {
-                "background_color": [
-                  0.05,
-                  0.06,
-                  0.08,
-                  1.0
-                ],
+                "background_color": [0.05, 0.06, 0.08, 1.0],
                 "orthographic_size": 180.0,
-                "pixel_snap": true,
-                "priority": 0
+                "pixel_snap": true
               }
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
                 "sort_order": 1000
               }
             },
@@ -275,16 +216,7 @@
             {
               "class": "LightComponent",
               "fields": {
-                "color": [
-                  0.75,
-                  0.78,
-                  0.85
-                ],
-                "elevation": 0.0,
-                "floor_pivot": [
-                  0.0,
-                  40.0
-                ],
+                "color": [0.75, 0.78, 0.85],
                 "intensity": 0.75,
                 "light_type": "Ambient",
                 "range": 300.0
@@ -292,13 +224,7 @@
             },
             {
               "class": "PoseComponent",
-              "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ]
-              }
+              "fields": {}
             }
           ],
           "fields": {
@@ -315,29 +241,16 @@
             {
               "class": "LightComponent",
               "fields": {
-                "color": [
-                  1.0,
-                  0.95,
-                  0.85
-                ],
+                "color": [1.0, 0.95, 0.85],
                 "elevation": 55.0,
-                "floor_pivot": [
-                  0.0,
-                  40.0
-                ],
                 "intensity": 0.6,
-                "light_type": "#bcb601a7",
+                "light_type": "Directional",
                 "range": 300.0
               }
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ],
                 "rotation": -0.6
               }
             }
@@ -356,19 +269,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  0.0,
-                  -175.0,
-                  0.0
-                ]
+                "position": [0.0, -175.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 20.0,
-                "shape": "#d5cb7ed2",
                 "width": 512.0
               }
             }
@@ -387,19 +294,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  0.0,
-                  175.0,
-                  0.0
-                ]
+                "position": [0.0, 175.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 20.0,
-                "shape": "#d5cb7ed2",
                 "width": 512.0
               }
             }
@@ -418,19 +319,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  -240.0,
-                  0.0,
-                  0.0
-                ]
+                "position": [-240.0, 0.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 512.0,
-                "shape": "#d5cb7ed2",
                 "width": 32.0
               }
             }
@@ -449,19 +344,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  240.0,
-                  0.0,
-                  0.0
-                ]
+                "position": [240.0, 0.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 512.0,
-                "shape": "#d5cb7ed2",
                 "width": 32.0
               }
             }
@@ -480,19 +369,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  -100.0,
-                  0.0
-                ]
+                "position": [100.0, -100.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 120.0,
-                "shape": "#d5cb7ed2",
                 "width": 24.0
               }
             }
@@ -511,19 +394,13 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  110.0,
-                  0.0
-                ]
+                "position": [100.0, 110.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 110.0,
-                "shape": "#d5cb7ed2",
                 "width": 24.0
               }
             }
@@ -542,11 +419,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  -106.0,
-                  0.0
-                ]
+                "position": [100.0, -106.0, 0.0]
               }
             },
             {
@@ -574,11 +447,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  -66.0,
-                  0.0
-                ]
+                "position": [100.0, -66.0, 0.0]
               }
             },
             {
@@ -606,11 +475,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  -26.0,
-                  0.0
-                ]
+                "position": [100.0, -26.0, 0.0]
               }
             },
             {
@@ -638,11 +503,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  114.0,
-                  0.0
-                ]
+                "position": [100.0, 114.0, 0.0]
               }
             },
             {
@@ -670,11 +531,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  154.0,
-                  0.0
-                ]
+                "position": [100.0, 154.0, 0.0]
               }
             },
             {
@@ -702,11 +559,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  194.0,
-                  0.0
-                ]
+                "position": [100.0, 194.0, 0.0]
               }
             },
             {
@@ -743,26 +596,18 @@
             },
             {
               "class": "NetworkComponent",
-              "fields": {
-                "authority": "Server"
-              }
+              "fields": {}
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  100.0,
-                  10.0,
-                  0.0
-                ]
+                "position": [100.0, 10.0, 0.0]
               }
             },
             {
               "class": "RigidbodyComponent",
               "fields": {
-                "body_type": "#98a43c5b",
                 "height": 56.0,
-                "shape": "#d5cb7ed2",
                 "width": 40.0
               }
             },
@@ -814,25 +659,17 @@
               "fields": {
                 "animation": "glint",
                 "frame_rate": 6.0,
-                "image": "textures/items.atlas#gem-blue",
-                "loop": true,
-                "playing": true
+                "image": "textures/items.atlas#gem-blue"
               }
             },
             {
               "class": "NetworkComponent",
-              "fields": {
-                "authority": "Server"
-              }
+              "fields": {}
             },
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  -60.0,
-                  -90.0,
-                  0.0
-                ]
+                "position": [-60.0, -90.0, 0.0]
               }
             },
             {
@@ -893,11 +730,7 @@
             {
               "class": "PoseComponent",
               "fields": {
-                "position": [
-                  200.0,
-                  16.0,
-                  0.0
-                ]
+                "position": [200.0, 16.0, 0.0]
               }
             },
             {
@@ -924,13 +757,7 @@
           "components": [
             {
               "class": "PoseComponent",
-              "fields": {
-                "position": [
-                  0.0,
-                  0.0,
-                  0.0
-                ]
-              }
+              "fields": {}
             },
             {
               "class": "ScriptComponent",

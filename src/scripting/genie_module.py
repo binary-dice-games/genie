@@ -252,6 +252,13 @@ class _Time:
         return _genie.time_value(3)
 
     @property
+    def left(self):
+        """Seconds this callback (or coroutine step) may still run before the
+        engine stops the script. Long work checks it, and goes on in the next
+        frame when little is left."""
+        return _genie.time_left()
+
+    @property
     def scale(self):
         """Game time scale: 1 = real time, 0 = paused (physics, animation,
         particles, coroutines and ``dt`` stop; UI and audio keep running)."""
@@ -452,6 +459,11 @@ class _App:
         _genie.quit()
 
 app = _App()
+
+def open_url(url):
+    """Open a web address (https:// or http://, else ValueError) in the
+    player's browser. False when that is not possible here."""
+    return _genie.open_url(url)
 
 audio = _genie.manager('audio')
 input = _genie.manager('input')
@@ -702,6 +714,36 @@ class _Settings:
         return json.loads(_genie.manager('settings').keys_json())
 
 settings = _Settings()
+
+class _Cursor:
+    """The mouse cursor over the game (docs/scripting.md)."""
+
+    def set(self, path):
+        """Show the `.cursor` asset at `path`, e.g. genie.cursor.set('cursors/hand.cursor').
+        An animated cursor starts from its first frame, unless it is the one
+        in use already. None: the system's cursor."""
+        _genie.manager('cursor').set_cursor('' if path is None else str(path))
+
+    def reset(self):
+        """Back to the system's cursor."""
+        _genie.manager('cursor').set_cursor('')
+
+    @property
+    def path(self):
+        """The cursor in use; '' is the system's."""
+        return _genie.manager('cursor').cursor()
+
+    @property
+    def mode(self):
+        """Who draws the cursor: 'None' (there is none), 'System' or 'Sprite'
+        (the engine, into the picture, so post effects change it too)."""
+        return _genie.manager('cursor').mode()
+
+    @mode.setter
+    def mode(self, value):
+        _genie.manager('cursor').set_mode(str(value))
+
+cursor = _Cursor()
 
 class _Storage:
     """Save data: JSON-compatible values (bool/int/float/str/list/dict),

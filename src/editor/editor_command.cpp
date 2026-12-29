@@ -119,7 +119,8 @@ void create_object_command::redo(context& ctx) {
   // Create once; every subsequent redo() (e.g. after an undo()) re-inserts
   // this same object -- reusing its "id" -- rather than generating a fresh
   // one each time.
-  if (!created_object_) {
+  const bool first = !created_object_;
+  if (first) {
     // dynamic::create_instance() already resolves "Object"_key itself to a
     // plain object via its own registered factory (object.cpp:136-137), so
     // this single call covers both the default case and any registered
@@ -142,8 +143,12 @@ void create_object_command::redo(context& ctx) {
     auto* parent_obj = resolve_object(ctx, *parent_object_);
     if (!parent_obj)
       return;
+    if (first)
+      (*created_object_)["sibling_order"_key] = last_sibling_order(*parent_obj, "children"_key);
     parent_obj->add_child(new_key_, created_object_);
   } else {
+    if (first)
+      (*created_object_)["sibling_order"_key] = last_sibling_order(*lyr, "objects"_key);
     lyr->add_object(new_key_, created_object_);
   }
 
@@ -187,6 +192,16 @@ std::string create_object_command::description() const {
   return "Create Object \"" + name_ + "\"";
 }
 
+int32_t last_sibling_order(const dynamic& parent, key_t collection, const object* except) {
+  int32_t order = 0;
+  if (const auto* siblings = parent.findField<dynamic_ptr>(collection); siblings && *siblings)
+    (*siblings)->forEachChild<object>([&](key_t, object& o) {
+      if (&o != except)
+        order = std::max(order, o.get_as<int32_t>("sibling_order"_key, 0) + 1);
+    });
+  return order;
+}
+
 // ── insert_object_command ────────────────────────────────────────────────────
 
 insert_object_command::insert_object_command(key_t scene_name, key_t parent_layer,
@@ -205,22 +220,14 @@ void insert_object_command::redo(context& ctx) {
   if (!lyr || !root)
     return;
   // Last among its new siblings in the Hierarchy.
-  int32_t order = 0;
-  auto after = [&](const dynamic* parent, key_t collection) {
-    if (auto* cf = parent ? parent->findField<dynamic_ptr>(collection) : nullptr; cf && *cf)
-      (*cf)->forEachChild<object>(
-          [&](key_t, object& o) { order = std::max(order, o.get_as<int32_t>("sibling_order"_key, 0) + 1); });
-  };
   if (parent_object_) {
     auto* parent_obj = resolve_object(ctx, *parent_object_);
     if (!parent_obj)
       return;
-    after(parent_obj, "children"_key);
-    (*root)["sibling_order"_key] = order;
+    (*root)["sibling_order"_key] = last_sibling_order(*parent_obj, "children"_key);
     parent_obj->add_child(new_key_, root_);
   } else {
-    after(lyr, "objects"_key);
-    (*root)["sibling_order"_key] = order;
+    (*root)["sibling_order"_key] = last_sibling_order(*lyr, "objects"_key);
     lyr->add_object(new_key_, root_);
   }
   if (ctx.scene_manager)
@@ -336,7 +343,8 @@ void duplicate_object_command::redo(context& ctx) {
   auto* lyr = resolve_layer(ctx, source_.scene_name, location_.layer_key);
   if (!lyr)
     return;
-  if (!clone_) {
+  const bool first = !clone_;
+  if (first) {
     auto* src = resolve_object(ctx, source_);
     if (!src)
       return;
@@ -358,8 +366,12 @@ void duplicate_object_command::redo(context& ctx) {
     auto* parent_obj = resolve_object(ctx, *location_.parent_object);
     if (!parent_obj)
       return;
+    if (first)
+      (*clone_)["sibling_order"_key] = last_sibling_order(*parent_obj, "children"_key);
     parent_obj->add_child(new_key_, clone_);
   } else {
+    if (first)
+      (*clone_)["sibling_order"_key] = last_sibling_order(*lyr, "objects"_key);
     lyr->add_object(new_key_, clone_);
   }
   if (ctx.scene_manager)

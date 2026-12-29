@@ -96,18 +96,20 @@ void create_layer_command::redo(context& ctx) {
     sc->for_each_layer_ordered([&top](key_t, layer& l) { top = std::max(top, l.get_as<int32_t>("order"_key, 0)); });
     (*fresh)["order"_key] = top + 1;
     layer_ = fresh;
+    // A renamed layer keeps its key, so the key of a free name can be in use.
+    key_name_ = sc->free_layer_key(name_);
   }
   // Layer keys are one-way hashes: register the readable name so the
   // Hierarchy and MCP show it.
-  register_key_name(key_t{name_}.id, name_);
-  sc->add_layer(key_t{name_}, dynamic_ptr{layer_});
+  register_key_name(layer_key().id, key_name_);
+  sc->add_layer(layer_key(), dynamic_ptr{layer_});
 }
 
 void create_layer_command::undo(context& ctx) {
   scene_ptr sc = ctx.scene_manager ? ctx.scene_manager->find(scene_name_) : nullptr;
   if (!sc)
     return;
-  sc->remove_layer(key_t{name_});
+  sc->remove_layer(layer_key());
 }
 
 // ── rename / remove / reorder ───────────────────────────────────────────────

@@ -1,0 +1,31 @@
+{
+  "name": "Chess",
+  "version": "0.1.0",
+  "format": 1,
+  "startup_scene": "scenes/menu.scene",
+  "startup_package": "main",
+  "folders": [
+    "../shared"
+  ],
+  "settings": {
+    "cursor": {
+      "mode": "Sprite"
+    },
+    "video": {
+      "width": 1280,
+      "height": 720
+    },
+    "net": {
+      "max_peers": 2
+    }
+  },
+  "info": {
+    "description": "Chess against the computer, a friend on the same computer or over the network, controlled with the cursor. An example for users of the engine: editor and Python scripts only.",
+    "notes": "Read docs/GDD.md, docs/TDD.md and docs/NOTES.md first.",
+    "tags": [
+      "genre:board-game",
+      "style:pixel-art",
+      "example"
+    ]
+  }
+}

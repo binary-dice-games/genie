@@ -64,6 +64,26 @@ const bison::field* class_field_proto(
     bison::key_t klass,
     bison::key_t field_key);
 
+/**
+ * @brief Whether scene and prefab files leave out fields that hold their
+ *        class default: the setting `editor.omit_default_values`, on by
+ *        default. A missing field reads as the class default either way.
+ */
+bool omits_default_values();
+
+/**
+ * @brief The `"fields"` of a document node: every field @p d itself holds,
+ *        without class defaults when omits_default_values().
+ *
+ * Reading an inherited field gives the object a copy of its default, so an
+ * object holds defaults nobody set.
+ *
+ * @param klass  The class whose prototypes give the defaults. A field no
+ *               prototype has is always written.
+ * @param skip   Whether to leave out a field stored elsewhere in the node.
+ */
+json fields_to_json(const bison::dynamic& d, bison::key_t klass, bool (*skip)(bison::key_t));
+
 /// @brief Standard base64 (RFC 4648) encode.
 std::string base64_encode(const bison::buffer& bytes);
 

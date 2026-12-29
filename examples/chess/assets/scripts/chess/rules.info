@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "The rules of chess as plain Python: positions, legal moves, check, results, captured pieces and move notation. Imports nothing from genie; tested by tests/test_rules.py.",
+  "tags": [
+    "chess",
+    "rules",
+    "library"
+  ],
+  "authored_by": "ai"
+}

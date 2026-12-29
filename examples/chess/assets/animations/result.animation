@@ -1,0 +1,611 @@
+{
+ "version": 1,
+ "animations": [
+  {
+   "name": "win",
+   "frame_rate": 30.0,
+   "duration": 90,
+   "loop": false,
+   "groups": [
+    {
+     "target": [
+      "Loser"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          64,
+          62,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 12,
+         "value": [
+          64,
+          62,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 24,
+         "value": [
+          62,
+          46,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      },
+      {
+       "field": "rotation",
+       "type": "float",
+       "keys": [
+        {
+         "frame": 0,
+         "value": 0.0,
+         "interp": "Linear"
+        },
+        {
+         "frame": 6,
+         "value": -0.12,
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 12,
+         "value": 0.12,
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 24,
+         "value": 1.5,
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 28,
+         "value": 1.36,
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 32,
+         "value": 1.5,
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Loser"
+     ],
+     "component": "SpriteComponent",
+     "tracks": [
+      {
+       "field": "color",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          1,
+          1,
+          1,
+          1
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 24,
+         "value": [
+          1,
+          1,
+          1,
+          1
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 40,
+         "value": [
+          0.55,
+          0.55,
+          0.6,
+          1
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Winner"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          -64,
+          62,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 20,
+         "value": [
+          -64,
+          62,
+          0
+         ],
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 40,
+         "value": [
+          -22,
+          66,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      },
+      {
+       "field": "scale",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0.5,
+          0.5
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 20,
+         "value": [
+          0.5,
+          0.5
+         ],
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 40,
+         "value": [
+          0.75,
+          0.75
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 58,
+         "value": [
+          0.75,
+          0.75
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 62,
+         "value": [
+          0.82,
+          0.68
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 68,
+         "value": [
+          0.75,
+          0.75
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Crown"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          -22,
+          -240,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 40,
+         "value": [
+          -22,
+          -240,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 58,
+         "value": [
+          -22,
+          -62,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 62,
+         "value": [
+          -22,
+          -52,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 68,
+         "value": [
+          -22,
+          -62,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Crown"
+     ],
+     "component": "",
+     "tracks": [
+      {
+       "field": "visible",
+       "type": "bool",
+       "keys": [
+        {
+         "frame": 0,
+         "value": false,
+         "interp": "Step"
+        },
+        {
+         "frame": 40,
+         "value": true,
+         "interp": "Step"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Title"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0,
+          -290,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 4,
+         "value": [
+          0,
+          -290,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 18,
+         "value": [
+          0,
+          -122,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 23,
+         "value": [
+          0,
+          -136,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 28,
+         "value": [
+          0,
+          -122,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "draw",
+   "frame_rate": 30.0,
+   "duration": 90,
+   "loop": false,
+   "groups": [
+    {
+     "target": [
+      "Loser"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          170,
+          56,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 36,
+         "value": [
+          40,
+          56,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      },
+      {
+       "field": "rotation",
+       "type": "float",
+       "keys": [
+        {
+         "frame": 0,
+         "value": 0.0,
+         "interp": "Linear"
+        },
+        {
+         "frame": 44,
+         "value": 0.0,
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 54,
+         "value": -0.18,
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 66,
+         "value": 0.0,
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Loser"
+     ],
+     "component": "SpriteComponent",
+     "tracks": [
+      {
+       "field": "color",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          1,
+          1,
+          1,
+          1
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Winner"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          -170,
+          56,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 36,
+         "value": [
+          -40,
+          56,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      },
+      {
+       "field": "rotation",
+       "type": "float",
+       "keys": [
+        {
+         "frame": 0,
+         "value": 0.0,
+         "interp": "Linear"
+        },
+        {
+         "frame": 44,
+         "value": 0.0,
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 54,
+         "value": 0.18,
+         "interp": "EaseInOut"
+        },
+        {
+         "frame": 66,
+         "value": 0.0,
+         "interp": "Linear"
+        }
+       ]
+      },
+      {
+       "field": "scale",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0.5,
+          0.5
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Crown"
+     ],
+     "component": "",
+     "tracks": [
+      {
+       "field": "visible",
+       "type": "bool",
+       "keys": [
+        {
+         "frame": 0,
+         "value": false,
+         "interp": "Step"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "target": [
+      "Title"
+     ],
+     "component": "PoseComponent",
+     "tracks": [
+      {
+       "field": "position",
+       "type": "vector",
+       "keys": [
+        {
+         "frame": 0,
+         "value": [
+          0,
+          -290,
+          0
+         ],
+         "interp": "Linear"
+        },
+        {
+         "frame": 4,
+         "value": [
+          0,
+          -290,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 18,
+         "value": [
+          0,
+          -122,
+          0
+         ],
+         "interp": "EaseOut"
+        },
+        {
+         "frame": 23,
+         "value": [
+          0,
+          -136,
+          0
+         ],
+         "interp": "EaseIn"
+        },
+        {
+         "frame": 28,
+         "value": [
+          0,
+          -122,
+          0
+         ],
+         "interp": "Linear"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

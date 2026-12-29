@@ -5,6 +5,7 @@ genie_add_test(genie_scene_tests
   test_quad_tree.cpp
   test_component_index.cpp
   test_prefab_codec.cpp
+  test_default_values.cpp
   test_layer_parallax.cpp
   test_sort_order.cpp
   test_tilemap_component.cpp

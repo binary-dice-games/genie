@@ -1,0 +1,239 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "kings"
+    }
+  ],
+  "output_name": "kings",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 2048,
+  "pivots": [
+    {
+      "image": "classic_wood-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "classic_wood-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "stone-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "stone-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "jade_temple-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "jade_temple-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "fantasy_gems-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "fantasy_gems-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "steampunk_brass-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "steampunk_brass-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "gothic_bone-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "gothic_bone-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "infernal_obsidian-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "infernal_obsidian-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "frost_crystal-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "frost_crystal-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "cyber_neon-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "cyber_neon-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "celestial_orbit-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "celestial_orbit-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "delft_porcelain-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "delft_porcelain-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "koi_lacquer-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "koi_lacquer-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "copper_patina-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "copper_patina-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "necro_crown-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "necro_crown-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "toxic_slime-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "toxic_slime-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "raspberry_sorbet-wk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    },
+    {
+      "image": "raspberry_sorbet-bk",
+      "pivot_px": [
+        90,
+        172
+      ]
+    }
+  ]
+}

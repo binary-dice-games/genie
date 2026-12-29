@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "board-sakura_lacquer"
+    }
+  ],
+  "output_name": "board-sakura_lacquer",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 256
+}

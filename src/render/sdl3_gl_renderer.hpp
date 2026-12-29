@@ -26,6 +26,7 @@
 
 #include "src/perf/perf_monitor.hpp"
 #include "src/render/deferred_renderer.hpp"
+#include "src/render/sdl3_cursor.hpp"
 #include "src/render/target_cache.hpp"
 
 #include <imgui/imgui_renderer.hpp>
@@ -103,6 +104,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
 
   // ── deferred_capable_renderer window hooks (spec/44_game_ui 8.2) ────────
   void apply_video_request(const video_request& request) override;
+  void show_cursor(const cursor_image& cursor) override;
   std::vector<display_mode> display_modes() const override;
   std::optional<std::array<int, 4>> window_safe_area() const override;
 
@@ -316,6 +318,7 @@ class sdl3_gl_renderer : public bdg::wish::imgui_renderer,
   int font_size_ = 16;
 
   SDL_Window* window_ = nullptr;
+  sdl3_cursor cursor_; ///< The game's mouse cursor.
   SDL_GLContext gl_context_ = nullptr;
   std::atomic<bool> quit_{false};
   bool fullscreen_ = false;

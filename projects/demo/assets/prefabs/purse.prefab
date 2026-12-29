@@ -6,13 +6,7 @@
     "components": [
       {
         "class": "PoseComponent",
-        "fields": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        }
+        "fields": {}
       },
       {
         "class": "ScriptComponent",

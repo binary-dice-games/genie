@@ -4,6 +4,7 @@
 #include "src/assets/asset_manager.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_scene.hpp"
+#include "src/baked/document_text.hpp"
 #ifndef GENIE_PLAYER_ONLY
 #include "src/toolchains/scene_toolchain.hpp"
 #endif // GENIE_PLAYER_ONLY
@@ -227,7 +228,7 @@ size_t asset_manager::loading_count() const {
   return n;
 }
 
-size_t asset_manager::reload_all() {
+size_t asset_manager::reload_all(std::optional<std::filesystem::file_time_type> since) {
   std::vector<std::pair<std::string, asset_ptr>> loaded;
   {
     auto lk = assets_.rlock();
@@ -239,6 +240,12 @@ size_t asset_manager::reload_all() {
   for (const auto& [key, a] : loaded) {
     if (!a || !vfs::exists(key))
       continue;
+    if (since) {
+      std::error_code ec;
+      const auto written = std::filesystem::last_write_time(key, ec);
+      if (ec || written < *since)
+        continue;
+    }
     auto asset_lock = a->write_lock();
     const bool ok = a->load_contents(key);
     a->mark_content_changed();
@@ -293,7 +300,7 @@ bool asset_manager::write_back_copy(const std::string& path) const {
     std::string error;
     try {
       const auto bytes = baked::read_file(baked);
-      const std::string text = baked::decode_scene(bytes.data(), bytes.size()).dump(2) + "\n";
+      const std::string text = baked::document_text(baked::decode_scene(bytes.data(), bytes.size()));
       if (toolchains::save_scene_source(sources_, path, text, error))
         return true;
     } catch (const std::exception& e) {

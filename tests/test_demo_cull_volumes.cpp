@@ -52,7 +52,7 @@ double distance(const color& a, const color& b) {
 
 /// Puts the hero at a point, in the scene file's own layout.
 edits hero_at(const std::string& x, const std::string& y) {
-  const std::string gap = ",\n                  ";
+  const std::string gap = ", ";
   return {{"-80.0" + gap + "104.0" + gap + "0.0", x + gap + y + gap + "0.0"}};
 }
 

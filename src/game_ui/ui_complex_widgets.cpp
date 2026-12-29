@@ -8,6 +8,7 @@
 #include "src/game_ui/ui_component_icon.hpp"
 #include "src/game_ui/ui_complex_widgets.hpp"
 #include "src/assets/asset_ref.hpp"
+#include "src/scene/nested_data.hpp"
 #include "src/scene/object_ref.hpp"
 
 #include "src/editor/editor_icons.hpp"
@@ -49,7 +50,9 @@ struct fields {
   void object(const char* name, const char* label, const char* help, const char* component = "") {
     add(name, field{bison::key_t{0U}, attr<Hidden>(), attr<ObjectRef>(component)}, label, help);
   }
-  void list(const char* name, const char* label, const char* help) { add(name, field{dynamic_ptr{}}, label, help); }
+  void list(const char* name, const char* label, const char* help) {
+    add(name, field{dynamic_ptr{}, attr<NestedData>(NestedData::shape::list)}, label, help);
+  }
   void vec(const char* name, vec2 v, const char* label, const char* help) {
     add(name, field{std::vector<float>{v.x, v.y}}, label, help);
   }

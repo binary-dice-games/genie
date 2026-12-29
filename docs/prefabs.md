@@ -77,8 +77,8 @@ prefab mode) writes both. The JSON:
 - `"node"` is the object's stable id within the prefab; it is how instances
   match objects after the prefab changes. An object written by hand without
   one gets an id derived from its parent and key.
-- `"fields"` lists the values the object holds (unset fields use the class
-  default). Bools, numbers, strings, names and number arrays are plain JSON;
+- `"fields"` lists the values that differ from the class default
+  ([setting](examples.md#default-values-in-scene-and-prefab-files)). Bools, numbers, strings, names and number arrays are plain JSON;
   any other value is stored exactly as `{"$bison": "<base64>"}`.
 - A nested instance appears expanded, with a `PrefabInstanceComponent`
   naming its prefab and the enclosing prefab's overrides of it.

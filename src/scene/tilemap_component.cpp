@@ -902,12 +902,20 @@ const std::string& tilemap_component::tileset_path() const {
 }
 
 tileset_asset* tilemap_component::resolved_tileset(asset_manager& manager) {
+  const std::string& path = tileset_path();
+  // Scripts, bindings and animations write the field without set_tileset().
+  if (tileset_ && path != tileset_source_) {
+    tileset_.reset();
+    atlas_.reset();
+    ++revision_;
+    mark_owner_dirty();
+  }
   if (!tileset_) {
-    const std::string& path = tileset_path();
     if (path.empty())
       return nullptr;
     try {
       tileset_ = std::dynamic_pointer_cast<tileset_asset>(manager.load(path, "TilesetAsset"_key));
+      tileset_source_ = path;
     } catch (const std::runtime_error&) {
       return nullptr;  // sandbox-escaping path
     }
@@ -917,6 +925,7 @@ tileset_asset* tilemap_component::resolved_tileset(asset_manager& manager) {
 
 void tilemap_component::use_assets(std::shared_ptr<tileset_asset> tileset, std::shared_ptr<atlas_asset> atlas) {
   tileset_ = std::move(tileset);
+  tileset_source_ = tileset_path();
   atlas_ = std::move(atlas);
   atlas_path_ = tileset_ ? tileset_->definition().atlas : std::string{};
   ++revision_;

@@ -6,9 +6,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using bdg::genie::script_limits;
@@ -204,6 +207,25 @@ TEST(Sandbox, CatchingTimeoutErrorDoesNotKeepRunning) {
       "    while True: pass\n"
       "  except BaseException:\n"
       "    n += 1\n",
+      "<t>");
+  EXPECT_FALSE(r.ok);
+  EXPECT_TRUE(r.timed_out);
+}
+
+// The handler must not be entered again and again while the budget is over.
+TEST(Sandbox, ATimeoutInATryWithAnotherExceptEndsTheScript) {
+  script_limits limits;
+  limits.callback_ms = 20;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  script_result r = vm->exec(
+      "def f():\n"
+      "  try:\n"
+      "    while True: pass\n"
+      "  except RuntimeError:\n"
+      "    print('no')\n"
+      "    return\n"
+      "f()\n",
       "<t>");
   EXPECT_FALSE(r.ok);
   EXPECT_TRUE(r.timed_out);
@@ -476,4 +498,102 @@ TEST(Sandbox, SurfaceMatchesSnapshot) {
       "unicodedata",
       "vmath"};
   EXPECT_EQ(vm->module_names(), modules);
+}
+
+// ── Failed modules ───────────────────────────────────────────────────────────
+
+TEST(ScriptVmModules, AFailedImportRunsAgainAndTheOthersStay) {
+  std::map<std::string, std::string> files;
+  for (const char* name : {"m", "f", "t", "c", "h", "p", "w", "g"})
+    files[name] = "raise ValueError('boom')\n";
+  auto vm = script_vm::create({}, [&](const std::string& name) -> std::optional<std::string> {
+    auto it = files.find(name);
+    return it == files.end() ? std::nullopt : std::optional{it->second};
+  });
+  const std::vector<std::string> built_in = vm->module_names();
+  for (int round = 0; round < 2; ++round) {
+    for (const auto& [name, source] : files) {
+      const auto r = vm->exec("import " + name, "t.py");
+      EXPECT_FALSE(r.ok) << name;
+      EXPECT_NE(r.error.find("boom"), std::string::npos) << name << ": " << r.error;
+      EXPECT_FALSE(vm->has_module(name));
+    }
+  }
+  for (auto& [name, source] : files) {
+    source = "name = __name__\n";
+    ASSERT_TRUE(vm->exec("import " + name, "t.py").ok) << name;
+  }
+  vm->collect_garbage();
+  for (const auto& [name, source] : files) {
+    std::string out;
+    ASSERT_TRUE(vm->eval_str(name + ".name", out).ok) << name;
+    EXPECT_EQ(out, name);
+  }
+  const std::vector<std::string> now = vm->module_names();
+  for (const std::string& name : built_in)
+    EXPECT_NE(std::find(now.begin(), now.end(), name), now.end()) << name;
+}
+
+TEST(ScriptVmModules, AModuleThatFailsKeepsTheClassesItMadeUsable) {
+  auto vm = script_vm::create({}, [](const std::string&) -> std::optional<std::string> {
+    return "import math\nvalue = 3\nclass Kept:\n    def get(self):\n        return value\n"
+           "math.kept = Kept\nraise ValueError()\n";
+  });
+  EXPECT_FALSE(vm->exec("import broken", "t.py").ok);
+  vm->collect_garbage();
+  ASSERT_TRUE(vm->exec("import math", "t.py").ok);
+  std::string out;
+  const auto r = vm->eval_str("math.kept().get()", out);
+  ASSERT_TRUE(r.ok) << r.error;
+  EXPECT_EQ(out, "3");
+}
+
+// ── Loading and slow engine work ─────────────────────────────────────────────
+
+TEST(LoadBudget, LoadingAScriptHasItsOwnLimit) {
+  script_limits limits;
+  limits.callback_ms = 1;
+  limits.frame_ms = 5;
+  limits.load_ms = 5000;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  const char* slow = "n = 0\nfor i in range(300000):\n  n += i\n";
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__").timed_out) << "too much for a callback";
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__", script_vm::budget::load).ok);
+  vm->begin_frame();
+  EXPECT_TRUE(vm->exec(slow, "<t>", "__main__", script_vm::budget::load).ok);
+  EXPECT_GT(vm->frame_budget_remaining_ms(), 4.0) << "not taken from the frame";
+}
+
+TEST(LoadBudget, AnEndlessLoopWhileLoadingStillEnds) {
+  script_limits limits;
+  limits.load_ms = 50;
+  auto vm = make_vm(limits);
+  EXPECT_TRUE(vm->exec("while True: pass", "<t>", "__main__", script_vm::budget::load).timed_out);
+}
+
+
+TEST(LimitsPause, EngineWorkCountsNeitherForTheCallbackNorForTheFrame) {
+  script_limits limits;
+  limits.callback_ms = 100;
+  limits.frame_ms = 200;
+  auto vm = make_vm(limits);
+  vm->begin_frame();
+  {
+    script_vm::entry e(*vm);
+    {
+      script_vm::limits_pause pause(*vm);
+      std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+    EXPECT_TRUE(vm->exec("x = 1", "<t>").ok) << "the callback still has its budget";
+    // And the budget is still one: it runs out.
+    EXPECT_TRUE(vm->exec("while True: pass", "<t>").timed_out);
+  }
+  EXPECT_GT(vm->frame_budget_remaining_ms(), 0.0);
+}
+
+TEST(LimitsPause, OutsideAnEntryNothingHappens) {
+  auto vm = make_vm();
+  { script_vm::limits_pause pause(*vm); }
+  EXPECT_TRUE(vm->exec("x = 1", "<t>").ok);
 }

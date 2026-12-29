@@ -2,6 +2,7 @@
 /// @file test_baked_types.cpp
 /// @brief Round trips of the per-type baked encoders that have no engine
 ///        loader test of their own (spec/40_binary_baked_assets).
+#include "src/baked/baked_cursor.hpp"
 #include "src/baked/baked_input_map.hpp"
 #include "src/baked/baked_file.hpp"
 #include "src/baked/baked_postfx.hpp"
@@ -78,4 +79,42 @@ TEST(BakedInputMap, JsonReadsBackAsTheSameMaps) {
   const std::string json = bdg::genie::baked::input_maps_to_json(maps);
   EXPECT_EQ(bdg::genie::baked::input_maps_from_json(json), maps);
   EXPECT_NE(json.find("\"deadzone\": 0.2,"), std::string::npos) << json;
+}
+
+// ── Cursors ──────────────────────────────────────────────────────────────────
+
+namespace {
+
+baked::cursor_data two_frame_cursor() {
+  baked::cursor_data d;
+  d.width = 2;
+  d.height = 1;
+  d.hotspot_x = 1;
+  d.frame_rate = 10.0f;
+  d.frames = {std::string(8, '\1'), std::string("\0\1\2\3\4\5\6\7", 8)};
+  return d;
+}
+
+} // namespace
+
+TEST(BakedCursor, RoundTrip) {
+  const baked::cursor_data d = two_frame_cursor();
+  const auto bytes = baked::encode_cursor(d);
+  EXPECT_EQ(baked::decode_cursor(bytes.data(), bytes.size()), d);
+}
+
+TEST(BakedCursor, RejectsAFrameOfAnotherSize) {
+  baked::cursor_data d = two_frame_cursor();
+  d.frames[1].pop_back();
+  const auto bytes = baked::encode_cursor(d);
+  EXPECT_THROW(baked::decode_cursor(bytes.data(), bytes.size()), baked::baked_error);
+}
+
+TEST(BakedCursor, FramesFollowTheClock) {
+  baked::cursor_data d = two_frame_cursor();
+  EXPECT_EQ(d.frame_at(0.0), 0u);
+  EXPECT_EQ(d.frame_at(0.15), 1u);
+  EXPECT_EQ(d.frame_at(0.25), 0u); // around again
+  d.loop = false;
+  EXPECT_EQ(d.frame_at(60.0), 1u); // stays on the last one
 }

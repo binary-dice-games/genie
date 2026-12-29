@@ -1,0 +1,2236 @@
+{
+  "genie_prefab": 1,
+  "root": {
+    "children": [
+      {
+        "children": [
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Caption"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "color": [1.0, 0.82, 0.4, 1.0],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 20.0,
+                  "text": "Board",
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [1.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [-0.0, 26.0],
+                  "offset_min": [0.0, 8.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PickerTitle"
+            },
+            "key": "#b3d203d9",
+            "node": "#53b717c0"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "text": ">",
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.5, 1.0],
+                  "anchor_min": [0.5, 1.0],
+                  "offset_max": [-66.0, -12.0],
+                  "offset_min": [-96.0, -34.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PageNext"
+            },
+            "key": "PageNext",
+            "node": "#a02f5509"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "text": "<",
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.5, 1.0],
+                  "anchor_min": [0.5, 1.0],
+                  "offset_max": [-146.0, -12.0],
+                  "offset_min": [-176.0, -34.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PagePrev"
+            },
+            "key": "PagePrev",
+            "node": "#07a1f498"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick0Picture",
+                  "sibling_order": 1
+                },
+                "key": "#b1ffc60d",
+                "node": "#65f6ad55"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick0Name",
+                  "sibling_order": 2
+                },
+                "key": "#5ba3a222",
+                "node": "#93c9727f"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [99.0, 116.0],
+                  "offset_min": [14.0, 32.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick0"
+            },
+            "key": "Pick0",
+            "node": "#8ceaa255"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick1Picture",
+                  "sibling_order": 1
+                },
+                "key": "#06dec52a",
+                "node": "#08e00fa5"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick1Name",
+                  "sibling_order": 2
+                },
+                "key": "#fbadc6d2",
+                "node": "#3d92245a"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [188.0, 116.0],
+                  "offset_min": [103.0, 32.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick1"
+            },
+            "key": "Pick1",
+            "node": "#48eab5f4"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick2Picture",
+                  "sibling_order": 1
+                },
+                "key": "#7c5ce49b",
+                "node": "#68391b40"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick2Name",
+                  "sibling_order": 2
+                },
+                "key": "#e9617ed1",
+                "node": "#fe18e714"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [277.0, 116.0],
+                  "offset_min": [192.0, 32.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick2"
+            },
+            "key": "Pick2",
+            "node": "#b9d65adf"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick3Picture",
+                  "sibling_order": 1
+                },
+                "key": "#3eb684af",
+                "node": "#a580f4e5"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick3Name",
+                  "sibling_order": 2
+                },
+                "key": "#358e421d",
+                "node": "#876b1d14"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [366.0, 116.0],
+                  "offset_min": [281.0, 32.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick3"
+            },
+            "key": "Pick3",
+            "node": "#410bf83f"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick4Picture",
+                  "sibling_order": 1
+                },
+                "key": "#de81a6c1",
+                "node": "#4647374f"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick4Name",
+                  "sibling_order": 2
+                },
+                "key": "#92a8a689",
+                "node": "#edf21c99"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [99.0, 206.0],
+                  "offset_min": [14.0, 122.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick4"
+            },
+            "key": "Pick4",
+            "node": "#da5cb30a"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick5Picture",
+                  "sibling_order": 1
+                },
+                "key": "#8095b927",
+                "node": "#c2cd0ed6"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick5Name",
+                  "sibling_order": 2
+                },
+                "key": "#fdac6cc9",
+                "node": "#17d0fe80"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [188.0, 206.0],
+                  "offset_min": [103.0, 122.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick5"
+            },
+            "key": "Pick5",
+            "node": "#8851766d"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick6Picture",
+                  "sibling_order": 1
+                },
+                "key": "#38452ee3",
+                "node": "#e4706165"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick6Name",
+                  "sibling_order": 2
+                },
+                "key": "#3b2b738d",
+                "node": "#ef06eb73"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [277.0, 206.0],
+                  "offset_min": [192.0, 122.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick6"
+            },
+            "key": "Pick6",
+            "node": "#14af3462"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "What this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "SpriteComponent",
+                    "fields": {
+                      "emissive": 1.0,
+                      "image": "textures/previews.atlas#board-maple_burl",
+                      "size_mode": "Manual"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [0.5, 0.0],
+                      "anchor_min": [0.5, 0.0],
+                      "offset_max": [20.0, 46.0],
+                      "offset_min": [-20.0, 6.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick7Picture",
+                  "sibling_order": 1
+                },
+                "key": "#427054be",
+                "node": "#83b54c4b"
+              },
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "The name of what this button chooses"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 0.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [-0.0, 80.0],
+                      "offset_min": [0.0, 50.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Pick7Name",
+                  "sibling_order": 2
+                },
+                "key": "#0dde3a47",
+                "node": "#0eadd171"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.0, 0.0],
+                  "anchor_min": [0.0, 0.0],
+                  "offset_max": [366.0, 206.0],
+                  "offset_min": [281.0, 122.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "Pick7"
+            },
+            "key": "Pick7",
+            "node": "#50edbde7"
+          },
+          {
+            "children": [
+              {
+                "children": [],
+                "class": "Object",
+                "components": [
+                  {
+                    "class": "AgentInfoComponent",
+                    "fields": {
+                      "authored_by": "#c424f79f",
+                      "description": "Caption"
+                    }
+                  },
+                  {
+                    "class": "PoseComponent",
+                    "fields": {}
+                  },
+                  {
+                    "class": "TextComponent",
+                    "fields": {
+                      "align": "Center",
+                      "color": [1.0, 0.95, 0.82, 1.0],
+                      "font_name": "fonts/GenieSpritePx.ttf",
+                      "font_size": 10.0,
+                      "text": "Back",
+                      "vertical_align": "Middle"
+                    }
+                  },
+                  {
+                    "class": "UiRectComponent",
+                    "fields": {
+                      "anchor_max": [1.0, 1.0],
+                      "anchor_min": [0.0, 0.0],
+                      "offset_max": [0.0, 0.0],
+                      "offset_min": [0.0, 0.0]
+                    }
+                  }
+                ],
+                "fields": {
+                  "name": "Label"
+                },
+                "key": "#959f67df",
+                "node": "#e2df07ab"
+              }
+            ],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Every button of the game. Publishes clicked_<its name>; the scripts listen."
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "PrefabInstanceComponent",
+                "fields": {
+                  "overrides": "#e2df07ab TextComponent font_size\n#e2df07ab TextComponent text\n. UiRectComponent anchor_max\n. UiRectComponent anchor_min\n. UiRectComponent offset_max\n. UiRectComponent offset_min\n",
+                  "prefab": "prefabs/button.prefab",
+                  "synced_nodes": "#e2df07ab",
+                  "synced_revision": "b5bf76ea9b58873e"
+                }
+              },
+              {
+                "class": "ScriptComponent",
+                "fields": {
+                  "slots": {
+                    "$obj": {
+                      "fields": {
+                        "0": {
+                          "$obj": {
+                            "fields": {
+                              "class_name": "Button",
+                              "enabled": true,
+                              "params": {
+                                "$list": []
+                              },
+                              "script": "scripts/chess/button.py"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "class": "SpriteComponent",
+                "fields": {
+                  "draw_mode": "Sliced",
+                  "emissive": 1.0,
+                  "image": "textures/ui.atlas#button-normal",
+                  "size_mode": "Manual"
+                }
+              },
+              {
+                "class": "UiButtonComponent",
+                "fields": {
+                  "disabled_image": "textures/ui.atlas#button-disabled",
+                  "hover_image": "textures/ui.atlas#button-hover",
+                  "hover_sound": "audio/sfx/hover.wav",
+                  "nav_mode": "None",
+                  "press_sound": "audio/sfx/click.wav",
+                  "pressed_image": "textures/ui.atlas#button-pressed"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.5, 1.0],
+                  "anchor_min": [0.5, 1.0],
+                  "offset_max": [50.0, -12.0],
+                  "offset_min": [-50.0, -34.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PickerBack"
+            },
+            "key": "PickerBack",
+            "node": "#59e9eb81"
+          },
+          {
+            "children": [],
+            "class": "Object",
+            "components": [
+              {
+                "class": "AgentInfoComponent",
+                "fields": {
+                  "authored_by": "#c424f79f",
+                  "description": "Which page shows"
+                }
+              },
+              {
+                "class": "PoseComponent",
+                "fields": {}
+              },
+              {
+                "class": "TextComponent",
+                "fields": {
+                  "align": "Center",
+                  "color": [1.0, 0.95, 0.82, 1.0],
+                  "font_name": "fonts/GenieSpritePx.ttf",
+                  "font_size": 10.0,
+                  "text": "1 / 2",
+                  "vertical_align": "Middle"
+                }
+              },
+              {
+                "class": "UiRectComponent",
+                "fields": {
+                  "anchor_max": [0.5, 1.0],
+                  "anchor_min": [0.5, 1.0],
+                  "offset_max": [-98.0, -12.0],
+                  "offset_min": [-144.0, -34.0]
+                }
+              }
+            ],
+            "fields": {
+              "name": "PageNumber",
+              "sibling_order": 1
+            },
+            "key": "#ed96ded2",
+            "node": "#4bc05ed5"
+          }
+        ],
+        "class": "Object",
+        "components": [
+          {
+            "class": "AgentInfoComponent",
+            "fields": {
+              "authored_by": "#c424f79f",
+              "description": "The frame of the panel"
+            }
+          },
+          {
+            "class": "PoseComponent",
+            "fields": {}
+          },
+          {
+            "class": "SpriteComponent",
+            "fields": {
+              "draw_mode": "Sliced",
+              "emissive": 1.0,
+              "image": "textures/ui.atlas#panel",
+              "size_mode": "Manual"
+            }
+          },
+          {
+            "class": "UiRectComponent",
+            "fields": {
+              "offset_max": [190.0, 128.0],
+              "offset_min": [-190.0, -128.0]
+            }
+          }
+        ],
+        "fields": {
+          "name": "PickerPanelWindow"
+        },
+        "key": "#e045e209",
+        "node": "#ffa7c0c3"
+      }
+    ],
+    "class": "Object",
+    "components": [
+      {
+        "class": "AgentInfoComponent",
+        "fields": {
+          "authored_by": "#c424f79f",
+          "description": "Shows every board, set of pieces or style of markers, eight a page. picker.py fills it."
+        }
+      },
+      {
+        "class": "PoseComponent",
+        "fields": {}
+      },
+      {
+        "class": "ScriptComponent",
+        "fields": {
+          "slots": {
+            "$obj": {
+              "fields": {
+                "0": {
+                  "$obj": {
+                    "fields": {
+                      "class_name": "Picker",
+                      "enabled": true,
+                      "params": {
+                        "$list": []
+                      },
+                      "script": "scripts/chess/picker.py"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "class": "SpriteComponent",
+        "fields": {
+          "color": [0.03, 0.01, 0.05, 0.62],
+          "emissive": 1.0,
+          "image": "textures/ui.atlas#white",
+          "size_mode": "Manual"
+        }
+      },
+      {
+        "class": "UiPanelComponent",
+        "fields": {
+          "hide_below": false,
+          "modal": true,
+          "transition": "Fade",
+          "transition_time": 0.12
+        }
+      },
+      {
+        "class": "UiRectComponent",
+        "fields": {
+          "anchor_max": [1.0, 1.0],
+          "anchor_min": [0.0, 0.0],
+          "blocks_input": true,
+          "offset_max": [0.0, 0.0],
+          "offset_min": [0.0, 0.0]
+        }
+      }
+    ],
+    "fields": {
+      "name": "PickerPanel",
+      "sibling_order": 3,
+      "visible": false
+    },
+    "node": "#06e1c44e"
+  }
+}

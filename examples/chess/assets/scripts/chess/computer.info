@@ -1,0 +1,8 @@
+{
+  "format": 1,
+  "description": "Plays the computer's side with Sunfish, a little of its search each frame. The levels are at the top.",
+  "tags": [
+    "chess"
+  ],
+  "authored_by": "ai"
+}

@@ -36,7 +36,7 @@ guard). The server speaks the Streamable HTTP transport with JSON responses
 
 Read-only: `get_editor_state`, `get_scene_hierarchy`, `get_object`,
 `find_objects`, `list_classes`, `describe_class`, `list_assets`, `get_asset`,
-`get_undo_history`, `get_log`.
+`get_undo_history`, `get_log`, `list_input_actions`.
 
 Screenshots: `get_screenshot` returns a PNG of what the editor shows, so an
 agent can check its own work. `target` is `editor` (default: the whole window
@@ -52,10 +52,55 @@ front (`game`, `scene`, `log`, `assets`, ...). `set_scene_view` moves the
 Scene view's camera first: `frame` (object ids to centre and fit) or `center`
 and/or `zoom`.
 
+Input: `send_input` uses the window like a person, in the editor's panels or
+in the running game (also in `--mode=game`). `events` play in order, one step a
+frame, and the call returns once the last was drawn:
+
+```json
+{"target": "game", "events": [
+  {"type": "click", "x": 640, "y": 380},
+  {"type": "text", "text": "127.0.0.1"},
+  {"type": "key", "key": "enter"},
+  {"type": "drag", "x": 100, "y": 100, "to_x": 300, "to_y": 100},
+  {"type": "wait", "ms": 500}
+]}
+```
+
+| Event | Fields |
+|-------|--------|
+| `move`, `mouse_down`, `mouse_up` | `x`, `y`, `button` (`left`, `right`, `middle`) |
+| `click` | `x`, `y`, `button`, `count` (2 is a double click), `hold_ms` |
+| `drag` | `x`, `y`, `to_x`, `to_y`, `button`, `steps` |
+| `wheel` | `x`, `y`, `dy` (up is positive), `dx` |
+| `key` | `key` (names as in input maps), `modifiers` (`ctrl`, `shift`, `alt`), `hold_ms`, `action` (`press`, `down`, `up`) |
+| `text` | `text`, typed into the focused field |
+| `gamepad` | `control` (`button_south`, `left_stick_x`, ...), `value`, `hold_ms`, `hold` |
+| `action` | as `send_action` |
+| `wait`, `release_all` | `ms` |
+
+`x` and `y` are pixels of the image `get_screenshot` returns for the same
+`target` and `max_size`. With target `game` or `scene`, `world` (and
+`to_world`) give a world position instead. Keys still down at the end are
+released unless `keep_held` is true.
+
+`send_action {action: "Player/Jump"}` fires an action of the project's
+input maps (`.inputmap`) in the running game without knowing its controls:
+`pressed` for a button, `value` for an `axis1d`, `x` and `y` for an `axis2d`,
+`phase`, `direction` and the rest for a gesture. It lasts `hold_ms` (default
+100), or until a call with `release` if `hold` is true. `list_input_actions`
+lists the loaded actions with their kind, controls and current value.
+
 Layers: `set_layer {layer, name?, index?, fields?}` renames, reorders (`index`
 0 is the back) and sets `visible`, `sort_mode`, `sort_axis`,
 `camera_distance`, `screen_space` and `after_post_processing`, as one undo
-step. Layers the user locked, and sketch layers, are refused.
+step. `create_layer {name, index?, fields?, info?}` adds one, in front of the
+others or at `index`. `delete_layer {layer, with_objects?}` deletes one; a layer
+with objects only when `with_objects` is true, and never the last layer. Layers
+the user locked, and sketch layers, are refused.
+
+Scenes: `set_scene {scene?, fields}` sets the scene's own fields, as the
+Inspector's scene section does: `cell_size` (the grid tilemaps lie on),
+`physics_plane`, the navigation settings and so on.
 
 Scripts ([scripting.md](scripting.md)): `read_script`, `write_script` (whole
 source; one that does not compile is refused with the error and nothing is
@@ -68,7 +113,11 @@ the `info` object of `genie.project` and the guide file it names (`GUIDE.md`
 if none), which `get_project_context` returns to later conversations.
 
 `get_asset` loads the asset if nothing uses it yet; for a tileset it also
-lists the `groups` (id, name, terrain or stamp) that `paint_tiles` takes.
+lists the `groups` (id, name, terrain or stamp) and the `tiles` (id, name,
+group) that `paint_tiles` takes. A tile's name is the image it shows.
+
+`get_object` returns `panel_open` for an object with a `UiPanelComponent`:
+whether the menu panel is open now, for example to wait for one after a click.
 
 Performance: `get_performance_stats` (`window`, default 600 frames) returns FPS,
 time per engine system with percentiles, scene/draw/texture counters, per-layer
@@ -106,7 +155,8 @@ declaration, its file count or files with `include_files`, the startup
 package, sizes from the last build, the last build's status) and
 `build_packages` (`clean`, `wait` default true, `timeout_seconds`): bakes and
 builds the packages, catalog and player project, and returns the status,
-counts, errors and log tail. It is not undoable, blocks the editor while it
+counts, errors and log tail. The editor reloads the loaded assets it baked
+anew. It is not undoable, blocks the editor while it
 waits, and is refused while playing. Declarations are files
 (`<name>.package.meta`); a scene's links are its `packages` field.
 
@@ -122,7 +172,20 @@ Editing (each call is **one undo step**, labelled `AI: <label>`):
 `set_fields`, `set_transform`, `add_component`, `remove_component`, `duplicate_object` (`copies`, `offset`,
 `name_pattern`), `reparent_object`, `delete_objects`, `set_asset_fields`, and
 `batch` — several operations as one atomic undo step (all rolled back if one
-fails; later operations may use earlier results as `"$0.id"`).
+fails; later operations may use earlier results as `"$0.id"`). New objects,
+copies and prefab instances go last among their siblings (`sibling_order`), so
+they are drawn in the order they were made.
+
+`fields` maps a field's name to its value. Two forms go beyond plain values:
+
+- **Lists and dicts.** Fields that `describe_class` gives the type `list` or
+  `dict` (script `slots`, camera `post_effects`, sprite `shader_params`, a
+  selector's `options`) take a whole array or object, or one value by its path:
+  `{"slots.0.params.speed": 2.5}`. An index one past the end appends an entry.
+  Object references inside them are `{"object": id}`.
+- **Data bindings** of Game UI components: `"<field>_binding"` ties a field to a
+  source, as in `{"value_binding": "{{settings:audio.music_volume}}"}`. An empty
+  string removes the binding.
 
 Prefabs ([prefabs.md](prefabs.md)), each one undo step: `instantiate_prefab`,
 `create_prefab`, `apply_prefab_overrides`, `revert_prefab_overrides`,
@@ -134,7 +197,7 @@ Objects that belong to a prefab instance cannot be deleted or reparented
 Tilemaps ([tilemaps.md](tilemaps.md)), one undo step: `paint_tiles` paints a
 `TilemapComponent` with a terrain group (random variants and automatic
 transitions), a stamp group (a [block stamp](tilemaps.md#block-stamps) stands on
-`level`), an exact tile id, or `erase`, over a `rect`
+`level`), one exact `tile` by id or name, or `erase`, over a `rect`
 `[x0, y0, x1, y1]` or a list of `cells`; it returns the changed-cell count
 and the cells left without an exact transition tile.
 

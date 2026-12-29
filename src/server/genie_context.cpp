@@ -13,6 +13,7 @@
 #include "src/extensions/extension_host.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/loading/scene_loader.hpp"
 #include "src/navigation/nav_manager.hpp"
@@ -131,6 +132,9 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   package_manager->set_event_manager(event_manager);
   scene_loader = scene_loader::instantiate(scene_manager, asset_manager, event_manager, resource_dir);
   save_manager = save_manager::instantiate(scene_manager, scene_loader, event_manager, resource_dir);
+  // Before anything reads it: the player's settings below live there too.
+  if (!save_dir.empty())
+    save_manager->set_directory(save_dir);
   save_manager->set_global_seed(genie::config::get_as<std::string>("persistence.global_scene", std::string{}));
   save_manager->reset_globals_now(); // the global tree (spec/43_persistence section 3.1)
 #ifndef GENIE_PLAYER_ONLY
@@ -169,6 +173,8 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   vision_manager->set_scene_manager(scene_manager);
   cull_volume_fader = std::make_shared<genie::cull_volume_fader>();
   input_manager = input_manager::instantiate(event_manager, resource_dir);
+  input_manager->set_injector(injected_input);
+  cursor_manager = cursor_manager::instantiate(asset_manager);
   install_builtin_ui_action_map(*input_manager); // a project's own "UI" map replaces it
   ui_manager->set_input_manager(input_manager);    // input prompts (spec/44_game_ui 6.12)
   animation_manager =
@@ -214,6 +220,7 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.coroutines = coroutine_manager;
   services.audio = audio_manager;
   services.input = input_manager;
+  services.cursor = cursor_manager;
   services.nav = nav_manager;
   services.vision = vision_manager;
   services.physics = physics_manager;
@@ -225,6 +232,11 @@ void context::attach_managers(const wish::sync_context_ptr& sync_ctx) {
   services.time = game_time;
   services.resource_dir = resource_dir;
   std::weak_ptr<genie::prefab_manager> weak_prefab_maker = prefab_manager;
+  services.open_url = [handler = on_open_url](const std::string& url) {
+    if (!handler)
+      log_info(kLogScripting, "genie.open_url() ignored: no browser here (" + url + ")");
+    return handler && handler(url);
+  };
   services.make_prefab_instance = [weak_prefab_maker](const std::string& path) -> std::shared_ptr<object> {
     auto prefabs = weak_prefab_maker.lock();
     if (!prefabs)
@@ -350,7 +362,7 @@ scene_ptr context::begin_scene_frame() {
   if (package_manager)
     package_manager->process_pending(); // after the switch: acquire before release
   scene_ptr current = scene_manager->active_scene();
-  if (has_ticked_scene && ticked_scene.lock() != current) {
+  if (has_ticked_scene && ticked_scene != current) {
     // Extensions and scripts first: their stop/destroy code may still use the
     // other managers.
     if (extensions)
@@ -390,6 +402,19 @@ scene_ptr context::begin_scene_frame() {
   return current;
 }
 
+#ifndef GENIE_PLAYER_ONLY
+void context::reload_built_assets() {
+  if (!package_manager || !asset_manager)
+    return;
+  const auto since = package_manager->take_built_since();
+  if (!since)
+    return;
+  // Some file systems keep times to 2 seconds only.
+  if (asset_manager->reload_all(*since - std::chrono::seconds(2)) != 0)
+    dirty.store(wish::kDirtySettleFrames, std::memory_order_release);
+}
+#endif // GENIE_PLAYER_ONLY
+
 dynamic_ptr context::find_manager(key_t klass) const {
   auto as_dynamic = [](const auto& mgr) -> dynamic_ptr {
     if (!mgr)
@@ -426,6 +451,8 @@ dynamic_ptr context::find_manager(key_t klass) const {
     return as_dynamic(vision_manager);
   if (klass == "__GenieInputManager"_key)
     return as_dynamic(input_manager);
+  if (klass == "__GenieCursorManager"_key)
+    return as_dynamic(cursor_manager);
   if (klass == "__GenieAnimationManager"_key)
     return as_dynamic(animation_manager);
   if (klass == "__GenieParticleManager"_key)

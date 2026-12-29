@@ -3,6 +3,7 @@
 /// @brief Implements sdl3_gl_renderer (spec/07_rendering/DESIGN.md's
 /// "`sdl3_gl_renderer`" section).
 #include "src/imgui/ui_scale.hpp"
+#include "src/imgui/injected_input.hpp"
 #include "src/core/hash.hpp"
 #include "src/render/window_scale.hpp"
 #include "src/render/sdl3_gl_renderer.hpp"
@@ -326,6 +327,7 @@ void sdl3_gl_renderer::teardown() {
   }
   solid_texture_cache_.clear();
 
+  cursor_.release();
   if (ImGui::GetCurrentContext()) {
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplSDL3_Shutdown();
@@ -472,6 +474,7 @@ void sdl3_gl_renderer::begin_frame() {
 
   ImGui_ImplOpenGL3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  feed_injected_input(*injected_input());
   imgui_renderer::begin_frame(); // -> ImGui::NewFrame()
 }
 
@@ -499,6 +502,7 @@ void sdl3_gl_renderer::render_session(const bdg::wish::ui_element& root, const b
 
 void sdl3_gl_renderer::end_frame() {
   count_presented_frame();
+  cursor_.apply();
   // Sizes no viewport has any more, e.g. after a panel was resized.
   release_idle_targets(target_groups_, ++target_frame_, [this](target_group_state& g) { destroy_target_group(g); });
   perf_ui_.reset();
@@ -1292,6 +1296,10 @@ void sdl3_gl_renderer::apply_video_request(const video_request& request) {
     SDL_GL_SetSwapInterval(vsync_ ? 1 : 0);
   }
 #endif
+}
+
+void sdl3_gl_renderer::show_cursor(const cursor_image& cursor) {
+  cursor_.request(cursor);
 }
 
 std::vector<display_mode> sdl3_gl_renderer::display_modes() const {

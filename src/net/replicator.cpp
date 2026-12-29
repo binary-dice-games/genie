@@ -12,6 +12,7 @@
 #include "src/scene/scene.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace bdg::genie {
 
@@ -413,12 +414,12 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
   });
 
   std::vector<msg_state> packets;
+  std::vector<msg_state> large;
   if (cands.empty() && !ack_only_if_empty)
     return packets;
   const size_t header = 24; // version, kind, seq, ack, bits, host time, count (upper bound)
-  auto start = [&]() -> msg_state& {
-    packets.emplace_back();
-    msg_state& m = packets.back();
+  auto start = [&](std::vector<msg_state>& list) -> msg_state& {
+    msg_state& m = list.emplace_back();
     m.seq = p.next_seq;
     p.next_seq = static_cast<uint16_t>(p.next_seq + 1);
     if (p.next_seq == 0)
@@ -430,7 +431,7 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
     return m;
   };
   size_t used = header;
-  msg_state* cur = &start();
+  msg_state* cur = &start(packets);
   for (auto& c : cands) {
     net_object_values ov;
     ov.id = c.id;
@@ -448,8 +449,19 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
       one.epoch = ov.epoch;
       one.fields.push_back(fv);
       const size_t fsize = encoded_size(one) - base + 1; // +1: the count varint may grow
-      if (header + base + fsize > max_payload)
-        continue; // a single value larger than a datagram: never sent unreliably
+      if (header + base + fsize > max_payload) {
+        const uint64_t slot = field_slot(fv.component, fv.key);
+        auto& sent = p.objects[c.id].large_sent;
+        if (auto s = sent.find(slot); s != sent.end() && tick - s->second < kLargeResendTicks)
+          continue;
+        sent[slot] = tick;
+        msg_state& m = start(large);
+        m.reliable = true;
+        p.in_flight[m.seq].push_back({c.id, slot, fv.change_seq});
+        m.objects.push_back(std::move(one));
+        ++counters_.fields_sent;
+        continue;
+      }
       if (used + (ov.fields.empty() ? base : 0) + fsize > max_payload) {
         if (!ov.fields.empty()) {
           cur->objects.push_back(ov);
@@ -457,7 +469,7 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
         }
         if (static_cast<int>(packets.size()) >= max_packets)
           goto done;
-        cur = &start();
+        cur = &start(packets);
         used = header;
       }
       if (ov.fields.empty())
@@ -471,6 +483,7 @@ std::vector<msg_state> replicator::build_packets(peer_replication& p, const repl
       cur->objects.push_back(std::move(ov));
   }
 done:
+  std::move(large.begin(), large.end(), std::back_inserter(packets));
   // Keep the in-flight window bounded: anything 64 sequences old is lost.
   while (p.in_flight.size() > 64)
     p.in_flight.erase(p.in_flight.begin());
@@ -490,6 +503,7 @@ void replicator::on_ack(peer_replication& p, uint16_t ack, uint32_t ack_bits) {
         continue;
       uint32_t& acked = oit->second.acked[s.slot];
       acked = std::max(acked, s.change_seq);
+      oit->second.large_sent.erase(s.slot);
     }
     p.in_flight.erase(it);
   }

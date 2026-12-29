@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Highlights of squares in two styles: <thin|bold>-<selected|legal_move|capture|last_move>. From the pack \"Chess\" by PulsarCP, https://pulsarcp.itch.io/chess (its terms are on that page), taken out by tools/import_art.py.",
+  "tags": [
+    "chess",
+    "markers"
+  ],
+  "authored_by": "ai"
+}

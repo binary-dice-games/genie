@@ -25,6 +25,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -267,6 +268,81 @@ struct input_manager::impl {
   std::string gamepad_family = "generic";
   // Digital state of the previous resolve (rising edges pick last_device).
   std::unordered_map<key_t, bool, key_t, key_t> prev_digital;
+
+  // set_injector(): synthetic input, laid over the sampled devices.
+  std::shared_ptr<const input_injector> injector;
+  injected_state injected;
+
+  void overlay_injected_devices(bool resampled) {
+    if (!injector)
+      return;
+    if (!resampled) // nothing else lets go of what the last tick held
+      for (const auto& [name, value] : injected.controls)
+        set_control(name, 0.0f);
+    injected = injector->state();
+    for (const auto& [name, value] : injected.controls)
+      set_control(name, value);
+    if (injected.mouse && resampled) {
+      int w = 0, h = 0;
+      if (SDL_Window* window = any_window(); window && SDL_GetWindowSize(window, &w, &h)) {
+        analog[key_t{"mouse_x"}] = (*injected.mouse)[0] * static_cast<float>(w);
+        analog[key_t{"mouse_y"}] = (*injected.mouse)[1] * static_cast<float>(h);
+      }
+    }
+  }
+
+  void set_control(const std::string& name, float value) {
+    if (gamepad_axis_table().count(name) != 0)
+      analog[key_t{name}] = value;
+    else
+      digital[key_t{name}] = value != 0.0f;
+  }
+
+  static SDL_Window* any_window() {
+    int count = 0;
+    SDL_Window** windows = SDL_GetWindows(&count);
+    SDL_Window* first = windows && count > 0 ? windows[0] : nullptr;
+    SDL_free(windows);
+    return first;
+  }
+
+  // An injected action's value replaces what its bindings resolved to.
+  void overlay_injected_action(const std::string& path, key_t kind, resolved_state& out) const {
+    if (!injector || captured)
+      return;
+    if (kind.id == "gesture"_key.id) {
+      const auto it = injected.gestures.find(path);
+      if (it == injected.gestures.end())
+        return;
+      const injected_gesture& g = it->second;
+      const auto value = [&](const char* name, float fallback) {
+        const auto v = g.values.find(name);
+        return v == g.values.end() ? fallback : v->second;
+      };
+      out.gesture_changed = true;
+      out.gesture_phase = key_t{g.phase};
+      if (!g.direction.empty())
+        out.gesture_direction = key_t{g.direction};
+      out.gesture_x = value("x", 0.0f);
+      out.gesture_y = value("y", 0.0f);
+      out.gesture_delta_x = value("delta_x", 0.0f);
+      out.gesture_delta_y = value("delta_y", 0.0f);
+      out.gesture_value_x = value("value_x", 0.0f);
+      out.gesture_value_y = value("value_y", 0.0f);
+      out.gesture_speed = value("speed", 0.0f);
+      out.gesture_scale = value("scale", 1.0f);
+      out.gesture_delta_scale = value("delta_scale", 0.0f);
+      out.gesture_rotation = value("rotation", 0.0f);
+      out.gesture_delta_rotation = value("delta_rotation", 0.0f);
+      return;
+    }
+    const auto it = injected.actions.find(path);
+    if (it == injected.actions.end())
+      return;
+    out.pressed = it->second.pressed;
+    out.value = out.value_x = it->second.x;
+    out.value_y = it->second.y;
+  }
 
   bool suspended(key_t control) const {
     return text_input_active && is_text_key(control);
@@ -768,6 +844,37 @@ std::vector<input_control_ref> input_manager::action_controls(const std::string&
   return out;
 }
 
+std::vector<input_action_info> input_manager::list_actions() const {
+  std::vector<input_action_info> out;
+  for (const auto& [map_name, map] : impl_->maps)
+    map->for_each_action([&, &map_name = map_name](key_t, input_action& action) {
+      input_action_info info;
+      info.map = map_name;
+      info.name = action.get_as<std::string>("name"_key, std::string{});
+      const key_t kind = action.get_as<key_t>("kind"_key, "button"_key);
+      for (const char* name : {"button", "axis1d", "axis2d", "gesture"})
+        if (key_t{name}.id == kind.id)
+          info.kind = name;
+      info.enabled = is_action_map_enabled(map_name);
+      for (const auto& control : action_controls(map_name + "/" + info.name))
+        info.controls.push_back(control.control);
+      if (const auto it = impl_->last_resolved.find(map_name + "/" + info.name); it != impl_->last_resolved.end()) {
+        info.value.pressed = it->second.pressed;
+        info.value.x = info.kind == "axis1d" ? it->second.value : it->second.value_x;
+        info.value.y = it->second.value_y;
+      }
+      out.push_back(std::move(info));
+    });
+  std::sort(out.begin(), out.end(), [](const input_action_info& a, const input_action_info& b) {
+    return std::tie(a.map, a.name) < std::tie(b.map, b.name);
+  });
+  return out;
+}
+
+void input_manager::set_injector(std::shared_ptr<const input_injector> injector) {
+  impl_->injector = std::move(injector);
+}
+
 void input_manager::debug_tick() {
   resolve_and_emit(/*use_real_sdl=*/false);
 }
@@ -775,6 +882,7 @@ void input_manager::debug_tick() {
 void input_manager::resolve_and_emit(bool use_real_sdl) {
   if (use_real_sdl)
     impl_->sample_real_sdl();
+  impl_->overlay_injected_devices(use_real_sdl);
   if (impl_->captured) {
     for (auto& [control, down] : impl_->digital)
       down = false;
@@ -821,6 +929,8 @@ void input_manager::resolve_and_emit(bool use_real_sdl) {
         return;
 
       impl::resolved_state resolved = impl_->resolve_action(action);
+      impl_->overlay_injected_action(
+          map_name + "/" + action_name, action.get_as<key_t>("kind"_key, "button"_key), resolved);
       impl::resolved_state& prev = impl_->last_resolved[map_name + "/" + action_name];
 
       std::vector<key_t> channels = action.channels();

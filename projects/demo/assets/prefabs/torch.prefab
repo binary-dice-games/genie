@@ -15,29 +15,14 @@
       {
         "class": "LightComponent",
         "fields": {
-          "color": [
-            1.0,
-            0.7,
-            0.35
-          ],
-          "floor_pivot": [
-            0.0,
-            24.0
-          ],
-          "intensity": 1.0,
-          "light_type": "#eaa8ef31",
+          "color": [1.0, 0.7, 0.35],
+          "floor_pivot": [0.0, 24.0],
           "range": 120.0
         }
       },
       {
         "class": "PoseComponent",
-        "fields": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        }
+        "fields": {}
       },
       {
         "class": "SpriteComponent",

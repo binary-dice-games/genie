@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The 16 sets of pieces, 64 x 64: <set>-<w|b><k|q|r|b|n|p>. From the pack \"Chess\" by PulsarCP, https://pulsarcp.itch.io/chess (its terms are on that page), taken out by tools/import_art.py.",
+  "tags": [
+    "chess",
+    "pieces"
+  ],
+  "authored_by": "ai"
+}

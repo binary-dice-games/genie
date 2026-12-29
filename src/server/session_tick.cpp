@@ -16,6 +16,7 @@
 #include "src/game_ui/ui_components.hpp"
 #include "src/game_ui/ui_manager.hpp"
 #include "src/i18n/localization_manager.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/imgui/image_pivot_sync.hpp"
 #include "src/input/input_manager.hpp"
 #include "src/loading/asset_dependencies.hpp"
@@ -214,14 +215,17 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
   // section 7.3).
   if (gs.localization_manager)
     gs.localization_manager->poll();
+#ifndef GENIE_PLAYER_ONLY
+  mgs.reload_built_assets();
+#endif // GENIE_PLAYER_ONLY
   // Settings changed since the last frame reach the engine here, on the
   // frame thread (spec/44_game_ui section 8.2).
   if (gs.settings_store)
     gs.settings_store->apply_pending();
   // Only the active scene is simulated (spec/35_async_loading section 4).
-  const scene_ptr previous = gs.ticked_scene.lock();
+  const scene_ptr previous = gs.ticked_scene;
   const bool had_scene = gs.has_ticked_scene;
-  const scene_ptr active = mgs.begin_scene_frame();
+  scene_ptr active = mgs.begin_scene_frame();
   // A scene change, Play and Stop start the performance history over
   // (spec/38_performance_panel section 6).
   const bool stopped_now = gs.simulation_now() == context::simulation_state::stopped;
@@ -300,6 +304,8 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     if (gs.network_manager && gs.simulation_now() == context::simulation_state::stopped &&
         gs.network_manager->active())
       gs.network_manager->disconnect("play mode stopped");
+    if (gs.cursor_manager && gs.simulation_now() == context::simulation_state::stopped)
+      gs.cursor_manager->reset();
     // Edit mode (spec/23_scripting/DESIGN.md section 8.1): scripts only run
     // in play mode; returning to edit mode destroys their instances
     // (on_disable/on_destroy), as Unity does on exiting play mode.
@@ -360,6 +366,10 @@ void update_session(wish::imgui_renderer& r, const wish::context& s) {
     GENIE_PERF_SCOPE(network);
     gs.network_manager->receive();
     gs.network_manager->update_display();
+    // The host moved us to another scene, perhaps under the same name: end the
+    // old one now, before its scripts are matched with the new objects.
+    if (gs.scene_manager && gs.scene_manager->active_scene() != active)
+      active = mgs.begin_scene_frame();
   }
   // Predicted simulations (spec/46_network_prediction) run here at a fixed
   // rate, offline too.

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Pictures of every board, set and marker style for the settings, 80 x 80. From the pack \"Chess\" by PulsarCP, https://pulsarcp.itch.io/chess (its terms are on that page), taken out by tools/import_art.py.",
+  "tags": [
+    "chess",
+    "ui"
+  ],
+  "authored_by": "ai"
+}

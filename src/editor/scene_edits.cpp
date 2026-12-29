@@ -116,7 +116,7 @@ void add_layer(context& gs, key_t scene_name, bool sketch) {
     auto cmd = std::make_unique<create_layer_command>(scene_name, "Layer");
     auto* raw = cmd.get();
     if (em->execute(gs, std::move(cmd)))
-      em->select_layer(scene_name, key_t{raw->used_name()});
+      em->select_layer(scene_name, raw->layer_key());
   }
 }
 

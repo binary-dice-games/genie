@@ -28,7 +28,7 @@ inline constexpr float kDt = 1.0f / 60.0f;
 
 /// A script manager for one app.
 struct app_scripts {
-  explicit app_scripts(net_test_app& app) {
+  explicit app_scripts(net_test_app& app, int callback_ms = 2000) {
     sync = std::make_shared<bdg::wish::sync_context>(
         std::in_place, std::make_unique<bdg::wish::context>(rmi::shared::generate_id()));
     script_services svc;
@@ -40,7 +40,7 @@ struct app_scripts {
     std::weak_ptr<network_manager> weak = app.net;
     svc.network = [weak] { return weak.lock(); };
     script_limits limits;
-    limits.callback_ms = 2000;
+    limits.callback_ms = callback_ms;
     limits.frame_ms = 10000;
     scripts = script_manager::instantiate(svc, limits);
   }

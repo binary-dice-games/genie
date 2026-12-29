@@ -50,6 +50,7 @@ struct script_services {
   std::shared_ptr<coroutine_manager> coroutines;
   bison::dynamic_ptr audio; ///< audio_manager, exposed as genie.audio
   bison::dynamic_ptr input; ///< input_manager, exposed as genie.input
+  bison::dynamic_ptr cursor; ///< cursor_manager, behind genie.cursor
   bison::dynamic_ptr nav; ///< nav_manager, exposed as genie.nav
   bison::dynamic_ptr physics; ///< physics_manager, exposed as genie.physics
   bison::dynamic_ptr vision; ///< vision_manager, exposed as genie.vision
@@ -73,6 +74,9 @@ struct script_services {
   /// genie.app.quit(): ends the application. Empty when nothing can quit
   /// (the call is then logged and ignored).
   std::function<void()> request_quit;
+  /// genie.open_url(): opens a web address (checked: http or https) in the
+  /// player's browser. Returns whether that was possible. Empty: never.
+  std::function<bool(const std::string& url)> open_url;
   /// The session's network manager (spec/39_networking section 12), read at
   /// each use because a session may replace it. Empty or null: offline,
   /// where every script role runs.

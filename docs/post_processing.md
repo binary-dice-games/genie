@@ -75,6 +75,11 @@ above 1, for bloom), **Tonemapper** (None, Reinhard, ACES, AgX),
 scale up crisp), **Distance Range** (the layer distances the `depth` input
 spans).
 
+An effect that moves the picture (CRT curvature, waves) does not move the mouse:
+let the engine draw the cursor into the picture with
+[`genie.cursor.mode = 'Sprite'`](cursors.md#who-draws-it), and it points at what
+a click hits.
+
 Everything in the frame is post-processed, text included. A
 **screen-space** layer can set **After Post-Processing** to be drawn over
 the finished image instead -- a HUD that stays readable over a blurred or

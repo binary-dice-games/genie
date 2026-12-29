@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "board-snowfield_linen"
+    }
+  ],
+  "output_name": "board-snowfield_linen",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 256
+}

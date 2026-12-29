@@ -270,6 +270,8 @@ struct msg_state {
   uint64_t host_time = 0;
   std::vector<net_object_values> objects;
   std::vector<net_predicted_state> predicted; ///< host -> owner only
+  /// Not encoded: larger than a datagram, to be sent on the reliable channel.
+  bool reliable = false;
 };
 struct msg_field_values {
   std::vector<net_object_values> objects;

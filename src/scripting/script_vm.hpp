@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,6 +30,7 @@ namespace bdg::genie {
 struct script_limits {
   int callback_ms = 20; ///< CPU budget per VM entry.
   int frame_ms = 50; ///< Budget per frame for the whole VM.
+  int load_ms = 1000; ///< Budget to load one script and what it imports.
   std::int64_t heap_bytes = 64ll << 20; ///< Soft heap cap.
   int max_coroutines = 64; ///< Live coroutines per instance.
   int max_subscriptions = 64; ///< Event subscriptions per instance.
@@ -36,6 +38,7 @@ struct script_limits {
   std::size_t storage_bytes = 1u << 20; ///< Largest genie.storage save.
 
   /// @brief Limits from `scripting.callback_ms`, `scripting.frame_ms`,
+  ///        `scripting.load_ms`,
   ///        `scripting.heap_mb`, ... falling back to the defaults above.
   static script_limits from_config();
 };
@@ -99,16 +102,44 @@ class script_vm {
     return limits_;
   }
 
+  /// @brief The time limit of an outermost VM entry.
+  enum class budget {
+    callback, ///< `callback_ms`, within what is left of `frame_ms`.
+    /// `load_ms`, not taken from the frame's: compiling a script and its
+    /// imports. Cut short it would leave modules half filled for every
+    /// script that imports them.
+    load,
+  };
+
   void set_print_sink(print_sink sink);
 
   /**
    * @brief Execute @p source in module @p module (created on first use).
    * @param filename Shown in tracebacks.
+   * @param b         Which time limit applies.
    */
   script_result exec(
       std::string_view source,
       std::string_view filename,
-      std::string_view module = "__main__");
+      std::string_view module = "__main__",
+      budget b = budget::callback);
+
+  /**
+   * @brief Execute @p source as the whole new content of @p module (created
+   *        on first use), within the load budget.
+   *
+   * The module stays the same object: scripts that imported it see the new
+   * content. What it held before is gone, or is put back when the source
+   * fails to compile or run. A new module that fails does not exist
+   * afterwards.
+   */
+  script_result reload(
+      std::string_view source,
+      std::string_view filename,
+      std::string_view module);
+
+  /// @brief Whether @p module is loaded. An import that failed leaves none.
+  bool has_module(std::string_view module);
 
   /**
    * @brief Evaluate @p expr in @p module and return `str()` of the result
@@ -158,6 +189,9 @@ class script_vm {
   void begin_frame();
   /// @brief Remaining per-frame budget in milliseconds.
   double frame_budget_remaining_ms() const;
+  /// @brief Milliseconds the running callback may still use before the
+  ///        watchdog ends it; 0 when none runs.
+  double callback_remaining_ms() const;
   bool frame_budget_exhausted() const {
     return frame_budget_remaining_ms() <= 0.0;
   }
@@ -168,6 +202,9 @@ class script_vm {
   ///        to the ones the scrub emptied (sandbox snapshot test).
   std::vector<std::string> module_names();
 
+  /// @brief Whether `import` can name @p path: identifier characters and
+  ///        dots, at most 63.
+  static bool valid_module_name(std::string_view path);
   /// @brief Module allowlist (DESIGN 5.2).
   static const std::vector<std::string>& allowed_modules();
 
@@ -216,14 +253,15 @@ class script_vm {
   /**
    * @brief RAII VM entry: process-wide lock, VM switch, and (for the
    *        outermost entry) the watchdog deadline -- the smaller of the
-   *        per-callback budget and the remaining frame budget.
+   *        per-callback budget and the remaining frame budget, or the load
+   *        budget.
    *
    * Code inside an entry may call the PocketPy C API directly. Nested
    * entries share the outer deadline.
    */
   class entry {
    public:
-    explicit entry(script_vm& vm);
+    explicit entry(script_vm& vm, budget b = budget::callback);
     ~entry();
     entry(const entry&) = delete;
     entry& operator=(const entry&) = delete;
@@ -241,6 +279,28 @@ class script_vm {
     script_vm& vm_;
     int previous_vm_;
     bool outermost_;
+    budget budget_;
+  };
+
+  /**
+   * @brief RAII: stops the script limits' clocks while the engine does slow
+   *        work a script asked for (opening a network session, name
+   *        lookups). The limits are there to stop runaway scripts, so that
+   *        time counts neither for the callback nor for the frame budget.
+   *
+   * Use inside an entry, around engine code only: no Python runs in between.
+   */
+  class limits_pause {
+   public:
+    explicit limits_pause(script_vm& vm);
+    ~limits_pause();
+    limits_pause(const limits_pause&) = delete;
+    limits_pause& operator=(const limits_pause&) = delete;
+
+   private:
+    script_vm& vm_;
+    std::int64_t started_ns_ = 0;
+    std::int64_t remaining_ns_ = 0; ///< 0: nothing was paused.
   };
 
  private:
@@ -254,6 +314,9 @@ class script_vm {
   import_resolver resolver_;
   print_sink print_;
   std::string print_buffer_;
+  /// Imported modules whose code has not ended well: it runs, or it failed.
+  /// The outermost entry forgets the failed ones when it ends.
+  std::set<std::string, std::less<>> unfinished_imports_;
   double frame_used_ms_ = 0.0;
   int depth_ = 0;
   std::int64_t entry_start_ns_ = 0;

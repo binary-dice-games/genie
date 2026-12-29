@@ -149,6 +149,12 @@ what uses it is not drawn. It is off unless the application turns it on
   `"revision"`. See
   [../30_tilemaps/DESIGN.md](../30_tilemaps/DESIGN.md) section 3.2.
 
+- **`cursor_asset`** (`"CursorAsset"`) — a `.cursor`: the RGBA frames of a
+  mouse cursor, its hotspot and frame rate, as an immutable
+  `baked::cursor_data` snapshot (`data()`). It carries its own pixels rather
+  than naming an atlas image because the system's cursor needs them in memory,
+  not in a GPU texture. See
+  [../12_input/DESIGN.md](../12_input/DESIGN.md)'s "Mouse cursors".
 - **`world_asset`** (`"WorldAsset"`) — a `.world`: the rectangles of a
   world's scenes and the conversions between scene and world coordinates
   ([docs/worlds.md](../../docs/worlds.md)). The content is an immutable

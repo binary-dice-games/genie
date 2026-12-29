@@ -63,6 +63,30 @@ std::vector<tile_coord> parse_cells(const json& a) {
   return cells;
 }
 
+/// @brief The id of the tile @p tile names: its id, or its image (or
+///        animation) in the atlas.
+int32_t tile_id(const tileset_asset& ts, const json& tile) {
+  if (tile.is_number_integer()) {
+    const int32_t id = tile;
+    if (!ts.tile(id))
+      throw tool_error("not_found", "the tileset has no tile " + std::to_string(id),
+          "list the tileset's tiles with get_asset");
+    return id;
+  }
+  if (!tile.is_string())
+    throw tool_error("invalid_argument", "'tile' must be a tile's id or name");
+  const std::string name = tile;
+  std::vector<int32_t> ids;
+  for (const tile_def& t : ts.definition().tiles)
+    if ((t.image.empty() ? t.animation : t.image) == name)
+      ids.push_back(t.id);
+  if (ids.empty())
+    throw tool_error("not_found", "the tileset has no tile '" + name + "'", "list the tileset's tiles with get_asset");
+  if (ids.size() > 1)
+    throw tool_error("invalid_argument", "several tiles show '" + name + "': give an id", "ids: " + json(ids).dump());
+  return ids.front();
+}
+
 /// @brief `paint_tiles` on a wall face: the exact 'tile', a terrain 'group''s
 ///        full tile, a stamp 'group' rising from 'level', a block stamp on
 ///        'level' whatever the face, or 'erase'; one undo step.
@@ -97,9 +121,7 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
       for (tile_coord p : cells)
         add(p, 0);
     } else if (a.contains("tile")) {
-      const int32_t id = a["tile"];
-      if (!ts.tile(id))
-        throw tool_error("not_found", "the tileset has no tile " + std::to_string(id));
+      const int32_t id = tile_id(ts, a["tile"]);
       for (tile_coord p : cells)
         add(p, id);
     } else if (group && group->kind == tile_group_kind::Terrain) {
@@ -115,9 +137,7 @@ json paint_wall_tiles(tool_context& tc, const json& a, const object_ref& ref, ti
       throw tool_error("invalid_argument", "give 'group', 'tile' or 'erase'");
     }
   } else if (!erase && a.contains("tile")) {
-    const int32_t id = a["tile"];
-    if (!ts.tile(id))
-      throw tool_error("not_found", "the tileset has no tile " + std::to_string(id));
+    const int32_t id = tile_id(ts, a["tile"]);
     for (tile_coord c : cells)
       writes.push_back({c, at, id});
   } else if (group && group->kind == tile_group_kind::Terrain) {
@@ -240,9 +260,7 @@ json paint_tiles(tool_context& tc, const json& a) {
   if (a.value("erase", false)) {
     r = erase_cells(*map, *ts, cells, !a.value("single_piece", false));
   } else if (a.contains("tile")) {
-    const int32_t id = a["tile"];
-    if (!ts->tile(id))
-      throw tool_error("not_found", "the tileset has no tile " + std::to_string(id));
+    const int32_t id = tile_id(*ts, a["tile"]);
     for (tile_coord c : cells)
       if (map->get_tile(c) != id) {
         r.cells.push_back(c);
@@ -306,14 +324,15 @@ void register_tilemap_tools(tool_registry& reg) {
   d.description =
       "Paint a tilemap (an object with a TilemapComponent): a terrain 'group' (random variants and automatic "
       "transitions), a stamp 'group' (placed with its anchor at each cell; a block stamp, one with a block_depth, "
-      "stands on 'level' and covers three sides), an exact 'tile' id, or 'erase'. "
+      "stands on 'level' and covers three sides), an exact 'tile' by id or name, or 'erase' (get_asset lists a tileset's groups and tiles). "
       "Cells are a 'rect' [x0, y0, x1, y1] (inclusive) or 'cells' [[x, y], ...]. Returns the number of changed "
       "cells and the cells without an exact transition tile. One undo step.";
   json props = {
       {"scene", {{"type", "string"}, {"description", "Scene name; defaults to the active scene."}}},
       {"object", kObjectAddr},
       {"group", {{"type", "integer"}, {"description", "Terrain or stamp group id of the tileset."}}},
-      {"tile", {{"type", "integer"}, {"description", "Exact tile id (no transitions)."}}},
+      {"tile", {{"type", json::array({"integer", "string"})},
+           {"description", "One exact tile, by id or by name, the image it shows (no transitions)."}}},
       {"variant", {{"type", "integer"}, {"description", "Stamp variant; default random."}}},
       {"erase", {{"type", "boolean"}}},
       {"face", {{"type", "string"}, {"enum", json::array({"floor", "bottom", "top", "north", "south", "east", "west", "ramp_north", "ramp_south", "ramp_east", "ramp_west"})},

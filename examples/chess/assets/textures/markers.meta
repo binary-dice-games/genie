@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "markers"
+    }
+  ],
+  "output_name": "markers",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 256
+}

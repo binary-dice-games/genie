@@ -12,6 +12,7 @@
 // includes that manager's header itself
 // (spec/05_server/DESIGN.md's "`genie::context`" section).
 #include "src/config/game_time.hpp"
+#include "src/input/input_injector.hpp"
 #include "src/render/frame_capture.hpp"
 #include "src/server/capture_hooks.hpp"
 
@@ -38,6 +39,7 @@ class event_manager;
 class extension_host;
 class file_system;
 class input_manager;
+class cursor_manager;
 class localization_manager;
 class nav_manager;
 class vision_manager;
@@ -70,6 +72,7 @@ using editor_manager_ptr = std::shared_ptr<editor_manager>;
 using event_manager_ptr = std::shared_ptr<event_manager>;
 using file_system_ptr = std::shared_ptr<file_system>;
 using input_manager_ptr = std::shared_ptr<input_manager>;
+using cursor_manager_ptr = std::shared_ptr<cursor_manager>;
 using localization_manager_ptr = std::shared_ptr<localization_manager>;
 using nav_manager_ptr = std::shared_ptr<nav_manager>;
 using vision_manager_ptr = std::shared_ptr<vision_manager>;
@@ -158,6 +161,10 @@ class context : public wish::context {
   /// Session-scoped singleton: saving and loading game progress and the
   /// global tree (spec/43_persistence).
   save_manager_ptr save_manager;
+  /// Where this session's saves, `storage.json` and `settings.json` live
+  /// (save_directory_for()). The owner sets it before attach_managers();
+  /// empty: the save manager's default, inside `resource_dir`.
+  std::filesystem::path save_dir;
   /// Saves the music track (spec/43_persistence section 6.5); kept alive
   /// here, `save_manager` holds it weakly.
   std::shared_ptr<save_participant> music_participant;
@@ -262,6 +269,10 @@ class context : public wish::context {
   ///        attach). Scripts' quit requests are ignored while an editor UI
   ///        is attached (play mode inside the editor).
   std::function<void()> on_quit_requested;
+  /// @brief What `genie.open_url()` does (set by `genie::server` from
+  ///        `set_url_handler()` before the managers attach): opens a web
+  ///        address in the player's browser, returns whether it could.
+  std::function<bool(const std::string& url)> on_open_url;
   /// Set by the editor shell: the application window was asked to close, and
   /// the shell quits (through `on_quit_requested`) once it may. Called with
   /// the session write lock held. Empty without an editor.
@@ -287,6 +298,9 @@ class context : public wish::context {
   /// Screenshots of the server's window (MCP `get_screenshot`); empty without
   /// one. Set by `genie::server`.
   screen_capture_hooks screen_capture;
+  /// Input played into the server's window (MCP `send_input`); null without
+  /// one. Set by `genie::server`.
+  std::shared_ptr<input_injector> injected_input;
   /// Performance statistics and capture (spec/38_performance_panel).
   performance_manager_ptr performance_manager;
 
@@ -297,6 +311,8 @@ class context : public wish::context {
   /// Multiplayer sessions and replication (spec/39_networking).
   network_manager_ptr network_manager;
 
+  /// The mouse cursor the game shows (spec/12_input "Mouse cursors").
+  cursor_manager_ptr cursor_manager;
   /// Game language and string tables (spec/44_game_ui section 7.3).
   localization_manager_ptr localization_manager;
   /// Game UI layout, input and focus (spec/44_game_ui section 4).
@@ -373,8 +389,10 @@ class context : public wish::context {
   std::atomic<bool> simulation_clock_reset{false};
 
   /// @brief The scene instance ticked last frame; when the active one differs
-  ///        the managers' runtime state is released. Render thread only.
-  std::weak_ptr<scene> ticked_scene;
+  ///        the managers' runtime state is released. Held until then, so a
+  ///        replaced or unloaded scene's scripts still have their objects in
+  ///        `on_disable`/`on_destroy`. Render thread only.
+  scene_ptr ticked_scene;
   bool has_ticked_scene = false;
   /// @brief Whether the simulation was stopped last frame (the performance
   ///        history restarts on Play/Stop). Render thread only.
@@ -387,6 +405,12 @@ class context : public wish::context {
    * @return The scene to tick this frame, or `nullptr`.
    */
   scene_ptr begin_scene_frame();
+#ifndef GENIE_PLAYER_ONLY
+  /// @brief After a package build: reloads the loaded assets it baked anew, so
+  ///        the editor shows them. No-op until the next build ends. Needs the
+  ///        session write lock.
+  void reload_built_assets();
+#endif // GENIE_PLAYER_ONLY
 
   /// @brief Typed view of `simulation`.
   simulation_state simulation_now() const {

@@ -3,6 +3,7 @@
 /// @brief Implementation of the exact field <-> JSON value codec.
 #include "src/scene/field_codec.hpp"
 #include "src/baked/baked_prefab.hpp"
+#include "src/config/config.hpp"
 
 #include "src/bison/bison_serialization.hpp"
 
@@ -135,6 +136,26 @@ const field* class_field_proto(bison::key_t klass, bison::key_t field_key) {
     cur = proto->get_as<bison::key_t>(dynamic::PARENT, bison::key_t{0U});
   }
   return nullptr;
+}
+
+bool omits_default_values() {
+  return config::get_as<bool>("editor.omit_default_values", true);
+}
+
+json fields_to_json(const dynamic& d, bison::key_t klass, bool (*skip)(bison::key_t)) {
+  const bool omit = omits_default_values();
+  json out = json::object();
+  d.forEach([&](bison::key_t k, const field& f) {
+    if (skip(k))
+      return;
+    const field* proto = class_field_proto(klass, k);
+    json value = field_to_value(f, proto);
+    // Compared as written: a nested object is another one with equal contents.
+    if (omit && same_type(f, proto) && value == field_to_value(*proto, proto))
+      return;
+    out[codec_key_name(k)] = std::move(value);
+  });
+  return out;
 }
 
 std::string codec_key_name(bison::key_t k) {

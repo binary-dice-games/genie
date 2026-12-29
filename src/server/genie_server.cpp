@@ -288,6 +288,7 @@ void server::on_session_created(wish::context& s) {
   if (project_ && !project_->packaged)
     s.adopt_persistent_resource_dir(project_->resources_dir);
   static_cast<context&>(s).on_quit_requested = quit_handler_;
+  static_cast<context&>(s).on_open_url = url_handler_;
   if (project_) {
     static_cast<context&>(s).project_dir = project_->root;
     static_cast<context&>(s).project_resolution = project_->resolution();
@@ -296,6 +297,8 @@ void server::on_session_created(wish::context& s) {
     static_cast<context&>(s).capture = {
         [this](const std::string& label) { return start_trace_capture(label); },
         [this] { return stop_trace_capture(); }};
+  if (frame_source_)
+    static_cast<context&>(s).injected_input = frame_source_->injected_input();
   if (frame_source_)
     static_cast<context&>(s).screen_capture = {
         [source = frame_source_] {
@@ -316,12 +319,13 @@ void server::on_session_created(wish::context& s) {
     if (it != lp->end())
       sync_ctx = it->second;
   }
+  // Save games and player settings (spec/43_persistence section 5.2): the
+  // project's .genie/ in the editor, the per-user data directory in a game
+  // run. Before attach_managers(), which reads the settings.
+  const project* proj = project_ ? &*project_ : nullptr;
+  static_cast<context&>(s).save_dir = save_directory_for(proj, editor_mode_, s.resource_dir);
   static_cast<context&>(s).attach_managers(sync_ctx);
-  // Save games (spec/43_persistence section 5.2): the project's .genie/ in
-  // the editor, the per-user data directory in a game run.
   if (auto& sm = static_cast<context&>(s).save_manager) {
-    const project* proj = project_ ? &*project_ : nullptr;
-    sm->set_directory(save_directory_for(proj, editor_mode_, s.resource_dir));
     if (proj && editor_mode_ &&
         genie::config::get_as<std::string>("persistence.dir", std::string{})
             .empty())

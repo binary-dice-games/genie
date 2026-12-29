@@ -74,8 +74,8 @@ destroys its underlying `std::coroutine_handle` (and, transitively, any
 nested `coroutine` it was itself `co_await`-ing, since a
 `wait_for_coroutine::nested` lives inside the outer's own promise/frame) —
 the "cancel by dropping" semantics `coroutine_manager::stop()` relies on: it
-just erases the `running_` entry, and the entry's `coroutine` destructor
-does the rest.
+just erases the `running_` entry and drops its `coroutine`. A coroutine that
+stops itself is still executing, so it is dropped at its next suspension point.
 
 ## `coroutine_manager` (`coroutine_manager.hpp/.cpp`)
 
@@ -97,7 +97,9 @@ each entry, `ready_to_resume()` inspects the coroutine's current
 stored *inside* the instruction itself — no separate per-entry timer struct
 needed), and `resume_step()` is called only when it reports ready. A
 finished coroutine (`done()` true after resuming) is erased from `running_`
-the same tick.
+the same tick. A body may start and stop coroutines while it runs, so the walk
+goes over a copy of the (shared) entries: one started during a tick is first
+resumed in the next, and one stopped during a tick is not resumed any more.
 
 `wait_for_coroutine` is driven by the same `ready_to_resume()` function,
 called recursively on `nested`, so composition works to arbitrary depth

@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "The grid of boards, pieces or markers that the settings open.",
+  "tags": [
+    "chess",
+    "ui"
+  ],
+  "authored_by": "ai"
+}

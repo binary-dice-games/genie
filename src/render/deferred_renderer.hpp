@@ -8,6 +8,7 @@
  */
 #pragma once
 
+#include "src/input/input_injector.hpp"
 #include "src/math/rect.hpp"
 #include "src/render/frame_capture.hpp"
 #include "src/render/png_encode.hpp"
@@ -239,6 +240,8 @@ inline std::filesystem::file_time_type write_time_of(const std::filesystem::path
   return ec ? std::filesystem::file_time_type::min() : time;
 }
 
+struct cursor_image;
+
 class deferred_capable_renderer {
  public:
   virtual ~deferred_capable_renderer() = default;
@@ -257,12 +260,20 @@ class deferred_capable_renderer {
     return *static_cast<T*>(slot.get());
   }
 
+  /// @brief Synthetic input this window plays (MCP `send_input`). Set once;
+  ///        thread-safe.
+  const std::shared_ptr<input_injector>& injected_input() const { return injected_input_; }
+
   // ── Window (spec/44_game_ui section 8.2) ─────────────────────────────────
 
   /// @brief Apply the player's video settings to the window (fullscreen,
   ///        vsync, windowed size, fullscreen mode). Backends without a
   ///        window ignore it.
   virtual void apply_video_request(const video_request& /*request*/) {}
+  /// @brief Show @p cursor as the mouse cursor in this frame, instead of the
+  ///        one Dear ImGui chooses (spec/12_input "Mouse cursors"). Backends
+  ///        without a window ignore it.
+  virtual void show_cursor(const cursor_image& /*cursor*/) {}
   /// @brief The window display's fullscreen modes, largest first (empty
   ///        without a window).
   virtual std::vector<display_mode> display_modes() const { return {}; }
@@ -664,7 +675,8 @@ class deferred_capable_renderer {
   }
 
  private:
-  std::unordered_map<std::type_index, std::shared_ptr<void>> states_; ///< `state()`.
+  std::unordered_map<std::type_index, std::shared_ptr<void>> states_;
+  std::shared_ptr<input_injector> injected_input_ = std::make_shared<input_injector>(); ///< `state()`.
   std::atomic<bool> close_requested_{false};
   std::atomic<bool> confirm_close_{false};
   std::atomic<bool> window_close_{false};

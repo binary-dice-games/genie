@@ -7,6 +7,7 @@
 ///        one needs a deferred-capable renderer).
 #pragma once
 
+#include "src/input/cursor_manager.hpp"
 #include "src/render/deferred_renderer.hpp"
 #include "src/render/geometry_batch.hpp"
 
@@ -74,6 +75,10 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
     std::vector<uint8_t> uniform_bytes;
     bool second_stream;
   };
+
+  void show_cursor(const cursor_image& cursor) override {
+    cursors.push_back(cursor);
+  }
 
   geometry_buffer upload_geometry(std::span<const std::byte> vertices) override {
     if (vertices.empty())
@@ -298,6 +303,7 @@ class mock_deferred_renderer : public bdg::wish::imgui_renderer, public deferred
   int scissor_calls = 0;
   bool fail_readback = false;
   std::vector<draw_record> draws;
+  std::vector<cursor_image> cursors; ///< show_cursor() calls.
   std::vector<batch_record> batches;
   std::vector<std::vector<std::byte>> uploads;
   int pipeline_requests = 0; ///< `create_gpu_pipeline()` calls.

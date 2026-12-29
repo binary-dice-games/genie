@@ -12,7 +12,8 @@
  *       "objects": [ { "class": "Object", "key": "Hero", "id": "#1a2b3c4d",
  *                      "fields": {}, "components": [] } ] } ] }
  * @endcode
- * Object nodes are prefab_codec.hpp's, with every stable `"id"`.
+ * Object nodes are prefab_codec.hpp's, with every stable `"id"`. `"fields"`
+ * leaves out class defaults (field_codec.hpp's fields_to_json()).
  */
 #pragma once
 
@@ -26,8 +27,7 @@ namespace bdg::genie {
 /// @brief The scene document of @p sc.
 json to_scene_json(const scene& sc);
 
-/// @brief Deterministic scene source text (2-space indented, trailing
-///        newline).
+/// @brief Deterministic scene source text (baked::document_text()).
 std::string to_scene_text(const scene& sc);
 
 /**

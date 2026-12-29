@@ -1,6 +1,7 @@
 // MIT License © 2026 Binary Dice Games
 #include <gtest/gtest.h>
 
+#include "src/assets/asset_manager.hpp"
 #include "src/assets/tileset_asset.hpp"
 #include "src/scene/floor_agent_component.hpp"
 #include "src/scene/layer.hpp"
@@ -181,6 +182,20 @@ TEST_F(TilemapComponentTest, RawFieldWriteIsPickedUp) {
   (*tm)["chunks"_key] = chunks;
   EXPECT_EQ(tm->get_tile({1, 0}), 42);
   EXPECT_EQ(tm->get_tile({0, 0}), 0);
+}
+
+TEST_F(TilemapComponentTest, TilesetFieldWriteDropsTheResolvedTileset) {
+  const auto sync_sess = std::make_shared<wish::sync_context>(
+      std::in_place, std::make_unique<wish::context>(bdg::bison::key_t{9001}));
+  auto manager = genie::asset_manager::instantiate(std::filesystem::temp_directory_path(), sync_sess);
+  auto tm = make();
+  tm->set_tileset("a.tileset");
+  auto first = tileset({16, 16});
+  tm->use_assets(first, nullptr);
+  EXPECT_EQ(tm->resolved_tileset(*manager), first.get());
+  // As a script writes `map.tileset = ...`.
+  (*tm)["tileset"_key] = std::string{"b.tileset"};
+  EXPECT_NE(tm->resolved_tileset(*manager), first.get());
 }
 
 TEST_F(TilemapComponentTest, WorldToCellUnderRotatedScaledParent) {

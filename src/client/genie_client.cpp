@@ -20,6 +20,7 @@ key_t client::manager_class_key(const std::string& name) {
       {"physics_manager", "__GeniePhysicsManager"_key},
       {"nav_manager", "__GenieNavManager"_key},
       {"input_manager", "__GenieInputManager"_key},
+      {"cursor_manager", "__GenieCursorManager"_key},
       {"animation_manager", "__GenieAnimationManager"_key},
       {"particle_manager", "__GenieParticleManager"_key},
       {"video_manager", "__GenieVideoManager"_key},

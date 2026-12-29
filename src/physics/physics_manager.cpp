@@ -1581,14 +1581,17 @@ body_collider rigidbody_collider(object& obj, const rigidbody_component& rb, ass
   auto* mesh = obj.component_as<sprite_component>();
   if (!mesh)
     return out;
-  const shown_sprite_image shown = shown_image(obj, *mesh, assets);
-  if (!shown.atlas)
+  // The state first: an atlas that finishes loading after its image was looked
+  // up would seem to be loaded without having the image.
+  const atlas_asset* atlas = mesh->source(*assets).atlas();
+  if (!atlas)
     return out;
-  const key_t state = shown.atlas->state();
+  const key_t state = atlas->state();
   if (state != "loaded"_key) {
     out.pending = state != "failed"_key;
     return out;
   }
+  const shown_sprite_image shown = shown_image(obj, *mesh, assets);
   const atlas_image_entry* entry = shown.entry;
   if (!entry || !entry->collider || entry->pixel_size.x <= 0 || entry->pixel_size.y <= 0)
     return out;

@@ -256,11 +256,16 @@ All limits are configurable via `genie::config` (`scripting.*`). Defaults:
 |---|---|---|---|
 | CPU per callback | `scripting.callback_ms = 20` | `py_watchdog_begin(ms)` around every VM entry, plus a trace hook that re-arms it on every new source line once the deadline passed (PocketPy's watchdog fires once, so a caught `TimeoutError` would otherwise keep running) | `TimeoutError` → that slot is **faulted** (section 8.4) |
 | CPU per frame, whole session | `scripting.frame_ms = 50` | Remaining budget passed to each callback's watchdog | Remaining slots skip this frame, logged once |
+| Loading one script and its imports | `scripting.load_ms = 1000` | `script_vm::budget::load`: its own limit, not taken from the frame's. Loading once is not a runaway callback, and an import cut short leaves a half-filled module that every later importer sees | The script does not load; the error is logged |
 | Call depth | PocketPy `RecursionError` (`PK_VM_STACK_SIZE`) | Built in | Slot faulted |
 | Session heap | `scripting.heap_mb = 64` | The `PK_MALLOC` override counts bytes per VM (each block records the VM that allocated it) | The allocation that crosses the cap arms the watchdog, so the running script stops at its next bytecode; every script of the session is faulted, then GC |
 | Live coroutines per instance | 64 | `script_manager` counter | `RuntimeError` at `start()` |
 | Subscriptions per instance | 64 | counter | `RuntimeError` |
 | Source size per asset | 1 MiB | `script_asset::load_contents()` | Asset `failed` |
+
+The callback and frame limits measure real time, not the processor time of the
+script's thread, also when other programs keep the computer busy: they are
+there to keep the frame rate.
 
 **Garbage collection.** PocketPy collects by itself only after 20,000 to
 160,000 new objects. For an ordinary game that is minutes of garbage, and dead
@@ -294,6 +299,12 @@ returning `NULL` would crash. It stops the script right after the
 allocation that crossed the cap. A *single* huge allocation (`[0] *
 10**9`) is therefore still attempted; bounding single allocations needs a
 PocketPy change and is a known limitation (section 14).
+
+The limits stop runaway scripts, so slow engine work a script asks for once
+does not count: bindings wrap it in `script_vm::limits_pause`, which stops the
+watchdog, the callback budget and the frame budget meanwhile. Used by
+`genie.multiplayer.host()` (reads the scene's file) and `connect()` (may look
+a name up).
 
 ### 5.6 Layer 6: all I/O through genie
 
@@ -608,8 +619,16 @@ objects that have a `ScriptComponent`, and each tick reads just their slots,
 which can change without a structural change. For each enabled slot
 with no instance:
 
-1. Compile the module if needed (one compiled module per script asset per
-   VM, shared by every instance).
+1. Load the module if needed. A script file is one module per VM, shared by
+   every instance and by every script that imports it: `scripts/a/b.py` is
+   `scripts.a.b`, whether an object or an `import` loads it first
+   (`module_name_for()`). So values a script keeps at module level are the
+   same for everyone. A file no `import` can name (its path is not made of
+   identifiers or is over 63 characters, or it is a package's `__init__.py`)
+   gets a private module name. PocketPy would keep a module whose code
+   failed, half filled, for later imports to find; the VM takes it out of the
+   module table (`genie_pk_forget_module()`), so the next import runs the file
+   again and reports its error.
 2. Construct the class, inject `self.object`/`self.scene`/`self.slot`, and
    apply the params.
 3. Call `on_create()`, then `on_enable()`. Queue `on_start()` to run just
@@ -692,16 +711,19 @@ panel, the Inspector and the MCP server.
 
 ### 8.5 Hot reload
 
-When a `script_asset`'s `revision` changes (an asset reload, or
-`ScriptAsset.set_source()` from the editor or MCP), the manager recompiles
-the module into a fresh module name. Each instance of the old class is
-replaced: the new instance runs `on_create`, then the old instance's
-attributes whose names and types still match are copied over, `on_start` is
-not run again, and the old instance is dropped without callbacks. Tweaking
-a script during play therefore does not reset a running level (best
-effort). A compile error keeps the old module running; the error is logged.
-Modules are never freed by PocketPy, so each reload leaks one module; this
-is acceptable for development-time iteration.
+When the `revision` of an object's `script_asset` changes (an asset reload,
+or `ScriptAsset.set_source()` from the editor or MCP), the manager runs the
+new source in the same module (`script_vm::reload()`), after emptying it. The
+module object stays, so scripts that did `import scripts.a.b` see the new
+content; names taken with `from ... import` stay the old ones until their
+script is reloaded too, as in Python. Module-level values start again. Each
+instance of the old class is replaced: the new instance runs `on_create`, then
+the old instance's attributes whose names and types still match are copied
+over, `on_start` is not run again, and the old instance is dropped without
+callbacks. Tweaking a script during play therefore does not reset a running
+level (best effort). An error in the new source puts the module's old content
+back, and the old code keeps running; the error is logged. A script that is
+only imported is not watched.
 
 ### 8.6 Event routing: engine events to script callbacks
 
@@ -767,7 +789,15 @@ asset-ref param types).
 - `genie.time`: `dt` (this tick's clamped dt), `time` (simulation time
   since play), `frame`, `unscaled_dt`, `scale` (the writable session
   time scale, `src/config/game_time.hpp`, honoured by physics, animation,
-  particles, coroutines and script `dt`; spec/44_game_ui section 9.5).
+  particles, coroutines and script `dt`; spec/44_game_ui section 9.5),
+  `left` (seconds until the watchdog ends the running callback, so that long
+  work can yield before it: a fixed amount of work per frame cannot suit every
+  computer).
+- `genie.open_url(url)`: opens the player's browser. The runtime only lets
+  `http(s)` addresses of printable characters through, as the platform would
+  open local files and other applications too; the application sets the handler
+  (`server::set_url_handler()`, `SDL_OpenURL`), so tests and headless servers
+  open nothing.
 - `genie.vec2/vec3/color` (from `vmath`), `genie.math` helpers (`lerp`,
   `clamp`, `move_towards`).
 - `genie.random`: a per-session `seeded_rng` (`src/math/random.hpp`), so a

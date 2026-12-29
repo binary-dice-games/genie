@@ -9,20 +9,12 @@
         "fields": {
           "animation": "move",
           "frame_rate": 8.0,
-          "image": "textures/enemies.atlas#slime",
-          "loop": true,
-          "playing": true
+          "image": "textures/enemies.atlas#slime"
         }
       },
       {
         "class": "PoseComponent",
-        "fields": {
-          "position": [
-            0.0,
-            0.0,
-            0.0
-          ]
-        }
+        "fields": {}
       },
       {
         "class": "SpriteComponent",

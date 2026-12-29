@@ -1,0 +1,13 @@
+{
+  "toolchain": "texture_atlas",
+  "sources": [
+    {
+      "role": "images",
+      "path": "board-bonsai_paper"
+    }
+  ],
+  "output_name": "board-bonsai_paper",
+  "filter": "nearest",
+  "padding": 2,
+  "page_size": 256
+}

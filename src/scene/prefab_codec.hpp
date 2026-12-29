@@ -13,8 +13,9 @@
  *     "components": [ { "class": "PoseComponent", "fields": {} } ],
  *     "children": [ { "key": "Weapon", "class": "Object" } ] } }
  * @endcode
- * `"fields"` holds every field the instance itself holds except the
- * structural ones (`"components"`, `"children"`) and `"id"`, which a
+ * `"fields"` holds the instance's fields that differ from their class default
+ * (field_codec.hpp's fields_to_json()), except the structural ones
+ * (`"components"`, `"children"`) and `"id"`, which a
  * prefab writes only for objects another field references (see
  * `node_options`). `"key"` is a child's collection key, or a component's when it
  * differs from its class. Values use field_codec, so nothing is lost.
@@ -64,8 +65,8 @@ std::shared_ptr<object> object_from_node(
 /// @brief Serialize @p root and its subtree to a prefab JSON document.
 json to_prefab_json(const object& root);
 
-/// @brief Serialize @p root to deterministic prefab file text (2-space
-///        indented, trailing newline).
+/// @brief Serialize @p root to deterministic prefab file text
+///        (baked::document_text()).
 std::string to_prefab_text(const object& root);
 
 /**

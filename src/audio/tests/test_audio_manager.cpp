@@ -11,6 +11,7 @@
 #include "src/audio/audio_manager.hpp"
 #include "src/audio/tests/sound_test_clips.hpp"
 #include "src/audio/tests/test_support.hpp"
+#include "src/logging/genie_log.hpp"
 #include "src/server/genie_context.hpp"
 #include "src/scene/audio_listener.hpp"
 #include "src/scene/audio_source.hpp"
@@ -22,6 +23,7 @@
 
 #include <context/context.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -122,6 +124,33 @@ struct AudioManagerTest : public ::testing::Test {
   // its first tick()/play_music() call.
   ::testing::AssertionResult load_sound(const std::string& path) {
     return genie::audio_test::wait_until_loaded(assets->load(path, "SoundAsset"_key));
+  }
+
+  // Whether the manager comes to play @p file as a @p kind (memory_usage()'s
+  // words), which it lists once the sound is open.
+  bool wait_until_streaming(const std::string& kind, const std::string& file) {
+    return wait_until([&] {
+      std::vector<genie::perf::memory_item> items;
+      audio->memory_usage(items);
+      return std::any_of(items.begin(), items.end(), [&](const auto& i) { return i.detail == kind && i.name == file; });
+    });
+  }
+
+  static bool wait_until_logged(const std::string& text) {
+    genie::log_filter filter;
+    filter.min_level = genie::log_level::warning;
+    filter.text = text;
+    return wait_until([&] { return !genie::log_snapshot(filter).empty(); });
+  }
+
+  static bool wait_until(const std::function<bool()>& done) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!done()) {
+      if (std::chrono::steady_clock::now() >= deadline)
+        return false;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return true;
   }
 
   static std::shared_ptr<genie::object> make_object_with_pose(const std::string& name, float x, float y) {
@@ -354,6 +383,64 @@ TEST_F(AudioManagerTest, PlayMusicStartsTheMusicBus) {
   ASSERT_TRUE(load_sound(path));
   audio->play_music(path, 1.0f, 0);
   EXPECT_TRUE(audio->debug_music_playing());
+}
+
+// Scripts and widgets name a sound that no component of the scene uses, so
+// playing it has to load it.
+TEST_F(AudioManagerTest, MusicAndUiSoundsAreLoadedWhenTheyAreFirstPlayed) {
+  audio->play_music(write_sandboxed_wav("music/play.wav", 48000, 48000), 1.0f, 0);
+  EXPECT_TRUE(wait_until_streaming("music stream", "play.wav"));
+  audio->crossfade_to(write_sandboxed_wav("music/fade.wav", 48000, 48000), 1.0f, 50);
+  EXPECT_TRUE(wait_until_streaming("music stream", "fade.wav"));
+  audio->play_ui_sound(write_sandboxed_wav("sfx/click.wav", 48000, 48000), 1.0f);
+  EXPECT_TRUE(wait_until_streaming("UI sound stream", "click.wav"));
+}
+
+TEST_F(AudioManagerTest, ASoundThatCannotBePlayedIsReported) {
+  const std::string broken = write_sandboxed_bytes("sfx/broken.wav", {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'});
+  for (const std::string& name : {std::string{"music/none.ogg"}, std::string{"../outside.ogg"}}) {
+    genie::log_clear();
+    audio->crossfade_to(name, 1.0f, 0);
+    EXPECT_FALSE(audio->debug_music_playing()) << name;
+    EXPECT_TRUE(wait_until_logged(std::filesystem::path{name}.filename().string())) << name;
+    genie::log_clear();
+    audio->play_ui_sound(name, 1.0f);
+    // The asset manager reports a file that failed to load only once.
+    if (name == "../outside.ogg") {
+      EXPECT_TRUE(wait_until_logged("outside.ogg"));
+    }
+  }
+  genie::log_clear();
+  audio->play_ui_sound(broken, 1.0f);
+  EXPECT_TRUE(wait_until_logged("broken.wav"));
+}
+
+TEST_F(AudioManagerTest, MusicRepeatsUnlessAskedToPlayOnce) {
+#ifdef __EMSCRIPTEN__
+  if (!audio->debug_has_real_device())
+    GTEST_SKIP() << "no Web Audio device to drive the mixer";
+#endif
+  const std::string path = write_sandboxed_wav("music/short.wav", 48000, 48000 / 20); // 50 ms
+  const auto ended = [&] { return wait_until([&] { return audio->debug_music_ended(); }); };
+
+  audio->play_music(path, 1.0f, 0, /*loop=*/false);
+  EXPECT_FALSE(audio->current_music_loops());
+  EXPECT_TRUE(ended());
+
+  // From a script or over RMI, by name.
+  dynamic args;
+  args["sound_name"_key] = path;
+  args["duration_ms"_key] = int32_t{0};
+  args["loop"_key] = false;
+  audio->call("crossfade_to"_key, args);
+  EXPECT_TRUE(ended());
+
+  // By default it goes on: several times its length later it has not ended.
+  audio->play_music(path, 1.0f, 0);
+  EXPECT_TRUE(audio->current_music_loops());
+  ASSERT_TRUE(wait_until_streaming("music stream", "short.wav"));
+  std::this_thread::sleep_for(std::chrono::milliseconds(400));
+  EXPECT_FALSE(audio->debug_music_ended());
 }
 
 TEST_F(AudioManagerTest, StopMusicWithNoFadeStopsImmediately) {

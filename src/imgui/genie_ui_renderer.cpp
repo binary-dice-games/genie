@@ -546,8 +546,15 @@ void composite_image(
     render_world_neighbours(f.r, f.s, f.sc, at_cursor, /*behind=*/true, ImGui::GetWindowDrawList());
   }
 #endif // GENIE_PLAYER_ONLY
+  // The game camera's background, tinted like the scene over it. A chain's
+  // compose pass painted it already.
+  ImVec4 background(0, 0, 0, 0);
+  if (f.camera.found && f.camera.clears && !f.plan->runs) {
+    const ImVec4& b = f.camera.background;
+    background = ImVec4(b.x * tint_col.x, b.y * tint_col.y, b.z * tint_col.z, b.w);
+  }
   ImGui::ImageWithBg(
-      composite_tex, ImVec2(float(f.width), float(f.height)), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint_col);
+      composite_tex, ImVec2(float(f.width), float(f.height)), ImVec2(0, 0), ImVec2(1, 1), background, tint_col);
   if (f.game_view) {
     f.gs.game_view_width.store(int32_t(ImGui::GetItemRectMax().x - ImGui::GetItemRectMin().x));
     f.gs.game_view_height.store(int32_t(ImGui::GetItemRectMax().y - ImGui::GetItemRectMin().y));
@@ -582,6 +589,8 @@ void draw_view_overlays(viewport_frame& f, const wish::ui_element& node, key_t s
   // Not marked when nothing of it shows (a tab behind another).
   if (active_view && ImGui::IsItemVisible())
     f.gpu.mark_view_region(game_view ? captured_view::game : captured_view::scene, window_region(screen_view));
+  if (f.cursor)
+    f.gpu.show_cursor(*f.cursor);
 #ifndef GENIE_PLAYER_ONLY
   if (!game_view && gs.editor_manager && active_view) {
     // Publish what the Scene view shows so an agent can resolve "here"
@@ -773,6 +782,8 @@ void render_viewport_deferred(wish::imgui_renderer& r, const wish::ui_element& n
   f.enter(perf::system_id::geometry_build);
   f.lights = collect_frame_lights(*gpu, *sc, lights_of(f));
   build_scene_geometry(f);
+  find_game_cursor(f);
+  draw_game_cursor(f);
   const viewport_images images = run_viewport_passes(f);
 
   // Offscreen capture (render_scene_offscreen()): read the final image back

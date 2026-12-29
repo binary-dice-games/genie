@@ -279,6 +279,14 @@ prunes only cache entries whose `.meta` no longer exists, never the ones it
 skipped. `genie_core` links `genie_toolchains` for the in-process path (the
 atlas toolchain's stb objects are not pulled in).
 
+## `cursor_toolchain` (`cursor_toolchain.hpp/.cpp`)
+
+`"cursor"`: source role `"images"`, a PNG or a folder of them (the frames, in
+name order); bakes them with `hotspot_px`, `scale`, `frame_rate` and `loop`
+into a binary `.cursor` ([docs/cursors.md](../../docs/cursors.md)). `scale`
+enlarges whole pixels here because the system's cursor is drawn at the size it
+is given. The thumbnail is the first frame.
+
 ## `tileset_toolchain` (`tileset_toolchain.hpp/.cpp`)
 
 Generates a `.tileset` from its `.meta` and the image names of an atlas

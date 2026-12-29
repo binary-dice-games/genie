@@ -43,7 +43,7 @@ A `genie.project` manifest:
 ```
 
 `"organization"` and `"name"` name the player's per-user data folder, where
-save games go ([persistence.md](persistence.md)). `"settings"` uses the same
+save games and settings go ([persistence.md](persistence.md)). `"settings"` uses the same
 keys as `genie.json` (below). Precedence:
 command-line flag > `--config` file > project settings > built-in default.
 
@@ -206,6 +206,19 @@ that off, set this in `genie.json` or in the project's `"settings"`:
 ```
 
 It is read at startup and is on by default.
+
+### Default values in scene and prefab files
+
+The editor writes only the fields that differ from the default of their class,
+so files stay short; a field that is not there has the default. If a class gets
+another default later, objects that never changed the field follow it. To write
+every field instead, set this in the project's `"settings"`:
+
+```json
+{ "editor": { "omit_default_values": false } }
+```
+
+A file changes when it is saved the next time. Both forms load the same way.
 
 ## Authoring a sprite shader
 

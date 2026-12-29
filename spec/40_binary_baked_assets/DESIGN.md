@@ -68,6 +68,21 @@ a `.meta`), readable and editable by hand or by an agent. The scene
 toolchain (`src/toolchains/scene_toolchain`) serializes a scene to a binary
 baked file, which the game loads; the codec is `src/scene/scene_codec`.
 
+- **Class defaults are left out.** A field equal to its class default is not
+  written, and a missing field reads as that default. bison copies an
+  inherited default into the object when it is only *read*, so without this a
+  scene grew each time it was opened and saved. It also means that objects
+  follow a class default that is changed later. The project setting
+  `"editor.omit_default_values": false` writes every field held. Overrides of
+  prefab instances do not depend on it: they are recorded by name
+  (spec/24_prefabs/DESIGN.md).
+- **Numbers share a line.** `baked::document_text()` writes an array of
+  numbers on one line, or 16 to a line when it is longer: a row of a tilemap
+  chunk, so painting a tile changes one line of the file.
+- **Not bison's `to_json()`.** It writes keys, bytes and nested collections
+  in forms its `from_json()` reads back as other types; the codec uses the
+  class prototypes to restore every value exactly.
+
 ## Decisions
 
 - **Binary only, no JSON fallback.** One format per file and one code path.

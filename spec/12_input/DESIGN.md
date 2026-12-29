@@ -296,6 +296,65 @@ gesture tests (tap/long_press/swipe's elapsed-time thresholds) stay fully
 deterministic this way. `debug_tick()` resolves + emits against only that
 injected state, never touching SDL.
 
+## Injected input (`input_injector.hpp/.cpp`)
+
+Synthetic input for agents (MCP `send_input`/`send_action`) and tests. Each
+renderer owns one `input_injector`: a queue of steps, played one per frame so
+that nothing polling per frame misses a press, and the state they leave held.
+A step reaches two consumers in the same frame:
+
+- **Dear ImGui**, which the editor and the Game UI read, through
+  `feed_injected_input()` (`src/imgui/injected_input.hpp`), called between the
+  platform backend's NewFrame and `ImGui::NewFrame()`.
+- **`input_manager`**, which overlays the held keys, buttons, gamepad controls
+  and pointer on the devices it samples (`set_injector()`), and replaces what
+  an injected action's bindings resolved to. Events, `action_pressed()` and
+  the rest follow as from a device.
+
+SDL events are not synthesised: `tick()` samples SDL's global device state,
+which pushed events do not change, and the window would need the focus.
+The injected pointer stays where it was put until the person moves the real
+mouse; keys and buttons add to the real ones. `set_captured()` holds injected
+input back too; `set_text_input_active()` does not hold back injected actions,
+which are explicit. An injected action skips deadzones and clamping.
+
+`list_actions()` describes every loaded action for `list_input_actions`.
+
+## Mouse cursors (`cursor_manager.hpp/.cpp`)
+
+What the pointer looks like over the game ([docs/cursors.md](../../docs/cursors.md)).
+`cursor_manager` (`"__GenieCursorManager"`, `context::cursor_manager`, Python's
+`genie.cursor`) keeps the chosen `.cursor` asset (`cursor_asset`,
+[../03_assets/DESIGN.md](../03_assets/DESIGN.md)), who draws it (`cursor_mode`:
+`none`, `system` or `sprite`; the project's `"cursor.mode"` until the game sets
+one), and when its animation started. It is thread-safe and knows nothing about windows:
+`image(now)` answers which picture to show.
+
+- **The game view asks, the renderer applies.** Drawing a game view that the
+  pointer is over calls `deferred_capable_renderer::show_cursor()`; a frame
+  without the call shows the usual cursor. So the editor's own panels keep
+  theirs, and no state has to be undone when the pointer leaves.
+- **A sprite cursor is geometry** (`src/imgui/game_cursor.cpp`): one unlit quad
+  after the last layer, so the camera's whole chain applies to it. That is what
+  keeps the mouse right under an effect that moves the picture: the cursor and
+  what it points at move together, and input stays in the unmoved picture's
+  coordinates. The alternative, effects that declare how they move a point, would
+  need the warp written twice per effect and composed over the chain; only touch
+  would gain from it. Overlay layers (spec/34 3.9) are laid over the chain's
+  result, so when one of their quads reaches under the cursor, the cursor goes to
+  their list instead of vanishing behind them. The window's own cursor is hidden
+  meanwhile (`cursor_image::in_picture()`).
+- **`sdl3_cursor`** (`src/render/sdl3_cursor.hpp`), shared by both renderers,
+  makes one `SDL_Cursor` per frame when first shown. While the game's cursor
+  shows, `ImGuiConfigFlags_NoMouseCursorChange` keeps Dear ImGui's backend from
+  setting its own; afterwards the cursor it had set comes back, which matches
+  what the backend remembers. SDL's own animated cursors are not used: the
+  engine's clock also has to stop at the last frame, and an image per frame
+  works on every platform.
+- **Real time, not game time**: a cursor belongs to the player, so a paused
+  game does not freeze it.
+- The cursor and its mode stay across scenes; Stop in the editor resets them.
+
 ## Wiring
 
 `genie::context` holds `input_manager_ptr input_manager`.

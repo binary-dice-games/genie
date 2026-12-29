@@ -108,6 +108,11 @@ class server : public wish::server {
   ///        requests are logged and ignored.
   void set_quit_handler(std::function<void()> handler) { quit_handler_ = std::move(handler); }
 
+  /// @brief What a script's `genie.open_url()` runs: opens a web address in
+  ///        the player's browser and returns whether it could. Call before
+  ///        `start()`. Without one, the calls are logged and ignored.
+  void set_url_handler(std::function<bool(const std::string& url)> handler) { url_handler_ = std::move(handler); }
+
   /// @brief @p poll returns true once per attempt to close the window; it is
   ///        polled by `pump_editor_events()`, which asks each session's editor
   ///        (`context::on_close_requested`) and quits at once if none has one.
@@ -245,6 +250,7 @@ class server : public wish::server {
   bool import_on_open_ = false;
   std::optional<genie::project> project_;
   std::function<void()> quit_handler_;
+  std::function<bool(const std::string& url)> url_handler_;
   std::function<bool()> close_poll_;
   deferred_capable_renderer* frame_source_{nullptr};
   std::string start_trace_capture(const std::string& label);

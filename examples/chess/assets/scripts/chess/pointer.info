@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Chooses the mouse cursor. button.py and piece.py report what is under the mouse.",
+  "tags": [
+    "chess",
+    "cursor"
+  ],
+  "authored_by": "ai"
+}

@@ -9,6 +9,7 @@
 #include "src/events/event_manager.hpp"
 #include "src/input/input_action_map.hpp"
 #include "src/input/input_gesture_recognizer.hpp"
+#include "src/input/input_injector.hpp"
 #include "src/math/vec2.hpp"
 
 #include "src/bison/bison_object.hpp"
@@ -29,6 +30,17 @@ enum class input_device { keyboard_mouse, gamepad, touch };
 struct input_control_ref {
   input_device device = input_device::keyboard_mouse;
   std::string control; ///< e.g. `"space"`, `"button_south"`.
+};
+
+/// @brief A loaded input action and its current state
+///        (`input_manager::list_actions()`).
+struct input_action_info {
+  std::string map;
+  std::string name;
+  std::string kind;                  ///< `button`, `axis1d`, `axis2d` or `gesture`.
+  bool enabled = false;              ///< Is its map enabled?
+  std::vector<std::string> controls; ///< Keyboard, mouse and gamepad controls bound to it.
+  injected_action value;             ///< As resolved by the last tick.
 };
 
 class input_manager;
@@ -206,6 +218,17 @@ class input_manager : public bison::dynamic {
    * @return In binding order; empty when the action is unknown.
    */
   std::vector<input_control_ref> action_controls(const std::string& path) const;
+
+  /// @brief Every action of every loaded map, by map and name.
+  std::vector<input_action_info> list_actions() const;
+
+  /**
+   * @brief Overlay @p injector's keys, buttons and pointer on the sampled
+   *        devices, and its actions on what the bindings resolve to, from the
+   *        next tick on. Injected actions pass over deadzones and
+   *        set_text_input_active(), but not set_captured().
+   */
+  void set_injector(std::shared_ptr<const input_injector> injector);
 
   /// @brief Test-only: set gamepad_family() without a gamepad.
   void debug_set_gamepad_family(const std::string& family);

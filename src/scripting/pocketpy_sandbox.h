@@ -56,6 +56,24 @@ void genie_pk_for_each_module(
     void (*fn)(const char* path, void* ctx),
     void* ctx);
 
+struct py_Frame;
+
+/**
+ * @brief The module whose top-level code @p frame runs, or NULL for a
+ *        function's frame.
+ */
+const char* genie_pk_module_of_code(const struct py_Frame* frame);
+
+/**
+ * @brief Take module @p path out of the current VM's table, so the next
+ *        import loads it again. Does nothing if there is none.
+ *
+ * Functions and classes point at their module's table entry, so the entry
+ * itself stays until the VM is reset, under a name no import can spell. Not
+ * while the module's own import runs.
+ */
+void genie_pk_forget_module(const char* path);
+
 #ifdef __cplusplus
 }
 #endif

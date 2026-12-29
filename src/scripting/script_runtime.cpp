@@ -231,6 +231,18 @@ std::string url_host(const std::string& url) {
   return host;
 }
 
+/// What genie.open_url() accepts: http(s) with a host, printable characters
+/// only. Nothing else may reach the system, e.g. `file:` or an option.
+bool is_web_address(const std::string& url) {
+  std::string scheme = url.substr(0, url.find("://"));
+  std::transform(scheme.begin(), scheme.end(), scheme.begin(), [](unsigned char c) { return std::tolower(c); });
+  if ((scheme != "http" && scheme != "https") || url_host(url).empty() || url.size() > 2048)
+    return false;
+  return std::none_of(url.begin(), url.end(), [](unsigned char c) {
+    return c <= 0x20 || c == 0x7f || std::strchr("\"'<>\\^`{|}", c) != nullptr;
+  });
+}
+
 } // namespace
 
 // ── impl ─────────────────────────────────────────────────────────────────────
@@ -336,6 +348,9 @@ struct script_runtime::impl
   bool vm_failed = false;
 
   std::map<std::string, std::shared_ptr<module_rec>> modules;
+  /// Revision of each script file when its module was loaded, by `import` or
+  /// for an object.
+  std::map<std::string, std::int32_t> imported_revisions;
   std::map<inst_key, std::shared_ptr<instance_rec>> instances;
   std::unordered_map<std::uint32_t, std::weak_ptr<instance_rec>> by_key;
   std::unordered_map<std::uint32_t, std::vector<std::shared_ptr<instance_rec>>>
@@ -1038,7 +1053,7 @@ struct script_runtime::impl
 #endif
     });
     registry()[vm->index()] = this;
-    script_vm::entry e(*vm);
+    script_vm::entry e(*vm, script_vm::budget::load);
     internal = py_newmodule("_genie");
     script_bridge::install(internal, this);
     install_natives();
@@ -1125,6 +1140,11 @@ struct script_runtime::impl
 
   /// `import a.b` -> script asset "a/b.py"; packages are directories.
   std::optional<std::string> resolve_import(const std::string& dotted) {
+    // module_for() finds the module again when an object uses the script.
+    const auto source_of = [this](const std::shared_ptr<script_asset>& a, const std::string& file) {
+      imported_revisions[file] = a->revision();
+      return a->source();
+    };
     std::string path = dotted;
     std::replace(path.begin(), path.end(), '.', '/');
     const std::string init = "/__init__";
@@ -1132,7 +1152,7 @@ struct script_runtime::impl
         path.compare(path.size() - init.size(), init.size(), init) == 0) {
       std::string dir = path.substr(0, path.size() - init.size());
       if (auto a = acquire(dir + "/__init__.py", nullptr))
-        return a->source();
+        return source_of(a, dir + "/__init__.py");
       if (svc.assets) {
         try {
           if (vfs::is_directory(svc.assets->file_path(dir)))
@@ -1143,8 +1163,34 @@ struct script_runtime::impl
       return std::nullopt;
     }
     if (auto a = acquire(path + ".py", nullptr))
-      return a->source();
+      return source_of(a, path + ".py");
     return std::nullopt;
+  }
+
+  /**
+   * @brief The module of script asset @p path: the one `import` uses, so a
+   *        script is one module whoever loads it first.
+   *
+   * A script that no import statement reaches gets a private name: its path
+   * is not made of identifiers, is too long, or hides behind a built-in
+   * module, or it is a package's `__init__.py`.
+   */
+  std::string module_name_for(const std::string& path) {
+    char hidden[32];
+    std::snprintf(hidden, sizeof(hidden), "_script_%08x", key_t{path}.id);
+    constexpr std::string_view suffix = ".py";
+    if (!path.ends_with(suffix) || path.ends_with("__init__.py"))
+      return hidden;
+    std::string name = path.substr(0, path.size() - suffix.size());
+    if (name.find('.') != std::string::npos)
+      return hidden;
+    std::replace(name.begin(), name.end(), '/', '.');
+    const auto& allowed = script_vm::allowed_modules();
+    if (!script_vm::valid_module_name(name) || std::find(allowed.begin(), allowed.end(), name) != allowed.end())
+      return hidden;
+    if (vm->has_module(name) && imported_revisions.count(path) == 0)
+      return hidden; // a package directory, or a module the sandbox emptied
+    return name;
   }
 
   // ── modules and classes ──────────────────────────────────────────────────
@@ -1172,23 +1218,23 @@ struct script_runtime::impl
     fresh->path = path;
     fresh->revision = asset->revision();
     fresh->asset_identity = asset.get();
-    char name[64];
-    std::snprintf(
-        name,
-        sizeof(name),
-        "_script_%08x_%d",
-        key_t{path}.id,
-        static_cast<int>(
-            fresh->revision + 1000 * static_cast<int>(next_handle % 1000)));
-    fresh->module_name = name;
-    script_result r = vm->exec(asset->source(), path, fresh->module_name);
+    fresh->module_name = rec ? rec->module_name : module_name_for(path);
+    // A script that another one imported first is used as it is.
+    const auto imported = imported_revisions.find(path);
+    const bool loaded = (!rec || !rec->ok) && !force && imported != imported_revisions.end() &&
+        imported->second == fresh->revision && vm->has_module(fresh->module_name);
+    script_result r;
+    r.ok = true;
+    if (!loaded)
+      r = vm->reload(asset->source(), path, fresh->module_name);
+    // From here on `import` finds this module.
+    imported_revisions[path] = fresh->revision;
     fresh->ok = r.ok;
     fresh->error = r.error;
     if (!r.ok)
       log_error(kLogComponent, "error in script '" + path + "':\n" + r.error);
     if (rec && !fresh->ok) {
-      // Hot reload with a compile error: keep running the old module
-      // (DESIGN 8.5).
+      // Hot reload with an error: keep running the old code (DESIGN 8.5).
       rec->error = fresh->error;
       rec->revision = fresh->revision;
       if (error)
@@ -2716,6 +2762,12 @@ struct script_runtime::impl
                            : static_cast<double>(rt->frame));
       return true;
     });
+    // genie.time.left: what the running callback may still use.
+    py_bindfunc(m, "time_left", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(0);
+      py_newfloat(py_retval(), current()->vm->callback_remaining_ms() / 1000.0);
+      return true;
+    });
     // genie.time.scale = x (spec/44_game_ui section 9.5).
     py_bindfunc(m, "set_time_scale", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(1);
@@ -3109,6 +3161,16 @@ struct script_runtime::impl
       py_newnone(py_retval());
       return true;
     });
+    py_bindfunc(m, "open_url", [](int argc, py_StackRef argv) -> bool {
+      PY_CHECK_ARGC(1);
+      PY_CHECK_ARG_TYPE(0, tp_str);
+      const std::string url = py_tostr(py_arg(0));
+      if (!is_web_address(url))
+        return ValueError("open_url() takes a web address that starts with https:// or http://");
+      impl* rt = current();
+      py_newbool(py_retval(), rt->svc.open_url && rt->svc.open_url(url));
+      return true;
+    });
     py_bindfunc(m, "scene_names", [](int argc, py_StackRef argv) -> bool {
       PY_CHECK_ARGC(0);
       impl* rt = current();
@@ -3134,6 +3196,7 @@ struct script_runtime::impl
       std::string n = py_tostr(py_arg(0));
       dynamic_ptr mgr = n == "audio" ? rt->svc.audio
           : n == "input"             ? rt->svc.input
+          : n == "cursor"            ? rt->svc.cursor
           : n == "nav"               ? rt->svc.nav
           : n == "physics"           ? rt->svc.physics
           : n == "vision"            ? rt->svc.vision
@@ -3310,6 +3373,8 @@ struct script_runtime::impl
       if (mode != "client_server" && mode != "p2p")
         return ValueError("mode must be 'client_server' or 'p2p'");
       try {
+        // Opens a socket and reads the scene's file.
+        const script_vm::limits_pause pause{*current()->vm};
         nm->host(static_cast<uint16_t>(port), mode == "p2p" ? net_mode::p2p : net_mode::client_server);
       } catch (const std::exception& ex) {
         return RuntimeError("%s", ex.what());
@@ -3328,6 +3393,8 @@ struct script_runtime::impl
       if (port < 0 || port > 65535)
         return ValueError("port out of range");
       try {
+        // May look the host's name up.
+        const script_vm::limits_pause pause{*current()->vm};
         nm->connect(py_tostr(py_arg(0)), static_cast<uint16_t>(port));
       } catch (const std::exception& ex) {
         return RuntimeError("%s", ex.what());

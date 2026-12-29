@@ -7,11 +7,14 @@
 #include <gtest/gtest.h>
 
 #include "src/editor/editor_manager.hpp"
+#include "src/game_ui/ui_panel.hpp"
+#include "src/input/input_manager.hpp"
 #include "src/mcp/field_json.hpp"
 #include "src/mcp/mcp_service.hpp"
 #include "src/scene/field_codec.hpp"
 #include "src/scene/object.hpp"
 #include "src/scene/scene.hpp"
+#include "src/scene/script_component.hpp"
 #include "src/scene/tilemap_component.hpp"
 #include "src/editor/scene_path.hpp"
 #include "src/server/genie_context.hpp"
@@ -222,6 +225,103 @@ TEST_F(McpTest, SetFieldsValidatesAndUndoes) {
   EXPECT_EQ(ok("get_object", {{"object", id}})["components"]["SpriteComponent"]["width"], 32.0);
 }
 
+TEST_F(McpTest, NewObjectsAreDrawnInTheOrderTheyWereMade) {
+  ok("create_scene", {{"name", "S"}});
+  auto order = [&](const json& id) {
+    return ok("get_object", {{"object", id}, {"include_hidden", true}})["fields"]["sibling_order"].get<int>();
+  };
+  const json a = ok("create_object", {{"name", "A"}})["id"];
+  const json b = ok("create_object", {{"name", "B"}})["id"];
+  EXPECT_EQ(order(a), 0);
+  EXPECT_EQ(order(b), 1);
+  const json c = ok("create_object", {{"name", "C"}, {"parent", a}})["id"];
+  const json d = ok("create_object", {{"name", "D"}, {"parent", a}})["id"];
+  EXPECT_EQ(order(c), 0) << "counted among its own siblings";
+  EXPECT_EQ(order(d), 1);
+  const json copies = ok("duplicate_object", {{"object", a}, {"copies", 2}})["ids"];
+  EXPECT_EQ(order(copies[0]), 2);
+  EXPECT_EQ(order(copies[1]), 3);
+
+  // Prefab instances too, whatever order the prefab's object had.
+  ok("create_prefab", {{"object", c}, {"prefab", "prefabs/c.prefab"}});
+  EXPECT_EQ(order(ok("instantiate_prefab", {{"prefab", "prefabs/c.prefab"}, {"parent", a}})["id"]), 2);
+  EXPECT_EQ(order(ok("instantiate_prefab", {{"prefab", "prefabs/c.prefab"}})["id"]), 4);
+  for (int i = 0; i < 3; ++i)
+    ok("undo");
+
+  // An explicit order wins, and undo/redo keep the one given at first.
+  ok("set_fields", {{"object", a}, {"fields", {{"sibling_order", 9}}}});
+  ok("undo");
+  ok("undo"); // the duplicates
+  ok("undo"); // D
+  ok("redo");
+  EXPECT_EQ(order(d), 1);
+  EXPECT_EQ(order(ok("create_object", {{"name", "E"}, {"fields", {{"sibling_order", 7}}}})["id"]), 7);
+}
+
+TEST_F(McpTest, NestedFieldsAreSetWholeOrByPath) {
+  ok("create_scene", {{"name", "S"}});
+  const json slot = {{"script", "scripts/ship.py"}, {"class_name", "Ship"}, {"enabled", true},
+      {"params", {{"speed", 2.5}, {"title", "Hi"}, {"tint", {1, 0, 0, 1}}}}};
+  const json id = ok("create_object", {{"name", "Ship"},
+      {"components", json::array({json{{"class", "ScriptComponent"}, {"fields", {{"slots", json::array({slot})}}}}})}})["id"];
+  auto slots = [&] { return ok("get_object", {{"object", id}})["components"]["ScriptComponent"]["slots"]; };
+  auto set = [&](const char* path, json value) {
+    return json{{"object", id}, {"component", "ScriptComponent"}, {"fields", {{path, std::move(value)}}}};
+  };
+  ASSERT_EQ(slots().size(), 1U);
+  EXPECT_EQ(slots()[0]["params"]["tint"], json::array({1.0, 0.0, 0.0, 1.0}));
+  with_context([&](genie::context& gs) {
+    auto* obj = gs.scene_manager->find(bdg::bison::key_t{"S"})->find_object(bdg::bison::key_t{id.get<uint32_t>()});
+    auto* sc = dynamic_cast<genie::script_component*>(obj->find_component(bdg::bison::key_t{"ScriptComponent"}));
+    ASSERT_EQ(sc->slot_count(), 1) << "keyed as the engine keys them";
+  });
+
+  const size_t base = undo_depth();
+  ok("set_fields", set("slots.0.params.speed", 4)); // an integer for a float
+  EXPECT_EQ(undo_depth(), base + 1);
+  EXPECT_TRUE(slots()[0]["params"]["speed"].is_number_float());
+  EXPECT_EQ(slots()[0]["params"]["speed"], 4.0);
+  EXPECT_EQ(slots()[0]["params"]["title"], "Hi") << "the rest stays";
+  ok("undo");
+  EXPECT_EQ(slots()[0]["params"]["speed"], 2.5);
+  ok("set_fields", set("slots.0.params.lives", 3));
+  EXPECT_EQ(slots()[0]["params"]["lives"], 3);
+  ok("set_fields", set("slots.1.script", "scripts/trail.py")); // one past the end: appended
+  EXPECT_EQ(slots().size(), 2U);
+
+  EXPECT_EQ(fail("set_fields", set("slots.5.script", "x.py"))["code"], "out_of_range");
+  EXPECT_EQ(fail("set_fields", set("slots.0.script.deeper", 1))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("slots", 5))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("slots.0.params.speed", nullptr))["code"], "invalid_argument");
+  ok("set_fields", set("slots", json::array()));
+  EXPECT_EQ(slots(), json::array());
+}
+
+TEST_F(McpTest, SelectorOptionsAndValueBindingsCanBeSet) {
+  ok("create_scene", {{"name", "S"}});
+  const json options = {{{"label", "Low"}, {"value", "0"}}, {{"label", "High"}, {"value", "1"}}};
+  const json id = ok("create_object", {{"name", "Quality"},
+      {"components", json::array({json{{"class", "UiSelectorComponent"},
+          {"fields", {{"options", options}, {"value_binding", "{{settings:game.quality}}"}}}}})}})["id"];
+  auto selector = [&] { return ok("get_object", {{"object", id}})["components"]["UiSelectorComponent"]; };
+  EXPECT_EQ(selector()["options"], options);
+  EXPECT_EQ(selector()["value_binding"], "{{settings:game.quality}}");
+  auto set = [&](const char* field, json value) {
+    return json{{"object", id}, {"component", "UiSelectorComponent"}, {"fields", {{field, std::move(value)}}}};
+  };
+  EXPECT_EQ(fail("set_fields", set("value_binding", "nonsense"))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("options_binding", "{{settings:x}}"))["code"], "invalid_argument");
+  EXPECT_EQ(fail("set_fields", set("nothing_binding", "{{settings:x}}"))["code"], "unknown_field");
+  ok("set_fields", set("value_binding", ""));
+  EXPECT_FALSE(selector().contains("value_binding"));
+
+  json described = ok("describe_class", {{"class", "UiSelectorComponent"}});
+  for (const auto& f : described["fields"])
+    if (f["name"] == "options")
+      EXPECT_EQ(f["type"], "list");
+}
+
 TEST_F(McpTest, ReparentAndDeleteHonourTheTree) {
   ok("create_scene", {{"name", "S"}});
   auto a = ok("create_object", {{"name", "A"}})["id"].get<uint32_t>();
@@ -348,6 +448,48 @@ TEST_F(McpTest, PaintTilesIsOneUndoStep) {
     tile = map->get_tile({2, 1});
   });
   EXPECT_EQ(tile, 0);
+}
+
+TEST_F(McpTest, PaintTilesTakesATileByItsName) {
+  with_context([](genie::context& gs) { write_mcp_tileset(gs); });
+  const json asset = ok("get_asset", {{"path", "tilesets/m.tileset"}, {"class", "TilesetAsset"}});
+  ASSERT_EQ(asset["tiles"].size(), 5U);
+  EXPECT_EQ(asset["tiles"][1], (json{{"id", 2}, {"name", "w"}, {"group", 2}}));
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Map"},
+       {"components", json::array({json{{"class", "TilemapComponent"}, {"fields", {{"tileset", "tilesets/m.tileset"}}}}})}})
+                ["id"]
+                    .get<uint32_t>();
+  const json cells = json::array({json::array({1, 1})});
+  EXPECT_EQ(ok("paint_tiles", {{"object", id}, {"tile", "w"}, {"cells", cells}})["changed"], 1);
+  int32_t tile = -1;
+  with_context([&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    auto* map = dynamic_cast<genie::tilemap_component*>(obj->find_component(bdg::bison::key_t{"TilemapComponent"}));
+    tile = map->get_tile({1, 1});
+  });
+  EXPECT_EQ(tile, 2);
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"tile", "nope"}, {"cells", cells}})["code"], "not_found");
+  EXPECT_EQ(fail("paint_tiles", {{"object", id}, {"tile", "c"}, {"cells", cells}})["code"], "invalid_argument")
+      << "three tiles show that image";
+}
+
+TEST_F(McpTest, GetObjectTellsWhetherAPanelIsOpen) {
+  ok("create_scene", {{"name", "S"}});
+  auto id = ok("create_object",
+      {{"name", "Menu"},
+       {"components", json::array({json{{"class", "UiRectComponent"}}, json{{"class", "UiPanelComponent"}}})}})["id"]
+                .get<uint32_t>();
+  EXPECT_EQ(ok("get_object", {{"object", id}})["panel_open"], false);
+  with_context([&](genie::context& gs) {
+    auto* obj = genie::resolve_object(gs, genie::object_ref{bdg::bison::key_t{"S"}, bdg::bison::key_t{id}});
+    // As the UI does.
+    dynamic_cast<genie::ui_panel_component*>(obj->find_component(bdg::bison::key_t{"UiPanelComponent"}))->set_open(true);
+  });
+  EXPECT_EQ(ok("get_object", {{"object", id}})["panel_open"], true);
+  auto plain = ok("create_object", {{"name", "Plain"}})["id"].get<uint32_t>();
+  EXPECT_FALSE(ok("get_object", {{"object", plain}}).contains("panel_open"));
 }
 
 TEST_F(McpTest, PaintTilesWithDepthPaintsFacingFacesByColumnAndLevel) {
@@ -626,6 +768,123 @@ TEST_F(McpScreenshotTest, FailsForAHiddenViewNoWindowABatchAndBadArguments) {
   EXPECT_EQ(fail("get_screenshot", {{"max_size", 10}})["code"], "out_of_range");
   json e = fail("batch", {{"operations", {{{"tool", "get_screenshot"}}}}});
   EXPECT_NE(e["message"].get<std::string>().find("cannot run inside a batch"), std::string::npos);
+}
+
+/// @brief Gives the session a window that plays one input step per drawn
+///        frame and records them.
+class McpInputTest : public McpScreenshotTest {
+ protected:
+  using kind = genie::injected_step::kind;
+
+  void SetUp() override {
+    McpScreenshotTest::SetUp();
+    use_window(window_frame());
+    with_context([this](genie::context& gs) {
+      gs.injected_input = injector_;
+      gs.input_manager->set_injector(injector_);
+      gs.screen_capture.request_render = [this] {
+        for (auto& s : injector_->next_frame())
+          played_.push_back(std::move(s));
+      };
+    });
+  }
+
+  std::shared_ptr<genie::input_injector> injector_ = std::make_shared<genie::input_injector>();
+  std::vector<genie::injected_step> played_;
+};
+
+TEST_F(McpInputTest, AClickMovesPressesAndReleasesInWindowPixels) {
+  const json r = ok("send_input", {{"events", {{{"type", "click"}, {"x", 100}, {"y", 50}}}}});
+  EXPECT_EQ(r["frames"], 3);
+  EXPECT_TRUE(r["held"].empty());
+  ASSERT_EQ(played_.size(), 3u);
+  EXPECT_EQ(played_[0].what, kind::mouse_move);
+  EXPECT_FLOAT_EQ(played_[0].x, 0.25f);
+  EXPECT_FLOAT_EQ(played_[0].y, 0.25f);
+  EXPECT_EQ(played_[1].name, "mouse_left");
+  EXPECT_TRUE(played_[1].down);
+  EXPECT_FALSE(played_[2].down);
+}
+
+TEST_F(McpInputTest, PositionsAreRelativeToTheViewAndItsScreenshot) {
+  // The Scene view is 200x200 pixels at x 200; its screenshot is halved.
+  ok("send_input", {{"target", "scene"}, {"max_size", 100},
+                       {"events", {{{"type", "move"}, {"x", 50}, {"y", 25}}, {{"type", "move"}, {"world", {0, 50}}}}}});
+  ASSERT_EQ(played_.size(), 2u);
+  EXPECT_FLOAT_EQ(played_[0].x, 0.75f);
+  EXPECT_FLOAT_EQ(played_[0].y, 0.25f);
+  EXPECT_FLOAT_EQ(played_[1].x, 0.75f);
+  EXPECT_FLOAT_EQ(played_[1].y, 0.5f);
+}
+
+TEST_F(McpInputTest, ADragEndsAtItsTargetAndLetsGo) {
+  ok("send_input", {{"events", {{{"type", "drag"}, {"x", 0}, {"y", 0}, {"to_x", 200}, {"to_y", 100}, {"steps", 4}}}}});
+  ASSERT_EQ(played_.size(), 7u);
+  EXPECT_TRUE(played_[1].down);
+  EXPECT_FLOAT_EQ(played_[2].x, 0.125f);
+  EXPECT_FLOAT_EQ(played_[5].x, 0.5f);
+  EXPECT_FLOAT_EQ(played_[5].y, 0.5f);
+  EXPECT_FALSE(played_[6].down);
+}
+
+TEST_F(McpInputTest, ShortcutsHoldTheirModifiersAndTextIsTyped) {
+  ok("send_input", {{"events", {{{"type", "key"}, {"key", "a"}, {"modifiers", {"ctrl"}}},
+                                   {{"type", "text"}, {"text", "127.0.0.1"}}}}});
+  ASSERT_EQ(played_.size(), 5u);
+  EXPECT_EQ(played_[0].name, "left_ctrl");
+  EXPECT_EQ(played_[1].name, "a");
+  EXPECT_EQ(played_[2].name, "a");
+  EXPECT_FALSE(played_[2].down);
+  EXPECT_EQ(played_[3].name, "left_ctrl");
+  EXPECT_EQ(played_[4].what, kind::text);
+  EXPECT_EQ(played_[4].name, "127.0.0.1");
+}
+
+TEST_F(McpInputTest, KeysLeftDownAreReleasedUnlessKept) {
+  const json down = {{{"type", "key"}, {"key", "w"}, {"action", "down"}}};
+  EXPECT_TRUE(ok("send_input", {{"events", down}})["held"].empty());
+  EXPECT_EQ(ok("send_input", {{"events", down}, {"keep_held", true}})["held"], json::array({"w"}));
+  EXPECT_TRUE(ok("send_input", {{"events", {{{"type", "release_all"}}}}})["held"].empty());
+}
+
+TEST_F(McpInputTest, RejectsBadEventsBeforePlayingAnything) {
+  const auto code = [&](json event) { return fail("send_input", {{"events", json::array({event})}})["code"]; };
+  EXPECT_EQ(code({{"type", "wave"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "key"}, {"key", "hyper"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "move"}, {"x", 1}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "move"}, {"x", 401}, {"y", 1}}), "out_of_range");
+  EXPECT_EQ(code({{"type", "move"}, {"world", {0, 0}}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "gamepad"}, {"control", "space"}}), "invalid_argument");
+  EXPECT_EQ(code({{"type", "wait"}, {"ms", 60000}}), "out_of_range");
+  EXPECT_EQ(code({{"type", "click"}, {"count", "two"}}), "invalid_argument");
+  EXPECT_EQ(fail("send_input", {{"events", json::array()}})["code"], "invalid_argument");
+  EXPECT_EQ(
+      fail("send_input", {{"target", "game"}, {"events", {{{"type", "move"}, {"x", 1}, {"y", 1}}}}})["code"], "not_found");
+  EXPECT_TRUE(played_.empty());
+  with_context([](genie::context& gs) { gs.injected_input = nullptr; });
+  EXPECT_EQ(code({{"type", "text"}, {"text", "a"}}), "not_supported");
+}
+
+TEST_F(McpInputTest, ActionsFireWhileTheGameRuns) {
+  EXPECT_EQ(fail("send_action", {{"action", "UI/ui_submit"}})["code"], "wrong_state");
+  ok("create_scene", {{"name", "S"}});
+  ok("set_play_state", {{"state", "play"}});
+  const json actions = ok("list_input_actions");
+  EXPECT_TRUE(actions["running"].get<bool>());
+  const auto submit = std::find_if(actions["actions"].begin(), actions["actions"].end(),
+      [](const json& a) { return a["action"] == "UI/ui_submit"; });
+  ASSERT_NE(submit, actions["actions"].end());
+  EXPECT_EQ((*submit)["kind"], "button");
+
+  ok("send_action", {{"action", "UI/ui_submit"}, {"hold_ms", 0}});
+  ASSERT_EQ(played_.size(), 2u);
+  EXPECT_EQ(played_[0].what, kind::action);
+  EXPECT_TRUE(played_[0].action.pressed);
+  EXPECT_EQ(played_[1].what, kind::action_clear);
+
+  EXPECT_EQ(ok("send_action", {{"action", "UI/ui_submit"}, {"hold", true}})["held"], json::array({"UI/ui_submit"}));
+  EXPECT_TRUE(ok("send_action", {{"action", "UI/ui_submit"}, {"release", true}})["held"].empty());
+  EXPECT_EQ(fail("send_action", {{"action", "UI/Nope"}})["code"], "not_found");
 }
 
 TEST_F(McpTest, AgentInfoIsWrittenWithNewContentAndReadBack) {

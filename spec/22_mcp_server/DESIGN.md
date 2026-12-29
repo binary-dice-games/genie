@@ -174,15 +174,18 @@ Read-only (annotation `readOnlyHint`):
 |---|---|---|
 | `get_editor_state` | — | session id, play state, active scene, loaded scenes, selection, `revision`, undo/redo labels and depths, build capabilities |
 | `get_scene_hierarchy` | `scene?`, `root?`, `depth?`, `limit?`, `include_components?` | Tree of layers/objects: id, name, class, children, component class names; optionally each object's world position |
-| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer |
+| `get_object` | `object` | Class, own fields, every component with all field values, children ids, parent, layer; `panel_open` for a menu panel |
 | `find_objects` | `scene?`, `name?` (substring), `class?`, `component?`, `limit?` | Matching objects (id, path, class) |
 | `list_classes` | `kind`: `object`/`component`/`asset`, `category?` | Registered classes: key, display name, category, description |
 | `describe_class` | `class` | Fields with type, default, description, range, enum values, asset-ref hints; methods exposed to tools. The agent's schema source |
 | `list_assets` | `folder?`, `type?` (`texture`/`atlas`/`sound`/`font`/`shader`/`video`), `search?`, `limit?` | Entries under `resource_dir`: path, type; an atlas lists its images and animation names; a texture its size |
-| `get_asset` | `path`, `class` | The asset's fields (e.g. atlas images, a tileset's groups), loading it synchronously if nothing uses it yet |
+| `get_asset` | `path`, `class` | The asset's fields (e.g. atlas images, a tileset's groups and tiles), loading it synchronously if nothing uses it yet |
 | `get_undo_history` | `limit?` | Descriptions of undo and redo stacks, marking `AI:` entries |
 | `get_log` | `min_level?`, `component?`, `limit?` | Recent engine log entries (`src/logging/genie_log.hpp`), to see why an asset failed to load |
 | `get_screenshot` | `target?` (`editor`/`scene`/`game`), `max_size?`, `delay_ms?` | PNG of the window or of one view, with the world rectangle a view shows (section 5.3a) |
+| `send_input` | `events`, `target?`, `max_size?`, `keep_held?` | Mouse, keyboard, text, gamepad and action events played into the window (section 5.3c) |
+| `send_action` | `action`, `pressed?`/`value?`/`x?`,`y?`/gesture fields, `hold_ms?`, `hold?`, `release?` | Fires an input action of the running game |
+| `list_input_actions` | — | Loaded actions, their kind, controls, map state and value |
 
 Mutating (each = one undo step; all require edit mode, accept
 `expected_revision?` and `label?`):
@@ -191,7 +194,7 @@ Mutating (each = one undo step; all require edit mode, accept
 |---|---|---|
 | `create_scene` | `name`, `layers?` (default one "Default") | `create_scene_command`; becomes active when `activate` is true |
 | `create_object` | `scene?`, `layer`, `parent?`, `name`, `class?`, `transform?` ({position, rotation, scale}), `components?` ([{class, fields}]), `fields?`, `select?` | One call yields a fully configured object: create + add components + set fields, grouped |
-| `set_fields` | `object`, `component?`, `fields` ({key: value}) | One `set_field_command` per field, grouped; validates against Range/Enum |
+| `set_fields` | `object`, `component?`, `fields` ({key or path: value}) | One `set_field_command` per field, grouped; validates against Range/Enum |
 | `set_transform` | `object`, `position?`, `rotation?`, `scale?`, `space?` (`local`/`world`) | Goes through `call_method_command` on `PoseComponent` setters (they dirty the layer quad-tree; raw field writes do not) |
 | `set_asset_fields` | `asset`, `class`, `fields` | `set_asset_field_command` per field |
 | `add_component` / `remove_component` | `object`, `class` (+`fields?` on add) | |
@@ -238,9 +241,18 @@ handler may not wait for it. It sets `tool_context::after_unlock`, which
 
 All are edit tools (one undo step, refused in play mode).
 
+- `set_scene` (`scene?`, `fields`) reuses `set_scene_field_command` for the
+  fields the Inspector's scene section shows; hidden ones (`layers`) are refused.
 - `set_layer` (`layer`, `name?`, `index?`, `fields?`) reuses the Hierarchy and
   Inspector layer commands. `index` counts ordinary layers only. `locked` is
   not settable: it is the user's protection, and locked layers are refused.
+- `create_layer` (`name`, `index?`, `fields?`, `info?`) and `delete_layer`
+  (`layer`, `with_objects?`) take the same `index` and `fields`. A used name is
+  refused, not made unique as in the editor: the caller goes on addressing the
+  layer by the name it gave. Deleting needs `with_objects` when there are any,
+  so a wrong name cannot take a level away, and a scene keeps its last layer.
+- A layer is looked up by the name it shows, then by its key: a renamed layer
+  keeps its key, and a new layer may have the old name.
 - `read_script`, `write_script`, `attach_script`, `get_script_status`.
   `write_script` compiles the source first (`check_script_source`), so a
   broken script never reaches the project; then `write_files_command` writes
@@ -258,6 +270,29 @@ All are edit tools (one undo step, refused in play mode).
   `get_world` derives `neighbours` and `overlaps` so an agent can check that
   the player can walk between scenes without doing the geometry.
 
+### 5.3c Input
+
+- `send_input` plays mouse, keyboard, text and gamepad events into the window,
+  so an agent uses the editor or the running game like a person; `send_action`
+  sets an input action of the project's `.inputmap` files whatever its
+  bindings; `list_input_actions` shows the loaded ones. How input is injected:
+  `spec/12_input/DESIGN.md`, "Injected input".
+- The renderer owns the `input_injector` and `genie::server` puts it in the
+  session's context, so it needs neither `WISH_ENABLE_AUTOMATION` nor a window
+  with the system's focus, and works in `--mode=game` as in the editor.
+- Pointer positions are pixels of the `get_screenshot` image with the same
+  `target` and `max_size`: the agent points at what it saw. They are resolved
+  against a fresh frame before the first step, so a call whose view is hidden
+  or whose position is outside plays nothing.
+- One step a frame, and the call waits (`after_unlock`) until the last was
+  drawn: a screenshot after it shows the result. Keys still down at the end
+  are released unless `keep_held`; `send_action` releases after `hold_ms`. A
+  window that stops drawing cancels the rest and releases everything.
+- Actions need the game running and their map enabled; otherwise the tools
+  refuse with `wrong_state` instead of letting the input vanish.
+- All are `editor` tools: input is not an undo step, though what it does in
+  the editor is.
+
 ### 5.3 JSON <-> field value mapping (`field_json`)
 
 | bison field | JSON |
@@ -269,7 +304,10 @@ All are edit tools (one undo step, refused in play mode).
 | `ColorField` | `[r, g, b, a]` floats 0..1, or `"#RRGGBB[AA]"` |
 | `dynamic_ptr` with `DropTarget` (asset reference) | asset path string, e.g. `"textures/pirates/ship.atlas#hull"`; resolved via `asset_manager->load()` exactly as an Inspector drop (same code path, so the result is the same `dynamic_ptr`) |
 | `std::vector<T>` / curve fields | JSON arrays; `ParticleCurve` as array of `[t, v]` |
-| `Hidden` fields | omitted from `describe_class`/`get_object` unless `include_hidden`; writes allowed only if the class lists the field as agent-writable (default: refused) |
+| `dynamic_ptr` with `NestedData` (`src/scene/nested_data.hpp`: script slots, post effects, shader parameters, UI options) | array or object, described as `list`/`dict`. `"<field>.<entry>..."` names one value inside: the tool stores a changed copy of the whole field, so it stays one undoable `set_field_command`. Without a prototype the present value's type decides, else the JSON's; key values are `{"object": id}` or `{"key": name}` |
+| other nested `dynamic_ptr` (tilemap chunks, child collections) | `"<object>"`; not writable |
+| `"<field>_binding"` (spec 44 section 8.2; no prototype declares these) | the binding's text, checked with `parse_ui_binding()`; shown by `get_object` when set |
+| `Hidden` fields | omitted from `describe_class`/`get_object` unless `include_hidden`, except references and `NestedData`; writable by name |
 
 Writes validate `Range` (reject, never clamp silently) and unknown keys
 (`unknown_field` with suggestions). Reads emit the same shapes so a value

@@ -75,7 +75,11 @@ to the session and continue across a switch.
 
 The same release applies when the active scene is replaced or unloaded:
 `context::begin_scene_frame()` releases everything whenever the active scene
-*instance* changes. Only one scene ever holds runtime state, so managers that
+*instance* changes. The context holds the scene it ticked last until then, so
+the old scene's scripts still reach their objects in `on_disable`/`on_destroy`
+however it was replaced. The session tick checks again after the network
+received its messages, as the host may just have moved a joined player to
+another scene. Only one scene ever holds runtime state, so managers that
 key it by the scene's `"name"` field cannot mix two scenes up.
 
 ## 5. Asynchronous loading

@@ -138,7 +138,7 @@ std::optional<asset_template> make_template(std::string_view type, const std::st
     auto obj = object::create(name);
     obj->set_component("PoseComponent"_key,
         dynamic_ptr{dynamic::instantiate<pose_component>("genie"_key, "PoseComponent"_key)});
-    source(".prefab", "prefab", "prefab", to_prefab_json(*obj).dump(2) + "\n");
+    source(".prefab", "prefab", "prefab", to_prefab_text(*obj));
   } else if (type == "script") {
     std::string klass;
     bool upper = true;

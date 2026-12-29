@@ -1,0 +1,49 @@
+{
+  "toolchain": "tileset",
+  "sources": [
+    {
+      "role": "images",
+      "path": "../textures/board-alabaster_etching"
+    },
+    {
+      "role": "atlas",
+      "path": "../textures/board-alabaster_etching.meta"
+    }
+  ],
+  "output_name": "alabaster_etching",
+  "atlas": "textures/board-alabaster_etching.atlas",
+  "grid": {
+    "tile_size": [
+      32,
+      32
+    ]
+  },
+  "loose": [
+    "light",
+    "dark",
+    "frame_top_left",
+    "frame_top",
+    "frame_top_right",
+    "frame_left",
+    "frame_right",
+    "frame_bottom_left",
+    "frame_bottom",
+    "frame_bottom_right",
+    "mark-a",
+    "mark-b",
+    "mark-c",
+    "mark-d",
+    "mark-e",
+    "mark-f",
+    "mark-g",
+    "mark-h",
+    "mark-1",
+    "mark-2",
+    "mark-3",
+    "mark-4",
+    "mark-5",
+    "mark-6",
+    "mark-7",
+    "mark-8"
+  ]
+}

@@ -12,6 +12,7 @@
 #include "src/imgui/render_settings.hpp"
 #include "src/imgui/shadow_pass.hpp"
 #include "src/imgui/viewport_common.hpp"
+#include "src/input/cursor_manager.hpp"
 #include "src/perf/perf_monitor.hpp"
 #include "src/render/geometry_batch.hpp"
 #include "src/render/post_chain.hpp"
@@ -64,6 +65,10 @@ struct viewport_frame {
   post_motion_history* motion = nullptr;
   std::unordered_map<uint64_t, transform2d> transforms; ///< This frame's, by object id.
 
+  /// The game's mouse cursor, set while the pointer is over this view and the
+  /// window has to differ from its usual one.
+  std::optional<cursor_image> cursor;
+
   std::optional<perf::scope> stage{}; ///< Set by enter().
 
   /// @brief The time shaders see: an offscreen render may fix it.
@@ -92,6 +97,13 @@ struct viewport_frame {
 ///        `f.geometry`, and what casts and receives shadows into
 ///        `f.shadow_layers`.
 void build_scene_geometry(viewport_frame& f);
+
+/// @brief Fills in `f.cursor`. Call where the view's image will go, before it.
+void find_game_cursor(viewport_frame& f);
+
+/// @brief Adds `f.cursor` to the frame's geometry, over every layer, when the
+///        engine draws it (`cursor_mode::sprite`). After build_scene_geometry().
+void draw_game_cursor(viewport_frame& f);
 
 /// @brief What the passes leave for the window.
 struct viewport_images {

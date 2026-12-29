@@ -217,6 +217,21 @@ if(TARGET genie AND NOT EMSCRIPTEN AND NOT GENIE_RELOCATABLE)
               "-DCMD=$<TARGET_FILE:genie>;--project=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/no_startup_package;--build"
               "-DOUTPUT_MATCH=startup_package"
               -P ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_code.cmake)
+  # An asset that fails to bake while the project opens is an engine log error,
+  # which the Log panel and MCP show.
+  set(genie_broken_asset_dir ${CMAKE_CURRENT_BINARY_DIR}/broken_asset)
+  file(WRITE ${genie_broken_asset_dir}/genie.project [[{"name": "Broken", "format": 1, "startup_scene": "scenes/none.scene"}]])
+  file(WRITE ${genie_broken_asset_dir}/assets/scenes/none.scene
+      [[{"genie_scene": 1, "fields": {}, "layers": []}]])
+  file(WRITE ${genie_broken_asset_dir}/assets/scenes/none.meta
+      [[{"toolchain": "scene", "sources": [{"role": "scene", "path": "none.scene"}]}]])
+  file(WRITE ${genie_broken_asset_dir}/assets/bad.meta
+      [[{"toolchain": "script", "sources": [{"role": "script", "path": "missing.py"}]}]])
+  add_test(NAME genie_app_logs_bake_failures
+      COMMAND $<TARGET_FILE:genie> --project=${genie_broken_asset_dir} --exit_after_frames=2)
+  set_tests_properties(genie_app_logs_bake_failures PROPERTIES
+      ENVIRONMENT "SDL_VIDEODRIVER=offscreen;SDL_AUDIODRIVER=dummy"
+      PASS_REGULAR_EXPRESSION "error \\[assets\\][^\n]*FAILED" SKIP_RETURN_CODE 4 TIMEOUT 120)
   # --new_project creates a project that the baker bakes and --build packs
   # (docs/releases.md); it cannot be combined with --project.
   set(genie_new_project_dir ${CMAKE_CURRENT_BINARY_DIR}/new_project/my_game)
@@ -344,6 +359,38 @@ if(TARGET genie AND NOT EMSCRIPTEN)
   genie_add_test(test_demo_worlds test_demo_worlds.cpp)
   target_compile_definitions(test_demo_worlds PRIVATE GENIE_DEMO_PROJECT_DIR="${CMAKE_SOURCE_DIR}/projects/demo")
   add_dependencies(test_demo_worlds genie_demo_assets)
+endif()
+
+# The chess example's rules and chess engine, in the engine's script VM.
+genie_add_test(test_example_chess test_example_chess.cpp)
+target_compile_definitions(test_example_chess PRIVATE GENIE_CHESS_PROJECT_DIR="${CMAKE_SOURCE_DIR}/examples/chess")
+
+if(Python3_FOUND)
+  add_test(NAME example_chess_engine_rules
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/chess/tests/test_computer.py)
+endif()
+
+# The chess example played with real clicks through the MCP server's
+# `send_input`: a checkmate, a stalemate, a game against the
+# computer, settings that survive a restart, and a network game of two apps.
+if(TARGET genie AND NOT EMSCRIPTEN AND Python3_FOUND)
+  # Baked once, before the games run side by side with --rebake=false.
+  add_custom_target(genie_chess_assets ALL
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/examples/chess/resources
+      COMMAND genie_asset_processor --assets_dir=${CMAKE_SOURCE_DIR}/examples/chess/assets
+          --output_dir=${CMAKE_SOURCE_DIR}/examples/chess/resources
+      VERBATIM)
+  add_dependencies(genie_chess_assets genie_asset_processor)
+  set(chess_games local draw computer settings)
+  if(GENIE_ENABLE_NET)
+    list(APPEND chess_games network)
+  endif()
+  foreach(game ${chess_games})
+    add_test(NAME example_chess_${game}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/examples/chess/tests/play.py $<TARGET_FILE:genie>
+            ${CMAKE_SOURCE_DIR}/examples/chess ${game})
+    set_tests_properties(example_chess_${game} PROPERTIES TIMEOUT 300 RESOURCE_LOCK genie_window SKIP_RETURN_CODE 77)
+  endforeach()
 endif()
 
 # Two genie processes play the demo's multiplayer scene over UDP on
